@@ -943,7 +943,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [ ] **Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%** - The founder's scripted session on MM2, MM3 and FX-AI_V, Gate A and Gate B per account, every surface the same, every gap fixed at its root or ruled on; after 155, session after the 155.1 deploy
 - [ ] **Phase 157: FOUNDER-CONFIRM — the observations only the founder can make are made** - Wizard resume, the amber recomputing block and the four 153.7 copy members seen in a real wizard; the spike password rotated after the live reads and gate 1 re-checked; same sitting as the 155.2 session
 - [ ] **Phase 221: SENTRYSCRUB2 — no Sentry event carries PostgREST details or hint from any capture site, and browser captures actually report** - Sentry scrub at the last hop for direct capture sites, then client Sentry init; independent of the MT5 parity phases
-- [ ] **Phase 224: DEADLEFTOVERS — dead SQL, retired job kinds still enqueued and inert plumbing are retired** - Dead SQL, the retired compute_analytics enqueue and kind rows, and inert plumbing, with a migration; the poll_positions enqueue stays live (F-8)
+- [x] **Phase 224: DEADLEFTOVERS — dead SQL, retired job kinds still enqueued and inert plumbing are retired** - Dead SQL, the retired compute_analytics enqueue and kind rows, and inert plumbing, with a migration; the poll_positions enqueue stays live (F-8) (completed 2026-11-29)
 - [ ] **Phase 228: KEYANSWERS — a reconnect with a changed password and an orphaned key each get an answer that names the key** - Sibling of 225 on seam S4, right after it: the rotated MT5 password reconnect and the KEY_ORPHANED copy for allocators
 - [ ] **Phase 230: MT5NIGHTLY — every MT5 nightly derive ends done on its first attempt, for a named reason** - Data-gated on the JOBLEDGER records: the second-attempt cause fixed at its root, seven clean nights, the clock-switch replay
 - [x] **Phase 242: SECRETSHYGIENE — the full history is scanned on a schedule, and the cron service key goes only to named hosts** - Scheduled full-history scan; the S5 wildcard closed in both cron functions, first of the S5 migrations
@@ -1061,19 +1061,29 @@ Plans:
 
 Trigger: founder decisions 2026-11-23, "Book phases: SENTRYSCRUB2, ALERTTRUTH, FLOWKINDS (composite half), DEADLEFTOVERS". The phase moved to v1.23 by the founder's split ruling the same day. Owns `TODOS.md` `[169-DEAD-ADMIN-JOBS-RPC]`, `[176-INERT-LEFTOVERS]`, `[176-RECONSTRUCT-CAP-MARKER-INERT]`, `[164.5-STALE-GENERATED-TYPES]`, and the `compute_analytics` half of the entry headed "Retired job kinds still carry a live daily enqueue that has fired nothing since 2026-06-14".
 ⭐ **2026-11-28 (founder decision at the v1.22 pre-audit, "Debt, fix early v1.23 (Recommended)" for INT-01; also in `TODOS.md`):** this phase also owns `[222-FIRST-HOP-SWEEP-CONTACT-SUPPORT]`, to be fixed early in v1.23. `first_hop_enqueue_sweep` (migration `20261124120400`) still writes "... Retry the sync, or contact support if this persists." into `strategy_analytics.computation_error`; the fix re-bases the function on its latest definition, names the contact form instead, updates rows still carrying the old literal by exact match, and adds a SQL gate that fails on "contact support", shown RED first. The entry is deleted in the ship PR.
-**Requirements**: DEAD-01, DEAD-02, DEAD-03, DEAD-04, DEAD-05
+⭐ **Scope addition, founder ruling 2026-11-28 (via the coordinator), verbatim choice "Debt, fix early v1.23 (Recommended)":** this phase also owns INT-01, `[222-FIRST-HOP-SWEEP-CONTACT-SUPPORT]`. The migration redefines `first_hop_enqueue_sweep` from its latest body with Phase 222's contact-form wording, updates by exact match the `strategy_analytics` rows still holding the old "contact support" sentence, and adds a SQL gate that fails on "contact support", shown RED first. The TODOS entry is deleted at ship.
+**Requirements**: DEAD-01, DEAD-02, DEAD-03, DEAD-04, DEAD-05, INT-01
 **Depends on:** Phase 227 merged (v1.22's JOBLEDGER). 227 owns seam S3 and widens `enqueue_poll_positions_for_all_strategies` (HEAL-05), which this phase must not touch; DEAD-02's migration re-bases on 227's merged bodies. Otherwise the phase is independent of the MT5 parity phases.
 **Success Criteria** (what must be TRUE):
 1. `get_admin_compute_jobs` no longer exists on TEST or PROD after the migration applies, and no caller, test or census still names it.
-2. No daily enqueue creates or tries to create a job of the retired `compute_analytics` family. Its enqueue code and its `compute_job_kinds` rows go only once two conditions hold: a read-only PROD count of jobs created per day for those kinds (the measurement behind F-8) shows none, and no queued row of those kinds can still exist. `enqueue_poll_positions_for_all_strategies` and its `daily_enqueue_tick` caller are untouched (F-8).
+2. No daily enqueue creates or tries to create a job of the retired `compute_analytics` family. The kind is removed from `compute_jobs_kind_check` and `compute_jobs_kind_target_coherence`, so no row of it can be inserted; its `compute_job_kinds` registry row stays, because CI's reference-insert audit refuses a DELETE on a replayed table, and goes with the two Phase 176 kind rows in one later change (extractor `delete:` class, around 2027-01-21). The CHECK removal goes only once a read-only PROD count of jobs created per day for the kind shows none and no queued row of it can still exist. `enqueue_poll_positions_for_all_strategies` and its `daily_enqueue_tick` caller are untouched (F-8). ⭐ **Amended by founder ruling 2026-11-28 (AskUserQuestion via the coordinator), verbatim choice "Block it, delete later (Recommended)".** The booked wording, kept as lineage, was: "Its enqueue code and its `compute_job_kinds` rows go only once two conditions hold: a read-only PROD count of jobs created per day for those kinds (the measurement behind F-8) shows none, and no queued row of those kinds can still exist."
 3. `managerSideKeyIds`, `excludedManagerSide` and the `"legacy"` `equityCurveSource` value are deleted together with their tests, and every cap, marker and orphaned item listed in `[176-RECONSTRUCT-CAP-MARKER-INERT]` is removed or given a live caller, with `test_the_d04_inert_helpers_stay` retired or rewritten to match.
 4. `src/lib/database.types.ts` declares no function that the schema lacks, and the way it is kept current (regeneration step with a freshness gate, or a recorded decision) is written down.
 5. The migration passes migration-reviewer and rls-policy-auditor with no MEDIUM+ finding, in the one serial migration lane. These four entries are deleted in the ship PR and named in its CHANGELOG entry: `[169-DEAD-ADMIN-JOBS-RPC]`, `[176-INERT-LEFTOVERS]`, `[176-RECONSTRUCT-CAP-MARKER-INERT]` and `[164.5-STALE-GENERATED-TYPES]`. The retired-kinds entry is deleted once its `compute_analytics` half closes, and the CHANGELOG names F-8 as the reason its `poll_positions` half is not acted on.
 6. PROOF-01: each gate above goes RED on pre-fix code or a neutered copy with its named arm first. It is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. The drop is preceded by a census of `cron.job` commands and RPC callers.
-**Plans:** 0 plans
+**Plans:** 10 plans
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 224-01-PLAN.md — DEAD-04 Python: cap and marker helpers, orphan report, trade-read store and the two retired timeouts removed; removal pin and dropped-object pin (PR-1, wave 1)
+- [x] 224-02-PLAN.md — DEAD-04 Python: the crawl's no-caller helpers and the opening_agrees group removed; TS twin comments corrected (PR-1, wave 1)
+- [x] 224-03-PLAN.md — DEAD-04 TS: owner key projection drops the two marker columns; reconstruct-note plumbing and twin tests removed (PR-1, wave 1)
+- [x] 224-04-PLAN.md — DEAD-03: managerSideKeyIds and excludedManagerSide removed (PR-1, wave 1)
+- [x] 224-05-PLAN.md — DEAD-05: types-vs-schema gate, the stale declaration removed, the decision written in the header (PR-1, wave 1)
+- [x] 224-06-PLAN.md — DEAD-02: every test fixture moves off the retired kind (PR-1, wave 1)
+- [x] 224-07-PLAN.md — DEAD-03: equityCurveSource is "derived" or absent and EquityChart drops the false label; PR-1 whole-tree gate (PR-1, wave 2)
+- [x] 224-08-PLAN.md — DEAD-01/02/04: the one migration, its gate and rollback, snapshot, types and parity-pinned TS lists (PR-2, wave 3)
+- [x] 224-09-PLAN.md — DEAD-02/04: dead gates deleted, ARM G1 retired, the retired-kind gate flipped, every census moved off one full run (PR-2, wave 4)
+- [x] 224-10-PLAN.md — records, PR-2 whole-tree gate, and the blocking schema push with the live catalogue reads (PR-2, wave 5)
 
 ### Phase 228: KEYANSWERS — a reconnect with a changed password and an orphaned key each get an answer that names the key
 
@@ -1570,7 +1580,7 @@ Plans:
 | 155.2. LIVEPARITY | 13/17 | In progress | - |
 | 157. FOUNDER-CONFIRM | 1/3 | In progress | - |
 | 221. SENTRYSCRUB2 | 0/? | Planned for v1.23 | - |
-| 224. DEADLEFTOVERS | 0/? | Planned for v1.23 | - |
+| 224. DEADLEFTOVERS | 10/10 | Complete (PR-1 v0.133.123.0 #1429, PR-2 v0.133.127.0 #1436 with migration 20261128210000 applied to TEST and PROD, re-dump v0.133.127.1; verification passed 2026-11-29 after the post-apply catalogue reads; SECURITY 0 open; founder rulings 2026-11-28 "Block it, delete later (Recommended)" and "Debt, fix early v1.23 (Recommended)" (INT-01); `[224-RETIRED-KIND-ROWS]` booked) | 2026-11-29 |
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
 | 230. MT5NIGHTLY | 8/10 | Shipped v0.133.91.0 (#1358; migration 20261126140000 applied to TEST and PROD in supabase-migrate run 45807605366); verification human_needed (plan 09: seven clean nights after both services carry the lease; plan 10: the coordinator's capture and replay); moved from v1.22 2026-11-27 | - |
 | 242. SECRETSHYGIENE | 6/6 | Complete | 2026-11-27 |
