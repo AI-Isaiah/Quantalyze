@@ -1224,10 +1224,13 @@ Plans:
 3. A Sentry-credited recovery closes the open page within the probe tick's time budget. (ALRT-03)
 4. Every failure on the paging path, including a failed open-record write and the path's own handlers, logs at ERROR or as a Sentry event, never at WARNING. (ALRT-04)
 5. PROOF-01: each gate above goes RED on a neutered copy with its named arm first (for example "paged 2 times, expected 1"). It is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. Real delivery is PROD-only and gets a dated drill reading.
-**Plans:** 0 plans
+**Plans:** 4/4 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 245-01-PLAN.md — episodes (ALRT-01): an in-flight guard so a second healthy reading during the held recovered wait sends no duplicate or false "restarted" notice; a level-triggered relaunch-debt settle at the top of every heal tick; a relapse pinned as one row opened and closed per episode
+- [x] 245-02-PLAN.md — Sentry credit and close budget (ALRT-02, ALRT-03): no credit for a capture with no event id or inside the live rule's 60-minute action interval, said at ERROR; one startup ERROR for an unset DSN in production; `PROBE_TICK_BOUND_S` covers the lease release RPC and both inline open-page calls, pinned by a call count
+- [x] 245-03-PLAN.md — loud failures (ALRT-04): every paging-path arm at ERROR under an AST pin with mutants and a by-symbol allowlist (the scrub-reader arms ALERTREADERS owns are excepted); the monitor feeds an overrun probe as a `tick_deadline` reading; the seven TODOS entries this phase owns deleted
+- [x] 245-04-PLAN.md — dated PROD drill reading (success criterion 5), human-gated and run after the ship: one `drill` page, credited, confirmed arrived by the founder
 
 ### Phase 246: ALERTREADERS — every alert reader sees every row, reports its own delivery failure and pages per account
 
@@ -1565,7 +1568,7 @@ Plans:
 | 242. SECRETSHYGIENE | 6/6 | Complete | 2026-11-27 |
 | 243. DBBACKSTOP | 10/10 | Complete | 2026-11-28 |
 | 244. ACCESSGUARDS | 4/4 | Complete (shipped v0.133.102.0, #1391; verification passed, SC-1 met as narrowed by founder decision 2026-11-27; SECURITY 0 open) | 2026-11-27 |
-| 245. ALERTPAGE | 0/? | Planned for v1.23 | - |
+| 245. ALERTPAGE | 3/4 | In progress (v1.23): plans 01-03 executed; plan 04 is the post-ship PROD drill | - |
 | 246. ALERTREADERS | 0/? | Planned for v1.23 | - |
 | 247. SENTRYHELD | 0/? | Planned for v1.23 | - |
 | 248. SQLGATES2 | 0/? | Planned for v1.23 | - |

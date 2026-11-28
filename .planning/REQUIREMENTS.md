@@ -209,10 +209,10 @@ Moved out of v1.22 by founder ruling F-10 (2026-11-23, "Yes, split into two mile
 
 ### Observability: alert paging and readers (ALERTPAGE, ALERTREADERS)
 
-- [ ] **ALRT-01**: An MT5 outage episode produces exactly one open, one recovered and one close, including when the outage relapses within the hour. A second healthy reading during the held recovery wait sends no duplicate RECOVERED and no false "restarted" wording, and relaunch debt paid outside the heal tick's check still closes the page. Each case is driven by a test on a fake clock across several ticks. (covers: 164.6.8-F4-WR03-DEBT-PAGE-NEVER-ENDS, 164.6.8-R4-SFH-F1-DUPLICATE-RECOVERY)
-- [ ] **ALRT-02**: An outage is credited to Sentry only when a notification can actually go out. A capture that returns no event id, or that falls inside the rule's action interval, is not credited, and the alert path signals that it was not. (covers: 164.6.8-F3-SENTRY-HALF-NOOP, 164.6.8-WR-R4-01-SENTRY-CREDIT-INSIDE-RULE-INTERVAL)
-- [ ] **ALRT-03**: A Sentry-credited recovery closes the open page within the probe tick's time budget. (covers: 164.6.8-WR-D16-01-PROBE-BOUND-INLINE-CLOSE)
-- [ ] **ALRT-04**: Every failure on the paging path, including a failed open-record write and the path's own failure handlers, logs at ERROR level or as a Sentry event, never at WARNING. (covers: 164.6.8-N2-OPEN-RECORD-FAILS-AT-WARNING, 164.6.8-WR05-ALERT-PATH-HANDLERS-AT-WARNING)
+- [x] **ALRT-01**: An MT5 outage episode produces exactly one open, one recovered and one close, including when the outage relapses within the hour. A second healthy reading during the held recovery wait sends no duplicate RECOVERED and no false "restarted" wording, and relaunch debt paid outside the heal tick's check still closes the page. Each case is driven by a test on a fake clock across several ticks. (covers: 164.6.8-F4-WR03-DEBT-PAGE-NEVER-ENDS, 164.6.8-R4-SFH-F1-DUPLICATE-RECOVERY)
+- [x] **ALRT-02**: An outage is credited to Sentry only when a notification can actually go out. A capture that returns no event id, or that falls inside the rule's action interval, is not credited, and the alert path signals that it was not. (covers: 164.6.8-F3-SENTRY-HALF-NOOP, 164.6.8-WR-R4-01-SENTRY-CREDIT-INSIDE-RULE-INTERVAL)
+- [x] **ALRT-03**: A Sentry-credited recovery closes the open page within the probe tick's time budget. (covers: 164.6.8-WR-D16-01-PROBE-BOUND-INLINE-CLOSE)
+- [x] **ALRT-04**: Every failure on the paging path, including a failed open-record write and the path's own failure handlers, logs at ERROR level or as a Sentry event, never at WARNING. (covers: 164.6.8-N2-OPEN-RECORD-FAILS-AT-WARNING, 164.6.8-WR05-ALERT-PATH-HANDLERS-AT-WARNING)
 - [ ] **ALRT-05**: `ops_staleness_check` reads its own delivery outcome from `net._http_response` and reports a failed delivery. A queued pg_net request is never taken as delivered. (covers: 164.6.8-F5-READER-DELIVERY-UNOBSERVED)
 - [ ] **ALRT-06**: The scrub reader reads every row since its last tick, and a second failed scrub with the same cause within an hour is paged, never marked paged and dropped. (covers: 164.6.8-F6-SCRUB-READER-NEWEST-ONLY, 164.6.8-N3-SCRUB-SECOND-FAILURE-SUPPRESSED)
 - [ ] **ALRT-07**: One key failing two syncs in a row does not page every hour. Paging happens at account or cohort level, followed by one recovered notice. (covers: 164.6.8-WR06-CRON-SYNC-ERRORS-PAGE-ON-PER-KEY-FAULTS)
@@ -375,10 +375,10 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 | DBACC-04 | Phase 244 (v1.23) | Complete |
 | DBACC-05 | Phase 244 (v1.23) | Complete |
 | DBACC-06 | Phase 244 (v1.23) | Complete |
-| ALRT-01 | Phase 245 (v1.23) | Pending |
-| ALRT-02 | Phase 245 (v1.23) | Pending |
-| ALRT-03 | Phase 245 (v1.23) | Pending |
-| ALRT-04 | Phase 245 (v1.23) | Pending |
+| ALRT-01 | Phase 245 (v1.23) | Complete |
+| ALRT-02 | Phase 245 (v1.23) | Complete |
+| ALRT-03 | Phase 245 (v1.23) | Complete |
+| ALRT-04 | Phase 245 (v1.23) | Complete |
 | ALRT-05 | Phase 246 (v1.23) | Pending |
 | ALRT-06 | Phase 246 (v1.23) | Pending |
 | ALRT-07 | Phase 246 (v1.23) | Pending |
