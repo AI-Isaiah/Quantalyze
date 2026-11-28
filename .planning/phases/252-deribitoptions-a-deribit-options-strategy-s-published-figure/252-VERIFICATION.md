@@ -36,7 +36,8 @@ drift_subjects:
 gaps:
   - id: G252-MTM-PROMOTION
     truth: "Wave 2 promotion: once the read-only probe passes (it did, 2026-11-27 18:36Z, verdict pass, 3/3 members), the headline of the evidence composite switches to market-price valuation (the smoothed mark-to-market basis), per the 2026-11-25 founder ruling 'Then measure market-price valuation and switch the headline to it only if it actually works for these keys.' A composite whose smoothed basis does not compute keeps the named withhold."
-    status: failed
+    status: closed
+    closed: "2026-11-28, founder decision 'Close 252, keep withhold (Recommended)': promotion built (v0.133.115.0 #1412, v0.133.119.0 #1425); on PROD the smoothed basis computes for both evidence composites but they fail P4 (chain-broken smoothed series), so the named withhold stays."
     measured: "PROD 2026-11-28 after v0.133.115.0 (merge 28ede757b): both composites re-stitched through enqueue_compute_job; neither promoted; by-basis keys [cash_settlement] only. The cash pass used about 690 s of the 1200 s stitch budget and both jobs ended about 358 s later, which matches the bounded smoothed third-crawl timeout (0.7 of the remainder). Founder decision 2026-11-28 'Fix inside 252 first': build the smoothed ledger from the cash pass's own crawl (Phase 185 retain_raw_rows precedent), no third crawl."
     reason: "The probe pass is recorded, but no code path yet makes the smoothed basis the composite's headline. On PROD the composite smoothed third pass is dark behind SMOOTHED_MTM_ENABLED and has never stored a smoothed_mtm row; the composite stamps mtm_gated_reason unsmoothed_options_book and every surface withholds the headline."
     artifacts:

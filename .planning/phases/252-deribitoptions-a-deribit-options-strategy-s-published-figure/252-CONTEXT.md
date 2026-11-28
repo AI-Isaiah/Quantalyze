@@ -74,6 +74,9 @@ Out of scope: Deribit allocator books in key mode (Phase 233 DERIBITTRUTH owns b
 ### Founder decision 2026-11-28 (the smoothed ledger reuses the cash pass's crawl)
 - FOUNDER DECISION 2026-11-28 (via the coordinator), verbatim choice "Fix inside 252 first": after the post-deploy PROD reading (both composites re-stitched on v0.133.115.0, neither promoted; the smoothed third crawl ran out of its bounded share of the 1200 s stitch budget), add one more gap plan inside 252 that builds the smoothed ledger from the cash pass's own crawl, as key mode does (Phase 185, `retain_raw_rows`), with no third crawl. Then re-stitch both composites on PROD, read them, and close 252.
 
+### Founder decision 2026-11-28 (close 252, keep the withhold)
+- FOUNDER DECISION 2026-11-28 (via the coordinator), verbatim choice "Close 252, keep withhold (Recommended)": after gap plan 11 (v0.133.119.0) the smoothed basis computes on PROD for both evidence composites but does not promote (the smoothed series is chain-broken, P4), so the named withhold is the final state for these books. G252-MTM-PROMOTION closes as "promotion built; the evidence composites fail P4, the withhold stays".
+
 ### Claude's Discretion
 - The public wording of the withheld reason follows the existing withheld-headline sentences and DESIGN.md, with no flag names or job vocabulary. It is user-facing copy, so the founder sees it at the visual check.
 
