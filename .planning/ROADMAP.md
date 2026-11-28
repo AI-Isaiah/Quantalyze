@@ -954,6 +954,8 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [ ] **Phase 259: OKXARCHIVEFILLS — OKX fills older than fills-history's 3-month reach are read from the bills archive** - Booked 2026-11-27 by founder decision ("Yea, get archive endpoint") after 255 NULLANCHOR's PROD re-read recovered OKX fills only back to about 2026-08-27, `fills-history`'s reach; the spans the old one-page pager dropped all predate 2026-08-19
 - [x] **Phase 260: CIHEADROOM — ci.yml sits well under GitHub's workflow file size limit, and a gate outside ci.yml fails a PR when any workflow file nears it** - Booked 2026-11-27 (CI-only) from 243 DBBACKSTOP's measurement: main's `ci.yml` is 511,509 bytes, and PR #1405 at 512,355 bytes got a CI run that failed at startup with zero jobs on two pushes, while 511,664 bytes started normally (completed 2026-11-28)
 - [ ] **Phase 261: UNITSWITCHEDGES — the edge shapes OKXUNITSWITCH routed: a re-pointed key, a first mark on a mixed day, a pre-mark deposit, keys with no early mark, and bills ageing out** - Booked 2026-11-27 by founder ruling (AskUserQuestion, "Book a follow-up phase (Recommended)") from 256 OKXUNITSWITCH review round 3 survivors R3-02, R3-04, R3-05, R3-07 and SF3-01
+- [ ] **Phase 262: OKXREACHGUARD — a nightly OKX derive never overwrites a stored day older than the bills reach, the flattened August days are restored, and a refused derive keeps its balance reading** - URGENT, booked 2026-11-28 by founder ruling (AskUserQuestion, "Urgent phase now (Recommended)") from the diagnosed `okx-headline-drop` debug session: every nightly OKX derive rebuilds the days older than the 93-day bills reach from funding alone and overwrites the stored realized rows
+- [ ] **Phase 263: OKXREACHEDGES — the edges 262 OKXREACHGUARD routed: flattened per-key rows, the stitched OKX member, the sparse first mark, and mark refusals on other venues** - Booked 2026-11-28 from 262 OKXREACHGUARD's routed limits, including the founder answer on the per-key rows ("Route to follow-up (Recommended)")
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -1504,6 +1506,52 @@ Plans:
 Plans:
 - [ ] TBD — plans not listed yet
 
+### Phase 262: OKXREACHGUARD — a nightly OKX derive never overwrites a stored day older than the bills reach, the flattened August days are restored, and a refused derive keeps its balance reading
+
+**Goal:** Three defects found by the `okx-headline-drop` debug session (`.planning/debug/okx-headline-drop.md`) are fixed, the first one urgently because it damages PROD data every night:
+- **(1) Stop the nightly overwrite.** `combine_realized_and_funding`'s D-02 guard (`analytics-service/services/broker_dailies.py`) drops funding older than the realized fetch's reach only when the caller passes `realized_reach_start`, and no production caller passes it. OKX funding reaches further back than the 93-day bills walk (`OKX_BILLS_REACH_DAYS`), so every nightly derive rebuilds the days before the bills reach from funding alone, and the authoritative reconcile overwrites the realized rows earlier derives stored there. On the founder's OKX account (one account stored as 4 keys, 3 strategies) 2026-08-02 to 2026-08-26 are already flattened, including a real loss of about 3% on 08-03. The guard is wired at the OKX call sites (the non-switched derive in `run_derive_broker_dailies_job`, and both USD-segment runs in `unit_switch_series.build_switched_series`, the R2-02 one included), with a test proving that a stored realized row older than the bills reach survives a derive.
+- **(2) Restore 2026-08-02 to 2026-08-26** from the stored daily P&L or the Phase 259 archive, with the 2026-08-19 transfer booked as a transfer (a flow), not as P&L. A PROD write: product paths where possible, marker query first, rows before and after reported; with no product path, the exact write plan is reported before it runs.
+- **(3) Save the balance reading before a refusal, and show the gap days to viewers.** The derive reads equity before the realized/funding refusal returns but stores the NAV mark only after them, so a refused derive loses that day's mark for good (2026-11-24 to 2026-11-26 are missing). `data_quality_flags.mark_gap_days` exists, but nothing in `src/` reads it.
+- **Founder ruling 2026-11-28 (AskUserQuestion), verbatim choice: "Urgent phase now (Recommended)".** Scope as offered to the founder: (1) the guard at the 3 call sites plus a test proving a stored realized row older than the bills reach survives a derive; (2) restore 2–26 Aug from the stored daily P&L or the Phase 259 archive, with the 19 Aug transfer booked as a transfer; (3) save the balance reading before a refusal, and show the gap days to viewers. (1) ships first as its own small PR. Booked with `/gsd-phase` add and placed in v1.23 HARDEN by hand, as 254 to 261 were.
+- **Founder answers 2026-11-28 (AskUserQuestion, relayed by the coordinator), verbatim choices:** restore "Approve as planned (Recommended)" (A1: the 2026-08-19 movement is a transfer, yes; A2: Momentum Sphinx's 08-12 value, yes); scope "Rows and chart line (Recommended)" (csv-and-segments), with `updated_at` stamped (A4: yes); the flattened per-key rows "Route to follow-up (Recommended)".
+- **Coordination with Phase 261 UNITSWITCHEDGES.** 261 owns the five unit-switch edge shapes (R3-02, R3-04, R3-05, R3-07, SF3-01). This phase does not take any of them. It edits `build_switched_series` only to apply the bills-reach bound to the USD side's funding; 261's SF3-01 (bills ageing out) re-bases on that edit. The debug session suggested routing (3) to 261 or the marks owner; the founder's ruling puts it here, so 261 does not take it.
+**Requirements**: none mapped (urgent data-integrity fix from a diagnosed debug session)
+**Depends on:** nothing. Phase 256 OKXUNITSWITCH (shipped) owns the unit-switch seam this edits; Phase 259 OKXARCHIVEFILLS owns the archive read (2) may restore from.
+**Success Criteria** (what must be TRUE):
+1. A derive whose funding reaches further back than the OKX bills reach leaves a stored `csv_daily_returns` row dated before the reach byte-unchanged, in strategy mode on both the non-switched and the switched path. The arm is RED on `origin/main` today.
+2. Binance and Bybit derives are unchanged (both of their streams share one window, so they pass no reach).
+3. After the restore, the founder's three OKX strategies carry realized rows for 2026-08-02 to 2026-08-26 again, the 2026-08-19 step is a flow and not a return, and the headline figures before and after are reported.
+4. A refused derive whose equity read succeeded still stores that day's NAV mark, and a viewer sees the mark-gap days.
+5. PROOF-01: each gate above goes RED on pre-fix code or a neutered copy with its named arm first. It is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY.
+**Plans:** 4/4 plans complete
+
+Plans:
+- [x] 262-01-PLAN.md — part (1), the urgent guard, ships alone: `_okx_bills_reach_day` passed as `realized_reach_start` at the non-switched OKX derive call and the stitched-member call, the USD-side funding bound in `build_switched_series`, real-combine derive, builder, switched-derive, stitched-member and Bybit/Binance arms, RED at HEAD, PROOF-01 neuters N1 to N4 (parts (2) restore and (3) lost mark follow as later plans, from fresh PROD reads after this deploys)
+- [x] 262-02-PLAN.md — part (2), the restore: a blocking founder gate on the exact write plan comes first; then an untracked kit (before capture, values regenerated from the stored daily P&L, funding and holdings with a closure to the cent, guarded restore and rollback statements proven on a throwaway cluster); then, after #1430 deploys, one guarded PROD transaction (54 csv rows, plus the 3 unit_segments USD segments if approved), the product recompute and the headline before and after; the archive rebuild's derive-parity docstrings corrected; key-mode rows, the stitched member and the sparse first-mark case recorded as routings
+- [x] 262-03-PLAN.md — part (3a), the lost mark: the mark writer hoisted above the venue chain and called once right after the ccxt (OKX, Bybit, Binance) equity read, with a flag that skips the tail call; refusal, funding-refusal, timeout, rate-limit, key-mode and Bybit/Binance arms, one write and one refusal record per derive, PROOF-01 N1 and N2
+- [x] 262-04-PLAN.md — part (3b), the disclosure: `mark_gap_days` parsed at the payload boundary, a muted note under Main metrics on the factsheet, share page and tear sheet (USD view included), an explicit unavailable line for a malformed flag, payload cache key bumped one version, PROOF-01 N1 to N4
+
+### Phase 263: OKXREACHEDGES — the edges 262 OKXREACHGUARD routed: flattened per-key rows, the stitched OKX member, the sparse first mark, and mark refusals on other venues
+
+**Goal:** The four limits Phase 262 OKXREACHGUARD routed are each fixed or measured and ruled:
+- **Per-key rows.** The founder's OKX account (4 keys) carries 100 key-mode `csv_daily_returns` rows that hold funding-only values on 2026-08-02..08-19, flattened by the same nightly overwrite. Two keys do not match the strategy values. Founder answer 2026-11-28, verbatim choice: "Route to follow-up (Recommended)".
+- **The stitched OKX composite member.** `_reconstruct_ccxt_member` still passes no bills reach; the composite stitch deletes rows before its first day, so the guard needs its own design (262 D-05). Trigger: the first OKX composite member.
+- **The sparse first mark.** With no bill or funding record on the reach day and no input before the first mark, the first mark's stored row is still deleted (262-REVIEW-FIX.md). Deadline: about 2027-01-27, the earliest OKX mark (2026-10-26) plus 93 days.
+- **Mark refusals on other venues.** Deribit, sFOX and MT5 store the mark only at the derive's tail; measure whether a refusal after their mark read loses a mark (262 D-06), and fix any confirmed loss.
+- Booked with `/gsd-phase` add and placed in v1.23 HARDEN by hand, as 254 to 262 were.
+**Requirements**: none mapped (routed limits of Phase 262)
+**Depends on:** Phase 262 OKXREACHGUARD
+**Success Criteria** (what must be TRUE):
+1. The per-key rows for 2026-08-02..08-19 carry verified values, or the founder rules otherwise; before and after are reported.
+2. An OKX composite member cannot be rebuilt from funding-only days, with a test RED on the 262 code.
+3. A first mark's stored row survives the reach reaching it with no reach-day record, with a test RED on the 262 code.
+4. Each of Deribit, sFOX and MT5 has a measured verdict on mark loss after a refusal, and any confirmed loss is fixed with a test.
+5. PROOF-01: each gate goes RED on pre-fix code or a neutered copy, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN.
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD — plans not listed yet
+
 ### Progress (HARDEN)
 
 | Phase | Plans Complete | Status | Completed |
@@ -1530,6 +1578,8 @@ Plans:
 | 259. OKXARCHIVEFILLS | 8/9 | Shipped (v0.133.116.0, #1421; fix v0.133.117.0, #1423); verification human_needed: SC-2's real-data proof and SC-5 wait on plan 09's post-deploy PROD run; SECURITY secured, 0 open; booked into ROADMAP 2026-11-28 from the phase branch | - |
 | 260. CIHEADROOM | 1/1 | Complete (shipped v0.133.113.0, #1414 at d0398d28; verification passed 4/4, SECURED 0 open; ci.yml 511,664 -> 406,613 bytes; deviation: comment move instead of script move) | 2026-11-28 |
 | 261. UNITSWITCHEDGES | 0/? | Planned for v1.23 | - |
+| 262. OKXREACHGUARD | 4/4 | Shipped (PR-1 v0.133.121.0, #1430: the nightly OKX overwrite stopped; PR-2 v0.133.124.0, #1432: the mark is kept before a refusal and the factsheet names the gap days); PROD restore of 2026-08-02..08-19 done 2026-11-28 (founder answers recorded); verification human_needed (SC-3 re-read after the 2026-11-29 nightly derive, plan 04 visual check) | - |
+| 263. OKXREACHEDGES | 0/? | Planned for v1.23 | - |
 
 ---
 

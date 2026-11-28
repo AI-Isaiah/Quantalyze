@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.133.125.2] - 2026-11-28 — records: Phase 262 OKXREACHGUARD shipped with its PROD restore, and Phase 263 OKXREACHEDGES booked
+
+This is a records PR. It has no source, test, workflow or migration change.
+
+### Changed
+- **The Phase 262 OKXREACHGUARD directory lands on `main`.** It carries CONTEXT (the founder ruling of 2026-11-28, "Urgent phase now (Recommended)", and the founder's restore answers verbatim: "Approve as planned (Recommended)", "Rows and chart line (Recommended)" with `updated_at` stamped, per-key rows "Route to follow-up (Recommended)"), RESEARCH, plans 01 to 04 with their SUMMARYs, REVIEW and REVIEW-FIX for both review sets, and VERIFICATION (`human_needed`). The `okx-headline-drop` debug session file lands with it.
+- **The PROD restore is recorded in 262-02-SUMMARY.** One guarded transaction on 2026-11-28 restored 54 `csv_daily_returns` rows (3 OKX strategies, 2026-08-02..08-19) and the matching USD chart-segment points, with the 2026-08-19 transfer left out of the returns; `compute_analytics_from_csv` ran per strategy. Headline cumulative return: Alpha Centauri 2.64% to 0.39%, Momentum Sphinx 2.99% to 0.74%, Phoenix Protocol 2.63% to 0.38%. A first attempt was refused by its own exact-match guard (15-digit capture) and wrote nothing.
+- **ROADMAP.** Phases 262 and 263 are in v1.23 HARDEN with their sections, overview bullets and Progress rows. 262's four plans are ticked; its row says shipped (v0.133.121.0, #1430; v0.133.124.0, #1432) with verification `human_needed` until the SC-3 re-read after the 2026-11-29 nightly derive and the plan 04 visual check.
+- **Phase 263 OKXREACHEDGES is booked** for the four limits 262 routed: the flattened per-key rows, the stitched OKX composite member, the sparse first-mark case (deadline about 2027-01-27) and mark refusals on Deribit, sFOX and MT5.
+- **STATE.** Two Roadmap Evolution entries and the Last activity line.
+
 ## [0.133.125.1] - 2026-11-28 — records: v1.22 TRUTH close prep (SECURITY for 223, 225 and 229, 259 booked, eight archived verifications re-marked so audit-open runs, v1.23 owners for INT-01 and 233's freshness gap)
 
 This is a records PR. It has no source, test, workflow or migration change. It applies the records corrections from the v1.22 pre-audit of 2026-11-28 and the founder's three decisions of the same day, so that v1.22 can close as soon as Phase 252 DERIBITOPTIONS closes. Phase 252's own files are not touched.
