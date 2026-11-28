@@ -53,6 +53,14 @@ const PRIOR_KINDS = [
   "process_key_long",
 ];
 
+// A prior kind may leave the CHECK only through the migration named here, never silently.
+// Phase 224 DEAD-02 (founder ruling 2026-11-28, "Block it, delete later"): the retired
+// compute_analytics kind is removed from both compute_jobs CHECKs by this migration, and from
+// every later re-declaration.
+const RETIRED_PRIOR_KINDS: Record<string, string> = {
+  compute_analytics: "20261128210000",
+};
+
 describe("compute_jobs_kind_check extends 'compute_analytics_from_csv' (2026-05-25 prod incident regression guard)", () => {
   it("fix migration file exists", () => {
     const sql = readFileSync(FIX_PATH, "utf8");
@@ -127,6 +135,8 @@ describe("compute_jobs_kind_check extends 'compute_analytics_from_csv' (2026-05-
         `later migration ${f} re-adds compute_jobs_kind_check but omits 'compute_analytics_from_csv'`,
       ).toMatch(/'compute_analytics_from_csv'/);
       for (const kind of PRIOR_KINDS) {
+        const retiredAt = RETIRED_PRIOR_KINDS[kind];
+        if (retiredAt !== undefined && f.split("_")[0] >= retiredAt) continue;
         expect(
           body,
           `later migration ${f} re-adds compute_jobs_kind_check but omits prior kind '${kind}'`,

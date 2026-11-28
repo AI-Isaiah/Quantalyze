@@ -307,103 +307,6 @@ export type Database = {
           },
         ]
       }
-      // 2026-10-30 (Phase 171 READCEILING plan 06): allocator_trade_read_windows
-      // and allocator_trade_reads are hand-added from migration
-      // 20261031120000, which has NOT applied to PROD yet. A regen against the
-      // linked PROD project drops them until it does; re-apply them then. Both
-      // are service-role only (no browser code reads them). Only the api_keys
-      // foreign key is listed on each.
-      allocator_trade_read_windows: {
-        Row: {
-          api_key_id: string
-          chunk_count: number
-          chunk_index: number
-          created_at: string
-          expires_at: string
-          n_trades: number
-          read_version: number
-          trades: Json
-          window_end_ms: number
-          window_start_ms: number
-        }
-        Insert: {
-          api_key_id: string
-          chunk_count: number
-          chunk_index: number
-          created_at?: string
-          expires_at: string
-          n_trades: number
-          read_version: number
-          trades: Json
-          window_end_ms: number
-          window_start_ms: number
-        }
-        Update: {
-          api_key_id?: string
-          chunk_count?: number
-          chunk_index?: number
-          created_at?: string
-          expires_at?: string
-          n_trades?: number
-          read_version?: number
-          trades?: Json
-          window_end_ms?: number
-          window_start_ms?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "allocator_trade_read_windows_api_key_id_fkey"
-            columns: ["api_key_id"]
-            isOneToOne: false
-            referencedRelation: "api_keys"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      allocator_trade_reads: {
-        Row: {
-          api_key_id: string
-          claims: number
-          expires_at: string
-          grid_origin_ms: number
-          last_job_id: string | null
-          read_version: number
-          stalled_claims: number
-          updated_at: string
-          venue: string
-        }
-        Insert: {
-          api_key_id: string
-          claims?: number
-          expires_at: string
-          grid_origin_ms: number
-          last_job_id?: string | null
-          read_version: number
-          stalled_claims?: number
-          updated_at?: string
-          venue: string
-        }
-        Update: {
-          api_key_id?: string
-          claims?: number
-          expires_at?: string
-          grid_origin_ms?: number
-          last_job_id?: string | null
-          read_version?: number
-          stalled_claims?: number
-          updated_at?: string
-          venue?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "allocator_trade_reads_api_key_id_fkey"
-            columns: ["api_key_id"]
-            isOneToOne: true
-            referencedRelation: "api_keys"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       // 2026-10-28 (Phase 177 DERIBITFLOWS plan 07): api_key_flow_prices is
       // hand-added from migration 20261101120000, which has NOT applied to PROD
       // yet. A regen against the linked PROD project drops it until it does;
@@ -526,8 +429,6 @@ export type Database = {
           disconnected_at: string | null
           exchange: string
           history_inclusion: string | null
-          history_reconstruct_attempts: number
-          history_reconstructed_at: string | null
           id: string
           is_active: boolean
           kek_version: number
@@ -559,8 +460,6 @@ export type Database = {
           disconnected_at?: string | null
           exchange: string
           history_inclusion?: string | null
-          history_reconstruct_attempts?: number
-          history_reconstructed_at?: string | null
           id?: string
           is_active?: boolean
           kek_version?: number
@@ -592,8 +491,6 @@ export type Database = {
           disconnected_at?: string | null
           exchange?: string
           history_inclusion?: string | null
-          history_reconstruct_attempts?: number
-          history_reconstructed_at?: string | null
           id?: string
           is_active?: boolean
           kek_version?: number
@@ -4179,38 +4076,6 @@ export type Database = {
         Returns: {
           removed_positions: number
           updated_strategies: number
-        }[]
-      }
-      get_admin_compute_jobs: {
-        Args: {
-          p_exchange?: string
-          p_kind?: string
-          p_limit?: number
-          p_offset?: number
-          p_status?: string
-        }
-        Returns: {
-          attempts: number
-          claimed_at: string
-          claimed_by: string
-          created_at: string
-          error_kind: string
-          exchange: string
-          id: string
-          idempotency_key: string
-          kind: string
-          last_error: string
-          max_attempts: number
-          metadata: Json
-          next_attempt_at: string
-          portfolio_id: string
-          portfolio_name: string
-          status: string
-          strategy_id: string
-          strategy_name: string
-          trade_count: number
-          updated_at: string
-          user_email: string
         }[]
       }
       get_allocator_latest_batch_meta: {

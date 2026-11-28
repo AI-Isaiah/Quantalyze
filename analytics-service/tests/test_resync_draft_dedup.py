@@ -588,8 +588,7 @@ def test_resync_is_not_blocked_by_another_strategys_chain(
 def test_resync_chain_kinds_match_the_typescript_factsheet_chain() -> None:
     """Drift pin: the Python guard derives its kinds from JOB_CHAIN_FOLLOW_ON,
     while the wizard's progress read uses FACTSHEET_CHAIN_KINDS in
-    src/lib/compute-state.ts. They must name the same chain (the TS set also
-    keeps the legacy `compute_analytics` kind for historical rows)."""
+    src/lib/compute-state.ts. They must name the same chain."""
     import re
     from pathlib import Path
 
@@ -599,7 +598,7 @@ def test_resync_chain_kinds_match_the_typescript_factsheet_chain() -> None:
     block = re.search(r"FACTSHEET_CHAIN_KINDS = \[(.*?)\] as const", ts, re.S)
     assert block is not None, "FACTSHEET_CHAIN_KINDS not found in compute-state.ts"
     ts_kinds = set(re.findall(r'"([a-z_]+)"', block.group(1)))
-    assert ts_kinds - {"compute_analytics"} == set(_RESYNC_CHAIN_KINDS)
+    assert ts_kinds == set(_RESYNC_CHAIN_KINDS)
     assert set(_RESYNC_CHAIN_KINDS) == set(_CHAIN_KINDS_LITERAL)
     assert set(_NON_TERMINAL_JOB_STATUSES) == set(_NON_TERMINAL_LITERAL)
     # The status half (review-fix round 1): the wizard reads "in flight" off

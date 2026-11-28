@@ -286,11 +286,6 @@ founder can take.
   - **Fix direction:** move symbol lists to an owner-only home (as `allocator_equity_derived` does for per-key read markers) and keep booleans or counts on the public row; update the quiet-prefix reader.
   - **Gate:** an anon PostgREST read of a published strategy's `data_quality_flags` returns no symbol string.
 
-- [ ] **`[222-FIRST-HOP-SWEEP-CONTACT-SUPPORT]` The first-hop enqueue sweep's sentence still says "contact support", a channel that does not exist** (logged 2026-11-25, Phase 222 ALERTTRUTH ship; user-facing; owner: ⭐ **Phase 224 DEADLEFTOVERS (v1.23 HARDEN), fixed early in v1.23** — founder decision 2026-11-28 at the v1.22 pre-audit, "Debt, fix early v1.23 (Recommended)" for INT-01; it was: the next phase that writes a migration touching `first_hop_enqueue_sweep` or analytics error copy)
-  - **What:** `supabase/migrations/20261124120400_first_hop_enqueue_sweep.sql` writes "Analytics has not started for this strategy: its first sync was never queued, and the automatic retry did not complete. Retry the sync, or contact support if this persists." Phase 222 moved every `computation_error_copy` arm and five Python sentences to the contact form, and the founder kept this sweep out of that migration (222 CONTEXT, OQ3).
-  - **Fix direction:** a migration that re-bases the sweep on its latest definition and names the contact form, with the same wording as the `computation_error_copy` arms.
-  - **Gate:** a SQL gate that reads the sweep's body and fails on "contact support", shown RED before the fix.
-
 - [ ] **`[251-FLAG-WRITE-FAILURE-LOG]` A failed `data_quality_flags` upsert in `run_sync_trades_job` is logged at WARNING as a `phase2_*` stamp and names none of the keys it lost** (logged 2026-11-26, Phase 251 SYNCSTORE review SFH-M1, MEDIUM, observability, not user-facing; owner: the next phase that touches `run_sync_trades_job`)
   - **What:** since Phase 251 the `_stamp_phase2_flags` upsert also carries the sync-owned `daily_pnl_*` refusal keys, their clears, and `phase1_daily_pnl_persist_failed`. Its `except Exception` arm still logs "failed to stamp data_quality_flags phase2_*" at WARNING. A transient write fault on a refused run leaves `last_sync_at` held with no named reason until the next sync self-heals it.
   - **Fix direction:** log at ERROR (or `logger.exception`), say "data_quality_flags", and name `phase1_read_refused`, `phase1_failed` and the owned keys written or cleared (key names only, no venue text). The outcome stays as it is.
@@ -574,22 +569,6 @@ in the same PR.
         the 74 px gap, so measure the scroll container's own bottom padding before fixing.
       - Seen at 500 px and 735 px. Not caused by 169.1.
       - **Destination: Phase 170.1 COPY** (page-layout pass), or fix-or-drop if 170.1 declines it.
-
-- [ ] **`[169-DEAD-ADMIN-JOBS-RPC]` Drop the dead `get_admin_compute_jobs` database function
-      (booked 2026-09-25, Phase 169 D-01).**
-      It raises "column reference `id` is ambiguous" on every call (its `RETURNS TABLE` declares an
-      OUT column named `id`, which collides with the admin gate's `WHERE id = auth.uid()`), and
-      under the service-role client `auth.uid()` is NULL, so even a fixed body would return nothing.
-      Phase 169 plan 01 stops calling it: `/api/admin/compute-jobs` reads the `compute_jobs_admin`
-      view after its admin gate. After that it has no caller. Evidence: `169-RESEARCH.md` root
-      cause A (a local reproduction of the error on a throwaway cluster).
-      **Why not dropped in 169:** a DROP is a migration, and merging `supabase/migrations/**`
-      auto-applies to TEST then PROD with no human gate, needs the 3-reviewer pass, and moves
-      `database.types.ts` and the census pins. None of that was needed to fix the page.
-      **Owner:** the next migration-carrying phase. **Trigger:** that phase's planning.
-      **Closed when:** a migration drops the function, `database.types.ts` loses it, and
-      `grep -rn get_admin_compute_jobs src` finds only lineage comments.
-      ⭐ **Owned by Phase 224 DEADLEFTOVERS, v1.23; REQUIREMENTS.md DEAD-01; tagged 2026-11-23.**
 
 - [ ] **`[169.2-BTC-GAP-RETURN-STAMP]` A BTC return across a missing stored day is stamped as one
       day's move (booked 2026-09-27, Phase 169.2 D-47, review round 3 WR-01).**
@@ -2427,25 +2406,12 @@ toggle-hide also defers: `StrategyGrid.tsx:79-82` renders `VerifiedBadge` with
 
 ### Phase 162 (HONEST) — plan 162-08 filings (added 2026-08-26)
 
-Two items remain (corrected 2026-11-23: the plan filed five; the TODOS sweeps deleted the closed ones,
+One item remains (corrected 2026-11-28: the plan filed five; the TODOS sweeps and Phase 224 deleted the closed ones,
 and the two raw-prose `strategy_analytics` rows were deleted after a read-only PROD read on 2026-11-23
 found both `complete` with no `computation_error`). Evidence for the original five:
 `.planning/milestones/v1.20-phases/162-honest-what-the-user-sees-is-true/162-CENSUS.md` (§Recompute — NOT
 EXECUTED, §str/None follow-through, §Discovery observation).
 
-- [ ] **Retired job kinds still carry a live daily enqueue that has fired nothing since
-      2026-06-14 — dead code, low priority.** `enqueue_poll_positions_for_all_strategies`
-      exists at HEAD (`analytics-service/main_worker.py:1026-1036`) but no `poll_positions` job
-      has been created in PROD since 2026-06-14. Same family: `compute_analytics` is *retired*
-      (30 PROD rows, 100% `failed_final`, **zero successes ever**), superseded by
-      `compute_analytics_from_csv` + `derive_broker_dailies`; its enqueue RPC actively rejects
-      the kind (`20260716090000_retire_compute_analytics_kind_rpc_guard.sql`). ⛔ **File this
-      as dead code, NEVER as an outage.** ⚠️ Load-bearing consequence, already actioned in the
-      census: any decision rule keyed on "0 `compute_analytics` jobs since X" is **VOID** — it
-      fires for the entire fleet, every day. One such rule shipped as the derive-gap trigger in
-      the HONEST-02 decision table; the correction is now recorded in 162-CENSUS.md itself, not
-      only in a sibling SUMMARY.
-      ⭐ **Owned by Phase 224 DEADLEFTOVERS, v1.23; REQUIREMENTS.md DEAD-02; tagged 2026-11-23.**
 - [ ] **`StrategyGrid`'s sync-badge gate is one half short of the table's — guard hygiene, NOT
       user-facing.** Table: `mayClaimSyncRecency = hasComputedAnalytics && !s.is_example`
       (`StrategyTable.tsx:982-983`). Grid: `{!s.is_example && (`
@@ -4481,18 +4447,6 @@ It runs the marker query first and reports counts only.
 
 **Owner / Trigger:** Phase 176. Trigger: PR 2 of the phase, or any change to the holding branch of `compute_bridge_outcome_deltas`. Closed when (a) has a reader or a warning, (b) has +90d, +180d and +30d `needs_recompute` arms that bite, and (c) the header claim or the date check is corrected; (d) is recorded behaviour and closes by decision only.
 
-### 176-RECONSTRUCT-CAP-MARKER-INERT — the history reconstruct's cap and marker machinery and what the crawl's deletion orphaned are inert; their removal is booked (booked 2026-10-31, Phase 176 plan 11, D-04) (owned by Phase 224 DEADLEFTOVERS, v1.23; REQUIREMENTS.md DEAD-04; tagged 2026-11-23)
-
-**Reading.** Phase 176 plan 11 deleted the legacy equity writers (`persist_equity_snapshots`, `_purge_allocator_equity_snapshots`, `_allocator_has_equity_snapshots`, `replace_equity_snapshots`, `replace_equity_snapshots_window`), both job bodies (`run_reconstruct_allocator_history_job`, `run_refresh_allocator_equity_daily_job`) and the bootstrap gate's Python twin (`_owed_reconstructs_for_zero_snapshot_book`) from `analytics-service/services/equity_reconstruction.py`. The founder chose `go` on 2026-11-01, so the history crawl only those bodies used went with them: 114 symbols in all (5,892 lines of definitions, 6,104 with the comment blocks above them), and the module fell from 8,122 lines to its survivors. The scripts `allocator_history_probe.py` and `e2_allocator_ground_truth.py` were deleted with it. The founder's decision is recorded as D-08 in `176-CONTEXT.md`.
-
-Per D-04, what stays inert on purpose, byte-identical and pinned by `test_the_d04_inert_helpers_stay` in `analytics-service/tests/test_legacy_allocator_jobs_retired.py`: the ten cap and marker helpers in `services/equity_reconstruction.py` (`_reconstruct_outcome_completes_the_key`, `_mark_api_key_history_reconstructed`, `_account_marker_key_ids`, `_ACCOUNT_ZERO_CONTRIBUTION_VENUES`, `_key_venue`, `_api_key_already_reconstructed`, `_RECONSTRUCT_IN_FLIGHT_STATUSES`, `HISTORY_RECONSTRUCT_ATTEMPT_CAP`, `_NON_RETRYABLE_SYNC_STATUSES`, `_fanout_would_still_retry`); the dispatch cap hook `_capture_history_reconstruct_capped`; `report_orphaned_capped_reconstructs` and its watchdog call; `TIMEOUT_PER_KIND`'s two entries for the retired kinds and the `main_worker` watchdog override; the `api_keys.history_reconstructed_at` and `history_reconstruct_attempts` columns with their CHECK and grants; `backfill_api_keys_history_reconstructed_at`; and on the TS side `reconstructCappedKeyIds`, `historyReconstructFailed`, and `RECONSTRUCT_JOB_KIND` (the `HistoryReconstructFailedNote` component and its render arm in `src/app/(dashboard)/allocations/AllocationDashboardV2.tsx` were removed in PR 2 review fix round 1, MD-01, because the note was false once the job retired), with the Python and TS cap and note twin tests.
-
-**Completed-phase tooling this removed or orphaned.** Removed with the crawl (`go`): ACCTREBUILD 167.2.1.1.2 (the forced whole-account rebuild `_crawl_whole_account`, `_forced_refusal_result`, `_job_requests_force_rebuild`, the `force_rebuild` metadata contract and the refusal vocabulary `FORCED_REBUILD_ANCHOR_REASONS` and `FORCED_REBUILD_ACCOUNT_REASONS`); TRADEPAGES 167.2.1.1.2.1 (the paged and two-year Bybit trade reads `_read_bybit_window`, `_read_bybit_trades_resumable`, `_fetch_trades_with_pagination`, `_fetch_okx_inst_type_trades`); READCEILING 171 (`TruncatedTradeRead`, `TRUNCATED_READ_SITES`, `_validated_claim_budget`); OKXANCHOR 172 (`_okx_forced_opening_check`); OKXREWRITE 178 (`_select_account_crawl_keys`); the MT5 backfill arm (164.5.4) and MT5OFFSET 175 (`_mt5_fetch_window`). Removed with the scripts: the REBUILDGATES 173 and BYBITFUNDING 180 gate readings in `allocator_history_probe.py`, and the Phase 115 E2 harness. Orphaned, kept: `services/trade_read_store.py` and its tables (only `main_worker`'s `trade_read_store.purge_expired` still calls it; its `begin_claim`, `claim_deadline`, `current_trade_read_scope`, `deadline_passed`, `job_too_old`, `load_window`, `purge_keys`, `record_progress` and `save_window` have no production caller left); `services/okx_opening_balance.py` and `services/okx_bills_chain.py` (OKXBILLSCHAIN 179; only `scripts/okx_chain_record.py` and each other import them; `read_okx_opening` and `opening_agrees` have no production caller); `fetch_bybit_unified_flows` in `services/bybit_unified_flows.py` (no production caller; the module stays because `job_worker` imports its `BybitUnifiedFlowReadError`, and it was kept on purpose, ready for the Bybit Unified-transfer gap the founder's pre-delete check found in the new path, which a separate fix phase handles); and these helpers with no production caller left: `perp_quote` (`services/closed_sets.py`), `sort_events_stable` (`services/dateday.py`), `is_price_gap_holding` (`services/holding_equity.py`), `close_on_or_before` and `gap_holds_the_day` (`services/price_rule.py`). Not orphaned: `services/okx_archive_job.py` (`job_worker` dispatches it). No services module lost its last importer. Update 2026-11-03 (Phase 186 plan 10, D-02): `fetch_bybit_unified_flows` has a live caller since Phase 186: the per-key Bybit derive in `job_worker` reads it for the account's capital flows (it is no longer in this list of orphans).
-
-**Compute job kinds.** `reconstruct_allocator_history` and `refresh_allocator_equity_daily` have never had a Python enqueue site; the Python literal sites left are `job_worker` (dispatch, cap hook) and `main_worker` (watchdog). Their SQL enqueuers (`enqueue_refresh_allocator_equity_for_all`, newest definer `20261021120000_refresh_fanout_owed_key_reconstruct.sql`) stay for the later migration plans of Phase 176 to retire; both `compute_job_kinds` rows stay while a queued row can still exist.
-
-**Owner / Trigger:** unowned. Trigger: the next phase that touches `api_keys` or the job registry. Closed when every item listed above is removed or given a live caller.
-
 ## Phase 184 (WALLETOFFSET) — routed items (logged 2026-11-01)
 
 ### [184-BINANCE-SFOX-OFFSET-WAIT] — Binance and sFOX keep the wallet base until a key is marked and its first-mark offset is measured (booked 2026-11-01, Phase 184 D-02, DATA INTEGRITY)
@@ -4559,3 +4513,11 @@ Per D-04, what stays inert on purpose, byte-identical and pinned by `test_the_d0
 **What closes it.** The analytics-service derive emits the departed key ids (not only their count) into the derive result; the My allocation read carries them to the note; the note then reads `{key label}: this curve leaves out its history, because the balance that history is measured from is no longer available. Use the contact form to have it checked.` with one line per key, sorted by label, and its registry entry moves from `whole_history` scope to key scope (the `WHOLE_HISTORY_IDS` pin in `src/lib/degrade-warnings.test.tsx` drops from 10 to 9). The Python change is an analytics-service change: mypy strict and pytest from `analytics-service/` belong in its brief.
 
 **Owner / Trigger:** unrouted, needs a phase (it touches the analytics-service derive and the My allocation read). Trigger: the next phase that edits the allocator-equity derive or `DepartedHistoryNote`. Closed when the note names each departed key by its key label.
+
+## Phase 224 (DEADLEFTOVERS) — routed items (logged 2026-11-28)
+
+### [224-RETIRED-KIND-ROWS] — the retired job kinds' registry rows, their CHECK entries and their in-flight indexes stay until retention has emptied their history (booked 2026-11-28, Phase 224 plan 10, founder ruling "Block it, delete later (Recommended)")
+
+**Reading.** Phase 224's second PR blocked `compute_analytics` at both `compute_jobs` CHECKs and kept its `compute_job_kinds` row, because `node scripts/extract-reference-inserts.mjs --audit` refuses a DELETE on a table the TEST-restore replay fills (see the DELETE / TRUNCATE / MERGE refusal in that script's `matchDoBodyWrites` header). So three registry rows remain: `compute_analytics`, `reconstruct_allocator_history` and `refresh_allocator_equity_daily`. The two Phase 176 kinds (`reconstruct_allocator_history`, `refresh_allocator_equity_daily`) also keep their CHECK entries and their two partial unique in-flight indexes, because a `compute_jobs` row of either can still exist until retention removes it.
+
+**Owner / Trigger:** unowned. Trigger: 2027-01-21 or later, once a read-only PROD count shows no `compute_jobs` row of `reconstruct_allocator_history` or `refresh_allocator_equity_daily`. Retention removes done rows after 30 days and failed_final rows after 90, and the last such row was created 2026-10-23, so the count should be empty from about 2027-01-21. Action: add a literal-keyed `delete:` class to `scripts/extract-reference-inserts.mjs` with its own self-test arms (`SELF_TEST_KINDS_FLOOR` moves, and the layer-2 vitest pin with it), then one migration that deletes the three registry rows, removes the two Phase 176 kinds from both CHECKs and drops their two in-flight partial unique indexes. Closed when that migration is applied to PROD.

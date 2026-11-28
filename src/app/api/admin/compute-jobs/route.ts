@@ -89,8 +89,8 @@ export async function GET(request: NextRequest) {
   // call ("column reference id is ambiguous": its `id` OUT column collides with
   // `profiles.id` in its admin check), and behind that the check reads `auth.uid()`, which is
   // NULL under the service role, so it would return no rows (169 RESEARCH root
-  // cause A). The function is left in the catalogue, unused; dropping it is a
-  // migration, tracked as TODOS.md [169-DEAD-ADMIN-JOBS-RPC] (D-01).
+  // cause A). The function was dropped by 20261128210000_deadleftovers_drop.sql
+  // (Phase 224 DEAD-01).
   //
   // Explicit projection: exactly the 21 columns the client row type
   // (`ComputeJobAdminRow`) consumes. Never a star select, never `claim_token`

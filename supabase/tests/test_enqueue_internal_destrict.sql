@@ -676,7 +676,7 @@ BEGIN
 
   -- ----- Part 5 — properties a stale re-base silently drops ----------------
   IF NOT (v_body10 ~ c_retired_re) OR NOT (v_body7 ~ c_retired_re) THEN
-    RAISE EXCEPTION 'OPS-08 Part 5 FAILED: an overload lost the Phase 106 retired-kind admission branch (p_kind = compute_analytics). The registry and both CHECK constraints still ADMIT that kind (45 historical rows FK-reference it), so the RPC-level reject is the only thing keeping the retired kind out of the queue.';
+    RAISE EXCEPTION 'OPS-08 Part 5 FAILED: an overload lost the Phase 106 retired-kind admission branch (p_kind = compute_analytics). The guard stays in both overloads; since Phase 224 both compute_jobs CHECK constraints also refuse that kind (the registry row stays), so this RPC-level reject is the first of two layers keeping the retired kind out of the queue.';
   END IF;
   IF NOT (v_body10 ~* 'SECURITY DEFINER') OR NOT (v_body7 ~* 'SECURITY DEFINER') THEN
     RAISE EXCEPTION 'OPS-08 Part 5 FAILED: an overload lost SECURITY DEFINER — every sanctioned enqueue path runs through these functions on behalf of a caller that cannot write compute_jobs directly.';

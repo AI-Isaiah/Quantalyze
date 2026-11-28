@@ -392,6 +392,24 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
+  {
+    name: "backfill_api_keys_history_reconstructed_at",
+    side: "baseline-only",
+    capturedAt: "2026-11-28",
+    clearedBy:
+      "the re-dump of supabase/schema/baseline.sql taken after 20261128210000_deadleftovers_drop.sql applies to PROD",
+    reason:
+      "Phase 224 DEAD-04: the migration drops the function together with the two api_keys marker columns it writes; the committed baseline is a PROD dump taken before the apply and still carries it.",
+  },
+  {
+    name: "get_admin_compute_jobs",
+    side: "baseline-only",
+    capturedAt: "2026-11-28",
+    clearedBy:
+      "the re-dump of supabase/schema/baseline.sql taken after 20261128210000_deadleftovers_drop.sql applies to PROD",
+    reason:
+      "Phase 224 DEAD-01: the migration drops the function (it failed on every call and its only caller was deleted in PR-1), the committed baseline is a PROD dump taken before the apply and still carries it.",
+  },
   // ⭐ 2026-11-28: the Phase 257 SEEDHOLD plan 02 row (`set_compute_job_seed_hold`,
   // `snapshot-only`, captured 2026-11-28) is DELETED: the re-dump taken after
   // 20261128120000_compute_job_seed_hold.sql applied to PROD landed as v0.133.118.1, and the

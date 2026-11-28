@@ -798,7 +798,7 @@ describe("KCS-11 — read (3) is pinned to one bound and one five-field projecti
   it("KIND-FILTER-PIN (167.2-REVIEW-SFH M-5): the read is narrowed to the factsheet kinds, so recurring cron rows cannot fill its window", async () => {
     await renderPage(VALID_TOKEN);
     const [call] = jobsReadMock.mock.calls[0];
-    // Hand-typed: the five FACTSHEET_CHAIN_KINDS and the stitch. A strategy
+    // Hand-typed: the four FACTSHEET_CHAIN_KINDS and the stitch. A strategy
     // whose newest 100 rows were reconcile_strategy / sync_funding used to
     // derive "unreadable" on every render. The filter adds no column and keeps
     // the one bound (the matched id) the pin above guards.
@@ -810,7 +810,6 @@ describe("KCS-11 — read (3) is pinned to one bound and one five-field projecti
           "sync_trades",
           "derive_broker_dailies",
           "compute_analytics_from_csv",
-          "compute_analytics",
           "stitch_composite",
         ],
       ],

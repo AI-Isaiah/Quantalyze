@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.133.127.0] - 2026-11-28 — Phase 224 DEADLEFTOVERS PR-2: the dead admin RPC, the reconstruct marker columns and the trade-read tables are dropped, the retired compute_analytics kind leaves both CHECKs, and the first-hop sweep names the contact form
+
+PR-2 of two, and the phase's one migration, `20261128210000_deadleftovers_drop.sql`. It auto-applies to TEST, then PROD, on merge. PR-1 (v0.133.123.0) removed every reader first and is deployed.
+
+### Removed
+- **`get_admin_compute_jobs(integer, integer, text, text, text)` (DEAD-01, `[169-DEAD-ADMIN-JOBS-RPC]`).** It failed on every call ("column reference id is ambiguous") and has had no caller since Phase 169. Its schema snapshot and `database.types.ts` declaration go with it.
+- **The reconstruct marker data (DEAD-04, `[176-RECONSTRUCT-CAP-MARKER-INERT]`):** `api_keys.history_reconstructed_at` and `history_reconstruct_attempts`, with their CHECK and column grants, and `backfill_api_keys_history_reconstructed_at()`. The five stored PROD values belonged to a job kind that no longer runs and are not recoverable after the apply.
+- **`allocator_trade_reads` and `allocator_trade_read_windows`** (0 rows on TEST and PROD), with their two gates.
+
+### Changed
+- **The retired `compute_analytics` kind leaves `compute_jobs_kind_check` and `compute_jobs_kind_target_coherence` (DEAD-02).** Both are re-based on their newest definition (`20261026120000`) with only that kind removed, and validated, so a stray row would refuse the apply loudly. TEST and PROD held 0 rows of the kind. Per founder ruling 2026-11-28 ("Block it, delete later (Recommended)"), its `compute_job_kinds` registry row stays, because CI's reference-insert audit refuses a DELETE on a replayed table. The TS kind lists and labels drop the kind.
+- **`first_hop_enqueue_sweep` names the contact form (INT-01, `[222-FIRST-HOP-SWEEP-CONTACT-SUPPORT]`, founder ruling 2026-11-28, "Debt, fix early v1.23 (Recommended)").** The sentence it writes now ends "Retry the sync, or use the contact form if this persists.", matching Phase 222's `computation_error_copy` wording. Only that literal changed (VAC-04 acknowledged). An exact-match UPDATE moves any row still holding the old sentence and reports its row count; TEST and PROD held 0 such rows.
+- The migration carries a catalogue-only self-verify (each absence, both CHECKs, the sweep's SECDEF, search_path, ACL and comment) and a lane-proven rollback that restores the objects empty and does not reverse the UPDATE.
+
+### Tests
+- New gate `test_deadleftovers_drop.sql`, 12 arms: D1-D5 (each drop), K1-K4 (both CHECKs refuse the kind, keep every other kind, refuse an insert with 23514, and the registry row stays), C1-C3 (the sweep body has no "contact support", carries the new sentence, and the migration's UPDATE, scoped to the arm's seeded rows as D-05 requires, moves a matched row and leaves a near-miss).
+- New gate `test_log_audit_event_worker_only_deny.sql`: the nine arms of the deleted marker gate that pin objects this PR keeps (`log_audit_event`'s worker-only refusals and anon EXECUTE, and `request_allocator_holdings_sync`), lifted verbatim. Review found them after the first cut deleted them with the marker gate.
+- `test_compute_analytics_kind_retired.sql` part (d) now asserts both CHECKs refuse the kind, matched as the quoted literal. Arm G1 of `test_sync_status_analytics_scope.sql` is retired: it only pinned the retired kind. The sweep gate's H2 and H3 compare the shared sentence stem.
+- Floors off one full mutation run: `FILES_FLOOR` 101 to 102 and `ARMS_FLOOR` 1143 to 1128 (27 marker arms: 18 pinned dropped objects, 9 moved), `WAIVED_CEILING` 0; anti-skip `SENTINEL_FLOOR` 42 to 41 and `ARMS_FLOOR` 627 to 618 (ci.yml shrank); `COMPARED_FLOOR` 152 to 150. Two baseline-only `NAME_SET_RATCHET` rows stand until the post-apply re-dump.
+- PROOF-01: every arm RED with its own identity, then GREEN after a byte-copy restore; full run `arms 1128/1128/0`, no defects.
+
+### Notes
+- TODOS deleted: `[169-DEAD-ADMIN-JOBS-RPC]`, `[176-RECONSTRUCT-CAP-MARKER-INERT]`, `[222-FIRST-HOP-SWEEP-CONTACT-SUPPORT]` and the entry headed "Retired job kinds still carry a live daily enqueue". Its `compute_analytics` half closes here. Its `poll_positions` half is not acted on, per founder ruling F-8: `enqueue_poll_positions_for_all_strategies` and its `daily_enqueue_tick` caller are untouched and live. With PR-1's `[164.5-STALE-GENERATED-TYPES]` and `[176-INERT-LEFTOVERS]`, the phase closes six ids.
+- New TODOS entry `[224-RETIRED-KIND-ROWS]`: the extractor `delete:` class, then the `compute_analytics`, `reconstruct_allocator_history` and `refresh_allocator_equity_daily` registry rows and the two Phase 176 kinds' CHECK entries and in-flight indexes, on or after 2027-01-21 when retention has emptied their history.
+- Known limits: `baseline-content-drift` reports one expected `DRIFT first_hop_enqueue_sweep/0` until the bot re-dump. Gate arm C3 runs a copy of the migration's UPDATE with one seeded-id conjunct, so the apply's row-count NOTICE is what covers the migration's own copy. The migration takes ACCESS EXCLUSIVE on `compute_jobs` and `api_keys` under a 3 s lock timeout; merge outside 04:00-05:45 UTC.
+- Review: migration-reviewer and rls-policy-auditor clean (0 MEDIUM+ on the migration); gsd-code-reviewer and silent-failure-hunter found four MEDIUMs (the nine lost arms, the UPDATE's missing gate, a drift-floor comment and a vacuous self-verify), all fixed in one round and clean on re-review. Security audit SECURED, 0 open threats.
+
 ## [0.133.126.2] - 2026-11-28 — records: Phase 252 DERIBITOPTIONS code complete; the evidence composites keep the named withhold (founder decision "Close 252, keep withhold")
 
 ### Notes

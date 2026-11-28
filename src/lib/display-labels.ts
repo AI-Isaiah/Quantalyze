@@ -44,7 +44,6 @@ export function labelOf(
 /** `compute_jobs_kind_check`. */
 export const COMPUTE_JOB_KIND_LABELS = {
   sync_trades: "Trade sync",
-  compute_analytics: "Analytics computation",
   compute_portfolio: "Allocation computation",
   poll_positions: "Position poll",
   sync_funding: "Funding sync",
