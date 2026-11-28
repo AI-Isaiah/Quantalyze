@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.126.0] - 2026-11-28 — Phase 259 OKXARCHIVEFILLS: a stored fill 0 to 1000 ms after its archive fill agrees on timestamp
+
+### Changed
+- **The fills reconcile accepts a one-sided timestamp lag of 0 to 1000 ms (founder decision 2026-11-28).** The gap diagnostic from v0.133.125.0 measured all 621 overlap pairs on PROD: stored minus archive was +26 to +943 ms (median +389), never negative, and identical against the bill `ts` and `fillTime`. The live `fills-history` read stores OKX's record-generation `ts`, while the archive carries the fill instant. A matched pair now agrees on timestamp when the stored instant is 0 to `STORED_TS_LAG_MAX_MS` (1000) ms after the archive instant. A stored row before the fill, or more than 1000 ms after it, still stops the read. Ids, symbol, side, price, quantity, fee and fee currency stay exact. The same comparison feeds the legacy gate.
+- Rows the archive writes carry the archive's fill instant, so they sit a few hundred ms earlier than a live row would. No daily figure can see the difference.
+
+### Tests
+- `test_reconcile_timestamp_one_sided_lag` pins 0, +943 (the measured max), +1000, +1001 and -1 ms. The +943 and +1000 arms were RED on the previous exact-instant comparison.
+- `test_reconcile_lag_does_not_loosen_money` pins that a lagged pair with a different price still stops on price.
+
 ## [0.133.125.2] - 2026-11-28 — records: Phase 262 OKXREACHGUARD shipped with its PROD restore, and Phase 263 OKXREACHEDGES booked
 
 This is a records PR. It has no source, test, workflow or migration change.

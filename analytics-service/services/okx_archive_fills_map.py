@@ -438,9 +438,18 @@ def _instant_ms(instant: datetime) -> int:
     return (delta.days * 86_400 + delta.seconds) * 1000 + (delta.microseconds + 500) // 1000
 
 
+#: How far after the archive's fill instant a stored ``fills-history`` row may sit and still agree.
+#: Measured on PROD 2026-11-28 over 621 matched pairs: stored minus archive was +26 to +943 ms
+#: (median +389), never negative, because the live read stores OKX's record-generation ``ts`` while
+#: the archive carries the fill instant. Founder decision 2026-11-28: one-sided, 0 to 1000 ms; ids
+#: and money stay exact.
+STORED_TS_LAG_MAX_MS: Final[int] = 1000
+
+
 def _diff_fields(mapped: MappedFill, stored: StoredFill) -> list[str]:
     """The fields on which a stored fill differs from its archive fill, in ``_MISS_FIELD_ORDER``'s
-    order. Money by ``Decimal`` value and the timestamp by parsed instant, never by string."""
+    order. Money by ``Decimal`` value, never by string. The timestamp agrees when the stored instant
+    is 0 to ``STORED_TS_LAG_MAX_MS`` ms after the archive instant (one-sided)."""
     row = mapped.row
     expected_instant = _instant(row["timestamp"])
     diffs: list[str] = []
@@ -456,7 +465,9 @@ def _diff_fields(mapped: MappedFill, stored: StoredFill) -> list[str]:
         diffs.append("fee")
     if stored.fee_currency != row["fee_currency"]:
         diffs.append("fee_currency")
-    if expected_instant is None or stored.instant != expected_instant:
+    if expected_instant is None or not (
+        0 <= _instant_ms(stored.instant) - _instant_ms(expected_instant) <= STORED_TS_LAG_MAX_MS
+    ):
         diffs.append("timestamp")
     return diffs
 
