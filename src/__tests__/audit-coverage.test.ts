@@ -969,10 +969,10 @@ describe("audit-coverage helpers — P692/P694 regression fixtures", () => {
     expect(mutations[0].snippet).toContain("enqueue_compute_job");
   });
 
-  it("findRpcMutations IGNORES read-only RPCs like get_admin_compute_jobs", () => {
+  it("findRpcMutations IGNORES read-only RPCs like get_user_compute_jobs", () => {
     const src = [
       "export async function GET() {",
-      "  const { data } = await admin.rpc('get_admin_compute_jobs', { p_limit: 50 });",
+      "  const { data } = await admin.rpc('get_user_compute_jobs', { p_limit: 50 });",
       "  return Response.json(data);",
       "}",
     ].join("\n");

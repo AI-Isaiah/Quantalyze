@@ -1136,7 +1136,10 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 10): `armsSeen` 1126 -> 1132, +6 twinned arms (2s, 2a, 2b, 2c, 2w in test_api_keys_insert_not_client_writable.sql, '5c fence restored' in test_api_keys_exchange_not_user_writable.sql). MEASURED: `--parse-only` printed `arms: 0/1132/0`.
     // ⭐ CURRENCY 2026-11-28 (Phase 243 DBBACKSTOP, plan 10 fix round 1, WR-02 + RLS-M1): `armsSeen` 1132 -> 1134, +2 twinned arms (2w-m, 2w-q) in test_api_keys_insert_not_client_writable.sql, both `sql` steps, so `stepsSeen` and `needles.length` do not move. MEASURED: `--parse-only` printed `arms: 0/1134/0`.
     // ⭐ CURRENCY 2026-11-28 (Phase 257 SEEDHOLD, plan 02, re-based on Phase 243 plan 10): `armsSeen` 1134 -> 1143, the 9 twinned arms of the NEW gate test_compute_job_seed_hold.sql.
-    expect(armsSeen).toBe(1143);
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, plan 09): `armsSeen` 1143 -> 1118, read off `node scripts/mutation-runner/run.mjs --parse-only` (`arms: 0/1118/0`) and agreeing with ONE full run (`arms: 1118/1118/0`): the NEW test_deadleftovers_drop.sql (+11), test_allocator_trade_reads.sql and test_api_keys_history_reconstruct_marker.sql deleted, ARM G1 of test_sync_status_analytics_scope.sql retired.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix WR-01): `armsSeen` 1118 -> 1127. MEASURED: `node scripts/mutation-runner/run.mjs --parse-only` printed `coverage: files 102/129` and `arms: 0/1127/0`, and ONE full run printed `arms: 1127/1127/0`, `biting: 1127`; the NEW test_log_audit_event_worker_only_deny.sql (9 arms, the surviving D1-D4, D6, D7, D5, R3, R4 of the retired marker gate) is +1 file and +9 arms.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix SFH M1): `armsSeen` 1127 -> 1128, +1 twinned arm, C3, in test_deadleftovers_drop.sql (INT-01 exact-match UPDATE). MEASURED: `--parse-only` printed `arms: 0/1128/0`.
+    expect(armsSeen).toBe(1128);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `armsSeen` 1100 -> 1109, the 9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) of the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `armsSeen` 1110 -> 1117, the 7 twinned arms of the NEW gate test_strategy_analytics_anon_grants.sql (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1). MEASURED: `--parse-only` printed `arms: 0/1117/0`.
     // ⭐ CURRENCY 2026-10-07 (founder D-09): `stepsSeen` 700 -> 702 (D9 and D10, one file step each). MEASURED: this file's run read `expected 702 to be 700`.
@@ -1208,7 +1211,10 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02, re-based onto Phase 242): `stepsSeen` 1252 -> 1254, +2 `edit` file steps in test_strategy_analytics_unit_segments.sql.
     // ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 10): `stepsSeen` 1254 -> 1258, +4 `edit` file steps (2a, 2b, 2c in test_api_keys_insert_not_client_writable.sql and '5c fence restored' in test_api_keys_exchange_not_user_writable.sql; 2s and 2w are `sql` steps). MEASURED off the failing assertion (`expected 1258 to be 1254`), never summed.
     // ⭐ CURRENCY 2026-11-28 (Phase 257 SEEDHOLD, plan 02, re-based on Phase 243 plan 10): 1258 -> 1266, +8 `edit` file steps in the NEW gate test_compute_job_seed_hold.sql.
-    expect(stepsSeen).toBe(1266);
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, plan 09): `stepsSeen` 1266 -> 1259, MEASURED off the failing assertion (`expected 1259 to be 1266`), never summed.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix WR-01): `stepsSeen` 1259 -> 1267, +8 `edit` file steps in the NEW gate test_log_audit_event_worker_only_deny.sql (its ninth arm, D5, is a `sql` step), MEASURED off the failing assertion (`expected 1267 to be 1259`), never summed.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix SFH M1): `stepsSeen` stays 1267 although C3 adds an arm: its twin is a `sql` step, and `stepsSeen` counts file steps (edits) only. MEASURED off the failing assertion (`expected 1267 to be 1268`).
+    expect(stepsSeen).toBe(1267);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `stepsSeen` 1243 -> 1245, +2 file steps in the NEW gate test_strategy_analytics_unit_segments.sql (the two `edit` twins of arms 2 and 3; the other seven twins are `sql` steps). MEASURED: this file run read `expected 1245 to be 1243` on needles.length.
     // ⚠️ EXPLICIT TIMEOUT, ADDED 2026-09-11 (phase 164.8.6, plan 05) — and it is
     // the FIRST per-test timeout in this suite, so it is a deliberate new shape
@@ -2195,7 +2201,9 @@ describe("GRAMMAR rule 3c — an identity is READ only where the RUNNER's gate r
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02, re-based onto Phase 242): `needles.length` 1252 -> 1254, the same +2 file steps.
     // ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 10): `needles.length` 1254 -> 1258, +4 `edit` needles (2a, 2b, 2c in test_api_keys_insert_not_client_writable.sql and '5c fence restored' in test_api_keys_exchange_not_user_writable.sql; 2s and 2w are `sql` steps). MEASURED off the failing assertion (`expected 1258 to be 1254`), never summed.
     // ⭐ CURRENCY 2026-11-28 (Phase 257 SEEDHOLD, plan 02, re-based on Phase 243 plan 10): 1258 -> 1266, +8 `edit` file steps in the NEW gate test_compute_job_seed_hold.sql.
-    expect(needles.length).toBe(1266);
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, plan 09): 1266 -> 1259, MEASURED off the failing assertion (`expected 1259 to be 1266`), never summed.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix WR-01): `needles.length` 1259 -> 1267, +8 `edit` file steps in the NEW gate test_log_audit_event_worker_only_deny.sql (its ninth arm, D5, is a `sql` step), MEASURED off the failing assertion (`expected 1267 to be 1259`), never summed.
+    expect(needles.length).toBe(1267);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `needles.length` 1243 -> 1245, the same +2 file steps as `stepsSeen`. MEASURED: this file run read `expected 1245 to be 1243`.
     expect(needles.filter((n) => /TEST\s+FAILED\s*\(/i.test(n))).toEqual([]);
   });
@@ -2818,6 +2826,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `filesTotal` 126 -> 127, the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `coverage: files 100/127`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `filesTotal` 126 -> 127, the NEW DBACC-01 gate test_strategy_analytics_anon_grants.sql. MEASURED: `--parse-only` printed `coverage: files 100/127`.
     // ⭐ CURRENCY 2026-11-28 (Phase 257 SEEDHOLD, plan 02): `filesTotal` 128 -> 129, the NEW gate test_compute_job_seed_hold.sql. MEASURED: `--parse-only` printed `coverage: files 102/129`.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, plan 09): 129 -> 128 (plan 08 +1 test_deadleftovers_drop.sql, plan 09 -2 deleted gates). MEASURED off the failing assertion and `--parse-only` `coverage: files 101/128`.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix WR-01): `filesTotal` 128 -> 129. MEASURED: `node scripts/mutation-runner/run.mjs --parse-only` printed `coverage: files 102/129` and `arms: 0/1127/0`, and ONE full run printed `arms: 1127/1127/0`, `biting: 1127`; the NEW test_log_audit_event_worker_only_deny.sql (9 arms, the surviving D1-D4, D6, D7, D5, R3, R4 of the retired marker gate) is +1 file and +9 arms.
     expect(corpus.filesTotal).toBe(129);
     // ⚠️ CURRENCY 2026-09-05 (plan 164.4.1-03, the SECOND file move): MEASURED
     // `files 42/71`, the other 29 still printed by name (`unreachable:` 27 +
@@ -2922,13 +2932,13 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `filesAnnotated` 99 -> 100, the NEW gate test_strategy_analytics_unit_segments.sql (9 twinned arms). MEASURED: `--parse-only` printed `coverage: files 100/127`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): annotated files 99 -> 100, the NEW DBACC-01 gate (7 twinned arms, migration 20261127220000). MEASURED: `--parse-only` printed `coverage: files 100/127`.
     // ⭐ CURRENCY 2026-11-28 (Phase 257 SEEDHOLD, plan 02): `filesAnnotated` 101 -> 102, moving WITH `filesTotal`; the by-name list gained test_compute_job_seed_hold.sql. MEASURED: `--parse-only` printed `coverage: files 102/129`.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, plan 09): `filesAnnotated` 102 -> 101, moving WITH `filesTotal`; the by-name list below gained test_deadleftovers_drop.sql and lost test_allocator_trade_reads.sql and test_api_keys_history_reconstruct_marker.sql.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix WR-01): `filesAnnotated` 101 -> 102, moving WITH `filesTotal`; the by-name list below gained test_log_audit_event_worker_only_deny.sql. MEASURED: `node scripts/mutation-runner/run.mjs --parse-only` printed `coverage: files 102/129` and `arms: 0/1127/0`, and ONE full run printed `arms: 1127/1127/0`, `biting: 1127`; the NEW test_log_audit_event_worker_only_deny.sql (9 arms, the surviving D1-D4, D6, D7, D5, R3, R4 of the retired marker gate) is +1 file and +9 arms.
     expect(corpus.filesAnnotated).toBe(102);
     expect(corpus.annotatedFiles).toEqual([
       "test_allocator_equity_derived_rls.sql",
       // ⭐ ADDED 2026-10-11 (Phase 170.4 ALLOCHOLDINGS, plan 09): the per-key unique-index gate (6 arms) for migration 20261011120000.
       "test_allocator_holdings_per_key_unique.sql",
-      // ⭐ ADDED 2026-10-27 (Phase 171 READCEILING, plan 06): the trade-read store gate (8 arms) for migration 20261031120000.
-      "test_allocator_trade_reads.sql",
       // ⚠️ CURRENCY 2026-09-07 (phase 164.7 plan 02, pinned by plan 05): the
       // FORTY-SIXTH annotated file. Seven arms — the two RAISE paths of the
       // Vault/system_settings tick asked for BY NAME, the discriminator that
@@ -2945,8 +2955,6 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
       // flag and its owner RPC, and the reconnect named refusal (24 arms).
       "test_api_keys_account_identity.sql",
       "test_api_keys_exchange_not_user_writable.sql",
-      // ⭐ ADDED 2026-10-13 (Phase 167.1.2.1 RECONMARKER, plan 01): the per-key reconstruct-marker gate (23 arms after D-18) for migrations 20261014120000 and 20261014120100.
-      "test_api_keys_history_reconstruct_marker.sql",
       "test_api_keys_insert_not_client_writable.sql",
       // ⛔ ADDED 2026-09-22 (Phase 167 CREDTRUST, plan 03 review fix) — the
       // FORTY-NINTH annotated file, and it was MISSING from this by-name list
@@ -3005,6 +3013,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
       "test_csv_finalize_atomic_fold.sql",
       "test_csv_finalize_auth_guard.sql",
       "test_csv_finalize_double_submit.sql",
+      // ⭐ ADDED 2026-11-28 (Phase 224 DEADLEFTOVERS, plan 08): the dead-leftovers drop gate (11 arms: D1-D5, K1-K4, C1, C2).
+      "test_deadleftovers_drop.sql",
       "test_derive_allocator_keys_fanout.sql",
       "test_enqueue_compute_job_dedupe_non_terminal.sql",
       // ⭐ ADDED 2026-11-14 (Phase 211 SYNCJOBS, plan 06): the enqueue-dedup record-and-retract gate (15 sections, 15 twinned arms) for migration 20261114130000.
@@ -3030,6 +3040,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
       "test_ledger_refresh_composite_arm.sql",
       "test_ledger_refresh_fanout.sql",
       "test_ledger_refresh_staleness.sql",
+      // ⭐ ADDED 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix WR-01): the nine surviving arms of the retired marker gate (D1-D4, D6, D7, D5, R3, R4) for migrations 20261014120100 and 20261103120000.
+      "test_log_audit_event_worker_only_deny.sql",
       // ⭐ ADDED 2026-09-26 (Phase 164.5.2 BRIDGELOCK, plan 03) — the FIFTY-FIRST
       // annotated file: the LANE-ONLY two-backend gate proving a second
       // same-strategy terminal mark waits on the per-strategy bridge lock.
@@ -3551,6 +3563,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `filesTotal` 126 -> 127, the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `coverage: files 100/127`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `filesTotal` 126 -> 127, the NEW DBACC-01 gate test_strategy_analytics_anon_grants.sql. MEASURED: `--parse-only` printed `coverage: files 100/127`.
     // ⭐ CURRENCY 2026-11-28 (Phase 257 SEEDHOLD, plan 02): `filesTotal` 128 -> 129, the NEW gate test_compute_job_seed_hold.sql. MEASURED: `--parse-only` printed `coverage: files 102/129`.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, plan 09): 129 -> 128 (plan 08 +1 test_deadleftovers_drop.sql, plan 09 -2 deleted gates). MEASURED off the failing assertion and `--parse-only` `coverage: files 101/128`.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix WR-01): `filesTotal` 128 -> 129. MEASURED: `node scripts/mutation-runner/run.mjs --parse-only` printed `coverage: files 102/129` and `arms: 0/1127/0`, and ONE full run printed `arms: 1127/1127/0`, `biting: 1127`; the NEW test_log_audit_event_worker_only_deny.sql (9 arms, the surviving D1-D4, D6, D7, D5, R3, R4 of the retired marker gate) is +1 file and +9 arms.
     expect(corpus.filesTotal).toBe(129);
     expect(corpus.laneBlockedFiles).toHaveLength(0);
     // ⛔ A LENGTH beside an AIM, not instead of one. `toHaveLength(0)` on a class
@@ -3611,6 +3625,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): annotated files 99 -> 100, the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `coverage: files 100/127`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `annotatedFiles` 99 -> 100, moving WITH `filesAnnotated`; the NEW DBACC-01 gate. MEASURED: `--parse-only` printed `coverage: files 100/127`.
     // ⭐ CURRENCY 2026-11-28 (Phase 257 SEEDHOLD, plan 02): `annotatedFiles` 101 -> 102, moving WITH `filesAnnotated`; the NEW gate test_compute_job_seed_hold.sql. MEASURED: `--parse-only` printed `coverage: files 102/129`.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, plan 09): 102 -> 101, moving WITH `filesAnnotated`.
+    // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix WR-01): 101 -> 102, moving WITH `filesAnnotated`. MEASURED: `node scripts/mutation-runner/run.mjs --parse-only` printed `coverage: files 102/129` and `arms: 0/1127/0`, and ONE full run printed `arms: 1127/1127/0`, `biting: 1127`; the NEW test_log_audit_event_worker_only_deny.sql (9 arms, the surviving D1-D4, D6, D7, D5, R3, R4 of the retired marker gate) is +1 file and +9 arms.
     expect(corpus.annotatedFiles).toHaveLength(102);
   });
 

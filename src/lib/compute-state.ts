@@ -35,14 +35,12 @@ import {
  *   - sync_trades → derive_broker_dailies
  *   - derive_broker_dailies → compute_analytics_from_csv
  *   - compute_analytics_from_csv (chain terminal: compiles the factsheet)
- *   - compute_analytics (legacy; historical rows only)
  */
 export const FACTSHEET_CHAIN_KINDS = [
   "process_key_long",
   "sync_trades",
   "derive_broker_dailies",
   "compute_analytics_from_csv",
-  "compute_analytics",
 ] as const;
 
 /**
@@ -418,7 +416,6 @@ const FETCH_JOB_KINDS = [
  */
 const COMPUTE_JOB_KINDS = [
   "compute_analytics_from_csv",
-  "compute_analytics",
   STITCH_KIND,
 ] as const;
 

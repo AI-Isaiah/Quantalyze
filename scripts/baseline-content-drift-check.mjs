@@ -426,8 +426,25 @@ export const SNAPSHOT_FILE = "supabase/schema/baseline.sql";
  * scripts/dump-sql-functions.ts, cleared by the re-dump taken after the apply). It is EXPECTED until
  * that re-dump, and NO allowlist row was added for it; any other finding is a defect. Raising this
  * floor records the function joining the corpus; it does NOT suppress any finding.
+ *
+ * LOWERED 2026-11-28 (Phase 224 DEADLEFTOVERS PR-2, DEAD-01 and DEAD-04), 152 -> 150: two REMOVALS, not a
+ * parser blindness. Migration 20261128210000_deadleftovers_drop.sql drops
+ * `public.get_admin_compute_jobs(integer, integer, text, text, text)` and
+ * `public.backfill_api_keys_history_reconstructed_at()`, so their two snapshot files in
+ * supabase/schema/functions/ are gone and the chain side loses two comparable functions (both stay in
+ * the committed dump until the post-apply re-dump, recorded as two dated `baseline-only` rows in
+ * NAME_SET_RATCHET in scripts/dump-sql-functions.ts). MEASURED by
+ * `node scripts/baseline-content-drift-check.mjs` on this tree: `functions compared 150 - MATCH 146,
+ * DRIFT 4, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `allowlisted rows 3`, `findings 1`, and
+ * the ratchet read `only 150 function(s) were compared, below the pinned COMPARED_FLOOR of 152` first
+ * (151 after the first drop, 150 after the second). Of the four DRIFT rows, three are the existing
+ * allowlisted ones (check_fan_in_ready/1, reject_sentinel_writes/0, retention_delete_guard/0). The
+ * fourth is first_hop_enqueue_sweep/0, the one expected finding: migration 20261128210000 rewrites the
+ * sweep body (INT-01), so the chain disagrees with the committed baseline.sql until the post-apply
+ * re-dump, and NO allowlist row was added for it. (An earlier reading in this comment, MATCH 147,
+ * DRIFT 3, omitted that fourth row and was wrong.)
  */
-export const COMPARED_FLOOR = 152;
+export const COMPARED_FLOOR = 150;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /** Statuses that are a FINDING unless a row pins them exactly. */

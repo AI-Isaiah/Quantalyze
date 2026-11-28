@@ -167,8 +167,8 @@ function strategyCarryingKinds(): { file: string; kinds: string[] } {
     expect(
       kinds.size,
       `${file}: the coherence CHECK parsed to ${kinds.size} strategy-carrying kinds; ` +
-        "ten are known at the time of writing, so the extraction has drifted",
-    ).toBeGreaterThanOrEqual(10);
+        "nine are known since Phase 224 removed compute_analytics, so the extraction has drifted",
+    ).toBeGreaterThanOrEqual(9);
     return { file, kinds: [...kinds].sort() };
   }
   throw new Error(

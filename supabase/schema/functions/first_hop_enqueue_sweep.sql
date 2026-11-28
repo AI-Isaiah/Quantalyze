@@ -2,11 +2,14 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261124120400_first_hop_enqueue_sweep.sql
--- --------------------------------------------------------------------------
--- STEP 2: public.first_hop_enqueue_sweep()
--- --------------------------------------------------------------------------
-CREATE FUNCTION public.first_hop_enqueue_sweep()
+-- source migration: 20261128210000_deadleftovers_drop.sql
+-- ───────────── 4. INT-01: the first-hop sweep's named-state sentence names the contact form.
+-- Phase 224 INT-01 (founder ruling 2026-11-28, "Debt, fix early v1.23"): the sentence the
+-- sweep writes into strategy_analytics.computation_error used to end with the old support
+-- pointer, a channel that does not exist. Only that tail changes; it is now byte-equal to
+-- the tail of the ELSE arm of computation_error_copy. Re-based on the only definition,
+-- 20261124120400, so the function is that body byte for byte except the one literal.
+CREATE OR REPLACE FUNCTION public.first_hop_enqueue_sweep()
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -17,7 +20,7 @@ DECLARE
   -- ONCE, here, and every write below reads this constant. A fixed literal,
   -- never data: nothing a caller or a row can supply reaches computation_error.
   c_named_state_copy CONSTANT TEXT :=
-    'Analytics has not started for this strategy: its first sync was never queued, and the automatic retry did not complete. Retry the sync, or contact support if this persists.';
+    'Analytics has not started for this strategy: its first sync was never queued, and the automatic retry did not complete. Retry the sync, or use the contact form if this persists.';
 
   v_cleared   INTEGER;
   v_observed  INTEGER;

@@ -181,6 +181,7 @@ _SCOPED_RE = re.compile(
 # a key this map does not have and the assertion still fires.
 # ---------------------------------------------------------------------------
 _EXPECTED_MATCH_COUNTS: dict[str, int] = {
+    "test_deadleftovers_drop.sql": 1,  # Phase 224 INT-01 arm C3: the migration's exact-match UPDATE plus AND strategy_id = ANY (v_seeded)
     "test_get_verified_cohort_rank_gate.sql": 12,
     "test_ledger_refresh_staleness.sql": 2,
     "test_metrics_by_basis_write.sql": 4,

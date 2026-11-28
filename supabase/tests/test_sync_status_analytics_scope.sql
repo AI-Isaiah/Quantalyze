@@ -51,8 +51,6 @@
 --   C4  (guard)   derive and compute finished BEFORE the failure, then an
 --                 unrelated job driven done: failed on both (strict, per
 --                 failure, ordering).
---   G1  (guard)   the retired compute_analytics kind marked failed: failed on
---                 both. A registered kind that is not on the side list counts.
 --   G2  (guard)   D-04: a failed sync_trades followed by a done derive and a
 --                 compute driven done stays failed on both. The chain rule is
 --                 scoped to process_key_long alone.
@@ -102,13 +100,15 @@
 --   D16           WR-R3-01 (founder D-10): a sync_funding DEFERRED back to pending,
 --                 then the Python DEFERRED path's bridge call naming it as the
 --                 trigger, then its later failure. The row is unchanged after both.
--- The completion sentinel at the foot counts these twenty sections.
+-- The completion sentinel at the foot counts these nineteen sections.
 --
 -- UNKNOWN KIND, RESOLVED LOUD. An unregistered kind cannot be inserted into
 -- compute_jobs at all (the kind column references compute_job_kinds and the
 -- kind/target coherence CHECK enumerates the admitted kinds), so a fake-kind arm
 -- would be a fabrication. The behavioural proof that "a kind not on the side list
--- counts" is G1 (a registered, unlisted kind) and S5 (stitch_composite); the
+-- counts" is S5 (stitch_composite); the former registered-but-unlisted case (arm
+-- G1) retired with the kind in Phase 224, because no live strategy-scoped kind is
+-- both unlisted and uncounted; the
 -- structural proof is the migration's verify anchor on the list (set equality on
 -- the one declared constant v_side_kinds), which RAISES on apply if the list gains,
 -- loses or re-spells a literal.
@@ -736,53 +736,6 @@ BEGIN
   -- RED-UNDER-M: {"arm":"C4","apply":[{"kind":"edit","file":"supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","find":"              AND c1.created_at > f.created_at\n","replace":"","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","find":"              AND c2.created_at > f.created_at\n","replace":"","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","find":"IF NOT v_d06_clause_ok THEN","replace":"IF FALSE AND NOT v_d06_clause_ok THEN","occurrences":1}]}
   IF v_status IS DISTINCT FROM 'failed' THEN
     RAISE EXCEPTION 'TEST FAILED (C4): the row reads % although the derive and compute finished BEFORE the process_key_long failure. A chain that predates the failure re-derived nothing the failed fetch could have changed, so supersession must be strictly later, per failure.', COALESCE(v_status, 'NULL');
-  END IF;
-END $$;
-
--- ===== ARM G1 — the retired compute_analytics kind still counts =================
-DO $$
-DECLARE
-  uid        UUID := gen_random_uuid();
-  k          UUID;
-  s          UUID;
-  j          UUID;
-  tok        UUID;
-  v_jobstat  TEXT;
-  v_status   TEXT;
-  v_cnt      INTEGER;
-BEGIN
-  INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
-  VALUES (uid, '00000000-0000-0000-0000-000000000000',
-          'sscope-' || uid::text || '@quantalyze.test', now(), now());
-  INSERT INTO profiles (id, display_name, email, role)
-  VALUES (uid, 'sscope', 'sscope-' || uid::text || '@quantalyze.test', 'manager')
-  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
-  INSERT INTO api_keys (user_id, exchange, label, api_key_encrypted, is_active)
-  VALUES (uid, 'mt5', 'sscope mt5', 'x', TRUE) RETURNING id INTO k;
-  INSERT INTO strategies (user_id, api_key_id, name) VALUES (uid, k, 'sscope G1') RETURNING id INTO s;
-
-  INSERT INTO strategy_analytics (strategy_id, computation_status, computation_warned)
-  VALUES (s, 'failed', FALSE);
-
-  INSERT INTO compute_jobs (strategy_id, kind, status, attempts, max_attempts, created_at)
-  VALUES (s, 'compute_analytics_from_csv', 'done', 1, 3, now() - interval '4 hours');
-  tok := gen_random_uuid();
-  INSERT INTO compute_jobs (strategy_id, kind, status, claim_token, attempts, max_attempts, created_at)
-  VALUES (s, 'compute_analytics', 'running', tok, 1, 3, now())
-  RETURNING id INTO j;
-  PERFORM mark_compute_job_failed(j, 'seeded handler failure', 'permanent', tok);
-
-  SELECT count(*) INTO v_cnt FROM compute_jobs WHERE strategy_id = s AND kind = 'compute_analytics' AND status = 'failed_final';
-  IF v_cnt <> 1 THEN
-    RAISE EXCEPTION 'TEST FAILED (G1-SETUP): % failed_final compute_analytics rows exist after the driving mark, not 1, so the retired kind was never decided by the bridge.', v_cnt;
-  END IF;
-
-  SELECT computation_status INTO v_status FROM strategy_analytics WHERE strategy_id = s;
-  -- RED-UNDER: 'compute_analytics' added to the side list: a failure of the retired analytics kind is dropped from the failure set and the row reads complete.
-  --            ⚠️ LAYERED: anchors (xv) and (xvi) are stood down.
-  -- RED-UNDER-M: {"arm":"G1","apply":[{"kind":"edit","file":"supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","find":"ARRAY['sync_funding', 'poll_positions', 'reconcile_strategy', 'compute_intro_snapshot'];\n","replace":"ARRAY['sync_funding', 'poll_positions', 'reconcile_strategy', 'compute_intro_snapshot', 'compute_analytics'];\n","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","find":"IF NOT v_side_list_ok THEN","replace":"IF FALSE AND NOT v_side_list_ok THEN","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","find":"IF v_counting_in_side THEN","replace":"IF FALSE AND v_counting_in_side THEN","occurrences":1}]}
-  IF v_status IS DISTINCT FROM 'failed' THEN
-    RAISE EXCEPTION 'TEST FAILED (G1): the row reads % after a failed compute_analytics. The retired kind is a registered kind that is NOT on the closed side list, so it counts toward failed; a kind that is not named must resolve loud, never silently healthy (D-05).', COALESCE(v_status, 'NULL');
   END IF;
 END $$;
 
@@ -1439,11 +1392,11 @@ BEGIN
 END $$;
 
 -- ===== COMPLETION SENTINEL ==================================================
--- Reached only if every arm above passed. Counts the twenty sections the
+-- Reached only if every arm above passed. Counts the nineteen sections the
 -- mutation runner counts: the -SETUP sub-arms fold into their parent section.
 DO $$
 BEGIN
-  RAISE NOTICE 'ALL 20 ARMS EXECUTED (S1, S2, S3, S4, S5, S6, C1, C2, C3, C4, G1, G2, G3, D9, D10, D11, D12, D13, D14, D16): [164.6.6.3.4 STATUSBRIDGE] a failed side-kind job (sync_funding, poll_positions, reconcile_strategy, compute_intro_snapshot) never pins strategy_analytics.computation_status failed (S1..S4), while a live stitch_composite failure beside it still does (S5) and a warned row keeps complete_with_warnings (S6); a failed process_key_long is cleared only by a later done derive AND a later done compute, ledger-refresh chains included (C1), never by either alone (C2, C3) nor by a chain that predates the failure (C4); and the per-kind rule holds for everything else: the retired compute_analytics still counts (G1), a done chain does not clear a failed sync_trades (G2), and a done side kind does not clear a genuine compute_analytics_from_csv failure (G3); a failed side-kind job never blanks the sentence of a real earlier failure or moves the date (D9, D-09), also through every retry of a transient failure (D11), while a genuine compute finished done after it still heals the status and clears the sentence and markers, even with a side job created later that failed fast (D10, D12), and moves no date itself (Phase 166.5 COMPUTEDATSTAMP, R-03: only the analytics runner stamps computed_at); a failed row that carries a sentence stays failed (D13) and no row is manufactured for a strategy that has none (D14); and a deferred side job leaves the row alone, and so does its later failure (D16). D15 (the release clause) is retired, its scenario pinned by N6 of test_sync_status_computed_at_runner_only.sql.';
+  RAISE NOTICE 'ALL 19 ARMS EXECUTED (S1, S2, S3, S4, S5, S6, C1, C2, C3, C4, G2, G3, D9, D10, D11, D12, D13, D14, D16): [164.6.6.3.4 STATUSBRIDGE] a failed side-kind job (sync_funding, poll_positions, reconcile_strategy, compute_intro_snapshot) never pins strategy_analytics.computation_status failed (S1..S4), while a live stitch_composite failure beside it still does (S5) and a warned row keeps complete_with_warnings (S6); a failed process_key_long is cleared only by a later done derive AND a later done compute, ledger-refresh chains included (C1), never by either alone (C2, C3) nor by a chain that predates the failure (C4); and the per-kind rule holds for everything else: a done chain does not clear a failed sync_trades (G2), and a done side kind does not clear a genuine compute_analytics_from_csv failure (G3); a failed side-kind job never blanks the sentence of a real earlier failure or moves the date (D9, D-09), also through every retry of a transient failure (D11), while a genuine compute finished done after it still heals the status and clears the sentence and markers, even with a side job created later that failed fast (D10, D12), and moves no date itself (Phase 166.5 COMPUTEDATSTAMP, R-03: only the analytics runner stamps computed_at); a failed row that carries a sentence stays failed (D13) and no row is manufactured for a strategy that has none (D14); and a deferred side job leaves the row alone, and so does its later failure (D16). D15 (the release clause) is retired, its scenario pinned by N6 of test_sync_status_computed_at_runner_only.sql.';
 END $$;
 
 ROLLBACK;

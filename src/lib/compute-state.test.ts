@@ -59,7 +59,6 @@ const EXPECTED_CHAIN_KINDS = [
   "sync_trades",
   "derive_broker_dailies",
   "compute_analytics_from_csv",
-  "compute_analytics",
 ];
 
 /** Strategy-scoped kinds that are NOT factsheet-chain jobs (RESEARCH § Q3). */
@@ -71,7 +70,7 @@ const NON_CHAIN_STRATEGY_KINDS = [
 ];
 
 describe("FACTSHEET_CHAIN_KINDS / COMPUTE_STATE_READ_LIMIT", () => {
-  it("is exactly the five factsheet-chain kinds, stitch_composite excluded", () => {
+  it("is exactly the four factsheet-chain kinds, stitch_composite excluded", () => {
     expect([...FACTSHEET_CHAIN_KINDS]).toEqual(EXPECTED_CHAIN_KINDS);
     expect(FACTSHEET_CHAIN_KINDS as readonly string[]).not.toContain("stitch_composite");
   });
@@ -420,7 +419,6 @@ describe("deriveComputeState — running phase by kind (KCS-08)", () => {
     ["sync_trades", "fetch"],
     ["derive_broker_dailies", "fetch"],
     ["compute_analytics_from_csv", "compute"],
-    ["compute_analytics", "compute"],
   ];
   for (const [kind, phase] of cases) {
     it(`running ${kind} -> phase ${phase}, no memberOf`, () => {
@@ -435,8 +433,8 @@ describe("jobPhaseOf (KCS-08)", () => {
     expect(jobPhaseOf("sync_trades")).toBe("fetch");
     expect(jobPhaseOf("derive_broker_dailies")).toBe("fetch");
     expect(jobPhaseOf("compute_analytics_from_csv")).toBe("compute");
-    expect(jobPhaseOf("compute_analytics")).toBe("compute");
-    for (const kind of ["reconcile_strategy", "sync_funding", "rescore_allocator", "future_kind", "", null, undefined]) {
+    // compute_analytics: the retired kind (Phase 224 DEAD-02), refused by both CHECKs, so it has no phase.
+    for (const kind of ["reconcile_strategy", "sync_funding", "rescore_allocator", "compute_analytics", "future_kind", "", null, undefined]) {
       expect(jobPhaseOf(kind)).toBe("unknown");
     }
   });

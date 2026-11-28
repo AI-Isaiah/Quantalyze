@@ -9,6 +9,17 @@
 -- only migration that defines the function. A twin naming another file would
 -- mutate text that is not the live definition and the arm would report `no-red`.
 --
+-- ⛔ CORRECTED 2026-11-28 (Phase 224 INT-01): "the only migration that defines the
+-- function" held when this file was written. Since 20261128210000_deadleftovers_drop.sql
+-- the function is redefined, with ONLY the sentence's channel changed (the old support
+-- pointer became the contact form). The twins still name 20261124120400, because this
+-- file's setup stops there: adding the later file would let its CREATE OR REPLACE overwrite
+-- every twin's mutation (all `no-red`), and would need every creator of the objects it
+-- drops. CI's sql-tests lane replays every migration, so this file runs there against the
+-- redefined body. That is why H2 and H3 pin only the stem both bodies share (the full-sentence
+-- constant became c_stem), and test_deadleftovers_drop.sql arms C1 and C2 pin the tail on the
+-- final body.
+--
 -- Arms (LISTED in the order they were designed; EXECUTED in the order of the
 -- sentinel at the foot of this file, which differs on purpose: H6b runs right
 -- after H1b and H10a before H7, because under their twins those positive arms
@@ -159,7 +170,7 @@ DECLARE
   v_owner      TEXT;
   v_grantees   TEXT;
   v_acl        TEXT;
-  c_sentence   CONSTANT TEXT := 'Analytics has not started for this strategy: its first sync was never queued, and the automatic retry did not complete. Retry the sync, or contact support if this persists.';
+  c_stem       CONSTANT TEXT := 'Analytics has not started for this strategy: its first sync was never queued, and the automatic retry did not complete. Retry the sync, or ';
   c_curated    CONSTANT TEXT := 'The exchange rejected the request for this key.';
 BEGIN
   -- ===== ARM H1 — a dropped first hop is observed, waits, then is re-enqueued once
@@ -311,8 +322,8 @@ BEGIN
   IF v_an_status IS DISTINCT FROM 'failed' THEN
     RAISE EXCEPTION 'TEST FAILED (H2): after the retry ended failed_final the strategy''s analytics status reads % (expected failed) — a strategy whose sync never ran would stay pending forever with no word to its owner.', COALESCE(v_an_status, 'NULL (no row)');
   END IF;
-  IF v_an_error IS DISTINCT FROM c_sentence THEN
-    RAISE EXCEPTION 'TEST FAILED (H2): the named state carries computation_error [%], expected the fixed sentence [%].', COALESCE(v_an_error, 'NULL'), c_sentence;
+  IF v_an_error IS NULL OR left(v_an_error, length(c_stem)) IS DISTINCT FROM c_stem THEN
+    RAISE EXCEPTION 'TEST FAILED (H2): the named state carries computation_error [%], expected a sentence that starts with the fixed stem [%].', COALESCE(v_an_error, 'NULL'), c_stem;
   END IF;
   IF v_an_source IS NOT NULL OR v_an_job IS NOT NULL THEN
     RAISE EXCEPTION 'TEST FAILED (H2): the named state carries provenance markers (source %, job %), expected NULL for both — a marker would claim a writer stamped a sentence only the sweep wrote.', COALESCE(v_an_source, 'NULL'), COALESCE(v_an_job::text, 'NULL');
@@ -350,7 +361,7 @@ BEGIN
   --            finalize that threw leaves exactly a pending row, so the strategy
   --            it describes is the one that never gets the named state.
   -- RED-UNDER-M: {"arm":"H3","apply":[{"kind":"edit","file":"supabase/migrations/20261124120400_first_hop_enqueue_sweep.sql","find":"AND san.computation_status <> 'pending'","replace":"AND san.computation_status IS NOT NULL","occurrences":1}]}
-  IF v_an_status IS DISTINCT FROM 'failed' OR v_an_error IS DISTINCT FROM c_sentence THEN
+  IF v_an_status IS DISTINCT FROM 'failed' OR v_an_error IS NULL OR left(v_an_error, length(c_stem)) IS DISTINCT FROM c_stem THEN
     RAISE EXCEPTION 'TEST FAILED (H3): a pending analytics row reads status % and error [%] after the retry failed (expected failed and the fixed sentence) — the strategy a dropped finalize leaves behind is exactly this one.', COALESCE(v_an_status, 'NULL'), COALESCE(v_an_error, 'NULL');
   END IF;
   IF v_an_source IS NOT NULL OR v_an_job IS NOT NULL OR v_cnt <> 1 THEN

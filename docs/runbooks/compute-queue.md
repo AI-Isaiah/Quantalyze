@@ -33,9 +33,12 @@ strategy-analytics kinds:
 - `compute_analytics_from_csv` — run metrics over a strategy's daily
   returns via the unified backbone (chained after sync_trades via fan-in).
   (The old trades-based `compute_analytics` kind was retired in Phase 106 —
-  the `enqueue_compute_job` RPC now rejects it with `invalid_parameter_value`;
-  the 45 historical rows are preserved for audit, so the kind CHECK still
-  admits them.)
+  the `enqueue_compute_job` RPC rejects it with `invalid_parameter_value` —
+  and since Phase 224 both `compute_jobs` CHECKs (`compute_jobs_kind_check` and
+  `compute_jobs_kind_target_coherence`) refuse it too: an INSERT of that kind
+  fails with 23514. The 2026-11-28 census found no `compute_jobs` row of the
+  kind on PROD or TEST. Its `compute_job_kinds` registry row stays until a
+  later change deletes it.)
 - `compute_portfolio` — run portfolio-level metrics when any member
   strategy's analytics complete
 
@@ -499,7 +502,8 @@ beyond `pending`.
   `failed_final`, analytics row absent or still `pending`) does the strategy read
   `computation_status = 'failed'` with the fixed sentence "Analytics has not started for this
   strategy: its first sync was never queued, and the automatic retry did not complete. Retry the
-  sync, or contact support if this persists." A row already `failed` is never overwritten.
+  sync, or use the contact form if this persists." (Phase 224 INT-01; Phase 222 moved
+  `computation_error_copy` to the same contact form.) A row already `failed` is never overwritten.
 - **It fires only after registration.** The migration registers nothing. The hourly job is
   registered by `docs/runbooks/jobledger-go-live.md` Step 1, after merge. Until then a dropped
   first enqueue strands exactly as before.
