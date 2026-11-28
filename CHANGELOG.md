@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.126.1] - 2026-11-28 — records: Phase 245 ALERTPAGE closed (verification passed after the PROD drill)
+
+This is a records PR. It has no source, test, workflow or migration change.
+
+### Changed
+- **Phase 245 planning artifacts land on main.** CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS, VALIDATION (signed off), four PLANs and SUMMARYs, REVIEW (three rounds, clean), REVIEW-FIX, SECURITY (0 open) and VERIFICATION (`passed`).
+- **`ROADMAP.md`.** The 245 overview bullet and its four plan rows are ticked. The Progress row reads Complete, citing v0.133.122.0 (#1427) and the drill.
+- **`REQUIREMENTS.md`.** ALRT-01 to ALRT-04 are ticked and read Complete.
+- **`STATE.md`.** The activity lines name the close. The `phase complete` handler's move of Current Position to Phase 252 was reverted by hand, because the phases run in parallel.
+
+### Notes
+- **The dated PROD drill reading (success criterion 5).** One `drill` / `arrival_test` page was sent at 2026-11-28 19:56:39Z through `net.http_post`, and status 200 was read back. Sentry credited it: the floor line appeared with no not-credited ERROR. The founder confirmed the email arrived at 19:56Z. The founder email POST answered 502, as expected under D-15.
+- **Sentry grouped the drill into the earlier drill's issue, as a regression.** The fingerprint is stable per (source, cause, event), so a regression email's title shows the first event's text. That is recorded as LOW in the phase REVIEW, along with the "last contact never min ago" copy nit. Neither is booked.
+
 ## [0.133.126.0] - 2026-11-28 — Phase 259 OKXARCHIVEFILLS: a stored fill 0 to 1000 ms after its archive fill agrees on timestamp
 
 ### Changed
