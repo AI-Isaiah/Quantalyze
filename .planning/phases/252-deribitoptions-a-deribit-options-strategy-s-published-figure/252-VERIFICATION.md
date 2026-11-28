@@ -1,11 +1,26 @@
 ---
 phase: 252-deribitoptions
-verified: 2026-11-25T20:50:00Z
+verified: 2026-11-28T20:00:00Z
 status: human_needed
-score: 6/6 criteria verified for the scope of this run (wave 1 withhold + wave 2 measurement tooling); the PROD and founder-gated halves of SC-3, SC-4 and SC-5 are human_needed items, none is a gap
-verified_at_sha: ee599e6c35e68271c9508eeabec8af5ad9a5a568
+score: 6/6 success criteria verified in code, tests and PROD rows; 2 founder-only items (signed-in visual check of the live owner factsheet, copy and tone check) keep it human_needed; 0 gaps open
+verified_at_sha: f6d209e94f267d9f1c330f2b21715f38804b9711
 behavior_unverified: 0
 overrides_applied: 0
+re_verification:
+  previous_status: human_needed
+  previous_score: "6/6 for wave-1 scope, 2 gaps open (G252-PROBE-M3, G252-MTM-PROMOTION)"
+  gaps_closed:
+    - "G252-PROBE-M3 (probe PASS on PROD 2026-11-27 18:36Z after gap plan 08)"
+    - "G252-MTM-PROMOTION (promotion built by plans 09-11; founder decision 2026-11-28 'Close 252, keep withhold (Recommended)': the evidence composites fail P4, the named withhold is their final state)"
+  gaps_remaining: []
+  regressions: []
+closed_gaps:
+  - id: G252-MTM-PROMOTION
+    status: closed
+    closed: "2026-11-28, founder decision 'Close 252, keep withhold (Recommended)'. Promotion built (v0.133.115.0 #1412, v0.133.119.0 #1425). On PROD the smoothed basis computes for both evidence composites inside the stitch budget but they do not promote (most likely P4, a chain-broken smoothed series; the cause log line was not obtained, see Known limits), so the named withhold stays."
+  - id: G252-PROBE-M3
+    status: closed
+    closed: "2026-11-27 18:36Z PROD probe after gap plan 08 (v0.133.107.0, #1400): verdict pass, members 3, failed_members 0."
 drift_subjects:
   - src/lib/factsheet/headline-basis.ts
   - src/lib/factsheet/composite-read-path.ts
@@ -31,102 +46,104 @@ drift_subjects:
   - src/lib/queries.ts
   - src/lib/types.ts
   - src/__tests__/options-cash-wallet-withhold.census.test.ts
+  - analytics-service/services/stitch_composite.py
+  - analytics-service/services/job_worker.py
+  - analytics-service/services/deribit_ingest.py
+  - analytics-service/services/deribit_txn.py
+  - analytics-service/services/closed_sets.py
   - analytics-service/scripts/deribit_options_smoothed_probe.py
   - analytics-service/tests/test_deribit_options_smoothed_probe.py
-gaps:
-  - id: G252-PROBE-M3
-    truth: "Wave 2: the smoothed mark-to-market reconstruction computes for every Deribit member of the evidence composite, so the read-only probe reads verdict pass (founder decision 2026-11-26: fix inside 252, keep 252 open until the probe passes)."
-    status: closed
-    closed: "2026-11-27 18:36Z PROD probe after gap plan 08 (v0.133.107.0, #1400, merge 5413ce580; deployed as 9f0fb9e6a): verdict pass, members 3, failed_members 0."
-    reason: "PROD probe 2026-11-26 21:32Z: verdict fail, members 3, failed_members 1. m3 smoothed build-error:LedgerValuationError, detail LedgerValuationError:position, series_days 0. That detail is produced by three smoothed-only raises in services/deribit_txn.py (D-07 daily-mark hole in option_mtm_daily, D-09 exercise refusal in replay_option_positions, D-09 expiry nonzero position in _expiry_close). The probe's closed vocabulary cannot tell them apart, so the root cause is not yet measured. Leading hypothesis, unmeasured: a retention straddler, because m3's 1232-day history is the only one older than the 913-day mark-retention default."
-    artifacts:
-      - analytics-service/services/deribit_txn.py (option_mtm_daily, replay_option_positions, _expiry_close)
-      - analytics-service/services/deribit_ingest.py (_build_smoothed_option_mtm)
-      - analytics-service/scripts/deribit_options_smoothed_probe.py
-      - analytics-service/scripts/navbreach_anchor_probe.py (LEDGER_ERROR_CLASSES, classify_ledger_error)
-    measured: "PROD probe 2026-11-27 12:43Z after v0.133.101.0 (merge 18a664d1c) deployed: verdict fail, members 3, failed_members 1. m3 smoothed build-error:OptionExerciseRowError, refusal_shape kind exercise, change zero, position zero, siblings trade 18 exercise 1 delivery 0 assignment 0 expiry 0 other 0. Root cause: a D-09 exercise row (the long side of an in-the-money expiry) on an instrument with 18 trades and no other close row; the row's post-event position is 0 and its change is 0. Not a retention straddler. Accepting this shape reverses D-09 and needs a founder ruling (question sent via the coordinator 2026-11-27)."
-    missing:
-      - "Each of the three refusals raises its own LedgerValuationError subclass (so every existing except still catches it), and the probe emits which one fired in closed vocabulary: for a hole, where it falls relative to the instrument's marks (no marks, before the first bar, between bars, after the last bar) and whether the day is older than the retention cutoff; for an exercise or expiry refusal, a closed shape census. No dates, instrument names, amounts or ids reach stdout."
-      - "A probe re-run on PROD after deploy names the cause; then either a code fix (if the cause is a defect) or a founder question (if the cause is a straddler, whose remedy narrows the MTM span; or an unmeasured row shape)."
+  - analytics-service/tests/test_stitch_composite_job.py
+  - analytics-service/tests/test_stitch_composite.py
+  - analytics-service/tests/test_composite_headline_parity.py
 human_verification:
-  - test: "Open the owner factsheet of the Quantum Drift evidence composite on the deployed build (PROD), after the ship deploys. Also open its share card and OG image."
-    expected: "The headline strip, Main Metrics and rail show the em dash with the muted sentence 'Headline figures withheld: this strategy trades options, and its returns are measured on the cash wallet, ...'. No cumulative +1636172.7%, no CAGR, no Calmar. The card prints three dashes and the card sentence. No re-derive and no backfill UPDATE is needed: the trigger is already stored on both flagged rows (read-only PROD census 2026-11-25)."
-    why_human: "Needs the deployed build and PROD data. The code path is proven by tests against fixtures, not against the live row."
-  - test: "Founder visual check of the copy and tone on the factsheet, the share card, Compare, Discovery (table rank cell and grid), Holdings and the Compare overlay note."
-    expected: "Wording follows the withheld-headline sentences, names no flag, job or chain-break vocabulary, and is muted (not amber). The Compare overlay note ('<name>: measured on the cash wallet, ... so no curve is drawn.') is a DRAFT owned by this check. The Monthly Returns heatmap (IN-06) still prints cash-wallet monthly cells; the founder decides if that needs a follow-up."
-    why_human: "User-facing copy and visual tone."
-  - test: "Run the wave-2 probe in the worker against the evidence composite: railway ssh 'cd /app && python -m scripts.deribit_options_smoothed_probe --strategy-id <id>', paste only the lines that start with {\"."
-    expected: "A verdict line (pass or fail) with the C1 to C4 and C6 records per member. A pass (smoothed MTM builds, daily marks present, no cash-bucketed option days, reconciles, saw option activity) is the only input to a later MTM promotion plan. A fail keeps the withhold and is recorded."
-    why_human: "Needs the keys' credentials inside the worker (founder-gated per CONTEXT). The probe was proven only against a stubbed exchange (59 pytest cases)."
-  - test: "At ship time, re-take the PROD census with the marker query first (strategy_analytics rows by data_quality_flags->>mtm_gated_reason, grouped by strategies.status, composite member venues, MT5 member count) and paste the reading into the CHANGELOG entry."
-    expected: "Still 2 rows, both private composites, all members Deribit, 0 published, 0 MT5 members. If a published row or an MT5 member appears, SC-5 and the 155.2 freeze rule govern the merge. The ship CHANGELOG must also name the deleted DEF-142.2-07 entry and the new [252-SINGLEKEY-OPTIONS-CASH] entry (TODOS rule (b))."
-    why_human: "Ship-time PROD read and the CHANGELOG write belong to the orchestrator and the founder. A reading from 2026-11-25 is already recorded in 252-CONTEXT.md and 252-05-SUMMARY.md."
+  - test: "Signed in as the owner, open the factsheet of the Quantum Drift evidence composite on PROD (current deploy, v0.133.119.0 or later), and the same strategy's share card."
+    expected: "Headline strip, Main Metrics and rail show the em dash with the muted sentence 'Headline figures withheld: this strategy trades options, and its returns are measured on the cash wallet, ...'. No cumulative +1636172.7%, no CAGR +5.1e12, no Calmar. The 'Cash settlement' view stays withheld under the same sentence. The 'Smoothed mark-to-market' segment is NOT shown (it is hidden unless NEXT_PUBLIC_SMOOTHED_MTM_ENABLED is on in Vercel PROD; if it IS on, the segment is now enabled for these two rows because their smoothed object is stored, and selecting it shows the chain-broken smoothed figures, cumulative 12713.74, so confirm the flag state and that this is acceptable). The share card prints dashes (the card carries no sentence, by the 2026-11-26 decision)."
+    why_human: "Needs a signed-in session on PROD and a look at the live row's rendering. The stored PROD rows are read (both still carry unsmoothed_options_book and no headline_basis) and the code path is proven by tests against fixtures, but nobody has seen the rendered page. The Vercel flag value is not readable from the repo."
+  - test: "Founder copy and tone check of the withheld sentences on the factsheet, Compare, Discovery (table rank cell and grid), Holdings and the Compare overlay note."
+    expected: "Wording follows the withheld-headline sentences, names no flag, job or chain-break vocabulary, and is muted (not amber). The Compare overlay note ('<name>: measured on the cash wallet, ... so no curve is drawn.') is a DRAFT owned by this check."
+    why_human: "User-facing copy and visual tone. CONTEXT 'Claude's Discretion' reserves the wording for the founder at the visual check; the 2026-11-26 decision settled only the OG card and the two charts, not this copy."
 ---
 
-# Phase 252: DERIBITOPTIONS Verification Report
+# Phase 252: DERIBITOPTIONS Verification Report (re-verification, after gap plans 07-11)
 
-**Phase Goal:** A Deribit strategy that trades options never publishes a headline figure measured against the cash wallet alone. Either its returns are measured mark-to-market in key mode, or its headline is withheld by name when its chain is broken and its figures cannot be trusted.
-**Verified:** 2026-11-25
+**Phase Goal:** A Deribit strategy that trades options never publishes a headline figure measured against the cash wallet alone. Either its returns are measured on a mark-to-market basis in key mode, or its headline is withheld by name when its chain is broken and its figures cannot be trusted.
+**Verified:** 2026-11-28
 **Status:** human_needed
-**Re-verification:** No, initial verification
-**Scope (founder ruling 2026-11-25, "Withhold first, then MTM"):** wave 1 (the named withhold) plus wave 2 measurement tooling. The PROD measurement run and any MTM promotion follow the ship, so SC-5's promotion half is pending by design.
+**Re-verification:** Yes. Previous report was `human_needed` with G252-PROBE-M3 and G252-MTM-PROMOTION open; both are now closed.
+**Scope:** Plans 01-11 of 11, all shipped (01-06 as v0.133.80.0, 07 as v0.133.101.0, 08 as v0.133.107.0, 09-10 as v0.133.115.0, 11 as v0.133.119.0).
 
-**HEAD note:** verified at `ee599e6c3`, one docs-only commit (`252-05-SUMMARY.md` PROD reading) past the `a54033fcd` the caller named. No source file differs between the two.
+**HEAD note.** The worktree HEAD is `f6d209e94` on `gsd/phase-252-crawl`. Compared with the plan-11 merge on main (`6f746f2ee`), `git diff` over non-planning files differs only in later, unrelated work (the Phase 257 seed-hold migration and its `run_sync_trades_job` hunks, mutation-floor tests, baseline); `stitch_composite.py`, `deribit_ingest.py`, `deribit_txn.py`, every `src/` surface file and every phase-252 hunk of `job_worker.py` (`run_stitch_composite_job`) are identical. So the code verified here is the shipped plan-11 code.
 
 ## Goal Achievement
 
-### Observable Truths (ROADMAP success criteria)
+### Observable Truths (ROADMAP success criteria SC-1..6, merged with the dated founder decisions)
 
 | # | Truth | Status | Evidence |
 |---|-------|--------|----------|
-| 1 | The discuss step records the remedy and why, citing D-05 and the KPI-gate ruling; no criterion applies a numeric plausibility bound | VERIFIED | `252-CONTEXT.md` records the ruling verbatim ("Withhold first, then MTM") and states it EXTENDS D-05 and leaves the KPI-gate ruling unchanged. `headline-basis.ts:154-157` `isOptionsCashWalletBook` takes only the flag blob and compares a string; no figure, balance or threshold input exists anywhere in the verdict path. |
-| 2 | A Deribit key-mode options series yields equity-reflecting returns or a named withhold every surface honours; the 0.311 -> 0.1605 -> 0.165 -> 0.528 wallet-shape fixture goes RED on today's code | VERIFIED | Withhold route taken. `headlineVerdict` asks the predicate FIRST (`headline-basis.ts:236`), so it beats `dated` and needs neither a chain break nor an applicable gate. `headline-verdict.parity.test.ts` "252 SC-2" describe builds the wallet-shape series (-0.4839, +0.028, +3.3339 daily returns, from `deribit_option_round_trip.py`), has an anti-vacuity control (same series without the reason gives finite figures), and was reported RED on pre-edit code in `252-01-SUMMARY.md` (7 failed, 14 passed). I did not re-run the RED myself (see PROOF-01 below). GREEN re-run: passes. |
-| 3 | Quantum Drift's owner factsheet shows MTM figures or a withheld headline with its named reason, never the cash cumulative, CAGR or Calmar; every surface that reads the series agrees | VERIFIED (code) / human_needed (PROD) | Code: the factsheet read path, KPI strip, Main Metrics, rail, trailing windows, selected range and rolling-chart avg label, OG card, Compare, Discovery table and grid, owner lists, percentile reads, Holdings, recommendations, composer constituents and the returns route all key off one predicate or the one cause. The census `options-cash-wallet-withhold.census.test.ts` (23 tests) pins agreement across `headlineVerdict`, `shapeRowAnalytics`, `recordFromScalars` + `gateAnnualized`, `parseConstituentRecord`, the cross-language string, the literal's four allowed files, and every `strategy_analytics` reader (26 readers: 7 covered, 19 excluded with checked reasons). The live row's rendering is the post-deploy human item. |
-| 4 | The DEF-142.2-07 census is re-run on PROD at HEAD (marker first), reading recorded; entry closed and deleted, or rewritten | VERIFIED | Reading recorded in `252-CONTEXT.md` and `252-05-SUMMARY.md` (2026-11-25, marker query named PRODUCTION): 2 Deribit rows carry `twr_chain_broken`, 0 published, 0 stamped `ledger_complete`; 6 rows any venue (4 MT5, all private). `git diff 89a9e3d97..HEAD -- TODOS.md` shows item 7 `DEF-142.2-07` deleted whole and `[252-SINGLEKEY-OPTIONS-CASH]` (0.016) added with owner and trigger. The ship-time re-take is a human item; the CHANGELOG naming of both entries is written at ship. |
-| 5 | Every Deribit strategy whose published figures move is re-derived and listed in the CHANGELOG; no MT5 figure moves | VERIFIED (scope) / human_needed (ship) | Nothing is published on this path: the PROD trigger population is 2 private composites, 0 published, 0 MT5 members. No migration, no stored value changes, no `analytics-service` source other than two new probe files. The change is TS read-path only, and the trigger string is producible only by `mark_to_market_available` in `stitch_composite.py` (composite, Deribit option activity). MT5-shaped rows are pinned byte-identical in `headline-basis.test.ts`. CHANGELOG has not been written yet (ship step); the promotion half of the ruling is pending by design. |
-| 6 | PROOF-01: each gate RED on pre-fix or neutered copy, restored by cp and cmp, GREEN, recorded verbatim in the SUMMARY; any migration reviewed | VERIFIED (from SUMMARY evidence, not re-run) | Plan SUMMARYs 01-06 and `252-REVIEW-FIX.md` record neuter, FAIL lines, `cmp exit 0` and GREEN for the predicate, verdict order, note arm, card line, strict equality, cache key, leverage, range gate, Compare, overlay, Holdings and rolling avg. The tests carry anti-vacuity controls and table-driven NOT_TRIGGERS. I did not repeat the neuters (this run is edit-nothing). No migration exists (`git diff -- supabase` is empty), so the migration lane does not apply. |
+| 1 | The discuss step records the remedy and why, citing D-05 and the KPI-gate ruling; no criterion applies a numeric plausibility bound | VERIFIED | `252-CONTEXT.md` records the 2026-11-25 ruling verbatim ("Withhold first, then MTM") as EXTENDING D-05. `headline-basis.ts` `isOptionsCashWalletBook` takes only the flag blob and compares a string. The promotion criteria P1-P4 (`smoothed_headline_promotion`, `stitch_composite.py:401`) are structural booleans (computed, retention-bucketed, chain-broken), no magnitude. |
+| 2 | A Deribit options series yields equity-reflecting (MTM) returns or carries a named withhold every surface honours; the 0.311 -> 0.1605 -> 0.165 -> 0.528 fixture goes RED on pre-fix code | VERIFIED | Both routes now exist. Withhold route: `headlineVerdict` asks the predicate first; `headline-verdict.parity.test.ts` "252 SC-2" wallet-shape arm with an anti-vacuity control, reported RED on pre-edit code in `252-01-SUMMARY.md`. MTM route: `smoothed_headline_promotion` + step 6c of `run_stitch_composite_job` (`job_worker.py:16140`) store the smoothed scalars/series as the headline with `headline_basis = "smoothed_mtm"` and drop `mtm_gated_reason` in one upsert; a non-passing stitch pops `headline_basis` and re-stamps the reason (`job_worker.py:16420-16435`). I re-ran the composite test files myself (297 passed, see spot-checks). The promoted path is proven by fixtures only: it has never promoted a real PROD row (see Known limits). |
+| 3 | Quantum Drift's owner factsheet shows MTM figures or a withheld headline with its named reason, never the cash cumulative/CAGR/Calmar; every surface agrees | VERIFIED (code and PROD rows) / human_needed (live render) | PROD rows read 2026-11-28 (post v0.133.115.0 and post v0.133.119.0): both composites carry cash scalars, `unsmoothed_options_book`, no `headline_basis`, by-basis keys `smoothed_mtm` + `cash_settlement`; so the live state is the named withhold. Code: factsheet read path, KPI strip, Main Metrics, rail, windows, range, OG card, Compare, Discovery, owner lists, percentiles, Holdings, recommendations, composer, returns route all key off one predicate; census `options-cash-wallet-withhold.census.test.ts` pins agreement (re-run: passes), including arm 1b (a promoted row) and arm 2b (the `headline_basis`/`smoothed_mtm` cross-language pin). The rendered live page was never looked at: human item 1. |
+| 4 | DEF-142.2-07 census re-run on PROD at HEAD (marker first), reading recorded; entry closed/deleted or rewritten | VERIFIED | Reading in `252-CONTEXT.md` and the v0.133.80.0 CHANGELOG entry: 2 Deribit rows with `twr_chain_broken`, 0 published, 0 `ledger_complete`, 6 rows any venue. The ship-time re-take is in the v0.133.115.0 entry (2 rows `unsmoothed_options_book`, 6 members all Deribit, 0 MT5, 0 published). `TODOS.md` has no `DEF-142.2-07`; `[252-SINGLEKEY-OPTIONS-CASH]` (0.016) is present and open (founder decision 2026-11-28 repointed its owner to a follow-up phase, `25b32b39e`). |
+| 5 | Every Deribit strategy/book whose published figures move is re-derived and listed in the CHANGELOG; no MT5 figure moves | VERIFIED | Moved published figures: none, by measurement. PROD trigger population is 2 private composites, 0 published, 0 MT5 members. After the two post-deploy re-stitches (through `enqueue_compute_job`, never a backfill UPDATE) the top-level scalars are byte-identical to the pre-deploy values (PROD reading below), so no figure moved. The CHANGELOG entries v0.133.80.0, 115.0 and 119.0 each state "no published figure and no MT5 figure can move" with the census. 155.2 freeze not engaged. |
+| 6 | PROOF-01: each gate RED on a neutered copy with its arm named, restored by cp and cmp, GREEN, recorded verbatim; any migration reviewed | VERIFIED (SUMMARY and fix-report evidence, GREEN re-run by me) | Plan SUMMARYs 01-11 and `252-REVIEW-FIX*.md` record the neuters, FAIL lines, `cmp exit 0` and GREEN, including N1-N6 and the WR-01 settlement guard (`252-REVIEW-FIX-GAP3.md`: 2 failed under neuter, 3 passed after restore). I did not repeat the neuters (this run edits nothing in code). I re-ran the gates GREEN. No migration anywhere in the phase (`git diff -- supabase` empty), so the migration lane does not apply. |
 
-**Score:** 6/6 verified for this run's scope; 0 present-but-behavior-unverified truths.
+**Dated founder decisions, each checked against the code and records:**
+
+| Decision | Status | Evidence |
+|---|---|---|
+| 2026-11-26 OG card gets no sentence, charts not withheld | VERIFIED honoured | `route.tsx` card prints dashes only; return/drawdown charts have no withhold branch. Recorded in CONTEXT and ROADMAP. |
+| 2026-11-26/27 probe FAIL fixed inside 252; measured exercise shape accepted only as change 0 / position present and 0 | VERIFIED | Plan 08 shipped; PROD probe PASS 18:36Z (lines below). Every other exercise shape still refuses by name. |
+| 2026-11-27 gap-planning decision: composite smoothed pass flag-independent, criteria P1-P4 | VERIFIED | `smoothed_headline_promotion`, step 6c, no `SMOOTHED_MTM_ENABLED` read on the composite pass. |
+| 2026-11-28 "Keep always-on" | VERIFIED | Same code; confirmed by founder. |
+| 2026-11-28 "Fix inside 252 first" (no third crawl) | VERIFIED | `member_cash_crawl` retained in the cash pass (`job_worker.py:14211`, `retain_raw_rows` at `:14662`), `reuse_cash_crawl` branch has no fallback to `fetch_deribit_native_account_state`/`build_deribit_native_ledger` (traced in `252-REVIEW-GAP3.md`); PROD: the smoothed basis now computes inside budget on both composites (15 min per job, by-basis keys include `smoothed_mtm`), where at v0.133.115.0 it timed out. |
+| 2026-11-28 "Close 252, keep withhold" | VERIFIED honoured | Both PROD composites hold the withhold; CONTEXT, ROADMAP and the closed gap record it. |
+
+**Score:** 6/6 success criteria verified; 0 present-but-behavior-unverified truths. Two founder-only items remain (not gaps).
 
 ### Required Artifacts
 
 | Artifact | Expected | Status | Details |
 |----------|----------|--------|---------|
-| `src/lib/factsheet/headline-basis.ts` | one trigger owner, cause, phrase table | VERIFIED | `OPTIONS_CASH_WALLET_REASON`, `isOptionsCashWalletReason` (strict `===`), `isOptionsCashWalletBook`, `OPTIONS_CASH_WALLET_CAUSE`, `OPTIONS_CASH_WALLET_PHRASES` (`satisfies Record<Slot,string>`, no flag or job wording). Wired by 8+ production files. |
-| `src/__tests__/options-cash-wallet-withhold.census.test.ts` | completeness census and Python/TS pin | VERIFIED | 4 arms, passes. |
-| `analytics-service/scripts/deribit_options_smoothed_probe.py` | read-only smoothed-MTM probe | VERIFIED | No `.insert/.update/.upsert/.delete/.rpc`, no `os.environ` read in code, SELECTs plus venue GETs only, key-whitelist emit with float refusal. mypy: no issues. pytest 59/59 (53 at review, plus the SFH-MEDIUM-1 cases: C6 "saw something", cannot pass on no evidence). |
-| `TODOS.md` | DEF-142.2-07 deleted, follow-up booked | VERIFIED | See SC-4. |
+| `src/lib/factsheet/headline-basis.ts` | one trigger owner, cause, phrase table, promoted-basis marker | VERIFIED | `isOptionsCashWalletBook`, `OPTIONS_CASH_WALLET_PHRASES`, `HEADLINE_BASIS_FLAG`/`HEADLINE_BASIS_SMOOTHED` (`:166-167`), `isSmoothedHeadlineRow`. Wired by the surfaces in drift_subjects. |
+| `analytics-service/services/stitch_composite.py` | pure promotion decision, marker constants, closed cause set | VERIFIED | `smoothed_headline_promotion` (`:401`), `SMOOTHED_HEADLINE_NOT_PROMOTED_CAUSES` (3 literals), `HEADLINE_BASIS_FLAG`/`HEADLINE_BASIS_SMOOTHED` (`:390-391`), pinned across languages by census arm 2b. |
+| `analytics-service/services/job_worker.py` `run_stitch_composite_job` | crawl reuse, step 6c decision, headline result switch, flag merge, demotion alarm | VERIFIED | Traced above; `_headline_result`/`_headline_metrics` switch at 6c; `merged_flags` promote/pop; WARNING + Sentry on a withdrawn promoted headline. |
+| `analytics-service/services/deribit_ingest.py` | `build_deribit_options_basis_ledger(exclude_spot_extraction)`, `retain_raw_rows` | VERIFIED | `retain_raw_rows` at `:2951/:3025`; key mode default unchanged. |
+| `analytics-service/scripts/deribit_options_smoothed_probe.py` | read-only, redacted probe | VERIFIED | 59-case test file passes (inside the 297). |
+| `src/__tests__/options-cash-wallet-withhold.census.test.ts` | completeness census and cross-language pin | VERIFIED | Passes. |
+| `TODOS.md` | DEF-142.2-07 gone; follow-up booked | VERIFIED | See SC-4. |
+| `CHANGELOG.md` (on main) | entries 0.133.80.0, 115.0, 119.0 name census, no moved figures, known limits | VERIFIED | All three carry the PROD census and known limits. The branch HEAD lacks the 119.0 entry only because it was squash-merged on main (`git show 6f746f2ee:CHANGELOG.md` has it, read in full). |
 
 ### Key Link Verification
 
 | From | To | Via | Status |
 |------|----|----|--------|
-| `headlineVerdict` | factsheet page, OG card | `composite-read-path.ts:1044` `isOptionsCashWalletBook(dqf)` in `readSingleKeyBasisOpts`; `route.tsx:280` on the effective flags | WIRED |
-| options cause | KPI strip, Main Metrics, rail, range, rolling avg | `MetricsColumn.tsx` `isHeadlineWithheld` / `isRangeWithheld`, `FactsheetView.tsx` `railAvgWithheld` | WIRED |
-| `queries.ts` `effectiveListFlag` | Discovery, owner lists, percentile reads (`:424`, `:1025`, `:1515`) | snapshot-aware effective flags generation | WIRED |
-| `recordFromScalars` / `figure_withheld_by` | Compare, composer, Holdings, returns route | `figure-record-scalars.ts:71`, `queries.ts:2175` (`computed_at` now selected for own-capital, SFH-HIGH-1), adapter nulls MTD and Max DD (WR-01) | WIRED |
-| public payload cache | key `factsheet-v2-payload-v28` | `page.tsx`, four pins in `page.public-cache-key.test.tsx` | WIRED |
+| cash pass crawl | smoothed ledger | `member_cash_crawl` tuple `(report, account_state, settled_day)` -> `build_deribit_options_basis_ledger` | WIRED, no fallback crawl |
+| settlement straddle | job retry / last-attempt degrade | `DeribitTransientReadError` when `_last_settled_option_mark_day()` differs from the stored day | WIRED (3 tests green) |
+| `smoothed_headline_promotion` | upsert | step 6c -> `_headline_result` -> `merged_flags` | WIRED |
+| promoted row | factsheet | `isSmoothedHeadlineRow` -> `readCompositeFactsheet` -> payload `headlineBasis` -> `BasisProvider initialBasis`; cache key `factsheet-v2-payload-v31` | WIRED |
+| options reason | every other surface | one predicate; a promoted row drops the reason so those surfaces read the promoted top-level figures | WIRED (census arm 1b) |
 
 ### Data-Flow Trace (Level 4)
 
-| Artifact | Data | Source | Status |
-|----------|------|--------|--------|
-| withhold verdict | `data_quality_flags.mtm_gated_reason` | stored JSONB stamped by `run_stitch_composite_job` via `mark_to_market_available`; census arm 2 pins the TS string to `MTM_REASON_OPTIONS` | FLOWING (trigger stored on both PROD rows per census) |
+| Artifact | Data | Source | Real data | Status |
+|----------|------|--------|-----------|--------|
+| withheld headline | `data_quality_flags.mtm_gated_reason` | stored by `run_stitch_composite_job`; read on PROD for both rows after the latest re-stitches | yes | FLOWING |
+| smoothed by-basis object | `metrics_json_by_basis.smoothed_mtm` | built from the cash crawl's retained rows; PROD rows hold it (cumulative return 12713.74, max drawdown -0.408, Sharpe 8.76) | yes | FLOWING (stored, not headlined) |
 
-### Behavioral Spot-Checks
+### Behavioral Spot-Checks (run by me, 2026-11-28, on the worktree)
 
 | Behavior | Command | Result | Status |
 |----------|---------|--------|--------|
-| Verdict, parity, read path, census, figure gate, OG card | `npx vitest run --testTimeout=60000` on 16 files (headline-basis, parity, composite-read-path, build-payload headline, census, recompute-verdict census, figure-gate, figure-record-scalars, queries.options-withhold, og/factsheet) | 16 files, 470 tests passed | PASS |
-| Every surface touched | vitest on `src/app/factsheet`, compare, recommendations, `allocations/lib`, HoldingsTable, `src/components/strategy`, `src/app/api/strategies`, `factsheet-share`, `src/lib/queries*` | 298 files, 6039 tests passed (no compute.conventions or RiskTabPanel in these paths) | PASS |
-| Types | `npm run typecheck` | exit 0 | PASS |
-| Probe | `python3 -m pytest tests/test_deribit_options_smoothed_probe.py` and `python3 -m mypy scripts/deribit_options_smoothed_probe.py` | 59 passed; mypy clean | PASS |
+| Composite stitch, promotion, parity, probe | `cd analytics-service && .venv/bin/python -m pytest tests/test_stitch_composite_job.py tests/test_stitch_composite.py tests/test_composite_headline_parity.py tests/test_deribit_options_smoothed_probe.py -q -p no:cacheprovider` | `297 passed, 60 warnings in 10.51s` | PASS |
+| Types | `.venv/bin/python -m mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py` | `Success: no issues found in 151 source files` | PASS |
+| TS verdict, census, read path | `npx vitest run src/__tests__/options-cash-wallet-withhold.census.test.ts src/lib/factsheet/headline-basis.test.ts src/lib/factsheet/composite-read-path.headline-basis.test.ts --testTimeout=60000` | `Test Files 3 passed (3), Tests 233 passed (233)` | PASS |
 
-`npm run lint` was not re-run here (the fix report records 0 errors).
+Not re-run by me: the full TS suite and lint (earlier reports record 6039 tests and 0 lint errors; `compute.conventions` fixtures B and C fail locally on Node 25, off this phase's paths).
 
 ### Probe Execution
 
-The wave-2 probe is a founder-gated production script, not a `probe-*.sh` gate. It is not run here (see Human Verification 3).
+The wave-2 probe is a founder-gated production script, not a `probe-*.sh` gate; its PROD runs are the probe evidence and are kept verbatim below. Its pytest cases (59) are inside the 297 above.
 
 ### Requirements Coverage
 
@@ -134,28 +151,38 @@ None mapped (ROADMAP: "Requirements: none mapped"). No orphans.
 
 ### Anti-Patterns Found
 
-None blocking. No `TBD`, `FIXME` or `XXX` in files changed by the phase, and no added `TODO` or `HACK` lines. No stub returns on wired surfaces.
+None blocking. Review rounds: wave 1 (`252-REVIEW.md`, fixed WR-01, WR-02, SFH-HIGH-1, SFH-MEDIUM-1), gap plans 07-08 (`252-07-REVIEW.md`, `252-08-REVIEW.md`), gap plans 09-10 (`252-REVIEW-GAP2.md`, three rounds, WR-01, WR-02, SFH-MEDIUM-1, R2-WR-01, SFH-R2-2 fixed, round 3 found 0 MEDIUM+), gap plan 11 (`252-REVIEW-GAP3.md`, round 1 WR-01 settlement straddle fixed in `636dce4d5`, round 2 clean at MEDIUM+; IN-01..IN-06 LOW/Info recorded, not fixed). No `TBD`/`FIXME`/`XXX` introduced by the phase.
 
-### Review findings
+### Known limits (recorded, none a gap)
 
-`252-REVIEW.md` raised two MEDIUMs (WR-01 Holdings MTD and Max DD, WR-02 rolling avg label in a zoom) and the silent-failure pass raised SFH-HIGH-1 (own-capital Holdings could never bind the snapshot) and SFH-MEDIUM-1 (probe could pass on no evidence). `252-REVIEW-FIX.md` and commits `f2e540856`, `c0a3da3ed`, `2354497db`, `f701b9103` fix all four; the code and their tests are present and green. IN-01 to IN-09 are LOW or Info by the repo rule, recorded and not fixed. Worth the founder's attention at the visual check: IN-02 (census arm 4 is per file, and `getFactsheetDetail` fails open but only the tearsheet reads it for identity), IN-03 (the returns route still ships raw `cagr`/`sharpe` JSON for a flagged strategy, consumer withholds), IN-06 (heatmap monthly cells), IN-07 and IN-08 (probe edge-case exit codes; safe direction, no false pass).
-
-### Known local-only failures (not regressions)
-
-`compute.conventions.test.ts` fixtures B and C (Node 25 float) and `RiskTabPanel.book-series.test.tsx` (fails on the base). Neither is on a path this phase changes (`compute.ts` is untouched).
+- **The promotion path has never run on real PROD data.** On both evidence composites the smoothed basis computes and is stored, but the headline did not promote. The cause is inferred (most likely P4, `smoothed_chain_broken`: the row keeps `twr_chain_broken`, `headline_since`, `dust_nav_guard`, `tiny_base_guard`, and no pre-retention flag), not read: the worker log line naming it was requested through the coordinator and not obtained. The promote-vs-withhold decision and its fail-safe matrix are proven by fixtures only. The founder accepted this as the final state.
+- **Promotion is time-limited by venue mark retention** (WR-02): a promoted headline would return to the named withhold on its own as marks age out (WARNING log plus Sentry report). When that happens is unmeasured; any remedy needs a founder ruling.
+- **Whether an in-the-money payout lands on the close day is unmeasured.** The accepted exercise shape (change 0, position 0) closes the option on its UTC day.
+- **Peak worker memory with retained raw rows is unmeasured.** Each Deribit member's rows are held from the cash pass into the smoothed pass (released per member, at budget refusal and at step end).
+- **The smoothed pass's remaining venue reads (option and index marks)** are unmeasured until the new elapsed-seconds INFO line is read on PROD.
+- **08:00 UTC settlement window:** the WR-01 guard closes the wide window; a settlement landing in the few milliseconds between the guard and the options builder's own clock read remains (same as a single-pass build). IN-06: the guard also fires for a perp-only member of an option-active composite (safe direction).
+- **Smoothed segment on non-promoted rows:** with `NEXT_PUBLIC_SMOOTHED_MTM_ENABLED` on in Vercel PROD, the stored smoothed object now makes the "Smoothed mark-to-market" segment selectable on these two withheld composites (the figures shown are the chain-broken smoothed ones). Flag state is not readable from the repo; folded into human item 1.
+- **`[252-SINGLEKEY-OPTIONS-CASH]` stays open** (single-key Deribit options strategy still headlines on cash; PROD has none; trigger: any published single-key Deribit options strategy).
+- IN-02, IN-03 (the returns route still ships raw `cagr`/`sharpe` JSON for a flagged strategy, the consumer withholds), IN-06 (heatmap monthly cells) of the wave-1 review stand as recorded.
 
 ### Human Verification Required
 
-1. **Post-deploy PROD factsheet of the evidence composite** shows the withheld headline, share card and OG image (see frontmatter).
-2. **Founder visual check** of copy and tone on all surfaces.
-3. **Probe run** in the worker (founder-gated); a pass is the only input to a later MTM promotion, a fail keeps the withhold.
-4. **Ship-time PROD census** re-take, and the CHANGELOG entry naming the moved-figure reading (none expected), the deleted `DEF-142.2-07` and the new `[252-SINGLEKEY-OPTIONS-CASH]`.
+1. **Signed-in visual check of the live owner factsheet** of the evidence composite (and its share card) on current PROD, including whether the Vercel smoothed flag is on. See frontmatter.
+2. **Founder copy and tone check** of the withheld sentences and the draft Compare overlay note. See frontmatter.
 
-### Founder decision 2026-11-26 against human item 2 (copy and tone check)
+Everything else the earlier report held open is closed: the probe run (PASS 2026-11-27), the ship-time census (recorded in the CHANGELOG and re-read at the 2026-11-28 PROD readings), the CHANGELOG naming of the deleted `DEF-142.2-07` and the new `[252-SINGLEKEY-OPTIONS-CASH]`, and the OG card / chart question (founder decision 2026-11-26). The status stays `human_needed` because these two items need a person looking at the deployed page; neither is a code gap, and if the founder confirms them the phase is `passed` with no further work.
 
-The founder decided that the OG card does NOT get the withheld sentence and that the return and drawdown charts are NOT withheld; both stay as they are. So the share-card and OG-image expectations in human item 1 and the monthly-returns follow-up in item 2 are settled by this decision, not left open. Recorded in `252-CONTEXT.md` and the ROADMAP 252 section.
+### Gaps Summary
 
-**Status stays `human_needed`:** the founder still runs the PROD probe (item 3), and the post-deploy factsheet and ship-time census items remain.
+None open. G252-PROBE-M3 closed by plans 07 and 08 and the 2026-11-27 PROD probe pass. G252-MTM-PROMOTION closed by plans 09-11 and the founder decision 2026-11-28: "promotion built; the evidence composites fail P4, the withhold stays".
+
+---
+
+## Evidence retained from earlier runs
+
+### Founder decision 2026-11-26 against the copy and tone check
+
+The founder decided that the OG card does NOT get the withheld sentence and that the return and drawdown charts are NOT withheld; both stay as they are. So the share-card sentence expectation and the monthly-returns follow-up are settled by this decision. Recorded in `252-CONTEXT.md` and the ROADMAP 252 section. The wording of the withheld sentences on the other surfaces is not settled by it (human item 2).
 
 ### Probe re-run 2026-11-27 (after gap plan 07 shipped)
 
@@ -171,11 +198,11 @@ Run in the worker against the evidence composite, 12:43Z, `DONE rc=0`. Closed-vo
 {"failed_members":1,"members":3,"verdict":"fail"}
 ```
 
-**Root cause (measured):** m3's smoothed build refuses on a D-09 `exercise` row: zero change, post-event position 0, on an instrument with 18 trades and no delivery, assignment or expiry row. Deribit documents `position` as the updated position size after the transaction, so the row states that the option closed. The retention-straddler hypothesis is disproved. The probe names only the first refusal per member. **Open:** accepting this exact shape reverses D-09 (founder decision 2026-09-26), so it waits on a founder ruling. G252-PROBE-M3 stays `failed` and Phase 252 stays open.
+**Root cause (measured):** m3's smoothed build refused on a D-09 `exercise` row: zero change, post-event position 0, on an instrument with 18 trades and no delivery, assignment or expiry row. Deribit documents `position` as the updated position size after the transaction. The retention-straddler hypothesis was disproved. The founder accepted exactly this shape (decision 2026-11-27, "Accept measured shape only (Recommended)"); gap plan 08 carried it.
 
 ### Probe re-run 2026-11-27 18:36Z (after gap plan 08 shipped): PASS
 
-Founder decision 2026-11-27 (partial reversal of D-09) shipped as gap plan 08. Same authorized launch, `DONE rc=0`:
+Same authorized launch, `DONE rc=0`:
 
 ```
 {"basis":"smoothed_mtm","bucketed_days":0,"build":"ok","build_error_detail":null,"c3":"pass","c4":"pass","days_over_guard":0,"days_over_half":2,"member":"m1","member_verdict":"pass","option_activity":"yes","refusal_shape":null,"series_days":704,"top_ordinals":[242,219,264,222,257]}
@@ -187,13 +214,35 @@ Founder decision 2026-11-27 (partial reversal of D-09) shipped as gap plan 08. S
 {"failed_members":0,"members":3,"verdict":"pass"}
 ```
 
-G252-PROBE-M3 is closed: the smoothed mark-to-market build computes for every member of the evidence composite. Per the 2026-11-25 ruling, this pass is the input to the MTM promotion plan. The headline stays withheld until that plan ships. The other human items in the frontmatter (post-deploy PROD factsheet check, ship-time census) stay open.
+G252-PROBE-M3 is closed: the smoothed mark-to-market build computes for every member of the evidence composite.
 
-### Gaps Summary
+### Post-deploy PROD reading 2026-11-28 (gap plans 09-10 shipped as v0.133.115.0, #1412, merge 28ede757b): NOT promoted
 
-No gaps in the scope of this run. Wave 1 is implemented, wired across every surface the ruling names, covered by a census, and green. Wave 2's measurement tooling exists, is read-only and redacted, and is tested against a stub. What remains is founder-gated: the post-deploy confirmation, the copy check, the probe run, the ship-time census and CHANGELOG, and, only if the probe passes, a promotion plan (`/gsd-plan-phase 252 --gaps`).
+Taken by the orchestrator via the Supabase MCP. Marker query first, named PRODUCTION; read-only except the two re-stitch enqueues through `enqueue_compute_job` (the product path `keys/sync` uses), 11:50Z. Main CI on 28ede757b green; the API `/health` reported 28ede757b at 11:42Z; the jobs ran on worker hosts that came up after the deploy. Worker redeploys from later merges (#1417, #1418) restarted both jobs once.
+
+| composite | final job | claimed -> done | cash pass members done | result |
+|---|---|---|---|---|
+| B | attempt 2 | 12:37:25Z -> 12:54:56Z | 12:48:57Z (about 11.5 min) | cash headline, `unsmoothed_options_book`, by-basis keys `[cash_settlement]` only |
+| A | attempt 3 (last) | 12:55:26Z -> 13:12:56Z | 13:06:58Z (about 11.5 min) | same |
+
+No figure moved (the top-level scalars are byte-identical to the 2026-11-08 values) and the headline stays withheld, which is the designed fail-safe state. No `smoothed_mtm` key was stored, so the cause is `smoothed_basis_not_computed`. Timing: the stitch budget is 1200 s; the cash pass used about 690 s, leaving about 510 s, and the smoothed pass gets 0.7 of that (about 357 s). Both jobs ended about 358 s after their cash pass finished, which matches the bounded smoothed-pass timeout degrade (rests on timing; the log line was not obtained).
+
+### Post-deploy PROD reading 2026-11-28 after gap plan 11 (v0.133.119.0, #1425, merge 6f746f2ee): smoothed basis computes, not promoted
+
+Taken by the orchestrator via the Supabase MCP. Marker query first, named PRODUCTION. Main CI on 6f746f2ee green; API `/health` reported it at 16:01Z; both re-stitch jobs (enqueued 16:02Z through `enqueue_compute_job`) ran on a worker host first seen after the merge, each on attempt 1 with no restart.
+
+| composite | job claimed -> done | by-basis keys | headline |
+|---|---|---|---|
+| A | 16:02:11Z -> 16:17:19Z (about 15 min) | `smoothed_mtm`, `cash_settlement` | cash, `unsmoothed_options_book`, no `headline_basis` |
+| B | 16:17:19Z -> 16:32:28Z (about 15 min) | `smoothed_mtm`, `cash_settlement` | same |
+
+The crawl reuse works: the smoothed basis now computes inside the stitch budget on both composites (it did not at v0.133.115.0). It did not promote, so the headline stays withheld and no top-level figure moved. Stored smoothed object (both rows, identical series): cumulative return 12713.74 (cash 16361.73), CAGR about 2.4e12 (cash about 5.1e12), max drawdown -0.408 (cash -0.494), Sharpe 8.76 (cash 9.26). The row still carries `twr_chain_broken`, `headline_since` 2025-12-16, `dust_nav_guard` and `tiny_base_guard`, and no pre-retention flag, so the not-promoted cause is most likely P4 (`smoothed_chain_broken`).
+
+### Founder decision 2026-11-28, "Close 252, keep withhold (Recommended)"
+
+After gap plan 11 the smoothed basis computes on PROD but the evidence composites fail P4, so the named withhold is their final state. G252-MTM-PROMOTION closes as "promotion built; the evidence composites fail P4, the withhold stays". Recorded in `252-CONTEXT.md` and the ROADMAP 252 section.
 
 ---
 
-_Verified: 2026-11-25_
+_Verified: 2026-11-28_
 _Verifier: Claude (gsd-verifier)_

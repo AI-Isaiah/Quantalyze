@@ -194,7 +194,7 @@ flipping `SMOOTHED_MTM_ENABLED` ON can never sink a healthy book's cash+MTM fact
    nothing is published on this path today; the remedy for any series it touches is a **RE-DERIVE, never
    a backfill `UPDATE`** (see item 9 of the DEF-142.2 list); and the date logged is the ship date.
    **Trigger:** any published single-key Deribit options strategy.
-   **Owner:** the Phase 252 wave-2 promotion (a `/gsd-plan-phase 252 --gaps` plan) or a follow-up phase.
+   **Owner:** a follow-up phase. ⛔ CORRECTED 2026-11-28 (Phase 252 records): Phase 252 closed without it; its promotion (gap plans 09-11) covers composites only.
 
 ---
 
