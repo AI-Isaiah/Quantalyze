@@ -1771,121 +1771,6 @@ COMMENT ON FUNCTION "public"."auth_user_has_password"("p_user_id" "uuid") IS 'Ph
 
 
 
-CREATE OR REPLACE FUNCTION "public"."backfill_api_keys_history_reconstructed_at"() RETURNS integer
-    LANGUAGE "sql"
-    SET "search_path" TO 'public', 'pg_catalog'
-    AS $$
-  WITH newest_outcome AS (
-    SELECT DISTINCT ON (a.entity_id)
-           a.entity_id,
-           a.action,
-           a.created_at
-      FROM public.audit_log a
-      JOIN public.api_keys ak ON ak.id = a.entity_id
-     WHERE a.entity_type = 'api_key'
-       -- FORGEABLE-EVIDENCE GUARD. public.log_audit_event(...) is SECURITY
-       -- DEFINER, granted to `authenticated`, and takes any action, entity_type
-       -- and entity_id from the caller (user_id = auth.uid()), so a signed-in
-       -- user can write an outcome-shaped row about ANY key id. The worker writes
-       -- through log_audit_event_service with user_id = the key's owner. Requiring
-       -- the two to match closes the CROSS-TENANT forgery. A user forging a row
-       -- about their OWN key is refused at the source from 20261014120100 (D-18):
-       -- log_audit_event denies the worker-only actions to every caller that is
-       -- not service_role. A row written before D-18 applied is not cleaned; the
-       -- days_written predicate below narrows it.
-       AND a.user_id = ak.user_id
-       AND a.action IN (
-             'allocator.equity.reconstruct_complete',
-             'allocator.equity.reconstruct_partial_unsupported',
-             'allocator.equity.reconstruct_no_data',
-             'allocator.equity.reconstruct_unexpected_noop')
-       AND a.created_at IS NOT NULL
-       -- WR-02. A GENUINE outcome row carries `days_written`: every one of the four
-       -- actions is emitted from the single audit_metadata dict at the end of
-       -- run_reconstruct_allocator_history (equity_reconstruction.py), which always
-       -- includes it, and only the short-circuit echo (excluded below) lacks it.
-       -- A row a user forged about their OWN key through public.log_audit_event
-       -- before D-18 (20261014120100) shipped carries whatever metadata the caller
-       -- sent, `{}` in the common case. Requiring the key does not make a forgery
-       -- impossible, only no longer free. MEASURED on PROD 2026-10-13 (read-only,
-       -- counts only): every outcome row dated after the WR-01 bound below carries
-       -- it (22 of 22); the 3 rows that lack it all predate the bound.
-       AND a.metadata ? 'days_written'
-       -- WR-01. Migrations 20260424012820 and 20260424031238 deleted every
-       -- allocator_equity_snapshots row and every `done` reconstruct job (to un-mark
-       -- every key) but left audit_log alone, which keeps its rows 2 years. An
-       -- outcome older than the LATER heal describes a series that heal deleted, so
-       -- it is no evidence that the key has history now. The ledger stores no
-       -- applied-at (supabase_migrations.schema_migrations: version, statements,
-       -- name, created_by, idempotency_key, rollback; commit timestamps are not
-       -- tracked), so the bound is the later migration's own version timestamp, read
-       -- as UTC. MEASURED on PROD 2026-10-13 (read-only): the first post-heal
-       -- reconstruct_started is 11 s after that timestamp and no outcome row exists
-       -- between the previous heal's last one and it, so any bound inside that
-       -- window sorts every PROD row identically.
-       AND a.created_at >= TIMESTAMPTZ '2026-04-24 03:12:38+00'
-       -- IS NOT DISTINCT FROM, not `=`: a real crawl completion carries no
-       -- `reason`, so `->>` is NULL, and `NULL = 'x'` would make the NOT NULL and
-       -- drop every ordinary reconstruct_complete row from the evidence.
-       AND NOT (a.action = 'allocator.equity.reconstruct_complete'
-                AND a.metadata ->> 'reason' IS NOT DISTINCT FROM 'already_reconstructed_for_api_key')
-       -- SFH-2. Two rows the worker writes are TRANSIENT FAILURES, not outcomes, and
-       -- like the echo above they are dropped BEFORE the newest event is picked:
-       -- a reconstruct_no_data whose sole-key purge was refused because the snapshot
-       -- lookup failed (snapshot_lookup_failed), and a reconstruct_complete written
-       -- while the sibling lookup failed so the purge was skipped fail-safe
-       -- (sibling_check_failed). Neither says the key's history was rebuilt; the
-       -- next run of the worker may. IS NOT DISTINCT FROM for the same reason as
-       -- above: a row without the key must stay IN the evidence.
-       AND NOT (a.action = 'allocator.equity.reconstruct_no_data'
-                AND a.metadata ->> 'snapshot_lookup_failed' IS NOT DISTINCT FROM 'true')
-       AND NOT (a.action = 'allocator.equity.reconstruct_complete'
-                AND a.metadata ->> 'sibling_check_failed' IS NOT DISTINCT FROM 'true')
-     ORDER BY a.entity_id, a.created_at DESC
-  ),
-  done_job AS (
-    SELECT cj.api_key_id,
-           max(cj.updated_at) AS done_at
-      FROM public.compute_jobs cj
-     WHERE cj.kind = 'reconstruct_allocator_history'
-       AND cj.status = 'done'
-       AND cj.api_key_id IS NOT NULL
-     GROUP BY cj.api_key_id
-  ),
-  evidence AS (
-    SELECT k.id,
-           CASE
-             WHEN o.entity_id IS NOT NULL THEN
-               CASE
-                 WHEN o.action <> 'allocator.equity.reconstruct_unexpected_noop'
-                   THEN o.created_at
-               END
-             ELSE d.done_at
-           END AS marker_at
-      FROM public.api_keys k
-      LEFT JOIN newest_outcome o ON o.entity_id = k.id
-      LEFT JOIN done_job d ON d.api_key_id = k.id
-  ),
-  marked AS (
-    UPDATE public.api_keys k
-       SET history_reconstructed_at = e.marker_at
-      FROM evidence e
-     WHERE k.id = e.id
-       AND e.marker_at IS NOT NULL
-       AND k.history_reconstructed_at IS NULL
-    RETURNING k.id
-  )
-  SELECT count(*)::integer FROM marked;
-$$;
-
-
-ALTER FUNCTION "public"."backfill_api_keys_history_reconstructed_at"() OWNER TO "postgres";
-
-
-COMMENT ON FUNCTION "public"."backfill_api_keys_history_reconstructed_at"() IS 'Phase 167.1.2.1. Seeds api_keys.history_reconstructed_at for keys whose marker is NULL and returns the number of keys it marked. Evidence order: D-12, the key''s newest retained allocator.equity.reconstruct_* OUTCOME audit event, success marks the key with that event''s created_at; D-15, a newest event of reconstruct_unexpected_noop leaves the key owed even when a done job is retained; a reconstruct_complete echo with metadata reason already_reconstructed_for_api_key is not an outcome event, and neither is a reconstruct_no_data with snapshot_lookup_failed = true or a reconstruct_complete with sibling_check_failed = true (transient failures, SFH-2); an audit row older than 2026-04-24 03:12:38+00, the later heal migration that deleted the snapshots and done jobs it described, is not evidence (WR-01), and neither is one whose metadata lacks days_written, which every genuine worker outcome row carries (WR-02); D-05, only a key with no outcome event at all falls back to the newest updated_at of its done reconstruct_allocator_history jobs. Never overwrites a set marker. SECURITY INVOKER; service_role only.';
-
-
-
 CREATE OR REPLACE FUNCTION "public"."bridge_outcomes_set_updated_at"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO 'public', 'pg_catalog'
@@ -2098,8 +1983,8 @@ CREATE TABLE IF NOT EXISTS "public"."compute_jobs" (
     CONSTRAINT "compute_jobs_error_kind_check" CHECK (("error_kind" = ANY (ARRAY['transient'::"text", 'permanent'::"text", 'unknown'::"text", 'orphaned'::"text"]))),
     CONSTRAINT "compute_jobs_exchange_check" CHECK ((("exchange" IS NULL) OR ("exchange" = ANY (ARRAY['binance'::"text", 'okx'::"text", 'bybit'::"text", 'deribit'::"text", 'sfox'::"text", 'mt5'::"text"])))),
     CONSTRAINT "compute_jobs_idempotency_key_safe" CHECK ((("idempotency_key" IS NULL) OR (("length"("idempotency_key") <= 128) AND ("idempotency_key" ~ '^[A-Za-z0-9_:.-]+$'::"text")))),
-    CONSTRAINT "compute_jobs_kind_check" CHECK (("kind" = ANY (ARRAY['sync_trades'::"text", 'compute_analytics'::"text", 'compute_portfolio'::"text", 'poll_positions'::"text", 'sync_funding'::"text", 'reconcile_strategy'::"text", 'compute_intro_snapshot'::"text", 'rescore_allocator'::"text", 'poll_allocator_positions'::"text", 'reconstruct_allocator_history'::"text", 'refresh_allocator_equity_daily'::"text", 'process_key_long'::"text", 'compute_analytics_from_csv'::"text", 'derive_broker_dailies'::"text", 'stitch_composite'::"text", 'derive_allocator_equity'::"text", 'okx_archive_rebuild'::"text"]))),
-    CONSTRAINT "compute_jobs_kind_target_coherence" CHECK (((("kind" = 'compute_portfolio'::"text") AND ("portfolio_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'rescore_allocator'::"text") AND ("allocator_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL)) OR (("kind" = ANY (ARRAY['sync_trades'::"text", 'compute_analytics'::"text", 'poll_positions'::"text", 'sync_funding'::"text", 'reconcile_strategy'::"text", 'compute_intro_snapshot'::"text", 'compute_analytics_from_csv'::"text", 'derive_broker_dailies'::"text", 'stitch_composite'::"text"])) AND ("strategy_id" IS NOT NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'poll_allocator_positions'::"text") AND ("api_key_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'reconstruct_allocator_history'::"text") AND ("api_key_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'refresh_allocator_equity_daily'::"text") AND ("api_key_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'derive_broker_dailies'::"text") AND ("api_key_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'process_key_long'::"text") AND ("strategy_id" IS NOT NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL) AND ("api_key_id" IS NULL)) OR (("kind" = 'derive_allocator_equity'::"text") AND ("allocator_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("api_key_id" IS NULL)) OR (("kind" = 'okx_archive_rebuild'::"text") AND ("api_key_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)))),
+    CONSTRAINT "compute_jobs_kind_check" CHECK (("kind" = ANY (ARRAY['sync_trades'::"text", 'compute_portfolio'::"text", 'poll_positions'::"text", 'sync_funding'::"text", 'reconcile_strategy'::"text", 'compute_intro_snapshot'::"text", 'rescore_allocator'::"text", 'poll_allocator_positions'::"text", 'reconstruct_allocator_history'::"text", 'refresh_allocator_equity_daily'::"text", 'process_key_long'::"text", 'compute_analytics_from_csv'::"text", 'derive_broker_dailies'::"text", 'stitch_composite'::"text", 'derive_allocator_equity'::"text", 'okx_archive_rebuild'::"text"]))),
+    CONSTRAINT "compute_jobs_kind_target_coherence" CHECK (((("kind" = 'compute_portfolio'::"text") AND ("portfolio_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'rescore_allocator'::"text") AND ("allocator_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL)) OR (("kind" = ANY (ARRAY['sync_trades'::"text", 'poll_positions'::"text", 'sync_funding'::"text", 'reconcile_strategy'::"text", 'compute_intro_snapshot'::"text", 'compute_analytics_from_csv'::"text", 'derive_broker_dailies'::"text", 'stitch_composite'::"text"])) AND ("strategy_id" IS NOT NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'poll_allocator_positions'::"text") AND ("api_key_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'reconstruct_allocator_history'::"text") AND ("api_key_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'refresh_allocator_equity_daily'::"text") AND ("api_key_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'derive_broker_dailies'::"text") AND ("api_key_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)) OR (("kind" = 'process_key_long'::"text") AND ("strategy_id" IS NOT NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL) AND ("api_key_id" IS NULL)) OR (("kind" = 'derive_allocator_equity'::"text") AND ("allocator_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("api_key_id" IS NULL)) OR (("kind" = 'okx_archive_rebuild'::"text") AND ("api_key_id" IS NOT NULL) AND ("strategy_id" IS NULL) AND ("portfolio_id" IS NULL) AND ("allocator_id" IS NULL)))),
     CONSTRAINT "compute_jobs_max_attempts_positive" CHECK (("max_attempts" > 0)),
     CONSTRAINT "compute_jobs_metadata_size_bounded" CHECK ((("metadata" IS NULL) OR ("octet_length"(("metadata")::"text") <= 8192))),
     CONSTRAINT "compute_jobs_priority_check" CHECK (("priority" = ANY (ARRAY['low'::"text", 'normal'::"text", 'high'::"text"]))),
@@ -2162,11 +2047,11 @@ COMMENT ON CONSTRAINT "compute_jobs_claimed_by_safe" ON "public"."compute_jobs" 
 
 
 
-COMMENT ON CONSTRAINT "compute_jobs_kind_check" ON "public"."compute_jobs" IS 'Simple list-form kind admission check. 2026-10-26: extended with okx_archive_rebuild (Phase 167.1.2.2.2.1 OKXHISTORY, the OKX quarterly bills-history-archive rebuild; api_key-scoped). Re-based on 20260717233529.';
+COMMENT ON CONSTRAINT "compute_jobs_kind_check" ON "public"."compute_jobs" IS 'Simple list-form kind admission check. 2026-11-28 (Phase 224 DEADLEFTOVERS, DEAD-02): compute_analytics removed (retired kind, founder ruling "Block it, delete later"); its compute_job_kinds registry row stays until the later change that deletes it. Every other kind is unchanged. Re-based on 20261026120000.';
 
 
 
-COMMENT ON CONSTRAINT "compute_jobs_kind_target_coherence" ON "public"."compute_jobs" IS 'Kind<->target-type coherence. 2026-10-26: okx_archive_rebuild added as an api_key-scoped arm (api_key_id NOT NULL, every other target NULL), so the archive wait never flips a published strategy to computing. Preserves the derive_broker_dailies api_key arm and the derive_allocator_equity allocator arm from 20260717233529 - copying an older def would silently drop them.';
+COMMENT ON CONSTRAINT "compute_jobs_kind_target_coherence" ON "public"."compute_jobs" IS 'Kind<->target-type coherence. 2026-11-28 (Phase 224 DEADLEFTOVERS, DEAD-02): compute_analytics removed from the strategy-scoped arm (retired kind; its registry row stays). Preserves the derive_broker_dailies api_key arm, the derive_allocator_equity allocator arm, the okx_archive_rebuild api_key arm and both retained Phase 176 kinds from 20261026120000 - copying an older def would silently drop them.';
 
 
 
@@ -7200,7 +7085,7 @@ DECLARE
   -- ONCE, here, and every write below reads this constant. A fixed literal,
   -- never data: nothing a caller or a row can supply reaches computation_error.
   c_named_state_copy CONSTANT TEXT :=
-    'Analytics has not started for this strategy: its first sync was never queued, and the automatic retry did not complete. Retry the sync, or contact support if this persists.';
+    'Analytics has not started for this strategy: its first sync was never queued, and the automatic retry did not complete. Retry the sync, or use the contact form if this persists.';
 
   v_cleared   INTEGER;
   v_observed  INTEGER;
@@ -7442,56 +7327,6 @@ ALTER FUNCTION "public"."flip_capital_ownership_to_team_review"("p_strategy_id" 
 
 
 COMMENT ON FUNCTION "public"."flip_capital_ownership_to_team_review"("p_strategy_id" "uuid") IS 'OWN-03: flips a strategy''s capital_ownership mark to team_review AND removes the OWNER''s positions in it, in ONE transaction. Closes the stranded-position hole that two sequential PostgREST calls would open. SECURITY INVOKER. A non-owner call is a total no-op returning (0, 0) BECAUSE OF THE OWNER PRECHECK, not because of the statements'' auth.uid() predicates — those are scoped to the CALLER, so without the precheck a non-owner call would delete the CALLER''s own position in the target strategy and return (1, 0). Third-party positions are never touched (migration header (g)); the DELETE runs before the UPDATE so the part-3b mark-transition guard admits the sanctioned flip.';
-
-
-
-CREATE OR REPLACE FUNCTION "public"."get_admin_compute_jobs"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_status" "text" DEFAULT NULL::"text", "p_kind" "text" DEFAULT NULL::"text", "p_exchange" "text" DEFAULT NULL::"text") RETURNS TABLE("id" "uuid", "strategy_id" "uuid", "portfolio_id" "uuid", "kind" "text", "status" "text", "attempts" integer, "max_attempts" integer, "next_attempt_at" timestamp with time zone, "claimed_at" timestamp with time zone, "claimed_by" "text", "last_error" "text", "error_kind" "text", "idempotency_key" "text", "exchange" "text", "trade_count" integer, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "metadata" "jsonb", "strategy_name" "text", "portfolio_name" "text", "user_email" "text")
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_catalog'
-    AS $$
-DECLARE
-  v_is_admin BOOLEAN;
-  v_effective_limit INTEGER;
-  v_effective_offset INTEGER;
-BEGIN
-  -- Admin gate: EXISTS check on profiles.is_admin, matches migration 011
-  -- pattern verbatim.
-  SELECT COALESCE(
-    (SELECT is_admin FROM profiles WHERE id = auth.uid() LIMIT 1),
-    false
-  ) INTO v_is_admin;
-
-  IF NOT v_is_admin THEN
-    RETURN;
-  END IF;
-
-  -- Clamp limit + offset to safe ranges.
-  v_effective_limit := GREATEST(1, LEAST(COALESCE(p_limit, 50), 500));
-  v_effective_offset := GREATEST(0, COALESCE(p_offset, 0));
-
-  RETURN QUERY
-  SELECT
-    v.id, v.strategy_id, v.portfolio_id, v.kind, v.status,
-    v.attempts, v.max_attempts, v.next_attempt_at,
-    v.claimed_at, v.claimed_by,
-    v.last_error, v.error_kind, v.idempotency_key,
-    v.exchange, v.trade_count, v.created_at, v.updated_at, v.metadata,
-    v.strategy_name, v.portfolio_name, v.user_email
-  FROM compute_jobs_admin v
-  WHERE (p_status IS NULL OR v.status = p_status)
-    AND (p_kind IS NULL OR v.kind = p_kind)
-    AND (p_exchange IS NULL OR v.exchange = p_exchange)
-  ORDER BY v.created_at DESC
-  LIMIT v_effective_limit
-  OFFSET v_effective_offset;
-END;
-$$;
-
-
-ALTER FUNCTION "public"."get_admin_compute_jobs"("p_limit" integer, "p_offset" integer, "p_status" "text", "p_kind" "text", "p_exchange" "text") OWNER TO "postgres";
-
-
-COMMENT ON FUNCTION "public"."get_admin_compute_jobs"("p_limit" integer, "p_offset" integer, "p_status" "text", "p_kind" "text", "p_exchange" "text") IS 'Admin-gated read over compute_jobs_admin. Gates on profiles.is_admin. Returns un-redacted last_error for debugging. Non-admin callers get an empty result set. See migration 033.';
 
 
 
@@ -13944,79 +13779,6 @@ COMMENT ON CONSTRAINT "allocator_preferences_scoring_weight_overrides_shape" ON 
 
 
 
-CREATE TABLE IF NOT EXISTS "public"."allocator_trade_read_windows" (
-    "api_key_id" "uuid" NOT NULL,
-    "window_start_ms" bigint NOT NULL,
-    "chunk_index" integer NOT NULL,
-    "chunk_count" integer NOT NULL,
-    "window_end_ms" bigint NOT NULL,
-    "read_version" smallint NOT NULL,
-    "n_trades" integer NOT NULL,
-    "trades" "jsonb" NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "expires_at" timestamp with time zone NOT NULL,
-    CONSTRAINT "allocator_trade_read_windows_array_chk" CHECK (
-CASE
-    WHEN ("jsonb_typeof"("trades") = 'array'::"text") THEN ("jsonb_array_length"("trades") = "n_trades")
-    ELSE false
-END),
-    CONSTRAINT "allocator_trade_read_windows_chunk_chk" CHECK ((("chunk_count" >= 1) AND ("chunk_index" >= 0) AND ("chunk_index" < "chunk_count"))),
-    CONSTRAINT "allocator_trade_read_windows_count_chk" CHECK ((("n_trades" >= 0) AND ("n_trades" <= 5000))),
-    CONSTRAINT "allocator_trade_read_windows_span_chk" CHECK (("window_end_ms" > "window_start_ms")),
-    CONSTRAINT "allocator_trade_read_windows_version_chk" CHECK (("read_version" > 0))
-);
-
-ALTER TABLE ONLY "public"."allocator_trade_read_windows" FORCE ROW LEVEL SECURITY;
-
-
-ALTER TABLE "public"."allocator_trade_read_windows" OWNER TO "postgres";
-
-
-COMMENT ON TABLE "public"."allocator_trade_read_windows" IS 'Phase 171 READCEILING (D-02, TR-1..TR-7). The compact trades of each COMPLETE 7-day window of a resumable trade read, as numbered chunks of at most 5,000 trades (primary key api_key_id, window_start_ms, chunk_index; chunk_count says how many chunks the window has, so a half-written window is detectable). Each chunk carries its own expiry and the read version that wrote it; a stored window is reused only by the same read version. SERVICE-ROLE ONLY by design: row level security is enabled and forced with no policy, anon and authenticated hold no privilege, service_role holds SELECT, INSERT, UPDATE and DELETE. Erased with the key and with the account through ON DELETE CASCADE.';
-
-
-
-COMMENT ON COLUMN "public"."allocator_trade_read_windows"."api_key_id" IS 'The API key the window was read for. ON DELETE CASCADE from api_keys (and from auth.users through profiles) IS the erasure path: do NOT add a delete-guard trigger. If one is ever added it MUST exempt current_setting(''quantalyze.sanitize_in_progress'', true) = ''on'' or it aborts account deletion.';
-
-
-
-COMMENT ON COLUMN "public"."allocator_trade_read_windows"."trades" IS 'A JSON array of positional arrays [timestamp_ms, symbol, side, amount, price, cost, fee_cost] in read order, exactly n_trades of them (allocator_trade_read_windows_array_chk). The positional order is part of read_version: changing it requires a new version, never a silent reinterpretation of stored rows.';
-
-
-
-CREATE TABLE IF NOT EXISTS "public"."allocator_trade_reads" (
-    "api_key_id" "uuid" NOT NULL,
-    "venue" "text" NOT NULL,
-    "grid_origin_ms" bigint NOT NULL,
-    "read_version" smallint NOT NULL,
-    "claims" integer DEFAULT 0 NOT NULL,
-    "stalled_claims" integer DEFAULT 0 NOT NULL,
-    "last_job_id" "uuid",
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "expires_at" timestamp with time zone NOT NULL,
-    CONSTRAINT "allocator_trade_reads_counts_chk" CHECK ((("claims" >= 0) AND ("stalled_claims" >= 0))),
-    CONSTRAINT "allocator_trade_reads_venue_chk" CHECK (("venue" = 'bybit'::"text")),
-    CONSTRAINT "allocator_trade_reads_version_chk" CHECK (("read_version" > 0))
-);
-
-ALTER TABLE ONLY "public"."allocator_trade_reads" FORCE ROW LEVEL SECURITY;
-
-
-ALTER TABLE "public"."allocator_trade_reads" OWNER TO "postgres";
-
-
-COMMENT ON TABLE "public"."allocator_trade_reads" IS 'Phase 171 READCEILING (D-02, TR-1..TR-7). One STATE row per API key for a resumable trade read: the grid origin, the read version, how many claims have run and how many of them stalled, the last job id (an opaque marker, no foreign key, so a new job can start with a fresh stalled-claims count while reusing the stored windows) and an expiry. SERVICE-ROLE ONLY by design: row level security is enabled and forced with no policy, anon and authenticated hold no privilege, service_role holds SELECT, INSERT, UPDATE and DELETE. Rows expire after 7 days (expires_at, written by the worker) and are purged by the worker at claim start, on a successful rebuild and by an hourly sweep; no database-scheduled job. Erased with the key and with the account through ON DELETE CASCADE.';
-
-
-
-COMMENT ON COLUMN "public"."allocator_trade_reads"."api_key_id" IS 'The API key whose trade history is being read. ON DELETE CASCADE from api_keys (and from auth.users through profiles) IS the erasure path: do NOT add a delete-guard trigger. If one is ever added it MUST exempt current_setting(''quantalyze.sanitize_in_progress'', true) = ''on'' or it aborts account deletion.';
-
-
-
-COMMENT ON COLUMN "public"."allocator_trade_reads"."last_job_id" IS 'The compute job that last claimed this read. Opaque marker, deliberately NO foreign key: a job row may be purged while the stored windows are still wanted, and a different id here is what lets a new job start with a fresh stalled-claims count (TR-6).';
-
-
-
 CREATE TABLE IF NOT EXISTS "public"."api_key_flow_prices" (
     "api_key_id" "uuid" NOT NULL,
     "instrument" "text" NOT NULL,
@@ -14163,8 +13925,6 @@ CREATE TABLE IF NOT EXISTS "public"."api_keys" (
     "account_currency" "text",
     "account_balance_native" numeric,
     "account_balance_usdt_close_date" "date",
-    "history_reconstructed_at" timestamp with time zone,
-    "history_reconstruct_attempts" integer DEFAULT 0 NOT NULL,
     "venue_server" "text",
     CONSTRAINT "api_keys_account_currency_code" CHECK ((("account_currency" IS NULL) OR ("account_currency" ~ '^[A-Z]{2,10}$'::"text"))),
     CONSTRAINT "api_keys_account_share_both_or_neither" CHECK ((("account_shared_with_api_key_id" IS NULL) = ("account_share_kind" IS NULL))),
@@ -14173,7 +13933,6 @@ CREATE TABLE IF NOT EXISTS "public"."api_keys" (
     CONSTRAINT "api_keys_attested_venue_matches_exchange" CHECK ((("attested_venue" IS NULL) OR ("attested_venue" = "exchange"))),
     CONSTRAINT "api_keys_exchange_check" CHECK (("exchange" = ANY (ARRAY['binance'::"text", 'okx'::"text", 'bybit'::"text", 'deribit'::"text", 'sfox'::"text", 'mt5'::"text"]))),
     CONSTRAINT "api_keys_history_inclusion_valid" CHECK ((("history_inclusion" IS NULL) OR ("history_inclusion" = ANY (ARRAY['include'::"text", 'exclude'::"text"])))),
-    CONSTRAINT "api_keys_history_reconstruct_attempts_nonneg" CHECK (("history_reconstruct_attempts" >= 0)),
     CONSTRAINT "api_keys_sync_status_check" CHECK (("sync_status" = ANY (ARRAY['idle'::"text", 'syncing'::"text", 'computing'::"text", 'complete'::"text", 'complete_with_warnings'::"text", 'error'::"text", 'revoked'::"text", 'rate_limited'::"text", 'sign_in_failed'::"text"]))),
     CONSTRAINT "api_keys_venue_account_id_nonblank" CHECK ((("venue_account_id" IS NULL) OR ("btrim"("venue_account_id") <> ''::"text"))),
     CONSTRAINT "api_keys_venue_server_valid" CHECK ((("venue_server" IS NULL) OR (("btrim"("venue_server", ' 	
@@ -14249,14 +14008,6 @@ COMMENT ON COLUMN "public"."api_keys"."account_balance_native" IS 'Phase 164.6.6
 
 
 COMMENT ON COLUMN "public"."api_keys"."account_balance_usdt_close_date" IS 'Phase 164.6.6.2.1 D-17. For a native-unit key, the date of the stored daily BTC close that priced account_balance_usdt: the latest completed UTC day''s close at derive time. The key card prints it as "at {Mon D} close", so it is a STORED date and never the viewer''s clock. Written only by the analytics worker''s derive beside account_balance_usdt (service role); no client INSERT or UPDATE path exists. NULL means no USD value was priced, and is NORMAL for every USD-family and non-MT5 key. READABLE BY authenticated (column GRANT, 20261010120000), scoped by the owner RLS on api_keys. anon has NO grant.';
-
-
-
-COMMENT ON COLUMN "public"."api_keys"."history_reconstructed_at" IS 'Phase 167.1.2.1 D-04. When this key''s equity-history reconstruct was recorded as done. NULL means the key still OWES its reconstruct. Written only by the analytics worker and the daily fan-out under service_role; no client INSERT or UPDATE path exists. Seeded by backfill_api_keys_history_reconstructed_at() from audit_log outcome events (D-12) and retained done jobs (D-05); a reconstruct_unexpected_noop outcome leaves it NULL (D-15). READABLE BY authenticated (column GRANT), scoped by the owner RLS on api_keys. anon has NO grant.';
-
-
-
-COMMENT ON COLUMN "public"."api_keys"."history_reconstruct_attempts" IS 'Phase 167.1.2.1 D-04. How many times the daily fan-out has enqueued a reconstruct for this key. Incremented only by the fan-out SQL, in the same transaction as the enqueue (D-17), and capped at 5 by PR 2 (D-09). Not reset on reconnect (D-16). Written only under service_role; no client INSERT or UPDATE path exists. READABLE BY authenticated (column GRANT), scoped by the owner RLS on api_keys. anon has NO grant.';
 
 
 
@@ -16466,16 +16217,6 @@ ALTER TABLE ONLY "public"."allocator_preferences"
 
 
 
-ALTER TABLE ONLY "public"."allocator_trade_read_windows"
-    ADD CONSTRAINT "allocator_trade_read_windows_pkey" PRIMARY KEY ("api_key_id", "window_start_ms", "chunk_index");
-
-
-
-ALTER TABLE ONLY "public"."allocator_trade_reads"
-    ADD CONSTRAINT "allocator_trade_reads_pkey" PRIMARY KEY ("api_key_id");
-
-
-
 ALTER TABLE ONLY "public"."api_key_flow_prices"
     ADD CONSTRAINT "api_key_flow_prices_pkey" PRIMARY KEY ("api_key_id", "instrument", "minute_ms");
 
@@ -17753,16 +17494,6 @@ ALTER TABLE ONLY "public"."allocator_preferences"
 
 
 
-ALTER TABLE ONLY "public"."allocator_trade_read_windows"
-    ADD CONSTRAINT "allocator_trade_read_windows_api_key_id_fkey" FOREIGN KEY ("api_key_id") REFERENCES "public"."api_keys"("id") ON DELETE CASCADE;
-
-
-
-ALTER TABLE ONLY "public"."allocator_trade_reads"
-    ADD CONSTRAINT "allocator_trade_reads_api_key_id_fkey" FOREIGN KEY ("api_key_id") REFERENCES "public"."api_keys"("id") ON DELETE CASCADE;
-
-
-
 ALTER TABLE ONLY "public"."api_key_flow_prices"
     ADD CONSTRAINT "api_key_flow_prices_api_key_id_fkey" FOREIGN KEY ("api_key_id") REFERENCES "public"."api_keys"("id") ON DELETE CASCADE;
 
@@ -18370,12 +18101,6 @@ CREATE POLICY "allocator_prefs_self_read" ON "public"."allocator_preferences" FO
 
 CREATE POLICY "allocator_prefs_service_all" ON "public"."allocator_preferences" USING (("auth"."role"() = 'service_role'::"text")) WITH CHECK (("auth"."role"() = 'service_role'::"text"));
 
-
-
-ALTER TABLE "public"."allocator_trade_read_windows" ENABLE ROW LEVEL SECURITY;
-
-
-ALTER TABLE "public"."allocator_trade_reads" ENABLE ROW LEVEL SECURITY;
 
 
 CREATE POLICY "analytics_insert_deny" ON "public"."strategy_analytics" FOR INSERT WITH CHECK (false);
@@ -19529,11 +19254,6 @@ GRANT ALL ON FUNCTION "public"."auth_user_has_password"("p_user_id" "uuid") TO "
 
 
 
-REVOKE ALL ON FUNCTION "public"."backfill_api_keys_history_reconstructed_at"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."backfill_api_keys_history_reconstructed_at"() TO "service_role";
-
-
-
 GRANT ALL ON FUNCTION "public"."bridge_outcomes_set_updated_at"() TO "anon";
 GRANT ALL ON FUNCTION "public"."bridge_outcomes_set_updated_at"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."bridge_outcomes_set_updated_at"() TO "service_role";
@@ -19797,12 +19517,6 @@ REVOKE ALL ON FUNCTION "public"."first_hop_enqueue_sweep"() FROM PUBLIC;
 REVOKE ALL ON FUNCTION "public"."flip_capital_ownership_to_team_review"("p_strategy_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."flip_capital_ownership_to_team_review"("p_strategy_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."flip_capital_ownership_to_team_review"("p_strategy_id" "uuid") TO "service_role";
-
-
-
-REVOKE ALL ON FUNCTION "public"."get_admin_compute_jobs"("p_limit" integer, "p_offset" integer, "p_status" "text", "p_kind" "text", "p_exchange" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_admin_compute_jobs"("p_limit" integer, "p_offset" integer, "p_status" "text", "p_kind" "text", "p_exchange" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_admin_compute_jobs"("p_limit" integer, "p_offset" integer, "p_status" "text", "p_kind" "text", "p_exchange" "text") TO "service_role";
 
 
 
@@ -20312,14 +20026,6 @@ GRANT ALL ON TABLE "public"."allocator_preferences" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."allocator_trade_read_windows" TO "service_role";
-
-
-
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE "public"."allocator_trade_reads" TO "service_role";
-
-
-
 GRANT SELECT,INSERT ON TABLE "public"."api_key_flow_prices" TO "service_role";
 
 
@@ -20414,14 +20120,6 @@ GRANT SELECT("account_balance_native") ON TABLE "public"."api_keys" TO "authenti
 
 
 GRANT SELECT("account_balance_usdt_close_date") ON TABLE "public"."api_keys" TO "authenticated";
-
-
-
-GRANT SELECT("history_reconstructed_at") ON TABLE "public"."api_keys" TO "authenticated";
-
-
-
-GRANT SELECT("history_reconstruct_attempts") ON TABLE "public"."api_keys" TO "authenticated";
 
 
 

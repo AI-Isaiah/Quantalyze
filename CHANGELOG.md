@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.127.1] - 2026-11-28 — BASELINE: automated re-dump after the PROD apply of 07fd2c9c
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `46194005679`, after the PROD apply of merge `07fd2c9c`: sha256 `4e373545…` → `0483fe17…`.
+- Shape, old → new: tables 73 → 71, policies 155 → 155, function statements 152 → 150, distinct function names 150 → 148, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261128210000_deadleftovers_drop.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-11-28` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.127.0 → 0.133.127.1.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=352 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 150 — MATCH 147, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `46194005679` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `46194005679` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.127.0] - 2026-11-28 — Phase 224 DEADLEFTOVERS PR-2: the dead admin RPC, the reconstruct marker columns and the trade-read tables are dropped, the retired compute_analytics kind leaves both CHECKs, and the first-hop sweep names the contact form
 
 PR-2 of two, and the phase's one migration, `20261128210000_deadleftovers_drop.sql`. It auto-applies to TEST, then PROD, on merge. PR-1 (v0.133.123.0) removed every reader first and is deployed.
