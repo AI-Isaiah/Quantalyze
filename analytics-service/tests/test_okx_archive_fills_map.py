@@ -405,6 +405,10 @@ def test_reconcile_miss_timestamp_names_both_columns() -> None:
     assert detail["pairs"] == 2
     assert detail["ts_match"] == detail["pairs"] - 1
     assert detail["fill_time_match"] == 1
+    # Why: PROD's first reconcile missed on every pair with no hint of how far off; the signed
+    # stored-minus-archive gaps are what a tolerance decision is measured from.
+    assert (detail["ts_gap_min_ms"], detail["ts_gap_median_ms"], detail["ts_gap_max_ms"]) == (-1, -1, 0)
+    assert (detail["fill_time_gap_min_ms"], detail["fill_time_gap_median_ms"], detail["fill_time_gap_max_ms"]) == (0, 0, 1)
 
 
 def test_reconcile_absent_in_stored() -> None:
