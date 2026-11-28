@@ -57,7 +57,7 @@ tests/test_mt5_validation_liveness.py tests/test_sentry_init.py` gave 297 passed
 - **Alert detail scrubbing.** `scrub_alert_detail` (`ops_alert.py`) is unchanged in this phase. It replaces `MT5_SERVER` and `MT5_LOGIN` by value first, then credentials, then 5-or-more-digit runs, then Windows and POSIX paths, capped at 2000 characters. `page` applies it to `detail` before any Sentry or email use. None of the new ERROR lines receives `detail`.
 - **New log lines.** Every new or moved ERROR argument is an exception class name, a normalised source, event or cause, a status code, an integer minute count, or none. No `exc_info`, `str(exc)` or `repr(exc)`.
 - **Bearer-carrying POST.** The only change in `_post_founder_email` is the log arms (status and `exc_class` only; the fallback is a closed literal). The headers, `follow_redirects=False`, the allow-listed hosts and the timeout are unchanged. A pre-existing string that names `Bearer` in a comment is the only mention.
-- **Secrets and PROD ids in tracked text.** A grep of the phase dir for `sk_live`, JWT-shaped strings, DSN userinfo, `/Users/helios` and `*.supabase.co` refs found none. The plan 04 text names the Vault and the settings key only by table and column.
+- **Secrets and PROD ids in tracked text.** A grep of the phase dir for `sk_live`, JWT-shaped strings, DSN userinfo, a local home-directory path and `*.supabase.co` refs found none. The plan 04 text names the Vault and the settings key only by table and column.
 
 ## Unregistered flags
 

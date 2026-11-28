@@ -29,7 +29,8 @@ The founder approved the send in chat on 2026-11-28 (relayed by the coordinator:
 - Analytics API log at 19:56:39.919Z: `ops_alert: source=drill event=outage cause=arrival_test since=unknown`. There is no `no event id` line and no `inside the Sentry rule's action interval` line, so the capture was credited.
 - The founder email POST answered 502 at 19:56:41Z. That is expected under D-15, where Sentry is the only live paging channel.
 - Arrival: **arrived at 19:56Z** (20:56 on the founder's phone), the same minute as the send. The founder confirmed it with a screenshot, relayed by the coordinator.
-- Sentry delivered it as a **regression of an existing issue** (QUANTALYZE-26, "has regressed"), not as a new issue. The email's title and detail are that issue's first event's text, from the 2026-10-14 drill: "detected 2026-10-14T19:50:49..." and "last contact never min ago (ceiling drill...)". The text is not this drill's. The founder was asked to resolve the drill's Sentry issue, so the next real outage counts as a regression.
+- Sentry delivered it as a **regression of an existing issue** ("has regressed"), not as a new issue. The email's title and detail are that issue's first event's text, from the 2026-10-14 drill: "detected 2026-10-14T19:50:49..." and "last contact never min ago (ceiling drill...)". The text is not this drill's. 
+- At the founder's request the coordinator resolved the drill's Sentry issues through the MCP, so the next real outage counts as a regression. These were the paged rule issue and four side issues: three for the expected email 502 (D-15) and one for Resend not being configured, also expected. Each carries a comment naming the drill. Sentry's issue title now shows the 2026-11-28 event. The email had shown the 2026-10-14 first-event text.
 
 ## Grouping into an old issue: does it matter for real outages?
 
