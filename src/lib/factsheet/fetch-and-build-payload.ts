@@ -52,6 +52,7 @@ import { convertNativeReturnsToUsd } from "./native-to-usd";
 import { buildUsdViewFacts } from "./usd-view";
 import { parseReturnsUnit } from "./returns-unit";
 import { parseUnitSegments, parseUnitSwitch } from "./unit-segments";
+import { markGapPayloadFields } from "./mark-gap-days";
 import {
   CompositeSeriesReadError,
   readCompositeFactsheet,
@@ -489,7 +490,7 @@ async function resolveFactsheetInputs(
   // read, no basis gate, and a build the public cache must not store.
   const basisInFlight = analyticsUpdating || effectiveFlags.source === "snapshot";
   const dqf = effectiveFlags.flags as
-    | { composite?: unknown; mtm_gated_reason?: unknown; per_key?: unknown; gap_spans?: unknown; insufficient_window?: unknown; cumulative_method?: unknown; native_unit?: unknown; twr_chain_broken?: unknown; headline_since?: unknown; negative_nav_guard?: unknown; dust_nav_guard?: unknown; pnl_dominated_guard?: unknown; flow_timing_day_level?: unknown; flow_timing_day_level_large?: unknown; marks_since?: unknown; marks_trailing_since?: unknown; unit_switch?: unknown }
+    | { composite?: unknown; mtm_gated_reason?: unknown; per_key?: unknown; gap_spans?: unknown; insufficient_window?: unknown; cumulative_method?: unknown; native_unit?: unknown; twr_chain_broken?: unknown; headline_since?: unknown; negative_nav_guard?: unknown; dust_nav_guard?: unknown; pnl_dominated_guard?: unknown; flow_timing_day_level?: unknown; flow_timing_day_level_large?: unknown; marks_since?: unknown; marks_trailing_since?: unknown; mark_gap_days?: unknown; unit_switch?: unknown }
     | null
     | undefined;
   let dailyReturns = resolveDailyReturnSeries(
@@ -756,7 +757,7 @@ async function resolveFactsheetInputs(
  * `${id}::${computedAt}` string that `buildFactsheetPayloadCached` (in
  * `src/app/factsheet/[id]/v2/page.tsx`) split, discarding everything after the
  * id, so the key was id-ONLY and a fresh `computed_at` did not bust it
- * (DEF-148-A). The keyParts are now ["factsheet-v2-payload-v31", id,
+ * (DEF-148-A). The keyParts are now ["factsheet-v2-payload-v32", id,
  * computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus]
  * (the middle two are 167.1.2.2.2 plan 10's trade-fact members, the last is
  * 166.3.1 D-05's), a `null` computedAt included and an absent status keyed on
@@ -1095,12 +1096,19 @@ async function buildFromResolved(
   const marksSince = parseMarksStart(dqf?.[MARKS_SINCE_FLAG]);
   // The day marks stopped updating (SFH-2 N1): the same parser, the same spread.
   const marksTrailingSince = parseMarksStart(dqf?.[MARKS_TRAILING_SINCE_FLAG]);
+  // Phase 262 OKXREACHGUARD (SC-4): the days the marks left with no return row of their own, from
+  // the published flag through the one parser. A malformed flag sets `markGapDaysUnavailable`
+  // instead of a partial list or silence. Same spread, so an absent flag keeps `nativeBase`
+  // identical to `built`, and the single-key, composite and native arms all carry it.
+  const markGapFields = markGapPayloadFields(dqf?.mark_gap_days);
+  const hasMarkGapFields = Object.keys(markGapFields).length > 0;
   const nativeBase =
-    marksSince || marksTrailingSince
+    marksSince || marksTrailingSince || hasMarkGapFields
       ? {
           ...built,
           ...(marksSince ? { marksSince } : {}),
           ...(marksTrailingSince ? { marksTrailingSince } : {}),
+          ...markGapFields,
         }
       : built;
   // Phase 256 OKXUNITSWITCH (SC-3): the unit switch the derive recorded, parsed at this boundary
@@ -1234,7 +1242,10 @@ async function buildUsdView(args: {
   };
   usdOpts.benchmarkPrices = await readFactsheetBenchmark(supabase, usdSeries, usdOpts, id);
   const built = buildFactsheetPayload(strategyArg, usdSeries, { ...usdOpts, reportUnreadable: true });
-  const payload: FactsheetPayload = { ...built, convertedFrom: unit };
+  // Phase 262 OKXREACHGUARD (SC-4): the gap days are days of the RECORD, not of a unit, so the
+  // note must survive the view toggle. The USD view is built apart from `nativeBase`, which does
+  // not carry its extras, so the same parsed fields are spread here.
+  const payload: FactsheetPayload = { ...built, ...markGapPayloadFields(dqf?.mark_gap_days), convertedFrom: unit };
   return {
     usdView: {
       payload,

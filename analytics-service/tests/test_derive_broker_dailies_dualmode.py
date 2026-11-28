@@ -2870,7 +2870,17 @@ class TestStrategyModeRefusal:
     @staticmethod
     def _assert_nothing_else_written(capture: dict) -> None:
         # heal_series=False: the published series is never deleted.
-        assert [d for d in capture["deletes"] if d["table"] != "strategy_analytics"] == []
+        # 2026-11-28 Phase 262 part 3: the mark seam runs before the refusal (SC-4), so its owner-only
+        # row is expected here: the ``nav_mark_refusal:`` clear (delete) on ``allocator_equity_derived``.
+        assert [
+            d
+            for d in capture["deletes"]
+            if d["table"] != "strategy_analytics"
+            and not (
+                d["table"] == "allocator_equity_derived"
+                and str(d["filters"].get("eq:kind", "")).startswith("nav_mark_refusal:")
+            )
+        ] == []
         assert [u for u in capture["upserts"] if u[0] == "csv_daily_returns"] == []
         assert [u for u in capture["upserts"] if u[0] == "allocator_equity_derived"] == []
         # The refusal marker is itself an rpc (Phase 191): it is the one write this helper allows.

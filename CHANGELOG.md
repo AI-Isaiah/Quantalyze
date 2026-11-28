@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.133.124.0] - 2026-11-28 — Phase 262 OKXREACHGUARD PR-2: a refused OKX, Bybit or Binance derive keeps the day's NAV mark, and the factsheet names the days with no daily return
+
+Parts (3) and (2)'s code half of Phase 262 (founder ruling 2026-11-28, "Urgent phase now (Recommended)"). PR-1 (v0.133.121.0) stopped the nightly overwrite.
+
+### Root cause
+- `run_derive_broker_dailies_job` read the equity before the realized and funding refusals but stored the NAV mark only after them, so a refused derive lost a good balance reading for good: a past day cannot be re-marked from a live balance. Three refused nights (2026-11-24 to 2026-11-26) left three missing marks on the founder's OKX strategies. `data_quality_flags.mark_gap_days` named them, but no viewer surface read it.
+
+### Fixed
+- **The mark is stored before any refusal (plan 03).** On OKX, Bybit and Binance the derive writes the day's NAV mark right after a successful equity read, once per derive (`_nav_mark_written_early`), before the bills, funding, unit-segment and timeout refusals. An OKX retry whose new equity read is untrustworthy returns the stored mark and clears the refusal record instead of recording a refusal. Deribit, sFOX and MT5 are unchanged (routed to a follow-up phase to measure).
+
+### Added
+- **The factsheet names the days with no daily return (plan 04).** `src/lib/factsheet/mark-gap-days.ts` parses `mark_gap_days`; the factsheet, share page and tear sheet show a muted note ("No daily return for N days: …", volatility and Sharpe use N fewer days, the cumulative return is exact), scoped to the selected range, and survive the USD toggle. A malformed flag shows an explicit "not available" line. Payload cache key v31 to v32.
+
+### Changed
+- `okx_archive_rebuild.py`'s docstrings no longer claim it passes the derive's keyword arguments (the derive now bounds OKX funding by the bills reach; the rebuild does not). Docstring only.
+
+### Tests
+- New `analytics-service/tests/test_nav_mark_before_refusal.py` (12 arms: realized, funding, timeout, rate-limit, key mode, Bybit, Binance, one write per derive, a refused mark recorded once, the retry arms and a write error that is not swallowed); `mark-gap-days.test.ts`, `FactsheetView.mark-gap.test.tsx` and payload arms. Each guard went RED under its own neuter, was restored from a byte backup (`cmp` silent) and went GREEN. Three census tests carry dated intent notes: the Deribit source-scan anchor, the dual-mode "nothing else written" check (excludes only the `nav_mark_refusal:` clear) and the writer call-site count (1 to 2).
+
+### Notes
+- The PROD restore of 2026-08-02 to 2026-08-19 (part 2) is a guarded hand write run after PR-1's deploy, reported in the phase records. Routed to a follow-up phase: the flattened per-key rows, the stitched OKX composite member, the sparse first-mark case and the refusal paths of Deribit, sFOX and MT5.
+
 ## [0.133.123.0] - 2026-11-28 — Phase 224 DEADLEFTOVERS PR-1: dead reconstruct, trade-read and manager-side plumbing is deleted, and the generated-types file is gated against the schema
 
 PR-1 of two. It changes code and tests only and carries no migration. PR-2 drops the database objects this PR stops reading, so this PR must be live on Railway and Vercel before PR-2 merges.

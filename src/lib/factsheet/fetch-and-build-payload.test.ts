@@ -1498,6 +1498,75 @@ describe("167.2.1.1.1 plan 10 - marks_since on the analytics row becomes payload
   });
 });
 
+describe("262 plan 04 - mark_gap_days on the analytics row becomes payload.markGapDays", () => {
+  const GAP_DAYS = ["2024-01-20", "2024-01-21"];
+
+  it("a published list reaches the single-key payload, days only", async () => {
+    seed(single({ daily_returns: points(30), data_quality_flags: { mark_gap_days: GAP_DAYS } }));
+    const payload = await fetchAndBuildPayload(STRATEGY_ID, ownerVisibility);
+    expect(payload?.markGapDays).toEqual(GAP_DAYS);
+    expect("markGapDaysUnavailable" in (payload as object)).toBe(false);
+  });
+
+  it("it reaches the composite payload too (the stitch publishes the members' in-window days)", async () => {
+    seed(
+      composite({
+        metrics_json_by_basis: { cash_settlement: FULL_CASH },
+        data_quality_flags: { composite: true, mark_gap_days: GAP_DAYS },
+      }),
+      csvRows(30),
+    );
+    const payload = await fetchAndBuildPayload(STRATEGY_ID, ownerVisibility);
+    expect(payload).not.toBeNull();
+    expect(payload?.markGapDays).toEqual(GAP_DAYS);
+  });
+
+  it("a native-unit strategy carries it on the native payload AND on the USD view's payload", async () => {
+    seed(single({ daily_returns: flatNative(30, "2024-01-01"), data_quality_flags: { native_unit: "BTC", mark_gap_days: GAP_DAYS } }));
+    fake.btcRows = wobblyCloses(30, "2024-01-01", 60000, 87846);
+    const payload = await usdOf();
+    expect(payload.markGapDays).toEqual(GAP_DAYS);
+    expect(payload.usdView, "the USD view was not built").toBeDefined();
+    expect(payload.usdView!.payload.markGapDays).toEqual(GAP_DAYS);
+  });
+
+  it.each([
+    ["an impossible calendar day", ["2024-02-30"]],
+    ["a string, not a list", "2024-01-20"],
+    ["a list with one bad day among good ones", ["2024-01-20", "20 Jan"]],
+    ["a non-string element", ["2024-01-20", 20240121]],
+    ["an object", { "2024-01-20": true }],
+  ])("%s: the payload says unavailable and carries no partial list", async (_label, flag) => {
+    seed(single({ daily_returns: points(30), data_quality_flags: { mark_gap_days: flag } }));
+    const payload = await fetchAndBuildPayload(STRATEGY_ID, ownerVisibility);
+    expect(payload).not.toBeNull();
+    expect(payload?.markGapDaysUnavailable).toBe(true);
+    expect("markGapDays" in (payload as object)).toBe(false);
+  });
+
+  it("a malformed flag on a native-unit strategy is unavailable on the USD view's payload too", async () => {
+    seed(single({ daily_returns: flatNative(30, "2024-01-01"), data_quality_flags: { native_unit: "BTC", mark_gap_days: ["2024-02-30"] } }));
+    fake.btcRows = wobblyCloses(30, "2024-01-01", 60000, 87846);
+    const payload = await usdOf();
+    expect(payload.markGapDaysUnavailable).toBe(true);
+    expect(payload.usdView!.payload.markGapDaysUnavailable).toBe(true);
+    expect("markGapDays" in payload.usdView!.payload).toBe(false);
+  });
+
+  it.each([
+    ["no flags at all", null],
+    ["a flags blob without mark_gap_days", { insufficient_window: false }],
+    ["an empty list", { mark_gap_days: [] }],
+    ["null", { mark_gap_days: null }],
+  ])("%s: the payload has neither key", async (_label, flags) => {
+    seed(single({ daily_returns: points(30), data_quality_flags: flags }));
+    const payload = await fetchAndBuildPayload(STRATEGY_ID, ownerVisibility);
+    expect(payload).not.toBeNull();
+    expect("markGapDays" in (payload as object)).toBe(false);
+    expect("markGapDaysUnavailable" in (payload as object)).toBe(false);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Phase 190 plan 05 (SC-3, SC-4, SC-6) — every inner gate follows plan 03's one
 // admission decision, on the build and on the probe alike.

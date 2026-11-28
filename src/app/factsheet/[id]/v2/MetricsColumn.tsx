@@ -13,6 +13,7 @@ import { flatLegReason, pairedFloorReason } from "@/lib/factsheet/joint";
 import { OPTIONS_CASH_WALLET_CAUSE, OPTIONS_CASH_WALLET_PHRASES, joinGuardPhrases } from "@/lib/factsheet/headline-basis";
 import { benchmarkWithheldReason, nativeUnitReason, withUnit } from "@/lib/factsheet/returns-unit";
 import { unitSwitchKpiNote } from "@/lib/factsheet/unit-segments";
+import { markGapKpiNote, markGapUnavailableNote } from "@/lib/factsheet/mark-gap-days";
 import { drawdownTone, signTone } from "@/lib/factsheet/display-sign";
 import {
   VAR_METHOD_LINE,
@@ -642,6 +643,26 @@ export function MetricsColumn({
     </p>
   ) : null;
 
+  // Phase 262 OKXREACHGUARD (SC-4): the days the NAV marks left with no daily return of their own,
+  // counted and named under the Main metrics heading. Muted per DESIGN.md: a lost day is permanent,
+  // not a recoverable amber state, and never red. It is NOT a withhold: every figure below still
+  // renders. A malformed published flag says the days are unavailable (Phase 210 D-17/D-18) instead
+  // of drawing nothing. Absent without the flag, so a rail with no gap days has an unchanged DOM.
+  // Same two mounts as the unit-switch note.
+  // Inside a selected range the figures above are the range's, so the note names only the gap
+  // days that fall in it (volatility and Sharpe lose exactly those); none in range draws nothing.
+  const gapDaysInScope = payload.markGapDays?.filter((d) => !selected || (d >= scope.start && d <= scope.end));
+  const markGapNote =
+    gapDaysInScope && gapDaysInScope.length > 0 ? (
+      <p className="mt-2 text-fixed-11 text-text-muted" data-testid="metrics-mark-gap-note">
+        {markGapKpiNote(gapDaysInScope)}
+      </p>
+    ) : payload.markGapDaysUnavailable ? (
+      <p className="mt-2 text-fixed-11 text-text-muted" data-testid="metrics-mark-gap-unavailable">
+        {markGapUnavailableNote()}
+      </p>
+    ) : null;
+
   // Phase 196 (D-04, LEAN-05) — the two halves of the rail the one-page layout mounts: `main` in
   // the opening view, `detailed` inside Advanced. Every figure below is the same expression the
   // whole rail uses (same `gv` / `wr` wrappers and formatters), moved; none is re-derived, so the
@@ -652,6 +673,7 @@ export function MetricsColumn({
         <RangeEyebrow scope={scope} surface="rail" />
         <Panel title="Main metrics" benchHeader={bnDated}>
           {unitSwitchNote}
+          {markGapNote}
           {/* Phase 196 (UI-SPEC "One small-sample warning"): the rail's `figure-gate-note` is not
               rendered here; the KPI strip's note is the page's one small-sample statement.
               `bench-figure-gate-note` (comparator-specific) and the span note stay. */}
@@ -789,6 +811,7 @@ export function MetricsColumn({
         </Panel>
         <Panel title="Main Metrics" benchHeader={bnDated}>
           {unitSwitchNote}
+          {markGapNote}
           {/* Phase 194 (D-15): the amber observation-count sentence of 167.1.2 plan 07
               is gone; `figure-gate-note` below is the one note, from the shared gate. */}
           {gateNote && (

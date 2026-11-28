@@ -90,8 +90,12 @@ class RebuildRefused(Exception):
 class RebuildResult:
     """``returns`` is the UNION series (archive days prepended, the live core's own
     gap-fill and guards applied). ``live_first_day`` is the first day of the
-    derive-equivalent LIVE-ONLY core's index (every live record, as the derive sees them):
-    the first day a stored live row can exist, so no row is ever written on or after it.
+    LIVE-ONLY core's index (every live record this module's call is handed): no row is ever
+    written on or after it. Since Phase 262 the derive's OKX call passes
+    ``realized_reach_start`` (the bills walk's first day, ``job_worker._okx_bills_reach_day``)
+    and this call does not, so this index can open on an older funding-only day and
+    ``live_first_day`` can precede the derive's first stored day. ``rows_for_strategy`` then
+    never writes a day between the two: conservative, but the archive cannot fill those days.
     ``first_live_day_differs`` records, rather than fails, the single exempt day (the first
     live day may be guarded differently when it is no longer day 0, and it is only compared
     when the live P&L owns it). ``archive_days_prepended`` counts the covered days handed to
@@ -230,9 +234,10 @@ def rebuild_union(
     return the union once the identity on the live days is proven.
 
     ``full_history`` is the value the caller computed exactly as the derive does
-    (``_ccxt_full_history_verdict`` on the live inputs). Both calls receive the same
-    keyword arguments the derive passes at its ``combine_realized_and_funding`` call
-    site, so the only difference between them is the prepended archive days.
+    (``_ccxt_full_history_verdict`` on the live inputs). Both calls here receive the same
+    keyword arguments as each other, so the only difference between them is the prepended
+    archive days. They are NOT the derive's full set: the derive's non-switched OKX call also
+    passes ``realized_reach_start`` and these calls do not (see ``RebuildResult``).
 
     ``live_pnl_from_day`` is the first FULL day of the live realized reach (an ISO day the
     caller derives from the fetch window, never from the first record). The archive owns every
@@ -277,8 +282,9 @@ def rebuild_union(
     # Live flows exist only from the start of the live window; defend the seam anyway.
     flows_live = [f for f in live_flows if flows_from is None or f.utc_day_iso >= flows_from]
 
-    # The derive-equivalent call: every live record, as the derive sees them. Its first day
-    # is the first day a stored live row can exist (D-12), whatever the archive owns.
+    # The live-only call: every live record handed to this module. Unlike the derive's OKX
+    # call it passes no ``realized_reach_start`` (Phase 262), so its first day can precede the
+    # derive's first stored day; no row is written on or after it (D-12), whatever the archive owns.
     live_returns, _ = combine_realized_and_funding(
         list(live_realized),
         list(live_funding),

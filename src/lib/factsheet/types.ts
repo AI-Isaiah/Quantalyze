@@ -831,6 +831,21 @@ export type FactsheetCommon = {
    */
   marksTrailingSince?: string | null;
   /**
+   * Phase 262 OKXREACHGUARD (SC-4): the days with no daily return of their own, `YYYY-MM-DD`
+   * ascending and de-duplicated, read once by `parseMarkGapDays` (`src/lib/factsheet/mark-gap-days.ts`,
+   * the only reader) from the published `data_quality_flags.mark_gap_days`. The Main metrics panel
+   * counts and names them in one muted note. Optional and absent by default: a payload cached
+   * before this field, a record with no gap days and an empty list all read as absent, which
+   * renders nothing. Days only: no amount and no owner-only marks data reaches the payload.
+   */
+  markGapDays?: string[];
+  /**
+   * Phase 262 (SC-4): the published `mark_gap_days` flag was present but not a list of real days,
+   * so the note says the days are unavailable rather than drawing a partial list or nothing
+   * (Phase 210 D-17/D-18). Absent by default; never set together with `markGapDays`.
+   */
+  markGapDaysUnavailable?: true;
+  /**
    * FS-03 — persisted per-basis headline scalars. `cash_settlement` drives the D3
    * cash-scalar overlay onto `strategyMetrics` (build-payload.ts). It is present on
    * a COMPOSITE payload (the stitch's persisted `metrics_json_by_basis` object) and,
