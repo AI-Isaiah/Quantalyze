@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.133.126.2] - 2026-11-28 — records: Phase 252 DERIBITOPTIONS code complete; the evidence composites keep the named withhold (founder decision "Close 252, keep withhold")
+
+### Notes
+- Phase 252 records for gap plans 09-11 (G252-MTM-PROMOTION): plans, summaries, the review and fix reports (`252-REVIEW-GAP2/3`, `252-REVIEW-FIX-GAP2/3`) and the re-verification report. Code shipped as v0.133.115.0 (#1412) and v0.133.119.0 (#1425).
+- PROD readings (marker query first, re-stitch through `enqueue_compute_job`): after v0.133.115.0 neither composite promoted because the smoothed third crawl timed out; after v0.133.119.0 both store a `smoothed_mtm` basis inside the budget but fail P4 (chain-broken smoothed series), so both keep the cash headline under the named withhold. No top-level figure moved (SC-5): moved figures, none.
+- Founder decisions recorded verbatim in `252-CONTEXT.md` and the ROADMAP: 2026-11-28 "Keep always-on (Recommended)", "Fix inside 252 first", and "Close 252, keep withhold (Recommended)". G252-MTM-PROMOTION is closed.
+- Verification: 6/6 criteria verified, 0 gaps; status `human_needed` on two founder-only checks (signed-in owner-factsheet visual check, copy and tone check), so `phase complete 252` waits for them.
+- `TODOS.md` `[252-SINGLEKEY-OPTIONS-CASH]` stays open; its owner pointer moves from the Phase 252 promotion to a follow-up phase (the promotion covers composites only).
 ## [0.133.126.1] - 2026-11-28 — records: Phase 245 ALERTPAGE closed (verification passed after the PROD drill)
 
 This is a records PR. It has no source, test, workflow or migration change.
