@@ -461,6 +461,16 @@ def _diff_fields(mapped: MappedFill, stored: StoredFill) -> list[str]:
     return diffs
 
 
+def _gap_summary(name: str, gaps: list[int]) -> dict[str, int | None]:
+    """Signed stored-minus-archive gaps in ms over the matched pairs: min, median (low), max."""
+    ordered = sorted(gaps)
+    return {
+        f"{name}_min_ms": ordered[0] if ordered else None,
+        f"{name}_median_ms": ordered[(len(ordered) - 1) // 2] if ordered else None,
+        f"{name}_max_ms": ordered[-1] if ordered else None,
+    }
+
+
 def reconcile_window(
     mapped: Sequence[MappedFill],
     stored_rows: Sequence[Mapping[str, Any]],
@@ -475,7 +485,8 @@ def reconcile_window(
     timestamp. It raises ``fills_reconcile_miss`` naming the first failing field (in
     ``_MISS_FIELD_ORDER``) with a tally of every field. ``ts_match`` and ``fill_time_match`` count the
     matched pairs whose stored instant equals the bill's ``ts`` / ``fillTime`` at millisecond
-    precision, so a reconcile that fails on timestamp also says which archive column agrees."""
+    precision, so a reconcile that fails on timestamp also says which archive column agrees, and the
+    ``*_gap_{min,median,max}_ms`` keys give the signed stored-minus-archive gaps for both columns."""
     tally: dict[str, int] = {}
 
     def miss(field: str, n: int = 1) -> None:
@@ -497,6 +508,8 @@ def reconcile_window(
     pairs = 0
     ts_match = 0
     fill_time_match = 0
+    ts_gaps: list[int] = []
+    fill_time_gaps: list[int] = []
     for trade_id, fill in mapped_by_id.items():
         stored = stored_by_id.get(trade_id)
         if stored is None:
@@ -508,6 +521,9 @@ def reconcile_window(
         stored_ms = _instant_ms(stored.instant)
         ts_match += stored_ms == fill.bill_ts_ms
         fill_time_match += fill.fill_time_ms is not None and stored_ms == fill.fill_time_ms
+        ts_gaps.append(stored_ms - fill.bill_ts_ms)
+        if fill.fill_time_ms is not None:
+            fill_time_gaps.append(stored_ms - fill.fill_time_ms)
     if len(mapped) != len(stored_rows):
         miss("count")
     common = {
@@ -518,6 +534,8 @@ def reconcile_window(
         "ts_column": ARCHIVE_TS_COLUMN,
         "ts_match": ts_match,
         "fill_time_match": fill_time_match,
+        **_gap_summary("ts_gap", ts_gaps),
+        **_gap_summary("fill_time_gap", fill_time_gaps),
     }
     for field in _MISS_FIELD_ORDER:
         if tally.get(field):

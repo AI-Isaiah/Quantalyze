@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.133.125.0] - 2026-11-28 — Phase 259 OKXARCHIVEFILLS: the fills reconcile miss reports how far off the timestamps are
+
+### Changed
+- **A `fills_reconcile_miss` now carries signed stored-minus-archive timestamp gaps.** The third PROD calibrate matched all 621 overlap fills by tradeId and missed on timestamp for every one, against both the bill `ts` and the fill `fillTime`, with no hint of the size of the difference. The reconcile result now adds `ts_gap_{min,median,max}_ms` and `fill_time_gap_{min,median,max}_ms` (the median is the lower middle value; `None` when there are no pairs). They are signed milliseconds, stored instant minus archive instant.
+
+### Notes
+- Diagnostic only: nothing about what the reconcile accepts changed. The gaps decide whether a timestamp-only tolerance is safe; id and money stay exact either way.
+
 ## [0.133.124.0] - 2026-11-28 — Phase 262 OKXREACHGUARD PR-2: a refused OKX, Bybit or Binance derive keeps the day's NAV mark, and the factsheet names the days with no daily return
 
 Parts (3) and (2)'s code half of Phase 262 (founder ruling 2026-11-28, "Urgent phase now (Recommended)"). PR-1 (v0.133.121.0) stopped the nightly overwrite.
