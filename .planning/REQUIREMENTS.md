@@ -240,11 +240,12 @@ Moved out of v1.22 by founder ruling F-10 (2026-11-23, "Yes, split into two mile
 
 ### Carried phase 224 DEADLEFTOVERS
 
-- [ ] **DEAD-01**: `get_admin_compute_jobs` no longer exists on TEST or PROD, and no caller, test or census names it. (covers: 169-DEAD-ADMIN-JOBS-RPC)
-- [ ] **DEAD-02**: The retired `compute_analytics` family's daily enqueue and its `compute_job_kinds` rows are removed only after a read-only PROD count of jobs created per day for those kinds (the measurement behind F-8) shows none, and no queued row of those kinds can still exist. The `poll_positions` enqueue stays (F-8). (covers: L2925, the `compute_analytics` half)
-- [ ] **DEAD-03**: `managerSideKeyIds`, `excludedManagerSide` and the `"legacy"` `equityCurveSource` value are deleted together with their tests. (covers: 176-INERT-LEFTOVERS)
-- [ ] **DEAD-04**: Every reconstruct cap, marker and orphaned crawl item is removed or given a live caller, and `test_the_d04_inert_helpers_stay` is retired or rewritten to match. (covers: 176-RECONSTRUCT-CAP-MARKER-INERT)
-- [ ] **DEAD-05**: `src/lib/database.types.ts` declares no function that the schema lacks, and the way it is kept current (a regeneration step with a freshness gate, or a recorded decision) is written down. (covers: 164.5-STALE-GENERATED-TYPES)
+- [x] **DEAD-01**: `get_admin_compute_jobs` no longer exists on TEST or PROD, and no caller, test or census names it. (covers: 169-DEAD-ADMIN-JOBS-RPC)
+- [x] **DEAD-02**: The retired `compute_analytics` family's daily enqueue and its `compute_job_kinds` rows are removed only after a read-only PROD count of jobs created per day for those kinds (the measurement behind F-8) shows none, and no queued row of those kinds can still exist. The `poll_positions` enqueue stays (F-8). (covers: L2925, the `compute_analytics` half)
+- [x] **DEAD-03**: `managerSideKeyIds`, `excludedManagerSide` and the `"legacy"` `equityCurveSource` value are deleted together with their tests. (covers: 176-INERT-LEFTOVERS)
+- [x] **DEAD-04**: Every reconstruct cap, marker and orphaned crawl item is removed or given a live caller, and `test_the_d04_inert_helpers_stay` is retired or rewritten to match. (covers: 176-RECONSTRUCT-CAP-MARKER-INERT)
+- [x] **DEAD-05**: `src/lib/database.types.ts` declares no function that the schema lacks, and the way it is kept current (a regeneration step with a freshness gate, or a recorded decision) is written down. (covers: 164.5-STALE-GENERATED-TYPES)
+- [x] **INT-01**: `first_hop_enqueue_sweep` names the contact form, never "contact support", in the sentence it writes to `strategy_analytics.computation_error`; rows still holding the old sentence are updated by exact match; a SQL gate fails on "contact support". (covers: 222-FIRST-HOP-SWEEP-CONTACT-SUPPORT; added to Phase 224 by founder ruling 2026-11-28, "Debt, fix early v1.23 (Recommended)")
 
 ## Future Requirements
 
@@ -299,11 +300,12 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 | ERRC-03 | Phase 222 | Complete |
 | FLOWK-02 | Phase 223 | Complete |
 | FLOWK-03 | Phase 223 | Complete |
-| DEAD-01 | Phase 224 (v1.23) | Pending |
-| DEAD-02 | Phase 224 (v1.23) | Pending |
-| DEAD-03 | Phase 224 (v1.23) | Pending |
-| DEAD-04 | Phase 224 (v1.23) | Pending |
-| DEAD-05 | Phase 224 (v1.23) | Pending |
+| DEAD-01 | Phase 224 (v1.23) | Complete |
+| DEAD-02 | Phase 224 (v1.23) | Complete |
+| DEAD-03 | Phase 224 (v1.23) | Complete |
+| DEAD-04 | Phase 224 (v1.23) | Complete |
+| DEAD-05 | Phase 224 (v1.23) | Complete |
+| INT-01 | Phase 224 (v1.23) | Complete |
 | ONCE-01 | Phase 225 | Complete |
 | ONCE-02 | Phase 225 | Complete |
 | ONCE-03 | Phase 225 | Complete |

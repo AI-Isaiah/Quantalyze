@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.127.2] - 2026-11-29 — records: Phase 224 DEADLEFTOVERS closed (verification passed after the post-apply reads), and its two NAME_SET_RATCHET rows deleted after the re-dump
+
+This is a records PR. Apart from two gate allowlist rows, it changes no source, test, workflow or migration file.
+
+### Changed
+- **The Phase 224 DEADLEFTOVERS directory lands on `main`.** It carries:
+  - CONTEXT, with the founder rulings of 2026-11-28 verbatim: "Block it, delete later (Recommended)" (SC-2 amended: the `compute_analytics` registry row stays and the kind leaves both CHECKs) and "Debt, fix early v1.23 (Recommended)" (INT-01 joins the phase);
+  - DISCUSSION record in CONTEXT, RESEARCH, VALIDATION, the PR-2 census, the ten PLANs and their SUMMARYs;
+  - REVIEW (PR-1), REVIEW-PR2 (two rounds, plus the migration-reviewer and rls-policy-auditor verdicts) and REVIEW-FIX-PR2;
+  - SECURITY (SECURED, 0 open);
+  - VERIFICATION (`passed`, closed by the post-apply catalogue reads on TEST and PROD: both dropped functions, both trade-read tables and both marker columns absent; neither kind CHECK admits `compute_analytics`; its registry row kept; the sweep names the contact form, keeps SECURITY DEFINER, its search_path, comment and owner-only EXECUTE; 0 rows hold "contact support"; the `poll_positions` enqueue still present).
+- **ROADMAP.** The Phase 224 section carries the amended SC-2 and the INT-01 scope addition, lists its ten plans, ticked, and the Progress row is Complete. **REQUIREMENTS.** DEAD-01..05 and INT-01 are complete. **STATE.** Last activity records the close.
+- **`scripts/dump-sql-functions.ts`:** the two Phase 224 `baseline-only` `NAME_SET_RATCHET` rows (`backfill_api_keys_history_reconstructed_at`, `get_admin_compute_jobs`) are deleted, because the re-dump after the PROD apply landed as v0.133.127.1. `--check` is current with 0 ratcheted disagreements, and `baseline-content-drift` reports 0 findings.
+
 ## [0.133.127.1] - 2026-11-28 — BASELINE: automated re-dump after the PROD apply of 07fd2c9c
 
 ### Changed
