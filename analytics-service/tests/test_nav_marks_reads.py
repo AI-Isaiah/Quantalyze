@@ -471,4 +471,7 @@ def test_every_uniform_read_venue_stamps_its_read_time_where_it_reads() -> None:
 
     source = inspect.getsource(jw.run_derive_broker_dailies_job)
     assert source.count("_mark_read_at = _utc_now()") == 4
-    assert source.count("await _write_nav_mark_for_this_derive()") == 1
+    # 2026-11-28 Phase 262 part 3: the mark seam runs before a refusal on the ccxt branch (SC-4), so
+    # the writer has two call sites: that early call, and the shared tail (guarded by
+    # ``_nav_mark_written_early``). A third would be a venue writing its mark twice.
+    assert source.count("await _write_nav_mark_for_this_derive()") == 2

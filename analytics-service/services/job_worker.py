@@ -7723,6 +7723,140 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # Plan 19 (D-18, D-19): OKX only. The refusal token of the option check
         # (``read_okx_option_exposure``), or ``None`` for no open option / a mark already stored.
         _okx_option_refusal: str | None = None
+        # Phase 262 part 3 (SC-4): True once the ccxt branch stored (or refused) the day's mark right
+        # after its equity read. The shared tail then does not call the writer again, so one derive
+        # writes the mark once and records a refused mark once (Pitfall 6).
+        _nav_mark_written_early: bool = False
+
+        # ── 167.2.1.1.1 NAVMTM plan 06 — THE MARK WRITE (SC-1, D-02, D-06, D-11) ───────────────
+        # Phase 262 part 3 (SC-4): defined HERE, before the venue chain, so the ccxt branch (OKX,
+        # Bybit, Binance) can call it once right after its equity read, before any later read can
+        # refuse or raise: a closed UTC day can never be re-marked from a live balance. Every other
+        # path calls it at the shared tail below. It reads the variables the branch assigned (a
+        # nested def sees them when it runs, not when it is defined). The mark comes from the read
+        # already made: no venue call here (D-02).
+        #
+        # ⛔ THE STORED ROW IS THE AUTHORITY (Pitfall 1). ``write_nav_mark`` inserts write-once
+        # (first writer of the key's closed UTC day wins, D-06), re-selects the row and returns THAT
+        # row; ``_stored_nav_mark`` is what plan 07 and the epilogue read. The local read is never
+        # used again, so a derive that lost the race consumes the winner's figures.
+        #
+        # A read that cannot be trusted stores nothing and sets ``_nav_mark_refusal`` (a token, never
+        # an amount) and the derive carries on: a refused mark never fails the derive. A DATABASE
+        # error on the write bubbles like every other derive write (the job retries).
+        async def _write_nav_mark_for_this_derive() -> tuple[StoredMark | None, str | None]:
+            if venue in _NAV_MARK_MARKED_EQUITY_VENUES and _stored_nav_mark is not None:
+                # W3 (plan 15): the day's mark was already stored when this derive began, so its
+                # read was skipped; that row is the authority and nothing is written.
+                await _clear_nav_mark_refusal(
+                    ctx.supabase,
+                    allocator_id=ctx.key_row["user_id"],
+                    api_key_id=ctx.key_row["id"],
+                )
+                return _stored_nav_mark, None
+            if (
+                venue not in _NAV_MARK_UNIFORM_VENUES
+                and venue not in _NAV_MARK_MARKED_EQUITY_VENUES
+            ) or _mark_read_at is None:
+                return None, None
+            # Per venue (RESEARCH 2): OKX nav = totalEq and open = upl; Deribit nav = the collapsed
+            # USD equity and open = NAV minus wallet (D-21, + the native detail); MT5 nav = equity and open =
+            # equity - balance, in the account's own unit (a BTC account is priced by
+            # ``build_mark_read`` at the closed day's close); sFOX nav = the last observed usd_value
+            # and open = 0.0. All four are the variables the branch above already assigned.
+            _mark_native_unit: str | None = None
+            if venue == "mt5" and _mt5_unit is not None and _mt5_unit.native:
+                _mark_native_unit = _mt5_unit.code
+            # Bybit/Binance (plan 15, L4): the figures come from the anchor's own reading
+            # (``_marked_equity_read``), and the derive's own USDT wallet figure (``equity``, the
+            # level its realized series is anchored on) is what that reading's wallet is checked
+            # against (D-04). ``equity``/``open_unrealized_usd`` are not the mark's there.
+            _marked = venue in _NAV_MARK_MARKED_EQUITY_VENUES
+            _mark_open_pnl = None if _marked else open_unrealized_usd
+            _mark_upnl_unreadable = upnl_unreadable
+            if venue == "deribit":
+                # NAVMTM D-21: a Deribit mark's open profit is NAV minus wallet, ``equity - balance``
+                # per currency at the index the same read priced itself at, not the combined session
+                # uPnL the derive's own wedge (``open_unrealized_usd``) still is. A currency with a
+                # non-zero wedge and no finite index leaves the open profit unpriced, and the mark is
+                # refused ``upnl_unreadable``: nothing is priced on a guess. The read's own
+                # ``upnl_unreadable`` (a garbled session-uPnL field) still refuses, as before.
+                _mark_open_pnl = cash_basis_open_profit_usd(account_state)
+                _mark_upnl_unreadable = upnl_unreadable or _mark_open_pnl is None
+            built = build_mark_read(
+                venue=venue,
+                marked_at=_mark_read_at,
+                equity=None if _marked else equity,
+                open_pnl=_mark_open_pnl,
+                balance_error=balance_error,
+                upnl_unreadable=_mark_upnl_unreadable,
+                marked_equity=_marked_equity_read if _marked else None,
+                refusal=_okx_option_refusal if venue == "okx" else None,
+                usdt_wallet_usd=equity if _marked else None,
+                native_unit=_mark_native_unit,
+                btc_closes=_btc_closes if _mark_native_unit is not None else None,
+                # D-07 / OQ-4: Deribit's per-currency native equity, session uPnL and (D-21) open
+                # profit from the SAME ``account_state`` read the collapsed USD figures came from (no
+                # second read).
+                native_detail=(
+                    deribit_native_detail(
+                        account_state.native_equity,
+                        account_state.native_upnl,
+                        cash_basis_open_profit_native(account_state),
+                    )
+                    if venue == "deribit"
+                    else None
+                ),
+            )
+            if isinstance(built, str) and venue == "okx":
+                # A same-day retry whose new read is untrustworthy must not record a refusal for a
+                # day whose mark is already stored (the early write of the first attempt): the
+                # stored row is the authority, as the Bybit/Binance W3 branch above treats it.
+                _okx_key_id: str = ctx.key_row["id"]
+                _okx_mark_day = mark_day_for(_mark_read_at)
+                _already_stored = await db_execute(
+                    lambda: read_stored_mark(ctx.supabase, _okx_key_id, _okx_mark_day)
+                )
+                if _already_stored is not None:
+                    await _clear_nav_mark_refusal(
+                        ctx.supabase,
+                        allocator_id=ctx.key_row["user_id"],
+                        api_key_id=_okx_key_id,
+                    )
+                    return _already_stored, None
+            if isinstance(built, str):
+                logger.warning(
+                    "derive_broker_dailies: nav mark refused (token=%s venue=%s api_key=%s)",
+                    built, venue, ctx.key_row["id"],
+                )
+                # 174 D-02: the token and its first-seen day go to an owner-only row, never to the
+                # public ``data_quality_flags``. Never raises, so the derive carries on unchanged.
+                await _record_nav_mark_refusal(
+                    ctx.supabase,
+                    allocator_id=ctx.key_row["user_id"],
+                    api_key_id=ctx.key_row["id"],
+                    token=built,
+                    day=mark_day_for(_mark_read_at).isoformat(),
+                )
+                return None, built
+            # Identity comes from the key row, never from the job payload (T-167.2.1.1.1-22).
+            _mark_key_id: str = ctx.key_row["id"]
+            _mark_owner_id: str = ctx.key_row["user_id"]
+            _stored = await db_execute(
+                lambda: write_nav_mark(
+                    ctx.supabase, built, api_key_id=_mark_key_id, allocator_id=_mark_owner_id
+                )
+            )
+            logger.info(
+                "derive_broker_dailies: nav mark stored (venue=%s api_key=%s mark_day=%s "
+                "mark_is_this_read=%s)",
+                venue, _mark_key_id, _stored.mark_day,
+                datetime.fromisoformat(_stored.marked_at) == built.marked_at,
+            )
+            await _clear_nav_mark_refusal(
+                ctx.supabase, allocator_id=_mark_owner_id, api_key_id=_mark_key_id
+            )
+            return _stored, None
 
         if venue == "deribit":
             # D-08: realized returns come from the ONE txn-log ledger pass
@@ -10350,6 +10484,13 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     _okx_option_refusal = await _read_okx_option_refusal_once_per_day(
                         ctx, _mark_read_at
                     )
+                # Phase 262 part 3 (SC-4, founder ruling 2026-11-28): store the balance reading
+                # BEFORE any later read can refuse or raise, because a closed UTC day can never be
+                # re-marked from a live balance. Still inside the ``try:``, so the exchange is open,
+                # but the writer makes no venue call (D-02); a database error on the write bubbles
+                # exactly as the tail write's does.
+                _stored_nav_mark, _nav_mark_refusal = await _write_nav_mark_for_this_derive()
+                _nav_mark_written_early = True
                 if venue == "okx":
                     _stored_read = await _read_stored_unit_segments()
                     if isinstance(_stored_read, str):
@@ -10720,122 +10861,17 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         except Exception:  # pragma: no cover
             pass
 
-    # ── 167.2.1.1.1 NAVMTM plan 06 — THE MARK WRITE (SC-1, D-02, D-06, D-11) ───────────────
+    # ── 167.2.1.1.1 NAVMTM plan 06 — THE MARK WRITE, shared tail (SC-1, D-02, D-06, D-11) ──
     # Every venue branch above assigned ``equity, balance_error, open_unrealized_usd,
     # upnl_unreadable`` and stamped ``_mark_read_at``; the exchange is closed. This is the ONE
     # convergence point of both modes and every path that reaches the shared tail (the key-mode
     # ``<2``-day short-circuit included, so an idle key still gets its mark), BEFORE the ccxt
     # combine (a later combine failure must not cost the mark) and BEFORE the noise guard below
     # zeroes ``open_unrealized_usd`` (the mark stores what the venue read, not what the combine
-    # trusts). The mark comes from the read already made: no venue call here (D-02).
-    #
-    # ⛔ THE STORED ROW IS THE AUTHORITY (Pitfall 1). ``write_nav_mark`` inserts write-once
-    # (first writer of the key's closed UTC day wins, D-06), re-selects the row and returns THAT
-    # row; ``_stored_nav_mark`` is what plan 07 and the epilogue read. The local read is never
-    # used again, so a derive that lost the race consumes the winner's figures.
-    #
-    # A read that cannot be trusted stores nothing and sets ``_nav_mark_refusal`` (a token, never
-    # an amount) and the derive carries on: a refused mark never fails the derive. A DATABASE
-    # error on the write bubbles like every other derive write (the job retries).
-    async def _write_nav_mark_for_this_derive() -> tuple[StoredMark | None, str | None]:
-        if venue in _NAV_MARK_MARKED_EQUITY_VENUES and _stored_nav_mark is not None:
-            # W3 (plan 15): the day's mark was already stored when this derive began, so its
-            # read was skipped; that row is the authority and nothing is written.
-            await _clear_nav_mark_refusal(
-                ctx.supabase,
-                allocator_id=ctx.key_row["user_id"],
-                api_key_id=ctx.key_row["id"],
-            )
-            return _stored_nav_mark, None
-        if (
-            venue not in _NAV_MARK_UNIFORM_VENUES
-            and venue not in _NAV_MARK_MARKED_EQUITY_VENUES
-        ) or _mark_read_at is None:
-            return None, None
-        # Per venue (RESEARCH 2): OKX nav = totalEq and open = upl; Deribit nav = the collapsed
-        # USD equity and open = NAV minus wallet (D-21, + the native detail); MT5 nav = equity and open =
-        # equity - balance, in the account's own unit (a BTC account is priced by
-        # ``build_mark_read`` at the closed day's close); sFOX nav = the last observed usd_value
-        # and open = 0.0. All four are the variables the branch above already assigned.
-        _mark_native_unit: str | None = None
-        if venue == "mt5" and _mt5_unit is not None and _mt5_unit.native:
-            _mark_native_unit = _mt5_unit.code
-        # Bybit/Binance (plan 15, L4): the figures come from the anchor's own reading
-        # (``_marked_equity_read``), and the derive's own USDT wallet figure (``equity``, the
-        # level its realized series is anchored on) is what that reading's wallet is checked
-        # against (D-04). ``equity``/``open_unrealized_usd`` are not the mark's there.
-        _marked = venue in _NAV_MARK_MARKED_EQUITY_VENUES
-        _mark_open_pnl = None if _marked else open_unrealized_usd
-        _mark_upnl_unreadable = upnl_unreadable
-        if venue == "deribit":
-            # NAVMTM D-21: a Deribit mark's open profit is NAV minus wallet, ``equity - balance``
-            # per currency at the index the same read priced itself at, not the combined session
-            # uPnL the derive's own wedge (``open_unrealized_usd``) still is. A currency with a
-            # non-zero wedge and no finite index leaves the open profit unpriced, and the mark is
-            # refused ``upnl_unreadable``: nothing is priced on a guess. The read's own
-            # ``upnl_unreadable`` (a garbled session-uPnL field) still refuses, as before.
-            _mark_open_pnl = cash_basis_open_profit_usd(account_state)
-            _mark_upnl_unreadable = upnl_unreadable or _mark_open_pnl is None
-        built = build_mark_read(
-            venue=venue,
-            marked_at=_mark_read_at,
-            equity=None if _marked else equity,
-            open_pnl=_mark_open_pnl,
-            balance_error=balance_error,
-            upnl_unreadable=_mark_upnl_unreadable,
-            marked_equity=_marked_equity_read if _marked else None,
-            refusal=_okx_option_refusal if venue == "okx" else None,
-            usdt_wallet_usd=equity if _marked else None,
-            native_unit=_mark_native_unit,
-            btc_closes=_btc_closes if _mark_native_unit is not None else None,
-            # D-07 / OQ-4: Deribit's per-currency native equity, session uPnL and (D-21) open
-            # profit from the SAME ``account_state`` read the collapsed USD figures came from (no
-            # second read).
-            native_detail=(
-                deribit_native_detail(
-                    account_state.native_equity,
-                    account_state.native_upnl,
-                    cash_basis_open_profit_native(account_state),
-                )
-                if venue == "deribit"
-                else None
-            ),
-        )
-        if isinstance(built, str):
-            logger.warning(
-                "derive_broker_dailies: nav mark refused (token=%s venue=%s api_key=%s)",
-                built, venue, ctx.key_row["id"],
-            )
-            # 174 D-02: the token and its first-seen day go to an owner-only row, never to the
-            # public ``data_quality_flags``. Never raises, so the derive carries on unchanged.
-            await _record_nav_mark_refusal(
-                ctx.supabase,
-                allocator_id=ctx.key_row["user_id"],
-                api_key_id=ctx.key_row["id"],
-                token=built,
-                day=mark_day_for(_mark_read_at).isoformat(),
-            )
-            return None, built
-        # Identity comes from the key row, never from the job payload (T-167.2.1.1.1-22).
-        _mark_key_id: str = ctx.key_row["id"]
-        _mark_owner_id: str = ctx.key_row["user_id"]
-        _stored = await db_execute(
-            lambda: write_nav_mark(
-                ctx.supabase, built, api_key_id=_mark_key_id, allocator_id=_mark_owner_id
-            )
-        )
-        logger.info(
-            "derive_broker_dailies: nav mark stored (venue=%s api_key=%s mark_day=%s "
-            "mark_is_this_read=%s)",
-            venue, _mark_key_id, _stored.mark_day,
-            datetime.fromisoformat(_stored.marked_at) == built.marked_at,
-        )
-        await _clear_nav_mark_refusal(
-            ctx.supabase, allocator_id=_mark_owner_id, api_key_id=_mark_key_id
-        )
-        return _stored, None
-
-    _stored_nav_mark, _nav_mark_refusal = await _write_nav_mark_for_this_derive()
+    # trusts). The writer is defined above the venue chain (Phase 262 part 3), and the ccxt
+    # branch has already called it when ``_nav_mark_written_early`` is set.
+    if not _nav_mark_written_early:
+        _stored_nav_mark, _nav_mark_refusal = await _write_nav_mark_for_this_derive()
 
     # v1.9 NATIVE SWITCH: the deribit venue already produced (returns, meta) via
     # the native core above (combine_native_ledger), with its per-currency wedge

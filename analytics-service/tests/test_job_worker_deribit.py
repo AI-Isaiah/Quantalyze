@@ -265,7 +265,10 @@ def test_no_per_account_dispatch_flag_source_scan() -> None:
     src = Path(__file__).resolve().parents[1] / "services" / "job_worker.py"
     lines = src.read_text().splitlines()
     # Locate the deribit branch body.
-    start = next(i for i, ln in enumerate(lines) if 'if venue == "deribit":' in ln)
+    # 2026-11-28 Phase 262 part 3: the nested mark writer now sits above the venue chain and holds
+    # its own indented ``if venue == "deribit":``, so the anchor is the chain head's exact line
+    # (8 spaces), not the first line that merely contains the text.
+    start = next(i for i, ln in enumerate(lines) if ln == '        if venue == "deribit":')
     # The native combine call must appear in the branch, unconditionally.
     # 400 lines, not 200 (167.1.2.2.1 MD-01): the refusal-capture code now sits between the
     # branch head and the combine call. The pin is "present and unconditional", not a distance.
