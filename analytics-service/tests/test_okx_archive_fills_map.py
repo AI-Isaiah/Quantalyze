@@ -411,6 +411,38 @@ def test_reconcile_miss_timestamp_names_both_columns() -> None:
     assert (detail["fill_time_gap_min_ms"], detail["fill_time_gap_median_ms"], detail["fill_time_gap_max_ms"]) == (0, 0, 1)
 
 
+@pytest.mark.parametrize(
+    ("stored_ts", "agrees"),
+    [
+        ("2026-09-03T08:00:00.123+00:00", True),   # 0 ms after the archive instant
+        ("2026-09-03T08:00:01.066+00:00", True),   # +943 ms, the measured PROD max
+        ("2026-09-03T08:00:01.123+00:00", True),   # +1000 ms, the bound
+        ("2026-09-03T08:00:01.124+00:00", False),  # +1001 ms
+        ("2026-09-03T08:00:00.122+00:00", False),  # -1 ms: a stored row never precedes the fill
+    ],
+)
+def test_reconcile_timestamp_one_sided_lag(stored_ts: str, agrees: bool) -> None:
+    """Why: the live read stores OKX's record-generation time, measured on PROD 26-943 ms after the
+    archive's fill instant (founder decision 2026-11-28: one-sided, 0 to 1000 ms). Outside that
+    window, or before the fill, the pair is a different fact and the reconcile must still stop."""
+    # 880000007: archive ts 2026-09-03T08:00:00.123Z.
+    mapped, stored = _altered(TRADE_IDS_RECONCILE_WINDOW[0], timestamp=stored_ts)
+    if agrees:
+        assert reconcile_window(mapped, stored, position=0)["state"] == "equal"
+    else:
+        with pytest.raises(FillsMapError) as raised:
+            reconcile_window(mapped, stored, position=0)
+        assert raised.value.detail["field"] == "timestamp"
+
+
+def test_reconcile_lag_does_not_loosen_money() -> None:
+    """Why: the tolerance is on timestamp only; a lagged pair with a different price still stops."""
+    mapped, stored = _altered(TRADE_IDS_RECONCILE_WINDOW[0], timestamp="2026-09-03T08:00:00.500+00:00", price="1")
+    with pytest.raises(FillsMapError) as raised:
+        reconcile_window(mapped, stored, position=0)
+    assert raised.value.detail["field"] == "price"
+
+
 def test_reconcile_absent_in_stored() -> None:
     ids = TRADE_IDS_RECONCILE_WINDOW
     with pytest.raises(FillsMapError) as raised:
