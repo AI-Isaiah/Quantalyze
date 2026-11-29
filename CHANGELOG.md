@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.133.128.0] - 2026-11-29 — Phase 259 OKXARCHIVEFILLS plan 10: legacy OKX ETH-USDT-SWAP fills hold ETH, not contracts
+
+### Fixed
+- **300 legacy OKX ETH-USDT-SWAP fills stored the raw contract count as quantity, ten times the ETH traded.** OKX reports a SWAP fill size in contracts (ctVal 0.1 ETH for ETH-USDT-SWAP). The live normaliser has stored base units since NEW-C13-01 and marks each such row with `raw_data._ingest_ctval`. Older rows carry no marker. Measured on PROD 2026-11-29: these rows show a fee/notional of 32 ppm against 360 ppm for converted rows. The bills archive's legacy gate refused them on quantity and stopped the archive backfill (`fills_legacy_mismatch`, 200 rows for one strategy and 102 for another). Migration `20261129090000_okx_legacy_fill_quantity.sql` multiplies quantity and `cost` (which is quantity x price on every such row) by 0.1 and adds the marker, so a re-run matches nothing. Fee, price, timestamp and ids are untouched.
+- **2 converted fills held float residue** from a float multiply the normaliser no longer does (for example `1.3490000000000002`). They are rounded to 8 places, their exact value.
+
+### Notes
+- Scoped by shape, never by id. Measured: the predicates match exactly 300 and 2 rows on PROD and 0 on TEST. A rolled-back PROD dry run moved the corrected rows' quantity sum from 6553.16 to 655.316 and left the fee and price sums unchanged.
+- Not touched: 33 OKX BTCUSDT SPOT fills from 2026-11-14 to 11-20 (a spot instrument has no contract value and their fee is non-zero, so they are not this class).
+- Reviewed by migration-reviewer and rls-policy-auditor (both clean). `lint-migration-data-dependence` reports 0 new.
+- Quantity-derived analytics for the two affected strategies refresh on their next recompute.
+
 ## [0.133.127.2] - 2026-11-29 — records: Phase 224 DEADLEFTOVERS closed (verification passed after the post-apply reads), and its two NAME_SET_RATCHET rows deleted after the re-dump
 
 This is a records PR. Apart from two gate allowlist rows, it changes no source, test, workflow or migration file.
