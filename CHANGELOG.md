@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.133.131.2] - 2026-12-01 — records: Phase 247 SENTRYHELD closed (verification passed)
+
+This is a records PR. It changes no source, test, workflow or migration file.
+
+### Changed
+- **Phase 247 SENTRYHELD is complete.** Its directory lands on `main` with:
+  - CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS, VALIDATION, the one PLAN and its SUMMARY. The SUMMARY gains a ship addendum recording the PR head's own `ƒ /` build line.
+  - REVIEW: two rounds of gsd-code-reviewer and silent-failure-hunter. Round 1's HIGH (the hold ended before Sentry delivery) was fixed by an awaited flush. `247-FLUSH-OUTCOME-SILENT` is booked.
+  - SECURITY: SECURED, 0 open.
+  - VERIFICATION: `passed`, 3/3.
+- ROADMAP: the plan row and the overview bullet are ticked, and the Progress row reads 1/1 Complete. REQUIREMENTS: HELD-01 and HELD-02 are checked and marked Complete. STATE: the plan count is 154 and Last activity is updated. The `phase complete` handler's move of Current Position to Phase 252 was reverted by hand, because phases run in parallel and 247 is a v1.23 phase.
+
 ## [0.133.131.1] - 2026-12-01 — records: Phase 252 DERIBITOPTIONS closed (verification passed after gap plan 12 and the 2026-12-01 founder checks)
 
 This is a records PR. It changes no source, test, workflow or migration file.
