@@ -8,6 +8,10 @@ human_verification:
   - test: "Confirm reflow-sweep-authed.spec.ts ran PASSED (not skipped) in the seeded MA-8 CI job after the phase-46 commits landed"
     expected: "10 tests PASSED in the seeded Playwright job (not 10 skipped) — `vars.E2E_TEST_DB_CONFIGURED == 'true'` must be set for the job to run the spec rather than skip it"
     why_human: "The authed sweep uses `test.skip(!HAS_SEED_ENV, ...)` — it self-skips locally without seed creds. Only a CI run in the seeded MA-8 job (gated on vars.E2E_TEST_DB_CONFIGURED) proves the 10 authed+degenerate route assertions actually executed and passed. Cannot verify programmatically without seed env. Recorded as the CI-execution directive in 46-04-SUMMARY."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 46: Surface-by-Surface Reflow Verification Report

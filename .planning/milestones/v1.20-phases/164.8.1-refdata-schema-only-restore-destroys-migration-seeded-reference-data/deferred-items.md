@@ -40,6 +40,7 @@ Booked as `[164.8.1-TEST-ANALYTICS-URL-PROD]` in `TODOS.md`.
    the first of those two has a guard.
 
 ---
+  status: acknowledged
 
 ### 2. RESEARCH A1 / Pitfall 2 — the lane cannot prove hosted `BYPASSRLS`; Plan 04's preflight owes the measurement
 

@@ -28,6 +28,10 @@ human_verification:
   - test: "Reviewer reads .planning/audits/truncation-audit.md and spot-confirms 6-8 site classifications against the owning component"
     expected: "Each site's legitimate vs accidental-clip tag and recovery affordance match the actual JSX (e.g. a title=/aria-label sibling = legitimate; a bare truncate on a name = accidental-clip)"
     why_human: "Per-site legitimacy is human judgment (does the recovery affordance actually recover the content?). Planner-flagged manual-only (49-VALIDATION, TYPE-01)."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 49: Design-System Refresh + Fluid Token Foundation — Verification Report

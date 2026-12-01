@@ -11,6 +11,7 @@
 - `analytics-service/tests/test_xdist_group_is_real.py::test_shared_db_group_runs_on_one_worker_with_the_group_suffix`:
   fails locally only because `pytest-xdist` is not installed in this Python (`unrecognized arguments: -n --dist`).
   Environmental; CI installs it.
+  status: acknowledged
 
 ## Found by 194-21 (2026-11-07)
 
@@ -23,6 +24,7 @@
   `gateAnnualized` verdict in the widget, built from the book's record, plus a parity case on a short book.
 - `src/app/(dashboard)/allocations/RiskTabPanel.book-series.test.tsx` ("VaR renders a value computed from the book's 60 daily
   returns") failed once in a 332-file run at machine load and passed alone and on the next full run. Not touched by 194-21.
+  status: acknowledged
 
 ## Found by 194-06 (2026-11-07)
 
@@ -35,6 +37,7 @@
   table withholds. It is outside 194-06's `files_modified` and the plan names only the table's cells. Needs the same
   `figureRecord` / `gateAnnualized` call (the row record builder `rowRecord` lives in `StrategyTable.tsx`; share it from
   a small module first, since `StrategyTable` imports `StrategyGrid`).
+  status: acknowledged
 
 ## Found by 194-08 (2026-11-07)
 
@@ -44,3 +47,4 @@
   `route.stored-parity.test.tsx` now gives its strip a cleared record by default and carries one `KNOWN DIVERGENCE (B3,
   Phase 194.1)` case that pins the disagreement; 194.1 gating the card turns that case red, and its author deletes it.
 - `compute.conventions.test.ts` fixtures B and C fail at this base, as the brief lists (not this plan's).
+  status: acknowledged

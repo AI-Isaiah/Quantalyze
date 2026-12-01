@@ -6,3 +6,4 @@
   `0.036844507138638946` received). Found 2026-10-26 running `npx vitest run src/lib ...` on the plan-07 worktree. No `src/lib`
   file differs from the merge-base with `origin/main`, so no plan of this phase caused it; it reads as a 1-ulp float difference
   between this host and the host that wrote the snapshot. Not fixed, not investigated further (SCOPE BOUNDARY).
+  status: acknowledged

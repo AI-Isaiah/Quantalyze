@@ -8,6 +8,10 @@ human_verification:
   - test: "Confirm both e2e/reflow.spec.ts and e2e/target-size.spec.ts show 'passed' (not 'skipped') in the CI e2e job log after this branch's first push"
     expected: "The unseeded Playwright job log lists both spec files with 'N passed' — no skipped entries"
     why_human: "FLOW-01 — a gate added but never executed in CI is a false-green (burned twice in this project). The wiring is verified locally (grep, diff, YAML valid, no HAS_SEED_ENV self-skip), and both specs passed locally against a real dev server (2 passed in 9.3s). But the CI-execution proof can only come from an actual CI run. Capture the run URL and excerpt in 44-04-SUMMARY.md once the branch lands."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 44: Foundation Primitives & Verification Gates — Verification Report

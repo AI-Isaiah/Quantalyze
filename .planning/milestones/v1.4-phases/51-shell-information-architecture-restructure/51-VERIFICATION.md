@@ -30,6 +30,10 @@ human_verification:
   - test: "Anon redirect canary — GET /scenarios with redirects NOT followed"
     expected: "HTTP 308 with Location containing /allocations?tab=scenario and never /login"
     why_human: "e2e/route-redirects.spec.ts asserts this in CI; next.config.ts redirects() is structurally correct (verified by read) but the live 308 status is only observable at runtime against a built server."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: gaps_found
 ---
 
 # Phase 51: Shell + Information-Architecture Restructure — Verification Report

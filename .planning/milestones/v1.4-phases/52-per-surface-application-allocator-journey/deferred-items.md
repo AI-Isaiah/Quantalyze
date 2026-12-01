@@ -22,6 +22,7 @@ exclusive:
   **FROZEN ISLAND** (in the 52-01 `FROZEN_ISLANDS` list) with 4 raw-px sites.
   Editing it turns the 52-frozen-spine guard RED — and that guard is Task 3's
   OTHER verify. So the grep-zero half and the guard-green half cannot both pass.
+  status: acknowledged
 - 16 further orphan files carry raw px and are **not** in any 52-plan's
   `files_modified` (52-03 owns compare/, 52-04 discovery/, 52-05 strategy/[id]/,
   52-06 factsheet/v2/ — none claim allocations/widgets/ or the page-level tabs).
@@ -37,6 +38,7 @@ lint **warnings** (0 errors) and do NOT block CI.
 either (a) exclude the frozen `widgets/performance/EquityChart.tsx` (it can never
 be migrated) and the orphan files below, or (b) a follow-up plan must own and
 migrate the orphans first. Otherwise 52-07's `error` ratchet goes red on land.
+  status: acknowledged
 
 ### Orphan files with raw `text-[Npx]` (NOT migrated by 52-02; 65 sites)
 
@@ -59,6 +61,7 @@ migrate the orphans first. Otherwise 52-07's `error` ratchet goes red on land.
 - `components/WeightOptimizerSection.tsx`
 - `components/ScenarioComposer.tsx` — 17 sites OTHER than :2779 (plan restricted
   this file to the :2779 clip-fix ONLY; do not touch math-adjacent spans).
+  status: acknowledged
 
 ## 52-03 — Chrome `max-w-7xl` caps the page-level `max-w-[1920px]` fluid-fill
 
@@ -137,6 +140,7 @@ They are Phase-53/54 migration debt (or permanently exempt where noted).
 AlertBanner, HoldingsTable, StressVarSection, MonteCarloSection,
 OpenPositionsTable, EmptyState, ScenarioStub, AllocationContext — ARE now at
 `error` via per-file globs in 52-07.)
+  status: acknowledged
 
 ### Factsheet v2 orphan files (7 — still at `warn`, NOT migrated by 52-06)
 
@@ -158,6 +162,7 @@ is `off` by glob. They should stay exempt (warn, or moved under a chart-glob `of
 if a later phase consolidates them), NOT force-migrated. The frozen EquityChart is
 permanently never-migrate. Everything else above is genuine Phase-53/54 token-spine
 migration debt.
+  status: acknowledged
 
 ## 52 code-review dispositions (2026-06-29)
 
@@ -176,3 +181,4 @@ REVIEW.md found 3 CRITICAL + 4 WARNING + 1 INFO. Dispositions:
 - WR-03 (discovery [strategyId] `md:left-[260px]` hardcoded sidebar width) — established codebase pattern (DashboardChrome also hardcodes 260px); not phase-52-introduced.
 - WR-04 (allocations/page.tsx inner `<Suspense fallback={<div/>}>` invisible) — route-level loading.tsx now covers initial load; inner streamed boundary skeleton is a polish item.
 - IN-01 (discovery [strategyId] two `RequestIntroButton` without distinguishing aria-label) — minor a11y polish.
+  status: acknowledged

@@ -22,6 +22,7 @@
   ⭐ **CORRECTED 2026-09-24 (orchestrator):** that reading predates PR #850. Phase 167.2.1
   FACTSHEETBUILDABLE is now in the ROADMAP (merged into this branch), and this item was added to
   its success criteria as (5) the same day. The lines above are kept as lineage.
+  status: acknowledged
 
 ## Found during 167.2-07 (2026-09-24)
 
@@ -34,6 +35,7 @@
   surface map (S1 to S9), so it was not touched. Whoever owns it next should
   decide whether it is a user-facing defect that earns a phase or a fix inside
   a later 167.2 plan.
+  status: acknowledged
 
 ## Found during 167.2-06 (2026-09-24)
 
@@ -52,3 +54,4 @@
   list to `strategy_keys` members (a client read the RLS policy
   `strategy_keys_owner` already permits, no migration). Routed to the phase's
   review / verifier for that call.
+  status: acknowledged

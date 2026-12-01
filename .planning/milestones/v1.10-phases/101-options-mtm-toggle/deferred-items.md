@@ -12,6 +12,7 @@
 - **Disposition:** SCOPE BOUNDARY — logged, not fixed. Should be triaged separately
   (regenerate/sync the audit taxonomy). Every other test in the touched surface is green
   (3631 passed, 93 skipped with only this one failure).
+  status: acknowledged
 
 ## Known-limitation (Fable ASSESS-3, MEDIUM-LOW) — same-anchor MTM race mislabels a transient as a coverage reason. DEFERRED to Phase 102.
 
@@ -49,3 +50,4 @@
   cash-safe, and honest about the cause — rather than the risky propagate-to-retry;
   OR a bounded same-anchor re-reconciliation. Either must ship with a regression
   test that a mid-crawl event yields the transient-race reason, not a coverage stamp.
+  status: acknowledged

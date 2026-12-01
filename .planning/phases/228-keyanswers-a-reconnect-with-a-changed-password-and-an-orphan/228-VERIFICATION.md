@@ -28,6 +28,10 @@ human_verification:
   - test: "Against a live MT5 broker: store an MT5 key, then reconnect the same login and server in the wizard with (a) the correct new password, (b) the unchanged password, (c) a mistyped password, (d) the master password."
     expected: "(a) 409 answer plus 'We updated the password on your key X' and the key signs in on the next sync; (b) 'already uses this password and it signs in, so we changed nothing'; (c) KEY_AUTH_FAILED, nothing stored; (d) KEY_MT5_MASTER_PASSWORD, nothing stored."
     why_human: "Every test double stands in for the Railway MT5 gateway; only a real broker proves the probe-then-compare order end to end."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 228: KEYANSWERS Verification Report

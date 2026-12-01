@@ -11,6 +11,10 @@ human_verification:
   - test: "Bybit FUND / UNIFIED / CONTRACT wallet scope confirmation"
     expected: "Confirm whether anchor should cover FUND+UNIFIED+CONTRACT combined (or net them); a FUND→UNIFIED own-transfer inflates the UNIFIED anchor if anchor is UNIFIED-only"
     why_human: "Cannot determine from code which wallet pool the founder's Bybit account holds capital in; requires live account roster examination"
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 76: Binance/Bybit/OKX Flow Adapters + Reconciliation Gate — Verification Report

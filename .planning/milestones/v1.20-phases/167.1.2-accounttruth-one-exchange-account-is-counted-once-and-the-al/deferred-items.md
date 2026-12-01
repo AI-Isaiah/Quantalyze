@@ -1,7 +1,8 @@
 ## Deferred Items
 
 - The two Python writers still read the pre-D-18 "working holder" rule (found by plan 11, 2026-09-29)
-  status: closed 2026-09-29 (C2 review round 1: Python half by fixer A, reader half by fixer B; round 2 pinned the two together)
+  status: acknowledged
+  status_before_v1.22_ack: closed 2026-09-29 (C2 review round 1: Python half by fixer A, reader half by fixer B; round 2 pinned the two together)
   **What:** D-18 (founder, 2026-09-27) defines a working holder as `is_active` true, `disconnected_at` null and `sync_status` not in `revoked`, `sign_in_failed`, `error`. The TS reader (`equityHistoryReadiness` through `isWorkingHolder`, and the Exchanges note `accountShareNote`) follows it. Two writers do not: `analytics-service/services/job_worker.py::_holder_is_working` (plan 05, the derive job's duplicate gate) and `analytics-service/services/equity_reconstruction.py::_counted_through_holder` (plan 10, the legacy refresh) both use `disconnected_at IS NULL AND sync_status <> 'revoked'` and ignore `is_active`. CONTEXT's "D-18 home" entry says C2's plans 05 and 10 are written against the new rule, so this is a divergence, not a design.
   **Effect, measured by reading both sides:** a holder that is inactive, `error` or `sign_in_failed` is "working" to the writer and "not working" to the reader. The derive job then deletes the equity curve (account_duplicate), and the reader, seeing no series and no working-holder duplicate, shows the `awaiting_derivation` line ("recomputed ... once a day") for as long as the pair exists. No wrong curve renders; the reason line is wrong, and the account is counted by nobody instead of by the healthy key, which is what D-18 was decided to prevent.
   **Owner:** outside plan 11's files. Belongs to plans 05 and 10 in C2, before C2 lands.
@@ -11,12 +12,14 @@
   ⛔ **CLOSED 2026-09-29 (C2 review round 2, `167.1.2-C2-REVIEW-R2.md`; the line above is kept as lineage).** The reader half landed in fixer B's `38216436e` (`167.1.2-REVIEW-FIX-B.md`), and the round-2 review found the writers and the reader agree on every marked cell. The coupling is no longer tied by prose alone: `analytics-service/tests/fixtures/shared_account_resolution.json` (72 cells) is asserted by both `analytics-service/tests/test_holder_matrix_parity.py` and `src/lib/__tests__/holder-matrix-parity.test.ts` (R2-WR-01, `167.1.2-C2-REVIEW-FIX-R2.md`). Round 2 also closed the writer residuals the review found beside it: an UNMARKED pair was still counted twice by the refresh (R2-CR-02), and working-first dropped a failing key's older history under a benign flag (SFH-R2-03, now stitched).
 
 - `/compare` per-holding analytics have no owning phase (D-13, decided by plan 11 on 2026-09-29)
-  status: open
+  status: acknowledged
+  status_before_v1.22_ack: open
   **What:** plan 11 kept `HOLDING_COMPARE_HISTORY_STATE` at `"rebuilding"`. The four numbers are `value[i] / value[i-1] - 1` over `allocator_equity_snapshots.breakdown`, so a purchase reads as a gain. Plan 10 fixes the refresh from its merge on and rewrites no stored row. No per-holding flow-adjusted source exists and no ROADMAP phase owns one (grep of ROADMAP.md and TODOS.md, 2026-09-29).
   **Owner:** none yet. The orchestrator routes it with `/gsd-phase`; a chunk branch cannot.
 
 - Nine `src/__tests__` census tests in four files fail on the C2 branch, and they predate plan 11 (measured 2026-09-29)
-  status: closed 2026-09-29 (C2 review round 1, fixer B, `0929bc63f`)
+  status: acknowledged
+  status_before_v1.22_ack: closed 2026-09-29 (C2 review round 1, fixer B, `0929bc63f`)
   **What:** `mutation-runner-floors.test.ts` (FILES_FLOOR 53 vs 54 measured, ARMS_FLOOR 513 vs 545), `mutation-annotation-parser.test.ts` (four real-corpus counts), `lint-sql-gates.test.ts` (scanned 81 files, pinned 80), `ci-anti-skip-gate.contract.test.ts` (a 5000 ms timeout). No `supabase/` or `scripts/` file changed in plan 11's range (`git diff --stat e6bee174..HEAD -- supabase scripts` is empty), so a `supabase/tests` file added earlier on the branch moved the corpus without its pins. Two further failures in `verify-plan-anchors.test.ts` were plan 11's own pending anchor; they cleared when its SUMMARY landed (58/58).
   **Owner:** the C2 branch, before its PR. Not plan 11's scope.
   ⛔ **CLOSED 2026-09-29 (`167.1.2-REVIEW-FIX-B.md` WR-04; the entry above is kept as lineage).** Fixer B re-measured the census pins (`FILES_FLOOR` 54, `ARMS_FLOOR` 545, the real-corpus counts, `lint-sql-gates` scanned 81) in `0929bc63f`, and the round-2 review measured the four census suites green (302 passed). ⚠️ The ninth failure was misnamed above: the failure fixer B fixed was the `lint-sql-gates` REPAIR PROOF arm timing out (5057 ms in an unsharded full run, 1992 ms alone), not `ci-anti-skip-gate.contract.test.ts`, which passes on its own (33/33) and fits the same load-dependent timing class.

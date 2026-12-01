@@ -33,6 +33,10 @@ human_verification:
   - test: "7-day stability window at 100% rollout (BACKBONE-04 / BACKBONE-09)"
     expected: "After PR-B flag-flip, watch Sentry error-envelope rate ≤ 0.5% for ≥168h before PR-D rename; daily run scripts/repro-key-flow.sh; record in .planning/phase-19/stability-log.md"
     why_human: "Calendar-time window cannot be CI-tested. Linked to first human-verification item (PR-B → PR-D). Stub exists at .planning/phase-19/stability-log.md."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 19: Unified Backbone — Verification Report

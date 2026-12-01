@@ -4,6 +4,10 @@ phase: 147-scen-01-the-scenario-engine-receives-the-real-series
 source: [147-VERIFICATION.md]
 started: 2026-08-05T09:10:00Z
 updated: 2026-08-05T09:20:00Z
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=2"
 ---
 
 ## Current Test

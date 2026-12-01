@@ -28,3 +28,4 @@ plan's scope covers.
 
 Both scan the full `.planning/` tree rather than this plan's files specifically, and neither
 failure names a file this plan touched. Pre-existing at the plan's starting commit.
+  status: acknowledged

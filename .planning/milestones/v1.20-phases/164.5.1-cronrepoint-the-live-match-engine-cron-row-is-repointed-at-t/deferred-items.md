@@ -32,3 +32,4 @@ None of the four are auto-fixed here (scope boundary). `npx vitest run
 src/__tests__/prod-prober-wiring.test.ts` — the plan's own scoped file — is green (93/93), and
 `node scripts/prod-prober/run.mjs --self-test` is green (82/82). This plan's own two files are the
 only ones asserted against.
+  status: acknowledged

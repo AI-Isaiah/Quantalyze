@@ -6,3 +6,4 @@
   - Pre-existing: fails identically on a clean detached checkout of `735f44690`, before any plan 05 change. `compute.ts` imports only `./types` (type) and `@/lib/return-stats`.
   - Likely cause: a platform or Node/V8 floating-point difference in the skew summation, so the frozen literal was recorded on another runtime. Not investigated further; out of scope for a labels-only plan.
   - Needs: someone owning `compute.ts` / `return-stats` to decide whether to re-record the literal (it is marked FROZEN) or compare with a tolerance.
+  status: acknowledged

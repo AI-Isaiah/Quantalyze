@@ -20,3 +20,4 @@ Discovered during execution; logged but NOT fixed (Scope Boundary).
 - **MT5 doc-block refresh** (`test_mt5_golden_fixtures.py:21-31`) — a CONTEXT item for the phase,
   deferred to a later plan. Resolved MT5 basis stays 252; only the doc comment needs updating
   to describe the explicit-param design.
+  status: acknowledged

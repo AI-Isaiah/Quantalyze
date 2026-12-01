@@ -33,6 +33,7 @@ Deferred (reachable only via direct API — NO UI offers sfox yet; that's Phase 
   F2 — resolved when 120 wires sfox verification/ingestion.
 
 ---
+  status: acknowledged
 
 
 ## ✅ RESOLVED [orchestrator, 2026-07-18] — ingestion Source-Literal test failures
@@ -75,3 +76,4 @@ agreement, so the state is NOT test-clean. The fix is a 119-01 follow-up: either
 two ingestion tests' expected sets to include `'sfox'` while the factory stays deferred, or
 (b) defer the `Source`-Literal sfox add to 120 alongside the factory. Do NOT silently pass the
 suite until this is resolved by the 119-01/120 owner.
+  status: acknowledged

@@ -10,6 +10,10 @@ human_verification:
   - test: "Mint a sFOX SANDBOX API key at beta.sfox.com (separate from prod keys; email support@sfox.com to fund/enable the sandbox account if a populated payload is required), then run: `export SFOX_SANDBOX_KEY=<sandbox key>` and `cd analytics-service && python -m pytest tests/test_sfox_client_live.py -q`"
     expected: "Both live tests run (not skip) and pass GREEN: `get_balances()` and `get_balance_history()` each return a real list payload (an EMPTY list is a PASS — the SC-3 bar is auth + real payload against api.staging.sfox.com, not non-empty data). A 401 / SfoxApiError is a FAIL and propagates — the code can never fake a green."
     why_human: "SC-3 requires a live authenticated round-trip against api.staging.sfox.com. No sFOX sandbox key exists in this session or CI (CONTEXT.md GATE). The skipIf-gated test is committed, honest, and skips cleanly — it cannot fabricate a pass. Only the founder can mint the credential and flip SC-3 from human_needed to green."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 118: SFOX Research + adapter contract — Verification Report

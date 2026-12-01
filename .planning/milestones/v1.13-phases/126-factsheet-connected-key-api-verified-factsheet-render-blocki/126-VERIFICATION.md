@@ -11,6 +11,10 @@ human_verification:
   - test: "Confirm migration 20260719140000_get_published_trust_signals.sql is applied to the TEST project qmnijlgmdhviwzwfyzlc BEFORE the e2e-seeded job runs, and will auto-apply to PROD (khslejtfbuezsmvmtsdn) on merge to main."
     expected: "`get_published_trust_signals(uuid[])` exists on TEST (SECURITY DEFINER, anon EXECUTE). Without it, the RPC in readPublicVerificationSignals errors -> fail-soft null tier -> the anon/admin non-owner badge legs FAIL RED (the gate cannot false-green). Prod auto-apply is standard founder-watched."
     why_human: "Cannot query the TEST project from here (linked CLI points at PROD; TEST creds are secrets). The post-126-04 app code depends on this RPC existing on TEST for the e2e to pass."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 126: FACTSHEET — connected-key api_verified factsheet render + blocking e2e — Verification Report

@@ -4,6 +4,10 @@ phase: 151-aum-a-book-you-can-reach-and-a-size-you-can-set
 source: [151-VERIFICATION.md]
 started: 2026-08-07T15:55:00Z
 updated: 2026-08-07T15:55:00Z
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=4"
 ---
 
 ## Current Test

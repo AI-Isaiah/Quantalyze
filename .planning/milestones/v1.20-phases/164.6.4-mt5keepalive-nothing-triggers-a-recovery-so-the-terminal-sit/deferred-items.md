@@ -56,6 +56,7 @@ USER-FACING items may be deferred at all. This was tooling — so it was fix-or-
 fixed. Do not route a resolved tooling condition to a successor phase.
 
 ---
+  status: acknowledged
 
 ## [164.6.4-NO-REQUIREMENT-IDS] — the plan's `requirements:` IDs are not REQUIREMENTS.md rows
 

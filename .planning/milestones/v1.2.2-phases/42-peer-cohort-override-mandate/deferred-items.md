@@ -37,6 +37,7 @@ v1.2-milestone-lifecycle decision (these guards belong to a shipped milestone; a
 engine edit that is a deliberate, reviewed change should re-baseline or retire the v1.2
 frozen-spine guards). That decision belongs to the milestone owner / a dedicated
 phase-41-or-later bookkeeping task, not plan 42-03.
+  status: acknowledged
 
 ### Note: local vitest worker-startup contention flake
 

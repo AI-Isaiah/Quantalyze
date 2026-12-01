@@ -35,6 +35,10 @@ human_verification:
   - test: "Day-2 decision gate — fill day-2-decision.md after reviewing SSE output"
     expected: "day-2-decision.md frontmatter keys all populated (status: SKIP | COMMIT | HOLD; root_cause; correlation_id_chain; regression_test_snippet; phase_19_verdict); Section 4 refutation table complete with non-empty evidence column for all 12 rows; Section 6 TL;DR signed with founder initials"
     why_human: "The decision document template is scaffolded (.planning/phase-16/day-2-decision.md). The founder must review the actual /api/debug-key-flow SSE output (which requires human Task 1 above to complete first), deliberate for the required 2-hour minimum, and fill the document. This is the milestone exit gate that determines whether Phase 19 runs."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 16: Diagnostic Spike + Observability — Verification Report

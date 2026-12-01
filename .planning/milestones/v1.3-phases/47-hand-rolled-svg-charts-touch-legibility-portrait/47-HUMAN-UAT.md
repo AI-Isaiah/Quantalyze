@@ -4,6 +4,10 @@ phase: 47-hand-rolled-svg-charts-touch-legibility-portrait
 source: [47-VERIFICATION.md]
 started: 2026-06-28
 updated: 2026-06-28
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=2"
 ---
 
 ## Current Test

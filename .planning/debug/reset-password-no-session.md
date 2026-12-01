@@ -3,6 +3,10 @@ status: awaiting_human_verify
 trigger: "Password reset does not work (founder, 2026-11-26 ~15:01Z, quantalyze.xyz, Chrome/macOS). Submit on /reset-password shows the 'Open the password-reset link from your email' card; the new password is not set."
 created: 2026-11-26T16:00:00Z
 updated: 2026-11-26T19:00:00Z
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: awaiting_human_verify
 ---
 
 ## Current Focus

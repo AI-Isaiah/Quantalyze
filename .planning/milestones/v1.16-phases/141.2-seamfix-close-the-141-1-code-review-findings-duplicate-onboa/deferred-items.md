@@ -23,6 +23,7 @@ edits shift the line numbers further.
   single-line detection is fixed. Editing the coordinates now would be churn on
   text that is already slated for replacement.
 - **Fix with:** the H-0001 work item.
+  status: acknowledged
 
 ### DEF-141.2-03-B — the unbounded-`.select()` class beyond the one finding
 

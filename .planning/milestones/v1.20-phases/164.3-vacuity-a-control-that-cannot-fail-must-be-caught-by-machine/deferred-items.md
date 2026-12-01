@@ -11,3 +11,4 @@ boundary: only auto-fix issues directly caused by the current task's changes).
   `actionlint` on `git show HEAD:.github/workflows/migration-drift-check.yml`
   reports the identical SC2001 at the same script offset (36:3). Style only, in
   code this plan did not write. Not fixed.
+  status: acknowledged

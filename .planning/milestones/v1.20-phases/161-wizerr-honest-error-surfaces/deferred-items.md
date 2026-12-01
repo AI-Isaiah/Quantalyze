@@ -117,6 +117,7 @@ amendment plus a route, not a copy edit — and well outside this plan's declare
 Until it exists, `KEY_ORPHANED`'s second bullet routes to us on purpose.
 
 ---
+  status: acknowledged
 
 ## D-161-05-B — an orphaned MT5 connect waits out the full 120 s validate before the refusal
 

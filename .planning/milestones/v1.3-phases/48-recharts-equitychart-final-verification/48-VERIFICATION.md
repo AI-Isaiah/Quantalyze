@@ -17,6 +17,10 @@ human_verification:
   - test: "No ResizeObserver-loop console error + stable memory on rotate (authed)"
     expected: "Rotating portrait->landscape->portrait on /allocations produces no 'ResizeObserver loop completed with undelivered notifications' console error and no runaway memory growth across repeated rotations."
     why_human: "Automated rotate-stability assertion in reflow-sweep-authed.spec.ts asserts this headlessly. Real-device confirmation rules out hardware-accelerated rotation timing differences that JSDOM and Playwright viewport-resize cannot replicate."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 48: Recharts / EquityChart Final Verification

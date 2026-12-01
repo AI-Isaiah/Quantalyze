@@ -17,6 +17,10 @@ human_verification:
   - test: "After /land-and-deploy applies the migration, verify anon cannot read the scenarios table."
     expected: "curl with anon key returns 42501 (insufficient privilege). Authenticated request from tenant A cannot read tenant B rows by id."
     why_human: "Migration has not been pushed to prod; RLS behaviour requires live Supabase context. The test_scenarios_rls.sql SQL tests verify the logic but run against the test project only."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 23: Scenario Persistence & Compare Verification Report

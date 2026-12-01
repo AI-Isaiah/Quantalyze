@@ -20,6 +20,10 @@ human_verification:
   - test: "OG re-unfurl — request the factsheet OG card with a cache-busting query string."
     expected: "The corrected card (real metrics, finite sparkline) appears. A stale unfurl within the 24h CDN TTL / 7d SWR window is NOT a regression (P10)."
     why_human: "CDN-owned staleness; cannot be observed from the repo."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 147: SCEN-01 — The scenario engine receives the real series — Verification Report

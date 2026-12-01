@@ -14,6 +14,10 @@ human_verification:
   - test: "Visual nav confirmation per role on a live deploy"
     expected: "manager account: no My Allocation / Scenario / Recommendations / Compare / Decks / Discovery in nav. allocator account: no Strategies / Portfolios. is_admin+manager: manager workspace + Admin section, NOT the allocator workspace. role='both': both workspaces + Admin."
     why_human: "Rendered nav visibility per live session is a visual/UX confirmation; unit tests prove the derivation but not the live render."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 109: ROLE — Predicate Unification + Page Guards Verification Report

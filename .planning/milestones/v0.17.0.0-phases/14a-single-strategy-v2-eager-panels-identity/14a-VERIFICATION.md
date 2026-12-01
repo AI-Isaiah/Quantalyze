@@ -14,6 +14,10 @@ human_verification:
   - test: "Confirm `DrawdownChart.tsx` axis tick fontSize (currently 11) is intentionally deferred to Phase 14b rather than a gap in DESIGN-02/A11Y-01. Check whether CI chart-contrast test covers this chart."
     expected: "Deviation is intentional per SUMMARY 14a-01 decisions field ('Kept fontSize: 11 on lightweight-charts layout config — UI-SPEC defers to 14b'); DrawdownChart Recharts ticks also use fontSize 11 not CHART_TICK_STYLE. Confirm 14b plan will update both."
     why_human: "Design decision requiring owner sign-off: CHART_TICK_STYLE (fontSize:12, tabular-nums) exists but DrawdownChart.tsx still spreads fontSize:11 inline and does not use CHART_TICK_STYLE. The plan explicitly deferred this — human should confirm 14b will close the gap."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 14a: Single-Strategy v2 — Eager Panels + Identity — Verification Report

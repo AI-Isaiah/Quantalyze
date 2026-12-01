@@ -17,6 +17,10 @@ human_verification:
   - test: "POST-DEPLOY: run the mtm_daily_returns re-derive backfill, then corroborate the live Zavara MTM equity curve."
     expected: "Zavara + existing options strategies gain an mtm_daily_returns row; the live MTM curve corroborates. Until backfill, factsheets fall back to cash charts + the honest caption (proven by the FALLBACK keystone test)."
     why_human: "Explicitly deferred to a post-deploy ship-time gate per 103-CONTEXT <deferred> and 103-VALIDATION; requires the backfill + live data, out of in-phase scope."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 103: MTM daily series → charts follow the toggle — Verification Report

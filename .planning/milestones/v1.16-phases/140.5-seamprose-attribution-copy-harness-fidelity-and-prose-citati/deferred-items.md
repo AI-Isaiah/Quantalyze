@@ -60,10 +60,12 @@ independent ways, and the strongest proof is not "it passes in isolation":
 
 1. **140.5-03, by EXECUTION** — reverting all four of its production files to base
    **reproduced the failure identically**, so the reds cannot be attributed to its change.
+  status: acknowledged
 2. **140.5-04, STRUCTURALLY** — all 22 files it touched were proven comment-only by passing
    base and worktree through wave 1's own `stripCommentsPreserveLines` (`code-changed: 0`).
    **A comment-only edit cannot move a suite.** When load fell to 3.65 the suite returned
    exactly baseline.
+  status: acknowledged
 3. **The failing SET VARIES BETWEEN RUNS**, which damage does not do.
 
 ⭐ **`wall time is the cheap discriminator`** (140.5-03): 267–453 s under load vs 110–125 s
@@ -76,6 +78,7 @@ plan runs alone. A plan whose RED/GREEN observations decide a phase must not sha
 
 **Verified at the wave-2 merge commit on a quiet host: FULLY GREEN, Node 25 and Node 22
 identical.** Do not carry the "2 failed" or "3 failed" figures forward as a baseline.
+  status: acknowledged
 
 ---
 
@@ -129,7 +132,8 @@ one, and name the files.**
 ## DEF-140.5-B — three suites go red under MACHINE LOAD, on an otherwise-green tree
 
 **Found by:** 140.5-03, while triaging full-suite reds against the documented baseline.
-**Status:** OPEN as a *measurement hazard*, not as a code defect. **Proven NOT caused by
+**Status:** acknowledged
+**Status before the v1.22 close acknowledgement:** OPEN as a *measurement hazard*, not as a code defect. **Proven NOT caused by
 140.5-03.** ⭐ **The final gates are FULLY GREEN on both Nodes** — see the closing note.
 
 **Affected, in observed order:** `AllocationsTabs.scenario-state-preservation.test.tsx` (2
@@ -190,4 +194,3 @@ under the `AllocationsTabs` failure shows
 `TypeError: Failed to parse URL from /api/allocator/scenario/saved` — a relative URL reaching
 undici rather than jsdom's fetch. That error is present on the green runs too; it is handled,
 and it is not the failure.
-

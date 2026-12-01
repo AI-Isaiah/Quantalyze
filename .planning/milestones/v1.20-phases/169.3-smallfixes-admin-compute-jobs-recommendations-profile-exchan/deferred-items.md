@@ -20,3 +20,4 @@
   HEAD `a17a8592f`: `node scripts/verify-plan-anchors.mjs --pending` prints
   `OK: 19 plan file(s), no stale claims.`, and `src/__tests__/verify-plan-anchors.test.ts` passes
   58/58, both cases named above included. Nothing is left to own.
+  status: acknowledged

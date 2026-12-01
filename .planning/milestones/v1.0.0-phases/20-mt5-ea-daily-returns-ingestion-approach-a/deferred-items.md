@@ -34,3 +34,4 @@ this plan introduced.
 
 **Disposition:** Left untouched. Surface to the phase owner / a worker-loop
 plan. The 80% coverage gate is unaffected (full suite still 88.33%).
+  status: acknowledged

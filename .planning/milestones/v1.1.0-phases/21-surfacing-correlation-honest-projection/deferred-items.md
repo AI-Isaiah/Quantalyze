@@ -38,6 +38,7 @@ logged here, not fixed in-plan.
   handled in a 21-01 follow-up or the phase verifier pass.
 
 ---
+  status: acknowledged
 
 ## Note — foreign WIP stash on `main` (not this agent's)
 
@@ -45,3 +46,4 @@ logged here, not fixed in-plan.
 - This executor did NOT create it and will NOT touch it (the stash list is shared
   across worktrees; popping/dropping it could apply or destroy another session's
   WIP). Flagged for the human/orchestrator only.
+  status: acknowledged

@@ -11,6 +11,10 @@ human_verification:
   - test: "Confirm a live OKX account with a material open position (|uPnL|/equity > 5%) shows `complete_with_warnings` on its factsheet after a derive run"
     expected: "factsheet computation_status is 'complete_with_warnings'; data_quality_flags.unrealized_pnl_in_anchor is true"
     why_human: "End-to-end promotion path (companion read → combine → post-combine recompute → pre-stamp → analytics_runner promotion predicate) crosses four async layers and a DB upsert; only a full derive run on a live material-wedge account confirms all handoffs"
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 77: uPnL Basis Reconciliation — Verification Report

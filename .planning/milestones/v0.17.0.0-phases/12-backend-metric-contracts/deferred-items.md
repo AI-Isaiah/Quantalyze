@@ -15,6 +15,7 @@ Items discovered during phase execution but out of scope for current plans.
   expects (likely related to the priority-aware claim refactor in Plan 12-07).
 - **Suggested follow-up:** Triage in Plan 12-09 (sibling-table parity) or as
   part of a focused worker-test refresh in v0.17.1.
+  status: acknowledged
 
 ### Pre-existing TS test fixture drift (Plan 12-02 TradeMetrics expansion)
 
@@ -36,3 +37,4 @@ Items discovered during phase execution but out of scope for current plans.
   consumed end-to-end, or in a focused TS test-fixture refresh in v0.17.1. They
   do NOT block Plan 12-09's own contract — `metrics-parity.test.ts` typechecks
   cleanly and runs green.
+  status: acknowledged

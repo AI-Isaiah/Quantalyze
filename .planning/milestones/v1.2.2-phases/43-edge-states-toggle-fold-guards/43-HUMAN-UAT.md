@@ -4,6 +4,10 @@ phase: 43-edge-states-toggle-fold-guards
 source: [43-VERIFICATION.md]
 started: 2026-06-26
 updated: 2026-06-26
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=2"
 ---
 
 ## Current Test

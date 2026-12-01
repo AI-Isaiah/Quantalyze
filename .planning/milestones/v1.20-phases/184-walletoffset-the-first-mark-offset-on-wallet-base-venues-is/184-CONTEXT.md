@@ -1,3 +1,10 @@
+---
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  questions_digest: d57124a400039b135686d88d3b6c8876daf441a66a1282adad088b124f299855
+---
+
 # Phase 184: WALLETOFFSET — the first-mark offset on wallet-base venues is measured from fills - Context
 
 **Gathered:** 2026-11-01

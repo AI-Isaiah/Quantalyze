@@ -28,6 +28,7 @@ Logged under the executor SCOPE BOUNDARY rule: discovered while running a plan's
   The durable fix is a cadence budget the test controls rather than one it races.
 
 ---
+  status: acknowledged
 
 ## From plan 02 (D-03, the rotate-secret half of defect 3)
 
@@ -89,6 +90,7 @@ so they are non-deterministic rather than broken by this plan:
 ⛔ Neither was touched. A fix for (1) would have to compare against the
 observed TTL rather than the seeded literal, which is a change to somebody
 else's gate and needs its own decision.
+  status: acknowledged
 
 ```
 gsd-tools windows append --kind deviation --phase 164.5.4 \
@@ -151,7 +153,8 @@ wave siblings by construction. That is a property of parallel dispatch, not of t
 ## [164.5.4-ANCHOR-PENDING-SUMMARY] plan 06 @-references SUMMARYs that do not exist yet
 
 **Found during:** plan 03, task 2 verification.
-**Status:** open, NOT fixed, NOT caused by plan 03, and **expected to self-resolve**.
+**Status:** acknowledged
+**Status before the v1.22 close acknowledgement:** open, NOT fixed, NOT caused by plan 03, and **expected to self-resolve**.
 
 `node scripts/verify-plan-anchors.mjs --pending` exits 1 with exactly two misses, both
 `[context-ref-missing]` in `164.5.4-06-PLAN.md`:

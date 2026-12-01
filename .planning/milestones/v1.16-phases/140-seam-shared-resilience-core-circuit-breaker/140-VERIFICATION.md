@@ -9,6 +9,10 @@ human_verification:
   - test: "Watch Sentry during the next real Railway degradation window: confirm CIRCUIT_OPEN 503 envelopes appear and that no cascade-500s occur in the same window."
     expected: "breaker:railway trips against the LIVE Upstash database, seam callers receive 503 CIRCUIT_OPEN + Retry-After, and no route emits a raw 500."
     why_human: "No live Upstash in CI/local (20+ test files delete the env vars) and no controllable Railway failure injection. The faked-Redis double is the correct double for SC-2 regardless — a real Upstash cannot deterministically prove cross-module-context sharing. Declared manual-only in 140-VALIDATION.md."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 140: SEAM — Shared resilience core + circuit breaker — Verification Report

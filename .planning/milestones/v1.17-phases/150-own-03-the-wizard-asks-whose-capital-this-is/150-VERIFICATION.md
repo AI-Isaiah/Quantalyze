@@ -29,6 +29,10 @@ human_verification:
   - test: "Confirm migrations 20260806120000 and 20260806130000 are applied to the TEST project (qmnijlgmdhviwzwfyzlc) and that supabase/tests/test_capital_ownership_column.sql, test_capital_ownership_allocation_guard.sql and test_weight_snapshot_seed_secdef.sql all exit 0 there."
     expected: "All three files run green under psql -v ON_ERROR_STOP=1; the migration self-verify blocks emit their NOTICE rather than RAISE."
     why_human: "External database state. Not observable from the repository; the verifier has no DB credentials. CI's sql-tests job will enforce it at PR time, but that has not run yet on this branch."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 150: OWN-03 — The Wizard Asks Whose Capital This Is — Verification Report

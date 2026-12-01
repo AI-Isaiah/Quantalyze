@@ -13,6 +13,7 @@ Out-of-scope discoveries logged during execution. Not fixed here.
   §11), so this sibling surface is deliberately NOT touched here. It is a candidate for the same
   copy fix; the share surface has its own lane semantics (token-bearer, not anonymous), so it
   wants its own decision rather than a blind copy-paste.
+  status: acknowledged
 
 ## From plan 06 (2026-09-06)
 
@@ -25,6 +26,7 @@ Out-of-scope discoveries logged during execution. Not fixed here.
   three-reviewer gate could not be appended, so that fact lives only in
   `164.2-06-SUMMARY.md` under `## Three-reviewer gate` and in the checkpoint return.
   Fix by regenerating the table from the JSON block, then re-running the append.
+  status: acknowledged
 
 ## From plan 07 (2026-09-06) — TWO PRE-EXISTING SUITE FAILURES, both RED at `eee6b1e8`
 

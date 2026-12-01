@@ -19,3 +19,4 @@
   executes the step body under `bash -e` with an `unbind` calibration per bound-dependent arm.
   The entry above is kept as lineage. Details: `164.9.2-04-SUMMARY.md`, section
   "164.9.2-04-FOLLOWUP".
+  status: acknowledged

@@ -8,6 +8,10 @@ human_verification:
   - test: "SFOX-06 LIVE prod-key ground-truth parity run. After Phase 121 egress IP is verified (== the dedicated static v4, measured from the machine) OR immediately with a NON-whitelisted read-only sFOX key: `export SFOX_GROUND_TRUTH_KEY=<read-only token>` (env only, optional `export SFOX_GROUND_TRUTH_PROXY=<121 egress URL>`), then `cd analytics-service && python -m scripts.sfox_ground_truth > /tmp/sfox_parity.json; echo exit=$?` (or `python -m pytest tests/test_sfox_ground_truth_live.py -q`)."
     expected: "exit 0 → parity holds (or an A2/A3 ambiguity is flagged for founder decision). exit 1 → MATERIAL DIVERGENCE: STOP, the curve must not ship, file the divergence with the evidence JSON. exit 2 → read-only premise violated (revoke the key). exit 3 → key not exported. Then review the evidence `a2_account_balance_semantics` and `a3_inception_convention` residuals to resolve assumptions A2/A3 against real data; if they contradict the shipped `combine_sfox_balance_history` conventions, open a follow-up fix BEFORE Phase 122 badges anything."
     why_human: "Requires a real read-only sFOX credential + (for an IP-whitelisted key) the Phase-121 static egress, neither of which exists in-session. The harness deliberately never fabricates a pass (T-120-19); a skip is documented as NOT a pass. This is the founder's empirical gate — the 118-02 / 119-04 precedent."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 120: SFOX Equity reconstruction + backbone — Verification Report

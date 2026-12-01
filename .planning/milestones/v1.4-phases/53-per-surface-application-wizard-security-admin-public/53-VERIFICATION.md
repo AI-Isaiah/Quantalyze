@@ -20,6 +20,10 @@ human_verification:
   - test: "WR-04 light confirmation: in the CSV wizard branch, advance to MetadataStep with no categories available (or simulate the server returning 400 for a null category_id) — confirm an honest visible block appears (not a blank/stub state) and the finalize endpoint returns 400 for the null-category-id case."
     expected: "MetadataStep surfaces an honest visible block when no categories are available; the finalize-wizard POST returns 400 with CSV_INVALID_FORMAT when category_id is null (not a silent 5xx or success with bad data)."
     why_human: "The 53-REVIEW.md WR-04 fix note explicitly requests 'light manual verification' for this code path. The 3 regression tests prove the 400 path at the route level; the empty-category UX block needs a manual pass with real category data state."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 53: Per-surface application — wizard + /security + admin + public — Verification Report

@@ -19,6 +19,7 @@ alone.
 
 Neither is a data-integrity or user-facing gate. Both are fix-or-drop flake candidates for
 whoever next owns the Python test infrastructure.
+  status: acknowledged
 
 ## From plan 166.1-01b (2026-09-26)
 
@@ -31,3 +32,4 @@ run alone (`154 passed`).
    failed `assert 'dark' in []` while the monitor logged that a tick "did not complete inside its own
    0.0s cadence", at a host load average of about 48. A wall-clock timing dependency under load, not a
    logic failure. Same disposition as the two above: fix-or-drop flake candidate.
+  status: acknowledged

@@ -1,3 +1,10 @@
+---
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  questions_digest: d17ecf588403067a33e7f7ddc5be86a85df9f6895aa512fd2044a5840456ee16
+---
+
 # Phase 185: DERIBITFLOWTIME — a Deribit day's return is measured against the capital that was in the account, not the overnight balance - Context
 
 **Gathered:** 2026-11-01

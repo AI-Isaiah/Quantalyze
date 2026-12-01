@@ -23,6 +23,10 @@ human_verification:
   - test: "Run the SQL gate `supabase/tests/test_api_keys_venue_identity_uniq.sql` in CI's DB job."
     expected: "The partial UNIQUE exists, is partial (predicate TEXT asserted, not just the index name), and rejects the duplicate."
     why_human: "A pgTAP-style SQL gate needs a live Postgres. 154-03-TEST-APPLY.md records the TEST/PROD application, but the gate itself has not been executed."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 154: WIZCONT/STALE — Wizard continuity, no stale screens — Verification Report

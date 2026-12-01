@@ -37,6 +37,7 @@ cleanup on unmount — but it is outside plan 02's fence and is **not** caused b
 leak, so the `SavedScenariosList` cleanup is the item with real content here.
 
 ---
+  status: acknowledged
 
 ## DEF-140.4-B — Vercel plugin recommends Workflow DevKit for `create-with-key`'s retry loop
 

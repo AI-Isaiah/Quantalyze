@@ -1,3 +1,10 @@
+---
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "unknown::scenarios=0"
+---
+
 # Phase 158 UAT item 1 — per-spec execution evidence (2026-08-21)
 
 Criterion: each of the 5 specs newly wired into CI batches by Phase 158 reports **>=1 executed

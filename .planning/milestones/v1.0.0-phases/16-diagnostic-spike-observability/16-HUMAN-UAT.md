@@ -4,6 +4,10 @@ phase: 16-diagnostic-spike-observability
 source: [16-VERIFICATION.md]
 started: 2026-05-01T13:10:00Z
 updated: 2026-05-01T14:25:00Z
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=2"
 ---
 
 ## Current Test

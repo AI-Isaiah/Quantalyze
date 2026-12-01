@@ -8,6 +8,10 @@ human_verification:
   - test: "Run e2_allocator_ground_truth.py LIVE against a real read-only allocator exchange key with E2_GROUND_TRUTH_* env provisioned on the Railway worker."
     expected: "Exit 0 AND anchor_consistency.within_same_day_tolerance === true in the emitted evidence JSON."
     why_human: "E2GT-01 requires founder-provisioned read-only exchange creds against a real live account; cannot be run in CI or by the verifier (returns exit 3 with no creds). It is a founder LIVE op that gates Phase 129 (FLIP) and Phase 130 (GOLIVE)."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 127: E2GT — E2 Ground-Truth Live Validation + Display Gate Verification Report

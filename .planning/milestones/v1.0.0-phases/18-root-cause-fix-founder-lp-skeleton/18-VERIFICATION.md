@@ -10,6 +10,10 @@ human_verification:
   - FIX-03: 10-team tracker rows must reach status=published for ≥3 teams — tracker exists; op action required
   - LP-03: Dogfood commitment text — stub exists at PENDING; founder must fill verbatim commitment at /ship time
 gaps: []
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 18: Root-Cause Fix + Founder LP Skeleton — Verification Report
