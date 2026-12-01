@@ -1,10 +1,10 @@
 ---
 phase: 259-okxarchivefills-okx-fills-older-than-fills-history-s-3-month
 verified: 2026-11-28T13:00:00Z
-status: human_needed
-score: 4/6 must-haves verified (SC-1, SC-3, SC-4, SC-6); SC-2 gate verified but its real-data proof and SC-5 await the post-deploy PROD run
+status: passed
+score: 6/6 must-haves verified (SC-1 to SC-6); SC-2 and SC-5 closed on PROD 2026-12-01 (see the post-deploy addendum)
 verified_at_sha: 59dcf8669dcdd5e45f5e416afb3dfdd46ec342c2
-behavior_unverified: 1
+behavior_unverified: 0
 drift_subjects:
   - analytics-service/services/exchange.py
   - analytics-service/services/job_worker.py
@@ -149,3 +149,20 @@ Housekeeping note: while preparing a scratch copy I rsynced `analytics-service/`
 
 _Verified: 2026-11-28_
 _Verifier: Claude (gsd-verifier)_
+
+
+## Post-deploy addendum (2026-12-01): SC-2 and SC-5 closed on PROD
+
+Recorded from the PROD run in `259-09-SUMMARY.md` and `259-10-SUMMARY.md`. Status moves from
+`human_needed` to `passed` because both open items now have PROD evidence.
+
+- **SC-2 (real data).** The first real files found the timestamp premise wrong (finding 3 in
+  259-09-SUMMARY: stored live `ts` is 26-943 ms after the archive fill instant, never before).
+  Founder decision 2026-11-28: timestamp agrees one-sided within 0-1000 ms, and side, price, size,
+  fee and ids stay exact (v0.133.126.0). Under it, 621 of 621 overlap pairs reconcile for each of
+  the three strategies, and the legacy gate matched every stored row in the write window
+  (200 / 106 / 100) after plan 259-10's corrections.
+- **SC-5.** Job `okx-fills-apply-2026-12-01T-feesign` ended `done`/`applied`, inserting 707 / 801 /
+  260 archive fills. Fills went from 1293 / 1199 / 1193 to 2000 / 2000 / 1453 by ordinal. The
+  earliest fill of each strategy is now on or one day after its first daily return. An idempotency
+  re-run inserted 0.

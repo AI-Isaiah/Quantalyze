@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.129.1] - 2026-12-01 — records: Phase 259 OKXARCHIVEFILLS closed (verification passed after the PROD backfill)
+
+This is a records PR. It changes no source, test, workflow or migration file.
+
+### Changed
+- **Phase 259 OKXARCHIVEFILLS is complete.** Its directory gains the 259-09 SUMMARY (the PROD calibrate and backfill), the 259-10 PLAN and SUMMARY (the legacy fill correction), and a post-deploy addendum that moves VERIFICATION from `human_needed` to `passed` (6/6).
+  - **PROD outcome:** fills by strategy ordinal went from 1293 / 1199 / 1193 to 2000 / 2000 / 1453. 707 / 801 / 260 of them came from the OKX bills archive. Each strategy's earliest fill is now on, or one day after, its first daily return. An idempotency re-run inserted 0.
+  - **Four real-data findings were fixed at their root on the way:**
+    - OKX's 51604 answer (v0.133.117.0);
+    - funding and transfer bills carrying a tradeId (v0.133.120.0);
+    - the timestamp gap, measured (v0.133.125.0), then a founder-decided one-sided 0-1000 ms tolerance (v0.133.126.0);
+    - the legacy-fill quantity and fee corrections of plan 10 (v0.133.128.0, v0.133.129.0).
+- ROADMAP: plans 09 and 10 ticked, the overview bullet checked, and the Progress row set to 10/10 Complete. STATE: last activity and the plan count (152). The `phase complete` handler's move of Current Position to Phase 252 was reverted by hand, because phases run in parallel.
+
 ## [0.133.129.0] - 2026-12-01 — Phase 259 OKXARCHIVEFILLS plan 10 part 2: legacy bill-sourced OKX fills carry OKX's own fee sign
 
 ### Fixed
