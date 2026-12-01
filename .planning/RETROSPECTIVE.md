@@ -235,6 +235,47 @@
 
 ---
 
+## Milestone: v1.22 — TRUTH: data you can trust
+
+**Shipped:** 2026-12-01 (v0.133.61.4 → v0.133.131.x; roadmap PR #1312 through audit PR #1450 and the close)
+**Phases:** 21 (222, 223, 225, 226, 227, 229, 231–241, 250–253) | **Plans:** 153 | **Timeline:** 2026-11-23 → 2026-12-01; from 2026-11-25 it shared `main` with v1.23 phases running in parallel
+
+### What Was Built
+- One account counts once across connect, Holdings, match scoring and the dashboard, with the MT5 login qualified by its broker server (225, 235).
+- MT5 return chains that keep every day, and a soak that checks them with its own walk (226, 229, 234).
+- Venue reads that are complete or refuse by name on Bybit, OKX, Deribit and Binance (223, 231, 232, 233, 250, 253).
+- A failed-attempt ledger, a first-hop sweep and truthful sync stores, so no strategy is stranded silently (222, 227, 251).
+- One figure convention, and surfaces that never claim a compute that did not happen (236–240).
+- Options books withheld by name rather than published on the cash wallet (252), and the demo credentials removed (241).
+
+### What Worked
+- **Data integrity first, with PROOF-01 on every gate.** Every phase VERIFICATION cites RED-then-GREEN evidence, and the audit could close 67/67 requirements without a single unsatisfied row.
+- **Moving founder-gated phases out early** (155.2 and 157 on 2026-11-25, 228 and 230 on 2026-11-27) let the milestone close on what was in reach.
+- **A pre-audit three days before the close.** It found the one integration gap (INT-01). The gap was fixed in a v1.23 phase before the real audit, so the close carried no blocker.
+- **Running v1.23 phases in parallel.** Security and CI work shipped while v1.22's last phase (252) finished its gap plans.
+
+### What Was Inefficient
+- **Phase 252 took twelve plans.** That included four gap rounds and a promotion path that, on PROD, never promotes. The founder's "keep withhold" decision came after the promotion was built.
+- **Records drift accumulated between closes.** Three `status: partial` SUMMARY frontmatters, a stale `human_verification` list, and STATE prose naming a phase from the milestone's first day all had to be fixed at the close.
+- **`audit-open` is noisy on archived history.** It listed 297 items. 86 of them are archived table rows that the CLI writer cannot acknowledge.
+- **Two milestones on one `main`.** The close had to keep the v1.23 sections in ROADMAP and REQUIREMENTS instead of using the workflow's template reset.
+
+### Patterns Established
+- A milestone can be made current from an already-roadmapped plan at the previous close, without `/gsd-new-milestone`.
+- Carried MEDIUMs with no owner get one cleanup phase at the close, not one entry each in the next milestone's planning.
+- A SUMMARY frontmatter correction is committed together with a dated note in the phase VERIFICATION. A SUMMARY committed alone after its VERIFICATION would read as stale.
+
+### Key Lessons
+- Decide early whether a planned mechanism will run in production at all (252's promotion). Building the mechanism before that ruling cost gap rounds.
+- Keep records current at each phase close, so the milestone close is a check and not a cleanup.
+
+### Cost Observations
+- Model mix: the orchestrator and code review on the large model; executors, fixers, verifiers and auditors on the mid model.
+- Sessions: many, with up to five phase agents in parallel across two milestones.
+- Notable: 21 phases in 9 days.
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -244,3 +285,4 @@
 - v1.20: verification became a historical fact with drift as a separate report, and gates must be seen RED before they count. The recurring cost moved from review passes to nightly-bound PROD readings.
 - v1.21: a persona review became the requirement source and closed 32/32 in a week; record-based withholding with a per-surface census replaced per-page fixes. The close exposed a tool refusal on archived history, recorded and drafted upstream.
 - v1.18: an agent-built harness proved it could fail before the founder's single scripted session, and founder-gated work moved to the next milestone instead of holding the close. The milestone's own goal (live parity) carried over with its phase.
+- v1.22: two milestones ran on one `main`: v1.23 phases shipped beside v1.22, and v1.23 became current at the v1.22 close without a new-milestone run. PROOF-01 on every phase let the audit close 67/67 with no unsatisfied row. The close now acknowledges archived open items through the CLI writer, but table-row deferred items stay outside its reach.
