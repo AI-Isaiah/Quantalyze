@@ -150,3 +150,5 @@ No gaps. No truth FAILED. The phase goal is delivered in code: the connect refus
 
 _Verified: 2026-11-26_
 _Verifier: Claude (gsd-verifier)_
+
+**Records note 2026-12-01 (v1.22 close).** The SUMMARY frontmatter `status: partial` on 225-18 and 225-21 was set to `complete`, with a `status_note` naming where its pending task was resolved. This report already records that resolution, so the verdict is unchanged.

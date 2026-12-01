@@ -3,7 +3,8 @@ phase: 225-oneaccountonce-a-user-cannot-connect-the-same-exchange-accou
 plan: 21
 subsystem: analytics-service MT5 poll reads
 tags: [mt5, broker-server, assert_expected_server, poll-brackets, WR-01]
-status: partial
+status: complete
+status_note: "Task 3 (the post-deploy poll-cycle reading) passed on PROD on 2026-11-27 (22 verdict lines, all True); recorded in 225-VERIFICATION.md. Set to complete at the v1.22 close (2026-12-01)."
 
 requires:
   - phase: 225

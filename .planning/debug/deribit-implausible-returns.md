@@ -1,8 +1,8 @@
 ---
-status: diagnosed
+status: resolved
 trigger: "Implausible return series on a Deribit key: days with |r|>50% (07-13 +333%, 08-04 +529%) where pnl/level_prev uses end-of-day flows. Investigation only, find root cause, no fix."
 created: 2026-11-01T00:00:00Z
-updated: 2026-11-01T00:00:00Z
+updated: 2026-12-01
 goal: find_root_cause_only
 ---
 
@@ -199,3 +199,7 @@ R6 blast radius (Deribit keys with extreme days):
 - Mechanism B (cash-basis options) is: the big days are option trade/delivery rows against the cash wallet. key-A 2025-08-03 -78%: 3 option trades, no flow; 2025-08-04 +529%: 17 option trades; 2025-07-13 +334%: 99 inverse-perp trades + 6 option trades; key-B 2026-02-28 +169%: 1840 option trades.
 - Oddity: key-B 2026-10-28 (a marked day) stored -52.7% with one negative_balance_fee row and rows_pnl 0.
 - Verdict: B (with A only partly on one day).
+
+## Closed 2026-12-01 (v1.22 milestone close)
+
+Founder decision 2026-12-01 at the v1.22 close: "Acknowledge, resolve 2 debug (Recommended)". The session is marked resolved. The R11 result above ruled out mechanism A. Mechanism B (cash-basis options) was routed to Phase 252 DERIBITOPTIONS (v0.133.80.0 #1351 through v0.133.130.0 #1445, verification passed 2026-12-01). The single-key key-mode remainder is TODOS `[252-SINGLEKEY-OPTIONS-CASH]`, which the v1.23 cleanup phase booked at this close owns.

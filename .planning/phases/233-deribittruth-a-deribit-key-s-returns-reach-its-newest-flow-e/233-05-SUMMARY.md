@@ -28,7 +28,8 @@ decisions:
 metrics:
   tasks: 2 of 3 (Task 3 pending at the orchestrator checkpoint)
   files: 7
-status: partial
+status: complete
+status_note: "Task 3 (the PROD reading) ran on 2026-11-25, read VACUOUS and was routed to replan; plan 233-07 re-read it and the phase verification passed. Set to complete at the v1.22 close (2026-12-01)."
 actuals:
   tokens: 16200
   tasks: 2

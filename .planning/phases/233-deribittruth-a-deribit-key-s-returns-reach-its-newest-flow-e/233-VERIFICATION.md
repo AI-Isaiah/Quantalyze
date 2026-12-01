@@ -84,3 +84,5 @@ No gaps. Four items outside this verdict for the orchestrator:
 
 _Verified: 2026-11-26_
 _Verifier: Claude (gsd-verifier)_
+
+**Records note 2026-12-01 (v1.22 close).** The SUMMARY frontmatter `status: partial` on 233-05 was set to `complete`, with a `status_note` naming where its pending task was resolved. This report already records that resolution, so the verdict is unchanged.
