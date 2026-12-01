@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.133.131.0] - 2026-12-01 — Phase 247 SENTRYHELD: a failing anonymous read reports exactly once, and the landing page at most once per window
+
+### Fixed
+- **A failing anonymous read's tagged Sentry event could be lost on a serverless cold finish (HELD-01).** `failAnonRead` in `src/lib/queries.ts` called `captureToSentry` and threw at once, discarding the returned promise. It now hands the capture to `after()` before the throw, through a new private `scheduleAnonReadCapture`. This covers all three anonymous readers (`getStrategiesByCategory`, `getPopulatedCategorySlugs`, `getFactsheetDetail`). Outside a request scope it logs an op-named warning and falls back to `queueMicrotask`. The log line and the thrown error are unchanged.
+- **The landing page sent up to three Sentry events per view, on every view, during a stats outage (HELD-02).** `getSocialProofStats` in `src/app/(marketing)/page.tsx` now sends one event per view. The event names every failed stat and every distinct code in its tags, and is held through `after()` by a new private `holdSocialProofCapture`. It sits behind one page-level `shouldCaptureNow("marketing:social-proof")` key, so at most one event goes out per 60 s window per server instance, and the first is always sent. The "read threw" arm shares the key. Each failed stat still logs its own `console.error` line, unthrottled. The failed-stat check runs before the throttle, so a healthy view never uses up the window. A failed stat still renders the dash.
+- **Holding the capture promise was not enough to deliver the event (review round 1, MD-01 / SFH-F1, HIGH).** `captureToSentry` resolves when `Sentry.captureException` returns, but `@sentry/core` 11.x processes and sends the event after that. This repo has no `withSentryConfig` and called no flush. Both new hold helpers now await the capture and then `flush(2000)` from a dynamic `@sentry/nextjs` import, inside `after()`, and the chain never rejects. `src/lib/sentry-capture.ts` is unchanged.
+
+### Tests
+- `src/lib/queries.anon-read-errors.test.ts` and `src/app/(marketing)/page.stat-errors.test.tsx`: the capture stubs return promises, `after` is mocked, and the landing test uses the real `shouldCaptureNow` through a partial mock that is reset between tests. New gates cover:
+  - the hand-off to `after()` before the throw, for each of the three readers;
+  - the fallback outside a request scope;
+  - one aggregated event per view;
+  - suppression inside the window, the first event always sent, and the 60 000 ms boundary;
+  - a healthy view not using up the window, and the key shared with the catch arm;
+  - the log line staying unthrottled;
+  - flush starting only after the capture settles, the held work staying pending until `flush(2000)` resolves, and a rejecting flush never rejecting the held work.
+- PROOF-01: fourteen plan neuters plus the flush neuter, each RED on its named arm, restored by `cp` with `cmp` 0, then GREEN.
+
+### Removed
+- `TODOS.md`: deleted `170.6.1.1-FAILANONREAD-CAPTURE-HELD` and `170.6.1.1-LANDING-CAPTURE-THROTTLE`, both closed by this phase.
+
+### Notes
+- Booked `247-FLUSH-OUTCOME-SILENT` (MEDIUM, observability only, from the round-2 silent-failure re-check). A timed-out or failed flush in the two new holds leaves no log. The older holds `scheduleDerivedRowCapture`, `scheduleLimiterCapture` and the hold in `resilient-fetch.ts` still end when `captureException` returns and never flush.
+- Known limits, recorded rather than fixed:
+  - "Exactly once" counts per read. The tear sheet reads `getFactsheetDetail` twice (metadata and body), so one failing request can send two tagged events.
+  - `onRequestError`'s own route-level event is separate.
+  - The throttle window is per server instance and is stamped on the attempt, so a first event lost in flight mutes the rest of that window.
+  - The flush adds up to about 4 s after the response, inside `after()`. Visitors do not wait on it.
+- `/` renders dynamically (`force-dynamic` in the root layout), so `after()` runs per request.
+- Review: gsd-code-reviewer and silent-failure-hunter, two rounds, with no open MEDIUM+ in the fixable scope. Security audit: SECURED, 0 threats open.
+
 ## [0.133.130.0] - 2026-12-01 — Phase 252 DERIBITOPTIONS plan 12: an unpromoted options composite's smoothed basis is withheld by name on every surface
 
 Founder decision 2026-12-01, "Fix in 252 (Recommended)". The PROD browser check found the "Smoothed mark-to-market" segment enabled on a withheld Deribit options composite. With `NEXT_PUBLIC_SMOOTHED_MTM_ENABLED` on, it showed the figures of a smoothed series that had failed promotion (cumulative return in the millions of percent). This closes gap G252-SMOOTHED-SEGMENT.

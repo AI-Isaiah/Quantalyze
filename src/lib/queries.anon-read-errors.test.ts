@@ -18,6 +18,14 @@
  *
  * The error shape is a real PostgREST permission failure (code 42501), typed in
  * by hand, never derived from the code under test.
+ *
+ * Phase 247 HELD-01. The capture is also HELD through `after()` before the
+ * throw: a discarded capture chain can be reaped on a serverless cold finish,
+ * so the tagged `{op, code}` event would be lost exactly when the outage is
+ * worst. The `@/lib/sentry-capture` stub therefore RETURNS a promise, because
+ * the non-request-scope fallback calls `.catch` on it; a stub returning
+ * undefined would turn the hold into an unhandled TypeError rather than a
+ * named-arm failure.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -25,11 +33,41 @@ const seeded = vi.hoisted(() => ({
   error: null as { code: string; message: string } | null,
   sentry: [] as Array<{ err: unknown; opts: unknown }>,
   queries: 0,
+  capture: Promise.resolve() as Promise<void>,
 }));
 
 vi.mock("@/lib/sentry-capture", () => ({
   captureToSentry: (err: unknown, opts: unknown) => {
     seeded.sentry.push({ err, opts });
+    return seeded.capture;
+  },
+}));
+
+const hold = vi.hoisted(() => ({
+  afterCallbacks: [] as Array<() => unknown>,
+  afterThrows: false,
+}));
+
+// The held `after()` callback flushes the SDK after the capture settles (review
+// round 1, MD-01 / SFH-F1), so `@sentry/nextjs` is mocked with a `flush` whose
+// promise a test can control. The default resolves at once.
+const sentryFlush = vi.hoisted(() => ({
+  calls: [] as unknown[][],
+  impl: (): Promise<boolean> => Promise.resolve(true),
+}));
+
+vi.mock("@sentry/nextjs", () => ({
+  flush: (...args: unknown[]) => {
+    sentryFlush.calls.push(args);
+    return sentryFlush.impl();
+  },
+}));
+
+vi.mock("next/server", async (importActual) => ({
+  ...(await importActual<typeof import("next/server")>()),
+  after: (cb: () => unknown) => {
+    if (hold.afterThrows) throw new Error("after was called outside a request scope");
+    hold.afterCallbacks.push(cb);
   },
 }));
 
@@ -80,6 +118,11 @@ beforeEach(() => {
   seeded.error = null;
   seeded.sentry = [];
   seeded.queries = 0;
+  seeded.capture = Promise.resolve();
+  hold.afterCallbacks.length = 0;
+  hold.afterThrows = false;
+  sentryFlush.calls = [];
+  sentryFlush.impl = () => Promise.resolve(true);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -150,5 +193,114 @@ describe("getFactsheetDetail - a read error is not a 404", () => {
     seeded.error = NO_ROW;
     await expect(getFactsheetDetail(STRATEGY_ID)).resolves.toBeNull();
     expect(seeded.sentry).toHaveLength(0);
+  });
+});
+
+describe("failAnonRead holds its capture before the throw (Phase 247 HELD-01)", () => {
+  it("failAnonRead hands its one capture to after() before the throw, and the held work waits until the capture settles", async () => {
+    seeded.error = PERMISSION_DENIED;
+    let release!: () => void;
+    seeded.capture = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await expect(getStrategiesByCategory("crypto-sma")).rejects.toThrow();
+    expect(seeded.sentry).toHaveLength(1);
+    // failAnonRead runs nothing after its throw, so a recorded callback was
+    // scheduled before it.
+    expect(hold.afterCallbacks).toHaveLength(1);
+    let settled = false;
+    const held = Promise.resolve(hold.afterCallbacks[0]()).then(() => {
+      settled = true;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).toBe(false);
+    release();
+    await held;
+    expect(settled).toBe(true);
+  });
+
+  it("the held work does not settle until Sentry's flush(2000) resolves, and flush starts only after the capture settles (MD-01 / SFH-F1)", async () => {
+    seeded.error = PERMISSION_DENIED;
+    let releaseCapture!: () => void;
+    seeded.capture = new Promise<void>((resolve) => {
+      releaseCapture = resolve;
+    });
+    let releaseFlush!: () => void;
+    sentryFlush.impl = () =>
+      new Promise<boolean>((resolve) => {
+        releaseFlush = () => resolve(true);
+      });
+    await expect(getStrategiesByCategory("crypto-sma")).rejects.toThrow();
+    expect(hold.afterCallbacks).toHaveLength(1);
+    let settled = false;
+    const held = Promise.resolve(hold.afterCallbacks[0]()).then(() => {
+      settled = true;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sentryFlush.calls).toHaveLength(0);
+    releaseCapture();
+    await vi.waitFor(() => expect(sentryFlush.calls).toHaveLength(1));
+    expect(sentryFlush.calls[0]).toEqual([2000]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).toBe(false);
+    releaseFlush();
+    await held;
+    expect(settled).toBe(true);
+  });
+
+  it("a rejecting flush never rejects the held work", async () => {
+    seeded.error = PERMISSION_DENIED;
+    sentryFlush.impl = () => Promise.reject(new Error("flush blew up"));
+    await expect(getStrategiesByCategory("crypto-sma")).rejects.toThrow();
+    await expect(Promise.resolve(hold.afterCallbacks[0]())).resolves.toBeUndefined();
+    expect(sentryFlush.calls).toHaveLength(1);
+  });
+
+  const READERS = [
+    {
+      name: "getStrategiesByCategory",
+      run: () => getStrategiesByCategory("crypto-sma"),
+      message: "getStrategiesByCategory(crypto-sma) failed: permission denied for table strategies",
+    },
+    {
+      name: "getPopulatedCategorySlugs",
+      run: () => getPopulatedCategorySlugs(),
+      message: "getPopulatedCategorySlugs(published) failed: permission denied for table strategies",
+    },
+    {
+      name: "getFactsheetDetail",
+      run: () => getFactsheetDetail(STRATEGY_ID),
+      message:
+        "getFactsheetDetail(3f2a9c1e-7b4d-4e8a-9c21-5d6e7f8a9b0c) failed: permission denied for table strategies",
+    },
+  ];
+
+  it.each(READERS)("$name: one capture, one held after() callback, and the same Error as before", async ({ name, run, message }) => {
+    seeded.error = PERMISSION_DENIED;
+    const thrown = await run().then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(thrown).toBeInstanceOf(Error);
+    expect(Object.getPrototypeOf(thrown)).toBe(Error.prototype);
+    expect((thrown as Error).message).toBe(message);
+    expect(seeded.sentry).toHaveLength(1);
+    expect(seeded.sentry[0].opts).toEqual({ tags: { op: name, code: "42501" }, level: "error" });
+    expect(hold.afterCallbacks).toHaveLength(1);
+  });
+
+  it("outside a request scope the read still throws its own error, captures once, and warns through the microtask fallback", async () => {
+    seeded.error = PERMISSION_DENIED;
+    hold.afterThrows = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await expect(getStrategiesByCategory("crypto-sma")).rejects.toThrow(
+      "getStrategiesByCategory(crypto-sma) failed: permission denied for table strategies",
+    );
+    expect(seeded.sentry).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "[queries.getStrategiesByCategory] scheduling capture via queueMicrotask fallback (non-request scope)",
+      ),
+    );
   });
 });

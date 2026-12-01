@@ -10,6 +10,13 @@
  * was read successfully is untouched.
  *
  * Fixture values (7 strategies, AUM 1.5M + 2.5M, 3 intros) are typed in by hand.
+ *
+ * Phase 247 HELD-02. `/` is the most-visited anonymous page, so a grant outage
+ * must send ONE held Sentry event per view and at most one per window, not one
+ * per failed stat per view. The REAL `shouldCaptureNow` is kept on purpose (the
+ * `@/lib/sentry-capture` mock is an importActual partial that overrides only
+ * `captureToSentry`): a stubbed throttle cannot fail, so every window gate
+ * below would be vacuous. The throttle state is reset in `beforeEach`.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -21,11 +28,39 @@ const seeded = vi.hoisted(() => ({
   contactCount: null as unknown,
   aum: null as unknown,
   sentry: [] as Array<{ err: unknown; opts: unknown }>,
+  capture: Promise.resolve() as Promise<void>,
+  afterCallbacks: [] as Array<() => unknown>,
+  afterThrows: false,
 }));
 
-vi.mock("@/lib/sentry-capture", () => ({
+vi.mock("@/lib/sentry-capture", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/sentry-capture")>()),
   captureToSentry: (err: unknown, opts: unknown) => {
     seeded.sentry.push({ err, opts });
+    return seeded.capture;
+  },
+}));
+
+vi.mock("next/server", async (importActual) => ({
+  ...(await importActual<typeof import("next/server")>()),
+  after: (cb: () => unknown) => {
+    if (seeded.afterThrows) throw new Error("after was called outside a request scope");
+    seeded.afterCallbacks.push(cb);
+  },
+}));
+
+// The held `after()` callback flushes the SDK after the capture settles (review
+// round 1, MD-01 / SFH-F1), so `@sentry/nextjs` is mocked with a `flush` whose
+// promise a test can control. The default resolves at once.
+const sentryFlush = vi.hoisted(() => ({
+  calls: [] as unknown[][],
+  impl: (): Promise<boolean> => Promise.resolve(true),
+}));
+
+vi.mock("@sentry/nextjs", () => ({
+  flush: (...args: unknown[]) => {
+    sentryFlush.calls.push(args);
+    return sentryFlush.impl();
   },
 }));
 
@@ -69,8 +104,15 @@ function statValue(label: string): string {
   return caption.previousElementSibling?.textContent ?? "";
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  const { __resetCaptureThrottleForTests } = await import("@/lib/sentry-capture");
+  __resetCaptureThrottleForTests();
   seeded.sentry = [];
+  seeded.capture = Promise.resolve();
+  seeded.afterCallbacks = [];
+  seeded.afterThrows = false;
+  sentryFlush.calls = [];
+  sentryFlush.impl = () => Promise.resolve(true);
   seeded.strategiesCount = { count: 7, error: null };
   seeded.contactCount = { count: 3, error: null };
   seeded.aum = { data: [{ aum: 1_500_000 }, { aum: 2_500_000 }], error: null };
@@ -133,5 +175,204 @@ describe("landing social-proof stats", () => {
       tags: { op: "getSocialProofStats", stat: "all" },
       level: "error",
     });
+  });
+});
+
+describe("landing capture: one held event per view, at most one per window (Phase 247 HELD-02)", () => {
+  const STRATEGIES_ERR = { code: "42501", message: "permission denied for table strategies" };
+  const INTROS_ERR = { code: "42501", message: "permission denied for table contact_requests" };
+  const AUM_ERR = { code: "42501", message: "permission denied for column aum" };
+  const TIMEOUT = { code: "57014", message: "canceling statement due to statement timeout" };
+
+  it("one view with three failing stats sends ONE event naming every stat, and logs each stat", async () => {
+    seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
+    seeded.contactCount = { count: null, error: INTROS_ERR };
+    seeded.aum = { data: null, error: AUM_ERR };
+    const errorSpy = vi.spyOn(console, "error");
+    errorSpy.mockClear();
+    await renderHome();
+    expect(seeded.sentry).toHaveLength(1);
+    expect(seeded.sentry[0].opts).toEqual({
+      tags: { op: "getSocialProofStats", stat: "strategies,intros,aum", code: "42501" },
+      level: "error",
+    });
+    expect(seeded.sentry[0].err).toBe(STRATEGIES_ERR);
+    const statLogs = errorSpy.mock.calls.filter(
+      (c) => typeof c[0] === "string" && c[0].includes("read failed:"),
+    );
+    expect(statLogs).toHaveLength(3);
+    expect(statValue("Verified strategies")).toBe("—");
+    expect(statValue("AUM tracked")).toBe("—");
+    expect(statValue("Introductions made")).toBe("—");
+  });
+
+  it("the aggregated capture is handed to after(), and the held work waits until the capture settles", async () => {
+    seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
+    let release!: () => void;
+    seeded.capture = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await Home();
+    expect(seeded.afterCallbacks).toHaveLength(1);
+    let settled = false;
+    const held = Promise.resolve(seeded.afterCallbacks[0]()).then(() => {
+      settled = true;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).toBe(false);
+    release();
+    await held;
+    expect(settled).toBe(true);
+  });
+
+  it("the held work does not settle until Sentry's flush(2000) resolves, and flush starts only after the capture settles (MD-01 / SFH-F1)", async () => {
+    seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
+    let releaseCapture!: () => void;
+    seeded.capture = new Promise<void>((resolve) => {
+      releaseCapture = resolve;
+    });
+    let releaseFlush!: () => void;
+    sentryFlush.impl = () =>
+      new Promise<boolean>((resolve) => {
+        releaseFlush = () => resolve(true);
+      });
+    await Home();
+    expect(seeded.afterCallbacks).toHaveLength(1);
+    let settled = false;
+    const held = Promise.resolve(seeded.afterCallbacks[0]()).then(() => {
+      settled = true;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sentryFlush.calls).toHaveLength(0);
+    releaseCapture();
+    await vi.waitFor(() => expect(sentryFlush.calls).toHaveLength(1));
+    expect(sentryFlush.calls[0]).toEqual([2000]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).toBe(false);
+    releaseFlush();
+    await held;
+    expect(settled).toBe(true);
+  });
+
+  it("a rejecting flush never rejects the held work", async () => {
+    seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
+    sentryFlush.impl = () => Promise.reject(new Error("flush blew up"));
+    await Home();
+    await expect(Promise.resolve(seeded.afterCallbacks[0]())).resolves.toBeUndefined();
+    expect(sentryFlush.calls).toHaveLength(1);
+  });
+
+  it("distinct codes are all named: strategies 42501 plus aum 57014 tag code 42501,57014", async () => {
+    seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
+    seeded.aum = { data: null, error: TIMEOUT };
+    await Home();
+    expect(seeded.sentry).toHaveLength(1);
+    expect(seeded.sentry[0].opts).toEqual({
+      tags: { op: "getSocialProofStats", stat: "strategies,aum", code: "42501,57014" },
+      level: "error",
+    });
+  });
+
+  it("outside a request scope the capture falls back to a microtask, warns, and the stats that read fine still render", async () => {
+    seeded.afterThrows = true;
+    seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await renderHome();
+    expect(statValue("Verified strategies")).toBe("—");
+    expect(statValue("AUM tracked")).toBe("$4.0M");
+    expect(statValue("Introductions made")).toBe("3+");
+    expect(seeded.sentry).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "[marketing.getSocialProofStats] scheduling capture via queueMicrotask fallback (non-request scope)",
+      ),
+    );
+  });
+
+  it("a thrown read hands its one capture to after() too", async () => {
+    seeded.strategiesCount = { get count(): number { throw new Error("boom"); }, error: null };
+    await Home();
+    expect(seeded.sentry).toHaveLength(1);
+    expect(seeded.sentry[0].opts).toEqual({
+      tags: { op: "getSocialProofStats", stat: "all" },
+      level: "error",
+    });
+    expect(seeded.afterCallbacks).toHaveLength(1);
+  });
+
+  it("a second failing view inside the window sends nothing remote, and still logs every failed stat", async () => {
+    seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
+    const errorSpy = vi.spyOn(console, "error");
+    errorSpy.mockClear();
+    const logged = () =>
+      errorSpy.mock.calls.filter(
+        (c) => typeof c[0] === "string" && c[0].includes("strategies read failed:"),
+      ).length;
+    const t0 = 1_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(t0);
+    try {
+      await Home();
+      expect(seeded.sentry).toHaveLength(1);
+      expect(logged()).toBe(1);
+      nowSpy.mockReturnValue(t0 + 1_000);
+      await Home();
+      expect(seeded.sentry).toHaveLength(1);
+      expect(logged()).toBe(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("the first failing view in a window is always sent, and the window re-arms at 60 s", async () => {
+    seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
+    const t0 = 2_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(t0);
+    try {
+      await Home();
+      expect(seeded.sentry).toHaveLength(1);
+      nowSpy.mockReturnValue(t0 + 59_999);
+      await Home();
+      expect(seeded.sentry).toHaveLength(1);
+      nowSpy.mockReturnValue(t0 + 60_000);
+      await Home();
+      expect(seeded.sentry).toHaveLength(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("a healthy view does not consume the window: the next failing view is still sent", async () => {
+    const t0 = 3_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(t0);
+    try {
+      await Home();
+      expect(seeded.sentry).toHaveLength(0);
+      seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
+      nowSpy.mockReturnValue(t0 + 1_000);
+      await Home();
+      expect(seeded.sentry).toHaveLength(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("a failing stat and a thrown read in one view still send only one event", async () => {
+    seeded.aum = { data: null, error: AUM_ERR };
+    seeded.strategiesCount = { get count(): number { throw new Error("boom"); }, error: null };
+    const errorSpy = vi.spyOn(console, "error");
+    errorSpy.mockClear();
+    await renderHome();
+    expect(seeded.sentry).toHaveLength(1);
+    expect(seeded.sentry[0].opts).toEqual({
+      tags: { op: "getSocialProofStats", stat: "aum", code: "42501" },
+      level: "error",
+    });
+    const threw = errorSpy.mock.calls.filter(
+      (c) => typeof c[0] === "string" && c[0].includes("[marketing.getSocialProofStats] read threw:"),
+    );
+    expect(threw).toHaveLength(1);
+    expect(statValue("Verified strategies")).toBe("—");
+    expect(statValue("AUM tracked")).toBe("—");
+    expect(statValue("Introductions made")).toBe("—");
   });
 });

@@ -669,12 +669,53 @@ export const CATEGORY_RANKING_ANALYTICS_COLUMNS =
  * category, a 404). After PR-B revokes the anon column grants a 42501 here is an
  * expected failure class, and the outage must be loud rather than look like "no
  * strategies" or "no such strategy". Callers handle the legitimate not-found
- * case (PGRST116) BEFORE calling this.
+ * case (PGRST116) BEFORE calling this. The capture is held through `after()`
+ * before the throw, so the tagged event survives a serverless cold finish.
  */
 function failAnonRead(op: string, subject: string, error: { code?: string; message?: string }): never {
   console.error(`[queries.${op}] supabase error:`, error.message ?? error);
-  captureToSentry(error, { tags: { op, code: error.code ?? "none" }, level: "error" });
+  scheduleAnonReadCapture(op, captureToSentry(error, { tags: { op, code: error.code ?? "none" }, level: "error" }));
   throw new Error(`${op}(${subject}) failed: ${error.message ?? "unknown error"}`);
+}
+
+/**
+ * Phase 247 SENTRYHELD (HELD-01). Hold a failing anonymous read's capture so it
+ * survives the response flush. `captureToSentry` returns its import chain for
+ * exactly this: a discarded chain can be reaped on a serverless cold finish, and
+ * the tagged `{op, code}` event would be lost. `after()` hands it to the
+ * platform's `waitUntil`. It runs even when the render throws (Next 16 docs), so
+ * scheduling it BEFORE `failAnonRead` throws is enough.
+ *
+ * The fallback is NOT optional: `after()` throws synchronously outside a request
+ * scope, and an observability call must never throw into the read. The read
+ * keeps its own error either way.
+ *
+ * Delivery, not just hand-off (Phase 247 review round 1, MD-01 / SFH-F1): the
+ * capture promise settles when `Sentry.captureException` RETURNS, but the event
+ * is processed and sent afterwards, and nothing in this repo flushes. So the
+ * held callback awaits the capture and then `flush(2000)` from a dynamic
+ * `@sentry/nextjs` import, and the whole chain never rejects. The
+ * `queueMicrotask` fallback extends nothing and is left as it is.
+ *
+ * A sibling of `scheduleDerivedRowCapture` rather than a reuse of it: that
+ * helper's warn line names the dashboard read, and it stays exactly as it is.
+ * Shape cited from it and from `scheduleLimiterCapture` in `ratelimit.ts`.
+ */
+function scheduleAnonReadCapture(op: string, capture: Promise<void>): void {
+  try {
+    after(() =>
+      capture
+        .catch(() => {})
+        .then(() => import("@sentry/nextjs"))
+        .then((Sentry) => Sentry.flush(2000))
+        .catch(() => {}),
+    );
+  } catch {
+    console.warn(`[queries.${op}] scheduling capture via queueMicrotask fallback (non-request scope)`);
+    queueMicrotask(() => {
+      void capture.catch(() => {});
+    });
+  }
 }
 
 /**
