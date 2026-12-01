@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.132.3] - 2026-12-01 — records: Phase 249 TESTLANES closed (verification passed)
+
+This is a records PR. It has no source, test, workflow or migration change.
+
+### Changed
+- **Phase 249 artifacts land on main:** CONTEXT (with the three founder rulings verbatim), RESEARCH, PATTERNS, VALIDATION, five PLANs and SUMMARYs, REVIEW (two rounds, plus the migration-reviewer and rls-policy-auditor verdicts), SECURITY (SECURED, 0 open) and VERIFICATION.
+- **249-VERIFICATION.md is `passed` (5/5).** The one human item (the live-DB lane run after the review fixes) was resolved by PR #1451's `frontend-live-db-lane` job: `executed: 436 (436 passed, 0 failed), 81 skipped, 517 collected` and `OK — the failing set is EXACTLY the ledger (0/0)`. Read-only on PROD after the apply (marker first): `sanitize_user` carries the finite ban, 0 `auth.users` rows hold `'infinity'`, and the 20261201150000 ledger row exists.
+- **ROADMAP.** The Phase 249 bullet and its five plans are ticked, the rulings are recorded under its goal, and its Progress row reads Complete.
+- **REQUIREMENTS.** LANE-01..LANE-04 are ticked and read Complete.
+- **STATE.** The Last activity line records the close. `phase complete` rewrote STATE's frontmatter and Current Position toward Phase 249; those edits were reverted by hand.
+
+### Notes
+- Left open, by founder ruling: the PROD Postgres upgrade to 17.6.1.113 or later (`[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]`, founder-owned), `[249-MIGRATION-ROLE-SWITCH-GUARD]` and `[249-FENCE-STATIC-SKIPS-REENABLE]`.
+
 ## [0.133.132.2] - 2026-12-01 — records: close milestone v1.22 TRUTH; v1.23 HARDEN is current; Phase 265 CARRIEDMEDIUMS booked
 
 This is a records PR. It changes no source, test, workflow or migration file. It runs `/gsd-complete-milestone v1.22` to the end on the 2026-12-01 audit (PR #1450, status `tech_debt`, 67/67 requirements, 21/21 phases, 10/10 seams).

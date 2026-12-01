@@ -129,10 +129,10 @@ Moved out of v1.22 by founder ruling F-10 (2026-11-23, "Yes, split into two mile
 
 ### CI and tooling: test lanes (TESTLANES)
 
-- [ ] **LANE-01**: The live-DB execution ledger reads `ENTRY_COUNT = 0` with no assertion weakened. The wizard RPC role-gate failure (42501) is resolved by a migration or by an invariant (founder ruling at plan time). (covers: 164.9-LIVEDB-LANE-EXECUTION-CENSUS)
-- [ ] **LANE-02**: A sustained read timeout on a fence RPC fails the test, never skips it green, and `rpc` is not put back on the retried side. (covers: 164.9-RPC-RETRY-NARROWED-SKIP-REOPENED)
-- [ ] **LANE-03**: The lint gate reports the same warnings with a cold cache and a warm one. (covers: LINT-CACHE-MASKS-WARNINGS)
-- [ ] **LANE-04**: Whether PROD's Postgres image crashes a backend on a function EXECUTE denial after `SET ROLE` is measured on that image version locally, never against PROD. The verdict is recorded, and if it crashes, the exposure is fixed. (covers: 164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH)
+- [x] **LANE-01**: The live-DB execution ledger reads `ENTRY_COUNT = 0` with no assertion weakened. The wizard RPC role-gate failure (42501) is resolved by a migration or by an invariant (founder ruling at plan time). (covers: 164.9-LIVEDB-LANE-EXECUTION-CENSUS)
+- [x] **LANE-02**: A sustained read timeout on a fence RPC fails the test, never skips it green, and `rpc` is not put back on the retried side. (covers: 164.9-RPC-RETRY-NARROWED-SKIP-REOPENED)
+- [x] **LANE-03**: The lint gate reports the same warnings with a cold cache and a warm one. (covers: LINT-CACHE-MASKS-WARNINGS)
+- [x] **LANE-04**: Whether PROD's Postgres image crashes a backend on a function EXECUTE denial after `SET ROLE` is measured on that image version locally, never against PROD. The verdict is recorded, and if it crashes, the exposure is fixed. (covers: 164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH)
 
 ### Carried phase 224 DEADLEFTOVERS
 
@@ -225,10 +225,10 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 | SQLG-03 | Phase 248 (v1.23) | Pending |
 | SQLG-04 | Phase 248 (v1.23) | Pending |
 | SQLG-05 | Phase 248 (v1.23) | Pending |
-| LANE-01 | Phase 249 (v1.23) | Pending |
-| LANE-02 | Phase 249 (v1.23) | Pending |
-| LANE-03 | Phase 249 (v1.23) | Pending |
-| LANE-04 | Phase 249 (v1.23) | Pending |
+| LANE-01 | Phase 249 (v1.23) | Complete |
+| LANE-02 | Phase 249 (v1.23) | Complete |
+| LANE-03 | Phase 249 (v1.23) | Complete |
+| LANE-04 | Phase 249 (v1.23) | Complete |
 
 **Coverage:**
 - 116 requirements in all, across two milestones (F-10). FLOWK-01 was dropped by the founder on 2026-11-23 and is not counted.
