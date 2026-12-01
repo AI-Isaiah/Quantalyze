@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.133.136.0] - 2026-12-02 — Phase 261 UNITSWITCHEDGES: the five unit-switch edges Phase 256 routed (a re-pointed key, a first mark on a mixed day, a pre-mark deposit, keys with no early mark, bills ageing out)
+
+### Fixed
+- **R3-02: a switched OKX strategy re-pointed to a new key on the same account kept refusing or lost its switch.** OKX has no in-place key rotation, so a replacement key is a new key, and the stored `unit_segments` record was bound to the old key's digest only. The derive then re-derived from scratch: it refused `ambiguous_boundary` / `bills_precede_majority_beyond_tolerance` permanently inside the bills window, and once the coin bills aged out it silently dropped the switch. The record now carries an `account_binding` beside `key_binding`. This is an HMAC-SHA256 under `INTERNAL_API_TOKEN` of a domain prefix, the record's scope and the key's `venue_account_id` (the OKX `account/config` uid). The record is accepted when either binding matches, and every derive rewrites both. The uid itself is never stored or logged; the column is anon-readable for a published strategy, and a plain hash of a ~17-digit uid could be brute-forced. With no secret or an unstamped key the record binds by key only (today's behaviour). A record that matches neither binding logs one named warning (`reason=unit_segments_unbound`) carrying no id. A different-account re-point still derives from scratch (R2-05).
+- **R3-04: a first NAV mark on a mixed day read as 0.00 %.** On the review fixture the day read +0.00000 % against a true +1.26 %. When the run cannot be estimated, the mark day is now withheld with the mixed days before it, and `apply_marks` pins the mark so the next mark chains from it. When it can be estimated (R3-07), the days through the mark carry the estimate.
+- **R3-05: a deposit made before the first mark's read skewed every earlier USD return.** The early, mark-anchored run now places a flow that `apply_marks` rule 10 moves into the first mark on that mark's day, through the same `placed_flow_instants`. The fixture's pre-mark days now equal the true path: +1.08696 % and +1.07527 %, against +1.03093 % and +1.02041 % before.
+- **R3-07: keys with no mark before the coin had every earlier USD return rescaled by the coin's unbooked move.** Founder ruling 2026-12-01, verbatim: "Estimate from holdings". On each mixed day the run rolls back through, the coin's unbooked move `qty(d-1) x (close_d - close_{d-1})` is added to the booked P&L, with the quantity taken from the end-of-day holdings row over the day's close. This applies only where no mark precedes the move. The estimated days are named: `estimated_days` in the record, and one factsheet line, "USD returns on N days of the move into BTC are estimated from daily holdings". The estimate never enters booked P&L or key-mode `day_pnl`. It is all or nothing per run. If one mixed day lacks a usable holdings value, the run makes no estimate, its mixed days are withheld by name, and the row carries the new guard flag `mixed_days_unvalued` (`complete_with_warnings`). Three cases count as missing, never as a zero:
+  - the poller's named price-gap row;
+  - a switch-coin row written at or after 06:00Z on its asof day, because a later same-day poll overwrites the snapshot;
+  - an unparseable spot row.
+  The 06:00Z cut comes from a PROD measurement. The `poll-allocator-positions` cron runs at 01:00Z, and over 60 days writes landed at p99 4.23 h, max 4.29 h after 00:00Z.
+- **SF3-01: the mixed-day withholding was lost once the coin bills aged out of the bills window.** The record now persists `mixed_from_day`, and the derive uses the earlier of the census day and the stored day. `mixed_days_unvalued` is also persisted in the record and re-asserted while its withheld days are carried, so the warning outlives the bills window.
+
+### Changed
+- `unit_segments` (strategy row and key-mode `key_inputs`) gains four additive, present-only keys: `account_binding`, `mixed_from_day`, `estimated_days` and `mixed_days_unvalued`. `parseUnitSegments` reads `estimated_days` like `withheld_days`. An absent field reads as none; a malformed one rejects the record.
+- `mixed_days_unvalued` joins `NAV_TWR_GUARD_KEYS`, `NavTWRMeta` and `DataQualityFlags`. The guard-key census pins move from 10 to 11.
+- The factsheet payload cache key moves `factsheet-v2-payload-v33` to `v34`, because cached payloads lack `estimatedDays`.
+
+### Tests
+- `tests/test_unit_switch_founder_pin.py` pins the founder's measured shape (marks from before the coin) in strategy mode, key mode and the builder. It compares against literals captured on the pre-phase code. The founder account's figures do not move: SC-2.
+- New: `tests/test_unit_switch_edges.py` (builder arms against an independent true-NAV oracle), `tests/test_okx_unit_switch_edges.py` (derive arms for every survivor, the review-fix rules, and key mode against the real `compose_allocator_equity`), and `tests/test_mixed_days_unvalued_flag.py`. Each gate was shown RED on the Phase 256 code or a neutered copy, restored from a byte backup (`cp`, `cmp` silent) and GREEN, as PROOF-01 requires.
+- Three Phase 256 derive tests that pinned "withheld with no marks" now drop one holdings day, so they still cover the withheld path once holdings are wired.
+
+### Notes
+- **Key mode in the no-estimate fallback stays as Phase 256 left it** (coordinator re-ruling 2026-12-01). Adding the withheld days to `key_inputs.unpriced_days` made the compose return the blocking `key_inputs_mismatch`, because no level exists for the day before the hole. The key keeps the benign `missing_return_inside_coverage` flag, and a compose test pins that shape.
+- **Known limits, recorded and not fixed:**
+  - A key connected mid-move has neither holdings nor marks for its pre-connection mixed days. It therefore gets the withheld-and-flagged fallback, never an estimate (accepted, WR-02).
+  - Marks are read per key, so after a re-point the new key has no marks before its own first day.
+  - A secret rotation together with a re-point before the next derive un-binds a record.
+  - A record written before this phase whose coin bills have already aged out has no stored `mixed_from_day`.
+- Reviewed by gsd-code-reviewer and silent-failure-hunter. Round 1: 2 HIGH (the warning's log key was redacted by the scrubber; a price-gap row was read as a zero holding) and 2 MEDIUM fixed, 1 MEDIUM accepted. Round 2: 1 MEDIUM fixed (gap and late hits are now per symbol, so another coin's row does not block the switch coin's estimate). Round 3: clean. No migration.
 ## [0.133.135.2] - 2026-12-02 — records: Phase 263 OKXREACHEDGES closed (verification passed); Phase 264 KEYBASE booked
 
 This is a records PR. It changes no source, test, workflow or migration file.

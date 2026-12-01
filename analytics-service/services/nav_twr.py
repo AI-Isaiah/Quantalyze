@@ -289,6 +289,11 @@ class NavTWRMeta(ReturnsComputationMeta, total=False):
     tiny_base_guard: bool
     tiny_base_days: list[str]
     tiny_base_day_pnl: dict[str, float]
+    # Phase 261 R3-07 — a switched account's USD run could not be estimated from holdings, so its
+    # mixed days are withheld by name and the earlier USD returns are NOT adjusted for the coin held
+    # during the move. A BOOL and a member of ``NAV_TWR_GUARD_KEYS`` (it promotes to
+    # ``complete_with_warnings``); no amount and no day list rides it (T-73-02).
+    mixed_days_unvalued: bool
 
 
 # SHOULD-1 (specialist-types): the ONE source of truth for the additive
@@ -313,6 +318,9 @@ NAV_TWR_GUARD_KEYS: tuple[str, ...] = (
     "pre_mark_retention_option_dailies",
     # 188 D-02: a day whose starting NAV is a sliver of the 30-day peak has no return.
     "tiny_base_guard",
+    # 261 R3-07: a switched account's USD run could not be estimated from holdings, so its mixed
+    # days are withheld and its earlier USD returns are not adjusted for the coin held during the move.
+    "mixed_days_unvalued",
 )
 
 # 164.6.6.2.3 D-05 / D-14: guard keys that are RETIRED. CARRY-ONLY: no code emits them after

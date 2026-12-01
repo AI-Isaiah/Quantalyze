@@ -327,7 +327,9 @@ def test_the_transforms_merge_carries_the_flag_and_both_lists() -> None:
 def test_the_registry_places_the_guard_last_and_the_amounts_outside_it() -> None:
     import services.nav_twr as nav_twr
 
-    assert nav_twr.NAV_TWR_GUARD_KEYS[-1] == "tiny_base_guard"
+    # 2026-12-01 Phase 261: the order pin follows the tuple's dated history (newest last), so
+    # R3-07's ``mixed_days_unvalued`` sits after ``tiny_base_guard`` and the pin names both.
+    assert nav_twr.NAV_TWR_GUARD_KEYS[-2:] == ("tiny_base_guard", "mixed_days_unvalued")
     declared = set(nav_twr.NavTWRMeta.__annotations__)
     assert {"tiny_base_guard", "tiny_base_days", "tiny_base_day_pnl"} <= declared
     assert nav_twr.NAV_TWR_ANNOTATION_KEYS[-2:] == ("tiny_base_days", "tiny_base_day_pnl")

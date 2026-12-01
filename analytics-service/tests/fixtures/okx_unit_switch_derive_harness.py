@@ -198,12 +198,16 @@ def _build_ctx(
     stored_analytics_row: Mapping[str, Any] | None = None,
     stored_key_inputs: Mapping[str, Any] | None = None,
     stored_csv_rows: Sequence[dict[str, Any]] | BaseException = (),
+    key_id: str = "key-sw",
+    venue_account_id: str | None = None,
 ) -> MagicMock:
     ctx = MagicMock()
     ctx.exchange = capture.exchange
     ctx.supabase = MagicMock()
     ctx.strategy_row = None if key_mode else {"id": "strat-sw", "user_id": "user-sw"}
-    ctx.key_row = {"id": "key-sw", "exchange": "okx", "user_id": "user-sw"}
+    ctx.key_row = {"id": key_id, "exchange": "okx", "user_id": "user-sw"}
+    if venue_account_id is not None:
+        ctx.key_row["venue_account_id"] = venue_account_id
 
     def _table(name: str) -> MagicMock:
         tbl = MagicMock()
@@ -308,7 +312,18 @@ def _build_ctx(
                     capture.holdings_reads += 1
                     if isinstance(holdings, BaseException):
                         raise holdings
-                    return MagicMock(data=list(holdings)[window["start"] : window["end"] + 1])
+                    # 261 WR-01: a row states when it was written (``updated_at``). One that does not
+                    # gets the poller's normal on-time stamp (01:00Z of its asof day), so a fixture
+                    # row means what it always meant; a test that sets ``updated_at`` (even to
+                    # ``None``) keeps its value.
+                    return MagicMock(
+                        data=[
+                            {"updated_at": f"{row['asof']}T01:00:00+00:00", **row}
+                            if "asof" in row
+                            else row
+                            for row in list(holdings)[window["start"] : window["end"] + 1]
+                        ]
+                    )
 
                 chain.range.side_effect = _range
                 chain.execute.side_effect = _execute
@@ -347,13 +362,18 @@ async def run_switched_derive(
     stored_csv_rows: Sequence[dict[str, Any]] | BaseException = (),
     cal: Calendar | None = None,
     expect_raises: type[BaseException] | None = None,
+    key_id: str = "key-sw",
+    venue_account_id: str | None = None,
 ) -> SwitchedDeriveCapture:
     """Run one OKX derive end to end and return what it wrote.
 
     ``holdings_rows`` defaults to the founder-shaped rows (a ``BaseException`` makes the read raise);
     ``closes`` defaults to a close for every day to the latest completed day (``None`` is "no close
     stored", a ``BaseException`` is a failed read, which the derive sees as ``BtcClosesReadError``);
-    ``marks`` are the key's stored USD marks; ``bills`` default to the founder-shaped bills."""
+    ``marks`` are the key's stored USD marks; ``bills`` default to the founder-shaped bills.
+    ``key_id`` (default ``"key-sw"``) is the api key row's id, and in key mode the job's
+    ``api_key_id``; ``venue_account_id`` stamps the key row's exchange-account uid only when given
+    (Phase 261 R3-02: a re-pointed key on the same account)."""
     import services.exchange as ex
 
     cal = cal or Calendar.now()
@@ -371,6 +391,8 @@ async def run_switched_derive(
         stored_analytics_row=stored_analytics_row,
         stored_key_inputs=stored_key_inputs,
         stored_csv_rows=stored_csv_rows,
+        key_id=key_id,
+        venue_account_id=venue_account_id,
     )
     stored_closes = founder_closes(cal) if isinstance(closes, str) else closes
 
@@ -447,7 +469,7 @@ async def run_switched_derive(
         patch("services.job_worker.db_read_with_retry", new=AsyncMock(side_effect=lambda fn: fn())),
     ]
     job: dict[str, Any] = {"id": "j-sw", "kind": "derive_broker_dailies"}
-    job["api_key_id" if key_mode else "strategy_id"] = "key-sw" if key_mode else "strat-sw"
+    job["api_key_id" if key_mode else "strategy_id"] = key_id if key_mode else "strat-sw"
     with ExitStack() as stack:
         for p in patches:
             stack.enter_context(p)

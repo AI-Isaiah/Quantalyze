@@ -401,6 +401,11 @@ class DataQualityFlags(TypedDict, total=False):
     # complete_with_warnings). Written by the guard lift loop with a variable key, declared here
     # beside the other lifted guards (pnl_dominated_guard). A BOOL only (T-73-02). ---
     tiny_base_guard: bool
+    # --- Phase 261 R3-07: the warning a switched account's row carries when its USD run could not be
+    # estimated (a NAV_TWR_GUARD_KEYS member, so it promotes the row to complete_with_warnings).
+    # Written by the guard lift loop with a variable key, declared here so mypy strict accepts it.
+    # A BOOL only (T-73-02). ---
+    mixed_days_unvalued: bool
 
 
 def _merge_into_top_level_flags(

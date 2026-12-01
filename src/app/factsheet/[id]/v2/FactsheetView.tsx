@@ -29,6 +29,7 @@ import { ReturnsUnitChip } from "@/components/strategy/ReturnsUnitChip";
 import { PeerRanksSection, hasPeerRanks } from "@/components/strategy/PeerRanksSection";
 import { formatCloseDay, formatUnpricedDays, withUnit } from "@/lib/factsheet/returns-unit";
 import {
+  unitSwitchEstimatedNote,
   unitSwitchLeverageReason,
   unitSwitchMastheadLine,
   unitSwitchSegmentsUnavailableNote,
@@ -1557,11 +1558,13 @@ function UsdDisclosure({ usdView }: { usdView: FactsheetUsdView }) {
  * account moved from one unit into another, and, when the USD figures leave coin-segment days
  * out for want of a stored close, which days. It prints, because the masthead prints. Neutral
  * tone only (UI-SPEC rule 5): a denomination is a fact, not a warning. It never renders with
- * a `UsdDisclosure` (a switched strategy has no `usdView`).
+ * a `UsdDisclosure` (a switched strategy has no `usdView`). Phase 261 R3-07 adds one more
+ * neutral line naming the days whose USD return is estimated from daily holdings.
  */
 function UnitSwitchDisclosure({ unitSwitch, unitSegments }: { unitSwitch: UnitSwitchView; unitSegments: UnitSegmentsView | undefined }) {
   const unpricedNote = unitSegments ? unitSwitchUnpricedNote(unitSwitch, unitSegments.unpricedDays) : "";
   const withheldNote = unitSegments ? unitSwitchWithheldNote(unitSwitch, unitSegments.withheldDays) : "";
+  const estimatedNote = unitSegments ? unitSwitchEstimatedNote(unitSwitch, unitSegments.estimatedDays) : "";
   return (
     <div className="mt-4 flex max-w-3xl flex-col gap-1" data-testid="factsheet-unit-switch-disclosure">
       <p className="text-caption text-text-muted">{unitSwitchMastheadLine(unitSwitch)}</p>
@@ -1573,6 +1576,11 @@ function UnitSwitchDisclosure({ unitSwitch, unitSegments }: { unitSwitch: UnitSw
       {withheldNote !== "" && (
         <p className="text-caption text-text-muted" data-testid="factsheet-unit-switch-withheld-note">
           {withheldNote}
+        </p>
+      )}
+      {estimatedNote !== "" && (
+        <p className="text-caption text-text-muted" data-testid="factsheet-unit-switch-estimated-note">
+          {estimatedNote}
         </p>
       )}
       {!unitSegments && (

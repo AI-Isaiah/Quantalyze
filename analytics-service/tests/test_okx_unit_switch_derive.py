@@ -203,14 +203,24 @@ def _mixed_holdings_rows(cal: Calendar) -> list[dict[str, Any]]:
     return rows
 
 
+def _mixed_holdings_rows_missing_one_day(cal: Calendar) -> list[dict[str, Any]]:
+    """``_mixed_holdings_rows`` minus every row stamped ``asof == day -11`` (the end of day -12): one
+    holdings day inside the mixed span is absent, so the R3-07 estimate (all or nothing) cannot run
+    and the span is withheld by name, the Phase 256 behaviour. Phase 261."""
+    gone = cal.day(11)
+    return [row for row in _mixed_holdings_rows(cal) if row["asof"] != gone]
+
+
 class TestAMixedAccountIsNotBookedAsCoinFromItsFirstBuy:
     """CR-01, founder ruling 2026-11-27 "Move switch to coin majority". The founder-shaped bills put
     the first BTC fee bills on day -14, but the account is only 75 % BTC until the end of day -9."""
 
     async def test_s_is_the_persistent_majority_day_and_the_mixed_days_are_usd_days(self) -> None:
         cal = Calendar.now()
-        run = await run_switched_derive(cal=cal, holdings_rows=_mixed_holdings_rows(cal))
+        # 2026-12-01 Phase 261 (R3-07, RESEARCH Pitfall 1): with every holdings day present this shape is now estimated; one day is dropped so the test keeps pinning the withheld fallback. The estimated twin is in test_okx_unit_switch_edges.py.
+        run = await run_switched_derive(cal=cal, holdings_rows=_mixed_holdings_rows_missing_one_day(cal))
         assert run.result is not None and run.result.outcome == DispatchOutcome.DONE, run.result
+        assert run.prestamp["data_quality_flags"]["mixed_days_unvalued"] is True
         s_day = cal.day(8)
         assert run.prestamp["data_quality_flags"]["unit_switch"] == {
             "coin": "BTC",
@@ -238,7 +248,8 @@ class TestAMixedAccountIsNotBookedAsCoinFromItsFirstBuy:
         0 % return would be a figure the account never had (R2-02), so with no mark the day is
         absent from the stored rows."""
         cal = Calendar.now()
-        run = await run_switched_derive(cal=cal, holdings_rows=_mixed_holdings_rows(cal))
+        # 2026-12-01 Phase 261 (R3-07, RESEARCH Pitfall 1): with every holdings day present this shape is now estimated; one day is dropped so the test keeps pinning the withheld fallback. The estimated twin is in test_okx_unit_switch_edges.py.
+        run = await run_switched_derive(cal=cal, holdings_rows=_mixed_holdings_rows_missing_one_day(cal))
         rows = _stored_rows(run)
         assert cal.day(12) not in rows
 
@@ -453,7 +464,8 @@ class TestASwitchPersistsAfterItsCoinBillsAgeOutOfTheBillsWindow:
         import services.exchange as ex
 
         cal = Calendar.now()
-        rows = _mixed_holdings_rows(cal)
+        # 2026-12-01 Phase 261 (R3-07, RESEARCH Pitfall 1): with every holdings day present this shape is now estimated; one day is dropped so the test keeps pinning the withheld fallback. The estimated twin is in test_okx_unit_switch_edges.py.
+        rows = _mixed_holdings_rows_missing_one_day(cal)
         first = await run_switched_derive(cal=cal, holdings_rows=rows)
         stored = first.prestamp["unit_segments"]
         withheld = stored["withheld_days"]

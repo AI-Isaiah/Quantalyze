@@ -349,7 +349,8 @@ function buildFactsheetPayloadCached(
     // Bumped v30→v31 (Phase 252 G252-MTM-PROMOTION, 2026-11-27): the payload gains `headlineBasis`, and for the same inputs a promoted composite (marker `headline_basis`, no reason) now opens on the smoothed basis with its cash object withheld; under v30 an entry built before the deploy would keep serving the withheld headline for the 1 h TTL drain.
     // Bumped v31→v32 (Phase 262 OKXREACHGUARD, 2026-11-28): the payload gains the optional `markGapDays` / `markGapDaysUnavailable`; a cached entry lacks them, so for the 1 h TTL drain a strategy with gap days would show no note.
     // Bumped v32→v33 (Phase 252 G252-SMOOTHED-SEGMENT, 2026-12-01): for the same inputs an unpromoted options composite (reason `unsmoothed_options_book`, a stored smoothed basis) now reads differently: its smoothed gate is closed with the reason `smoothed_basis_withheld`, and the smoothed object and its series bundle are gone from the payload; under v32 an entry built before the deploy would keep serving the enabled smoothed segment, with the failed series' figures, for the 1 h TTL drain.
-    ["factsheet-v2-payload-v33", id, computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus],
+    // Bumped v33→v34 (Phase 261 UNITSWITCHEDGES, 2026-12-01): the payload's unitSegments gains the required estimatedDays; a cached entry lacks it, so for the 1 h TTL drain the estimated-days line could not render and the field would be undefined where the view reads it.
+    ["factsheet-v2-payload-v34", id, computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus],
     {
       revalidate: 3600,
       tags: ["factsheet-v2", `factsheet-v2:${id}`],
