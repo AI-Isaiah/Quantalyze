@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.129.0] - 2026-12-01 — Phase 259 OKXARCHIVEFILLS plan 10 part 2: legacy bill-sourced OKX fills carry OKX's own fee sign
+
+### Fixed
+- **200 legacy OKX fills stored their fee negated.** OKX reports a charged fee as a negative number, and every fill the live normaliser stored keeps that sign (3485 of 3485 negative on PROD). The 200 legacy fills that came from the bills read (`raw_data` carries `billId` and OKX's own `fee`) stored minus that fee, so all 200 were positive. 44 of the same fills are also stored under a sibling strategy with the normal sign, and each pair agrees exactly up to sign. After v0.133.128.0 corrected their quantity, the bills archive's legacy gate refused all 200 on fee and still stopped the archive backfill. Founder decision 2026-12-01: correct the 200 fees. Migration `20261201090000_okx_legacy_fill_fee_sign.sql` sets fee to OKX's raw fee only where the stored fee is its exact negation, so a re-run matches nothing. Quantity, cost, price, timestamp and ids are untouched.
+
+### Notes
+- Scoped by shape, never by id; the numeric cast sits behind a `CASE` shape test. A rolled-back PROD dry run: positive OKX fees 200 to 0, fee sum -3468.43 to -3969.62 (twice the 200 rows' 250.59), quantity, price and cost sums unchanged, re-run hits 0. TEST: 0 rows.
+- Reviewed by migration-reviewer and rls-policy-auditor (both clean); `lint-migration-data-dependence` 0 new.
+- Booked `[259-REDUMP-DATA-ONLY-RED]` (MEDIUM): v0.133.128.0's data-only migration applied green to TEST and PROD, but `redump-push` went red refusing an unchanged `baseline.sql`.
+
 ## [0.133.128.1] - 2026-11-29 — records: Phase 262 OKXREACHGUARD closed (verification passed)
 
 This is a records PR. It has no source, test, workflow or migration change.
