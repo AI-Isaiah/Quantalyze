@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
 import { COMPARE_ANALYTICS_COLUMNS } from "@/lib/queries";
+import { byBasisAliasRow } from "@/lib/test-helpers/by-basis-alias-row";
 
 // ---------------------------------------------------------------------------
 // Module-level mocks — must be hoisted
@@ -1351,5 +1352,40 @@ describe("ComparePage — an options book's column shows no figure and says why 
     expect(overlayItems[0].analytics).not.toHaveProperty("headline_withheld_cause");
     expect(Array.isArray(overlayItems[0].analytics.returns_series)).toBe(true);
     expect(matrixItems[0].analytics.returns_series).toHaveLength(400);
+  });
+
+  /**
+   * Phase 252 G252-SMOOTHED-SEGMENT (founder decision 2026-12-01: the smoothed basis is withheld on
+   * "factsheet, share page and Compare"). A flagged row that ALSO stores a smoothed basis (the PROD
+   * Quantum Drift shape) must print the options-book sentence in Compare and none of the smoothed
+   * figures.
+   *
+   * ⚠️ THIS PIN IS GREEN AT HEAD, BY CONSTRUCTION, and the plan says so rather than claim a RED.
+   * Compare has no basis selector and reads no smoothed basis (measured at planning: no Compare file
+   * names `metrics_json_by_basis` or `smoothed_mtm`, and its `strategies` projection selects no by-basis
+   * object). It exists to go RED if Compare ever asks for the smoothed object, which is the one way the
+   * withheld figures could reach this surface. Rule 9: the projection assertion is the load-bearing
+   * one, because this test's mock answers the row whatever the select string asks for, so the figures
+   * being absent from the DOM alone proves nothing about the projection.
+   */
+  it("G252-SMOOTHED-SEGMENT: a flagged row that also stores a smoothed basis stays withheld, and Compare never asks for the smoothed object", async () => {
+    mockStrategyData = [
+      optionsRow({
+        mtm_gated_reason: "unsmoothed_options_book",
+        ...byBasisAliasRow({
+          cash_settlement: { cumulative_return: 0.4123, volatility: 0.2234, max_drawdown: -0.1345, cagr: 0.3456, sharpe: 1.4567, sortino: 2.1678, calmar: 3.0789 },
+          smoothed_mtm: { cumulative_return: 12713.7381, volatility: 3.9041, max_drawdown: -0.5512, cagr: 24030457.2341, sharpe: 8.7613, sortino: 9.1127, calmar: 5886537.8164 },
+        }),
+      }),
+    ];
+    await expectWithheld();
+    const cols = strategySelectCalls.find((c) => c.includes("strategy_analytics")) ?? "";
+    expect(cols).not.toBe("");
+    expect(cols).not.toContain("metrics_json_by_basis");
+    expect(cols).not.toContain("smoothed_mtm");
+    const text = document.body.textContent ?? "";
+    for (const figure of ["8.76", "12713.7381", "1271373", "1,271,373", "24030457", "5886537", "5,886,537", "390.4"]) {
+      expect(text, figure).not.toContain(figure);
+    }
   });
 });

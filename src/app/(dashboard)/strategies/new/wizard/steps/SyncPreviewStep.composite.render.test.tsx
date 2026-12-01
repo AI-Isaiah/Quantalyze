@@ -1032,7 +1032,17 @@ describe("[89-04] SyncPreviewStep — composite passed render", () => {
     ).toBeEnabled();
   });
 
-  it("IN-03 (Phase-133 review): MTM-gated caveat notes the persisted Smoothed mark-to-market basis when its headline exists", async () => {
+  /**
+   * Phase 252 WR-01 (founder decision 2026-12-01, quoted in 252-CONTEXT.md: the smoothed segment is
+   * withheld, with the sentence, on every surface, and no withheld smoothed figure reaches a
+   * browser). WHY: Phase 133 IN-03 had the wizard tell a manager "A Smoothed mark-to-market view is
+   * available on the published factsheet." on an options composite with a stored smoothed headline.
+   * That is exactly the PROD Quantum Drift shape (reason `unsmoothed_options_book` plus a full
+   * smoothed object), and the factsheet and share page now show that segment disabled and withheld.
+   * The wizard must not promise a view the published factsheet refuses to show. This fails if the
+   * sentence comes back for that shape.
+   */
+  it("WR-01: an options composite with a stored smoothed headline gets NO 'available on the published factsheet' sentence", async () => {
     await renderPassed({
       analyticsRow: defaultAnalyticsRow({
         metrics_json_by_basis: {
@@ -1065,13 +1075,10 @@ describe("[89-04] SyncPreviewStep — composite passed render", () => {
         /Mark-to-market view unavailable — unsmoothed_options_book\. Cash-settlement basis shown\./,
       ),
     ).toBeInTheDocument();
-    // …and the smoothed-aware addendum renders (neuter the smoothedMtmAvailable
-    // threading OR the render clause → this reddens).
+    // …and no promise of a smoothed view, because the factsheet withholds it.
     expect(
-      screen.getByText(
-        /A Smoothed mark-to-market view is available on the published factsheet\./,
-      ),
-    ).toBeInTheDocument();
+      screen.queryByText(/Smoothed mark-to-market view is available/),
+    ).not.toBeInTheDocument();
   });
 
   it("IN-03: NO persisted smoothed headline → the MTM caveat carries NO smoothed addendum (no invented availability)", async () => {
