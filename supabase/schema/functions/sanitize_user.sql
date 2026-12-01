@@ -2,25 +2,29 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261124120700_sanitize_user_attempt_failures.sql
--- Migration: sanitize_user erases compute_job_attempt_failures (GDPR-ERASE).
--- Phase 227 (JOBLEDGER), review round 1, follow-up to WR-02.
+-- source migration: 20261201150000_sanitize_user_finite_ban.sql
+-- Migration: sanitize_user bans an erased account until a FINITE instant, not 'infinity'.
+-- Phase 249 (TESTLANES), LANE-01, 2026-12-01.
 --
--- THE DEFECT. compute_job_attempt_failures (20261124120000) carries error_text that can name a
--- broker account and four owner columns with ON DELETE CASCADE. A cascade fires only when the
--- owner ROW is deleted. sanitize_user (GDPR Art. 17) DELETEs api_keys but only ANONYMIZES
--- strategies, portfolios and auth.users in place, so the strategy_id, portfolio_id and
--- allocator_id cascades never fire on the erasure path and those records, with their
--- error_text, survived it. This migration re-bases sanitize_user and adds one DELETE.
+-- THE DEFECT. sanitize_user (GDPR Art. 17) wrote auth.users.banned_until = 'infinity'.
+-- GoTrue reads banned_until into a Go time value and cannot read an infinite timestamp. For an
+-- erased user the admin get-user read and GET /user fail, and the admin user listing fails for
+-- EVERY caller once one such row exists. Measured on the local-stack lane on 2026-12-01: a
+-- finite far-future value on the same row was read normally. PROD held no such row at the
+-- read-only check of 2026-12-01, but the window between that read and this apply, and every
+-- other database, are unguarded, and re-running erasure for an already erased account returns
+-- early, so the function cannot heal such a row. One idempotent UPDATE below, outside the
+-- function body, repairs any that exist; on a database with none it touches no row.
 --
--- sanitize_user coverage matrix row (read by scripts/check-gdpr-export-coverage.ts):
--- compute_job_attempt_failures | PURGE | deleted outright for every owner key the subject has
---   (allocator_id, strategy_id, portfolio_id, api_key_id). error_text can quote a broker
---   account, and the table holds no counter whose loss could resurrect anything.
+-- THE RULING (CONTEXT "LANE-01 sanitize_user P916", relayed by the main session 2026-12-01,
+-- verbatim): "Take option C. This is a root-cause product fix, which is house policy, so it
+-- needs no founder escalation."
 --
--- Body identical to 20260827130000_sanitize_user_revoke_strategy_shares.sql (the latest full
+-- Body identical to 20261124120700_sanitize_user_attempt_failures.sql (the latest full
 -- definition; no later migration redefines the function, re-grepped on this tree) EXCEPT the
--- block marked "GDPR-ERASE". CREATE OR REPLACE keeps the existing ACL and COMMENT.
+-- banned_until value in the UPDATE auth.users statement, the comment above it, and the reworded
+-- comment in the strategy_shares block that described the old value. CREATE OR REPLACE keeps
+-- the existing ACL and COMMENT. The quantalyze.sanitize_in_progress line is byte-identical.
 --
 -- VAC-04 ACKNOWLEDGEMENT. This migration changes ONE existing function body. The pragma below
 -- is the `live` column of the row of
@@ -32,9 +36,9 @@
 -- that SAME hash for PROD. If it reports another, fold the difference into this migration and
 -- re-derive; never edit a pragma to match a gate log.
 --
--- prod-body-ack: 287e4fd75edd12162d1d78517ab39d2800529377b04b941117675865ff8d7fc9
+-- prod-body-ack: 74620c9c3c019ee782ac4c59df81056c13ac670918c4499b11ff494735b199ec
 --
--- Rollback: supabase/migrations/down/20261124120700-rollback.sql (manual, never auto-applied).
+-- Rollback: supabase/migrations/down/20261201150000-rollback.sql (manual, never auto-applied).
 -- Catalogue-only self-verify at the foot reads no table row.
 
 CREATE OR REPLACE FUNCTION public.sanitize_user(p_user_id UUID)
@@ -167,7 +171,7 @@ BEGIN
   -- neither FK cascade fires here because this function deletes neither
   -- `profiles` nor `auth.users` — so without this statement every link the
   -- subject ever handed out keeps working forever after their Art. 17 erasure,
-  -- and the `banned_until = 'infinity'` below means they can never log back in
+  -- and the far-future `banned_until` below means they can never log back in
   -- to revoke it themselves.
   --
   -- Bumping `generation` is what actually kills the links: the token is
@@ -245,7 +249,11 @@ BEGIN
     encrypted_password  = NULL,
     raw_user_meta_data  = '{}'::jsonb,
     raw_app_meta_data   = '{}'::jsonb,
-    banned_until        = 'infinity'::timestamptz,
+    -- A FINITE far-future ban, never 'infinity' (Phase 249 TESTLANES, 2026-12-01).
+    -- GoTrue cannot read 'infinity' into a Go time value, so the erased user's admin
+    -- reads fail and the admin user listing fails for everyone. This value was measured
+    -- readable by GoTrue on the local-stack lane on 2026-12-01.
+    banned_until        = '9999-12-31 00:00:00+00'::timestamptz,
     email_confirmed_at  = NULL,
     phone               = NULL,
     phone_confirmed_at  = NULL

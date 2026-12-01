@@ -67,7 +67,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { ENTRY_CEILING } from "../../scripts/live-db-execution-ledger.mjs";
+import { ENTRY_CEILING, parseLedger } from "../../scripts/live-db-execution-ledger.mjs";
 import { CORPUS_FLOOR, liveDbLaneCorpus } from "../../scripts/live-db-lane-corpus.mjs";
 
 const REPO_ROOT = join(__dirname, "..", "..");
@@ -117,9 +117,7 @@ describe("live-DB execution ledger — contract", () => {
   });
 
   it("every entry is well-formed and routes to the one campaign destination", () => {
-    const entries = readEntries();
-    expect(entries.length).toBeGreaterThan(0);
-    for (const fields of entries) {
+    const checkEntry = (fields: string[]) => {
       expect(fields.length, `entry has ${fields.length} TAB fields, expected 5`).toBe(5);
       const [module, kind, signature, arm, destination] = fields;
       expect(module).toMatch(/^src\/.+\.test\.tsx?$/);
@@ -127,6 +125,27 @@ describe("live-DB execution ledger — contract", () => {
       expect(signature).toMatch(SIGNATURE_RE);
       expect(arm.trim().length).toBeGreaterThan(0);
       expect(destination).toBe(`# ${DESTINATION}`);
+    };
+
+    // Phase 249 (TESTLANES): the ledger is EMPTY by design, so the per-entry loop
+    // below runs zero times. Before the loop is trusted it is shown able to fail on
+    // synthetic input: a well-formed line passes `checkEntry` and `parseLedger`,
+    // and a three-field line is refused by `parseLedger`.
+    const synthetic = [
+      "src/__tests__/wizard-rpcs-live-db.test.ts",
+      "K1-baseline-privilege-state-absent",
+      "C8-thrown-error-not-assertion",
+      "suite > arm",
+      `# ${DESTINATION}`,
+    ].join("\t");
+    checkEntry(synthetic.split("\t"));
+    const parsed = parseLedger(`# header\n# ENTRY_COUNT = 1\n${synthetic}\n`);
+    expect(parsed.entries).toHaveLength(1);
+    expect(parsed.declaredCount).toBe(1);
+    expect(() => parseLedger("a\tb\tc\n")).toThrow(/LEDGER MALFORMED/);
+
+    for (const fields of readEntries()) {
+      checkEntry(fields);
     }
   });
 

@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.133.132.0] - 2026-12-01 — Phase 249 TESTLANES: every live-DB lane test executes, a fence timeout fails, lint agrees cold and warm, and the PROD image crash risk is measured
+
+### Fixed
+- **`sanitize_user` banned an erased account until `'infinity'`, which GoTrue cannot read.** For an erased user the admin get-user read failed, and the admin user listing failed for every caller once one such row existed. Migration `20261201150000_sanitize_user_finite_ban.sql` re-bases the function on `20261124120700` and changes only the ban value, to `'9999-12-31 00:00:00+00'`. A DO-wrapped, idempotent repair rewrites any existing infinite ban (PROD held 0 of 37 at the 2026-12-01 read-only check). The `quantalyze.sanitize_in_progress` exemption, SECURITY DEFINER and the pinned `search_path` are unchanged; the self-verify reads only the catalogue; a manual rollback restores the old body. Founder ruling, relayed 2026-12-01: "Take option C."
+- **A sustained read timeout on a fence RPC skipped the test green.** `_rpc_retry_timeout` in `analytics-service/tests/test_compute_jobs_fencing.py` now calls the RPC once (it used to replay a write RPC after a timeout) and fails on an `httpx` timeout or an exhausted transport retry, with a type-only message and no chained exception text in the log. `rpc` stays non-idempotent in the transport wrapper. The persistent-backlog precondition in the same file now fails instead of skipping, and a missing supabase-py fails in CI.
+- **Six `wizard-rpcs-live-db` arms seeded as `authenticated`, which Migration B (`20260814120000`) correctly refuses.** They now seed through `service_role` and keep their assertions. The former mismatch arm asserts the grant itself: an `authenticated` call is refused with `42501 permission denied for function create_wizard_strategy`, whatever `p_user_id` names, and nothing is written. Founder ruling 2026-12-01: "Re-seed as service (Recommended)". The arms also fail loud when a test user, its client or a discovery category is missing, instead of passing having asserted nothing.
+
+### Changed
+- **The live-DB execution ledger is empty.** `scripts/live-db-execution-ledger.txt` reads `ENTRY_COUNT = 0` and `ENTRY_CEILING` is 0. The lane gate measured `executed: 436 (436 passed, 0 failed), 81 skipped, 517 collected` and `OK — the failing set is EXACTLY the ledger (0/0)`. No assertion was weakened, no test deleted, no `skipIf` added. The gate now also fails below a pinned `EXECUTED_FLOOR` (425), so arms that flip from executed to skipped cannot read as green at zero.
+- **The lint gate runs ESLint with no result cache.** `npm run lint` and `contracts.yml` use `eslint --no-cache`, and the `Cache ESLint` step is gone from `frontend-lint`. `src/__tests__/lint-gate-cache-free.test.ts` pins it, including a cold-equals-warm arm.
+
+### Root cause
+- **LANE-03:** the `TODOS.md` premise ("exit 1 at zero-warning tolerance") did not reproduce: no `--max-warnings` exists, and cold and warm reported the same four warnings on main. The real mask is an edit to a rule body in the local ESLint plugin (`tools/eslint-plugin-quantalyze`): the cache's config hash cannot see it, so unchanged files replayed the old verdict (measured warm 3 problems, cold 6). CI's old cache step was inert only by accident (fresh-checkout mtimes).
+- **P916 (the 7th ledger line)** was labelled a baseline-privilege gap. It was the GoTrue `'infinity'` defect above.
+
+### Security
+- **LANE-04, PROD's Postgres image crash risk, measured locally, never against PROD.** PROD reports image `17.6.1.104` with `supautils.hint_roles = anon, authenticated, service_role`. In throwaway containers, 3 attempts each: a `postgres` session that `SET LOCAL ROLE`s to a hint role and is refused EXECUTE crashed `.104` 3/3 (`terminated by signal 11`), survived on `.113` 3/3 and on `.104` with `hint_roles` emptied 3/3. `GRANT <role> TO CURRENT_USER` crashed both `.104` and `.113` 3/3. The PostgREST shape did not crash either. No migration contains either shape. Founder ruling 2026-12-01: "Rule now, upgrade later (Recommended)": `CLAUDE.md` carries a dated interim operating rule banning both shapes in any PROD or TEST session.
+
+### Notes
+- **TODOS closed and deleted:** `[164.9-LIVEDB-LANE-EXECUTION-CENSUS]`, `[164.4.2-WIZARD-ARMS-SEED-AS-AUTHENTICATED]`, `[164.9-RPC-RETRY-NARROWED-SKIP-REOPENED]`, `[LINT-CACHE-MASKS-WARNINGS]`. **Converted:** `[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]` is now a founder-owned infra item (upgrade PROD Postgres to `17.6.1.113` or later in a restart window; the `GRANT … TO CURRENT_USER` half of the rule stays after it). **Booked:** `[249-MIGRATION-ROLE-SWITCH-GUARD]` (author-time refusal of both shapes in migrations) and `[249-FENCE-STATIC-SKIPS-REENABLE]` (three static fence skips whose shared-TEST premise is gone).
+- Expected on this PR until the post-apply re-dump: `baseline-content-drift` reports one `DRIFT sanitize_user/1`; `sql-mutation` on the merge push runs FULL because no gate loads the new migration. The VAC-04 pragma must match the PR's `live` hash.
+- Reviewed by gsd-code-reviewer and silent-failure-hunter (round 1: 5 MEDIUM fixed; round 2: 1 HIGH fixed, the repair UPDATE now inside a DO block so the reference-data audit accepts it), migration-reviewer and rls-policy-auditor.
+- Unmeasured: shared TEST's Postgres image version; PROD's CPU architecture.
+
 ## [0.133.131.3] - 2026-12-01 — records: v1.22 TRUTH milestone audit (tech_debt, nothing blocks the close) and the Phase 252 security and Nyquist audits
 
 This is a records PR. It changes no source, test, workflow or migration file.

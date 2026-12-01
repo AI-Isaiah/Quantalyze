@@ -12,10 +12,12 @@
  *
  * This file pins:
  *
- *   1. create_wizard_strategy happy path inserts api_keys + strategies
- *      atomically with status='draft', source='wizard'.
- *   2. create_wizard_strategy called by the wrong-user (auth.uid != p_user_id)
- *      raises SQLSTATE 42501.
+ *   1. create_wizard_strategy, called as `service_role` (the only role
+ *      Migration B left a grant), inserts api_keys + strategies atomically
+ *      with status='draft', source='wizard'.
+ *   2. An `authenticated` caller is refused create_wizard_strategy at the
+ *      GRANT layer (SQLSTATE 42501, permission denied for function), whatever
+ *      p_user_id names, and nothing is written.
  *   3. finalize_wizard_strategy happy path flips a draft to pending_review.
  *   4. finalize_wizard_strategy on someone else's draft raises 42501.
  *   5. The guard_wizard_draft_updates trigger blocks direct UPDATEs from
@@ -24,45 +26,19 @@
  * Gate: requires NEXT_PUBLIC_SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY.
  * Skips gracefully when those are absent (standard CI without live DB).
  *
- * ⛔ THIS FILE IS NOT A GATE. Every case is `it.skipIf(!HAS_LIVE_DB)` and CI
- * supplies neither variable, so **none of it has ever run in CI** and none of
- * it may be counted toward any success criterion. It is a local-only probe.
- * The gates for these RPCs are the SQL self-tests under `supabase/tests/` and
- * the route unit tests under `src/app/api/strategies/**`.
- *
- * ⚠️ PHASE 156 / CONNECT-02 — WHAT CHANGED UNDER THIS FILE, AND WHAT IS ABOUT
- *    TO. Read before trusting a local run.
- *
- *   As of Migration A (`supabase/migrations/20260813150106_wizard_rpcs_service_role_writer.sql`)
- *   the two wizard WRITE RPCs — `create_wizard_strategy` and its composite twin
- *   `add_wizard_composite_key` — accept a **`service_role`** caller: the body
- *   branches on the JWT role, and a `service_role` call skips the
- *   `auth.uid() = p_user_id` ownership check (there is no `auth.uid()` to
- *   check) while an `authenticated` call still enforces it exactly as before.
- *   Both routes now call through `createAdminClient()`, so PRODUCTION no longer
- *   reaches these RPCs as `authenticated` at all.
- *
- *   The cases below still call as **`authenticated`** (via `ownerClient`, a
- *   JWT-bearing client). That is deliberately left standing and it still
- *   passes — Migration A keeps `authenticated`'s EXECUTE grant, precisely so
- *   the old deploy stays alive across the merge window.
- *
- *   ⛔ THAT ENDS WITH THE FOLLOW-UP MIGRATION:
- *   `supabase/migrations/20260814120000_wizard_rpcs_revoke_authenticated.sql`
- *   (Migration B, phase 156 plan 07) withdraws `authenticated` EXECUTE from
- *   BOTH wizard write RPCs. Once it has been applied to the database you are
- *   pointed at, every `ownerClient.rpc("create_wizard_strategy", …)` call in
- *   this file fails with `42501` — but as **permission denied for function**,
- *   not as the ownership refusal the case is asserting. Concretely:
- *     • the happy-path and seeding calls start failing, and their failure means
- *       "the grant is gone", NOT "the RPC regressed";
- *     • "rejects calls where p_user_id does not match auth.uid" keeps its
- *       expected `42501` **for the wrong reason** — a false green. Re-point it
- *       at a `service_role` client, or delete it in favour of the SQL gate,
- *       when you next touch this file post-Migration-B.
- *   `finalize_wizard_strategy` is NOT in Migration B's scope and keeps its
- *   `authenticated` grant, so the finalize assertions themselves are unaffected
- *   — only the create-RPC seeding step ahead of them is.
+ * ⛔ CORRECTED 2026-12-01 (Phase 249 TESTLANES). This file used to say it was
+ * not a gate and had never run in CI, and that its arms seeded as
+ * `authenticated`. Both stopped being true. It runs in the
+ * `frontend-live-db-lane` corpus (since Phase 164.9) and its failures are gated
+ * by `scripts/live-db-execution-ledger.mjs`. Migration B
+ * (`supabase/migrations/20260814120000_wizard_rpcs_revoke_authenticated.sql`)
+ * is applied: `authenticated` has no EXECUTE on `create_wizard_strategy`, and
+ * the body no longer compares `auth.uid()` with `p_user_id`. Per the founder
+ * ruling "Re-seed as service (Recommended)" (2026-12-01), every seed calls
+ * `create_wizard_strategy` as `service_role` (`admin`), the create-RPC case is
+ * a `service_role` happy path, and the invariant arm pins the GRANT refusal of
+ * `authenticated`. The finalize and trigger arms still act as `authenticated`
+ * (`finalize_wizard_strategy` kept its grant). The ledger is empty.
  *
  * Run locally:
  *   export NEXT_PUBLIC_SUPABASE_URL=...
@@ -134,6 +110,14 @@ beforeAll(async () => {
   strangerId = await createTestUser(admin, strangerEmail, strangerPw);
   ownerClient = await createAuthedClient(ownerEmail, ownerPw);
   strangerClient = await createAuthedClient(strangerEmail, strangerPw);
+  // Fail loud: every arm below returns early when one of these is missing, so
+  // a failed createTestUser or signInWithPassword would pass the file having
+  // asserted nothing (Phase 249 TESTLANES).
+  if (!ownerId || !strangerId || !ownerClient || !strangerClient) {
+    throw new Error(
+      "[wizard-rpcs-live-db] beforeAll: a test user or its signed-in client is missing (createTestUser or signInWithPassword failed), so every arm below would pass having asserted nothing",
+    );
+  }
 }, 60_000);
 
 afterAll(async () => {
@@ -181,29 +165,32 @@ async function pickCategoryId(): Promise<string | null> {
     .single();
   if (error || !data) {
     console.warn(
-      "[wizard-rpcs-live-db] no discovery_categories row found; skipping finalize tests",
+      "[wizard-rpcs-live-db] no discovery_categories row found; the finalize arms will fail",
     );
     return null;
   }
   return (data as { id: string }).id;
 }
 
+// Fail loud, never `return` green: an arm that returns before any expect is
+// reported PASSED having asserted nothing (Phase 249 TESTLANES, WR-02).
+const NO_CATEGORY_MESSAGE =
+  "[wizard-rpcs-live-db] no discovery_categories row on this database: the finalize arms cannot run, and a green return here would assert nothing";
+
 // ---------------------------------------------------------------------------
 // create_wizard_strategy
 // ---------------------------------------------------------------------------
 
 describe("create_wizard_strategy RPC (Migration 031 / P474)", () => {
-  // ⚠️ Phase 156: both cases below call as `authenticated`. Migration A keeps
-  // that grant, so they still pass; the follow-up
-  // `20260814120000_wizard_rpcs_revoke_authenticated.sql` removes it and both
-  // start answering 42501 "permission denied for function". Production stopped
-  // taking this path entirely when the routes moved to createAdminClient().
+  // Phase 249: the happy path calls as `service_role` (`admin`), the only role
+  // Migration B (`20260814120000_wizard_rpcs_revoke_authenticated.sql`) left a
+  // grant, and the second case pins the refusal of `authenticated`.
   it.skipIf(!HAS_LIVE_DB)(
-    "happy path (as `authenticated` — grant withdrawn by 20260814120000): inserts api_keys + strategies (source=wizard, status=draft) atomically",
+    "happy path (as service_role, the only caller Migration B 20260814120000 left): inserts api_keys + strategies (source=wizard, status=draft) atomically",
     async () => {
-      if (!ownerClient || !ownerId) return;
+      if (!admin || !ownerId) return;
 
-      const { data, error } = await ownerClient.rpc("create_wizard_strategy", {
+      const { data, error } = await admin.rpc("create_wizard_strategy", {
         p_user_id: ownerId,
         p_exchange: "binance",
         p_label: "wizard-rpc-test-key",
@@ -253,33 +240,51 @@ describe("create_wizard_strategy RPC (Migration 031 / P474)", () => {
     30_000,
   );
 
-  // ⛔ Phase 156 TRAP, stated so it is not rediscovered as a mystery: after
-  // `20260814120000_wizard_rpcs_revoke_authenticated.sql` this case still
-  // passes, but for the WRONG reason — the 42501 becomes "permission denied for
-  // function" (no EXECUTE) rather than the ownership refusal it is asserting.
-  // A green here post-Migration-B proves nothing about the ownership guard.
-  // The ownership guard's real gate is the SQL self-test in `supabase/tests/`.
+  // Migration B (`20260814120000_wizard_rpcs_revoke_authenticated.sql`) deleted
+  // the `auth.uid() = p_user_id` comparison from the body, so as `service_role`
+  // the call succeeds whatever `p_user_id` names (MEASURED, Phase 249 research):
+  // the database has no ownership refusal left to assert. The refusal that
+  // remains is the GRANT layer, and this arm pins it as the founder's invariant
+  // ("Re-seed as service (Recommended)", 2026-12-01): an `authenticated` caller
+  // is refused at the GRANT layer, for a matching and for a mismatching
+  // `p_user_id`, and nothing is written. Do NOT point this arm at `admin`: a
+  // `service_role` call succeeds and writes a row.
   it.skipIf(!HAS_LIVE_DB)(
-    "rejects calls where p_user_id does not match auth.uid (SQLSTATE 42501) — ⚠️ becomes a false green after 20260814120000",
+    "an authenticated caller is refused create_wizard_strategy at the GRANT layer (42501 permission denied for function), whatever p_user_id names, and nothing is written",
     async () => {
-      if (!ownerClient || !strangerId) return;
-      const { data, error } = await ownerClient.rpc("create_wizard_strategy", {
-        // p_user_id points at the stranger; auth.uid() is the owner's.
-        p_user_id: strangerId,
-        p_exchange: "binance",
-        p_label: "should-fail",
-        p_api_key_encrypted: PLACEHOLDER_ENCRYPTED,
-        p_api_secret_encrypted: null,
-        p_passphrase_encrypted: null,
-        p_dek_encrypted: null,
-        p_nonce: null,
-        p_kek_version: 1,
-        p_placeholder_name: "should-fail",
-        p_wizard_session_id: crypto.randomUUID(),
-      });
-      expect(data).toBeNull();
-      expect(error).not.toBeNull();
-      expect((error as { code?: string }).code).toBe("42501");
+      if (!ownerClient || !ownerId || !strangerId || !admin) return;
+      for (const target of [ownerId, strangerId]) {
+        const label = `grant-refusal-${crypto.randomUUID()}`;
+        const { data, error } = await ownerClient.rpc(
+          "create_wizard_strategy",
+          {
+            // A matching and a mismatching p_user_id: neither is reachable.
+            p_user_id: target,
+            p_exchange: "binance",
+            p_label: label,
+            p_api_key_encrypted: PLACEHOLDER_ENCRYPTED,
+            p_api_secret_encrypted: null,
+            p_passphrase_encrypted: null,
+            p_dek_encrypted: null,
+            p_nonce: null,
+            p_kek_version: 1,
+            p_placeholder_name: "should-fail",
+            p_wizard_session_id: crypto.randomUUID(),
+          },
+        );
+        expect(data).toBeNull();
+        expect(error).not.toBeNull();
+        expect((error as { code?: string }).code).toBe("42501");
+        expect((error as { message?: string }).message).toMatch(
+          /permission denied for function create_wizard_strategy/,
+        );
+        const { data: written, error: readErr } = await admin
+          .from("api_keys")
+          .select("id")
+          .eq("label", label);
+        expect(readErr).toBeNull();
+        expect(written).toEqual([]);
+      }
     },
     30_000,
   );
@@ -290,20 +295,21 @@ describe("create_wizard_strategy RPC (Migration 031 / P474)", () => {
 // ---------------------------------------------------------------------------
 
 describe("finalize_wizard_strategy RPC (Migration 031 / P474)", () => {
-  // ⚠️ Phase 156: `finalize_wizard_strategy` itself is OUT of Migration B's
-  // scope and keeps its `authenticated` grant — but every case here SEEDS its
-  // draft through `create_wizard_strategy` as `authenticated`, which does not.
-  // Post-`20260814120000_wizard_rpcs_revoke_authenticated.sql` these fail at
-  // the seeding step, before the assertion under test is ever reached.
+  // Phase 249: `finalize_wizard_strategy` keeps its `authenticated` grant, so the
+  // finalize calls act as `ownerClient`/`strangerClient`. Each draft is SEEDED
+  // through `create_wizard_strategy` as `service_role` (`admin`), the only role
+  // that can call it ("Re-seed as service (Recommended)", 2026-12-01).
   it.skipIf(!HAS_LIVE_DB)(
     "happy path: flips draft (source=wizard, status=draft) to status=pending_review",
     async () => {
       if (!ownerClient || !ownerId || !admin) return;
       const categoryId = await pickCategoryId();
-      if (!categoryId) return;
+      if (!categoryId) {
+        throw new Error(NO_CATEGORY_MESSAGE);
+      }
 
-      // Seed a fresh wizard draft via the create RPC.
-      const { data: created, error: createErr } = await ownerClient.rpc(
+      // Seed a fresh wizard draft via the create RPC (as service_role).
+      const { data: created, error: createErr } = await admin.rpc(
         "create_wizard_strategy",
         {
           p_user_id: ownerId,
@@ -365,12 +371,21 @@ describe("finalize_wizard_strategy RPC (Migration 031 / P474)", () => {
   it.skipIf(!HAS_LIVE_DB)(
     "rejects finalize on someone else's draft (SQLSTATE 42501)",
     async () => {
-      if (!ownerClient || !strangerClient || !ownerId || !strangerId) return;
+      if (
+        !ownerClient ||
+        !strangerClient ||
+        !ownerId ||
+        !strangerId ||
+        !admin
+      )
+        return;
       const categoryId = await pickCategoryId();
-      if (!categoryId) return;
+      if (!categoryId) {
+        throw new Error(NO_CATEGORY_MESSAGE);
+      }
 
-      // Owner seeds a draft.
-      const { data: created, error: createErr } = await ownerClient.rpc(
+      // A draft is seeded for the owner (as service_role).
+      const { data: created, error: createErr } = await admin.rpc(
         "create_wizard_strategy",
         {
           p_user_id: ownerId,
@@ -426,18 +441,17 @@ describe("finalize_wizard_strategy RPC (Migration 031 / P474)", () => {
 // ---------------------------------------------------------------------------
 
 describe("guard_wizard_draft_updates trigger (Migration 031 / P474 + Migration 126 / Issue 1 + Migration 127 / Finding 1)", () => {
-  // ⚠️ Phase 156: the trigger under test is unchanged, but all three cases seed
-  // through `create_wizard_strategy` as `authenticated` and therefore stop
-  // reaching their assertions once
-  // `20260814120000_wizard_rpcs_revoke_authenticated.sql` withdraws that grant.
-  // Re-seed via a `service_role` client when that happens.
+  // Phase 249: the trigger under test acts on `authenticated` UPDATEs, so those
+  // calls stay on `ownerClient`. The three cases seed their draft through
+  // `create_wizard_strategy` as `service_role` (`admin`), the only role that can
+  // call it ("Re-seed as service (Recommended)", 2026-12-01).
   it.skipIf(!HAS_LIVE_DB)(
     "blocks a direct authenticated UPDATE that would flip wizard draft status",
     async () => {
-      if (!ownerClient || !ownerId) return;
+      if (!ownerClient || !ownerId || !admin) return;
 
-      // Seed a wizard draft.
-      const { data: created, error: createErr } = await ownerClient.rpc(
+      // Seed a wizard draft (as service_role).
+      const { data: created, error: createErr } = await admin.rpc(
         "create_wizard_strategy",
         {
           p_user_id: ownerId,
@@ -500,9 +514,11 @@ describe("guard_wizard_draft_updates trigger (Migration 031 / P474 + Migration 1
     async () => {
       if (!ownerClient || !ownerId || !admin) return;
       const categoryId = await pickCategoryId();
-      if (!categoryId) return;
+      if (!categoryId) {
+        throw new Error(NO_CATEGORY_MESSAGE);
+      }
 
-      const { data: created, error: createErr } = await ownerClient.rpc(
+      const { data: created, error: createErr } = await admin.rpc(
         "create_wizard_strategy",
         {
           p_user_id: ownerId,
@@ -571,7 +587,7 @@ describe("guard_wizard_draft_updates trigger (Migration 031 / P474 + Migration 1
     async () => {
       if (!ownerClient || !ownerId || !admin) return;
 
-      const { data: created, error: createErr } = await ownerClient.rpc(
+      const { data: created, error: createErr } = await admin.rpc(
         "create_wizard_strategy",
         {
           p_user_id: ownerId,

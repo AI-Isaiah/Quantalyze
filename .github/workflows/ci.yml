@@ -280,18 +280,6 @@ jobs:
             echo "npm ci attempt $n failed (transient?); retrying in $((n*5))s"
             sleep $((n*5))
           done
-      # PR-C: cache ESLint's per-file result cache. The `lint` script in
-      # package.json now passes `--cache --cache-location
-      # node_modules/.cache/.eslintcache`. ESLint skips re-linting files
-      # whose mtime + content hash haven't changed since the last run —
-      # repeat lint on unchanged files drops to milliseconds.
-      - name: Cache ESLint
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: node_modules/.cache/.eslintcache
-          key: ${{ runner.os }}-eslintcache-${{ hashFiles('package-lock.json', 'eslint.config.*', '.eslintrc*') }}-${{ hashFiles('src/**') }}
-          restore-keys: |
-            ${{ runner.os }}-eslintcache-${{ hashFiles('package-lock.json', 'eslint.config.*', '.eslintrc*') }}-
       - run: npm run lint
 
   frontend-test:
