@@ -7,7 +7,7 @@
 - ✅ **v1.19 JOB/RATE** — Phases 143–146, 146.1, 146.2 (shipped 2026-08-20)
 - ✅ **v1.18 MT5-VERIFY & founder confirmations** — Phases 155, 155.1, 207–220 (shipped 2026-11-23; 155.2's remaining work, 157 and 221–225 moved to v1.22 2026-11-23, then 221 and 224 to v1.23 by F-10, and 155.2 and 157 to v1.23 2026-11-25)
 - ✅ **v1.22 TRUTH — data you can trust** — Phases 222, 223, 225, 226, 227, 229, 231–241, 250–253 (shipped 2026-12-01; 228 and 230 moved to v1.23 2026-11-27)
-- 🚧 **v1.23 HARDEN — security, alerting, tooling** — Phases 155.2, 157, 221, 224, 228, 230, 242–249, 254, 255, 256, 257, 258, 259, 260, 261 (current since v1.22 closed 2026-12-01; planned by founder 2026-11-23; 155.2 and 157 moved in from v1.22 2026-11-25, 228 and 230 on 2026-11-27)
+- 🚧 **v1.23 HARDEN — security, alerting, tooling** — Phases 155.2, 157, 221, 224, 228, 230, 242–249, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 265 (current since v1.22 closed 2026-12-01; planned by founder 2026-11-23; 155.2 and 157 moved in from v1.22 2026-11-25, 228 and 230 on 2026-11-27)
 - ✅ **v1.17 MT5 — ingested, wizardable, surfaced** — Phases 147–154, 156 (shipped 2026-08-14)
 - ✅ **v1.16 Production Resilience & Reliability** — Phases 140–142 (shipped 2026-08-14)
 - Earlier milestones: see "Shipped Milestones" below.
@@ -153,6 +153,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [ ] **Phase 261: UNITSWITCHEDGES — the edge shapes OKXUNITSWITCH routed: a re-pointed key, a first mark on a mixed day, a pre-mark deposit, keys with no early mark, and bills ageing out** - Booked 2026-11-27 by founder ruling (AskUserQuestion, "Book a follow-up phase (Recommended)") from 256 OKXUNITSWITCH review round 3 survivors R3-02, R3-04, R3-05, R3-07 and SF3-01
 - [x] **Phase 262: OKXREACHGUARD — a nightly OKX derive never overwrites a stored day older than the bills reach, the flattened August days are restored, and a refused derive keeps its balance reading** - URGENT, booked 2026-11-28 by founder ruling (AskUserQuestion, "Urgent phase now (Recommended)") from the diagnosed `okx-headline-drop` debug session: every nightly OKX derive rebuilds the days older than the 93-day bills reach from funding alone and overwrites the stored realized rows (completed 2026-11-29)
 - [ ] **Phase 263: OKXREACHEDGES — the edges 262 OKXREACHGUARD routed: flattened per-key rows, the stitched OKX member, the sparse first mark, and mark refusals on other venues** - Booked 2026-11-28 from 262 OKXREACHGUARD's routed limits, including the founder answer on the per-key rows ("Route to follow-up (Recommended)")
+- [ ] **Phase 265: CARRIEDMEDIUMS — the six MEDIUMs carried from v1.22 are fixed or ruled** - Booked 2026-12-01 at the v1.22 close by founder decision ("Book one v1.23 phase (Recommended)"); owns the six MEDIUM `TODOS.md` entries carried from v1.22. Not started.
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -763,6 +764,27 @@ Plans:
 Plans:
 - [ ] TBD — plans not listed yet
 
+### Phase 265: CARRIEDMEDIUMS — the six MEDIUMs carried from v1.22 are fixed or ruled
+
+**Goal:** Each of the six MEDIUM `TODOS.md` entries carried out of v1.22 is fixed with a test that is RED on the pre-fix code, or is closed by a founder ruling that is recorded:
+- **`[225-MT5-SERVER-MISMATCH-TRANSIENT-COPY]`** (user-facing): a connect whose MT5 session reports another broker server is told "try again", even when retrying can never succeed.
+- **`[225-VENUE-SERVER-NORMALISED-CHECK]`**: the rebuilt account index compares `api_keys.venue_server` byte for byte, and nothing in the database enforces that it is normalised.
+- **`[225-SWAP-LOCKSET-PIN]`**: the `swap_account_slot` lock-set fix has no arm that fails on revert.
+- **`[251-FLAG-WRITE-FAILURE-LOG]`**: a failed `data_quality_flags` upsert in `run_sync_trades_job` is logged at WARNING and names none of the keys it lost.
+- **`[253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS]`** (user-facing, dormant until the first Binance key): Binance sync flags put traded-symbol strings on the anon-readable `strategy_analytics.data_quality_flags`.
+- **`[252-SINGLEKEY-OPTIONS-CASH]`**: a single-key key-mode Deribit options strategy still headlines on the cash wallet and carries no options-book reason.
+- Booked at the v1.22 close (2026-12-01) by founder decision, verbatim: "Book one v1.23 phase (Recommended)". Book one v1.23 cleanup phase with /gsd-phase add, placed in v1.23 HARDEN. It owns the six carried MEDIUMs: [225-MT5-SERVER-MISMATCH-TRANSIENT-COPY], [225-VENUE-SERVER-NORMALISED-CHECK], [225-SWAP-LOCKSET-PIN], [251-FLAG-WRITE-FAILURE-LOG], [253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS] and [252-SINGLEKEY-OPTIONS-CASH]. Repoint each TODOS entry's owner to it. Don't start it.
+- Booked with `/gsd-phase` add and placed in v1.23 HARDEN, as 254 to 263 were. Not started.
+**Requirements**: none mapped (carried `TODOS.md` MEDIUMs from v1.22)
+**Depends on:** none (each entry is independent; read each entry's own trigger first)
+**Success Criteria** (what must be TRUE):
+1. Each of the six entries is fixed with a test RED on the pre-fix code (PROOF-01), or carries a dated founder ruling that closes it.
+2. Each closed entry is deleted from `TODOS.md` in the shipping PR and named in its CHANGELOG entry (TODOS rule b).
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 265 to break down)
+
 ### Progress (HARDEN)
 
 | Phase | Plans Complete | Status | Completed |
@@ -791,6 +813,7 @@ Plans:
 | 261. UNITSWITCHEDGES | 0/? | Planned for v1.23 | - |
 | 262. OKXREACHGUARD | 4/4 | Complete (shipped PR-1 v0.133.121.0, #1430, and PR-2 v0.133.124.0, #1432; PROD restore of 2026-08-02..08-19 done 2026-11-28; verification passed 2026-11-29 after the post-derive SC-3 re-read and the plan 04 visual check, delegated by the founder; 263 OKXREACHEDGES owns the routed limits) | 2026-11-29 |
 | 263. OKXREACHEDGES | 0/? | Planned for v1.23 | - |
+| 265. CARRIEDMEDIUMS | 0/? | Planned for v1.23 | - |
 
 ---
 
