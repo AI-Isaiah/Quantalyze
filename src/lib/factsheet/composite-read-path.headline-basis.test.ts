@@ -531,9 +531,18 @@ describe("252 — the options-book composite through the read path", () => {
     expect(opts.dataQuality).not.toHaveProperty("twrChainBroken");
   });
 
-  it("basis carve-out: a stored smoothed_mtm object is left as stored, and the note is null off the cash basis", async () => {
+  /**
+   * Phase 252 G252-SMOOTHED-SEGMENT (founder decision 2026-12-01). This case used to pin the CONTEXT
+   * wave-1 sentence "Where a non-cash basis series (MTM or smoothed) is actually stored and shown
+   * behind the basis toggle, it is not withheld by this rule": the stored smoothed object was left as
+   * stored. The decision narrows it for an UNPROMOTED options composite, whose stored smoothed series
+   * failed a promotion criterion. Rule 9: if the object stayed in `metricsByBasis`, its figures would
+   * be serialized to every reader (and share-link recipient) though the segment is disabled. The three
+   * coverage-note assertions are unchanged: the note is still null off the cash basis.
+   */
+  it("basis carve-out: a stored smoothed_mtm object of an unpromoted options composite is withheld (omitted), and the note is null off the cash basis", async () => {
     const opts = await readWithSmoothed(OPTIONS_DQF);
-    expect(opts.metricsByBasis?.smoothed_mtm).toEqual(SMOOTHED);
+    expect(opts.metricsByBasis).not.toHaveProperty("smoothed_mtm");
     expect(headlineCoverageNote(opts.dataQuality, "smoothed_mtm", "strip")).toBeNull();
     expect(headlineCoverageNote(opts.dataQuality, "mark_to_market", "main")).toBeNull();
     expect(headlineCoverageNote(opts.dataQuality, "cash_settlement", "strip")?.variant).toBe("structural");

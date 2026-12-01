@@ -897,13 +897,16 @@ export type FactsheetCommon = {
    * `available` = the `smoothed_mtm` key is present in `metrics_json_by_basis` with a
    * trustworthy headline. There is NO persisted smoothed-reason column (the worker
    * only persists the smoothed key on a completed options pass), so the disabled
-   * `reason` is a single closed-set default — `"smoothed_basis_unavailable"`
-   * ("not yet computed / marks missing / non-options book") — never a bare
-   * per-row string invention. `smoothedDisabledReasonCopy` maps it to honest copy.
+   * `reason` is one of two closed-set values, never a bare per-row string invention:
+   * `"smoothed_basis_unavailable"` ("not yet computed / marks missing / non-options book",
+   * nothing stored) and, since Phase 252 G252-SMOOTHED-SEGMENT (founder decision 2026-12-01),
+   * `"smoothed_basis_withheld"` (a smoothed basis is stored on an unpromoted options
+   * composite, so its series failed a promotion criterion; the object and its series are
+   * left out of the payload). `smoothedDisabledReasonCopy` maps both to honest copy.
    */
   smoothedGate?: {
     available: boolean;
-    reason?: "smoothed_basis_unavailable" | string;
+    reason?: "smoothed_basis_unavailable" | "smoothed_basis_withheld" | string;
   };
   /**
    * Server-truth composite discriminator (`data_quality_flags.composite`).

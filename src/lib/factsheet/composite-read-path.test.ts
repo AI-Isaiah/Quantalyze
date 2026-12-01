@@ -1788,8 +1788,18 @@ describe("SMTM-01 readCompositeFactsheet — smoothed gate + gated series read",
     expect(smoothedReads()).toBe(0);
   });
 
-  it("the FLAGSHIP options case: MTM gated OFF (unsmoothed_options_book) but smoothed OPEN", async () => {
-    const { admin } = mockAdminSmoothed({ smoothedPayload: SM_PAYLOAD });
+  /**
+   * Phase 252 G252-SMOOTHED-SEGMENT (founder decision 2026-12-01, "Fix in 252"). This case used to
+   * pin Phase 133's intent: on an options composite the stored smoothed basis OPENS what the MTM gate
+   * keeps closed. The decision supersedes that intent for an UNPROMOTED row. Here the options reason is
+   * present (no `headline_basis` marker, so the row is not promoted) and a smoothed headline is
+   * stored, which means the stored smoothed series failed a promotion criterion. Rule 9: if the gate
+   * opened again, a reader would see figures from a series that failed promotion under the smoothed
+   * segment (the PROD Quantum Drift defect), and the series row would be fetched for nothing. The
+   * promoted row, which still opens, is pinned in `src/__tests__/smoothed-segment-withheld.test.tsx`.
+   */
+  it("the FLAGSHIP options case: MTM stays gated with the options reason and the stored smoothed basis is WITHHELD", async () => {
+    const { admin, smoothedReads } = mockAdminSmoothed({ smoothedPayload: SM_PAYLOAD });
     const out = await readCompositeFactsheet(admin, {
       strategyId: "s1",
       dqf: { ...DQF, mtm_gated_reason: "unsmoothed_options_book" },
@@ -1798,8 +1808,10 @@ describe("SMTM-01 readCompositeFactsheet — smoothed gate + gated series read",
     });
     // MTM stays honestly gated with its existing reason.
     expect(out!.buildOpts.mtmGate).toEqual({ available: false, reason: "unsmoothed_options_book" });
-    // Smoothed opens what MTM keeps closed.
-    expect(out!.buildOpts.smoothedGate).toEqual({ available: true, reason: undefined });
+    // The smoothed basis is closed with the withheld reason, not opened.
+    expect(out!.buildOpts.smoothedGate).toEqual({ available: false, reason: "smoothed_basis_withheld" });
+    expect("smoothedSeries" in out!.buildOpts).toBe(false);
+    expect(smoothedReads()).toBe(0);
   });
 });
 

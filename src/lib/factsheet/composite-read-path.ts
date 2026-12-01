@@ -410,11 +410,23 @@ export async function readCompositeFactsheet(
     (metricsByBasis as { mark_to_market?: unknown } | undefined)?.mark_to_market,
   );
   // Phase 133 (SMTM-01): the smoothed sibling of the MTM gate — available iff the
-  // persisted `smoothed_mtm` basis carries a trustworthy headline. On an options book
-  // this OPENS what the MTM gate honestly keeps closed (unsmoothed_options_book).
-  const smoothedAvailable = hasBasisHeadline(
-    (metricsByBasis as { smoothed_mtm?: unknown } | undefined)?.smoothed_mtm,
-  );
+  // persisted `smoothed_mtm` basis carries a trustworthy headline.
+  //
+  // Phase 252 G252-SMOOTHED-SEGMENT (founder decision 2026-12-01, "Fix in 252"): Phase 133 let this
+  // basis OPEN what the MTM gate keeps closed on an options book. That no longer holds for an
+  // UNPROMOTED option-active composite. On every option-active stitch the producer stamps exactly one
+  // of the options reason (not promoted) or the `headline_basis` marker (promoted), and a successful
+  // stitch stores `smoothed_mtm` only when the smoothed pass computed. So "the options reason AND a
+  // stored smoothed headline" means the stored smoothed series failed a promotion criterion (P3 or
+  // P4; the cause is logged by the producer, not stored). It is withheld here by name, as the cash
+  // figures are. The trigger takes no figure and no threshold (Phase 194 D-05). A promoted row
+  // carries no reason and still opens on smoothed.
+  // SF-01: the withhold keys on the stored OBJECT, availability on its headline. A degenerate
+  // object (finite sharpe, null cumulative_return) is still stored figures a browser must not get.
+  const smoothedObj = (metricsByBasis as { smoothed_mtm?: unknown } | undefined)?.smoothed_mtm;
+  const smoothedStored = hasBasisHeadline(smoothedObj);
+  const smoothedWithheld = smoothedObj != null && isOptionsCashWalletBook(dqf);
+  const smoothedAvailable = smoothedStored && !smoothedWithheld;
   const markers = deriveSegmentMarkers(dqf);
   const tinyBaseDays = readTinyBaseDays(dqf?.tiny_base_days);
   if (
@@ -438,9 +450,18 @@ export async function readCompositeFactsheet(
   // never mutated.
   const cashHeadline = metricsByBasis?.cash_settlement as Record<string, number | null>;
   const applied = applyHeadlineBasis(cashHeadline, dqf, { composite: true });
-  const effectiveMetricsByBasis: BuildFactsheetOpts["metricsByBasis"] = applied.redacted
+  const redactedMetricsByBasis: BuildFactsheetOpts["metricsByBasis"] = applied.redacted
     ? { ...metricsByBasis, cash_settlement: applied.headline }
     : metricsByBasis;
+  // G252-SMOOTHED-SEGMENT: a withheld smoothed basis is OMITTED, not only gated. Absent is the
+  // established "unavailable" representation (the producer omits an unavailable basis key too), and
+  // without the omission the withheld figures would still be serialized to every share-link
+  // recipient's browser. Composes with the cash redaction above; the stored object is not mutated.
+  let effectiveMetricsByBasis = redactedMetricsByBasis;
+  if (smoothedWithheld) {
+    const { smoothed_mtm: _withheld, ...withoutSmoothed } = redactedMetricsByBasis ?? {};
+    effectiveMetricsByBasis = withoutSmoothed;
+  }
 
   // MTM-04 (Phase 103): read the persisted MTM daily series ONLY when the scalar
   // MTM basis is available (skip the extra roundtrip for every non-MTM composite);
@@ -523,10 +544,16 @@ export async function readCompositeFactsheet(
       },
       // Phase 133 (SMTM-01): the smoothed gate. There is no persisted smoothed-reason
       // column (the worker only persists the smoothed key on a completed pass), so the
-      // disabled reason is the single closed-set default — never a per-row invention.
+      // disabled reason is a closed-set value derived here — never a per-row invention.
+      // Phase 252 G252-SMOOTHED-SEGMENT: `smoothed_basis_withheld` when a stored smoothed basis
+      // failed promotion on an options composite; `smoothed_basis_unavailable` when none is stored.
       smoothedGate: {
         available: smoothedAvailable,
-        reason: smoothedAvailable ? undefined : "smoothed_basis_unavailable",
+        reason: smoothedAvailable
+          ? undefined
+          : smoothedWithheld
+            ? "smoothed_basis_withheld"
+            : "smoothed_basis_unavailable",
       },
     },
   };

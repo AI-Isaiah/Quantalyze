@@ -947,16 +947,27 @@ export function mtmDisabledReasonCopy(reason?: string): string {
 /**
  * Phase 133 (SMTM-01) — the smoothed sibling of {@link mtmDisabledReasonCopy}.
  * The worker persists NO smoothed-reason column (the smoothed key is written only on
- * a completed options pass), so the gate carries a single closed-set default reason,
- * `"smoothed_basis_unavailable"`, covering "not yet computed / marks missing /
- * non-options book". DESIGN.md voice: factual, institutional, no contractions, never
- * fabricating. Always a STEADY honest-empty condition (never a self-healing transient),
- * so it renders muted — no amber, no `smoothedReasonTone` sibling needed.
+ * a completed options pass), so the gate's reason is derived by the composite read path
+ * from a closed set of two:
+ *   - `"smoothed_basis_unavailable"`: nothing is stored ("not yet computed / marks
+ *     missing / non-options book"), the default.
+ *   - `"smoothed_basis_withheld"` (Phase 252 G252-SMOOTHED-SEGMENT, founder decision
+ *     2026-12-01): a smoothed basis IS stored on an unpromoted options composite, so its
+ *     series failed a promotion criterion. Stamped only by `readCompositeFactsheet`. The
+ *     sentence is cause-agnostic on purpose (it holds for option days valued at cash after
+ *     marks aged out and for a series that does not hold across the record) and names no
+ *     flag, job, promotion or chain break (T-252-04). The sentence is a DRAFT owned by the
+ *     founder's copy and tone check.
+ * DESIGN.md voice: factual, institutional, no contractions, never fabricating. Both are a
+ * STEADY honest-empty condition (never a self-healing transient), so they render muted — no
+ * amber, no `smoothedReasonTone` sibling needed.
  */
 export function smoothedDisabledReasonCopy(reason?: string): string {
   switch (reason) {
     case "smoothed_basis_unavailable":
       return "Smoothed mark-to-market unavailable: this basis has not been computed for this strategy.";
+    case "smoothed_basis_withheld":
+      return "Smoothed mark-to-market unavailable: the smoothed valuation of this strategy's open option positions could not be confirmed across its whole record, so its figures are withheld.";
     default:
       return "Smoothed mark-to-market unavailable for this strategy.";
   }

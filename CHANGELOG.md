@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.133.130.0] - 2026-12-01 — Phase 252 DERIBITOPTIONS plan 12: an unpromoted options composite's smoothed basis is withheld by name on every surface
+
+Founder decision 2026-12-01, "Fix in 252 (Recommended)". The PROD browser check found the "Smoothed mark-to-market" segment enabled on a withheld Deribit options composite. With `NEXT_PUBLIC_SMOOTHED_MTM_ENABLED` on, it showed the figures of a smoothed series that had failed promotion (cumulative return in the millions of percent). This closes gap G252-SMOOTHED-SEGMENT.
+
+### Fixed
+- **The smoothed segment is withheld when the stored smoothed series failed promotion.** `readCompositeFactsheet` (`src/lib/factsheet/composite-read-path.ts`) applies this when the options reason (`mtm_gated_reason = unsmoothed_options_book`) is present and any `smoothed_mtm` object is stored. It then:
+  - closes the smoothed gate with the new closed-set reason `smoothed_basis_withheld`;
+  - drops `smoothed_mtm` from the payload;
+  - skips the smoothed series read.
+
+  The segment renders disabled, with the withheld sentence in its tooltip and as a muted paragraph, on the owner factsheet and the share page. No smoothed figure reaches the browser. A promoted composite (marker present, no reason) still opens on smoothed. A composite with no stored smoothed basis still reads "not computed".
+- **The withhold keys on the stored object, not on a usable headline** (review SF-01). A stored smoothed object with a null cumulative return but finite ratios is withheld too. It does not leak to the browser labelled "not computed".
+- **The strategy wizard no longer promises a smoothed view the factsheet withholds** (review WR-01). The "A Smoothed mark-to-market view is available on the published factsheet." sentence and its `smoothedMtmAvailable` field are removed from `SyncPreviewStep.tsx`.
+
+### Changed
+- `smoothedDisabledReasonCopy` (`basis-context.tsx`) maps `smoothed_basis_withheld` to a sentence with no internal vocabulary. That sentence is a draft awaiting the founder's copy check. `FactsheetCommon.smoothedGate.reason` types the new literal.
+- The public factsheet payload cache key moves from `factsheet-v2-payload-v32` to `v33`, so cached payloads that still carry the smoothed object are not served.
+
+### Tests
+- The new `src/__tests__/smoothed-segment-withheld.test.tsx` drives the share route and the owner lane through the real builder and `FactsheetBody`. It covers the PROD shape, plus controls for:
+  - promoted;
+  - not computed;
+  - reason and marker together;
+  - look-alike reason strings;
+  - a degenerate stored object.
+
+  It was RED at the pre-fix gate.
+- A Compare pin: a flagged row that also stores a smoothed basis selects no by-basis figure.
+- Two tests that pinned the superseded rule (a stored non-cash basis is not withheld) are flipped deliberately: the FLAGSHIP case in `composite-read-path.test.ts` and the carve-out case in `composite-read-path.headline-basis.test.ts`. The wizard sentence test is flipped to assert the sentence is absent.
+- PROOF-01: seven neuters (trigger, payload omission, copy, promoted control, stored conjunct, Compare projection, series read). Each went RED by name and was restored byte-equal.
+
+### Notes
+- Supersedes, for unpromoted options composites only, the wave-1 sentence that a stored non-cash basis behind the toggle is not withheld, and Phase 133's smoothed-opens intent.
+- Known limit, unchanged here: the wizard's MTM caveat still prints the raw reason value. The single-key options arm stays deferred under `[252-SINGLEKEY-OPTIONS-CASH]`.
+
 ## [0.133.129.1] - 2026-12-01 — records: Phase 259 OKXARCHIVEFILLS closed (verification passed after the PROD backfill)
 
 This is a records PR. It changes no source, test, workflow or migration file.
