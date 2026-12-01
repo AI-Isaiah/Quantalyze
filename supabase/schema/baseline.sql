@@ -10670,7 +10670,7 @@ BEGIN
   -- neither FK cascade fires here because this function deletes neither
   -- `profiles` nor `auth.users` — so without this statement every link the
   -- subject ever handed out keeps working forever after their Art. 17 erasure,
-  -- and the `banned_until = 'infinity'` below means they can never log back in
+  -- and the far-future `banned_until` below means they can never log back in
   -- to revoke it themselves.
   --
   -- Bumping `generation` is what actually kills the links: the token is
@@ -10748,7 +10748,11 @@ BEGIN
     encrypted_password  = NULL,
     raw_user_meta_data  = '{}'::jsonb,
     raw_app_meta_data   = '{}'::jsonb,
-    banned_until        = 'infinity'::timestamptz,
+    -- A FINITE far-future ban, never 'infinity' (Phase 249 TESTLANES, 2026-12-01).
+    -- GoTrue cannot read 'infinity' into a Go time value, so the erased user's admin
+    -- reads fail and the admin user listing fails for everyone. This value was measured
+    -- readable by GoTrue on the local-stack lane on 2026-12-01.
+    banned_until        = '9999-12-31 00:00:00+00'::timestamptz,
     email_confirmed_at  = NULL,
     phone               = NULL,
     phone_confirmed_at  = NULL

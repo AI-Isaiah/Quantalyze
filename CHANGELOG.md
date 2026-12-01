@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.132.1] - 2026-12-01 — BASELINE: automated re-dump after the PROD apply of dc3d3dd7
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `46676075136`, after the PROD apply of merge `dc3d3dd7`: sha256 `0483fe17…` → `606d5a56…`.
+- Shape, old → new: tables 71 → 71, policies 155 → 155, function statements 150 → 150, distinct function names 148 → 148, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261129090000_okx_legacy_fill_quantity.sql`, `20261201090000_okx_legacy_fill_fee_sign.sql`, `20261201150000_sanitize_user_finite_ban.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-01` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.132.0 → 0.133.132.1.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=355 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 150 — MATCH 147, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `46676075136` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `46676075136` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.132.0] - 2026-12-01 — Phase 249 TESTLANES: every live-DB lane test executes, a fence timeout fails, lint agrees cold and warm, and the PROD image crash risk is measured
 
 ### Fixed
