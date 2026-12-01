@@ -2950,27 +2950,6 @@ would then require that grant, so the two disagree as soon as the list is non-em
 RED-UNDER twin, and move the census by one arm.
 **Owner / Trigger:** the first change that adds an entry to `HIDDEN_COLUMN_EXEMPTIONS`.
 
-### 170.6.1.1-LANDING-CAPTURE-THROTTLE — the landing social-proof read errors capture up to 3 events per page view (booked 2026-10-14, SFH-R2 R2-2, MEDIUM, confidence 6) (owned by Phase 247 SENTRYHELD, v1.23; REQUIREMENTS.md HELD-02; tagged 2026-11-23)
-
-**Why it is open.** `getSocialProofStats` in `src/app/(marketing)/page.tsx` calls `captureToSentry` for each failed
-count on every request. Under a column-grant outage on the most-visited anonymous page that burns Sentry quota
-and drops other alerts. `shouldCaptureNow` in `src/lib/sentry-capture.ts` exists for this. Related: `null` and `0`
-render the same dash, so a visitor cannot tell an outage from a genuine zero; Sentry is the only signal.
-**Fix.** Keep the `console.error` unconditional; throttle the remote capture keyed on stat plus code, and make
-sure the first event per window is still sent.
-**Owner / Trigger:** the next phase touching the landing page's stats, or any Sentry quota alert from it.
-
-### 170.6.1.1-FAILANONREAD-CAPTURE-HELD — `failAnonRead` fires its capture without holding the promise (booked 2026-10-14, SFH-R2 R2-3, MEDIUM, confidence 4) (owned by Phase 247 SENTRYHELD, v1.23; REQUIREMENTS.md HELD-01; tagged 2026-11-23)
-
-**Why it is open.** `failAnonRead` in `src/lib/queries.ts` calls `captureToSentry` and throws at once without
-holding the returned promise, so on a serverless cold finish the tagged `{op, code}` event can be lost. Low
-confidence because the thrown error also reaches `onRequestError`, which captures it with route tags and the
-message (but not the `code` tag). The landing helper has the same shape.
-**Fix.** Hold the capture the way `scheduleDerivedRowCapture` does (`after()` plus a microtask fallback) in
-`failAnonRead` and in the landing helper.
-**Owner / Trigger:** fixed together with 170.6.1.1-LANDING-CAPTURE-THROTTLE; or the first Sentry event seen
-without its `code` tag.
-
 ## Phase 164.9.3.1 (FANINGRAPH) — routed items (logged 2026-10-15)
 
 Found by the phase research on 2026-10-15 while reproducing the four fan-in defects. None of the four is fixed by
@@ -3067,6 +3046,27 @@ Three entries are new: one known limit (CONTEXT D-16) and two residuals from the
 **Fix if triggered.** Treat the state as a wait only while the key is younger than N days (`api_keys.created_at`), then map it to a line that names the cause.
 
 **Owner / Trigger:** a user report of a permanent "being rebuilt" panel, or the next phase touching the derive's refusal mapping.
+
+## Phase 247 (SENTRYHELD) — routed review items (logged 2026-12-01)
+
+One MEDIUM from the round-2 silent-failure re-check, booked rather than fixed because it is
+observability only, not user-facing and not data integrity. Verdict file: `247-REVIEW.md` in the
+phase directory.
+
+### 247-FLUSH-OUTCOME-SILENT — a timed-out or failed Sentry flush in a held capture leaves no trace (booked 2026-12-01, SFH round 2 NEW-1, MEDIUM)
+
+**Why it is open.** `scheduleAnonReadCapture` in `src/lib/queries.ts` and `holdSocialProofCapture` in
+`src/app/(marketing)/page.tsx` await `flush(2000)` inside `after()`, but drop its `false` (timeout)
+result and swallow a rejected flush or a failed import with a bare `.catch`. A tagged event can then
+be lost with nothing logged, and on the landing page that loss also mutes the rest of the 60 s window.
+The same class, one level worse, sits in the older hold helpers `scheduleDerivedRowCapture`
+(`src/lib/queries.ts`), `scheduleLimiterCapture` (`src/lib/ratelimit.ts`) and the hold in
+`src/lib/resilient-fetch.ts`: they hold only until `captureException` returns and never flush
+(Phase 247 review MD-01 / SFH-F1 found and fixed this for the two Phase 247 sites only).
+**Fix.** At each hold site, log a `console.warn` when the flush resolves `false` or rejects, keeping the
+chain non-rejecting; give the three older helpers the same awaited `flush(2000)` Phase 247 added.
+**Owner / Trigger:** the next phase touching any of these hold helpers, or the first Sentry gap seen
+during an incident where the console shows the failure and Sentry does not.
 
 ## ⚪ DON'T FIX — cosmetic, stale, superseded, speculative, or unsound
 

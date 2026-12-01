@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 import { withPublishedOnly } from "@/lib/visibility";
 import { EXCHANGES } from "@/lib/constants";
-import { captureToSentry } from "@/lib/sentry-capture";
+import { captureToSentry, shouldCaptureNow } from "@/lib/sentry-capture";
 import {
   EXCHANGE_LIST,
   KEY_STORAGE_LINK,
@@ -18,12 +19,63 @@ type SocialProofStats = {
 };
 
 /**
+ * Phase 247 SENTRYHELD (HELD-02). Hold a landing capture so it survives the
+ * response flush: `captureToSentry` returns its import chain for exactly this,
+ * and a discarded chain can be reaped on a serverless cold finish. `after()`
+ * hands it to the platform's `waitUntil` (usable from Server Components, which
+ * is where this page runs). The fallback is NOT optional: `after()` throws
+ * synchronously outside a request scope, and an observability call must never
+ * throw into the render, so the stats that read fine keep their values.
+ *
+ * Delivery, not just hand-off (review round 1, MD-01 / SFH-F1): the capture
+ * promise settles when `Sentry.captureException` returns, before the event is
+ * sent, so the held callback awaits the capture and then `flush(2000)` from a
+ * dynamic `@sentry/nextjs` import, and never rejects. That flushed capture is
+ * what "the first event of a window is sent" (see `getSocialProofStats`) is
+ * bound to: `shouldCaptureNow` stamps the window on the attempt, so a first
+ * event that is lost in flight is not retried inside that window. Same
+ * shape as `scheduleAnonReadCapture` in `queries.ts` and `scheduleLimiterCapture`
+ * in `ratelimit.ts`. Module-private: a page module exports only the page.
+ */
+function holdSocialProofCapture(capture: Promise<void>): void {
+  try {
+    after(() =>
+      capture
+        .catch(() => {})
+        .then(() => import("@sentry/nextjs"))
+        .then((Sentry) => Sentry.flush(2000))
+        .catch(() => {}),
+    );
+  } catch {
+    console.warn(
+      "[marketing.getSocialProofStats] scheduling capture via queueMicrotask fallback (non-request scope)",
+    );
+    queueMicrotask(() => {
+      void capture.catch(() => {});
+    });
+  }
+}
+
+/**
+ * One page-level throttle key, not one per stat and code: ROADMAP SC-2 overrides
+ * the TODOS wording "stat plus code". The window is `shouldCaptureNow`'s default
+ * 60 s, per server instance.
+ */
+const SOCIAL_PROOF_CAPTURE_KEY = "marketing:social-proof";
+
+/**
  * Anonymous visitors read these three stats, so a column-grant failure here
- * (42501 after Phase 170.6.1.1's revoke) is an expected failure class. An errored
- * stat is reported to Sentry and comes back `null`, which the page renders as the
- * same dash it already shows for "no value". It is never coerced to a
- * plausible-looking 0. The page itself keeps rendering: a vanity stat must not
- * take the marketing page down.
+ * (42501 after Phase 170.6.1.1's revoke) is an expected failure class. Each
+ * errored stat is logged on its own line, unconditionally, and comes back `null`,
+ * which the page renders as the same dash it already shows for "no value". It is
+ * never coerced to a plausible-looking 0. The page itself keeps rendering: a
+ * vanity stat must not take the marketing page down.
+ *
+ * Phase 247 HELD-02: the view reports ONE Sentry event naming every failed stat
+ * and every distinct code, held through `after()`, instead of one event per
+ * failed stat per view. At most one such event is sent per 60 s window per
+ * server instance (`shouldCaptureNow`'s in-memory default), and the first event
+ * of a window is always sent.
  */
 async function getSocialProofStats(): Promise<SocialProofStats> {
   try {
@@ -33,18 +85,35 @@ async function getSocialProofStats(): Promise<SocialProofStats> {
       supabase.from("contact_requests").select("*", { count: "exact", head: true }),
       withPublishedOnly(supabase.from("strategies").select("aum")).not("aum", "is", null),
     ]);
+    const failed: Array<{ stat: string; error: { code?: string; message?: string } }> = [];
     const reported = (stat: string, error: { code?: string; message?: string } | null) => {
       if (!error) return false;
       console.error(`[marketing.getSocialProofStats] ${stat} read failed:`, error.message ?? error);
-      captureToSentry(error, {
-        tags: { op: "getSocialProofStats", stat, code: error.code ?? "none" },
-        level: "error",
-      });
+      failed.push({ stat, error });
       return true;
     };
     const strategiesFailed = reported("strategies", strategyRes.error);
     const introsFailed = reported("intros", introRes.error);
     const aumFailed = reported("aum", aumRes.error);
+    // At most one landing event per 60 s window per server instance, the first
+    // always sent (ROADMAP SC-2). `captureToSentry` is not CALLED when suppressed
+    // (the `ratelimit.ts` precedent), and the log lines above stay unconditional
+    // (the `shouldCaptureNow` docblock). The order is load-bearing:
+    // `shouldCaptureNow` records the time on every true return, so it must never
+    // run on a healthy view.
+    if (failed.length > 0 && shouldCaptureNow(SOCIAL_PROOF_CAPTURE_KEY)) {
+      const codes = [...new Set(failed.map((f) => f.error.code ?? "none"))];
+      holdSocialProofCapture(
+        captureToSentry(failed[0].error, {
+          tags: {
+            op: "getSocialProofStats",
+            stat: failed.map((f) => f.stat).join(","),
+            code: codes.join(","),
+          },
+          level: "error",
+        }),
+      );
+    }
     return {
       strategies: strategiesFailed ? null : strategyRes.count ?? 0,
       intros: introsFailed ? null : introRes.count ?? 0,
@@ -52,7 +121,11 @@ async function getSocialProofStats(): Promise<SocialProofStats> {
     };
   } catch (err) {
     console.error("[marketing.getSocialProofStats] read threw:", err);
-    captureToSentry(err, { tags: { op: "getSocialProofStats", stat: "all" }, level: "error" });
+    if (shouldCaptureNow(SOCIAL_PROOF_CAPTURE_KEY)) {
+      holdSocialProofCapture(
+        captureToSentry(err, { tags: { op: "getSocialProofStats", stat: "all" }, level: "error" }),
+      );
+    }
     return { strategies: null, intros: null, aum: null };
   }
 }
