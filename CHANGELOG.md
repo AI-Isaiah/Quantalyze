@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.133.131.3] - 2026-12-01 — records: v1.22 TRUTH milestone audit (tech_debt, nothing blocks the close) and the Phase 252 security and Nyquist audits
+
+This is a records PR. It changes no source, test, workflow or migration file.
+
+### Added
+- **`.planning/v1.22-MILESTONE-AUDIT.md`, status `tech_debt`.** It was taken at origin/main `53efb0fe0`, after Phase 252 closed, and supersedes the uncommitted 2026-11-28 pre-audit.
+  - Requirements 67/67: the 66 phase-mapped rows, plus PROOF-01. The 3-source check (traceability, VERIFICATION, SUMMARY) found no orphan and no unsatisfied row.
+  - Phases 21/21 with verification `passed`.
+  - Integration 10/10 seams wired: the six pre-audit seams re-checked at HEAD, plus four Phase 252 seams. Flows 3/3. The Deribit options flow is live in its withheld state; the promoted state is reached in tests only.
+  - INT-01 (the "contact support" sentence in `first_hop_enqueue_sweep`, ERRC-01) is recorded as resolved by Phase 224 DEADLEFTOVERS PR-2 (migration `20261128210000`, v0.133.127.0, #1436).
+  - Carried tech debt, none of it blocking:
+    - five unrouted MEDIUM TODOS entries (225 ×3, 251, 253);
+    - `[252-SINGLEKEY-OPTIONS-CASH]`;
+    - three Phase 252 known limits;
+    - the LOW TS `periodsPerYear = 252` defaults;
+    - records drift in STATE.md prose and in the 252-VERIFICATION frontmatter.
+  - Nyquist (discovery only): 3 phases compliant, 17 not validated, 1 missing (236).
+  - The 297 open items that `gsd-tools query audit-open` lists across history are grouped by kind with a recommended disposition for each. They are left for the founder at `/gsd-complete-milestone v1.22`. Nothing was acknowledged or decided. The 2026-11-28 refusal on the archived 153 verification no longer reproduces.
+- **`252-SECURITY.md`** (`/gsd-secure-phase 252`): 48 register rows from the 12 plans' threat models, 44 mitigate and 4 accept. A gsd-security-auditor verified them against the code at `53efb0fe0`. Result: SECURED, `threats_open: 0`. The four accepted risks are logged: T-252-03, T-252-27, T-252-39 and T-252-SC.
+
+### Changed
+- **`252-VALIDATION.md` moves from `draft` to `validated`, with `nyquist_compliant: true`** (`/gsd-validate-phase 252`).
+  - All 32 tasks carry an automated command, and every test file they name passes: vitest 55 files with 2077 passed, pytest 1575 passed, 0 skipped.
+  - No gap was found, so no test was added.
+- **REQUIREMENTS: PROOF-01 is ticked and marked "Complete for v1.22".** It is cited in all 21 phase VERIFICATIONs. By F-10 it re-opens for v1.23.
+
+### Notes
+- `/gsd-complete-milestone v1.22` was not run. The founder decides the open items and the carried debt.
+- STATE.md and ROADMAP.md are unchanged: v1.22 already reads 21/21 complete. The stale "Current Focus" prose is recorded as drift in the audit and not edited, because phase agents are editing STATE.md in parallel.
+
 ## [0.133.131.2] - 2026-12-01 — records: Phase 247 SENTRYHELD closed (verification passed)
 
 This is a records PR. It changes no source, test, workflow or migration file.
