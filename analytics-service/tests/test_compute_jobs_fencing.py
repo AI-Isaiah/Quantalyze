@@ -52,6 +52,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 # ----------------------------------------------------------------------------
@@ -696,7 +697,7 @@ except ImportError:  # pragma: no cover
 # Phase 164.9 plan 05: retries transient transport faults against shared TEST
 # (`[164.9-SHARED-TEST-TRANSPORT-FLAKE]`). Wraps the client only — no skip
 # condition, env read, or assertion below changes.
-from tests.live_db_transport import wrap_live_db_client
+from tests.live_db_transport import TransportRetryExhausted, wrap_live_db_client
 
 
 SUPABASE_URL = os.getenv("SUPABASE_TEST_URL")
@@ -717,6 +718,11 @@ def _need_supabase():
     loudly rather than silently skipping the entire P97 fence suite.
     """
     if create_client is None:
+        if os.getenv("CI", "").lower() == "true":
+            pytest.fail(
+                "P97 live-DB fence tests cannot run: supabase-py is not installed in CI.",
+                pytrace=False,
+            )
         pytest.skip("supabase-py not installed in this environment")
     if not SUPABASE_URL or not SUPABASE_KEY:
         if os.getenv("CI", "").lower() == "true":
@@ -764,77 +770,104 @@ def admin():
     return wrap_live_db_client(client)
 
 
-def _rpc_retry_timeout(fn, attempts: int = 2):
-    """Call a live-DB RPC, retrying once on a transient httpx read timeout.
-    If it STILL times out, pytest.skip rather than fail: the shared test
-    project is too contended to serve the RPC right now (the python CI job
-    runs concurrently with the e2e job against the same project — the
-    documented ~120s-suite-load ReadTimeout flake, see the skipped test
-    below). That is an infrastructure limit, NOT a fence failure — the fence
-    is independently pinned by the migration's self-verify DO block (runs on
-    every prod + test-DB apply) and was proven via a live DO-block; this test
-    is supplementary live-DB coverage that runs cleanly when the project is
-    responsive (e.g. a python-only re-run). Any NON-timeout exception —
-    including the serialization_failure these tests assert — re-raises
-    immediately so the assertion still observes it. pytest.skip raises
-    Skipped (a BaseException), so an enclosing pytest.raises(Exception) does
-    NOT swallow it — the skip propagates and marks the test skipped.
+def _rpc_retry_timeout(fn):
+    """Call a live-DB RPC ONCE and fail the test on a sustained read timeout.
 
-    ⛔ SUPERSEDED IN PART, Phase 164.9 plan 05 — the skip path above is now
-    UNREACHABLE for the read-timeout case, and this note exists so the
-    docstring does not promise behaviour that can no longer happen.
-    `admin` now returns through `wrap_live_db_client`, whose bounded retry
-    absorbs the transient timeout one layer down. When that inner retry
-    exhausts it raises `TransportRetryExhausted`, whose message names only
-    the exception TYPE and the attempt count (T-164.9-05-01 forbids echoing
-    the original message), so `"timed out" not in str(exc).lower()` is TRUE
-    and this helper re-raises instead of skipping. MEASURED, not inferred:
-    the rendered message is "live-DB transport retry exhausted after N
-    attempt(s); last exception type: ReadTimeout".
+    One call, never replayed: a write RPC that timed out may already have
+    committed, and `rpc` is non-idempotent in
+    `analytics-service/tests/live_db_transport.py`, which is why the transport
+    wrapper does not retry it either. A timeout of either shape FAILS the test:
+    an `httpx.TimeoutException`, or a `TransportRetryExhausted` whose
+    `last_exc_type` is one (classified by TYPE, never by message text).
+    pytest's `Failed` is a BaseException, so an enclosing
+    `pytest.raises(Exception)` cannot swallow it and the test is reported
+    FAILED, never SKIPPED. Every other exception, including the
+    serialization_failure (55006) these tests assert, re-raises unchanged so the
+    assertion still observes it. The message names only the exception TYPE
+    (T-164.9-05-01): the CI log is public and a transport error's text can carry
+    the host.
 
-    ⭐ That is the intended direction, not a regression. The momentary
-    contention this skip was written for is what the inner retry now handles;
-    an EXHAUSTED budget is a sustained shared-TEST outage, and reddening on
-    one is the whole point of Phase 164.9 — a skip there would be a green
-    reading that measures nothing. The non-timeout re-raise below is
-    unchanged, so the serialization_failure these tests assert still lands.
-
-    ⛔ CORRECTED 2026-09-21 (Phase 164.9 review round) — THE "UNREACHABLE"
-    CLAIM ABOVE IS NO LONGER TRUE FOR THIS HELPER, AND THIS HELPER IS THE
-    RPC PATH. The review round made the transport retry stop at the
-    idempotency boundary: `insert`/`upsert`/`update`/`delete`/`rpc` taint the
-    rest of their own chain and their terminal `.execute()` runs EXACTLY
-    ONCE, because replaying a write that may already have committed is worse
-    than not retrying it. `rpc` is on that list FAIL-CLOSED — the wrapper
-    cannot read a function body, so it cannot know which RPCs are read-only.
-    CONSEQUENCE: the inner retry no longer absorbs a read-timeout on an RPC,
-    so the skip path above is REACHABLE AGAIN for exactly the case this
-    docstring said it could no longer happen in. The paragraphs above are
-    kept as lineage because their reasoning still holds for READ paths, which
-    are still retried.
-    ⚠️ Do not resolve this by putting `rpc` back on the retried side. The
-    open follow-up, deliberately not taken as speculative scope, is an
-    explicit allowlist of read-only RPC names."""
-    last: Exception | None = None
-    for attempt in range(attempts):
-        try:
-            return fn()
-        except Exception as exc:  # noqa: BLE001
-            if "timed out" not in str(exc).lower():
-                raise
-            last = exc
-            time.sleep(0.5 * (attempt + 1))
-    pytest.skip(
-        f"defer_compute_job live-DB RPC timed out {attempts}x under shared "
-        f"test-project contention (python+e2e concurrent); fence verified by "
-        # ⛔ TYPE ONLY, never the rendered exception. This log is public and an
-        # httpx/postgrest transport error's str() can carry the HOST. Same rule
-        # T-164.9-05-01 put on TransportRetryExhausted, which names only the
-        # exception type and the attempt count - this line was re-introducing
-        # exactly what that class was built to withhold.
-        f"the migration self-verify DO block + live DO-block. "
-        f"Last exception type: {type(last).__name__}"
+    Phase 249 TESTLANES (2026-12-01) replaced the two-attempt retry-then-skip
+    version of this helper: the python job now runs on a local-stack lane
+    private to its runner, so a read timeout there is a real fault and a skip
+    would read as green while measuring nothing."""
+    try:
+        return fn()
+    except Exception as exc:  # noqa: BLE001
+        last_type = exc.last_exc_type if isinstance(exc, TransportRetryExhausted) else type(exc)
+        if not issubclass(last_type, httpx.TimeoutException):
+            raise  # not a timeout: the asserted error reaches the test unchanged
+    # Outside the except: Failed carries no __context__ / __cause__, so pytest renders
+    # the type only, never the original exception's text (T-164.9-05-01, public CI log).
+    pytest.fail(
+        f"live-DB RPC read timed out; last exception type: {last_type.__name__}",
+        pytrace=False,
     )
+
+
+def test_rpc_retry_timeout_fails_on_a_sustained_read_timeout():
+    """A read timeout on a wrapped RPC FAILS the test (pytest's Failed), and the
+    message names the type only. Goes RED if the helper skips, or renders the text."""
+    calls: list[int] = []
+
+    def fn():
+        calls.append(1)
+        raise httpx.ReadTimeout("timed out reaching db.lane249.invalid:6543")
+
+    with pytest.raises(BaseException) as ei:
+        _rpc_retry_timeout(fn)
+    assert isinstance(ei.value, pytest.fail.Exception)
+    assert "ReadTimeout" in str(ei.value)
+    assert "lane249.invalid" not in str(ei.value)
+    # No chained exception: pytest would render the original text above the message.
+    assert ei.value.__context__ is None
+    assert ei.value.__cause__ is None
+
+
+def test_rpc_retry_timeout_calls_the_rpc_exactly_once():
+    """A timed-out write RPC may already have committed, so it is never replayed.
+    Goes RED if the helper calls the RPC a second time."""
+    calls: list[int] = []
+
+    def fn():
+        calls.append(1)
+        raise httpx.ReadTimeout("timed out reaching db.lane249.invalid:6543")
+
+    with pytest.raises(BaseException):
+        _rpc_retry_timeout(fn)
+    assert len(calls) == 1
+
+
+def test_rpc_retry_timeout_reraises_a_non_timeout_error_unchanged():
+    """The asserted 55006 reaches the caller as the same object after one call.
+    Goes RED if the helper swallows, wraps or replays a non-timeout error."""
+    calls: list[int] = []
+    err = APIError({"code": "55006", "message": "fence"})
+
+    def fn():
+        calls.append(1)
+        raise err
+
+    with pytest.raises(APIError) as ei:
+        _rpc_retry_timeout(fn)
+    assert ei.value is err
+    assert len(calls) == 1
+
+
+def test_rpc_retry_timeout_fails_on_an_exhausted_transport_retry():
+    """An exhausted transport retry whose last exception was a timeout also FAILS,
+    classified by type. Goes RED if the helper reads the message text instead."""
+
+    def fn():
+        raise TransportRetryExhausted(attempts=3, last_exc_type=httpx.ReadTimeout)
+
+    with pytest.raises(BaseException) as ei:
+        _rpc_retry_timeout(fn)
+    assert isinstance(ei.value, pytest.fail.Exception)
+    assert "ReadTimeout" in str(ei.value)
+    # TransportRetryExhausted raises `from last_exc`: that cause must not chain through.
+    assert ei.value.__context__ is None
+    assert ei.value.__cause__ is None
 
 
 def _seed_user_id(admin) -> str:
@@ -1428,9 +1461,11 @@ def test_defer_compute_job_null_token_backcompat(admin, strategy_id):
 
 @pytest.mark.skip(reason=(
     # (1) ROOT CAUSE — unchanged since the 2026-05-13 investigation:
-    "P1 TODO — flaky httpx.ReadTimeout at ~120s under live-DB suite load "
-    "(contention/latency on the shared test project qmnijlgmdhviwzwfyzlc when the "
-    "python CI job runs concurrently with the e2e job). Fence logic in mig 117 "
+    "P1 TODO — flaky httpx.ReadTimeout at ~120s under live-DB suite load, "
+    "measured in 2026-05 when the python CI job shared a test project with the e2e job. "
+    "Phase 249 TESTLANES: the python job now runs on a loopback lane private to its "
+    "runner, so shared-project contention is no longer the live cause; the skip stays "
+    "and re-enablement is booked, not done. Fence logic in mig 117 "
     "mark_compute_job_done is verified correct by inspection: UPDATE → NOT FOUND → "
     "SELECT → RAISE serialization_failure has no hang path — the timeout is "
     "infrastructural, NOT a fence failure. "
@@ -1440,7 +1475,7 @@ def test_defer_compute_job_null_token_backcompat(admin, strategy_id):
     "isolation under xdist parallelism — and does NOT address this ReadTimeout "
     "contention flake, so CI-01 does not make these safe to re-enable. Re-enabling "
     "before the v1.9.1 ship was declined because stabilization is only demonstrable "
-    "on live CI (these fence tests run only against the shared test project), so the "
+    "on live CI (these fence tests then ran only against the shared test project), so the "
     "milestone→main ship PR itself would have been the first canary — an unacceptable "
     "gamble on the ship PR's python check. "
     # (3) CONTRACT INDEPENDENTLY PINNED (this test is supplementary live coverage):
@@ -1452,10 +1487,11 @@ def test_defer_compute_job_null_token_backcompat(admin, strategy_id):
     # (4) SANCTIONED POST-SHIP RE-ENABLE RECIPE:
     "Re-enable (post-ship) by removing this skip and wrapping the contention-prone RPCs "
     "(reset_stalled_compute_jobs and the late mark_compute_job_done / "
-    "mark_compute_job_failed calls) in the existing _rpc_retry_timeout guard: a genuine "
-    "timeout becomes pytest.skip (a BaseException, so the enclosing `except Exception` "
-    "cannot swallow it) while the asserted serialization_failure re-raises immediately "
-    "and still reaches the assertion. Then canary on a NON-ship PR's python check. "
+    "mark_compute_job_failed calls) in the existing _rpc_retry_timeout guard. That guard "
+    "now FAILS a sustained read timeout (Phase 249 TESTLANES), so bringing these tests "
+    "back under the same ReadTimeout would turn them red, not skipped; they come back "
+    "only once the timeout's cause is fixed. The asserted serialization_failure "
+    "re-raises immediately and still reaches the assertion. Then canary on a NON-ship PR's python check. "
     "The 3 tests' _claim_one sites are already own-job_id scoped (97-01), so isolation "
     "is not a blocker for the re-enable. See TODOS.md (PR #149 / L165 tracker)."
 ))
@@ -1550,8 +1586,11 @@ def test_late_mark_done_with_stale_token_raises_serialization_failure(admin, str
     "P1 TODO — same flaky httpx.ReadTimeout pattern as "
     "test_late_mark_done_with_stale_token. Re-justified 2026-07-12 (Phase 97 / "
     "CI-02.1) on the same grounds: CI-01's per-run-job_id scoping addresses a "
-    "different (isolation) root cause, not this timeout; re-enable via the "
-    "_rpc_retry_timeout guard post-ship. See that test's skip reason + TODOS.md "
+    "different (isolation) root cause, not this timeout. The python job now runs on a "
+    "loopback lane private to its runner (Phase 249 TESTLANES), so shared-project "
+    "contention is no longer the live cause; re-enablement is booked, not done, and "
+    "the _rpc_retry_timeout guard now FAILS a sustained read timeout, so it would come "
+    "back red, not skipped. See that test's skip reason + TODOS.md "
     "for the full investigation and re-enable recipe."
 ))
 def test_late_mark_failed_with_stale_token_raises_serialization_failure(admin, strategy_id):
@@ -1981,8 +2020,11 @@ def test_reclaim_per_kind_override_invalidates_claim_token(admin, strategy_id):
     "P1 TODO — same flaky httpx.ReadTimeout pattern as "
     "test_late_mark_done_with_stale_token. Re-justified 2026-07-12 (Phase 97 / "
     "CI-02.1) on the same grounds: CI-01's per-run-job_id scoping addresses a "
-    "different (isolation) root cause, not this timeout; re-enable via the "
-    "_rpc_retry_timeout guard post-ship. See that test's skip reason + TODOS.md "
+    "different (isolation) root cause, not this timeout. The python job now runs on a "
+    "loopback lane private to its runner (Phase 249 TESTLANES), so shared-project "
+    "contention is no longer the live cause; re-enablement is booked, not done, and "
+    "the _rpc_retry_timeout guard now FAILS a sustained read timeout, so it would come "
+    "back red, not skipped. See that test's skip reason + TODOS.md "
     "for the full investigation and re-enable recipe."
 ))
 def test_late_mark_done_after_w2_completed_raises_serialization_failure(admin, strategy_id):
@@ -2920,8 +2962,9 @@ def test_low_priority_claimed_when_high_normal_backlog_empty(admin):
         # red CI → Railway skips the analytics deploy). So claim only in a
         # window where the backlog is provably empty (read-only probe — no
         # side effects, never claims another run's rows), retrying across a
-        # bounded budget. If the project never quiets we skip (a false
-        # failure would be worse); if it quiets and our low row STILL isn't
+        # bounded budget. If the backlog never clears the precondition was
+        # not established and the test FAILS (Phase 249: a skip reads green
+        # while measuring nothing); if it clears and our low row STILL isn't
         # claimed, that's the genuine regression this test guards.
         claimed_low = False
         gate_ever_clear = False
@@ -2961,9 +3004,11 @@ def test_low_priority_claimed_when_high_normal_backlog_empty(admin):
             time.sleep(0.3)  # tiny race: a high row landed between probe+claim
 
         if not claimed_low and not gate_ever_clear:
-            pytest.skip(
-                "shared test project had a persistent normal/high backlog; "
-                "could not establish the v_high_pending=0 precondition"
+            pytest.fail(
+                "M-1133 precondition not established: a persistent normal/high "
+                "compute_jobs backlog never cleared, so the v_high_pending=0 gate "
+                "state could not be reached",
+                pytrace=False,
             )
         assert claimed_low, (
             "M-1133 regression: low-priority row was NOT claimed even though "

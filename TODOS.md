@@ -1231,17 +1231,6 @@ and `[VAC08-LEDGER-32]`. ⛔ **Every entry below names a PHASE, not just a probl
 
 ## Phase 164.9 (TESTISOLATION) — ids booked at planning time (logged 2026-09-21)
 
-- [ ] **`[164.9-LIVEDB-LANE-EXECUTION-CENSUS]` seven live-DB lane tests still fail and are carried in `scripts/live-db-execution-ledger.txt` (booked 2026-09-21, Phase 164.9 TESTISOLATION plan 08).**
-      **Still open (re-measured 2026-11-14):** the ledger's `ENTRY_COUNT` is 7. Six are in
-      `src/__tests__/wizard-rpcs-live-db.test.ts` and fail with 42501 from the FUNCTION BODY's own role
-      gate, not from an EXECUTE denial (the baseline carries the REVOKE/GRANT pair), so a baseline
-      re-dump will not close them: they need a migration-or-invariant decision. One is
-      `src/__tests__/sanitize-user-rpc.test.ts` (the `sanitize_user` auth-session purge arm), which fails
-      because the schema-only baseline does not carry the privilege state. This entry also absorbs
-      `[164.9-BASELINE-PRIVILEGES-ABSENT]`, which carried the same seven. ⛔ Not closed by weakening an
-      assertion, skipping the arms or growing the ledger. **Closed when:** the ledger is empty.
-      ⭐ **Owned by Phase 249 TESTLANES, v1.23; REQUIREMENTS.md LANE-01; tagged 2026-11-23.**
-
 - [ ] **`[164.9-DATA-DEPENDENT-GUARD-CENSUS]` 83 anonymous-block guards across 63 applied
       migrations raise on data TEST does not have — the class is now REFUSED at author time, and
       the EXISTING corpus is censused rather than repaired (booked 2026-09-21, Phase 164.9
@@ -2511,31 +2500,7 @@ EXECUTED, §str/None follow-through, §Discovery observation).
       criterion carries a dated amendment naming exactly this gap; a silent re-word would erase
       the only record that the replacement half was never measured.
 
-- [ ] **`[164.9-RPC-RETRY-NARROWED-SKIP-REOPENED]` the transport retry covers READS only, so a
-      sustained RPC read-timeout reaches `pytest.skip` again on a fence assertion (recorded
-      2026-09-21, Phase 164.9 review round 2)** — ⛔ **DATA-INTEGRITY-ADJACENT: the failure mode is
-      a GREEN `python` job for a shared-TEST transport fault**, which is the exact outcome
-      criterion 11 exists to end.
-      **How it arose, and the narrowing itself is CORRECT.** The review round made the retry stop
-      at the idempotency boundary: `insert`/`upsert`/`update`/`delete`/`rpc` run their terminal
-      `.execute()` exactly once, because replaying a write that may already have committed is
-      worse than not retrying it. `rpc` is on that list **fail-closed** — the wrapper cannot read a
-      function body, so it cannot know which RPCs are read-only.
-      **Why it bites here specifically.** The victims criterion 11 measured are RPC-heavy, so the
-      narrowing lands on exactly the files whose 504s are its evidence, and
-      `_rpc_retry_timeout`'s own 2-attempt `pytest.skip` grace is reachable again.
-      **Shape of the fix:** an explicit allowlist of READ-ONLY RPC names, so a read-only RPC is
-      retried and a claim RPC is not.
-      ⛔ **Forbidden closure: putting `rpc` back on the retried side.** Replaying a claim RPC can
-      corrupt a fence SILENTLY, which is strictly worse than a visible red.
-      ⛔ **Forbidden closure: deleting or widening the `pytest.skip`.** A skip there is a green
-      reading that measured nothing — the helper's own docstring argues this.
-      **Destination:** Phase 164.9.1 JOBRPCTRUTH already owns the compute-job RPC surface and is
-      the natural home; it does NOT earn a phase of its own (founder rule: only a data-integrity
-      or user-facing gap does, and this is test-transport). Interim owner: the founder.
-
 ---
-      ⭐ **Owned by Phase 249 TESTLANES, v1.23; REQUIREMENTS.md LANE-02; tagged 2026-11-23.**
 
 ## Phase 167.1.2 (ACCOUNTTRUTH) — founder close-out decisions (logged 2026-10-11)
 
@@ -4136,8 +4101,6 @@ and the three reviewers (migration-reviewer, rls-policy-auditor, silent-failure-
 read the result.
       ⭐ **Owned by Phase 248 SQLGATES2, v1.23; REQUIREMENTS.md SQLG-04; tagged 2026-11-23.**
 
-- [ ] **[LINT-CACHE-MASKS-WARNINGS] `npm run lint` uses `eslint --cache`, so a warning can stop being reported and the job's verdict depends on cache warmth.** ⛔ MEASURED 2026-09-12: `frontend-lint` FAILED on PR #785 — a **planning-only** PR, 56 files all under `.planning/phases/`, **zero `src/` changes** — with `✖ 2 problems (0 errors, 2 warnings)` and exit 1 (lint runs at zero-warning tolerance). The same two warnings were GREEN on `main` and on PR #784 at the same time. Reproduced on an unmodified checkout of `main`'s `src/`: `npx eslint --no-cache` reports both, `--cache` on a warm `node_modules/.cache/.eslintcache` reports neither. So `main` was latently RED and every green `frontend-lint` was a cache hit, not a measurement. ⚠️ The two instances are fixed in v0.77.37.0 (`EquityChart.tsx` exhaustive-deps `period`; an `eslint-disable-next-line` in `ContributionWizardOverlay.tsx:121` that suppressed nothing) — **the MECHANISM is what this entry owns**, not those two. **THE CLASS:** a control whose report depends on a cache is a control that can go quiet without anything changing — the absence-reads-as-a-pass shape this milestone is named for, same family as the `pg_net` green-cron lesson. **Fix options, to be decided rather than assumed:** (a) drop `--cache` from the CI invocation only (keeps the local dev speed-up, makes the gate a real measurement), (b) key the cache on config+lockfile so a stale entry cannot survive, or (c) a dedicated `--no-cache --max-warnings 0` CI step. ⛔ Do NOT 'fix' this by raising the warning tolerance — the tolerance is not the defect. **Owner: Phase 164.6 GATE-HYGIENE.**
-      ⭐ **Owned by Phase 249 TESTLANES, v1.23; REQUIREMENTS.md LANE-03; tagged 2026-11-23.**
 - [ ] **[164.7-PLAN03-EVIDENCE-01] Plan 03's lane evidence is not re-derivable from the artifacts it left.** The SUMMARY cites a lane result without the workdir, the apply list, or the exit code that would let a later reader reproduce it. Nothing is known to be WRONG — this is a provenance gap, not a contradicted claim. Recorded because "measured" with no re-derivable trace is exactly the shape that let a false stated-reason survive review twice in this milestone (see `[GATE-COMMENT-D2-FALSE]`). **Fix:** when re-touching plan 03's area, re-run the lane and record the invocation verbatim beside the number.
 
 ## Phase 164.7 (APPSETTINGS) — post-merge `gsd-code-reviewer` deep audit (logged 2026-09-10)
@@ -4264,8 +4227,8 @@ a tail residual section is the same disappearance this residue exists to prevent
 `[REDUNDER-SUBSET-SPLIT]` (above, in place) and moved `sql-tests` off the shared-TEST key. The
 entries below are what it knowingly left. None is data-integrity or user-facing on current
 evidence, so none earns a phase by that rule; each is fix-or-drop here, with an owner, a trigger
-and a date. The one exception to watch is `[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]`: if
-its measurement confirms the crash on PROD, it moves to `## 🔴 FIX NOW` and gets a phase.
+and a date. ⛔ CORRECTED 2026-12-01 (Phase 249 TESTLANES): `[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]`
+was measured and confirmed on PROD's image version; the founder routed it as an infrastructure item (below).
 
 - [ ] **`[164.4.2-LANE-ONLY-REASON-STALE]` The one `-- LANE-ONLY:` marker in the gate corpus
       argues from shared TEST, but the job that reads it no longer runs there (booked 2026-09-24,
@@ -4308,43 +4271,49 @@ its measurement confirms the crash on PROD, it moves to `## 🔴 FIX NOW` and ge
       migration PROD applied cleanly.
       **Owner:** THE FOUNDER; the same decision as the escape entry's candidate shapes.
 
-- [ ] **`[164.4.2-WIZARD-ARMS-SEED-AS-AUTHENTICATED]` Six `wizard-rpcs-live-db` arms set up their
-      data as `authenticated`, which PROD correctly refuses; re-point them or retire them (booked
-      2026-09-24, Phase 164.4.2 plan 10; found at plan 08's ledger reconciliation).**
-      After plan 08 reset the lane's default ACLs, the lane holds exactly the dump's grants. The
-      dump grants `create_wizard_strategy` to `service_role` only, as PROD does since Migration B
-      (`20260814120000`) withdrew `authenticated` EXECUTE. The six arms now fail at the GRANT
-      layer (`permission denied for function create_wizard_strategy`). The lane is right and the
-      arms are stale, as the test module's own header predicted. They are ledgered as **K3** in
-      `scripts/live-db-execution-ledger.txt` (re-kinded from K2 by plan 08, `ENTRY_CEILING` 18 →
-      10), so the lane stays green only because the failing set matches the ledger exactly.
-      This supersedes the K2 reading of these six in `[164.9-LIVEDB-LANE-EXECUTION-CENSUS]`.
-      **The decision owed:** re-point the six arms' setup at a `service_role` seed, keeping what
-      each arm asserts, or retire them in favour of the SQL gate that already covers the grant.
-      ⛔ Not closed by widening the ledger or granting `authenticated` EXECUTE back.
-      **Trigger:** the next edit to `src/__tests__/wizard-rpcs-live-db.test.ts` or to the ledger.
+- [ ] **`[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]` FOUNDER-OWNED INFRA: upgrade PROD's Postgres to
+      `17.6.1.113` or later when a restart window suits (booked 2026-09-24, Phase 164.4.2 plan 10;
+      MEASURED and routed 2026-12-01, Phase 249 TESTLANES LANE-04).**
+      **The measurement** (throwaway local containers only, never PROD; configuration identical to
+      PROD's, read-only on PROD 2026-12-01: `session_preload_libraries = supautils`,
+      `supautils.hint_roles = anon, authenticated, service_role`; PROD reports image `17.6.1.104`).
+      Three attempts per cell; CRASH means psql exits non-zero AND a new `terminated by signal 11`
+      log line appears:
+      - V1, a `postgres` session that `SET LOCAL ROLE`s to a hint role and is refused EXECUTE on a
+        function: `17.6.1.104` CRASH 3/3; `17.6.1.113` survived 3/3; `.104` with `hint_roles`
+        emptied survived 3/3 (the hook is the cause).
+      - V2, the PostgREST shape (`authenticator` plus `set_config('role', …)`): no crash on either.
+      - V3, `GRANT <role> TO CURRENT_USER` in a `postgres` session: CRASH 3/3 on BOTH `.104` and
+        `.113`. **The upgrade does not retire V3.**
+      No migration contains either shape today. Full readings: `249-05-SUMMARY.md`.
+      **Founder ruling 2026-12-01:** "Rule now, upgrade later (Recommended)". The interim operating
+      rule banning both shapes in any PROD or TEST session lives in `CLAUDE.md` (dated 2026-12-01).
+      **The act:** the founder upgrades PROD's Postgres to `17.6.1.113` or later in a restart window.
+      **Closed when:** PROD reports `17.6.1.113` or later. The `CLAUDE.md` rule's V3 half stays after
+      that, because V3 crashes `.113` too.
+      **Unmeasured:** shared TEST's image version; PROD's CPU architecture (the containers ran aarch64).
       **Owner:** THE FOUNDER.
 
-- [ ] **`[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]` PROD may run a Postgres image whose
-      supautils kills a backend on a function EXECUTE denial after SET ROLE; UNMEASURED on PROD
-      (booked 2026-09-24, Phase 164.4.2 plan 10; found at plan 08's checkpoint).**
-      Measured on the LANE: `supabase/postgres` images `17.6.1.104` through `.112` ship supautils
-      3.2.0. On those images, a `postgres` session that `SET ROLE`s to a role named in
-      `supautils.hint_roles` and is refused EXECUTE on a function ends with
-      `terminated by signal 11: Segmentation fault`. Postgres then restarts every connection.
-      Emptying `hint_roles` removed the crash, which confirms the cause. supautils 3.2.2 fixed it
-      upstream, and `17.6.1.113` is the first image that ships 3.2.2. The lane now pins `.113` and
-      probes the crash shape at every boot. PostgREST-shaped traffic (`authenticator` plus
-      `set_config('role', …)`) did NOT crash on the same image.
-      ⚠️ **Why it may concern PROD:** migration-drift-check's log showed the linked project pulling
-      `17.6.1.104`. Whether hosted PROD's supautils configuration matches the image default was
-      NOT measured, and no remote was touched.
-      **The act:** check PROD's Postgres logs for `terminated by signal 11`, and consider upgrading
-      PROD's Postgres to `17.6.1.113` or later. On a confirmed crash, move this entry to
-      `## 🔴 FIX NOW` and give it a phase.
-      **Trigger:** now. It is a measurement, and only the founder can take it.
-      **Owner:** THE FOUNDER.
-      ⭐ **Owned by Phase 249 TESTLANES, v1.23; REQUIREMENTS.md LANE-04; tagged 2026-11-23.**
+- [ ] **`[249-MIGRATION-ROLE-SWITCH-GUARD]` refuse the supautils crash shapes in migrations at author
+      time (booked 2026-12-01, Phase 249 TESTLANES, founder ruling "Rule now, upgrade later").**
+      A merge that touches `supabase/migrations/**` auto-applies to TEST then PROD with no human
+      gate, so a migration with an executable `SET [LOCAL] ROLE` or `set_config('role', …)` followed
+      by a possibly refused function call, or a `GRANT <role> TO CURRENT_USER`, would crash a backend
+      on PROD's image (see `[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]`). Zero such statements
+      exist today (grep, 2026-12-01). **What to build:** a refusal in the `sql-gate-lint` family over
+      `supabase/migrations/*.sql`, with a red and a green fixture, and no opt-out marker.
+      **Owner:** the next phase that touches the migration linters. **Trigger:** that phase, or the
+      first migration that needs a role switch.
+
+- [ ] **`[249-FENCE-STATIC-SKIPS-REENABLE]` three fence tests in
+      `analytics-service/tests/test_compute_jobs_fencing.py` are still `@pytest.mark.skip` (booked
+      2026-12-01, Phase 249 TESTLANES review round 1, SF-M2).**
+      Their reason was ReadTimeout from shared-TEST contention with the e2e job. The `python` job now
+      runs on a local-stack lane private to its runner, so the premise is gone and the three measure
+      nothing. They are a named roster in `analytics-service/tests/test_live_db_reach_roster.py`.
+      **What to do:** run them on the lane; re-enable each that passes (and remove its roster key),
+      fix or route each that fails. ⛔ Not closed by deleting them or by widening the roster.
+      **Owner:** the next phase that touches the compute-job fence tests.
 
 ### TRUNCREVOKE-ADMIN-DETECTOR-01 — a read-only PROD check for the `supabase_admin` TRUNCATE, TRIGGER and MAINTAIN residual (booked 2026-10-08, founder D-05 of 164.9.7; widened 2026-10-09, founder D-09 of 164.9.7.1)
 

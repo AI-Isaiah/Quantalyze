@@ -260,6 +260,9 @@ This file is edited freely. `src/__tests__/workflow-size-gate.test.ts` fails whe
 # ⛔ That is a RATCHET, not a tolerance: the row stays in the aggregator's STRICT
 # default arm, nothing here is advisory, no test is skipped and every test still
 # executes. Read the ledger's own header before touching it.
+# ⛔ CORRECTED 2026-12-01 (Phase 249 TESTLANES): the ledger is EMPTY (ENTRY_COUNT = 0,
+# ENTRY_CEILING = 0). The "18 arms" above is lineage. The gate also fails below a pinned
+# EXECUTED_FLOOR, so arms that flip from executed to skipped can no longer read as green.
 #
 # ⭐ THE PRECEDENT, AND THE INVERSION. `frontend-seam-redis` above sets env
 # JOB-WIDE and its own comment calls itself "the exact INVERSE of the

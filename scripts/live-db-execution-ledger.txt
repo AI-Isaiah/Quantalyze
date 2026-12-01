@@ -100,7 +100,23 @@
 #   ENTRY_CEILING moved 10 -> 7 in the same commit, and the three arm tokens left
 #   K3_ARMS. Nothing was added and nothing was re-kinded.
 #
-# ENTRY_COUNT = 7
+# ⭐ SHRUNK 2026-12-01 (Phase 249 TESTLANES): 7 -> 0. The lane was booted from clean
+# with migration 20261201150000 replayed by its own loop, and the gate, run against
+# the UNCHANGED ledger, measured
+#     executed: 436 test(s) (436 passed, 0 failed), 81 skipped, 517 collected,
+#     across 51 file(s); NEW 0, STALE 7.
+#   All seven STALE entries are DELETED here, in the commit that records them as no
+#   longer true:
+#   * the six wizard-rpcs-live-db arms - re-seeded through service_role by founder
+#     ruling "Re-seed as service (Recommended)", 2026-12-01. The former mismatch arm
+#     now asserts the GRANT-layer refusal of `authenticated`, and nothing is written.
+#   * the sanitize-user-rpc P916 arm - closed by migration 20261201150000's finite
+#     ban. Its K1 kind was wrong: the cause was GoTrue's reader and the infinite ban,
+#     not baseline privilege state.
+#   ENTRY_CEILING moved 7 -> 0 in the same commit. Nothing was added and nothing was
+#   re-kinded.
+#
+# ENTRY_COUNT = 0
 #
 # HOW AN ENTRY MAY BE ADDED - FOUNDER DECISION ONLY. The 18 below were seeded by
 # the founder decision of 2026-09-21 named above. From here, a NEW failing arm is
@@ -156,8 +172,9 @@
 #           the shape is retired.
 #
 # EVERY ENTRY CARRIES THE SAME DESTINATION, deliberately rather than lazily: this
-# is ONE campaign over one corpus. [164.9-LIVEDB-LANE-EXECUTION-CENSUS] in TODOS.md
-# carries the owner, the trigger and the forbidden closures.
+# is ONE campaign over one corpus. [164.9-LIVEDB-LANE-EXECUTION-CENSUS] is now a
+# CLASS LABEL only: its TODOS.md entry was closed and deleted on 2026-12-01 (Phase 249
+# TESTLANES), when this file reached zero. A future line still needs a founder decision.
 #
 # WHAT IS MEASURED AND WHAT IS JUDGED, so nobody reads more into a line than it
 # says. The MODULE, the ARM and the SIGNATURE CLASS are MEASURED - derived from the
@@ -182,10 +199,3 @@
 # The arm is vitest's own fullName, suite and test joined by " > ".
 # Parsed BY TAB, never by stripping from `#` onward - an arm name may legitimately
 # contain a `#`, and the sibling ledgers' sed idiom would corrupt it.
-src/__tests__/sanitize-user-rpc.test.ts	K1-baseline-privilege-state-absent	C8-thrown-error-not-assertion	Migration 120 — sanitize_user hardening > P916: sanitize_user purges auth.refresh_tokens + auth.sessions and anonymizes auth.users	# [164.9-LIVEDB-LANE-EXECUTION-CENSUS]
-src/__tests__/wizard-rpcs-live-db.test.ts	K3-migration-or-invariant-decision	C2-expected-null-got-pgerror-42501	create_wizard_strategy RPC (Migration 031 / P474) > happy path (as `authenticated` — grant withdrawn by 20260814120000): inserts api_keys + strategies (source=wizard, status=draft) atomically	# [164.9-LIVEDB-LANE-EXECUTION-CENSUS]
-src/__tests__/wizard-rpcs-live-db.test.ts	K3-migration-or-invariant-decision	C2-expected-null-got-pgerror-42501	finalize_wizard_strategy RPC (Migration 031 / P474) > happy path: flips draft (source=wizard, status=draft) to status=pending_review	# [164.9-LIVEDB-LANE-EXECUTION-CENSUS]
-src/__tests__/wizard-rpcs-live-db.test.ts	K3-migration-or-invariant-decision	C2-expected-null-got-pgerror-42501	finalize_wizard_strategy RPC (Migration 031 / P474) > rejects finalize on someone else's draft (SQLSTATE 42501)	# [164.9-LIVEDB-LANE-EXECUTION-CENSUS]
-src/__tests__/wizard-rpcs-live-db.test.ts	K3-migration-or-invariant-decision	C2-expected-null-got-pgerror-42501	guard_wizard_draft_updates trigger (Migration 031 / P474 + Migration 126 / Issue 1 + Migration 127 / Finding 1) > blocks a direct authenticated UPDATE that would flip wizard draft status	# [164.9-LIVEDB-LANE-EXECUTION-CENSUS]
-src/__tests__/wizard-rpcs-live-db.test.ts	K3-migration-or-invariant-decision	C2-expected-null-got-pgerror-42501	guard_wizard_draft_updates trigger (Migration 031 / P474 + Migration 126 / Issue 1 + Migration 127 / Finding 1) > Migration 126: SECURITY DEFINER finalize_wizard_strategy path passes the guard	# [164.9-LIVEDB-LANE-EXECUTION-CENSUS]
-src/__tests__/wizard-rpcs-live-db.test.ts	K3-migration-or-invariant-decision	C2-expected-null-got-pgerror-42501	guard_wizard_draft_updates trigger (Migration 031 / P474 + Migration 126 / Issue 1 + Migration 127 / Finding 1) > Migration 127 (Finding 1): authenticated session cannot smuggle the wizard_rpc_active GUC	# [164.9-LIVEDB-LANE-EXECUTION-CENSUS]

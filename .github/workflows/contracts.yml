@@ -57,4 +57,4 @@ jobs:
       - name: Contracts registry + lint-rule fixtures
         run: npx vitest run src/__tests__/contracts/ tools/eslint-plugin-quantalyze/tests/
       - name: ESLint by-construction rules over src
-        run: npx eslint --cache --cache-location node_modules/.cache/.eslintcache src/
+        run: npx eslint --no-cache src/

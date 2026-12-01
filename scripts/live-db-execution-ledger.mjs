@@ -128,7 +128,11 @@ export const DESTINATION = "[164.9-LIVEDB-LANE-EXECUTION-CENSUS]";
 // request-allocator-holdings-sync-queued (M2, the in-flight look-up and the
 // disconnected-key refusal) and match-decisions-xor-rls (the D-14 rewrite of its
 // arms to the current uniqueness invariant, with M3's comments).
-export const ENTRY_CEILING = 7;
+// SHRUNK 2026-12-01 (Phase 249 TESTLANES): 7 -> 0, in the commit that deleted the
+// six wizard-rpcs-live-db entries (arms re-seeded through service_role, founder
+// ruling "Re-seed as service (Recommended)") and the sanitize-user-rpc P916 entry
+// (closed by migration 20261201150000's finite ban; its K1 kind was wrong).
+export const ENTRY_CEILING = 0;
 
 /**
  * THE ARM-COUNT FLOOR. `counts.files` alone cannot detect a module that reported
@@ -142,6 +146,23 @@ export const ENTRY_CEILING = 7;
  * convention. ⛔ Never lowered to make a run pass.
  */
 export const ARM_FLOOR = 460;
+
+/**
+ * THE EXECUTED-ARM FLOOR. `ARM_FLOOR` counts COLLECTED arms, and a skipped arm is
+ * collected: at `ENTRY_COUNT = 0` a corpus whose arms flip from passed to skipped
+ * (the lane no longer supplying the live-DB env, a `skipIf` that started firing)
+ * still collects them all and the set comparison is satisfied by an empty failing
+ * set, so the gate would print OK having executed almost nothing. The only
+ * non-vacuous bound is on arms that RAN (passed + failed).
+ *
+ * PINNED 2026-12-01 (Phase 249 TESTLANES fix round 1, SF-M1) from the lane run the
+ * ledger is a picture of: `executed: 436 (436 passed, 0 failed), 81 skipped, 517
+ * collected, across 51 file(s)` (249-04-SUMMARY.md). Set a few under, the repo's
+ * ratchet convention. ⛔ Never lowered to make a run pass; re-pin upward when the
+ * lane is re-measured. Like `ARM_FLOOR` it gets no contract-test staleness arm: the
+ * executed count is a RUN output and the contract test has no booted stack.
+ */
+export const EXECUTED_FLOOR = 425;
 
 /* ───────────────────────────── signature classes ──────────────────────────
  * MEASURED. Derived from the failure the run actually produced. Rules are
@@ -221,7 +242,7 @@ const K3_ARMS = [
     // comes from the GRANT layer. The lane is RIGHT; the arms call a door PROD shut.
     module: "src/__tests__/wizard-rpcs-live-db.test.ts",
     evidence: /permission denied for function create_wizard_strategy\b/,
-    why: "the arms seed as `authenticated` through create_wizard_strategy, whose authenticated EXECUTE Migration B (20260814120000) withdrew — PROD's state, reproduced by the lane. Needs the arms re-pointed at a service_role seed, or retired in favour of the SQL gate, as the module's own header prescribes.",
+    why: "the arms were re-seeded through service_role on 2026-12-01 (Phase 249) and the module's invariant arm asserts the GRANT refusal of authenticated, so this rule now only labels a regression in which an arm calls create_wizard_strategy as `authenticated` again (Migration B, 20260814120000, withdrew that grant — PROD's state, reproduced by the lane).",
   },
 ];
 
@@ -356,7 +377,7 @@ export function measuredRecords(artifact) {
  *
  * @param {any} artifact
  * @param {{entries: any[], declaredCount: number | null}} ledger
- * @param {{corpusSize: number, corpusFloor: number, armFloor: number, entryCeiling: number, expectedRunId: string | null}} context
+ * @param {{corpusSize: number, corpusFloor: number, armFloor: number, executedFloor: number, entryCeiling: number, expectedRunId: string | null}} context
  * @returns {{ok: boolean, problems: string[], notes: string[], measured: any[]}}
  */
 export function evaluate(artifact, ledger, context) {
@@ -368,7 +389,7 @@ export function evaluate(artifact, ledger, context) {
   // and passes everything — the precise shape of the defect the ceiling exists
   // to close. `expectedRunId` is separately allowed to be null (calibration on a
   // hand-supplied artifact) and so is checked explicitly for presence of the key.
-  for (const limit of ["corpusSize", "corpusFloor", "armFloor", "entryCeiling"]) {
+  for (const limit of ["corpusSize", "corpusFloor", "armFloor", "executedFloor", "entryCeiling"]) {
     if (!Number.isFinite(Number(context && context[limit]))) {
       problems.push(`GATE MISCONFIGURED: context.${limit} is not a number. Refusing to adjudicate without it.`);
     }
@@ -419,6 +440,16 @@ export function evaluate(artifact, ledger, context) {
       `ARM FLOOR: the run collected ${counts.total || 0} arm(s), below the pinned floor of ` +
         `${context.armFloor}. A corpus that reports its full file count while collecting far fewer arms is a ` +
         "run that lost whole modules. ⛔ This is a MEASURE_FAIL; never lowered to make a run pass.",
+    );
+  }
+  // ⛔ AN EXECUTED-ARM FLOOR, because a skipped arm still counts toward the collected
+  // total above. Without it, arms flipping from executed to skipped read as OK at 0/0.
+  if (executed < Number(context.executedFloor)) {
+    problems.push(
+      `EXECUTED FLOOR: the run executed ${executed} arm(s), below the pinned floor of ` +
+        `${context.executedFloor} (${counts.skipped || 0} skipped of ${counts.total || 0} collected). Arms that ` +
+        "flipped from executed to skipped measure nothing while still being collected. " +
+        "⛔ This is a MEASURE_FAIL; never lowered to make a run pass.",
     );
   }
   // ⛔ MODULES THAT NEVER COLLECTED. Their arms never ran, so they can never be
@@ -628,6 +659,7 @@ function main(argv) {
     corpusSize,
     corpusFloor: CORPUS_FLOOR,
     armFloor: ARM_FLOOR,
+    executedFloor: EXECUTED_FLOOR,
     entryCeiling: ENTRY_CEILING,
     expectedRunId,
   });
@@ -693,14 +725,19 @@ function ledgerOf(records) {
 function selfTest() {
   const cases = [];
   // The fixture corpus is two files and ten arms, so the fixture limits are
-  // scaled to it. The SHIPPED limits are `CORPUS_FLOOR`, `ARM_FLOOR` and
-  // `ENTRY_CEILING`; the contract test re-derives those against the real tree.
-  const ctx = { corpusSize: 2, corpusFloor: 2, armFloor: 10, entryCeiling: 3, expectedRunId: null };
+  // scaled to it. The SHIPPED limits are `CORPUS_FLOOR`, `ARM_FLOOR`,
+  // `EXECUTED_FLOOR` and `ENTRY_CEILING`; the contract test re-derives those against the real tree.
+  const ctx = { corpusSize: 2, corpusFloor: 2, armFloor: 10, executedFloor: 10, entryCeiling: 3, expectedRunId: null };
   const base = measuredRecords(artifactOf([FIXTURE_FAILURE]));
 
   cases.push([
     "GREEN: the failing set is exactly the ledger",
     evaluate(artifactOf([FIXTURE_FAILURE]), parseLedger(ledgerOf(base)), ctx).ok === true,
+  ]);
+
+  cases.push([
+    "GREEN: an EMPTY ledger against a run with zero failures (the steady state since Phase 249)",
+    evaluate(artifactOf([]), parseLedger(ledgerOf([])), ctx).ok === true,
   ]);
 
   cases.push([
@@ -824,6 +861,27 @@ function selfTest() {
       });
       const v = evaluate(thin, parseLedger(ledgerOf(base)), ctx);
       return v.ok === false && v.problems.some((p) => p.startsWith("ARM FLOOR:"));
+    })(),
+  ]);
+
+  cases.push([
+    "RED (EXECUTED FLOOR): every arm still collected, but too many flipped from executed to skipped, with an empty failing set",
+    (() => {
+      const skipped = artifactOf([], {
+        counts: { files: 2, total: 10, passed: 5, failed: 0, skipped: 5, moduleErrors: 0 },
+      });
+      const v = evaluate(skipped, parseLedger(ledgerOf([])), ctx);
+      return v.ok === false && v.problems.some((p) => p.startsWith("EXECUTED FLOOR:"));
+    })(),
+  ]);
+
+  cases.push([
+    "GREEN: skips are tolerated while the executed count holds the floor",
+    (() => {
+      const some = artifactOf([], {
+        counts: { files: 2, total: 12, passed: 10, failed: 0, skipped: 2, moduleErrors: 0 },
+      });
+      return evaluate(some, parseLedger(ledgerOf([])), ctx).ok === true;
     })(),
   ]);
 

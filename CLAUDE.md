@@ -195,6 +195,21 @@ about the CLI link and the marker.
   mid-corpus `server closed the connection`. ⛔ Do not move the pin below `.113`, or unpin it
   to follow the CLI. ⚠️ Whether PROD's own image (`.104` per the drift-check log) crashes the
   same way is UNMEASURED; `TODOS.md` `[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]` owns it.
+  ⛔ **CORRECTED 2026-12-01 (Phase 249 TESTLANES, LANE-04) — MEASURED; the sentence above is kept
+  as lineage.** PROD reports image `17.6.1.104` with `supautils.hint_roles = anon, authenticated,
+  service_role` (read-only). On that image in a throwaway local container, the shape above
+  CRASHED 3/3, `.113` survived 3/3, and `.104` with `hint_roles` emptied survived 3/3. A second
+  shape, `GRANT <role> TO CURRENT_USER` in a `postgres` session, CRASHED 3/3 on BOTH `.104` and
+  `.113`. The PostgREST shape did not crash either image. Readings: `249-05-SUMMARY.md`.
+- ⛔ **INTERIM OPERATING RULE, 2026-12-01 (founder ruling "Rule now, upgrade later").** In ANY
+  PROD or TEST session (SQL editor, psql, MCP, a migration), never do either of these:
+  (1) `SET [LOCAL] ROLE` (or the SQL editor's role impersonation) to `anon`, `authenticated` or
+  `service_role` followed by a call to a function that role may not EXECUTE; (2)
+  `GRANT <role> TO CURRENT_USER`. Each kills the backend (signal 11) and restarts every
+  connection. (1) ends when PROD runs `17.6.1.113` or later (the founder's upgrade,
+  `TODOS.md` `[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]`). (2) does NOT end with that
+  upgrade, because it crashes `.113` too. Shared TEST's image version is unmeasured, so treat it
+  the same. The author-time migration refusal is booked as `[249-MIGRATION-ROLE-SWITCH-GUARD]`.
 
 ⚠️ TEST is SHARED with other people's CI. A write there is not private, and a global assertion
 there is NOT reliable — "no stuck jobs exist", "the table is empty" measure other people's rows
