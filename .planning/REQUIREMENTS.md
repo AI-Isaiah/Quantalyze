@@ -1,4 +1,6 @@
-# Requirements: Quantalyze, milestone v1.22 TRUTH — data you can trust
+# Requirements: Quantalyze, milestone v1.23 HARDEN — security, alerting, tooling
+
+> ⭐ **v1.22 TRUTH closed 2026-12-01.** Its 66 phase-mapped requirements and their traceability rows are archived in `milestones/v1.22-REQUIREMENTS.md`. This file now holds v1.23 only: the requirements that moved from v1.22, PROOF-01 (re-opened), and the "Planned for v1.23" set. The header lines below are kept as written on 2026-11-23, for lineage.
 
 **Defined:** 2026-11-23
 **Core Value:** Allocators act on Bridge recommendations and see whether those suggestions actually worked — and can model the impact of composition changes before they make them.
@@ -33,11 +35,15 @@
 
 Rulings still open are marked **(founder ruling at plan time)** on the requirement they touch. Each such requirement is written so it can be met either way. None is answered here.
 
-## v1.22 Requirements
+## v1.23 Requirements (moved from v1.22)
+
+Kept here when v1.22 closed on 2026-12-01. Every requirement below keeps its id and text. The v1.22 sections they sat in are archived in `milestones/v1.22-REQUIREMENTS.md`.
 
 ### Milestone-wide
 
-- [x] **PROOF-01**: Every gate a v1.22 requirement relies on is proven able to fail. It goes RED on pre-fix code, or on a neutered copy, with the expected named arm as the first failure. The file is then restored from a byte backup (`cp` back, `cmp` against the backup; never `git checkout`, `restore` or `stash`) and goes GREEN again. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`. A loosened tolerance, re-pinned values, a new skip or ledger line, an edit to an applied migration, a mutation waiver or drift made blocking is never a close. This requirement belongs to no single phase: it is a success criterion of every v1.22 phase and is closed at the milestone audit. By F-10 it is also a success criterion of every v1.23 phase, and is closed again at that milestone's audit.
+- [ ] **PROOF-01**: Every gate a v1.22 requirement relies on is proven able to fail. It goes RED on pre-fix code, or on a neutered copy, with the expected named arm as the first failure. The file is then restored from a byte backup (`cp` back, `cmp` against the backup; never `git checkout`, `restore` or `stash`) and goes GREEN again. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`. A loosened tolerance, re-pinned values, a new skip or ledger line, an edit to an applied migration, a mutation waiver or drift made blocking is never a close. This requirement belongs to no single phase: it is a success criterion of every v1.22 phase and is closed at the milestone audit. By F-10 it is also a success criterion of every v1.23 phase, and is closed again at that milestone's audit.
+
+⭐ **Re-opened for v1.23 on 2026-12-01.** It was closed for v1.22 at the v1.22 audit, and by F-10 it is closed again at the v1.23 audit.
 
 ### Carried: MT5 verification (Phase 155.2, verbatim from `milestones/v1.18-REQUIREMENTS.md`)
 
@@ -63,125 +69,15 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ⭐ **MT5D-02 and MT5D-03 moved to v1.23 HARDEN with Phase 230, 2026-11-27** (founder ruling in chat: "let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one"). They keep their ids and text here, so that their citations keep resolving, and are mapped to v1.23 in the traceability table.
 
-- [x] **MT5D-01**: Every failed attempt of a compute job leaves an append-only record of its cause, written before the re-claim clears `last_error`. The record tells a stall or watchdog reset apart from a real error, and stays readable after a later attempt succeeds. The deliberate `last_error` clear on re-claim stays. (covers: 175-NIGHTLY-MT5-DERIVE-CHECK)
 - [ ] **MT5D-02**: Once that record has collected real nightly runs, the named cause of MT5 `derive_broker_dailies` second attempts is fixed at its root, so that over seven consecutive nights every MT5 derive ends `done` with `attempts=1`. Raising retries or a watchdog threshold is not a close. (covers: 175-NIGHTLY-MT5-DERIVE-CHECK)
 - [ ] **MT5D-03**: The MT5 derive values that moved without explanation are replayed under both server-clock settings, and each moved value is attributed to the clock switch or to another named cause. (covers: 202-MT5-CLOCK-LEAD-01)
-- [x] **MT5D-04**: A timed re-funding day with an empty cohort 0 keeps the return chain intact instead of being dropped by a guard. (covers: 164.6.6.2.3-EMPTY-COHORT0-REFUND)
-- [x] **MT5D-05**: An inception day's P&L is booked, or flagged by name. It is never dropped as NaN without a flag. (covers: 164.6.6.2.3-INCEPTION-DAY0-PNL)
-- [x] **MT5D-06**: A day-level flow just under the previous day's NAV either carries the large-flow annotation, or the band is recorded as accepted (founder ruling at plan time on the D-15 band). `FLOW_TIMING_LARGE_RATIO` is never widened to make a check pass. (covers: 164.6.6.2.3-D15-THRESHOLD-BAND)
-- [x] **MT5D-07**: A timed MT5 key with no writer basis is counted or blocked with a named signal. It never composes silently on the legacy roll. (covers: 164.6.6.2.3-MT5-BASIS-SILENT-NONE)
-- [x] **MT5D-08**: An MT5 key whose sign-in keeps failing cannot claim an account's holder slot. (covers: 167.1.2-MT5-FAILING-HOLDER)
-
-### Data integrity: venue reads (BYBITREADS, OKXTRADES)
-
-- [x] **VREAD-01**: The Bybit derive anchor sums the same set of stable coins as the current-equity read, through one shared coin-set constant. (covers: 167.2.1.1-DERIVE-USDT-ONLY-ANCHOR)
-- [x] **VREAD-02**: The Bybit holdings poll includes USDC-settled and inverse positions and their uPnL, not only USDT-linear ones. (covers: 167.2.1.1-BYBIT-POSITIONS-USDT-LINEAR-ONLY)
-- [x] **VREAD-03**: A Bybit strategy trade sync whose start is older than seven days returns every execution in the requested window, or refuses by name. (covers: 167.2.1.1.2.1-STRATEGY-BYBIT-7DAY)
-- [x] **VREAD-04**: A Bybit on-chain deposit is counted exactly once. Replace or union is decided on probe evidence, and recorded as undecided if the probe cannot tell the two apart. (covers: 186-BYBIT-ONCHAIN-DEPOSIT-UNVERIFIED)
-- [x] **VREAD-05**: The Bybit owner's static egress IP is allow-listed (a founder action, recorded with its date), and that key's daily derive no longer errors for that reason. (covers: 167.1.2.2-BYBIT-STATIC-EGRESS)
-- [x] **VREAD-06**: An OKX daily P&L bill in a currency other than USDT is converted at a stated rate or refused by name. It is never summed at face value. (covers: 167.1.2.2.2.1-OKX-DAILY-PNL-MIXED-CCY)
-- [x] **VREAD-07**: An OKX first window longer than the page cap completes across ticks instead of truncating every day. Raising `OKX_BILLS_PAGE_CAP` is not a close. If an earlier phase already closed this, the closing evidence is recorded instead. (covers: 167.1.2.2.2-OKX-PERSISTENT-TRUNCATION)
-- [x] **VREAD-08**: `api_keys.last_fetched_trade_timestamp` never reads ahead of the newest stored trade, and a key found ahead has its skipped days re-read. (covers: 167.1.2.2.2-LAST-FETCHED-TRADE-TS-AHEAD)
-
-### Data integrity: Deribit book and freshness (DERIBITBOOK, Deribit stale returns)
-
-- [x] **DBOOK-01**: Every day of the founder's Deribit book cumulative return is either explained by booked P&L and flows, or withheld by name. No plausibility bound is applied. (covers: 185-BOOK-CUMULATIVE-UNEXPLAINED)
-- [x] **DBOOK-02**: A Deribit correction row carrying a capital reason never classifies as trading P&L, including one that carries a trading token and no capital word. Each correction shape has its own fixture. (covers: L2219)
-- [x] **FRESH-01**: The Deribit account whose stored returns end 2026-10-26, while its inputs carry a 2026-11-09 flow and its derives report `done`, is diagnosed read-only and fixed at its root. Its return series then reaches its newest flow and anchor day, or the gap carries a stored, named reason. Missing days are never backfilled. (covers: debug-sweep observation 2026-11-23; no `TODOS.md` id)
-- [x] **FRESH-02**: For every venue, a check that runs outside the derive job compares each daily-derived key's newest stored return day with its newest flow day and anchor day. It reports any key behind by more than a stated bound without a named reason. The check reports and pages; it never blocks CI. (covers: debug-sweep observation 2026-11-23; no `TODOS.md` id)
-
-### Data integrity: one account counts once on read (HOLDINGSTRUTH)
-
-- [x] **HOLD-01**: A Holdings row whose key is missing from the identity read fails loud. It never counts as an account of its own. (covers: 170.4-IDENTITY-READ-COMPLETENESS)
-- [x] **HOLD-02**: Match scoring applies the native-unpriced marker per account, so for a multi-key account match AUM and unpriced days equal what Holdings reports. (covers: 170.4-MATCH-UNPRICED-PER-KEY)
-- [x] **HOLD-03**: The writer-basis gate compares per-day values as well as the calendar, and refuses a same-day re-derive pair whose P&L does not match. (covers: 167.1.2.2.1-WRITER-BASIS-VALUES) ⭐ NOTE 2026-11-24 (planning, recorded in 229-CONTEXT.md): the per-day comparison is a compose-side `returns_stamp` (each derive stores the per-day returns it wrote in its `key_inputs` row; the compose compares it per raw key before the stitch and refuses a differing pair as the blocking `key_inputs_mismatch`). `read_writer_basis` stays byte-unchanged, because editing it fires the open entry `167.1.2.2.1-WRITER-BASIS-EMPTY-READS-LEGACY` and a post-stitch check reads the stitched series. Known limit: a correction confined to a day with no stored return that moves no other return leaves the pair content-consistent and is not refused; a row written before this change carries no stamp and is counted, not refused.
-- [x] **HOLD-04**: When the dashboard's unpriced-marker read fails, the page shows a note and a Sentry event fires. Stale rows are never shown silently. (covers: 170.4-DASHBOARD-MARKER-READ-SILENT)
-- [x] **HOLD-05**: Every failing key of a shared account is named in the missing-data message, even when another key with the same cause already prints a line. (covers: 198-SHARED-ACCOUNT-FALLBACK-UNNAMED)
-
-### Data integrity: no-capital keys (NOCAPITAL)
-
-- [x] **NOCAP-01**: An MT5 key whose stored terminal reads zero for one tick is never dropped as no-capital while it is funded. (covers: 166.3.1-NOCAP-MT5-A2-CIRCULAR)
-- [x] **NOCAP-02**: Any exception raised by a no-capital candidate, not only `NavReconstructionError`, leaves the previous row intact. The row never goes stale across retries. (covers: 166.3.1-NOCAP-NONNAV-EXCEPTIONS)
-- [x] **NOCAP-03**: A fallback to `dropped_key` stores a payload flag naming why, and is counted per run. A log line alone is not enough. (covers: 166.3.1-NOCAP-FALLBACK-TRACE)
-- [x] **NOCAP-04**: A refused candidate leaves no residue reason (such as `key_inputs_mismatch`) in the stored payload. (covers: 166.3.1-NOCAP-SEGMENT-REASON-RESIDUE)
-
-### Data integrity: no stranded strategy (JOBHEAL)
-
-- [x] **HEAL-01**: A finalize-wizard strategy whose first `sync_trades` enqueue dropped is re-enqueued, or shown in a named state. This uses its own mechanism, not a second predicate on the reconcile sweep. (covers: L4282)
-- [x] **HEAL-02**: A `derive_allocator_equity` job queued behind slow batch-mates is never reset and run twice. (covers: 166.5.1-DERIVE-BATCH-RESET-RESIDUAL)
-- [x] **HEAL-03**: A strategy whose reconcile readmit hits its ceiling emits a readable signal. Whether that is an audit row or an external alert is a founder ruling at plan time. (covers: L2244)
-- [x] **HEAL-04**: A job reclaimed after a crash keeps its curated error sentence, and the strategy's analytics status follows the reclaim. (covers: 164.2-RECLAIM-PROVENANCE)
-- [x] **HEAL-05**: The daily positions poll also covers private strategies, so they get position snapshots. The `poll_positions` enqueue stays live (F-8). (covers: FANOUT-COHORT-SIBLING-POLL-01)
-
-### Data integrity: one figure convention (FIGUREMATH)
-
-- [x] **FIG-01**: Every engine that annualizes (the stored Python metrics, the factsheet and Scenario TypeScript engines, portfolio analytics and matching) follows F-5. Each language holds the convention in one named constant set, and a cross-language pin test fails if any engine's year length or ddof changes. (covers: 194-ENGINE-CONSTANTS, L2214)
-- [x] **FIG-02**: For the same strategy and period, every engine reports the same CAGR, Sharpe and TWR within a pinned tolerance, proven by a parity test across all engines. The composite half of `L2214` is out (F-2). (covers: L2214)
-- [x] **FIG-03**: CVaR is historical and reads null below a minimum observation count held in one named constant (the count is set at plan time). quantstats moves to 0.0.86 in the same PR as a per-metric decision record. Re-pinning moved values without a decision is not a close. (covers: QUANTSTATS-0086-REDERIVE-01)
-- [x] **FIG-04**: CAGR uses one span rule in every engine, pinned by a test. Whether emptied stretches count toward the span is a founder ruling at plan time. (covers: 167.1.2.2.1-CAGR-EMPTY-SPAN)
-- [x] **FIG-05**: Figures moved by FIG-01..04 are re-derived for the whole fleet. The frozen spine is re-baselined as a reviewed act (never by re-running `regen_golden.py` in a constants PR), and the CHANGELOG entry names the figures that moved. (covers: 194-ENGINE-CONSTANTS, QUANTSTATS-0086-REDERIVE-01)
-
-### User-facing: honest factsheets (FACTSHEETHONEST)
-
-- [x] **FACT-01**: A withheld factsheet prints no whole-record reading beside rail figures that read as dashes. The three deferred D6 items are a founder ruling at plan time. (covers: 164.6.6.3.3-WITHHELD-RESIDUE)
-- [x] **FACT-02**: During a re-run, every surface that shows a strategy's figures (share card, tear sheet, PDFs, returns API, recommendations, portfolios, composer) shows the same state as the factsheet: it stays published, with a quiet Updating line (Phase 190). A census test lists every reader of the recompute verdict. (covers: 190-RERUN-SURFACES-NOT-HOLDING)
-- [x] **FACT-03**: A never-computed analytics row never reads "Analytics last computed", and freshness checks never take its insert time as a compute time. Whether this uses a nullable `computed_at` (which reverses CONTEXT R-04) or a separate marker is a founder ruling at plan time. (covers: 166.5-COMPUTED-AT-NEVER-COMPUTED-DEFAULT)
-- [x] **FACT-04**: The owner's private factsheet shows the data source of their own key-backed strategy, never "Data source —". (covers: 164.6.6.2.1-OWNER-TRUST-TIER-UNPUBLISHED)
-- [x] **FACT-05**: For a failed, stalled or never-started row, the /strategies note never tells the owner to wait. (covers: 170.1-STRATEGIES-NOTE-WAIT-WORDING)
-
-### User-facing: cached state matches the truth (SURFACECACHE)
-
-- [x] **CACHE-01**: A strategy published after its OG card was first requested shows its real card on the next request. A not-found card is never long-cached. (covers: 170.3-OG-NOTFOUND-CACHE)
-- [x] **CACHE-02**: The composer stores its selected range as dates, so a 12M preset always ends on the latest day and keeps the same dates when the series grows at the front. (covers: 201.1-COMPOSER-RANGE-AS-DATES)
-- [x] **CACHE-03**: A failed BTC price read is never cached as a normal payload. The next view retries it, so the USD toggle is not disabled for the cache lifetime. (covers: 164.6.6.2.1-USDVIEW-READFAIL-CACHED)
-- [x] **CACHE-04**: Discovery never ranks a BTC-unit return beside USD returns as if the two were comparable. (covers: 164.6.6.2.1-DISCOVERY-RANKING-HONESTY)
-  ⛔ CORRECTED 2026-11-24 (founder ruling, Phase 239 CONTEXT): BTC-unit and USD returns are ranked together as pure performance, with no BTC price conversion; the "in BTC" chip stays. The line above is kept as lineage.
 
 ### User-facing: honest connect answers (CONNECTTRUTH)
 
 ⭐ **CONN-02 and CONN-04 moved to v1.23 HARDEN with Phase 228, 2026-11-27** (founder ruling in chat: "let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one"). They keep their ids and text here, so that their citations keep resolving, and are mapped to v1.23 in the traceability table.
 
-- [x] **CONN-01**: Connecting a key that matches the user's own draft never answers a silent `200 deduped`. The answer names what was stored. (covers: 167.1.2-DRAFT-CLASH-SAYS-SO)
 - [ ] **CONN-02**: Reconnecting an MT5 account with a rotated or mistyped password gets a named answer that matches what was stored. Validating and storing the new password, or refusing by name, is a founder ruling at plan time. (covers: L4097)
-- [x] **CONN-03**: MT5 account identity includes the broker server, so the same login on two servers never collides. The backfill uses no data-reading `DO` guard. (covers: L4105)
 - [ ] **CONN-04**: `KEY_ORPHANED` copy tells an allocator-role owner which key to Disconnect. The archived-composite case is out (F-2). (covers: 167.1.2-ORPHAN-COPY-FIX)
-- [x] **CONN-05**: Every validate-key 400 body carries the same machine-readable code field on every venue. The entry's other two findings (permanence plumbing with one consumer, coordinate drift) are fixed or recorded with a reason. (covers: L2510)
-- [x] **CONN-06**: A month-name date cell in a numeric-date CSV column is either parsed or rejected with a message naming the cell and the expected format (founder ruling at plan time). (covers: 170.1-CSV-ODD-SPELLING-REJECTED)
-
-### User-facing: fair anonymous limits (RATELIMITFAIR)
-
-- [x] **RLIM-01**: A few anonymous visitors from different IPs cannot exhaust the shared anonymous verify-strategy bucket, and no limit is keyed on the proxy's IP. A per-IP anonymous tier through the signed claim, or a raised shared tier, is a founder ruling at plan time. (covers: L4491)
-- [x] **RLIM-02**: A signed-in user validating a CSV within the edge limit never gets an upstream 429, because the edge limit and the shared `/process-key` tenant tier agree. The limiter's docblock cites the current upstream cap. (covers: L4501) ⛔ CORRECTED 2026-11-24 (founder ruling, Phase 240 CONTEXT): agreement is met by a CSV-scoped per-tenant `/process-key` tier (60/minute, exempt from the 500/hour ceiling), not by retuning the shared tenant tier, which stays 100/hour.
-
-### Security: demo credentials (SECRETSHYGIENE; in v1.22 by founder exception, F-10)
-
-- [x] **SECR-01**: The two demo accounts no longer exist on TEST or PROD, and the deletion is recorded with its date (F-3). (covers: 158-OPS-03, HIGH entry)
-  ⛔ **CORRECTED 2026-11-24 (founder ruling, Phase 241 CONTEXT and ROADMAP):** narrowed. The seed allocator account is deleted on TEST and PROD. The shared e2e login stays, because it is in active PROD use, and the founder resets its password so the leaked credential is dead. The sentence above is kept as lineage.
-- [x] **SECR-02**: No tracked file contains either demo password literal. The absence guard checks a digest instead of the literal and is shown RED by planting a matching literal. Removing the text alone does not close the entry, and history is not rewritten. (covers: 158-OPS-03, HIGH entry)
-
-### CI and tooling: MT5 soak (MT5SOAK)
-
-- [x] **SOAK-01**: The soak judges a BTC-unit account on floors in its own unit, not on USD floors. (covers: 164.6.6.2.3-SOAK-BTC-FLOORS)
-- [x] **SOAK-02**: The soak's timed-day check rejects NaN and implausible returns, not only infinity, and goes RED on a 1e-3 nudge to a timed day. (covers: 164.6.6.2.3-SOAK-TIMED-DAYS-UNCHECKED)
-- [x] **SOAK-03**: The soak checks day attribution against an independent per-day walk that imports no production helper, and goes RED when one deal is moved by one UTC day. (covers: 164.6.6.2.3-SOAK-DAY-ATTRIBUTION)
-
-### Carried phase 222 ALERTTRUTH
-
-- [x] **ERRC-01**: No user-readable string in `analytics-service` or in the `computation_error_copy` arms says "contact support". Each names the contact form or a remedy that works, and csv-finalize's copy is in byte parity with the SQL arm, checked by reading the SQL arm. (covers: 212-CONTACT-SUPPORT-SURVIVORS)
-- [x] **ERRC-02**: A total benchmark source failure shows wording distinct from a stale benchmark. (covers: 166.4.1-BENCHMARK-OUTAGE-LABEL)
-- [x] **ERRC-03**: A failed follow-on analytics enqueue in `run_sync_trades_job` never leaves the strategy reading `complete` with no analytics. The exact behaviour is a founder ruling at plan time. (covers: SYNCTRADES-ENQUEUE-DONE)
-
-### Carried phase 223 FLOWKINDS (flow-source half only, F-2)
-
-- [x] **FLOWK-02**: `run_sync_funding_job` and `okx_archive_job` each have a recorded, test-pinned decision to refuse a malformed funding row by name or to keep dropping it. The decision is taken with the founder wherever a published number changes. (covers: 186-OTHER-FUNDING-CALLERS-DROP, non-composite callers)
-- [x] **FLOWK-03**: The per-key count of `daily_pnl_malformed_<venue>` flags on PROD is recorded read-only, and the founder's ruling on refusing a malformed realized row is recorded before any such refusal is switched on. (covers: 186-REALIZED-MALFORMED-COUNT)
-
-### Carried phase 225 ONEACCOUNTONCE
-
-- [x] **ONCE-01**: Connecting a key, or saving a draft, whose account identity matches a key the same owner already holds is refused with a named reason, in the wizard and in the API, for both an exchange key and an MT5 login. (covers: none by id; founder decision 2026-11-23)
-- [x] **ONCE-02**: The same account connected by two different users stays allowed and keeps its share link, and a strategy-linked key that also sits in an allocator book is unaffected. (covers: none by id; founder decision 2026-11-23)
-- [x] **ONCE-03**: Every same-owner duplicate already stored on PROD is counted read-only and brought to the founder, and once the phase ships no strategy publishes another key's numbers under its own name. (covers: none by id; founder decision 2026-11-23)
-- [x] **ONCE-04**: Two keys that share a login always carry a share link. (covers: none by id; founder decision 2026-11-23)
 
 ## Planned for v1.23 HARDEN — security, alerting, tooling
 
@@ -295,80 +191,17 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 | SCRB-01 | Phase 221 (v1.23) | Pending |
 | SCRB-02 | Phase 221 (v1.23) | Pending |
 | SCRB-03 | Phase 221 (v1.23) | Pending |
-| ERRC-01 | Phase 222 | Complete |
-| ERRC-02 | Phase 222 | Complete |
-| ERRC-03 | Phase 222 | Complete |
-| FLOWK-02 | Phase 223 | Complete |
-| FLOWK-03 | Phase 223 | Complete |
 | DEAD-01 | Phase 224 (v1.23) | Complete |
 | DEAD-02 | Phase 224 (v1.23) | Complete |
 | DEAD-03 | Phase 224 (v1.23) | Complete |
 | DEAD-04 | Phase 224 (v1.23) | Complete |
 | DEAD-05 | Phase 224 (v1.23) | Complete |
 | INT-01 | Phase 224 (v1.23) | Complete |
-| ONCE-01 | Phase 225 | Complete |
-| ONCE-02 | Phase 225 | Complete |
-| ONCE-03 | Phase 225 | Complete |
-| ONCE-04 | Phase 225 | Complete |
-| PROOF-01 | Every v1.22 phase, and every v1.23 phase by F-10 (closed at each milestone audit) | Complete for v1.22 (closed at the v1.22 audit 2026-12-01: cited in all 21 phase VERIFICATIONs); re-opens for v1.23 by F-10 |
-| MT5D-01 | Phase 227 | Complete |
+| PROOF-01 | Every v1.23 phase by F-10 (closed at the milestone audit; closed for v1.22 at the v1.22 audit 2026-12-01) | Pending |
 | MT5D-02 | Phase 230 (v1.23) | Shipped (#1358); seven clean nights pending |
 | MT5D-03 | Phase 230 (v1.23) | Shipped (#1358, replay tooling); coordinator capture and replay pending |
-| MT5D-04 | Phase 229 | Complete |
-| MT5D-05 | Phase 229 | Complete |
-| MT5D-06 | Phase 229 | Complete |
-| MT5D-07 | Phase 229 | Complete |
-| MT5D-08 | Phase 225 | Complete |
-| VREAD-01 | Phase 231 | Complete |
-| VREAD-02 | Phase 231 | Complete |
-| VREAD-03 | Phase 231 | Complete |
-| VREAD-04 | Phase 231 | Complete |
-| VREAD-05 | Phase 231 | Complete |
-| VREAD-06 | Phase 232 | Complete |
-| VREAD-07 | Phase 232 | Complete |
-| VREAD-08 | Phase 232 | Complete |
-| DBOOK-01 | Phase 233 | Complete |
-| DBOOK-02 | Phase 233 | Complete |
-| FRESH-01 | Phase 233 | Complete |
-| FRESH-02 | Phase 233 | Complete |
-| HOLD-01 | Phase 235 | Complete |
-| HOLD-02 | Phase 235 | Complete |
-| HOLD-03 | Phase 229 | Complete |
-| HOLD-04 | Phase 235 | Complete |
-| HOLD-05 | Phase 235 | Complete |
-| NOCAP-01 | Phase 234 | Complete |
-| NOCAP-02 | Phase 234 | Complete |
-| NOCAP-03 | Phase 234 | Complete |
-| NOCAP-04 | Phase 234 | Complete |
-| HEAL-01 | Phase 227 | Complete |
-| HEAL-02 | Phase 227 | Complete |
-| HEAL-03 | Phase 227 | Complete |
-| HEAL-04 | Phase 227 | Complete |
-| HEAL-05 | Phase 227 | Complete |
-| FIG-01 | Phase 236 | Complete |
-| FIG-02 | Phase 236 | Complete |
-| FIG-03 | Phase 236 | Complete |
-| FIG-04 | Phase 236 | Complete |
-| FIG-05 | Phase 236 | Complete |
-| FACT-01 | Phase 237 | Complete |
-| FACT-02 | Phase 237 | Complete |
-| FACT-03 | Phase 238 | Complete |
-| FACT-04 | Phase 237 | Complete |
-| FACT-05 | Phase 238 | Complete |
-| CACHE-01 | Phase 237 | Complete |
-| CACHE-02 | Phase 239 | Complete |
-| CACHE-03 | Phase 237 | Complete |
-| CACHE-04 | Phase 239 | Complete |
-| CONN-01 | Phase 225 | Complete |
 | CONN-02 | Phase 228 (v1.23) | Pending |
-| CONN-03 | Phase 225 | Complete |
 | CONN-04 | Phase 228 (v1.23) | Pending |
-| CONN-05 | Phase 240 | Complete |
-| CONN-06 | Phase 240 | Complete |
-| RLIM-01 | Phase 240 | Complete |
-| RLIM-02 | Phase 240 | Complete |
-| SECR-01 | Phase 241 | Complete |
-| SECR-02 | Phase 241 | Complete |
 | SECR-03 | Phase 242 (v1.23) | Complete |
 | SECR-04 | Phase 242 (v1.23) | Complete |
 | DBACC-01 | Phase 243 (v1.23) | Complete |
@@ -396,12 +229,10 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 | LANE-02 | Phase 249 (v1.23) | Pending |
 | LANE-03 | Phase 249 (v1.23) | Pending |
 | LANE-04 | Phase 249 (v1.23) | Pending |
-| SOAK-01 | Phase 226 | Complete |
-| SOAK-02 | Phase 226 | Complete |
-| SOAK-03 | Phase 226 | Complete |
 
 **Coverage:**
 - 116 requirements in all, across two milestones (F-10). FLOWK-01 was dropped by the founder on 2026-11-23 and is not counted.
+- ⭐ **2026-12-01: v1.22 closed. Its 66 phase-mapped rows left this table for `milestones/v1.22-REQUIREMENTS.md`, and PROOF-01 re-opened for v1.23.** The two lines below are kept for lineage.
 - **v1.22 TRUTH: 67.** ⭐ 2026-11-27: was 71; CONN-02 and CONN-04 (Phase 228) and MT5D-02 and MT5D-03 (Phase 230) moved to v1.23 with their phases (founder: "let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one"), so MT5D counts 6 and CONN 4 in v1.22 below, New groups 57, and Mapped 67/67 to 17 phases (222, 223, 225, 226, 227, 229, 231–241). ⭐ 2026-11-25: was 81; the carried 10 (MT5 6 on 155.2, FCONF 4 on 157) moved to v1.23 with their phases (founder: "We will Move 157 and 155.2 into the next milestone"). Phases 222, 223 and 225: 9 (ERRC 3, FLOWK 2, ONCE 4). New groups: 61 (MT5D 8, VREAD 8, DBOOK 2, FRESH 2, HOLD 5, NOCAP 4, HEAL 5, FIG 5, FACT 5, CACHE 4, CONN 6, RLIM 2, SOAK 3, SECR-01/02 2). Milestone-wide: 1 (PROOF-01). Mapped: 71/71, to 19 phases (222, 223, 225, 226–241). Phases 250–252, booked later, own no requirement row.
 - **v1.23 HARDEN, planned: 49.** ⭐ 2026-11-27: was 45; Mapped 49/49 to 14 phases (155.2, 157, 221, 224, 228, 230, 242–249). Carried Phases 221 and 224: 8 (SCRB 3, DEAD 5). Moved from v1.22 on 2026-11-25 with Phases 155.2 and 157: 10 (MT5 6, FCONF 4). Moved from v1.22 on 2026-11-27 with Phases 228 and 230: 4 (CONN-02, CONN-04, MT5D-02, MT5D-03). New groups: 27 (SECR-03/04 2, DBACC 6, ALRT 8, HELD 2, SQLG 5, LANE 4). Mapped: 45/45, to 12 phases (155.2, 157, 221, 224, 242–249). PROOF-01 applies there too and is counted once, under v1.22.
 - Unmapped: 0. Every requirement maps to exactly one phase, and PROOF-01 is milestone-wide.
@@ -409,4 +240,4 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 
 ---
 *Requirements defined: 2026-11-23*
-*Last updated: 2026-12-01, PROOF-01 closed for v1.22 at the milestone audit (2026-11-27: Phases 228 and 230 and their 4 requirements moved to v1.23 by founder ruling (2026-11-25: Phases 155.2 and 157 and their 10 requirements moved to v1.23 by founder ruling; 2026-11-23: roadmap created, traceability filled, and the v1.23 requirements moved under "Planned for v1.23" by F-10))*
+*Last updated: 2026-12-01, v1.22 closed and archived; this file now holds v1.23 (earlier 2026-12-01: PROOF-01 closed for v1.22 at the milestone audit; 2026-11-27: Phases 228 and 230 and their 4 requirements moved to v1.23 by founder ruling (2026-11-25: Phases 155.2 and 157 and their 10 requirements moved to v1.23 by founder ruling; 2026-11-23: roadmap created, traceability filled, and the v1.23 requirements moved under "Planned for v1.23" by F-10))*

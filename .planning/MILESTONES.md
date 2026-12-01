@@ -1,5 +1,44 @@
 # Milestones
 
+## v1.22 — TRUTH: data you can trust (CLOSED 2026-12-01, v0.133.61.4 → v0.133.131.x)
+
+**21 phases (222, 223, 225, 226, 227, 229, 231–241, 250–253), 153 plans, 141 tasks, 2026-11-23 → 2026-12-01.** It began with the roadmap PR #1312 and ended with the audit PR #1450 and this close. From 2026-11-25 its PRs shared `main` with v1.23 HARDEN work running in parallel.
+Audit `tech_debt`: 67/67 requirements (66 phase-mapped plus PROOF-01), 21/21 phases verified, 10/10 integration seams, 3/3 flows. The audit was taken at `53efb0fe0`.
+Archive: `.planning/milestones/v1.22-ROADMAP.md`, `v1.22-REQUIREMENTS.md`, `v1.22-MILESTONE-AUDIT.md`, phases in `v1.22-phases/`.
+
+### Key Accomplishments
+1. **One account counts once (ONCE, CONN, MT5D-08; 225, 235).** A user cannot connect the same exchange account twice. An MT5 login is qualified by its broker server everywhere it is read. Holdings, match scoring and the dashboard count each account once.
+2. **Every MT5 day is kept and checked independently (MT5D; 226, 229, 234).** The return chain keeps every day it should. A key with no writer basis never composes silently. The soak checks what it claims with its own walk. A no-capital key takes one named path, and a transient read never drops a funded key.
+3. **Venue reads are complete or refuse by name (223, 231, 232, 233, 250, 253).**
+   - Each funding caller handles a malformed row by a recorded decision.
+   - Bybit covers every coin, settle type, window and deposit once.
+   - OKX converts or refuses a non-USDT bill.
+   - Deribit returns reach the newest flow, and a stale series pages on every venue.
+   - A Binance fills read walks every window, and a stopped read below a runaway cursor is re-read.
+4. **No failed job erases its cause (JOBHEAL; 222, 227, 251).** A failed attempt keeps its cause, and no strategy is stranded by a dropped, reset or reclaimed job. `run_sync_trades_job` stores every run's daily P&L and refusal flags truthfully. Error copy names the real cause and a channel that exists.
+5. **One figure convention and honest surfaces (FIG, FACT; 236, 237, 238, 239, 240).**
+   - Every engine annualizes one way, and CVaR is historical.
+   - A never-computed, failed or stalled strategy never claims a compute time or tells its owner to wait.
+   - The composer range and the Discovery ranking reflect the current truth.
+   - Validating a key or a CSV gets a true answer, and anonymous limits are fair.
+6. **Options books never publish cash-wallet artefacts, and the demo credentials are gone (252, 241).** A Deribit options strategy's published figures are mark-to-market or withheld by name on every surface. The two demo accounts and their passwords are removed, and a digest guard runs in `npm run lint`.
+
+### Close notes
+- **Open items (founder 2026-12-01, "Acknowledge, resolve 2 debug (Recommended)").** "Acknowledge the archived history and the v1.23 carry-overs. Mark the debug sessions okx-headline-drop and deribit-implausible-returns resolved. Carry reset-password-no-session as a v1.23 check."
+  - `gsd-tools query audit-open` listed 297 items. Two debug sessions were marked resolved.
+  - **209 were acknowledged** through the `audit-open acknowledge` writer. That covers 1 debug session, 34 UAT gaps, 63 verification gaps, 5 context questions and 106 deferred items. The writer rewrote 7 archived status lines; their original text is kept beside them as `Status before the v1.22 close acknowledgement`.
+  - ⚠️ **86 deferred items could not be acknowledged.** All of them are table rows or table-shaped entries in archived `deferred-items.md` files (v0.15–v1.20). The CLI writer refuses them by design ("cannot anchor a safe write"). They stay open in every later `audit-open` scan, and they are disclosed in STATE.md `## Deferred Items`. Archived reports were not rewritten to hide them.
+  - Known verification overrides: 209 newly acknowledged, 0 carried forward from a prior close.
+- **Carried debt gets one v1.23 phase (founder 2026-12-01, "Book one v1.23 phase (Recommended)").** "Book one v1.23 cleanup phase with /gsd-phase add, placed in v1.23 HARDEN. It owns the six carried MEDIUMs: [225-MT5-SERVER-MISMATCH-TRANSIENT-COPY], [225-VENUE-SERVER-NORMALISED-CHECK], [225-SWAP-LOCKSET-PIN], [251-FLAG-WRITE-FAILURE-LOG], [253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS] and [252-SINGLEKEY-OPTIONS-CASH]. Repoint each TODOS entry's owner to it. Don't start it."
+- **Deviation from the close workflow (coordinator instruction 2026-12-01, "v1.23 HARDEN already exists as the next milestone in ROADMAP. Make it current; don't run /gsd-new-milestone unless the workflow requires it").** `REQUIREMENTS.md` was NOT removed with `git rm`. Only the v1.22 sections and rows were cut, and the v1.23 requirements and traceability stay as the live file. ROADMAP.md was NOT overwritten from the template either: the v1.22 block collapsed to a summary, and every v1.23 section and Progress row stays in place, because phase agents were editing them during the close.
+- **Known deferred items at close:**
+  - the Nyquist backlog: 3 phases compliant, 17 draft, 236 missing;
+  - the Phase 252 known limits: the promotion path has never run on PROD, and peak memory and the smoothed pass's read time are unmeasured;
+  - the LOW TS `periodsPerYear = 252` defaults;
+  - `reset-password-no-session` (awaiting one signed-out reset on PROD), carried as a v1.23 check.
+
+---
+
 ## v1.18 — MT5-VERIFY & founder confirmations (CLOSED 2026-11-23, v0.133.39.2 → v0.133.61.2)
 
 **16 phases (155, 155.1, 207–220), 93 plans, 55 tasks, PRs #1258–#1310, 2026-11-13 → 2026-11-23.** Started 2026-08-14, parked 2026-08-20, resumed 2026-11-13.
