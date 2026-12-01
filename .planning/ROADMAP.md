@@ -953,7 +953,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [x] **Phase 244: ACCESSGUARDS — an owner read without its key id fails to compile, every route writes its audit row, and the watchlist RLS runs in CI** - Application and CI guards, no migration expected
 - [x] **Phase 245: ALERTPAGE — an MT5 outage pages once, recovers once and closes once, and every paging failure is loud** - Python paging path: episode lifecycle on a fake clock, honest Sentry credit, inline close budget, ERROR-level failures
 - [ ] **Phase 246: ALERTREADERS — every alert reader sees every row, reports its own delivery failure and pages per account** - S5 readers re-based on the narrowed body: pg_net delivery, scrub reader, per-account sync paging, match-engine cron signal
-- [ ] **Phase 247: SENTRYHELD — a failing anonymous read reports exactly once, and the landing page at most once per window** - Caller-only; ordered after SENTRYSCRUB2
+- [x] **Phase 247: SENTRYHELD — a failing anonymous read reports exactly once, and the landing page at most once per window** - Caller-only; ordered after SENTRYSCRUB2
 - [ ] **Phase 248: SQLGATES2 — SQL gate censuses fail when an axis drifts, and apply-test tells a seeded ledger row from an applied migration** - Derived census axes, enforced exemptions, provenance gate twins, the apply-test fix before the forward comment correction
 - [ ] **Phase 249: TESTLANES — every live-DB lane test executes, a fence timeout fails, lint agrees cold and warm, and the PROD image crash risk is measured** - Ledger to zero with no assertion weakened, no green skips, cache-proof lint, supautils measured locally on the PROD image version
 - [x] **Phase 254: OPENINGDEPOSIT — a deposit dated the day before a key's first return is its opening deposit on every venue** - Booked 2026-11-26 by founder ruling ("Exempt it, book for v1.23") from an allocator book whose `out_of_window_flow` is a Bybit key's opening deposit dated one day before its first return; a narrow opening-run exemption in `replay_key_equity`, not a wider `FULL_HISTORY_VENUES`
@@ -1284,10 +1284,10 @@ Plans:
 1. A failing anonymous read produces exactly one tagged Sentry event that arrives, because the capture is held before the throw. (HELD-01)
 2. A landing page view with failing social-proof stats produces at most one Sentry event per throttle window, and the first one is always sent. (HELD-02)
 3. PROOF-01: each gate above goes RED on a neutered copy with its named arm first. It is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 1 plan
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 247-01-PLAN.md — HELD-01 and HELD-02: `failAnonRead` hands its one tagged capture to `after()` before the throw (microtask fallback, thrown error unchanged); the landing page sends one aggregated, held event per view behind one page-level `shouldCaptureNow` key (at most one per 60 s window per instance, first always sent, per-stat log unconditional); both holds await a Sentry flush (review round 1); fourteen PROOF-01 neuters; the two TODOS entries deleted
 
 ### Phase 248: SQLGATES2 — SQL gate censuses fail when an axis drifts, and apply-test tells a seeded ledger row from an applied migration
 
@@ -1591,7 +1591,7 @@ Plans:
 | 244. ACCESSGUARDS | 4/4 | Complete (shipped v0.133.102.0, #1391; verification passed, SC-1 met as narrowed by founder decision 2026-11-27; SECURITY 0 open) | 2026-11-27 |
 | 245. ALERTPAGE | 4/4 | Complete (shipped v0.133.122.0, #1427; verification passed 2026-11-28 after the dated PROD drill reading, founder-confirmed arrival 19:56Z; SECURITY 0 open; review clean after 3 rounds) | 2026-11-28 |
 | 246. ALERTREADERS | 0/? | Planned for v1.23 | - |
-| 247. SENTRYHELD | 0/? | Planned for v1.23 | - |
+| 247. SENTRYHELD | 1/1 | Complete (v0.133.131.0 #1446); verification passed 2026-12-01; SECURITY secured, 0 open; `247-FLUSH-OUTCOME-SILENT` booked | 2026-12-01 |
 | 248. SQLGATES2 | 0/? | Planned for v1.23 | - |
 | 249. TESTLANES | 0/? | Planned for v1.23 | - |
 | 254. OPENINGDEPOSIT | 1/1 | Complete (shipped v0.133.109.0, #1407; verification passed 4/4, SECURITY 8/8 closed; the one PROD book's `out_of_window_flow` clears on its next daily derive) | 2026-11-27 |

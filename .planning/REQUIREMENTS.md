@@ -220,8 +220,8 @@ Moved out of v1.22 by founder ruling F-10 (2026-11-23, "Yes, split into two mile
 
 ### Observability: held Sentry captures (SENTRYHELD)
 
-- [ ] **HELD-01**: A failing anonymous read produces exactly one tagged Sentry event that arrives, because the capture is held before the throw. (covers: 170.6.1.1-FAILANONREAD-CAPTURE-HELD)
-- [ ] **HELD-02**: A landing page view with failing social-proof stats produces at most one Sentry event per throttle window. (covers: 170.6.1.1-LANDING-CAPTURE-THROTTLE)
+- [x] **HELD-01**: A failing anonymous read produces exactly one tagged Sentry event that arrives, because the capture is held before the throw. (covers: 170.6.1.1-FAILANONREAD-CAPTURE-HELD)
+- [x] **HELD-02**: A landing page view with failing social-proof stats produces at most one Sentry event per throttle window. (covers: 170.6.1.1-LANDING-CAPTURE-THROTTLE)
 
 ### CI and tooling: SQL gates (SQLGATES2)
 
@@ -385,8 +385,8 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 | ALRT-06 | Phase 246 (v1.23) | Pending |
 | ALRT-07 | Phase 246 (v1.23) | Pending |
 | ALRT-08 | Phase 246 (v1.23) | Pending |
-| HELD-01 | Phase 247 (v1.23) | Pending |
-| HELD-02 | Phase 247 (v1.23) | Pending |
+| HELD-01 | Phase 247 (v1.23) | Complete |
+| HELD-02 | Phase 247 (v1.23) | Complete |
 | SQLG-01 | Phase 248 (v1.23) | Pending |
 | SQLG-02 | Phase 248 (v1.23) | Pending |
 | SQLG-03 | Phase 248 (v1.23) | Pending |
