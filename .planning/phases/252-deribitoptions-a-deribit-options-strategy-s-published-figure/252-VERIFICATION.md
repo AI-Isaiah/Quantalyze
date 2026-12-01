@@ -1,13 +1,13 @@
 ---
 phase: 252-deribitoptions
-verified: 2026-11-28T20:00:00Z
-status: human_needed
-score: 6/6 success criteria verified in code, tests and PROD rows; 2 founder-only items (signed-in visual check of the live owner factsheet, copy and tone check) keep it human_needed; 0 gaps open
-verified_at_sha: f6d209e94f267d9f1c330f2b21715f38804b9711
+verified: 2026-12-01T00:00:00Z
+status: passed
+score: 6/6 success criteria verified in code, tests and PROD rows; G252-SMOOTHED-SEGMENT closed by plan 12 (v0.133.130.0, #1445); both founder items confirmed 2026-12-01 (signed-in visual check, copy and tone); 0 gaps open
+verified_at_sha: 1d3843b87cb88d96814bc89c609bebfa55194589
 behavior_unverified: 0
 overrides_applied: 0
 re_verification:
-  previous_status: human_needed
+  previous_status: gaps_found
   previous_score: "6/6 for wave-1 scope, 2 gaps open (G252-PROBE-M3, G252-MTM-PROMOTION)"
   gaps_closed:
     - "G252-PROBE-M3 (probe PASS on PROD 2026-11-27 18:36Z after gap plan 08)"
@@ -15,6 +15,9 @@ re_verification:
   gaps_remaining: []
   regressions: []
 closed_gaps:
+  - id: G252-SMOOTHED-SEGMENT
+    status: closed
+    closed: "2026-12-01, gap plan 12 shipped as v0.133.130.0 (#1445, merge 1d3843b87). An unpromoted options composite with a stored smoothed basis has the smoothed segment disabled with the withheld sentence, no smoothed figure in the payload; RED-then-GREEN in smoothed-segment-withheld.test.tsx plus seven neuters. Owner factsheet confirmed in the founder's Chrome 2026-12-01 (flag on); share page and Compare covered by tests, not seen in the browser."
   - id: G252-MTM-PROMOTION
     status: closed
     closed: "2026-11-28, founder decision 'Close 252, keep withhold (Recommended)'. Promotion built (v0.133.115.0 #1412, v0.133.119.0 #1425). On PROD the smoothed basis computes for both evidence composites inside the stitch budget but they do not promote (most likely P4, a chain-broken smoothed series; the cause log line was not obtained, see Known limits), so the named withhold stays."
@@ -24,6 +27,7 @@ closed_gaps:
 drift_subjects:
   - src/lib/factsheet/headline-basis.ts
   - src/lib/factsheet/composite-read-path.ts
+  - src/app/(dashboard)/strategies/new/wizard/steps/SyncPreviewStep.tsx
   - src/lib/factsheet/build-payload.ts
   - src/lib/factsheet/types.ts
   - src/lib/factsheet/fetch-and-build-payload.ts
@@ -68,8 +72,8 @@ human_verification:
 # Phase 252: DERIBITOPTIONS Verification Report (re-verification, after gap plans 07-11)
 
 **Phase Goal:** A Deribit strategy that trades options never publishes a headline figure measured against the cash wallet alone. Either its returns are measured on a mark-to-market basis in key mode, or its headline is withheld by name when its chain is broken and its figures cannot be trusted.
-**Verified:** 2026-11-28
-**Status:** human_needed
+**Verified:** 2026-11-28, closed 2026-12-01 (see the addendum at the end)
+**Status:** passed
 **Re-verification:** Yes. Previous report was `human_needed` with G252-PROBE-M3 and G252-MTM-PROMOTION open; both are now closed.
 **Scope:** Plans 01-11 of 11, all shipped (01-06 as v0.133.80.0, 07 as v0.133.101.0, 08 as v0.133.107.0, 09-10 as v0.133.115.0, 11 as v0.133.119.0).
 
@@ -161,7 +165,8 @@ None blocking. Review rounds: wave 1 (`252-REVIEW.md`, fixed WR-01, WR-02, SFH-H
 - **Peak worker memory with retained raw rows is unmeasured.** Each Deribit member's rows are held from the cash pass into the smoothed pass (released per member, at budget refusal and at step end).
 - **The smoothed pass's remaining venue reads (option and index marks)** are unmeasured until the new elapsed-seconds INFO line is read on PROD.
 - **08:00 UTC settlement window:** the WR-01 guard closes the wide window; a settlement landing in the few milliseconds between the guard and the options builder's own clock read remains (same as a single-pass build). IN-06: the guard also fires for a perp-only member of an option-active composite (safe direction).
-- **Smoothed segment on non-promoted rows:** with `NEXT_PUBLIC_SMOOTHED_MTM_ENABLED` on in Vercel PROD, the stored smoothed object now makes the "Smoothed mark-to-market" segment selectable on these two withheld composites (the figures shown are the chain-broken smoothed ones). Flag state is not readable from the repo; folded into human item 1.
+- **Smoothed segment on non-promoted rows:** found by the 2026-12-01 browser check and closed by gap plan 12 (G252-SMOOTHED-SEGMENT, addendum below).
+- **The wizard's MTM caveat prints the raw reason value** (`unsmoothed_options_book`), predating plan 12; the wizard also still selects the unused `metrics_json_by_basis` column (LOW, `252-REVIEW-GAP4-R2.md`).
 - **`[252-SINGLEKEY-OPTIONS-CASH]` stays open** (single-key Deribit options strategy still headlines on cash; PROD has none; trigger: any published single-key Deribit options strategy).
 - IN-02, IN-03 (the returns route still ships raw `cagr`/`sharpe` JSON for a flagged strategy, the consumer withholds), IN-06 (heatmap monthly cells) of the wave-1 review stand as recorded.
 
@@ -246,3 +251,16 @@ After gap plan 11 the smoothed basis computes on PROD but the evidence composite
 
 _Verified: 2026-11-28_
 _Verifier: Claude (gsd-verifier)_
+
+## Addendum 2026-12-01: G252-SMOOTHED-SEGMENT closed, both human items confirmed, status passed
+
+- **Founder decision 2026-12-01, "Fix in 252 (Recommended)"**, recorded in `252-CONTEXT.md` and the ROADMAP: the smoothed segment of a composite whose stored smoothed series failed promotion is disabled and carries the withheld sentence on every surface.
+- **Gap plan 12 shipped** as v0.133.130.0 (#1445, merge `1d3843b87`). The PR's 30 checks were green on head `3433ba208`. Main's CI on the merge commit: 27 success, 2 skipped, none red. Vercel Production succeeded.
+- **Proof.** `src/__tests__/smoothed-segment-withheld.test.tsx` covers the PROD shape and controls C1 to C5. Its main case was RED at the pre-fix gate. PROOF-01 neuters N1 to N7 each went RED by name, recorded verbatim in `252-12-SUMMARY.md`.
+- **Review.** The gap-4 review found WR-01, and the silent-failure hunt found SF-01. Both were fixed (`252-REVIEW-FIX-GAP4.md`), and round 2 is clean (`252-REVIEW-GAP4-R2.md`).
+- **Human item 1 (visual check).** Re-checked by the coordinator in the founder's signed-in Chrome on 2026-12-01, with the flag on:
+  - On the Quantum Drift owner factsheet, "Smoothed mark-to-market" is disabled, and its tooltip and muted paragraph carry the withheld sentence.
+  - The headline strip and rail show only em dashes, with no smoothed figure.
+  - The share-link page and Compare were not opened in the browser. They are covered by tests: the share route through the real builder and FactsheetBody, and the Compare projection pin.
+- **Human item 2 (copy and tone).** The founder delegated the tone check to the coordinator, who accepted the sentence as final on 2026-12-01: "Smoothed mark-to-market unavailable: the smoothed valuation of this strategy's open option positions could not be confirmed across its whole record, so its figures are withheld." The earlier withheld sentences were accepted at the 2026-12-01 cash-view check.
+- **Status:** `passed`. The known limits above stay as recorded.

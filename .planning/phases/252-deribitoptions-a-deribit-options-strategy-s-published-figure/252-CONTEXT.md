@@ -77,6 +77,11 @@ Out of scope: Deribit allocator books in key mode (Phase 233 DERIBITTRUTH owns b
 ### Founder decision 2026-11-28 (close 252, keep the withhold)
 - FOUNDER DECISION 2026-11-28 (via the coordinator), verbatim choice "Close 252, keep withhold (Recommended)": after gap plan 11 (v0.133.119.0) the smoothed basis computes on PROD for both evidence composites but does not promote (the smoothed series is chain-broken, P4), so the named withhold is the final state for these books. G252-MTM-PROMOTION closes as "promotion built; the evidence composites fail P4, the withhold stays".
 
+### Founder decision 2026-12-01 (the smoothed segment is withheld when the smoothed series fails promotion)
+- Browser check 2026-12-01 (coordinator, in the founder's signed-in Chrome, Quantum Drift): the cash view passes (em dashes, muted withheld sentence, no cumulative or CAGR); the founder accepts the copy and tone; `NEXT_PUBLIC_SMOOTHED_MTM_ENABLED` is ON in PROD, so the "Smoothed mark-to-market" segment is enabled and shows Cum +1,271,373.8%, CAGR +2,403,045,723,409%, Sharpe 8.76, Calmar 5,886,537,816,421, Ann. Vol 390.4%; the strategy has a live private share link.
+- FOUNDER DECISION 2026-12-01 (via the coordinator), verbatim choice "Fix in 252 (Recommended)": add a small gap plan to 252. When the stored smoothed series fails P4 (or any promotion criterion), the smoothed segment is disabled and carries the withheld sentence, like the Mark-to-market segment, on every surface: factsheet, share page and Compare. Prove it RED-then-GREEN.
+- Precedence (Rule 7, recorded 2026-12-01): this decision supersedes, for the smoothed basis of an UNPROMOTED options composite only, the wave-1 sentence "Where a non-cash basis series (MTM or smoothed) is actually stored and shown behind the basis toggle, it is not withheld by this rule" and Phase 133's read-path intent that the smoothed basis opens what the MTM gate keeps closed. A promoted composite still opens on smoothed.
+
 ### Claude's Discretion
 - The public wording of the withheld reason follows the existing withheld-headline sentences and DESIGN.md, with no flag names or job vocabulary. It is user-facing copy, so the founder sees it at the visual check.
 

@@ -101,7 +101,7 @@
     {
       "number": "252",
       "name": "DERIBITOPTIONS",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "253",
@@ -110,9 +110,9 @@
     }
   ],
   "next": {
-    "command": "/gsd-progress --next",
-    "label": "Advance to the next step",
-    "reason": "Phase 3 of 21 · 95% · executing"
+    "command": "/gsd-new-milestone",
+    "label": "Start a new milestone",
+    "reason": "All phases complete — start a new milestone"
   },
-  "updated_at": "2026-11-28T00:00:00.000Z"
+  "updated_at": "2026-12-01T12:36:55.307Z"
 }

@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.133.131.1] - 2026-12-01 — records: Phase 252 DERIBITOPTIONS closed (verification passed after gap plan 12 and the 2026-12-01 founder checks)
+
+This is a records PR. It changes no source, test, workflow or migration file.
+
+### Changed
+- **Phase 252 DERIBITOPTIONS is complete, and v1.22 TRUTH now has all 21 phases with verification passed.** The phase directory gains:
+  - the 252-12 PLAN and SUMMARY (gap G252-SMOOTHED-SEGMENT, shipped as v0.133.130.0, #1445);
+  - the gap-4 code review, the silent-failure finding SF-01, the fix report, and the clean round-2 re-review.
+- **VERIFICATION moves from `gaps_found` to `passed`.**
+  - The owner factsheet was re-checked in the founder's Chrome on 2026-12-01 with the smoothed flag on. The "Smoothed mark-to-market" segment is disabled with the withheld sentence, and no smoothed figure appears.
+  - The share page and Compare were not opened in the browser. Tests cover them.
+  - The founder delegated the copy check to the coordinator, who accepted the sentence as final.
+- **CONTEXT and ROADMAP record the founder decision of 2026-12-01, "Fix in 252 (Recommended)".** They also record its precedence: the decision narrows the wave-1 "stored non-cash basis is not withheld" sentence and Phase 133's smoothed-opens intent, for unpromoted options composites only.
+- **ROADMAP, STATE and `state.json` mark 252 complete** (12/12 plans).
+
+### Notes
+- Known limits stay as recorded in 252-VERIFICATION:
+  - the promotion path has not run on real PROD data;
+  - mark-retention expiry of a promoted headline;
+  - in-the-money payout timing is unmeasured;
+  - the wizard's MTM caveat prints the raw reason value;
+  - `[252-SINGLEKEY-OPTIONS-CASH]` stays open.
+- No `TODOS.md` entry is closed by this phase.
+
 ## [0.133.131.0] - 2026-12-01 — Phase 247 SENTRYHELD: a failing anonymous read reports exactly once, and the landing page at most once per window
 
 ### Fixed
