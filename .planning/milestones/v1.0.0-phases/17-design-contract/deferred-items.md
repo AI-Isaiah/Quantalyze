@@ -62,3 +62,4 @@ the phase contract. Fix applied inline:
 **Original disposition** (kept for history): Out of Plan 17-06 scope
 (test-scaffolding plan, no source edits). Was suggested as Phase 18
 follow-up. /ship caught the contradiction at the gate.
+  status: acknowledged

@@ -32,6 +32,7 @@ changes. Per the SCOPE BOUNDARY rule, they are logged here and NOT fixed.
   CI gate per CLAUDE.md is `frontend-coverage` (vitest --coverage), which is
   green; confirm whether a separate `tsc` job gates branch protection before
   landing the phase.
+  status: acknowledged
 
 ## 48-03 execution (2026-06-28) — re-confirmation
 
@@ -41,3 +42,4 @@ changes. Per the SCOPE BOUNDARY rule, they are logged here and NOT fixed.
   NOT in either of the two files 48-03 modifies (`EquityChart.tsx`,
   `EquityChart.touch.test.tsx`), both of which typecheck clean. Left to its owning
   plan (48-02 follow-up) per the SCOPE BOUNDARY rule — NOT fixed in 48-03.
+  status: acknowledged

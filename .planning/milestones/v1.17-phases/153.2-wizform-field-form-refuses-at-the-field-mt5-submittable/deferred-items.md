@@ -125,3 +125,4 @@ under-considered sentence the phase exists to delete.
 
 **Owner:** the WIZFORM-02 close-out, or the milestone-closing fix round. The invariant
 already reds in both directions, so the debt cannot silently grow while it waits.
+  status: acknowledged

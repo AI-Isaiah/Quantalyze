@@ -16,6 +16,10 @@ human_verification:
   - test: "Run the axe WCAG-AA route×viewport matrix on the CHANGED authed/embedded surfaces with seed env: /strategy/[id]/v2 (folds the factsheet KPI strip + focus-ring sites), /allocations (tab strip), and the embedded composer factsheet (/allocations?tab=scenario) across Desktop 1280×800 + mobile 375×812 + ultrawide."
     expected: "Zero axe violations — in particular no WCAG 1.4.11 (≥3:1) failure from the new full-opacity inset focus ring, and no contrast/aria regression on the reflowed CUM RETURN value."
     why_human: "Per e2e/axe-app-wide.spec.ts's own header, the authed + embedded describes are HAS_SEED_ENV-gated and DORMANT in CI by design (shared MA-8 test DB is not hermetic). The local run only covered the PUBLIC floor (/, /security, /for-quants, /browse, /demo) which does NOT render any Phase-117-changed component. No automated axe run currently covers the changed surfaces."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 117: UIFIX Tooltip / Overflow Polish Verification Report

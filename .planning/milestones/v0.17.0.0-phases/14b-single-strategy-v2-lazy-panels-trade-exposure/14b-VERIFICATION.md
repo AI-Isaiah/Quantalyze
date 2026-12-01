@@ -15,6 +15,10 @@ human_verification:
   - test: "Visual spot-check: DailyHeatmap renders dual SVG/Canvas correctly in browser with 5y fixture"
     expected: "<=365 cells uses SVG path, >365 cells uses Canvas single-draw. Canvas paint must complete within 300ms (performance.measure panel-4-mount-start to panel-4-mount-end)."
     why_human: "Canvas API behavior and performance.measure timing require a real browser environment to confirm. The Vitest tests mock the Canvas context; only Playwright with a real page can assert the perf budget."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 14b: Single-Strategy v2 — Lazy Panels + Trade & Exposure Verification Report

@@ -17,6 +17,10 @@ human_verification:
   - test: "Disconnect network / simulate a failed /api/benchmark/btc fetch, then load the Scenario tab"
     expected: "ScenarioBenchmarkSection renders the no-overlap empty state ('doesn't cover this scenario's date window'); BTC overlay checkbox is disabled; no red alert or error UI"
     why_human: "Network-failure path requires browser DevTools to block the fetch and confirm the graceful degrade renders"
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 24: Benchmark Comparison — Verification Report

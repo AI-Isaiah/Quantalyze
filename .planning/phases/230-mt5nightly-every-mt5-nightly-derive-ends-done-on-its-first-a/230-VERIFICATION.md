@@ -44,6 +44,10 @@ human_verification:
   - test: "Ship-time and post-deploy steps already recorded in plan 08's ship records, which must actually happen: (1) immediately before the PR, marker query then max(version) on PROD, in separate calls, and confirm 20261126120000 still sorts newest (it does at this head: after 20261125212222 from main; it must be re-read because origin/main moves); (2) book [230-MT5-REGISTRY-CROSS-PROCESS-STALE] in TODOS.md (not booked yet: 0 hits) and append the dated lines to [175-NIGHTLY-MT5-DERIVE-CHECK] and 202-MT5-CLOCK-LEAD-01; (3) after the PROD apply, re-dump baseline.sql and regenerate baseline-carried-migrations.txt in the same commit (clears three NAME_SET_RATCHET rows and the SNAPSHOT_MISSING findings); (4) run the post-deploy checks (a) to (d) of the lease runbook section 5; (5) CHANGELOG entry per the repo discipline."
     expected: "Recorded counts and yes/no only."
     why_human: "These need PROD, Railway and the merged PR."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 230: MT5NIGHTLY Verification Report

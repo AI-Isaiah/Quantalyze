@@ -20,6 +20,10 @@ human_verification:
   - test: "WORKER-04 — fence-test CI flake proof"
     expected: "The PR's serial `python` CI job (test_compute_jobs_fencing.py + test_drain_semantics.py) runs green against the now-clean shared TEST DB, and stays green across repeated runs — proving the daily orphan re-accumulation flake is dead."
     why_human: "Requires TEST_SUPABASE_DB_URL, not configured in the local/verifier session — EXPLICITLY CI-deferred (documented, not a silent skip). The observable 'flake stops re-firing' clause of success criterion #4 can only be confirmed by CI runs against the shared TEST DB."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 125: WORKER — dedicated backfill worker + retention hygiene — Verification Report

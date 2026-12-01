@@ -22,6 +22,7 @@ gate PRODUCTION READINESS / the SFOX-06 founder ground-truth run.
 - **F8 — day-attribution (bucket-end vs real-time timestamps).** If sFOX balance-history timestamps mark
   bucket END (next-UTC-midnight), the NAV series shifts one day vs transaction flows → each flow
   subtracted from the wrong day's move. Code is internally UTC-consistent; only the live run resolves it.
+  status: acknowledged
 
 ## Architectural — overlaps Phase 123 (FLIPRETRY)
 
@@ -34,6 +35,7 @@ gate PRODUCTION READINESS / the SFOX-06 founder ground-truth run.
   off-hours worker, not the sequential prod worker's loop.** Fold the sFOX reconstruction crawl into
   the Phase-123 batched-worker architecture (and/or transactions-cursor incremental sync so a resync
   isn't a full re-crawl). Until then sFOX reconstruction is viable for SMALL accounts only.
+  status: acknowledged
 
 ## Not blocking (accepted)
 
@@ -43,3 +45,4 @@ gate PRODUCTION READINESS / the SFOX-06 founder ground-truth run.
   fixed, a DISPLAYED sfox curve is now correct-or-gated (fail-loud on anything ambiguous), so the stamp
   is not misleading. The parity gate (F4-fixed) now actually validates the reconstruction when run.
 - **IN-01** (order-dependent EOD selection) — LOW, left as-is.
+  status: acknowledged

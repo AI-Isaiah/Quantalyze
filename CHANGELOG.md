@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.133.132.2] - 2026-12-01 — records: close milestone v1.22 TRUTH; v1.23 HARDEN is current; Phase 265 CARRIEDMEDIUMS booked
+
+This is a records PR. It changes no source, test, workflow or migration file. It runs `/gsd-complete-milestone v1.22` to the end on the 2026-12-01 audit (PR #1450, status `tech_debt`, 67/67 requirements, 21/21 phases, 10/10 seams).
+
+### Changed
+- **v1.22 is archived.**
+  - Written: `.planning/milestones/v1.22-ROADMAP.md`, `v1.22-REQUIREMENTS.md` and `v1.22-MILESTONE-AUDIT.md`.
+  - The 21 phase directories (222 … 253) moved to `.planning/milestones/v1.22-phases/`.
+  - MILESTONES.md has a curated v1.22 entry. PROJECT.md had its full evolution review: v1.22 shipped, v1.23 current, four Key Decisions rows. RETROSPECTIVE.md has a v1.22 section and a trend line.
+- **v1.23 HARDEN is the current milestone.**
+  - ROADMAP: the v1.22 block collapsed to a summary, and the v1.23 section is marked current. Every v1.23 phase section and Progress row is unchanged.
+  - STATE and `state.json` read v1.23: 25 phases, 14 complete.
+  - REQUIREMENTS.md now holds v1.23 only. v1.22's 66 phase-mapped requirements and rows left for the archive. The 14 v1.23 requirements that sat in v1.22 sections (MT5-07..10, MT5-15, MT5-GOAL-01, FCONF-01..04, MT5D-02/03, CONN-02/04) moved under v1.23. PROOF-01 re-opened for v1.23 by F-10.
+- **Records drift fixed:**
+  - `252-VERIFICATION.md`: both `human_verification` items now carry their 2026-12-01 result, and truth row 3 reads VERIFIED.
+  - The `status: partial` SUMMARY frontmatters on 225-18, 225-21 and 233-05 now read `complete`, each with a `status_note`. A dated note in each phase VERIFICATION records it, so both phases still read `passed`.
+
+### Added
+- **Phase 265 CARRIEDMEDIUMS** (v1.23, booked with `/gsd-phase` add, not started). Founder decision 2026-12-01, verbatim: "Book one v1.23 phase (Recommended)". "Book one v1.23 cleanup phase with /gsd-phase add, placed in v1.23 HARDEN. It owns the six carried MEDIUMs: [225-MT5-SERVER-MISMATCH-TRANSIENT-COPY], [225-VENUE-SERVER-NORMALISED-CHECK], [225-SWAP-LOCKSET-PIN], [251-FLAG-WRITE-FAILURE-LOG], [253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS] and [252-SINGLEKEY-OPTIONS-CASH]. Repoint each TODOS entry's owner to it. Don't start it."
+  - All six `TODOS.md` owners now point to Phase 265. Each entry keeps its former owner text after "it was:".
+  - It is numbered 265 because another phase agent has booked 264 on its own branch.
+- **STATE.md `## Deferred Items`**: one row per acknowledged item (209), and the 86 items that could not be acknowledged, grouped by file.
+
+### Notes
+- **Open items. Founder decision 2026-12-01, verbatim:** "Acknowledge, resolve 2 debug (Recommended)". "Acknowledge the archived history and the v1.23 carry-overs. Mark the debug sessions okx-headline-drop and deribit-implausible-returns resolved. Carry reset-password-no-session as a v1.23 check."
+  - The two debug sessions are marked resolved, each with a closing note citing the phases that fixed it.
+  - The `audit-open acknowledge` writer acknowledged 209 items: 1 debug session, 34 UAT gaps, 63 verification gaps, 5 context questions and 106 deferred items. It writes its marker into the artifact files; 169 files changed.
+  - The writer overwrote seven archived status lines. Their original text is restored beside the new value as `Status before the v1.22 close acknowledgement`.
+  - ⚠️ **86 deferred items could not be acknowledged.** They are table rows or table-shaped entries in archived `deferred-items.md` files, and the CLI writer refuses those by design ("cannot anchor a safe write"). They stay open in every later `audit-open` scan and are disclosed in STATE.md, not hidden by rewriting archives.
+  - `reset-password-no-session` is acknowledged and carried as a v1.23 check: one signed-out password reset on PROD.
+- **Deviation from the close workflow, on coordinator instruction** ("v1.23 HARDEN already exists as the next milestone in ROADMAP. Make it current; don't run /gsd-new-milestone unless the workflow requires it"):
+  - REQUIREMENTS.md was not removed with `git rm`, and ROADMAP.md was not overwritten from the template. Both carry live v1.23 content that phase agents edit.
+  - This is recorded in MILESTONES.md and PROJECT.md.
+- **Tag.** The workflow tags `v1.22` on the squash commit after the merge.
+- **Phase agents with open branches (246, 248, 261, 263) must rebase** before their records PRs: the v1.22 directories moved, and ROADMAP, STATE and REQUIREMENTS changed.
+- **Local checks.**
+  - `npm run lint` passes, planning hygiene included.
+  - The `.planning`-reading vitest files ran in one batch, while other agents were loading this machine. Three tests failed only by timing out at 5 s: the hygiene scan and two mutation-runner files. The hygiene CLI itself reports 0 violations, and the two mutation files pass when run alone.
+- No AI attribution and no CI skip tokens in commits or the PR.
+
 ## [0.133.132.1] - 2026-12-01 — BASELINE: automated re-dump after the PROD apply of dc3d3dd7
 
 ### Changed

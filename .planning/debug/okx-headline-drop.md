@@ -1,9 +1,9 @@
 ---
-status: diagnosed
+status: resolved
 goal: find_root_cause (diagnose only; no fix shipped, per brief)
 trigger: "Phase 256 re-derive took the founder's OKX headline from ~21.4% cumulative (CAGR 46.9%, Sharpe 1.33) to ~2.6% (CAGR 5.2%, Sharpe 0.35). Is the -5.2% for 2026-08-02..10-26 real, or an artefact of the R2-02 anchoring, the bills rebuild or the USD conversion?"
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-12-01
 ---
 
 # Debug: OKX headline drop after the Phase 256 re-derive
@@ -119,3 +119,7 @@ artefact comes back.
 - USD conversion: it applies only to the coin segment (from 11-21), which matches the marks
   exactly.
 - Missing flows in 09-06..10-26: eliminated by the same agreement.
+
+## Closed 2026-12-01 (v1.22 milestone close)
+
+Founder decision 2026-12-01 at the v1.22 close: "Acknowledge, resolve 2 debug (Recommended)". The session is marked resolved. Phase 262 OKXREACHGUARD was booked from this diagnosis and is complete: PR-1 v0.133.121.0 (#1430) and PR-2 v0.133.124.0 (#1432); the PROD restore of 2026-08-02..08-19 was done on 2026-11-28; verification passed on 2026-11-29. The edges 262 routed are owned by Phase 263 OKXREACHEDGES (v1.23).

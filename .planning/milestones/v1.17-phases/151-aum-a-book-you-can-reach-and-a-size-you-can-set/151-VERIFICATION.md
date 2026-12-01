@@ -23,6 +23,10 @@ human_verification:
   - test: "Visual check of the partial-book note and the PORTFOLIO AUM field against DESIGN.md."
     expected: "Note renders in muted steady-state styling (never amber, never role=alert); the AUM input matches the composer's existing numeric-field treatment."
     why_human: "Visual/aesthetic conformance cannot be asserted by grep; Test 6 pins the class names but not the rendered result."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 151: AUM — A book you can reach and a size you can set — Verification Report

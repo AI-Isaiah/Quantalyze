@@ -5,6 +5,10 @@ source: [33-VERIFICATION.md]
 started: 2026-06-23
 updated: 2026-06-24
 resolved: 2026-06-24 via headed /qa + CI axe — see 33-VERIFICATION.md
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "passed::scenarios=0"
 ---
 
 ## Current Test

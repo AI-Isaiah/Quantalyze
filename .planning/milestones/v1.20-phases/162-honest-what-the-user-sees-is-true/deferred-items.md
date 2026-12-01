@@ -49,6 +49,7 @@ The second one shows a user a migration filename. The strategy-side equivalent
 (`20260803130000`) was already rewritten to user copy — "Analytics was interrupted
 before it could finish and did not recover. Retry the sync." — so the pattern and the
 precedent both exist; the portfolio side just never got the pass.
+  status: acknowledged
 
 ### D3 — `src/lib/database.types.ts` does not know about `computation_error_copy`
 

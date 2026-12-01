@@ -70,6 +70,7 @@ uncontested first item (a fresh uuid4 session per submission ⇒ a new SV row pe
 retry).
 
 ---
+  status: acknowledged
 
 ## DEF-141.1-09-A — two runbooks exist on disk but are absent from the index
 
@@ -105,6 +106,7 @@ question is answered.
 
 **Blast radius:** documentation discoverability only. No behaviour change. Not
 user-facing.
+  status: acknowledged
 
 ## DEF-141.1-06-A — the counting arm's FALL-THROUGH exit is still unlogged
 

@@ -33,3 +33,4 @@ without restoring it, and the subset ordering exposes it. The FULL suite is gree
 to CI (which runs the full suite, never a `-k` subset). Fixing it means auditing
 `setenv` calls across the `internal`-matching files — a different change class
 from PYAPIFIX-03.
+  status: acknowledged

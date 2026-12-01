@@ -17,6 +17,10 @@ human_verification:
   - test: "Visual conformance of the owner banner against DESIGN.md"
     expected: "Muted neutral data-panel treatment above the masthead, legible caption body, no dismiss control, visible in print"
     why_human: "Visual appearance and print rendering cannot be verified programmatically; token classes are asserted but the rendered result is not."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 148: OWN — Owner factsheet without cache disclosure — Verification Report

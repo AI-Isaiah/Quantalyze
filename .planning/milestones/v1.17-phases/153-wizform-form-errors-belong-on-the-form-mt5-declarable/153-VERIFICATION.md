@@ -171,6 +171,10 @@ human_verification:
   - test: "Confirm no OTHER `service_error(...)` router code has reached a user as UNKNOWN since 153.6 shipped (Sentry, surface `strategies-create-with-key`, tag `unclassified-key-error`)."
     expected: "The route DOES `captureToSentry` on every UNKNOWN (`create-with-key/route.ts:1083-1089`), so the population is queryable. Any hit names another member of this class."
     why_human: "Sentry is external to the repository."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 153: WIZFORM — Form errors belong on the form (+ MT5 declarable) — SPAN Verification Report

@@ -4,6 +4,10 @@ phase: 38-composer-factsheet-parity-blank-mode-fix
 source: [38-VERIFICATION.md]
 started: 2026-06-25
 updated: 2026-06-25
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=2"
 ---
 
 ## Current Test

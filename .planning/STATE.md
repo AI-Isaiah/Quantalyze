@@ -1,21 +1,21 @@
 ---
 gsd_state_version: "1.0"
-milestone: v1.22
-milestone_name: TRUTH — data you can trust
+milestone: v1.23
+milestone_name: HARDEN — security, alerting, tooling
 current_phase: 252
 current_phase_name: DERIBITOPTIONS
-status: completed
-stopped_at: "Records PR: 252 DERIBITOPTIONS closed; all 21 v1.22 phases have verification passed, so v1.22 is ready for milestone close"
-last_updated: "2026-12-01T12:36:55.202Z"
+status: executing
+stopped_at: "Records PR: v1.22 TRUTH closed and archived (audit tech_debt, 21/21 phases, 67/67 requirements); v1.23 HARDEN is current; Phase 265 CARRIEDMEDIUMS booked, not started"
+last_updated: "2026-12-01T16:00:00.000Z"
 last_activity: 2026-12-01
-last_activity_desc: "Records PR: 247 SENTRYHELD (v1.23) shipped v0.133.131.0 (#1446) and closed (verification passed; SECURITY 0 open; 247-FLUSH-OUTCOME-SILENT booked); Records PR: 252 DERIBITOPTIONS closed (verification passed after gap plan 12, v0.133.130.0 #1445, and the 2026-12-01 browser and copy checks; v1.22 TRUTH has all 21 phases passed); Records PR: 259 OKXARCHIVEFILLS (v1.23) closed (verification passed after the PROD backfill: 707/801/260 archive fills written; plan 10 corrected 300 legacy quantities and 200 legacy fees); Records PR: 224 DEADLEFTOVERS (v1.23) closed (verification passed after the post-apply TEST and PROD reads; PR-1 v0.133.123.0 #1429, PR-2 v0.133.127.0 #1436, re-dump v0.133.127.1); Records PR: 245 ALERTPAGE (v1.23) shipped v0.133.122.0 (#1427) and closed (verification passed after the 2026-11-28 PROD drill); Records PR: v1.22 close prep (225/223/229 SECURITY.md, 225 VALIDATION, 259 OKXARCHIVEFILLS booked into v1.23, archived 153-VERIFICATION re-marked human_needed with WIZFORM-02 closed by 153.7, INT-01 and [233-STRATEGY-FRESHNESS-UNWATCHED] given v1.23 owners); Records PR: 257 SEEDHOLD (v1.23) shipped v0.133.118.0 (#1419) and closed (verification passed); Records PR: 228 KEYANSWERS and 230 MT5NIGHTLY moved from v1.22 TRUTH to v1.23 HARDEN (founder ruling 2026-11-27); Records PR: 256 OKXUNITSWITCH (v1.23) closed (verification passed after the SC-5 PROD read 2026-11-28; chart-break visual UAT with the founder); 243 DBBACKSTOP (v1.23) closed (verification passed; PR-A #1396 at 8e8c0753, PR-B #1405 at 9c5c414b, PR-C #1415 at 416a2efb, all applied and read back on TEST and PROD); 260 CIHEADROOM (v1.23, CI-only) closed (verification passed; code #1414 at d0398d28; ci.yml 511,664 -> 406,613 bytes, size gate in workflow-size.yml); 258 REDUMPDIRECT (v1.23, CI-only) closed (verification passed; code #1408 at 66a4016e; the baseline re-dump now pushes straight to main); 254 OPENINGDEPOSIT (v1.23) closed (verification passed; code #1407 at ccacb376); 242 SECRETSHYGIENE (v1.23) closed (verification passed; code #1394 at 1863fe80, re-dump #1401 at 9f0fb9e6); 255 NULLANCHOR closed (verification passed), 257 SEEDHOLD booked; 244 ACCESSGUARDS closed (verification passed, SC-1 met as narrowed); 236 closed, verification passed (FIG-05 strategy and allocator gates PASSED 2026-11-27); phases run in parallel"
+last_activity_desc: "Records PR: v1.22 TRUTH closed (milestone archived to milestones/v1.22-*; 209 historical open items acknowledged, 86 archived table rows disclosed; okx-headline-drop and deribit-implausible-returns resolved; reset-password-no-session carried as a v1.23 check); v1.23 HARDEN made current; Phase 265 CARRIEDMEDIUMS booked for the six carried MEDIUMs; Records PR: 247 SENTRYHELD (v1.23) shipped v0.133.131.0 (#1446) and closed (verification passed; SECURITY 0 open; 247-FLUSH-OUTCOME-SILENT booked); Records PR: 252 DERIBITOPTIONS closed (verification passed after gap plan 12, v0.133.130.0 #1445, and the 2026-12-01 browser and copy checks; v1.22 TRUTH has all 21 phases passed); Records PR: 259 OKXARCHIVEFILLS (v1.23) closed (verification passed after the PROD backfill: 707/801/260 archive fills written; plan 10 corrected 300 legacy quantities and 200 legacy fees); Records PR: 224 DEADLEFTOVERS (v1.23) closed (verification passed after the post-apply TEST and PROD reads; PR-1 v0.133.123.0 #1429, PR-2 v0.133.127.0 #1436, re-dump v0.133.127.1); Records PR: 245 ALERTPAGE (v1.23) shipped v0.133.122.0 (#1427) and closed (verification passed after the 2026-11-28 PROD drill); Records PR: v1.22 close prep (225/223/229 SECURITY.md, 225 VALIDATION, 259 OKXARCHIVEFILLS booked into v1.23, archived 153-VERIFICATION re-marked human_needed with WIZFORM-02 closed by 153.7, INT-01 and [233-STRATEGY-FRESHNESS-UNWATCHED] given v1.23 owners); Records PR: 257 SEEDHOLD (v1.23) shipped v0.133.118.0 (#1419) and closed (verification passed); Records PR: 228 KEYANSWERS and 230 MT5NIGHTLY moved from v1.22 TRUTH to v1.23 HARDEN (founder ruling 2026-11-27); Records PR: 256 OKXUNITSWITCH (v1.23) closed (verification passed after the SC-5 PROD read 2026-11-28; chart-break visual UAT with the founder); 243 DBBACKSTOP (v1.23) closed (verification passed; PR-A #1396 at 8e8c0753, PR-B #1405 at 9c5c414b, PR-C #1415 at 416a2efb, all applied and read back on TEST and PROD); 260 CIHEADROOM (v1.23, CI-only) closed (verification passed; code #1414 at d0398d28; ci.yml 511,664 -> 406,613 bytes, size gate in workflow-size.yml); 258 REDUMPDIRECT (v1.23, CI-only) closed (verification passed; code #1408 at 66a4016e; the baseline re-dump now pushes straight to main); 254 OPENINGDEPOSIT (v1.23) closed (verification passed; code #1407 at ccacb376); 242 SECRETSHYGIENE (v1.23) closed (verification passed; code #1394 at 1863fe80, re-dump #1401 at 9f0fb9e6); 255 NULLANCHOR closed (verification passed), 257 SEEDHOLD booked; 244 ACCESSGUARDS closed (verification passed, SC-1 met as narrowed); 236 closed, verification passed (FIG-05 strategy and allocator gates PASSED 2026-11-27); phases run in parallel"
 state_head: 1d3843b87cb88d96814bc89c609bebfa55194589
 progress:
-  total_phases: 21
-  completed_phases: 21
-  total_plans: 154
-  completed_plans: 154
-  percent: 100
+  total_phases: 25
+  completed_phases: 14
+  total_plans: 106
+  completed_plans: 98
+  percent: 56
 ---
 
 ## ⭐ STATE lineage
@@ -32,7 +32,7 @@ STATE-Handler zerstört `#`-Zeilen, auch unterhalb des Frontmatters (gemessen 20
 
 See: .planning/PROJECT.md (updated 2026-11-23)
 
-**Current focus:** v1.22 TRUTH — data you can trust; 21 phases, 20 with verification passed, 67 requirements (66 phase-mapped plus PROOF-01); Phase 252 DERIBITOPTIONS is the last open phase, then `/gsd-complete-milestone v1.22` (pre-audit 2026-11-28)
+**Current focus:** v1.23 HARDEN — security, alerting, tooling (current since v1.22 TRUTH closed 2026-12-01); 25 phases, 14 complete; phases run in parallel; Phase 265 CARRIEDMEDIUMS booked, not started
 
 **Core value:** Allocators act on Bridge recommendations and see whether those suggestions actually worked — and can model the impact of composition changes before they make them.
 
@@ -178,19 +178,256 @@ Completed and committed before the blocker: `161-UI-SPEC.md` (checker-approved 6
 fences re-verified first-hand, `## UI Considerations` rebuilt from the state probe — 52 considerations,
 zero unclassified) and `161-VALIDATION.md` (Nyquist strategy, 4 Wave-0 gaps, anti-vacuity clause).
 
+## Deferred Items
+
+Items acknowledged and deferred at milestone close, most recent first.
+
+**v1.22 close, 2026-12-01.** Founder decision, verbatim: "Acknowledge, resolve 2 debug (Recommended)". "Acknowledge the archived history and the v1.23 carry-overs. Mark the debug sessions okx-headline-drop and deribit-implausible-returns resolved. Carry reset-password-no-session as a v1.23 check." Two debug sessions were marked resolved and are not listed. The 209 rows below went through the `audit-open acknowledge` writer. `reset-password-no-session` is carried as a v1.23 check: it awaits one signed-out password reset on PROD, after the fixes shipped in #1373 and #1375.
+
+⚠️ **Not acknowledged: 86 deferred items.** They are table rows or table-shaped entries in archived `deferred-items.md` files. The CLI writer refuses them by design ("cannot anchor a safe write"), and the archived files were not rewritten to force it. They stay open in `audit-open`, grouped here by file:
+
+| Archived file | Items |
+|---|---|
+| v0.15.0.0/06/deferred-items.md | 6 |
+| v1.16/140.3/deferred-items.md | 15 |
+| v1.16/140.5/deferred-items.md | 6 |
+| v1.16/141.2/deferred-items.md | 8 |
+| v1.17/153.1/deferred-items.md | 5 |
+| v1.19/145/deferred-items.md | 5 |
+| v1.19/146.2/deferred-items.md | 4 |
+| v1.20/158/deferred-items.md | 10 |
+| v1.20/164/deferred-items.md | 4 |
+| v1.20/164.2/deferred-items.md | 1 |
+| v1.20/164.5.4/deferred-items.md | 10 |
+| v1.20/164.7/deferred-items.md | 1 |
+| v1.20/164.8.1/deferred-items.md | 5 |
+| v1.20/167/deferred-items.md | 6 |
+
+| Category | Item | Status | Deferred At | Milestone |
+|----------|------|--------|-------------|-----------|
+| debug_sessions | reset-password-no-session | awaiting_human_verify | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/158/158-UAT1-PER-SPEC-EVIDENCE.md | unknown | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/159/159-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/161/161-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/161.1/161.1-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/164/164-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/164.1/164.1-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/164.4.2/164.4.2-UAT.md | testing | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/164.5.3/164.5.3-UAT.md | testing | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/164.6.6.3.1/164.6.6.3.1-UAT.md | testing | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/167.1.2/167.1.2-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/169.2/169.2-UAT.md | testing | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/170/170-UAT.md | unknown | 2026-12-01 | v1.22 |
+| uat_gaps | v1.20/190/190-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.19/146.2/146.2-UAT.md | unknown | 2026-12-01 | v1.22 |
+| uat_gaps | v1.17/147/147-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.17/148/148-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.17/150/150-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.17/151/151-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.17/152/152-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.17/153.4/153.4-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.16/142.1/142.1-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.16/142.2/142.2-HUMAN-UAT.md | passed | 2026-12-01 | v1.22 |
+| uat_gaps | v1.4/52/52-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.3/47/47-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.3/48/48-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.2.2/43/43-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.2.1/37/37-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.2.1/38/38-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.2/31/31-HUMAN-UAT.md | passed | 2026-12-01 | v1.22 |
+| uat_gaps | v1.2/32/32-HUMAN-UAT.md | passed | 2026-12-01 | v1.22 |
+| uat_gaps | v1.2/33/33-HUMAN-UAT.md | passed | 2026-12-01 | v1.22 |
+| uat_gaps | v1.1.0/21/21-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.1.0/25/25-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| uat_gaps | v1.0.0/16/16-HUMAN-UAT.md | partial | 2026-12-01 | v1.22 |
+| verification_gaps | active/155.2/155.2-VERIFICATION.md | gaps_found | 2026-12-01 | v1.22 |
+| verification_gaps | active/228/228-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | active/230/230-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/147/147-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/148/148-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/149/149-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/150/150-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/151/151-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/152/152-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/153/153-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/153.1/153.1-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/153.2/153.2-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/153.3/153.3-VERIFICATION.md | gaps_found | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/153.4/153.4-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/153.6/153.6-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/153.7/153.7-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.17/154/154-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.16/140/140-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.16/140.1/140.1-VERIFICATION.md | gaps_found | 2026-12-01 | v1.22 |
+| verification_gaps | v1.16/140.1.1/140.1.1-VERIFICATION.md | gaps_found | 2026-12-01 | v1.22 |
+| verification_gaps | v1.16/140.3/140.3-VERIFICATION.md | gaps_found | 2026-12-01 | v1.22 |
+| verification_gaps | v1.16/140.4/140.4-VERIFICATION.md | gaps_found | 2026-12-01 | v1.22 |
+| verification_gaps | v1.16/142/142-VERIFICATION.md | gaps_found | 2026-12-01 | v1.22 |
+| verification_gaps | v1.16/142.1/142.1-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.15/134/134-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.15/139/139-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.13/125/125-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.13/126/126-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.13/127/127-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.12/118/118-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.12/119/119-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.12/120/120-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.11/109/109-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.11/110/110-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.11/117/117-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.10/103/103-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.8/76/76-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.8/77/77-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.7/72/72-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.4/49/49-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.4/51/51-VERIFICATION.md | gaps_found | 2026-12-01 | v1.22 |
+| verification_gaps | v1.4/52/52-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.4/53/53-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.4/54/54-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.3/44/44-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.3/45/45-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.3/46/46-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.3/47/47-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.3/48/48-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.2.2/43/43-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.2.1/37/37-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.2.1/38/38-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.1.0/23/23-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.1.0/24/24-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.1.0/25/25-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.0.0/16/16-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.0.0/18/18-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.0.0/19/19-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v1.0.0/20/20-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v0.17.0.0/12/12-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v0.17.0.0/14a/14a-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v0.17.0.0/14b/14b-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| verification_gaps | v0.16.0.0/11/11-VERIFICATION.md | human_needed | 2026-12-01 | v1.22 |
+| context_questions | v1.20/161.1/161.1-CONTEXT.md | 7 questions | 2026-12-01 | v1.22 |
+| context_questions | v1.20/183/183-CONTEXT.md | 3 questions | 2026-12-01 | v1.22 |
+| context_questions | v1.20/184/184-CONTEXT.md | 5 questions | 2026-12-01 | v1.22 |
+| context_questions | v1.20/185/185-CONTEXT.md | 5 questions | 2026-12-01 | v1.22 |
+| context_questions | v1.16/141.2/141.2-CONTEXT.md | 5 questions | 2026-12-01 | v1.22 |
+| deferred_items | active/236/deferred-items.md: 236-01 - src/lib/factsheet/compute.conventions.test.ts fixtures B ("a series with zero-return days") and C ("… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | active/262/deferred-items.md: Deferred items (Phase 262) - src/lib/factsheet/compute.conventions.test.ts , "compute() with no conventions a… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.21/194/deferred-items.md: Found by 194-02 (2026-11-07) - src/lib/factsheet/compute.conventions.test.ts , "fixture B" and "fixture C" (D… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.21/194/deferred-items.md: Found by 194-21 (2026-11-07) - src/app/(dashboard)/allocations/widgets/attribution/AlphaBetaDecomposition.tsx… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.21/194/deferred-items.md: Found by 194-06 (2026-11-07) - src/app/factsheet/[id]/v2/MetricsColumn.arithmetic-windows.test.tsx (2 tests: … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.21/194/deferred-items.md: Found by 194-08 (2026-11-07) - OG share card ( src/app/api/og/factsheet/[id]/route.tsx , census row B3, assig… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.21/197/deferred-items.md: 197-06 (logged 2026-11-08) - src/lib/factsheet/compute.conventions.test.ts , fixtures B and C ("compute() wit… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/158/deferred-items.md: Why it was NOT fixed in 158-04 1. Out of scope. Plan 158-04 owns OPS-11 — the MultiKeyConnectStep flake. The … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/161/deferred-items.md: D-161-05-A — no manager-facing surface can release an ORPHANED api_key Found during: 161-05 Task 1, while che… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/162/deferred-items.md: D2 — Two SQL writers put operator jargon in portfolio_analytics.computation_error Both are pre-existing, neit… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.1.1.1/deferred-items.md: 2. verify-plan-anchors.test.ts — two failures against "the real tree" - --pending prints its scan counts and … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.2/deferred-items.md: From plan 03 (criterion 9), 2026-09-06 - src/app/factsheet-share/[token]/page.tsx:252 makes the time promise … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.2/deferred-items.md: From plan 06 (2026-09-06) - .planning/WINDOWS.md row 37 is out of sync with its fenced JSON. gsd_run windows … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.3/deferred-items.md: From plan 02 (VAC-04 / VAC-08 drift gates) - actionlint SC2001 in .github/workflows/migration-drift-check.yml… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.4/deferred-items.md: 2026-09-04 (plan 164.4-11) — a full-suite-only vitest timeout in drift-check-scripts.test.ts MEASURED, twice,… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.5.1/deferred-items.md: Full-suite npx vitest run is NOT green at HEAD — 4 pre-existing, unrelated failures The plan's own verificati… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.5.2.1/deferred-items.md: [164.5.2.1-02-KEPT-ROW-COMPUTED-AT] PRE-MERGE DECISION (found by plan 02, 2026-10-03) Status: RESOLVED 2026-1… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.5.4/deferred-items.md: [164.5.4-SESSIONMONITOR-ORDER-FLAKE] — order-dependent failure in test_mt5_session_monitor.py - Found during:… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.5.4/deferred-items.md: D-164.5.4-02-2 — two PRE-EXISTING time-dependent flakes, observed both green and red at the same HEAD Both we… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.5.4/deferred-items.md: [164.5.4-ANCHOR-PENDING-SUMMARY] plan 06 @-references SUMMARYs that do not exist yet Found during: plan 03, t… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.6.3/deferred-items.md: 1. [164.6.3-MW02-DOCSONLY-BLIND] — BLOCKING for wave 2 Severity: high. It is this phase's own named failure m… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.6.3/deferred-items.md: 2. [WINDOWS-LEDGER-COUNT-DRIFT] — the defect register refuses every append What. gsd-tools windows append fai… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.6.3/deferred-items.md: 3. Vercel-plugin deployments-cicd hook recommendation — REFUSED, not deferred The editor hook recommended, on… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.6.3/deferred-items.md: 5. Vercel-plugin bootstrap / next-upgrade hook injection — REFUSED, not deferred Recorded during plan 03 (wav… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.6.4/deferred-items.md: [164.6.4-WINDOWS-LEDGER-TABLE-JSON-DISAGREE] — the broken-windows ledger REFUSES every append Found during: p… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.6.6.2/deferred-items.md: From plan 05 (2026-10-07) - src/lib/factsheet/compute.conventions.test.ts , "compute() with no conventions ar… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.6.6.2.2/deferred-items.md: src/lib/factsheet/compute.conventions.test.ts: two FROZEN inline snapshots differ in the last digit of skew -… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.8/deferred-items.md: 1. .planning/WINDOWS.md frontmatter counts disagree with its own entries — PRE-EXISTING gsd-tools windows app… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.8/deferred-items.md: 4. The broken-windows ledger STILL refuses every write (re-confirmed 2026-09-08 by 164.8-03) node gsd-tools.c… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.8/deferred-items.md: 6. restore-test-from-baseline.sh:1090 — the extension guard fires on a GAIN and reports it as a LOSS Found by… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.8.1/deferred-items.md: 1. Shared TEST's cron can POST to the PRODUCTION analytics service — PRE-EXISTING system_settings.analytics_s… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.8.4/deferred-items.md: 1. supabase-migrate.yml 's two ci.yml/test-restore-copied blocks were never re-synced after Plan 02's redacti… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.9/deferred-items.md: 1. src/__tests__/lint-sql-gates.test.ts — four execution-oracle legs time out locally - What: Four legs under… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.9/deferred-items.md: 2. src/__tests__/gdpr-export-coverage-hook.test.ts — fails at import inside a git worktree - What: The suite … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.9.2/deferred-items.md: Plan 04, 2026-09-25 - ci.yml sql-gate-lint , step "Assert the data-dependence scan PRINTED its corpus census"… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.9.6/deferred-items.md: From plan 04 (found 2026-10-03, out of plan 04's scope) - npx tsc --noEmit reports TS2769 at src/__tests__/mu… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/164.9.6/deferred-items.md: From plan 05 (found 2026-10-03, out of plan 05's scope) - src/lib/factsheet/compute.conventions.test.ts fixtu… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/166.1/deferred-items.md: From plan 166.1-01 (2026-09-26) Two full-suite ( pytest -q -n auto ) failures, one per run, in files this pla… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/166.1/deferred-items.md: From plan 166.1-01b (2026-09-26) Full-suite run 1 on the plan's final tree had 2 failures, both in files this… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/166.4.1/deferred-items.md: AlertsList timestamp has no fixed time zone (hydration mismatch) - Where: src/components/portfolio/AlertsList… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/167/deferred-items.md: 2. test_mt5_session_monitor.py::test_CRITERION_3_... flakes under -n auto --dist loadgroup Found: plan 05, Ta… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/167.1.2/deferred-items.md: The two Python writers still read the pre-D-18 "working holder" rule (found by plan 11, 2026-09-29) status: c… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/167.1.2/deferred-items.md: /compare per-holding analytics have no owning phase (D-13, decided by plan 11 on 2026-09-29) status: open Wha… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/167.1.2/deferred-items.md: Nine src/__tests__ census tests in four files fail on the C2 branch, and they predate plan 11 (measured 2026-… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/167.1.2.1.1/deferred-items.md: Plan 01 - src/lib/factsheet/compute.conventions.test.ts (2 inline snapshots, "fixture B: a series with zero-r… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/167.1.2.1.2/deferred-items.md: Plan 01 (found 2026-10-20) - src/lib/factsheet/compute.conventions.test.ts , fixtures B and C ("byte-identica… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/167.2/deferred-items.md: Found during the round-2 review fix (2026-09-24) - An RLS-filtered membership read lets a Delete cascade a ke… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/167.2/deferred-items.md: Found during 167.2-07 (2026-09-24) - The discovery-detail fallback still says "still computing". src/app/(das… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/167.2/deferred-items.md: Found during 167.2-06 (2026-09-24) - The locked KCS23-COMPOSITE line can be false on an owner with keys outsi… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/169.3/deferred-items.md: 2026-09-30, found while executing 169.3-03 - src/__tests__/verify-plan-anchors.test.ts : 2 cases fail on the … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/170/deferred-items.md: 1. assertNoReflow prints offender= unknown for every document-level overflow on a dashboard page - File: e2e/… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/170/deferred-items.md: 2. Unattributed document overflow on the composed scenario, every viewport - Rows: composed scenario — N-FOOT… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.20/170.1.3/deferred-items.md: Phase 170.1.3 deferred items (out of scope, found by plan 07) - src/lib/factsheet/compute.conventions.test.ts… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.17/151/deferred-items.md: DEF-151-05-B — ✅ RESOLVED at phase close (code-review fix pass, 2026-08-07) Closed by: commit 9e9694e1 — fix(… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.17/153.1/deferred-items.md: DEF-153.1-05-A — METADATA_DESCRIPTION_REQUIRED derives recoverable: true Found during: 153.1-05 Task 3, while… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.17/153.2/deferred-items.md: D-153.2-D — KNOWN_CODELESS_FINALIZE_REJECTIONS is at 3 , not 0: three arms still need NEW copy members Found:… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.17/153.6/deferred-items.md: DEF-153.6-02-A — AllocationsTabs.scenario-state-preservation.test.tsx fails locally Found during: plan 153.6-… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/140.1.1/deferred-items.md: D-1 — test_process_key_auth_order.py::test_unset_internal_token_rejects_empty_bearer_with_500 fails under an … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/140.3/deferred-items.md: DEF-16-2 — two acceptance criteria in 140.3-16-PLAN.md were unsatisfiable or stale as written Recorded becaus… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/140.4/deferred-items.md: DEF-140.4-A — four test files 5 s-timeout-flake under Node 22 on a loaded machine Found by: plan 140.4-02 , d… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/140.5/deferred-items.md: 140.5-03, by EXECUTION — reverting all four of its production files to base reproduced the failure identicall… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/140.5/deferred-items.md: 140.5-04, STRUCTURALLY — all 22 files it touched were proven comment-only by passing base and worktree throug… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/140.5/deferred-items.md: The failing SET VARIES BETWEEN RUNS , which damage does not do. ⭐ wall time is the cheap discriminator (140.5… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/140.5/deferred-items.md: DEF-140.5-B — three suites go red under MACHINE LOAD, on an otherwise-green tree Found by: 140.5-03, while tr… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/141.1/deferred-items.md: DEF-141.1-02-B — teaser NO evidence is loose about two of its three named writes Found during: 141.1-02 Task … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/141.1/deferred-items.md: DEF-141.1-09-A — two runbooks exist on disk but are absent from the index Found during: 141.1-09 Task 1, whil… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/141.2/deferred-items.md: DEF-141.2-03-A — stale route coordinates in a skipped test's comment src/__tests__/audit-coverage.test.ts:962… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.16/142.2/deferred-items.md: DEF-142.2-07-A — Vercel tooling recommends Workflow DevKit on both wizard connect routes Discovered: 2026-08-… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.12/119/deferred-items.md: ⏭️ [orchestrator red team, 2026-07-18] Composition-seam findings deferred to Phase 120/122 A connected 'sfox'… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.12/119/deferred-items.md: [119-02 executor, 2026-07-18] Pre-existing ingestion Source-Literal test failures (from 119-01) Discovered du… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.12/120/deferred-items.md: Blockers on the SFOX-06 founder live ground-truth run (real-account evidence) - F3 — sFOX charge / credit tra… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.12/120/deferred-items.md: Architectural — overlaps Phase 123 (FLIPRETRY) - F5 — the transactions crawl deterministically times out for … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.12/120/deferred-items.md: Not blocking (accepted) - F4/api_verified stamp is provenance, not a validation claim. api_verified at proces… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.11/110.1/deferred-items.md: Pre-existing test failures in AllocatorExchangeManager.test.tsx (5) Discovered during 110.1-01 Task 2. These … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.10/101/deferred-items.md: Pre-existing test failure (NOT caused by 101-01, NOT fixed) - Test: tests/test_audit.py::TestAuditTaxonomySyn… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.10/101/deferred-items.md: Known-limitation (Fable ASSESS-3, MEDIUM-LOW) — same-anchor MTM race mislabels a transient as a coverage reas… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.10/104/deferred-items.md: 1. Pre-existing Python/TS audit-taxonomy drift (unrelated to Phase 104) - Found during: 104-02 Task 2 full-su… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.8/77/deferred-items.md: 77-02 out-of-scope discoveries (do NOT fix here) - analytics-service/services/exchange.py:1806 F401 services.… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.8/77/deferred-items.md: 77-03 out-of-scope discoveries (do NOT fix here) Pre-existing mypy --strict errors surfaced by the local venv… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.4/52/deferred-items.md: src/app/(dashboard)/allocations/widgets/performance/EquityChart.tsx is a FROZEN ISLAND (in the 52-01 FROZEN_I… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.4/52/deferred-items.md: 16 further orphan files carry raw px and are not in any 52-plan's files_modified (52-03 owns compare/, 52-04 … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.4/52/deferred-items.md: Orphan files with raw text-[Npx] (NOT migrated by 52-02; 65 sites) - widgets/performance/EquityChart.tsx — FR… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.4/52/deferred-items.md: Allocations orphan files (18 — still at warn , NOT migrated by 52-02) - widgets/performance/EquityChart.tsx —… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.4/52/deferred-items.md: Factsheet v2 orphan files (7 — still at warn , NOT migrated by 52-06) - TimeSeriesChart.tsx — chart-internal … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.4/52/deferred-items.md: 52 code-review dispositions (2026-06-29) REVIEW.md found 3 CRITICAL + 4 WARNING + 1 INFO. Dispositions: Fixed… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.4/54/deferred-items.md: 54-02a — pre-existing no-raw-font-px warning in a test assertion string - Found during: Plan 54-02a (strategy… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.3/48/deferred-items.md: TS2322 in src/components/charts/TouchTooltip.test.tsx:90 (pre-existing, from 48-01) - Discovered during: 48-0… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.3/48/deferred-items.md: 48-03 execution (2026-06-28) — re-confirmation - The TS2322 in TouchTooltip.test.tsx:90 above was re-confirme… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.2.2/42/deferred-items.md: Frozen-spine guards (phases 29–32) red against the v1.2.1 baseline — PRE-EXISTING, NOT caused by 42-03 Failin… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.2.1/34/deferred-items.md: 34-01 (Explicit unified annualization) - Local pandera not installed — analytics-service/tests/test_mt5_golde… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.2.1/36/deferred-items.md: Addressed in code (no separate deferral) - M2 / L2 (avgRho includes weight-0 keys) — documented inline at the… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.2.1/38/deferred-items.md: Deferred Items — Phase 38 Out-of-scope discoveries logged during execution (NOT fixed; pre-existing or unrela… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.1.0/21/deferred-items.md: DI-21-01 — AllocationsTabs.test.tsx not updated when 21-01 surfaced the Scenario tab — ✅ RESOLVED - Resolved:… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.1.0/21/deferred-items.md: Note — foreign WIP stash on main (not this agent's) - git stash list shows stash@{0}: On main: FOREIGN-WIP-on… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.1.0/22/deferred-items.md: DI-22-01 — Extract a shared EmptyStateCard primitive (code-review WR-03) - What: SampleFloorEmptyState reuses… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.1.0/22/deferred-items.md: DI-22-02 — Single-source LITERAL-BAN for the 60-day floor (code-review WR-01 residual) - What: The CONTRACT_G… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.1.0/22/deferred-items.md: DI-22-03 — Body-builder routing duplication (code-review IN-01) - What: belowFloorBody / noUsableSampleBody /… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.1.0/23/deferred-items.md: [23-05 Task 3] AllocationsTabs.tsx:33 pre-existing unused import trackUsageEventClient (eslint warning, prese… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.1.0/23/deferred-items.md: [observation] A foreign WIP git stash stash@{0} ("FOREIGN-WIP-on-main-not-mine") is present and NOT owned by … | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.1.0/23/deferred-items.md: DI-23-01 — readonly version-ahead draft substitutes live book (fix at next SCENARIO_SCHEMA_VERSION bump) Stat… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.0.0/17/deferred-items.md: A11y gap: text-text-muted (#64748B) on bg-negative/5 in ErrorEnvelope — RESOLVED in /ship 2026-05-03 Resoluti… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v1.0.0/20/deferred-items.md: Pre-existing test failures in analytics-service/tests/test_main_worker.py Discovered during the Task 3 full-s… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v0.17.0.0/12/deferred-items.md: test_drain_100_jobs (test_worker_load.py) - Discovered: 2026-04-28 during Plan 12-04 execution - File: analyt… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v0.17.0.0/12/deferred-items.md: Pre-existing TS test fixture drift (Plan 12-02 TradeMetrics expansion) - Discovered: 2026-04-28 during Plan 1… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v0.17.0.0/14b/deferred-items.md: 1. MonthlyReturnsBar.tsx — legacy #059669 positive bar fill - File: src/components/charts/MonthlyReturnsBar.t… | acknowledged | 2026-12-01 | v1.22 |
+| deferred_items | v0.14.0.0/02/deferred-items.md: Deferred — pre-existing lint warnings outside Plan 02-02 scope Discovered during Plan 02-02 Task 2 npm run li… | acknowledged | 2026-12-01 | v1.22 |
+
 ## Current Position
 
-Phase: 252 (DERIBITOPTIONS) — closed 2026-12-01; it was the last open v1.22 phase, so all 21 v1.22 phases have verification passed; v1.23 phases run in parallel
-Plan: 12 of 12
-Status: v1.22 TRUTH: 21 of 21 phases have verification passed; ready for milestone close
-Last activity: 2026-12-01 — records PR: 247 SENTRYHELD (v1.23) shipped v0.133.131.0 (#1446) and closed (verification passed: a failing anonymous read hands its one tagged capture to after() before the throw, the landing page sends at most one aggregated event per 60 s window, both holds await a Sentry flush; SECURITY 0 open; 247-FLUSH-OUTCOME-SILENT booked). Before that, 2026-12-01 — records PR: 252 DERIBITOPTIONS closed (gap plan 12 shipped as v0.133.130.0, #1445: an unpromoted options composite's smoothed segment is withheld by name; owner factsheet confirmed in the founder's Chrome, copy accepted by the coordinator on the founder's delegation; verification passed). Before that, 2026-12-01 — records PR: 259 OKXARCHIVEFILLS (v1.23) closed (verification passed; PROD backfill wrote 707 / 801 / 260 archive fills, fills 1293/1199/1193 to 2000/2000/1453 by ordinal; plan 10 migrations v0.133.128.0 and v0.133.129.0 corrected 300 legacy quantities and 200 legacy fees; fixes v0.133.120.0, v0.133.125.0, v0.133.126.0). Before that, 2026-11-29 — records PR: 262 OKXREACHGUARD (v1.23) closed (verification passed after the post-derive SC-3 re-read: all three OKX strategies keep the restored 08-02..08-19 rows; plan 04 visual check done, founder-delegated). Before that, 2026-11-29 — records PR: 224 DEADLEFTOVERS (v1.23) closed (PR-1 v0.133.123.0 #1429, PR-2 v0.133.127.0 #1436 with migration 20261128210000 applied to TEST and PROD and read back, re-dump v0.133.127.1; verification passed; DEAD-01..05 and INT-01 complete; `[224-RETIRED-KIND-ROWS]` booked for 2027-01-21 or later). Before that, 2026-11-28 — records PR: 252 DERIBITOPTIONS code complete (gap plans 09-11 shipped as v0.133.115.0 and v0.133.119.0; evidence composites keep the named withhold per founder decision "Close 252, keep withhold"; verification human_needed on two founder-only checks). Before that: Phase 245 ALERTPAGE (v1.23) shipped as v0.133.122.0 (#1427) and closed (verification passed after the PROD drill reading, founder-confirmed arrival). Before that: records PR: 262 OKXREACHGUARD (v1.23) shipped (PR-1 v0.133.121.0 #1430, PR-2 v0.133.124.0 #1432), PROD restore of 2026-08-02..08-19 done, verification human_needed until the 2026-11-29 post-derive re-read; 263 OKXREACHEDGES booked; records PR: v1.22 close prep (SECURITY.md for 223, 225 and 229; 225 VALIDATION; 259 OKXARCHIVEFILLS booked into v1.23; INT-01 owned by 224 and [233-STRATEGY-FRESHNESS-UNWATCHED] by 246 in v1.23); Phase 257 SEEDHOLD (v1.23) shipped as v0.133.118.0 (#1419) and closed (verification passed, SECURITY 0 open, `[257-SEEDHOLD-DOUBLE-FAULT]` booked); records PR: 228 KEYANSWERS and 230 MT5NIGHTLY moved from v1.22 TRUTH to v1.23 HARDEN (founder ruling 2026-11-27); records PR: 256 OKXUNITSWITCH (v1.23) closed (verification passed, SC-5 PROD read 2026-11-28: 7 of 7 derives done, 3 strategies unfrozen); records PR: 243 DBBACKSTOP (v1.23) closed (verification passed, shipped v0.133.105.0 / v0.133.110.0 / v0.133.114.0, #1396 #1405 #1415, DBACC-01..03 complete); records PR: 260 CIHEADROOM (v1.23, CI-only) closed (verification passed, shipped v0.133.113.0, #1414); records PR: 256 OKXUNITSWITCH (v1.23) shipped (PR-1 v0.133.108.0 #1402, PR-2 v0.133.112.0 #1411), verification human_needed until the post-deploy SC-5 read; 261 UNITSWITCHEDGES booked; records PR: 258 REDUMPDIRECT (v1.23, CI-only) closed (verification passed, shipped v0.133.111.0, #1408); 2026-11-27 — records PR: 254 OPENINGDEPOSIT (v1.23) closed (verification passed, shipped v0.133.109.0, #1407); 242 SECRETSHYGIENE (v1.23) closed (verification passed, SECR-03 and SECR-04 complete); 255 NULLANCHOR closed (verification passed), 257 SEEDHOLD booked; 244 ACCESSGUARDS closed (verification passed); 236 closed (verification passed), 225 closed earlier the same day
-Progress: [██████████] 100%
+Phase: v1.22 TRUTH closed 2026-12-01 and archived; v1.23 HARDEN is current, with its phases running in parallel (see ROADMAP Progress (HARDEN))
+Plan: —
+Status: v1.23 HARDEN in progress: 14 of 25 phases complete
+Last activity: 2026-12-01 — records PR: v1.22 TRUTH closed (audit tech_debt; archive milestones/v1.22-*), v1.23 HARDEN made current, Phase 265 CARRIEDMEDIUMS booked
+Progress: [██████░░░░] 56%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
 ## Current Focus
 
-**Next: Phase 226 MT5SOAK, wave 0 (`/gsd-autonomous --only 226`), with the read-only Deribit diagnosis beside it as a `/gsd-debug` session.** v1.22 TRUTH — data you can trust was roadmapped on 2026-11-23: 21 phases, 81/81 requirements mapped. Goal: every number, label and alert we show is correct, or it fails loudly. Order (founder F-1): data integrity first, 227 JOBLEDGER → 225 ONEACCOUNTONCE → 228 KEYANSWERS → 229 MT5DERIVE2 → 230 MT5NIGHTLY → 231 BYBITREADS ‖ 232 OKXTRADES ‖ 223 FLOWKINDS → 233 DERIBITTRUTH → 234 NOCAPITAL ‖ 235 HOLDINGSTRUTH → 236 FIGUREMATH. User-facing next: 237 FACTSHEETHONEST → 238 NEVERCOMPUTED ‖ 239 SURFACECACHE ‖ 240 CONNECTTRUTH ‖ 222 ALERTTRUTH. 241 DEMOCREDS is the founder's security exception. 155.2 and 157 run outside the order. Number-moving phases (225, 229, 234, 236, and 230 or 233 if their fix moves MT5 numbers) merge before 155.2 plan 12's recapture or after plan 14, never in between. No composite work (F-2). The order, seam owners and milestone-wide rules are in ROADMAP's v1.22 section. By founder ruling F-10 ("Yes, split into two milestones") the security, alerting and tooling work, Phases 221 and 224 included, is a later milestone and not tracked here. ⭐ 2026-11-25: 155.2 and 157 moved to v1.23 HARDEN as well (founder ruling in chat: "We will Move 157 and 155.2 into the next milestone"). The freeze rule above still binds v1.22's number-moving phases until 155.2 plan 12's recapture actually runs. ⭐ 2026-11-27: 228 KEYANSWERS and 230 MT5NIGHTLY moved to v1.23 HARDEN as well (founder ruling in chat: "let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one"). v1.22 now holds 21 phases, 20 with verification `passed`; 252 DERIBITOPTIONS is the one still open. Closing v1.22 and starting v1.23 waits on 252.
+**⛔ SUPERSEDED 2026-12-01: v1.22 closed; v1.23 HARDEN is current, and its phases run in parallel (ROADMAP Progress (HARDEN)). The paragraph below is lineage.** **Next: Phase 226 MT5SOAK, wave 0 (`/gsd-autonomous --only 226`), with the read-only Deribit diagnosis beside it as a `/gsd-debug` session.** v1.22 TRUTH — data you can trust was roadmapped on 2026-11-23: 21 phases, 81/81 requirements mapped. Goal: every number, label and alert we show is correct, or it fails loudly. Order (founder F-1): data integrity first, 227 JOBLEDGER → 225 ONEACCOUNTONCE → 228 KEYANSWERS → 229 MT5DERIVE2 → 230 MT5NIGHTLY → 231 BYBITREADS ‖ 232 OKXTRADES ‖ 223 FLOWKINDS → 233 DERIBITTRUTH → 234 NOCAPITAL ‖ 235 HOLDINGSTRUTH → 236 FIGUREMATH. User-facing next: 237 FACTSHEETHONEST → 238 NEVERCOMPUTED ‖ 239 SURFACECACHE ‖ 240 CONNECTTRUTH ‖ 222 ALERTTRUTH. 241 DEMOCREDS is the founder's security exception. 155.2 and 157 run outside the order. Number-moving phases (225, 229, 234, 236, and 230 or 233 if their fix moves MT5 numbers) merge before 155.2 plan 12's recapture or after plan 14, never in between. No composite work (F-2). The order, seam owners and milestone-wide rules are in ROADMAP's v1.22 section. By founder ruling F-10 ("Yes, split into two milestones") the security, alerting and tooling work, Phases 221 and 224 included, is a later milestone and not tracked here. ⭐ 2026-11-25: 155.2 and 157 moved to v1.23 HARDEN as well (founder ruling in chat: "We will Move 157 and 155.2 into the next milestone"). The freeze rule above still binds v1.22's number-moving phases until 155.2 plan 12's recapture actually runs. ⭐ 2026-11-27: 228 KEYANSWERS and 230 MT5NIGHTLY moved to v1.23 HARDEN as well (founder ruling in chat: "let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one"). v1.22 now holds 21 phases, 20 with verification `passed`; 252 DERIBITOPTIONS is the one still open. Closing v1.22 and starting v1.23 waits on 252.
 
 v1.18 MT5-VERIFY & founder confirmations closed 2026-11-23 (audit `passed`, 5/5 requirements, 16/16 phases); archive in `.planning/milestones/v1.18-*`. v1.22 holds the carried Phases 155.2, 157, 222, 223 and 225 (moved by founder rulings 2026-11-23; 221 and 224 moved on by F-10) and carries MT5-07..10, MT5-15, MT5-GOAL-01 and FCONF-01..04 with D-A..D-E; their text is in `milestones/v1.18-REQUIREMENTS.md` under "Carried to the next milestone". ⛔ MT5 stays unadvertised until 155.2 passes. v1.21 closed 2026-11-13; archive in `.planning/milestones/v1.21-*`. The v1.17 sequencing below is lineage.
 
@@ -483,6 +720,8 @@ Load-bearing sequencing (real dependencies, do not reorder):
 - SC2-NOSCROLL stays open. Plans 170-11 and 170-13 also declare it. (k), (l) and CHIP have no later plan and no REQUIREMENTS.md checkbox.
 
 ### Roadmap Evolution
+- Phase 265 added (2026-12-01, /gsd-phase add, founder "Book one v1.23 phase (Recommended)" at the v1.22 close): CARRIEDMEDIUMS, owning the six carried MEDIUMs [225-MT5-SERVER-MISMATCH-TRANSIENT-COPY], [225-VENUE-SERVER-NORMALISED-CHECK], [225-SWAP-LOCKSET-PIN], [251-FLAG-WRITE-FAILURE-LOG], [253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS] and [252-SINGLEKEY-OPTIONS-CASH]; placed in v1.23 HARDEN; not started
+- v1.22 TRUTH closed and archived (2026-12-01, /gsd-complete-milestone v1.22); v1.23 HARDEN made current without /gsd-new-milestone, by coordinator instruction
 - Phase 262 added (2026-11-28, /gsd-phase add, founder "Urgent phase now (Recommended)"): OKXREACHGUARD, from the `okx-headline-drop` debug session; moved into v1.23 HARDEN by hand
 - Phase 263 added (2026-11-28, /gsd-phase add): OKXREACHEDGES, the four limits 262 routed (per-key rows by founder answer "Route to follow-up (Recommended)", the stitched OKX member, the sparse first mark, mark refusals on Deribit/sFOX/MT5); moved into v1.23 HARDEN by hand
 - Phase 261 added (2026-11-27, /gsd-phase add, founder "Book a follow-up phase (Recommended)"): UNITSWITCHEDGES, from Phase 256 OKXUNITSWITCH review round 3 (R3-02, R3-04, R3-05, R3-07, SF3-01); moved into v1.23 HARDEN by hand
@@ -2133,4 +2372,5 @@ and by name if the `VAC04-ZERO-PATH-FAILS-CLOSED` marker is deleted.
 
 ## Operator Next Steps
 
-- Plan and run Phase 226 MT5SOAK (`/gsd-autonomous --only 226`), and start the read-only Deribit diagnosis as a `/gsd-debug` session (wave 0)
+- v1.23 HARDEN is current: run its open phases in parallel (`/gsd-autonomous --only N`); Phase 265 CARRIEDMEDIUMS is booked and not started
+- Carried v1.23 check: `reset-password-no-session` needs one signed-out password reset on PROD, then close the debug session

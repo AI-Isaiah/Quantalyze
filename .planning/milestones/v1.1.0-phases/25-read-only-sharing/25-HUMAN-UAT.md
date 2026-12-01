@@ -4,6 +4,10 @@ phase: 25-read-only-sharing
 source: [25-VERIFICATION.md]
 started: 2026-06-22
 updated: 2026-06-22
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=3"
 ---
 
 ## Current Test

@@ -14,6 +14,10 @@ human_verification:
   - test: "Toggle off ALL keys. Then re-include one."
     expected: "EmptyStateCard ('Select at least one data source') appears, all KPI slots show '—'. Re-including one key instantly restores the curve and live KPIs with no stale number. No page error."
     why_human: "All-excluded path with real data — confirms the engine's null path renders correctly in a live authenticated session."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 37: Honest Per-Data-Source Toggle — Verification Report

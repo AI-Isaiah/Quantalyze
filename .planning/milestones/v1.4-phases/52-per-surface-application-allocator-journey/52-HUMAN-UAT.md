@@ -4,6 +4,10 @@ phase: 52-per-surface-application-allocator-journey
 source: [52-VERIFICATION.md]
 started: 2026-06-29
 updated: 2026-06-29
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=0"
 ---
 
 ## Current Test

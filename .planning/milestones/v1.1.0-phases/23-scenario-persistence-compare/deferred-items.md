@@ -3,11 +3,14 @@
 Out-of-scope discoveries logged during execution (NOT fixed — pre-existing or unrelated).
 
 - **[23-05 Task 3]** `AllocationsTabs.tsx:33` pre-existing unused import `trackUsageEventClient` (eslint warning, present on HEAD before this plan). Out of scope per SCOPE BOUNDARY — not introduced by Plan 05.
+  status: acknowledged
 - **[observation]** A foreign WIP git stash `stash@{0}` ("FOREIGN-WIP-on-main-not-mine") is present and NOT owned by this plan; left untouched per destructive-git-prohibition.
+  status: acknowledged
 
 ## DI-23-01 — readonly version-ahead draft substitutes live book (fix at next SCENARIO_SCHEMA_VERSION bump)
 
-**Status:** deferred — UNREACHABLE today. Logged from the red-team FIX C pass (LOW, defer-with-rationale). NOT code-fixed.
+**Status:** acknowledged
+**Status before the v1.22 close acknowledgement:** deferred — UNREACHABLE today. Logged from the red-team FIX C pass (LOW, defer-with-rationale). NOT code-fixed.
 
 **Where:** `src/app/(dashboard)/allocations/lib/scenario-state.ts`, `scenarioDraftCodec.decode` — the `version_ahead` branch (~lines 545–554, the `Number.isInteger(rawVersion) && rawVersion > SCENARIO_SCHEMA_VERSION` guard).
 

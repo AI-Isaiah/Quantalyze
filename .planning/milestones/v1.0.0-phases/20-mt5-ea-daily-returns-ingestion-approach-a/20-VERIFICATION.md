@@ -3,6 +3,10 @@ phase: 20-mt5-ea-daily-returns-ingestion-approach-a
 status: human_needed
 verified: 2026-06-14
 gate: T14/T15 manual demo-account reconcile (EA-runtime correctness — no CI harness)
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 20 Verification — MT5 EA daily-returns ingestion (Approach A)

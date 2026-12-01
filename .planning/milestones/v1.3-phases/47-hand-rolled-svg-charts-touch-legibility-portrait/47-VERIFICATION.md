@@ -11,6 +11,10 @@ human_verification:
   - test: "Real-device touch sign-off on all three tap-reveal charts"
     expected: "On an iOS or Android phone at 320px width: tapping a data point on StreakDistributionPanel / BootstrapCIPanel (AnalyticalPanels), the DailyReturnsHeatmap row cells (HeatmapPanels), and a DailyHeatmap column band reveals the pinned value label; a re-tap on the same point unpins; a swipe-drag does NOT pin."
     why_human: "Pointer-coarse CSS and pointer event logic is verified by unit tests (useTapPin 15/15 pass, tap-charts-viewport 24/24 pass) but real-device ergonomics — finger fat-finger accuracy, scroll vs tap disambiguation on iOS Safari, visual pin label clarity — require a physical device."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 47: Hand-Rolled SVG Charts — Touch + Legibility + Portrait Verification Report

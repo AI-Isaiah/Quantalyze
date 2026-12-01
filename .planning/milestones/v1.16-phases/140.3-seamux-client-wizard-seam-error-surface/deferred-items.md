@@ -122,6 +122,7 @@ the untouched tree FIRST" rule exists, and the gate was not exempt from it.
 a future reader re-running the plan's criteria verbatim is not misled by either.
 
 ---
+  status: acknowledged
 
 ## Logged by `140.3-G2` (gap closure), 2026-07-28
 

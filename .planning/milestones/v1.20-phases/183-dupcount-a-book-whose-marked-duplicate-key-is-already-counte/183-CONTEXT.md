@@ -1,3 +1,10 @@
+---
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  questions_digest: 5a9d2eb52e7932f9b75bca4858bc033e8e63926c08807b03873c67736dee847f
+---
+
 # Phase 183: DUPCOUNT — a book whose marked duplicate key is already counted once draws its equity curve - Context
 
 **Gathered:** 2026-11-01

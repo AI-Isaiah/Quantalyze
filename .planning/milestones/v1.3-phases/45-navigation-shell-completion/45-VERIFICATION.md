@@ -14,6 +14,10 @@ human_verification:
   - test: "Manually close the mobile drawer via the hamburger button (X) while the drawer is open — verify the hamburger remains interactive despite being inside the inert <main>"
     expected: "Tapping the X/hamburger while the drawer is open successfully closes it; the drawer closes. This verifies the CR-01 design decision: the backdrop's z-40 occludes the z-20 top bar's pointer area, but the hamburger itself (inside inert <main>) is the documented intent — Escape remains the keyboard path."
     why_human: "The e2e spec closes via Escape only (not hamburger-click-while-open). The design decision to keep MobileTopBar inside inert <main> was deliberately chosen over the reviewer's fix (moving it out would create a focusable trigger outside the drawer, weakening containment). This UX trade-off — hamburger pointer events blocked by inert while drawer is open — needs product sign-off via a real touch device."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 45: Navigation Shell Completion — Verification Report

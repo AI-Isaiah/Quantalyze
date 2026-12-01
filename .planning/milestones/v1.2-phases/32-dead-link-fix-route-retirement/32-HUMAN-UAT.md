@@ -5,6 +5,10 @@ source: [32-VERIFICATION.md]
 started: 2026-06-23T20:32:00Z
 updated: 2026-06-24
 resolved: 2026-06-24 via headed /qa — see 32-VERIFICATION.md
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "passed::scenarios=0"
 ---
 
 ## Current Test

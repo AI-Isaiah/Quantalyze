@@ -11,6 +11,10 @@ human_verification:
   - test: "Prod DB migration auto-apply watch on merge"
     expected: "Merging supabase/migrations/20260718182056_sfox_exchange_boundary_checks.sql to main AUTO-applies to PROD (khslejtfbuezsmvmtsdn). The 4 self-verifying DO blocks RAISE on any missing value, so a silent no-op is impossible — but the founder should watch the migration run succeed and confirm pg_get_constraintdef on the 4 constraints contains 'sfox'."
     why_human: "This verifier has no Supabase MCP tool access to query prod/test DB state directly; the migration file is structurally self-verifying at apply, but the founder owns watching the prod auto-apply run per the supabase-migrations ops runbook."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 119: SFOX Read Adapter + Key Validation + DB Constraint-Widen Verification Report

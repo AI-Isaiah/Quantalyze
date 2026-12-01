@@ -14,6 +14,10 @@ human_verification:
   - test: "RLS isolation SQL test green in CI sql-tests job post-merge"
     expected: "supabase/tests/test_strategies_private_owner_isolation.sql runs green in the CI sql-tests job against the caught-up test project (all 5 arms pass)."
     why_human: "Executor/verifier has no Supabase MCP or test-DB access; the migrations were MCP-applied to the test project per 110-01 SUMMARY, and CI re-proves the test post-merge — neither is runnable from here."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 110: CONTRIB — Private-by-Default Contribution Verification Report

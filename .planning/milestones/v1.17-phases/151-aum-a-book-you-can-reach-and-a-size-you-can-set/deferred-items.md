@@ -71,6 +71,7 @@ partial book) and `Test 4c` (an underived draft derives the contributing keys).
 The analysis this item left for its successor was verified before acting on it.
 
 ---
+  status: acknowledged
 
 ## DEF-151-05-B (original entry) — a reopened BOOK draft still lands in BLANK mode under a partial book
 

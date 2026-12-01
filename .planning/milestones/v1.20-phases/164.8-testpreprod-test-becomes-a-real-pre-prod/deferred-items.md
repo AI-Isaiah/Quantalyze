@@ -29,6 +29,7 @@ Two entries that 164.8-01 would have filed are recorded here instead:
 
 ⛔ Not fixed here: out of scope for 164.8-01, and reconciling a defect ledger's counters is
 exactly the kind of adjacent "improvement" that hides which entry moved.
+  status: acknowledged
 
 ### 2. GSD state handlers clobber `.planning/STATE.md` and `.planning/ROADMAP.md` — PRE-EXISTING, re-confirmed
 
@@ -107,6 +108,7 @@ guard) is NOT discharged.**
   change reddens instead of passing vacuously, and its own `::error::` tells the first reader to
   verify the 2.98.2 wording before concluding anything about the ledger. First real execution is
   Plan 04, behind the founder `checkpoint:decision`.
+  status: acknowledged
 
 ### 5. `restore-test-from-baseline.sh:821` — unescaped backticks inside the `TXN_CLOSURE` heredoc
 
@@ -206,3 +208,4 @@ an omission.
   `EXPECTED_ARMS`. The current arm count is 21; do not restate that from memory — read it from
   the script's own `--self-test` output. Without both arms the fix is a one-directional guard
   again, in the other direction.
+  status: acknowledged

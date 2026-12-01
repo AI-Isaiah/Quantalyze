@@ -14,6 +14,10 @@ human_verification:
   - test: "Live authed ultra-wide visual canary — log in to quantalyze.xyz as qa-demo@quantalyze.app and view /allocations, /compare, /discovery at 2560px"
     expected: "All three routes fluid-fill to ~1920px (DashboardChrome isWide active), no max-w-7xl cap visible, KpiStrip renders in 5-column @lg grid, no horizontal overflow, typography grades readable at ultra-wide"
     why_human: "Authed surfaces require a real browser session (Playwright MCP or CDP). gstack headless browse cannot hydrate authed client components. Visual confirmation of the 1920px cap and @container column layout cannot be automated in this environment."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 52: Per-Surface Application — Allocator Journey Verification Report

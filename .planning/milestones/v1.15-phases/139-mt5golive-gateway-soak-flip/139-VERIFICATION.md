@@ -14,6 +14,10 @@ human_verification:
   - test: "Run the soak to parity + GATE-CHECK + flag flip + prod verify (MT5GOLIVE-02), runbook Steps 4-7"
     expected: "python -m scripts.mt5_soak run daily over a 5-10 business-day window, EVERY run within tolerance (parity_ok=true, exit 0, no INCONCLUSIVE/error) logged to analytics-service/docs/mt5-spike-gonogo.md; the explicit GATE-CHECK (134-138 + SOAK + CI + NET + DEPLOY) all green; then Railway MT5_ENABLED+MT5_GATEWAY_HOST/PORT and Vercel MT5_ENABLED+NEXT_PUBLIC_MT5_ENABLED flipped LIVE with redeploys at SUCCESS; api_verified MT5 strategy renders across factsheet/discovery/edit for owner/allocator/admin/anon on prod."
     why_human: "Requires REAL prod data over a multi-day soak window, a LIVE env-var flip on Railway + Vercel, and a prod end-to-end verification across roles — a founder LIVE op; a skipped go-live gate is never claimed passed."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 139: MT5GOLIVE (Gateway + Soak + Flip) Verification Report

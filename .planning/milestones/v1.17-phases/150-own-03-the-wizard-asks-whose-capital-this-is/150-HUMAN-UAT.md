@@ -4,6 +4,10 @@ phase: 150-own-03-the-wizard-asks-whose-capital-this-is
 source: [150-VERIFICATION.md]
 started: 2026-08-07T00:20:00Z
 updated: 2026-08-07T00:20:00Z
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=2"
 ---
 
 ## Current Test

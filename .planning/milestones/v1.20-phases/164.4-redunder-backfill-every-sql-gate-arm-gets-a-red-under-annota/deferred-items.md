@@ -81,6 +81,7 @@ Out of scope for this plan (SCOPE BOUNDARY: only issues this task's changes caus
 underlying condition is real though — a corpus-scanning test with 3× headroom on a 5 s
 per-test default is one busy runner away from red. Book to `TODOS.md` as either an explicit
 `testTimeout` on that test or a cached corpus read.
+  status: acknowledged
 
 ## 2026-09-04 (plan 164.4-11) — `gsd-tools windows append` is BLOCKED by a pre-existing ledger count mismatch
 

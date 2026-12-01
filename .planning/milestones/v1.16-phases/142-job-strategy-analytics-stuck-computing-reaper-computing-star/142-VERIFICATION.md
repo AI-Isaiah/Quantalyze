@@ -87,6 +87,10 @@ human_verification:
   - test: "Live render of a reaped row (VALIDATION.md Manual-Only row 1): on TEST, strand a strategy_analytics row (computing, computing_started_at 20h old, no compute_jobs row), let the reaper tick, then reload the wizard"
     expected: "The GATE_ANALYTICS_FAILED panel renders with a working Retry button and a 'Details: Analytics was interrupted before it could finish and did not recover. Retry the sync.' line that does not re-attribute fault"
     why_human: "Requires a live browser session plus a real stranded row. I verified the full source path (poller reads computation_status+computation_error -> onTerminal -> setErrorCode('GATE_ANALYTICS_FAILED') -> formatKeyError appends the Details line -> actions include clear_and_retry -> kickoffRetryCanChangeTheOutcome true -> onRetry passed), but the rendered result is a visual claim."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: gaps_found
 ---
 
 # Phase 142: JOB — strategy_analytics stuck-computing reaper + computing_started_at DDL — Verification Report

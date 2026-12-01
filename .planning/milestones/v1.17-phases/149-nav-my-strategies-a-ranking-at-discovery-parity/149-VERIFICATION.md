@@ -17,6 +17,10 @@ human_verification:
   - test: "Owner-draft factsheet freshness (Phase 148 Lane A unstable_cache survives deploys)"
     expected: "A FRESH draft id (or revalidateTag per 148's Manual-Only note) resolves through the owner lane without stale-cache interference"
     why_human: "Cache behavior across deploys is only observable on the deployed environment"
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 149: NAV — "My strategies": a ranking at discovery parity — Verification Report

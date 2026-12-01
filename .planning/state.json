@@ -1,118 +1,138 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v1.22 — TRUTH — data you can trust",
+  "milestone": "v1.23 — HARDEN — security, alerting, tooling",
   "phases": [
     {
-      "number": "222",
-      "name": "ALERTTRUTH",
+      "number": "155.2",
+      "name": "LIVEPARITY",
+      "status": "in_progress"
+    },
+    {
+      "number": "157",
+      "name": "FOUNDER-CONFIRM",
+      "status": "in_progress"
+    },
+    {
+      "number": "221",
+      "name": "SENTRYSCRUB2",
+      "status": "in_progress"
+    },
+    {
+      "number": "224",
+      "name": "DEADLEFTOVERS",
       "status": "complete"
     },
     {
-      "number": "223",
-      "name": "FLOWKINDS",
+      "number": "228",
+      "name": "KEYANSWERS",
+      "status": "pending"
+    },
+    {
+      "number": "230",
+      "name": "MT5NIGHTLY",
+      "status": "pending"
+    },
+    {
+      "number": "242",
+      "name": "SECRETSHYGIENE",
       "status": "complete"
     },
     {
-      "number": "225",
-      "name": "ONEACCOUNTONCE",
+      "number": "243",
+      "name": "DBBACKSTOP",
       "status": "complete"
     },
     {
-      "number": "226",
-      "name": "MT5SOAK",
+      "number": "244",
+      "name": "ACCESSGUARDS",
       "status": "complete"
     },
     {
-      "number": "227",
-      "name": "JOBLEDGER",
+      "number": "245",
+      "name": "ALERTPAGE",
       "status": "complete"
     },
     {
-      "number": "229",
-      "name": "MT5DERIVE2",
+      "number": "246",
+      "name": "ALERTREADERS",
+      "status": "in_progress"
+    },
+    {
+      "number": "247",
+      "name": "SENTRYHELD",
       "status": "complete"
     },
     {
-      "number": "231",
-      "name": "BYBITREADS",
+      "number": "248",
+      "name": "SQLGATES2",
+      "status": "in_progress"
+    },
+    {
+      "number": "249",
+      "name": "TESTLANES",
+      "status": "in_progress"
+    },
+    {
+      "number": "254",
+      "name": "OPENINGDEPOSIT",
       "status": "complete"
     },
     {
-      "number": "232",
-      "name": "OKXTRADES",
+      "number": "255",
+      "name": "NULLANCHOR",
       "status": "complete"
     },
     {
-      "number": "233",
-      "name": "DERIBITTRUTH",
+      "number": "256",
+      "name": "OKXUNITSWITCH",
       "status": "complete"
     },
     {
-      "number": "234",
-      "name": "NOCAPITAL",
+      "number": "257",
+      "name": "SEEDHOLD",
       "status": "complete"
     },
     {
-      "number": "235",
-      "name": "HOLDINGSTRUTH",
+      "number": "258",
+      "name": "REDUMPDIRECT",
       "status": "complete"
     },
     {
-      "number": "236",
-      "name": "FIGUREMATH",
+      "number": "259",
+      "name": "OKXARCHIVEFILLS",
       "status": "complete"
     },
     {
-      "number": "237",
-      "name": "FACTSHEETHONEST",
+      "number": "260",
+      "name": "CIHEADROOM",
       "status": "complete"
     },
     {
-      "number": "238",
-      "name": "NEVERCOMPUTED",
+      "number": "261",
+      "name": "UNITSWITCHEDGES",
+      "status": "in_progress"
+    },
+    {
+      "number": "262",
+      "name": "OKXREACHGUARD",
       "status": "complete"
     },
     {
-      "number": "239",
-      "name": "SURFACECACHE",
-      "status": "complete"
+      "number": "263",
+      "name": "OKXREACHEDGES",
+      "status": "in_progress"
     },
     {
-      "number": "240",
-      "name": "CONNECTTRUTH",
-      "status": "complete"
-    },
-    {
-      "number": "241",
-      "name": "DEMOCREDS",
-      "status": "complete"
-    },
-    {
-      "number": "250",
-      "name": "BINANCEFILLS",
-      "status": "complete"
-    },
-    {
-      "number": "251",
-      "name": "SYNCSTORE",
-      "status": "complete"
-    },
-    {
-      "number": "252",
-      "name": "DERIBITOPTIONS",
-      "status": "complete"
-    },
-    {
-      "number": "253",
-      "name": "BINANCECURSOR",
-      "status": "complete"
+      "number": "265",
+      "name": "CARRIEDMEDIUMS",
+      "status": "pending"
     }
   ],
   "next": {
-    "command": "/gsd-new-milestone",
-    "label": "Start a new milestone",
-    "reason": "All phases complete — start a new milestone"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-12-01T12:36:55.307Z"
+  "updated_at": "2026-12-01T15:18:45.292Z"
 }

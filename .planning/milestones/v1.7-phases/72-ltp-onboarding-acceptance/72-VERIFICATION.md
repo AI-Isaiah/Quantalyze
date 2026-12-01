@@ -13,6 +13,10 @@ human_verification:
     why_human: "Operational credential-rotation action against the founder's Deribit account; not verifiable in-repo."
 notes_warning:
   - "Test C (test_broker_dailies.py P72 stamp tests) could not be executed in this local env: the .venv is Python 3.14 which SIGSEGVs on the scipy/native import path inside run_derive_broker_dailies_job. A PRE-EXISTING non-P72 deribit test in the same file (test_deribit_material_equity_zero_rows_fails_loud) segfaults identically — confirming an environment artifact, not a Test C defect. CI is pinned to Python 3.12 (.github/workflows/ci.yml) where these run. Test A + Test B (python) and all 63 vitest tests passed locally."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 72: LTP Onboarding & Acceptance Verification — Verification Report

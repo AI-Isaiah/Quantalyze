@@ -46,6 +46,10 @@ tech_debt:
   - "S4b inline egress IPs on /security — deferred pending static-IP infrastructure provisioning; email path preserved as canonical IP-disclosure mechanism today"
   - "Long-tail 32 WIDGET_REGISTRY widgets — universal <WidgetState> primitive coverage shipped via the widget_state_v2 flag (default OFF); per-state Vitest fixtures for the 32 widgets outside DEFAULT_LAYOUT + Performance + Scenario deferred to Phase 11+1 backlog"
   - "BLOCK-3 E2E full funnel — dormant until user adds 3 GitHub secrets + 1 repo variable; ci.yml gate uses vars.E2E_TEST_DB_CONFIGURED == 'true' so dormant state is intentional and safe"
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 11: Onboarding and Security Readiness — Verification Report

@@ -4,6 +4,10 @@ phase: 21-surfacing-correlation-honest-projection
 source: [21-VERIFICATION.md]
 started: 2026-06-21
 updated: 2026-06-21
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=4"
 ---
 
 ## Current Test

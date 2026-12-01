@@ -25,3 +25,4 @@ Why deferred: unrelated to DOGFOOD-1/DOGFOOD-2 (subtitle/empty-state copy); the 
 lives in `ApiKeyForm` + the add-key test helper, both outside this plan's file set.
 Recommend a follow-up to disambiguate the label matcher (e.g. `getByLabelText(/^API Secret$/i)`
 or a testid) so the add-key regression coverage is restored.
+  status: acknowledged

@@ -30,6 +30,10 @@ human_verification:
       (54-CONTEXT Out-of-Scope lock). The WR-02 guard keeps CI green-by-skip until
       the PNGs are committed. This is a deferred-by-design controlled CI step,
       not a code gap.
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 54: Verification + v1.3 debt cleanup + visual-regression replacement

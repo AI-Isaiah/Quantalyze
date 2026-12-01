@@ -63,6 +63,7 @@ Pre-existing race, unrelated to this phase's subject. ⛔ Not fixed here; the ho
 gate this phase has no business editing.
 
 ---
+  status: acknowledged
 
 ## 3. Coverage actuals now sit well clear of the thresholds
 

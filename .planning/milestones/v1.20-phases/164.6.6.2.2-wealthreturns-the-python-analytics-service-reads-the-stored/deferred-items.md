@@ -11,3 +11,4 @@
   accumulation, the signature of a runtime or platform difference between where the snapshot was
   written and where it ran. Re-measure on CI's Node before acting; do not loosen the FROZEN snapshot.
 - Owner: whoever next touches `src/lib/return-stats.ts` or the FROZEN snapshots.
+  status: acknowledged

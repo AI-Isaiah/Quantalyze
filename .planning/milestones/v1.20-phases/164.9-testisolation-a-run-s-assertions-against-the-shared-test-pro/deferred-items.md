@@ -31,6 +31,7 @@ is fix-or-drop. Each entry below says which it is.
   deletion. Whoever next touches that file should measure and size its timeout explicitly, in the
   same shape plan 06 used (record the measurement in-file, keep the bound).
 - **Reproduce:** `npx vitest run src/__tests__/lint-sql-gates.test.ts`
+  status: acknowledged
 
 ### 2. `src/__tests__/gdpr-export-coverage-hook.test.ts` — fails at import inside a git worktree
 
@@ -45,3 +46,4 @@ is fix-or-drop. Each entry below says which it is.
 - **Classification:** neither data-integrity nor user-facing → **fix-or-drop, never a phase.**
   ⚠️ Worth knowing when reading a worktree agent's test output: this file's red is expected there
   and says nothing about the change under test.
+  status: acknowledged

@@ -29,52 +29,41 @@ Allocators act on Bridge recommendations and see whether those suggestions
 actually worked — and can model the impact of composition changes before they
 make them.
 
-## Current Milestone: v1.22 TRUTH — data you can trust
+## ✅ Shipped: v1.22 TRUTH — data you can trust (2026-11-23 → 2026-12-01)
 
-**Goal:** Every number, label and alert we show is correct, or it fails loudly.
+**Closed 2026-12-01 with audit `tech_debt`** (`.planning/milestones/v1.22-MILESTONE-AUDIT.md`).
+- Requirements **67/67** satisfied: 66 phase-mapped plus PROOF-01.
+- Phases **21/21** verified `passed`: 222, 223, 225, 226, 227, 229, 231–241 and 250–253.
+- Integration 10/10 seams and 3/3 flows.
+- App version v0.133.61.4 through v0.133.131.x.
 
-Started 2026-11-23, roadmapped the same day: 21 phases, the carried 155.2, 157, 222, 223 and 225 and the
-new 226–241 (`.planning/ROADMAP.md`, v1.22 section; 81 requirements in `.planning/REQUIREMENTS.md`).
-Scope is the open MEDIUM-and-higher `TODOS.md` entries in the data-integrity and user-facing tiers, data
-integrity first (founder 2026-11-23). ⛔ **CORRECTED 2026-11-23 (founder ruling F-10, "Yes, split into two
-milestones"):** security, alerting and CI/tooling are NOT v1.22 scope, and neither are the carried Phases
-221 and 224; they moved to the planned v1.23 HARDEN below. The one exception is SECR-01/02 (Phase 241
-DEMOCREDS: delete the two demo accounts and remove their committed passwords), kept in v1.22 because
-`158-OPS-03` is the only HIGH item in scope. ⛔ **CORRECTED 2026-11-25 (founder ruling in chat, "We will Move 157 and 155.2 into the next milestone"):**
-155.2 LIVEPARITY and 157 FOUNDER-CONFIRM moved to v1.23 HARDEN with their 10 requirements, so v1.22 now holds
-22 phases (222, 223, 225, 226–241 and the later-booked 250–252) and 71 requirements. The two "Carried" target
-features below are kept as lineage. MT5 stays unadvertised until 155.2 passes. ⛔ **CORRECTED 2026-11-27 (founder ruling in chat,
-"let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one"):** 228 KEYANSWERS and 230 MT5NIGHTLY moved to v1.23 HARDEN with CONN-02, CONN-04, MT5D-02 and
-MT5D-03, so v1.22 now holds 21 phases (222, 223, 225, 226, 227, 229, 231–241 and 250–253) and 67 requirements.
+**Goal (met):** every number, label and alert we show is correct, or it fails loudly.
 
-**Target features:**
-- **Carried, live MT5 parity (155.2 LIVEPARITY)** — the founder's broker statements, the Gate B run and
-  verification prove our MT5 numbers against the broker's (MT5-07..10, MT5-15, MT5-GOAL-01, bound by
-  D-A..D-E). MT5 stays unadvertised until it passes.
-- **Carried, founder confirmations (157 FOUNDER-CONFIRM)** — the observations only the founder can make
-  (FCONF-01..04).
-- **Carried, booked phases 222, 223, 225** — true error copy and benchmark labels (222), each funding
-  caller's malformed-row decision recorded and tested (223, flow-source half only), one exchange account
-  connected once (225). 221 and 224 moved to v1.23 HARDEN (F-10).
-- **Data integrity** — MT5 nightly derives succeed on the first attempt with the first failure recorded;
-  Bybit, OKX and Deribit reads cover every coin, settle type and window and never book a capital
-  correction as trading P&L; one exchange account counts once across Holdings, match scoring and the
-  dashboard; a no-capital key takes one named path; no strategy is stranded by a dropped or reset job;
-  the stored, factsheet and Scenario engines share one set of figure constants; a Deribit key whose
-  derive runs daily never leaves its return series weeks behind its flows and anchor.
-- **User-facing truth** — a withheld, re-running or never-computed factsheet says so on every surface;
-  cached UI state (OG card, composer range, BTC price, Discovery ranking) reflects the current truth;
-  connecting a key or a CSV gets an honest answer; anonymous rate limits match the buckets behind them.
-- **The MT5 soak (226 MT5SOAK, wave 0)** — the derive soak checks what it claims to check, independently
-  of the code it checks. It stays in v1.22 as the independent MT5 oracle. Every new gate is shown RED
-  before it counts (PROOF-01).
-- **Security, by exception (241 DEMOCREDS)** — the two demo accounts deleted and their password literals
-  removed from the tree behind a guard that still bites (SECR-01/02, `158-OPS-03`, the only HIGH item).
+**Delivered:**
+- **One account counts once (225, 235).** The same exchange account cannot be connected twice. An MT5 login is qualified by its broker server everywhere it is read.
+- **MT5 days kept and checked (226, 229, 234).** The return chain keeps every day it should. The soak checks independently of the code. A no-capital key takes one named path.
+- **Venue reads complete or refuse by name (223, 231, 232, 233, 250, 253).**
+- **No stranded strategy (222, 227, 251).** A failed attempt keeps its cause, and sync stores every run's daily P&L and refusal flags. Error copy names a channel that exists.
+- **One figure convention and honest surfaces (236–240).** One annualization and historical CVaR. Never-computed rows never claim a compute time. Cached UI reflects the truth. Connect answers are true.
+- **Options books never publish a cash-wallet artefact (252).**
+- **Demo credentials gone (241).**
 
-**Not in scope:** composite work of any kind; security beyond SECR-01/02, alerting and tooling (v1.23 HARDEN, F-10); the latent Binance and sFOX groups and GLB-1 until their
-triggers fire; `TODOS.md` cleanup of fixed, stale and composite-only entries (records, not phases).
+**Moved out during the milestone (founder rulings):** 155.2 and 157 on 2026-11-25, and 228 and 230 on 2026-11-27, all to v1.23 HARDEN with their requirements.
 
-## Planned Next Milestone: v1.23 HARDEN — security, alerting, tooling
+**Close decisions (founder 2026-12-01):**
+- **"Acknowledge, resolve 2 debug (Recommended)":** 209 historical open items acknowledged. 86 archived table-row deferred items cannot be acknowledged by the CLI writer and are disclosed in STATE.md. Two debug sessions resolved. `reset-password-no-session` carried as a v1.23 check.
+- **"Book one v1.23 phase (Recommended)":** Phase 265 CARRIEDMEDIUMS owns the six carried MEDIUMs.
+
+**Carried debt:**
+- Nyquist backlog: 3 compliant, 17 draft, 1 missing.
+- Phase 252's known limits: the promotion has never run on PROD; memory and read time are unmeasured.
+- The LOW TS `periodsPerYear = 252` defaults.
+
+The original v1.22 goal and target-feature text is archived in `milestones/v1.22-ROADMAP.md` and `milestones/v1.22-REQUIREMENTS.md`.
+
+## Current Milestone: v1.23 HARDEN — security, alerting, tooling
+
+⭐ **Current since v1.22 closed on 2026-12-01.** It was made current at the close without `/gsd-new-milestone`, on coordinator instruction ("v1.23 HARDEN already exists as the next milestone in ROADMAP. Make it current"). Its phases have run in parallel with v1.22 since 2026-11-25. Phase 265 CARRIEDMEDIUMS was added at the close. PROOF-01 re-opened for v1.23 by F-10. The paragraph below is the planning text of 2026-11-23, kept as written.
 
 Planned by founder ruling F-10 (2026-11-23); starts after v1.22 closes. It holds the carried Phases 221
 SENTRYSCRUB2 and 224 DEADLEFTOVERS and the new 242–249: secrets hygiene beyond the demo accounts
@@ -358,10 +347,13 @@ options MTM smoothing.
 - ✓ **MT5-VERIFY & founder confirmations (v1.18, Phases 155, 155.1, 207–220, 5 of 5 requirements)**:
 - ✓ PARITY-01..04 — an MT5 parity harness that accepts only external oracles, goes RED on broken inputs, captures our side read-only and records a per-account pre-flight census — v1.18
 - ✓ MT5-06 — the MT5 server-UTC offset measured live inside the leased derive, asserted against the configured rule and kept write-once — v1.18
+- ✓ **TRUTH (v1.22, Phases 222–253)**: one account counts once, MT5 days kept and checked independently, venue reads complete or refuse by name, no stranded strategy, one figure convention, honest surfaces, options books never publish a cash-wallet artefact, demo credentials gone — v1.22 (67/67 requirements; `milestones/v1.22-REQUIREMENTS.md`)
 
 ### Active
 
-<!-- Carried out of v1.18 (closed 2026-11-23) into v1.22 TRUTH. v1.22's new requirements are defined in REQUIREMENTS.md. -->
+<!-- Carried out of v1.18 (closed 2026-11-23) into v1.22 TRUTH. v1.22's new requirements are defined in REQUIREMENTS.md. ⭐ 2026-12-01: v1.22 closed; REQUIREMENTS.md now holds v1.23 HARDEN. -->
+
+- ⭐ **v1.23 HARDEN (current since 2026-12-01):** the requirements in `REQUIREMENTS.md`; Phase 265 CARRIEDMEDIUMS owns the six MEDIUMs carried from v1.22; `reset-password-no-session` is a carried v1.23 check (one signed-out password reset on PROD).
 
 - **Carried into v1.22 with Phase 155.2 LIVEPARITY (founder 2026-11-23):** MT5-07, MT5-08, MT5-09, MT5-10, MT5-15 and the umbrella MT5-GOAL-01, bound by founder decisions D-A..D-E. Text in `milestones/v1.18-REQUIREMENTS.md`.
 - **Carried into v1.22 with Phase 157 FOUNDER-CONFIRM (founder 2026-11-23):** FCONF-01..04. Text in `milestones/v1.18-REQUIREMENTS.md`.
@@ -503,6 +495,10 @@ layer. Full per-phase detail: `.planning/MILESTONES.md` + `milestones/v1.6-*`.
 | **v1.22: GLB-1 not triggered (founder 2026-11-23)** | The smoothed-MTM expiry-day item stays trigger-gated: `SMOOTHED_MTM_ENABLED` is off and fails closed, and the live Deribit options book does not count as the trigger firing. | — Pending (trigger-gated in `TODOS.md`) |
 | **F-10: split into two milestones (founder 2026-11-23, "Yes, split into two milestones")** | v1.22 TRUTH keeps the data-integrity and user-facing tiers, the carried 155.2, 157, 222, 223 and 225, and the MT5 soak as wave 0; SECR-01/02 (demo accounts, `158-OPS-03`) stay by exception as the only HIGH item. Security, alerting and tooling, with the carried 221 and 224, become v1.23 HARDEN (Phases 242–249), planned to start after v1.22. | — Pending (v1.22, v1.23) |
 | **v1.22: Phase 223 FLOWKINDS keeps its flow-source half only (founder 2026-11-23)** | Follows the composite ruling: the composite half and composite-only members (`186-COMPOSITE-MEMBER-READ-GAPS` among them) leave the phase. | — Pending (v1.22 Phase 223) |
+| **v1.22 close: acknowledge, resolve 2 debug (founder 2026-12-01, "Acknowledge, resolve 2 debug (Recommended)")** | `audit-open` listed 297 items. Nearly all were archived history or v1.23 carry-overs. Two debug sessions already had complete fixes. | ✓ 209 acknowledged; 86 archived table rows cannot be acknowledged by the CLI writer and are disclosed in STATE.md; okx-headline-drop and deribit-implausible-returns resolved; reset-password-no-session carried as a v1.23 check |
+| **v1.22 close: book one v1.23 phase for the carried MEDIUMs (founder 2026-12-01, "Book one v1.23 phase (Recommended)")** | Six MEDIUM `TODOS.md` entries had no phase owner: three from 225, one each from 251, 253 and 252. | — Pending (Phase 265 CARRIEDMEDIUMS booked, not started) |
+| **v1.22 close: v1.23 made current without `/gsd-new-milestone` (coordinator instruction 2026-12-01)** | v1.23 was already roadmapped (F-10) and its phases were running in parallel. `REQUIREMENTS.md` was kept as the v1.23 file instead of being removed with `git rm`. | ✓ Recorded as a workflow deviation in MILESTONES.md and the CHANGELOG |
+| **252: close with the named withhold kept (founder 2026-11-28, "Close 252, keep withhold (Recommended)")** | On PROD the evidence composites fail P4, so the smoothed headline does not promote. | ⚠️ Revisit when a composite first promotes (the promotion path has never run on PROD) |
 
 ## Evolution
 
@@ -522,6 +518,11 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ## Current State
+
+**v1.22 TRUTH — data you can trust shipped and closed 2026-12-01** (audit `tech_debt`, 67/67 requirements,
+21/21 phases `passed`). See the `## ✅ Shipped: v1.22` section above. **v1.23 HARDEN is current** (see `## Current
+Milestone` above): 25 phases, 14 complete at the close, run in parallel. MT5 stays unadvertised until 155.2 passes.
+The paragraphs below are older and historical.
 
 **v1.18 MT5-VERIFY & founder confirmations shipped and closed 2026-11-23** (audit `passed`, 5/5
 requirements, 16/16 phases `passed`). See the `## ✅ Shipped: v1.18` section above. **v1.22 TRUTH — data you
@@ -603,4 +604,4 @@ the WCAG-AA floor stay green.
 </details>
 
 ---
-*Last updated: 2026-11-23 at the start of milestone v1.22 (previously 2026-11-23 after the v1.18 milestone). Older shipped-milestone sections here are historical; `MILESTONES.md` + `milestones/` are authoritative.*
+*Last updated: 2026-12-01 after the v1.22 milestone (v1.23 HARDEN made current). Earlier: 2026-11-23 at the start of milestone v1.22 (previously 2026-11-23 after the v1.18 milestone). Older shipped-milestone sections here are historical; `MILESTONES.md` + `milestones/` are authoritative.*

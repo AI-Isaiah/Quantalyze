@@ -33,7 +33,8 @@ key-decisions:
   - "The server compares through normalise_mt5_server (trim + casefold), the known-server pre-check's own normaliser; a missing, non-string or blank server fails closed."
   - "No route file changed: both TS connect routes already validated the exact passphrase they store."
 requirements-completed: []
-status: partial
+status: complete
+status_note: "Task 3 (the post-deploy positive control) passed on PROD on 2026-11-26; recorded in 225-VERIFICATION.md. Set to complete at the v1.22 close (2026-12-01)."
 actuals:
   tokens: 9600
   tasks: 2

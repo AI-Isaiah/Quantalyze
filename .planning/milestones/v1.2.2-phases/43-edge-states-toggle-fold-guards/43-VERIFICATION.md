@@ -11,6 +11,10 @@ human_verification:
   - test: "On the scenario tab with a real composed blend (>=2 strategies added), scroll to the FactsheetFooter and confirm: (a) 'Page 1 / 1' is NOT visible on the composer surface; (b) the disclaimer text ('Past performance is not indicative of future results') IS visible."
     expected: "The page-stamp is absent in scenarioMode; the disclaimer renders unconditionally."
     why_human: "The scenarioMode gate is unit-tested in FactsheetBody.scenario-mode.test.tsx, but a live compositor render with a real user session confirms the scenarioMode prop is actually threaded through ScenarioFactsheetChart → FactsheetBody → FactsheetFooter in the production render path."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 43: Edge States / Toggle Fold / Guards Verification Report

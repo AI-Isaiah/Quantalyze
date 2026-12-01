@@ -51,6 +51,10 @@ human_verification:
   - test: "Production deploy + queue-depth observation (SC#4)"
     expected: "compute_analytics queue depth never exceeds 50 for >10 min after phase12_deploy.py runs"
     why_human: "autonomous=false gate per Plan 12-10. Scripts exist and are well-formed; actual deploy against live Supabase + 12-min observation window is an operator action. TODOS.md SC#4 section has the recording template; results are unfilled."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 12: Backend Metric Contracts — Verification Report

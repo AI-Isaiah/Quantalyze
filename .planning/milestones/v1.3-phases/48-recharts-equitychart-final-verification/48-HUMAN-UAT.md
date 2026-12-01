@@ -4,6 +4,10 @@ phase: 48-recharts-equitychart-final-verification
 source: [48-VALIDATION.md]
 started: 2026-06-28
 updated: 2026-06-28
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=4"
 ---
 
 ## Current Test

@@ -52,3 +52,4 @@ job is ever observed emitting non-finite returns.
   holdings path. No behaviour change needed.
 - **N1** (GDPR ordering `date`→`id`) — verified correct (IDENTITY is monotonic/total; no
   rows lost). Intended (see DEFER-36-02-01 resolution).
+  status: acknowledged

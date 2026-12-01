@@ -84,6 +84,7 @@ empty string. A standing REPAIR PROOF arm re-runs on every invocation and shows 
 oracle failing on a mutation the pre-repair machinery passed.
 
 ---
+  status: acknowledged
 
 ## 2. `[WINDOWS-LEDGER-COUNT-DRIFT]` — the defect register refuses every append
 
@@ -144,6 +145,7 @@ item to that phase's requirements list. Naming the destination here is what stop
 it is not a substitute for making the entry.
 
 ---
+  status: acknowledged
 
 ## 3. Vercel-plugin `deployments-cicd` hook recommendation — REFUSED, not deferred
 
@@ -159,6 +161,7 @@ replaced with Vercel Cron Jobs (`vercel.json crons`). Refused:
 Recorded so a later reader does not re-litigate it as an unhandled suggestion.
 
 ---
+  status: acknowledged
 
 ## 4. `gdpr-export-coverage-hook.test.ts` cannot run in a GSD worktree — ENVIRONMENT, not a defect
 
@@ -221,6 +224,7 @@ has declined; the first is §3.
 **Owner: none needed — no repo change is owed.**
 
 ---
+  status: acknowledged
 
 ## 6. `[WINDOWS-LEDGER-COUNT-DRIFT]` re-measured at wave 4 — the refusal is unchanged
 

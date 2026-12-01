@@ -50,6 +50,7 @@ and is the phase that decides what each metadata refusal does on the form. If
 Retry becomes redundant with the field-level remedy and should go.
 
 ---
+  status: acknowledged
 
 ## DEF-153.1-05-B — the stale `DESTRUCTIVE_CONTROL_IS_WRONG_FOR` reference
 

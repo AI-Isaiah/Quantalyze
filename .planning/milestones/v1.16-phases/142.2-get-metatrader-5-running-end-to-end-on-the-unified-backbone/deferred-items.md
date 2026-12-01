@@ -41,6 +41,7 @@ a Rule-3 blocking fix.
 **Suggested disposition:** evaluate as its own phase, or reject explicitly and
 silence the hook for these two paths so it stops recommending a change the
 security posture does not want.
+  status: acknowledged
 
 ### DEF-142.2-07-B — `EquityChart.tsx:1119` react-hooks/exhaustive-deps warning
 

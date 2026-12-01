@@ -67,6 +67,7 @@ nine the same way (each needs its own diagnosis — only `create-with-key` was t
    — which is what CI's sharding actually varies — the whole suite is green (3/3 seeds, exit 0).
 3. Editing ~10 unrelated specs inside a flake-closure plan is exactly the scope creep the executor
    contract's scope boundary forbids.
+  status: acknowledged
 
 ### Caveat worth stating
 

@@ -67,3 +67,4 @@ mutex-acquire and "Which database am I on" step bodies to reference
 deferral discipline (CLAUDE.md: "every deferral must name a phase via
 `/gsd-phase --edit`") — left to the orchestrator/founder to route since Plan 05 has
 no authority to open a new phase.
+  status: acknowledged

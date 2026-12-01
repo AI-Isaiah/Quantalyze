@@ -11,6 +11,10 @@ human_verification:
   - test: "Open the scenario composer in blank-slate mode (no API keys yet / allocator with an empty book). Add a scenario. Confirm the equity projection chart shows the scenario overlay (not 'Equity data warming up'), the PROJECTED pill is visible, and there is no fabricated live-book baseline line drawn."
     expected: "Scenario overlay renders. PROJECTED honesty pill present. 'Equity data warming up' text absent. Only one line drawn (the scenario), not two."
     why_human: "The code path is unit-tested but the blank-slate UI state requires an authed browser session with an allocator that has no connected exchange keys."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 38: Composer Factsheet Parity + Blank-Mode Fix — Verification Report

@@ -27,6 +27,10 @@ deferred:
   - truth: "Same-day own-row duplicates are distinguishable (key_count segment)"
     addressed_in: "TODOS.md (D-1 residual)"
     evidence: "D-1: created_at alone resolves the founder's real case (15 days apart); a key count costs a second query on the browse path"
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 152: SCEN — Composer legibility Verification Report

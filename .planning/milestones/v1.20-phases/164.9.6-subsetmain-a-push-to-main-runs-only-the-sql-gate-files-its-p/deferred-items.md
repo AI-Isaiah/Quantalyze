@@ -12,6 +12,7 @@
     file belongs to plan 03, and the scope boundary limits each plan to its own changes.
   - **Measured:** apart from this line, the other 117 tsc errors are all in `self-referential-oracle.test.ts` and
     `seam-log-coverage.test.ts`, and come from the shared node_modules TypeScript 7.0.2 environment.
+  status: acknowledged
 
 ## From plan 05 (found 2026-10-03, out of plan 05's scope)
 
@@ -25,3 +26,4 @@
   comment mentions; `grep -n 'REDUNDER-SUBSET-SPLIT' .github/workflows/ci.yml`). CLAUDE.md now records it as answered
   by Phase 164.9.6. ci.yml is outside plan 05's `files_modified`; a dated CORRECTED note beside those comments
   belongs to the phase close. `docs/sql-gate-lineage.md` carries the same sentence as lineage and needs nothing.
+  status: acknowledged

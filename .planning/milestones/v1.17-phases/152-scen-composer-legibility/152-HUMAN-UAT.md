@@ -4,6 +4,10 @@ phase: 152-scen-composer-legibility
 source: [152-VERIFICATION.md]
 started: 2026-08-07T21:40:00Z
 updated: 2026-08-07T21:40:00Z
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  gap_snapshot: "partial::scenarios=4"
 ---
 
 ## Current Test

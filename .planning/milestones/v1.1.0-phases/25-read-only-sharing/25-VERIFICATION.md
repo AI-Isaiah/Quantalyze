@@ -23,6 +23,10 @@ human_verification:
   - test: "Clipboard copy behaviour"
     expected: "Clicking 'Copy link' writes the URL to the clipboard and shows the temporary 'Copied' badge only after navigator.clipboard.writeText resolves; no badge on failure"
     why_human: "navigator.clipboard is a browser API; clipboard permission and badge timing cannot be asserted with unit tests"
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 25: Read-Only Sharing Verification Report

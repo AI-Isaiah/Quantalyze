@@ -23,6 +23,10 @@ human_verification:
   - test: "mt5linux==1.0.3 pin landed in requirements.in + uv-compiled requirements.txt (134-03 Task 2)"
     expected: "After supply-chain approval: `mt5linux==1.0.3` in requirements.in with rationale comment; `make lock` regenerates requirements.txt containing mt5linux==1.0.3 + rpyc==5.2.3 with a clean diff (only declared transitives move); full suite green; lazy-import guard still passes."
     why_human: "Blocked on the Task-1 human approval above. Correctly deferred — 135/136 stub against the offline contract with mt5linux UNINSTALLED, so the pin lands with the gateway (Phase 139), not now."
+audit_acknowledged:
+  milestone: v1.22
+  at: 2026-12-01
+  status: human_needed
 ---
 
 # Phase 134: MT5SPIKE — Feasibility spike + `Mt5Client` contract Verification Report
