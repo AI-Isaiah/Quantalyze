@@ -142,7 +142,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [ ] **Phase 246: ALERTREADERS — every alert reader sees every row, reports its own delivery failure and pages per account** - S5 readers re-based on the narrowed body: pg_net delivery, scrub reader, per-account sync paging, match-engine cron signal
 - [x] **Phase 247: SENTRYHELD — a failing anonymous read reports exactly once, and the landing page at most once per window** - Caller-only; ordered after SENTRYSCRUB2
 - [ ] **Phase 248: SQLGATES2 — SQL gate censuses fail when an axis drifts, and apply-test tells a seeded ledger row from an applied migration** - Derived census axes, enforced exemptions, provenance gate twins, the apply-test fix before the forward comment correction
-- [ ] **Phase 249: TESTLANES — every live-DB lane test executes, a fence timeout fails, lint agrees cold and warm, and the PROD image crash risk is measured** - Ledger to zero with no assertion weakened, no green skips, cache-proof lint, supautils measured locally on the PROD image version
+- [x] **Phase 249: TESTLANES — every live-DB lane test executes, a fence timeout fails, lint agrees cold and warm, and the PROD image crash risk is measured** - Ledger to zero with no assertion weakened, no green skips, cache-proof lint, supautils measured locally on the PROD image version (completed 2026-12-01)
 - [x] **Phase 254: OPENINGDEPOSIT — a deposit dated the day before a key's first return is its opening deposit on every venue** - Booked 2026-11-26 by founder ruling ("Exempt it, book for v1.23") from an allocator book whose `out_of_window_flow` is a Bybit key's opening deposit dated one day before its first return; a narrow opening-run exemption in `replay_key_equity`, not a wider `FULL_HISTORY_VENUES`
 - [x] **Phase 255: NULLANCHOR — an OKX, Bybit or Deribit fills read that fails after the daily store never leaves a span the next run skips** - Booked 2026-11-26 by founder ruling ("Keep it on, fix records") from 253 BINANCECURSOR's routed `[253-NULL-COLUMN-ANCHOR-ALL-VENUES]`, live today because `USE_RAW_TRADE_INGESTION` is on in PROD (completed 2026-11-27)
 - [x] **Phase 256: OKXUNITSWITCH — an OKX account that moves from USDT into a coin is reported in USD up to the switch and in that coin after it, on every surface, and its frozen derives recover** - Booked 2026-11-27 by founder ruling (AskUserQuestion, "USD before 11-15, BTC after") from the diagnosed `okx-non-usd-native` debug session: one OKX account, stored as 4 keys, moved from USDT into spot BTC and its 7 nightly derives fail by `daily_pnl_non_usd_okx`; reverses part of 232-03's VREAD-06
@@ -502,9 +502,12 @@ Plans:
 
 **Goal:** Every test lane runs what it claims:
 - **Live-DB ledger.** The live-DB execution ledger reads `ENTRY_COUNT = 0` with no assertion weakened. The wizard RPC role-gate failure (42501) is resolved by a migration or by an invariant, a founder ruling at plan time.
+  - **Founder ruling 2026-12-01:** "Re-seed as service (Recommended)". Each wizard arm's seed is re-pointed to a `service_role` `create_wizard_strategy` call and keeps its assertion; an invariant is added that an `authenticated` call is refused with "permission denied for function". No migration.
+  - **Ruling relayed by the main session 2026-12-01 (the 7th line, P916):** "Take option C. This is a root-cause product fix, which is house policy, so it needs no founder escalation." `sanitize_user` wrote `banned_until = 'infinity'`, which GoTrue cannot read; one migration (20261201150000) writes a finite far-future ban instead.
 - **Fence timeouts.** A sustained read timeout on a fence RPC fails the test and never skips it green, and `rpc` is not put back on the retried side.
 - **Lint cache.** The lint gate reports the same warnings with a cold cache and a warm one.
 - **PROD image.** Whether PROD's Postgres image crashes a backend on a function EXECUTE denial after `SET ROLE` is measured locally on that image version, never against PROD. The verdict is recorded, and if the image crashes, the exposure is fixed.
+  - **Founder ruling 2026-12-01 (LANE-04 verdict: .104 crashes on SET ROLE + refused EXECUTE; `GRANT <role> TO CURRENT_USER` crashes .104 and .113):** "Rule now, upgrade later (Recommended)". A dated interim CLAUDE.md rule bans both shapes in any PROD or TEST session; the TODOS entry stays as a founder-owned infra item (upgrade PROD Postgres to 17.6.1.113 or later when a restart window suits; V3 stays after the upgrade); the author-time migration guard is booked as a TODOS entry, not built in 249.
 **Requirements**: LANE-01, LANE-02, LANE-03, LANE-04
 **Depends on:** nothing hard. The lane pin stays at `17.6.1.113` or above.
 **Success Criteria** (what must be TRUE):
@@ -513,10 +516,14 @@ Plans:
 3. The lint gate reports the same warnings with a cold cache and a warm one. (LANE-03)
 4. The function-denial crash is measured on PROD's image version in a local container, never against PROD. The verdict is recorded, and a crash is followed by a fix of the exposure. (LANE-04)
 5. PROOF-01: each gate above goes RED on a neutered copy with its named arm first. It is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. No ledger line is added, and no `skipIf` either. A migration, if the founder picks one, passes migration-reviewer and rls-policy-auditor with no MEDIUM+ finding, in the one serial migration lane.
-**Plans:** 0 plans
+**Plans:** 5/5 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 249-01-PLAN.md — LANE-02: a sustained fence RPC timeout fails, single-call helper, rpc stays non-idempotent (wave 1)
+- [x] 249-02-PLAN.md — LANE-03: the lint gate runs without the ESLint result cache, pinned cold equals warm (wave 1)
+- [x] 249-03-PLAN.md — LANE-01: sanitize_user writes a finite far-future ban (Route C migration, founder ruling relayed 2026-12-01: "Take option C") plus a finite-ban pin (wave 1)
+- [x] 249-04-PLAN.md — LANE-01: wizard arms re-seeded as service_role with the grant invariant, ledger to ENTRY_COUNT = 0 (wave 2, after 03)
+- [x] 249-05-PLAN.md — LANE-04: supautils function-denial crash measured on 17.6.1.104 and 17.6.1.113 locally, verdict to the founder (wave 3)
 
 ### Phase 254: OPENINGDEPOSIT — a deposit dated the day before a key's first return is its opening deposit on every venue
 
@@ -802,7 +809,7 @@ Plans:
 | 246. ALERTREADERS | 0/? | Planned for v1.23 | - |
 | 247. SENTRYHELD | 1/1 | Complete (v0.133.131.0 #1446); verification passed 2026-12-01; SECURITY secured, 0 open; `247-FLUSH-OUTCOME-SILENT` booked | 2026-12-01 |
 | 248. SQLGATES2 | 0/? | Planned for v1.23 | - |
-| 249. TESTLANES | 0/? | Planned for v1.23 | - |
+| 249. TESTLANES | 5/5 | Complete (v0.133.132.0 #1451, re-dump v0.133.132.1); verification passed 2026-12-01; SECURITY secured, 0 open; PROD Postgres upgrade routed to the founder (`164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH`) | 2026-12-01 |
 | 254. OPENINGDEPOSIT | 1/1 | Complete (shipped v0.133.109.0, #1407; verification passed 4/4, SECURITY 8/8 closed; the one PROD book's `out_of_window_flow` clears on its next daily derive) | 2026-11-27 |
 | 255. NULLANCHOR | 3/3 | Complete (shipped v0.133.104.0, #1395; verification passed, SC-3 met at ship; SECURITY 0 open; founder rulings 2026-11-27: "Re-read now (Recommended)" for the OKX backfill, "Fix both in a follow-up (Recommended)" for 257 SEEDHOLD) | 2026-11-27 |
 | 256. OKXUNITSWITCH | 10/10 | Complete (shipped PR-1 v0.133.108.0, #1402 at f7c80fb7, migration applied to TEST and PROD, re-dump #1406; PR-2 v0.133.112.0, #1411 at 647c595d); verification passed 2026-11-28 (SC-5 PROD read: 7 of 7 derives done, 3 strategies unfrozen, switch BTC 11-20/11-21 stored); chart-break visual UAT with the founder; SECURED, 0 open | 2026-11-28 |
