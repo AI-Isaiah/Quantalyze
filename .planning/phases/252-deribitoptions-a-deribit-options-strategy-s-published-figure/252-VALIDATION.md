@@ -25,7 +25,7 @@ verified_at_sha: 53efb0fe0
 | **Config file** | `vitest.config.ts`; `analytics-service/pytest.ini`, `analytics-service/pyproject.toml` |
 | **Quick run command** | `npx vitest run src/lib/factsheet/headline-basis.test.ts src/lib/factsheet/headline-verdict.parity.test.ts src/__tests__/options-cash-wallet-withhold.census.test.ts` (TS); `cd analytics-service && python3 -m pytest tests/test_stitch_composite_job.py tests/test_deribit_options_smoothed_probe.py -q` (Python) |
 | **Full suite command** | `npm run typecheck && npm run lint && npm test`; `cd analytics-service && pytest` |
-| **Estimated runtime** | phase subset: vitest about 90 s, pytest about 6 min |
+| **Estimated runtime** | quick: 6.4 s TS, 26 s Python; phase subset: vitest about 90 s, pytest about 6 min |
 
 ---
 
@@ -46,7 +46,7 @@ verified_at_sha: 53efb0fe0
 | pytest, every Python test file the commands name (31 files) | `python3 -m pytest <31 files> -q -p no:cacheprovider` | **1575 passed**, 0 failed, 0 skipped (353 s) |
 | file existence | each path in every `<automated>` command | all present at HEAD |
 
-Not re-run locally: `mypy --strict` (the CI `python` job runs it on every push, and main is green at 53efb0fe0) and the `grep -a -c` checks on `TODOS.md` in plan 05 Task 3. The latter still holds at HEAD: `DEF-142.2-07` 0, `252-SINGLEKEY-OPTIONS-CASH` 1.
+Quick commands timed on 2026-12-01: the TS quick run took 6.4 s (201 passed) and the Python quick run took 26 s (248 passed). `mypy --strict` was not re-run locally. The CI `python` job runs it on every push, and CI on main at 53efb0fe0 reads 28 success and 2 skipped check runs (`gh api .../commits/53efb0fe0/check-runs`). Plan 05 Task 3's `grep -a -c` checks on `TODOS.md` still hold at HEAD: `DEF-142.2-07` 0, `252-SINGLEKEY-OPTIONS-CASH` 1.
 
 ---
 
@@ -118,7 +118,7 @@ Threat references for each plan are in `252-SECURITY.md`.
 - [x] Sampling continuity: no 3 consecutive tasks without automated verify
 - [x] Wave 0 covers all MISSING references
 - [x] No watch-mode flags
-- [x] Feedback latency < 60s (quick command)
+- [x] Feedback latency < 60s (quick commands measured at 6.4 s TS and 26 s Python)
 - [x] `nyquist_compliant: true` set in frontmatter
 
 **Approval:** approved 2026-12-01 (retroactive `/gsd-validate-phase 252`)

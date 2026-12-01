@@ -37,7 +37,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### Milestone-wide
 
-- [ ] **PROOF-01**: Every gate a v1.22 requirement relies on is proven able to fail. It goes RED on pre-fix code, or on a neutered copy, with the expected named arm as the first failure. The file is then restored from a byte backup (`cp` back, `cmp` against the backup; never `git checkout`, `restore` or `stash`) and goes GREEN again. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`. A loosened tolerance, re-pinned values, a new skip or ledger line, an edit to an applied migration, a mutation waiver or drift made blocking is never a close. This requirement belongs to no single phase: it is a success criterion of every v1.22 phase and is closed at the milestone audit. By F-10 it is also a success criterion of every v1.23 phase, and is closed again at that milestone's audit.
+- [x] **PROOF-01**: Every gate a v1.22 requirement relies on is proven able to fail. It goes RED on pre-fix code, or on a neutered copy, with the expected named arm as the first failure. The file is then restored from a byte backup (`cp` back, `cmp` against the backup; never `git checkout`, `restore` or `stash`) and goes GREEN again. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`. A loosened tolerance, re-pinned values, a new skip or ledger line, an edit to an applied migration, a mutation waiver or drift made blocking is never a close. This requirement belongs to no single phase: it is a success criterion of every v1.22 phase and is closed at the milestone audit. By F-10 it is also a success criterion of every v1.23 phase, and is closed again at that milestone's audit.
 
 ### Carried: MT5 verification (Phase 155.2, verbatim from `milestones/v1.18-REQUIREMENTS.md`)
 
@@ -310,7 +310,7 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 | ONCE-02 | Phase 225 | Complete |
 | ONCE-03 | Phase 225 | Complete |
 | ONCE-04 | Phase 225 | Complete |
-| PROOF-01 | Every v1.22 phase, and every v1.23 phase by F-10 (closed at each milestone audit) | Pending |
+| PROOF-01 | Every v1.22 phase, and every v1.23 phase by F-10 (closed at each milestone audit) | Complete for v1.22 (closed at the v1.22 audit 2026-12-01: cited in all 21 phase VERIFICATIONs); re-opens for v1.23 by F-10 |
 | MT5D-01 | Phase 227 | Complete |
 | MT5D-02 | Phase 230 (v1.23) | Shipped (#1358); seven clean nights pending |
 | MT5D-03 | Phase 230 (v1.23) | Shipped (#1358, replay tooling); coordinator capture and replay pending |
@@ -409,4 +409,4 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 
 ---
 *Requirements defined: 2026-11-23*
-*Last updated: 2026-11-27, Phases 228 and 230 and their 4 requirements moved to v1.23 by founder ruling (2026-11-25: Phases 155.2 and 157 and their 10 requirements moved to v1.23 by founder ruling; 2026-11-23: roadmap created, traceability filled, and the v1.23 requirements moved under "Planned for v1.23" by F-10)*
+*Last updated: 2026-12-01, PROOF-01 closed for v1.22 at the milestone audit (2026-11-27: Phases 228 and 230 and their 4 requirements moved to v1.23 by founder ruling (2026-11-25: Phases 155.2 and 157 and their 10 requirements moved to v1.23 by founder ruling; 2026-11-23: roadmap created, traceability filled, and the v1.23 requirements moved under "Planned for v1.23" by F-10))*
