@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.133.128.1] - 2026-11-29 — records: Phase 262 OKXREACHGUARD closed (verification passed)
+
+This is a records PR. It has no source, test, workflow or migration change.
+
+### Changed
+- **262-VERIFICATION.md is `passed`.** Both human items are resolved and recorded:
+  - SC-3 durability: read on 2026-11-29 after the nightly derive (computed_at 00:11-00:13Z), with the marker query first. All three OKX strategies keep the 18 restored rows for 2026-08-02..08-19, still stamped by the restore, 7 zero rows on 08-20..08-26, a window of -2.2756%, and USD chart points equal to the rows.
+  - The plan 04 visual check, delegated by the founder: on a published OKX strategy the factsheet and the tear sheet show the muted "No daily return for 3 days" line under Main metrics. The share page, range-scoping, the USD view and a record with no gap days are covered by the jsdom arms and were not seen in a browser.
+- **ROADMAP.** The Phase 262 bullet is ticked (completed 2026-11-29) and its Progress row reads Complete. Phase 263 OKXREACHEDGES owns the routed limits.
+- **STATE.** The Last activity line records the close. `phase complete` also rewrote STATE's frontmatter, Current Position and `state.json` toward the v1.22 phase 252. Those edits were reverted by hand, because 262 is a v1.23 phase and v1.22's position is unchanged.
+
 ## [0.133.128.0] - 2026-11-29 — Phase 259 OKXARCHIVEFILLS plan 10: legacy OKX ETH-USDT-SWAP fills hold ETH, not contracts
 
 ### Fixed

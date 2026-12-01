@@ -1,7 +1,7 @@
 ---
 phase: 262-okxreachguard-a-nightly-okx-derive-never-overwrites-a-stored
 verified: 2026-11-28T18:40:00Z
-status: human_needed
+status: passed
 score: 5/5 must-haves verified
 verified_at_sha: fabbf157993e62ce6095000f7b990b21bf0f9c9e
 drift_subjects:
@@ -18,13 +18,7 @@ drift_subjects:
   - src/app/factsheet/[id]/v2/page.tsx
 behavior_unverified: 0
 overrides_applied: 0
-human_verification:
-  - test: "SC-3 durability: re-read the restored window after tonight's nightly derive (after 01:45 UTC 2026-11-29)"
-    expected: "Marker query names PRODUCTION first. Then the read below returns 3 rows, each with n18 = 18, zero7 = 7 and window_pct = -2.2756. Any other value means the nightly derive overwrote the restore: the reach guard did not hold on PROD and the restore must be redone."
-    why_human: "The derive has not run since the restore (last compute 2026-11-28 18:25 UTC, checked at 18:29 UTC). Durability across the next nightly cannot be observed before it runs."
-  - test: "Plan 04 post-deploy visual check of the mark-gap note on a deployed factsheet, share page and tear sheet"
-    expected: "After PR #1432 deploys, open a factsheet whose published data_quality_flags.mark_gap_days is non-empty. One muted (not red, not amber) line under the Main metrics heading counts and names the days, says the next return carries their move so cumulative return is exact, and says volatility and Sharpe use that many fewer days. Same line on the share page and the tear sheet. With the USD view selected the line still shows. A record with no gap days shows nothing new. Selecting a range names only the gap days inside it."
-    why_human: "Visual appearance, muted tone per DESIGN.md and real-data rendering. The jsdom arms prove the DOM and wiring, not how it looks, and no deployed PROD factsheet carries the new payload until the branch ships."
+human_verification_resolved: "2026-11-29, both items resolved; see ## Human Verification Results"
 ---
 
 # Phase 262: OKXREACHGUARD Verification Report
@@ -32,7 +26,7 @@ human_verification:
 **Phase Goal:** Three defects from the `okx-headline-drop` debug session are fixed: (1) a nightly OKX derive never overwrites a stored day older than the bills reach, (2) the flattened August days are restored, (3) a refused derive keeps its balance reading and viewers see the mark-gap days.
 **Verified:** 2026-11-28
 **Branch:** `gsd/phase-okx-reach` at the sha above. Plan 01 code is on main via #1430 (`22e5152fd5`); plans 02-04 code is on this branch (PR #1432, open, not merged).
-**Status:** human_needed
+**Status:** passed (2026-11-29, after both human items resolved)
 **Re-verification:** No, initial verification
 
 ## Goal Achievement
@@ -157,3 +151,9 @@ No gaps. All five success criteria are verified in code, tests and (for SC-3) a 
 
 _Verified: 2026-11-28_
 _Verifier: Claude (gsd-verifier)_
+
+## Human Verification Results (2026-11-29)
+
+1. **SC-3 durability: PASSED.** Read 2026-11-29 about 11:15Z, after the nightly derive (`strategy_analytics.computed_at` 2026-11-29 00:11-00:13Z on all three). The marker query named PRODUCTION first. For each of Alpha Centauri, Momentum Sphinx and Phoenix Protocol: 18 rows on 08-02..08-19, all still carrying the restore's 2026-11-28 18:23Z stamp (none overwritten); 7 zero rows on 08-20..08-26; window compounded -2.2756%; 08-03 -3.77%; the 18 USD `unit_segments` points equal csv within 1e-12. Cumulative return 0.47% / 0.84% / 0.51% (one more day of returns since the restore).
+2. **Plan 04 visual check: PASSED on what was seen.** The founder delegated it to the coordinator, who checked in the founder's signed-in browser on 2026-11-29 about 11:30Z, on Phoenix Protocol (published; `mark_gap_days` Nov 24-26). Factsheet: one muted grey line (not red, not amber) under the MAIN METRICS heading, "No daily return for 3 days: Nov 24, 2026 – Nov 26, 2026. The next return carries their move, so the cumulative return is exact and volatility and Sharpe use 3 fewer days." Tear sheet (`/factsheet/<id>/tearsheet`): the same line.
+   - **Covered by the jsdom arms, not seen in a browser:** the share page (no share link was minted), range-scoping, the USD view, and a record with no gap days rendering unchanged (`FactsheetView.mark-gap.test.tsx`, `mark-gap-days.test.ts`, the payload arms in `fetch-and-build-payload.test.ts`).
