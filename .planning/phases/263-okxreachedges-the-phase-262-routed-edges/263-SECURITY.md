@@ -72,7 +72,7 @@ Method: each `<threat_model>` mitigation was looked for in the implemented code 
 
 ## Disclosure checks (requested)
 
-- **PROD ids, emails, home paths in tracked files:** none. UUID regex over the added lines of the code diff, over the whole phase directory, and over the ROADMAP, STATE and phase-264 diffs: 0 hits. Email, `/Users/`, `/home/`, `.cache`, `Keychain`, `DB_PASSWORD`, `postgres://`, JWT-prefix scan over the phase directory and the code diff: 0 hits. The `check:planning-hygiene` SEC-02 local-identity scan reports nothing.
+- **PROD ids, emails, home paths in tracked files:** none. UUID regex over the added lines of the code diff, over the whole phase directory, and over the ROADMAP, STATE and phase-264 diffs: 0 hits. Email, a home-path pattern, `/home/`, `.cache`, `Keychain`, `DB_PASSWORD`, `postgres://`, JWT-prefix scan over the phase directory and the code diff: 0 hits. The `check:planning-hygiene` SEC-02 local-identity scan reports nothing.
 - **Amounts:** no currency amounts. Currency-pattern scan found only prose. The SUMMARYs carry aggregate return percentages (for example the window and cumulative returns per book ordinal) and counts, no balances, NAVs or equity figures. Books are named by ordinal only.
 - **Logs:** the diff adds no `logger.*`, `print` or Sentry capture call. The refusal paths reached by the early writes keep their existing log lines and `api_key_id`/`job` convention; no amount is added.
 
