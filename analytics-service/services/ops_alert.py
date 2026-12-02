@@ -136,6 +136,17 @@ SENTRY_RULE_ACTION_INTERVAL_S: Final = 3600.0
 #: far under the 600 s poll cadence, so the margin costs at most one extra retry.
 _SENTRY_CREDIT_MARGIN_S: Final = 120.0
 
+#: How long a repeat of the SAME open outage stays suppressed (review R2-M1). The page
+#: window alone (``OPS_ALERT_WINDOW_S``, 3600) expires 120 s before a capture can be
+#: credited, so an hourly re-post landing in that band was admitted, not credited, and
+#: with the founder email unconfigured came back undelivered: a false 503 for an
+#: incident the founder was already paged for. Holding the repeat until the credit
+#: horizon makes it ride the holder's delivered outcome, or be credited. A recovered
+#: notice keeps ``OPS_ALERT_WINDOW_S``: it is posted once per episode, never repeated.
+_OUTAGE_REPEAT_HORIZON_S: Final = max(
+    OPS_ALERT_WINDOW_S, SENTRY_RULE_ACTION_INTERVAL_S + _SENTRY_CREDIT_MARGIN_S
+)
+
 _OPS_ALERT_DETAIL_MAX: Final = 2000
 _OPS_ALERT_TAG_MAX: Final = 200
 #: The TOTAL deadline of one email POST (``asyncio.wait_for`` around the whole
@@ -381,7 +392,7 @@ def _admit_through_window(
                 return False, k
     else:
         last = _last_alert_at.get(key)
-        if last is not None and (now - last) < OPS_ALERT_WINDOW_S:
+        if last is not None and (now - last) < _OUTAGE_REPEAT_HORIZON_S:
             return False, key
         _drop_window_entries(source, "recovered")
     _last_alert_at[key] = now

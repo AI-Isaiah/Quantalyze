@@ -16,9 +16,10 @@ wrong):
 * The allowlist is BY SYMBOL (``<module>.<qualname>:<handler type>@<callee>``), not by
   line number, so it survives unrelated edits, and every entry carries a reviewed
   reason a reader can check.
-* The stale-entry rule (R4) exists so Phase 246 ALERTREADERS, which owns the
-  scrub-reader arms (``164.6.8-F6-SCRUB-READER-NEWEST-ONLY``), is forced to delete its
-  entries here when it moves those arms to ERROR: the pin goes red until it does.
+* The stale-entry rule (R4) exists so a phase that moves an allowlisted arm to ERROR
+  is forced to delete its entry here: the pin goes red until it does. It did so for
+  Phase 246 ALERTREADERS, which deleted the scrub-reader entries when it moved those
+  arms to ERROR, and it keeps forcing any later phase the same way.
 
 RULES
   R1  a handler body (walked recursively) contains a WARNING-level call.
@@ -399,12 +400,6 @@ def test_the_pin_stays_quiet_on_a_control(
 # The real files.
 # --------------------------------------------------------------------------- #
 
-_PHASE_246_SCRUB_READER = (
-    "PHASE 246 ALERTREADERS owns the scrub reader (`164.6.8-F6-SCRUB-READER-NEWEST-ONLY`, "
-    "which hides its own read errors at WARNING). Phase 246 deletes this entry when it "
-    "moves the arm to ERROR; the stale-entry rule fails the pin until it does."
-)
-
 _TARGETS: list[
     tuple[str, str, frozenset[str] | None, bool, dict[str, str]]
 ] = [
@@ -457,17 +452,10 @@ _TARGETS: list[
         None,
         False,
         {
-            "mt5_validation_liveness._scrub_restart_recovery:Exception"
-            "@ops_alert_open.read_open_page": _PHASE_246_SCRUB_READER,
-            "mt5_validation_liveness.read_unscrubbed_validation_terminal:Exception"
-            "@_read_newest_scrub_row": _PHASE_246_SCRUB_READER,
-            "mt5_validation_liveness.read_unscrubbed_validation_terminal:Exception"
-            "@_read_newest_scrub_row/fallback": _PHASE_246_SCRUB_READER,
             "mt5_validation_liveness._parse_completed_at:ValueError"
             "@datetime.fromisoformat": (
-                "the scrub reader's timestamp parse (Phase 246 ALERTREADERS owns the "
-                "reader), and a malformed stored timestamp reads as unknown, which is "
-                "not a paging failure"
+                "a malformed stored timestamp reads as unknown, which is not a "
+                "paging failure"
             ),
             "mt5_validation_liveness._probe_blocking:Mt5ClientError"
             "@client.assert_session_authorized": (
@@ -492,10 +480,7 @@ _TARGETS: list[
         "services/mt5_session_monitor.py",
         frozenset({"run_mt5_session_monitor_tick"}),
         False,
-        {
-            "mt5_session_monitor.run_mt5_session_monitor_tick:asyncio.TimeoutError"
-            "@read_unscrubbed_validation_terminal": _PHASE_246_SCRUB_READER,
-        },
+        {},
     ),
 ]
 

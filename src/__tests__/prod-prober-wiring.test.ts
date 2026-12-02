@@ -65,11 +65,17 @@ import {
 } from "../../scripts/prod-prober/arms/cron-drift.mjs";
 import { ARM as MT5_ARM, classifyProbe } from "../../scripts/prod-prober/arms/mt5.mjs";
 import {
+  CRON_OBS_SQL,
   LEDGER_FANOUT_FAILURE_CRON_NAME,
   LEDGER_FANOUT_FAILURE_ERROR,
   LEDGER_FANOUT_FUNCTION,
   LEDGER_FANOUT_JOB,
   LEDGER_FANOUT_SQL,
+  MATCH_ENGINE_FUNCTION,
+  MATCH_ENGINE_JOB,
+  OPS_STALENESS_FUNCTION,
+  OPS_STALENESS_JOB,
+  OPS_STALENESS_SQL,
 } from "../../scripts/prod-prober/arms/cron-obs.mjs";
 import { FRESHNESS_KEYS_SQL, FRESHNESS_SCOPE_SQL } from "../../scripts/prod-prober/arms/freshness.mjs";
 
@@ -850,6 +856,8 @@ describe("[164.1-05] kinds and floors", () => {
   const EXPECTED_DEFECT_KINDS = [
     "absurdity",
     "credential-absent",
+    "cron-body-failed",
+    "cron-body-unreadable",
     "cron-drift",
     "cron-ledger-fanout-absent",
     "cron-ledger-fanout-candidate-failed",
@@ -857,6 +865,8 @@ describe("[164.1-05] kinds and floors", () => {
     "cron-ledger-fanout-stuck",
     "cron-no-observation",
     "cron-non-2xx",
+    "cron-ops-staleness-absent",
+    "cron-ops-staleness-delivery-failed",
     "cron-secret-in-command",
     "cron-transport-error",
     "floor",
@@ -1940,7 +1950,25 @@ describe("[164.1-05] kinds and floors", () => {
     // ⭐ 107 -> 108 in Phase 233 review fix round 2 (WR-03): the no-stored-return
     // scenario is now "not judged, exits 0", the judged-zero scenario became a
     // PER-VENUE guard scenario, and an all-coveredAnchor scope scenario was added.
-    expect(SELF_TEST_SCENARIOS).toBe(109);
+    // ⭐ 109 -> 111 in Phase 246 plan 03 (ALRT-08): the red cron-obs fixtures
+    // body-failed.json and body-unreadable.json, one isolation scenario each.
+    // ⭐ 111 -> 115 in Phase 246 plan 03 (ALRT-08): four hand scenarios drive
+    // `judgeCronObs` with every body status the engine returns, an unknown one
+    // and a 200-character head cut mid-value.
+    // ⭐ 115 -> 117 in Phase 246 plan 06 (ALRT-05): the red cron-obs fixtures
+    // ops-staleness-absent.json and ops-staleness-delivery-failed.json, one
+    // isolation scenario each.
+    // ⭐ 117 -> 122 in Phase 246 plan 06 (ALRT-05): five hand scenarios for the
+    // ops_staleness_check observer step (the floor boundary pair, an unreadable
+    // check alone, both kinds at once, a failed read, a malformed answer).
+    // ⭐ 122 -> 123 in Phase 246 plan 08 (STRAT-ARM): the red freshness fixture
+    // strategy-trails-key.json, one isolation scenario.
+    // ⭐ 123 -> 131 in Phase 246 plan 08 (STRAT-ARM): eight hand scenarios for
+    // the strategy-mode freshness step (the boundary pair, a stale key paging
+    // once, a covered key not suppressing, the counted-not-paged legs, all
+    // strategies unjudged, zero strategy rows, a scope mismatch, and the step
+    // running after a key-pass early return).
+    expect(SELF_TEST_SCENARIOS).toBe(131);
     const { code, numbers, denominators } = await runSelfTestHeaders();
     expect(code, "the self-test must pass for its header count to mean anything").toBe(0);
     expect(numbers.length).toBe(SELF_TEST_SCENARIOS);
@@ -3248,6 +3276,157 @@ describe("[164.6-R2 WR-02] cron-obs ledger fan-out constants match the manifest 
     const entry = jobs.find((j) => j.jobname === LEDGER_FANOUT_JOB)!;
     expect(entry.command).not.toContain(`public.${LEDGER_FANOUT_FUNCTION}_v2()`);
     expect(jobs.find((j) => j.jobname === `${LEDGER_FANOUT_JOB}_x`)).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// [246 ALRT-08, SC-4] cron-obs's match-engine job name is BOUND to the manifest.
+//
+// ⛔ THE DEFECT. The self-test answers CRON_OBS_SQL from a fixture, so nothing in
+// its `jobname = '...'` predicate is ever executed. A renamed match job would
+// make the arm read zero jobs on PROD behind a green fixture run, and the
+// body-status judge would never see a body. Binding the constant to the
+// committed manifest (which the cron-drift arm pins against PROD) means a rename
+// fails here instead. The manifest file itself is not edited by this phase.
+// ---------------------------------------------------------------------------
+describe("[246 ALRT-08] cron-obs's match-engine job is bound to the manifest", () => {
+  const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8"));
+  const jobs: Array<{ jobname: string; command: string; active: boolean }> = manifest.jobs;
+
+  it("MATCH_ENGINE_JOB is an ACTIVE manifest job whose command calls public.<MATCH_ENGINE_FUNCTION>()", () => {
+    expect(Array.isArray(jobs) && jobs.length > 0, "PRECONDITION: the manifest lists jobs").toBe(true);
+    const entry = jobs.find((j) => j.jobname === MATCH_ENGINE_JOB);
+    expect(entry, `no manifest job is named ${MATCH_ENGINE_JOB}`).toBeDefined();
+    expect(entry!.active).toBe(true);
+    expect(entry!.command).toContain(`public.${MATCH_ENGINE_FUNCTION}()`);
+  });
+
+  it("CRON_OBS_SQL reads exactly that job by name", () => {
+    expect(CRON_OBS_SQL).toContain(`jobname = '${MATCH_ENGINE_JOB}'`);
+  });
+
+  it("CALIBRATION: a renamed job or function is caught", () => {
+    expect(jobs.find((j) => j.jobname === `${MATCH_ENGINE_JOB}_x`)).toBeUndefined();
+    const entry = jobs.find((j) => j.jobname === MATCH_ENGINE_JOB)!;
+    expect(entry.command).not.toContain(`public.${MATCH_ENGINE_FUNCTION}_v2()`);
+    expect(CRON_OBS_SQL).not.toContain(`jobname = '${MATCH_ENGINE_JOB}_x'`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// [246 ALRT-05] cron-obs's ops_staleness_check observer step is BOUND to the
+// manifest and to the function snapshot.
+//
+// ⛔ THE DEFECT. The self-test answers OPS_STALENESS_SQL from a fixture routed
+// on one substring, so nothing in its `cron_name = '...'` predicate is ever
+// executed. A renamed job or function would make `runs` read 0 on PROD (a false
+// absence on a healthy alarm), or make the failed-delivery count read 0 for ever
+// behind a green fixture run. Each assertion reads the SOURCE (the committed
+// manifest, the function snapshot) and fails on drift. The manifest itself is
+// not edited by this phase.
+// ---------------------------------------------------------------------------
+describe("[246 ALRT-05] cron-obs's ops_staleness_check observer step is bound to the manifest and the snapshot", () => {
+  const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8"));
+  const jobs: Array<{ jobname: string; command: string; active: boolean }> = manifest.jobs;
+  const snapshot = (fn: string) => readFileSync(join(FUNCTIONS_DIR, `${fn}.sql`), "utf8");
+  const OBSERVER_ROW_RE = (cronName: string) =>
+    new RegExp(`INSERT INTO public\\.cron_runs[^;]*?VALUES\\s*\\(\\s*'${cronName}'`);
+  // A `metadata` that is not immediately followed by `->>` is a whole-column
+  // read, which could carry ids.
+  const WHOLE_METADATA_RE = /\bmetadata\b(?!->>)/;
+
+  it("OPS_STALENESS_JOB is an ACTIVE manifest job whose command calls public.<OPS_STALENESS_FUNCTION>()", () => {
+    expect(Array.isArray(jobs) && jobs.length > 0, "PRECONDITION: the manifest lists jobs").toBe(true);
+    const entry = jobs.find((j) => j.jobname === OPS_STALENESS_JOB);
+    expect(entry, `no manifest job is named ${OPS_STALENESS_JOB}`).toBeDefined();
+    expect(entry!.active).toBe(true);
+    expect(entry!.command).toContain(`public.${OPS_STALENESS_FUNCTION}()`);
+  });
+
+  it("the function snapshot DEFINES public.<OPS_STALENESS_FUNCTION>() and writes its observer row under OPS_STALENESS_JOB", () => {
+    const body = snapshot(OPS_STALENESS_FUNCTION);
+    expect(body).toMatch(new RegExp(`CREATE OR REPLACE FUNCTION public\\.${OPS_STALENESS_FUNCTION}\\(\\)`));
+    expect(body).toMatch(OBSERVER_ROW_RE(OPS_STALENESS_JOB));
+  });
+
+  it("OPS_STALENESS_SQL quotes the job name and never selects metadata whole", () => {
+    expect(OPS_STALENESS_SQL).toContain(`cron_name = '${OPS_STALENESS_JOB}'`);
+    expect(OPS_STALENESS_SQL).toContain("metadata->>'delivery_cause'");
+    expect(OPS_STALENESS_SQL).not.toMatch(WHOLE_METADATA_RE);
+    expect(OPS_STALENESS_SQL).not.toMatch(/\bstatus\b/);
+  });
+
+  it("CALIBRATION: a renamed job or function, or a whole-metadata read, is caught", () => {
+    const entry = jobs.find((j) => j.jobname === OPS_STALENESS_JOB)!;
+    expect(entry.command).not.toContain(`public.${OPS_STALENESS_FUNCTION}_x()`);
+    expect(jobs.find((j) => j.jobname === `${OPS_STALENESS_JOB}_x`)).toBeUndefined();
+    expect(snapshot(OPS_STALENESS_FUNCTION)).not.toMatch(OBSERVER_ROW_RE(`${OPS_STALENESS_JOB}_x`));
+    expect(OPS_STALENESS_SQL).not.toContain(`cron_name = '${OPS_STALENESS_JOB}_x'`);
+    // The predicate must be able to fire: each of these selects metadata whole.
+    expect("SELECT metadata FROM public.cron_runs").toMatch(WHOLE_METADATA_RE);
+    expect("SELECT c.metadata, c.id FROM public.cron_runs c").toMatch(WHOLE_METADATA_RE);
+    expect("SELECT c.metadata->>'delivery_cause' FROM public.cron_runs c").not.toMatch(WHOLE_METADATA_RE);
+  });
+
+  // [246 SFH-M4] The SQL-to-prober vocabulary. The migration WRITES metadata.delivery_cause
+  // and the prober's OPS_STALENESS_SQL READS it; each side's own fixtures pin only itself,
+  // so a rename on either side would keep every gate green while the prober's delivery
+  // count read 0 for ever. The values are DERIVED from the live migration text (the
+  // newest one that defines the function), never restated here.
+  const MIGRATIONS_DIR = join(REPO_ROOT, "supabase", "migrations");
+  const liveMigrationText = () => {
+    const defining = readdirSync(MIGRATIONS_DIR)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .filter((f) =>
+        new RegExp(`CREATE OR REPLACE FUNCTION public\\.${OPS_STALENESS_FUNCTION}\\(`).test(
+          readFileSync(join(MIGRATIONS_DIR, f), "utf8").replace(/--[^\n]*/g, ""),
+        ),
+      );
+    expect(defining.length, "PRECONDITION: a migration defines the function").toBeGreaterThan(0);
+    return readFileSync(join(MIGRATIONS_DIR, defining[defining.length - 1]), "utf8").replace(/--[^\n]*/g, "");
+  };
+  /** Every value the migration assigns to v_del_cause, or null when its anchors are absent. */
+  const writtenCauses = (mig: string): string[] | null => {
+    const caseBody = /v_del_cause\s*:=\s*CASE([\s\S]*?)END\s*;/.exec(mig);
+    if (!caseBody) return null;
+    const fromCase = [...caseBody[1].matchAll(/THEN\s*'([a-z_0-9]+)'/g)].map((m) => m[1]);
+    const fromHandler = [...mig.matchAll(/v_del_cause\s*:=\s*'([a-z_0-9]+)'\s*;/g)].map((m) => m[1]);
+    return [...fromCase, ...fromHandler];
+  };
+  /** The problems binding the migration's delivery_cause to the prober's SQL; empty when bound. */
+  const bindingProblems = (mig: string, sql: string): string[] => {
+    const problems: string[] = [];
+    if (!/'delivery_cause'\s*,\s*v_del_cause/.test(mig)) problems.push("the migration no longer writes the key 'delivery_cause' from v_del_cause");
+    if (!sql.includes("metadata->>'delivery_cause'")) problems.push("OPS_STALENESS_SQL no longer reads metadata->>'delivery_cause'");
+    const causes = writtenCauses(mig);
+    if (causes === null) return [...problems, "the migration's v_del_cause CASE anchor is absent"];
+    if (causes.length !== 4) problems.push(`the migration writes ${causes.length} delivery causes, expected 4: ${causes.join(",")}`);
+    for (const c of causes) if (!sql.includes(`'${c}'`)) problems.push(`OPS_STALENESS_SQL never quotes the delivery cause '${c}' the migration writes`);
+    return problems;
+  };
+
+  it("the live migration writes the key delivery_cause and four causes, and OPS_STALENESS_SQL reads that key and quotes each", () => {
+    expect(bindingProblems(liveMigrationText(), OPS_STALENESS_SQL)).toEqual([]);
+  });
+
+  it("CALIBRATION: a renamed key or cause on either side is caught", () => {
+    const mig = liveMigrationText();
+    expect(bindingProblems(mig, OPS_STALENESS_SQL)).toEqual([]);
+    const causes = writtenCauses(mig)!;
+    expect(causes).toContain("non_2xx");
+    const renamedKey = mig.replace("'delivery_cause', v_del_cause", "'delivery_cause_x', v_del_cause");
+    expect(renamedKey).not.toBe(mig);
+    expect(bindingProblems(renamedKey, OPS_STALENESS_SQL).length).toBeGreaterThan(0);
+    const renamedCause = mig.split("'non_2xx'").join("'non_2xx_x'");
+    expect(renamedCause).not.toBe(mig);
+    expect(bindingProblems(renamedCause, OPS_STALENESS_SQL).length).toBeGreaterThan(0);
+    const renamedInSql = OPS_STALENESS_SQL.replace("'no_response'", "'no_response_x'");
+    expect(renamedInSql).not.toBe(OPS_STALENESS_SQL);
+    expect(bindingProblems(mig, renamedInSql).length).toBeGreaterThan(0);
+    const renamedRead = OPS_STALENESS_SQL.split("metadata->>'delivery_cause'").join("metadata->>'delivery_cause_x'");
+    expect(renamedRead).not.toBe(OPS_STALENESS_SQL);
+    expect(bindingProblems(mig, renamedRead).length).toBeGreaterThan(0);
   });
 });
 

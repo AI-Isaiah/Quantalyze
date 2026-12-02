@@ -286,6 +286,35 @@ SELECT id, status_code, created
  ORDER BY created DESC LIMIT 5;
 ```
 
+⭐ 2026-12-01 (Phase 246 ALERTREADERS): the paragraph above is kept as lineage, and the observer
+row now carries more. Every row, a healthy one included, holds these `metadata` keys besides the four
+above:
+
+- `posts`: an array of `{"id", "kind"}`, `[]` when nothing posted. `id` is the pg_net request id the
+  tick queued. `kind` is `sync_stale`, `backfill`, `cohort_outage`, `cohort_recovered`, `key_outage`
+  or `key_recovered`; the key outage, and a cohort recovery that carries cleared keys, also hold
+  `subjects`, the eight-hex key tags the post named.
+- `delivery_checked`, `delivery_failed`, `delivery_unknown`: counts for the ids of the IMMEDIATELY
+  previous observer row. `unknown` is a request older than pg_net's retention with no response row
+  (it may have been pruned), never a failure.
+- `delivery_cause`: null, or the first match of `non_2xx` (a response outside 200-299),
+  `transport_error` (a response row with no status, a timeout or an error message), `no_response`
+  (no row, older than the 120 second grace and younger than the retention) or `check_unreadable`
+  (the response table could not be read). A failed delivery never raises, so the tick still posts.
+- `episode`: `{"cohort": bool, "cohort_opened_at", "keys": [tags], "keys_opened_at"}`. The cohort is
+  open while the two newest cron_sync heartbeats both carry `run_failed = 1`; a key tag is open
+  while both carry it in `non_ok_key_tags`. One outage post opens an episode, a carried tick posts
+  nothing, and one recovered notice (cause `recovered_from_run_failed` or
+  `recovered_from_key_sync_failed`) ends it. An episode whose previous post was classified failed is
+  posted again. The outage causes are `run_failed` and `key_sync_failed`.
+
+`status` is `error` when `delivery_cause` is set, `episode.cohort` is true or `episode.keys` is not
+empty, so an open episode keeps the row `error`. The tick now reads the outcome of each recorded post
+from `net._http_response` BY ID, so the hand query above is a cross-check, not the only reading. The
+prober's cron-obs arm reads these rows: a recent failed delivery raises
+`cron-ops-staleness-delivery-failed` and a missing row inside the cadence raises
+`cron-ops-staleness-absent`. The standing caution below still holds for every other poster.
+
 ⛔ **A tick that RAISED leaves no row at all**: a RAISE anywhere in the function rolls back the
 whole transaction, observer row included (blast radius item 4). So an absent row after the first
 scheduled minute means the tick failed outright, not that it judged both sources healthy. Look at

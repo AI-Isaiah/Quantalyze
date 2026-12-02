@@ -1,0 +1,29 @@
+{
+  "_comment": "RED strategy trails key. One strategy, one cause: its newest strategy-mode day is 2026-11-20 while its key's newest key-mode day is 2026-11-23, a gap of exactly 3 (the bound is 2). The scope and key rows are GREEN (copied from bound-plus-one's healthy sibling shape), so the strategy is the only defect. Expect exactly one freshness-stale on subject strategy#<tag>. Every value here is synthetic.",
+  "scope": {
+    "derived": 1,
+    "withInputs": 1,
+    "withTerminal": 1
+  },
+  "rows": [
+    {
+      "venue": "binance",
+      "tag": "eeee0002",
+      "newestReturn": "2026-11-23",
+      "anchorNullReason": "",
+      "newestFlow": "2026-11-23",
+      "terminalDay": "2026-11-23",
+      "markDay": "",
+      "tinyDays": [],
+      "hasInputs": true
+    }
+  ],
+  "strategies": [
+    {
+      "tag": "ffff0001",
+      "keyTag": "eeee0099",
+      "keyNewest": "2026-11-23",
+      "strategyNewest": "2026-11-20"
+    }
+  ]
+}

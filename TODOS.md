@@ -1222,10 +1222,6 @@ and `[VAC08-LEDGER-32]`. ⛔ **Every entry below names a PHASE, not just a probl
   The ROADMAP `### Phase 189` section stays as the spec, including the three row shapes the code narrows it to and the read-only worker count that comes first.
   **Owner / Trigger:** the next milestone's planning. The first step needs the founder's approval for each worker run.
 
-- [ ] **[233-STRATEGY-FRESHNESS-UNWATCHED] — strategy-mode return series have no freshness check, because they store no flow, anchor or terminal day to compare with (logged 2026-11-24, Phase 233).**
-  Phase 233's `freshness` prober arm judges key-mode series only. Its comparison side (`key_inputs` flows, `realized_terminal_day`, `nav_mark`) is written only by the key-mode derive epilogue. Strategy mode stores `data_quality_flags.tiny_base_days` but no flow, anchor or terminal day, so a strategy series that stops while its inputs move is not paged. A data-integrity monitoring gap.
-  **Owner / Trigger:** ⭐ **Phase 246 ALERTREADERS (v1.23 HARDEN)** — founder decision 2026-11-28 at the v1.22 pre-audit, "Own it in v1.23 (Recommended)". It was: unrouted; the next milestone's planning, or sooner if a strategy series is found stale. **Closed when:** a strategy-mode comparison with a founder-ruled rule exists, or the founder rules the gap accepted.
-
 - [ ] **[187-BINANCEINCOME-NEXT-MILESTONE] — Binance futures realized P&L and funding never reach the derive, because the income call uses a method name the pinned ccxt does not have (retired from v1.20 2026-11-03).**
   The founder moved Phase 187 BINANCEINCOME out of v1.20 on 2026-11-03: "put binance into todos". Not planned, nothing shipped.
   It is still true on main: `fapiPrivate_get_income` (realized P&L in `services/exchange.py`, funding in `services/funding_fetch.py`) and `fapiPublic_get_premiumindex` (Binance marks) do not exist on the pinned ccxt. So realized P&L falls back to spot trades with only a DQ flag, a Binance key's derive fails at the funding read, and Binance marks fall back to entry price. The mocks use the same wrong names, which is why the tests pass.
@@ -1838,9 +1834,6 @@ surgical.
   the STEP-2 self-verify of every cron-registering migration going forward, with a
   consequence-naming message. Evidence of the ratified owner: `20260816140000:375`.
 - **Phase-19 hourly cron never decommissioned** (PR-D) — soak gate passed, cron still running.
-- **Match-engine cron health check missing** — no `/api/cron/health-check` route; match-engine
-  cron failures are invisible (silent data staleness).
-      ⭐ **Owned by Phase 246 ALERTREADERS, v1.23; REQUIREMENTS.md ALRT-08; tagged 2026-11-23.**
 - **Cron/email idempotency & budget** — founder-LP cron double-email if lambda dies post-Resend
   (idempotency row on `(cron_name, year_month)`); founder-LP 85s worst-case > 60s maxDuration;
   Resend webhook svix-id idempotency store; email correlation-id fragmentation (per-email not
@@ -2779,50 +2772,6 @@ Booked at the release commit from the phase's review rounds (`164.6.8-REVIEW*.md
 item is MEDIUM at confidence 5-6, survived the fix rounds, and is recorded rather than fixed under the founder's
 stopping rule. Each names an owner and a trigger and none is routed to a phase of its own. Most share one theme,
 the alert path's own failure modes.
-
-### 164.6.8-F5-READER-DELIVERY-UNOBSERVED — `ops_staleness_check()`'s own delivery failure is invisible (booked 2026-10-14, SFH F5, MEDIUM, confidence 6; acknowledged out of scope by D-03) (owned by Phase 246 ALERTREADERS, v1.23; REQUIREMENTS.md ALRT-05; tagged 2026-11-23)
-
-**Failure scenario.** `net.http_post` is asynchronous and the function never reads `net._http_response`. A rotated
-service key (401), a 5xx or a timeout leaves the tick green with the observer row saying `error` and the route
-returning `acknowledged`: "sync stopped for 2 days" is then an alert that itself stopped, and nobody is told. The
-header comment's "that absence is itself the next tick's evidence" is not read by any code.
-**Fix.** Read the previous tick's `net._http_response` status for the request ids stored in the observer row and
-RAISE on non-2xx; add `ops_staleness_check` to the prober's cadence list so a missing observer row pages; correct the
-comment. **Related, a release gate and not a defect:** the migration schedules nothing, so no staleness page can fire
-until plan 09 registers the job.
-**Owner / Trigger:** sibling of `PROBER-ALERT-DELIVERY-UNVERIFIED-01` (untouched by D-03); same close. Trigger: any
-staleness page that should have fired and did not.
-
-### 164.6.8-F6-SCRUB-READER-NEWEST-ONLY — the scrub-row reader reads one row per tick and hides its own read errors at WARNING (booked 2026-10-14, SFH F6, MEDIUM, confidence 6) (owned by Phase 246 ALERTREADERS, v1.23; REQUIREMENTS.md ALRT-06; tagged 2026-11-23)
-
-**Failure scenario.** A `failed` or `refused` scrub row followed by a `scrubbed` row inside one monitor interval is
-never seen (only the newest row is read), so a client login possibly left on the terminal is never paged. Separately,
-a read that raises or times out logs at WARNING, below the Sentry event level, so a dead reader looks healthy.
-**Fix.** Select rows newer than the last seen `completed_at` (or limit 10) and page any non-scrubbed one; count
-consecutive read failures and page `mt5_terminal_scrub` / `reader_failed` at a small threshold. Place:
-`analytics-service/services/mt5_validation_liveness.py`.
-**Owner / Trigger:** the next phase touching `mt5_validation_liveness.py`; or a scrub failure found unpaged.
-
-### 164.6.8-N3-SCRUB-SECOND-FAILURE-SUPPRESSED — a second failed scrub of the same cause inside an hour is marked paged and dropped (booked 2026-10-14, SFH round 2 N3, MEDIUM, confidence 6) (owned by Phase 246 ALERTREADERS, v1.23; REQUIREMENTS.md ALRT-06; tagged 2026-11-23)
-
-**Failure scenario.** Scrub row A `failed` pages at T; no `scrubbed` row follows; row B `failed` with the same cause
-at T+20m is a new row, the reader marks it paged, and the hourly window drops it. B, possibly a different account,
-is never reported. The code delivers one page per cause per hour, not one per row.
-**Fix.** Key the window on the row identity for the scrub source, or have `_advance_scrub_state` use a `page` variant
-that skips the window. Test: outage A, outage B with no recovery, B captures.
-**Owner / Trigger:** fixed together with `164.6.8-F6-SCRUB-READER-NEWEST-ONLY`.
-
-### 164.6.8-WR06-CRON-SYNC-ERRORS-PAGE-ON-PER-KEY-FAULTS — the `two_consecutive_errors` arm pages on one flaky key and re-pages hourly with no recovery (booked 2026-10-14, REVIEW WR-06, MEDIUM, confidence 5) (owned by Phase 246 ALERTREADERS, v1.23; REQUIREMENTS.md ALRT-07; tagged 2026-11-23)
-
-**Failure scenario.** The `cron_sync` heartbeat row is `error` when ANY key's status is non-ok (`transient_failure`,
-`held`, `partial`, `timeout`). One venue flaky for two days gives two consecutive `error` rows, and
-`ops_staleness_check` (hourly) then pages `cron_sync / two_consecutive_errors` by Sentry and email every hour until
-an `ok` row lands, with by-design no RECOVERED. That is the alert-fatigue shape that gets a channel muted, and a
-muted channel cannot report a real outage either.
-**Fix.** Page the arm only on rows that mean the RUN failed (`error LIKE 'cron_sync aborted%'`), and add a recovered
-notice or a once-per-episode bound. Place: the `ops_staleness_check` reader (migration) and
-`analytics-service/routers/cron.py` `_cron_sync_heartbeat_row`. A migration change, so it needs a new stamp.
-**Owner / Trigger:** the first false `two_consecutive_errors` page after plan 09 registers the job.
 
 ### 164.6.8-SFH-D16-01-SENTRY-ID-IS-QUEUED-NOT-SENT — a credited recovery closes the one-shot record on a queued event (booked 2026-10-15, plan 10 SFH-D16-01, MEDIUM, confidence 4)
 

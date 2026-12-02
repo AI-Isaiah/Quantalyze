@@ -216,13 +216,36 @@ async def test_two_pages_inside_the_window_log_twice_but_capture_and_post_once(
     assert len(chan.http.posts) == 1
 
 
-async def test_the_page_returns_once_the_window_has_fully_expired(chan):
+async def test_the_page_returns_once_the_repeat_horizon_has_passed(chan):
     await _page()
-    chan.clock.advance(ops_alert.OPS_ALERT_WINDOW_S + 1)
+    chan.clock.advance(ops_alert._OUTAGE_REPEAT_HORIZON_S + 1)
     await _page()
 
     assert chan.spy.capture_message.call_count == 2
     assert len(chan.http.posts) == 2
+
+
+async def test_a_repeat_of_the_same_outage_stays_suppressed_until_the_credit_horizon(
+    chan,
+):
+    """R2-M1. The page window (3600) expires 120 s before a capture can be credited, so
+    an hourly re-post landing in [3600, 3720) used to be admitted, uncredited and
+    undelivered: a false 503 for an incident the founder was already paged for. The
+    repeat must ride the holder's delivered outcome until the credit horizon."""
+    chan.http.status = 502  # the founder email is not a channel; only Sentry delivers
+    horizon = (
+        ops_alert.SENTRY_RULE_ACTION_INTERVAL_S + ops_alert._SENTRY_CREDIT_MARGIN_S
+    )
+    assert await _delivered(cause="ipc_fault", event="outage") is True  # t0
+    chan.clock.advance(ops_alert.OPS_ALERT_WINDOW_S + 1)  # inside [3600, 3720)
+    assert await _delivered(cause="ipc_fault", event="outage") is True
+    assert chan.spy.capture_message.call_count == 1
+    chan.clock.advance(horizon - ops_alert.OPS_ALERT_WINDOW_S - 2)  # t0 + horizon - 1
+    assert await _delivered(cause="ipc_fault", event="outage") is True
+    assert chan.spy.capture_message.call_count == 1
+    chan.clock.advance(1)  # t0 + horizon
+    assert await _delivered(cause="ipc_fault", event="outage") is True
+    assert chan.spy.capture_message.call_count == 2, "credited at the horizon"
 
 
 async def test_a_different_cause_inside_the_window_pages_independently(chan):
@@ -495,7 +518,7 @@ async def test_the_capture_is_grouped_by_key_not_by_its_varying_text(chan):
     alert rule never sees the recurrence it exists to catch.
     """
     await _page(detail="first")
-    chan.clock.advance(ops_alert.OPS_ALERT_WINDOW_S + 1)
+    chan.clock.advance(ops_alert._OUTAGE_REPEAT_HORIZON_S + 1)
     await _page(detail="second")
 
     fps = [sc.fingerprint for sc in chan.scopes]
@@ -683,7 +706,7 @@ async def test_the_default_and_the_explicit_allow_listed_origin_are_accepted(
 ):
     await _page()
     monkeypatch.setenv("OPS_ALERT_APP_URL", "https://quantalyze.xyz/")
-    chan.clock.advance(ops_alert.OPS_ALERT_WINDOW_S + 1)
+    chan.clock.advance(ops_alert._OUTAGE_REPEAT_HORIZON_S + 1)
     await _page()
 
     assert [p["url"] for p in chan.http.posts] == [
@@ -728,7 +751,7 @@ async def test_the_service_key_is_only_ever_in_the_authorization_header(
     with caplog.at_level("DEBUG"):
         await _page(detail="detail text")
         chan.http.status = 500
-        chan.clock.advance(ops_alert.OPS_ALERT_WINDOW_S + 1)
+        chan.clock.advance(ops_alert._OUTAGE_REPEAT_HORIZON_S + 1)
         await _page(detail="detail text")
 
     post = chan.http.posts[0]
@@ -1140,23 +1163,27 @@ async def test_only_a_credited_capture_moves_the_rule_interval(chan):
 async def test_a_repage_an_epsilon_after_the_interval_is_not_credited_until_the_margin_passes(
     chan,
 ):
-    """SFH-M1. ``OPS_ALERT_WINDOW_S`` equals the rule interval and both are stamped at
-    the same ``now``, so a sustained outage re-pages at ``stamp + interval + epsilon``.
-    Sentry measures its throttle from its own, later, action time, so that re-page can
-    be throttled yet counted as delivered. It must stay uncredited (the founder email
-    decides, and a failed email retries) until the margin has also passed."""
+    """SFH-M1, restated under R2-M1. ``OPS_ALERT_WINDOW_S`` equals the rule interval
+    and both are stamped at the same ``now``, so a sustained outage would re-page at
+    ``stamp + interval + epsilon``, and Sentry measures its throttle from its own,
+    later, action time, so that re-page could be throttled yet counted as delivered.
+    The repeat is now held until the margin has also passed: no second capture at
+    all before ``t0 + interval + margin``, a credited one at it."""
     chan.http.status = 502
     interval = ops_alert.SENTRY_RULE_ACTION_INTERVAL_S
     margin = ops_alert._SENTRY_CREDIT_MARGIN_S
     assert margin > 0, "the margin is what this test exists to pin"
 
     assert await _delivered(cause="ipc_fault", event="outage") is True  # t0
-    chan.clock.advance(interval + 5)  # the window lapsed, the margin has not
-    assert await _delivered(cause="ipc_fault", event="outage") is False
+    chan.clock.advance(interval + 5)  # the page window lapsed, the margin has not
+    await _delivered(cause="ipc_fault", event="outage")
+    assert chan.spy.capture_message.call_count == 1, "held: no capture inside the margin"
     chan.clock.advance(margin - 5 - 1)  # t0 + interval + margin - 1
-    assert await _delivered(cause="ipc_fault", event="outage") is False
+    await _delivered(cause="ipc_fault", event="outage")
+    assert chan.spy.capture_message.call_count == 1
     chan.clock.advance(1)  # t0 + interval + margin
     assert await _delivered(cause="ipc_fault", event="outage") is True
+    assert chan.spy.capture_message.call_count == 2, "credited once the margin has passed"
 
 
 async def test_the_rule_interval_is_per_fingerprint(chan):

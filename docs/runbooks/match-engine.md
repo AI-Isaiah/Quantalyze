@@ -91,6 +91,14 @@ performing its whole unit of work inside one gateway-bounded request.
   instrument. And the wedge that actually occurs does not even produce the signal: it returns
   a status this runbook documents as benign and emits no `next_cursor` at all, so an operator
   watching for a frozen cursor would watch a field that is never sent.
+  ⛔ **CORRECTED 2026-12-01 (Phase 246 ALERTREADERS, ALRT-08):** the sentence "there is no
+  consumer of `status` or `next_cursor` anywhere in the repo" is no longer true; it is kept
+  above as lineage. The prober's `cron-obs` arm now reads the match engine's response body
+  `status` from `net._http_response` every hour and pages `cron-body-failed` on `total_failure`,
+  `degraded`, `kill_switch_unavailable` or `empty_universe`, and `cron-body-unreadable` on a body
+  it cannot read. `disabled`, `no_allocators`, `ok` and `partial` are healthy by founder ruling.
+  The cursor row below is still the instrument for a stalled slice; the body status is the
+  instrument for a tick that answered 200 and failed.
 - **The observable signal — the cursor ROW is the instrument.** Run this, and run it twice a
   tick apart, because one reading cannot distinguish a stalled pass from one that just ticked:
 
@@ -460,6 +468,14 @@ commit.
   `match_engine_recompute_total` has no wired emitter in the repo today —
   this bullet is aspirational documentation; a future dashboard reading it
   should treat `partial` as a success, never as a failure.
+  ⛔ **CORRECTED 2026-12-01 (Phase 246 ALERTREADERS, ALRT-08):** "documented HERE and NOWHERE
+  ELSE in the repo" is no longer true; it is kept above as lineage. The same status values are
+  now also listed in `scripts/prod-prober/arms/cron-obs.mjs` (`MATCH_BODY_FAILING` and
+  `MATCH_BODY_HEALTHY`), which pages on `total_failure`, `degraded`, `kill_switch_unavailable`
+  and `empty_universe` and on a body it cannot read. `partial` with `failed > 0` is healthy by
+  the founder's ruling (an accepted limit): the arm logs the `failed` count and pages nothing.
+  A change to the status vocabulary in `routers/match.py` must change that file in the same
+  commit. `match_engine_recompute_total` still has no wired emitter.
 - `match_engine_candidates_generated_total` — should tick up each cron run
 - `match_engine_recompute_latency_seconds` — p95 < 30s
 - Eval dashboard hit rate — the single most important metric for v2 graduation

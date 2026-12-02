@@ -8173,6 +8173,10 @@ _HEARTBEAT_KEYS = frozenset(
         "fetch_degraded",
         "duration_s",
         "stamped",
+        # Phase 246 ALERTREADERS (ALRT-07): not counters. `run_failed` is a 0/1
+        # integer and `non_ok_key_tags` a list of md5-8 tags, never a raw id.
+        "run_failed",
+        "non_ok_key_tags",
     }
 )
 
@@ -8242,8 +8246,11 @@ class TestCronSyncHeartbeat:
         assert set(metadata) <= _HEARTBEAT_KEYS, set(metadata) - _HEARTBEAT_KEYS
         assert all(
             isinstance(v, (int, float)) and not isinstance(v, bool)
-            for v in metadata.values()
+            for k, v in metadata.items()
+            if k != "non_ok_key_tags"
         ), metadata
+        assert metadata["run_failed"] == 0, metadata
+        assert metadata["non_ok_key_tags"] == [], metadata
         assert metadata["total_keys"] == 1
         assert metadata["synced"] == 1
         assert metadata["skipped_no_strategy"] == 0
@@ -8351,7 +8358,9 @@ class TestCronSyncHeartbeat:
         for forbidden in (key_id, "https", "apiKey", "abc123", "example.invalid"):
             assert forbidden not in summary, (forbidden, summary)
         assert all(
-            isinstance(v, (int, float)) for v in row["metadata"].values()
+            isinstance(v, (int, float))
+            for k, v in row["metadata"].items()
+            if k != "non_ok_key_tags"
         ), row["metadata"]
 
     @pytest.mark.asyncio
@@ -8383,6 +8392,13 @@ class TestCronSyncHeartbeat:
             "total_keys": 2,
             "skipped_no_strategy": 1,
             "duration_s": 1.5,
+            # Phase 246: the writer's own two fields. The nested result carries
+            # no non-ok status, so no tag is derived from it, and a raw id never
+            # lands here (checked by the `flat` scan below). The response carries a
+            # tick-wide `strategy_cursor_lookup_error`, which is a run failure
+            # (review CR-01), so the row says 1 while still echoing no value.
+            "run_failed": 1,
+            "non_ok_key_tags": [],
         }
         assert row["status"] == "error"
         flat = repr(row)
@@ -8563,6 +8579,196 @@ class TestCronSyncHeartbeat:
         (row,) = mock_supabase.cron_runs_inserts
         assert row["status"] == "error"
         assert "CancelledError" in row["error"]
+
+    @pytest.mark.asyncio
+    async def test_a_heartbeat_row_that_could_not_be_recorded_logs_at_error(self, caplog):
+        """SFH-M5: a lost heartbeat row is exactly the unseen row Phase 246 is about.
+        A WARNING reaches no Sentry rule; an ERROR line does."""
+
+        async def _boom(*_a: Any, **_k: Any) -> None:
+            raise RuntimeError("insert refused")
+
+        with patch.object(cron_mod, "_insert_cron_sync_row", _boom), \
+             caplog.at_level("WARNING", logger="quantalyze.analytics"):
+            await cron_mod._record_cron_sync_run({}, datetime.now(timezone.utc))
+
+        records = [
+            r for r in caplog.records if "heartbeat row could not be recorded" in r.getMessage()
+        ]
+        assert len(records) == 1, [r.getMessage() for r in caplog.records]
+        assert records[0].levelname == "ERROR", records[0].levelname
+
+    # -- Phase 246 ALERTREADERS (ALRT-07): run_failed and non_ok_key_tags --------
+
+    @staticmethod
+    def _row(response: dict[str, Any] | None, aborted: BaseException | None = None) -> dict[str, Any]:
+        return cron_mod._cron_sync_heartbeat_row(
+            response, datetime.now(timezone.utc), aborted
+        )
+
+    @staticmethod
+    def _tag(key_id: str) -> str:
+        import hashlib
+
+        return hashlib.md5(key_id.encode(), usedforsecurity=False).hexdigest()[:8]
+
+    def test_an_aborted_run_writes_run_failed_and_no_key_tags(self):
+        """An abort has no summary, so it carries `run_failed = 1` and NO
+        `non_ok_key_tags` key: absent means no information, never "no key failed"."""
+        row = self._row(None, aborted=cron_mod.HTTPException(status_code=503))
+        assert row["status"] == "error"
+        assert row["metadata"]["run_failed"] == 1, row["metadata"]
+        assert "non_ok_key_tags" not in row["metadata"], row["metadata"]
+
+    def test_one_flaky_key_beside_healthy_keys_writes_run_failed_zero_and_its_tag(self):
+        flaky = "6f1c2d3e-0000-4000-8000-00000000abcd"
+        row = self._row(
+            {
+                "total_keys": 3,
+                "skipped_no_strategy": 0,
+                "synced": 2,
+                "deferred": 0,
+                "error": 1,
+                "failed": 1,
+                "results": [
+                    {"key_id": flaky, "status": "error"},
+                    {"key_id": "healthy-1", "status": "synced"},
+                    {"key_id": "healthy-2", "status": "synced"},
+                ],
+            }
+        )
+        assert row["status"] == "error", row
+        assert row["metadata"]["run_failed"] == 0, (
+            "one flaky key is not a run failure: " + repr(row["metadata"])
+        )
+        assert row["metadata"]["non_ok_key_tags"] == [self._tag(flaky)]
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param(
+                {
+                    "total_keys": 3,
+                    "skipped_no_strategy": 1,
+                    "synced": 0,
+                    "deferred": 0,
+                    "failed": 3,
+                    "results": [
+                        {"key_id": f"k{i}", "status": "error"} for i in range(3)
+                    ],
+                },
+                id="every-processed-key-non-ok",
+            ),
+            pytest.param(
+                # PROD's shape: allocator-only keys (skipped) outnumber the
+                # strategy-backed ones, and `total_keys` is the processed count.
+                {
+                    "total_keys": 4,
+                    "skipped_no_strategy": 5,
+                    "synced": 0,
+                    "deferred": 0,
+                    "failed": 4,
+                    "results": [
+                        {"key_id": f"k{i}", "status": "error"} for i in range(4)
+                    ],
+                },
+                id="every-processed-key-non-ok-skipped-outnumber-processed",
+            ),
+            pytest.param(
+                {"total_keys": 0, "skipped_no_strategy": 4, "synced": 0, "deferred": 0},
+                id="early-return-no-strategy-backed-keys",
+            ),
+        ],
+    )
+    def test_every_processed_key_non_ok_writes_run_failed(self, response):
+        row = self._row(response)
+        assert row["metadata"]["run_failed"] == 1, row
+
+    def test_no_key_synced_writes_run_failed(self):
+        row = self._row(
+            {"total_keys": 2, "skipped_no_strategy": 0, "synced": 0, "deferred": 2}
+        )
+        assert "no_key_synced" in row["error"], row["error"]
+        assert row["metadata"]["run_failed"] == 1, row
+
+    @pytest.mark.parametrize(
+        "error_field",
+        [
+            "strategy_cursor_lookup_error",
+            "strategy_high_water_lookup_error",
+            "trades_fetched_at_stamp_error",
+        ],
+    )
+    def test_a_tick_wide_error_field_alone_writes_run_failed(self, error_field):
+        """CR-01: with the two-consecutive-errors leg retired, a heartbeat that is
+        `error` ONLY because of a top-level `*_error` field must still reach the
+        cohort episode, or a persistent lookup or stamp fault pages nobody."""
+        row = self._row(
+            {
+                "total_keys": 2,
+                "skipped_no_strategy": 0,
+                "synced": 2,
+                "deferred": 0,
+                "results": [
+                    {"key_id": "k0", "status": "synced"},
+                    {"key_id": "k1", "status": "synced"},
+                ],
+                error_field: "lookup failed",
+            }
+        )
+        assert row["status"] == "error", row
+        assert f"error_fields={error_field}" in row["error"], row
+        assert row["metadata"]["non_ok_key_tags"] == [], row["metadata"]
+        assert row["metadata"]["run_failed"] == 1, row["metadata"]
+
+    def test_a_missing_counter_never_makes_the_arithmetic_leg_true(self):
+        """The arithmetic leg reads three counters; one absent makes it false,
+        never true, so a partial body is not read as a run failure."""
+        row = self._row({"total_keys": 3, "synced": 1})
+        assert row["metadata"]["run_failed"] == 0, row
+
+    def test_key_tags_are_sorted_distinct_capped_and_never_a_raw_id(self):
+        import json
+        import re
+
+        cap = cron_mod._NON_OK_KEY_TAGS_CAP
+        raw_ids = [f"raw-key-id-{i:03d}" for i in range(25)]
+        results: list[dict[str, Any]] = [
+            {"key_id": k, "status": "error"} for k in raw_ids
+        ]
+        results.append({"key_id": raw_ids[0], "status": "error"})  # a duplicate
+        degraded = "degraded-key-id-synced-status"
+        results.append({"key_id": degraded, "status": "synced", "fetch_degraded": True})
+        row = self._row(
+            {
+                "total_keys": 27,
+                "skipped_no_strategy": 0,
+                "synced": 1,
+                "deferred": 0,
+                "results": results,
+            }
+        )
+        tags = row["metadata"]["non_ok_key_tags"]
+        assert len(tags) == cap, tags
+        assert tags == sorted(set(tags)), "sorted and distinct"
+        assert all(re.fullmatch(r"[0-9a-f]{8}", t) for t in tags), tags
+        # The cap cuts the SORTED list, so eligibility is proven on a run small
+        # enough not to be cut.
+        small = self._row(
+            {
+                "total_keys": 2,
+                "synced": 1,
+                "deferred": 0,
+                "results": [
+                    {"key_id": degraded, "status": "synced", "fetch_degraded": True},
+                    {"key_id": "healthy", "status": "synced"},
+                ],
+            }
+        )
+        assert small["metadata"]["non_ok_key_tags"] == [self._tag(degraded)]
+        flat = json.dumps(row) + json.dumps(small)
+        for raw in raw_ids + [degraded, "healthy"]:
+            assert raw not in flat, raw
 
 
 class TestCronSyncHeartbeatCountsEveryUnhealthyOutcome:

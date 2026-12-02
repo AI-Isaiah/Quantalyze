@@ -1,0 +1,11 @@
+{
+  "_comment": "RED — cron-body-unreadable (Phase 246 ALERTREADERS, ALRT-08). ok.json's green window except the newest run answered 200 with a body that carries no status key at all, so the arm cannot tell a healthy tick from a failed one. Every value here is synthetic.",
+  "now": "2026-09-05T12:00:00Z",
+  "ttl": "6 hours",
+  "jobCount": 1,
+  "rows": [
+    ["901003", "2026-09-05T11:30:00Z", "70003", "200", "f", "", "2026-09-05T11:30:04Z", "{\"processed\":0,\"skipped\":6,\"failed\":0}"],
+    ["901002", "2026-09-05T10:30:00Z", "70002", "200", "f", "", "2026-09-05T10:30:05Z", "{\"status\":\"ok\",\"processed\":0,\"skipped\":6,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"],
+    ["901001", "2026-09-05T09:30:00Z", "70001", "200", "f", "", "2026-09-05T09:30:03Z", "{\"status\":\"ok\",\"processed\":0,\"skipped\":6,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"]
+  ]
+}

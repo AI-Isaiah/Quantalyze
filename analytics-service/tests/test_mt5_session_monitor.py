@@ -719,7 +719,16 @@ async def test_a_tick_that_outruns_its_own_cadence_is_BOUNDED_and_logged_distinc
             cut_short = True
             raise
 
+    async def _reader_is_not_the_subject() -> None:
+        # Phase 246 (SCRUB-F6): the scrub-row reader logs an unreadable sink at ERROR
+        # with its exc_class, and the conftest sink refuses every read, so the
+        # generic-fault assertion below would read the reader's line as the heal's.
+        return None
+
     monkeypatch.setattr(monitor, "heal_mt5_terminal_session", _never_finishes)
+    monkeypatch.setattr(
+        monitor, "read_unscrubbed_validation_terminal", _reader_is_not_the_subject
+    )
     spy = _WaitForSpy()
     monkeypatch.setattr(monitor, "asyncio", spy)
 

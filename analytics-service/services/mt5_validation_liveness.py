@@ -59,9 +59,10 @@ predicate. NOTHING HERE LOGS a host, port, login or server: kinds and codes only
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Any, Final
 
 from services import ops_alert, ops_alert_open
@@ -291,7 +292,7 @@ _RECOVERED_PREFIX: Final[str] = "recovered_from_"
 _READ_TIMEOUT_S: Final[float] = _SCRUB_RECORD_TIMEOUT_S
 
 #: The monitor tick's bound on the whole reader call. The worst case is a recovery:
-#: the newest-row read, the open-page read of the restart check, the wait for the
+#: the batch read, the open-page read of the restart check, the wait for the
 #: recovered notice's outcome (the founder email's total deadline plus slack) and the
 #: close. An outage is the shorter path (the read and one record write). The reader
 #: awaits its own recovery, unlike the tracker, because it records no reading that a
@@ -303,17 +304,49 @@ READ_TICK_BOUND_S: Final[float] = (
     + ops_alert_open._OPEN_PAGE_TIMEOUT_S
 )
 
+#: Consecutive failed scrub-row reads that page ``reader_failed`` (Phase 246
+#: ALERTREADERS, SCRUB-F6): about 30 minutes at the monitor's default 600 s poll
+#: interval (``mt5_session_monitor._MT5_SESSION_POLL_INTERVAL_DEFAULT_S``, named
+#: here and not imported: the monitor imports this module). Small enough to page a
+#: dead reader within the hour, large enough that one blip does not.
+_READER_FAILED_THRESHOLD: Final[int] = 3
+
+#: Rows one read returns (Phase 246 ALERTREADERS, SCRUB-CURSOR). A scrub writes one row
+#: per validation attempt, so ten between two ticks is a burst, not a rate; the rest of a
+#: larger backlog drains over the next ticks, oldest first, with no row skipped.
+_SCRUB_BATCH_LIMIT: Final[int] = 10
+
+#: How far back a process with no cursor looks (SCRUB-CURSOR). Twice
+#: ``mt5_session_monitor._MT5_SESSION_POLL_INTERVAL_CEILING_S`` (named here and not
+#: imported: the monitor imports this module): it covers a row written in the last tick
+#: interval before a shutdown plus the redeploy gap, and no more, so a redeploy neither
+#: re-pages a long-recovered history nor misses a row the previous process could not read.
+_COLD_LOOKBACK_S: Final[float] = 7200.0
+
+
+def _utcnow() -> datetime:
+    """The module's one clock seam (tests monkeypatch it)."""
+    return datetime.now(timezone.utc)
+
 
 @dataclass
 class _ScrubReaderState:
     """In-process memory of what this reader already paged.
 
-    A redeploy forgets it, so the newest non-scrubbed row re-pages ONCE after a
-    deploy. That is accepted: it costs one extra page for a state that is still
-    true (the terminal was not scrubbed). The page's recovery is NOT accepted as
+    A redeploy forgets it, so the non-scrubbed rows after the newest ``scrubbed`` row
+    inside ``_COLD_LOOKBACK_S`` re-page ONCE after a deploy. That is accepted: it costs
+    an extra page for a state that is still true (the terminal was not scrubbed). The
+    page's recovery is NOT accepted as
     lost (review WR-01): an open page is also recorded in ``services.ops_alert_
     open``, and the first ``scrubbed`` row of a process consults that record once,
     so a page the previous process left open still gets its recovered notice.
+
+    The failed-read counter below (Phase 246, SCRUB-F6) is process-local and is NOT
+    written to ``ops_alert_open``: that table keeps ONE row per source with the
+    FIRST cause, so a ``reader_failed`` record would collide with a row page's
+    record (RESEARCH Open Question 3). Documented limit: a redeploy mid-episode
+    loses the ``reader_failed`` recovered notice, and a reader that is still failing
+    pages again after three more failures.
     """
 
     last_paged_identity: str | None = None
@@ -325,6 +358,24 @@ class _ScrubReaderState:
     #: The durable record was consulted (or closed) in this process; a failed read
     #: does not set it, so "could not look" is retried.
     restart_checked: bool = False
+    #: Consecutive failed reads; reset by the first good read.
+    read_failures: int = 0
+    #: ``reader_failed`` was paged for the current run of failures (one page per
+    #: episode, however long it lasts).
+    reader_paged: bool = False
+    #: When the current run of failed reads began (the page's ``since``).
+    reader_failed_since: datetime | None = None
+    #: The last examined row's ``completed_at`` text as stored (Phase 246, SCRUB-CURSOR);
+    #: ``None`` until this process has examined a row (the cold start).
+    cursor_completed_at: str | None = None
+    #: Identities of the rows already examined AT ``cursor_completed_at``. PostgREST
+    #: cannot compare ``(completed_at, id)`` as a tuple, so the read is ``>=`` the
+    #: timestamp and this set drops the ties already seen.
+    ids_at_cursor: set[str] = field(default_factory=set)
+    #: The last examined row when it was ``scrubbed``; ``None`` once a non-scrubbed row
+    #: follows it. A cursor does not re-read it, so a restart check that could not finish
+    #: (record unreadable, close failed, notice undelivered) retries from here, once per tick.
+    pending_restart_row: dict[str, Any] | None = None
 
 
 _SCRUB_STATE = _ScrubReaderState()
@@ -374,44 +425,119 @@ def _scrub_row_detail(kind: str, metadata: dict[str, Any]) -> str:
     return ops_alert.scrub_alert_detail(detail)
 
 
-async def _read_newest_scrub_row() -> dict[str, Any] | None:
+def _row_cause(kind: str, identity: str) -> str:
+    """A row's page cause: ``<kind>:<md5-8 of its identity>`` (SCRUB-N3).
+
+    The tag is IN the cause because every dedupe below ``ops_alert.page`` keys on the
+    cause: the hourly window is ``(source, cause, event)`` and the Sentry fingerprint is
+    ``[ops_alert, source, cause, event]`` with a per-fingerprint credit. A second failure
+    of the same kind inside the hour used to share all three with the first and reached
+    nobody. A window bypass alone would still be swallowed by the credit rule; putting the
+    row in the cause makes it a new window key, a new credit key and a new Sentry issue in
+    one move, with no edit to ``ops_alert``. The identity is hashed so the page carries
+    no raw row id.
+    """
+    tag = hashlib.md5(identity.encode(), usedforsecurity=False).hexdigest()[:8]
+    return f"{kind}:{tag}"[:64]
+
+
+def _row_metadata(row: dict[str, Any]) -> dict[str, Any]:
+    raw_meta = row.get("metadata")
+    return raw_meta if isinstance(raw_meta, dict) else {}
+
+
+def _row_identity(row: dict[str, Any]) -> str:
+    row_id = row.get("id")
+    return str(row_id) if row_id is not None else f"completed_at:{row.get('completed_at')}"
+
+
+async def _read_scrub_rows() -> list[dict[str, Any]]:
+    """The scrub rows this reader has not examined yet, OLDEST first (SCRUB-CURSOR).
+
+    One select of ``id,completed_at,metadata`` on the scrub cron name, at most
+    ``_SCRUB_BATCH_LIMIT`` rows NOT yet examined.
+
+    * Warm (a cursor is set): ``completed_at >= cursor``, ascending on ``completed_at``
+      then ``id``; the rows at the cursor's own timestamp whose identity was already
+      examined are dropped.
+    * Cold (first read of a process): ``completed_at >= now - _COLD_LOOKBACK_S``, newest
+      first, then reversed; every row before the newest ``scrubbed`` row is dropped (it is
+      history that scrub recovered), and that scrubbed row is KEPT so the restart check
+      still sees it.
+
+    The warm select asks for ``_SCRUB_BATCH_LIMIT`` plus the number of rows already
+    examined at the cursor's timestamp: those ties come back again (the bound is ``>=``)
+    and must not take a slot from a row not yet read. Without that, ``_SCRUB_BATCH_LIMIT``
+    already-seen rows sharing one timestamp would stall the cursor for good, and a
+    one-row cursor would cost a slot every tick. One limit is accepted: a cold start keeps
+    at most one batch.
+    """
     supabase = get_supabase()
+    state = _SCRUB_STATE
+    cursor = state.cursor_completed_at
+    warm = cursor is not None
+    lower = (
+        cursor
+        if cursor is not None
+        else (_utcnow() - timedelta(seconds=_COLD_LOOKBACK_S)).isoformat()
+    )
+    limit = _SCRUB_BATCH_LIMIT + (len(state.ids_at_cursor) if warm else 0)
 
     def _select() -> Any:
         return (
             supabase.table("cron_runs")
             .select("id,completed_at,metadata")
             .eq("cron_name", MT5_TERMINAL_SCRUB_CRON_NAME)
-            .order("completed_at", desc=True)
-            .limit(1)
+            .gte("completed_at", lower)
+            .order("completed_at", desc=not warm)
+            .order("id", desc=not warm)
+            .limit(limit)
             .execute()
         )
 
     found = rows(await db_execute(_select))
-    return found[0] if found else None
+    if warm:
+        seen = state.ids_at_cursor
+        return [
+            row
+            for row in found
+            if not (row.get("completed_at") == cursor and _row_identity(row) in seen)
+        ]
+    oldest_first = list(reversed(found))
+    newest_scrubbed = max(
+        (
+            index
+            for index, row in enumerate(oldest_first)
+            if _row_metadata(row).get("kind") == SCRUB_KIND_SCRUBBED
+        ),
+        default=None,
+    )
+    return oldest_first if newest_scrubbed is None else oldest_first[newest_scrubbed:]
 
 
 def _advance_scrub_state(row: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Apply the newest scrub row to the reader's state; return the page to send.
+    """Apply ONE scrub row to the reader's state; return the page to send.
 
     Synchronous and awaitless on purpose. ONE page per row (by id), recovered on
     the first ``scrubbed`` row after a page, nothing for a ``scrubbed`` row with no
     page outstanding and nothing when no row exists at all (no validation has run
-    since 164.6.6.1 shipped is not an outage).
+    since 164.6.6.1 shipped is not an outage). Called once per row of a batch, oldest
+    first (Phase 246, SCRUB-CURSOR); an outage's cause carries the row's own tag
+    (``_row_cause``, SCRUB-N3), the recovered cause names the outstanding one.
     """
     if row is None:
         return None
-    raw_meta = row.get("metadata")
-    metadata: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
+    metadata = _row_metadata(row)
     raw_kind = metadata.get("kind")
     state = _SCRUB_STATE
+    state.pending_restart_row = row if raw_kind == SCRUB_KIND_SCRUBBED else None
 
     if raw_kind == SCRUB_KIND_SCRUBBED:
         if state.outstanding_cause is None:
             return None
         request: dict[str, Any] = {
             "source": _SCRUB_SOURCE,
-            "cause": _RECOVERED_PREFIX + state.outstanding_cause,
+            "cause": (_RECOVERED_PREFIX + state.outstanding_cause)[:64],
             "event": "recovered",
             "since": state.outstanding_since,
             "detail": _scrub_row_detail(SCRUB_KIND_SCRUBBED, metadata),
@@ -422,12 +548,12 @@ def _advance_scrub_state(row: dict[str, Any] | None) -> dict[str, Any] | None:
         return request
 
     kind = raw_kind if isinstance(raw_kind, str) and raw_kind in _SCRUB_KINDS else None
-    cause = kind or _CAUSE_UNRECOGNISED
-    row_id = row.get("id")
-    identity = str(row_id) if row_id is not None else f"completed_at:{row.get('completed_at')}"
+    kind = kind or _CAUSE_UNRECOGNISED
+    identity = _row_identity(row)
     if identity == state.last_paged_identity:
         return None
     since = _parse_completed_at(row.get("completed_at"))
+    cause = _row_cause(kind, identity)
     state.last_paged_identity = identity
     state.outstanding_cause = cause
     state.outstanding_since = since
@@ -436,7 +562,7 @@ def _advance_scrub_state(row: dict[str, Any] | None) -> dict[str, Any] | None:
         "cause": cause,
         "event": "outage",
         "since": since,
-        "detail": _scrub_row_detail(cause, metadata),
+        "detail": _scrub_row_detail(kind, metadata),
     }
 
 
@@ -452,14 +578,13 @@ async def _scrub_restart_recovery(
     state = _SCRUB_STATE
     if row is None or state.restart_checked:
         return None
-    raw_meta = row.get("metadata")
-    metadata: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
+    metadata = _row_metadata(row)
     if metadata.get("kind") != SCRUB_KIND_SCRUBBED:
         return None
     try:
         found = await ops_alert_open.read_open_page(_SCRUB_SOURCE)
     except Exception as exc:  # noqa: BLE001 - retried on the next tick
-        logger.warning(
+        logger.error(
             "mt5 validation liveness: the open-page record could not be read; "
             "the restart recovery is retried on the next tick (exc_class=%s)",
             type(exc).__name__,
@@ -506,39 +631,202 @@ async def _close_after_recovered(delivery: object) -> None:
         _SCRUB_STATE.restart_checked = closed
 
 
+async def note_scrub_reader_failure() -> None:
+    """Count one failed scrub-row read; page ``reader_failed`` at the threshold.
+
+    NEVER raises (IN-06 shape). Public because the monitor's reader-bound arm calls
+    it: a reader cancelled by ``READ_TICK_BOUND_S`` cannot update its own state.
+    """
+    try:
+        state = _SCRUB_STATE
+        state.read_failures += 1
+        if state.reader_failed_since is None:
+            state.reader_failed_since = _utcnow()
+        if (
+            state.read_failures >= _READER_FAILED_THRESHOLD
+            and not state.reader_paged
+        ):
+            delivery = await ops_alert.page(
+                _SCRUB_SOURCE,
+                "reader_failed",
+                event="outage",
+                since=state.reader_failed_since,
+                detail=ops_alert.scrub_alert_detail(
+                    f"consecutive failed scrub-row reads={state.read_failures}"
+                ),
+            )
+            # Credited only on delivery (review SFH-M3): a page no channel took leaves
+            # `reader_paged` False, so the next failed read sends it again.
+            state.reader_paged = await await_delivery(delivery)
+    except Exception as exc:  # noqa: BLE001 - the control; see the module docstring
+        try:
+            logger.error(
+                "mt5 validation liveness: the scrub-row reader's failure counter "
+                "did not complete - the monitor tick continues (exc_class=%s)",
+                type(exc).__name__,
+            )
+        except BaseException:  # noqa: BLE001 - IN-06 shape, no await inside
+            logger.error(
+                "mt5 validation liveness: the scrub-row reader's failure counter "
+                "did not complete, and the failure could not be described"
+            )
+
+
+async def _note_scrub_reader_success(*, send_notice: bool) -> None:
+    """A read returned and its batch is done: end a ``reader_failed`` episode.
+
+    NEVER raises (IN-06 shape). Only an episode that paged has a notice owed. The
+    notice stays owed until its delivery resolves True (review SFH-M3), so a recovery
+    no channel took is sent again on the next good read. ``send_notice`` is False
+    when this tick's row work already speaks for the reader: a row recovery sent, or a
+    row page still open. ``ops_alert`` admits ONE recovery per source per window
+    whatever cause it names, so a reader notice sent beside a row recovery would
+    suppress it and hand back this notice's outcome, and the durable record would then
+    be closed on someone else's delivery (review WR-04). The episode ends silently
+    then: the row page or recovery proves the read works.
+    """
+    try:
+        state = _SCRUB_STATE
+        if not state.reader_paged:
+            state.reader_failed_since = None
+            return
+        if not send_notice:
+            state.reader_paged = False
+            state.reader_failed_since = None
+            return
+        delivery = await ops_alert.page(
+            _SCRUB_SOURCE,
+            "recovered_from_reader_failed",
+            event="recovered",
+            since=state.reader_failed_since,
+            detail=ops_alert.scrub_alert_detail(
+                "the scrub-row read succeeded again"
+            ),
+        )
+        if await await_delivery(delivery):
+            state.reader_paged = False
+            state.reader_failed_since = None
+    except Exception as exc:  # noqa: BLE001 - the control; see the module docstring
+        try:
+            logger.error(
+                "mt5 validation liveness: the scrub-row reader's recovery notice "
+                "did not complete - the monitor tick continues (exc_class=%s)",
+                type(exc).__name__,
+            )
+        except BaseException:  # noqa: BLE001 - IN-06 shape, no await inside
+            logger.error(
+                "mt5 validation liveness: the scrub-row reader's recovery notice "
+                "did not complete, and the failure could not be described"
+            )
+
+
+async def _counted_scrub_read() -> list[dict[str, Any]]:
+    """One bounded read of the scrub rows, counted either way (Phase 246, SCRUB-F6).
+
+    A read that raises or times out feeds ``note_scrub_reader_failure`` and is
+    re-raised to the guard in ``read_unscrubbed_validation_terminal``, which says it
+    aloud at ERROR; a read that returns resets the failed-read count. The feed lives
+    here and not in that guard's handler because the never-raises predicate allows the
+    handler exactly one statement (IN-06). Only the READ is counted: a later raise (a
+    page, a record write) is not a failed read. The failure feed never raises. A failed
+    read leaves the cursor where it was: only ``_advance_cursor`` moves it. The
+    ``reader_failed`` recovery notice is NOT sent here: it waits for the batch, so it
+    cannot suppress a row recovery in the same batch (review WR-04).
+    """
+    try:
+        batch = await asyncio.wait_for(_read_scrub_rows(), timeout=_READ_TIMEOUT_S)
+    except Exception:
+        await note_scrub_reader_failure()
+        raise
+    _SCRUB_STATE.read_failures = 0
+    return batch
+
+
+def _advance_cursor(row: dict[str, Any]) -> None:
+    """Move the cursor onto an examined row (SCRUB-CURSOR).
+
+    A new timestamp restarts the identity set; the same timestamp extends it. A row
+    with no ``completed_at`` text cannot be placed and leaves the cursor alone.
+    """
+    state = _SCRUB_STATE
+    completed_at = row.get("completed_at")
+    if not isinstance(completed_at, str):
+        return
+    if completed_at == state.cursor_completed_at:
+        state.ids_at_cursor.add(_row_identity(row))
+    else:
+        state.cursor_completed_at = completed_at
+        state.ids_at_cursor = {_row_identity(row)}
+
+
+async def _send_scrub_page(request: dict[str, Any]) -> bool:
+    """Page one request; a recovered notice also closes its durable record.
+
+    Returns True when the request was a recovered notice (sent and closed).
+    """
+    delivery = await ops_alert.page(
+        request["source"],
+        request["cause"],
+        event=request["event"],
+        since=request["since"],
+        detail=request["detail"],
+    )
+    if request["event"] != "recovered":
+        return False
+    await _close_after_recovered(delivery)
+    return True
+
+
 async def read_unscrubbed_validation_terminal() -> None:
     """Page once per ``mt5_terminal_scrub`` row that is not ``scrubbed``. NEVER raises.
 
-    D-09 (b). The 164.6.6.1 scrub writes one point-event row per attempt and
-    captures at write time; this reads the NEWEST row back on the monitor's cadence.
-    A ``refused`` / ``failed`` / ``abandoned`` / ``relaunch_unverified`` /
-    ``skipped_*`` row means a client's saved login or deal history may still be on
-    the validation terminal. The first newer ``scrubbed`` row after a page sends one
-    recovered notice. A read that raises or times out is logged at WARNING and the
-    tick continues: an unreadable sink is not evidence either way.
+    D-09 (b), Phase 246 SCRUB-CURSOR. The 164.6.6.1 scrub writes one point-event row
+    per attempt and captures at write time; this reads EVERY row written since its last
+    tick (a cursor on ``(completed_at, id)``, ``_SCRUB_BATCH_LIMIT`` rows a tick, oldest
+    first) and pages each non-scrubbed one under its own row-identity cause, so a second
+    failure of the same kind inside the hour is a page of its own (SCRUB-N3). A
+    ``refused`` / ``failed`` / ``abandoned`` / ``relaunch_unverified`` / ``skipped_*`` row
+    means a client's saved login or deal history may still be on the validation terminal.
+    The first ``scrubbed`` row after a page sends one recovered notice, and the batch
+    STOPS there (one recovery a tick keeps the tick inside ``READ_TICK_BOUND_S``; the
+    rest is read next tick). A process with no cursor reads only the last
+    ``_COLD_LOOKBACK_S`` and keeps the tail after the newest ``scrubbed`` row (see
+    ``_read_scrub_rows``). A read that raises or times out is logged at ERROR and counted
+    (SCRUB-F6): three in a row page ``reader_failed``, and the first good read after that
+    sends one recovered notice. The tick continues either way: an unreadable sink is not
+    evidence of health.
 
-    ⚠️ State is in-process (see ``_ScrubReaderState``): a redeploy forgets the paged
-    row id, so the newest non-scrubbed row re-pages once after a deploy. The OPEN
-    page is also recorded durably (``services.ops_alert_open``, review WR-01), so a
-    page the previous process left open still gets its recovered notice on the first
-    ``scrubbed`` row of the new one.
+    ⚠️ State is in-process (see ``_ScrubReaderState``): a redeploy forgets the cursor, so
+    the unrecovered tail inside the lookback re-pages once after a deploy. The OPEN page
+    is also recorded durably (``services.ops_alert_open``, review WR-01), so a page the
+    previous process left open still gets its recovered notice when the newest row it
+    reads is ``scrubbed``; that check runs once per tick, after the batch.
     """
     try:
-        row = await asyncio.wait_for(_read_newest_scrub_row(), timeout=_READ_TIMEOUT_S)
-        request = _advance_scrub_state(row)
-        if request is None:
-            request = await _scrub_restart_recovery(row)
-        if request is not None:
-            delivery = await ops_alert.page(
-                request["source"],
-                request["cause"],
-                event=request["event"],
-                since=request["since"],
-                detail=request["detail"],
-            )
-            if request["event"] == "recovered":
-                await _close_after_recovered(delivery)
+        batch = await _counted_scrub_read()
         state = _SCRUB_STATE
+        recovered = False
+        for row in batch:
+            request = _advance_scrub_state(row)
+            if request is not None:
+                recovered = await _send_scrub_page(request)
+            _advance_cursor(row)
+            if recovered:
+                break
+        if (
+            not recovered
+            and not state.restart_checked
+            and state.pending_restart_row is not None
+        ):
+            request = await _scrub_restart_recovery(state.pending_restart_row)
+            if request is not None:
+                recovered = await _send_scrub_page(request)
+        # The reader's own recovery goes LAST and only when no row page speaks for it
+        # (review WR-04): a row recovery sent this tick, or a row page still open
+        # whose own recovery must not be suppressed later, makes it redundant.
+        await _note_scrub_reader_success(
+            send_notice=not recovered and state.outstanding_cause is None
+        )
         if (
             state.outstanding_cause is not None
             and not state.recorded
@@ -549,13 +837,13 @@ async def read_unscrubbed_validation_terminal() -> None:
             state.recorded = True
     except Exception as exc:  # noqa: BLE001 - the control; see the module docstring
         try:
-            logger.warning(
+            logger.error(
                 "mt5 validation liveness: the scrub-row reader did not complete - "
                 "the monitor tick continues (exc_class=%s)",
                 type(exc).__name__,
             )
         except BaseException:  # noqa: BLE001 - IN-06 shape, no await inside
-            logger.warning(
+            logger.error(
                 "mt5 validation liveness: the scrub-row reader did not complete, "
                 "and the failure could not be described"
             )

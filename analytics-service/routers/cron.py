@@ -1,16 +1,17 @@
 import asyncio
 import functools
+import hashlib
 import logging
 import re
 import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Final, Literal
+from typing import Annotated, Any, Awaitable, Callable, Final, Literal
 
 import pandas as pd
 import sentry_sdk
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
 from services import benchmark as benchmark_service
 from services.benchmark import get_benchmark_returns
@@ -1994,8 +1995,10 @@ async def _sync_key_with_timeout(key_row: dict[str, Any], kek: bytes) -> dict[st
 CRON_SYNC_CRON_NAME: Final[str] = "cron_sync"
 
 #: The row's metadata keys, and nothing else (pinned by
-#: `tests/test_cron_router.py::TestCronSyncHeartbeat`). Counters only: no key id,
-#: no strategy id, no URL and no exception text ever enters the row.
+#: `tests/test_cron_router.py::TestCronSyncHeartbeat`). Counters, plus two keys the
+#: writer derives (Phase 246 ALERTREADERS): `run_failed` is a 0/1 integer and
+#: `non_ok_key_tags` a list of md5-8 tags. No raw key id, strategy id, URL or
+#: exception text ever enters the row.
 _CRON_SYNC_HEARTBEAT_METADATA_KEYS: Final[frozenset[str]] = frozenset(
     {
         "total_keys",
@@ -2003,6 +2006,8 @@ _CRON_SYNC_HEARTBEAT_METADATA_KEYS: Final[frozenset[str]] = frozenset(
         "fetch_degraded",
         "duration_s",
         "stamped",
+        "run_failed",
+        "non_ok_key_tags",
     }
     # 167.1.2.2.2 PR-B round 1 (SFH-M1): EVERY status counter the route reports,
     # taken from the registry rather than copied. The set used to leave out
@@ -2046,15 +2051,62 @@ def _is_counter(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+#: The two metadata keys the writer derives; the counter loop must skip them.
+_CRON_SYNC_DERIVED_KEYS: Final[frozenset[str]] = frozenset(
+    {"run_failed", "non_ok_key_tags"}
+)
+
+#: At most this many key tags ride in one heartbeat row. Equal to the route's
+#: `subjects` bound on `ProberCadenceAlert`. `results` is capped at `RESULTS_CAP`
+#: with non-ok keys first, so the tags are complete unless more than this many keys
+#: are non-ok; when every key fails the cohort level (`run_failed`) covers it.
+#: Documented limit: beyond this many non-ok keys, keys are not individually paged.
+_NON_OK_KEY_TAGS_CAP: Final[int] = 20
+
+
+def _non_ok_key_tags(body: dict[str, Any]) -> list[str]:
+    """md5-8 tags of the keys whose result is not healthy: sorted, distinct, capped.
+
+    The non-ok test reuses `_NON_OK_STATUSES` (plus the status-independent
+    `fetch_degraded` flag), never a second hand-written list: the ONE DEFINITION
+    rule in `_cron_sync_error_counters`. A key's identity leaves the process only
+    as this tag, never as the id.
+    """
+    results = body.get("results")
+    if not isinstance(results, list):
+        return []
+    tags: set[str] = set()
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        key_id = result.get("key_id")
+        if not key_id:
+            continue
+        if result.get("status") in _NON_OK_STATUSES or result.get("fetch_degraded"):
+            tags.add(
+                hashlib.md5(
+                    str(key_id).encode(), usedforsecurity=False
+                ).hexdigest()[:8]
+            )
+    return sorted(tags)[:_NON_OK_KEY_TAGS_CAP]
+
+
 def _cron_sync_heartbeat_row(
     response: dict[str, Any] | None,
     started_at: datetime,
     aborted: BaseException | None,
 ) -> dict[str, Any]:
-    """Build the `cron_runs` payload. Reads counters off `response`; never an id."""
+    """Build the `cron_runs` payload. Reads counters off `response`; never an id.
+
+    Phase 246: every row also carries `run_failed` (1 for an abort, a tick that
+    found no strategy-backed key or synced none, or one where every processed key
+    was non-ok; else 0), and a row built from a summary carries `non_ok_key_tags`.
+    An aborted row carries NO `non_ok_key_tags`: absent means no information.
+    `ops_staleness_check()` reads both.
+    """
     body: dict[str, Any] = response or {}
     metadata: dict[str, Any] = {}
-    for key in _CRON_SYNC_HEARTBEAT_METADATA_KEYS:
+    for key in _CRON_SYNC_HEARTBEAT_METADATA_KEYS - _CRON_SYNC_DERIVED_KEYS:
         # `stamped` is the response's `trades_fetched_at_stamped`.
         value = body.get("trades_fetched_at_stamped" if key == "stamped" else key)
         if _is_counter(value):
@@ -2069,6 +2121,7 @@ def _cron_sync_heartbeat_row(
             f"cron_sync aborted before a summary: {type(aborted).__name__}"
             + (f" {status_code}" if isinstance(status_code, int) else "")
         )
+        metadata["run_failed"] = 1
     else:
         problems = [
             f"{counter}={body[counter]}"
@@ -2109,6 +2162,29 @@ def _cron_sync_heartbeat_row(
                 [f"error_fields={','.join(error_fields)}"] if error_fields else []
             )
             error = "cron_sync reported problems: " + " ".join(parts)
+        # A missing counter makes this leg false, never true. `total_keys` is
+        # measured AFTER the route drops the strategy-less keys, so it is already
+        # the processed count: subtracting `skipped_no_strategy` again made the leg
+        # dead wherever allocator-only keys outnumber the processed ones (review
+        # WR-01).
+        deferred_raw = body.get("deferred")
+        deferred: float | None = deferred_raw if _is_counter(deferred_raw) else None
+        every_processed_key_non_ok = (
+            total_keys is not None
+            and total_keys > 0
+            and synced == 0
+            and deferred == 0
+        )
+        metadata["run_failed"] = int(
+            "no_strategy_backed_keys" in problems
+            or "no_key_synced" in problems
+            or every_processed_key_non_ok
+            # A tick-wide `*_error` field degrades the whole tick, not one key, so
+            # it is a run failure: the cohort episode pages it once and recovers it
+            # once, instead of the retired two-error leg's silence (review CR-01).
+            or bool(error_fields)
+        )
+        metadata["non_ok_key_tags"] = _non_ok_key_tags(body)
 
     now = datetime.now(timezone.utc).isoformat()
     return {
@@ -2149,7 +2225,8 @@ async def _record_cron_sync_run(
     """Write ONE heartbeat row. NEVER RAISES ``Exception``.
 
     The row build, the client, the insert and its bound all sit inside the one
-    ``try``; a failure becomes one warning carrying the exception CLASS only.
+    ``try``; a failure becomes one ERROR line carrying the exception CLASS only
+    (review SFH-M5: a lost heartbeat row is the unseen row, so it must reach Sentry).
     ``asyncio.CancelledError`` passes through.
     """
     try:
@@ -2159,7 +2236,7 @@ async def _record_cron_sync_run(
         )
     except Exception as exc:  # noqa: BLE001 — this is the never-raise control
         try:
-            logger.warning(
+            logger.error(
                 "cron_sync: the heartbeat row could not be recorded (exc_class=%s)",
                 type(exc).__name__,
             )
@@ -2948,6 +3025,22 @@ class ProberCadenceAlert(BaseModel):
     # of plan 02 send a cause class; the original `prod_prober_cadence_check()`
     # body omits it and pages as `cadence_gap`.
     cause: str | None = None
+    # Optional and backward compatible (Phase 246 ALERTREADERS, ALRT-07):
+    # `ops_staleness_check()` posts a `recovered` notice when a cron_sync episode
+    # ends. A body that omits it pages an outage exactly as before. It is a
+    # Literal on purpose: a typo must be a 422 that the SQL delivery check then
+    # reports, never a silent outage through `ops_alert._normalise_event`.
+    event: Literal["outage", "recovered"] = "outage"
+    # Optional and backward compatible (Phase 246): md5-8 tags of the keys an
+    # episode names. At most 20 (the heartbeat's `_NON_OK_KEY_TAGS_CAP`), each
+    # eight lowercase hex characters, so no raw id can ride in on this field.
+    subjects: (
+        Annotated[
+            list[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}$")]],
+            Field(max_length=20),
+        ]
+        | None
+    ) = None
 
 
 # Bounds how often a SUSTAINED cadence alarm re-pages while the gap stays
@@ -2973,7 +3066,9 @@ def _reset_prober_cadence_alert() -> None:
     ops_alert._reset_ops_alert_for_tests()
 
 
-async def _escalate_prober_cadence_gap(alert: ProberCadenceAlert) -> None:
+async def _escalate_prober_cadence_gap(
+    alert: ProberCadenceAlert,
+) -> "asyncio.Future[bool]":
     """Log every occurrence, then page through the shared channel.
 
     The route's own ``logger.error`` fires BEFORE the page and on every
@@ -2984,6 +3079,9 @@ async def _escalate_prober_cadence_gap(alert: ProberCadenceAlert) -> None:
     path it is reporting on; here that path is an async ``net.http_post`` on
     the database side that nothing downstream would otherwise notice failing.
 
+    An ``outage`` event (the default) logs at ERROR; a ``recovered`` event logs at
+    INFO with "cleared" wording, because a recovery is not an alarm.
+
     Neither the log line nor the page may carry any credential, header
     value, or the request's own ``X-Service-Key`` — the alert body carries
     only a cron name, an integer (or null), an interval rendered as text and
@@ -2991,30 +3089,53 @@ async def _escalate_prober_cadence_gap(alert: ProberCadenceAlert) -> None:
     """
     gap_display = "never" if alert.gap_minutes is None else str(alert.gap_minutes)
     detected_display = alert.detected_at.isoformat()
-    logger.error(
-        "prober_cadence_alert: cron_name=%s gap_minutes=%s ceiling=%s "
-        "detected_at=%s — prod-prober contact exceeded the measured cadence "
-        "ceiling",
-        alert.cron_name,
-        gap_display,
-        alert.ceiling,
-        detected_display,
-    )
+    # Tags never go in `detail`: `ops_alert.scrub_alert_detail` rewrites any run of
+    # five or more digits, which would corrupt an eight-hex tag. They travel as a
+    # Sentry tag and the detail carries only their count.
+    subjects_note = f" subjects={len(alert.subjects)}" if alert.subjects else ""
+    if alert.event == "recovered":
+        logger.info(
+            "prober_cadence_alert: cron_name=%s gap_minutes=%s detected_at=%s — "
+            "the condition cleared",
+            alert.cron_name,
+            gap_display,
+            detected_display,
+        )
+        # PAGE-CONFIRM: "cleared", never "healthy". A key leaving the non-ok set
+        # says the condition is gone, not that the key is well.
+        detail = (
+            f"cron_name={alert.cron_name} cleared after {gap_display} min "
+            f"(detected {detected_display}){subjects_note}"
+        )
+    else:
+        logger.error(
+            "prober_cadence_alert: cron_name=%s gap_minutes=%s ceiling=%s "
+            "detected_at=%s — prod-prober contact exceeded the measured cadence "
+            "ceiling",
+            alert.cron_name,
+            gap_display,
+            alert.ceiling,
+            detected_display,
+        )
+        detail = (
+            f"cron_name={alert.cron_name} last contact {gap_display} min ago "
+            f"(ceiling {alert.ceiling}, detected {detected_display}){subjects_note}"
+        )
     since = (
         alert.detected_at - timedelta(minutes=alert.gap_minutes)
         if alert.gap_minutes is not None
         else None
     )
-    await ops_alert.page(
+    extra_tags = {"prober_cadence_alert": alert.cron_name}
+    if alert.subjects:
+        extra_tags["subjects"] = ",".join(alert.subjects)
+    return await ops_alert.page(
         _CRON_NAME_TO_ALERT_SOURCE.get(alert.cron_name, "unrecognised"),
         alert.cause or "cadence_gap",
-        event="outage",
+        event=alert.event,
         since=since,
-        detail=(
-            f"cron_name={alert.cron_name} last contact {gap_display} min ago "
-            f"(ceiling {alert.ceiling}, detected {detected_display})"
-        ),
-        extra_tags={"prober_cadence_alert": alert.cron_name},
+        detail=detail,
+        extra_tags=extra_tags,
     )
 
 
@@ -3030,12 +3151,11 @@ async def prober_cadence_alert(alert: ProberCadenceAlert) -> dict[str, Any]:
     body at all — FastAPI answers 4xx before ``_escalate_prober_cadence_gap``
     ever runs, and nothing is logged for a rejected body.
 
-    Always answers 200. ``net.http_post`` on the database side is
-    fire-and-forget — no status code from this route reaches anyone — so a
-    non-2xx here would add a SECOND silent failure on top of whatever the
-    escalation could not deliver, rather than surfacing the first. The
-    structured log line is already written by the time this returns,
-    regardless of what happens next. An operator can see whether the
+    Answers 200 once a channel has the page and 503 when none does (Phase 246,
+    review WR-03). The status is read by ``ops_staleness_check()``'s delivery
+    check (a 503 is ``non_2xx``, which re-posts an outage episode), so a page that
+    reached no human is no longer reported as delivered. The structured log line
+    is already written by the time this returns, regardless of what happens next. An operator can see whether the
     database's OWN post succeeded via ``net._http_response`` on the PROD
     side — never via ``cron.job_run_details.status``. That is the kind of
     distinction the ``cron-obs`` prober arm exists to make FOR THE JOB IT
@@ -3044,9 +3164,18 @@ async def prober_cadence_alert(alert: ProberCadenceAlert) -> dict[str, Any]:
     and does NOT watch this function's own posts. Today the
     ``net._http_response`` check is a MANUAL query an operator must run by
     hand, not an automated one — see ``TODOS.md``
-    ``[PROBER-ALERT-DELIVERY-UNVERIFIED-01]``.
+    ``[PROBER-ALERT-DELIVERY-UNVERIFIED-01]``. Since Phase 246 ``ops_staleness_check()``
+    reads its own posts' outcomes (its observer row's ``delivery_*`` keys), while
+    ``prod_prober_cadence_check()``'s posts are still read by nobody.
     """
-    await _escalate_prober_cadence_gap(alert)
+    delivery = await _escalate_prober_cadence_gap(alert)
+    # Phase 246 (review WR-03): a page that no channel took answers 503, so the
+    # SQL caller's delivery check reads `non_2xx` and re-posts the episode, and the
+    # prober's delivery count sees it. Bounded by `ops_alert._DELIVERY_WAIT_S` (15 s),
+    # well inside the SQL caller's `timeout_milliseconds` (60000). A page the window
+    # suppressed answers with the holder's outcome, so this never re-pages.
+    if not await ops_alert.await_delivery(delivery):
+        raise HTTPException(status_code=503, detail="page not delivered")
     return {"acknowledged": True}
 
 

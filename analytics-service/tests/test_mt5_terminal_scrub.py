@@ -715,6 +715,27 @@ async def test_TERMINAL_SCRUB_the_task_NEVER_raises(
     ), "a failure was swallowed with no ERROR line"
 
 
+async def test_a_scrub_outcome_that_could_not_be_recorded_logs_at_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """SFH-M5: a lost scrub row is the row the validation-liveness reader would have
+    paged on. A WARNING reaches no Sentry rule; an ERROR line does."""
+    monkeypatch.setattr(mt5_terminal_scrub, "_insert_scrub_row", _raising_coro)
+
+    with caplog.at_level(logging.WARNING):
+        await mt5_terminal_scrub.record_mt5_terminal_scrub(
+            kind="scrubbed", site=SITE_VALIDATE_WIZARD, result=None
+        )
+
+    records = [
+        r
+        for r in caplog.records
+        if r.name == _LOGGER_NAME and "scrub outcome could not be recorded" in r.getMessage()
+    ]
+    assert len(records) == 1, [r.getMessage() for r in caplog.records]
+    assert records[0].levelno == logging.ERROR, records[0].levelname
+
+
 def _assert_nothing_disclosed(
     sink: _FakeCronRuns, caplog: pytest.LogCaptureFixture, captures: list[str]
 ) -> None:

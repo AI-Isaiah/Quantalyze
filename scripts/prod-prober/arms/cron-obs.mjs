@@ -63,7 +63,49 @@
  * ⛔ NEVER PRINTS A VALUE, AND NEVER SELECTS `headers`. Response headers carry
  * the very `X-Service-Key` this project has already leaked once; the column is
  * not in the query at all, and the self-test rejects the token. `content` is
- * capped at 200 characters and printed only beside a defect (T-164.1-12).
+ * capped at 200 characters and printed only beside a non-2xx defect (T-164.1-12).
+ *
+ * ============================================================================
+ * THE 200 BODY'S `status` IS NOW READ (Phase 246 ALERTREADERS, ALRT-08)
+ * ============================================================================
+ * Until Phase 246 this arm judged the status CODE and never the body, so a
+ * match-engine tick that answered 200 with `total_failure` read green. Under
+ * the founder's ruling (2026-12-01) a 2xx answer FAILS when the body's `status`
+ * is `total_failure`, `degraded`, `kill_switch_unavailable` or `empty_universe`
+ * (`cron-body-failed`); `ok`, `partial`, `disabled` and `no_allocators` are
+ * healthy, `processed:0` included. A body with no readable status, or a status
+ * outside those eight, is `cron-body-unreadable`: an unreadable body never reads
+ * green. A defect on either kind prints ONLY the extracted lowercase status
+ * token, never the body, because the issue it lands in is public.
+ *
+ * ⚠️ ACCEPTED LIMIT (decision MATCH-ARM): `partial` with `failed > 0` is healthy
+ * by that ruling and pages nothing. The `failed` count is logged beside a
+ * healthy body so a human reading the run can see it. The 200-character cap
+ * still carries the status, because `status` is the first key of every dict
+ * `cron_recompute` returns.
+ *
+ * ============================================================================
+ * THE ALARM'S OWN OBSERVER ROWS ARE READ (Phase 246 ALERTREADERS, ALRT-05)
+ * ============================================================================
+ * `ops_staleness_check` is the alarm that pages when the cron_sync heartbeat or
+ * the backfill claim goes quiet. It posts through pg_net to the analytics route,
+ * so every failure of THAT path (a 401, a timeout, no response) is invisible to
+ * the alarm itself. Since plan 04 each tick writes its delivery outcome into its
+ * own observer row (`public.cron_runs`, cron_name `ops_staleness_check`,
+ * `metadata.delivery_cause`), and this arm's fifth step (`judgeOpsStaleness`) is
+ * the reader that sits OUTSIDE pg_net and the analytics route:
+ *
+ *   - too few observer rows completed in the last 3 h raises
+ *     `cron-ops-staleness-absent`. The function RAISEs on a refusal and a RAISE
+ *     leaves no row, so absence is the evidence. This is the code that now reads
+ *     the absence the function's old comment called "the next tick's evidence"
+ *     (decision DEL-COMMENT); that comment was rewritten in the same phase;
+ *   - any row in the last 11 h naming a failed delivery, or a check that could
+ *     not read `net._http_response`, raises `cron-ops-staleness-delivery-failed`.
+ *
+ * Before the migration that adds the delivery keys is applied they do not exist,
+ * so the delivery count reads 0 and nothing pages; the absence leg works on the
+ * hourly rows of the function that is already deployed.
  *
  * ⛔ NOTHING IN THIS FILE READS `process`.env — the environment arrives as the
  * injected `env` object.
@@ -145,6 +187,17 @@ const DEFAULT_TTL_SECONDS = 6 * 60 * 60;
 export const TTL_SQL = `SELECT current_setting('pg_net.ttl', true) AS ttl`;
 
 /**
+ * The match engine's cron identity. Each constant is BOUND to its source of
+ * truth by `src/__tests__/prod-prober-wiring.test.ts`, which fails on drift:
+ * `MATCH_ENGINE_JOB` is the `jobname` of an ACTIVE entry in
+ * `scripts/prod-prober/cron-manifest.json` whose `command` calls
+ * `public.${MATCH_ENGINE_FUNCTION}()`. A renamed job would otherwise make this
+ * arm read zero jobs while the fixture-driven self-test stayed green.
+ */
+export const MATCH_ENGINE_JOB = "match_engine_cron";
+export const MATCH_ENGINE_FUNCTION = "match_engine_cron_tick";
+
+/**
  * ONE statement. Reads `cron.job` (to know the job exists at all),
  * `cron.job_run_details` (WHEN runs happened — never their `status`) and
  * `net._http_response` (WHAT the far end actually answered).
@@ -159,7 +212,7 @@ export const TTL_SQL = `SELECT current_setting('pg_net.ttl', true) AS ttl`;
  * tab-separated parser.
  */
 export const CRON_OBS_SQL = `WITH j AS (
-  SELECT jobid FROM cron.job WHERE jobname = 'match_engine_cron'
+  SELECT jobid FROM cron.job WHERE jobname = '${MATCH_ENGINE_JOB}'
 ), runs AS (
   SELECT r.runid, r.start_time
     FROM cron.job_run_details r
@@ -234,6 +287,55 @@ SELECT (SELECT count(*) FROM recent WHERE start_time > now() - interval '3 hours
            AND c.completed_at > now() - interval '21 hours') AS failure_rows`;
 
 /**
+ * The alarm's own identity (Phase 246 plan 06, ALRT-05). BOUND by
+ * `src/__tests__/prod-prober-wiring.test.ts`, which fails on drift:
+ *   - `OPS_STALENESS_JOB` is the `jobname` of an ACTIVE entry in
+ *     `scripts/prod-prober/cron-manifest.json`;
+ *   - that entry's `command` calls `public.${OPS_STALENESS_FUNCTION}()`, and
+ *     `supabase/schema/functions/${OPS_STALENESS_FUNCTION}.sql` defines it and
+ *     writes `OPS_STALENESS_JOB` as its observer row's `cron_name`.
+ * A renamed job or function would otherwise make `runs` read 0 on PROD (an
+ * absence defect on a healthy alarm) or, worse, make the delivery count read 0
+ * for ever while the fixture-driven self-test stayed green.
+ */
+export const OPS_STALENESS_JOB = "ops_staleness_check";
+export const OPS_STALENESS_FUNCTION = "ops_staleness_check";
+
+/**
+ * The job is hourly, so a 3 h window holds at least two observer rows even when
+ * a tick lands just outside the edge; fewer than this is a defect. The same
+ * reasoning as `LEDGER_FANOUT_MIN_RUNS`.
+ */
+export const OPS_STALENESS_MIN_RUNS = 2;
+
+/**
+ * ONE statement, ONE row, always (aggregates over zero rows still return one):
+ * three integers over the alarm's own observer rows.
+ *
+ *   runs                 rows completed in the last 3 h.
+ *   delivery_failed      rows completed in the last 11 h whose
+ *                        `metadata->>'delivery_cause'` names a failed delivery
+ *                        (`non_2xx`, `transport_error`, `no_response`).
+ *   delivery_unreadable  the same window, `check_unreadable`: the check itself
+ *                        could not read `net._http_response`.
+ *
+ * The 11-hour window is just over `prod_prober_cadence_check`'s 10 h 25 min
+ * contact ceiling, so a failure row stays visible across the longest silence of
+ * this prober (assumption A5). COUNTS ONLY: `metadata` is read through `->>`
+ * inside FILTER predicates and never selected whole, and no id leaves the
+ * database. Before the delivery keys exist `->>` answers NULL, which matches no
+ * IN list, so the delivery counts read 0.
+ */
+export const OPS_STALENESS_SQL = `SELECT count(*) FILTER (WHERE c.completed_at > now() - interval '3 hours') AS runs,
+       count(*) FILTER (WHERE c.completed_at > now() - interval '11 hours'
+                          AND c.metadata->>'delivery_cause' IN ('non_2xx', 'transport_error', 'no_response')) AS delivery_failed,
+       count(*) FILTER (WHERE c.completed_at > now() - interval '11 hours'
+                          AND c.metadata->>'delivery_cause' = 'check_unreadable') AS delivery_unreadable
+  FROM public.cron_runs c
+ WHERE c.cron_name = '${OPS_STALENESS_JOB}'
+   AND c.completed_at > now() - interval '11 hours'`;
+
+/**
  * One sentence of OPERATOR REMEDY per defect kind this arm can raise.
  *
  * ⛔ `SELECT net.worker_restart()` is named here as the documented operator
@@ -247,15 +349,87 @@ export const REMEDIES = {
     "The cron job's HTTP request was answered with a non-2xx status. A 401 means the key in the job's command no longer matches Railway's SERVICE_KEY: re-point the Vault secret analytics_service_key (the job reads it through vault.decrypted_secrets) and confirm the NEXT net._http_response row for this job is 2xx. Do not trust cron.job_run_details — it reads succeeded either way.",
   "cron-transport-error":
     "The cron job's HTTP request timed out or failed in transport: the analytics service did not answer within the job's own 60 s timeout_milliseconds budget. Read the Railway analytics-service logs for that tick and check GET /health; a transport failure is an upstream outage, not a credential fault, and has a different remedy from a 401.",
+  "cron-body-failed":
+    "The match engine answered 200 but its response body status is total_failure, degraded, kill_switch_unavailable or empty_universe, which the founder's rule counts as a failed tick. With an admin session through the Supabase MCP read path, run the database marker query first, then read that response's body in net._http_response and the Railway analytics-service logs for cron_recompute at that time. Treat kill_switch_unavailable as the engine stopping fail-closed because it could not read the kill switch. Never this prober.",
+  "cron-body-unreadable":
+    "The match engine answered 200 but its response body carried no status this arm recognises: empty, not JSON, a status outside the eight cron_recompute returns, or a different endpoint's answer. An unreadable body never reads green. With an admin session through the Supabase MCP read path, run the database marker query first, then read the body in net._http_response and confirm the job still posts to the match engine's cron endpoint and that routers/match.py still returns the status vocabulary this arm lists.",
   "cron-ledger-fanout-failed":
     "At least one ledger_refresh_fanout run in the last 3h finished with a message that is not the success form ('1 row' or 'SELECT 1'), so that tick rolled back whole: nothing it enqueued and no failure row survived. Read the run's return_message in cron.job_run_details with an admin session. If it begins 'enqueue_ledger_refresh_for_strategies: failure instrument write failed', every candidate failed AND public.cron_runs refused the failure row: fix that write first (grants, RLS, a constraint). Any other message is an error the fan-out did not handle, such as a missing relation, a statement or lock timeout, or a pg_cron start failure. When the defect's named count is 0 the message does not name the function, so start from pg_cron and its connection, not from the function body. Follow docs/runbooks/ledger-refresh-go-live.md.",
   "cron-ledger-fanout-stuck":
     "A ledger_refresh_fanout run started more than 30 minutes ago and has not finished. While it runs it holds the fan-out's advisory lock, so every later tick skips and is recorded in the success form. With an admin session find its backend in pg_stat_activity and read what it waits on; a human decides whether to cancel it with pg_cancel_backend, this prober never does. A run that pg_cron abandoned at a server restart also has no end time and reads here until it ages out of the 24h bound. Follow docs/runbooks/ledger-refresh-go-live.md.",
   "cron-ledger-fanout-absent":
     `Fewer than ${LEDGER_FANOUT_MIN_RUNS} ledger_refresh_fanout runs started in the last 3h, for a job the cron manifest declares hourly and active. Check that the job is present and active in cron.job (the cron-drift arm reports a missing or changed job too) and that pg_cron's launcher is alive, since a dead launcher writes no cron.job_run_details rows at all. No run means no refresh and no failure row, so every other ledger fan-out count in this run reads 0 for lack of evidence, not for health.`,
+  "cron-ops-staleness-absent":
+    `Fewer than ${OPS_STALENESS_MIN_RUNS} ops_staleness_check observer rows completed in the last 3h, for a job the cron manifest declares hourly and active. With an admin session through the Supabase MCP read path, run the database marker query first, then read the newest ops_staleness_check rows in public.cron_runs and the job's row in cron.job. A missing row means the function RAISED (read the refusal in the Postgres log: a missing or non-unique vault secret, a missing or disallowed service url setting) or the job stopped. A RAISE leaves no row, so absence is the evidence. Never this prober.`,
+  "cron-ops-staleness-delivery-failed":
+    "An ops_staleness_check observer row in the last 11h names a failed delivery (non_2xx, transport_error or no_response) or check_unreadable, so an alert the alarm posted may not have reached a human. Read the cause before the remedy. A non_2xx with status 503 means the route WAS reached and no channel took the page (no Sentry event outside the rule's action interval, and the founder email failed or is not configured); a 401 or 403 is the service key, a 422 is a body the route refused, and transport_error or no_response is the post never being answered. With an admin session through the Supabase MCP read path, run the database marker query first, then read the newest observer rows' delivery_cause and the net._http_response rows of their recorded posts ids. For check_unreadable, check the function owner's SELECT on net._http_response. Never this prober.",
   "cron-ledger-fanout-candidate-failed":
     "At least one fan-out tick in the last 21h recorded a candidate that failed to enqueue (public.cron_runs, cron_name ledger_refresh_fanout, error candidate_enqueue_failed). Those ticks committed: the other candidates were enqueued, and each failed strategy is skipped for 20 hours by the cooldown. This prober only counts the rows. With an admin session read the newest rows' metadata for the function, the failed strategy ids and their SQLSTATEs, and fix the enqueue fault for those strategies. The count clears by itself 21h after the last failure. Follow docs/runbooks/ledger-refresh-go-live.md.",
 };
+
+/**
+ * RULE-MATCH (founder ruling 2026-12-01, Phase 246 ALERTREADERS, ALRT-08): a
+ * match-engine tick that answers 2xx FAILS when its body's `status` is one of
+ * these four. The vocabulary is `cron_recompute`'s own return statuses in
+ * `analytics-service/routers/match.py`: `total_failure` and `degraded` from the
+ * recompute loop, `empty_universe` from its early return, and
+ * `kill_switch_unavailable` when the engine stops fail-closed because it could
+ * not read the kill switch.
+ */
+export const MATCH_BODY_FAILING = new Set([
+  "total_failure",
+  "degraded",
+  "kill_switch_unavailable",
+  "empty_universe",
+]);
+
+/**
+ * RULE-MATCH, the other half: these four are NOT failures by the same ruling.
+ * `disabled` is the kill switch deliberately off and `no_allocators` is an
+ * early return with nothing to do; `ok` and `partial` are healthy, `processed:0`
+ * included. ⚠️ ACCEPTED LIMIT (MATCH-ARM): `partial` with `failed > 0` is healthy
+ * by that ruling, so the arm logs the `failed` count beside a healthy body and
+ * pages nothing for it.
+ * A status in NEITHER set (a future status, or `skipped` from a different
+ * endpoint) is `cron-body-unreadable`, never green.
+ */
+export const MATCH_BODY_HEALTHY = new Set(["ok", "partial", "disabled", "no_allocators"]);
+
+/** A status is only ever printed in this shape, so a body can never leak through it. */
+const STATUS_TOKEN = /^[a-z_]{1,40}$/;
+
+/**
+ * Pure. The `status` of a (possibly 200-character-truncated) JSON body head, or
+ * null when none can be read. `status` is the FIRST key of every dict
+ * `cron_recompute` returns, so a head cut mid-body still carries it: a failed
+ * `JSON.parse` falls back to a regex anchored on that first key. Anchored on
+ * purpose: an unanchored match would read a nested `"status":"ok"` of some
+ * foreign body as the engine's own verdict.
+ */
+export function bodyStatus(head) {
+  const text = String(head || "");
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && typeof parsed.status === "string") {
+      return STATUS_TOKEN.test(parsed.status) ? parsed.status : null;
+    }
+  } catch {
+    // A 200-character cap can cut the body mid-token; fall through to the regex.
+  }
+  const m = text.match(/^\s*\{\s*"status"\s*:\s*"([a-z_]+)"/);
+  return m && STATUS_TOKEN.test(m[1]) ? m[1] : null;
+}
+
+/** The numeric `failed` of a head that parses whole, else null. For a log line only. */
+function bodyFailedCount(head) {
+  try {
+    const parsed = JSON.parse(String(head || ""));
+    if (parsed && Number.isInteger(parsed.failed) && parsed.failed >= 0) return parsed.failed;
+  } catch {
+    // A truncated head has no reliable count; the log simply omits it.
+  }
+  return null;
+}
 
 // ---------------------------------------------------------------------------
 // Parsing
@@ -380,9 +554,9 @@ export function judgeCronObs(rows, now, ttlSeconds, log = () => {}) {
   if (jobCount === 0) {
     defects.push({
       kind: "cron-no-observation",
-      subject: "match_engine_cron",
+      subject: MATCH_ENGINE_JOB,
       detail:
-        "match_engine_cron is not scheduled in cron.job at all — there is no hourly job to observe. " +
+        `${MATCH_ENGINE_JOB} is not scheduled in cron.job at all — there is no hourly job to observe. ` +
         "(The cron-drift arm reports the same absence from the other direction.)",
     });
     return defects;
@@ -408,9 +582,9 @@ export function judgeCronObs(rows, now, ttlSeconds, log = () => {}) {
   if (distinctRuns.size === 0) {
     defects.push({
       kind: "cron-no-observation",
-      subject: "match_engine_cron",
+      subject: MATCH_ENGINE_JOB,
       detail:
-        `no match_engine_cron run in the last ${humanSeconds(windowSeconds)} that is old enough to judge ` +
+        `no ${MATCH_ENGINE_JOB} run in the last ${humanSeconds(windowSeconds)} that is old enough to judge ` +
         `(${runRows.length} row(s) seen, ${pendingCount} excluded as in-flight or out of window). ` +
         `The job is HOURLY — that many hours with nothing is itself the failure.`,
     });
@@ -438,7 +612,7 @@ export function judgeCronObs(rows, now, ttlSeconds, log = () => {}) {
       detail:
         `run ${runid} has ${byRun.get(runid)} net._http_response rows inside its [start, start+90s] ` +
         `window. The join is time-only (net._http_response has no jobid), so this arm CANNOT tell ` +
-        `which response is match_engine_cron's. It refuses to issue a verdict rather than pick one — ` +
+        `which response is ${MATCH_ENGINE_JOB}'s. It refuses to issue a verdict rather than pick one — ` +
         `a green row here could be another caller's while our own request went unanswered.`,
     });
   }
@@ -477,7 +651,35 @@ export function judgeCronObs(rows, now, ttlSeconds, log = () => {}) {
       });
       continue;
     }
-    log(`cron-obs: run ${r.runid} at ${r.startTime} → ${r.statusCode} (id ${r.id})`);
+    // A 2xx is not yet a pass: the engine answers 200 with `total_failure`.
+    // Only the extracted lowercase token is ever printed, never the body.
+    const status = bodyStatus(r.contentHead);
+    if (status !== null && MATCH_BODY_FAILING.has(status)) {
+      defects.push({
+        kind: "cron-body-failed",
+        subject: `response ${r.id}`,
+        detail:
+          `run ${r.runid} at ${r.startTime} → response id ${r.id} answered ${r.statusCode} but its body ` +
+          `status is ${status}, which the founder's rule counts as a failed tick.`,
+      });
+      continue;
+    }
+    if (status === null || !MATCH_BODY_HEALTHY.has(status)) {
+      defects.push({
+        kind: "cron-body-unreadable",
+        subject: `response ${r.id}`,
+        detail:
+          `run ${r.runid} at ${r.startTime} → response id ${r.id} answered ${r.statusCode} but its body ` +
+          `carries ${status === null ? "no readable status" : `the unrecognised status ${status}`}, so a failed ` +
+          `tick cannot be told from a healthy one.`,
+      });
+      continue;
+    }
+    const failedCount = bodyFailedCount(r.contentHead);
+    log(
+      `cron-obs: run ${r.runid} at ${r.startTime} → ${r.statusCode} (id ${r.id}), body status ${status}` +
+        (failedCount === null ? "" : `, failed=${failedCount}`),
+    );
   }
 
   return defects;
@@ -563,6 +765,73 @@ async function judgeLedgerFanout({ seams, log, addDefect }) {
 }
 
 /**
+ * Parse the ONE row `OPS_STALENESS_SQL` returns. `null` when it is not exactly
+ * three non-negative integers on one record: the caller reports that as a
+ * measure-fail, never as zero.
+ */
+export function parseOpsStalenessRow(stdout) {
+  const line = String(stdout || "").split("\n").find((l) => l.length > 0);
+  if (line === undefined) return null;
+  const f = line.split("\t");
+  if (f.length !== 3 || !f.every((x) => /^\d+$/.test(x))) return null;
+  const [runs, deliveryFailed, deliveryUnreadable] = f.map((x) => Number.parseInt(x, 10));
+  return { runs, deliveryFailed, deliveryUnreadable };
+}
+
+/**
+ * Step (5): the alarm's own observer rows (Phase 246 plan 06, ALRT-05). Like
+ * step (4) it needs no pg_net read, so it runs whether or not steps (1)-(3)
+ * could measure. Both kinds may fire in one run.
+ */
+async function judgeOpsStaleness({ seams, log, addDefect }) {
+  const os = await seams.sql("cron-obs", OPS_STALENESS_SQL);
+  if (os.measureFail) {
+    addDefect(
+      "measure-fail",
+      "cron-obs",
+      OPS_STALENESS_JOB,
+      `the ${OPS_STALENESS_JOB} observer read could not be performed at all: ${os.measureFail}. An empty answer ` +
+        `from a failed psql is NOT zero failed deliveries.`,
+    );
+    return;
+  }
+  const c = parseOpsStalenessRow(os.stdout);
+  if (c === null) {
+    addDefect(
+      "measure-fail",
+      "cron-obs",
+      OPS_STALENESS_JOB,
+      `the ${OPS_STALENESS_JOB} observer read did not return exactly three integers, so whether its alerts were delivered is unknown.`,
+    );
+    return;
+  }
+  log(
+    `cron-obs: ${OPS_STALENESS_JOB}: ${c.runs} observer row(s) in the last 3h, ` +
+      `${c.deliveryFailed} failed delivery row(s) and ${c.deliveryUnreadable} unreadable-check row(s) in the last 11h`,
+  );
+  if (c.runs < OPS_STALENESS_MIN_RUNS) {
+    addDefect(
+      "cron-ops-staleness-absent",
+      "cron-obs",
+      OPS_STALENESS_JOB,
+      `${c.runs} ${OPS_STALENESS_JOB} observer row(s) completed in the last 3h; an hourly job must show at least ` +
+        `${OPS_STALENESS_MIN_RUNS}. A refusal RAISE leaves no row, so absence is the evidence.`,
+      REMEDIES["cron-ops-staleness-absent"],
+    );
+  }
+  if (c.deliveryFailed + c.deliveryUnreadable > 0) {
+    addDefect(
+      "cron-ops-staleness-delivery-failed",
+      "cron-obs",
+      OPS_STALENESS_JOB,
+      `${c.deliveryFailed} ${OPS_STALENESS_JOB} observer row(s) in the last 11h name a failed delivery and ` +
+        `${c.deliveryUnreadable} name an unreadable delivery check.`,
+      REMEDIES["cron-ops-staleness-delivery-failed"],
+    );
+  }
+}
+
+/**
  * Steps (1)-(3) judge match_engine_cron through pg_net and share one early
  * exit; step (4) is called afterwards UNCONDITIONALLY, so every step's defects
  * are collected.
@@ -619,6 +888,8 @@ async function run(ctx) {
   await judgeMatchEngine(ctx);
   // (4) ALWAYS — see judgeLedgerFanout.
   await judgeLedgerFanout(ctx);
+  // (5) ALWAYS, last — see judgeOpsStaleness.
+  await judgeOpsStaleness(ctx);
 }
 
 export const ARM = {

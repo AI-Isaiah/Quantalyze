@@ -49,14 +49,28 @@
  * the existing incident path and never blocks CI. Nothing in `ci.yml` names it.
  *
  * ============================================================================
+ * STRATEGY MODE (founder ruling 2026-12-01, Phase 246 plan 08, RULE-STRAT)
+ * ============================================================================
+ * A non-archived strategy with an api key pages `freshness-stale` (subject
+ * `strategy#<tag>`) when its newest STRATEGY-mode `csv_daily_returns` day trails
+ * its key's newest KEY-mode day by more than `FRESHNESS_BOUND_DAYS`. Strategy
+ * analytics store no flow, anchor or terminal day, so the comparison side is the
+ * key's own series, not the key_inputs reference. Nothing pages twice: a strategy
+ * whose key raised `freshness-stale` in the SAME run is counted
+ * (`suppressed_by_key`), not paged; a key that is merely covered does not
+ * suppress. A strategy with no strategy-mode series, or whose key has no key-mode
+ * series, is counted (`no_strategy_series`, `no_key_series`), not paged. An empty
+ * scope, a read that cannot run, a malformed row, a scope count that disagrees
+ * with the rows, or a run in which no in-scope strategy was judged is a
+ * `measure-fail` on subject `freshness strategies`, never green. The strategy
+ * step runs after EVERY key-mode early return, with an empty stale-key set.
+ *
+ * ============================================================================
  * WHAT IT DOES NOT WATCH, recorded rather than hidden
  * ============================================================================
  *   - A derive that stops ENTIRELY freezes the inputs and the returns
  *     together, so their gap stays small. The job-failure and staleness alerts
  *     own that, not this arm.
- *   - STRATEGY-mode series. Strategy analytics store `tiny_base_days` but no
- *     flow, anchor or terminal day, so there is no comparison side
- *     (orchestrator decision O6: recorded and routed, not built).
  *   - Keys no longer derived. A revoked key with no `derive_broker_dailies`
  *     job in 3 days leaves scope by design.
  *   - The two writes behind the comparison, `key_inputs` and the returns, are
@@ -148,6 +162,47 @@ SELECT coalesce(ki.payload->>'venue', 'unknown') AS venue,
  ORDER BY 1, 2`;
 
 /**
+ * The strategy-mode read (Phase 246 plan 08): one row per `public.strategies`
+ * row with an api key that is not archived. Text out and nothing cast to `date`
+ * here (an unparsable day is judged in Node). No id leaves the database: both
+ * tags are the first 8 hex of an md5.
+ *
+ * `public.csv_daily_returns` carries `csv_daily_returns_source_xor` (exactly one
+ * of `strategy_id`, `api_key_id` is set), so `strategy_id IS NOT NULL` selects
+ * strategy-mode rows and `api_key_id IS NOT NULL` key-mode rows.
+ *
+ * The founder ruling 2026-12-01, verbatim: "a non-archived strategy with an api
+ * key pages freshness-stale (strategy tag) when its newest strategy-mode day
+ * trails its key's newest key-mode day by more than FRESHNESS_BOUND_DAYS (2);
+ * same prober freshness arm; nothing pages twice."
+ *
+ * Five columns, in the order `parseFreshnessStrategyRows` reads them: strategy
+ * tag, key tag, key newest day, strategy newest day, scope (`count(*) OVER ()`).
+ */
+export const FRESHNESS_STRATEGIES_SQL = `WITH kn AS (
+  SELECT r.api_key_id, max(r.date) AS newest
+    FROM public.csv_daily_returns r
+   WHERE r.api_key_id IS NOT NULL
+   GROUP BY r.api_key_id
+), sn AS (
+  SELECT r.strategy_id, max(r.date) AS newest
+    FROM public.csv_daily_returns r
+   WHERE r.strategy_id IS NOT NULL
+   GROUP BY r.strategy_id
+)
+SELECT left(md5(s.id::text), 8) AS tag,
+       left(md5(s.api_key_id::text), 8) AS key_tag,
+       coalesce(to_char(kn.newest, 'YYYY-MM-DD'), '') AS key_newest,
+       coalesce(to_char(sn.newest, 'YYYY-MM-DD'), '') AS strategy_newest,
+       count(*) OVER () AS scope
+  FROM public.strategies s
+  LEFT JOIN kn ON kn.api_key_id = s.api_key_id
+  LEFT JOIN sn ON sn.strategy_id = s.id
+ WHERE s.api_key_id IS NOT NULL
+   AND s.status <> 'archived'
+ ORDER BY 1`;
+
+/**
  * One sentence of OPERATOR REMEDY per defect kind this arm can raise. No id
  * appears here: the subject's tag is the way to find the key.
  */
@@ -155,7 +210,7 @@ export const REMEDIES = {
   "freshness-no-scope":
     "The freshness scope read answered zero derived keys: no api key has a derive_broker_dailies job in the last 3 days, so the arm has nothing to judge and an empty answer must never read as healthy. With an admin session through the Supabase MCP read path, run the database marker query first, then read the newest compute_jobs rows of kind derive_broker_dailies over the last 3 days and the status of the nightly derive cron. If the jobs exist and this arm still read zero, the arm's statement or the prober role's access to compute_jobs is the defect; if they do not exist, the nightly derive is not running and that is the page.",
   "freshness-stale":
-    "A derived key's newest stored return day trails its newest flow, terminal or NAV-mark day by more than the bound, and no day-by-day stated reason (the derive's tiny_base_days) or anchor_null_reason explains it. With an admin session through the Supabase MCP read path, run the database marker query first, then read that key's newest csv_daily_returns day and its newest key_inputs row (flows, realized_terminal_day, nav_mark, tiny_base_days, anchor_null_reason), matching the key by the tag in the subject (the first 8 hex characters of md5 of its id). Open a debug session to find which day the derive left out and why; never backfill the series by hand.",
+    "A stored return series trails the day it should reach by more than the bound. A `<venue>#<tag>` subject is a key-mode trail: a derived key's newest stored return day trails its newest flow, terminal or NAV-mark day, and no day-by-day stated reason (the derive's tiny_base_days) or anchor_null_reason explains it. A `strategy#<tag>` subject is a strategy-mode trail: that strategy's newest strategy-mode return day trails its api key's newest key-mode return day. With an admin session through the Supabase MCP read path, run the database marker query first. For a key-mode subject read that key's newest csv_daily_returns day and its newest key_inputs row (flows, realized_terminal_day, nav_mark, tiny_base_days, anchor_null_reason), matching the key by the tag in the subject (the first 8 hex characters of md5 of its id). For a strategy-mode subject read that strategy's newest strategy-mode csv_daily_returns day and the newest key-mode day of the api key it is linked to, matching the strategy by the tag in the subject (the first 8 hex characters of md5 of its id). Open a debug session to find which day was left out and why; never backfill the series by hand.",
 };
 
 // ---------------------------------------------------------------------------
@@ -364,11 +419,111 @@ export function judgeFreshness(rows, log = () => {}, tally = {}) {
   return defects;
 }
 
+/** The five columns of `FRESHNESS_STRATEGIES_SQL`, in order. Used for error text only. */
+const STRATEGY_COLUMNS = ["tag", "key_tag", "key_newest", "strategy_newest", "scope"];
+
+/**
+ * Parse psql `-At -F <tab>` output of `FRESHNESS_STRATEGIES_SQL`.
+ *
+ * Returns `{ rows, scope }` (scope is the database's own row count, equal on
+ * every row), or `{ error }` where `error` is STATIC text naming the record
+ * ordinal and the column, never a value. NULL arrives as the empty string,
+ * which for a day column means "no series".
+ */
+export function parseFreshnessStrategyRows(stdout) {
+  const rows = [];
+  let scope = null;
+  let ordinal = 0;
+  for (const line of String(stdout || "").split("\n")) {
+    if (line.length === 0) continue;
+    ordinal += 1;
+    const f = line.split("\t");
+    if (f.length !== STRATEGY_COLUMNS.length) {
+      return { error: `record ${ordinal} does not have ${STRATEGY_COLUMNS.length} fields` };
+    }
+    const [tag, keyTag, keyNewest, strategyNewest, scopeText] = f;
+    if (!/^[0-9a-f]{8}$/.test(tag)) return { error: `record ${ordinal} field tag is not 8 lower-case hex characters` };
+    if (!/^[0-9a-f]{8}$/.test(keyTag)) return { error: `record ${ordinal} field key_tag is not 8 lower-case hex characters` };
+    for (const [name, value] of [["key_newest", keyNewest], ["strategy_newest", strategyNewest]]) {
+      if (value !== "" && dayNumber(value) === null) {
+        return { error: `record ${ordinal} field ${name} is not a strict ISO day` };
+      }
+    }
+    if (!/^\d+$/.test(scopeText)) return { error: `record ${ordinal} field scope is not a non-negative integer` };
+    const rowScope = Number.parseInt(scopeText, 10);
+    if (scope !== null && rowScope !== scope) {
+      return { error: `record ${ordinal} field scope differs from the first record's` };
+    }
+    scope = rowScope;
+    rows.push({ tag, keyTag, keyNewest, strategyNewest });
+  }
+  return { rows, scope: scope === null ? 0 : scope };
+}
+
+/**
+ * RULE-STRAT, PURE. Judge each strategy row against its key's newest key-mode
+ * day. `staleKeyTags` is the set of key tags the SAME run's key pass raised
+ * `freshness-stale` for: a strategy under one of them is counted
+ * (`suppressedByKey`), not paged, so nothing pages twice.
+ *
+ * @param {Array<{tag:string,keyTag:string,keyNewest:string,strategyNewest:string}>} rows
+ * @param {Set<string>} staleKeyTags
+ * @param {(s:string)=>void} [log]
+ * @param {object} [tally]  filled with per-state counts when passed
+ * @returns {Array<{kind: string, subject: string, detail: string}>}
+ */
+export function judgeFreshnessStrategies(rows, staleKeyTags, log = () => {}, tally = {}) {
+  const count = (k) => {
+    tally[k] = (tally[k] || 0) + 1;
+  };
+  const defects = [];
+  for (const r of rows) {
+    const subject = `strategy#${r.tag}`;
+    const keyDay = dayNumber(r.keyNewest);
+    const strategyDay = dayNumber(r.strategyNewest);
+    if (keyDay === null) {
+      log(`freshness: ${subject} key has no key-mode series (not judged)`);
+      count("noKeySeries");
+      continue;
+    }
+    if (strategyDay === null) {
+      log(`freshness: ${subject} has no strategy-mode series (not judged)`);
+      count("noStrategySeries");
+      continue;
+    }
+    if (staleKeyTags.has(r.keyTag)) {
+      // The key's own page already names this fault.
+      count("suppressedByKey");
+      continue;
+    }
+    const gap = keyDay - strategyDay;
+    if (gap <= FRESHNESS_BOUND_DAYS) {
+      count("fresh");
+      continue;
+    }
+    count("stale");
+    defects.push({
+      kind: "freshness-stale",
+      subject,
+      detail:
+        `newest strategy-mode day ${r.strategyNewest}, key ${r.keyTag} newest key-mode day ${r.keyNewest}: ` +
+        `gap ${gap} day(s), bound ${FRESHNESS_BOUND_DAYS}.`,
+    });
+  }
+  return defects;
+}
+
 // ---------------------------------------------------------------------------
 // The arm
 // ---------------------------------------------------------------------------
 
-async function run({ seams, log, addDefect }) {
+/**
+ * The key-mode pass (unchanged behaviour). Returns the set of key tags it raised
+ * `freshness-stale` for, or an empty set when it returned early, so the strategy
+ * step can suppress a strategy its key already pages for.
+ */
+async function runKeyPass({ seams, log, addDefect }) {
+  const staleKeyTags = new Set();
   const scopeRes = await seams.sql("freshness", FRESHNESS_SCOPE_SQL);
   if (scopeRes.measureFail) {
     addDefect(
@@ -378,7 +533,7 @@ async function run({ seams, log, addDefect }) {
       `the freshness scope read could not be performed at all: ${scopeRes.measureFail}. An empty answer from ` +
         `a failed psql is NOT zero derived keys.`,
     );
-    return;
+    return staleKeyTags;
   }
   const scope = parseFreshnessScope(scopeRes.stdout);
   if (scope === null) {
@@ -388,7 +543,7 @@ async function run({ seams, log, addDefect }) {
       "freshness scope",
       "the freshness scope read did not return exactly three integers, so which keys are derived is unknown.",
     );
-    return;
+    return staleKeyTags;
   }
   // The line plan 233-06 reads off a prober run as the evidence that the
   // prober's role can read the derived tables. Printed before anything else
@@ -404,7 +559,7 @@ async function run({ seams, log, addDefect }) {
         "scope is a defect, never a pass.",
       REMEDIES["freshness-no-scope"],
     );
-    return;
+    return staleKeyTags;
   }
   if (scope.withTerminal === 0) {
     addDefect(
@@ -414,7 +569,7 @@ async function run({ seams, log, addDefect }) {
       `${scope.derived} derived key(s) exist but none carries realized_terminal_day, so a renamed or dropped ` +
         "writer field would read every key as not judged. Read the writer before trusting a green run.",
     );
-    return;
+    return staleKeyTags;
   }
 
   const keysRes = await seams.sql("freshness", FRESHNESS_KEYS_SQL);
@@ -426,7 +581,7 @@ async function run({ seams, log, addDefect }) {
       `the freshness per-key read could not be performed at all: ${keysRes.measureFail}. An empty answer from ` +
         `a failed psql is NOT zero stale keys.`,
     );
-    return;
+    return staleKeyTags;
   }
   const parsed = parseFreshnessRows(keysRes.stdout);
   if (parsed.error !== undefined) {
@@ -436,7 +591,7 @@ async function run({ seams, log, addDefect }) {
       "freshness keys",
       `the freshness per-key read could not be parsed (${parsed.error}), so whether any key is stale is unknown.`,
     );
-    return;
+    return staleKeyTags;
   }
 
   // The database's own count against the rows parsed: a truncated read must
@@ -455,6 +610,7 @@ async function run({ seams, log, addDefect }) {
   const tally = {};
   for (const d of judgeFreshness(parsed.rows, log, tally)) {
     addDefect(d.kind, "freshness", d.subject, d.detail, REMEDIES[d.kind]);
+    if (d.kind === "freshness-stale") staleKeyTags.add(d.subject.slice(d.subject.indexOf("#") + 1));
   }
   const t = (k) => tally[k] || 0;
   const venues = new Map();
@@ -483,6 +639,79 @@ async function run({ seams, log, addDefect }) {
       );
     }
   }
+  return staleKeyTags;
+}
+
+/**
+ * The strategy-mode step (RULE-STRAT). ALWAYS runs, after every key-mode early
+ * return, with the key pass's stale key tags (empty on an early return).
+ */
+async function runStrategyStep({ seams, log, addDefect }, staleKeyTags) {
+  const res = await seams.sql("freshness", FRESHNESS_STRATEGIES_SQL);
+  if (res.measureFail) {
+    addDefect(
+      "measure-fail",
+      "freshness",
+      "freshness strategies",
+      `the freshness strategy read could not be performed at all: ${res.measureFail}. An empty answer from ` +
+        "a failed psql is NOT zero strategies.",
+    );
+    return;
+  }
+  const parsed = parseFreshnessStrategyRows(res.stdout);
+  if (parsed.error !== undefined) {
+    addDefect(
+      "measure-fail",
+      "freshness",
+      "freshness strategies",
+      `the freshness strategy read could not be parsed (${parsed.error}), so whether any strategy is stale is unknown.`,
+    );
+    return;
+  }
+  if (parsed.rows.length === 0) {
+    addDefect(
+      "measure-fail",
+      "freshness",
+      "freshness strategies",
+      "the freshness strategy read answered zero in-scope strategies (non-archived, with an api key), so nothing " +
+        "was judged. An empty scope must never read healthy.",
+    );
+    return;
+  }
+  if (parsed.rows.length !== parsed.scope) {
+    addDefect(
+      "measure-fail",
+      "freshness",
+      "freshness strategies",
+      `the strategy scope counted ${parsed.scope} strategy(ies) but the read returned ${parsed.rows.length} ` +
+        "row(s); the rows returned are judged, and the strategies never seen are the point.",
+    );
+  }
+  const tally = {};
+  for (const d of judgeFreshnessStrategies(parsed.rows, staleKeyTags, log, tally)) {
+    addDefect(d.kind, "freshness", d.subject, d.detail, REMEDIES[d.kind]);
+  }
+  const t = (k) => tally[k] || 0;
+  const judged = t("fresh") + t("stale") + t("suppressedByKey");
+  log(
+    `freshness: strategies scope=${parsed.scope} judged=${judged} fresh=${t("fresh")} stale=${t("stale")} ` +
+      `suppressed_by_key=${t("suppressedByKey")} no_strategy_series=${t("noStrategySeries")} ` +
+      `no_key_series=${t("noKeySeries")}`,
+  );
+  if (judged === 0) {
+    addDefect(
+      "measure-fail",
+      "freshness",
+      "freshness strategies",
+      `${parsed.rows.length} strategy(ies) were in scope and none was judged (no_strategy_series=` +
+        `${t("noStrategySeries")} no_key_series=${t("noKeySeries")}). A scope that judged nothing must not read healthy.`,
+    );
+  }
+}
+
+async function run(ctx) {
+  const staleKeyTags = await runKeyPass(ctx);
+  await runStrategyStep(ctx, staleKeyTags);
 }
 
 export const ARM = {

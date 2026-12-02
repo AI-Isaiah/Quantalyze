@@ -98,13 +98,22 @@ def _body(
     gap_minutes: Any = 625,
     ceiling: str = "10:25:00",
     detected_at: str = "2026-09-18T12:00:00Z",
+    event: str | None = None,
+    subjects: list[str] | None = None,
 ) -> dict[str, Any]:
-    return {
+    body: dict[str, Any] = {
         "cron_name": cron_name,
         "gap_minutes": gap_minutes,
         "ceiling": ceiling,
         "detected_at": detected_at,
     }
+    # Phase 246 ALERTREADERS: both are omitted unless passed, so every existing
+    # test's body stays byte-identical to what it was before the fields existed.
+    if event is not None:
+        body["event"] = event
+    if subjects is not None:
+        body["subjects"] = subjects
+    return body
 
 
 def _drop(body: dict[str, Any], *keys: str) -> dict[str, Any]:
@@ -147,7 +156,9 @@ def test_accepted_body_returns_200_and_logs_the_measurement(client, caplog):
             json=_body(gap_minutes=625, ceiling="10:25:00"),
         )
 
-    assert resp.status_code == 200
+    # The body is accepted (not a 4xx) and logged. This fixture has no Sentry DSN and
+    # a stubbed email, so no channel took the page and the route answers 503 (WR-03).
+    assert resp.status_code == 503
     records = _route_records(caplog)
     assert len(records) == 1, (
         "expected exactly one structured route log line for one accepted alert; got "
@@ -192,8 +203,10 @@ def test_escalation_message_carries_detected_at(client, monkeypatch, caplog):
     )
 
 
-def test_null_gap_minutes_is_accepted_and_logged_as_never(client, caplog):
+def test_null_gap_minutes_is_accepted_and_logged_as_never(client, monkeypatch, caplog):
     """The never-contacted case: gap_minutes is explicitly null, not absent."""
+    # A credited Sentry capture is a delivered page, so the body is answered 200.
+    monkeypatch.setattr(ops_alert, "sentry_sdk", MagicMock())
     with caplog.at_level("ERROR", logger="quantalyze.analytics"):
         resp = client.post("/api/prober-cadence-alert", json=_body(gap_minutes=None))
 
@@ -283,13 +296,57 @@ def test_two_alerts_either_side_of_window_produce_two_escalations(
 
     with caplog.at_level("ERROR", logger="quantalyze.analytics"):
         r1 = client.post("/api/prober-cadence-alert", json=_body())
-        clock.advance(cron_mod._PROBER_CADENCE_ALERT_WINDOW_S + 1)
+        # Past the repeat horizon (R2-M1): the page window plus the Sentry credit margin.
+        clock.advance(ops_alert._OUTAGE_REPEAT_HORIZON_S + 1)
         r2 = client.post("/api/prober-cadence-alert", json=_body())
 
+    # The second capture is past the Sentry rule's action interval plus the credit
+    # margin, so it is credited and the route answers 200 with no email at all.
     assert r1.status_code == 200 and r2.status_code == 200
     assert spy.capture_message.call_count == 2, (
-        "the operator signal must return once the window has fully expired"
+        "the operator signal must return once the repeat horizon has passed"
     )
+
+
+def test_the_hourly_repeat_of_a_credited_outage_answers_200_not_a_false_503(
+    client, monkeypatch
+):
+    """R2-M1. The ops_staleness_check cadence re-posts a sustained outage hourly. A post
+    at WINDOW + 1 used to be admitted, uncredited (inside the credit margin) and, with
+    no founder email, undelivered: a 503 for an incident already paged. It must answer
+    200 with no second capture; past the horizon it pages again, credited, also 200."""
+    spy = MagicMock()
+    monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
+    clock = _FakeClock()
+    monkeypatch.setattr(ops_alert, "time", clock)
+    cron_mod._reset_prober_cadence_alert()
+
+    assert client.post("/api/prober-cadence-alert", json=_body()).status_code == 200
+    clock.advance(cron_mod._PROBER_CADENCE_ALERT_WINDOW_S + 1)
+    assert client.post("/api/prober-cadence-alert", json=_body()).status_code == 200
+    assert spy.capture_message.call_count == 1
+    clock.advance(ops_alert._OUTAGE_REPEAT_HORIZON_S)
+    assert client.post("/api/prober-cadence-alert", json=_body()).status_code == 200
+    assert spy.capture_message.call_count == 2
+
+
+def test_a_repeat_after_the_window_still_answers_503_when_nothing_delivers(
+    client, monkeypatch
+):
+    """R2-M1's counterpart: holding a repeat must never mask a real delivery failure. No
+    Sentry event id and no email means no channel, so the post at WINDOW + 1 (suppressed
+    behind the holder, whose outcome is False) answers 503 again rather than a 200 for a
+    page nobody received."""
+    spy = MagicMock()
+    spy.capture_message.return_value = None
+    monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
+    clock = _FakeClock()
+    monkeypatch.setattr(ops_alert, "time", clock)
+    cron_mod._reset_prober_cadence_alert()
+
+    assert client.post("/api/prober-cadence-alert", json=_body()).status_code == 503
+    clock.advance(cron_mod._PROBER_CADENCE_ALERT_WINDOW_S + 1)
+    assert client.post("/api/prober-cadence-alert", json=_body()).status_code == 503
 
 
 def test_two_alerts_for_different_cron_names_inside_window_both_escalate(
@@ -370,6 +427,152 @@ def test_an_unknown_cron_name_pages_as_unrecognised_and_keeps_its_name_in_the_de
 
 
 # ---------------------------------------------------------------------------
+# Phase 246 ALERTREADERS (ALRT-07): the recovered event and the subjects tag list
+# ---------------------------------------------------------------------------
+
+
+def test_a_recovered_event_pages_as_recovered(client, monkeypatch, caplog):
+    """Without the `event` field the route hardcoded `outage`, so a recovered
+    notice posted by `ops_staleness_check()` paged the founder as an outage."""
+    spy = MagicMock()
+    monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
+
+    with caplog.at_level("INFO", logger="quantalyze.analytics"):
+        resp = client.post(
+            "/api/prober-cadence-alert",
+            json={
+                **_body(cron_name="cron_sync", event="recovered", gap_minutes=1440),
+                "cause": "recovered_from_run_failed",
+            },
+        )
+
+    assert resp.status_code == 200
+    tags = _scope_tags(spy)
+    assert tags["ops_alert_event"] == "recovered"
+    assert tags["ops_alert_cause"] == "recovered_from_run_failed"
+    assert not _route_records(caplog), (
+        "a recovery is not an ERROR alarm: the route's own line must be INFO; got "
+        + repr([r.getMessage() for r in _route_records(caplog)])
+    )
+    info = [
+        r
+        for r in caplog.records
+        if r.name == "quantalyze.analytics" and r.levelname == "INFO"
+    ]
+    assert len(info) == 1, "the recovered branch logs exactly one route INFO line"
+    message = spy.capture_message.call_args.args[0]
+    assert "cleared after 1440 min" in message, message
+    assert "healthy" not in message.lower(), (
+        "PAGE-CONFIRM: a key or cohort leaving the set is cleared, never healthy"
+    )
+
+
+@pytest.mark.parametrize("event", ["outage", "recovered"])
+def test_a_page_no_channel_delivered_answers_503(client, caplog, event):
+    """WR-03: the route used to answer 200 once it had RECEIVED the post, so the SQL
+    caller's delivery check read 'delivered' for a page no human got, and the
+    once-per-episode rule never re-sent it. No DSN (no Sentry event id) and a stubbed
+    email mean no channel delivered: the route must say so with a non-2xx."""
+    with caplog.at_level("ERROR"):
+        resp = client.post(
+            "/api/prober-cadence-alert",
+            json=_body(event=event, cron_name="cron_sync"),
+        )
+
+    assert resp.status_code == 503, (resp.status_code, resp.text)
+
+
+def test_the_delivery_wait_is_far_inside_the_sql_callers_timeout():
+    """`ops_staleness_check()` posts with `timeout_milliseconds := 60000`; the route
+    waits at most `_DELIVERY_WAIT_S` for the outcome, so its 503 reaches the caller."""
+    assert ops_alert._DELIVERY_WAIT_S <= 30.0, ops_alert._DELIVERY_WAIT_S
+
+
+def test_an_unknown_event_is_4xx_and_pages_nothing(client, monkeypatch, caplog):
+    """A typo must be a 4xx the SQL delivery check then reports, never a silent
+    outage through `ops_alert._normalise_event`."""
+    spy = MagicMock()
+    monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
+
+    with caplog.at_level("ERROR", logger="quantalyze.analytics"):
+        resp = client.post(
+            "/api/prober-cadence-alert", json=_body(event="recoverd")
+        )
+
+    assert 400 <= resp.status_code < 500
+    assert spy.capture_message.call_count == 0
+    assert not _error_records(caplog)
+
+
+def test_subjects_travel_as_a_tag_never_in_the_detail(client, monkeypatch):
+    """`scrub_alert_detail` rewrites any run of five or more digits, which would
+    corrupt an eight-hex tag, so the tags ride in a Sentry tag and the detail
+    carries only their count."""
+    spy = MagicMock()
+    monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
+
+    resp = client.post(
+        "/api/prober-cadence-alert",
+        json={
+            **_body(cron_name="cron_sync", subjects=["ab123456", "0f0f0f0f"]),
+            "cause": "key_sync_failed",
+        },
+    )
+
+    assert resp.status_code == 200
+    assert _scope_tags(spy)["subjects"] == "ab123456,0f0f0f0f"
+    message = spy.capture_message.call_args.args[0]
+    assert "subjects=2" in message, message
+    assert "ab123456" not in message and "0f0f0f0f" not in message
+
+
+def test_more_than_twenty_or_a_malformed_subject_is_4xx(
+    client, monkeypatch, caplog
+):
+    spy = MagicMock()
+    monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
+    twenty_one = [f"{i:08x}" for i in range(21)]
+
+    with caplog.at_level("ERROR", logger="quantalyze.analytics"):
+        for bad in (twenty_one, ["AB123456"], ["ab12345"]):
+            resp = client.post(
+                "/api/prober-cadence-alert", json=_body(subjects=bad)
+            )
+            assert 400 <= resp.status_code < 500, bad
+
+    assert spy.capture_message.call_count == 0
+    assert not _error_records(caplog)
+    # The bound is inclusive: twenty valid tags are accepted.
+    ok = client.post(
+        "/api/prober-cadence-alert",
+        json=_body(subjects=[f"{i:08x}" for i in range(20)]),
+    )
+    assert ok.status_code == 200
+
+
+def test_a_body_without_event_or_subjects_is_unchanged(
+    client, monkeypatch, caplog
+):
+    """Backward compatibility: the original `prod_prober_cadence_check()` body
+    pages an outage exactly as before the fields existed."""
+    spy = MagicMock()
+    monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
+
+    with caplog.at_level("INFO", logger="quantalyze.analytics"):
+        resp = client.post("/api/prober-cadence-alert", json=_body())
+
+    assert resp.status_code == 200
+    tags = _scope_tags(spy)
+    assert tags["ops_alert_event"] == "outage"
+    assert tags["ops_alert_cause"] == "cadence_gap"
+    assert "subjects" not in tags
+    records = _route_records(caplog)
+    assert len(records) == 1
+    assert "exceeded the measured cadence ceiling" in records[0].getMessage()
+    assert "last contact 625 min ago" in spy.capture_message.call_args.args[0]
+
+
+# ---------------------------------------------------------------------------
 # Escalation-failure containment
 # ---------------------------------------------------------------------------
 
@@ -385,8 +588,10 @@ def test_escalation_that_raises_does_not_change_response_or_propagate(
     with caplog.at_level("ERROR", logger="quantalyze.analytics"):
         resp = client.post("/api/prober-cadence-alert", json=_body())
 
-    assert resp.status_code == 200, (
-        "an escalation-transport failure must never surface as a non-200 — "
+    # A failed Sentry capture plus no email is a page nobody received: 503 (WR-03),
+    # never an unhandled 500 that would drop the structured contract.
+    assert resp.status_code == 503, (
+        "an escalation-transport failure answers the contracted 503, not a 500 — "
         f"got {resp.status_code}: {resp.text}"
     )
     assert len(_route_records(caplog)) == 1, (

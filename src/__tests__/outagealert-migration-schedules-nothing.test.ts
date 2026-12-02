@@ -32,8 +32,16 @@ import { join } from "node:path";
 
 const MIGRATIONS_DIR = join(process.cwd(), "supabase", "migrations");
 
-/** The one migration this phase ships, named by suffix so a restamp survives. */
-const SUFFIX = "_ops_staleness_check.sql";
+/**
+ * The migrations that define `ops_staleness_check`, each named by suffix so a restamp
+ * survives. The second is Phase 246's: the live definition since it merged, and it must
+ * schedule nothing for the same reason the first does. The first is kept because it is
+ * still in the tree and still counts as a subject.
+ */
+const SUBJECT_SUFFIXES = [
+  "_ops_staleness_check.sql",
+  "_ops_staleness_delivery_and_episodes.sql",
+] as const;
 const ANCHOR = "ops_staleness_check";
 
 const SCHEDULE_TOKENS = [
@@ -63,11 +71,11 @@ function scheduleOffenders(raw: string): string[] {
   return SCHEDULE_TOKENS.filter((t) => folded.includes(t));
 }
 
-describe("164.6.8 ops_staleness_check migration schedules nothing (D-10)", () => {
-  const matches = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(SUFFIX));
+describe.each(SUBJECT_SUFFIXES)("ops_staleness_check migration %s schedules nothing (D-10)", (suffix) => {
+  const matches = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(suffix));
 
   it("exists exactly once (a rename that loses it must not pass vacuously)", () => {
-    expect(matches, `files ending ${SUFFIX}`).toHaveLength(1);
+    expect(matches, `files ending ${suffix}`).toHaveLength(1);
   });
 
   it("reads non-empty and carries its own anchor token", () => {
@@ -84,25 +92,25 @@ describe("164.6.8 ops_staleness_check migration schedules nothing (D-10)", () =>
       `${matches[0]} carries ${offenders.join(", ")}. Registration is a founder live op through docs/runbooks/ops-staleness-go-live.md, never a migration.`,
     ).toEqual([]);
   });
+});
 
-  describe("calibration: the scan can fail (in memory, the migration is never written)", () => {
-    const [schedule, unschedule] = SCHEDULE_TOKENS;
+describe("calibration: the scan can fail (in memory, the migration is never written)", () => {
+  const [schedule, unschedule] = SCHEDULE_TOKENS;
 
-    it("catches a token sitting in a comment", () => {
-      expect(scheduleOffenders(`-- see ${schedule}(...) later\nSELECT 1;`)).toEqual([schedule]);
-    });
+  it("catches a token sitting in a comment", () => {
+    expect(scheduleOffenders(`-- see ${schedule}(...) later\nSELECT 1;`)).toEqual([schedule]);
+  });
 
-    it("catches a token assembled by string concatenation", () => {
-      const assembled = `SELECT 'cron.sch' || 'edule'('x', '* * * * *', 'SELECT 1');`;
-      expect(scheduleOffenders(assembled)).toEqual([schedule]);
-    });
+  it("catches a token assembled by string concatenation", () => {
+    const assembled = `SELECT 'cron.sch' || 'edule'('x', '* * * * *', 'SELECT 1');`;
+    expect(scheduleOffenders(assembled)).toEqual([schedule]);
+  });
 
-    it("catches the unschedule form, in any case", () => {
-      expect(scheduleOffenders(`SELECT ${unschedule.toUpperCase()}('x');`)).toEqual([unschedule]);
-    });
+  it("catches the unschedule form, in any case", () => {
+    expect(scheduleOffenders(`SELECT ${unschedule.toUpperCase()}('x');`)).toEqual([unschedule]);
+  });
 
-    it("passes clean prose that names the call without the dotted token", () => {
-      expect(scheduleOffenders("-- the pg_cron schedule call lives in the runbook")).toEqual([]);
-    });
+  it("passes clean prose that names the call without the dotted token", () => {
+    expect(scheduleOffenders("-- the pg_cron schedule call lives in the runbook")).toEqual([]);
   });
 });

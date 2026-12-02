@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import hashlib
 import inspect
 import logging
 import textwrap
@@ -33,7 +34,7 @@ import threading
 import types
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -481,6 +482,9 @@ async def test_no_log_line_carries_the_host_port_login_or_server(
 _GUARDED = (
     mt5_validation_liveness.probe_validation_terminal,
     mt5_validation_liveness.read_unscrubbed_validation_terminal,
+    # Phase 246 ALERTREADERS (SCRUB-F6): the two new coroutines carry the same shape.
+    mt5_validation_liveness.note_scrub_reader_failure,
+    mt5_validation_liveness._note_scrub_reader_success,
 )
 
 
@@ -594,17 +598,38 @@ class _Resp:
 
 
 class _ScrubSink:
-    """A fake `cron_runs` that answers the reader's one query with the newest row
-    and records exactly what was asked."""
+    """A fake `cron_runs` that answers the reader's cursor query honestly: it keeps
+    a list of rows, applies the recorded `gte` lower bound on `completed_at`, sorts
+    by the recorded `order` calls and cuts to the recorded `limit`, and records
+    exactly what was asked."""
 
     def __init__(self) -> None:
-        self.newest: dict[str, Any] | None = None
+        self.rows: list[dict[str, Any]] = []
         self.selected: list[str] = []
         self.filters: list[tuple[str, Any]] = []
+        self.gte_filters: list[tuple[str, Any]] = []
+        self.orders: list[tuple[str, bool]] = []
+        self.limits: list[int] = []
         self.raises: Exception | None = None
+        self._pending_gte: list[tuple[str, Any]] = []
+        self._pending_orders: list[tuple[str, bool]] = []
+        self._pending_limit: int | None = None
+
+    @property
+    def newest(self) -> dict[str, Any] | None:
+        return self.rows[-1] if self.rows else None
+
+    @newest.setter
+    def newest(self, row: dict[str, Any] | None) -> None:
+        """Existing tests set ONE row; the sink then holds exactly that row."""
+        self.rows = [row] if row is not None else []
 
     def table(self, name: str) -> "_ScrubSink":
         assert name == "cron_runs"
+        # One query per `table()` call: forget the previous query's shape.
+        self._pending_gte: list[tuple[str, Any]] = []
+        self._pending_orders: list[tuple[str, bool]] = []
+        self._pending_limit: int | None = None
         return self
 
     def select(self, columns: str) -> "_ScrubSink":
@@ -615,16 +640,39 @@ class _ScrubSink:
         self.filters.append((column, value))
         return self
 
-    def order(self, *_a: Any, **_k: Any) -> "_ScrubSink":
+    def gte(self, column: str, value: Any) -> "_ScrubSink":
+        self.gte_filters.append((column, value))
+        self._pending_gte.append((column, value))
         return self
 
-    def limit(self, *_a: Any, **_k: Any) -> "_ScrubSink":
+    def order(self, column: str, *, desc: bool = False) -> "_ScrubSink":
+        self.orders.append((column, desc))
+        self._pending_orders.append((column, desc))
+        return self
+
+    def limit(self, count: int) -> "_ScrubSink":
+        self.limits.append(count)
+        self._pending_limit = count
         return self
 
     def execute(self) -> _Resp:
         if self.raises is not None:
             raise self.raises
-        return _Resp([self.newest] if self.newest is not None else [])
+        found = list(self.rows)
+        for column, bound in self._pending_gte:
+            floor = datetime.fromisoformat(bound)
+            found = [r for r in found if datetime.fromisoformat(r[column]) >= floor]
+        # A stable multi-key sort: apply the LAST order key first.
+        for column, desc in reversed(self._pending_orders):
+            found.sort(
+                key=lambda r, c=column: (
+                    datetime.fromisoformat(r[c]) if c == "completed_at" else r[c]
+                ),
+                reverse=desc,
+            )
+        if self._pending_limit is not None:
+            found = found[: self._pending_limit]
+        return _Resp(found)
 
 
 def _row(row_id: str, kind: str, completed_at: str = _T0, **extra: Any) -> dict[str, Any]:
@@ -652,7 +700,25 @@ def _row(row_id: str, kind: str, completed_at: str = _T0, **extra: Any) -> dict[
 def scrub_sink(monkeypatch: pytest.MonkeyPatch) -> _ScrubSink:
     sink = _ScrubSink()
     monkeypatch.setattr(mt5_validation_liveness, "get_supabase", lambda: sink)
+    # The cold-start bound is `_utcnow() - _COLD_LOOKBACK_S`: pin the clock five
+    # minutes after `_T0` so the rows these tests write are inside the lookback.
+    monkeypatch.setattr(
+        mt5_validation_liveness,
+        "_utcnow",
+        lambda: datetime.fromisoformat(_T0) + timedelta(minutes=5),
+    )
     return sink
+
+
+def _cause(kind: str, row_id: str) -> str:
+    """A row's page cause, computed independently of the module under test:
+    `<kind>:<md5-8 of the row id>` (Phase 246 SCRUB-N3)."""
+    return f"{kind}:{hashlib.md5(row_id.encode()).hexdigest()[:8]}"
+
+
+def _at(minutes: int) -> str:
+    """A scrub row's `completed_at`, `minutes` after `_T0`."""
+    return (datetime.fromisoformat(_T0) + timedelta(minutes=minutes)).isoformat()
 
 
 def _scrub_pages(pages: list[Any]) -> list[Any]:
@@ -672,7 +738,7 @@ async def test_a_refused_row_pages_once_with_its_kind_as_the_cause_and_its_compl
     await _read()
 
     [page] = _scrub_pages(mt5_outage_pages)
-    assert (page.cause, page.event) == ("refused", "outage")
+    assert (page.cause, page.event) == (_cause("refused", "r1"), "outage")
     assert page.since is not None and page.since.isoformat() == _T0
     assert "kind=refused" in page.detail
 
@@ -686,6 +752,12 @@ async def test_the_reader_selects_only_the_three_columns_it_needs_for_the_scrub_
     await _read()
     assert scrub_sink.selected == ["id,completed_at,metadata"]
     assert scrub_sink.filters == [("cron_name", "mt5_terminal_scrub")]
+    # Phase 246 (SCRUB-CURSOR): the query is now a bounded, ordered cursor read. A
+    # cold read is bounded below by the lookback and newest first; both orders are
+    # asked for, so a tie on `completed_at` is still totally ordered.
+    assert [column for column, _ in scrub_sink.gte_filters] == ["completed_at"]
+    assert scrub_sink.orders == [("completed_at", True), ("id", True)]
+    assert scrub_sink.limits == [mt5_validation_liveness._SCRUB_BATCH_LIMIT]
 
 
 async def test_the_same_row_read_on_the_next_tick_does_not_page_again(
@@ -705,7 +777,10 @@ async def test_a_newer_failed_row_pages_again_with_its_own_cause(
     await _read()
     scrub_sink.newest = _row("r2", "failed", _T1)
     await _read()
-    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == ["refused", "failed"]
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [
+        _cause("refused", "r1"),
+        _cause("failed", "r2"),
+    ]
 
 
 async def test_a_newer_scrubbed_row_after_a_page_sends_exactly_one_recovered_notice(
@@ -719,8 +794,8 @@ async def test_a_newer_scrubbed_row_after_a_page_sends_exactly_one_recovered_not
 
     pages = _scrub_pages(mt5_outage_pages)
     assert [(p.event, p.cause) for p in pages] == [
-        ("outage", "relaunch_unverified"),
-        ("recovered", "recovered_from_relaunch_unverified"),
+        ("outage", _cause("relaunch_unverified", "r1")),
+        ("recovered", "recovered_from_" + _cause("relaunch_unverified", "r1")),
     ]
     assert pages[1].since is not None and pages[1].since.isoformat() == _T0
 
@@ -733,6 +808,271 @@ async def test_a_scrubbed_newest_row_with_nothing_paged_sends_nothing(
     scrub_sink.newest = _row("r1", "scrubbed")
     await _read()
     assert _scrub_pages(mt5_outage_pages) == []
+
+
+# -- Phase 246 ALERTREADERS (SCRUB-CURSOR, SCRUB-N3): every row, each its own page -- #
+
+_T2 = "2026-10-13T14:00:00+00:00"
+
+
+class _OpsClock:
+    """A monotonic clock the test drives, substituted for `ops_alert.time`."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+async def test_a_second_same_kind_failure_twenty_minutes_later_is_admitted_and_credited(
+    scrub_sink: _ScrubSink,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """SC-2 / SCRUB-N3, through the REAL window and the REAL Sentry credit logic.
+    Two `failed` rows twenty minutes apart with no `scrubbed` row between are two
+    incidents, and the second must reach a human. Under a bare-kind cause both rows
+    shared one `(source, cause, event)` window key and one Sentry fingerprint, so the
+    second was suppressed by the hourly window; a window bypass alone would still
+    have been swallowed by the per-fingerprint credit rule. The fix is the cause:
+    each row's own tag makes a new key, a new credit and a new Sentry issue."""
+    from unittest.mock import MagicMock
+
+    spy = MagicMock()
+    event_ids = iter(f"synthetic-event-{n}" for n in range(1, 10))
+    spy.capture_message.side_effect = lambda *_a, **_k: next(event_ids)
+    scopes: list[Any] = []
+
+    def _new_scope() -> Any:
+        scope = MagicMock()
+        scope.tags = {}
+        scope.set_tag.side_effect = lambda k, v: scope.tags.__setitem__(k, v)
+        scopes.append(scope)
+        cm = MagicMock()
+        cm.__enter__.return_value = scope
+        cm.__exit__.return_value = False
+        return cm
+
+    spy.new_scope.side_effect = _new_scope
+    clock = _OpsClock()
+    monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
+    monkeypatch.setattr(ops_alert, "time", clock)
+    monkeypatch.setattr(ops_alert, "_schedule_founder_email", lambda _payload: None)
+    monkeypatch.setattr(mt5_validation_liveness, "ops_alert", ops_alert)
+    ops_alert._reset_ops_alert_for_tests()
+    try:
+        row_a = _row("row-a", "failed", _T0)
+        row_b = _row("row-b", "failed", _T1)
+        with caplog.at_level(logging.ERROR, logger="quantalyze.analytics.ops_alert"):
+            scrub_sink.rows = [row_a]
+            await _read()
+            clock.now += 1200.0  # twenty minutes, inside the hourly window
+            scrub_sink.rows = [row_a, row_b]
+            await _read()
+
+        tags = [dict(scope.tags) for scope in scopes]
+        assert [t["ops_alert_event"] for t in tags] == ["outage", "outage"], tags
+        assert [t["ops_alert_cause"] for t in tags] == [
+            _cause("failed", "row-a"),
+            _cause("failed", "row-b"),
+        ]
+        assert tags[0]["ops_alert_cause"] != tags[1]["ops_alert_cause"]
+        assert spy.capture_message.call_count == 2, "the second failure was suppressed"
+        credited = {key[1] for key in ops_alert._sentry_credited_at}
+        assert credited == {_cause("failed", "row-a"), _cause("failed", "row-b")}, (
+            "the second capture was not credited by the Sentry credit logic"
+        )
+        assert not [
+            r for r in caplog.records if "action interval" in r.getMessage()
+        ], "the second capture fell inside the Sentry rule's interval"
+    finally:
+        ops_alert._reset_ops_alert_for_tests()
+
+
+async def test_three_rows_written_between_ticks_are_all_paged_oldest_first(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """SCRUB-CURSOR. The reader selected the NEWEST row, so three failures written
+    inside one tick interval were one page and two silent ones: a client's saved
+    login left on the terminal, reported once. The sink holds the rows out of order
+    on purpose, so the order is the reader's, not the fixture's."""
+    scrub_sink.rows = [
+        _row("r3", "failed", _T2),
+        _row("r1", "refused", _T0),
+        _row("r2", "abandoned", _T1),
+    ]
+    await _read()
+
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [
+        _cause("refused", "r1"),
+        _cause("abandoned", "r2"),
+        _cause("failed", "r3"),
+    ]
+    assert [p.since.isoformat() for p in _scrub_pages(mt5_outage_pages) if p.since] == [
+        _T0,
+        _T1,
+        _T2,
+    ]
+
+    await _read()
+    assert len(_scrub_pages(mt5_outage_pages)) == 3, "a second tick re-paged a row"
+
+
+def _fresh_process() -> None:
+    """A redeploy: the reader's in-process state (cursor, paged row) is forgotten."""
+    mt5_validation_liveness._reset_validation_liveness_state_for_tests()
+
+
+async def test_a_backlog_larger_than_the_batch_drains_over_ticks_without_skipping(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """SCRUB-CURSOR. More rows than one batch must drain, oldest first, over the
+    following ticks: none skipped (a missed row is a saved login left on the
+    terminal) and none paged twice. The cursor is warmed by a first tick, because a
+    COLD start keeps at most one batch (documented limit)."""
+    warm = _row("w0", "scrubbed", _at(0))
+    scrub_sink.rows = [warm]
+    await _read()
+    assert _scrub_pages(mt5_outage_pages) == []
+
+    backlog = [_row(f"b{n:02d}", "failed", _at(n)) for n in range(1, 13)]
+    scrub_sink.rows = [warm, *backlog]
+    expected = [_cause("failed", row["id"]) for row in backlog]
+    limit = mt5_validation_liveness._SCRUB_BATCH_LIMIT
+    assert limit == 10 and len(backlog) > limit
+
+    await _read()
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == expected[:limit]
+    await _read()
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == expected
+    await _read()
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == expected, "a row paged twice"
+
+
+async def test_rows_sharing_the_cursor_timestamp_are_each_read_once(
+    scrub_sink: _ScrubSink,
+    mt5_outage_pages: list[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PostgREST cannot compare `(completed_at, id)` as a tuple, so the read is `>=`
+    the cursor's timestamp and an in-process id set drops the ties already seen.
+    Five rows share ONE timestamp and the batch holds two: the already-seen ties
+    come back every tick and must neither be paged again nor take a slot from a row
+    not yet read (else the cursor would stall on them for good)."""
+    warm = _row("w0", "scrubbed", _at(0))
+    scrub_sink.rows = [warm]
+    await _read()
+
+    ties = [_row(f"t{n}", "failed", _at(10)) for n in range(1, 6)]
+    scrub_sink.rows = [warm, *ties]
+    monkeypatch.setattr(mt5_validation_liveness, "_SCRUB_BATCH_LIMIT", 2)
+
+    seen_per_tick: list[int] = []
+    for _ in range(4):
+        before = len(_scrub_pages(mt5_outage_pages))
+        await _read()
+        seen_per_tick.append(len(_scrub_pages(mt5_outage_pages)) - before)
+
+    assert seen_per_tick == [2, 2, 1, 0], seen_per_tick
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [
+        _cause("failed", f"t{n}") for n in range(1, 6)
+    ], "a tie was skipped or paged twice"
+
+
+async def test_cold_start_neither_repages_recovered_history_nor_misses_the_unrecovered_tail(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """SCRUB-CURSOR, the cold start. A redeploy forgets the cursor. It must NOT page
+    a row older than the lookback (history), nor a row a later `scrubbed` row
+    recovered, and it must NOT miss a failure the previous process could not read:
+    the unrecovered tail after the newest `scrubbed` row. Redeploying again with no
+    new row re-reads that tail ONCE more (documented), and pages nothing else."""
+    old = _row("old", "failed", _at(-180))
+    # Only history on the sink: a fresh process pages nothing.
+    scrub_sink.rows = [old]
+    await _read()
+    assert _scrub_pages(mt5_outage_pages) == []
+
+    _fresh_process()
+    scrub_sink.rows = [
+        old,
+        _row("a", "failed", _at(0)),
+        _row("b", "scrubbed", _at(1)),
+        _row("c", "failed", _at(2)),
+    ]
+    await _read()
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [_cause("failed", "c")]
+
+    _fresh_process()
+    await _read()
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [
+        _cause("failed", "c"),
+        _cause("failed", "c"),
+    ], "the second redeploy paged something other than the unrecovered tail"
+
+
+async def test_a_failed_read_leaves_the_cursor_where_it_was(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """A failed read cannot have examined anything, so it must not move the cursor:
+    the next good read starts from the last row actually examined."""
+    r1 = _row("r1", "refused", _at(0))
+    r2 = _row("r2", "failed", _at(1))
+    scrub_sink.rows = [r1, r2]
+    await _read()
+    assert len(_scrub_pages(mt5_outage_pages)) == 2
+
+    scrub_sink.raises = RuntimeError("sink down")
+    await _read()
+    scrub_sink.raises = None
+
+    r3 = _row("r3", "abandoned", _at(2))
+    scrub_sink.rows = [r1, r2, r3]
+    await _read()
+
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [
+        _cause("refused", "r1"),
+        _cause("failed", "r2"),
+        _cause("abandoned", "r3"),
+    ]
+    assert scrub_sink.gte_filters[-1] == ("completed_at", _at(1)), (
+        "the failed read moved the cursor"
+    )
+
+
+async def test_one_recovered_notice_per_tick_and_the_rest_next_tick(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """The tick's `READ_TICK_BOUND_S` covers ONE recovery (the delivery wait and the
+    close), so a batch holding two recoveries sends one and leaves the rest for the
+    next tick. Warm cursor: a cold start would have dropped the history anyway."""
+    warm = _row("w0", "scrubbed", _at(0))
+    scrub_sink.rows = [warm]
+    await _read()
+
+    rows_ = [
+        warm,
+        _row("a", "failed", _at(1)),
+        _row("b", "scrubbed", _at(2)),
+        _row("c", "failed", _at(3)),
+        _row("d", "scrubbed", _at(4)),
+    ]
+    scrub_sink.rows = rows_
+
+    await _read()
+    assert [(p.event, p.cause) for p in _scrub_pages(mt5_outage_pages)] == [
+        ("outage", _cause("failed", "a")),
+        ("recovered", "recovered_from_" + _cause("failed", "a")),
+    ]
+
+    await _read()
+    assert [(p.event, p.cause) for p in _scrub_pages(mt5_outage_pages)] == [
+        ("outage", _cause("failed", "a")),
+        ("recovered", "recovered_from_" + _cause("failed", "a")),
+        ("outage", _cause("failed", "c")),
+        ("recovered", "recovered_from_" + _cause("failed", "c")),
+    ]
 
 
 # -- Review WR-01: the scrub reader's open page survives a restart ---------------- #
@@ -758,7 +1098,7 @@ async def test_a_scrub_page_that_goes_out_leaves_a_durable_open_record_once(
     await _read()
 
     record = ops_alert_open_store.pages[_SCRUB_SOURCE]
-    assert record.cause == "refused"
+    assert record.cause == _cause("refused", "r1")
     assert record.since is not None and record.since.isoformat() == _T0
     assert ops_alert_open_store.record_calls == 1
 
@@ -775,7 +1115,7 @@ async def test_a_failed_scrub_record_is_retried_on_the_next_tick_while_the_page_
 
     ops_alert_open_store.record_fails = False
     await _read()
-    assert ops_alert_open_store.pages[_SCRUB_SOURCE].cause == "refused"
+    assert ops_alert_open_store.pages[_SCRUB_SOURCE].cause == _cause("refused", "r1")
     assert len(_scrub_pages(mt5_outage_pages)) == 1, "the retry must not re-page"
 
     calls = ops_alert_open_store.record_calls
@@ -872,6 +1212,66 @@ async def test_d16_a_scrub_recovered_notice_with_a_sentry_event_id_closes_the_re
 
         assert emails == ["outage", "recovered"]
         assert spy.capture_message.call_count == 2
+        assert ops_alert_open_store.close_calls == 1
+    finally:
+        ops_alert._reset_ops_alert_for_tests()
+
+
+async def test_a_reader_failed_recovery_does_not_suppress_the_same_batch_row_recovery(
+    scrub_sink: _ScrubSink,
+    ops_alert_open_store: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """WR-04, through the REAL window. `reader_failed` and the row pages share one
+    source, and `ops_alert` admits ONE recovery per source per window whatever cause it
+    names. The reader's recovery used to go out BEFORE the batch, so the same batch's
+    row recovery was suppressed, `page` handed back the reader notice's delivered
+    outcome, and the durable record was closed on someone else's delivery: the
+    terminal's own recovery was never announced and nothing could resend it."""
+    from unittest.mock import MagicMock
+
+    spy = MagicMock()
+    event_ids = iter(f"synthetic-event-{n}" for n in range(1, 20))
+    spy.capture_message.side_effect = lambda *_a, **_k: next(event_ids)
+    scopes: list[Any] = []
+
+    def _new_scope() -> Any:
+        scope = MagicMock()
+        scope.tags = {}
+        scope.set_tag.side_effect = lambda k, v: scope.tags.__setitem__(k, v)
+        scopes.append(scope)
+        cm = MagicMock()
+        cm.__enter__.return_value = scope
+        cm.__exit__.return_value = False
+        return cm
+
+    spy.new_scope.side_effect = _new_scope
+    monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
+    monkeypatch.setattr(ops_alert, "time", _OpsClock())
+    monkeypatch.setattr(ops_alert, "_schedule_founder_email", lambda _payload: None)
+    monkeypatch.setattr(mt5_validation_liveness, "ops_alert", ops_alert)
+    ops_alert._reset_ops_alert_for_tests()
+    try:
+        row_out = _row("r1", "failed", _T0)
+        scrub_sink.rows = [row_out]
+        await _read()  # a row outage is open and recorded
+        assert _SCRUB_SOURCE in ops_alert_open_store.pages
+
+        scrub_sink.raises = RuntimeError("sink down")
+        for _ in range(3):
+            await _read()  # about 30 minutes of failed reads: reader_failed pages
+        scrub_sink.raises = None
+        scrub_sink.rows = [row_out, _row("r2", "scrubbed", _T1)]
+        await _read()  # one good batch holding the row's own recovery
+
+        causes = [(dict(sc.tags)["ops_alert_event"], dict(sc.tags)["ops_alert_cause"]) for sc in scopes]
+        row_recovery = ("recovered", "recovered_from_" + _cause("failed", "r1"))
+        assert row_recovery in causes, causes
+        assert ("recovered", "recovered_from_reader_failed") not in causes, (
+            "the reader notice must not take the one recovery the window admits: "
+            + repr(causes)
+        )
+        assert ops_alert_open_store.pages == {}, "closed on the row recovery's own delivery"
         assert ops_alert_open_store.close_calls == 1
     finally:
         ops_alert._reset_ops_alert_for_tests()
@@ -1079,31 +1479,215 @@ async def test_an_unrecognised_kind_pages_as_unrecognised_and_is_never_dropped(
     scrub_sink.newest = _row("r1", "something_new_from_a_future_phase")
     await _read()
     [page] = _scrub_pages(mt5_outage_pages)
-    assert page.cause == "unrecognised"
+    assert page.cause == _cause("unrecognised", "r1")
     assert "something_new" not in page.detail
 
     # And a row with no metadata at all.
     scrub_sink.newest = {"id": "r2", "completed_at": _T1, "metadata": None}
     await _read()
     assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [
-        "unrecognised",
-        "unrecognised",
+        _cause("unrecognised", "r1"),
+        _cause("unrecognised", "r2"),
     ]
 
 
-async def test_a_read_that_raises_is_logged_at_WARNING_and_nothing_raises(
+async def test_a_read_that_raises_is_logged_at_ERROR_and_nothing_raises(
     scrub_sink: _ScrubSink,
     mt5_outage_pages: list[Any],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Phase 246 ALERTREADERS (SCRUB-F6): a WARNING reaches no Sentry rule, so a
+    reader that cannot read was a silent alarm. The one failed read still pages
+    nothing (the threshold is three)."""
     caplog.set_level(logging.WARNING)
     scrub_sink.raises = RuntimeError("sink down")
     await _read()  # must not raise
     assert _scrub_pages(mt5_outage_pages) == []
     assert any(
+        r.levelno == logging.ERROR and "scrub-row reader" in r.getMessage()
+        for r in caplog.records
+    )
+    assert not any(
         r.levelno == logging.WARNING and "scrub-row reader" in r.getMessage()
         for r in caplog.records
     )
+
+
+class _SteppingClock:
+    """A fake `_utcnow`: every call answers one minute after the last."""
+
+    def __init__(self) -> None:
+        self._t = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+        self.calls: list[datetime] = []
+
+    def __call__(self) -> datetime:
+        self._t = self._t + timedelta(minutes=1)
+        self.calls.append(self._t)
+        return self._t
+
+
+async def test_three_consecutive_failed_reads_page_reader_failed_once(
+    monkeypatch: pytest.MonkeyPatch,
+    scrub_sink: _ScrubSink,
+    mt5_outage_pages: list[Any],
+) -> None:
+    """SCRUB-F6. A reader that cannot read is not evidence of health: the third
+    consecutive failure pages `reader_failed` once, stamped with the FIRST failure's
+    time, and a fourth failure pages nothing more (one page per episode)."""
+    clock = _SteppingClock()
+    monkeypatch.setattr(mt5_validation_liveness, "_utcnow", clock)
+    scrub_sink.raises = RuntimeError("sink down")
+
+    await _read()
+    await _read()
+    assert _scrub_pages(mt5_outage_pages) == [], "paged before the threshold"
+
+    await _read()
+    [page] = _scrub_pages(mt5_outage_pages)
+    assert (page.cause, page.event) == ("reader_failed", "outage")
+    assert clock.calls, "the episode's `since` must come from the module's clock seam"
+    # Each cold read takes the clock once for its lookback bound, then the failure
+    # takes it: call 0 is read 1's bound, call 1 is the FIRST failure. (Phase 246
+    # SCRUB-CURSOR added the bound's call; the assertion still pins the FIRST failure.)
+    assert page.since == clock.calls[1], "since is the FIRST failure's time"
+    assert "consecutive failed scrub-row reads=3" in page.detail
+
+    await _read()
+    assert len(_scrub_pages(mt5_outage_pages)) == 1, "a fourth failure must not page again"
+
+
+async def test_two_failed_reads_then_a_good_read_page_nothing_and_reset(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """One blip must not page, and a good read resets the count: two failures, a
+    good read, then two more failures is still below the threshold."""
+    scrub_sink.raises = RuntimeError("sink down")
+    await _read()
+    await _read()
+    scrub_sink.raises = None
+    scrub_sink.newest = None
+    await _read()
+    scrub_sink.raises = RuntimeError("sink down")
+    await _read()
+    await _read()
+    assert _scrub_pages(mt5_outage_pages) == []
+
+
+async def test_the_first_good_read_after_reader_failed_sends_one_recovered(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    scrub_sink.raises = RuntimeError("sink down")
+    for _ in range(3):
+        await _read()
+    scrub_sink.raises = None
+    scrub_sink.newest = None
+    await _read()
+    await _read()
+    assert [(p.cause, p.event) for p in _scrub_pages(mt5_outage_pages)] == [
+        ("reader_failed", "outage"),
+        ("recovered_from_reader_failed", "recovered"),
+    ]
+
+
+async def test_a_reader_failed_page_no_channel_took_is_sent_again_on_the_next_failed_read(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """SFH-M3. `reader_paged` was set after `page` whether or not any channel took
+    it, so a flapping reader's page that reached nobody was never re-sent. It is
+    credited only on delivery, and the page repeats until one lands."""
+    mt5_validation_liveness.ops_alert.page.delivers = False
+    scrub_sink.raises = RuntimeError("sink down")
+    for _ in range(3):
+        await _read()
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == ["reader_failed"]
+
+    await _read()  # still undelivered: sent again
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == ["reader_failed"] * 2
+
+    mt5_validation_liveness.ops_alert.page.delivers = True
+    await _read()  # delivered now
+    await _read()  # and credited: no further page
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == ["reader_failed"] * 3
+
+
+async def test_a_reader_recovered_notice_no_channel_took_stays_owed_until_delivered(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """SFH-M3. The recovered notice was dropped the moment it was attempted, so a
+    notice that reached nobody was lost and the founder kept a standing outage page.
+    It stays owed until its delivery resolves True, then is sent no more."""
+    scrub_sink.raises = RuntimeError("sink down")
+    for _ in range(3):
+        await _read()
+    scrub_sink.raises = None
+    scrub_sink.newest = None
+
+    mt5_validation_liveness.ops_alert.page.delivers = False
+    await _read()
+    await _read()  # still owed: the notice is sent again
+    mt5_validation_liveness.ops_alert.page.delivers = True
+    await _read()  # delivered now
+    await _read()  # credited: nothing more
+
+    assert [(p.cause, p.event) for p in _scrub_pages(mt5_outage_pages)] == [
+        ("reader_failed", "outage"),
+        ("recovered_from_reader_failed", "recovered"),
+        ("recovered_from_reader_failed", "recovered"),
+        ("recovered_from_reader_failed", "recovered"),
+    ]
+
+
+async def test_a_reader_that_overruns_every_tick_pages_reader_failed_at_the_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    mt5_outage_pages: list[Any],
+) -> None:
+    """Phase 246 ALERTREADERS (SCRUB-F6), the shape of the probe-overrun test above.
+    A reader the monitor cancels at `READ_TICK_BOUND_S` cannot record its own
+    failure, so the monitor's arm feeds the counter; without the feed this is one
+    log line per tick, forever, and no page."""
+
+    async def _hangs() -> None:
+        await asyncio.sleep(30)
+
+    async def _probe_noop(**_kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(mt5_session_monitor, "probe_validation_terminal", _probe_noop)
+    monkeypatch.setattr(mt5_session_monitor, "read_unscrubbed_validation_terminal", _hangs)
+    monkeypatch.setattr(mt5_session_monitor, "READ_TICK_BOUND_S", 0.05)
+    caplog.set_level(logging.WARNING)
+
+    await _ticks(2)
+    assert _scrub_pages(mt5_outage_pages) == [], "paged before the threshold"
+
+    await _ticks(1)
+    [page] = _scrub_pages(mt5_outage_pages)
+    assert (page.cause, page.event) == ("reader_failed", "outage")
+
+    errors = [
+        r
+        for r in caplog.records
+        if "scrub-row reader did not complete" in r.getMessage()
+        and r.levelno == logging.ERROR
+    ]
+    assert len(errors) == 3, (
+        f"{len(errors)} ERROR records for 3 overruns; a WARNING arm reaches no Sentry rule"
+    )
+
+
+async def test_reader_failed_is_never_written_to_the_durable_open_page_record(
+    scrub_sink: _ScrubSink,
+    ops_alert_open_store: Any,
+    mt5_outage_pages: list[Any],
+) -> None:
+    """One `ops_alert_open` row per source keeps the FIRST cause, so a `reader_failed`
+    record would collide with a row page's record (RESEARCH Open Question 3)."""
+    scrub_sink.raises = RuntimeError("sink down")
+    for _ in range(4):
+        await _read()
+    assert len(_scrub_pages(mt5_outage_pages)) == 1
+    assert ops_alert_open_store.record_calls == 0
 
 
 async def test_a_read_that_times_out_is_logged_and_nothing_raises(
@@ -1115,7 +1699,7 @@ async def test_a_read_that_times_out_is_logged_and_nothing_raises(
         await asyncio.sleep(30)
 
     caplog.set_level(logging.WARNING)
-    monkeypatch.setattr(mt5_validation_liveness, "_read_newest_scrub_row", _hangs)
+    monkeypatch.setattr(mt5_validation_liveness, "_read_scrub_rows", _hangs)
     monkeypatch.setattr(mt5_validation_liveness, "_READ_TIMEOUT_S", 0.05)
     await _read()
     assert _scrub_pages(mt5_outage_pages) == []

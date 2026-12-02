@@ -869,13 +869,13 @@ async def record_mt5_terminal_scrub(
         )
     except Exception as exc:  # noqa: BLE001 — see the docstring; this is the control
         try:
-            logger.warning(
+            logger.error(
                 "mt5 validation terminal scrub: the scrub outcome could not be "
                 "recorded (exc_class=%s)",
                 type(exc).__name__,
             )
         except BaseException:  # noqa: BLE001 — see the docstring; this is the control
-            logger.warning(
+            logger.error(
                 "mt5 validation terminal scrub: the scrub outcome could not be "
                 "recorded, and the failure could not be described"
             )

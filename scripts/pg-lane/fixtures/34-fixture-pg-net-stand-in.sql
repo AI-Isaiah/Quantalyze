@@ -29,10 +29,15 @@
 -- the fixture author's MODEL of pg_net, not pg_net: it proves the caller built
 -- the right url, path, header set and body — the arm reads `net._lane_posts`
 -- back and asserts on those columns — and it proves NOTHING about pg_net's own
--- asynchrony, retry, queuing or response handling. `net._http_response` is
--- deliberately NOT modelled here: reading a response back is the `cron-obs`
--- prober arm's question against PROD, not this gate's — this gate proves the
--- REQUEST was built and sent, not what came back.
+-- asynchrony, retry, queuing or response handling. `net._http_response` IS
+-- modelled here (below, with pg_net's own column names and types) so a gate can
+-- drive a function that reads the outcome of an EARLIER request: a gate plants a
+-- row whose `id` equals a recorded request id, with `status_code` 401 for an
+-- answered refusal, NULL for a transport failure, or no row at all for a request
+-- that was never answered. Nothing in this file ever WRITES that table; no stand-in
+-- request is answered by itself. It remains a model of the table's shape and not
+-- of pg_net's behaviour: whether PROD answers as a gate plants it is a question
+-- for the post-apply read against PROD.
 --
 -- ⛔ NEVER APPLIED TO TEST OR PROD. Both carry the real `pg_net` extension; this
 -- file would shadow it with a table that swallows every outbound call project-
@@ -42,8 +47,8 @@
 -- 32-fixture-vault-stand-in.sql:21-26 statement of the same contract).
 --
 -- Never a second base: 01-fixture-core.sql remains the only destructive
--- fixture. This file creates one schema, one recording table and one function;
--- it removes nothing.
+-- fixture. This file creates one schema, two tables and one function; it
+-- removes nothing.
 
 CREATE SCHEMA IF NOT EXISTS net;
 
@@ -55,6 +60,20 @@ CREATE TABLE IF NOT EXISTS net._lane_posts (
   headers              JSONB,
   timeout_milliseconds INTEGER,
   called_at            TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- pg_net's own response table, columns and types as the extension creates them.
+-- The function under test reads `id, status_code, timed_out, error_msg, created`
+-- only; `headers` and `content` exist here because the real table has them.
+CREATE TABLE IF NOT EXISTS net._http_response (
+  id           BIGINT,
+  status_code  INTEGER,
+  content_type TEXT,
+  headers      JSONB,
+  content      TEXT,
+  timed_out    BOOLEAN,
+  error_msg    TEXT,
+  created      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE OR REPLACE FUNCTION net.http_post(
