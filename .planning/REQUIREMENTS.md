@@ -121,11 +121,11 @@ Moved out of v1.22 by founder ruling F-10 (2026-11-23, "Yes, split into two mile
 
 ### CI and tooling: SQL gates (SQLGATES2)
 
-- [ ] **SQLG-01**: The anon strategies-projection census derives every axis from its source of truth (the route list from `PUBLIC_ROUTES`), so adding a public route without the census fails CI by name. (covers: 170.6.1.1-CENSUS-STALE-AXES)
-- [ ] **SQLG-02**: Every hidden-column exemption in the anon grants gate is asserted to be denied to anon. (covers: 170.6.1.1-GATE-HIDDEN-EXEMPTIONS-UNENFORCED)
-- [ ] **SQLG-03**: The trade-fetch provenance gate carries `RED-UNDER` twins, a CHECK-definition check, a rollback backup, and read and write denial arms. (covers: 167.1.2.2.2-PROVENANCE-GATE-RESIDUALS)
-- [ ] **SQLG-04**: `apply-test` tells a seeded ledger row apart from an applied migration without loosening its refusal, and its documented remedy never sends a migration to PROD without crossing TEST. (covers: 164.8-APPLYTEST-CANNOT-TELL-SEEDED-FROM-APPLIED)
-- [ ] **SQLG-05**: The contradictory VAC-04 acknowledgement blocks and the inverted check-6 note in applied migration `20260907130000` are corrected forward, after the CLI plan reading and after SQLG-04. The applied file is never edited. (covers: 164.7-MIGRATION-COMMENT-DRIFT)
+- [x] **SQLG-01**: The anon strategies-projection census derives every axis from its source of truth (the route list from `PUBLIC_ROUTES`), so adding a public route without the census fails CI by name. (covers: 170.6.1.1-CENSUS-STALE-AXES)
+- [x] **SQLG-02**: Every hidden-column exemption in the anon grants gate is asserted to be denied to anon. (covers: 170.6.1.1-GATE-HIDDEN-EXEMPTIONS-UNENFORCED)
+- [x] **SQLG-03**: The trade-fetch provenance gate carries `RED-UNDER` twins, a CHECK-definition check, a rollback backup, and read and write denial arms. (covers: 167.1.2.2.2-PROVENANCE-GATE-RESIDUALS)
+- [x] **SQLG-04**: `apply-test` tells a seeded ledger row apart from an applied migration without loosening its refusal, and its documented remedy never sends a migration to PROD without crossing TEST. (covers: 164.8-APPLYTEST-CANNOT-TELL-SEEDED-FROM-APPLIED)
+- [x] **SQLG-05**: The contradictory VAC-04 acknowledgement blocks and the inverted check-6 note in applied migration `20260907130000` are corrected forward, after the CLI plan reading and after SQLG-04. The applied file is never edited. (covers: 164.7-MIGRATION-COMMENT-DRIFT)
 
 ### CI and tooling: test lanes (TESTLANES)
 
@@ -220,11 +220,11 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 | ALRT-08 | Phase 246 (v1.23) | Pending |
 | HELD-01 | Phase 247 (v1.23) | Complete |
 | HELD-02 | Phase 247 (v1.23) | Complete |
-| SQLG-01 | Phase 248 (v1.23) | Pending |
-| SQLG-02 | Phase 248 (v1.23) | Pending |
-| SQLG-03 | Phase 248 (v1.23) | Pending |
-| SQLG-04 | Phase 248 (v1.23) | Pending |
-| SQLG-05 | Phase 248 (v1.23) | Pending |
+| SQLG-01 | Phase 248 (v1.23) | Complete |
+| SQLG-02 | Phase 248 (v1.23) | Complete |
+| SQLG-03 | Phase 248 (v1.23) | Complete |
+| SQLG-04 | Phase 248 (v1.23) | Complete |
+| SQLG-05 | Phase 248 (v1.23) | Complete |
 | LANE-01 | Phase 249 (v1.23) | Complete |
 | LANE-02 | Phase 249 (v1.23) | Complete |
 | LANE-03 | Phase 249 (v1.23) | Complete |

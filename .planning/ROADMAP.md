@@ -141,7 +141,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [x] **Phase 245: ALERTPAGE — an MT5 outage pages once, recovers once and closes once, and every paging failure is loud** - Python paging path: episode lifecycle on a fake clock, honest Sentry credit, inline close budget, ERROR-level failures
 - [ ] **Phase 246: ALERTREADERS — every alert reader sees every row, reports its own delivery failure and pages per account** - S5 readers re-based on the narrowed body: pg_net delivery, scrub reader, per-account sync paging, match-engine cron signal
 - [x] **Phase 247: SENTRYHELD — a failing anonymous read reports exactly once, and the landing page at most once per window** - Caller-only; ordered after SENTRYSCRUB2
-- [ ] **Phase 248: SQLGATES2 — SQL gate censuses fail when an axis drifts, and apply-test tells a seeded ledger row from an applied migration** - Derived census axes, enforced exemptions, provenance gate twins, the apply-test fix before the forward comment correction
+- [x] **Phase 248: SQLGATES2 — SQL gate censuses fail when an axis drifts, and apply-test tells a seeded ledger row from an applied migration** - Derived census axes, enforced exemptions, provenance gate twins, the apply-test fix before the forward comment correction (completed 2026-12-02)
 - [x] **Phase 249: TESTLANES — every live-DB lane test executes, a fence timeout fails, lint agrees cold and warm, and the PROD image crash risk is measured** - Ledger to zero with no assertion weakened, no green skips, cache-proof lint, supautils measured locally on the PROD image version (completed 2026-12-01)
 - [x] **Phase 254: OPENINGDEPOSIT — a deposit dated the day before a key's first return is its opening deposit on every venue** - Booked 2026-11-26 by founder ruling ("Exempt it, book for v1.23") from an allocator book whose `out_of_window_flow` is a Bybit key's opening deposit dated one day before its first return; a narrow opening-run exemption in `replay_key_equity`, not a wider `FULL_HISTORY_VENUES`
 - [x] **Phase 255: NULLANCHOR — an OKX, Bybit or Deribit fills read that fails after the daily store never leaves a span the next run skips** - Booked 2026-11-26 by founder ruling ("Keep it on, fix records") from 253 BINANCECURSOR's routed `[253-NULL-COLUMN-ANCHOR-ALL-VENUES]`, live today because `USE_RAW_TRADE_INGESTION` is on in PROD (completed 2026-11-27)
@@ -487,16 +487,21 @@ Plans:
 - The contradictory comments in applied migration `20260907130000` are corrected forward, never in place. This comes after the CLI plan reading and after the `apply-test` fix.
 **Requirements**: SQLG-01, SQLG-02, SQLG-03, SQLG-04, SQLG-05
 **Depends on:** nothing hard. The internal order is SQLG-04 before SQLG-05.
+**Decisions (2026-12-01, discuss):** SQLG-05 ships with NO new migration. Applied `20260911130000` already carries both corrections to `20260907130000`, so the phase adds the CLI plan reading, a byte pin plus a check that the corrections survive, and a forward-corrections register. SC-5's migration-reviewer and rls-policy-auditor clause is N/A because no migration ships (main session's call). SQLG-04 takes (a) a TEST-ledger classification of the pushed versions before the empty-set refusal and (b) a PROD apply that refuses any planned version not proven on TEST (founder: "Accept (a)+(b) (Recommended)"). Extension of (a)/(b), approved by the main session as within that intent: a push whose range changes no `supabase/migrations/<version>_*.sql` file (for example a down/-only edit) is tolerated as the exact `noop_verdict=no-version-changed`, on TEST and in PROD's ZERO guard. Any range-read error refuses. Reason: SQLG-03's rollback-file edit would otherwise red this phase's own merge. One PR. Full record in `248-CONTEXT.md`.
 **Success Criteria** (what must be TRUE):
 1. Adding a public route without the anon strategies-projection census fails CI by name, because every axis is derived from its source of truth. Every hidden-column exemption in the anon grants gate is asserted denied to anon. (SQLG-01, SQLG-02)
 2. The trade-fetch provenance gate carries `RED-UNDER` twins, a CHECK-definition check, a rollback backup, and read and write denial arms. (SQLG-03)
 3. `apply-test` tells a seeded ledger row apart from an applied migration, proven on both states, without loosening its refusal. Its documented remedy never sends a migration to PROD without crossing TEST. (SQLG-04)
 4. The contradictory VAC-04 acknowledgement blocks and the inverted check-6 note in `20260907130000` are corrected forward, and the applied file is unchanged. (SQLG-05)
 5. PROOF-01: each gate above goes RED on a neutered copy, or on a fake member added to its source of truth, with its named arm first. It is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. The mutation floors and gate-family registries move in the same PR. The forward correction passes migration-reviewer and rls-policy-auditor with no MEDIUM+ finding, in the one serial migration lane.
-**Plans:** 0 plans
+**Plans:** 5/5 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 248-01-PLAN.md — census axes (SQLG-01): route axis derived from `PUBLIC_ROUTES` with the anon gate pinned, `/strategy` the only reasoned exclusion, exemptions pinned by select text and auth literal, all 10 `queries.ts` strategies readers classified by enclosing declaration
+- [x] 248-02-PLAN.md — SQL gates (SQLG-02, SQLG-03): GRANT 5a/5b; provenance arms 1b-3b, 4b, 7-8b and the item-5 arms 9/9b on the real stamp trigger; counted, access-revoked rollback backup; `ARMS_FLOOR` and the census pins moved by measurement
+- [x] 248-03-PLAN.md — apply-test (SQLG-04 a, TEST half): pushed range via `pushRangeFiles`, per-version ledger classification, exact `no-version-changed` / `already-applied-on-test` verdicts, `proven_versions` and `noop_verdict` job outputs
+- [x] 248-04-PLAN.md — PROD apply (SQLG-04 b): refuses any planned version not proven on TEST before its push, zero guard tolerates only `no-version-changed`, no message routes around TEST, runbook remedy
+- [x] 248-05-PLAN.md — forward correction and housekeeping (SQLG-05): CLI plan reading and PG17 run of both gates on the local stack, byte pin and register for `20260907130000`, five closed TODOS entries deleted and their citations repointed, SQLG-01..05 marked after the phase gate
 
 ### Phase 249: TESTLANES — every live-DB lane test executes, a fence timeout fails, lint agrees cold and warm, and the PROD image crash risk is measured
 
@@ -808,7 +813,7 @@ Plans:
 | 245. ALERTPAGE | 4/4 | Complete (shipped v0.133.122.0, #1427; verification passed 2026-11-28 after the dated PROD drill reading, founder-confirmed arrival 19:56Z; SECURITY 0 open; review clean after 3 rounds) | 2026-11-28 |
 | 246. ALERTREADERS | 0/? | Planned for v1.23 | - |
 | 247. SENTRYHELD | 1/1 | Complete (v0.133.131.0 #1446); verification passed 2026-12-01; SECURITY secured, 0 open; `247-FLUSH-OUTCOME-SILENT` booked | 2026-12-01 |
-| 248. SQLGATES2 | 0/? | Planned for v1.23 | - |
+| 248. SQLGATES2 | 5/5 | Complete    | 2026-12-02 |
 | 249. TESTLANES | 5/5 | Complete (v0.133.132.0 #1451, re-dump v0.133.132.1); verification passed 2026-12-01; SECURITY secured, 0 open; PROD Postgres upgrade routed to the founder (`164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH`) | 2026-12-01 |
 | 254. OPENINGDEPOSIT | 1/1 | Complete (shipped v0.133.109.0, #1407; verification passed 4/4, SECURITY 8/8 closed; the one PROD book's `out_of_window_flow` clears on its next daily derive) | 2026-11-27 |
 | 255. NULLANCHOR | 3/3 | Complete (shipped v0.133.104.0, #1395; verification passed, SC-3 met at ship; SECURITY 0 open; founder rulings 2026-11-27: "Re-read now (Recommended)" for the OKX backfill, "Fix both in a follow-up (Recommended)" for 257 SEEDHOLD) | 2026-11-27 |
