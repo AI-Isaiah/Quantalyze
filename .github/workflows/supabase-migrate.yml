@@ -377,10 +377,23 @@ jobs:
     runs-on: ubuntu-latest
     environment: Test
     timeout-minutes: 90
+    # Phase 248 SQLGATES2 (SQLG-04): what the TEST apply PROVED, published for the PROD
+    # apply to gate on. Both come from step `push-test` and nothing else.
+    outputs:
+      proven_versions: ${{ steps.push-test.outputs.proven_versions }}
+      noop_verdict: ${{ steps.push-test.outputs.noop_verdict }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          # The pushed range is read through `pushRangeFiles` (scripts/pushed-migration-files.mjs),
+          # and a depth-1 clone lacks `github.event.before`, so every push would refuse.
+          fetch-depth: 0
+      # Runs scripts/pushed-migration-files.mjs in `Push migrations to TEST`. Same SHA pin
+      # and node version as the `redump-dump` job.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 22
 
       # NO `if:` ON THIS STEP, deliberately, and on EVERY event — the newer
       # migration-drift-check.yml:102-121 shape, not the older `configured` output
@@ -952,6 +965,24 @@ jobs:
       #       `workflow_dispatch` re-run against main, where an empty set is reported
       #       and tolerated — chosen deliberately over softening the push path, because
       #       the push path is the one that gates PROD.
+      #       ⛔ CORRECTED 2026-12-01 (Phase 248 SQLGATES2, SQLG-04). The false
+      #       positive and its dispatch escape above are REPLACED; the paragraph is kept
+      #       as lineage. The step now reads the pushed range (`github.event.before`..HEAD,
+      #       through scripts/pushed-migration-files.mjs, which calls `pushRangeFiles`) and
+      #       classifies every changed `supabase/migrations/<14-digit>_*.sql` version by its
+      #       TEST ledger row: `seeded` (a `SEEDED %` or `NOT executed on` provenance
+      #       sentence), `recorded-only` (NULL, empty or blank statements) and `no-row`
+      #       refuse, naming each version and its class; `applied` (real SQL) is tolerated.
+      #       Four verdicts reach the job outputs (`noop_verdict`): `applied`,
+      #       `dispatch-noop`, `no-version-changed` (the range was read and changed NO
+      #       version file, e.g. a `down/`-only edit) and `already-applied-on-test`.
+      #       A `workflow_dispatch` re-run no longer gets past anything: the PROD apply
+      #       refuses any planned version missing from `proven_versions` (plan 04), so the
+      #       remedy for a refusal is a NEW migration version, never a re-dispatch. DELETED
+      #       migration paths are kept in the pushed list on purpose: a deleted version
+      #       file is a changed one and goes through the same classification. An unreadable
+      #       range, an unreadable or empty ledger and an unparseable ledger row are each a
+      #       refusal, never a pass.
       # Versions are extracted with awk, not `grep -o ... || true`: grep exits 1 on no
       # match, `set -e` would abort, and the `|| true` that fixes it is exactly the
       # softening token the wiring test bans in this job.
@@ -978,8 +1009,12 @@ jobs:
       # "planned 0 migration version(s); push reported 0." — and which, for exactly that
       # reason, exercised assertion (1) VACUOUSLY and is not evidence that it works.
       - name: Push migrations to TEST
+        id: push-test
         env:
           IS_PUSH: ${{ github.event_name == 'push' }}
+          # Event fields reach the script through env only, never inline in `run:`.
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_FORCED: ${{ github.event.forced }}
         run: |
           set -euo pipefail
           # The session-mode DSN derived ONCE, in `Derive the session-mode TEST DSN`.
@@ -1010,13 +1045,161 @@ jobs:
             echo "::error::These two come from the same CLI on the same connection moments apart, so a difference is not drift — it means the apply diverged from the plan that was logged as its audit record. The PROD apply is gated on this job and must not proceed."
             exit 1
           fi
-          if [ "${IS_PUSH}" = "true" ] && [ "${applied_n}" -eq 0 ]; then
-            echo "::error::the TEST push applied ZERO migrations on a push-to-main run. This workflow's push trigger is filtered to supabase/migrations/**, so a migration file genuinely changed and TEST should have moved. The likeliest cause is a schema_migrations row that RECORDS a version whose SQL never executed on TEST — Phase 164.8-04 seeded 266 such rows and 'db push --include-all' skips any version already in the ledger. Refusing to green-light the PROD apply on a stage nothing crossed. If the change was genuinely a no-op (a comment edit inside an already-applied migration file), re-run via 'gh workflow run supabase-migrate.yml --ref main', where an empty set is tolerated."
+          # Phase 248 SQLG-04: what TEST's ledger says about every version, read ONCE and
+          # printed as `version|class` only, never the statements. The class CASE below is
+          # EXECUTED on a real Postgres over fixture rows by the gate
+          # supabase/tests/test_apply_test_ledger_class.sql (five twinned arms, run by
+          # `sql-tests` and `sql-mutation`), and src/__tests__/supabase-migrate-test-first.test.ts
+          # pins that the gate's CASE and this one are the same text. Edit both together.
+          # ⚠️ KNOWN LIMIT, measured 2026-12-01 against the pinned CLI (v2.98.2, the
+          # `supabase/setup-cli` version in this file) and recorded as WR-01 of the Phase 248
+          # round-1 review: `class = applied` means "the row holds SQL text", NOT "that SQL
+          # ran here". `supabase migration repair --status applied <v>` upserts
+          # `(version, name, statements)` with the statements parsed from the LOCAL file and
+          # executes none of them: internal/migration/repair/repair.go
+          # `batch.Queue(migration.UPSERT_MIGRATION_VERSION, f.Version, f.Name, f.Statements)`
+          # (https://raw.githubusercontent.com/supabase/cli/v2.98.2/internal/migration/repair/repair.go),
+          # and `f.Statements` is the same `MigrationFile.Statements` a real apply writes
+          # (pkg/migration/file.go `insertVersionSQL`). The ledger CANNOT tell a repaired row
+          # from an executed one, so nothing in this step can detect it. The only control is
+          # the runbook rule: never `migration repair --status applied` against TEST for a
+          # version whose SQL did not run (docs/runbooks/migration-failure.md, Failure mode 3).
+          echo "ledger classification (seeded vs applied):"
+          ledger_rc=0
+          PGCONNECT_TIMEOUT=15 timeout 60 psql "${dsn}" -X -q -A -t -F '|' -v ON_ERROR_STOP=1 \
+            -c "SELECT version, CASE WHEN statements IS NULL OR cardinality(statements) = 0 THEN 'recorded-only' WHEN statements[1] LIKE 'SEEDED %' OR statements[1] ~* 'NOT executed on' THEN 'seeded' WHEN btrim(array_to_string(statements, '')) = '' THEN 'recorded-only' ELSE 'applied' END FROM supabase_migrations.schema_migrations ORDER BY version;" \
+            >"${RUNNER_TEMP}/ledger-classes.txt" 2>"${RUNNER_TEMP}/ledger-classes.err" || ledger_rc=$?
+          if [ "${ledger_rc}" -ne 0 ]; then
+            # The ANNOTATION GOES FIRST (see `Which database am I on`): a failing redaction
+            # must not eat the diagnosis. psql's stderr can name the host and the DB user
+            # and this log is public, so it is redacted or withheld entirely.
+            echo "::error::MEASURE_FAIL: the TEST migration ledger could not be read (psql exited ${ledger_rc}). Which versions crossed TEST is UNKNOWN, not 'all of them'."
+            sed -E -f "${GITHUB_WORKSPACE}/scripts/redact-psql-stderr.sed" "${RUNNER_TEMP}/ledger-classes.err" >&2 \
+              || echo "::error::psql's stderr could not be redacted and is therefore withheld entirely." >&2
             exit 1
           fi
+          bad_rc=0
+          bad_rows="$(awk -F'|' 'NF { if (NF != 2 || length($1) != 14 || $1 ~ /[^0-9]/ || ($2 != "applied" && $2 != "seeded" && $2 != "recorded-only")) n++ } END { print n + 0 }' "${RUNNER_TEMP}/ledger-classes.txt")" || bad_rc=$?
+          ledger_rows="$(awk 'NF { n++ } END { print n + 0 }' "${RUNNER_TEMP}/ledger-classes.txt")"
+          if [ "${bad_rc}" -ne 0 ] || [ "${bad_rows}" -ne 0 ]; then
+            echo "::error::MEASURE_FAIL: the TEST ledger read returned ${bad_rows} unparseable row(s) of ${ledger_rows}. An unreadable row is not an applied one."
+            exit 1
+          fi
+          if [ "${ledger_rows}" -eq 0 ]; then
+            echo "::error::MEASURE_FAIL: the TEST ledger read returned no row at all. An empty ledger cannot prove any version crossed TEST."
+            exit 1
+          fi
+          noop_verdict="applied"
           if [ "${applied_n}" -eq 0 ]; then
+            noop_verdict="dispatch-noop"
+          fi
+          # Phase 248 CR-01 (review round 1): a ledger row proves the body that RAN, not the
+          # body the file holds now. On a push the range is read EVERY time (not only when
+          # nothing applied), so a version this push EDITED in place alongside a new one is
+          # kept out of `proven`. An unreadable range, or an unreadable name-status, is a
+          # refusal, never "nothing was edited".
+          edited_versions=""
+          if [ "${IS_PUSH}" = "true" ]; then
+            range_rc=0
+            node "${GITHUB_WORKSPACE}/scripts/pushed-migration-files.mjs" >"${RUNNER_TEMP}/pushed-files.txt" 2>"${RUNNER_TEMP}/pushed-range.err" || range_rc=$?
+            if [ "${range_rc}" -ne 0 ]; then
+              echo "::error::the TEST push could not read the pushed range, so no changed migration file can be classified against schema_migrations and no edited version can be kept out of the proof set. Refusing."
+              cat "${RUNNER_TEMP}/pushed-range.err" >&2
+              exit 1
+            fi
+            # Three sets: `version` (<14 digits>_<name>.sql), `unclassifiable` (any other
+            # .sql directly in supabase/migrations/) and `other` (everything else, e.g. down/).
+            split_pushed() {
+              awk -v want="$1" '
+                { p = $0; kind = "other"; n = ""
+                  if (p ~ /^supabase\/migrations\/[^\/]+\.sql$/) {
+                    n = substr(p, 21)
+                    if (length(n) >= 20 && substr(n, 15, 1) == "_" && substr(n, 1, 14) !~ /[^0-9]/) kind = "version"; else kind = "unclassifiable"
+                  }
+                  if (kind == want) print (kind == "version" ? substr(n, 1, 14) : p)
+                }' "$2"
+            }
+            versions="$(split_pushed version "${RUNNER_TEMP}/pushed-files.txt" | sort -u)"
+            unclassifiable="$(split_pushed unclassifiable "${RUNNER_TEMP}/pushed-files.txt")"
+            other_paths="$(split_pushed other "${RUNNER_TEMP}/pushed-files.txt")"
+            status_rc=0
+            git diff --name-status --no-renames "${PUSH_BEFORE_SHA}" HEAD -- supabase/migrations >"${RUNNER_TEMP}/pushed-status.txt" 2>"${RUNNER_TEMP}/pushed-status.err" || status_rc=$?
+            if [ "${status_rc}" -ne 0 ]; then
+              echo "::error::MEASURE_FAIL: the pushed range's name-status could not be read (git exited ${status_rc}), so an edited migration version cannot be told from a new one. Refusing."
+              cat "${RUNNER_TEMP}/pushed-status.err" >&2
+              exit 1
+            fi
+            awk -F'\t' '$1 == "A" { print $2 }' "${RUNNER_TEMP}/pushed-status.txt" >"${RUNNER_TEMP}/pushed-added.txt"
+            awk -F'\t' '$1 != "A" { print $2 }' "${RUNNER_TEMP}/pushed-status.txt" >"${RUNNER_TEMP}/pushed-nonadded.txt"
+            added_versions="$(split_pushed version "${RUNNER_TEMP}/pushed-added.txt" | sort -u)"
+            nonadded_versions="$(split_pushed version "${RUNNER_TEMP}/pushed-nonadded.txt" | sort -u)"
+            # Edited = any version with a modified or deleted path in the range (a rename with an
+            # edit is a delete plus an add of the SAME version, so it counts), plus any pushed
+            # version whose file was not ADDED at all (fail closed on an unparseable path).
+            edited_versions="$( { comm -23 <(printf '%s\n' "${versions}" | awk 'NF' | sort -u) <(printf '%s\n' "${added_versions}" | awk 'NF' | sort -u); printf '%s\n' "${nonadded_versions}"; } | awk 'NF' | sort -u)"
+          fi
+          if [ "${IS_PUSH}" = "true" ] && [ "${applied_n}" -eq 0 ]; then
+            if [ -n "${unclassifiable}" ]; then
+              echo "::error::the TEST push applied ZERO migrations on a push-to-main run and the push changed supabase/migrations/ file(s) whose name is not <14-digit version>_<name>.sql, so they cannot be classified against schema_migrations. Refusing:"
+              printf '%s\n' "${unclassifiable}" | awk '{ print "  " $0 }'
+              exit 1
+            fi
+            if [ -z "${versions}" ]; then
+              noop_verdict="no-version-changed"
+              echo "tolerated: noop_verdict=no-version-changed — the push changed no supabase/migrations/<version>_*.sql file, so there was nothing for TEST to apply. Changed migration-directory path(s):"
+              if [ -n "${other_paths}" ]; then
+                printf '%s\n' "${other_paths}" | awk '{ print "  " $0 }'
+              else
+                echo "  (none)"
+              fi
+            else
+              # Every changed version is looked up by its ledger class; a version with no
+              # ledger row at all is `no-row`. Only `applied` (real SQL ran) is tolerated.
+              refused=""
+              for v in ${versions}; do
+                cls="$(awk -F'|' -v v="${v}" '$1 == v { c = $2 } END { print (c == "" ? "no-row" : c) }' "${RUNNER_TEMP}/ledger-classes.txt")"
+                echo "  pushed ${v}: TEST ledger row is '${cls}'"
+                if [ "${cls}" != "applied" ]; then
+                  refused="${refused} ${v}(${cls})"
+                fi
+              done
+              if [ -n "${refused}" ]; then
+                echo "::error::the TEST push applied ZERO migrations on a push-to-main run, and these pushed migration versions never executed on TEST:${refused}. schema_migrations RECORDS them (a seeded provenance sentence, empty statements, or no row at all) but their SQL never ran here, and 'db push --include-all' skips any version already in the ledger. Refusing to green-light the PROD apply on a stage nothing crossed. A workflow_dispatch run is held to the same proven-on-TEST set. Remedy: ship the change as a NEW migration version, which applies to TEST on its push."
+                exit 1
+              fi
+              noop_verdict="already-applied-on-test"
+              echo "tolerated on TEST: noop_verdict=already-applied-on-test — every pushed version already holds real SQL in TEST's schema_migrations. The PROD apply's zero-applied guard tolerates ONLY no-version-changed, so it will refuse this push by design: an applied migration is never edited in place; ship a NEW version."
+            fi
+          fi
+          if [ "${applied_n}" -eq 0 ] && [ "${IS_PUSH}" != "true" ]; then
             echo "The push applied nothing and this is not a push event — tolerated (see the step comment)."
           fi
+          # `proven` = this run's applied set UNION every ledger row whose SQL really ran,
+          # MINUS any such row whose file's body may differ from what ran: a version this push
+          # edited in place (CR-01 (i)), and a version whose file has more than one commit on
+          # this ref (CR-01 (ii), a full clone, `git log` without --follow; a file lands once
+          # by squash merge, so a second commit is an in-place edit). What this run applied
+          # stays proven: its body just ran.
+          ledger_applied="$(awk -F'|' '$2 == "applied" { print $1 }' "${RUNNER_TEMP}/ledger-classes.txt")"
+          multi_commit=""
+          for v in ${ledger_applied}; do
+            # The pathspec is quoted so GIT expands the glob: it then also matches the name a
+            # rename left behind, and a rename-with-edit cannot hide behind its new name.
+            commits_n="$(git log --format=%H -- "supabase/migrations/${v}_*.sql" | awk 'END { print NR }')"
+            if [ "${commits_n}" -gt 1 ]; then
+              multi_commit="${multi_commit}${v}"$'\n'
+            fi
+          done
+          excluded="$(printf '%s\n%s\n' "${edited_versions}" "${multi_commit}" | awk 'NF' | sort -u)"
+          candidates="$(comm -23 <(printf '%s\n' "${ledger_applied}" | awk 'NF' | sort -u) <(printf '%s\n' "${excluded}" | awk 'NF' | sort -u))"
+          if [ -n "${excluded}" ]; then
+            echo "edited since TEST may have run them (kept out of proven_versions unless this run applied them): $(printf '%s' "${excluded}" | tr '\n' ' ')"
+          fi
+          proven="$(printf '%s\n%s\n' "${applied}" "${candidates}" | awk 'NF' | sort -u)"
+          proven_n="$(printf '%s' "${proven}" | awk 'NF { n++ } END { print n + 0 }')"
+          echo "proven-on-TEST: ${proven_n} version(s) (applied by this run, or real SQL in TEST's schema_migrations for a file not edited since); noop_verdict=${noop_verdict}"
+          printf 'proven_versions=%s\n' "$(printf '%s' "${proven}" | tr '\n' ' ' | sed -e 's/ *$//')" >> "${GITHUB_OUTPUT}"
+          printf 'noop_verdict=%s\n' "${noop_verdict}" >> "${GITHUB_OUTPUT}"
           echo "::endgroup::"
           echo "::group::Post-apply migration list verification (C-0331 twin)"
           supabase migration list --db-url "${dsn}" | tee "${RUNNER_TEMP}/test-migration-list.txt"
@@ -1561,6 +1744,8 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           IS_PUSH: ${{ github.event_name == 'push' }}
+          PROVEN_ON_TEST: ${{ needs.apply-test.outputs.proven_versions }}
+          NOOP_VERDICT: ${{ needs.apply-test.outputs.noop_verdict }}
         # --include-all is required to apply migrations that gap-fill earlier timestamp slots
         # (e.g. when a history-only restoration like PR #176 lands before subsequent additions).
         # Without it, db push refuses with "Found local migration ... that is below remote tip".
@@ -1609,9 +1794,24 @@ jobs:
         # fix to TEST alone would have left production — the environment this very
         # comment calls unrecoverable by a re-run — with the weaker check. The empty
         # case is unchanged (run 34354619770 printed "planned 0 ... push reported 0.").
-        # All interpolations are repo-admin-controlled secrets/vars (not
-        # attacker-supplied event fields), and they flow through env: not
-        # inline ${{ }} expansion — no script-injection surface.
+        # ⭐ 2026-12-01 (Phase 248 SQLGATES2, SQLG-04 (b)) — PROD ONLY APPLIES WHAT CROSSED
+        # TEST. Between the dry-run and the push, this step refuses (exit 1, push never
+        # runs) any version in its OWN dry-run plan that is not in apply-test's
+        # `proven_versions` output: this run's TEST apply plus every TEST ledger row that
+        # holds real SQL AND whose file has not been edited since (a version edited in the
+        # pushed range, or with more than one commit on the ref, is kept out unless this run
+        # applied it; CR-01). It sits between the two commands because it must refuse before
+        # anything reaches PROD, and it holds on a `workflow_dispatch` exactly as on a
+        # push, so a dispatch re-run can never send a migration to PROD that TEST did not
+        # execute (the 2026-09-12 seeded-row incident path). An EMPTY plan passes; a
+        # NON-EMPTY plan with an EMPTY proof set refuses (fail closed). The two job
+        # outputs come from apply-test, reach the script through `env:` only, and are
+        # digits plus one fixed verdict word. The same verdict feeds the zero-applied
+        # guard below, which tolerates exactly `no-version-changed`.
+        # All interpolations are repo-admin-controlled secrets/vars or apply-test job
+        # outputs (digits and a fixed verdict word), not attacker-supplied event fields,
+        # and they flow through env: not inline ${{ }} expansion — no script-injection
+        # surface.
         run: |
           set -euo pipefail
           supabase link --project-ref "$SUPABASE_PROJECT_REF"
@@ -1623,6 +1823,22 @@ jobs:
           # applied to PRODUCTION by the time the check refused, turning a successful
           # deploy into a red run and inviting a re-run against an already-moved DB.
           supabase db push --include-all --dry-run 2>&1 | tee /tmp/prod-dry-run.txt
+          # Phase 248 SQLG-04 (b): the proven-on-TEST subset check. A NEW function name on
+          # purpose: the wiring test slices from `versions_of() {` and counts exactly two
+          # `applied_versions_of() {` definitions.
+          plan_versions_of() {
+            awk '{ while (match($0, /[0-9]{14}/)) { print substr($0, RSTART, RLENGTH); $0 = substr($0, RSTART + RLENGTH) } }' "$1" | sort -u
+          }
+          plan_now="$(plan_versions_of /tmp/prod-dry-run.txt)"
+          unproven="$(printf '%s\n' "${plan_now}" | awk -v proven="${PROVEN_ON_TEST}" 'BEGIN { n = split(proven, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 } NF && !($1 in ok) { print $1 }')"
+          if [ -n "${unproven}" ]; then
+            echo "::error::the PROD dry-run plans version(s) that are not proven on TEST (applied by this run's TEST apply, or real SQL in TEST's schema_migrations for a file not edited since). A version edited after TEST ran it is refused here by name. The PROD push has NOT run:"
+            printf '%s\n' "${unproven}"
+            echo "::error::A workflow_dispatch run is held to the same proof set, so re-running this workflow is not a way past this refusal. Land the change as a NEW migration version, which crosses TEST on its push and then reaches PROD."
+            exit 1
+          fi
+          plan_n="$(printf '%s' "${plan_now}" | awk 'NF { n++ } END { print n + 0 }')"
+          echo "proven-on-TEST check: ${plan_n} planned version(s), every one proven on TEST."
           supabase db push --include-all 2>&1 | tee /tmp/prod-push.txt
           echo "::group::Post-apply applied-set verification (affirmative)"
           versions_of() {
@@ -1645,10 +1861,18 @@ jobs:
             exit 1
           fi
           if [ "${IS_PUSH}" = "true" ] && [ "${applied_n}" -eq 0 ]; then
-            echo "::error::the PROD push applied ZERO migrations on a push-to-main run. The push trigger is filtered to supabase/migrations/**, so a migration file genuinely changed and PROD should have moved. A green run that applied nothing is exactly how a freshly-deployed worker meets an OLD PROD schema (PGRST204) while every dashboard stays green — the D-02/R1 failure this workflow already fails loud on for ABSENT SECRETS, one step later in the chain. If the change was genuinely a no-op (a comment edit inside an already-applied migration file), re-run via 'gh workflow run supabase-migrate.yml --ref main', where an empty set is tolerated."
-            exit 1
+            # Phase 248 SQLG-04: tolerate ONLY the exact verdict apply-test published for a
+            # range that changed no migration version file. Every other verdict, an empty
+            # one and every near-miss spelling refuses.
+            if [ "${NOOP_VERDICT}" = "no-version-changed" ]; then
+              echo "tolerated: the PROD push applied nothing, and apply-test's verdict is no-version-changed: the pushed range changed no supabase/migrations/<version>_*.sql file."
+            else
+              echo "::error::the PROD push applied ZERO migrations on a push-to-main run, and apply-test's verdict is '${NOOP_VERDICT}'. This guard tolerates only no-version-changed (a push that changed no migration version). A green run that applied nothing is how a freshly-deployed worker meets an OLD PROD schema (PGRST204) while every dashboard stays green — the D-02/R1 failure this workflow already fails loud on for ABSENT SECRETS, one step later in the chain."
+              echo "::error::An already-applied migration is never edited in place. Ship the change as a NEW migration version, which crosses TEST and then PROD on its push."
+              exit 1
+            fi
           fi
-          if [ "${applied_n}" -eq 0 ]; then
+          if [ "${applied_n}" -eq 0 ] && [ "${IS_PUSH}" != "true" ]; then
             echo "The push applied nothing and this is not a push event — tolerated (same rule as the TEST apply)."
           fi
           echo "::endgroup::"

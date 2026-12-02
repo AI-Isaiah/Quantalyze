@@ -10,7 +10,7 @@
 -- write back to anon, or that adds a column without deciding whether anon may read
 -- it, goes RED here instead of shipping.
 --
--- THE SEVEN ARMS, and why each needs the others:
+-- THE NINE ARMS, and why each needs the others:
 --   GRANT 1  anon cannot SELECT api_key_id (has_column_privilege, so a table-level
 --            grant, a PUBLIC grant and role inheritance all count).
 --   GRANT 2  anon holds no table-level SELECT. A table-level SELECT reaches
@@ -22,6 +22,13 @@
 --   GRANT 4  behavioural: as anon, `SELECT api_key_id` is refused with SQLSTATE 42501
 --            naming strategies, and a read of id, name, status is not refused. The
 --            catalogue arms and the real statement must agree.
+--   GRANT 5a every HIDDEN_COLUMN_EXEMPTIONS entry names a column that exists on
+--            public.strategies (Phase 248 SQLGATES2, SQLG-02). An entry that names
+--            nothing exempts nothing, and GRANT 3's exemption filter would pass on it.
+--   GRANT 5b every HIDDEN_COLUMN_EXEMPTIONS entry is a column anon CANNOT SELECT. An
+--            exemption records "anon must NOT see this"; an entry anon can read is a
+--            decision the grants contradict. 5a runs first: the column-name overload
+--            of has_column_privilege raises a raw 42703 on a missing column.
 --   WRITE 1  anon holds no table-level INSERT, UPDATE or DELETE.
 --   WRITE 2  anon holds no column-level INSERT or UPDATE (has_any_column_privilege).
 --   KEEP 1   authenticated holds table-level SELECT, INSERT, UPDATE and DELETE and
@@ -93,6 +100,8 @@ DECLARE
   v_sqlstate_ok TEXT;
   v_write_tbl   TEXT;
   v_missing     TEXT;
+  v_hidden_missing  TEXT;
+  v_hidden_readable TEXT;
 BEGIN
   -- ===== ARM GRANT 1 — anon cannot SELECT api_key_id ====================
   -- RED-UNDER: hand the column back to anon on the live lane —
@@ -175,6 +184,34 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (GRANT 4): an anon read of public.strategies (id, name, status) was refused (SQLSTATE %), expected it to succeed. The revoke went further than api_key_id and every anonymous reader of the published columns is down.', v_sqlstate_ok;
   END IF;
 
+  -- ===== ARM GRANT 5a — every hidden-column exemption names a real column ==
+  -- Phase 248 SQLGATES2 (SQLG-02): the array is empty today, so both 5a and 5b are
+  -- vacuously green until an entry lands; the twins put one in.
+  SELECT string_agg(e.col, ', ' ORDER BY e.col) INTO v_hidden_missing
+    FROM unnest(v_hidden_column_exemptions) AS e(col)
+   WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a
+                      WHERE a.attrelid = v_rel AND a.attname = e.col
+                        AND a.attnum > 0 AND NOT a.attisdropped);
+  -- RED-UNDER: name a column that does not exist in the exemption array.
+  -- RED-UNDER-M: {"arm":"GRANT 5a","apply":[{"kind":"edit","file":"supabase/tests/test_strategies_anon_grants.sql","find":"ARRAY[]::TEXT[];\n  v_ungranted","replace":"ARRAY['no_such_column']::TEXT[];\n  v_ungranted","occurrences":1}]}
+  IF v_hidden_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (GRANT 5a): HIDDEN_COLUMN_EXEMPTIONS names column(s) that do not exist on public.strategies: %. An exemption for a missing or dropped column exempts nothing and hides a typo; fix the name or remove the entry.', v_hidden_missing;
+  END IF;
+
+  -- ===== ARM GRANT 5b — every hidden-column exemption is denied to anon =====
+  -- The attnum overload of has_column_privilege never errors; 5a already proved each
+  -- entry has a live pg_attribute row, so the join below drops nothing.
+  SELECT string_agg(a.attname, ', ' ORDER BY a.attname) INTO v_hidden_readable
+    FROM unnest(v_hidden_column_exemptions) AS e(col)
+         JOIN pg_attribute a ON a.attrelid = v_rel AND a.attname = e.col
+                            AND a.attnum > 0 AND NOT a.attisdropped
+   WHERE has_column_privilege('anon', v_rel, a.attnum, 'SELECT');
+  -- RED-UNDER: add an anon-readable column (name) to the exemption array.
+  -- RED-UNDER-M: {"arm":"GRANT 5b","apply":[{"kind":"edit","file":"supabase/tests/test_strategies_anon_grants.sql","find":"ARRAY[]::TEXT[];\n  v_ungranted","replace":"ARRAY['name']::TEXT[];\n  v_ungranted","occurrences":1}]}
+  IF v_hidden_readable IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (GRANT 5b): HIDDEN_COLUMN_EXEMPTIONS lists column(s) anon CAN SELECT: %. An exemption records that anon must not see the column, so either revoke anon''s SELECT on it or remove the entry.', v_hidden_readable;
+  END IF;
+
   -- ===== ARM WRITE 1 — anon holds no table-level INSERT, UPDATE or DELETE
   SELECT string_agg(vb.verb, ', ' ORDER BY vb.verb) INTO v_write_tbl
     FROM unnest(ARRAY['INSERT','UPDATE','DELETE']) AS vb(verb)
@@ -210,7 +247,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KEEP 1): a role lost a privilege it must keep on public.strategies (missing role/verb: %; authenticated SELECT on api_key_id: %). The owner and admin readers select api_key_id as authenticated and the Python service writes it as service_role; the revoke removes anon''s grants and nobody else''s.', COALESCE(v_missing, 'none'), has_column_privilege('authenticated', v_rel, 'api_key_id', 'SELECT');
   END IF;
 
-  RAISE NOTICE 'strategies anon grants OK: anon cannot SELECT api_key_id (GRANT 1, GRANT 4) or hold table-level SELECT (GRANT 2), can SELECT every other column outside HIDDEN_COLUMN_EXEMPTIONS (GRANT 3), holds no table-level (WRITE 1) or column-level (WRITE 2) INSERT, UPDATE or DELETE, and authenticated and service_role keep their privileges (KEEP 1).';
+  RAISE NOTICE 'strategies anon grants OK: anon cannot SELECT api_key_id (GRANT 1, GRANT 4) or hold table-level SELECT (GRANT 2), can SELECT every other column outside HIDDEN_COLUMN_EXEMPTIONS (GRANT 3), every HIDDEN_COLUMN_EXEMPTIONS entry is a real column (GRANT 5a) that anon cannot SELECT (GRANT 5b), holds no table-level (WRITE 1) or column-level (WRITE 2) INSERT, UPDATE or DELETE, and authenticated and service_role keep their privileges (KEEP 1).';
 END $$;
 
 ROLLBACK;

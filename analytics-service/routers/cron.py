@@ -1747,16 +1747,18 @@ async def _sync_single_key(
         # need every NOT NULL column of that table.
         #
         # ⚠️ THE STAMP IS ACCEPTED ON EVERY ROW STATE, `computing` INCLUDED, AND
-        # IS DELIBERATELY NOT FILTERED (orchestrator decision 2026-10-09, plan 02
-        # review, `[167.1.2.2.2-PROVENANCE-GATE-RESIDUALS]` item 5). A
+        # IS DELIBERATELY NOT FILTERED (orchestrator decision 2026-10-09, Phase
+        # 167.1.2.2.2 plan 02 review; the TODOS entry that carried it was closed
+        # by Phase 248 SQLGATES2). A
         # `trades_fetched_at`-only UPDATE still fires the database trigger
         # `strategy_analytics_stamp_computing_started_trigger`: on a `computing`
         # row with NULL `computing_started_at` it sets that column to now(),
         # and on a non-computing row it clears a stale stamp. Both preserve the
         # trigger's own invariant (the first gives the stuck-computing reaper a
         # start time it lacked, the second removes a stale marker), so there is
-        # nothing to exclude. The behavioural proof is a lane arm over those
-        # states, owned by the TODOS entry above; it is database-side, so it
+        # nothing to exclude. The behavioural proof is arms 9 and 9b of
+        # supabase/tests/test_strategy_analytics_trade_fetch_provenance.sql,
+        # which run on the real stamp trigger; it is database-side, so it
         # cannot be a mocked Python test.
         #
         # ⚠️ BEST-EFFORT, NEVER RAISED. A blip here must not abort the tick or

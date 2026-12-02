@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.133.133.0] - 2026-12-02 — Phase 248 SQLGATES2: SQL gate censuses fail when an axis drifts, and apply-test tells a seeded ledger row from an applied migration
+
+No migration ships. The only `supabase/migrations/` change is the manual rollback file under `down/`, which the CLI never applies.
+
+### Added
+- **The anon strategies census derives every axis from its source of truth (SQLG-01).** `src/lib/anon-strategies-projection.test.ts` reads `PUBLIC_ROUTES` through `parsePublicRoutes` and resolves each route to its `src/app` directory.
+  - A new public route is scanned without any edit to the test. A route with no directory fails by name unless it is a reasoned exclusion; today the only one is `/strategy`.
+  - All ten `src/lib/queries.ts` readers of `strategies` are classified, including `getMyAllocationDashboard` (`export const … = cache(`).
+  - Exemptions are pinned by their select text plus an auth literal, not by a hit count.
+  - The owner-scope check strips comments (`chainHoldsScope`), and a calibration proves a comment-only scope reads RED.
+  - The derived axis also walks three authenticated `api/keys` selects the old hand list never scanned.
+- **GRANT 5a and 5b in `supabase/tests/test_strategies_anon_grants.sql` (SQLG-02).** Every `HIDDEN_COLUMN_EXEMPTIONS` entry must exist and be denied to anon, and each arm has a biting edit twin.
+- **The trade-fetch provenance gate is complete (SQLG-03).**
+  - Arms 1b, 2b and 3b twin the `series_provenance` half.
+  - Arm 4b compares the CHECK's `pg_get_constraintdef` with the object-or-NULL predicate.
+  - Arms 7 and 7b cover the read boundary, and arms 8 and 8b the write denial.
+  - Arms 9 and 9b check the stamp trigger's `computing` and non-computing states on the real trigger chain.
+- **New gate `supabase/tests/test_apply_test_ledger_class.sql`.** It runs apply-test's ledger-class CASE on a real Postgres over fixture rows (seeded, not-executed, NULL, empty, blank, real SQL, and SQL behind a leading comment). A vitest pin keeps its CASE byte-equal to the workflow's after whitespace normalisation.
+- **`scripts/pushed-migration-files.mjs`**, a thin caller of `pushRangeFiles`. It exits 2 with `MEASURE_FAIL` when the push range cannot be read.
+- **`docs/migration-forward-corrections.md` and `src/__tests__/applied-migration-forward-corrections.test.ts` (SQLG-05).**
+  - Applied migration `20260907130000` is pinned byte-identical by sha256.
+  - `20260911130000` is pinned to still carry both corrections to it.
+  - The register maps each corrected applied migration to the file that corrects it, and a malformed register row fails the test.
+
+### Changed
+- **`apply-test` tells a seeded ledger row from an applied migration (SQLG-04 (a); founder ruling "Accept (a)+(b) (Recommended)").** `.github/workflows/supabase-migrate.yml`, step `Push migrations to TEST`.
+  - The step now does a full clone and pins node.
+  - It reads the TEST ledger as `version|class` only. A psql failure, an unparseable row or an empty ledger refuses, and psql stderr is redacted.
+  - A push that applies nothing classifies each pushed version. A seeded, recorded-only, no-row or unclassifiable version refuses by name. A version whose row holds real SQL is tolerated as `already-applied-on-test`.
+  - A range that changes no `supabase/migrations/<version>_*.sql` file is tolerated as `no-version-changed`. This is an extension of (a)/(b) approved as within that intent. It is needed because a `down/`-only push would otherwise red the merge.
+  - The step publishes `proven_versions` and `noop_verdict` as job outputs.
+- **The PROD apply refuses any planned version not proven on TEST (SQLG-04 (b)).**
+  - The check runs between the PROD dry-run and the push, on push and on dispatch. A non-empty plan with an empty proof set refuses.
+  - The PROD zero guard tolerates only the exact `no-version-changed`.
+  - Neither zero-applied message recommends a `workflow_dispatch` re-run any more. That remedy could send a migration to PROD that had crossed nothing.
+  - The proof set leaves out any version edited in the pushed range, and any version whose file has more than one commit, unless this run applied it. An in-place edit of a version that is on TEST but not on PROD can therefore no longer reach PROD.
+  - This is the planned fix of a named gate defect. No gate is removed or relaxed; every change adds refusals.
+- **`docs/runbooks/migration-failure.md`.**
+  - New failure mode: "ZERO migrations applied on a push". The remedy is a NEW migration version.
+  - `supabase migration repair --status applied` is forbidden against TEST for a version whose SQL did not run. The pinned CLI v2.98.2 writes the file's statements without executing them, so the ledger cannot tell such a row from a real apply.
+- **The provenance rollback takes a counted backup before it drops anything** (`supabase/migrations/down/20261010130000-rollback.sql`).
+  - It locks `strategy_analytics` in `SHARE ROW EXCLUSIVE` mode, then copies the values into `strategy_analytics_provenance_backup_20261010130000`. That table has RLS on and all privileges revoked from PUBLIC, anon and authenticated.
+  - It refuses on a count mismatch before any DROP.
+- **Floors moved by measurement:** `FILES_FLOOR` 102 to 103 and `ARMS_FLOOR` 1128 to 1145; `WAIVED_CEILING` stays 0. The parser, floors, gate-family-meta and lint-sql-gates censuses, the Python scoped-update census (6 to 11) and `docs/sql-gate-lineage.md` moved in the same change.
+
+### Removed
+- **Closed TODOS entries deleted:** `[167.1.2.2.2-PROVENANCE-GATE-RESIDUALS]`, `170.6.1.1-CENSUS-STALE-AXES`, `170.6.1.1-GATE-HIDDEN-EXEMPTIONS-UNENFORCED`, `[164.8-APPLYTEST-CANNOT-TELL-SEEDED-FROM-APPLIED]` and `[164.7-MIGRATION-COMMENT-DRIFT]`. Their citations in `analytics-service/routers/cron.py` and `analytics-service/tests/test_cron_router.py` now point at provenance arms 9 and 9b.
+
+### Notes
+- **SQLG-05 ships no migration (decision A').** Applied migration `20260911130000` already carries both corrections to `20260907130000`.
+  - The CLI plan reading was measured on the local stack. A comment-only edit to an applied migration leaves `db push --dry-run` unchanged (`Remote database is up to date.` both times).
+  - That reading was taken on the installed CLI 2.84.2; CI pins 2.98.2, whose source compares versions only.
+  - SC-5's migration-reviewer and rls-policy-auditor clause is not applicable.
+- **Expected on this merge push:** `apply-test` prints `noop_verdict=no-version-changed` naming the `down/` rollback file. The PROD apply prints `proven-on-TEST check: 0 planned version(s)` and applies nothing. That run is the first real Actions run of the full clone and of the job outputs crossing jobs.
+- **Known limits, recorded rather than fixed:**
+  - A repaired ledger row cannot be detected; the runbook bans that path instead.
+  - A shallow clone would disable the multi-commit exclusion. `fetch-depth: 0` is pinned.
+  - A version edited before its first apply whose PROD apply then failed stays refused (it fails closed).
+  - LOW and INFO review items are in the phase REVIEW.md.
+
 ## [0.133.132.3] - 2026-12-01 — records: Phase 249 TESTLANES closed (verification passed)
 
 This is a records PR. It has no source, test, workflow or migration change.
