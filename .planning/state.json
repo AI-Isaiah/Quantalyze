@@ -121,7 +121,12 @@
     {
       "number": "263",
       "name": "OKXREACHEDGES",
-      "status": "in_progress"
+      "status": "complete"
+    },
+    {
+      "number": "264",
+      "name": "KEYBASE",
+      "status": "pending"
     },
     {
       "number": "265",
@@ -132,7 +137,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 1 of 25 · 64% · executing"
+    "reason": "Phase 1 of 26 · 65% · executing"
   },
-  "updated_at": "2026-12-02T14:54:24.178Z"
+  "updated_at": "2026-12-02T15:16:34.292Z"
 }

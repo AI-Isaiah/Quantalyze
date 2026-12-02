@@ -152,7 +152,8 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [x] **Phase 260: CIHEADROOM — ci.yml sits well under GitHub's workflow file size limit, and a gate outside ci.yml fails a PR when any workflow file nears it** - Booked 2026-11-27 (CI-only) from 243 DBBACKSTOP's measurement: main's `ci.yml` is 511,509 bytes, and PR #1405 at 512,355 bytes got a CI run that failed at startup with zero jobs on two pushes, while 511,664 bytes started normally (completed 2026-11-28)
 - [ ] **Phase 261: UNITSWITCHEDGES — the edge shapes OKXUNITSWITCH routed: a re-pointed key, a first mark on a mixed day, a pre-mark deposit, keys with no early mark, and bills ageing out** - Booked 2026-11-27 by founder ruling (AskUserQuestion, "Book a follow-up phase (Recommended)") from 256 OKXUNITSWITCH review round 3 survivors R3-02, R3-04, R3-05, R3-07 and SF3-01
 - [x] **Phase 262: OKXREACHGUARD — a nightly OKX derive never overwrites a stored day older than the bills reach, the flattened August days are restored, and a refused derive keeps its balance reading** - URGENT, booked 2026-11-28 by founder ruling (AskUserQuestion, "Urgent phase now (Recommended)") from the diagnosed `okx-headline-drop` debug session: every nightly OKX derive rebuilds the days older than the 93-day bills reach from funding alone and overwrites the stored realized rows (completed 2026-11-29)
-- [ ] **Phase 263: OKXREACHEDGES — the edges 262 OKXREACHGUARD routed: flattened per-key rows, the stitched OKX member, the sparse first mark, and mark refusals on other venues** - Booked 2026-11-28 from 262 OKXREACHGUARD's routed limits, including the founder answer on the per-key rows ("Route to follow-up (Recommended)")
+- [x] **Phase 263: OKXREACHEDGES — the edges 262 OKXREACHGUARD routed: flattened per-key rows, the stitched OKX member, the sparse first mark, and mark refusals on other venues** - Booked 2026-11-28 from 262 OKXREACHGUARD's routed limits, including the founder answer on the per-key rows ("Route to follow-up (Recommended)") (completed 2026-12-02)
+- [ ] **Phase 264: KEYBASE — the Feb..Jun 2026 key-mode base on two OKX keys** - Booked 2026-12-01 from 263 OKXREACHEDGES's PROD read; the founder decides when it starts
 - [ ] **Phase 265: CARRIEDMEDIUMS — the six MEDIUMs carried from v1.22 are fixed or ruled** - Booked 2026-12-01 at the v1.22 close by founder decision ("Book one v1.23 phase (Recommended)"); owns the six MEDIUM `TODOS.md` entries carried from v1.22. Not started.
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
@@ -769,8 +770,27 @@ Plans:
 1. The per-key rows for 2026-08-02..08-19 carry verified values, or the founder rules otherwise; before and after are reported.
 2. An OKX composite member cannot be rebuilt from funding-only days, with a test RED on the 262 code.
 3. A first mark's stored row survives the reach reaching it with no reach-day record, with a test RED on the 262 code.
-4. Each of Deribit, sFOX and MT5 has a measured verdict on mark loss after a refusal, and any confirmed loss is fixed with a test.
+4. Each of Deribit, sFOX and MT5 has a measured verdict on mark loss after a refusal, and any confirmed loss is fixed with a test. (Founder ruling 2026-12-01, verbatim choice "Keep refusing (Recommended)": 155.1 D-01 stands, a MAPPED-server MT5 clock mismatch refuses before any write, and that night's mark is lost as an accepted cost; see 263-CONTEXT.md.)
 5. PROOF-01: each gate goes RED on pre-fix code or a neutered copy, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN.
+**Plans:** 7/7 plans complete
+
+Plans:
+- [x] 263-01-PLAN.md — SC-1 part 1, the per-key rows (no code, no PROD write, wave 1): an untracked kit from fresh read-only PROD reads, every guard proven on a throwaway lane (positive, rollback, the exact PROD render, 16 refusal variants RED and GREEN), the recompute call form rehearsed read-only, then the exact write plan to the coordinator and a stop; the answer and the kit's sha256 recorded
+- [x] 263-02-PLAN.md — SC-2, the OKX composite member (wave 1): `realized_reach_start` on the member's combine and a reach floor on the composite persist's three deletes when an OKX member is present (degraded members included); arms over the real stitch persist and combine, RED on the 262 code, PROOF-01 N1 to N5; the two composite residual limits booked in TODOS.md (MEDIUM, trigger the first OKX composite member)
+- [x] 263-03-PLAN.md — SC-3, the sparse first mark (wave 2): `okx_zero_lead`, a dense zero lead from the reach to the day before the first mark, gated on three facts (pre-reach funding as evidence keeps GC1-01) at the marks-apply seam; sparse, leading-edge, reach-day-record, R2 and pure helper arms, PROOF-01 N1 to N3; a driven switched-path probe (strategy and key mode, csv and USD segment in agreement) decides whether the rule extends to the switched derive at the same seam
+- [x] 263-04-PLAN.md — SC-4 part 1 (wave 3): every refusal on Deribit, sFOX and MT5 measured first, with the PROD gap counts (the sFOX table, with the raising call per site, feeds 263-07); Deribit writes the mark right after its summaries read; one arm per reachable Deribit refusal site, the census pin 2 to 3, PROOF-01 N1 and N2
+- [x] 263-05-PLAN.md — SC-4 part 2 (wave 4): MT5 writes the mark below its kept server-clock gate (founder ruling 2026-12-01), the same-day stored-mark check widened to OKX, Deribit and MT5 with retry arms, one arm per reachable MT5 refusal site, the census pin 3 to 4, PROOF-01 N1 to N4 (N4 proves the clock-mismatch arm can fail), the full suite
+- [x] 263-06-PLAN.md — SC-1 part 2, the PROD write (wave 2, only on the coordinator's go in 263-01): one guarded transaction (72 key-mode rows and the same 18 points in each of the 4 keys' USD segments) after a sha256 check of the kit and a pre-write snapshot, `derive_allocator_equity` per book through the product RPC, before and after per book, and a durability read after the next nightly derive
+- [x] 263-07-PLAN.md — SC-4 part 3 (wave 5): sFOX writes the mark right after its balance-history read and NAV parse, before the transactions crawl (263-CONTEXT.md correction of 2026-12-01: a missed sFOX mark is a confirmed loss); the crawl and parse tries split with every refusal's disposition unchanged; one arm per reachable post-read refusal site, no early mark without an observed NAV, the same-day stored-mark check widened to sFOX, the census pin 4 to 5, PROOF-01 N1 to N5, the full suite
+
+### Phase 264: KEYBASE — the Feb..Jun 2026 key-mode base on two OKX keys
+
+**Goal:** On Feb..Jun 2026, the key-mode `csv_daily_returns` rows of two of the founder's four OKX keys are about 1.95x the matching strategy rows (April: key -4.15% against strategy -2.17%), while Sep..Nov they are equal. Diagnose which base is right, and repair the wrong rows with the founder's ruling.
+- Routed from Phase 263 OKXREACHEDGES (PROD read 2026-12-01); confirmed by the coordinator 2026-12-01 as its own follow-up phase. The founder decides when it starts.
+- Second item (coordinator 2026-12-01): the equity curve of the founder's multi-venue allocator book whose OKX key is in no strategy does not move with that key's key-mode rows. After 263's SC-1 write of 2026-08-02..08-19 and a product recompute, that book's figures were unchanged (window +8.9775% before and after), while the other three books moved by the written window. Diagnose which inputs build that book's August and whether the key-mode rows should reach it.
+- Booked with `/gsd-phase` add and placed in v1.23 HARDEN by hand, as 254 to 263 were.
+**Requirements**: none mapped (routed finding of Phase 263)
+**Depends on:** Phase 263 OKXREACHEDGES
 **Plans:** 0 plans
 
 Plans:
@@ -824,7 +844,8 @@ Plans:
 | 260. CIHEADROOM | 1/1 | Complete (shipped v0.133.113.0, #1414 at d0398d28; verification passed 4/4, SECURED 0 open; ci.yml 511,664 -> 406,613 bytes; deviation: comment move instead of script move) | 2026-11-28 |
 | 261. UNITSWITCHEDGES | 0/? | Planned for v1.23 | - |
 | 262. OKXREACHGUARD | 4/4 | Complete (shipped PR-1 v0.133.121.0, #1430, and PR-2 v0.133.124.0, #1432; PROD restore of 2026-08-02..08-19 done 2026-11-28; verification passed 2026-11-29 after the post-derive SC-3 re-read and the plan 04 visual check, delegated by the founder; 263 OKXREACHEDGES owns the routed limits) | 2026-11-29 |
-| 263. OKXREACHEDGES | 0/? | Planned for v1.23 | - |
+| 263. OKXREACHEDGES | 7/7 | Complete (shipped v0.133.135.0, #1457; SC-1 PROD write of the 72 key-mode rows 2026-12-01, durability read passed 2026-12-02; verification passed; SECURITY 0 open; review clean after 3 rounds; founder rulings 2026-12-01: SC-1 option A, MT5 clock gate "Keep refusing (Recommended)"; 264 KEYBASE booked) | 2026-12-02 |
+| 264. KEYBASE | 0/? | Planned for v1.23 | - |
 | 265. CARRIEDMEDIUMS | 0/? | Planned for v1.23 | - |
 
 ---
