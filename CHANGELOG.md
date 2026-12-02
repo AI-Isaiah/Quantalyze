@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.135.1] - 2026-12-02 — records: Phase 248 SQLGATES2 closed (verification passed)
+
+This is a records PR. It has no source, test, workflow or migration change.
+
+### Changed
+- **Phase 248 artifacts land on main:** CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS, VALIDATION, five PLANs and SUMMARYs, REVIEW, VERIFICATION (`passed`, 5/5) and SECURITY (`threats_open: 0`).
+  - CONTEXT holds the founder ruling on SQLG-04 ("Accept (a)+(b) (Recommended)") and the main session's SQLG-05 call (A': no migration). It also records the approved `no-version-changed` extension of (a)/(b) and the reason for it.
+  - REVIEW holds two review rounds and two fixer rounds, with 0 open MEDIUM or higher. The LOW and INFO items are recorded there only.
+- **ROADMAP.** The Phase 248 bullet and its five plans are ticked, the decisions are recorded under its goal, and its Progress row reads Complete.
+- **REQUIREMENTS.** SQLG-01 to SQLG-05 are ticked and read Complete.
+- **STATE and `state.json`.** Progress reads 16 of 25 phases. The `last_activity` and Current Position lines record the close. `phase complete` moved STATE toward Phase 155.2 and marked 265 in progress; both edits were reverted by hand.
+
+### Notes
+- **Live reading on the #1456 merge push (Supabase Migrate run 46907320625).**
+  - apply-test printed `planned 0 migration version(s); push reported 0.` and then `tolerated: noop_verdict=no-version-changed`, naming the `down/` rollback file.
+  - It reported `proven-on-TEST: 76 version(s)`.
+  - The PROD apply printed `proven-on-TEST check: 0 planned version(s), every one proven on TEST.` and the `no-version-changed` tolerance, and applied nothing.
+  - This was the first real Actions run of the full clone and of the job outputs crossing jobs.
+- SC-5's migration-reviewer and rls-policy-auditor clause is recorded as not applicable, because no migration shipped.
+
 ## [0.133.135.0] - 2026-12-02 — Phase 263 OKXREACHEDGES: the edges 262 routed — an OKX composite member keeps its pre-reach rows, a sparse first OKX mark keeps its row, and a refused Deribit, MT5 or sFOX derive keeps its NAV mark
 
 Phase 263 closes the four limits Phase 262 OKXREACHGUARD routed. Analytics service only; no migration, no frontend change.
