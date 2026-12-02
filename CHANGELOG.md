@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.133.135.2] - 2026-12-02 — records: Phase 263 OKXREACHEDGES closed (verification passed); Phase 264 KEYBASE booked
+
+This is a records PR. It changes no source, test, workflow or migration file.
+
+### Changed
+- **Phase 263 OKXREACHEDGES is closed.** Its code shipped as v0.133.135.0 (#1457).
+  - Verification passed 5/5 after the SC-1 durability read of 2026-12-02. On all four keys, the 72 key-mode rows and the 72 USD segment points held the written values after the nightly chain.
+  - SECURITY: secured, 0 threats open. Code review clean after 3 rounds (gsd-code-reviewer and silent-failure-hunter).
+  - The phase directory carries CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS, VALIDATION, plans 01-07 and their SUMMARYs, REVIEW, REVIEW-FIX, VERIFICATION and SECURITY.
+  - ROADMAP: the 263 bullet is ticked and all seven plan rows are ticked; the Progress row reads 7/7 Complete with its prose.
+  - STATE and `state.json`: 17 of 26 v1.23 phases complete. After `phase complete`, Current Position was hand-corrected back to the v1.23 parallel form, and 264 and 265 stay pending.
+- **Founder rulings recorded, 2026-12-01, both relayed by the coordinator.**
+  - SC-1: option A, "rows and USD segment both".
+  - MT5 clock gate: "Keep refusing (Recommended)". 155.1 D-01 stands: a mapped-server clock mismatch refuses before any write, and that night's mark is lost as an accepted cost.
+
+### Added
+- **Phase 264 KEYBASE** (v1.23). Booked with `/gsd-phase` add and placed in HARDEN by hand. Not started; the founder decides when it starts. It covers two items:
+  - On Feb..Jun 2026, two of the founder's OKX keys' key-mode rows are about 1.95x the matching strategy rows.
+  - The multi-venue allocator book whose OKX key is in no strategy did not move with that key's rows after the SC-1 write and recompute.
+
+### Notes
+- **SC-1 PROD data.** On 2026-12-01 13:46Z, one guarded transaction set the 72 key-mode rows on 2026-08-02..08-19, plus the same 18 USD segment points per key, to Phase 262's approved values. The per-key window went from -0.0913% to -2.2756%. The four books were then recomputed through the product job. Before and after per book is in `263-06-SUMMARY.md`.
+- **Seen during the durability read, routed to the coordinator, not a 263 defect:** on 2026-12-02 one OKX key's nightly derive refused on the unit-switch anchor and wrote nothing.
+
+
 ## [0.133.135.1] - 2026-12-02 — records: Phase 248 SQLGATES2 closed (verification passed)
 
 This is a records PR. It has no source, test, workflow or migration change.
