@@ -474,4 +474,9 @@ def test_every_uniform_read_venue_stamps_its_read_time_where_it_reads() -> None:
     # 2026-11-28 Phase 262 part 3: the mark seam runs before a refusal on the ccxt branch (SC-4), so
     # the writer has two call sites: that early call, and the shared tail (guarded by
     # ``_nav_mark_written_early``). A third would be a venue writing its mark twice.
-    assert source.count("await _write_nav_mark_for_this_derive()") == 2
+    # 2026-12-01 Phase 263 SC-4: Deribit writes its mark right after its summaries read (a third site) and
+    # MT5 right after its BTC-closes read, below the server-clock gate (a fourth); sFOX's site lands in
+    # plan 263-07.
+    # 2026-12-01 Phase 263 SC-4: sFOX writes its mark right after its NAV parse (a fifth site); a sixth
+    # would be a venue writing its mark twice.
+    assert source.count("await _write_nav_mark_for_this_derive()") == 5

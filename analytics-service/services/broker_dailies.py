@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
 import pandas as pd
@@ -354,6 +354,73 @@ def combine_realized_and_funding(
     out_meta = dict(meta)
     out_meta["series_completeness"] = "fill_derived_unproven"
     return returns, out_meta
+
+
+def okx_zero_lead(
+    returns: pd.Series,
+    funding_rows: Sequence[Mapping[str, Any]],
+    first_mark_day: str,
+    reach_day: str,
+    archive_floor_day: str,
+) -> pd.Series:
+    """Phase 263 SC-3: give an OKX first mark a base when the bills reach left it none.
+
+    Since Phase 262 the OKX input opens on the first IN-REACH record. When the first stored
+    mark S lies inside the reach and no record lies in ``[reach, S)``, ``apply_marks`` sees no
+    input day before S (``pre`` empty): S gets no base and no return row, and the derive's
+    reconcile span names S and deletes its stored row. Before 262 the pre-reach funding gave S
+    that base. This returns ``returns`` with a DENSE run of 0.0 days ``[max(reach_day, archive_floor_day), S-1]``
+    in front (a day the walk saw and found no bill and no funding is flat), so S keeps a base and
+    ``covered_from`` is S. It lives at the marks-apply seam, not in
+    ``combine_realized_and_funding``, because a reach-day record inside the combiner turns the
+    262 D-02 pin (the series opens on the first in-reach record) RED.
+
+    ``returns`` comes back unchanged unless ALL three gates hold; each exists for one failure:
+
+    1. ``first_mark_day`` is after ``reach_day``. On or before it is 262's R2 case, which the
+       span block already handles (it names the day after S).
+    2. No index entry of ``returns`` is dated before ``first_mark_day`` (a NaN day counts, as
+       ``apply_marks`` counts it). A real input day already gives S a base, and a lead over real
+       days would duplicate them or change a return.
+    3. At least one raw funding row is dated before ``reach_day``. That is the evidence the
+       account existed before the walk began, so the days from the reach on were seen and are
+       flat. A true leading edge (no funding older than the reach) has none, and a zero day
+       there would be a flat history invented for an account the data never shows (GC1-01).
+
+    The lead starts at the later of ``reach_day`` and ``archive_floor_day`` (263 WR-01). The
+    reach is 93 days on purpose, but the bills archive is documented as the last 3 months (at most
+    92 days), so the 1-3 days between the two were never returned, whether or not they held a bill.
+    A zero there would overwrite a stored real return that no later night rebuilds, because the day
+    is then older than the reach. Gate 3 still reads ``reach_day``: it is evidence about the
+    account, not about which days were served. When S is on or before the floor the range is empty
+    and ``returns`` comes back unchanged, which is the 262 outcome.
+
+    The lead is on the index unit of ``returns`` (``us`` when it is not a DatetimeIndex) and
+    keeps ``returns.name``. All three days are ISO ``YYYY-MM-DD`` UTC and fail loud when malformed."""
+    first_mark = date.fromisoformat(first_mark_day)
+    reach = date.fromisoformat(reach_day)
+    if first_mark <= reach:
+        return returns
+    if any(ts.date() < first_mark for ts in returns.index):
+        return returns
+    if not any(
+        (day := _funding_iso_day(row.get("timestamp"))) is not None and day < reach.isoformat()
+        for row in funding_rows
+    ):
+        return returns
+    lead_start = max(reach, date.fromisoformat(archive_floor_day))
+    if first_mark <= lead_start:
+        return returns
+    index = returns.index
+    unit = index.unit if isinstance(index, pd.DatetimeIndex) else "us"
+    tz = index.tz if isinstance(index, pd.DatetimeIndex) else None
+    lead_index = pd.date_range(
+        lead_start, first_mark - timedelta(days=1), freq="D", tz=tz
+    ).as_unit(unit)
+    lead = pd.Series(0.0, index=lead_index, dtype="float64", name=returns.name)
+    if returns.empty:
+        return lead
+    return pd.concat([lead, returns.astype("float64")])
 
 
 def combine_native_ledger(
