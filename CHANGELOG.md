@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.133.135.0] - 2026-12-02 — Phase 263 OKXREACHEDGES: the edges 262 routed — an OKX composite member keeps its pre-reach rows, a sparse first OKX mark keeps its row, and a refused Deribit, MT5 or sFOX derive keeps its NAV mark
+
+Phase 263 closes the four limits Phase 262 OKXREACHGUARD routed. Analytics service only; no migration, no frontend change.
+
+### Fixed
+- **An OKX composite member is no longer rebuilt from funding-only days (SC-2).** `_reconstruct_ccxt_member` now passes the bills reach (`_okx_bills_reach_day`) to `combine_realized_and_funding`, as the single-key derive has since 262. Funding older than the 93-day bills walk is dropped. The member contributes no day before the reach.
+- **A composite with an OKX member keeps its stored rows older than the reach (SC-2).** `run_stitch_composite_job`'s persist floors all three `csv_daily_returns` deletes (before the first day, after the last day, the in-span gap days) at the reach when any member is OKX. Degraded members count, on purpose. Without an OKX member the wholesale reconcile is unchanged. PROD has no OKX composite member (every member is Deribit), so nothing on PROD changes.
+- **A first OKX mark keeps its stored row when the reach day has no record (SC-3).** The new `okx_zero_lead` (`broker_dailies.py`) leads the series with flat days from the bills archive floor to the day before the first mark. It does so only when the first mark is after the floor, no input day lies before it, and funding older than the reach shows the walk saw those days (GC1-01 keeps its leading edge). It covers the switched path too: the founder's OKX accounts are switched, and a driven probe was RED there before.
+- **The lead never writes a day the bills archive no longer serves (review WR-01).** OKX's archive keeps "the last 3 months", so the lead starts at the archive floor (`_okx_archive_floor_day`, now minus 3 calendar months plus a day), not at the 93-day reach. Before this, a bill-only boundary day's stored return could be overwritten with 0.0.
+- **A first mark on or before that floor is never named by the span (WR-01).** 262's R2 span rule compares against the archive floor instead of the reach. This closes a ~3-day window where the earliest OKX mark's stored row would have been deleted for good, which is the 2027-01-27 deadline case.
+- **A refused Deribit, MT5 or sFOX derive keeps the day's NAV mark (SC-4).** Each branch writes the mark right after its equity read succeeds, the way 262 did for the ccxt venues. The tail write is skipped when the early one ran.
+  - Deribit: 5 reachable refusals after the summaries read.
+  - MT5: 3 refusals after the account read. The early write sits below both server-clock refusals, per the founder's ruling "Keep refusing (Recommended)": 155.1 D-01 stands, so a mapped-server clock mismatch still refuses before any write, and that night's mark is lost as an accepted cost.
+  - sFOX: 5 refusals after the balance-history read. The NAV parse now runs before the transactions crawl, and an empty history writes no early mark.
+- **A same-day retry keeps the stored mark on Deribit, MT5 and sFOX.** The writer's already-stored-mark check widens from OKX to all four early-write venues.
+
+### Changed
+- **sFOX branch order.** The crawl and parse `try:` blocks are each split in two, with the three handler bodies moved verbatim into local functions. A derive whose NAV cannot be parsed now refuses before the transactions crawl. When both faults occur, a bad NAV point now wins over a transactions-crawl timeout (review WR-02, LOW). The refusal texts are unchanged.
+
+### Tests
+- New: `test_okx_composite_reach.py` (5 arms, with a private stateful csv fake), `test_okx_sparse_first_mark.py` (18 arms, including the switched-path probe and the archive-floor boundary arms), `test_nav_mark_before_refusal_venues.py` (Deribit, MT5 and sFOX refusal, once-per-derive and retry arms).
+- `test_nav_marks_reads.py`: the writer call-count pin goes from 2 to 5, with dated notes. Two Deribit stand-ins in `test_job_worker_flipretry.py` and `test_worker_isolation_e2e.py` carry the fields the early mark reads.
+- PROOF-01: every gate was RED on pre-fix code or a neutered copy, restored from a byte backup (`cp`, silent `cmp`), and GREEN.
+
+### Notes
+- **SC-1, PROD data, no repo change.** On 2026-12-01 13:46Z, after the coordinator's go, the 72 key-mode `csv_daily_returns` rows of the founder's four OKX keys on 2026-08-02..08-19 were set to 262's approved restore values, along with the same 18 points in each key's USD unit segment. One guarded transaction, proven on a throwaway lane. Per-key window -0.0913% -> -2.2756%. The four allocator books were recomputed through the product job. Three moved by the window. The multi-venue book whose OKX key is in no strategy did not move, and that is booked as Phase 264 KEYBASE's second item. A durability read follows the next nightly derive.
+- **Booked:** Phase 264 KEYBASE (the Feb..Jun 2026 key-mode base on two OKX keys, about 1.95x the strategy rows; and the multi-venue book above). `TODOS.md` gains `[263-COMPOSITE-SPARSE-FIRST-MARK]` and `[263-COMPOSITE-HEADLINE-PREREACH-ROWS]` (MEDIUM, trigger: the first OKX composite member).
+- **Known limits, recorded in the phase REVIEW, not fixed (LOW):** the composite floor still uses the 93-day reach and is composite-wide; the key-mode under-two-day exit lacks the OKX span exemption (predates 263); the zero lead and the widened stored-mark shortcut leave no log line.
+
 ## [0.133.133.0] - 2026-12-02 — Phase 248 SQLGATES2: SQL gate censuses fail when an axis drifts, and apply-test tells a seeded ledger row from an applied migration
 
 No migration ships. The only `supabase/migrations/` change is the manual rollback file under `down/`, which the CLI never applies.
