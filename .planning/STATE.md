@@ -720,6 +720,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 - SC2-NOSCROLL stays open. Plans 170-11 and 170-13 also declare it. (k), (l) and CHIP have no later plan and no REQUIREMENTS.md checkbox.
 
 ### Roadmap Evolution
+- Phase 264 added (2026-12-01, /gsd-phase add, coordinator-confirmed): KEYBASE, the Feb..Jun 2026 key-mode base on two of the founder's OKX keys (about 1.95x the strategy rows), found by 263 OKXREACHEDGES's PROD read; second item 2026-12-01: the multi-venue book that does not move with its OKX key's rows; moved into v1.23 HARDEN by hand; the founder decides when it starts
 - Phase 265 added (2026-12-01, /gsd-phase add, founder "Book one v1.23 phase (Recommended)" at the v1.22 close): CARRIEDMEDIUMS, owning the six carried MEDIUMs [225-MT5-SERVER-MISMATCH-TRANSIENT-COPY], [225-VENUE-SERVER-NORMALISED-CHECK], [225-SWAP-LOCKSET-PIN], [251-FLAG-WRITE-FAILURE-LOG], [253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS] and [252-SINGLEKEY-OPTIONS-CASH]; placed in v1.23 HARDEN; not started
 - v1.22 TRUTH closed and archived (2026-12-01, /gsd-complete-milestone v1.22); v1.23 HARDEN made current without /gsd-new-milestone, by coordinator instruction
 - Phase 262 added (2026-11-28, /gsd-phase add, founder "Urgent phase now (Recommended)"): OKXREACHGUARD, from the `okx-headline-drop` debug session; moved into v1.23 HARDEN by hand
