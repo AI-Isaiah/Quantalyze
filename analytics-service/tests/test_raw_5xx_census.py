@@ -37,10 +37,11 @@ The equality is deliberate, following ``test_limiter_identity.py``'s
 site, DELETE its row here.
 
 ⚠️ **A ``frozenset`` of ``(module, function, status)`` triples would NOT be
-sufficient, and this is measured, not asserted.** The 11 sites collapse to only
-**8 distinct triples** (12 and 9 until 2026-11-15, Phase 215 SC-4: the CSV runner's
+sufficient, and this is measured, not asserted.** The 12 sites collapse to only
+**9 distinct triples** (12 and 9 until 2026-11-15, Phase 215 SC-4: the CSV runner's
 500 is the worker domain exception ``CsvComputationFailed`` now, so its row left the
-roster), because three functions each raise the same status
+roster; 11 and 8 between then and Phase 246, which added ``prober_cadence_alert``'s
+deliberate 503), because three functions each raise the same status
 twice: ``cron.py``'s ``cron_sync``, ``exchange.py``'s ``fetch_trades`` and
 ``portfolio.py``'s ``verify_strategy``. Under a set equality, DELETING one of a
 duplicated pair yields the same value as the correct tree — a broken tree and a
@@ -136,6 +137,7 @@ CensusKey = tuple[str, str, int]
 QUARANTINE: Counter[CensusKey] = Counter(
     {
         ("cron.py", "cron_sync", 500): 2,
+        ("cron.py", "prober_cadence_alert", 503): 1,
         ("csv.py", "csv_validate", 500): 1,
         ("debug_key_flow.py", "_read_test_creds", 503): 1,
         ("debug_key_flow.py", "_verify_internal_token", 503): 1,
@@ -149,8 +151,8 @@ QUARANTINE: Counter[CensusKey] = Counter(
 #: Total construction SITES, which is deliberately larger than the number of
 #: distinct triples. Hand-typed so that collapsing the Counter back to a set
 #: cannot pass unnoticed.
-EXPECTED_SITE_COUNT = 11
-EXPECTED_TRIPLE_COUNT = 8
+EXPECTED_SITE_COUNT = 12
+EXPECTED_TRIPLE_COUNT = 9
 
 #: The triples that occur twice — the exact reason this is a Counter and not a
 #: frozenset. Deleting one member of any of these pairs is invisible to a set.
@@ -193,6 +195,19 @@ NON_500_REASONS: dict[CensusKey, str] = {
         "why in a comment (the cron runner only alarms on non-2xx). Two statuses "
         "for one fault is a real wrinkle to settle when these sites are re-homed "
         "onto service_error(); it is not this plan's to change."
+    ),
+    ("cron.py", "prober_cadence_alert", 503): (
+        "Phase 246 (review WR-03): /api/prober-cadence-alert answers 503 when no "
+        "alert channel (Sentry, email) took the page. The caller is the "
+        "database's own pg_net post, which records the status and whose "
+        "ops_staleness_check() delivery read treats it as non_2xx, re-posting the "
+        "outage episode; a 200 would report a page that reached no human as "
+        "delivered. service_error() cannot carry it: _validate requires a 503 to "
+        "name a SERVICE_DEPENDENCIES entry with a RETRY_AFTER_SECONDS wait, and "
+        "an undelivered page is a fault of no dependency this service retries "
+        "(sentry/email are not breaker-keyed), so inventing one would corrupt "
+        "the TypeScript seam's breaker keying. The only reader is that SQL "
+        "status check; no TypeScript seam consumes this route's body."
     ),
 }
 

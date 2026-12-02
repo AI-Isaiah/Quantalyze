@@ -3363,9 +3363,9 @@ describe("[246 ALRT-05] cron-obs's ops_staleness_check observer step is bound to
     expect(snapshot(OPS_STALENESS_FUNCTION)).not.toMatch(OBSERVER_ROW_RE(`${OPS_STALENESS_JOB}_x`));
     expect(OPS_STALENESS_SQL).not.toContain(`cron_name = '${OPS_STALENESS_JOB}_x'`);
     // The predicate must be able to fire: each of these selects metadata whole.
-    expect("SELECT metadata FROM public.cron_runs").toMatch(WHOLE_METADATA_RE);
-    expect("SELECT c.metadata, c.id FROM public.cron_runs c").toMatch(WHOLE_METADATA_RE);
-    expect("SELECT c.metadata->>'delivery_cause' FROM public.cron_runs c").not.toMatch(WHOLE_METADATA_RE);
+    expect(WHOLE_METADATA_RE.test("SELECT metadata FROM public.cron_runs")).toBe(true);
+    expect(WHOLE_METADATA_RE.test("SELECT c.metadata, c.id FROM public.cron_runs c")).toBe(true);
+    expect(WHOLE_METADATA_RE.test("SELECT c.metadata->>'delivery_cause' FROM public.cron_runs c")).toBe(false);
   });
 
   // [246 SFH-M4] The SQL-to-prober vocabulary. The migration WRITES metadata.delivery_cause
