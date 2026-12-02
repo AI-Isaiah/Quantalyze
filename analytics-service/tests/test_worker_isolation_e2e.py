@@ -261,6 +261,13 @@ class TestHungCrawlAndRoleIsolation:
             collapsed_equity_usd=50000.0,
             collapsed_upnl_usd=0.0,
             upnl_unreadable=False,
+            # 2026-12-01 Phase 263 SC-4: the mark seam runs before this refusal on Deribit, so the
+            # stand-in carries the read fields the mark's open profit and native detail are taken from.
+            native_upnl={},
+            native_options_value={},
+            native_balance={},
+            native_options_session_upl={},
+            index_usd_snapshot={},
         )
 
         async def _anchor_ok(*_a, **_k):

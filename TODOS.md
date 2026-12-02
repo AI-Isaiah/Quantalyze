@@ -196,6 +196,27 @@ flipping `SMOOTHED_MTM_ENABLED` ON can never sink a healthy book's cash+MTM fact
    **Trigger:** any published single-key Deribit options strategy.
    **Owner:** Phase 265 CARRIEDMEDIUMS (v1.23), by founder decision at the v1.22 close 2026-12-01 ("Book one v1.23 phase (Recommended)"). It was: a follow-up phase. ⛔ CORRECTED 2026-11-28 (Phase 252 records): Phase 252 closed without it; its promotion (gap plans 09-11) covers composites only.
 
+### Phase 263 (OKXREACHEDGES) — routed items (logged 2026-12-01, the execution date; the ship CHANGELOG carries the ship date)
+
+0.017. **`[263-COMPOSITE-SPARSE-FIRST-MARK]` (MEDIUM) The composite member does not get Phase 263 SC-3's zero
+   lead.** SC-3 applies the zero lead (a reach day with no bill and no funding record is a known zero
+   realized day, so the first mark keeps a base) on the single-key derive only. `_reconstruct_ccxt_member`
+   applies member marks through `apply_marks` too, so once an OKX member is bounded by the bills reach
+   (SC-2), a member whose first mark lies inside the reach with no record before it loses that mark's base.
+   PROD has no OKX composite member (re-measured 2026-12-01, every `strategy_keys` member is Deribit), so
+   nothing is lost today.
+   **Trigger:** the first OKX composite member (PROD has none, re-measured 2026-12-01).
+   **Owner:** a follow-up phase.
+
+0.018. **`[263-COMPOSITE-HEADLINE-PREREACH-ROWS]` (MEDIUM) A composite headline and its stored series differ on
+   the preserved pre-reach days.** On a composite with an OKX member the persist keeps every stored
+   `csv_daily_returns` row older than the bills reach (Phase 263 SC-2), but the composite headline is
+   computed from the in-memory stitched series, which no longer carries those days. The preserved rows sit
+   outside the series the headline reads, so the headline and the stored series differ on them. PROD has no
+   OKX composite member (re-measured 2026-12-01), so no published figure is affected today.
+   **Trigger:** the first OKX composite member (PROD has none, re-measured 2026-12-01).
+   **Owner:** a follow-up phase.
+
 ---
 
 ## 👤 FOUNDER OPS — founder actions, not phase work

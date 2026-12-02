@@ -6103,6 +6103,17 @@ def _okx_bills_reach_day(now_utc: datetime) -> str:
     return (now_utc.date() - timedelta(days=exchange_module.OKX_BILLS_REACH_DAYS)).isoformat()
 
 
+def _okx_archive_floor_day(now_utc: datetime) -> str:
+    """263 WR-01: the first UTC day the OKX bills archive is documented to serve in full, as an ISO day.
+
+    The archive serves "the last 3 months", and the walk's 93-day reach is longer on purpose, so
+    the 1-3 days between the two are days the venue no longer returns. The rule is
+    ``_okx_fills_begin_floor_ms``'s (now minus three calendar months plus one day, so the day is
+    served from its first instant). Only ``okx_zero_lead`` reads it."""
+    floor_ms = exchange_module._okx_fills_begin_floor_ms(int(now_utc.timestamp() * 1000))
+    return datetime.fromtimestamp(floor_ms // 1000, tz=timezone.utc).date().isoformat()
+
+
 def _ccxt_full_history_verdict(
     venue: str, realized: Any, funding: Any, now_utc: datetime
 ) -> bool:
@@ -6678,7 +6689,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 _refresh_publish_status = _entry_status
                 _refresh_publish_warned = bool(_entry_row.get("computation_warned"))
 
-    from services.broker_dailies import combine_realized_and_funding
+    from services.broker_dailies import combine_realized_and_funding, okx_zero_lead
     from services.nav_twr import (
         NavReconstructionError,
         apply_flow_coverage_terminus,
@@ -7808,10 +7819,14 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     else None
                 ),
             )
-            if isinstance(built, str) and venue == "okx":
+            if isinstance(built, str) and venue in ("okx", "deribit", "mt5", "sfox"):
                 # A same-day retry whose new read is untrustworthy must not record a refusal for a
                 # day whose mark is already stored (the early write of the first attempt): the
-                # stored row is the authority, as the Bybit/Binance W3 branch above treats it.
+                # stored row is the authority, as the Bybit/Binance W3 branch above treats it. That
+                # holds on every venue that writes early with a plain balance read (Phase 263 SC-4:
+                # Deribit and MT5 join OKX); Bybit and Binance keep their W3 branch. sFOX writes
+                # early as well since Phase 263 (CONTEXT's CORRECTED "SC-4 sFOX" bullet); no real
+                # sFOX read reaches a builder refusal today, so its arm pins the condition.
                 _okx_key_id: str = ctx.key_row["id"]
                 _okx_mark_day = mark_day_for(_mark_read_at)
                 _already_stored = await db_execute(
@@ -7992,6 +8007,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             balance_error = account_state.balance_error
             open_unrealized_usd = account_state.collapsed_upnl_usd
             upnl_unreadable = account_state.upnl_unreadable
+            # Phase 263 SC-4: store the summaries read's mark NOW, before the empty-ledger, crawl,
+            # completeness, valuation, reconstruction and kill-switch refusals can return: a closed
+            # UTC day can never be re-marked and the equity snapshot cannot be re-read. The tail
+            # skips its own call when this ran; a database error on the write bubbles as the tail's.
+            _stored_nav_mark, _nav_mark_refusal = await _write_nav_mark_for_this_derive()
+            _nav_mark_written_early = True
             # `denominator_config` was resolved VENUE-AGNOSTICALLY at the branch-outer
             # scope (Phase 105 MED-2 hoist) — the deribit consumers below read that SAME
             # value (byte-identical for deribit by construction). Its ``pnl_basis`` drives
@@ -9039,35 +9060,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             )
 
             _sfox_now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-            try:
-                # FLIPRETRY-01: EACH crawl is wall-clock bounded. asyncio.wait_for
-                # cancels the inner crawl on timeout and raises asyncio.TimeoutError.
-                # venue=="sfox" ⇒ ctx.exchange is a SfoxClient; cast narrows the
-                # union (Mt5Session was added to it in Phase 136) — mypy --strict.
-                _bh_rows, _earliest_ms = await asyncio.wait_for(
-                    crawl_sfox_balance_history(
-                        cast(SfoxClient, ctx.exchange),
-                        start_date_ms=_SFOX_FAR_PAST_EPOCH_MS,
-                        end_date_ms=_sfox_now_ms,
-                    ),
-                    timeout=_SFOX_CRAWL_TIMEOUT_S,
-                )
-                # 167.2.1.1.1 D-03: the NAV series (its last observed usd_value is the mark's
-                # NAV) was read now. Stamped BEFORE the transactions crawl, which can run for
-                # minutes and is not part of the equity read.
-                _mark_read_at = _utc_now()
-                # The transactions crawl uses its OWN budget-sized bound (10s/req
-                # rate × 50-page budget) — the 300s balance-history bound would
-                # false-time-out a >30-page ledger into an infinite transient retry.
-                _txn_rows = await asyncio.wait_for(
-                    crawl_sfox_transactions(
-                        cast(SfoxClient, ctx.exchange),
-                        from_ms=_SFOX_FAR_PAST_EPOCH_MS,
-                        to_ms=_sfox_now_ms,
-                    ),
-                    timeout=_SFOX_TXN_CRAWL_TIMEOUT_S,
-                )
-            except asyncio.TimeoutError:
+
+            # Phase 263 SC-4 (plan 07): the crawl refusals below are the SAME handlers as
+            # before, one local function each, so the balance-history crawl and the
+            # transactions crawl (two ``try:`` blocks now, split around the early mark write)
+            # share ONE text per refusal, never a copy.
+            async def _sfox_crawl_timed_out() -> DispatchResult:
                 # A hang is a CLASSIFIED, RETRYABLE transient — NEVER permanent,
                 # NEVER an unbounded wedge, and NO terminal `failed` stamp (the next
                 # attempt may succeed). The `finally: aclose_exchange` below still
@@ -9090,7 +9088,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     ),
                     error_kind="transient",
                 )
-            except SfoxCrawlTruncatedError as exc:
+
+            async def _sfox_crawl_truncated(exc: SfoxCrawlTruncatedError) -> DispatchResult:
                 # The assert_ledger_complete analog (D-02 honesty gate): a
                 # silently-partial read must NEVER become a complete track record.
                 # Permanent FAILED + terminal stamp — retrying cannot help.
@@ -9108,17 +9107,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     error_kind="permanent",
                 )
 
-            # Parse the balance-history rows → the usd_value pd.Series and extract
-            # the typed daily flow series + ExternalFlow evidence. A typed
-            # unvaluable-flow error (non-USD-family currency, malformed amount,
-            # unrecognized action) OR a non-finite/garbage NAV point → permanent
-            # FAILED + stamp (the LedgerValuationError disposition parity).
-            try:
-                _usd_value = _sfox_rows_to_usd_value_series(_bh_rows)
-                _flows_series, _flow_evidence = sfox_flows_by_day(
-                    _txn_rows, _event_flow_instants
-                )
-            except SfoxFlowValuationError as exc:
+            async def _sfox_value_unvaluable(exc: SfoxFlowValuationError) -> DispatchResult:
                 scrubbed = str(scrub_freeform_string(str(exc)))
                 await _stamp_strategy_analytics_failed(
                     "sFOX ledger contained a value that could not be interpreted "
@@ -9135,15 +9124,94 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     error_kind="permanent",
                 )
 
+            try:
+                # FLIPRETRY-01: EACH crawl is wall-clock bounded. asyncio.wait_for
+                # cancels the inner crawl on timeout and raises asyncio.TimeoutError.
+                # venue=="sfox" ⇒ ctx.exchange is a SfoxClient; cast narrows the
+                # union (Mt5Session was added to it in Phase 136) — mypy --strict.
+                _bh_rows, _earliest_ms = await asyncio.wait_for(
+                    crawl_sfox_balance_history(
+                        cast(SfoxClient, ctx.exchange),
+                        start_date_ms=_SFOX_FAR_PAST_EPOCH_MS,
+                        end_date_ms=_sfox_now_ms,
+                    ),
+                    timeout=_SFOX_CRAWL_TIMEOUT_S,
+                )
+                # 167.2.1.1.1 D-03: the NAV series (its last observed usd_value is the mark's
+                # NAV) was read now. Stamped BEFORE the transactions crawl, which can run for
+                # minutes and is not part of the equity read.
+                _mark_read_at = _utc_now()
+            except asyncio.TimeoutError:
+                return await _sfox_crawl_timed_out()
+            except SfoxCrawlTruncatedError as exc:
+                return await _sfox_crawl_truncated(exc)
+
+            # Parse the balance-history rows → the usd_value pd.Series. A garbage or
+            # non-finite NAV point → permanent FAILED + stamp (the LedgerValuationError
+            # disposition parity). Phase 263 SC-4: this parse now runs BEFORE the
+            # transactions crawl (it needs only the history rows), so the day's mark can be
+            # stored before the crawl that can time out or truncate.
+            try:
+                _usd_value = _sfox_rows_to_usd_value_series(_bh_rows)
+            except SfoxFlowValuationError as exc:
+                return await _sfox_value_unvaluable(exc)
+
+            _sfox_terminal_usd = (
+                float(_usd_value.iloc[-1]) if len(_usd_value) else 0.0
+            )
+            # Set the shared downstream variables EXACTLY as the deribit branch does
+            # so the post-dispatch code runs unchanged. usd_value IS the total MTM
+            # equity of a spot NAV series — there is NO separate open-uPnL wedge — so
+            # open_unrealized_usd is 0.0 and upnl_unreadable is False (the :2720
+            # unreadable-uPnL warning never fires for sfox). Phase 263 SC-4: assigned here,
+            # before the early mark write below, which reads them by closure.
+            equity = _sfox_terminal_usd
+            balance_error = False
+            open_unrealized_usd = 0.0
+            upnl_unreadable = False
+            # Phase 263 SC-4 (CONTEXT, 2026-12-01 correction): the last observed usd_value is
+            # stored before the transactions crawl, the flow parse, the material-equity floor
+            # and the reconstruction can refuse, because nothing re-marks a missed day. With
+            # no observed NAV the terminal is a 0.0 default, so nothing is written early and
+            # the tail behaves as before. The call sits outside every crawl ``try:`` so a
+            # database error, even a TimeoutError, bubbles as the tail's does.
+            if len(_usd_value):
+                _stored_nav_mark, _nav_mark_refusal = await _write_nav_mark_for_this_derive()
+                _nav_mark_written_early = True
+
+            try:
+                # The transactions crawl uses its OWN budget-sized bound (10s/req
+                # rate × 50-page budget) — the 300s balance-history bound would
+                # false-time-out a >30-page ledger into an infinite transient retry.
+                _txn_rows = await asyncio.wait_for(
+                    crawl_sfox_transactions(
+                        cast(SfoxClient, ctx.exchange),
+                        from_ms=_SFOX_FAR_PAST_EPOCH_MS,
+                        to_ms=_sfox_now_ms,
+                    ),
+                    timeout=_SFOX_TXN_CRAWL_TIMEOUT_S,
+                )
+            except asyncio.TimeoutError:
+                return await _sfox_crawl_timed_out()
+            except SfoxCrawlTruncatedError as exc:
+                return await _sfox_crawl_truncated(exc)
+
+            # Extract the typed daily flow series + ExternalFlow evidence. A typed
+            # unvaluable-flow error (non-USD-family currency, malformed amount,
+            # unrecognized action) → permanent FAILED + stamp.
+            try:
+                _flows_series, _flow_evidence = sfox_flows_by_day(
+                    _txn_rows, _event_flow_instants
+                )
+            except SfoxFlowValuationError as exc:
+                return await _sfox_value_unvaluable(exc)
+
             # Material-balance floor (the deribit C2 analog, venue-agnostic): a
             # materially-funded account that produced <2 usable observed NAV days is
             # a silently-empty (green) track record (broken key / wrong account),
             # NOT genuine "insufficient history". Fail loud BEFORE combine. A
             # genuinely tiny/empty account (terminal balance below the floor) instead
             # flows to the honest downstream <2-day gate (:2931) — no invented rows.
-            _sfox_terminal_usd = (
-                float(_usd_value.iloc[-1]) if len(_usd_value) else 0.0
-            )
             _sfox_usable_nav_days = int(_usd_value.notna().sum())
             if (
                 abs(_sfox_terminal_usd) > _DERIBIT_EMPTY_LEDGER_FLOOR_USD
@@ -9197,17 +9265,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     ),
                 )
 
-            # Set the shared downstream variables EXACTLY as the deribit branch does
-            # so the post-dispatch code runs unchanged. usd_value IS the total MTM
-            # equity of a spot NAV series — there is NO separate open-uPnL wedge — so
-            # open_unrealized_usd is 0.0 and upnl_unreadable is False (the :2720
-            # unreadable-uPnL warning never fires for sfox). sFOX returns are NATIVE
-            # (already TWR from the NAV series) → no flat realized/funding record
-            # list, mirroring the deribit branch's empty lists.
-            equity = _sfox_terminal_usd
-            balance_error = False
-            open_unrealized_usd = 0.0
-            upnl_unreadable = False
+            # sFOX returns are NATIVE (already TWR from the NAV series) → no flat
+            # realized/funding record list, mirroring the deribit branch's empty lists.
             funding = []
             realized = []
             # external_flows is the DQ-02 evidence shape the downstream terminus gate
@@ -10149,6 +10208,18 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     _mt5_unit.code,
                     funding_label,
                 )
+
+            # Phase 263 SC-4: store the account read's mark NOW, before the deal-classification,
+            # NAV-reconstruction and material-equity refusals below can return: ``account_info()``
+            # reads only the current account, so a closed UTC day can never be re-read. The
+            # server-clock gate above still refuses before anything is written (the founder's 155.1
+            # D-01 rule, kept 2026-12-01); the tail skips its own call when this ran.
+            equity = _mt5_equity
+            balance_error = False
+            open_unrealized_usd = _mt5_equity - _mt5_balance
+            upnl_unreadable = False
+            _stored_nav_mark, _nav_mark_refusal = await _write_nav_mark_for_this_derive()
+            _nav_mark_written_early = True
 
             # (e) THE combine: the deal ledger → cashflow-neutral daily TWR via the
             # EXISTING chain_linked_twr (flow-in-numerator, full DQ-01 guard set)
@@ -11542,6 +11613,23 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         ) + float(_xf.usd_signed)
                     _apply_instants = _event_flow_instants
             if _marks_refusal is None:
+                # Phase 263 SC-3: a first mark inside the bills reach with no record in
+                # [reach, first mark) has no base (262 opens the input on the first in-reach record),
+                # so its stored row would be deleted. `okx_zero_lead` leads the series with flat days
+                # when funding older than the reach shows the walk saw them. SC-3 coverage: the
+                # founder's OKX accounts are on the switched path, whose all-USD headline reaches this
+                # same seam, and the USD segment is built from the final headline after the marks, so
+                # csv and segment carry the same lead. The clock is `_utc_now()`, the span block's
+                # seam, because the wall clock would make the GC1-01 arms pass vacuously.
+                if venue == "okx":
+                    _lead_now = _utc_now()
+                    returns = okx_zero_lead(
+                        returns,
+                        funding,
+                        _marks_in[0].day,
+                        _okx_bills_reach_day(_lead_now),
+                        _okx_archive_floor_day(_lead_now),
+                    )
                 try:
                     _apply_dust_floor = (
                         _mt5_unit.floors.dust_nav
@@ -12678,7 +12766,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # named from the day after it (still covering the gap days the next mark's return owns,
         # D-05). The clock is the derive's own seam (`_utc_now`, the one the marks apply reads).
         _covered_from = _applied_marks.covered_from
-        if venue == "okx" and _covered_from <= _okx_bills_reach_day(_utc_now()):
+        # 263 WR-01 / SC-3: the bound is the bills archive's floor, not the 93-day reach. Between the
+        # two no day is served, so `okx_zero_lead` writes no lead there and a first mark in that
+        # window has no base either; naming it would delete its stored row for good.
+        if venue == "okx" and _covered_from <= _okx_archive_floor_day(_utc_now()):
             _covered_from = min(
                 (date.fromisoformat(_covered_from) + timedelta(days=1)).isoformat(),
                 _applied_marks.terminal[0],
@@ -15123,6 +15214,9 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
             # 164.6.6.2.3 D-11: the SAME full-history verdict the single-key derive passes,
             # from this member's own P&L inputs and the ``_now_utc`` its flow floor uses.
             full_history=_ccxt_full_history_verdict(venue, realized, funding, _now_utc),
+            # Phase 263 SC-2: OKX funding reaches further back than the bills walk (the same
+            # helper and expression as the single-key derive); Bybit and Binance pass None.
+            realized_reach_start=_okx_bills_reach_day(_now_utc) if venue == "okx" else None,
         )
 
         # MUST-2: an unreadable open-uPnL field on a TRUSTWORTHY anchor →
@@ -16415,6 +16509,12 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     # end state is unchanged. A worker death between the upsert and the deletes
     # now leaves stale rows present (healed by the authoritative retry) instead of
     # an empty series.
+    # Phase 263 SC-2: with an OKX member present no stored row dated before the bills reach is
+    # deleted. `venues` includes degraded members on purpose: a degraded OKX member's stored
+    # rows are just as unreadable before the reach, so keeping them is the non-destructive
+    # choice. The persist clock is at or after each member's clock, so the floor errs toward
+    # keeping (262 D-01's direction). With None the F5(a) wholesale reconcile is unchanged.
+    _okx_floor: str | None = _okx_bills_reach_day(datetime.now(timezone.utc)) if "okx" in venues else None
     _UPSERT_CHUNK = 1000
     for _start in range(0, len(rows_payload), _UPSERT_CHUNK):
         _batch = rows_payload[_start:_start + _UPSERT_CHUNK]
@@ -16432,6 +16532,7 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
 
     def _reconcile_full_delete(
         first_day: str = _first_day, last_day: str = _last_day,
+        floor: str | None = _okx_floor,
     ) -> None:
         # F5(a): the composite fully OWNS its csv_daily_returns series — an
         # authoritative re-derive replaces it WHOLESALE. Deleting only the NEW
@@ -16443,20 +16544,27 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         # not carry go in the bounded batches below. Together they delete exactly
         # the rows the payload does not carry, so a shrinking re-derive stays
         # idempotent and can't resurrect orphaned days.
-        (
-            supabase.table("csv_daily_returns")
-            .delete()
-            .eq("strategy_id", strategy_id)
-            .lt("date", first_day)
-            .execute()
-        )
-        (
+        # Phase 263 SC-2: with a floor, the `lt` statement is skipped when it lies wholly before
+        # the floor and is otherwise bounded below by it; the `gt` statement is bounded below too.
+        if floor is None or first_day > floor:
+            _lt_delete = (
+                supabase.table("csv_daily_returns")
+                .delete()
+                .eq("strategy_id", strategy_id)
+                .lt("date", first_day)
+            )
+            if floor is not None:
+                _lt_delete = _lt_delete.gte("date", floor)
+            _lt_delete.execute()
+        _gt_delete = (
             supabase.table("csv_daily_returns")
             .delete()
             .eq("strategy_id", strategy_id)
             .gt("date", last_day)
-            .execute()
         )
+        if floor is not None:
+            _gt_delete = _gt_delete.gte("date", floor)
+        _gt_delete.execute()
 
     await db_execute(_reconcile_full_delete)
 
@@ -16464,6 +16572,8 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     # guarded days are absent), so its calendar complement is real and can be
     # long; it goes in bounded `in.(...)` lists (see _RECONCILE_DELETE_IN_BATCH).
     _gap_days = _calendar_days_absent_from(_first_day, _last_day, _payload_days)
+    if _okx_floor is not None:
+        _gap_days = [d for d in _gap_days if d >= _okx_floor]
     for _dstart in range(0, len(_gap_days), _RECONCILE_DELETE_IN_BATCH):
         _days = _gap_days[_dstart:_dstart + _RECONCILE_DELETE_IN_BATCH]
 
