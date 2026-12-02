@@ -1189,7 +1189,8 @@ describe("lint-sql-gates: the CI invocation (mode identity)", () => {
     // ⭐ CURRENCY 2026-11-28 (Phase 257 SEEDHOLD, plan 02): 128 -> 129, the fenced seed-hold merge RPC gate file (test_compute_job_seed_hold.sql). MEASURED: `node scripts/lint-sql-gates.mjs` printed `lint-sql-gates: scanned 129 file(s); 0 finding(s), 0 measure-fail(s), 0 allowlist error(s).`
     // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, plans 08 and 09): 129 -> 128, plan 08 added test_deadleftovers_drop.sql (+1) and plan 09 deleted test_allocator_trade_reads.sql and test_api_keys_history_reconstruct_marker.sql (-2). MEASURED: `node scripts/lint-sql-gates.mjs` printed `scanned 128 file(s); 0 finding(s), 0 measure-fail(s), 0 allowlist error(s)`.
     // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix WR-01): 128 -> 129, the NEW test_log_audit_event_worker_only_deny.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `scanned 129 file(s)`.
-    expect(res.out).toMatch(/scanned 129 file/);
+    // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): 129 -> 130, the NEW test_apply_test_ledger_class.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `scanned 130 file(s); 0 finding(s)`.
+    expect(res.out).toMatch(/scanned 130 file/);
     expect(res.status, res.out).toBe(0);
   });
 

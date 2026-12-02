@@ -29,6 +29,19 @@ PRs touching migrations also run `migration-drift-check.yml` (a
    - **SQL error mid-apply** → the offending statement is in the log. Fix it with
      a **forward** migration (see "Never edit a merged migration" below); never
      re-edit the failed file in place.
+   - **ZERO migrations applied on a push** → `apply-test` classifies every
+     changed migration version by its row in TEST's `schema_migrations`: a
+     seeded, recorded-only or missing row refuses, because that version never
+     executed on TEST. It publishes one of four verdicts: `applied`,
+     `dispatch-noop`, `no-version-changed` and `already-applied-on-test`. The PROD
+     apply refuses any version in its own dry-run plan that is not proven on TEST,
+     on a `workflow_dispatch` too, so a dispatch re-run is **not** a way past it.
+     A push that changed no version file (`no-version-changed`, for example a
+     `down/` rollback edit) is tolerated on both. An edit inside an
+     already-applied migration (`already-applied-on-test`) is tolerated on TEST and
+     refused on PROD by design. The remedy is to ship a **new migration version**
+     that crosses TEST on its push, and never to edit the workflow to get a
+     deploy out.
 2. **The C-0331 "Reverted" guard.** The CLI can exit 0 while silently skipping a
    migration body (a swallowed SQL exception). So after `db push` the workflow
    runs `supabase migration list --linked` and **fails if any row says
@@ -60,7 +73,22 @@ Repair (one of):
   `schema_migrations.version` row, then re-run; or
 - Correct the `schema_migrations` row to match the file via
   `supabase migration repair` / a manual `UPDATE` (prefer the file rename — it
-  leaves no manual DB edit).
+  leaves no manual DB edit). This is safe only when the migration's SQL really
+  ran on that database, which is the phantom-drift case above. See the rule
+  below for TEST.
+
+⛔ **Never run `supabase migration repair --status applied` (or hand-write a
+`schema_migrations` row that copies the file's SQL) against TEST for a version
+whose SQL did not run there.** Read from the pinned CLI v2.98.2 source
+(`internal/migration/repair/repair.go`): that command upserts
+`(version, name, statements)` with the statements parsed from the local file and
+executes none of them. The row it writes is identical to the row a real apply
+writes, so `apply-test` classifies it `applied`, puts the version in
+`proven_versions`, and the PROD apply then ships a migration that never crossed
+TEST. The ledger cannot tell the two apart and no gate will catch it. Where a
+version's SQL did not run on TEST, use the safe path instead: `supabase migration
+repair --status reverted <version>` removes its row, and `db push --include-all`
+then runs the file for real.
 
 After repair, re-run `migration-drift-check.yml` (or a local
 `db push --include-all --dry-run`) and confirm it reports a true no-op.
@@ -69,7 +97,10 @@ After repair, re-run `migration-drift-check.yml` (or a local
 
 A merged migration has already applied to prod; editing it changes nothing on
 prod and desyncs the ledger from the files. Always ship a **forward** migration.
-(CONTRIBUTING "Workflow" states this as an invariant.)
+(CONTRIBUTING "Workflow" states this as an invariant.) A correction to an applied
+migration's comments is carried by a later migration and recorded in
+`docs/migration-forward-corrections.md`, which
+`src/__tests__/applied-migration-forward-corrections.test.ts` keeps honest.
 
 ## Verify recovery
 

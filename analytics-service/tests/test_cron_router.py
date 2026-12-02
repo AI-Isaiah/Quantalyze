@@ -7386,16 +7386,18 @@ class TestTradesFetchedAtStampedOnlyOnAdvance:
 
     @pytest.mark.asyncio
     async def test_the_stamp_is_accepted_on_every_row_state_and_not_filtered(self):
-        """Orchestrator decision 2026-10-09 (plan 02 review,
-        `[167.1.2.2.2-PROVENANCE-GATE-RESIDUALS]` item 5): the stamp is ACCEPTED
-        on a `computing` row and on a stale-stamped one, and is NOT filtered.
+        """Orchestrator decision 2026-10-09 (Phase 167.1.2.2.2 plan 02 review;
+        the TODOS entry that carried it was closed by Phase 248 SQLGATES2): the
+        stamp is ACCEPTED on a `computing` row and on a stale-stamped one, and
+        is NOT filtered.
 
         A `trades_fetched_at`-only UPDATE still fires
         `strategy_analytics_stamp_computing_started_trigger` (database side):
         on a `computing` row with NULL `computing_started_at` it gives the
         stuck-computing reaper the start time it lacked; on a non-computing row
         it clears a stale stamp. Both preserve the trigger's own invariant.
-        The trigger itself is proven by a lane arm (owned by the TODOS entry),
+        The trigger itself is proven by arms 9 and 9b of
+        supabase/tests/test_strategy_analytics_trade_fetch_provenance.sql,
         not by a mock. What THIS gate pins is the decision's Python half: the
         UPDATE is single-column and has no status filter. The fake
         `strategy_analytics` table supports `.in_` and nothing else, so a

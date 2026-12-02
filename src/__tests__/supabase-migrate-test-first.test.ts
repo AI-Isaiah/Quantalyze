@@ -434,10 +434,72 @@ function runScript(
     // NUL is a real 0x00 byte and not an escape the fixture merely spells, so it hands
     // this a `Buffer` — the whole property under test is what a byte does to `grep`.
     files?: Record<string, string | Uint8Array>;
+    // Phase 248 (SQLG-04). The throwaway dir becomes a git repository whose history is
+    // the PUSHED RANGE: `before` is committed first (its sha is `PUSH_BEFORE_SHA`), then
+    // `after` is written, each `remove` path is `git rm`-ed, and a second commit lands
+    // (`--allow-empty`). It is initialised BEFORE any stub, fixture or step.sh is written,
+    // so none of those can enter a commit.
+    // `earlier` (Phase 248, CR-01) is committed BEFORE `before`, so a file can already have
+    // two commits on the ref when the pushed range starts.
+    repo?: {
+      earlier?: Record<string, string>;
+      before: Record<string, string>;
+      after?: Record<string, string>;
+      remove?: readonly string[];
+    };
   } = {},
-): { status: number; out: string } {
+): { status: number; out: string; githubOutput: string } {
   const dir = mkdtempSync(join(tmpdir(), "sm-test-first-"));
   try {
+    let repoBefore = "";
+    if (opts.repo) {
+      const git = (args: string[]): string => {
+        const r = spawnSync(
+          "git",
+          [
+            "-c",
+            "user.name=sm-test",
+            "-c",
+            "user.email=sm-test@invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "maintenance.auto=false",
+            ...args,
+          ],
+          {
+            cwd: dir,
+            encoding: "utf8",
+            env: { PATH: process.env.PATH ?? "", HOME: dir } as unknown as NodeJS.ProcessEnv,
+          },
+        );
+        if (r.status !== 0) {
+          throw new Error(`git ${args.join(" ")} failed: ${r.stderr}`);
+        }
+        return r.stdout.trim();
+      };
+      const writeAll = (files: Record<string, string>): void => {
+        for (const [rel, body] of Object.entries(files)) {
+          mkdirSync(join(dir, rel, ".."), { recursive: true });
+          writeFileSync(join(dir, rel), body);
+        }
+      };
+      git(["init", "-q"]);
+      if (opts.repo.earlier) {
+        writeAll(opts.repo.earlier);
+        git(["add", "--", ...Object.keys(opts.repo.earlier)]);
+        git(["commit", "-q", "--allow-empty", "-m", "earlier"]);
+      }
+      writeAll(opts.repo.before);
+      git(["add", "--", ...Object.keys(opts.repo.before)]);
+      git(["commit", "-q", "--allow-empty", "-m", "before"]);
+      repoBefore = git(["rev-parse", "HEAD"]);
+      writeAll(opts.repo.after ?? {});
+      const afterPaths = Object.keys(opts.repo.after ?? {});
+      if (afterPaths.length > 0) git(["add", "--", ...afterPaths]);
+      for (const gone of opts.repo.remove ?? []) git(["rm", "-q", "--", gone]);
+      git(["commit", "-q", "--allow-empty", "-m", "after"]);
+    }
     const binDir = join(dir, "bin");
     mkdirSync(binDir);
     for (const [name, body] of Object.entries(opts.stubs ?? {})) {
@@ -456,8 +518,16 @@ function runScript(
     // set in a local vitest run, so the scenarios are decided by the injection alone.
     const merged: Record<string, string | undefined> = {
       ...process.env,
-      ...env,
     };
+    // Hermetic push inputs: a runner's own PUSH_BEFORE_SHA / PUSH_FORCED must never
+    // decide a scenario, so they are dropped and only the scenario or `opts.repo` sets them.
+    delete merged.PUSH_BEFORE_SHA;
+    delete merged.PUSH_FORCED;
+    if (opts.repo) {
+      merged.PUSH_BEFORE_SHA = repoBefore;
+      merged.PUSH_FORCED = "false";
+    }
+    Object.assign(merged, env);
     for (const key of opts.unset ?? []) delete merged[key];
     merged.PATH = `${binDir}:${process.env.PATH ?? ""}`;
     // The throwaway dir IS `RUNNER_TEMP` for these runs, so a relative `opts.files`
@@ -472,6 +542,12 @@ function runScript(
     // measuring a missing env var, not the refusal it exists to observe. A real
     // Actions runner always sets it. Same fix as test-restore-workflow-wiring.test.ts.
     merged.GITHUB_WORKSPACE = ROOT;
+    // Phase 248: always an empty file in the throwaway dir, returned as `githubOutput`.
+    // Infrastructure like RUNNER_TEMP: on Actions the vitest step's own GITHUB_OUTPUT
+    // would otherwise be appended to by the step under test.
+    const outputPath = join(dir, "github-output.txt");
+    writeFileSync(outputPath, "");
+    merged.GITHUB_OUTPUT = outputPath;
     const r = spawnSync("bash", [path], {
       cwd: dir,
       encoding: "utf8",
@@ -480,6 +556,7 @@ function runScript(
     return {
       status: r.status ?? -1,
       out: `${r.stdout ?? ""}${r.stderr ?? ""}`,
+      githubOutput: readFileSync(outputPath, "utf8"),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -561,6 +638,160 @@ describe("164.8-05 — supabase-migrate.yml applies TEST first and gates PROD on
         (s) =>
           liveLineCount(jobBlock(s, TEST_JOB), "timeout-minutes: 90") === 1,
       );
+    });
+  });
+
+  describe("apply-test: the structural preconditions of the pushed-range read (Phase 248, SQLG-04)", () => {
+    /**
+     * WHY THESE PINS EXIST. The zero-applied refusal's `no-version-changed` tolerance
+     * rests on `scripts/pushed-migration-files.mjs`, which needs (1) a FULL clone, because
+     * a depth-1 checkout lacks `github.event.before` and every push would refuse, (2) node
+     * on the runner at the SHA-pinned version this file already uses, (3) the step id the
+     * job outputs read, (4) the two job outputs the PROD apply gates on, and (5) the event
+     * fields entering the script by `env:` only, never interpolated into `run:`. Each is a
+     * one-line edit away from either a refuse-everything push (1, 2) or a silent loss of
+     * the proof set (3, 4), or a script-injection sink (5).
+     */
+    const SETUP_NODE_PIN =
+      "- uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0";
+
+    const checkoutBlock = (text: string): string => {
+      const block = jobBlock(text, TEST_JOB);
+      const i = block.indexOf("      - uses: actions/checkout@");
+      if (i < 0) return "";
+      const rest = block.slice(i);
+      const next = rest.slice(1).search(/\n {6}- /);
+      return next < 0 ? rest : rest.slice(0, next + 1);
+    };
+
+    it("the checkout is a full clone: persist-credentials false AND fetch-depth 0", () => {
+      const has = (t: string): boolean => {
+        const live = liveLines(checkoutBlock(t)).map((l) => l.trim());
+        return (
+          live.includes("persist-credentials: false") &&
+          live.includes("fetch-depth: 0")
+        );
+      };
+      expect(
+        has(WF),
+        "apply-test's checkout lost fetch-depth: 0 (or persist-credentials: false). A depth-1 " +
+          "clone has no github.event.before, so pushRangeFiles refuses and EVERY push run refuses.",
+      ).toBe(true);
+      calibrate(
+        "apply-test's checkout carries fetch-depth: 0",
+        (t) => mutateInJob(t, TEST_JOB, "          fetch-depth: 0\n", ""),
+        has,
+      );
+    });
+
+    it("node 22 is set up by the SHA-pinned action BEFORE the push step", () => {
+      const ok = (t: string): boolean => {
+        const block = jobBlock(t, TEST_JOB);
+        const lines = block.split("\n");
+        const i = lines.findIndex(
+          (l) => !/^\s*#/.test(l) && l.trim() === SETUP_NODE_PIN,
+        );
+        if (i < 0) return false;
+        const push = stepIndex(block, TEST_PUSH_STEP);
+        return (
+          lines[i + 1]?.trim() === "with:" &&
+          lines[i + 2]?.trim() === "node-version: 22" &&
+          push > i
+        );
+      };
+      expect(
+        ok(WF),
+        "apply-test lost its SHA-pinned setup-node (node-version 22) ahead of the push step; " +
+          "scripts/pushed-migration-files.mjs could not run and every push would refuse.",
+      ).toBe(true);
+      calibrate(
+        "apply-test sets up node 22 before the push step",
+        (t) =>
+          mutateInJob(
+            t,
+            TEST_JOB,
+            `      ${SETUP_NODE_PIN}\n        with:\n          node-version: 22\n`,
+            "",
+          ),
+        ok,
+      );
+    });
+
+    it("the push step's id is push-test, on the line directly after its name", () => {
+      const ok = (t: string): boolean => {
+        const lines = jobBlock(t, TEST_JOB).split("\n");
+        const i = lines.findIndex((l) => l.trim() === `- name: ${TEST_PUSH_STEP}`);
+        return i >= 0 && lines[i + 1]?.trim() === "id: push-test";
+      };
+      expect(
+        ok(WF),
+        "the push step lost `id: push-test` on the line after its name; the job outputs read nothing.",
+      ).toBe(true);
+      calibrate(
+        "the push step carries id: push-test",
+        (t) => mutateInJob(t, TEST_JOB, "        id: push-test\n", ""),
+        ok,
+      );
+    });
+
+    it("apply-test publishes proven_versions and noop_verdict from steps.push-test", () => {
+      const PROVEN =
+        "proven_versions: ${{ steps.push-test.outputs.proven_versions }}";
+      const NOOP = "noop_verdict: ${{ steps.push-test.outputs.noop_verdict }}";
+      const has = (needle: string) => (t: string): boolean =>
+        liveLineCount(jobBlock(t, TEST_JOB), needle) === 1;
+      expect(
+        has(PROVEN)(WF) && has(NOOP)(WF),
+        "apply-test no longer publishes proven_versions / noop_verdict from steps.push-test.",
+      ).toBe(true);
+      calibrate(
+        "apply-test outputs proven_versions",
+        (t) => mutateInJob(t, TEST_JOB, PROVEN, "proven_versions: ''"),
+        has(PROVEN),
+      );
+      calibrate(
+        "apply-test outputs noop_verdict",
+        (t) => mutateInJob(t, TEST_JOB, NOOP, "noop_verdict: ''"),
+        has(NOOP),
+      );
+    });
+
+    it("PUSH_BEFORE_SHA / PUSH_FORCED enter by env only, and the run script holds no ${{", () => {
+      const BEFORE = "PUSH_BEFORE_SHA: ${{ github.event.before }}";
+      const FORCED = "PUSH_FORCED: ${{ github.event.forced }}";
+      const envOk = (t: string): boolean => {
+        const head = stepHead(t, TEST_PUSH_STEP);
+        return head.includes(BEFORE) && head.includes(FORCED);
+      };
+      expect(
+        envOk(WF),
+        "the push step lost PUSH_BEFORE_SHA / PUSH_FORCED in env.",
+      ).toBe(true);
+      calibrate(
+        "the push step passes PUSH_BEFORE_SHA through env",
+        (t) => t.replace(`          ${BEFORE}\n`, ""),
+        envOk,
+      );
+      calibrate(
+        "the push step passes PUSH_FORCED through env",
+        (t) => t.replace(`          ${FORCED}\n`, ""),
+        envOk,
+      );
+      const noInline = (t: string): boolean =>
+        !extractRunScript(t, TEST_PUSH_STEP).includes("${{");
+      calibrate(
+        "the push step's run script holds no inline event expression",
+        (t) =>
+          t.replace(
+            'node "${GITHUB_WORKSPACE}/scripts/pushed-migration-files.mjs"',
+            'PUSH_BEFORE_SHA=${{ github.event.before }} node "${GITHUB_WORKSPACE}/scripts/pushed-migration-files.mjs"',
+          ),
+        noInline,
+      );
+      expect(
+        softeningOffenders(WF),
+        "the new apply-test code carries a softening token",
+      ).toEqual([]);
     });
   });
 
@@ -1894,46 +2125,150 @@ describe("164.8-05 — supabase-migrate.yml applies TEST first and gates PROD on
     const V1 = "20260101000000";
     const V2 = "20260102000000";
 
+    /**
+     * Phase 248 (SQLG-04): the TEST step now reads `supabase_migrations.schema_migrations`
+     * through `psql`. The stub prints each whitespace-separated token of `STUB_LEDGER` as
+     * one `version|class` row and, with `LEDGER_STUB_MODE=fail`, THEN fails with a
+     * host-and-address-bearing message. Rows first, then the failure, so that neutering
+     * the psql refusal leaves a parseable ledger and the mutant measures that refusal alone.
+     */
+    const LEDGER_PSQL_STUB = [
+      "#!/usr/bin/env bash",
+      'for row in ${STUB_LEDGER:-}; do printf \'%s\\n\' "${row}"; done',
+      'if [ "${LEDGER_STUB_MODE:-ok}" = "fail" ]; then',
+      `  echo 'connection to server at "pooler.example.invalid" (203.0.113.7), port 5432 failed' >&2`,
+      "  exit 2",
+      "fi",
+      "",
+    ].join("\n");
+
+    const TEST_DSN = "postgres://u@pooler.example.invalid:5432/postgres";
+    const versionPath = (v: string): string =>
+      `supabase/migrations/${v}_stub.sql`;
+    const DOWN_PATH = "supabase/migrations/down/20261010130000-rollback.sql";
+    const ZEROS = "0".repeat(40);
+    const NOT_A_COMMIT = "a".repeat(40);
+
+    /** One scenario of the TEST push step. `plan`/`pushed` default to the zero-applied push. */
+    interface TestScenario {
+      plan?: string[];
+      pushed?: string[];
+      isPush: boolean;
+      ledger?: string;
+      ledgerMode?: "fail";
+      repo?: {
+        earlier?: Record<string, string>;
+        before: Record<string, string>;
+        after?: Record<string, string>;
+        remove?: readonly string[];
+      };
+      env?: Record<string, string>;
+    }
+    // Phase 248 (CR-01): a push run now ALWAYS reads its range, so a push scenario with no
+    // explicit history gets the realistic one: every version it applied was ADDED by it.
+    // The `proven` step also runs `git log` per ledger-applied version on EVERY run, so a
+    // dispatch scenario needs a repository too.
+    const defaultPushRepo = (sc: TestScenario): TestScenario["repo"] =>
+      sc.repo ?? {
+        before: { "README.md": "x\n" },
+        after: Object.fromEntries(
+          (sc.pushed ?? []).map((v) => [versionPath(v), "select 1;\n"]),
+        ),
+      };
+    const runTestStep = (
+      script: string,
+      sc: TestScenario,
+    ): { status: number; out: string; githubOutput: string } =>
+      runScript(
+        script,
+        {
+          TEST_DB_SESSION_URL: TEST_DSN,
+          IS_PUSH: sc.isPush ? "true" : "false",
+          // The PLANNED set reaches the stub as well as the dry-run FILE: the push log
+          // the stub emits echoes the confirmation prompt, and that prompt lists the plan.
+          STUB_PLAN_VERSIONS: (sc.plan ?? []).join(" "),
+          STUB_PUSH_VERSIONS: (sc.pushed ?? []).join(" "),
+          STUB_LEDGER: sc.ledger ?? "",
+          ...(sc.ledgerMode ? { LEDGER_STUB_MODE: sc.ledgerMode } : {}),
+          ...(sc.env ?? {}),
+        },
+        {
+          stubs: {
+            supabase: SUPABASE_STUB,
+            psql: LEDGER_PSQL_STUB,
+            timeout: TIMEOUT_STUB,
+          },
+          files: {
+            "test-dry-run.txt": (sc.plan ?? [])
+              .map((v) => ` • ${v}_stub.sql\n`)
+              .join(""),
+          },
+          repo: defaultPushRepo(sc),
+        },
+      );
+
+    /**
+     * The defang idiom: replace exactly one refusal's `exit 1` (the first one after its
+     * unique `::error::` text) with `:`. Asserts the mutant differs and that the span
+     * between the text and the `exit 1` holds no other `exit 1`, so the mutant removes
+     * THIS refusal and no other.
+     */
+    const neuterRefusal = (script: string, errText: string): string => {
+      const at = script.indexOf(errText);
+      expect(
+        at,
+        `CALIBRATION: the refusal text ${JSON.stringify(errText)} was not found to neuter`,
+      ).toBeGreaterThanOrEqual(0);
+      const exitAt = script.indexOf("exit 1", at);
+      expect(
+        exitAt,
+        `CALIBRATION: no \`exit 1\` follows ${JSON.stringify(errText)}`,
+      ).toBeGreaterThan(at);
+      const mutant = `${script.slice(0, exitAt)}:${script.slice(exitAt + "exit 1".length)}`;
+      expect(
+        mutant,
+        `CALIBRATION: neutering ${JSON.stringify(errText)} changed nothing`,
+      ).not.toBe(script);
+      return mutant;
+    };
+
     it(
       "EXECUTED (TEST): the push must apply exactly what its dry-run planned, and not nothing",
       () => {
         const script = extractRunScript(WF, TEST_PUSH_STEP);
-        const run = (
-          plan: string[],
-          pushed: string[],
-          isPush: boolean,
-        ): { status: number; out: string } =>
-          runScript(
-            script,
-            {
-              TEST_DB_SESSION_URL:
-                "postgres://u@pooler.example.invalid:5432/postgres",
-              IS_PUSH: isPush ? "true" : "false",
-              // The PLANNED set reaches the stub as well as the dry-run FILE: the push log
-              // the stub emits echoes the confirmation prompt, and that prompt lists the
-              // plan. Without this the echo would be empty and the partial-apply scenario
-              // would stop resembling the CLI it is modelling.
-              STUB_PLAN_VERSIONS: plan.join(" "),
-              STUB_PUSH_VERSIONS: pushed.join(" "),
-            },
-            {
-              stubs: { supabase: SUPABASE_STUB },
-              files: {
-                "test-dry-run.txt": plan
-                  .map((v) => ` • ${v}_stub.sql\n`)
-                  .join(""),
-              },
-            },
-          );
+        const seededRepo = {
+          before: { [versionPath(V1)]: "select 1;\n" },
+          after: { [versionPath(V1)]: "select 1; -- edited\n" },
+        };
 
-        const applied = run([V1, V2], [V1, V2], true);
+        const applied = runTestStep(script, {
+          plan: [V1, V2],
+          pushed: [V1, V2],
+          isPush: true,
+          ledger: `${V1}|applied ${V2}|applied`,
+        });
         expect(
           applied.status,
           `the TEST push step exited ${applied.status} when the push applied exactly the two ` +
             `versions the dry-run planned; it must exit 0.\n${applied.out}`,
         ).toBe(0);
+        expect(applied.githubOutput).toContain("noop_verdict=applied");
+        const provenLine = applied.githubOutput
+          .split("\n")
+          .find((l) => l.startsWith("proven_versions="));
+        expect(
+          provenLine,
+          "the step did not publish proven_versions to GITHUB_OUTPUT",
+        ).toBeDefined();
+        expect(provenLine).toContain(V1);
+        expect(provenLine).toContain(V2);
 
-        const short = run([V1, V2], [V1], true);
+        const short = runTestStep(script, {
+          plan: [V1, V2],
+          pushed: [V1],
+          isPush: true,
+          ledger: `${V1}|applied`,
+        });
         expect(
           short.status,
           `the TEST push step exited ${short.status} when the push applied ONE of the TWO ` +
@@ -1947,14 +2282,19 @@ describe("164.8-05 — supabase-migrate.yml applies TEST first and gates PROD on
           "the mismatch does not name the version that went missing",
         ).toContain(V2);
 
-        const nothingOnPush = run([], [], true);
+        const nothingOnPush = runTestStep(script, {
+          isPush: true,
+          ledger: `${V1}|seeded`,
+          repo: seededRepo,
+        });
         expect(
           nothingOnPush.status,
           `⛔ THE CENTRAL DEFECT. The TEST push step exited ${nothingOnPush.status} when the ` +
-            `push applied ZERO migrations on a push-to-main run. This is exactly the ` +
-            `ledger-shadow state Phase 164.8-04's 266 seeded rows can produce, and it used to ` +
-            `pass — the reverted-grep matched nothing and read as clean, and the PROD apply was ` +
-            `green-lit by a stage nothing crossed.\n${nothingOnPush.out}`,
+            `push applied ZERO migrations on a push-to-main run and the changed version's ledger ` +
+            `row is a SEEDED provenance sentence. This is exactly the ledger-shadow state Phase ` +
+            `164.8-04's seeded rows can produce, and it used to pass — the reverted-grep matched ` +
+            `nothing and read as clean, and the PROD apply was green-lit by a stage nothing ` +
+            `crossed.\n${nothingOnPush.out}`,
         ).toBe(1);
         expect(nothingOnPush.out).toContain("ZERO migrations");
         expect(
@@ -1962,47 +2302,711 @@ describe("164.8-05 — supabase-migrate.yml applies TEST first and gates PROD on
           "the zero-applied refusal does not name the ledger cause an operator has to look at",
         ).toContain("schema_migrations");
 
-        const nothingOnDispatch = run([], [], false);
+        const nothingOnDispatch = runTestStep(script, {
+          isPush: false,
+          ledger: `${V1}|applied`,
+        });
         expect(
           nothingOnDispatch.status,
           `the TEST push step exited ${nothingOnDispatch.status} when the push applied nothing ` +
-            `on a workflow_dispatch. That is the documented escape hatch for a genuinely ` +
-            `no-op change and must stay open, or the only remedy for a false red is to edit ` +
-            `this workflow.\n${nothingOnDispatch.out}`,
+            `on a workflow_dispatch. A dispatch with zero applied is still tolerated on TEST, ` +
+            `but it no longer bypasses anything: the PROD apply checks the proof set ` +
+            `(proven_versions / noop_verdict).\n${nothingOnDispatch.out}`,
         ).toBe(0);
         expect(nothingOnDispatch.out).toContain("tolerated");
+        expect(nothingOnDispatch.githubOutput).toContain(
+          "noop_verdict=dispatch-noop",
+        );
 
         // Calibration: delete the zero-applied guard. The suite must then stop failing
         // on the empty push — which is the state the whole check exists for.
-        const defanged = script.replace(
-          /if \[ "\$\{IS_PUSH\}" = "true" \] && \[ "\$\{applied_n\}" -eq 0 \]; then\n[\s\S]*?\nfi\n/,
-          "",
-        );
+        const GUARD_RE =
+          /if \[ "\$\{IS_PUSH\}" = "true" \] && \[ "\$\{applied_n\}" -eq 0 \]; then\n[\s\S]*?\nfi\n/;
+        const guard = script.match(GUARD_RE);
+        expect(guard, "CALIBRATION: the zero-applied guard was not found").not.toBeNull();
+        // Nested blocks are indented, so the first column-0 `fi` closes the WHOLE branch.
+        expect(guard?.[0]).toContain("never executed on TEST:");
+        expect(guard?.[0]).toContain("no-version-changed");
+        expect(
+          script.slice((guard?.index ?? 0) + (guard?.[0].length ?? 0)),
+          "CALIBRATION: the column-0 `fi` anchor ended the branch early; the publishing tail is not after it",
+        ).toContain("proven-on-TEST");
+        const defanged = script.replace(GUARD_RE, "");
         expect(
           defanged,
           "CALIBRATION: the zero-applied guard was not found to remove",
         ).not.toBe(script);
-        const defangedRun = runScript(
-          defanged,
-          {
-            TEST_DB_SESSION_URL:
-              "postgres://u@pooler.example.invalid:5432/postgres",
-            IS_PUSH: "true",
-            STUB_PUSH_VERSIONS: "",
-          },
-          {
-            stubs: { supabase: SUPABASE_STUB },
-            files: { "test-dry-run.txt": "" },
-          },
-        );
+        const defangedRun = runTestStep(defanged, {
+          isPush: true,
+          ledger: `${V1}|seeded`,
+          repo: seededRepo,
+        });
         expect(
           defangedRun.status,
-          "CALIBRATION: the step still exited non-zero on an empty push with its zero-applied " +
-            "guard deleted — this test is not measuring the guard",
+          "CALIBRATION: the step still exited non-zero on a seeded-version push with its zero-applied " +
+            "guard deleted — this test is not measuring the guard\n" +
+            defangedRun.out,
         ).toBe(0);
       },
       EXEC_TEST_TIMEOUT_MS,
     );
+
+    it(
+      "EXECUTED (TEST): a down/-only push is tolerated as exactly no-version-changed, and an unreadable range or ledger is a refusal",
+      () => {
+        const script = extractRunScript(WF, TEST_PUSH_STEP);
+        const downOnly = {
+          before: { [versionPath(V1)]: "select 1;\n" },
+          after: { [DOWN_PATH]: "select 2;\n" },
+        };
+
+        const noVersion = runTestStep(script, {
+          isPush: true,
+          ledger: `${V1}|applied`,
+          repo: downOnly,
+        });
+        expect(
+          noVersion.status,
+          `⛔ this phase's OWN merge push edits only supabase/migrations/down/ and applies zero ` +
+            `versions; the step exited ${noVersion.status}, so every such push would refuse ` +
+            `and block the PROD apply.\n${noVersion.out}`,
+        ).toBe(0);
+        expect(noVersion.out).toContain("noop_verdict=no-version-changed");
+        expect(
+          noVersion.out,
+          "the tolerated no-op does not NAME the paths it tolerated",
+        ).toContain(DOWN_PATH);
+        expect(noVersion.githubOutput).toContain("noop_verdict=no-version-changed");
+        expect(
+          noVersion.githubOutput
+            .split("\n")
+            .find((l) => l.startsWith("proven_versions=")),
+        ).toContain(V1);
+
+        // The three range refusals, one scenario each. Every one ends in `ZERO migrations`
+        // plus the helper's own reason, and every one must stay a refusal.
+        const rangeCases = [
+          {
+            label: "an all-zero before-sha",
+            env: { PUSH_BEFORE_SHA: ZEROS },
+            reason: "all zeros",
+          },
+          {
+            label: "a forced push",
+            env: { PUSH_FORCED: "true" },
+            reason: "a forced push",
+          },
+          {
+            label: "a before-sha that is not a commit in the clone",
+            env: { PUSH_BEFORE_SHA: NOT_A_COMMIT },
+            reason: "not a commit in this clone",
+          },
+        ] as const;
+        const rangeScenario = (env: Record<string, string>): TestScenario => ({
+          isPush: true,
+          ledger: `${V1}|applied`,
+          repo: downOnly,
+          env,
+        });
+        for (const c of rangeCases) {
+          const r = runTestStep(script, rangeScenario(c.env));
+          expect(
+            r.status,
+            `${c.label} exited ${r.status}; an unreadable range must refuse, because empty ` +
+              `output would otherwise read as no-version-changed.\n${r.out}`,
+          ).toBe(1);
+          expect(r.out).toContain("the TEST push could not read the pushed range");
+          expect(r.out).toContain(c.reason);
+        }
+
+        // (a) range unreadable: neuter the refusal and every one of the three exits 0,
+        // because an empty pushed_files reads as no-version-changed.
+        // The name-status read is the SECOND fail-closed layer over the same before-sha, so it
+        // is neutered too: this calibration measures "no range refusal anywhere", and the
+        // name-status refusal gets its own scenario and calibration below.
+        const noRangeRefusal = neuterRefusal(
+          neuterRefusal(script, "the TEST push could not read the pushed range"),
+          "name-status could not be read",
+        );
+        for (const c of rangeCases) {
+          const r = runTestStep(noRangeRefusal, rangeScenario(c.env));
+          expect(
+            r.status,
+            `CALIBRATION (a): with the range-unreadable refusal neutered, ${c.label} still ` +
+              `exited ${r.status}; this scenario is not measuring that refusal.\n${r.out}`,
+          ).toBe(0);
+        }
+
+        // Ledger-read refusals, each on a dispatch run so the zero branch is not involved.
+        const dispatch = (
+          ledger: string,
+          ledgerMode?: "fail",
+        ): TestScenario => ({ isPush: false, ledger, ledgerMode });
+
+        const psqlFails = runTestStep(script, dispatch(`${V1}|applied`, "fail"));
+        expect(psqlFails.status).toBe(1);
+        expect(psqlFails.out).toContain("could not be read (psql exited 2)");
+        for (const secret of ["pooler.example.invalid", "203.0.113.7"]) {
+          expect(
+            psqlFails.out,
+            `psql's stderr leaked ${secret} into a public CI log`,
+          ).not.toContain(secret);
+        }
+        const garbage = runTestStep(script, dispatch(`${V1}|applied garbage`));
+        expect(garbage.status).toBe(1);
+        expect(garbage.out).toContain("unparseable row(s)");
+        const empty = runTestStep(script, dispatch(""));
+        expect(empty.status).toBe(1);
+        expect(empty.out).toContain("no row at all");
+
+        // (b) ledger psql failure.
+        const noPsqlRefusal = neuterRefusal(script, "could not be read (psql exited");
+        const bMut = runTestStep(noPsqlRefusal, dispatch(`${V1}|applied`, "fail"));
+        expect(
+          bMut.status,
+          `CALIBRATION (b): with the ledger psql refusal neutered the failing-psql scenario still ` +
+            `exited ${bMut.status}.\n${bMut.out}`,
+        ).toBe(0);
+        // (c) unparseable row.
+        const noBadRowRefusal = neuterRefusal(script, "unparseable row(s)");
+        const cMut = runTestStep(noBadRowRefusal, dispatch(`${V1}|applied garbage`));
+        expect(
+          cMut.status,
+          `CALIBRATION (c): with the unparseable-row refusal neutered the garbage scenario still ` +
+            `exited ${cMut.status}.\n${cMut.out}`,
+        ).toBe(0);
+        // (d) empty ledger.
+        const noEmptyRefusal = neuterRefusal(script, "no row at all");
+        const dMut = runTestStep(noEmptyRefusal, dispatch(""));
+        expect(
+          dMut.status,
+          `CALIBRATION (d): with the empty-ledger refusal neutered the empty-ledger scenario ` +
+            `still exited ${dMut.status}.\n${dMut.out}`,
+        ).toBe(0);
+      },
+      EXEC_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      "EXECUTED (TEST): every changed version is classified by its ledger row; seeded, recorded-only, no-row and unclassifiable refuse, applied is tolerated",
+      () => {
+        const script = extractRunScript(WF, TEST_PUSH_STEP);
+        const p1 = versionPath(V1);
+        const p2 = versionPath(V2);
+        const BAD_NAME = "supabase/migrations/notaversion.sql";
+        const REFUSED_TEXT = "never executed on TEST:";
+        const UNCLASSIFIABLE_TEXT = "whose name is not <14-digit version>";
+        const push = (
+          ledger: string,
+          repo: TestScenario["repo"],
+        ): TestScenario => ({ isPush: true, ledger, repo });
+        const editV1 = {
+          before: { [p1]: "select 1;\n" },
+          after: { [p1]: "select 1; -- edited\n" },
+        };
+        const editBoth = {
+          before: { [p1]: "select 1;\n", [p2]: "select 2;\n" },
+          after: { [p1]: "select 1; -- e\n", [p2]: "select 2; -- e\n" },
+        };
+
+        const REFUSALS: Array<{
+          label: string;
+          sc: TestScenario;
+          expectOut: string[];
+        }> = [
+          {
+            label: "a seeded ledger row",
+            sc: push(`${V1}|seeded`, editV1),
+            expectOut: [`pushed ${V1}: TEST ledger row is 'seeded'`],
+          },
+          {
+            label: "a recorded-only ledger row",
+            sc: push(`${V1}|recorded-only`, editV1),
+            expectOut: [`pushed ${V1}: TEST ledger row is 'recorded-only'`, "recorded-only"],
+          },
+          {
+            label: "a version with no ledger row",
+            sc: push(`${V1}|applied`, {
+              before: { [p1]: "select 1;\n" },
+              after: { [p2]: "select 2;\n" },
+            }),
+            expectOut: [`pushed ${V2}: TEST ledger row is 'no-row'`, `${V2}(no-row)`],
+          },
+          {
+            label: "one applied and one seeded version",
+            sc: push(`${V1}|applied ${V2}|seeded`, editBoth),
+            expectOut: [
+              `pushed ${V1}: TEST ledger row is 'applied'`,
+              `pushed ${V2}: TEST ledger row is 'seeded'`,
+              `${V2}(seeded)`,
+            ],
+          },
+          {
+            label: "a changed file that is not a <14-digit>_<name>.sql version",
+            sc: push(`${V1}|applied`, {
+              before: { [p1]: "select 1;\n" },
+              after: { [BAD_NAME]: "select 3;\n" },
+            }),
+            expectOut: [BAD_NAME],
+          },
+        ];
+        for (const r of REFUSALS) {
+          const run = runTestStep(script, r.sc);
+          expect(
+            run.status,
+            `${r.label} exited ${run.status}; a version that never executed on TEST (or cannot be ` +
+              `classified) must refuse, or the PROD apply is green-lit by a stage nothing crossed.\n${run.out}`,
+          ).toBe(1);
+          expect(run.out).toContain("ZERO migrations");
+          expect(run.out).toContain("schema_migrations");
+          for (const needle of r.expectOut) expect(run.out).toContain(needle);
+          expect(
+            run.out,
+            `${r.label}: the refusal still recommends a dispatch re-run, the 2026-09-12 path that applied migrations to PROD`,
+          ).not.toContain("gh workflow run supabase-migrate.yml");
+          expect(
+            run.githubOutput,
+            `${r.label}: a refused step must not publish a tolerated verdict`,
+          ).not.toContain("already-applied-on-test");
+        }
+        // The mixed case names V2 as the refused version and does NOT name V1 in the refused list.
+        const mixed = runTestStep(script, REFUSALS[3].sc);
+        expect(mixed.out).not.toContain(`${V1}(applied)`);
+
+        // The tolerated paths: an edited and a DELETED version whose row holds real SQL.
+        const edited = runTestStep(script, push(`${V1}|applied`, editV1));
+        const deleted = runTestStep(
+          script,
+          push(`${V1}|applied`, { before: { [p1]: "select 1;\n" }, remove: [p1] }),
+        );
+        for (const [label, run] of [
+          ["an edited applied version", edited],
+          ["a deleted applied version", deleted],
+        ] as const) {
+          expect(
+            run.status,
+            `${label} exited ${run.status}; it is tolerated on TEST as already-applied-on-test.\n${run.out}`,
+          ).toBe(0);
+          expect(run.out).toContain("noop_verdict=already-applied-on-test");
+          expect(run.out).toContain("tolerates ONLY no-version-changed");
+          expect(run.githubOutput).toContain("noop_verdict=already-applied-on-test");
+        }
+
+        // Calibration, one neutered refusal at a time: every scenario above that refuses
+        // through this `exit 1` must stop refusing, or it is not measuring the refusal.
+        const noClassRefusal = neuterRefusal(script, REFUSED_TEXT);
+        for (const r of REFUSALS.slice(0, 4)) {
+          const run = runTestStep(noClassRefusal, r.sc);
+          expect(
+            run.status,
+            `CALIBRATION: with the never-executed refusal neutered, ${r.label} still exited ` +
+              `${run.status}; this scenario is not measuring that refusal.\n${run.out}`,
+          ).toBe(0);
+        }
+        const noUnclassifiableRefusal = neuterRefusal(script, UNCLASSIFIABLE_TEXT);
+        const calU = runTestStep(noUnclassifiableRefusal, REFUSALS[4].sc);
+        expect(
+          calU.status,
+          `CALIBRATION: with the unclassifiable refusal neutered the not-a-version scenario still ` +
+            `exited ${calU.status}.\n${calU.out}`,
+        ).toBe(0);
+      },
+      EXEC_TEST_TIMEOUT_MS,
+    );
+
+    const V3 = "20260103000000";
+    /** The versions in the `proven_versions=` line of a step run, as a list. */
+    const provenOf = (run: { githubOutput: string }): string[] => {
+      const line = run.githubOutput
+        .split("\n")
+        .find((l) => l.startsWith("proven_versions="));
+      expect(line, "the step did not publish proven_versions").toBeDefined();
+      return (line ?? "")
+        .slice("proven_versions=".length)
+        .split(" ")
+        .filter(Boolean);
+    };
+
+    it(
+      "EXECUTED (TEST): proven_versions holds ONLY ledger rows whose SQL ran, never a seeded or recorded-only one (SFH-1)",
+      () => {
+        const script = extractRunScript(WF, TEST_PUSH_STEP);
+        const sc: TestScenario = {
+          isPush: false,
+          ledger: `${V1}|seeded ${V2}|recorded-only ${V3}|applied`,
+        };
+        const run = runTestStep(script, sc);
+        expect(run.status, run.out).toBe(0);
+        expect(
+          provenOf(run),
+          "proven_versions must be exactly the one version whose ledger row is `applied`. A seeded " +
+            "or recorded-only row in the proof set lets the PROD apply ship a migration that never ran on TEST.",
+        ).toEqual([V3]);
+        // Calibration: loosen `== "applied"` to `!= ""` and the seeded and recorded-only rows
+        // join the proof set, so the scenario's own assertion must flip.
+        const mutant = script.replace('$2 == "applied"', '$2 != ""');
+        expect(
+          mutant,
+          'CALIBRATION: the `$2 == "applied"` filter was not found to loosen',
+        ).not.toBe(script);
+        const loose = runTestStep(mutant, sc);
+        expect(
+          provenOf(loose).sort(),
+          'CALIBRATION: with `== "applied"` loosened to `!= ""` the proof set did not widen; this scenario is not measuring the filter.',
+        ).toEqual([V1, V2, V3]);
+      },
+      EXEC_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      "EXECUTED (TEST): a version whose file was edited after TEST ran it is kept out of proven_versions unless this run applied it (CR-01)",
+      () => {
+        const script = extractRunScript(WF, TEST_PUSH_STEP);
+        const p1 = versionPath(V1);
+        const p2 = versionPath(V2);
+
+        // (a) A pushed range that EDITED an applied version, applying nothing. TEST tolerates it,
+        // but the edited body never ran there, so V1 must not be proven; V2 (untouched) stays.
+        const editedOnly: TestScenario = {
+          isPush: true,
+          ledger: `${V1}|applied ${V2}|applied`,
+          repo: {
+            before: { [p1]: "select 1;\n" },
+            after: { [p1]: "select 1; -- edited\n" },
+          },
+        };
+        const a = runTestStep(script, editedOnly);
+        expect(a.status, a.out).toBe(0);
+        expect(a.githubOutput).toContain("noop_verdict=already-applied-on-test");
+        expect(
+          provenOf(a),
+          "CR-01 (i): an applied version this push edited in place is in proven_versions, so the PROD apply would ship an edited body that never ran on TEST.",
+        ).toEqual([V2]);
+
+        // (b) The same edit ALONGSIDE a new version this push applied. The range must be read
+        // even though applied_n > 0, or V1 stays proven by its old row.
+        const newPlusEdited: TestScenario = {
+          isPush: true,
+          plan: [V2],
+          pushed: [V2],
+          ledger: `${V1}|applied ${V2}|applied`,
+          repo: {
+            before: { [p1]: "select 1;\n" },
+            after: { [p1]: "select 1; -- edited\n", [p2]: "select 2;\n" },
+          },
+        };
+        const b = runTestStep(script, newPlusEdited);
+        expect(b.status, b.out).toBe(0);
+        expect(b.githubOutput).toContain("noop_verdict=applied");
+        expect(
+          provenOf(b),
+          "CR-01 (i): a push that adds V2 and edits V1 must prove V2 only.",
+        ).toEqual([V2]);
+
+        // (c) A file with more than one commit on the ref, on a push that changed no version and
+        // on a dispatch alike: the edit is older than this run, so only the history shows it.
+        const multiRepo = {
+          earlier: { [p1]: "select 1;\n" },
+          before: { [p1]: "select 1; -- edited\n" },
+          after: { [DOWN_PATH]: "select 9;\n" },
+        };
+        const cPush = runTestStep(script, {
+          isPush: true,
+          ledger: `${V1}|applied ${V2}|applied`,
+          repo: multiRepo,
+        });
+        expect(cPush.status, cPush.out).toBe(0);
+        expect(cPush.githubOutput).toContain("noop_verdict=no-version-changed");
+        expect(
+          provenOf(cPush),
+          "CR-01 (ii): a version file with two commits on this ref is in proven_versions on a push.",
+        ).toEqual([V2]);
+        const cDispatch = runTestStep(script, {
+          isPush: false,
+          ledger: `${V1}|applied ${V2}|applied`,
+          repo: multiRepo,
+        });
+        expect(cDispatch.status, cDispatch.out).toBe(0);
+        expect(
+          provenOf(cDispatch),
+          "CR-01 (ii): a version file with two commits on this ref is in proven_versions on a dispatch, which is the path (b) says can never reach PROD unproven.",
+        ).toEqual([V2]);
+
+        // (d) A version THIS run applied stays proven, though its file was edited and has two
+        // commits: its body just ran on TEST.
+        const appliedHere: TestScenario = {
+          isPush: true,
+          plan: [V1],
+          pushed: [V1],
+          ledger: `${V1}|applied`,
+          repo: {
+            earlier: { [p1]: "select 1;\n" },
+            before: { [p1]: "select 1; -- edited\n" },
+            after: { [p1]: "select 1; -- edited again\n" },
+          },
+        };
+        const d = runTestStep(script, appliedHere);
+        expect(d.status, d.out).toBe(0);
+        expect(
+          provenOf(d),
+          "a version this run applied must stay proven even when its file has several commits",
+        ).toEqual([V1]);
+
+        // (e) A RENAME WITH AN EDIT. `--no-renames` reports it as a delete plus an add of the SAME
+        // version, so "added" cannot mean "new": V1 is both. The new name has one commit, so a
+        // per-file history of the new name alone also misses it. Push and dispatch alike.
+        const renamedPath = `supabase/migrations/${V1}_renamed.sql`;
+        const renameRepo = {
+          before: { [p1]: "select 1;\n" },
+          after: { [renamedPath]: "select 1; -- edited and renamed\n" },
+          remove: [p1],
+        };
+        const eRenamePush = runTestStep(script, {
+          isPush: true,
+          ledger: `${V1}|applied ${V2}|applied`,
+          repo: renameRepo,
+        });
+        expect(eRenamePush.status, eRenamePush.out).toBe(0);
+        expect(
+          provenOf(eRenamePush),
+          "CR-01: a rename-with-edit of an applied version is in proven_versions on a push (delete + add of one version).",
+        ).toEqual([V2]);
+        const eRenameDispatch = runTestStep(script, {
+          isPush: false,
+          ledger: `${V1}|applied ${V2}|applied`,
+          repo: renameRepo,
+        });
+        expect(eRenameDispatch.status, eRenameDispatch.out).toBe(0);
+        expect(
+          provenOf(eRenameDispatch),
+          "CR-01 (ii): a rename-with-edit of an applied version is in proven_versions on a dispatch; the history count must follow the version, not the file's current name.",
+        ).toEqual([V2]);
+
+        // Calibrations: each exclusion neutered flips ITS scenarios. ⚠️ On a FULL clone the two
+        // exclusions overlap: a file edited inside the range has, by construction, two commits on
+        // the ref, so (ii) alone already catches scenarios (a) and (b). (i) is the layer that
+        // still holds if the clone ever stops being full, and it cannot be measured alone in a
+        // full-history fixture. So (a) and (b) are calibrated with BOTH exclusions neutered, and
+        // (c) with (ii) neutered alone.
+        const neuterEdited = script.replace(
+          `"\${edited_versions}" "\${multi_commit}"`,
+          `"" "\${multi_commit}"`,
+        );
+        expect(neuterEdited, "CALIBRATION (i): the edited-versions exclusion was not found").not.toBe(script);
+        const neuterMulti = script.replace(
+          '"${commits_n}" -gt 1 ]',
+          '"${commits_n}" -gt 99 ]',
+        );
+        expect(neuterMulti, "CALIBRATION (ii): the multi-commit threshold was not found").not.toBe(script);
+        const neuterBoth = neuterEdited.replace(
+          '"${commits_n}" -gt 1 ]',
+          '"${commits_n}" -gt 99 ]',
+        );
+        expect(neuterBoth).not.toBe(neuterEdited);
+        expect(
+          provenOf(runTestStep(neuterBoth, editedOnly)).sort(),
+          "CALIBRATION (i)+(ii): with both exclusions removed, scenario (a) still excluded V1",
+        ).toEqual([V1, V2]);
+        expect(
+          provenOf(runTestStep(neuterBoth, newPlusEdited)).sort(),
+          "CALIBRATION (i)+(ii): with both exclusions removed, scenario (b) still excluded V1",
+        ).toEqual([V1, V2]);
+        expect(
+          provenOf(runTestStep(neuterMulti, {
+            isPush: false,
+            ledger: `${V1}|applied ${V2}|applied`,
+            repo: multiRepo,
+          })).sort(),
+          "CALIBRATION (ii): with the multi-commit exclusion removed, scenario (c) still excluded V1",
+        ).toEqual([V1, V2]);
+
+        expect(
+          provenOf(runTestStep(neuterBoth, {
+            isPush: true,
+            ledger: `${V1}|applied ${V2}|applied`,
+            repo: renameRepo,
+          })).sort(),
+          "CALIBRATION (i)+(ii): with both exclusions removed, the rename-with-edit push still excluded V1",
+        ).toEqual([V1, V2]);
+        // The history count follows the VERSION: pin it to the new name alone (what a shell glob
+        // over existing files would have read) and the dispatch rename scenario must flip.
+        const newNameOnly = script.replace(
+          '"supabase/migrations/${v}_*.sql"',
+          '"supabase/migrations/${v}_renamed.sql"',
+        );
+        expect(newNameOnly, "CALIBRATION (ii): the version-wide history pathspec was not found").not.toBe(script);
+        expect(
+          provenOf(runTestStep(newNameOnly, {
+            isPush: false,
+            ledger: `${V1}|applied ${V2}|applied`,
+            repo: renameRepo,
+          })).sort(),
+          "CALIBRATION (ii): with the history pathspec pinned to the new name, the rename-with-edit dispatch still excluded V1",
+        ).toEqual([V1, V2]);
+
+        const neuterUnion = script.replace(
+          `printf '%s\\n%s\\n' "\${applied}" "\${candidates}"`,
+          `printf '%s\\n%s\\n' "" "\${candidates}"`,
+        );
+        expect(neuterUnion, "CALIBRATION (d): the applied-by-this-run union was not found").not.toBe(script);
+        expect(
+          provenOf(runTestStep(neuterUnion, appliedHere)),
+          "CALIBRATION (d): with this run's applied set dropped from the union, scenario (d) still proved V1",
+        ).toEqual([]);
+      },
+      EXEC_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      "EXECUTED (TEST): an unreadable name-status of the pushed range is a refusal, never 'nothing was edited' (CR-01)",
+      () => {
+        const script = extractRunScript(WF, TEST_PUSH_STEP);
+        const realGit = spawnSync("sh", ["-c", "command -v git"], {
+          encoding: "utf8",
+        }).stdout.trim();
+        expect(realGit, "git is not on PATH").not.toBe("");
+        // Fails ONLY the name-status read, so the helper's own `git diff --name-only` succeeds
+        // and the refusal under test is the one that fires.
+        const GIT_STUB = [
+          "#!/usr/bin/env bash",
+          'if [ "$1" = "diff" ] && [ "$2" = "--name-status" ]; then echo "fatal: simulated" >&2; exit 128; fi',
+          `exec ${JSON.stringify(realGit)} "$@"`,
+          "",
+        ].join("\n");
+        const p1 = versionPath(V1);
+        const run = (s: string) =>
+          runScript(
+            s,
+            {
+              TEST_DB_SESSION_URL: TEST_DSN,
+              IS_PUSH: "true",
+              STUB_PLAN_VERSIONS: "",
+              STUB_PUSH_VERSIONS: "",
+              STUB_LEDGER: `${V1}|applied`,
+            },
+            {
+              stubs: {
+                supabase: SUPABASE_STUB,
+                psql: LEDGER_PSQL_STUB,
+                timeout: TIMEOUT_STUB,
+                git: GIT_STUB,
+              },
+              files: { "test-dry-run.txt": "" },
+              repo: {
+                before: { [p1]: "select 1;\n" },
+                after: { [p1]: "select 1; -- edited\n" },
+              },
+            },
+          );
+        const refused = run(script);
+        expect(refused.status, refused.out).toBe(1);
+        expect(refused.out).toContain("name-status could not be read");
+        const mutant = run(neuterRefusal(script, "name-status could not be read"));
+        expect(
+          mutant.status,
+          `CALIBRATION: with the name-status refusal neutered the unreadable-read scenario still exited ${mutant.status}.\n${mutant.out}`,
+        ).toBe(0);
+      },
+      EXEC_TEST_TIMEOUT_MS,
+    );
+
+    /**
+     * SFH-2 (Phase 248 round 1). The executed tests above stub psql, so the ledger-class CASE
+     * itself runs nowhere in this file. It runs on a real Postgres in
+     * supabase/tests/test_apply_test_ledger_class.sql (a gate with biting twins, executed by
+     * `sql-tests` and `sql-mutation`) over fixture rows. That gate only proves the CASE it
+     * HOLDS, so this pin ties its copy to the workflow's: same text after whitespace
+     * normalisation, or one of them has drifted.
+     */
+    it("the ledger-class CASE in the workflow and in the executed gate are the same text (SFH-2)", () => {
+      const GATE_PATH = "supabase/tests/test_apply_test_ledger_class.sql";
+      const gate = read(GATE_PATH);
+      const script = extractRunScript(WF, TEST_PUSH_STEP);
+      const caseOf = (src: string, comment: RegExp): string => {
+        const live = src
+          .split("\n")
+          .filter((l) => !comment.test(l))
+          .join("\n");
+        const m = live.match(/\bCASE\b[\s\S]*?\bEND\b/);
+        if (!m) throw new Error("no CASE ... END found in the live (non-comment) text");
+        return m[0].replace(/\s+/g, " ").trim();
+      };
+      const wfCase = (t: string): string => caseOf(t, /^\s*#/);
+      const gateCase = (t: string): string => caseOf(t, /^\s*--/);
+      expect(
+        wfCase(script).startsWith("CASE WHEN statements IS NULL"),
+        "the workflow's ledger-class CASE was not extracted: the pin would compare the wrong text",
+      ).toBe(true);
+      expect(
+        gateCase(gate),
+        "the ledger-class CASE in the workflow and in the executed gate differ. The gate runs the CASE " +
+          "on a real Postgres, so a CASE that is only changed in the workflow is NOT executed anywhere. " +
+          "Edit both.",
+      ).toBe(wfCase(script));
+      calibrate(
+        "the pin bites when the workflow's CASE drifts",
+        (t) => t.replace("THEN 'seeded'", "THEN 'applied'"),
+        (t) => wfCase(t) === gateCase(gate),
+        script,
+      );
+      calibrate(
+        "the pin bites when the gate's CASE drifts",
+        (t) => t.replace("ELSE 'applied'", "ELSE 'seeded'"),
+        (t) => wfCase(script) === gateCase(t),
+        gate,
+      );
+    });
+
+    it("the seeded family covers the sentence the restore script writes, and the classification SQL says so", () => {
+      const sqlLive = (text: string): string =>
+        jobBlock(text, TEST_JOB)
+          .split("\n")
+          .filter((l) => !/^\s*#/.test(l))
+          .join("\n");
+      const hasFamily = (t: string): boolean =>
+        sqlLive(t).includes("statements[1] LIKE 'SEEDED %'");
+      const hasEmptyArm = (t: string): boolean =>
+        sqlLive(t).includes("cardinality(statements) = 0");
+      expect(
+        hasFamily(WF) && hasEmptyArm(WF),
+        "the TEST ledger classification SQL lost the `statements[1] LIKE 'SEEDED %'` family or the " +
+          "`cardinality(statements) = 0` arm: a seeded or recorded-only version would read as applied.",
+      ).toBe(true);
+      calibrate(
+        "the classification SQL carries the SEEDED family",
+        (t) => t.replace("statements[1] LIKE 'SEEDED %' OR ", ""),
+        hasFamily,
+      );
+      calibrate(
+        "the classification SQL treats empty statements as unexecuted",
+        (t) => t.replace("cardinality(statements) = 0", "false"),
+        hasEmptyArm,
+      );
+
+      const restore = read("scripts/restore-test-from-baseline.sh");
+      const writer = restore.split("\n").find((l) => l.trim().startsWith('provenance="SEEDED '));
+      expect(
+        writer,
+        "scripts/restore-test-from-baseline.sh no longer writes a `provenance=\"SEEDED ` sentence; the classification's seeded family would then match nothing the restore writes",
+      ).toBeDefined();
+      const sentence = (t: string): string =>
+        t.split("\n").find((l) => l.trim().startsWith('provenance="SEEDED ')) ?? "";
+      const isFamilyShaped = (t: string): boolean =>
+        sentence(t).trim().startsWith('provenance="SEEDED ') &&
+        sentence(t).includes("NOT executed on TEST");
+      calibrate(
+        "the restore script's provenance sentence is SEEDED-led and says NOT executed on TEST",
+        (t) => t.replace('provenance="SEEDED ', 'provenance="CARRIED '),
+        isFamilyShaped,
+        restore,
+      );
+      calibrate(
+        "the restore script's provenance sentence keeps its NOT executed on TEST ending",
+        (t) => t.replace("was NOT executed on TEST", "was run on TEST"),
+        isFamilyShaped,
+        restore,
+      );
+    });
 
     /**
      * ⛔ WR-03 (164.8.2-REVIEW, closed 2026-09-10). The `-a` comment in the workflow used
@@ -2471,29 +3475,50 @@ describe("164.8-05 — supabase-migrate.yml applies TEST first and gates PROD on
       EXEC_TEST_TIMEOUT_MS,
     );
 
+    /**
+     * Phase 248 (SQLG-04 (b)): the PROD step reads two apply-test job outputs through
+     * `env:` and runs under `set -u`, so every scenario injects both. `proven` defaults to
+     * the plan itself (every planned version crossed TEST) and `verdict` to `applied`, so a
+     * scenario names only the axis it varies.
+     *
+     * ⚠️ The PROD step's paths are hard-coded `/tmp/...` (pre-existing, alongside the
+     * long-standing /tmp/migration-list.txt), so these runs write there rather than into
+     * the throwaway dir. Each scenario overwrites both files before it reads them, so
+     * ordering between scenarios cannot leak.
+     */
+    const runProd = (
+      script: string,
+      plan: string[],
+      pushed: string[],
+      isPush: boolean,
+      proven: string = plan.join(" "),
+      verdict: string = "applied",
+    ): { status: number; out: string } =>
+      runScript(
+        script,
+        {
+          SUPABASE_PROJECT_REF: "stub-project-ref",
+          IS_PUSH: isPush ? "true" : "false",
+          STUB_PLAN_VERSIONS: plan.join(" "),
+          STUB_PUSH_VERSIONS: pushed.join(" "),
+          PROVEN_ON_TEST: proven,
+          NOOP_VERDICT: verdict,
+        },
+        { stubs: { supabase: SUPABASE_STUB } },
+      );
+
     it(
       "EXECUTED (PROD): the same affirmative check guards the production apply",
       () => {
         const script = extractRunScript(WF, PROD_PUSH_STEP);
-        // ⚠️ The PROD step's paths are hard-coded `/tmp/...` (pre-existing, alongside the
-        // long-standing /tmp/migration-list.txt), so these runs write there rather than
-        // into the throwaway dir. Each scenario overwrites both files before it reads
-        // them, so ordering between scenarios cannot leak.
         const run = (
           plan: string[],
           pushed: string[],
           isPush: boolean,
+          proven?: string,
+          verdict?: string,
         ): { status: number; out: string } =>
-          runScript(
-            script,
-            {
-              SUPABASE_PROJECT_REF: "stub-project-ref",
-              IS_PUSH: isPush ? "true" : "false",
-              STUB_PLAN_VERSIONS: plan.join(" "),
-              STUB_PUSH_VERSIONS: pushed.join(" "),
-            },
-            { stubs: { supabase: SUPABASE_STUB } },
-          );
+          runProd(script, plan, pushed, isPush, proven, verdict);
 
         const applied = run([V1], [V1], true);
         expect(
@@ -2529,6 +3554,256 @@ describe("164.8-05 — supabase-migrate.yml applies TEST first and gates PROD on
       },
       EXEC_TEST_TIMEOUT_MS,
     );
+
+    it(
+      "EXECUTED (PROD): a planned version that is not proven on TEST is refused BEFORE the push, on a push and on a dispatch alike (Phase 248, SQLG-04 (b))",
+      () => {
+        const script = extractRunScript(WF, PROD_PUSH_STEP);
+        const PUSH_RAN = ["Do you want to push", "Applying migration"] as const;
+
+        // P1: everything planned is proven; the audit line names the check.
+        const p1 = runProd(script, [V1], [V1], true, V1, "applied");
+        expect(p1.status, `P1: a fully proven plan must apply.\n${p1.out}`).toBe(0);
+        expect(p1.out).toContain(
+          "proven-on-TEST check: 1 planned version(s), every one proven on TEST.",
+        );
+
+        // P2: V2 is planned but only V1 is proven. THE LOAD-BEARING ASSERTION IS THAT THE
+        // PUSH NEVER RAN: a refusal AFTER the push would have already sent V2 to production.
+        const p2 = runProd(script, [V1, V2], [V1, V2], true, V1, "applied");
+        expect(p2.status, `P2: an unproven planned version must refuse.\n${p2.out}`).toBe(1);
+        expect(p2.out).toContain("not proven on TEST");
+        expect(p2.out).toContain(V2);
+        for (const ran of PUSH_RAN) {
+          expect(
+            p2.out,
+            `P2: the refusal came AFTER the PROD push ('${ran}' is in the output). An unproven ` +
+              "version already reached production; the check must sit between the dry-run and the push.",
+          ).not.toContain(ran);
+        }
+        expect(p2.out, "the subset refusal must not route around TEST").not.toContain(
+          "gh workflow run supabase-migrate.yml",
+        );
+
+        // P3: a non-empty plan with an EMPTY proof set fails closed.
+        const p3 = runProd(script, [V1], [V1], true, "", "applied");
+        expect(p3.status, `P3: an empty proof set must fail closed.\n${p3.out}`).toBe(1);
+
+        // P4: a dispatch is held to the same proof set.
+        const p4 = runProd(script, [V1], [V1], false, "20260103000000", "dispatch-noop");
+        expect(
+          p4.status,
+          `P4: a workflow_dispatch applied a version TEST never proved. A dispatch re-run must ` +
+            `not be a way around TEST.\n${p4.out}`,
+        ).toBe(1);
+        for (const ran of PUSH_RAN) expect(p4.out).not.toContain(ran);
+
+        // P5: an empty plan passes the subset check; the zero guard decides the exit.
+        const p5 = runProd(script, [], [], true, "", "no-version-changed");
+        expect(p5.out).toContain("proven-on-TEST check: 0 planned version(s)");
+
+        // The pre-existing short-apply refusal still fires with a covering proof set.
+        const short = runProd(script, [V1, V2], [V1], true, `${V1} ${V2}`, "applied");
+        expect(short.status).toBe(1);
+        expect(short.out).toContain("did NOT apply the set its own dry-run planned");
+
+        // Calibration: neuter the subset refusal's `exit 1` and P2 must exit 0, so the
+        // assertions above measure that refusal and not another one.
+        const defanged = neuterRefusal(
+          script,
+          "the PROD dry-run plans version(s) that are not proven on TEST",
+        );
+        expect(
+          runProd(defanged, [V1, V2], [V1, V2], true, V1, "applied").status,
+          "CALIBRATION: P2 still refused with the subset refusal neutered, so something else " +
+            "refused it and the scenario does not measure the subset check",
+        ).toBe(0);
+        expect(
+          runProd(defanged, [V1], [V1], false, "20260103000000", "dispatch-noop").status,
+          "CALIBRATION: P4 still refused with the subset refusal neutered",
+        ).toBe(0);
+      },
+      EXEC_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      "EXECUTED (PROD): a push that applied nothing is tolerated ONLY on the exact verdict no-version-changed, and no refusal routes around TEST (Phase 248, SQLG-04)",
+      () => {
+        const script = extractRunScript(WF, PROD_PUSH_STEP);
+        const ADVICE = "gh workflow run supabase-migrate.yml";
+        const zero = (
+          verdict: string,
+          isPush = true,
+          s: string = script,
+        ): { status: number; out: string } =>
+          runProd(s, [], [], isPush, "", verdict);
+
+        // Z1: the one tolerated verdict.
+        const z1 = zero("no-version-changed");
+        expect(z1.status, `Z1: no-version-changed must be tolerated.\n${z1.out}`).toBe(0);
+        expect(z1.out).toContain("tolerated");
+        expect(z1.out).toContain("no-version-changed");
+        expect(
+          z1.out,
+          "a tolerated push must not also print the dispatch line 'this is not a push event'",
+        ).not.toContain("this is not a push event");
+
+        // Z2: an edit inside an already-applied version. Tolerated on TEST, refused here by
+        // design (the conservative outcome the phase's CONTEXT accepted).
+        const z2 = zero("already-applied-on-test");
+        expect(
+          z2.status,
+          `Z2: already-applied-on-test must REFUSE on PROD.\n${z2.out}`,
+        ).toBe(1);
+        expect(z2.out).toContain("ZERO migrations");
+        expect(z2.out).toContain("already-applied-on-test");
+
+        // Z3 to Z6: every other verdict, the empty one and the near-misses refuse.
+        const refusing: [string, string][] = [
+          ["Z3", "dispatch-noop"],
+          ["Z4", "applied"],
+          ["Z5", ""],
+          ["Z6a", "no-version-changed "],
+          ["Z6b", "No-Version-Changed"],
+          ["Z6c", "no-version-changed-extra"],
+          ["Z6d", "tolerated-noop"],
+        ];
+        for (const [id, verdict] of refusing) {
+          const r = zero(verdict);
+          expect(
+            r.status,
+            `${id}: verdict ${JSON.stringify(verdict)} was tolerated on PROD; only the exact ` +
+              `string no-version-changed may be.\n${r.out}`,
+          ).toBe(1);
+          expect(r.out, `${id} did not name the refusal`).toContain("ZERO migrations");
+        }
+        for (const verdict of [
+          "already-applied-on-test",
+          "dispatch-noop",
+          "applied",
+          "",
+          "no-version-changed ",
+          "No-Version-Changed",
+        ]) {
+          expect(
+            zero(verdict).out,
+            `the PROD zero-applied message recommends a dispatch re-run (verdict ${JSON.stringify(verdict)}); that routes around TEST`,
+          ).not.toContain(ADVICE);
+        }
+
+        // Z7: the dispatch rule is unchanged.
+        const z7 = zero("dispatch-noop", false);
+        expect(z7.status, `Z7: an empty dispatch must stay tolerated.\n${z7.out}`).toBe(0);
+        expect(z7.out).toContain("tolerated");
+
+        // Calibration: an always-false comparison refuses Z1; an always-true one tolerates Z2.
+        const EXACT = '[ "${NOOP_VERDICT}" = "no-version-changed" ]';
+        expect(script, "the exact-verdict comparison moved").toContain(EXACT);
+        expect(
+          zero("no-version-changed", true, script.replace(EXACT, "false")).status,
+          "CALIBRATION: Z1 still exits 0 with the comparison forced false",
+        ).toBe(1);
+        expect(
+          zero("already-applied-on-test", true, script.replace(EXACT, "true")).status,
+          "CALIBRATION: Z2 still refuses with the comparison forced true",
+        ).toBe(0);
+        // A prefix match tolerates the near-miss the exact comparison refuses.
+        const prefix = script.replace(
+          `if ${EXACT}; then`,
+          'if case "${NOOP_VERDICT}" in no-version-changed*) true;; *) false;; esac; then',
+        );
+        expect(prefix, "CALIBRATION: the prefix mutant changed nothing").not.toBe(script);
+        expect(
+          zero("no-version-changed-extra", true, prefix).status,
+          "CALIBRATION: Z6c still refuses under a prefix match, so it does not measure exactness",
+        ).toBe(0);
+      },
+      EXEC_TEST_TIMEOUT_MS,
+    );
+
+    it("the dispatch re-run advice survives only where it names the right ref, never in a zero-applied refusal (Phase 248, SQLG-04)", () => {
+      const ADVICE = "gh workflow run supabase-migrate.yml --ref main";
+      const hasAdvice = (t: string, job: string): boolean =>
+        liveLines(jobBlock(t, job)).some((l) => l.includes(ADVICE));
+      const fileCount = (t: string): number =>
+        t.split("\n").filter((l) => !/^\s*#/.test(l) && l.includes(ADVICE)).length;
+      expect(hasAdvice(WF, GUARD_JOB), `${GUARD_JOB} lost the correct-dispatch advice`).toBe(true);
+      expect(hasAdvice(WF, VERDICT_JOB), `${VERDICT_JOB} cause (1) lost the correct-dispatch advice`).toBe(true);
+      expect(
+        fileCount(WF),
+        "the dispatch re-run advice appears in a live line outside dispatch-ref-guard and " +
+          "apply-test-verdict, most likely a zero-applied refusal recommending a way past TEST",
+      ).toBe(2);
+      calibrate(
+        "the advice reappears in the PROD zero message",
+        (t) =>
+          t.replace(
+            "Ship the change as a NEW migration version, which crosses TEST and then PROD on its push.",
+            `Ship the change as a NEW migration version, or re-run via '${ADVICE}'.`,
+          ),
+        (t) => fileCount(t) === 2,
+      );
+      calibrate(
+        "the guard job's advice removed",
+        (t) => mutateInJob(t, GUARD_JOB, ADVICE, "gh workflow run x"),
+        (t) => hasAdvice(t, GUARD_JOB),
+      );
+      calibrate(
+        "the verdict job's advice removed",
+        (t) => mutateInJob(t, VERDICT_JOB, ADVICE, "gh workflow run x"),
+        (t) => hasAdvice(t, VERDICT_JOB),
+      );
+    });
+
+    it("the proven-on-TEST check sits between the PROD dry-run and the PROD push, and its two inputs arrive through env only (Phase 248, SQLG-04 (b))", () => {
+      const PLAN_NOW = 'plan_now="$(plan_versions_of /tmp/prod-dry-run.txt)"';
+      const DRY = "supabase db push --include-all --dry-run 2>&1 | tee /tmp/prod-dry-run.txt";
+      const PUSH = "supabase db push --include-all 2>&1 | tee /tmp/prod-push.txt";
+      const orderOk = (t: string): boolean => {
+        const block = jobBlock(t, APPLY_JOB);
+        const dry = liveCommandIndex(block, DRY);
+        const at = liveCommandIndex(block, PLAN_NOW);
+        const push = liveCommandIndex(block, PUSH);
+        return dry >= 0 && at > dry && push > at;
+      };
+      expect(
+        orderOk(WF),
+        "the PROD proven-on-TEST subset check is not strictly between the dry-run and the push. " +
+          "After the push it is an autopsy: the unproven version is already in production.",
+      ).toBe(true);
+      calibrate(
+        "the PROD subset check moved after the push",
+        (t) => {
+          const without = t.replace(`          ${PLAN_NOW}\n`, "");
+          return without.replace(
+            `          ${PUSH}\n`,
+            `          ${PUSH}\n          ${PLAN_NOW}\n`,
+          );
+        },
+        orderOk,
+      );
+
+      const head = stepHead(WF, PROD_PUSH_STEP);
+      const envPins = [
+        "PROVEN_ON_TEST: ${{ needs.apply-test.outputs.proven_versions }}",
+        "NOOP_VERDICT: ${{ needs.apply-test.outputs.noop_verdict }}",
+      ];
+      for (const pin of envPins) {
+        expect(
+          head,
+          `the PROD step's env lost \`${pin}\`; the script runs under set -u and would fail on an unset variable, or read nothing`,
+        ).toContain(pin);
+      }
+      expect(
+        extractRunScript(WF, PROD_PUSH_STEP).includes("${{"),
+        "the PROD run: script interpolates ${{ }} inline; the two job outputs must reach it through env only",
+      ).toBe(false);
+      calibrate(
+        "the PROD env lines for the two apply-test outputs",
+        (t) => t.replace(envPins[0], "# PROVEN_ON_TEST removed"),
+        (t) => stepHead(t, PROD_PUSH_STEP).includes(envPins[0]),
+      );
+    });
   });
 
   // ---------------------------------------------------------------------------

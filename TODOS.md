@@ -2647,57 +2647,15 @@ Confidence 5, below the fix bar.
 number, with a test that fails first.
 ⛔ **Not a close:** inferring the unit from the symbol.
 
-### [167.1.2.2.2-PROVENANCE-GATE-RESIDUALS] — MEDIUM residuals of the `trades_fetched_at` / `series_provenance` column migration and its gate that the plan 02 review round recorded and did not fix (booked 2026-10-09, Phase 167.1.2.2.2 plan 02 Task 3) (owned by Phase 248 SQLGATES2, v1.23; REQUIREMENTS.md SQLG-03; tagged 2026-11-23)
-
-**Why it is open.** migration-reviewer, rls-policy-auditor and silent-failure-hunter reported
-`20261010130000_strategy_analytics_trade_fetch_provenance.sql` and `test_strategy_analytics_trade_fetch_provenance.sql`
-CLEAN with no CRITICAL or HIGH, so no fixer round ran. The MEDIUMs carried here rather than lost:
-
-1. **Arms 1 to 3 have no twin for the `series_provenance` half.** Each arm asserts both columns but its
-   twin mutates `trades_fetched_at` only, so a regression that makes `series_provenance` NOT NULL, typed
-   `json`, or defaulted is caught by the migration's own verify block at apply time and by no biting twin.
-2. **The CHECK is verified by name only.** The verify block proves
-   `strategy_analytics_series_provenance_is_object` exists with `contype = 'c'`, not that its definition is
-   the object-or-NULL predicate. Arm 4 measures behaviour on the pg-lane and the baseline, which is what
-   covers it; the apply-time block does not.
-3. **The rollback drops provenance data with no count or backup.** Every recorded legacy range and
-   unrecovered gap is lost with the column, and the rollback header says so but takes no copy.
-   `series_provenance` is runbook-written by hand, so it does not refill itself the way
-   `trades_fetched_at` does.
-4. **No gate arm proves the read boundary or the write denial for the new columns.** The RLS audit found no
-   live leak (reads go through `analytics_read`, published or owner; writes are service_role only through
-   `analytics_insert_deny` and `analytics_update_deny`; no ACL drift), but the gate asserts only that
-   `anon` can SELECT. Nothing fails first if `authenticated` could UPDATE `trades_fetched_at`, or if a
-   non-owner could read an unpublished row's value.
-5. **Arm 5 seeds only a `complete` row, so "no trigger reacts to a `trades_fetched_at`-only UPDATE" is
-   unproven for the other states.** On the baseline, a `computing` row with NULL `computing_started_at`
-   gets `computing_started_at := now()` from `strategy_analytics_stamp_computing_started_trigger`, and a
-   non-computing row with a stale stamp has it cleared. **Routed to plan 05 (the every-tick
-   `trades_fetched_at` stamp, SC-4 writer): it must either exclude `computing` rows from the stamp or
-   accept and document the trigger's repair stamp, and either way carries a red-first test.**
-
-**Owner:** items 1 to 4 are unrouted; THE FOUNDER routes them, and they ride the next edit of the column
-migration's gate or the next migration that touches `strategy_analytics`. Item 5 is owned by plan 05 of
-Phase 167.1.2.2.2.
-**Trigger:** the first of (a) any migration or gate edit that touches `strategy_analytics.series_provenance`
-or `trades_fetched_at`, including OKXHISTORY (167.1.2.2.2.1) adding `reconstructed_ranges`, (b) the first
-PROD rollback of `20261010130000`, (c) plan 05 execution (item 5, which cannot wait). Booked 2026-10-09.
-**Gate (what closes it):** per item. (1) a twin per arm for the `series_provenance` half, observed RED. (2)
-the verify block compares the CHECK's `pg_get_constraintdef` to the expected predicate, observed RED under a
-weakened CHECK. (3) the rollback copies the column to a named table or the runbook records a pre-rollback
-export step. (4) arms that fail first when `authenticated` can UPDATE either column and when a non-owner
-reads an unpublished row's value. (5) plan 05's red-first test on a `computing` row.
-⛔ **Not a close:** the review round's CLEAN verdicts, or arm 5 reading green on a `complete` row.
-
 ## Phase 167.1.2.2.2 (TRADESYNC) — routed items (logged 2026-10-10)
 
 - **[167.1.2.2.2-BINANCE-INCOME-PAGINATION]** (logged 2026-10-11, PR-B fix round; owner: the next phase that ships a Binance strategy key). The Binance income call uses `limit=1000` with no pagination and no truncation flag, so a capped Binance window is still invisible. No Binance key on PROD today. Done when it paginates or stamps `daily_pnl_truncated_binance`.
 - **[167.1.2.2.2-INCOME-FALLBACK-PRODUCER-PIN]** (logged 2026-10-11, PR-B review round 3 R3-ME-01, MEDIUM, confidence 5; owner: the next phase that ships a Binance strategy key). The cron reads `daily_pnl_binance_income_fallback` through its own string constant in `routers/cron.py`, and the fetcher writes it as a separate literal in `services/exchange.py`. The round-3 tests hand the flag to the cron through a patched buffer, so a rename on the fetcher side would silently reopen R2-ME-01 (Binance spot fills stored over daily P&L). Done when one test runs the real `fetch_daily_pnl` with the income call failing and the spot call succeeding and asserts `_fetch_degradation` names the flag, or when both sides import one constant. Dormant until a Binance strategy key exists on PROD. Also correct the comment beside the cron constant: nothing in the tree reads the flag by name for an admin health card.
 
 Counts and ages only; no ids. Each entry below was recorded by plan 13 rather than fixed, because
-fixing it would widen the phase past its six success criteria. The earlier TRADESYNC booking
-`[167.1.2.2.2-PROVENANCE-GATE-RESIDUALS]` sits above, under the DERIVECRON heading, where plan 02 appended it
-(the other earlier booking from plan 01 was closed and deleted by Phase 242 SECRETSHYGIENE on 2026-11-27).
+fixing it would widen the phase past its six success criteria. Both earlier TRADESYNC bookings are
+closed and deleted: plan 01's by Phase 242 SECRETSHYGIENE on 2026-11-27, and plan 02's column-migration
+gate residuals by Phase 248 SQLGATES2 on 2026-12-01.
 
 ### 167.1.2.2.2-CRONOBS-SCOPE — the prober's `cron-obs` arm watches two named jobs and joins pg_net rows by time alone (booked 2026-10-10, Phase 167.1.2.2.2 SC-6)
 
@@ -2869,22 +2827,6 @@ Five MEDIUM findings from the PR-A review army (plan 03), booked rather than fix
 user-facing today and each sits below the confidence bar for a fixer round. Verdict files:
 `03-REVIEW-SFH.md` and `03-REVIEW-SFH-R2.md` in the phase directory.
 
-### 170.6.1.1-CENSUS-STALE-AXES — the static census pin can go stale silently on three axes (booked 2026-10-14, SFH-4, MEDIUM, confidence 6) (owned by Phase 248 SQLGATES2, v1.23; REQUIREMENTS.md SQLG-01; tagged 2026-11-23)
-
-**Why it is open.** `src/lib/anon-strategies-projection.test.ts` reads source text from hand-copied lists.
-(a) `ANON_ROUTE_DIRS` is a subset of `PUBLIC_ROUTES` in `src/proxy.ts`, and nothing asserts that a new public
-prefix is added to it, so an anonymous strategies read under a new public prefix is unscanned and reads clean.
-(b) `ANON_READERS` is a closed list of three `queries.ts` functions; `getStrategyDetail` still projects a
-wildcard and is correctly out of scope today (authenticated), but nothing records that exclusion, so the day it
-gains an anonymous caller the pin stays green. (c) The exemptions are keyed by file path plus an exact hit
-count, so the factsheet v2 Lane B exemption would still pass if Lane B were deleted and an anonymous
-wildcard added elsewhere in the same file.
-**Fix.** Cross-check `ANON_ROUTE_DIRS` against `PUBLIC_ROUTES`; pin Lane B by its select text rather than a
-count; name the authenticated wildcard readers (`getStrategyDetail`, `getMyStrategies`) in an allowlist with a
-reason so an omission is a decision. Neuter each axis once and see it RED.
-**Owner / Trigger:** PR-B of this phase (it moves the census); otherwise the next phase that touches the pin
-or adds a public route prefix.
-
 ### 170.6.1.1-API-KEY-ID-OPTIONAL-OWNER-GUARD — the shared strategy list components still type `api_key_id` optional (booked 2026-10-14, SFH-5, MEDIUM; narrowed by Phase 244 DBACC-04 on 2026-11-27 to the remainder below)
 
 **What Phase 244 closed.** `Strategy.api_key_id` is required again; the two public readers return
@@ -2901,19 +2843,6 @@ type per mount. Also: owner reads typed by idioms the pin's cast regex does not 
 `.returns<…>()`) would escape the pin.
 **Owner / Trigger:** the next phase that touches `StrategyTable`/`StrategyGrid`'s row type, or adds an owner
 mount of either component.
-
-### 170.6.1.1-GATE-HIDDEN-EXEMPTIONS-UNENFORCED — the gate's hidden-column exemption list is not asserted hidden (booked 2026-10-15, PR-B review WR-01, MEDIUM, confidence 7) (owned by Phase 248 SQLGATES2, v1.23; REQUIREMENTS.md SQLG-02; tagged 2026-11-23)
-
-**Why it is open.** `supabase/tests/test_strategies_anon_grants.sql`'s `HIDDEN_COLUMN_EXEMPTIONS` only removes
-columns from GRANT 3's "every other column is anon-readable" sweep. No arm checks that an exempted column is
-actually denied to anon, because GRANT 1 and GRANT 4 hardcode `api_key_id`. Latent: the list is empty today.
-Failure: a future column is added to the list to clear GRANT 3, someone runs the rollback and re-applies the
-migration (as its header says to), and the migration re-derives "every column except `api_key_id`" from
-`pg_attribute`, so the hidden column is granted to anon while the gate stays green. The migration's self-check
-would then require that grant, so the two disagree as soon as the list is non-empty.
-**Fix.** Add a GRANT 5 arm that fails when an exempt entry is anon-readable or no longer exists, with a biting
-RED-UNDER twin, and move the census by one arm.
-**Owner / Trigger:** the first change that adds an entry to `HIDDEN_COLUMN_EXEMPTIONS`.
 
 ## Phase 164.9.3.1 (FANINGRAPH) — routed items (logged 2026-10-15)
 
@@ -4049,65 +3978,15 @@ follows is what was deliberately left, with the reason.
 
 ## Phase 164.7 (APPSETTINGS) — SQL-fixer + three-reviewer residuals (logged 2026-09-07)
 
-- [ ] **`[164.8-APPLYTEST-CANNOT-TELL-SEEDED-FROM-APPLIED]` `apply-test`'s affirmative guard refuses on a CORRECT state, and the documented escape routes the migration to PROD without TEST. → Phase 164.9 TESTISOLATION.**
-      Booked 2026-09-12, MEASURED while trying to close Phase 164.8's *"land the next real
-      migration PR and read the applied-set group"* item. That item is STILL OPEN — the attempt
-      to close it is what found this.
-      **What happened.** On the Phase-164.8.6 merge push (run **34684247933**, head `ce7ac08a`),
-      `apply-test` FAILED in 32 s at step `Push migrations to TEST` with, verbatim:
-      *"the TEST push applied ZERO migrations on a push-to-main run … The likeliest cause is a
-      schema_migrations row that RECORDS a version whose SQL never executed on TEST … Refusing to
-      green-light the PROD apply on a stage nothing crossed."* `apply-test-verdict` then failed as
-      designed and `apply` was CANCELLED — the TEST-first gate blocking PROD, which is the gate
-      WORKING.
-      ⭐ **BUT THE REFUSAL WAS A FALSE POSITIVE, measured directly against TEST 2026-09-12**
-      (marker query first: `✅ TEST (shared with other CI)`). Both versions are present AND their
-      SQL genuinely ran: `20260911120000` carries **6 real statements** and `20260911130000`
-      carries **10**, i.e. actual migration SQL — NOT the seeded provenance sentence that
-      `20260907130000` carries (*"SEEDED 2026-09-09 by scripts/restore-test-from-baseline.sh …"*).
-      Confirmed by EFFECT rather than by the ledger alone: `match_engine_cron_tick` on TEST
-      contains both `INTO STRICT` and `btrim`, the two things `20260911120000` exists to add.
-      So the migrations HAD crossed TEST, `db push --include-all` correctly found nothing to do,
-      and the guard read a correct empty set as evidence of a poisoned ledger.
-      **The root cause is that the guard cannot distinguish two states it treats as one:**
-      (1) a version RECORDED but never executed — the real hazard the 266-row re-seed created —
-      and (2) a version recorded AND genuinely applied, where empty is the right answer. It
-      infers (1) from an empty set on a push, and on a repo where migrations can reach TEST
-      outside the push path that inference is unsound.
-      ⛔ **THE CONSEQUENCE IS THE SERIOUS PART.** The error message's own remedy is to re-run via
-      `gh workflow run supabase-migrate.yml --ref main`, *"where an empty set is tolerated"* — and
-      that is what happened: run **34686331921** (`workflow_dispatch`, `756469e6`) applied both
-      migrations to **PROD** (`Applying migration 20260911120000_vault_tick_hardening.sql...`,
-      `Applying migration 20260911130000_ledger_fanout_grantees_and_dormancy.sql...`,
-      `planned 2 migration version(s); push reported 2`) while its own `apply-test` printed
-      `planned 0 … push reported 0`. ⚠️ **In THIS instance nothing was harmed — the migrations
-      really had crossed TEST.** But the escape is generic: a genuinely-never-applied migration
-      produces the SAME red, and the SAME documented remedy sends it to production having crossed
-      nothing. The phase premise — *"every migration is proven on a real Postgres before it
-      reaches a customer"* — is one false positive away from being bypassed, and the bypass is in
-      the error text.
-      **Deliverable:** make the guard DISTINGUISH the two states instead of guessing — compare the
-      ledger row's `statements` against the repo file (a seeded row carries the provenance
-      sentence, an applied row carries SQL), or probe the migration's own effect, before refusing.
-      ⛔ Do NOT fix this by loosening the refusal: the empty-set refusal is correct for the hazard
-      it was built for, and weakening it re-opens the hole Phase 164.8 closed.
-      **Owner:** Phase 164.9 TESTISOLATION, which already owns TEST's ledger shape and the
-      `[164.8-DATA-DEPENDENT-MIGRATION-ESCAPE]` sibling (closed; entry deleted 2026-11-23).
-
 None of these is blocking under the stopping rule (no user-facing or data-integrity
 blast radius). All were surfaced while the fixer grew
 `supabase/tests/test_analytics_service_settings_and_vault_tick.sql` from 7 arms to 11
 and the three reviewers (migration-reviewer, rls-policy-auditor, silent-failure-hunter)
 read the result.
-      ⭐ **Owned by Phase 248 SQLGATES2, v1.23; REQUIREMENTS.md SQLG-04; tagged 2026-11-23.**
 
 - [ ] **[164.7-PLAN03-EVIDENCE-01] Plan 03's lane evidence is not re-derivable from the artifacts it left.** The SUMMARY cites a lane result without the workdir, the apply list, or the exit code that would let a later reader reproduce it. Nothing is known to be WRONG — this is a provenance gap, not a contradicted claim. Recorded because "measured" with no re-derivable trace is exactly the shape that let a false stated-reason survive review twice in this milestone (see `[GATE-COMMENT-D2-FALSE]`). **Fix:** when re-touching plan 03's area, re-run the lane and record the invocation verbatim beside the number.
 
 ## Phase 164.7 (APPSETTINGS) — post-merge `gsd-code-reviewer` deep audit (logged 2026-09-10)
-
-- [ ] **[164.7-MIGRATION-COMMENT-DRIFT] ⚠️ **STILL OPEN 2026-09-12, and the attempted fix was DELIBERATELY REVERTED.** Phase 164.8.6 plan 04 made the two blocks agree; a round-1 reviewer graded that **CRITICAL** because it was a comment-only edit to an **ALREADY-APPLIED** migration, and it was reverted — the corrections were carried into the sibling `20260911130000`'s header instead. MEASURED at HEAD: the file is byte-identical to its Phase 164.7 state and still carries BOTH `:7-11` (the two-hash pragma) and `:141-146` ("DELIBERATELY ABSENT from this file today") with unfilled `<measured in plan 06>` placeholders, and NO forward pointer. ⛔ The remedy is NOT to re-apply the edit. Routed to **Phase 164.5.1 CRONREPOINT**, to be corrected FORWARD as header prose in the next migration that legitimately touches this ground. (⚠️ An interim routing to a Phase 164.8.6.1 POSTAPPLY was written here on 2026-09-12 and is VOID — that phase was dissolved the same day rather than opening a third level of sub-iteration; the ROADMAP entry for 164.5.1 carries the item.)
-  ↳ ORIGINAL ENTRY: `20260907130000` carries two contradictory VAC-04 acknowledgement blocks** — the second says the pragma is absent while the first *is* the pragma — and `20260907130000`'s comment-strip false-pass analysis is inverted for its own check 6 (WR-03 + WR-08). Comment-only, on APPLIED migrations. ⚠️ Blocked on the same open question as 164.5.1's criterion 6: *does a comment-only edit to an applied migration change what the CLI plans?* No such reading has ever been taken (recorded as PATTERNS TRAP A in `164.7-06-SUMMARY.md`). **Take that reading before editing either file.** **Owner: Phase 164.8.6 VAULTTICKFIX.**
-      ⭐ **Owned by Phase 248 SQLGATES2, v1.23; REQUIREMENTS.md SQLG-05; tagged 2026-11-23.**
 
 ## Phase 164.8.3 (PROBERAUTH) — residuals (logged 2026-09-13)
 

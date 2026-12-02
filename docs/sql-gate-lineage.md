@@ -716,3 +716,42 @@ the needle count); the ratchets read `The corpus declares 777 twin(s) ... ARMS_F
 `expected 777 to be 776` (totalAnchored); `gate-family-meta` read the new `ARMS_FLOOR=777` as an
 unregistered threshold site; the synthetic green log's counts followed the run. Not a live constant:
 read `ARMS_FLOOR` by SYMBOL.
+
+⚠️ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): twelve twinned arms joined two gate files that
+already counted toward `FILES_FLOOR`. `test_strategies_anon_grants.sql` gained `GRANT 5a` (every
+`HIDDEN_COLUMN_EXEMPTIONS` entry names a live column) and `GRANT 5b` (no entry is a column anon can
+SELECT), 7 -> 9 arms, twins edit the exemption array declaration. `test_strategy_analytics_trade_fetch_provenance.sql`
+gained `1b`, `2b`, `3b` (the series_provenance halves of the type, nullability and default arms), `4b`
+(the CHECK's `pg_get_constraintdef`), `7` and `7b` (a non-owner and anon read nothing of an unpublished
+row, behind the `7-OWN` positive control), `8` and `8b` (an authenticated owner cannot write either
+column), `9` and `9b` (the real stamp trigger's states on a computing row), 7 -> 17 arms. Its
+`RED-UNDER-SETUP` chain grew from 7 to 29 entries so the pg-lane applies the real
+`strategy_analytics_stamp_computing_started_trigger`. A DATED reading, taken on the plan's own tree:
+`--parse-only` printed `coverage: files 102/129` and `arms: 0/1140/0` with `No static defects`; the
+DIAGNOSTIC `--file` runs printed `arms: 9/9/0`, `biting: 9` (row `sections 8 / judged 9 / annotated 9 /
+waived 0 / biting 9`) and `arms: 17/17/0`, `biting: 17`, `lane-invocations: 17` (row `sections 10 / judged
+17 / annotated 17 / waived 0 / biting 17`), every arm `RED (identity ok)`; the exit-0 `--subset-from` run
+over both files printed `arms: 26/26/0`, `biting: 26`. Per-arm lane time of the chained provenance gate:
+mean 3.0 s on the `--file` run (3.9 to 4.2 s for the arms behind the 29-entry chain's role switches and
+trigger seeds) and mean 2.5 s on its one-file `--subset-from` run, against about 1.9 s before the chain
+grew. `ARMS_FLOOR` 1128 -> 1140 (`FILES_FLOOR` stays 102, `WAIVED_CEILING` stays 0). The vacuity guards
+`7-SETUP`, `7-OWN` and `9-SETUP` carry no twin of their own (a twin would move the floors), so each was
+seen RED once as the first failure under a scratch-lane `--post-apply` neuter. The manual rollback
+`supabase/migrations/down/20261010130000-rollback.sql` now copies and counts both columns into an
+access-revoked backup table before any DROP, proven RED three ways and GREEN on the pg-lane. This entry is
+history, not a live constant: read `FILES_FLOOR`, `ARMS_FLOOR` and `WAIVED_CEILING` by SYMBOL from
+`scripts/mutation-floors.mjs`.
+
+## 2026-12-01 - Phase 248 SQLGATES2, fix round 1 (SFH-2): the apply-test ledger-class CASE gate
+
+New gate `supabase/tests/test_apply_test_ledger_class.sql` runs the identical `CASE` the `Push migrations to
+TEST` step uses over a temp table of fixture rows (seeded prefix, local-lane "not executed" sentence, NULL, empty,
+blank and NULL-only arrays, real SQL, and a real first statement with a leading comment) and raises on any
+misclassification. Five arms (`LEDGER-CLASS 1a`, `1b`, `2a`, `2b`, `3`), each with an `edit` twin on the gate's
+own CASE copy. MEASURED: `--parse-only` printed `coverage: files 103/130` and `arms: 0/1145/0` with
+`No static defects`; the exit-2-by-design DIAGNOSTIC run of the file printed `arms: 5/5/0`, `biting: 5`,
+`lane-invocations: 5` (row `sections 3 / judged 5 / annotated 5 / waived 0 / biting 5`), every arm
+`RED (identity ok)`. `FILES_FLOOR` 102 -> 103, `ARMS_FLOOR` 1140 -> 1145 (`WAIVED_CEILING` stays 0). A vitest
+pin in `src/__tests__/supabase-migrate-test-first.test.ts` asserts the gate's CASE and the workflow's are the same
+text after whitespace normalisation. This entry is history, not a live constant: read `FILES_FLOOR`,
+`ARMS_FLOOR` and `WAIVED_CEILING` by SYMBOL from `scripts/mutation-floors.mjs`.
