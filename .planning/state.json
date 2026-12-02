@@ -66,12 +66,12 @@
     {
       "number": "248",
       "name": "SQLGATES2",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "249",
       "name": "TESTLANES",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "254",
@@ -130,9 +130,9 @@
     }
   ],
   "next": {
-    "command": "/gsd-progress",
-    "label": "Show progress",
-    "reason": "Unsure of state — showing progress"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 1 of 25 · 64% · executing"
   },
-  "updated_at": "2026-12-01T15:18:45.292Z"
+  "updated_at": "2026-12-02T14:54:24.178Z"
 }
