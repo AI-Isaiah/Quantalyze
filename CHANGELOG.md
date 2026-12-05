@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.137.1] - 2026-12-05 — BASELINE: automated re-dump after the PROD apply of d96d1566
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `47567289664`, after the PROD apply of merge `d96d1566`: sha256 `606d5a56…` → `bd3b7e7e…`.
+- Shape, old → new: tables 71 → 71, policies 155 → 155, function statements 150 → 150, distinct function names 148 → 148, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261202160000_ops_staleness_delivery_and_episodes.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-05` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.137.0 → 0.133.137.1.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=356 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 150 — MATCH 147, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `47567289664` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `47567289664` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.137.0] - 2026-12-02 — Phase 246 ALERTREADERS: every alert reader sees every row, reports its own delivery failure and pages per account
 
 One PR carries the Python, prober and migration halves (38 code commits). The planned two-PR split was folded into one, because the binding tests added in review read the migration text from both sides. It is safe to merge as one: the only route-dependent post, a recovered notice, needs an episode that only a post-apply tick can open.
