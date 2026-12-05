@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.137.2] - 2026-12-05 — records: Phase 261 UNITSWITCHEDGES closed (verification passed); `[261-SWITCH-ANCHOR-CLOSE-LATE]` booked
+
+### Changed
+- **Phase 261 UNITSWITCHEDGES is closed.** It shipped as v0.133.136.0 (#1455, merge `89689324`) with no migration. Verification passed at 3/3 must-haves, the security audit found 0 open threats (25 closed), and code review is clean after 3 rounds. The phase directory lands on `main` with CONTEXT, RESEARCH, PATTERNS, VALIDATION, 7 PLANs and SUMMARYs, REVIEW, VERIFICATION, SECURITY and the discussion log.
+- ROADMAP: the Phase 261 overview bullet and its 7 plan rows are ticked, the section records the discuss decisions and the review round 1 rulings, and the Progress (HARDEN) row reads Complete. STATE: 18 of 26 v1.23 phases complete, 69 %.
+
+### Notes
+- **Booked:** `[261-SWITCH-ANCHOR-CLOSE-LATE]` (MEDIUM, user-facing, unowned, route at next booking). On 2026-12-02, a switched OKX key refused `switch_anchor_unpriced` because the 2026-12-01 BTC close landed at about 01:49Z, after the derive's three attempts (cron at 00:40Z). The open question of why the close landed then is recorded with it. Phase 265 CARRIEDMEDIUMS was not given it, because its scope is the six MEDIUMs carried from v1.22.
+- **Decisions recorded in `261-CONTEXT.md`:**
+  - R3-02 binds the record to the exchange account by an HMAC `account_binding` (coordinator).
+  - R3-07: "Estimate from holdings" (founder), all or nothing per run, with estimated days named.
+  - Key mode keeps the Phase 256 fallback, because adding the withheld days blocks the compose (coordinator re-ruling).
+  - WR-01 fails closed at 06:00Z (measured poll window).
+  - WR-02 is accepted: a key connected mid-move has no data to estimate from.
+- `261-VALIDATION.md` stays `status: draft`; no `/gsd-validate-phase` audit was run, and `phase complete` reported this as a warning only.
 ## [0.133.137.1] - 2026-12-05 — BASELINE: automated re-dump after the PROD apply of d96d1566
 
 ### Changed
