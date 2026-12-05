@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.133.137.3] - 2026-12-05 — records: Phase 246 ALERTREADERS closed (verification passed)
+
+### Changed
+- **Phase 246 ALERTREADERS is closed.** It shipped as v0.133.137.0 (#1460, merge `d96d1566`). Supabase Migrate run `47567289664` applied migration `20261202160000_ops_staleness_delivery_and_episodes.sql` to TEST and then PROD, with every job green, and pushed the re-dump v0.133.137.1. The snapshot of `ops_staleness_check` reads MATCH against the re-dumped PROD baseline. Verification passed at 5/5 success criteria. The security audit closed all 34 threats with 0 open. Code review is clean after 3 rounds. The phase directory lands on `main` with CONTEXT, RESEARCH, PATTERNS, VALIDATION, 11 PLANs and SUMMARYs, REVIEW, VERIFICATION, SECURITY and the discussion log.
+- ROADMAP: the Phase 246 overview bullet and its 11 plan rows are ticked, the section records the 2026-12-01 founder rulings, and the Progress (HARDEN) row reads Complete. REQUIREMENTS: ALRT-05 to ALRT-08 are Complete. STATE: 19 of 26 v1.23 phases complete, 73 %.
+
+### Notes
+- **Post-apply PROD reading (plan 11).** The first observer row after the apply (21:40Z tick) is `ok` and carries every new key: `posts`, `delivery_checked`, `delivery_failed`, `delivery_unknown`, `delivery_cause` and `episode`. `pg_net.ttl` is 6 hours. The first prober run after the apply shows 0 failed-delivery rows and no `cron-ops-staleness-*` or `cron-body-*` defect.
+- **The new strategy freshness check found real stale series on its first run.** Three private MT5 strategies have a newest strategy-mode day of 2026-11-25, while their keys' newest key-mode day is 2026-12-04. The check pages them as `freshness-stale`. The stale series are reported to the orchestrator for routing and are not fixed here.
+- **The cohort and per-account paging legs go live only after two daily `cron_sync` heartbeats under the new writer.** No PROD heartbeat carried `run_failed` at merge time. Until then they open no episode.
+- Main CI on `d96d1566` was red on two jobs. `sql-gate-lint` showed the expected pre-re-dump drift, which the re-dump clears. `python` hit a timing flake in `test_mt5_xlease.py`, which this phase does not touch; it went green on a rerun.
+
 ## [0.133.137.2] - 2026-12-05 — records: Phase 261 UNITSWITCHEDGES closed (verification passed); `[261-SWITCH-ANCHOR-CLOSE-LATE]` booked
 
 ### Changed

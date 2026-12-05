@@ -139,7 +139,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [x] **Phase 243: DBBACKSTOP — anon reads only named metric keys, an api_keys write must belong to its caller, and a client role cannot hold a table lock** - Database-level backstops by migration; the lock timeout measured on TEST first
 - [x] **Phase 244: ACCESSGUARDS — an owner read without its key id fails to compile, every route writes its audit row, and the watchlist RLS runs in CI** - Application and CI guards, no migration expected
 - [x] **Phase 245: ALERTPAGE — an MT5 outage pages once, recovers once and closes once, and every paging failure is loud** - Python paging path: episode lifecycle on a fake clock, honest Sentry credit, inline close budget, ERROR-level failures
-- [ ] **Phase 246: ALERTREADERS — every alert reader sees every row, reports its own delivery failure and pages per account** - S5 readers re-based on the narrowed body: pg_net delivery, scrub reader, per-account sync paging, match-engine cron signal
+- [x] **Phase 246: ALERTREADERS — every alert reader sees every row, reports its own delivery failure and pages per account** - S5 readers re-based on the narrowed body: pg_net delivery, scrub reader, per-account sync paging, match-engine cron signal
 - [x] **Phase 247: SENTRYHELD — a failing anonymous read reports exactly once, and the landing page at most once per window** - Caller-only; ordered after SENTRYSCRUB2
 - [x] **Phase 248: SQLGATES2 — SQL gate censuses fail when an axis drifts, and apply-test tells a seeded ledger row from an applied migration** - Derived census axes, enforced exemptions, provenance gate twins, the apply-test fix before the forward comment correction (completed 2026-12-02)
 - [x] **Phase 249: TESTLANES — every live-DB lane test executes, a fence timeout fails, lint agrees cold and warm, and the PROD image crash risk is measured** - Ledger to zero with no assertion weakened, no green skips, cache-proof lint, supautils measured locally on the PROD image version (completed 2026-12-01)
@@ -447,10 +447,10 @@ Plans:
 - **Delivery.** `ops_staleness_check` reads its own delivery outcome from `net._http_response`; a queued pg_net request is never taken as delivered.
 - **Scrub reader.** The scrub reader reads every row since its last tick, and a second same-cause failure within an hour is paged.
 - **Paging level.** One key failing two syncs in a row does not page every hour. Paging happens at account or cohort level, followed by one recovered notice.
-- **Match-engine cron.** A failed match-engine cron run produces a readable signal outside the cron. Whether a tick that processes nothing counts as a failure is a founder ruling at plan time.
+- **Match-engine cron.** A failed match-engine cron run produces a readable signal outside the cron. Whether a tick that processes nothing counts as a failure is a founder ruling at plan time. ⭐ **2026-12-01 founder ruling, "Only real failures (Recommended)":** a tick fails on non-2xx, timeout, no response, or a 200 whose status is total_failure, degraded, kill_switch_unavailable or empty_universe. disabled and no_allocators are not failures. ok/partial with processed:0 is healthy.
 
 The SQL members re-base on 242's narrowed S5 body. Every new check appears in `scripts/prod-prober/cron-manifest.json`.
-⭐ **2026-11-28 (founder decision at the v1.22 pre-audit, "Own it in v1.23 (Recommended)"; also in `TODOS.md`):** this phase also owns `[233-STRATEGY-FRESHNESS-UNWATCHED]`: strategy-mode return series have no freshness check. It closes when a strategy-mode freshness comparison with a founder-ruled rule exists, or the founder rules the gap accepted. The entry is deleted in the ship PR.
+⭐ **2026-11-28 (founder decision at the v1.22 pre-audit, "Own it in v1.23 (Recommended)"; also in `TODOS.md`):** this phase also owns `[233-STRATEGY-FRESHNESS-UNWATCHED]`: strategy-mode return series have no freshness check. It closes when a strategy-mode freshness comparison with a founder-ruled rule exists, or the founder rules the gap accepted. The entry is deleted in the ship PR. ⭐ **2026-12-01 founder ruling, "Trails its key >2d (Recommended)":** a non-archived strategy with an api key pages freshness-stale (strategy tag) when its newest strategy-mode day trails its key's newest key-mode day by more than FRESHNESS_BOUND_DAYS (2). It goes in the same prober freshness arm, and nothing pages twice.
 **Requirements**: ALRT-05, ALRT-06, ALRT-07, ALRT-08
 **Depends on:** Phase 242 merged. This phase re-bases `ops_staleness_check()` on 242's narrowed body, and two open PRs never each carry a full copy of the function.
 **Success Criteria** (what must be TRUE):
@@ -459,10 +459,20 @@ The SQL members re-base on 242's narrowed S5 body. Every new check appears in `s
 3. One key failing two syncs in a row does not page every hour. Paging happens at account or cohort level, followed by one recovered notice. (ALRT-07)
 4. A failed match-engine cron run produces a readable signal outside the cron, and the check is in the prober cadence manifest, so its absence pages. (ALRT-08)
 5. PROOF-01: each gate above goes RED on a neutered copy with its named arm first. It is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. New SQL arms carry `RED-UNDER` twins. The migration passes migration-reviewer and rls-policy-auditor with no MEDIUM+ finding, in the one serial migration lane.
-**Plans:** 0 plans
+**Plans:** 11/11 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 246-01-PLAN.md — route and heartbeat (ALRT-07): `ProberCadenceAlert` gains a backward-compatible `event` (outage or recovered) and `subjects`; the cron_sync heartbeat carries `run_failed` and the non-ok keys as md5-8 `non_ok_key_tags`
+- [x] 246-02-PLAN.md — scrub reader failures (ALRT-06): three read failures in a row page `reader_failed`, one recovered notice follows, and the handlers ALERTPAGE allowlisted for this phase log at ERROR and leave its pin
+- [x] 246-03-PLAN.md — match-engine signal (ALRT-08): the prober's cron-obs arm judges each match-engine tick by its response body status under the founder's 2026-12-01 ruling; an unreadable body is a defect
+- [x] 246-04-PLAN.md — delivery read (ALRT-05): the one new migration copy of `ops_staleness_check()` reads its previous tick's pg_net request ids back from `net._http_response` and writes a named delivery failure to its own observer row, with a pg_net 401 arm
+- [x] 246-05-PLAN.md — scrub cursor (ALRT-06): the scrub reader reads every row newer than its cursor, oldest first, in a bounded batch with a cold-start lookback; a second same-cause failure pages under a row-identity cause
+- [x] 246-06-PLAN.md — delivery in the prober (ALRT-05): an absent `ops_staleness_check` observer row inside the cadence, or a recent failed delivery, is a prober defect
+- [x] 246-07-PLAN.md — paging level (ALRT-07): cohort and per-account episodes in `ops_staleness_check` page once, re-post only on a confirmed failed delivery, and close with one recovered notice
+- [x] 246-08-PLAN.md — strategy freshness (`[233-STRATEGY-FRESHNESS-UNWATCHED]`): the prober freshness arm pages a strategy whose newest strategy-mode day trails its key's by more than `FRESHNESS_BOUND_DAYS`, never twice
+- [x] 246-09-PLAN.md — migration companions (ALRT-05, ALRT-07): function snapshot, lane-proven rollback, parity test and census subjects follow the new migration
+- [x] 246-10-PLAN.md — censuses (ALRT-05, ALRT-07): `ARMS_FLOOR` and the census tests move with the new SQL arms
+- [x] 246-11-PLAN.md — post-merge reading (ALRT-05, ALRT-07), human-gated and run after the migration PR merges: the TEST and PROD applies confirmed, PROD read back (body, TTL, first observer row's keys), re-dump MATCH
 
 ### Phase 247: SENTRYHELD — a failing anonymous read reports exactly once, and the landing page at most once per window
 
@@ -839,7 +849,7 @@ Plans:
 | 243. DBBACKSTOP | 10/10 | Complete | 2026-11-28 |
 | 244. ACCESSGUARDS | 4/4 | Complete (shipped v0.133.102.0, #1391; verification passed, SC-1 met as narrowed by founder decision 2026-11-27; SECURITY 0 open) | 2026-11-27 |
 | 245. ALERTPAGE | 4/4 | Complete (shipped v0.133.122.0, #1427; verification passed 2026-11-28 after the dated PROD drill reading, founder-confirmed arrival 19:56Z; SECURITY 0 open; review clean after 3 rounds) | 2026-11-28 |
-| 246. ALERTREADERS | 0/? | Planned for v1.23 | - |
+| 246. ALERTREADERS | 11/11 | Complete (shipped v0.133.137.0, #1460; PROD apply run 47567289664 green, re-dump v0.133.137.1 MATCH; verification passed; SECURITY 0 open; review clean after 3 rounds; founder rulings 2026-12-01: match-engine "only real failures", strategy freshness "trails its key >2d"; owns and closes `[233-STRATEGY-FRESHNESS-UNWATCHED]`) | 2026-12-05 |
 | 247. SENTRYHELD | 1/1 | Complete (v0.133.131.0 #1446); verification passed 2026-12-01; SECURITY secured, 0 open; `247-FLUSH-OUTCOME-SILENT` booked | 2026-12-01 |
 | 248. SQLGATES2 | 5/5 | Complete    | 2026-12-02 |
 | 249. TESTLANES | 5/5 | Complete (v0.133.132.0 #1451, re-dump v0.133.132.1); verification passed 2026-12-01; SECURITY secured, 0 open; PROD Postgres upgrade routed to the founder (`164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH`) | 2026-12-01 |
