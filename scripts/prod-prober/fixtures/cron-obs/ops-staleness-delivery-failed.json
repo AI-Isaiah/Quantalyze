@@ -1,0 +1,43 @@
+{
+  "_comment": "RED (Phase 246 plan 06, ALRT-05). ok.json's green match_engine_cron window, plus an ops_staleness_check observer whose newest rows (3 in the last 3h, so not absent) name one failed delivery in the last 11h. Every value here is synthetic.",
+  "now": "2026-09-05T12:00:00Z",
+  "ttl": "6 hours",
+  "jobCount": 1,
+  "opsStaleness": {
+    "runs": 3,
+    "deliveryFailed": 1,
+    "deliveryUnreadable": 0
+  },
+  "rows": [
+    [
+      "901003",
+      "2026-09-05T11:30:00Z",
+      "70003",
+      "200",
+      "f",
+      "",
+      "2026-09-05T11:30:04Z",
+      "{\"status\":\"ok\",\"processed\":0,\"skipped\":6,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"
+    ],
+    [
+      "901002",
+      "2026-09-05T10:30:00Z",
+      "70002",
+      "200",
+      "f",
+      "",
+      "2026-09-05T10:30:05Z",
+      "{\"status\":\"ok\",\"processed\":0,\"skipped\":6,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"
+    ],
+    [
+      "901001",
+      "2026-09-05T09:30:00Z",
+      "70001",
+      "200",
+      "f",
+      "",
+      "2026-09-05T09:30:03Z",
+      "{\"status\":\"ok\",\"processed\":0,\"skipped\":6,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"
+    ]
+  ]
+}

@@ -99,6 +99,7 @@ from services.mt5_outage_alert import ROLE_VALIDATION, note_outage_reading
 from services.mt5_validation_liveness import (
     PROBE_TICK_BOUND_S,
     READ_TICK_BOUND_S,
+    note_scrub_reader_failure,
     probe_validation_terminal,
     read_unscrubbed_validation_terminal,
 )
@@ -405,11 +406,21 @@ async def run_mt5_session_monitor_tick() -> None:
                 timeout=READ_TICK_BOUND_S,
             )
         except asyncio.TimeoutError:
-            logger.warning(
+            # ⭐ Phase 246 ALERTREADERS (SCRUB-F6). Logs at ERROR (a WARNING reaches
+            # no Sentry rule) and FEEDS the reader's failed-read counter: a reader
+            # cancelled by `READ_TICK_BOUND_S` cannot update its own state, so a
+            # reader that overruns on every tick would otherwise log one line per
+            # tick, forever, and never page. The counter never raises and its awaits
+            # are bounded (`ops_alert.page` returns at once, and the wait for its
+            # outcome is `ops_alert._DELIVERY_WAIT_S`, review SFH-M3), so there is
+            # no second `wait_for` here.
+            logger.error(
                 "mt5 session monitor: the scrub-row reader did not complete "
-                "inside its %.1fs bound - the tick continues",
+                "inside its %.1fs bound - the tick continues, and is counted "
+                "as a failed read",
                 READ_TICK_BOUND_S,
             )
+            await note_scrub_reader_failure()
     except Exception as exc:  # noqa: BLE001 — see the docstring; this is the control
         # ⛔ IN-06 — the handler body is itself guarded, because `logger`'s
         # ARGUMENTS are evaluated before logging is entered and stdlib `logging`

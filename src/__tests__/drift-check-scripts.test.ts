@@ -4818,7 +4818,7 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=41 and ARMS_FLOOR=618 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=41 and ARMS_FLOOR=640 at HEAD", () => {
     // VERIFIED CORRECTION 3: the TODOS entry prescribes a 7->8 / 63->68 raise
     // that is ALREADY DONE (and ARMS is far past it). This pins the measured
     // values so a silent REDUCTION is caught; it is not a raise.
@@ -5148,6 +5148,8 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
     // its runner): test_strategy_analytics_anon_grants.sql (`ALL 7 ARMS EXECUTED`, arms GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1), read off its own first
     // sentinel. 620 + 7 = 627 is the table's own sum, which the anti-skip contract test re-derives from the corpus.
     // LOWERED 2026-11-28 (Phase 224 DEADLEFTOVERS, plan 09), 42/627 -> 41/618. ONE file LEFT (test_allocator_trade_reads.sql, `ALL 8 ARMS EXECUTED`, deleted with the table it pinned) and one sentinel shrank (test_sync_status_analytics_scope.sql 20 -> 19, ARM G1 retired with the kind). MEASURED: the anti-skip contract test re-derived 41 and 618 from the corpus.
+    // ⭐ CURRENCY 2026-12-01 (Phase 246 ALERTREADERS, plan 10, migration 20261202160000), 41/618 -> 41/637. No file joined, so SENTINEL_FLOOR stays 41. ONE sentinel grew: test_ops_staleness_check.sql, `ALL 35 ARMS EXECUTED` (16 -> 35, arms D1 to D8 and E1 to E11), read off its own first sentinel. MEASURED: the anti-skip contract test re-derived 637 from the corpus (`expected 637 to be 618`), the table's own sum.
+    // ⭐ CURRENCY 2026-12-01 (Phase 246 ALERTREADERS, round-1 review fix, Fixer B), 41/637 -> 41/640. No file joined, so SENTINEL_FLOOR stays 41. The same sentinel grew again: test_ops_staleness_check.sql, `ALL 38 ARMS EXECUTED` (35 -> 38, arms D9, D10, E12). 640 is the table's own sum, which the anti-skip contract test re-derives from the corpus.
     const res = spawnSync(
       "grep",
       ["-ac", "SENTINEL_FLOOR=41", ".github/workflows/ci.yml"],
@@ -5161,7 +5163,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=618", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=640", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

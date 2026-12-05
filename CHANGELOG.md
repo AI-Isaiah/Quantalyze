@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.133.137.0] - 2026-12-02 — Phase 246 ALERTREADERS: every alert reader sees every row, reports its own delivery failure and pages per account
+
+One PR carries the Python, prober and migration halves (38 code commits). The planned two-PR split was folded into one, because the binding tests added in review read the migration text from both sides. It is safe to merge as one: the only route-dependent post, a recovered notice, needs an episode that only a post-apply tick can open.
+
+### Added
+- **`ops_staleness_check` reads its own delivery (ALRT-05).** Migration `20261202160000_ops_staleness_delivery_and_episodes.sql` re-bases the S5 body from Phase 242. Each tick records the `{id, kind}` of every pg_net post in its observer row. The next tick joins those ids to `net._http_response` and names `non_2xx`, `transport_error`, `no_response` or `check_unreadable`. A queued request is never taken as delivered, nothing RAISEs on a failed delivery, and a request still in flight is carried forward and judged later.
+- **Paging at cohort and account level, once per episode (ALRT-07).** The `cron_sync` heartbeat now writes `run_failed` and md5-8 tags of its non-ok keys (`non_ok_key_tags`, at most 20). The function opens a cohort episode on two failed runs and a key episode on two non-ok heartbeats. It posts once on opening, re-posts only when the previous post failed, and sends one recovered notice on close (at most one per tick). The old `two_consecutive_errors` leg, which paged hourly on one flaky key, is gone.
+- **The prober-cadence route** accepts `event` (`outage` or `recovered`) and `subjects` (key tags, sent as a Sentry tag). It answers 503 when no channel delivered the page, so the SQL delivery read and the prober see it.
+- **Match-engine cron signal (ALRT-08).** The prober's `cron-obs` arm judges the 200 body `status` under the founder ruling of 2026-12-01 ("Only real failures"). `total_failure`, `degraded`, `kill_switch_unavailable` and `empty_universe` page as `cron-body-failed`. An unreadable or unknown status pages as `cron-body-unreadable`. `processed:0` with `ok` or `partial` is healthy.
+- **The prober reads `ops_staleness_check`'s observer rows.** Too few rows in 3 h is `cron-ops-staleness-absent`; a failed delivery in 11 h is `cron-ops-staleness-delivery-failed`.
+- **Strategy-mode freshness (`[233-STRATEGY-FRESHNESS-UNWATCHED]`).** Under the founder ruling of 2026-12-01 ("Trails its key >2d"), a non-archived strategy with an api key pages `freshness-stale` when its newest strategy-mode day trails its key's newest key-mode day by more than `FRESHNESS_BOUND_DAYS`. A key already stale suppresses its strategy, so nothing pages twice. On 2026-12-01 all 13 such strategies on PROD matched their key.
+
+### Fixed
+- **The MT5 scrub reader reads every row since its last tick (ALRT-06).** It uses a `(completed_at, id)` cursor, batches of ten, oldest first, and a 2 h cold-start lookback that keeps only the unrecovered tail. Each failed row pages under its own row-identity cause, so a second same-kind failure within the hour is paged and credited, not dropped by the window.
+- **The scrub reader reports its own failure.** Three failed reads in a row page `mt5_terminal_scrub` / `reader_failed`, credited only on delivery. Its handlers log at ERROR and left the ALRT-04 pin's allowlist.
+- **The heartbeat-row and scrub-outcome write failures** log at ERROR, not WARNING.
+- **A repeat of the same open outage is held until the Sentry credit horizon** (rule interval plus margin, 3720 s). The hourly repeat no longer answers a false 503 every other hour.
+
+### Tests
+- SQL gate `test_ops_staleness_check.sql` grew from 16 to 38 arms, each with a RED-UNDER twin. `ARMS_FLOOR` is 1167, measured by a full runner run on the rebased tree. Pytest, vitest and prober self-test scenarios (131) cover every leg. Binding tests pin the heartbeat keys and the `delivery_cause` values across the writer, the migration and the prober. Every gate was shown RED on a neutered copy, restored from a byte backup and GREEN again.
+
+### Notes
+- Review: gsd-code-reviewer and silent-failure-hunter over three rounds, then clean. One HIGH (CR-01, a tick-wide `*_error` heartbeat would have stopped paging) and nine MEDIUMs were fixed. migration-reviewer flagged the original backdated stamp, and the migration was renumbered. rls-policy-auditor is clean.
+- Expected reds on this PR that are not defects: `baseline-content-drift-check` DRIFT for `ops_staleness_check` until the post-apply re-dump, and `test-db-drift` (VAC-08) for the new ledger row until `apply-test` runs.
+- Known limits: the cohort and key legs read no information until PROD holds two post-deploy heartbeats (`cron-sync-trades` is daily). A failed recovered notice is not re-posted, but the prober now sees it. Keys beyond the cap of 20 are paged only at cohort level. `partial` with `failed>0` is healthy by the ruling.
+- Observed, not changed: on PROD, `anon` and `authenticated` hold USAGE on schema `net` and SELECT on `net._http_response` (pg_net's install default). This is not reachable over the API: PostgREST exposes only `public` and `graphql_public`, and an `Accept-Profile: net` request returns PGRST106. Nothing to book.
+- The prober-cadence route's 503 is recorded in the raw-5xx census as a decision (`NON_500_REASONS`). It is not a dependency outage, so it does not go through `service_error()`.
+- TODOS deleted: `164.6.8-F5-READER-DELIVERY-UNOBSERVED`, `164.6.8-F6-SCRUB-READER-NEWEST-ONLY`, `164.6.8-N3-SCRUB-SECOND-FAILURE-SUPPRESSED`, `164.6.8-WR06-CRON-SYNC-ERRORS-PAGE-ON-PER-KEY-FAULTS`, `[233-STRATEGY-FRESHNESS-UNWATCHED]`, and the id-less "Match-engine cron health check missing" bullet. `167.1.2.2.2-CRONOBS-SCOPE` stays open.
+
 ## [0.133.136.0] - 2026-12-02 — Phase 261 UNITSWITCHEDGES: the five unit-switch edges Phase 256 routed (a re-pointed key, a first mark on a mixed day, a pre-mark deposit, keys with no early mark, bills ageing out)
 
 ### Fixed

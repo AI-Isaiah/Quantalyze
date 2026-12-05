@@ -16,7 +16,7 @@
       "f",
       "",
       "2026-09-05T11:30:04Z",
-      "{\"ok\":true}"
+      "{\"status\":\"ok\",\"processed\":0,\"skipped\":6,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"
     ],
     [
       "901002",
@@ -26,7 +26,7 @@
       "f",
       "",
       "2026-09-05T10:30:05Z",
-      "{\"ok\":true}"
+      "{\"status\":\"ok\",\"processed\":0,\"skipped\":6,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"
     ],
     [
       "901001",
@@ -36,7 +36,7 @@
       "f",
       "",
       "2026-09-05T09:30:03Z",
-      "{\"ok\":true}"
+      "{\"status\":\"ok\",\"processed\":0,\"skipped\":6,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"
     ]
   ]
 }

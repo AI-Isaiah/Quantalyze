@@ -152,7 +152,7 @@ export const MANIFEST_PATH = CRON_DRIFT_MOD.MANIFEST_PATH;
 export const ARMS_FLOOR = 5;
 
 /** The counted `--self-test` scenario set. See the renumbering warning on `selfTest`. */
-export const SELF_TEST_SCENARIOS = 109;
+export const SELF_TEST_SCENARIOS = 131;
 
 /**
  * Every defect this prober can report. EXPORTED so the plan-05 wiring test can
@@ -204,6 +204,12 @@ export const DEFECT_KINDS = [
   "cron-ledger-fanout-stuck",
   "cron-ledger-fanout-absent",
   "cron-ledger-fanout-candidate-failed",
+  // Phase 246 ALERTREADERS (ALRT-08): the match engine's 200 body status.
+  "cron-body-failed",
+  "cron-body-unreadable",
+  // Phase 246 ALERTREADERS plan 06 (ALRT-05): the alarm's own observer rows.
+  "cron-ops-staleness-absent",
+  "cron-ops-staleness-delivery-failed",
   "cron-drift",
   "cron-secret-in-command",
   "manifest-invalid",
@@ -939,7 +945,17 @@ const FRESHNESS_GREEN_DEFAULT = {
       hasInputs: true,
     },
   ],
+  // The strategy-mode read (Phase 246 plan 08): one fresh strategy (gap 0) whose
+  // key tag is NOT the default key row's tag, so it is never suppressed by it.
+  strategies: [{ tag: "ffff0000", keyTag: "ffff0010", keyNewest: "2026-11-23", strategyNewest: "2026-11-23" }],
 };
+
+/**
+ * The answer to cron-obs's ops_staleness_check observer read when a bundle names
+ * none (Phase 246 plan 06): three observer rows in 3h, no failed delivery, no
+ * unreadable check. GREEN, so every existing bundle stays green without opting in.
+ */
+const OPS_STALENESS_GREEN_DEFAULT = { runs: 3, deliveryFailed: 0, deliveryUnreadable: 0 };
 
 /** A psql-shaped OK answer. */
 const sqlOk = (stdout) => ({ status: 0, stdout, stderr: "", timedOut: false, measureFail: null });
@@ -968,6 +984,14 @@ const sqlOk = (stdout) => ({ status: 0, stdout, stderr: "", timedOut: false, mea
  *                                            is rendered RAW (the unparsable
  *                                            case); {measureFail} is a psql that
  *                                            could not run.
+ * @param {object|string} [data.opsStaleness]
+ *                                            answer for OPS_STALENESS_SQL: any of
+ *                                            {runs, deliveryFailed,
+ *                                            deliveryUnreadable} over the GREEN
+ *                                            default (3, 0, 0); a string is
+ *                                            rendered RAW (the unparsable case);
+ *                                            {measureFail} is a psql that could
+ *                                            not run.
  * @param {Array<object>} [data.cronJobRows]  answer for CRON_JOB_SQL
  * @param {string|null} [data.marker]         answer for DB_MARKER_SQL
  * @param {{scope:{derived:number,withInputs:number,withTerminal:number},
@@ -990,6 +1014,18 @@ const sqlOk = (stdout) => ({ status: 0, stdout, stderr: "", timedOut: false, mea
  *                                            the same for the per-key read; a
  *                                            scope that disagrees with the rows
  *                                            is just a scope object that does.
+ *                                            Phase 246 plan 08: `strategies`
+ *                                            (array of {tag, keyTag, keyNewest,
+ *                                            strategyNewest}) answers
+ *                                            FRESHNESS_STRATEGIES_SQL, absent =
+ *                                            the green default so every existing
+ *                                            freshness fixture stays green;
+ *                                            `strategiesScope` overrides the
+ *                                            scope column (default: the array
+ *                                            length); `strategiesMeasureFail`
+ *                                            is a strategy psql that could not
+ *                                            run; `strategies` as a STRING is
+ *                                            rendered RAW.
  */
 function fixtureSql(data) {
   return (query, opts = {}) => {
@@ -1037,6 +1073,20 @@ function fixtureSql(data) {
       return sqlOk(`${[v.runs, v.errored, v.named, v.stuck, v.failureRows].join(fieldSep)}\n`);
     }
 
+    // cron-obs's ops_staleness_check observer read (Phase 246 plan 06). It reads
+    // `public.cron_runs`, so it MUST sit before the contact-write branch below,
+    // which would otherwise answer it with a bare "1". Keyed on `delivery_cause`,
+    // a token only this statement contains. The default is GREEN.
+    if (q.includes("delivery_cause")) {
+      const os = data.opsStaleness === undefined ? {} : data.opsStaleness;
+      if (typeof os === "string") return sqlOk(os);
+      if (os.measureFail) {
+        return { status: null, stdout: "", stderr: "", timedOut: false, measureFail: os.measureFail };
+      }
+      const v = { ...OPS_STALENESS_GREEN_DEFAULT, ...os };
+      return sqlOk(`${[v.runs, v.deliveryFailed, v.deliveryUnreadable].join(fieldSep)}\n`);
+    }
+
     // The prober's own contact write (D-02) — see recordProberContact and
     // CONTACT_INSERT_SQL above. Distinct substring from "cron.job" (a period,
     // never present in "cron_runs") so the two branches cannot collide.
@@ -1054,6 +1104,24 @@ function fixtureSql(data) {
       }
       const rows = typeof c.rows === "number" ? c.rows : 1;
       return sqlOk(rows <= 0 ? "" : Array(rows).fill("1").join("\n") + "\n");
+    }
+
+    // The freshness arm's strategy-mode read (Phase 246 plan 08). Keyed on
+    // `public.strategies`, a token only this statement contains, and it MUST sit
+    // BEFORE the branch below because this statement ALSO names
+    // `csv_daily_returns` and would otherwise be answered with the per-key rows.
+    if (q.includes("public.strategies")) {
+      const fr = data.freshness === undefined ? FRESHNESS_GREEN_DEFAULT : data.freshness;
+      if (fr.strategiesMeasureFail) {
+        return { status: null, stdout: "", stderr: "", timedOut: false, measureFail: fr.strategiesMeasureFail };
+      }
+      const strategies = fr.strategies === undefined ? FRESHNESS_GREEN_DEFAULT.strategies : fr.strategies;
+      if (typeof strategies === "string") return sqlOk(strategies);
+      const scope = typeof fr.strategiesScope === "number" ? fr.strategiesScope : strategies.length;
+      const lines = strategies.map((r) =>
+        [r.tag, r.keyTag, r.keyNewest, r.strategyNewest, String(scope)].join(fieldSep),
+      );
+      return sqlOk(lines.length === 0 ? "" : `${lines.join("\n")}\n`);
     }
 
     // The freshness arm's two reads (phase 233). Resolved BEFORE the generic
@@ -1173,11 +1241,12 @@ const ARM_FIXTURE_TABLE = [
     arm: CRON_OBS_MOD.ARM,
     fixtureDir: "cron-obs",
     green: "ok.json",
-    // TTL_SQL + CRON_OBS_SQL + LEDGER_FANOUT_SQL. The TTL read is not optional
-    // decoration: it is what clamps the scan window, so an arm that stopped
-    // issuing it would silently stop honouring pg_net's pruning. The third is
-    // the ledger fan-out's failed-run read (Phase 164.6).
-    greenSeamCalls: 3,
+    // TTL_SQL + CRON_OBS_SQL + LEDGER_FANOUT_SQL + OPS_STALENESS_SQL. The TTL
+    // read is not optional decoration: it is what clamps the scan window, so an
+    // arm that stopped issuing it would silently stop honouring pg_net's
+    // pruning. The third is the ledger fan-out's failed-run read (Phase 164.6).
+    // The fourth is the ops_staleness_check observer-row read (Phase 246 plan 06).
+    greenSeamCalls: 4,
     kinds: [
       "cron-no-observation",
       "cron-non-2xx",
@@ -1186,10 +1255,14 @@ const ARM_FIXTURE_TABLE = [
       "cron-ledger-fanout-stuck",
       "cron-ledger-fanout-absent",
       "cron-ledger-fanout-candidate-failed",
+      "cron-body-failed",
+      "cron-body-unreadable",
+      "cron-ops-staleness-absent",
+      "cron-ops-staleness-delivery-failed",
     ],
     makeSeams: (data) =>
       createSeams({
-        sqlRunner: fixtureSql({ cronObs: data, ttl: data.ttl, ledgerFanout: data.ledgerFanout }),
+        sqlRunner: fixtureSql({ cronObs: data, ttl: data.ttl, ledgerFanout: data.ledgerFanout, opsStaleness: data.opsStaleness }),
         clock: () => new Date(data.now),
       }),
     red: {
@@ -1210,6 +1283,15 @@ const ARM_FIXTURE_TABLE = [
       "ledger-fanout-stuck.json": "cron-ledger-fanout-stuck",
       "ledger-fanout-too-few-runs.json": "cron-ledger-fanout-absent",
       "ledger-fanout-failure-rows.json": "cron-ledger-fanout-candidate-failed",
+      // Phase 246 (ALRT-08): ok.json's window, the newest run answering 200
+      // with a failing status, and with no readable status.
+      "body-failed.json": "cron-body-failed",
+      "body-unreadable.json": "cron-body-unreadable",
+      // Phase 246 plan 06 (ALRT-05): the same green window, one fault each in
+      // ops_staleness_check's own observer rows: too few rows in 3h, and one
+      // row in the last 11h naming a failed delivery.
+      "ops-staleness-absent.json": "cron-ops-staleness-absent",
+      "ops-staleness-delivery-failed.json": "cron-ops-staleness-delivery-failed",
     },
   },
   {
@@ -1292,9 +1374,10 @@ const ARM_FIXTURE_TABLE = [
     arm: FRESHNESS_MOD.ARM,
     fixtureDir: "freshness",
     green: "ok.json",
-    // FRESHNESS_SCOPE_SQL + FRESHNESS_KEYS_SQL. The judge compares stored days
-    // and never reads the clock, so no `clock` is needed.
-    greenSeamCalls: 2,
+    // FRESHNESS_SCOPE_SQL + FRESHNESS_KEYS_SQL + FRESHNESS_STRATEGIES_SQL (the
+    // third read, Phase 246 plan 08, always issued). The judge compares stored
+    // days and never reads the clock, so no `clock` is needed.
+    greenSeamCalls: 3,
     makeSeams: (data) => createSeams({ sqlRunner: fixtureSql({ freshness: data }) }),
     red: {
       // The held-back series end: ONE key, ONE cause (a gap over the bound with
@@ -1306,6 +1389,9 @@ const ARM_FIXTURE_TABLE = [
       // count, and the bound is a boundary (gap 3 pages; ok.json's gap 2 does not).
       "partial-cover.json": "freshness-stale",
       "bound-plus-one.json": "freshness-stale",
+      // Strategy mode (Phase 246 plan 08, RULE-STRAT): a strategy whose newest
+      // strategy-mode day trails its key's newest key-mode day by bound plus one.
+      "strategy-trails-key.json": "freshness-stale",
       // The bound absorbs the trailing days: a gap day just outside that window
       // still pages (ok.json carries the sibling stated through that day).
       "tail-edge-uncovered.json": "freshness-stale",
@@ -1393,6 +1479,10 @@ export async function selfTest() {
     "cron-ledger-fanout-stuck": (d) => d.kind === "cron-ledger-fanout-stuck",
     "cron-ledger-fanout-absent": (d) => d.kind === "cron-ledger-fanout-absent",
     "cron-ledger-fanout-candidate-failed": (d) => d.kind === "cron-ledger-fanout-candidate-failed",
+    "cron-body-failed": (d) => d.kind === "cron-body-failed",
+    "cron-body-unreadable": (d) => d.kind === "cron-body-unreadable",
+    "cron-ops-staleness-absent": (d) => d.kind === "cron-ops-staleness-absent",
+    "cron-ops-staleness-delivery-failed": (d) => d.kind === "cron-ops-staleness-delivery-failed",
     "cron-drift": (d) => d.kind === "cron-drift",
     "cron-secret-in-command": (d) => d.kind === "cron-secret-in-command",
     "manifest-invalid": (d) => d.kind === "manifest-invalid",
@@ -1604,7 +1694,13 @@ export async function selfTest() {
     const runCronObs = async (overrides) => {
       const data = { ...clone(okFx.data), ...overrides };
       const seams = createSeams({
-        sqlRunner: fixtureSql({ cronObs: data, ttl: data.ttl, ttlMeasureFail: data.ttlMeasureFail, ledgerFanout: data.ledgerFanout }),
+        sqlRunner: fixtureSql({
+          cronObs: data,
+          ttl: data.ttl,
+          ttlMeasureFail: data.ttlMeasureFail,
+          ledgerFanout: data.ledgerFanout,
+          opsStaleness: data.opsStaleness,
+        }),
         clock: () => new Date(data.now),
       });
       return runProber({ arms: [CRON_OBS_MOD.ARM], env: { ...SELFTEST_ENV }, seams, armsFloor: 1, log: quiet });
@@ -1678,9 +1774,217 @@ export async function selfTest() {
           "AND the fan-out's failed run is reported — step (4) ran after the earlier step gave up",
         ) &&
         expect(
-          r.tallyByArm["cron-obs"] === 2,
-          `the arm issued the TTL read and the fan-out read, and skipped only the pg_net join (got ${r.tallyByArm["cron-obs"]})`,
+          // ⭐ 2 -> 3 in Phase 246 plan 06: the ops_staleness_check observer read
+          // also runs after the earlier step gave up.
+          r.tallyByArm["cron-obs"] === 3,
+          `the arm issued the TTL read, the fan-out read and the observer read, and skipped only the pg_net join (got ${r.tallyByArm["cron-obs"]})`,
         ) &&
+        pass;
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 246 plan 06 (ALRT-05). The ops_staleness_check observer step's own
+    // boundaries and guards, which the isolation loop (one red fixture per kind)
+    // cannot reach. Each is built on ok.json's green match window, so any defect
+    // beyond the expected ones is the step misbehaving.
+    // -----------------------------------------------------------------------
+    const OS_JOB = CRON_OBS_MOD.OPS_STALENESS_JOB;
+    const kindsOf = (r) => r.defects.map((x) => x.kind).join(", ") || "nothing";
+
+    scenario("cron-obs ops_staleness_check: exactly the floor (2) observer rows is green and one row fires cron-ops-staleness-absent");
+    if (!okFx.ok) {
+      pass = expect(false, okFx.reason) && pass;
+    } else {
+      const atFloor = await runCronObs({ opsStaleness: { runs: CRON_OBS_MOD.OPS_STALENESS_MIN_RUNS } });
+      const below = await runCronObs({ opsStaleness: { runs: CRON_OBS_MOD.OPS_STALENESS_MIN_RUNS - 1 } });
+      pass =
+        expect(
+          atFloor.exitCode === 0 && atFloor.defects.length === 0,
+          `runs at the floor (${CRON_OBS_MOD.OPS_STALENESS_MIN_RUNS}) is green (got ${kindsOf(atFloor)})`,
+        ) &&
+        expect(
+          below.exitCode === 1 && below.defects.length === 1 && below.defects[0].kind === "cron-ops-staleness-absent",
+          `runs one below the floor raises exactly cron-ops-staleness-absent (got ${kindsOf(below)}) — the pair proves the floor is a boundary`,
+        ) &&
+        pass;
+    }
+
+    scenario("cron-obs ops_staleness_check: an unreadable delivery check alone fires cron-ops-staleness-delivery-failed, with its count");
+    if (!okFx.ok) {
+      pass = expect(false, okFx.reason) && pass;
+    } else {
+      const r = await runCronObs({ opsStaleness: { deliveryUnreadable: 1 } });
+      pass =
+        expect(r.exitCode === 1, `exits 1 (got ${r.exitCode})`) &&
+        expect(
+          r.defects.length === 1 && r.defects[0].kind === "cron-ops-staleness-delivery-failed",
+          `deliveryUnreadable:1 raises exactly cron-ops-staleness-delivery-failed (got ${kindsOf(r)})`,
+        ) &&
+        expect(
+          r.defects[0] && r.defects[0].detail.includes("0 ops_staleness_check observer row(s) in the last 11h name a failed delivery and 1 name an unreadable"),
+          `the detail carries both counts (got ${r.defects[0] && r.defects[0].detail})`,
+        ) &&
+        pass;
+    }
+
+    scenario("cron-obs ops_staleness_check: no observer rows AND failed deliveries raise BOTH kinds in one run");
+    if (!okFx.ok) {
+      pass = expect(false, okFx.reason) && pass;
+    } else {
+      const r = await runCronObs({ opsStaleness: { runs: 0, deliveryFailed: 2 } });
+      pass =
+        expect(r.exitCode === 1, `exits 1 (got ${r.exitCode})`) &&
+        expect(r.defects.length === 2, `exactly two defects (got ${r.defects.length}: ${kindsOf(r)})`) &&
+        expect(r.defects.some((x) => x.kind === "cron-ops-staleness-absent"), "the absence is reported") &&
+        expect(r.defects.some((x) => x.kind === "cron-ops-staleness-delivery-failed"), "AND the failed delivery is reported") &&
+        pass;
+    }
+
+    scenario("cron-obs ops_staleness_check: a psql that could not run is ONE measure-fail naming the job, never zero failures");
+    if (!okFx.ok) {
+      pass = expect(false, okFx.reason) && pass;
+    } else {
+      const r = await runCronObs({ opsStaleness: { measureFail: "psql exited 2" } });
+      pass =
+        expect(r.exitCode === 1, `exits 1 (got ${r.exitCode})`) &&
+        expect(r.defects.length === 1, `exactly one defect, no other cron-obs kind (got ${r.defects.length}: ${kindsOf(r)})`) &&
+        expect(r.defects[0] && r.defects[0].kind === "measure-fail", `the defect is a measure-fail (got ${r.defects[0] && r.defects[0].kind})`) &&
+        expect(r.defects[0] && r.defects[0].subject === OS_JOB, `it names ${OS_JOB} (got ${r.defects[0] && r.defects[0].subject})`) &&
+        expect(r.defects[0] && r.defects[0].arm === "cron-obs", "attributed to cron-obs") &&
+        expect(
+          r.defects[0] && r.defects[0].detail.includes("psql exited 2"),
+          `the detail carries psql's own reason (got ${r.defects[0] && r.defects[0].detail})`,
+        ) &&
+        pass;
+    }
+
+    scenario("cron-obs ops_staleness_check: a raw answer of two integers or none is a measure-fail, never green");
+    if (!okFx.ok) {
+      pass = expect(false, okFx.reason) && pass;
+    } else {
+      for (const [label, raw] of [["two integers", "3\t0\n"], ["an empty answer", ""]]) {
+        const r = await runCronObs({ opsStaleness: raw });
+        pass =
+          expect(r.exitCode === 1, `${label}: exits 1 (got ${r.exitCode})`) &&
+          expect(
+            r.defects.length === 1 && r.defects[0].kind === "measure-fail" && r.defects[0].subject === OS_JOB,
+            `${label}: exactly one measure-fail naming ${OS_JOB} (got ${kindsOf(r)})`,
+          ) &&
+          pass;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 246 plan 03 (ALRT-08). The match engine's 200 body status, judged
+  // under the founder's rule (RULE-MATCH). `judgeCronObs` is pure, so each
+  // scenario drives it directly with one synthetic 2xx row; the isolation loop
+  // above covers one failing and one unreadable body end to end, these cover
+  // every status the engine returns, an unknown one and a truncated head.
+  // -------------------------------------------------------------------------
+  {
+    const BODY_NOW = new Date("2026-09-05T12:00:00Z");
+    const judgeBody = (head) =>
+      CRON_OBS_MOD.judgeCronObs(
+        [
+          {
+            jobCount: 1,
+            runid: "901003",
+            startTime: "2026-09-05T11:30:00Z",
+            id: "70003",
+            statusCode: 200,
+            timedOut: false,
+            errorMsg: "",
+            created: "2026-09-05T11:30:04Z",
+            contentHead: head,
+          },
+        ],
+        BODY_NOW,
+        6 * 60 * 60,
+        quiet,
+      );
+    const bodyOf = (status, extra = "") =>
+      `{"status":"${status}","processed":0,"skipped":6,"failed":0${extra},"retention_deleted":0,"duration_s":1.2}`;
+    const kindsOf = (defects) => defects.map((d) => d.kind).join(", ") || "nothing";
+
+    scenario("cron-obs body status: ok (processed 0), partial (failed 2), disabled and no_allocators are healthy — zero defects");
+    {
+      const healthy = [
+        ["ok", bodyOf("ok")],
+        ["partial with failed 2", '{"status":"partial","processed":3,"skipped":1,"failed":2,"retention_deleted":0,"duration_s":1.2}'],
+        ["disabled", '{"status":"disabled"}'],
+        ["no_allocators", '{"status":"no_allocators","processed":0,"skipped":0,"failed":0}'],
+      ];
+      for (const [label, head] of healthy) {
+        const d = judgeBody(head);
+        pass = expect(d.length === 0, `${label} is healthy (got ${kindsOf(d)})`) && pass;
+      }
+    }
+
+    scenario("cron-obs body status: total_failure, degraded, kill_switch_unavailable and empty_universe are each exactly one cron-body-failed naming the token and no body");
+    {
+      for (const status of ["total_failure", "degraded", "kill_switch_unavailable", "empty_universe"]) {
+        const d = judgeBody(bodyOf(status));
+        pass =
+          expect(
+            d.length === 1 && d[0].kind === "cron-body-failed",
+            `${status} raises exactly one cron-body-failed (got ${kindsOf(d)})`,
+          ) &&
+          expect(
+            d.length === 1 && d[0].detail.includes(status) && !d[0].detail.includes("{"),
+            `${status}: the detail names the token and carries no body (got ${d[0] && d[0].detail})`,
+          ) &&
+          pass;
+      }
+    }
+
+    scenario("cron-obs body status: skipped, a made-up future status and an empty body are each exactly one cron-body-unreadable");
+    {
+      const unreadable = [
+        ["skipped", bodyOf("skipped")],
+        ["a future status", bodyOf("quarantined")],
+        ["an empty body", ""],
+        ["a non-JSON body", "<html>Bad Gateway</html>"],
+        ["a status that is not a token", '{"status":"Total Failure"}'],
+      ];
+      for (const [label, head] of unreadable) {
+        const d = judgeBody(head);
+        pass =
+          expect(
+            d.length === 1 && d[0].kind === "cron-body-unreadable",
+            `${label} raises exactly one cron-body-unreadable (got ${kindsOf(d)})`,
+          ) &&
+          expect(
+            d.length === 1 && !d[0].detail.includes("{") && !d[0].detail.includes("<"),
+            `${label}: the detail carries no body text (got ${d[0] && d[0].detail})`,
+          ) &&
+          pass;
+      }
+    }
+
+    scenario("cron-obs body status: a 200-character head cut mid-value still yields its status — degraded fires, ok stays green");
+    {
+      const cut = (status) => {
+        const prefix = `{"status":"${status}","processed":0,"skipped":0,"failed":3,"note":"`;
+        return prefix + "x".repeat(200 - prefix.length);
+      };
+      const bad = cut("degraded");
+      const good = cut("ok");
+      pass =
+        expect(bad.length === 200 && good.length === 200, "PRECONDITION: both heads are exactly 200 characters") &&
+        expect(
+          (() => {
+            try {
+              JSON.parse(bad);
+              return false;
+            } catch {
+              return true;
+            }
+          })(),
+          "PRECONDITION: the cut head is NOT valid JSON, so only the regex fallback can read it",
+        ) &&
+        expect(kindsOf(judgeBody(bad)) === "cron-body-failed", `a cut degraded head raises cron-body-failed (got ${kindsOf(judgeBody(bad))})`) &&
+        expect(judgeBody(good).length === 0, `a cut ok head is green (got ${kindsOf(judgeBody(good))})`) &&
         pass;
     }
   }
@@ -1744,8 +2048,10 @@ export async function selfTest() {
       pass =
         onlyFrMeasureFail(r, "no terminal day", "key_inputs") &&
         expect(
-          r.tallyByArm.freshness === 1,
-          `no terminal day: the guard returns before the per-key read (got ${r.tallyByArm.freshness} seam call(s))`,
+          // Scope read + strategy read: the strategy step runs after every key-pass
+          // early return (Phase 246 plan 08), but the per-key read is still never issued.
+          r.tallyByArm.freshness === 2,
+          `no terminal day: the guard returns before the per-key read, so only the scope and strategy reads were issued (got ${r.tallyByArm.freshness} seam call(s))`,
         ) &&
         pass;
     }
@@ -1762,8 +2068,9 @@ export async function selfTest() {
           `scope psql failure: the detail carries psql's own reason (got ${r.defects[0] && r.defects[0].detail})`,
         ) &&
         expect(
-          r.tallyByArm.freshness === 1,
-          `scope psql failure: only the scope read was issued (got ${r.tallyByArm.freshness} seam call(s))`,
+          // Scope read + strategy read (Phase 246 plan 08); the per-key read is never issued.
+          r.tallyByArm.freshness === 2,
+          `scope psql failure: only the scope and strategy reads were issued (got ${r.tallyByArm.freshness} seam call(s))`,
         ) &&
         pass;
     }
@@ -1907,6 +2214,166 @@ export async function selfTest() {
             Number(m[2]) === sc.withInputs &&
             Number(m[3]) === sc.withTerminal,
           `the three numbers equal ok.json's scope ${sc.derived}/${sc.withInputs}/${sc.withTerminal} (got ${scopeLines[0]})`,
+        ) &&
+        pass;
+    }
+
+    // -----------------------------------------------------------------------
+    // Phase 246 plan 08 (RULE-STRAT, STRAT-ARM). The strategy-mode step: the
+    // boundary, nothing paging twice, the counted-not-paged legs, the empty and
+    // unjudged guards, and the step still running after a key-pass early return.
+    // Every strategy is built on ok.json's fresh key rows, so any defect beyond
+    // the expected one is the arm misbehaving. Tags and days are synthetic.
+    // -----------------------------------------------------------------------
+    const st = (tag, keyTag, keyNewest, strategyNewest) => ({ tag, keyTag, keyNewest, strategyNewest });
+    const staleSubjects = (r) => r.defects.filter((d) => d.kind === "freshness-stale").map((d) => d.subject);
+
+    scenario("freshness strategies: a trail of exactly the bound is fresh and bound plus one pages strategy#<tag> (the boundary pair)");
+    if (!frOk.ok) {
+      pass = expect(false, frOk.reason) && pass;
+    } else {
+      const r = await runFresh({
+        strategies: [
+          st("a1a1a001", "bbbb0001", "2026-11-23", "2026-11-21"),
+          st("a1a1a002", "bbbb0001", "2026-11-23", "2026-11-20"),
+        ],
+      });
+      pass =
+        expect(r.exitCode === 1, `the boundary pair exits 1 (got ${r.exitCode})`) &&
+        expect(r.defects.length === 1, `exactly one defect (got ${r.defects.map((d) => d.kind).join(", ") || "nothing"})`) &&
+        expect(
+          JSON.stringify(staleSubjects(r)) === JSON.stringify(["strategy#a1a1a002"]),
+          `gap 2 stays fresh and gap 3 pages strategy#a1a1a002 (got ${staleSubjects(r).join(", ") || "nothing"})`,
+        ) &&
+        expect(
+          r.defects[0] && r.defects[0].detail.includes("gap 3") && !/[0-9a-f]{32}/.test(r.defects[0].detail),
+          `the detail carries the gap and no id (got ${r.defects[0] && r.defects[0].detail})`,
+        ) &&
+        pass;
+    }
+
+    scenario("freshness strategies: a stale key AND its trailing strategy page exactly once, the key's, and the run counts suppressed_by_key=1");
+    if (!frOk.ok) {
+      pass = expect(false, frOk.reason) && pass;
+    } else {
+      const staleKey = { ...clone(frOk.data.rows[0]), venue: "binance", tag: "eeee0001", newestReturn: "2026-11-20", anchorNullReason: "", newestFlow: "2026-11-23", terminalDay: "2026-11-23", markDay: "", tinyDays: [] };
+      const lines = [];
+      const r = await runFresh(
+        { scope: { derived: 1, withInputs: 1, withTerminal: 1 }, rows: [staleKey], strategies: [st("a1a1a003", "eeee0001", "2026-11-20", "2026-11-10")] },
+        lines,
+      );
+      pass =
+        expect(r.defects.length === 1, `exactly one defect (got ${r.defects.map((d) => `${d.kind} ${d.subject}`).join(", ") || "nothing"})`) &&
+        expect(
+          JSON.stringify(staleSubjects(r)) === JSON.stringify(["binance#eeee0001"]),
+          `the one freshness-stale is the key's, not strategy#a1a1a003 (got ${staleSubjects(r).join(", ") || "nothing"})`,
+        ) &&
+        expect(
+          lines.some((l) => l.startsWith("freshness: strategies ") && l.includes("suppressed_by_key=1")),
+          "the strategy log line counts suppressed_by_key=1",
+        ) &&
+        pass;
+    }
+
+    scenario("freshness strategies: a key that is merely covered by stated days does not suppress its trailing strategy");
+    if (!frOk.ok) {
+      pass = expect(false, frOk.reason) && pass;
+    } else {
+      const covered = clone(frOk.data.rows.find((x) => x.tag === "aaaa0007"));
+      const r = await runFresh({
+        scope: { derived: 1, withInputs: 1, withTerminal: 1 },
+        rows: [covered],
+        strategies: [st("a1a1a004", "aaaa0007", "2026-11-10", "2026-11-01")],
+      });
+      pass =
+        expect(r.defects.length === 1, `exactly one defect (got ${r.defects.map((d) => `${d.kind} ${d.subject}`).join(", ") || "nothing"})`) &&
+        expect(
+          JSON.stringify(staleSubjects(r)) === JSON.stringify(["strategy#a1a1a004"]),
+          `the covered key stays quiet and its strategy pages strategy#a1a1a004 (got ${staleSubjects(r).join(", ") || "nothing"})`,
+        ) &&
+        pass;
+    }
+
+    scenario("freshness strategies: a strategy with no strategy-mode series and one whose key has no key-mode series are counted, not paged");
+    if (!frOk.ok) {
+      pass = expect(false, frOk.reason) && pass;
+    } else {
+      const lines = [];
+      const r = await runFresh(
+        {
+          strategies: [
+            st("a1a1a005", "bbbb0002", "2026-11-23", ""),
+            st("a1a1a006", "bbbb0003", "", "2026-11-23"),
+            st("a1a1a007", "bbbb0004", "2026-11-23", "2026-11-23"),
+          ],
+        },
+        lines,
+      );
+      pass =
+        expect(r.exitCode === 0, `the run exits 0 (got ${r.exitCode})`) &&
+        expect(r.defects.length === 0, `no defect (got ${r.defects.map((d) => `${d.kind} ${d.subject}`).join(", ") || "nothing"})`) &&
+        expect(
+          lines.some((l) => l.startsWith("freshness: strategies ") && l.includes("no_strategy_series=1") && l.includes("no_key_series=1") && l.includes("judged=1")),
+          "the strategy log line counts no_strategy_series=1 no_key_series=1 judged=1",
+        ) &&
+        pass;
+    }
+
+    scenario("freshness strategies: every in-scope strategy unjudged is exactly one measure-fail on freshness strategies");
+    if (!frOk.ok) {
+      pass = expect(false, frOk.reason) && pass;
+    } else {
+      const r = await runFresh({
+        strategies: [st("a1a1a008", "bbbb0005", "2026-11-23", ""), st("a1a1a009", "bbbb0006", "", "2026-11-23")],
+      });
+      pass = onlyFrMeasureFail(r, "all strategies unjudged", "freshness strategies") && pass;
+    }
+
+    scenario("freshness strategies: zero strategy rows is a measure-fail on freshness strategies, never green");
+    if (!frOk.ok) {
+      pass = expect(false, frOk.reason) && pass;
+    } else {
+      const r = await runFresh({ strategies: [] });
+      pass = onlyFrMeasureFail(r, "zero strategy rows", "freshness strategies") && pass;
+    }
+
+    scenario("freshness strategies: a scope count larger than the rows is a measure-fail on freshness strategies and the rows are still judged");
+    if (!frOk.ok) {
+      pass = expect(false, frOk.reason) && pass;
+    } else {
+      const lines = [];
+      const r = await runFresh({ strategies: [st("a1a1a00a", "bbbb0007", "2026-11-23", "2026-11-23")], strategiesScope: 3 }, lines);
+      pass =
+        onlyFrMeasureFail(r, "strategy scope mismatch", "freshness strategies") &&
+        expect(
+          r.defects[0] && r.defects[0].detail.includes("counted 3") && r.defects[0].detail.includes("returned 1"),
+          `the detail carries both counts (got ${r.defects[0] && r.defects[0].detail})`,
+        ) &&
+        expect(
+          lines.some((l) => l.startsWith("freshness: strategies ") && l.includes("judged=1")),
+          "the returned row was still judged",
+        ) &&
+        pass;
+    }
+
+    scenario("freshness strategies: the key-mode scope read failing still runs the strategy step, so a trailing strategy pages beside the scope measure-fail");
+    if (!frOk.ok) {
+      pass = expect(false, frOk.reason) && pass;
+    } else {
+      const r = await runFresh({
+        scope: { measureFail: "psql exited 2" },
+        strategies: [st("a1a1a00b", "bbbb0008", "2026-11-23", "2026-11-19")],
+      });
+      pass =
+        expect(r.exitCode === 1, `exits 1 (got ${r.exitCode})`) &&
+        expect(r.defects.length === 2, `exactly two defects (got ${r.defects.map((d) => `${d.kind} ${d.subject}`).join(", ") || "nothing"})`) &&
+        expect(
+          r.defects.some((d) => d.kind === "measure-fail" && d.subject === "freshness scope"),
+          "the scope measure-fail is raised",
+        ) &&
+        expect(
+          JSON.stringify(staleSubjects(r)) === JSON.stringify(["strategy#a1a1a00b"]),
+          `the strategy step ran after the early return and paged strategy#a1a1a00b (got ${staleSubjects(r).join(", ") || "nothing"})`,
         ) &&
         pass;
     }
@@ -2143,12 +2610,13 @@ export async function selfTest() {
       // ⭐ TWO since Phase 164.6 round 2 (review N4): the ledger fan-out step
       // runs even after the pg_net steps gave up, so a psql that fails for
       // every query yields one measure-fail per INDEPENDENT step, each naming
-      // what it could not read.
-      expect(mf.length === 2, `exactly two measure-fail defects, one per independent step (got ${mf.length}: ${r.defects.map((x) => x.kind).join(", ")})`) &&
+      // what it could not read. ⭐ THREE since Phase 246 plan 06: the
+      // ops_staleness_check observer step is the third independent step.
+      expect(mf.length === 3, `exactly three measure-fail defects, one per independent step (got ${mf.length}: ${r.defects.map((x) => x.kind).join(", ")})`) &&
       expect(mf.every((x) => x.arm === "cron-obs"), `all attributed to cron-obs (got ${mf.map((x) => x.arm).join(", ")})`) &&
       expect(
-        JSON.stringify(mf.map((x) => x.subject).sort()) === JSON.stringify(["ledger_refresh_fanout", "pg_net.ttl"]),
-        `one names pg_net.ttl and one names ledger_refresh_fanout (got ${mf.map((x) => x.subject).join(", ")})`,
+        JSON.stringify(mf.map((x) => x.subject).sort()) === JSON.stringify(["ledger_refresh_fanout", "ops_staleness_check", "pg_net.ttl"]),
+        `one names pg_net.ttl, one names ledger_refresh_fanout and one names ops_staleness_check (got ${mf.map((x) => x.subject).join(", ")})`,
       ) &&
       expect(
         noDefectOfKind(r.defects, [
@@ -2159,6 +2627,8 @@ export async function selfTest() {
           "cron-ledger-fanout-stuck",
           "cron-ledger-fanout-absent",
           "cron-ledger-fanout-candidate-failed",
+          "cron-ops-staleness-absent",
+          "cron-ops-staleness-delivery-failed",
         ]),
         "and NO cron verdict of any kind — an empty stdout from a failed psql is not zero problems",
       ) &&

@@ -30,8 +30,9 @@ Each way the two sides can move alone is a silent failure, not a loud one:
   worker's own recovery window.
 
 The SQL side is read from the migration TEXT (comments stripped first, so a
-header quoting an old value cannot satisfy or break a match), found by SUFFIX so
-a re-picked migration stamp survives. The worker side is read by import and
+header quoting an old value cannot satisfy or break a match). It is the NEWEST
+migration that defines the function, not the file with the ``_ops_staleness_check``
+suffix, because later migrations re-base the body. The worker side is read by import and
 introspection, never from a number copied into this file.
 
 Pure-stdlib apart from importing ``main_worker``; no DB, no network.
@@ -78,14 +79,47 @@ def _interval(text: str) -> timedelta:
     return timedelta(seconds=int(m.group(1)) * _UNIT_SECONDS[m.group(2).lower()])
 
 
+# The CREATE statement that defines the function, matched on comment-stripped text so a
+# header that merely names it cannot stand in for the definition.
+_FUNCTION_DEF_RE = re.compile(
+    r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?ops_staleness_check\b",
+    re.IGNORECASE,
+)
+
+
 def _migration_text() -> str:
+    """The LIVE definition: the newest migration that defines ``ops_staleness_check``.
+
+    Since Phase 242 that has not been the ``*_ops_staleness_check.sql`` file, and a
+    later migration re-bases the body again (Phase 246). Reading the suffix file would
+    compare the worker against a definition PROD no longer runs, so a constant drifted
+    in the newest file would pass. Migration stamps are 14 digits, so a filename sort is
+    chronological. That the suffix file itself is still unique is its own test below.
+    """
+    definers = [
+        m
+        for m in sorted(_MIGRATIONS.glob("*.sql"))
+        if _FUNCTION_DEF_RE.search(_LINE_COMMENT_RE.sub("", m.read_text(encoding="utf-8")))
+    ]
+    assert definers, (
+        f"no migration under {_MIGRATIONS} defines ops_staleness_check: a rename "
+        "or a regex drift that loses it must not pass vacuously"
+    )
+    return _LINE_COMMENT_RE.sub("", definers[-1].read_text(encoding="utf-8"))
+
+
+def test_exactly_one_suffix_named_migration() -> None:
+    """MIG-NAME: the delivery migration is NOT named ``*_ops_staleness_check.sql``.
+
+    The census in ``outagealert-migration-schedules-nothing.test.ts`` finds its subject
+    by that suffix and asserts it exists exactly once, so a second file ending that way
+    would silently change which migration it calls the subject.
+    """
     matches = sorted(_MIGRATIONS.glob("*_ops_staleness_check.sql"))
     assert len(matches) == 1, (
         f"expected exactly one *_ops_staleness_check.sql under {_MIGRATIONS}, "
-        f"found {[m.name for m in matches]}: a rename that loses the file must "
-        "not pass vacuously"
+        f"found {[m.name for m in matches]}"
     )
-    return _LINE_COMMENT_RE.sub("", matches[0].read_text(encoding="utf-8"))
 
 
 def _sql_interval(constant: str) -> timedelta:
@@ -212,3 +246,42 @@ def test_cron_sync_ceiling_is_two_days() -> None:
 def test_the_reader_names_the_function_and_the_existing_alert_route(needle: str) -> None:
     """The migration still posts to the route plan 01 wires to Sentry and email."""
     assert needle in _migration_text()
+
+
+def test_the_heartbeat_keys_the_writer_emits_are_the_keys_the_live_reader_reads() -> None:
+    """SFH-M4 (pytest half). The cron_sync heartbeat writer (`routers/cron.py`) and
+    the SQL reader (`ops_staleness_check()`) meet only through two metadata keys,
+    `run_failed` and `non_ok_key_tags`. Each side's own tests use its own spelling, so
+    a rename on one side keeps every gate green while the cohort and key paging go
+    silent for ever. The keys are taken from the WRITER by running it, not restated
+    here, and each must appear as a metadata read in the LIVE migration text."""
+    from datetime import datetime, timezone
+
+    from routers import cron as cron_mod
+
+    row = cron_mod._cron_sync_heartbeat_row(
+        {
+            "total_keys": 2,
+            "skipped_no_strategy": 0,
+            "synced": 1,
+            "deferred": 0,
+            "failed": 1,
+            "results": [
+                {"key_id": "k0", "status": "failed"},
+                {"key_id": "k1", "status": "synced"},
+            ],
+        },
+        datetime.now(timezone.utc),
+        None,
+    )
+    emitted = set(row["metadata"]) & cron_mod._CRON_SYNC_DERIVED_KEYS
+    assert emitted == cron_mod._CRON_SYNC_DERIVED_KEYS, (
+        "the writer no longer emits the derived keys it declares: "
+        f"{sorted(cron_mod._CRON_SYNC_DERIVED_KEYS - emitted)}"
+    )
+    sql = _migration_text()
+    for key in sorted(emitted):
+        assert re.search(rf"metadata\s*->\s*'{re.escape(key)}'", sql), (
+            f"the writer emits metadata key {key!r} but the live ops_staleness_check "
+            "migration never reads it: a rename on one side has silenced the paging"
+        )

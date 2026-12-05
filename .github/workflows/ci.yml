@@ -3960,6 +3960,13 @@ jobs:
           #   test_prod_prober_cadence.sql 7 -> 9 (W1, K1), test_ops_staleness_check.sql 14 -> 16 (W1, K1) and
           #   test_analytics_service_settings_and_vault_tick.sql 13 -> 16 (U3, W1, K1). No file joined, so SENTINEL_FLOOR stays 38 and
           #   ARMS_FLOOR moves 589 -> 599 (+3 +2 +2 +3 = +10). The mutation runner's own ARMS_FLOOR moved 1079 -> 1089 in the same plan, also +10.
+          # Re-measured 2026-12-01 (Phase 246 ALERTREADERS, plan 10, migration 20261202160000), ONE file GREW, read off its own
+          #   first `ALL N ARMS EXECUTED` sentinel: test_ops_staleness_check.sql 16 -> 35 (D1 to D8, the delivery read, and E1 to E11, the
+          #   episodes; S4 and S5 were rewritten in place and added nothing). No file joined, so SENTINEL_FLOOR stays 41 and ARMS_FLOOR
+          #   moves 618 -> 637, the table's own sum. The mutation runner's own ARMS_FLOOR moved 1128 -> 1147 in the same plan, also +19.
+          # Re-measured 2026-12-01 (Phase 246 round-1 review fix, Fixer B): the same file GREW again, 35 -> 38 (D9, D10, E12), read off its own
+          #   `ALL 38 ARMS EXECUTED` sentinel; SENTINEL_FLOOR stays 41 and ARMS_FLOOR moves 637 -> 640, the table's own sum (the contract
+          #   test re-derives it). The mutation runner's ARMS_FLOOR moved 1147 -> 1150 in the same change, also +3.
           # ⚠️ Re-measured 2026-09-17 (164.5.1, arm R): the fan-out file goes
           # 15 -> 18. Its own closing sentinel had been stuck at 15 and did not
           # list arms P or Q although both run, so this table AGREED WITH A STALE
@@ -3996,7 +4003,7 @@ jobs:
           #   test_mt5_server_clock_readings.sql             24
           #   test_mt5_terminal_lease.sql                     8
           #   test_okx_archive_rebuild.sql                   15
-          #   test_ops_staleness_check.sql                   16
+          #   test_ops_staleness_check.sql                   38
           #   test_orphan_reaped_attempt_record.sql            4
           #   test_prod_prober_cadence.sql                    9
           #   test_reconcile_readmit_exhaustions.sql           8
@@ -4408,7 +4415,7 @@ jobs:
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
           SENTINEL_FLOOR=41  # files declaring a sentinel
-          ARMS_FLOOR=618     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 41 + 14 + 24 + 8 + 15 + 16 + 4 + 9 + 8 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35
+          ARMS_FLOOR=640     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 41 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
