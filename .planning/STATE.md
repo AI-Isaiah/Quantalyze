@@ -5,17 +5,17 @@ milestone_name: HARDEN — security, alerting, tooling
 current_phase: 252
 current_phase_name: DERIBITOPTIONS
 status: executing
-stopped_at: "Records PR: 261 UNITSWITCHEDGES (v1.23) shipped v0.133.136.0 (#1455) and closed (verification passed; SECURITY 0 open; no migration; founder ruling \"Estimate from holdings\" for R3-07)"
-last_updated: "2026-12-05T20:20:00.000Z"
+stopped_at: "Records PR: 246 ALERTREADERS (v1.23) shipped v0.133.137.0 (#1460) and closed (verification passed; SECURITY 0 open; PROD apply run 47567289664 green, re-dump v0.133.137.1 MATCH; founder rulings 2026-12-01: match-engine only real failures, strategy freshness trails its key >2d)"
+last_updated: "2026-12-05T21:48:11.404Z"
 last_activity: 2026-12-05
-last_activity_desc: "Records PR: 261 UNITSWITCHEDGES (v1.23) shipped v0.133.136.0 (#1455) and closed (verification passed; SECURITY 0 open; no migration; founder ruling \"Estimate from holdings\" for R3-07)"
-state_head: 89689324a
+last_activity_desc: "Records PR: 246 ALERTREADERS (v1.23) shipped v0.133.137.0 (#1460) and closed (verification passed; SECURITY 0 open; PROD apply run 47567289664 green, re-dump v0.133.137.1 MATCH; founder rulings 2026-12-01: match-engine only real failures, strategy freshness trails its key >2d)"
+state_head: c50364447845995760ffd7c33961c7a0a9c86551
 progress:
   total_phases: 26
-  completed_phases: 18
-  total_plans: 130
-  completed_plans: 122
-  percent: 69
+  completed_phases: 19
+  total_plans: 141
+  completed_plans: 133
+  percent: 73
 ---
 
 ## ⭐ STATE lineage
@@ -419,9 +419,9 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 Phase: v1.22 TRUTH closed 2026-12-01 and archived; v1.23 HARDEN is current, with its phases running in parallel (see ROADMAP Progress (HARDEN))
 Plan: —
-Status: v1.23 HARDEN in progress: 18 of 26 phases complete
-Last activity: 2026-12-05 — records PR: 261 UNITSWITCHEDGES (v1.23) shipped v0.133.136.0 (#1455) and closed (verification passed; SECURITY 0 open; no migration; founder ruling "Estimate from holdings" for R3-07)
-Progress: [███████░░░] 69%
+Status: v1.23 HARDEN in progress: 19 of 26 phases complete
+Last activity: 2026-12-05 — records PR: 246 ALERTREADERS (v1.23) shipped v0.133.137.0 (#1460) and closed (verification passed; SECURITY 0 open; PROD apply run 47567289664 green, re-dump v0.133.137.1 MATCH; founder rulings 2026-12-01: match-engine only real failures, strategy freshness trails its key >2d). Before that, 2026-12-05 — records PR: 261 UNITSWITCHEDGES (v1.23) shipped v0.133.136.0 (#1455) and closed (verification passed; SECURITY 0 open; no migration; founder ruling "Estimate from holdings" for R3-07)
+Progress: [███████░░░] 73%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
