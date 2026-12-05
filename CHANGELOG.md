@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.137.4] - 2026-12-06 — DEPS: clear the nightly `npm audit` red (dompurify, minimatch, ws high; next, basic-ftp, glob moderate)
+
+### Security
+- **Lockfile-only bumps, in-range, no `package.json` dependency edits and no `--force`.** `npm audit --omit=dev --audit-level=high` exits 0 again; the nightly `npm-audit` job had been red since 2026-12-02.
+  - `dompurify` 3.4.17 to 3.5.1 (high; reached through `posthog-js`).
+  - `minimatch` 11.0.5 to 11.0.10 under `glob`, and `glob` 14.0.4 to 14.0.7 (high and moderate; reached through the Sentry bundler plugin).
+  - `ws` 8.22.0 to 8.23.1 (high, memory exhaustion from unbounded pong replies).
+  - `next` 16.4.2 to 16.5.0 with its `@next/*` companions (moderate), and `basic-ftp` 6.2.2 to 6.2.6 (moderate; reached through the Lighthouse proxy agent).
+
+### Notes
+- Dependabot's 23-update group PR was not used. Its lint job fails with 69 `react-hooks` errors from its bumps, and it cannot pass `test-db-drift` or the version gate as a bot. This change touches only what the advisories need.
+- `next` 16.5.0 adds the `@next/safe-image-optimization*` optional packages. No banned package is pulled in.
+
 ## [0.133.137.3] - 2026-12-05 — records: Phase 246 ALERTREADERS closed (verification passed)
 
 ### Changed
