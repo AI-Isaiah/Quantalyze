@@ -102,6 +102,7 @@ function switchedPayload(o: Opts = {}): FactsheetPayload {
     baseDay: ALL_DATES[sIdx],
     unpricedDays: [...omit].sort(),
     withheldDays: [],
+    estimatedDays: [],
   };
   return { ...base, unitSwitch: view("BTC", sIdx), unitSegments, ...(o.extra ?? {}) } as unknown as FactsheetPayload;
 }

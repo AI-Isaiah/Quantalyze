@@ -5,6 +5,7 @@ import {
   parseUnitSwitch,
   unitSwitchChipText,
   unitSwitchChipTitle,
+  unitSwitchEstimatedNote,
   unitSwitchFigcaption,
   unitSwitchKpiNote,
   unitSwitchLeverageReason,
@@ -138,6 +139,27 @@ describe("parseUnitSegments", () => {
     expect(parseUnitSegments(segments({ withheld_days: raw }), SW)).toBeNull();
   });
 
+  it("R3-07: reads estimated_days apart from withheld_days, de-duplicated and sorted; a record without the field reads as none", () => {
+    const v = parseUnitSegments(
+      segments({ estimated_days: ["2026-11-13", "2026-11-12", "2026-11-13"], withheld_days: ["2026-11-10"] }),
+      SW,
+    );
+    expect(v!.estimatedDays).toEqual(["2026-11-12", "2026-11-13"]);
+    expect(v!.withheldDays).toEqual(["2026-11-10"]);
+    expect(parseUnitSegments(segments(), SW)!.estimatedDays).toEqual([]);
+  });
+
+  it.each([
+    ["a string", "2026-11-13"],
+    ["a number", 20261113],
+    ["a list with a non-day string", ["tomorrow"]],
+    ["a list with an impossible calendar day", ["2026-02-30"]],
+    ["a list with a number", [20261113]],
+    ["an object", { "2026-11-13": true }],
+  ])("R3-07: estimated_days that is %s reads the record as absent", (_label, raw) => {
+    expect(parseUnitSegments(segments({ estimated_days: raw }), SW)).toBeNull();
+  });
+
   it("accepts a coin segment that holds only its base", () => {
     const s = segments();
     (s.segments[1] as { returns: unknown[] }).returns = [];
@@ -236,6 +258,19 @@ describe("copy templates", () => {
     expect(several).toContain("leave those days out.");
     expect(several).not.toContain("close");
     expect(unitSwitchWithheldNote(SW, [])).toBe("");
+  });
+
+  it("R3-07: the estimated note agrees with its count and names both units from the switch", () => {
+    expect(unitSwitchEstimatedNote(SW, ["2026-11-12"])).toBe(
+      `USD returns on 1 day of the move into BTC are estimated from daily holdings: ${formatCloseDay("2026-11-12")}.`,
+    );
+    const several = unitSwitchEstimatedNote(SW, ["2026-11-12", "2026-11-13", "2026-11-20"]);
+    expect(several).toContain("on 3 days of the move into BTC");
+    expect(several).toContain(formatCloseDay("2026-11-20"));
+    expect(unitSwitchEstimatedNote(SW, [])).toBe("");
+    const other = parseUnitSwitch({ coin: "ETH", last_usd_day: "2026-10-02", first_coin_return_day: "2026-10-03" }) as UnitSwitchView;
+    expect(unitSwitchEstimatedNote(other, ["2026-09-30"])).toContain("into ETH");
+    expect(unitSwitchEstimatedNote(other, ["2026-09-30"])).not.toContain("BTC");
   });
 
   it("figcaption carries the comparator clause only when a comparator is drawn, with the last USD day", () => {

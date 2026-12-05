@@ -46,6 +46,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import hashlib
+import hmac
 import json
 import logging
 import math
@@ -145,14 +146,19 @@ import services.exchange as exchange_module
 from services.unit_switch import (
     UNIT_SWITCH_REFUSALS,
     CoinBillCensus,
+    EndOfDayHoldings,
     UnitSwitch,
     UnitSwitchResolver,
+    _parse_day,
+    _parse_holdings_row,
+    _parse_value,
     derive_unit_switch,
     end_of_day_holdings_from_rows,
     SplitPnl,
     split_daily_pnl_at_switch,
     unusable_holdings_rows,
 )
+from services.price_rule import is_stable_value
 from services.unit_switch_series import SWITCH_ANCHOR_UNPRICED, SwitchedSeries, build_switched_series
 from services.ingestion._timestamps import coerce_to_aware_utc
 from services.positions import (
@@ -5323,6 +5329,11 @@ _UNIT_SWITCH_DETAIL_TOKENS: Final[frozenset[str]] = (
 #: holding a few symbols a day for years stays far under this many pages, so reaching the cap is a
 #: read that cannot be trusted, never a quietly shortened history.
 _UNIT_SWITCH_HOLDINGS_PAGE: Final[int] = 1000
+#: WR-01: how long after 00:00Z of its asof day a coin holdings row may have been written and still
+#: be the poller's snapshot. PROD measurement 2026-12-01 over 60 days of spot rows: the cron runs at
+#: 01:00Z and writes up to about 4.3 h after 00:00Z (p99 4.23 h, max 4.29 h), so 06:00Z clears the
+#: normal window with margin; a row written later was overwritten by a later same-day poll.
+_UNIT_SWITCH_HOLDINGS_LATEST_SNAPSHOT: Final[timedelta] = timedelta(hours=6)
 _UNIT_SWITCH_HOLDINGS_MAX_PAGES: Final[int] = 100
 
 #: A recorded exception class name is kept only when it is a plain identifier (never venue text).
@@ -6356,6 +6367,25 @@ def _stored_unit_switch(segments: object) -> UnitSwitch | None:
     return UnitSwitch(coin=code, last_usd_day=last_usd_day, first_coin_return_day=first_coin_day)
 
 
+def _stored_mixed_from_day(segments: object, last_usd_day: str) -> str | None:
+    """The ``mixed_from_day`` a stored ``unit_segments`` record states, or ``None``.
+
+    SF3-01: the first day the coin shows in the bills, persisted because the census moves LATER as
+    the oldest coin bills leave the bills window. The record is a worker-written JSONB read back,
+    so the value is trusted only as a real ISO day on or before S. An additive field never voids a
+    record and never refuses a derive: anything else reads as ``None`` and no day is invented."""
+    if not isinstance(segments, dict):
+        return None
+    day = segments.get("mixed_from_day")
+    if not (isinstance(day, str) and _UNIT_SEGMENT_DAY_RE.fullmatch(day)):
+        return None
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        return None
+    return day if day <= last_usd_day else None
+
+
 def _carry_older_points(
     stored: object, fresh: "list[dict[str, Any]]", *, through: str | None = None
 ) -> "list[dict[str, Any]]":
@@ -6393,6 +6423,44 @@ def _key_binding(key_id: str, scope: str) -> str:
     return hashlib.sha256(f"{scope}:{key_id}".encode("utf-8")).hexdigest()
 
 
+_UNIT_SEGMENTS_ACCOUNT_BINDING_PREFIX: Final[str] = "unit_segments.account_binding.v1"
+# The closed token the unbound-record warning names (no digest, uid or key id rides it).
+_UNIT_SEGMENTS_UNBOUND: Final[str] = "unit_segments_unbound"
+
+
+def _account_binding(venue_account_id: object, scope: str) -> str | None:
+    """R3-02 (CONTEXT option A): the keyed digest a stored ``unit_segments`` record binds itself to
+    the EXCHANGE ACCOUNT by, beside ``_key_binding``. OKX has no in-place key rotation, so a strategy
+    re-pointed to a replacement key on the same account would otherwise lose the switch (refused
+    ``ambiguous_boundary`` inside the bills window, silently dropped beyond it).
+
+    Keyed, never plain: the OKX uid is about 17 digits and the column is anon-readable for a
+    published strategy, so a plain or salted unkeyed hash of it is brute-forceable (the R3-01
+    lesson). The key is ``INTERNAL_API_TOKEN``, read at call time (the ``rate_limit.py`` precedent,
+    so a worker without it degrades instead of failing at import). The scope (the strategy id, or
+    the allocator id in key mode) is inside the message because the column could otherwise show that
+    two strategies share an account. The prefix gives domain separation from the token's other use.
+
+    ``None`` means "key binding only", today's behaviour: no secret, or a key whose
+    ``venue_account_id`` is not stamped (absent, None, blank or not a string).
+
+    Reversibility is costly: changing the prefix, the scope rule or the secret un-binds every
+    stored record. The key binding still matches, so one derive re-binds it."""
+    secret = os.getenv("INTERNAL_API_TOKEN")
+    if not secret or not isinstance(venue_account_id, str) or not venue_account_id.strip():
+        return None
+    message = f"{_UNIT_SEGMENTS_ACCOUNT_BINDING_PREFIX}:{scope}:{venue_account_id.strip()}"
+    return hmac.new(secret.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _binding_matches(stored_value: object, current: str | None) -> bool:
+    """Constant-time equality of a stored binding digest and the current one. A non-string stored
+    value, or no current digest, never matches and never raises."""
+    if current is None or not isinstance(stored_value, str):
+        return False
+    return hmac.compare_digest(stored_value.encode("utf-8"), current.encode("utf-8"))
+
+
 def _unit_segments_payload(
     switch: UnitSwitch,
     switched: SwitchedSeries,
@@ -6402,6 +6470,7 @@ def _unit_segments_payload(
     *,
     api_key_id: str,
     binding_scope: str,
+    venue_account_id: object = None,
 ) -> dict[str, Any]:
     """The stored ``strategy_analytics.unit_segments`` object of a switched strategy (Phase 256
     plan 02 header): the USD segment is the FINAL headline (after the marks) through the last USD
@@ -6413,6 +6482,15 @@ def _unit_segments_payload(
     coin_points = _unit_segment_points(switched.coin_returns)
     carried_unpriced: list[str] = []
     carried_withheld: list[str] = []
+    carried_estimated: list[str] = []
+    carried_mixed_unvalued = False
+    # The first day of this derive's own USD returns: stored mixed days older than it are not
+    # re-derived here, so the record carries them (withheld and estimated alike).
+    fresh_usd_start = (
+        switched.usd_returns.index.min().date().isoformat()
+        if len(switched.usd_returns)
+        else switch.first_coin_return_day
+    )
     if _stored_unit_switch(stored_segments) == switch and isinstance(stored_segments, dict):
         # CR-02: the switch persisted from an earlier derive, whose record holds the days this
         # derive's bills window no longer reaches. Keep them: the chart's USD segment and the coin
@@ -6433,14 +6511,25 @@ def _unit_segments_payload(
         # the ones older than this derive's own USD days are carried.
         stored_withheld = stored_segments.get("withheld_days")
         if isinstance(stored_withheld, list):
-            fresh_usd_start = (
-                switched.usd_returns.index.min().date().isoformat()
-                if len(switched.usd_returns)
-                else switch.first_coin_return_day
-            )
             carried_withheld = [
                 day
                 for day in stored_withheld
+                if isinstance(day, str)
+                and _UNIT_SEGMENT_DAY_RE.fullmatch(day)
+                and day < fresh_usd_start
+            ]
+        # SF1-01: the flag rides the withheld days it describes. The build raises it only while this
+        # derive's own USD index holds the mixed span, so once the bills window ages past it the
+        # record keeps it for as long as it still carries the withheld days.
+        carried_mixed_unvalued = stored_segments.get("mixed_days_unvalued") is True and bool(
+            carried_withheld
+        )
+        # R3-07: the estimated days are carried the same way (never also withheld).
+        stored_estimated = stored_segments.get("estimated_days")
+        if isinstance(stored_estimated, list):
+            carried_estimated = [
+                day
+                for day in stored_estimated
                 if isinstance(day, str)
                 and _UNIT_SEGMENT_DAY_RE.fullmatch(day)
                 and day < fresh_usd_start
@@ -6470,31 +6559,49 @@ def _unit_segments_payload(
         while gap_day.isoformat() < coin_points[0]["date"]:
             withheld_days.append(gap_day.isoformat())
             gap_day += timedelta(days=1)
-    return {
+    record: dict[str, Any] = {
         "version": 1,
         # R2-05: the key the switch was derived from. A strategy can be re-pointed to another key,
         # and a record is evidence about its own key only. R3-01: bound by digest, never by the id.
         "key_binding": _key_binding(api_key_id, binding_scope),
-        "segments": [
-            {
-                "unit": "USD",
-                "from_day": usd_points[0]["date"] if usd_points else switch.last_usd_day,
-                "to_day": switch.last_usd_day,
-                "returns": usd_points,
-            },
-            {
-                "unit": switch.coin,
-                "base_day": switch.last_usd_day,
-                "from_day": switch.first_coin_return_day,
-                "to_day": (
-                    coin_points[-1]["date"] if coin_points else switch.first_coin_return_day
-                ),
-                "returns": coin_points,
-            },
-        ],
-        "unpriced_days": sorted({*carried_unpriced, *unpriced_days}),
-        "withheld_days": sorted({*carried_withheld, *withheld_days}),
     }
+    # R3-02: the exchange account the switch was derived from, as a keyed digest. Present-only: a key
+    # with no stamped ``venue_account_id``, or a worker with no secret, binds by the key alone.
+    account_binding = _account_binding(venue_account_id, binding_scope)
+    if account_binding is not None:
+        record["account_binding"] = account_binding
+    record["segments"] = [
+        {
+            "unit": "USD",
+            "from_day": usd_points[0]["date"] if usd_points else switch.last_usd_day,
+            "to_day": switch.last_usd_day,
+            "returns": usd_points,
+        },
+        {
+            "unit": switch.coin,
+            "base_day": switch.last_usd_day,
+            "from_day": switch.first_coin_return_day,
+            "to_day": coin_points[-1]["date"] if coin_points else switch.first_coin_return_day,
+            "returns": coin_points,
+        },
+    ]
+    record["unpriced_days"] = sorted({*carried_unpriced, *unpriced_days})
+    record["withheld_days"] = sorted({*carried_withheld, *withheld_days})
+    # R3-07: the mixed days whose return is an estimate from the daily holdings, named to viewers
+    # (plan 261-03 parses it). Present-only, so every record without estimates is byte-identical.
+    estimated_fresh = [day for day in switched.estimated_days if day in final_days]
+    estimated_days = sorted({*carried_estimated, *estimated_fresh})
+    if estimated_days:
+        record["estimated_days"] = estimated_days
+    # SF3-01: the mixed-from day this build used, so a later derive keeps it after the coin bills age
+    # out of the bills window. Present-only: a record with no mixed days is byte-identical.
+    if switched.mixed_from_day is not None:
+        record["mixed_from_day"] = switched.mixed_from_day
+    # SF1-01: ``mixed_days_unvalued`` (the build's own, or one carried with its withheld days),
+    # present-only and a bool, so the next derive can re-assert the warning.
+    if switched.meta.get("mixed_days_unvalued") or carried_mixed_unvalued:
+        record["mixed_days_unvalued"] = True
+    return record
 
 
 async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
@@ -6903,6 +7010,15 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # showed it age out and an empty census must not read as "no switch".
     _stored_segments: dict[str, Any] | None = None
     _stored_switch: UnitSwitch | None = None
+    # R3-07: the end-of-day holdings the resolver already read, handed to the builder for the
+    # estimate of the mixed days. ``None`` means no estimate (never read, or a skipped spot row that
+    # cannot be dated). ``_switch_skipped_eod_days`` are the end-of-day days a skipped (unparseable)
+    # spot row would have belonged to; the builder must see them as missing, never as a zero.
+    _switch_eod_holdings: EndOfDayHoldings | None = None
+    _switch_skipped_eod_days: frozenset[str] = frozenset()
+    # R2-WR-01: the (end-of-day day, SYMBOL) pairs a price-gap or late-snapshot row marked missing.
+    # The estimate reads only the switch coin's value, so only a pair naming that coin drops a day.
+    _switch_skipped_symbol_days: frozenset[tuple[str, str]] = frozenset()
 
     async def _read_stored_unit_segments() -> dict[str, Any] | str | None:
         def _read() -> object:
@@ -6941,13 +7057,34 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 sorted(str(k) for k in stored) if isinstance(stored, dict) else [],
             )
             return _UNIT_SWITCH_STORED_MALFORMED
-        if stored.get("key_binding") != _key_binding(
-            ctx.key_row["id"], allocator_id if is_key_mode else strategy_id
+        scope = allocator_id if is_key_mode else strategy_id
+        if _binding_matches(
+            stored.get("key_binding"), _key_binding(ctx.key_row["id"], scope)
+        ) or _binding_matches(
+            stored.get("account_binding"),
+            _account_binding(ctx.key_row.get("venue_account_id"), scope),
         ):
-            # R2-05: the strategy was re-pointed to another key, so the record says nothing about
-            # this one: the switch is derived from scratch, with no refusal.
-            return None
-        return stored
+            return stored
+        # R2-05: the strategy was re-pointed to another key, so the record says nothing about
+        # this one: the switch is derived from scratch, with no refusal. R3-02: a record whose
+        # ACCOUNT binding matches is kept (a replacement key on the same account). Named, so the
+        # silent loss is visible: the closed token and the mode only, and the strategy id in
+        # strategy mode (key mode's label is the api key id, which is never logged).
+        # The key is `reason=`, not `token=`: services/redact.py scrubs the value after a `token`
+        # key, which would erase the closed token from the production line.
+        if is_key_mode:
+            logger.warning(
+                "derive_broker_dailies: stored unit_segments matches neither binding "
+                "(reason=%s, mode=key)",
+                _UNIT_SEGMENTS_UNBOUND,
+            )
+        else:
+            logger.warning(
+                "derive_broker_dailies: stored unit_segments matches neither binding "
+                "(reason=%s, mode=strategy, label=%s)",
+                _UNIT_SEGMENTS_UNBOUND, funding_label,
+            )
+        return None
 
     # R2-03: the headline rows this account already stores through S, read once a switch is booked,
     # so the first switched derive seeds the chart's USD segment with the whole stored history.
@@ -6995,7 +7132,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             for _page in range(_UNIT_SWITCH_HOLDINGS_MAX_PAGES):
                 res = (
                     ctx.supabase.table("allocator_holdings")
-                    .select("symbol, value_usd, asof, holding_type")
+                    .select("symbol, value_usd, mark_price, raw_payload, asof, holding_type, updated_at")
                     .eq("api_key_id", key_id)
                     .order("asof")
                     .order("id")
@@ -7034,9 +7171,74 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             )
         if _unusable_rows * 2 > _spot_rows:
             return "holdings_unavailable"
+        # R3-07: the end-of-day holdings, computed ONCE, serve the switch derivation and the estimate.
+        # CONTEXT: "The estimate fails closed: any skipped spot row in the mixed span counts as a
+        # missing day (all or nothing applies)". ``unusable_holdings_rows`` returns totals only, so
+        # the placement is this walk's: a skipped spot row whose ``asof`` parses removes its
+        # end-of-day day (``asof - 1``) from the estimate's values, so it is missing exactly when the
+        # span needs it; one whose ``asof`` does not parse cannot be placed, so the estimate gets no
+        # holdings at all (``None``: withhold and flag). CR-02: the poller's NAMED price-gap row (a
+        # held coin whose ticker gave no usable price, stored as ``value_usd`` 0.0, ``mark_price`` 0.0
+        # and ``raw_payload.price_gap``) parses cleanly but is not a measured holding, so it is a
+        # missing value, never a zero. ``mark_price`` is NOT NULL, so a stable row carries 1.0 and
+        # only a non-positive one (or the flag) is a gap; a non-stable row's ``mark_price`` can be
+        # absent only in a hand-built row, which is not a gap. R2-WR-01: the gap and the late
+        # snapshot (below) are kept PER SYMBOL, because the estimate reads only the switch coin's
+        # value: they drop a day only when they name that coin. An unparseable row stays day-wide.
+        nonlocal _switch_eod_holdings, _switch_skipped_eod_days, _switch_skipped_symbol_days
+        _eod_holdings = end_of_day_holdings_from_rows(holdings_rows)
+        _skipped_days: set[str] = set()
+        _skipped_symbol_days: set[tuple[str, str]] = set()
+        _unplaceable = False
+        for _row in holdings_rows:
+            if _row.get("holding_type") != "spot":
+                continue
+            _payload = _row.get("raw_payload")
+            _mark = _row.get("mark_price")
+            _price_gap = (isinstance(_payload, dict) and _payload.get("price_gap") is True) or (
+                _mark is not None
+                and not is_stable_value(str(_row.get("symbol") or ""))
+                and not ((_mark_value := _parse_value(_mark)) is not None and _mark_value > 0.0)
+            )
+            # WR-01: a coin row written at or after 06:00Z on its own asof day (a later same-day
+            # poll overwrote the ~01:00Z snapshot), or with no readable ``updated_at``, is a late
+            # snapshot the estimate cannot trust: missing, fail closed. Stable rows never feed it.
+            _late_snapshot = False
+            _row_asof = _parse_day(_row.get("asof"))
+            if _row_asof is not None and not is_stable_value(str(_row.get("symbol") or "")):
+                _written = _row.get("updated_at")
+                try:
+                    _written_at = (
+                        coerce_to_aware_utc(_written, "allocator_holdings")
+                        if isinstance(_written, (str, datetime))
+                        else None
+                    )
+                except ValueError:
+                    _written_at = None
+                _late_snapshot = (
+                    _written_at is None
+                    or _written_at
+                    >= datetime.combine(_row_asof, datetime.min.time(), tzinfo=timezone.utc)
+                    + _UNIT_SWITCH_HOLDINGS_LATEST_SNAPSHOT
+                )
+            _parsed_row = _parse_holdings_row(_row)
+            if _parsed_row is not None and not _price_gap and not _late_snapshot:
+                continue
+            _skipped_asof = _parse_day(_row.get("asof"))
+            if _skipped_asof is None:
+                _unplaceable = True
+            elif _parsed_row is None:
+                _skipped_days.add((_skipped_asof - timedelta(days=1)).isoformat())
+            else:
+                _skipped_symbol_days.add(
+                    ((_skipped_asof - timedelta(days=1)).isoformat(), _parsed_row[1])
+                )
+        _switch_eod_holdings = None if _unplaceable else _eod_holdings
+        _switch_skipped_eod_days = frozenset(_skipped_days)
+        _switch_skipped_symbol_days = frozenset(_skipped_symbol_days)
         return derive_unit_switch(
             census,
-            end_of_day_holdings_from_rows(holdings_rows),
+            _eod_holdings,
             _okx_ccy_share,
             prior=_stored_switch,
         )
@@ -11063,6 +11265,42 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 for m in _stored_marks
                 if m.mark_day <= switch.last_usd_day
             }
+            # SF3-01: the earlier of the census first day and the day the stored record states. The
+            # census first day moves LATER as the oldest coin bills leave the bills window, long
+            # before the census empties, so a census-only day would shrink the estimated or withheld
+            # span night by night; ``min`` keeps the persisted day monotone, and the stored day alone
+            # stands when the census has no coin bill. Only a record of THIS switch is read.
+            _census_first = (read.census.get(switch.coin) or (None,))[0]
+            _stored_first = (
+                _stored_mixed_from_day(_stored_segments, switch.last_usd_day)
+                if _stored_unit_switch(_stored_segments) == switch
+                else None
+            )
+            _mixed_from_day = min(
+                (day for day in (_census_first, _stored_first) if day is not None), default=None
+            )
+            # R3-05: the read instant of each mark, so the early run counts a flow rule 10 moves into
+            # the first mark ON that mark's day. The builder gets the SAME instants the apply block
+            # hands ``apply_marks`` (``_event_flow_instants``), so a flow made before the first
+            # mark's read is placed identically in the early run and in the apply.
+            _usd_marks_read_at = {
+                m.mark_day: datetime.fromisoformat(m.marked_at)
+                for m in _stored_marks
+                if m.mark_day <= switch.last_usd_day
+            }
+            # R3-07: the value of the switch coin at the end of each day the resolver read. A present
+            # day with no coin row is a real zero holding (0.0); an absent day, or one a skipped spot
+            # row would have belonged to, is missing; the builder decides all or nothing.
+            coin_value_by_eod = (
+                None
+                if _switch_eod_holdings is None
+                else {
+                    day: float(values.get(switch.coin, 0.0))
+                    for day, values in _switch_eod_holdings
+                    if day not in _switch_skipped_eod_days
+                    and (day, switch.coin) not in _switch_skipped_symbol_days
+                }
+            )
             built = build_switched_series(
                 switch=switch,
                 split=split,
@@ -11083,7 +11321,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 # R2-02: the stored marks are the true USD levels on the mixed days (the held
                 # coin's price move is in no bill); the days a mark does not cover are withheld.
                 usd_marks=_usd_marks,
-                mixed_from_day=(read.census.get(switch.coin) or (None,))[0],
+                mixed_from_day=_mixed_from_day,
+                coin_value_by_eod=coin_value_by_eod,
+                flow_instants=_event_flow_instants,
+                usd_marks_read_at=_usd_marks_read_at,
             )
             if is_key_mode and not isinstance(built, str):
                 # Plan 09: a key states its whole-history USD inputs beside the headline (the
@@ -12195,6 +12436,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _key_inputs_payload["unit_segments"] = _unit_segments_payload(
                 _unit_switch, _switched, returns, _stored_segments, _stored_usd_rows,
                 api_key_id=api_key_id, binding_scope=allocator_id,
+                venue_account_id=ctx.key_row.get("venue_account_id"),
             )
         if _realized_terminal is not None:
             # CR-01: the writer's own terminal, on its own day. The compose rolls the
@@ -13105,6 +13347,22 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # broker→CSV bridge by construction rather than being silently dropped here.
     from services.allocated_capital import ALLOCATED_CAPITAL_GUARD_KEYS
 
+    # The record is built once, before the guard-key loop and the stamp below: its ``unpriced_days``
+    # are the FINAL ones (carried from the stored record plus this derive's own), which is what the
+    # stamp must see (R2-04). SF1-01: it also decides whether the carried ``mixed_days_unvalued``
+    # still stands, so the warning is re-asserted through the same guard-key path.
+    _unit_segments_record = (
+        _unit_segments_payload(
+            _unit_switch, _switched, returns, _stored_segments, _stored_usd_rows,
+            api_key_id=ctx.key_row["id"], binding_scope=strategy_id,
+            venue_account_id=ctx.key_row.get("venue_account_id"),
+        )
+        if _unit_switch is not None and _switched is not None
+        else None
+    )
+    if _unit_segments_record is not None and _unit_segments_record.get("mixed_days_unvalued"):
+        meta["mixed_days_unvalued"] = True
+
     _prestamp_flags: dict[str, Any] = {"csv_source": True}
     for _flag in NAV_TWR_GUARD_KEYS:
         if meta.get(_flag):
@@ -13184,16 +13442,6 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # ``marks_covered_from`` is the boundary the series runner (plan 08) reindexes at, stamped
     # here because the stored rows lack the NaN days that would let it re-derive it. The prestamp
     # replaces data_quality_flags wholesale, so a re-derive without marks clears all four.
-    # The record is built once, before the stamp: its ``unpriced_days`` are the FINAL ones (carried
-    # from the stored record plus this derive's own), which is what the stamp must see (R2-04).
-    _unit_segments_record = (
-        _unit_segments_payload(
-            _unit_switch, _switched, returns, _stored_segments, _stored_usd_rows,
-            api_key_id=ctx.key_row["id"], binding_scope=strategy_id,
-        )
-        if _unit_switch is not None and _switched is not None
-        else None
-    )
     _named_days = (
         [*_unit_segments_record["unpriced_days"], *_unit_segments_record["withheld_days"]]
         if _unit_segments_record is not None

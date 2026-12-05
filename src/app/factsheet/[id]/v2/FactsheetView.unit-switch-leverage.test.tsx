@@ -66,6 +66,7 @@ function switchedPayload(): FactsheetPayload {
     baseDay: p.dates[S_IDX],
     unpricedDays: [],
     withheldDays: [],
+    estimatedDays: [],
   };
   return { ...p, unitSwitch: sw, unitSegments: segs } as FactsheetPayload;
 }

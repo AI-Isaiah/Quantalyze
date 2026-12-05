@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Final, NamedTuple
 
 import pandas as pd
@@ -53,7 +53,8 @@ from services.account_unit import (
     classify_account_currency,
 )
 from services.broker_dailies import _funding_iso_day, combine_realized_and_funding
-from services.external_flows import ExternalFlow
+from services.external_flows import ExternalFlow, FlowInstant
+from services.nav_marks_apply import placed_flow_instants
 from services.nav_twr import NAV_TWR_GUARD_KEYS
 from services.native_to_usd import _usable_closes, convert_native_returns_to_usd
 from services.unit_switch import SplitPnl, UnitSwitch
@@ -91,6 +92,12 @@ class SwitchedSeries(NamedTuple):
     # price move on them (a subset of ``unpriced_days``). They have stored closes: the reader words
     # them by their own cause, never as "no close".
     withheld_days: tuple[str, ...] = ()
+    # R3-07: the mixed days whose USD return is ESTIMATED from the daily holdings (the coin's
+    # unbooked price move added to the booked P&L). Never also in ``withheld_days``.
+    estimated_days: tuple[str, ...] = ()
+    # SF3-01: the ``mixed_from_day`` this build was given, echoed so the stored payload persists
+    # the day the derive actually used.
+    mixed_from_day: str | None = None
 
 
 def _daily_records(by_day: Mapping[str, float]) -> list[dict[str, Any]]:
@@ -186,6 +193,9 @@ def build_switched_series(
     bills_from_day: str | None = None,
     usd_marks: Mapping[str, float] | None = None,
     mixed_from_day: str | None = None,
+    coin_value_by_eod: Mapping[str, float] | None = None,
+    flow_instants: Sequence[FlowInstant] = (),
+    usd_marks_read_at: Mapping[str, datetime] | None = None,
 ) -> SwitchedSeries | str:
     """Build the whole-history USD headline and the native coin segment, or return a refusal token.
 
@@ -223,7 +233,29 @@ def build_switched_series(
     rebuilt from THAT level (true, and before any unbooked move when it predates the coin); the
     marks block replaces every day from that mark on. A mixed day before the earliest mark (or any
     mixed day when there is no mark) has no true figure: it is left out of the headline (NaN) and
-    named in ``unpriced_days``."""
+    named in ``unpriced_days``.
+
+    R3-07 (Phase 261, founder "Estimate from holdings"): where no mark precedes the move (no mark,
+    or a first mark on a mixed day), the unbooked move ``U_d = qty(d-1) x (close_d - close_{d-1})``
+    of each mixed day the rebuilt run rolls back through is added to that run's booked P&L, and the
+    days are returned in ``estimated_days`` (none of them withheld). ``coin_value_by_eod`` is the
+    coin's spot value at the END of each day, keyed by that ISO day (``qty(d-1)`` is the entry of
+    ``d - 1`` over its close); a present day with no coin is the caller's ``0.0`` and an absent day
+    is missing. The estimate is all or nothing per run: one missing value or close withholds the
+    whole span as before and sets ``meta['mixed_days_unvalued']`` (``complete_with_warnings``). The
+    estimate is approximate by the coin's move between a day's close and the holdings snapshot
+    (the poller's daily cron runs at 01:00Z and writes up to about 4.3 h after 00:00Z, valued at its
+    own price); the caller treats a coin row written at 06:00Z or later as a missing day, because a
+    later same-day poll overwrote that snapshot. ``split`` is never mutated, so the estimate
+    never reaches booked P&L.
+
+    R3-04: when the first mark falls on a mixed day and the run is not estimated, the first-mark day
+    is withheld too (its return would be measured against a base that omits the coin's move), so
+    ``apply_marks`` pins the mark and the next mark chains from it.
+
+    R3-05: ``flow_instants`` and ``usd_marks_read_at`` (the read instant of each mark) let the early
+    run count a flow that ``apply_marks`` moves into the first mark as a flow ON that mark's day.
+    ``mixed_from_day`` is echoed on the result (SF3-01)."""
     try:
         unit = classify_account_currency(switch.coin)
     except (AccountCurrencyBlank, AccountCurrencyMalformed, AccountCurrencyUnsupported):
@@ -340,6 +372,9 @@ def build_switched_series(
     )
     usd_returns: pd.Series
     usd_meta: Mapping[str, Any]
+    withheld_usd_days: tuple[str, ...] = ()
+    estimated: tuple[str, ...] = ()
+    mixed_days_unvalued = False
     if usd_has_history:
         usd_pnl.setdefault(last_usd_day, 0.0)
         usd_returns, usd_meta = combine_realized_and_funding(
@@ -351,33 +386,136 @@ def build_switched_series(
             full_history=usd_full_history,
         )
         first_mark = min((d for d in (usd_marks or {}) if d <= last_usd_day), default=None)
-        withheld_usd_days: tuple[str, ...] = ()
+        early: pd.Series | None = None
+        early_pnl: dict[str, float] = {}
+        early_funding: list[Mapping[str, Any]] = []
+        early_flows: list[ExternalFlow] = []
         if first_mark is not None:
             # R2-02: the days through the earliest mark, rolled back from that mark's own level.
             early_pnl = {d: v for d, v in usd_pnl.items() if d <= first_mark}
             early_pnl.setdefault(first_mark, 0.0)
+            early_funding = [
+                r for r in funding_usd_side if (_funding_iso_day(r.get("timestamp")) or "") <= first_mark
+            ]
+            early_flows = [f for f in flows_usd_side if str(f[0])[:10] <= first_mark]
+            # R3-05: rule 10 moves a flow dated ``first_mark + 1`` and made at or before the mark's
+            # read INTO the mark (``apply_marks`` values it as ``amount_prior_day`` when set). The
+            # early run must count it ON ``first_mark`` too, or every earlier level is rolled back
+            # by a flow the mark already holds. The one statement of the rule is shared with
+            # ``apply_marks`` so the two cannot disagree. The moved amount leaves ``first_mark + 1``
+            # in ``apply_marks``, a day this run never contains. With ``first_mark == S`` the flow
+            # is a coin-side flow (dated S + 1): it counts on S here and the coin segment is untouched.
+            placed = placed_flow_instants(
+                flow_instants,
+                date.fromisoformat(first_mark),
+                (usd_marks_read_at or {}).get(first_mark),
+            )
+            moved_in = sum(
+                float(fi.amount if fi.amount_prior_day is None else fi.amount_prior_day)
+                for fi in placed
+            )
+            if moved_in != 0.0:
+                early_flows.append(ExternalFlow(first_mark, moved_in))
             early, _early_meta = combine_realized_and_funding(
                 _daily_records(early_pnl),
-                [r for r in funding_usd_side if (_funding_iso_day(r.get("timestamp")) or "") <= first_mark],
+                early_funding,
                 account_balance=float((usd_marks or {})[first_mark]),
-                external_flows=[f for f in flows_usd_side if str(f[0])[:10] <= first_mark],
+                external_flows=early_flows,
                 open_unrealized_usd=0.0,
                 full_history=usd_full_history,
             )
+
+        # R3-07 (founder 2026-12-01, "Estimate from holdings"): where no mark values the coin held
+        # on the mixed days, the unbooked move ``U_d = qty(d-1) x (close_d - close_{d-1})`` is added
+        # to the booked P&L of the run being rebuilt, on each mixed day ``d`` after
+        # ``mixed_from_day`` through the horizon. Scope: no mark on or before ``mixed_from_day``
+        # (a mark before the coin is true and needs no estimate: the founder shape, unchanged), the
+        # R3-07 regime, and a first mark that falls INSIDE the move, the R3-04 regime.
+        estimate_regime = mixed_from_day is not None and (first_mark is None or first_mark > mixed_from_day)
+        # The rebuilt run is the run anchored at the horizon: the early run when a first mark bounds
+        # the move, else the S-anchored run. Days after the first mark are replaced by the marks.
+        estimate_horizon = first_mark if first_mark is not None else last_usd_day
+        # ``qty(d-1)`` is the holdings row of the end of d-1 (``coin_value_by_eod``, keyed by that
+        # END-of-day ISO day) divided by that day's close. APPROXIMATION, documented: a holdings row
+        # is the poller's snapshot, valued at its own price. The cron runs at 01:00Z and, measured on
+        # PROD (2026-12-01), writes up to about 4.3 h after 00:00Z of the asof day, so the quantity
+        # is approximate by the coin's move between the day's close and the snapshot. A coin row
+        # written at 06:00Z or later was overwritten by a later same-day poll; the caller passes such
+        # a day as missing (WR-01), never as a value.
+        # ALL OR NOTHING per run: one unknown move makes every earlier level unknown, so if any span
+        # day lacks a value or a close the run makes no estimate and the span is withheld by name.
+        # A present day with no coin is the caller's 0.0 (a zero holding); an absent day is missing.
+        # A close is never borrowed from a neighbour (T-256-10).
+        if estimate_regime and mixed_from_day is not None:
+            estimate_on_early = first_mark is not None and estimate_horizon == first_mark
+            target = early if estimate_on_early and early is not None else usd_returns
+            target_pnl = early_pnl if estimate_on_early else usd_pnl
+            span_days = sorted(
+                d
+                for d in (ts.date().isoformat() for ts in target.index)
+                if mixed_from_day < d <= estimate_horizon
+            )
+            unbooked: dict[str, float] = {}
+            span_known = coin_value_by_eod is not None
+            for d in span_days:
+                prev = (date.fromisoformat(d) - timedelta(days=1)).isoformat()
+                value = coin_value_by_eod.get(prev) if coin_value_by_eod is not None else None
+                c0 = close_by_day.get(prev)
+                c1 = close_by_day.get(d)
+                if (
+                    value is None
+                    or not math.isfinite(value)
+                    or value < 0.0
+                    or c0 is None
+                    or not c0 > 0.0
+                    or c1 is None
+                ):
+                    span_known = False
+                    break
+                unbooked[d] = value / c0 * (c1 - c0)
+            if span_days and span_known:
+                estimated_pnl = dict(target_pnl)
+                for d, move in unbooked.items():
+                    estimated_pnl[d] = estimated_pnl.get(d, 0.0) + move
+                if estimate_on_early:
+                    early, _early_meta = combine_realized_and_funding(
+                        _daily_records(estimated_pnl),
+                        early_funding,
+                        account_balance=float((usd_marks or {})[estimate_horizon]),
+                        external_flows=early_flows,
+                        open_unrealized_usd=0.0,
+                        full_history=usd_full_history,
+                    )
+                else:
+                    usd_returns, usd_meta = combine_realized_and_funding(
+                        _daily_records(estimated_pnl),
+                        funding_usd_side,
+                        account_balance=coin_base_level * switch_close,
+                        external_flows=flows_usd_side,
+                        open_unrealized_usd=0.0,
+                        full_history=usd_full_history,
+                    )
+                estimated = tuple(span_days)
+            elif span_days:
+                # R3-04 falls out of the same set: when the first mark is on a mixed day the early
+                # run's span ends AT the mark, so the mark day is withheld with the days before it.
+                mixed_days_unvalued = True
+                withheld_usd_days = tuple(span_days)
+        if early is not None and first_mark is not None:
             usd_returns = pd.concat(
                 [early, usd_returns[usd_returns.index > pd.Timestamp(first_mark)]]
             )
-        if mixed_from_day is not None:
+        if mixed_from_day is not None and not estimate_regime:
             withheld_usd_days = tuple(
                 ts.date().isoformat()
                 for ts in usd_returns.index
                 if mixed_from_day < ts.date().isoformat() <= last_usd_day
                 and (first_mark is None or ts.date().isoformat() < first_mark)
             )
+        if withheld_usd_days:
             usd_returns = usd_returns.copy()
             usd_returns[[pd.Timestamp(d) for d in withheld_usd_days]] = float("nan")
     else:
-        withheld_usd_days = ()
         usd_returns = pd.Series(
             [], index=pd.DatetimeIndex([]).as_unit("us"), dtype="float64", name="returns"
         )
@@ -405,9 +543,15 @@ def build_switched_series(
         if pd.notna(value) and day not in priced
     )
 
+    meta = _merge_meta(usd_meta, coin_meta)
+    if mixed_days_unvalued:
+        # R3-07 fallback: the earlier USD returns are not adjusted for the coin held during the move.
+        meta["mixed_days_unvalued"] = True
+        meta["computation_status_hint"] = "complete_with_warnings"
+
     return SwitchedSeries(
         headline=headline,
-        meta=_merge_meta(usd_meta, coin_meta),
+        meta=meta,
         usd_returns=usd_returns,
         coin_returns=coin_returns,
         coin_day_pnl=coin_day_pnl,
@@ -417,4 +561,6 @@ def build_switched_series(
         unpriced_days=unpriced_days,
         coin_base_day=coin_base_day,
         withheld_days=withheld_usd_days,
+        estimated_days=estimated,
+        mixed_from_day=mixed_from_day,
     )

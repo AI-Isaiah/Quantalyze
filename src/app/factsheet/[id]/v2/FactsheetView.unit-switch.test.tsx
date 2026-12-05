@@ -4,7 +4,12 @@ import type { DailyPoint } from "@/lib/portfolio-math-utils";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 import { buildScenarioFactsheetPayload } from "@/app/(dashboard)/allocations/widgets/performance/scenario-factsheet-payload";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
-import { parseUnitSwitch, type UnitSegmentsView, type UnitSwitchView } from "@/lib/factsheet/unit-segments";
+import {
+  parseUnitSegments,
+  parseUnitSwitch,
+  type UnitSegmentsView,
+  type UnitSwitchView,
+} from "@/lib/factsheet/unit-segments";
 import { FactsheetProvider } from "./factsheet-context";
 import { FactsheetBody } from "./FactsheetView";
 
@@ -69,13 +74,18 @@ function sw(coin: string, last: string, first: string): UnitSwitchView {
   return v as UnitSwitchView;
 }
 
-function segmentsWithUnpriced(unpricedDays: string[], withheldDays: string[] = []): UnitSegmentsView {
+function segmentsWithUnpriced(
+  unpricedDays: string[],
+  withheldDays: string[] = [],
+  estimatedDays: string[] = [],
+): UnitSegmentsView {
   return {
     fromReturns: [{ date: "2026-11-14", value: 0.01 }],
     toReturns: [],
     baseDay: "2026-11-14",
     unpricedDays,
     withheldDays,
+    estimatedDays,
   };
 }
 
@@ -121,6 +131,19 @@ describe("UnitSwitchDisclosure — the masthead switch sentence", () => {
     expect(el.className).toBe("mt-4 flex max-w-3xl flex-col gap-1");
     const ps = Array.from(el.querySelectorAll("p"));
     expect(ps).toHaveLength(2);
+    for (const p of ps) {
+      expect(p.className).toBe("text-caption text-text-muted");
+      expect(p.className).not.toMatch(/truncate|ellipsis|amber|red|warning/);
+    }
+  });
+
+  it("R3-07: one unpriced, one withheld and one estimated day print four neutral lines (masthead plus three notes)", () => {
+    const { container } = renderFactsheet(
+      switched(sw("BTC", "2026-11-14", "2026-11-15"), segmentsWithUnpriced(["2026-11-16"], ["2026-11-10"], ["2026-11-11"])),
+    );
+    const el = container.querySelector(DISCLOSURE) as HTMLElement;
+    const ps = Array.from(el.querySelectorAll("p"));
+    expect(ps).toHaveLength(4);
     for (const p of ps) {
       expect(p.className).toBe("text-caption text-text-muted");
       expect(p.className).not.toMatch(/truncate|ellipsis|amber|red|warning/);
@@ -190,6 +213,57 @@ describe("UnitSwitchDisclosure — the masthead switch sentence", () => {
     expect(unpriced).not.toContain(formatCloseDay("2026-11-10"));
     expect(withheld).toContain(formatCloseDay("2026-11-10"));
     expect(withheld).not.toContain(formatCloseDay("2026-11-17"));
+  });
+
+  it("R3-07: estimated days get their own line, with the count, the coin and the days, in the neutral classes", () => {
+    const { container } = renderFactsheet(
+      switched(sw("BTC", "2026-11-14", "2026-11-15"), segmentsWithUnpriced([], [], ["2026-11-10", "2026-11-11"])),
+    );
+    const el = container.querySelector('[data-testid="factsheet-unit-switch-estimated-note"]') as HTMLElement | null;
+    expect(el, "the estimated-days line did not render").not.toBeNull();
+    const note = (el?.textContent ?? "").replace(/ /g, " ");
+    expect(note).toContain("USD returns on 2 days of the move into BTC are estimated from daily holdings:");
+    expect(note).toContain(formatCloseDay("2026-11-10").replace(/ /g, " "));
+    expect(el?.className).toBe("text-caption text-text-muted");
+    expect(container.querySelector('[data-testid="factsheet-unit-switch-unpriced-note"]')).toBeNull();
+    expect(container.querySelector('[data-testid="factsheet-unit-switch-withheld-note"]')).toBeNull();
+  });
+
+  // The arms above hand-build the view. This one goes through the boundary parser, so a parser
+  // that stops reading `estimated_days` makes the line vanish and the arm fail.
+  it("R3-07: a stored record's estimated_days reaches the rendered line through parseUnitSegments", () => {
+    const unitSwitch = sw("BTC", "2026-11-14", "2026-11-15");
+    const stored = {
+      version: 1,
+      segments: [
+        { unit: "USD", from_day: "2026-11-01", to_day: "2026-11-14", returns: [{ date: "2026-11-14", value: 0.01 }] },
+        { unit: "BTC", base_day: "2026-11-14", from_day: "2026-11-15", to_day: "2026-11-15", returns: [] },
+      ],
+      unpriced_days: [],
+      estimated_days: ["2026-11-12", "2026-11-13"],
+    };
+    const parsed = parseUnitSegments(stored, unitSwitch);
+    expect(parsed, "the fixture record must parse").not.toBeNull();
+    const { container } = renderFactsheet(switched(unitSwitch, parsed as UnitSegmentsView));
+    const note = (container.querySelector('[data-testid="factsheet-unit-switch-estimated-note"]') as HTMLElement | null)?.textContent;
+    expect(note, "the estimated-days line did not render from the parsed record").toContain(
+      "USD returns on 2 days of the move into BTC are estimated from daily holdings:",
+    );
+  });
+
+  it("R3-07: no estimated days, no line", () => {
+    const { container } = renderFactsheet(switched(sw("BTC", "2026-11-14", "2026-11-15"), segmentsWithUnpriced([])));
+    expect(container.querySelector('[data-testid="factsheet-unit-switch-estimated-note"]')).toBeNull();
+  });
+
+  it("R3-07: a second fixture renders its own unit and days (no literal)", () => {
+    const { container } = renderFactsheet(
+      switched(sw("ETH", "2026-10-02", "2026-10-03"), segmentsWithUnpriced([], [], ["2026-09-30"])),
+    );
+    const note = (container.querySelector('[data-testid="factsheet-unit-switch-estimated-note"]') as HTMLElement).textContent ?? "";
+    expect(note).toContain("1 day of the move into ETH");
+    expect(note).not.toContain("BTC");
+    expect(note).toContain(formatCloseDay("2026-09-30"));
   });
 
   // SF-04 / IN-04: a switch whose sidecar did not read (absent, malformed, or a different

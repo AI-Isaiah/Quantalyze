@@ -56,6 +56,12 @@ export interface UnitSegmentsView {
    * record written before the field existed, which reads as none.
    */
   withheldDays: string[];
+  /**
+   * Days of the move into the coin whose USD return is estimated from daily holdings, never also
+   * withheld (R3-07, Phase 261). Absent in a record written before the field existed, which reads
+   * as none.
+   */
+  estimatedDays: string[];
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -136,12 +142,15 @@ export function parseUnitSegments(raw: unknown, sw: UnitSwitchView): UnitSegment
   if (unpricedDays === null) return null;
   const withheldDays = raw.withheld_days === undefined ? [] : parseDayList(raw.withheld_days);
   if (withheldDays === null) return null;
+  const estimatedDays = raw.estimated_days === undefined ? [] : parseDayList(raw.estimated_days);
+  if (estimatedDays === null) return null;
   return {
     fromReturns,
     toReturns,
     baseDay: to.base_day,
     unpricedDays,
     withheldDays,
+    estimatedDays,
   };
 }
 
@@ -198,6 +207,20 @@ export function unitSwitchWithheldNote(sw: UnitSwitchView, days: readonly string
   return (
     `No stored ${sw.fromUnit} value for ${m} ${m === 1 ? "day" : "days"} around the move into ${sw.toUnit}: ` +
     `${formatUnpricedDays(days)}. The ${sw.fromUnit} figures leave ${m === 1 ? "that day" : "those days"} out.`
+  );
+}
+
+/**
+ * Masthead line 4 (R3-07): the days of the move into the coin whose USD return is estimated from
+ * daily holdings rather than read from a stored mark. The days are still in the figures, so the
+ * line says how they were made, not that they are left out. Empty when none.
+ */
+export function unitSwitchEstimatedNote(sw: UnitSwitchView, days: readonly string[]): string {
+  const m = days.length;
+  if (m === 0) return "";
+  return (
+    `${sw.fromUnit} returns on ${m} ${m === 1 ? "day" : "days"} of the move into ${sw.toUnit} ` +
+    `are estimated from daily holdings: ${formatUnpricedDays(days)}.`
   );
 }
 

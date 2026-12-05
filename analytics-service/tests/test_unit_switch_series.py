@@ -650,14 +650,19 @@ def test_without_marks_the_mixed_days_are_withheld_by_name_not_read_as_zero() ->
     assert result.unpriced_days == tuple(mixed)
 
 
-def test_marks_that_begin_inside_the_mixed_days_withhold_only_the_days_before_them() -> None:
-    """The first mark is 11-17: 11-15 and 11-16 have no mark before them, so they are withheld;
-    11-17 on is the marks block's."""
+def test_marks_that_begin_inside_the_mixed_days_withhold_the_days_through_the_first_mark() -> None:
+    """The first mark is 11-17 and no holdings are given (so the run is not estimated): 11-15 and
+    11-16 have no mark before them, and the first-mark day 11-17 has no true figure either (its
+    return would be measured against a base that omits the coin's move), so all three are withheld;
+    the marks block owns 11-18 on.
+
+    # 2026-12-01 Phase 261 R3-04: the first-mark day on a mixed day is withheld too when the run is not estimated; this test pinned the defect.
+    """
     result = _ok(_r2_build(usd_marks=_r2_marks(17), mixed_from_day=_R2_FIRST_COIN_BILL))
     usd = _by_day(result.usd_returns)
-    assert pd.isna(usd["2026-11-15"]) and pd.isna(usd["2026-11-16"])
-    assert pd.notna(usd["2026-11-17"]) and pd.notna(usd["2026-11-20"])
-    assert result.unpriced_days == ("2026-11-15", "2026-11-16")
+    assert pd.isna(usd["2026-11-15"]) and pd.isna(usd["2026-11-16"]) and pd.isna(usd["2026-11-17"])
+    assert pd.notna(usd["2026-11-18"]) and pd.notna(usd["2026-11-20"])
+    assert result.unpriced_days == ("2026-11-15", "2026-11-16", "2026-11-17")
 
 
 def test_a_build_with_no_marks_and_no_mixed_start_withholds_nothing() -> None:
