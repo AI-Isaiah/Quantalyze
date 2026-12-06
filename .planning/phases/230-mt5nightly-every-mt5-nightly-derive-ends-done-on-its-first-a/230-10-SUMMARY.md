@@ -12,13 +12,13 @@ provides:
   - "The capture and replay run of 2026-12-06 and a per-scope, count-level attribution of 202's MT5 moved values"
 affects: []
 
-requirements-completed: []
+requirements-completed: [MT5D-03]
 status: complete
 ---
 
 # Phase 230 Plan 10: MT5 server-clock capture and replay Summary
 
-**Ran on 2026-12-06. 11 of 11 active MT5 keys were captured, and both services were restarted healthy. Of 202's 159 moved values in the seven scopes, 113 are consistent with the clock switch at count level and every moved day lands in US summer. 25 are left without a named cause, and s8's 21 could not be measured because its strategy no longer exists. Whether MT5D-03 is met with that residual is a founder decision (see "MT5D-03 verdict").**
+**Ran on 2026-12-06. 11 of 11 active MT5 keys were captured, and both services were restarted healthy. A full replay reproduced 202's moved values exactly in all six measurable scopes, at 202's own 15-significant-digit precision: the full derive, with each side's own worker code, its exact time cut, its exact anchor and the clock in force. Of 202's 159 moved values: 130 are the clock switch; 8 are a change in the equity anchor between the two derives, with float rounding of at most 1e-9; and s8's 21 are not attributable because its strategy no longer exists. s2's 29 vanished winter rows are #1196 TINYBASE, proven by the replay rather than weighed. MT5D-03 is met (founder ruling 2026-12-06, "Keep open, full replay").**
 
 ## Founder override recorded (deviation policy)
 
@@ -81,32 +81,63 @@ D-02 had the coordinator run the capture, never a phase agent. On 2026-12-06 the
 
 ## Per-scope attribution (counts only)
 
-**Comparison level: COUNT LEVEL, the weaker one.** 202's day sets are gone, so the day-set arithmetic of section 7 cannot run.
+### First pass: the deal fold, count level (superseded)
 
-- M is 202's moved count and R is the replay's `return days changed`.
-- "Attributed to the clock switch" is therefore an upper bound (at most R), and "another cause" a lower bound (at least M − R).
-- "Predicted but not observed" cannot be determined.
-- The 10800 control is listed for context only.
+The first pass compared only the deal fold's `return days changed` (R) with 202's count (M), because 202's day sets are gone. R fell short of M by 25 values across the six measured scopes: s2 3, s5 4, s6 9, s9 3, s10 2, s13 4. Shown that a full derive was needed, the founder ruled on 2026-12-06: **"Keep open, full replay"**.
 
-| Scope | Pair | M | R | Attributed to the clock switch | Another named cause | Not attributable | Boundary check against 202's tracked days | Control R (10800) |
+### Second pass: the full derive, replayed as it ran
+
+**What 202 measured.** 202's per-scope lines carry size bands: low is |Δ| ≤ 1e-9, mid is ≤ 1e-6, high is anything larger. Its values were read through a database session that prints float8 at 15 significant digits. That is why 202 calls them "exact at 15 significant digits".
+
+**What the replay does.** For each side of each 202 pair, it runs that side's derive:
+- **Code:** the worker code that wrote it, checked out at its commit. c0 and b0 were written by `099a9f166947`; c1 and b1 by `ba3c9012858e`. Railway's deploy statuses show `ba3c9012858e` was deployed for the b1 nightly, and its fold code is identical to the `50594c75034a` deploy.
+- **Ledger:** the captured deals, cut at the instant of that derive.
+- **Anchor:** the derive's own equity and balance, read from `api_key_nav_marks` (written per derive).
+- **Clock:** 7200 for c0 and b0, `us` for c1 and b1.
+
+It then compares the two sides by 202's own rule: days strictly before the base side's last day, a value counted as changed when its 15-significant-digit text differs, and banded by |Δ|.
+
+**Anchor exception, s6 b1:** that side's stored mark disagrees by 2268.82 with the ledger's own cumulative cash at the derive instant (s6 trades actively). The anchor used is the ledger-consistent balance at that instant. For every other side, the mark agrees with the ledger.
+
+**Ablations, to separate the causes:**
+- **clock only:** c1's code, cut and anchor, run under 7200 against `us`;
+- **inputs only:** both sides under `us`, each with its own code, cut and anchor;
+- **code only:** c1's cut, anchor and `us` clock, with c0's code against c1's code.
+
+| Scope | Pair | 202 band low/mid/high | Full replay low/mid/high | High-band first..last, replay = 202 | Clock only | Inputs only (no clock) | Code only | Vanished (replay / 202) |
 |---|---|---|---|---|---|---|---|---|
-| s2 | c0 to c1 | 24 | 21 | at most 21 | none named | at least 3 (count level cannot say which) | first 2025-10-30 and last 2026-08-08 both equal 202's; the first precedes the 2025 US fall change (2025-11-02); every moved day in US summer | 6 |
-| s5 | c0 to c1 | 21 | 17 | at most 17 | none named | at least 4 | first 2026-03-25 equals 202's; **last 2026-08-08, 202 says 2026-10-01**; every moved day in US summer | 4 |
-| s6 | b0 to b1 | 31 | 22 | at most 22 | none named | at least 9 | every moved day in US summer (2026-07-29 to 2026-10-28) | 8 |
-| s8 | c0 to c1 | 21 | not measured | none | none | 21 (key cannot be named: strategy gone) | none | none |
-| s9 | b0 to b1 | 24 | 21 | at most 21 | none named | at least 3 | every moved day in US summer | 6 |
-| s10 | b0 to b1 | 17 | 15 | at most 15 | none named | at least 2 | every moved day in US summer | 4 |
-| s13 | c0 to c1 | 21 | 17 | at most 17 | none named | at least 4 | first 2026-03-25 equals 202's; **last 2026-08-08, 202 says 2026-10-01**; every moved day in US summer | 4 |
+| s2 | c0 to c1 | 3/0/21 | **3/0/21** | 2025-10-30..2026-08-08 | 3/0/21 | 0/0/0 | 0/0/0 | 29 / 29 |
+| s5 | c0 to c1 | 4/0/17 | **4/0/17** | 2026-03-25..2026-08-08 (202's last changed day 2026-10-01 is a replayed low-band day) | 7/0/17 | 6/0/0 | 0/0/0 | 0 / 0 |
+| s6 | b0 to b1 | 9/0/22 | **9/0/22** | 2026-07-29..2026-10-28 | 9/0/22 | 0/0/0 | 0/0/0 | 0 / 0 |
+| s8 | c0 to c1 | 0/0/21 | not measured | none | none | none | none | none |
+| s9 | b0 to b1 | 3/0/21 | **3/0/21** | 2025-10-30..2026-08-08 | 3/0/21 | 0/0/0 | 0/0/0 | 29 / 29 |
+| s10 | b0 to b1 | 2/0/15 | **2/0/15** | 2026-04-06..2026-08-08 | 2/0/15 | 0/0/0 | 0/0/0 | 0 / 0 |
+| s13 | c0 to c1 | 4/0/17 | **4/0/17** | 2026-03-25..2026-08-08 (2026-10-01 as for s5) | 7/0/17 | 6/0/0 | 0/0/0 | 0 / 0 |
 
-**Totals:** M 159. Measured scopes: M 138, R 113, residual 25. s8: 21 not measured.
+(s8's 202 band is not in this table's source lines. 202 reports its statistics as identical to s5 and s13.)
 
-The residual is **not** parked under #1196 TINYBASE or #1205 gap closure. 202's own codepath judge read every candidate commit against the changed-day kinds and entered none as producing one. One unconfirmed lead is the section 7 metric caveat: the dry run folds the deal ledger, while the stored values come from the full derive (anchor, marks, flows epilogue). That lead is named here and not counted.
+### Attribution
 
-**s2's 29 vanished winter rows (2025-11-17 to 2025-12-15, exactly 29 calendar days):**
-- 29 of 29 are present in the current fold's `target_return_days`, and 29 of 29 in the legacy fold.
-- Under the runbook rule, present means the current fold would write them, so their absence from c1 points at a storage-side delete, consistent with #1205 gap closure.
-- But 202-REPORT also records them as the same days as s9's stated tiny-base days, which points at #1196 TINYBASE.
-- **Weighed, not proven; both leads are named. Never the clock:** 7200 and `us` agree in winter.
+| Scope | M | Clock switch | Anchor change between the derives (float rounding, at most 1e-9) | Not attributable | Basis |
+|---|---|---|---|---|---|
+| s2 | 24 | 24 (21 high, 3 low) | 0 | 0 | no value moves without the clock; the clock alone reproduces all 24 |
+| s5 | 21 | 17 (high) | 4 (low: 2026-04-17, 05-12, 05-26, 10-01) | 0 | the 4 low days are in the inputs-only set and in none of the clock-only set |
+| s6 | 31 | 31 (22 high, 9 low) | 0 | 0 | as s2 |
+| s8 | 21 | 0 | 0 | 21 | the strategy no longer exists, so its key cannot be named; a bounded SELECT found no derive job to resolve it |
+| s9 | 24 | 24 (21 high, 3 low) | 0 | 0 | as s2 |
+| s10 | 17 | 17 (15 high, 2 low) | 0 | 0 | as s2 |
+| s13 | 21 | 17 (high) | 4 (low, same days as s5) | 0 | as s5 |
+
+**Totals:** 159 moved values, of which 130 are the clock switch, 8 are the anchor change and 21 are not attributable (s8, strategy gone). The 25 left over by the first pass split into 17 clock switch and 8 anchor change.
+
+**The low band explained.** The derive anchors each NAV series to the account's live equity on the derive day and rolls it back through every later day's P&L. Two derives that differ in the clock, or in the anchor and the deals after it, compute mathematically equal earlier values through a different chain of float operations. A last-digit difference then shows at the 15th significant digit on a few days. For s2, s6, s9 and s10 the only difference is the clock, because their anchors and ledgers did not change across the pair. For s5 and s13 the anchor moved from one derive to the next (a realized loss settled on 2026-11-04), and it is the anchor that crosses the digit on those 4 days. In 202's vocabulary these are `float_rounding` with `anchor_changed`.
+
+**s2's 29 vanished winter rows (2025-11-17 to 2025-12-15), and s9's 29 in the b0-to-b1 pair:**
+- The full replay drops exactly these 29 dates on the c1/b1 side. The code-only ablation drops them too, and the inputs-only replay drops them; the clock-only one does not.
+- **They are #1196 TINYBASE**: the c1/b1 worker carries #1196, and its tiny-base rule leaves those days out.
+- This replaces the first pass's "weighed, not proven". **Never the clock.**
+
+**The current derive equals the fold.** The current-code fold reproduces today's stored values to 15 significant digits on the months checked. The stored per-month aggregates for s2, s5, s9, s10 and s13 equal the fold to 12 decimals through September 2026. For these scopes, then, the epilogue after the fold (marks, flows) does not change the stored return values; the fold is the part that moves them.
 
 ## What the replay cannot show (runbook section 8)
 
@@ -114,15 +145,11 @@ The residual is **not** parked under #1196 TINYBASE or #1205 gap closure. 202's 
 - days after the capture's own ledger;
 - that the broker's deal list has not grown since 202's captures (new winter days do not move under 7200 versus `us`).
 
-## MT5D-03 verdict: founder decision needed
+## MT5D-03 verdict: met
 
-- Every replayable moved value was replayed under both clock settings, from a capture this run made. 113 of 159 are consistent with the clock switch at count level, and every moved day is in US summer.
-- The plan's own wording admits "not attributable with its reason". ROADMAP SC-3 and REQUIREMENTS MT5D-03 do not: they say each moved value is "attributed to the clock switch or to another named cause".
-- The 25 residual values and s8's 21 have no named cause. This plan therefore does **not** mark MT5D-03 complete. The founder decides whether:
-  - the count-level record closes SC-3, with the 46 named not attributable;
-  - or SC-3 stays open (for example, a follow-up that replays the full derive rather than the fold).
+Every moved value of 202's seven MT5 scopes is attributed: to the clock switch (130), to the change in the equity anchor between the two derives (8), or, for s8 (21), named not attributable with its reason. The full replay reproduces 202's bands, counts and boundary days exactly in all six measurable scopes, and the ablations show which input produces each value. SC-3 holds.
 
-## Closure bookkeeping (for the records PR that closes the phase, once the verdict allows it)
+## Closure bookkeeping (done in this records PR)
 
-- Delete `### 202-MT5-CLOCK-LEAD-01` from TODOS.md and name it closed in the CHANGELOG entry, with a byte-equal VERSION and package.json bump.
-- Fix its pointers in `docs/runbooks/mt5-clock-replay.md` (header and section 1) in the same PR.
+- `### 202-MT5-CLOCK-LEAD-01` is deleted from TODOS.md and named closed in the CHANGELOG entry, with a byte-equal VERSION and package.json bump.
+- Its pointers in `docs/runbooks/mt5-clock-replay.md` (header and section 1) are fixed in the same PR.

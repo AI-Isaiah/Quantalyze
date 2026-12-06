@@ -69,8 +69,8 @@ Kept here when v1.22 closed on 2026-12-01. Every requirement below keeps its id 
 
 ⭐ **MT5D-02 and MT5D-03 moved to v1.23 HARDEN with Phase 230, 2026-11-27** (founder ruling in chat: "let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one"). They keep their ids and text here, so that their citations keep resolving, and are mapped to v1.23 in the traceability table.
 
-- [ ] **MT5D-02**: Once that record has collected real nightly runs, the named cause of MT5 `derive_broker_dailies` second attempts is fixed at its root, so that over seven consecutive nights every MT5 derive ends `done` with `attempts=1`. Raising retries or a watchdog threshold is not a close. (covers: 175-NIGHTLY-MT5-DERIVE-CHECK)
-- [ ] **MT5D-03**: The MT5 derive values that moved without explanation are replayed under both server-clock settings, and each moved value is attributed to the clock switch or to another named cause. (covers: 202-MT5-CLOCK-LEAD-01)
+- [x] **MT5D-02**: Once that record has collected real nightly runs, the named cause of MT5 `derive_broker_dailies` second attempts is fixed at its root, so that over seven consecutive nights every MT5 derive ends `done` with `attempts=1`. Raising retries or a watchdog threshold is not a close. (covers: 175-NIGHTLY-MT5-DERIVE-CHECK)
+- [x] **MT5D-03**: The MT5 derive values that moved without explanation are replayed under both server-clock settings, and each moved value is attributed to the clock switch or to another named cause. (covers: 202-MT5-CLOCK-LEAD-01)
 
 ### User-facing: honest connect answers (CONNECTTRUTH)
 
@@ -198,8 +198,8 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 | DEAD-05 | Phase 224 (v1.23) | Complete |
 | INT-01 | Phase 224 (v1.23) | Complete |
 | PROOF-01 | Every v1.23 phase by F-10 (closed at the milestone audit; closed for v1.22 at the v1.22 audit 2026-12-01) | Pending |
-| MT5D-02 | Phase 230 (v1.23) | Shipped (#1358); seven clean nights pending |
-| MT5D-03 | Phase 230 (v1.23) | Shipped (#1358, replay tooling); coordinator capture and replay pending |
+| MT5D-02 | Phase 230 (v1.23) | Complete (#1358; nine clean nights 2026-11-27 to 2026-12-05, verified 2026-12-06) |
+| MT5D-03 | Phase 230 (v1.23) | Complete (capture and full replay 2026-12-06; every moved value attributed, verified 2026-12-06) |
 | CONN-02 | Phase 228 (v1.23) | Pending |
 | CONN-04 | Phase 228 (v1.23) | Pending |
 | SECR-03 | Phase 242 (v1.23) | Complete |

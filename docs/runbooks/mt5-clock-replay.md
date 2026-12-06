@@ -13,8 +13,9 @@ and both services are restarted as the last step.
 MT5D-03 asks that the MT5 derive values which moved without explanation are replayed under both
 server-clock settings, and that each moved value is attributed to the clock switch or to another named
 cause. This runbook is the tooling half: the capture contract, the write review, the commands, the replay
-and the attribution arithmetic. It closes the `TODOS.md` entry for `202-MT5-CLOCK-LEAD-01` once the
-coordinator records the per-scope counts.
+and the attribution arithmetic. ⛔ CORRECTED 2026-12-06: the `TODOS.md` entry `202-MT5-CLOCK-LEAD-01` is closed and
+deleted. The capture ran on 2026-12-06, and the full replay attributed every moved value (Phase 230 plan 10 SUMMARY).
+The id survives only as a label for 202's moved values.
 
 - **D-02 ("I run it (Recommended)").** The coordinator runs the capture. The phase's agents never run the
   capture, never log the terminal in and never touch PROD, TEST, Railway or the gateway.
