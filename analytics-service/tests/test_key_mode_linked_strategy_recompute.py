@@ -565,73 +565,48 @@ async def test_a_strategy_whose_marks_are_paused_three_days_gets_the_weekly_wind
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("venue", _VENUES)
-async def test_a_completed_refresh_that_cannot_move_the_series_gets_the_weekly_window(
-    venue: str,
+@pytest.mark.parametrize("age_hours", [30, 6 * 24, 8 * 24])
+async def test_a_key_derive_that_runs_ahead_is_not_held_by_a_completed_refresh_inside_the_week(
+    venue: str, age_hours: int
 ) -> None:
-    # WR-03, Phase 214 FRESHTRUTH (founder Q1 = A, weekly cap, never exclude): the view reads the
-    # strategy series_behind, its last return date is 8 or more days old, and BOTH a compute job and
-    # a derive job reached done on or after last_return_date + 5 days. _behind(mt5) is 2025-06-02, so
-    # the floor is 2025-06-07 and any recent done job clears it.
-    async def run(db: _Db) -> list[dict[str, Any]]:
-        _result, capture = await _derive(venue, db)
-        return _strategy_enqueues(capture)
-
-    both_done = [
-        ("strat-1", "compute_analytics_from_csv", _ago(hours=30), "done"),
-        ("strat-1", "derive_broker_dailies", _ago(hours=30), "done"),
-    ]
-    for age_hours, is_held in ((30, True), (6 * 24, True), (8 * 24, False)):
-        db = _db_one_strategy(venue)
-        db.stale_reason = {"strat-1": "series_behind"}
-        db.jobs = [(sid, kind, _ago(hours=age_hours), st) for sid, kind, _at, st in both_done]
-        assert (await run(db) == []) is is_held, f"completed refresh {age_hours}h old"
-
-    # Only the derive reached done (the compute failed or never ran): the signal needs both.
-    db = _db_one_strategy(venue)
-    db.stale_reason = {"strat-1": "series_behind"}
-    db.jobs = [both_done[1]]
-    assert len(await run(db)) == 1
-
-    # Done jobs from BEFORE last_return_date + 5 days did not try to move this series gap.
+    # Phase 266 KEYAHEADCAP, founder ruling 2026-12-06 "Narrow the cap (Recommended)". This helper
+    # runs only after the key derive wrote a day after the strategy's last return date, which is
+    # exactly the fan-out's release condition, so a completed derive-plus-compute pair inside the
+    # week no longer holds the re-derive. The 2026-12 incident: the key series moved and the
+    # strategy was held for up to a week.
     db = _db_one_strategy(venue)
     db.stale_reason = {"strat-1": "series_behind"}
     db.jobs = [
-        ("strat-1", "compute_analytics_from_csv", datetime(2025, 6, 6, tzinfo=timezone.utc), "done"),
-        ("strat-1", "derive_broker_dailies", datetime(2025, 6, 6, tzinfo=timezone.utc), "done"),
-        ("strat-1", "derive_broker_dailies", _ago(hours=30), "failed"),
+        ("strat-1", "compute_analytics_from_csv", _ago(hours=age_hours), "done"),
+        ("strat-1", "derive_broker_dailies", _ago(hours=age_hours), "done"),
     ]
-    assert len(await run(db)) == 1
-
-    # The view must read series_behind: any other reason keeps the 20 hours.
-    db = _db_one_strategy(venue)
-    db.stale_reason = {}
-    db.jobs = [(sid, kind, _ago(hours=30), st) for sid, kind, _at, st in both_done]
-    assert len(await run(db)) == 1
+    _result, capture = await _derive(venue, db)
+    enq = _strategy_enqueues(capture)
+    assert len(enq) == 1, f"completed refresh {age_hours}h old held a key-ahead strategy: {enq!r}"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("venue", _VENUES)
-async def test_an_in_week_series_that_is_not_yet_8_days_old_keeps_the_ordinary_window(
-    venue: str,
+@pytest.mark.parametrize("case", ["cooldown-20h", "marks-paused-weekly"])
+async def test_a_key_derive_that_runs_ahead_is_still_held_by_the_20_hour_cooldown_and_by_paused_marks(
+    venue: str, case: str
 ) -> None:
-    # The no-advance arm needs a last return date 8 or more days old. Five days behind today reads
-    # stale in the view yet is inside the ordinary 20-hour window, so a 30-hour-old attempt does not hold.
-    db = _db_one_strategy(venue, series=_day_ago(5))
+    # The two holds that survive the removal of the no-advance arm, each beside series_behind and a
+    # completed pair. (a) both done jobs are 10 hours old: inside the 20-hour cooldown. (b) the marks
+    # have been paused 3 days, so the weekly window applies and 30-hour-old jobs are inside it.
+    db = _db_one_strategy(venue)
     db.stale_reason = {"strat-1": "series_behind"}
+    if case == "cooldown-20h":
+        age_hours = 10
+    else:
+        age_hours = 30
+        db.flags = {"strat-1": {"marks_trailing_since": _day_ago(3)}}
     db.jobs = [
-        ("strat-1", "compute_analytics_from_csv", _ago(hours=30), "done"),
-        ("strat-1", "derive_broker_dailies", _ago(hours=30), "done"),
+        ("strat-1", "compute_analytics_from_csv", _ago(hours=age_hours), "done"),
+        ("strat-1", "derive_broker_dailies", _ago(hours=age_hours), "done"),
     ]
-    # The mt5 per-key end (2025-06-05) is older than a series 5 days behind today, so drive the helper
-    # directly with a per-key day of yesterday.
-    from services.job_worker import _enqueue_linked_strategy_recompute
-
-    ctx, capture = _build_ctx(venue, db)
-    with patch("services.job_worker.db_execute", new=AsyncMock(side_effect=lambda fn: fn())):
-        enqueued = await _enqueue_linked_strategy_recompute(
-            ctx.supabase, api_key_id=_KEY, per_key_last_day=_day_ago(1)
-        )
-    assert enqueued == ["strat-1"], capture["rpc_calls"]
+    _result, capture = await _derive(venue, db)
+    assert _strategy_enqueues(capture) == [], f"{case}: the hold must keep a key-ahead strategy back"
 
 
 @pytest.mark.asyncio

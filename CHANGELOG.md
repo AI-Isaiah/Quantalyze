@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.133.138.0] - 2026-12-06 — Phase 266 KEYAHEADCAP: the no-advance weekly cap releases when a strategy's key has newer days
+
+### Fixed
+- **A key-backed strategy whose own key has a newer key-mode day gets its re-derive at the next refresher pass.** Before this fix it could wait up to 7 days. Three private MT5 strategies had strategy-mode rows that stopped at 2026-11-25, while their keys had rows through 2026-12-04, then 2026-12-05.
+  - Trigger: a withdrawal of about 94% of equity on 2026-11-25 made 11-26..12-03 tiny-base days on both series (the Phase 188 rule), so both series stood still for 8 days. That armed Phase 214's no-advance weekly cap.
+  - Held after the key moved: the cap decided "a completed refresh cannot move this series" from the strategy's own series only. So it kept holding the strategy after the key had already written 12-04.
+- **Hourly fan-out:** new migration `20261206103400_ledger_fanout_key_ahead_releases_cap.sql` re-bases `public.enqueue_ledger_refresh_for_strategies` on the latest definition, `20261114152300`.
+  - One conjunct is added to the no-advance branch of the candidate query's cooldown: no key-mode `csv_daily_returns` row of the strategy's own `api_key_id` dated after its last return date. A strategy whose key is ahead is back on the 20-hour window.
+  - The identical conjunct goes into the Phase 214 skip-count statement, so a key-ahead strategy that loses its slot to the per-venue cap or the tick limit is never logged as held by the weekly cap.
+  - Nothing else in the body changed: not the marks-paused branch, the 20-hour cooldown, the in-flight guard, the per-venue cap or the tick limit.
+  - The REVOKE is re-issued and EXECUTE stays owner-only. STEP 2 gains check 13: the key read must sit both before the first advisory unlock (candidate query) and after it (skip statement). STEP 2 stays catalogue-only.
+- **Key-derive epilogue:** `_enqueue_linked_strategy_recompute` in `analytics-service/services/job_worker.py` drops its no-advance arm.
+  - The helper reaches its window check only after it has proved that the newest key-mode day this derive wrote is after the strategy's last return date. So the narrowed cap can never hold there.
+  - The 20-hour cooldown, the marks-paused weekly window and the in-flight guard are unchanged.
+
+### Tests
+- `supabase/tests/test_ledger_refresh_fanout.sql` grows from 41 to 44 arms, each with a mutation twin:
+  - **KA1:** a cap-shaped strategy whose key is ahead is admitted. It is RED on a lane that stops at `20261114152300`.
+  - **KA2:** key rows on or before the last return date keep the cap. Its twin turns `>` into `>=`.
+  - **SK5:** the skip row never names a key-ahead strategy that lost its slot.
+- The gate's apply list gains the `csv_daily_returns` migrations, and all 44 edit twins are re-pointed at the new migration.
+- `test_key_mode_linked_strategy_recompute.py`: the Phase 214 weekly-window test is replaced by a key-ahead test at 30 h, 144 h and 192 h, which was RED on the unmodified helper at 30 h and 144 h. A second test proves that the 20-hour cooldown and paused marks still hold. The in-week test, whose premise is gone, is removed.
+- `test_ledger_refresh_gates.py` points the single-key fan-out gates at the new definer and lists `20261114152300` as superseded.
+- Census: `ARMS_FLOOR` 1167 to 1170 in `scripts/mutation-floors.mjs` and 640 to 643 in `ci.yml`. The fan-out row in the sentinel table moves from 41 to 44, with the matching pins in the census vitest files. `SENTINEL_FLOOR` is unchanged.
+
+### Notes
+- **Founder ruling 2026-12-06, verbatim: "Narrow the cap (Recommended)".** It narrows Phase 214's "weekly cap, never exclude". No strategy is excluded. Idle accounts whose key series is idle too, and composites, keep the cap.
+- **Measured on PROD before merge (read-only):** of the 4 non-composite strategies that read `series_behind` at age 8 or more, exactly 3 have a key-mode day after their last return date. The 4th is an idle account and keeps the cap.
+- **No backfill.** The next admitted strategy derive writes 12-04 onward. The tiny-base days 11-26..12-03 stay absent by design.
+- **Known limit, recorded and not fixed:** a strategy whose key keeps a day that its own derive never carries into the strategy series falls back to the 20-hour cooldown (about one derive chain a day). No skip row names it. No live case is known, and the cooldown bounds the cost.
+- **Runbooks:** `docs/runbooks/ledger-refresh-go-live.md` and `docs/runbooks/figuremath-fleet-rederive.md` now say the weekly cap does not apply to a strategy whose own key holds a newer key-mode day, and that the skip row never names one.
+- **Rollback:** `supabase/migrations/down/20261206103400-rollback.sql` restores the `20261114152300` body byte for byte. It is outside the auto-apply path.
+- **Expected on this PR, not defects:** `baseline-content-drift` DRIFT for this function until the post-apply re-dump; VAC-04's acknowledged PROD body hash `89213e64…`.
+
 ## [0.133.137.7] - 2026-12-06 — records: Phase 230 MT5NIGHTLY closed (verification passed)
 
 ### Changed

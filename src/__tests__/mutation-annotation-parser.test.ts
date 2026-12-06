@@ -1142,7 +1142,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): `armsSeen` 1128 -> 1140. +12 twinned arms (GRANT 5a, GRANT 5b; 1b, 2b, 3b, 4b, 7, 7b, 8, 8b, 9, 9b). MEASURED: `--parse-only` printed `arms: 0/1140/0`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): `armsSeen` 1140 -> 1145, the 5 twinned arms of the NEW test_apply_test_ledger_class.sql. MEASURED: `--parse-only` printed `arms: 0/1145/0`.
     // ⭐ CURRENCY 2026-12-02 (Phase 246 ALERTREADERS, plan 10 and review fixes): `armsSeen` 1145 -> 1167, +22 twinned arms in test_ops_staleness_check.sql (16 -> 38). MEASURED: ONE full run printed `arms: 1167/1167/0`, exit 0.
-    expect(armsSeen).toBe(1167);
+    // ⭐ CURRENCY 2026-12-06 (Phase 266 KEYAHEADCAP, plan 01): `armsSeen` 1167 -> 1170, +3 twinned arms (KA1, KA2, SK5) in test_ledger_refresh_fanout.sql.
+    expect(armsSeen).toBe(1170);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `armsSeen` 1100 -> 1109, the 9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) of the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `armsSeen` 1110 -> 1117, the 7 twinned arms of the NEW gate test_strategy_analytics_anon_grants.sql (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1). MEASURED: `--parse-only` printed `arms: 0/1117/0`.
     // ⭐ CURRENCY 2026-10-07 (founder D-09): `stepsSeen` 700 -> 702 (D9 and D10, one file step each). MEASURED: this file's run read `expected 702 to be 700`.
@@ -1220,7 +1221,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): `stepsSeen` 1267 -> 1277. +10 `edit` file steps (GRANT 5a and GRANT 5b 1 each, 1b 3, 2b 2, 3b 2, 4b 1); the six `sql`-step twins (7, 7b, 8, 8b, 9, 9b) add none. MEASURED off the failing assertion, never summed.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): `stepsSeen` 1277 -> 1282, +5 `edit` file steps (one per LEDGER-CLASS twin, each on the gate's own CASE). MEASURED off the failing assertion (`expected 1282 to be 1277`), never summed.
     // ⭐ CURRENCY 2026-12-02 (Phase 246 ALERTREADERS): `stepsSeen` 1282 -> 1304, the file steps of those 22 arms. MEASURED off the failing assertion (`expected 1304 to be 1282`), never summed.
-    expect(stepsSeen).toBe(1304);
+    // ⭐ CURRENCY 2026-12-06 (Phase 266 KEYAHEADCAP, plan 01): `stepsSeen` 1304 -> 1307, the three file steps of arms KA1, KA2 and SK5 (one `edit` step each). MEASURED off the failing assertion (`expected 1307 to be 1304`), never summed.
+    expect(stepsSeen).toBe(1307);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `stepsSeen` 1243 -> 1245, +2 file steps in the NEW gate test_strategy_analytics_unit_segments.sql (the two `edit` twins of arms 2 and 3; the other seven twins are `sql` steps). MEASURED: this file run read `expected 1245 to be 1243` on needles.length.
     // ⚠️ EXPLICIT TIMEOUT, ADDED 2026-09-11 (phase 164.8.6, plan 05) — and it is
     // the FIRST per-test timeout in this suite, so it is a deliberate new shape
@@ -2212,7 +2214,8 @@ describe("GRAMMAR rule 3c — an identity is READ only where the RUNNER's gate r
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): `needles.length` 1267 -> 1277. +10 `edit` file steps (GRANT 5a and GRANT 5b 1 each, 1b 3, 2b 2, 3b 2, 4b 1); the six `sql`-step twins (7, 7b, 8, 8b, 9, 9b) add none. MEASURED off the failing assertion, never summed.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): `needles.length` 1277 -> 1282, the same +5 `edit` file steps as `stepsSeen`. MEASURED off the failing assertion (`expected 1282 to be 1277`).
     // ⭐ CURRENCY 2026-12-02 (Phase 246 ALERTREADERS): `needles.length` 1282 -> 1304, the same +22 file steps as `stepsSeen`. MEASURED off the failing assertion.
-    expect(needles.length).toBe(1304);
+    // ⭐ CURRENCY 2026-12-06 (Phase 266 KEYAHEADCAP, plan 01): `needles.length` 1304 -> 1307, the same +3 file steps as `stepsSeen`. MEASURED off the failing assertion.
+    expect(needles.length).toBe(1307);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `needles.length` 1243 -> 1245, the same +2 file steps as `stepsSeen`. MEASURED: this file run read `expected 1245 to be 1243`.
     expect(needles.filter((n) => /TEST\s+FAILED\s*\(/i.test(n))).toEqual([]);
   });

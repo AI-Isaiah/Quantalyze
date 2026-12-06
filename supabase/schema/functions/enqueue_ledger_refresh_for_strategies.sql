@@ -2,15 +2,16 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261114152300_ledger_fanout_no_advance_weekly_cap.sql
+-- source migration: 20261206103400_ledger_fanout_key_ahead_releases_cap.sql
 -- --------------------------------------------------------------------------
--- STEP 1: the single-key fan-out, re-based with one edit
+-- STEP 1: the single-key fan-out, re-based with one conjunct in two places
 -- --------------------------------------------------------------------------
--- Re-based on the single-key body of 20261030120000 (its dollar-quoted block),
+-- Re-based on the single-key body of 20261114152300 (its dollar-quoted block),
 -- which the committed snapshot supabase/schema/functions/
--- enqueue_ledger_refresh_for_strategies.sql carries. The ONE edit enumerated in
--- the RE-BASE DISCIPLINE section above and nothing else; every other line of the
--- body is that body's, byte for byte.
+-- enqueue_ledger_refresh_for_strategies.sql carries. The edits enumerated in the
+-- RE-BASE DISCIPLINE section above and nothing else: the key-ahead conjunct in the
+-- candidate query's no-advance OR-group and the identical one in the skip-count
+-- statement. Every other line of the body is that body's, byte for byte.
 CREATE OR REPLACE FUNCTION public.enqueue_ledger_refresh_for_strategies()
 RETURNS INTEGER
 LANGUAGE plpgsql
@@ -419,6 +420,13 @@ BEGIN
                                 AND cj4.status = 'done'
                                 AND cj4.created_at >= (lrs.last_return_date + 5)::timestamptz
                            )
+                           -- Phase 266 KEYAHEADCAP (founder ruling 2026-12-06, "Narrow
+                           -- the cap"): a completed refresh CAN move the series once the
+                           -- strategy's own key holds a newer key-mode day, so such a
+                           -- strategy is not capped. Still a throttle, never an
+                           -- exclusion: it is back on the 20-hour window, and a key
+                           -- with no newer day keeps the week.
+                           AND NOT EXISTS (SELECT 1 FROM public.csv_daily_returns r WHERE r.api_key_id = s.api_key_id AND r.date > lrs.last_return_date)
                          ) THEN INTERVAL '7 days'
                          ELSE INTERVAL '20 hours'
                        END
@@ -713,6 +721,7 @@ BEGIN
                    AND cj4.status = 'done'
                    AND cj4.created_at >= (lrs.last_return_date + 5)::timestamptz
               )
+          AND NOT EXISTS (SELECT 1 FROM public.csv_daily_returns r WHERE r.api_key_id = s.api_key_id AND r.date > lrs.last_return_date)
           AND NOT EXISTS (
                 SELECT 1
                   FROM public.strategy_analytics sa

@@ -3998,7 +3998,7 @@ jobs:
           #   test_get_verified_cohort_rank_gate.sql         18
           #   test_insert_api_key_rpc.sql                      9
           #   test_ledger_refresh_composite_arm.sql          24
-          #   test_ledger_refresh_fanout.sql                 41
+          #   test_ledger_refresh_fanout.sql                 44
           #   test_ledger_refresh_staleness.sql              14
           #   test_mt5_server_clock_readings.sql             24
           #   test_mt5_terminal_lease.sql                     8
@@ -4400,6 +4400,11 @@ jobs:
           # Re-measured 2026-11-27 (Phase 243 DBBACKSTOP, review fix WR-02), one file GREW, read off its own
           #   first `ALL N ARMS EXECUTED` sentinel: test_insert_api_key_rpc.sql 8 -> 9 (R9, every parameter
           #   lands in its own column). No file joined, so SENTINEL_FLOOR stays 41 and ARMS_FLOOR 609 -> 610 (+1).
+          # Re-measured 2026-12-06 (Phase 266 KEYAHEADCAP, plan 01, migration 20261206103400_ledger_fanout_key_ahead_releases_cap.sql), one file GREW, read
+          #   off its own first `ALL N ARMS EXECUTED` sentinel: test_ledger_refresh_fanout.sql 41 -> 44 (KA1, KA2,
+          #   SK5: the no-advance weekly cap releases when the strategy's own key holds a newer key-mode day). No
+          #   file joined, so SENTINEL_FLOOR stays 41 and ARMS_FLOOR 640 -> 643 (+3). The runner's own ARMS_FLOOR in
+          #   scripts/mutation-floors.mjs moves 1167 -> 1170 in the same plan.
           # 2026-11-27 Phase 243 plan 09: +1 file (anon_grants, 7), 41/620 -> 42/627.
           # Read off each file's own sentinel, never off this table.
           #   test_strategy_analytics_anon_grants.sql          7
@@ -4415,7 +4420,7 @@ jobs:
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
           SENTINEL_FLOOR=41  # files declaring a sentinel
-          ARMS_FLOOR=640     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 41 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35
+          ARMS_FLOOR=643     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
