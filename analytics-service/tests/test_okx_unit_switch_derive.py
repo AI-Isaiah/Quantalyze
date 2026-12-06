@@ -714,7 +714,12 @@ class TestRefusalsKeepTodaysNamedFailure:
         assert result is not None and result.outcome == DispatchOutcome.DONE, result
         (kwargs,) = run.fetch_kwargs
         assert callable(kwargs.pop("unit_switch"))
-        assert kwargs == {"since_ms": None, "read_deadline_s": DAILY_PNL_READ_DEADLINE_S}
+        # Phase 264 D-02: an OKX derive also asks the walk for the transfer-bill read.
+        assert kwargs == {
+            "since_ms": None,
+            "read_deadline_s": DAILY_PNL_READ_DEADLINE_S,
+            "okx_transfers": True,
+        }
         assert run.resolver_awaits == 1 and run.holdings_reads >= 1
 
 
@@ -868,18 +873,20 @@ class TestRowsDatedAfterTheLatestCompletedDay:
         """SF-02. Pre-fix the derive refused transient by ``flow_after_latest_close`` and, after the
         retries, ended final, freezing the figures for a day. The deposit is inside the live equity,
         so the series ends at the latest completed day on the equity of that day: the rows equal the
-        builder's answer for an anchor net of the deposit, and the deposit books no day."""
+        builder's answer for an anchor net of the deposit, and the deposit books no day.
+
+        Phase 264 plan 06: the movement is a type-1 subType 11 USDT transfer bill of the same amount
+        at 00:05 UTC today (the replace rule retires the deposit-history read for OKX); it is fed
+        through ``bills=`` so the real walk's typed pass reads it. The stamp is capped at two minutes
+        ago, as ``_today_bill`` does, so the bill is never in the future of the walk's last window."""
+        from tests.test_okx_transfer_flows_derive import transfer_bill
+
         cal = Calendar.now()
-        deposit = {
-            "id": "dep-today",
-            "type": "deposit",
-            "currency": "USDT",
-            "amount": 5000.0,
-            "timestamp": datetime.combine(cal.today, dtime(0, 5), tzinfo=timezone.utc).isoformat(),
-            "internal": None,
-            "info": {},
-        }
-        run = await run_switched_derive(cal=cal, deposits=[deposit])
+        at_0005 = int(datetime.combine(cal.today, dtime(0, 5), tzinfo=timezone.utc).timestamp() * 1000)
+        transfer = transfer_bill(
+            50, cal, 0, "5000.0", sub_type="11", ts=min(at_0005, int(time.time() * 1000) - 120_000)
+        )
+        run = await run_switched_derive(cal=cal, bills=[*founder_bills(cal), transfer])
         assert run.result is not None and run.result.outcome == DispatchOutcome.DONE, run.result
         switch = UnitSwitch("BTC", cal.day(14), cal.day(13))
         closes = founder_closes(cal)

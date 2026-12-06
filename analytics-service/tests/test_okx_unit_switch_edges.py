@@ -924,19 +924,18 @@ def _marks_from_day_15(cal: Calendar, *, first_mark_nav: float, later_base: floa
     return marks
 
 
-def _usdt_deposit(cal: Calendar, back: int, hour: int, amount: float) -> dict[str, Any]:
+def _usdt_transfer_in(cal: Calendar, back: int, hour: int, amount: float) -> dict[str, str]:
+    """Phase 264 plan 06: a type-1 subType 11 (Transfer in) USDT bill at the exact instant the
+    deposit-history row it replaces carried (the replace rule retires the deposit-history read for
+    OKX). Fed through ``bills=``, so the real walk's typed pass reads it."""
+    from tests.test_okx_transfer_flows_derive import transfer_bill
+
     stamp = datetime.combine(
         datetime.fromisoformat(cal.day(back)).date(), dtime(hour, 0), tzinfo=timezone.utc
     )
-    return {
-        "id": f"dep-{back}-{hour}",
-        "type": "deposit",
-        "currency": "USDT",
-        "amount": amount,
-        "timestamp": stamp.isoformat(),
-        "internal": None,
-        "info": {},
-    }
+    return transfer_bill(
+        50 + back + hour, cal, back, str(amount), sub_type="11", ts=int(stamp.timestamp() * 1000)
+    )
 
 
 class TestADepositBeforeTheFirstMarksReadIsCountedInIt:
@@ -951,7 +950,7 @@ class TestADepositBeforeTheFirstMarksReadIsCountedInIt:
             cal=cal,
             holdings_rows=_mixed_holdings_rows(cal),
             marks=_marks_from_day_15(cal, first_mark_nav=100_500.0, later_base=100_500.0),
-            deposits=[_usdt_deposit(cal, 14, 3, 500.0)],
+            bills=[*founder_bills(cal), _usdt_transfer_in(cal, 14, 3, 500.0)],
         )
         _assert_done(run)
         rows = _stored_rows(run)
@@ -966,7 +965,7 @@ class TestADepositBeforeTheFirstMarksReadIsCountedInIt:
             cal=cal,
             holdings_rows=_mixed_holdings_rows(cal),
             marks=_marks_from_day_15(cal, first_mark_nav=100_000.0, later_base=100_500.0),
-            deposits=[_usdt_deposit(cal, 14, 12, 500.0)],
+            bills=[*founder_bills(cal), _usdt_transfer_in(cal, 14, 12, 500.0)],
         )
         _assert_done(run)
         rows = _stored_rows(run)

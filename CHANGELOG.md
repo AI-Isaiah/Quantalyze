@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.133.140.0] - 2026-12-06 — Phase 264 KEYBASE: OKX funding↔trading transfers are flows on the key path, and the Feb..Jun key-mode base is repaired
+
+### Root cause
+- On Feb..Jun 2026, the key-mode `csv_daily_returns` rows of two of the founder's four OKX keys were about 1.95x the matching strategy rows (April: key -4.15% against strategy -2.17%). The key path rolls NAV backward from the live `totalEq`, which is the trading account only, and took its flows from deposit and withdrawal history. On OKX a deposit or withdrawal lands in or leaves the funding account. The move between funding and trading is a separate transfer bill (type 1, subType 11 in / 12 out, `from`/`to` 6 = funding, 18 = trading), and the key path never booked those bills. Capital moved out of trading therefore read as a loss, and the roll shrank the base under it.
+- Founder ruling 2026-12-06: "the strategy base is right. Keys A/B key-mode rows for 03-31..06-07 are wrong."
+
+### Fixed
+- **An OKX derive books its funding↔trading transfer bills as flows.** (D-02, founder ruling "Fix it in 264 (Recommended)")
+  - New `analytics-service/services/okx_transfer_flows.py` classifies the bills: `okx_transfer_flow_rows` books only the bill's own account side, and `OkxTransferBillRefused` refuses with a closed reason (`type_filter_ignored`, `unknown_subtype`, `direction_conflict`, `malformed`). A bill whose sign contradicts its direction refuses instead of booking.
+  - `services/exchange.py`: the OKX walk takes a `bill_type_filter`, and `fetch_daily_pnl` / `fetch_all_trades` opt in with `okx_transfers=True`. The transfer read is handed over through `get_and_clear_last_okx_transfer_read`.
+  - `services/job_worker.py`: on OKX the transfer bills replace the deposit and withdrawal history, so nothing is counted twice. New closed refusal tokens, all members of `READ_INCOMPLETE_TOKENS`: `okx_transfer_bill_unreadable`, `okx_transfer_non_usd` and `okx_transfer_coin_amount_unestablished`. An unset transfer channel refuses transiently instead of reading as "no transfers". A transfer refusal records its closed reason as the marker `error_class`.
+  - A transfer in a stable currency is valued at par on the realized read's `is_stable_value` set. A switched key books a transfer in its switch coin at that day's stored close.
+  - The DQ-02 flow-coverage terminus on OKX is the 93-day bills reach.
+- **An OKX derive writes and deletes no day older than the bills archive floor.** The csv upsert, the reconcile delete and the `unit_segments` USD segment take the floor from `_okx_archive_floor_day`, with a carve-out down to the first stored mark. The coin points take the raw floor without the carve-out, because coin returns come from bills, never from marks. Stored points older than the floor are carried, not rebuilt from a read the venue no longer serves. Stored estimated labels on those days are carried with their points (review round 2, R2-WR-01).
+  - Review round 3, SFH3-M1 (fixed in round F, founder ruling "Fix both now (Recommended)", a fourth fixer round past the three-round limit): a first switched derive whose switch day sits between the reach and the floor no longer stores an empty USD segment that the reader drops whole. It falls back to the unfloored headline only when the carry and the seed leave the segment empty.
+  - Review round 3, R3-WR-01 (older than this phase): the first-mark day of an estimated key keeps its estimated label.
+- **The OKX archive rebuild's live reference books transfer bills, not deposit history.** `services/okx_archive_job.py` `_live_reference` uses the same classifier. Its flow seam is the later of the 90-day retention day and the archive floor, so no day has two flow sources.
+
+### Notes
+- **PROD data repair, done 2026-12-06 before this release (SC-1, D-01, founder rulings "Copy strategy values (Recommended)" and "Go (Recommended)").** Keys A and B: 69 key-mode `csv_daily_returns` rows each on 03-31..06-07 (138 in all) were set to the strategy values, along with the 138 matching USD `unit_segments` points. It ran as one guarded transaction, proved on a pg lane first. Readback was bit-equal, and the rows the write must not touch matched by md5. Both affected books were recomputed through `enqueue_compute_job`. Window return went from -4.045% to -2.110% on both books. Cumulative went from -28.754% to -27.317% on one and from -28.860% to -27.425% on the other. A durability read after the next nightly is still owed.
+- **Item 2, the multi-venue book that did not move with its OKX key's rows, is not a defect** (founder ruling "Close with a pin test (Recommended)"). Its level ratio is +8.977% against a flow-adjusted +4.237%: the book return is flow-adjusted, so the key's rows reach it as returns, not as levels. Pinned GREEN by `test_allocator_equity_compose_joiner_pin.py` (neutering `portfolio_returns` turns it RED).
+- **Known limits, recorded rather than fixed:**
+  - `ARCHIVE_BALCHG_IS_CCY_AMOUNT = True` is unmeasured on PROD. A switch-coin transfer served by the archive is valued on that assumption, and the derive logs a count of such transfers.
+  - The real request count of the typed transfer pass and the walk time against the 397 s read deadline are unmeasured. The first PROD nightly after deploy is the measurement (plan 264-07).
+  - Dollar levels before 07-03 stay low, and one strategy series is sparse. Both are out of scope.
+  - Funding-only band USD points written by the SFH3-M1 fallback have no csv row behind them and carry no disclosure (R4-L2), accepted under the round-F ruling.
+  - LOW and Info review survivors are in the phase's `264-REVIEW.md` only.
+
+### Tests
+- New files: `test_okx_transfer_flows.py` (the classifier), `test_okx_transfer_flows_derive.py` (the derive books transfer bills; the tracer is RED on the pre-fix code, `today-20 return ... the no-flow value would be ...`), `test_okx_transfer_flows_switched.py` (switch-coin transfers, the archive-floor bounds, and the round-F fallback with its carry-and-seed ordering) and `test_allocator_equity_compose_joiner_pin.py` (item 2).
+- OKX arms that pinned deposit and withdrawal history now pin the transfer bills. Fixtures that assumed the venue serves days older than the archive floor now pin the floor. About 14 OKX test files patch the transfer read handover to an empty read.
+- Every new gate was shown RED on the pre-fix code or on a neutered copy restored by byte copy, then GREEN (`264-REVIEW-FIX.md`, the phase SUMMARYs).
+- Review: four code-review and silent-failure rounds, with fixer topics A-F. The full suite is at its 18-failure quantstats baseline (local venv 0.0.81 against pin 0.0.86). mypy strict is clean.
+
 ## [0.133.139.3] - 2026-12-06 — TODOS sweep 3: 62 closed entries deleted
 
 ### Removed

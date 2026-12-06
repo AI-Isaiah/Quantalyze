@@ -72,7 +72,12 @@ async def _switched_account(
         bill(21, cal, 60, "USDT", "-8", "-1"),
         *founder_bills(cal),
     ]
-    run = await run_switched_derive(key_mode=key_mode, cal=cal, bills=bills)
+    # Review 264 WR-02: an OKX derive writes no day older than the bills archive's floor, which is
+    # now minus three calendar months plus a day (88 to 92 days back). The 91-day bill above is
+    # served only where that is 91 or more, so the floor is pinned there rather than left to
+    # today's date.
+    with patch("services.job_worker._okx_archive_floor_day", new=lambda _now: cal.day(91)):
+        run = await run_switched_derive(key_mode=key_mode, cal=cal, bills=bills)
     # RED on origin/main: the derive refuses the account, so nothing below is ever reached.
     assert run.result is not None and run.result.outcome == DispatchOutcome.DONE, run.result
     headline = pd.Series(

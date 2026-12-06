@@ -136,6 +136,7 @@ from services.exchange import (
     get_and_clear_last_dq_flags,
     get_and_clear_last_okx_ccy_price,
     get_and_clear_last_okx_ccy_share,
+    get_and_clear_last_okx_transfer_read,
     get_and_clear_last_unit_switch_read,
     UnitSwitchRead,
     OKX_FILLS_REACH_DAYS,
@@ -235,6 +236,8 @@ from services.mt5_handover import SITE_BALANCE, SITE_DERIVE
 # Phase 180 BYBITFUNDING: the Unified flow reader's error class (the classify_exception arm)
 # and, since Phase 186 D-02, the reader itself: the per-key Bybit derive reads it.
 from services.bybit_unified_flows import BybitUnifiedFlowReadError, fetch_bybit_unified_flows
+# Phase 264 KEYBASE D-02: the OKX derive's flow seam reads funding <-> trading transfer bills.
+from services.okx_transfer_flows import OkxTransferBillRefused, okx_transfer_flow_rows
 # 153.6 / A3 — the operator-fault type + its curated copy, for the
 # classify_exception arm. worker -> services leaf, the correct direction (D-07):
 # `services/mt5_probe.py` imports only mt5_client + mt5_validation and can never
@@ -5284,7 +5287,10 @@ READ_INCOMPLETE_KIND_PREFIX: Final[str] = "read_incomplete:"
 
 #: The closed set of reasons a key's read is refused by name: the five ``fetch_daily_pnl`` reasons
 #: (``services.exchange.daily_pnl_read_verdict``), the three funding reasons and the Bybit Unified
-#: flow read (plan 186-10; the exception CLASS NAME rides beside it). A token outside the
+#: flow read (plan 186-10; the exception CLASS NAME rides beside it). Phase 264 D-02 adds the OKX
+#: transfer-bill pair: ``okx_transfer_bill_unreadable`` (the classifier refused a bill; its class
+#: name rides beside it) and ``okx_transfer_non_usd`` (a transfer in a non-stable currency on the
+#: non-switched path, the counterpart of ``daily_pnl_non_usd_okx``). A token outside the
 #: set is never written, so a venue message cannot reach the row.
 READ_INCOMPLETE_TOKENS: Final[frozenset[str]] = frozenset(
     {
@@ -5299,6 +5305,11 @@ READ_INCOMPLETE_TOKENS: Final[frozenset[str]] = frozenset(
         "funding_fetch_error",
         "funding_rows_malformed",
         "bybit_unified_flow_error",
+        "okx_transfer_bill_unreadable",
+        "okx_transfer_non_usd",
+        # Phase 264 plan 05 (plan check W2): a switch-coin transfer served by an endpoint whose
+        # ``balChg`` is not established as an amount in the bill's own currency. Permanent.
+        "okx_transfer_coin_amount_unestablished",
     }
 )
 
@@ -6496,15 +6507,37 @@ def _unit_segments_payload(
     api_key_id: str,
     binding_scope: str,
     venue_account_id: object = None,
+    write_floor: str | None = None,
+    coin_floor: str | None = None,
+    unfloored_returns: "pd.Series | None" = None,
 ) -> dict[str, Any]:
     """The stored ``strategy_analytics.unit_segments`` object of a switched strategy (Phase 256
     plan 02 header): the USD segment is the FINAL headline (after the marks) through the last USD
     day, the coin segment is the account's NATIVE coin returns from the first coin return day, and
     ``unpriced_days`` names the coin days that formed a native return but have no priced headline
-    day. The two segments are never chained; each carries its own unit."""
+    day. The two segments are never chained; each carries its own unit.
+
+    ``write_floor`` (review 264 round 2, R2-WR-01): the OKX write floor, marks carve-out included, the
+    bound ``final_returns`` already arrives under. The stored mixed-day labels are carried up to it,
+    so an estimated day in the band, which ``final_days`` no longer holds, keeps its label.
+
+    ``coin_floor`` (review 264 round 1 topic D, round 2 R2-WR-02): the archive floor WITHOUT the marks
+    carve-out. The coin returns come straight from the builder, which reads the same bills window and
+    so never sees a day between its reach and the archive floor, whatever marks cover; those fresh
+    coin points are dropped, so a stored point in that band carries (``_carry_older_points``) instead
+    of being rebuilt each night from a read that cannot see it.
+
+    ``unfloored_returns`` (review 264 round F, SFH3-M1): the same headline before the write floor cut
+    it. Used only when the floored series, the carry and the seed leave the USD segment with no point
+    (S in the band, no stored record), where there is nothing stored to freeze and an empty segment
+    is refused whole by the reader."""
     fresh_usd_points = _unit_segment_points(final_returns, through=switch.last_usd_day)
     usd_points = fresh_usd_points
-    coin_points = _unit_segment_points(switched.coin_returns)
+    coin_points = [
+        point
+        for point in _unit_segment_points(switched.coin_returns)
+        if coin_floor is None or point["date"] >= coin_floor
+    ]
     carried_unpriced: list[str] = []
     carried_withheld: list[str] = []
     carried_estimated: list[str] = []
@@ -6516,6 +6549,13 @@ def _unit_segments_payload(
         if len(switched.usd_returns)
         else switch.first_coin_return_day
     )
+    if write_floor is not None:
+        # R3-WR-01: the labels are carried up to the day the points are cut at, the first fresh USD
+        # point, so the first-mark day of an R3-07 key (an estimated day with no return of its own,
+        # carried as a point) keeps its label. With no fresh point the cut is the floor.
+        fresh_usd_start = max(
+            fresh_usd_start, fresh_usd_points[0]["date"] if fresh_usd_points else write_floor
+        )
     if _stored_unit_switch(stored_segments) == switch and isinstance(stored_segments, dict):
         # CR-02: the switch persisted from an earlier derive, whose record holds the days this
         # derive's bills window no longer reaches. Keep them: the chart's USD segment and the coin
@@ -6566,6 +6606,12 @@ def _unit_segments_payload(
         usd_points = _carry_older_points(
             {"returns": stored_usd_rows or []}, fresh_usd_points, through=switch.last_usd_day
         )
+    if not usd_points and unfloored_returns is not None:
+        # SFH3-M1: nothing carried, nothing seeded, and every USD day is older than the floor. The
+        # segment is built from the unfloored headline, and ``final_returns`` follows it so the
+        # disclosure lists below agree with the points written.
+        final_returns = unfloored_returns
+        usd_points = _unit_segment_points(final_returns, through=switch.last_usd_day)
     # A day the marks (or a carried hole) gave a figure is not withheld: the disclosure names only
     # the days the FINAL headline lacks (WR-02).
     final_days = {point["date"] for point in _unit_segment_points(final_returns)}
@@ -7147,6 +7193,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             return _UNIT_SWITCH_STORED_RETURNS_READ_FAILED
 
     _unit_switch_read: UnitSwitchRead | None = None
+    # Phase 264 plan 05: the transfer bills in the SWITCH coin that the flow block held for the
+    # switched builder (empty on every other path). They are checked and valued inside
+    # ``_book_switched_series``, the one place the stored closes are read.
+    _okx_switch_coin_rows: list[dict[str, Any]] = []
 
     async def _resolve_unit_switch(census: CoinBillCensus) -> UnitSwitch | str:
         key_id = ctx.key_row["id"]
@@ -10804,12 +10854,19 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 # bills, Binance inception, Bybit last 365 days).
                 # Phase 256: the resolver is passed ONLY when there is one (strategy-mode OKX), so
                 # every other call (key mode, every other venue) is byte-identical to before.
+                # Phase 264 D-02: ``okx_transfers=True`` only for OKX, so Bybit and Binance call
+                # exactly as before. The same walk then also reads the funding <-> trading transfer
+                # bills, which the OKX branch of the flow block below books as flows.
+                _okx_transfer_kwargs: dict[str, Any] = (
+                    {"okx_transfers": True} if venue == "okx" else {}
+                )
                 realized = await asyncio.wait_for(
                     (
                         fetch_all_trades(
                             ctx.exchange,
                             since_ms=None,
                             read_deadline_s=DAILY_PNL_READ_DEADLINE_S,
+                            **_okx_transfer_kwargs,
                         )
                         if _unit_switch_resolver is None
                         else fetch_all_trades(
@@ -10817,6 +10874,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                             since_ms=None,
                             read_deadline_s=DAILY_PNL_READ_DEADLINE_S,
                             unit_switch=_unit_switch_resolver,
+                            **_okx_transfer_kwargs,
                         )
                     ),
                     timeout=_BROKER_CRAWL_TIMEOUT_S,
@@ -10830,6 +10888,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 # Phase 256: the unit-switch side channel is drained on the same statement run, for
                 # the same reason (the funding crawl below runs on this task and must not see it).
                 _unit_switch_read = get_and_clear_last_unit_switch_read()
+                # Phase 264 D-02: the transfer bills the same walk read, drained at once for the
+                # same reason (the funding and flow crawls below run on this task). ``None`` means
+                # the read was not asked for them (any non-OKX venue), read as "no transfer bills".
+                _okx_transfer_bills = get_and_clear_last_okx_transfer_read()
                 _realized_verdict = daily_pnl_read_verdict(_realized_dq_flags)
                 _daily_pnl_malformed = sorted(
                     key
@@ -11067,6 +11129,58 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                                 error_kind="transient",
                             )
                         raise
+                elif venue == "okx":
+                    # Phase 264 D-02 (CONTEXT "Planning decisions", replace rule). The OKX derive
+                    # anchors on ``totalEq``, the TRADING account, which only gains or loses
+                    # capital through a type-1 transfer bill; an on-chain withdrawal leaves from
+                    # the funding account. So the transfer bills the realized walk read REPLACE the
+                    # deposit and withdrawal history reads for OKX, never beside them (one movement
+                    # would count twice). Mirrors the Phase 186 Bybit decision above.
+                    if _okx_transfer_bills is None:
+                        # Review 264 M4: ``None`` is "the walk did not fill the channel", never "no
+                        # transfer bills" (an opted-in walk that held none leaves an empty tuple).
+                        # Booking nothing would rebuild every day on a base wrong by each transfer,
+                        # so refuse by name; transient, the retry reads the walk again.
+                        return await _refuse_incomplete_read(
+                            "okx_transfer_bill_unreadable",
+                            "channel_unset",
+                            permanent=False,
+                            read="flows",
+                        )
+                    try:
+                        _okx_transfer_rows = okx_transfer_flow_rows(_okx_transfer_bills)
+                    except OkxTransferBillRefused as _transfer_exc:
+                        return await _refuse_incomplete_read(
+                            "okx_transfer_bill_unreadable",
+                            # Review 264 M2: the closed reason (an identifier, so it passes the
+                            # marker's class check), not the exception class, which never varies.
+                            _transfer_exc.reason,
+                            permanent=True,
+                            read="flows",
+                        )
+                    if _okx_transfer_rows.coin_rows:
+                        # The currency rule (CONTEXT "Planning decisions"): "a transfer follows the
+                        # same currency rule as a realized bill on the same path." Where the derive
+                        # values a non-USD bill (the switched unit's coin), it values a transfer of
+                        # that coin the same way, so those rows are HELD for the switched builder
+                        # (plan 264-05); where it refuses one by name (``two_coins``,
+                        # ``daily_pnl_non_usd_okx``), a transfer in another coin, or in a coin on an
+                        # account with no switch, refuses by its own token.
+                        if (
+                            _unit_switch_read is None
+                            or _unit_switch_read.switch is None
+                            or any(
+                                str(_coin_row["currency"]).upper()
+                                != str(_unit_switch_read.switch.coin).upper()
+                                for _coin_row in _okx_transfer_rows.coin_rows
+                            )
+                        ):
+                            return await _refuse_incomplete_read(
+                                "okx_transfer_non_usd", None, permanent=True, read="flows"
+                            )
+                        _okx_switch_coin_rows = [dict(_r) for _r in _okx_transfer_rows.coin_rows]
+                    _deposits = list(_okx_transfer_rows.stable_deposits)
+                    _withdrawals = list(_okx_transfer_rows.stable_withdrawals)
                 else:
                     _deposits = await asyncio.wait_for(
                         fetch_ccxt_transfers(
@@ -11206,9 +11320,28 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             ``services.unit_switch_series``), so nothing here chooses a date or a price."""
             from services.benchmark import BtcClosesReadError, read_btc_closes
             from services.broker_dailies import _funding_iso_day
+            from services.deribit_txn import _row_utc_day, _row_utc_instant
             from services.native_to_usd import _usable_closes
 
-            nonlocal _switched_key
+            nonlocal _switched_key, external_flows
+            # Phase 264 plan 05 (plan check W2), BEFORE anything is valued: OKX words the two bills
+            # endpoints' ``balChg`` differently (7-day: "in the currency specified by the ccy
+            # field"; archive: "at the account level"). A held switch-coin transfer is valued as a
+            # coin amount only when its row says the amount basis is established for the endpoint
+            # that served it; otherwise the derive refuses by name and writes nothing. Permanent,
+            # so it is checked ahead of the transient anchor refusals below.
+            _held_rows = [dict(_r) for _r in _okx_switch_coin_rows]
+            if any(_r.get("amount_established") is not True for _r in _held_rows):
+                return "okx_transfer_coin_amount_unestablished"
+            # Review 264 M3: ``ARCHIVE_BALCHG_IS_CCY_AMOUNT`` is unmeasured on live data. Say, once
+            # per derive, how many held rows are valued on it (a count, never an id or an amount).
+            _assumed_basis = sum(1 for _r in _held_rows if _r.get("amount_assumed") is True)
+            if _assumed_basis:
+                logger.info(
+                    "derive_broker_dailies: valuing %d archive-served switch-coin transfer(s) on the "
+                    "unmeasured ARCHIVE_BALCHG_IS_CCY_AMOUNT assumption",
+                    _assumed_basis,
+                )
             if (
                 balance_error
                 or equity is None
@@ -11238,9 +11371,27 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # to book it on (SF-02). It is left to the next derive like today's P&L and funding rows:
             # taken out of the anchor, so the series ends at the latest completed day on the equity
             # of that day, and out of the flows the builder books.
+            # Phase 264 plan 05: a held switch-coin transfer dated after the latest completed day is
+            # treated exactly as a deposit dated today is (SF-02): it is inside the live equity, so
+            # it is taken out of the anchor at the live coin price the anchor itself uses
+            # (``_anchor_price``) and left to the next derive. Its sign is the bill's direction.
+            _held_after_close = [
+                _r for _r in _held_rows if _row_utc_day(_r["timestamp"]) > latest_close_day
+            ]
+            _held_to_book = [
+                _r for _r in _held_rows if _row_utc_day(_r["timestamp"]) <= latest_close_day
+            ]
+
+            def _held_signed(row: Mapping[str, Any]) -> float:
+                return (1.0 if row["type"] == "deposit" else -1.0) * float(row["amount"])
+
+            _held_after_flows = [
+                ExternalFlow(_row_utc_day(_r["timestamp"]), _held_signed(_r) * _anchor_price)
+                for _r in _held_after_close
+            ]
             _flows_after_close = [
                 flow for flow in (external_flows or []) if str(flow[0])[:10] > latest_close_day
-            ]
+            ] + _held_after_flows
             _booked_flows = [
                 flow for flow in (external_flows or []) if str(flow[0])[:10] <= latest_close_day
             ]
@@ -11259,6 +11410,22 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             closes_by_day = {
                 ts.date().isoformat(): value for ts, value in _usable_closes(closes).items()
             }
+            # Phase 264 plan 05: each remaining held switch-coin transfer is a coin amount, valued
+            # at the stored close of its own UTC day, the close this builder reads and the splitter
+            # applies to a coin bill. A day with no usable close refuses with the realized path's
+            # token for the same day: ``switch_day_unpriced`` on or before S (the splitter's),
+            # ``coin_segment_unpriced`` after S (the builder's). Never a neighbour's close.
+            _held_booked: list[ExternalFlow] = []
+            for _r in _held_to_book:
+                _held_day = _row_utc_day(_r["timestamp"])
+                _held_close = closes_by_day.get(_held_day)
+                if _held_close is None:
+                    return (
+                        "switch_day_unpriced"
+                        if _held_day <= switch.last_usd_day
+                        else "coin_segment_unpriced"
+                    )
+                _held_booked.append(ExternalFlow(_held_day, _held_signed(_r) * _held_close))
             split = split_daily_pnl_at_switch(
                 {d: v for d, v in read.stable_by_day.items() if d <= latest_close_day},
                 {d: v for d, v in read.coin_by_day.items() if d <= latest_close_day},
@@ -11326,6 +11493,30 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     and (day, switch.coin) not in _switch_skipped_symbol_days
                 }
             )
+            if _held_rows:
+                # Every held transfer is now valued: it joins the flows the builder books, the flow
+                # instants the marks read (one per row, at the row's own timestamp) and
+                # ``external_flows``, so the marks apply, the DQ-02 evidence and ``key_inputs.flows``
+                # see it. One entry per UTC day, as the valuer produces: a same-day amount is summed.
+                def _one_per_day(flows: Iterable[Any]) -> list[ExternalFlow]:
+                    by_day: dict[str, float] = {}
+                    for flow in flows:
+                        day = str(flow[0])[:10]
+                        by_day[day] = by_day.get(day, 0.0) + float(flow[1])
+                    return [ExternalFlow(day, value) for day, value in sorted(by_day.items())]
+
+                for _r, _held_flow in zip(
+                    [*_held_to_book, *_held_after_close], [*_held_booked, *_held_after_flows]
+                ):
+                    _event_flow_instants.append(
+                        FlowInstant(
+                            int(_row_utc_instant(_r["timestamp"])),
+                            str(_held_flow[0]),
+                            float(_held_flow[1]),
+                        )
+                    )
+                _booked_flows = _one_per_day([*_booked_flows, *_held_booked])
+                external_flows = _one_per_day([*(external_flows or []), *_held_booked, *_held_after_flows])
             built = build_switched_series(
                 switch=switch,
                 split=split,
@@ -11373,6 +11564,14 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 # named failure with the closed token appended.
                 _switch_candidate = _unit_switch_read.switch
                 _booked = await _book_switched_series(_unit_switch_read, _switch_candidate)
+                if _booked == "okx_transfer_coin_amount_unestablished":
+                    # Phase 264 plan 05: not a unit-switch detail, a flow-read refusal of its own.
+                    return await _refuse_incomplete_read(
+                        "okx_transfer_coin_amount_unestablished",
+                        None,
+                        permanent=True,
+                        read="flows",
+                    )
                 if isinstance(_booked, str):
                     return await _refuse_incomplete_read(
                         "daily_pnl_non_usd_okx",
@@ -11497,11 +11696,32 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # (gap_fill_daily_returns → pd.date_range), so supply a tz-naive UTC
         # `now` to the pure terminus helper (76-03) — a tz-aware value would
         # raise "Cannot compare tz-naive and tz-aware timestamps".
+        # Phase 264 plan 05, DQ-02 band option A (CONTEXT "Planning decisions", verbatim): "For
+        # OKX the derive's flow coverage starts at the bills reach (the transfer bills are read over
+        # the same walk), so the 90-day flow-floor terminus does not NaN-and-delete the days between
+        # the 93-day reach and the floor. Local to the derive; ``nav_twr`` and the archive job
+        # unchanged. Data-loss avoidance takes precedence." The OKX flow source is the transfer
+        # bills of the same walk, so the first day their coverage can fail is the walk's first day
+        # (the helper and clock of the switched builder's ``bills_from_day``), not the retention
+        # floor of the deposit-history reads they replaced. A day NaN'd between the two is deleted
+        # by the reconcile and can never be rebuilt. ``_ccxt_full_history_verdict`` stays on the
+        # 90-day floor (this is the terminus only), and Bybit and Binance keep theirs.
+        import pandas as pd
+
         _flow_coverage_start_day = flow_coverage_terminus_day(
             venue,
             first_return_day=returns.index[0],
             now_utc=datetime.now(timezone.utc).replace(tzinfo=None),
         )
+        _okx_flow_reach: pd.Timestamp | None = None
+        if venue == "okx" and _flow_coverage_start_day is not None:
+            # The helper found a terminus (the 90-day floor), so the account's first return day is
+            # older than it. For OKX the terminus is the reach instead, and only a first return day
+            # older than the reach has one.
+            _okx_flow_reach = pd.Timestamp(_okx_bills_reach_day(_now_utc))
+            _flow_coverage_start_day = (
+                _okx_flow_reach if pd.Timestamp(returns.index[0]) < _okx_flow_reach else None
+            )
         # CRITICAL-1 (v1.8 xhigh red team): the terminus mechanics above answer
         # "IF a flow gap exists, where is it?" — but the OLD wiring fired it
         # UNCONDITIONALLY for every past-retention window, blanket-truncating a
@@ -11521,7 +11741,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             )
             if not flow_coverage_gap_evidence(
                 external_flows=external_flows,
-                retention_floor=_retention_floor,
+                retention_floor=_okx_flow_reach if _okx_flow_reach is not None else _retention_floor,
                 pre_terminus_nav_guard_fired=_guard_pre_terminus,
             ):
                 _flow_coverage_start_day = None  # no evidence → retain full history
@@ -12129,6 +12349,32 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 _moved_counts.on_last_mark, "key" if is_key_mode else "strategy",
             )
 
+    # Review 264 WR-02 and round 1 topic C: for OKX nothing older than the bills archive's floor is
+    # written to the csv (see the write bound below) and none of it enters the switched
+    # ``unit_segments`` record as a NEW point. The marks carve-out is the same for both: the marks
+    # own every day from their first covered day (D-05), those rows come from the stored marks, not
+    # from the bills walk, and the span block below deletes a stale row in that stretch whatever its
+    # age, so the bound never reaches back past the first covered day. A band day a mark wrote to
+    # the csv may therefore be in the segment too (the mark step, an observed NAV). A band point the
+    # stored record already holds is not touched either way: ``_carry_older_points`` keeps every
+    # stored point dated before the first fresh one. Round 2 R2-WR-02: the COIN points are the
+    # exception, bounded by the archive floor alone (``_okx_archive_floor``): the builder computes
+    # them from the bills walk, never from the marks, so a carve-out that lowers the floor does not
+    # make the band's coin days observable.
+    _okx_archive_floor: str | None = (
+        _okx_archive_floor_day(_utc_now()) if venue == "okx" else None
+    )
+    _okx_write_floor = _okx_archive_floor
+    if _okx_write_floor is not None and _applied_marks is not None and (
+        _applied_marks.covered_from is not None
+    ):
+        _okx_write_floor = min(_okx_write_floor, _applied_marks.covered_from)
+    _segment_returns = (
+        returns
+        if _okx_write_floor is None
+        else returns[[ts.date().isoformat() >= _okx_write_floor for ts in returns.index]]
+    )
+
     async def _dispose_key_inputs_nav_error(exc: NavReconstructionError) -> DispatchResult:
         """Round 2 (SFH-1): the key_inputs tiny-base / dropped-day P&L refusals raise
         ``NavReconstructionError`` from the epilogue below; without this they escape to the generic
@@ -12459,9 +12705,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # ``native_unit``; this record is for the surfaces that draw the two units. Built from
             # the FINAL ``returns`` (after the marks), the USD segment through S.
             _key_inputs_payload["unit_segments"] = _unit_segments_payload(
-                _unit_switch, _switched, returns, _stored_segments, _stored_usd_rows,
+                _unit_switch, _switched, _segment_returns, _stored_segments, _stored_usd_rows,
                 api_key_id=api_key_id, binding_scope=allocator_id,
                 venue_account_id=ctx.key_row.get("venue_account_id"),
+                write_floor=_okx_write_floor, coin_floor=_okx_archive_floor,
+                unfloored_returns=returns,
             )
         if _realized_terminal is not None:
             # CR-01: the writer's own terminal, on its own day. The compose rolls the
@@ -12942,6 +13190,16 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # return, so it must be honestly ABSENT: SKIP the NaN row (never coerce to
     # 0.0, which would fabricate a flat return; never crash). Applied
     # identically to both the is_key_mode and strategy-mode payload builders.
+    #
+    # Review 264 WR-02: for OKX nothing older than the bills archive's floor is written or deleted.
+    # The walk starts at the 93-day reach, but the archive serves the last three calendar months
+    # only (263 WR-01), so a transfer dated in the 1-3 days between is never returned while those
+    # days are still funding days. Written from funding alone they would carry a base wrong by that
+    # transfer, and they freeze once they age past the reach. The stored row from the last fully
+    # served night stands instead. Same helper and clock as `okx_zero_lead`'s floor and the span
+    # block below. The switched path shares this seam: its headline starts at the reach. The
+    # floor itself is computed above, before the key-mode compose epilogue, which bounds the
+    # switched ``unit_segments`` record by it too (Review 264 round 1, topic C).
     if is_key_mode:
         rows_payload = [
             {
@@ -12953,6 +13211,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             }
             for ts, val in returns.items()
             if pd.notna(val)
+            and (_okx_write_floor is None or ts.date().isoformat() >= _okx_write_floor)
         ]
         _conflict = "api_key_id,date"
     else:
@@ -12964,6 +13223,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             }
             for ts, val in returns.items()
             if pd.notna(val)
+            and (_okx_write_floor is None or ts.date().isoformat() >= _okx_write_floor)
         ]
         _conflict = "strategy_id,date"
 
@@ -13042,9 +13302,17 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 _applied_marks.terminal[0],
             )
         _span_named = [*_span_named, _covered_from, _applied_marks.terminal[0]]
-    _span_start, _span_end = _reconcile_hull(
-        (ts.date().isoformat() for ts in returns.index),
-        _span_named,
+    # WR-02: the span names no day older than the OKX archive floor, so the delete below cannot
+    # reach a row the archive no longer serves. Every day the derive judged can be older than it
+    # only on a series that ended there; the span is then empty and nothing is deleted.
+    _span_index_days = [ts.date().isoformat() for ts in returns.index]
+    if _okx_write_floor is not None:
+        _span_index_days = [d for d in _span_index_days if d >= _okx_write_floor]
+        _span_named = [d for d in _span_named if d >= _okx_write_floor]
+    _span_start, _span_end = (
+        _reconcile_hull(_span_index_days, _span_named)
+        if (_span_index_days or _span_named)
+        else ("", "")
     )
 
     _UPSERT_CHUNK = 1000
@@ -13060,8 +13328,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
 
         await db_execute(_upsert_dailies)
 
-    _absent_days = _calendar_days_absent_from(
-        _span_start, _span_end, (str(r["date"]) for r in rows_payload)
+    _absent_days = (
+        _calendar_days_absent_from(_span_start, _span_end, (str(r["date"]) for r in rows_payload))
+        if _span_start
+        else []
     )
     for _dstart in range(0, len(_absent_days), _RECONCILE_DELETE_IN_BATCH):
         _days = _absent_days[_dstart:_dstart + _RECONCILE_DELETE_IN_BATCH]
@@ -13381,9 +13651,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # still stands, so the warning is re-asserted through the same guard-key path.
     _unit_segments_record = (
         _unit_segments_payload(
-            _unit_switch, _switched, returns, _stored_segments, _stored_usd_rows,
+            _unit_switch, _switched, _segment_returns, _stored_segments, _stored_usd_rows,
             api_key_id=ctx.key_row["id"], binding_scope=strategy_id,
             venue_account_id=ctx.key_row.get("venue_account_id"),
+            write_floor=_okx_write_floor, coin_floor=_okx_archive_floor,
+            unfloored_returns=returns,
         )
         if _unit_switch is not None and _switched is not None
         else None

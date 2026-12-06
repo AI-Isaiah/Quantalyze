@@ -83,7 +83,7 @@ import pandas as pd
 import pytest
 
 import services.broker_dailies as broker_dailies
-from services.job_worker import DispatchOutcome
+from services.job_worker import DispatchOutcome, _okx_archive_floor_day
 from services.nav_marks import StoredMark
 from tests.fixtures.okx_unit_switch_derive_harness import Calendar, founder_closes, run_switched_derive
 from tests.test_nav_marks_derive_apply import STRATEGY, seed_mark
@@ -199,9 +199,13 @@ class TestRecordedDaysAreUnchanged:
         db, today = await _sparse(60, record_on_reach=True)
         assert (STRATEGY, _day(today, 60)) in db.csv
         earliest = _upserted_days(db)[0]
-        # The reach-day record opens the series exactly as without the helper. A UTC midnight during
-        # the run moves the derive's reach one day later, so today-92 is the other legal opening.
-        assert earliest in (_day(today, REACH_DAYS), _day(today, REACH_DAYS - 1)), earliest
+        # The reach-day record opens the series exactly as without the helper: no zero lead is
+        # written in front of it. Review 264 WR-02: but the archive serves no day older than its
+        # floor, so the first row WRITTEN is the floor day, not the reach day (the days between
+        # carry the reach-day record's funding only and keep their stored rows). A UTC midnight
+        # during the run can move the floor one day later.
+        floor = _okx_archive_floor_day(datetime.now(timezone.utc))
+        assert earliest in (floor, (date.fromisoformat(floor) + timedelta(days=1)).isoformat()), earliest
 
     @pytest.mark.asyncio
     async def test_a_first_mark_on_or_before_the_reach_keeps_the_stored_value(self) -> None:

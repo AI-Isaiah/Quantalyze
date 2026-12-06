@@ -1555,6 +1555,10 @@ class TestDeriveBrokerDailies:
         ), patch(
             "services.job_worker.fetch_all_trades", new=AsyncMock(return_value=[]),
         ), patch(
+            # Review 264 M4: the channel the real walk fills; unset on OKX is refused.
+            "services.job_worker.get_and_clear_last_okx_transfer_read",
+            new=MagicMock(return_value=()),
+        ), patch(
             "services.job_worker.aclose_exchange", new=AsyncMock(),
         ), patch(
             "services.exchange.fetch_account_equity_usd",
@@ -1693,6 +1697,13 @@ class TestDeriveBrokerDailies:
         stack.enter_context(patch(
             "services.job_worker.fetch_all_trades",
             new=AsyncMock(return_value=list(realized or [])),
+        ))
+        # Review 264 M4: the patched realized read never fills the OKX transfer channel the real
+        # opted-in walk fills (an empty tuple when the reach holds no transfer bill), and the
+        # derive refuses an unset channel on OKX.
+        stack.enter_context(patch(
+            "services.job_worker.get_and_clear_last_okx_transfer_read",
+            new=MagicMock(return_value=()),
         ))
         stack.enter_context(patch(
             "services.job_worker.aclose_exchange", new=AsyncMock(),
@@ -2059,10 +2070,19 @@ class TestDeriveBrokerDailies:
         )
 
     @pytest.mark.asyncio
-    async def test_okx_keeps_structurally_external_withdrawal(self) -> None:
-        """OKX deposit-/withdrawal-history rows are structurally external (ccxt
-        leaves internal=None) — both a deposit and a withdrawal are real F_t, none
-        dropped as an own-transfer."""
+    async def test_okx_books_neither_deposit_nor_withdrawal_history_transfer_bills_replace_them(
+        self,
+    ) -> None:
+        """Phase 264 D-02, the replace rule (CONTEXT "Planning decisions", verbatim): "For OKX,
+        type-1 transfer bills REPLACE the deposit-history and withdrawal-history reads at the
+        derive's flow seam (key and strategy mode)." This arm used to pin that an OKX deposit and
+        withdrawal history row were both real F_t; the rule retires that. Fed the same two history
+        rows, an OKX derive now books no flow at all and awaits neither history reader (the harness
+        records ``since_ms`` only when a reader ran). The positive side, a transfer bill booked as
+        a flow, is pinned in ``tests/test_okx_transfer_flows_derive.py``.
+
+        Mutation-honest: restoring the history read for OKX books +10000 - 4000 and records
+        ``since_ms`` -> RED."""
         import datetime as _dt
         from services.job_worker import run_derive_broker_dailies_job
 
@@ -2081,21 +2101,29 @@ class TestDeriveBrokerDailies:
         with stack:
             await run_derive_broker_dailies_job(job)
 
+        assert "since_ms" not in captured, (
+            "an OKX derive must not await the deposit or withdrawal history reader"
+        )
         total = sum(f.usd_signed for f in captured["external_flows"])
-        # +10000 deposit, -4000 withdrawal, both kept.
-        assert total == pytest.approx(6_000.0)
+        # The deposit-history and withdrawal-history rows are not read, so neither is booked.
+        assert total == pytest.approx(0.0)
 
     @pytest.mark.asyncio
     async def test_retention_gap_segments_and_flags_complete_with_warnings(
         self,
     ) -> None:
-        """DQ-02 end-to-end (CRITICAL-1 EVIDENCE case): an OKX account whose
-        realized window extends BEFORE the 90d deposit-history retention AND that
+        """DQ-02 end-to-end (CRITICAL-1 EVIDENCE case): a Bybit account whose
+        realized window extends BEFORE the 365d flow retention AND that
         has a real fetched deposit at/near the retention floor (boundary evidence
         that older, unfetchable flows plausibly exist) → the reconstructed series
         SEGMENTS at the terminus (pre-terminus days absent from csv_daily_returns,
         never a fabricated return) and flow_coverage_incomplete is PRE-STAMPED so
         the CSV factsheet reads complete_with_warnings.
+
+        Phase 264 plan 06: this arm's subject stays on a venue that keeps its flow floor.
+        It was driven on OKX (90d) through the deposit-history read, which the replace rule
+        (CONTEXT "Planning decisions": OKX type-1 transfer bills REPLACE the deposit-history and
+        withdrawal-history reads) retires; plan 264-05 also moves OKX's terminus.
 
         Mutation-honest: remove the segment → the pre-terminus dates reappear in
         csv_rows → RED. Also gates the CRITICAL-1 fix in the OTHER direction: the
@@ -2109,40 +2137,40 @@ class TestDeriveBrokerDailies:
         def _rec(days_ago: int, pnl: float) -> dict:
             d = (now - _dt.timedelta(days=days_ago)).date().isoformat()
             return {
-                "exchange": "okx", "symbol": "PORTFOLIO",
+                "exchange": "bybit", "symbol": "PORTFOLIO",
                 "side": "buy" if pnl >= 0 else "sell", "price": abs(pnl),
                 "quantity": 1, "fee": 0, "fee_currency": "USDT",
                 "timestamp": f"{d}T00:00:00+00:00", "order_type": "daily_pnl",
             }
 
-        realized = [_rec(120, 100.0), _rec(100, 50.0), _rec(80, 25.0), _rec(5, 10.0)]
-        # Boundary evidence: a real USDT deposit 89 days ago — just INSIDE the 90d
+        realized = [_rec(480, 100.0), _rec(400, 50.0), _rec(340, 25.0), _rec(5, 10.0)]
+        # Boundary evidence: a real USDT deposit 364 days ago — just INSIDE the 365d
         # retention floor — proves the account was moving capital at the fetch
         # cutoff, so older flows plausibly exist just beyond the unfetchable bound.
         boundary_dep_ms = int(
-            (now - _dt.timedelta(days=89)).timestamp() * 1000
+            (now - _dt.timedelta(days=364)).timestamp() * 1000
         )
         deposits = [{
             "id": "boundary", "type": "deposit", "currency": "USDT",
             "amount": 1000.0, "timestamp": boundary_dep_ms, "internal": False,
         }]
         mock_ctx, stack, captured = self._flow_harness(
-            venue="okx", deposits=deposits, realized=realized,
+            venue="bybit", deposits=deposits, realized=realized,
         )
         job = {"id": "j", "kind": "derive_broker_dailies", "strategy_id": "s-flow"}
         with stack:
             result = await run_derive_broker_dailies_job(job)
 
         assert result.outcome == DispatchOutcome.DONE
-        terminus = (now - _dt.timedelta(days=90)).date()
+        terminus = (now - _dt.timedelta(days=365)).date()
         csv_dates = sorted(r["date"] for r in captured["csv_rows"])
         assert csv_dates, "expected post-terminus daily-return rows"
-        # No pre-terminus (older than 90d) date survives — the gap is refused.
+        # No pre-terminus (older than 365d) date survives — the gap is refused.
         assert all(
             _dt.date.fromisoformat(d) >= terminus for d in csv_dates
         ), f"pre-terminus days leaked into csv_daily_returns: {csv_dates[:3]}"
-        # The 120d/100d-old realized days must be ABSENT (no fabricated return).
-        stale = {(now - _dt.timedelta(days=n)).date().isoformat() for n in (120, 100)}
+        # The 480d/400d-old realized days must be ABSENT (no fabricated return).
+        stale = {(now - _dt.timedelta(days=n)).date().isoformat() for n in (480, 400)}
         assert not (stale & set(csv_dates))
         # flow_coverage_incomplete pre-stamped so the CSV run surfaces the warning.
         prestamps = [
@@ -2193,6 +2221,12 @@ class TestDeriveBrokerDailies:
         )
         job = {"id": "j", "kind": "derive_broker_dailies", "strategy_id": "s-flow"}
         with stack:
+            # Review 264 WR-02: the OKX derive writes no day older than the bills archive's floor.
+            # This arm's premise is a venue that served a 400d-old record (the patched realized
+            # read does), and what it pins is the DQ-02 evidence gate, so the floor is lifted.
+            stack.enter_context(
+                patch("services.job_worker._okx_archive_floor_day", new=lambda _now: "1970-01-01")
+            )
             result = await run_derive_broker_dailies_job(job)
 
         assert result.outcome == DispatchOutcome.DONE
@@ -2473,6 +2507,10 @@ class TestDeriveBrokerDailies:
         equals the terminus boundary — the two 'retention' definitions share one
         source and cannot drift by the ≤1-day gap.
 
+        Phase 264 plan 06: driven on Bybit, whose Unified-edge reader receives the same
+        ``_flow_since_ms`` and still keeps a flow floor. OKX no longer has a capped flow fetch (its
+        flows are the transfer bills the realized walk reads, CONTEXT "Planning decisions").
+
         Mutation-honest: the old ``now_ms - retention*86400000`` bound carries the
         current intraday offset, so it is NOT midnight-aligned (except if run at
         exactly 00:00 UTC) and does NOT equal the normalized floor → RED."""
@@ -2480,7 +2518,7 @@ class TestDeriveBrokerDailies:
         from services.job_worker import run_derive_broker_dailies_job
         from services.nav_twr import flow_retention_floor
 
-        mock_ctx, stack, captured = self._flow_harness(venue="okx", deposits=[])
+        mock_ctx, stack, captured = self._flow_harness(venue="bybit", deposits=[])
         job = {"id": "j", "kind": "derive_broker_dailies", "strategy_id": "s-flow"}
         before = _dt.datetime.now(_dt.timezone.utc)
         with stack:
@@ -2494,11 +2532,11 @@ class TestDeriveBrokerDailies:
             "the flow-fetch lower bound must be a normalized UTC-midnight boundary; "
             f"got {since_ms} ({_dt.datetime.fromtimestamp(since_ms / 1000, _dt.timezone.utc)})"
         )
-        # And it equals the shared terminus floor (midnight(now) − 90d for OKX).
+        # And it equals the shared terminus floor (midnight(now) − 365d for Bybit).
         # `before`/`after` bracket the worker's own `now`; unless the run crosses
         # UTC midnight the normalized floor is identical for both bounds.
         expected = {
-            int(flow_retention_floor("okx", n).timestamp() * 1000)
+            int(flow_retention_floor("bybit", n).timestamp() * 1000)
             for n in (before, after)
         }
         assert since_ms in expected, (
@@ -2512,11 +2550,15 @@ class TestDeriveBrokerDailies:
     ) -> None:
         """WR-04 / T-76-04-TRANS: a transient transfer-fetch error BUBBLES
         (retryable) — it is never converted into a coverage segment or a permanent
-        truncation, and nothing is written to csv_daily_returns."""
+        truncation, and nothing is written to csv_daily_returns.
+
+        Phase 264 plan 06: driven on Binance, which still reads ``fetch_ccxt_transfers``. An OKX derive
+        no longer calls that reader (CONTEXT "Planning decisions": its flows are the transfer bills
+        the realized walk read)."""
         from services.job_worker import run_derive_broker_dailies_job
 
         mock_ctx, stack, captured = self._flow_harness(
-            venue="okx", deposits=[],
+            venue="binance", deposits=[],
             transfers_error=ccxt.NetworkError("simulated transient blip"),
         )
         job = {"id": "j", "kind": "derive_broker_dailies", "strategy_id": "s-flow"}

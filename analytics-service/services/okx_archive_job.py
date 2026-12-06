@@ -79,7 +79,6 @@ import httpx
 
 from services import job_worker as _job_worker  # the handler timeout is read through the module
 from services.account_identity import venue_account_id_from
-from services.ccxt_flow_fetch import fetch_ccxt_transfers
 from services.ccxt_flows import ccxt_rows_to_dated_flows
 from services.db import db_execute, get_supabase, one, rows
 from services.encryption import decrypt_credentials, get_kek
@@ -89,6 +88,7 @@ from services.exchange import (
     fetch_account_equity_and_upnl_usd,
     fetch_all_trades,
     get_and_clear_last_dq_flags,
+    get_and_clear_last_okx_transfer_read,
 )
 from services.external_flows import ExternalFlow
 from services.funding_fetch import FundingRowsMalformed, fetch_funding_okx
@@ -100,7 +100,7 @@ from services.job_worker import (
     _ccxt_full_history_verdict,
     _defer_lost_ownership,
     _make_exchange_client,
-    _resolve_ccxt_flow_price_index,
+    _okx_archive_floor_day,
 )
 from services.nav_twr import DUST_NAV_FLOOR, NavReconstructionError, flow_retention_floor
 from services.okx_archive_classify import (
@@ -143,6 +143,7 @@ from services.okx_archive_reconcile import (
     overlap_window,
     reconcile_leg,
 )
+from services.okx_transfer_flows import OkxTransferBillRefused, okx_transfer_flow_rows
 from services.redact import scrub_freeform_string
 
 logger = logging.getLogger(__name__)
@@ -1589,9 +1590,9 @@ class _LiveReference:
     reach_boundary_day: str
     #: The first day the live realized P&L owns: the day after the boundary day.
     first_full_day: str
-    #: The first day of the live deposit/withdrawal window (``flow_retention_floor``), or None
-    #: for a venue with no retention cap. The archive's transfer bills are used before it,
-    #: the live flows from it (F4).
+    #: The first day of the live transfer-bill window: the later of ``flow_retention_floor`` and
+    #: the bills archive's floor, or None for a venue with no retention cap. The archive's
+    #: transfer bills are used before it, the live flows from it (F4).
     flow_window_first_day: str | None
 
 
@@ -1669,8 +1670,10 @@ async def _live_reference(
     exchange: ccxt.Exchange, supabase: Any, api_key_id: str, budget: _ClaimBudget
 ) -> _LiveReference:
     """The live derive's crawl for an OKX key, with its bounds: equity and open uPnL, the
-    FULL realized history (``since_ms=None``), OKX funding, and ccxt deposits and withdrawals
-    valued by the same flow valuer. Each crawl is bounded by ``_BROKER_CRAWL_TIMEOUT_S`` AND by
+    FULL realized history (``since_ms=None``), OKX funding, and the funding <-> trading transfer
+    bills the same walk keeps (review 264 WR-03: the derive's replace rule, so no deposit or
+    withdrawal history), classified by the derive's own classifier and valued by the same flow
+    valuer. Each crawl is bounded by ``_BROKER_CRAWL_TIMEOUT_S`` AND by
     what is left of the claim's budget (WR-06); running out is the named transient
     ``claim_budget_exceeded`` naming the step (a retry resumes statelessly). A venue rate limit
     is deferred by the handler.
@@ -1682,13 +1685,18 @@ async def _live_reference(
         budget, fetch_account_equity_and_upnl_usd(exchange, "okx"),
         step="live_equity", cap=_BROKER_CRAWL_TIMEOUT_S,
     )
+    # Review 264 WR-03: the walk also reads the funding <-> trading transfer bills, which are the
+    # live flows below (the nightly derive's replace rule), so the live anchor rolls the archive-era
+    # levels through the same flows the derive does.
     realized = await _within(
-        budget, fetch_all_trades(exchange, since_ms=None),
+        budget, fetch_all_trades(exchange, since_ms=None, okx_transfers=True),
         step="live_realized", cap=_BROKER_CRAWL_TIMEOUT_S,
     )
     # F2 / WR-03: the fetch swallows every error and returns what it has; the only trace is
-    # the per-task DQ buffer. Read it NOW, before any other crawl can reset it.
+    # the per-task DQ buffer. Read it NOW, before any other crawl can reset it. The transfer-bill
+    # channel is the same kind of side channel and is drained on the same statement run.
     _check_live_realized_flags(get_and_clear_last_dq_flags())
+    transfer_bills = get_and_clear_last_okx_transfer_read()
     try:
         funding = await _within(
             budget, fetch_funding_okx(exchange, api_key_id, None, on_malformed="raise"),
@@ -1699,28 +1707,28 @@ async def _live_reference(
         # name. (Message dropped: it carries a count, and the detail is a fixed literal.)
         raise _Stop("live_anchor_unusable", "live_funding=malformed") from None
     now_utc = _utc_now()
-    now_ms = int(now_utc.timestamp() * 1000)
     floor = flow_retention_floor("okx", now_utc)
-    flow_since_ms = 0 if floor is None else max(0, int(floor.timestamp() * 1000))
-    deposits = await _within(
-        budget, fetch_ccxt_transfers(exchange, "deposits", flow_since_ms, now_ms),
-        step="live_deposits", cap=_BROKER_CRAWL_TIMEOUT_S,
-    )
-    withdrawals = await _within(
-        budget, fetch_ccxt_transfers(exchange, "withdrawals", flow_since_ms, now_ms),
-        step="live_withdrawals", cap=_BROKER_CRAWL_TIMEOUT_S,
-    )
-    flow_rows = list(deposits) + list(withdrawals)
-    price_index = await _within(
-        budget, _resolve_ccxt_flow_price_index(exchange, "okx", supabase, flow_rows),
-        step="live_prices", cap=_BROKER_CRAWL_TIMEOUT_S,
-    )
+    # Review 264 WR-03: classified and refused exactly as the derive's OKX flow seam does (the
+    # same classifier, the same closed reasons), and deposit and withdrawal HISTORY is no longer
+    # read: the trading account only gains or loses capital by a transfer bill.
+    if transfer_bills is None:
+        # ``None`` is "the walk did not fill the channel" (an opted-in walk that held none leaves an
+        # empty tuple), never "no transfers"; transient, a retry reads the walk again.
+        raise _Stop("live_fetch_failed", "live_transfers=channel_unset")
     try:
-        flows = ccxt_rows_to_dated_flows(flow_rows, venue="okx", price_index=price_index)
+        transfer_rows = okx_transfer_flow_rows(transfer_bills)
+    except OkxTransferBillRefused as refused:
+        raise _Stop("live_anchor_unusable", f"live_transfers={refused.reason}") from None
+    if transfer_rows.coin_rows:
+        # The derive refuses a coin transfer by name on a path with no switch
+        # (``okx_transfer_non_usd``); the rebuild has no switch and no price rule, so it refuses too.
+        raise _Stop("live_anchor_unusable", "live_transfers=non_usd")
+    flow_rows = [*transfer_rows.stable_deposits, *transfer_rows.stable_withdrawals]
+    try:
+        flows = ccxt_rows_to_dated_flows(flow_rows, venue="okx", price_index={})
     except NavReconstructionError:
-        # A coin flow with no same-day price, or a schema-drifted amount: the live anchor
-        # cannot be rolled, and a rebuild must not guess it. (Message dropped: it can carry
-        # a raw amount.)
+        # A schema-drifted or undatable amount: the live anchor cannot be rolled, and a rebuild
+        # must not guess it. (Message dropped: it can carry a raw amount.)
         raise _Stop("live_anchor_unusable", "live_flows=unvaluable") from None
 
     # The derive's noise guard: the open-uPnL wedge is only trustworthy on a trustworthy anchor.
@@ -1743,7 +1751,14 @@ async def _live_reference(
         funding_by_day=_live_funding_by_day(list(funding)),
         reach_boundary_day=reach_boundary.isoformat(),
         first_full_day=(reach_boundary + timedelta(days=1)).isoformat(),
-        flow_window_first_day=None if floor is None else floor.date().isoformat(),
+        # The first day the live transfer bills own. Those bills come from the walk, which the archive
+        # serves from its floor only, so a seam on the 90-day retention day alone would leave days
+        # between the two with no source when the floor is later (88-89 days back at some dates):
+        # the archive's transfers are used BEFORE the seam and the live ones are not served there.
+        # The seam is the later of the two (same helper and clock as the derive's write bound).
+        flow_window_first_day=(
+            None if floor is None else max(floor.date().isoformat(), _okx_archive_floor_day(now_utc))
+        ),
     )
 
 
@@ -2055,9 +2070,10 @@ def _balance_vs_nav(files: list[ArchiveFile], live: _LiveReference) -> dict[str,
 
 
 #: How many days either side of the flow seam (``live_flows_from_day``) the seam reading looks.
-#: A movement straddles the seam when its on-chain leg and its funding-to-trading transfer fall
-#: on different sides of it; those legs are usually minutes to a few days apart, so a week each
-#: way catches the realistic cases and stays small enough to read. A reading, not a bound.
+#: A movement straddles the seam when a bill the archive file and the live walk both carry falls
+#: on different sides of it (since review 264 WR-03 the live side is the walk's transfer bills, not
+#: deposit history, so there is no on-chain leg to straddle); a week each way catches a
+#: realistic timestamp skew and stays small enough to read. A reading, not a bound.
 FLOW_SEAM_MARGIN_DAYS: Final[int] = 7
 
 
@@ -2067,10 +2083,12 @@ def _flow_readings(
     """The two flow readings, both measured around the REAL flow seam (WR-03), never gated.
 
     The rebuild uses archive transfer bills dated before ``live.flow_window_first_day`` and
-    live deposits and withdrawals from it on, so a movement whose two legs straddle the seam
-    is either in neither source or in both. The reconcile window opens at the live P&L reach
-    (run date minus 87 days), not at the flow seam (midnight minus 90 days), so a total over
-    it never looks at the seam.
+    live transfer bills (the walk's, review 264 WR-03; no deposit or withdrawal history) from it
+    on. The two sources are one ledger read through two endpoints, so a bill the archive file
+    and the live walk both carry is counted once, and the readings below show where they differ.
+    The reconcile window opens at the live P&L reach (run date minus 87 days), not at the flow
+    seam (the later of midnight minus 90 days and the bills archive's floor), so a total over it
+    never looks at the seam.
 
     * ``flow_totals_overlap``: the archive and live flow totals from the seam to the last covered
       archive day (WR-02: the days BOTH sources can carry; the live flows start at the seam, so

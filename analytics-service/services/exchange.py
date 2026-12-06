@@ -183,6 +183,31 @@ def get_and_clear_last_unit_switch_read() -> UnitSwitchRead | None:
     return read
 
 
+#: Phase 264 KEYBASE D-02: the OKX bills ``type`` of a funding <-> trading transfer (OKX v5 "Get bill
+#: types": type "1" Transfer, subTypes "11" Transfer in and "12" Transfer out).
+OKX_TRANSFER_BILL_TYPE: Final[str] = "1"
+
+# Phase 264 D-02: the transfer bills an OPTED-IN OKX walk read (``fetch_daily_pnl(...,
+# okx_transfers=True)``, passed by the nightly derive and the archive rebuild's live reference).
+# ``None`` means the read was not asked;
+# a tuple (empty when the reach holds no transfer bill) means the opted-in walk ran its window loop,
+# and it holds the rows of every window that completed. Each row is a copy of the venue's row with
+# one added key ``_served_by`` ("bills" or "bills_archive"), so the classifier can tell which
+# endpoint's ``balChg`` it is reading. The rows never enter the realized aggregation.
+_LAST_OKX_TRANSFER_READ: ContextVar[tuple[dict[str, Any], ...] | None] = ContextVar(
+    "_LAST_OKX_TRANSFER_READ", default=None
+)
+
+
+def get_and_clear_last_okx_transfer_read() -> tuple[dict[str, Any], ...] | None:
+    """Return the transfer bills the most recent opted-in ``fetch_daily_pnl`` on this task kept, then
+    reset the channel to ``None``. ``None`` when the walk was not asked for them."""
+    read = _LAST_OKX_TRANSFER_READ.get(None)
+    if read is not None:
+        _LAST_OKX_TRANSFER_READ.set(None)
+    return read
+
+
 # The live per-currency share of an OKX account's equity, from the SAME raw balance response
 # ``fetch_okx_total_equity_and_upl_usd`` already reads (no second request). The derive needs it for
 # a key that has no stored holdings. ``None`` until a clean response with a positive total.
@@ -1892,8 +1917,15 @@ async def _okx_bills_window_read(
     end_ms: int,
     page_cap: int,
     read_deadline: float,
+    *,
+    bill_type_filter: str | None = None,
 ) -> tuple[list[dict[str, Any]], Literal["complete", "cap", "deadline"]]:
     """Read one window ``[start_ms, end_ms)`` of one instType from one OKX bills endpoint.
+
+    Phase 264 D-02: ``bill_type_filter`` (default ``None``, which keeps every request byte-identical)
+    reads the window by bill ``type`` instead of by ``instType``: the request carries ``type`` and NO
+    ``instType``, because a transfer bill has a blank ``instType`` and the instType-filtered walk
+    never returns it. ``inst_type`` is then ignored and the log label names the type.
 
     Pages newest-first by ``after`` (the last ``billId`` of the previous page) up to ``page_cap``.
     Every request carries ``begin`` = start minus 1 ms and ``end`` = end, so the venue's bound
@@ -1908,7 +1940,9 @@ async def _okx_bills_window_read(
     ``cap`` (a full page on the last allowed page) or ``deadline`` (the read deadline passed before a
     request). The caller drops the rows of a window that is not ``complete``.
     """
-    label = ("archive " if method_name.endswith("_archive") else "") + inst_type
+    label = ("archive " if method_name.endswith("_archive") else "") + (
+        inst_type if bill_type_filter is None else f"type {bill_type_filter}"
+    )
     kept: list[dict[str, Any]] = []
     after_id = ""
     for page in range(page_cap):
@@ -1920,6 +1954,9 @@ async def _okx_bills_window_read(
             "begin": str(start_ms - 1),
             "end": str(end_ms),
         }
+        if bill_type_filter is not None:
+            del params["instType"]
+            params["type"] = bill_type_filter
         if after_id:
             params["after"] = after_id
         try:
@@ -2048,8 +2085,15 @@ async def fetch_daily_pnl(
     *,
     read_deadline_s: float | None = None,
     unit_switch: UnitSwitchResolver | None = None,
+    okx_transfers: bool = False,
 ) -> list[dict[str, Any]]:
     """Fetch daily PnL from the exchange account bills/ledger.
+
+    ``okx_transfers`` (Phase 264 D-02, opt-in, default off, OKX only): also read the account's
+    funding <-> trading transfer bills (bills ``type`` 1, no ``instType``, because a transfer bill's
+    ``instType`` is blank) over the same windows and routes, and leave them on the side channel
+    ``get_and_clear_last_okx_transfer_read``. Only the nightly derive passes it; every other caller
+    makes the requests it always made and the channel stays ``None``.
 
     Instead of scanning every trading pair for individual trades (200+ API calls),
     this fetches account-level P&L history directly. Much faster and gives us
@@ -2079,6 +2123,8 @@ async def fetch_daily_pnl(
     # Phase 256: same entry-seam reset for the unit-switch side channel, so a read that stores
     # nothing can never hand a caller the previous read's coin bills.
     _LAST_UNIT_SWITCH_READ.set(None)
+    # Phase 264: the same reset for the transfer-bill channel.
+    _LAST_OKX_TRANSFER_READ.set(None)
 
     _read_deadline = (
         float("inf") if read_deadline_s is None else _monotonic() + read_deadline_s
@@ -2097,6 +2143,8 @@ async def fetch_daily_pnl(
             # window is dropped and the walk STOPS, so the result is a contiguous
             # oldest prefix of whole UTC days.
             all_bills: list[dict[str, Any]] = []
+            # Phase 264 D-02: the transfer bills of every window that completed (opt-in).
+            _okx_transfer_rows: list[dict[str, Any]] = []
 
             _okx_day_ms = 86_400_000
             _okx_now_ms = _now_ms()
@@ -2143,6 +2191,36 @@ async def fetch_daily_pnl(
                     if _okx_outcome != "complete":
                         _okx_stop_inst = inst_type
                         break
+                # Phase 264 D-02: the same routes once more by bill type, no instType. The rows join
+                # the walk's transfer list only when the window completes, exactly as the instType
+                # rows join ``all_bills``; a cap or deadline here stops the walk with the same flag.
+                _okx_window_transfers: list[dict[str, Any]] = []
+                if okx_transfers and _okx_outcome == "complete":
+                    _okx_typed_routes: list[tuple[str, int, str]] = []
+                    if _okx_window_end > _okx_live_floor_ms:
+                        _okx_typed_routes.append(
+                            ("private_get_account_bills", OKX_BILLS_PAGE_CAP, "bills")
+                        )
+                    if _okx_window_start < _okx_live_floor_ms:
+                        _okx_typed_routes.append(
+                            (
+                                "private_get_account_bills_archive",
+                                OKX_ARCHIVE_PAGE_CAP,
+                                "bills_archive",
+                            )
+                        )
+                    for _okx_method, _okx_cap, _okx_served_by in _okx_typed_routes:
+                        _okx_rows, _okx_outcome = await _okx_bills_window_read(
+                            exchange, _okx_method, "",
+                            _okx_window_start, _okx_window_end, _okx_cap, _read_deadline,
+                            bill_type_filter=OKX_TRANSFER_BILL_TYPE,
+                        )
+                        _okx_window_transfers.extend(
+                            {**_okx_row, "_served_by": _okx_served_by} for _okx_row in _okx_rows
+                        )
+                        if _okx_outcome != "complete":
+                            _okx_stop_inst = "type " + OKX_TRANSFER_BILL_TYPE
+                            break
                 if _okx_outcome != "complete":
                     _okx_window_label = (
                         f"{_okx_utc_date(_okx_window_start)}..{_okx_utc_date(_okx_window_end)}"
@@ -2163,7 +2241,29 @@ async def fetch_daily_pnl(
                         _record_dq_flag("daily_pnl_truncated_okx", True)
                     break
                 all_bills.extend(_okx_window_bills)
+                _okx_transfer_rows.extend(_okx_window_transfers)
                 _okx_window_start = _okx_window_end
+
+            if okx_transfers:
+                # Dedupe by billId (a straddling window reads both endpoints); where both served
+                # one bill the 7-day endpoint's copy is kept, whose ``balChg`` the docs word as an
+                # amount "in the currency specified by the ccy field". A row with no billId is kept
+                # as it is (the classifier refuses it by name).
+                _okx_transfers_kept: dict[str, dict[str, Any]] = {}
+                _okx_transfers_unkeyed: list[dict[str, Any]] = []
+                for _okx_row in _okx_transfer_rows:
+                    _okx_tid = _okx_row.get("billId", "")
+                    if not _okx_tid:
+                        _okx_transfers_unkeyed.append(_okx_row)
+                        continue
+                    _okx_seen = _okx_transfers_kept.get(_okx_tid)
+                    if _okx_seen is None or (
+                        _okx_seen["_served_by"] != "bills" and _okx_row["_served_by"] == "bills"
+                    ):
+                        _okx_transfers_kept[_okx_tid] = _okx_row
+                _LAST_OKX_TRANSFER_READ.set(
+                    tuple(_okx_transfers_kept.values()) + tuple(_okx_transfers_unkeyed)
+                )
 
             # Deduplicate by billId (a straddling window reads both endpoints).
             merged_bills = all_bills
@@ -3900,13 +4000,21 @@ async def fetch_all_trades(
     *,
     read_deadline_s: float | None = None,
     unit_switch: UnitSwitchResolver | None = None,
+    okx_transfers: bool = False,
 ) -> list[dict[str, Any]]:
     """Fetch daily PnL from exchange. Uses account-level APIs instead of
     scanning individual trading pairs (which is 200+ API calls on OKX).
     ``read_deadline_s`` is ``fetch_daily_pnl``'s opt-in walk budget; ``unit_switch`` is its opt-in
-    OKX coin-switch resolver (Phase 256), passed only by ``run_derive_broker_dailies_job``."""
+    OKX coin-switch resolver (Phase 256), passed only by ``run_derive_broker_dailies_job``;
+    ``okx_transfers`` (Phase 264 D-02) is its opt-in OKX transfer-bill pass, passed by the derive and
+    by the archive rebuild's live reference (``okx_archive_job._live_reference``, review 264 WR-03),
+    the two readers that book those bills as flows."""
     return await fetch_daily_pnl(
-        exchange, since_ms, read_deadline_s=read_deadline_s, unit_switch=unit_switch
+        exchange,
+        since_ms,
+        read_deadline_s=read_deadline_s,
+        unit_switch=unit_switch,
+        okx_transfers=okx_transfers,
     )
 
 
