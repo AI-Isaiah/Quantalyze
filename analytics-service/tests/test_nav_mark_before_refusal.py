@@ -177,6 +177,9 @@ async def _derive_okx_like(
         patch("services.job_worker._exchange_preflight", new=AsyncMock(return_value=ctx)),
         patch("services.job_worker._allocator_key_preflight", new=AsyncMock(return_value=ctx)),
         patch("services.job_worker.fetch_all_trades", new=AsyncMock(side_effect=_realized_read)),
+        # Review 264 M4: the channel the real walk fills (empty when no transfer bill); an unset
+        # channel on OKX is refused by the derive.
+        patch("services.job_worker.get_and_clear_last_okx_transfer_read", new=lambda: ()),
         patch("services.job_worker.aclose_exchange", new=AsyncMock()),
         patch(
             "services.exchange.fetch_account_equity_and_upnl_usd",

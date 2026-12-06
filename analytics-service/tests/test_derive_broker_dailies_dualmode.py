@@ -1894,6 +1894,30 @@ def _stable_deposit(days_before_now: int, amount: float = 5000.0) -> dict[str, o
     }
 
 
+def _okx_transfer_bills_in(days_before_now: int, amount: float = 5000.0) -> tuple[dict[str, str], ...]:
+    """Phase 264 plan 06: the transfer-bill twin of ``_stable_deposit``. One type-1 subType 11
+    (Transfer in) USDT bill at the same noon UTC instant, in the shape the OKX walk's typed pass
+    hands the derive (``okx_transfer_flow_rows`` classifies it as a USDT deposit of ``amount``)."""
+    from tests.fixtures.okx_unit_switch_derive_harness import Calendar
+    from tests.test_okx_transfer_flows_derive import transfer_bill
+
+    return (
+        transfer_bill(
+            days_before_now, Calendar.now(), days_before_now, str(amount), sub_type="11"
+        ),
+    )
+
+
+def _okx_transfer_read(*bills: dict[str, str]) -> object:
+    """Phase 264 plan 06: feed the derive the transfer bills its realized walk would have read.
+    ``_ccxt_key_derive_with_real_combine`` patches ``fetch_all_trades``, so the side channel the
+    real walk fills is empty; this patches the drain the derive calls on the statement after it."""
+    return patch(
+        "services.job_worker.get_and_clear_last_okx_transfer_read",
+        new=MagicMock(return_value=tuple(bills)),
+    )
+
+
 async def _ccxt_key_derive_with_real_combine(
     *,
     venue: str,
@@ -1954,6 +1978,12 @@ async def _ccxt_key_derive_with_real_combine(
 
     async def _realized_read(*_a: object, **_k: object) -> list[dict[str, object]]:
         seen["realized_kwargs"] = dict(_k)
+        if _k.get("okx_transfers"):
+            # Review 264 M4: the real opted-in walk leaves an empty tuple when the reach holds no
+            # transfer bill; the derive refuses an unset (None) channel on OKX.
+            from services.exchange import _LAST_OKX_TRANSFER_READ
+
+            _LAST_OKX_TRANSFER_READ.set(())
         for _flag, _value in (dq_flags or {}).items():
             _record_dq_flag(_flag, _value)
         return list(realized)
@@ -2058,10 +2088,12 @@ class TestCcxtFullHistoryVerdictThroughTheDerive:
         from services.nav_twr import flow_retention_floor
 
         realized = [_daily_pnl_record(_utc_day(120 - i), 10.0) for i in range(0, 118)]
-        seen = await _ccxt_key_derive_with_real_combine(
-            venue="okx", realized=realized, deposits=[_stable_deposit(30, 1000.0)],
-            equity=20_000.0,
-        )
+        # Phase 264 plan 06: the flow is a subType 11 USDT transfer bill of the same amount at the
+        # same instant (the deposit-history read the replace rule retires no longer feeds OKX).
+        with _okx_transfer_read(*_okx_transfer_bills_in(30, 1000.0)):
+            seen = await _ccxt_key_derive_with_real_combine(
+                venue="okx", realized=realized, deposits=[], equity=20_000.0,
+            )
         assert seen["result"].outcome == DispatchOutcome.DONE  # type: ignore[attr-defined]
         floor_iso = flow_retention_floor("okx", datetime.now(timezone.utc)).date().isoformat()  # type: ignore[union-attr]
         flows = seen["external_flows"]
@@ -2075,9 +2107,12 @@ class TestCcxtFullHistoryVerdictThroughTheDerive:
     async def test_okx_history_inside_the_floor_with_a_day_zero_deposit_is_inception(self) -> None:
         realized = [_daily_pnl_record(_utc_day(30 - i), 0.0 if i == 0 else 10.0) for i in range(0, 25)]
         equity = 5000.0 + 10.0 * 24
-        seen = await _ccxt_key_derive_with_real_combine(
-            venue="okx", realized=realized, deposits=[_stable_deposit(30)], equity=equity,
-        )
+        # Phase 264 plan 06: the day-zero flow is a subType 11 USDT transfer bill (5000 at noon
+        # UTC, as the deposit row it replaces).
+        with _okx_transfer_read(*_okx_transfer_bills_in(30)):
+            seen = await _ccxt_key_derive_with_real_combine(
+                venue="okx", realized=realized, deposits=[], equity=equity,
+            )
         assert seen["result"].outcome == DispatchOutcome.DONE  # type: ignore[attr-defined]
         assert seen["full_history"] is True
         returns = seen["returns"]
@@ -2252,10 +2287,16 @@ class TestRealizedReadRefusedByName:
         # Phase 256 plan 09: an OKX key derive is the one key-mode caller that also hands the read
         # the unit-switch resolver (the keyword is passed ONLY when there is one); every other
         # venue's call is byte-identical to before.
+        # Phase 264 D-02: the OKX derive also asks the walk for the transfer-bill read
+        # (``okx_transfers``), the flow source that replaces the deposit and withdrawal history.
         seen = await _refused_key_derive("okx", {})
         kwargs = dict(seen["realized_kwargs"])  # type: ignore[call-overload]
         assert callable(kwargs.pop("unit_switch"))
-        assert kwargs == {"since_ms": None, "read_deadline_s": DAILY_PNL_READ_DEADLINE_S}
+        assert kwargs == {
+            "since_ms": None,
+            "read_deadline_s": DAILY_PNL_READ_DEADLINE_S,
+            "okx_transfers": True,
+        }
         for other in ("bybit", "binance"):
             seen_other = await _refused_key_derive(other, {})
             assert seen_other["realized_kwargs"] == {  # type: ignore[comparison-overlap]
@@ -2761,6 +2802,9 @@ class TestReadIncompleteMarkerHelpers:
                 "funding_fetch_error",
                 "funding_rows_malformed",
                 "bybit_unified_flow_error",
+                "okx_transfer_bill_unreadable",
+                "okx_transfer_non_usd",
+                "okx_transfer_coin_amount_unestablished",
             }
         )
 
@@ -3485,10 +3529,12 @@ class TestBybitUnifiedTransfersAreFlows:
         ]
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("venue", ["okx", "binance"])
+    @pytest.mark.parametrize("venue", ["binance"])
     async def test_other_venues_keep_the_on_chain_reads_and_never_read_unified(
         self, venue: str
     ) -> None:
+        # Phase 264 plan 06: the OKX leg moved to the next test (the replace rule: an OKX derive
+        # no longer reads the on-chain history).
         seen = await _ccxt_key_derive_with_real_combine(
             venue=venue,
             realized=_healthy_okx_history(),
@@ -3499,6 +3545,29 @@ class TestBybitUnifiedTransfersAreFlows:
         assert seen["result"].outcome == DispatchOutcome.DONE  # type: ignore[attr-defined]
         seen["mocks"]["unified"].assert_not_awaited()  # type: ignore[index]
         assert seen["mocks"]["transfers"].await_count == 2  # type: ignore[index]
+        flows = seen["external_flows"]
+        assert [(f.utc_day_iso, f.usd_signed) for f in flows] == [  # type: ignore[attr-defined,union-attr]
+            (_utc_day(8), 1000.0)
+        ]
+
+    @pytest.mark.asyncio
+    async def test_okx_reads_the_transfer_bills_never_the_on_chain_history_or_unified(self) -> None:
+        """Phase 264 plan 06: the OKX leg of the test above. The same deposit-history row that
+        Binance books is fed to the OKX derive and is NOT booked (the replace rule: type-1
+        transfer bills replace the deposit-history and withdrawal-history reads, CONTEXT
+        "Planning decisions"); the flow is the subType 11 bill of the same amount and day, and
+        neither the on-chain history reader nor the Bybit Unified reader is awaited."""
+        with _okx_transfer_read(*_okx_transfer_bills_in(8, 1000.0)):
+            seen = await _ccxt_key_derive_with_real_combine(
+                venue="okx",
+                realized=_healthy_okx_history(),
+                deposits=[_stable_deposit(9, 777.0)],
+                equity=5000.0,
+                unified=([_unified_transfer_in(7)], []),
+            )
+        assert seen["result"].outcome == DispatchOutcome.DONE  # type: ignore[attr-defined]
+        seen["mocks"]["unified"].assert_not_awaited()  # type: ignore[index]
+        seen["mocks"]["transfers"].assert_not_awaited()  # type: ignore[index]
         flows = seen["external_flows"]
         assert [(f.utc_day_iso, f.usd_signed) for f in flows] == [  # type: ignore[attr-defined,union-attr]
             (_utc_day(8), 1000.0)

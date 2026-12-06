@@ -165,7 +165,18 @@ class _Live:
     upnl_unreadable: bool = False
     realized: dict[str, float] = field(default_factory=dict)
     funding: dict[str, float] = field(default_factory=dict)
+    #: Deposit / withdrawal-shaped rows the scenarios state their live capital movements in. Since
+    #: review 264 WR-03 the live read sees them as the funding <-> trading TRANSFER BILLS the walk
+    #: keeps (``_transfer_bills``): a deposit is subType 11, a withdrawal subType 12.
     transfers: list[dict[str, Any]] = field(default_factory=list)
+    #: Rows only the deposit and withdrawal HISTORY endpoints would list. The live reference no
+    #: longer reads those (replace rule), so a scenario that sets this and sees the roll move has
+    #: found the old read back.
+    deposit_history: list[dict[str, Any]] = field(default_factory=list)
+    #: ``True``: the fake walk leaves the transfer-bill channel unset, as a walk that never ran it.
+    transfer_channel_unset: bool = False
+    #: Replaces the transfer bills outright (a bill the classifier must refuse).
+    raw_transfer_bills: list[dict[str, str]] | None = None
     calls: list[tuple[str, Any]] = field(default_factory=list)
     #: What ``fetch_daily_pnl`` leaves in the per-task DQ buffer when the crawl swallowed an
     #: error or hit a page cap: ``{"daily_pnl_fetch_error": True, ...}``.
@@ -190,6 +201,30 @@ def _funding_rows(funding: dict[str, float]) -> list[dict[str, Any]]:
         y, m, d = (int(p) for p in day.split("-"))
         out.append({"timestamp": datetime(y, m, d, 8, tzinfo=timezone.utc), "amount": Decimal(str(amount))})
     return out
+
+
+def _transfer_bills(transfers: list[dict[str, Any]]) -> tuple[dict[str, str], ...]:
+    """The type-1 bills of ``_Live.transfers``: a deposit is a transfer in (subType 11, positive),
+    a withdrawal a transfer out (subType 12, negative), in the shape the venue returns them."""
+    out: list[dict[str, str]] = []
+    for t in transfers:
+        deposit = t["type"] == "deposit"
+        amount = Decimal(str(t["amount"]))
+        out.append(
+            {
+                "billId": str(t["id"]),
+                "ts": str(t["timestamp"]),
+                "ccy": str(t["currency"]),
+                "balChg": format(amount if deposit else -amount, "f"),
+                "type": "1",
+                "subType": "11" if deposit else "12",
+                "instType": "",
+                "from": "6" if deposit else "18",
+                "to": "18" if deposit else "6",
+                "_served_by": "bills-archive",
+            }
+        )
+    return tuple(out)
 
 
 # ---------------------------------------------------------------------------
@@ -475,13 +510,24 @@ def _install(
         live.calls.append(("equity", venue))
         return live.equity, live.balance_error, live.upl, live.upnl_unreadable
 
-    async def _trades(exchange: Any, symbol: Any = None, since_ms: Any = None) -> list[dict[str, Any]]:
+    async def _trades(
+        exchange: Any, symbol: Any = None, since_ms: Any = None, *, okx_transfers: bool = False
+    ) -> list[dict[str, Any]]:
         live.calls.append(("trades", since_ms))
+        live.calls.append(("okx_transfers", okx_transfers))
         # The real fetch_daily_pnl resets the buffer at entry and records its flags here, on the
         # asyncio task the job later reads them on.
         exchange_module._LAST_DQ_FLAGS.set({})
         for key, value in live.dq_flags.items():
             exchange_module._record_dq_flag(key, value)
+        # ... and the transfer-bill channel the same way, but only for a walk that was asked for it.
+        exchange_module._LAST_OKX_TRANSFER_READ.set(None)
+        if okx_transfers and not live.transfer_channel_unset:
+            exchange_module._LAST_OKX_TRANSFER_READ.set(
+                tuple(live.raw_transfer_bills)
+                if live.raw_transfer_bills is not None
+                else _transfer_bills(live.transfers)
+            )
         return _records(live.realized)
 
     async def _funding(exchange: Any, label: str, since_ms: Any, **kwargs: Any) -> list[dict[str, Any]]:
@@ -490,7 +536,7 @@ def _install(
 
     async def _transfers(exchange: Any, kind: str, since_ms: int, now_ms: int) -> list[dict[str, Any]]:
         live.calls.append((kind, since_ms))
-        return [t for t in live.transfers if t["type"] == kind[:-1]]
+        return [t for t in live.deposit_history if t["type"] == kind[:-1]]
 
     async def _price_index(exchange: Any, venue: str, supabase: Any, rows: Any) -> dict[Any, float]:
         return {}
@@ -499,8 +545,12 @@ def _install(
     monkeypatch.setattr(okx_archive_job, "fetch_account_equity_and_upnl_usd", _equity)
     monkeypatch.setattr(okx_archive_job, "fetch_all_trades", _trades)
     monkeypatch.setattr(okx_archive_job, "fetch_funding_okx", _funding)
-    monkeypatch.setattr(okx_archive_job, "fetch_ccxt_transfers", _transfers)
-    monkeypatch.setattr(okx_archive_job, "_resolve_ccxt_flow_price_index", _price_index)
+    # ``raising=False``: the job no longer imports these (it reads no deposit or withdrawal history),
+    # and an arm that finds the old read back must see it served here, not an AttributeError.
+    monkeypatch.setattr(okx_archive_job, "fetch_ccxt_transfers", _transfers, raising=False)
+    monkeypatch.setattr(
+        okx_archive_job, "_resolve_ccxt_flow_price_index", _price_index, raising=False
+    )
     return world
 
 
@@ -916,12 +966,13 @@ class TestFlowSeamsReachTheJob:
     async def test_a_movement_in_both_sources_inside_the_live_window_counts_once(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A +300 movement sits in the archive (a transfer bill) and in the live ccxt deposits
-        on 07-31, the first day of the live window (midnight(10-29) - 90 d). It must lower the
-        NAV of every day BEFORE it by 300, ONCE. Against the standard roll (nav_end(07-19) =
-        9733.0, nav_end(07-09) = 9723.0) the rebuilt returns are 10 over 9423.0 and -2 over
-        9433.0. Counting it twice would put 600 under them. (The live deposit makes 07-31 the
-        first live day, so the gap days from 07-31 on are live-owned and not rows.)"""
+        """A +300 transfer bill sits in the archive file and in the live walk's transfer bills on
+        07-31, the first day of the live window (midnight(10-29) - 90 d). It must lower the
+        NAV of every day BEFORE it by 300, ONCE (review 264 WR-03: the live copy is the bill the
+        walk read, the archive copy is discarded from the seam on). Against the standard roll
+        (nav_end(07-19) = 9733.0, nav_end(07-09) = 9723.0) the rebuilt returns are 10 over 9423.0
+        and -2 over 9433.0. Counting it twice would put 600 under them. (The live bill makes 07-31
+        the first live day, so the gap days from 07-31 on are live-owned and not rows.)"""
         live = _standard_live()
         live.transfers = [{"type": "deposit", "currency": "USDT", "amount": 300, "id": "d1",
                            "timestamp": _noon_ms("2026-07-31")}]
@@ -1023,9 +1074,11 @@ class TestFlowSeamReading:
     async def test_a_withdrawal_counted_by_both_sources_across_the_seam_shows_both_sides(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Trading-to-funding transfer on 07-30 (before the seam, so the archive bill is
-        used) followed by the on-chain withdrawal on 07-31 (the live window's first day, so the
-        live flow is used): the same 200 leaves the roll twice. Both halves must be readable."""
+        """A trading-to-funding transfer the archive file dates 07-30 (before the seam, so that
+        bill is used) and the live walk dates 07-31 (the live window's first day, so that bill is
+        used): the same 200 leaves the roll twice. Both halves must be readable. (Since review 264
+        WR-03 both sides are transfer bills, so this is a timestamp skew between two endpoints'
+        copies of one bill, not an on-chain leg beside a transfer.)"""
         live = _standard_live()
         live.transfers = [{"type": "withdrawal", "currency": "USDT", "amount": 200, "id": "w1",
                            "timestamp": _noon_ms("2026-07-31")}]
@@ -1458,13 +1511,17 @@ class TestClaimBudget:
             await asyncio.sleep(0.2)
             return _funding_rows(live.funding)
 
-        async def _transfers(exchange: Any, kind: str, since_ms: int, now_ms: int) -> list[dict[str, Any]]:
+        async def _trades(
+            exchange: Any, symbol: Any = None, since_ms: Any = None, *, okx_transfers: bool = False
+        ) -> list[dict[str, Any]]:
             await asyncio.sleep(0.2)
+            exchange_module._LAST_DQ_FLAGS.set({})
+            exchange_module._LAST_OKX_TRANSFER_READ.set(() if okx_transfers else None)
             return []
 
         monkeypatch.setattr(okx_archive_job, "fetch_account_equity_and_upnl_usd", _equity)
         monkeypatch.setattr(okx_archive_job, "fetch_funding_okx", _funding)
-        monkeypatch.setattr(okx_archive_job, "fetch_ccxt_transfers", _transfers)
+        monkeypatch.setattr(okx_archive_job, "fetch_all_trades", _trades)
 
         outcome = await _run(_meta("calibrate", [STRATEGY_ID]))
 
@@ -1556,12 +1613,14 @@ class TestWindows:
 
 class TestLiveFlows:
     @pytest.mark.asyncio
-    async def test_a_live_deposit_is_valued_by_the_derives_flow_valuer_and_reported_not_gated(
+    async def test_a_live_transfer_bill_is_booked_by_the_derives_classifier_and_reported_not_gated(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The live side is crawled with the SAME flow functions the derive uses. A 300 USDT
-        deposit on 08-10 shows up in the live flow total of the window (information), the
-        archive has no such flow, and that disagreement does not stop the run (D-09)."""
+        """Review 264 WR-03. The live side is read the way the nightly derive reads it: the walk
+        runs with ``okx_transfers=True`` and the funding <-> trading transfer bills it kept are the
+        live flows (``okx_transfer_flow_rows``). A 300 USDT transfer in on 08-10 shows up in the
+        live flow total of the window (information), the archive has no such flow, and that
+        disagreement does not stop the run (D-09)."""
         db = _db_with((STRATEGY_ID, GAP_A))
         live = _standard_live()
         live.transfers = [{"type": "deposit", "currency": "USDT", "amount": 300, "id": "d1",
@@ -1572,17 +1631,55 @@ class TestLiveFlows:
 
         assert outcome.outcome == DispatchOutcome.DONE, outcome.error_message
         assert world.result()["info"]["flow_totals_overlap"] == {"archive": "0", "live": "300"}
-        # OKX keeps 90 days of deposit history: the crawl starts at midnight(2026-10-29) - 90 d.
-        floor_ms = int(datetime(2026, 7, 31, tzinfo=timezone.utc).timestamp() * 1000)
-        assert ("deposits", floor_ms) in live.calls and ("withdrawals", floor_ms) in live.calls
+        assert ("okx_transfers", True) in live.calls
 
     @pytest.mark.asyncio
-    async def test_a_coin_flow_with_no_price_makes_the_live_anchor_unusable_not_a_guess(
+    async def test_a_deposit_history_row_is_not_booked_and_the_history_is_not_read(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A BTC deposit with no same-day price cannot be valued; the live derive fails loud
-        on it and so does this job. The error text of the valuer can carry a raw amount, so
-        only the class and a fixed reason reach last_error."""
+        """Review 264 WR-03, the replace rule (264 CONTEXT, "Planning decisions"): the trading
+        account only gains or loses capital by a transfer bill, and an on-chain deposit lands on the
+        funding account, so deposit and withdrawal HISTORY is no source of live flows. A row only
+        that history lists stays out of the roll, and the endpoints are not even asked."""
+        db = _db_with((STRATEGY_ID, GAP_A))
+        live = _standard_live()
+        live.deposit_history = [{"type": "deposit", "currency": "USDT", "amount": 300, "id": "h1",
+                                 "timestamp": _noon_ms("2026-08-10")}]
+        world = _install(monkeypatch, db, live, q3=_standard_q3())
+
+        outcome = await _run(_meta("calibrate", [STRATEGY_ID]))
+
+        assert outcome.outcome == DispatchOutcome.DONE, outcome.error_message
+        assert world.result()["info"]["flow_totals_overlap"] == {"archive": "0", "live": "0"}
+        assert [kind for kind, _since in live.calls if kind in ("deposits", "withdrawals")] == []
+
+    @pytest.mark.asyncio
+    async def test_the_flow_seam_is_never_earlier_than_the_archive_floor(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review 264 WR-02 / WR-03. The live transfer bills come from the walk, which the archive
+        serves from its floor only. A seam on the 90-day retention floor (2026-07-31 here) would,
+        when the floor is later (88 to 89 days back at some dates), leave the days between with no
+        source at all: the archive's bills are used only BEFORE the seam and the live ones are not
+        served there. The seam is the later of the two."""
+        db = _db_with((STRATEGY_ID, GAP_A))
+        world = _install(monkeypatch, db, _standard_live(), q3=_standard_q3())
+        monkeypatch.setattr(
+            okx_archive_job, "_okx_archive_floor_day", lambda _now: "2026-08-02", raising=False
+        )
+
+        outcome = await _run(_meta("calibrate", [STRATEGY_ID]))
+
+        assert outcome.outcome == DispatchOutcome.DONE, outcome.error_message
+        assert world.result()["info"]["live_from"]["flows"] == "2026-08-02"
+
+    @pytest.mark.asyncio
+    async def test_a_coin_transfer_makes_the_live_anchor_unusable_by_name(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A BTC transfer has no price rule on the rebuild's USD roll: the nightly derive refuses
+        it by name on a path with no switch (``okx_transfer_non_usd``) and so does this job, never
+        a guess. Only a fixed reason reaches ``last_error``, never the amount."""
         db = _db_with((STRATEGY_ID, GAP_A))
         live = _standard_live()
         live.transfers = [{"type": "deposit", "currency": "BTC", "amount": 1.2345, "id": "d9",
@@ -1591,8 +1688,46 @@ class TestLiveFlows:
 
         outcome = await _run(_meta("calibrate", [STRATEGY_ID]))
 
-        assert outcome.error_message == "okx_archive_rebuild: live_anchor_unusable live_flows=unvaluable"
+        assert outcome.error_message == "okx_archive_rebuild: live_anchor_unusable live_transfers=non_usd"
         assert "1.2345" not in json.dumps(world.progress_writes()) + (outcome.error_message or "")
+        _no_writes_but_progress(world, db)
+
+    @pytest.mark.asyncio
+    async def test_a_transfer_bill_the_classifier_refuses_makes_the_live_anchor_unusable_by_its_reason(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The same closed reasons the derive refuses under: an unknown subType with a nonzero
+        amount is ``unknown_subtype``, named, and nothing is written."""
+        db = _db_with((STRATEGY_ID, GAP_A))
+        live = _standard_live()
+        live.raw_transfer_bills = [{
+            "billId": "b1", "ts": str(_noon_ms("2026-08-10")), "ccy": "USDT", "balChg": "300.5",
+            "type": "1", "subType": "99", "instType": "", "from": "6", "to": "18",
+        }]
+        world = _install(monkeypatch, db, live, q3=_standard_q3())
+
+        outcome = await _run(_meta("calibrate", [STRATEGY_ID]))
+
+        assert outcome.error_message == "okx_archive_rebuild: live_anchor_unusable live_transfers=unknown_subtype"
+        assert "300.5" not in (outcome.error_message or "")
+        _no_writes_but_progress(world, db)
+
+    @pytest.mark.asyncio
+    async def test_an_unset_transfer_channel_is_a_transient_stop_not_no_transfers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review 264 M4's rule for the rebuild: ``None`` is "the walk did not fill the channel",
+        never "no transfer bills". Booking nothing would roll every archive-era level through a base
+        wrong by each transfer. Transient, so a retry reads the walk again."""
+        db = _db_with((STRATEGY_ID, GAP_A))
+        live = _standard_live()
+        live.transfer_channel_unset = True
+        world = _install(monkeypatch, db, live, q3=_standard_q3())
+
+        outcome = await _run(_meta("calibrate", [STRATEGY_ID]))
+
+        assert outcome.error_message == "okx_archive_rebuild: live_fetch_failed live_transfers=channel_unset"
+        assert outcome.error_kind == "transient"
         _no_writes_but_progress(world, db)
 
 

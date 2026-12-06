@@ -178,18 +178,21 @@ class TestTracerFounderShapedKeyDerive:
     async def test_flows_on_coin_days_are_the_native_flow_times_that_days_own_close(self) -> None:
         cal = Calendar.now()
         deposit_day = cal.day(5)
-        deposit = {
-            "id": "dep-1",
-            "type": "deposit",
-            "currency": "USDT",
-            "amount": 5000.0,
-            "timestamp": datetime.combine(
-                cal.today.fromordinal(cal.today.toordinal() - 5), dtime(12, 0), tzinfo=timezone.utc
-            ).isoformat(),
-            "internal": None,
-            "info": {},
-        }
-        run = await run_switched_derive(key_mode=True, cal=cal, deposits=[deposit])
+        # Phase 264 plan 06: the 5000 USDT movement on this coin day is a type-1 subType 11 transfer
+        # bill at 12:00 UTC (the replace rule retires the deposit-history read for OKX), fed through
+        # ``bills=`` so the real walk's typed pass reads it.
+        from tests.fixtures.okx_unit_switch_derive_harness import founder_bills
+        from tests.test_okx_transfer_flows_derive import transfer_bill
+
+        noon = datetime.combine(
+            cal.today.fromordinal(cal.today.toordinal() - 5), dtime(12, 0), tzinfo=timezone.utc
+        )
+        transfer = transfer_bill(
+            50, cal, 5, "5000.0", sub_type="11", ts=int(noon.timestamp() * 1000)
+        )
+        run = await run_switched_derive(
+            key_mode=True, cal=cal, bills=[*founder_bills(cal), transfer]
+        )
         assert run.result is not None and run.result.outcome == DispatchOutcome.DONE, run.result
         payload = _key_payload(run)
 

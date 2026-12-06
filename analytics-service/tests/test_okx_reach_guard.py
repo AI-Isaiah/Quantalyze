@@ -194,6 +194,9 @@ async def _derive_with_real_combine(
             "services.job_worker.fetch_all_trades",
             new=AsyncMock(return_value=[dict(r) for r in realized]),
         ),
+        # Review 264 M4: the channel the real walk fills (empty when no transfer bill); an unset
+        # channel on OKX is refused by the derive.
+        patch("services.job_worker.get_and_clear_last_okx_transfer_read", new=lambda: ()),
         patch("services.job_worker.aclose_exchange", new=AsyncMock()),
         patch(
             "services.exchange.fetch_account_equity_and_upnl_usd",

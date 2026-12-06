@@ -744,6 +744,9 @@ async def _run_ccxt_key_mode(
             "services.job_worker.fetch_all_trades",
             new=AsyncMock(return_value=_daily_pnl_records(book) if realized is None else realized),
         ),
+        # Review 264 M4: the channel the real walk fills (empty when no transfer bill); an unset
+        # channel on OKX is refused by the derive.
+        patch("services.job_worker.get_and_clear_last_okx_transfer_read", new=lambda: ()),
         patch("services.job_worker.aclose_exchange", new=AsyncMock()),
         patch(
             "services.exchange.fetch_account_equity_and_upnl_usd",
@@ -758,6 +761,10 @@ async def _run_ccxt_key_mode(
         patch("services.ccxt_flows.ccxt_rows_to_dated_flows", new=MagicMock(return_value=book.flows)),
         # The book is dated in February 2026; the retention window is a different test.
         patch("services.nav_twr.flow_coverage_terminus_day", new=MagicMock(return_value=None)),
+        # Review 264 WR-02: an OKX derive writes no day older than the bills archive's floor, and
+        # this book is dated in February 2026. Its premise is a venue that serves the whole book
+        # (the patched realized read does), so the floor is lifted for the arms that replay it.
+        patch("services.job_worker._okx_archive_floor_day", new=lambda _now: "1970-01-01"),
         patch("services.job_worker.db_execute", new=AsyncMock(side_effect=lambda fn: fn())),
     ]
     if combine is not None:
