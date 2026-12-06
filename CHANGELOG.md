@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.133.137.7] - 2026-12-06 — records: Phase 230 MT5NIGHTLY closed (verification passed)
+
+### Changed
+- **Phase 230 MT5NIGHTLY is closed.** It shipped as v0.133.91.0 (#1358); the lease migration was applied to TEST and PROD in run 45807605366. Verification is `passed` (10/10), re-verified at `967213c2d` with `verified_at_sha` and `drift_subjects`.
+- **MT5D-02 is met.** Nine consecutive passing nights, 2026-11-27 to 2026-12-05, are appended to `docs/runbooks/mt5-terminal-lease.md` section 6.7. Every MT5 derive finished `done` on its first attempt, with no ledger rows and no lease outage. Night 1 follows the API service's first deploy carrying the lease (2026-11-26T11:59:38Z; its deploy of the merge commit itself had failed). Three cross-process waits were logged, on 2026-11-28 and 2026-12-03, so the record is discriminating. The section's "Lane proof PENDING" banner is replaced by the lane proof's result.
+- **MT5D-03 is met.** A founder override of D-02 ("Rebuild and run now") let an agent run the capture on 2026-12-06. It covered four steps: the script, its review, the `railway ssh` capture (read-only investor logins) and the restart of both services. 11 of 11 active MT5 keys were captured, and both services came back healthy (API `/health` 200 on `9ca2bbd60`).
+- **The full replay reproduced 202's moved values exactly.** A count-level first pass left 25 of 202's 159 values without a cause, and the founder ruled "Keep open, full replay". The full replay ran each side of each 202 pair as it originally ran: the worker code that wrote it, the ledger cut at that derive's instant, its own equity anchor, and its clock. At 202's 15-significant-digit precision it reproduced every size band, count and first and last changed day in s2, s5, s6, s9, s10 and s13. Ablations name the causes:
+  - 130 values come from the clock switch;
+  - 8 come from the equity anchor changing between the two derives, as float rounding of at most 1e-9 (s5 and s13);
+  - s8's 21 are not attributable, because its strategy no longer exists;
+  - the 29 vanished winter rows (s2 c0 to c1, and s9 b0 to b1) are #1196 TINYBASE, not the clock.
+- ROADMAP: plans 09 and 10 and the Phase 230 overview bullet are ticked, the Progress (HARDEN) row reads Complete, and the section records both 2026-12-06 founder rulings. REQUIREMENTS: MT5D-02 and MT5D-03 are Complete. STATE: 21 of 27 v1.23 phases complete (78 %). The earlier "of 26" figure predates the booking of Phase 266.
+
+### Removed
+- `TODOS.md` `[175-NIGHTLY-MT5-DERIVE-CHECK]` (MT5 derives needing a second attempt): closed by the lease and the nine nights.
+- `TODOS.md` `### 202-MT5-CLOCK-LEAD-01` (confirm or rule out the clock switch): closed by the capture and full replay.
+- `docs/runbooks/mt5-clock-replay.md` section 1 no longer says the entry is open. A comment in an applied migration still names `[175-NIGHTLY-MT5-DERIVE-CHECK]` and is left as lineage.
+
+### Notes
+- **The script that ran is not the reviewed `36aa23fe` copy.** Those bytes were recovered exactly and the write review was re-run at the deployed sha. The re-run covered four changed modules: the new broker-server checks are pure compare-and-raise, and the two write sites are still reachable only through the terminal lease. No path writes to a broker account or the database.
+- A leaf review then found that unconfigured structlog prints its stage events to stdout. That broke the "CAPTURE lines only" contract and put the gateway address in the raw capture. The fix sends everything else to stderr. A new harness proof goes red on the old copy, and the re-review was clean. The script that ran has sha256 `b6fe136a…`, recorded in the runbook's section 10.
+- **Deviations, recorded:**
+  - the quiet-window read showed 2 running `poll_positions` jobs, both on OKX keys, which cannot touch the MT5 terminal;
+  - in the full replay, s6's b1 anchor is the ledger-consistent balance, because its stored mark disagrees with the ledger at that instant.
+- **Still open:** post-deploy check (b), comparing gateway variables across services, was not run, because agents may not read Railway variables; indirect evidence stands in for it. `[230-MT5-REGISTRY-CROSS-PROCESS-STALE]` stays booked.
+
 ## [0.133.137.6] - 2026-12-06 — records: Phase 266 KEYAHEADCAP booked
 
 ### Added

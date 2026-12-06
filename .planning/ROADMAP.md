@@ -134,7 +134,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [x] **Phase 221: SENTRYSCRUB2 — no Sentry event carries PostgREST details or hint from any capture site, and browser captures actually report** - Sentry scrub at the last hop for direct capture sites, then client Sentry init; independent of the MT5 parity phases (completed 2026-12-06)
 - [x] **Phase 224: DEADLEFTOVERS — dead SQL, retired job kinds still enqueued and inert plumbing are retired** - Dead SQL, the retired compute_analytics enqueue and kind rows, and inert plumbing, with a migration; the poll_positions enqueue stays live (F-8) (completed 2026-11-29)
 - [ ] **Phase 228: KEYANSWERS — a reconnect with a changed password and an orphaned key each get an answer that names the key** - Sibling of 225 on seam S4, right after it: the rotated MT5 password reconnect and the KEY_ORPHANED copy for allocators
-- [ ] **Phase 230: MT5NIGHTLY — every MT5 nightly derive ends done on its first attempt, for a named reason** - Data-gated on the JOBLEDGER records: the second-attempt cause fixed at its root, seven clean nights, the clock-switch replay
+- [x] **Phase 230: MT5NIGHTLY — every MT5 nightly derive ends done on its first attempt, for a named reason** - Data-gated on the JOBLEDGER records: the second-attempt cause fixed at its root, seven clean nights, the clock-switch replay (completed 2026-12-06)
 - [x] **Phase 242: SECRETSHYGIENE — the full history is scanned on a schedule, and the cron service key goes only to named hosts** - Scheduled full-history scan; the S5 wildcard closed in both cron functions, first of the S5 migrations
 - [x] **Phase 243: DBBACKSTOP — anon reads only named metric keys, an api_keys write must belong to its caller, and a client role cannot hold a table lock** - Database-level backstops by migration; the lock timeout measured on TEST first
 - [x] **Phase 244: ACCESSGUARDS — an owner read without its key id fails to compile, every route writes its audit row, and the watchlist RLS runs in CI** - Application and CI guards, no migration expected
@@ -328,7 +328,7 @@ Plans:
 2. After the fix, seven consecutive nights show every MT5 derive `done` with `attempts=1`, read from stored job rows and recorded with their dates. No retry budget or watchdog threshold was raised. (MT5D-02)
 3. Each MT5 derive value that moved without explanation is replayed under both server-clock settings and attributed to the clock switch or to another named cause. The repo's record of the setting alone is not a replay. (MT5D-03)
 4. PROOF-01: a test that drives the named cause goes RED on pre-fix code or a neutered copy with its named arm first. It is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. Any migration passes migration-reviewer and rls-policy-auditor with no MEDIUM+ finding, in the one serial migration lane.
-**Plans:** 10/10 plans executed
+**Plans:** 10/10 plans complete
 
 Plans:
 - [x] 230-01-PLAN.md — the terminal lease table and its three token-fenced RPCs, proven on the pg-lane (MT5D-02)
@@ -864,7 +864,7 @@ Plans:
 | 221. SENTRYSCRUB2 | 5/5 | Complete (shipped v0.133.103.0, #1392; verification passed 2026-12-06 after the post-deploy production browser check, envelope accepted HTTP 200 with neither `details` nor `hint`; SECURITY 0 open; review clean after 3 rounds) | 2026-12-06 |
 | 224. DEADLEFTOVERS | 10/10 | Complete (PR-1 v0.133.123.0 #1429, PR-2 v0.133.127.0 #1436 with migration 20261128210000 applied to TEST and PROD, re-dump v0.133.127.1; verification passed 2026-11-29 after the post-apply catalogue reads; SECURITY 0 open; founder rulings 2026-11-28 "Block it, delete later (Recommended)" and "Debt, fix early v1.23 (Recommended)" (INT-01); `[224-RETIRED-KIND-ROWS]` booked) | 2026-11-29 |
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
-| 230. MT5NIGHTLY | 8/10 | Shipped v0.133.91.0 (#1358; migration 20261126140000 applied to TEST and PROD in supabase-migrate run 45807605366); verification human_needed (plan 09: seven clean nights after both services carry the lease; plan 10: the coordinator's capture and replay); moved from v1.22 2026-11-27 | - |
+| 230. MT5NIGHTLY | 10/10 | Complete (shipped v0.133.91.0, #1358; migration applied to TEST and PROD in run 45807605366; verification passed 2026-12-06: nine clean nights 2026-11-27 to 2026-12-05, and the capture plus full replay attributed every 202 moved value) | 2026-12-06 |
 | 242. SECRETSHYGIENE | 6/6 | Complete | 2026-11-27 |
 | 243. DBBACKSTOP | 10/10 | Complete | 2026-11-28 |
 | 244. ACCESSGUARDS | 4/4 | Complete (shipped v0.133.102.0, #1391; verification passed, SC-1 met as narrowed by founder decision 2026-11-27; SECURITY 0 open) | 2026-11-27 |
