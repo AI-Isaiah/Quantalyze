@@ -813,12 +813,19 @@ Plans:
 - Routed from Phase 263 OKXREACHEDGES (PROD read 2026-12-01); confirmed by the coordinator 2026-12-01 as its own follow-up phase. The founder decides when it starts.
 - Second item (coordinator 2026-12-01): the equity curve of the founder's multi-venue allocator book whose OKX key is in no strategy does not move with that key's key-mode rows. After 263's SC-1 write of 2026-08-02..08-19 and a product recompute, that book's figures were unchanged (window +8.9775% before and after), while the other three books moved by the written window. Diagnose which inputs build that book's August and whether the key-mode rows should reach it.
 - Booked with `/gsd-phase` add and placed in v1.23 HARDEN by hand, as 254 to 263 were.
+- Review ran a fourth fixer round (F), past the three-round limit, by founder ruling 2026-12-06, verbatim: "Fix both now (Recommended)". It fixes SFH3-M1 (introduced by this phase: a first switched derive in the reach-to-floor band stores an empty USD segment) and R3-WR-01 (older than the phase: one estimated label lost). Recorded in 264-CONTEXT.md.
 **Requirements**: none mapped (routed finding of Phase 263)
 **Depends on:** Phase 263 OKXREACHEDGES
-**Plans:** 0 plans
+**Plans:** 5/7 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 264-01-PLAN.md — SC-1 part 1 (D-01): the guarded repair kit for keys A and B's 138 key-mode rows and 138 USD segment points, every guard proven on a throwaway lane, the exact write plan to the coordinator and a stop; approved by the founder 2026-12-06 ("Go (Recommended)")
+- [ ] 264-02-PLAN.md — SC-1 part 2 (D-01): the guarded PROD write (done 2026-12-06, readback bit-equal) and the recompute of both books through the product path (done); the durability read after the next nightly is still owed
+- [x] 264-03-PLAN.md — D-02 part 1: an OKX derive books its funding↔trading transfer bills as flows and stops reading deposit and withdrawal history on the key path, with closed refusal tokens
+- [x] 264-04-PLAN.md — D-03: item 2 closed as not a defect (level ratio vs flow-adjusted return), pinned GREEN with neuter→RED→restore
+- [x] 264-05-PLAN.md — D-02 part 2: switch-coin transfers at the day's stored close, the realized read's stable set, and the OKX flow terminus at the bills reach
+- [x] 264-06-PLAN.md — D-02 part 3: arms that pinned deposit history re-pointed to the transfer bills, and every 264-03 guard proven able to fail
+- [ ] 264-07-PLAN.md — the first PROD nightly after the code PR deploys (shipped as #1472, v0.133.140.0): per-key outcomes, transfer flows, walk time against the 397 s deadline, and the recorded route if it is not clean
 
 ### Phase 265: CARRIEDMEDIUMS — the six MEDIUMs carried from v1.22 are fixed or ruled
 

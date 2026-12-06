@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.133.140.1] - 2026-12-07 — records: Phase 264 KEYBASE shipped (verification human_needed, two post-ship reads owed)
+
+### Notes
+- The Phase 264 artifacts land on `main`: the seven PLANs, six SUMMARYs, CONTEXT (with the founder rulings and the round-F ruling), RESEARCH, REVIEW (rounds 1-4), REVIEW-FIX (topics A-F and R4-WR-01), SECURITY and VERIFICATION.
+- The ROADMAP's Phase 264 entry lists its seven plans: 5/7 complete. 264-02 waits on the SC-1 durability read after the next nightly. 264-07 reads the first PROD nightly after #1472 (v0.133.140.0) deploys. It also records the fourth fixer round, which ran past the three-round review limit by founder ruling ("Fix both now (Recommended)").
+- Verification is `human_needed`, not `passed`, until both reads are recorded clean. The security audit's one open threat, T-264-26, is that same 264-07 measurement. The phase is not closed, so no `phase complete` was run.
+
 ## [0.133.140.0] - 2026-12-06 — Phase 264 KEYBASE: OKX funding↔trading transfers are flows on the key path, and the Feb..Jun key-mode base is repaired
 
 ### Root cause
