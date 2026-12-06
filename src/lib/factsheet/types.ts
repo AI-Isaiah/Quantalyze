@@ -884,6 +884,13 @@ export type FactsheetCommon = {
   mtmGate?: {
     available: boolean;
     reason?: "unsmoothed_options_book" | "mtm_basis_unavailable_for_venue" | string;
+    /**
+     * Review round 1 (265 SFH-01) — `data_quality_flags.mtm_degrade_reason`: the MTM degrade
+     * cause a single-key options book's stamp superseded (its `reason` is the options reason,
+     * which Phase 252's withhold keys on). Present only when the row carries one. Read ONLY by
+     * the disabled-reason copy and tone; never by the withhold.
+     */
+    degradeReason?: string;
   };
   /**
    * Phase 252 G252-MTM-PROMOTION — the basis the STORED headline is measured on. Present only on a

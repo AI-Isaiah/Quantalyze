@@ -10,7 +10,7 @@ producers in `services/exchange.py` and `services/job_worker.py`, so adding a pr
 adding it here fails this file instead of silently dropping the key at the first derive.
 
 NEUTER (PROOF-01; recorded verbatim in the 253-04 SUMMARY):
-  F5 remove `binance_deadline_symbols` from BINANCE_SYNC_FLAG_KEYS:
+  F5 remove `binance_deadline_symbol_count` from BINANCE_SYNC_FLAG_KEYS:
      test_the_allowlist_equals_the_set_of_binance_keys_the_producers_write goes RED.
 """
 
@@ -26,9 +26,11 @@ import pytest
 
 from services.binance_sync_flags import (
     BINANCE_SYNC_FLAG_KEYS,
+    SYMBOL_LIST_COUNT_KEYS,
     carry_binance_sync_flags,
     clear_absent_binance_sync_flags,
     read_binance_sync_flags,
+    symbol_lists_to_counts,
 )
 
 _SERVICES = Path(__file__).resolve().parent.parent / "services"
@@ -37,11 +39,11 @@ _VALID: dict[str, Any] = {
     "binance_fills_reach_clamped": True,
     "binance_fill_cursor_advance_plus1": True,
     "binance_stop_below_cursor": True,
-    "binance_partial_symbols": ["BTCUSDT", "ETHUSDT"],
-    "binance_unlisted_symbols": ["XYZUSDT"],
-    "binance_page_cap_symbols": ["BTCUSDT"],
-    "binance_untimed_page_symbols": ["SOLUSDT"],
-    "binance_deadline_symbols": ["BNBUSDT"],
+    "binance_partial_symbol_count": 2,
+    "binance_unlisted_symbol_count": 1,
+    "binance_page_cap_symbol_count": 1,
+    "binance_untimed_page_symbol_count": 3,
+    "binance_deadline_symbol_count": 1,
     "binance_read_through_ms": 1780304400000,
 }
 
@@ -57,11 +59,12 @@ def test_every_allowlisted_key_is_carried_with_its_shape(key: str) -> None:
     assert carried == {key: _VALID[key]}
 
 
-def test_a_carried_list_is_a_deep_copy() -> None:
-    src = {"binance_deadline_symbols": ["BTCUSDT"]}
-    carried = carry_binance_sync_flags(src)
-    carried["binance_deadline_symbols"].append("MUTATED")
-    assert src["binance_deadline_symbols"] == ["BTCUSDT"]
+@pytest.mark.parametrize("legacy_key", sorted(SYMBOL_LIST_COUNT_KEYS))
+def test_a_legacy_symbol_list_is_never_carried(legacy_key: str) -> None:
+    """A row written before Phase 265 can hold the list itself. The allowlist names counts only,
+    so the derive prestamp and the CSV rebuild drop the list instead of republishing symbol
+    names on the anon-readable column."""
+    assert carry_binance_sync_flags({legacy_key: ["ZQXOLD265USDT"], "csv_source": True}) == {}
 
 
 _TRUE_KEYS = [
@@ -69,12 +72,12 @@ _TRUE_KEYS = [
     "binance_fill_cursor_advance_plus1",
     "binance_stop_below_cursor",
 ]
-_LIST_KEYS = [
-    "binance_partial_symbols",
-    "binance_unlisted_symbols",
-    "binance_page_cap_symbols",
-    "binance_untimed_page_symbols",
-    "binance_deadline_symbols",
+_COUNT_KEYS = [
+    "binance_partial_symbol_count",
+    "binance_unlisted_symbol_count",
+    "binance_page_cap_symbol_count",
+    "binance_untimed_page_symbol_count",
+    "binance_deadline_symbol_count",
 ]
 
 
@@ -84,9 +87,11 @@ def test_a_true_only_key_rejects_anything_but_true(key: str, bad: object) -> Non
     assert carry_binance_sync_flags({key: bad}) == {}
 
 
-@pytest.mark.parametrize("key", _LIST_KEYS)
-@pytest.mark.parametrize("bad", [[], [1], ["ok", 2], "BTCUSDT", None, True, {"a": 1}])
-def test_a_symbol_list_key_rejects_anything_but_a_non_empty_list_of_str(
+@pytest.mark.parametrize("key", _COUNT_KEYS)
+@pytest.mark.parametrize(
+    "bad", [0, -1, True, False, 1.5, "2", None, ["BTCUSDT"], [], {"a": 1}]
+)
+def test_a_symbol_count_key_rejects_anything_but_a_positive_non_bool_int(
     key: str, bad: object
 ) -> None:
     assert carry_binance_sync_flags({key: bad}) == {}
@@ -129,9 +134,9 @@ def test_clear_pops_every_allowlisted_key_the_fresh_flags_lack() -> None:
 
 def test_clear_keeps_a_key_the_fresh_run_raised_and_reports_the_rest() -> None:
     existing = {**_VALID}
-    fresh = {"binance_page_cap_symbols": ["ETHUSDT"]}
+    fresh = {"binance_page_cap_symbol_count": 1}
     assert clear_absent_binance_sync_flags(existing, fresh) is True
-    assert set(existing) == {"binance_page_cap_symbols"}
+    assert set(existing) == {"binance_page_cap_symbol_count"}
 
 
 def test_clear_reports_false_when_nothing_was_popped() -> None:
@@ -224,4 +229,63 @@ def test_the_allowlist_equals_the_set_of_binance_keys_the_producers_write() -> N
         if k.startswith("binance_")
     }
     assert produced, "the scan found no producer: it has gone blind"
-    assert produced == set(BINANCE_SYNC_FLAG_KEYS)
+    # The producers drain symbol LISTS; the stored shape is a count (Phase 265), so each drained
+    # list name is mapped through SYMBOL_LIST_COUNT_KEYS before it is compared with the allowlist.
+    # A new producer, or a stale allowlist entry, still reddens this in both directions.
+    stored = {SYMBOL_LIST_COUNT_KEYS.get(k, k) for k in produced}
+    assert stored == set(BINANCE_SYNC_FLAG_KEYS)
+
+
+def test_every_symbol_count_key_is_the_count_of_a_produced_symbol_list() -> None:
+    """The map must not name a list no producer writes: a renamed producer would leave its
+    count key permanently absent while the allowlist still carried it."""
+    exchange_tree = ast.parse((_SERVICES / "exchange.py").read_text())
+    produced = _first_arg_constants(exchange_tree, "_record_dq_flag")
+    assert set(SYMBOL_LIST_COUNT_KEYS) <= produced
+
+
+_PLANTED = {
+    "binance_partial_symbols": ["ZQXA265USDT", "ZQXB265USDT"],
+    "binance_unlisted_symbols": ["ZQXC265USDT"],
+    "binance_page_cap_symbols": ["ZQXD265USDT"],
+    "binance_untimed_page_symbols": ["ZQXE265USDT"],
+    "binance_deadline_symbols": ["ZQXF265USDT", "ZQXG265USDT", "ZQXH265USDT"],
+    "fee_currency_mismatch_samples": ["ZQXI265USDT:ZQXFEE265"],
+    "unknown_trade_side_samples": ["ZQXJ265USDT:zqxside265"],
+}
+
+
+def test_symbol_lists_to_counts_maps_each_of_the_seven_lists_to_its_count() -> None:
+    public, names = symbol_lists_to_counts({**_PLANTED, "binance_stop_below_cursor": True})
+    assert public == {
+        "binance_stop_below_cursor": True,
+        "binance_partial_symbol_count": 2,
+        "binance_unlisted_symbol_count": 1,
+        "binance_page_cap_symbol_count": 1,
+        "binance_untimed_page_symbol_count": 1,
+        "binance_deadline_symbol_count": 3,
+        "fee_currency_mismatch_sample_count": 1,
+        "unknown_trade_side_sample_count": 1,
+    }
+    assert names == _PLANTED
+    assert len(SYMBOL_LIST_COUNT_KEYS) == 7
+
+
+def test_symbol_lists_to_counts_never_mutates_its_input() -> None:
+    """The cursor gate reads the drained lists by truthiness in the same function, so the mapping
+    must build a new dict. Mutating the drain would silently disable the quiet-prefix hold."""
+    src = {k: list(v) for k, v in _PLANTED.items()}
+    before = {k: list(v) for k, v in src.items()}
+    _public, names = symbol_lists_to_counts(src)
+    assert src == before
+    names["binance_partial_symbols"].append("MUTATED")
+    assert src == before
+
+
+@pytest.mark.parametrize("bad", [[], [1], ["ok", 2], "ZQXA265USDT", None, True, {"a": 1}])
+def test_symbol_lists_to_counts_drops_a_malformed_list_with_neither_count_nor_names(
+    bad: object,
+) -> None:
+    public, names = symbol_lists_to_counts({"binance_partial_symbols": bad, "other": 1})
+    assert public == {"other": 1}
+    assert names == {}

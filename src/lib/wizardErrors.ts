@@ -145,6 +145,20 @@ export type WizardErrorCode =
   // doing. `KEY_SIGN_IN_FAILED` still covers a LISTED server whose login is refused
   // (D-11); the two never share a path.
   | "KEY_MT5_SERVER_UNKNOWN"
+  // Phase 265 (CARRIEDMEDIUMS) / `[225-MT5-SERVER-MISMATCH-TRANSIENT-COPY]` — the session
+  // the validation opened reports ANOTHER broker server than the one requested, or none.
+  // Founder ruling 2026-12-06, verbatim: "New retryable message (Recommended)". Wire
+  // `MT5_SERVER_MISMATCH` (424, `recoverable: true`) maps here through
+  // `VENUE_WIRE_CODE_TO_VERDICT`; before it the same refusal answered
+  // `NETWORK_UNAVAILABLE` and the card said "try again" as if a network blip had
+  // happened. RECOVERABLE, and never the permanent `KEY_MT5_WRONG_SERVER`: the aliasing
+  // case (one trade server under several access-point names) is unmeasured, so a correct
+  // input must not be blamed.
+  // NOT in `OUR_DEFECT_KEY_ERROR_CODES`: the Python side already logs a WARNING and
+  // records the trace outcome `transient_server_mismatch` and the park cause
+  // `probe_server_mismatch`, and the cause is not established as our defect (a typo, a
+  // broker alias or our terminal's state). So the card claims no "notified" or "alerted".
+  | "KEY_MT5_SERVER_MISMATCH"
   // Phase 164.6.6.3.2 / item 7 (D-01, D-07) — the FIFTH MT5 sibling: OUR connection
   // for checking MT5 keys is not set up. Wire `MT5_VALIDATION_UNCONFIGURED` (500,
   // nested `service_error`, `retryable=False`, `dependency="mt5-gateway"`) maps here
@@ -2099,6 +2113,39 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
     fix: [
       "Check the server name against the one shown in your MT5 terminal's login window, character for character, and submit again if it differs.",
       "If the name is right, we have been notified and will add the server. Submitting the same name again before then reaches the same place.",
+      "Your draft is saved.",
+    ],
+    // Index-aligned to `fix`. Slots 0 and 2 are claims about the wizard form and
+    // draft behind the panel — see the ⚠️ note above.
+    fixRequires: [REQUIRES_CONNECT_SURFACE, null, REQUIRES_CONNECT_SURFACE],
+    docsHref: "/security#readonly-key",
+    actions: ["clear_and_retry", "request_call"],
+  },
+
+  // Phase 265 (CARRIEDMEDIUMS) — the session reports another broker server than the one
+  // entered, or none. Wire `MT5_SERVER_MISMATCH` (424) maps here through
+  // `VENUE_WIRE_CODE_TO_VERDICT`. The copy is STATIC: it never echoes the server string
+  // the user typed, and it is true of BOTH refusals (`assert_expected_server` refuses a
+  // different server and a missing one).
+  //
+  // It does not say the name is wrong, and it does not say nothing was sent to the broker:
+  // the sign-in happened. A misspelt name ends here, and the unmeasured aliasing case may
+  // too, so the card asks for the name to be checked first and then says that submitting
+  // the same name again can end at the same place. It claims no notification (see the
+  // union member's note).
+  //
+  // RECOVERABLE, and the two facts agree: `actions` holds `clear_and_retry`, a member of
+  // `RECOVERABLE_ACTIONS` (src/lib/envelope.ts), so `buildEnvelope` derives
+  // `recoverable: true`, and the wire body carries `recoverable: true` too.
+  // ⚠️ Slots 0 and 2 are gated to the connect step: they speak of the submitted form and
+  // of the wizard draft, which the rotate-secret dialog does not have.
+  KEY_MT5_SERVER_MISMATCH: {
+    title: "Your broker reported a different server than the one you entered.",
+    cause:
+      "We signed in, but the session your broker opened reported a different server than the one you entered, or reported none, so we stored nothing. A misspelt server name ends here, and from here a correct one can look the same.",
+    fix: [
+      "Check the server name against the one shown in your MT5 login window, character for character, and submit again if it differs.",
+      "If it matches, try again in a few minutes. If it keeps happening, send the correlation id below through the contact form.",
       "Your draft is saved.",
     ],
     // Index-aligned to `fix`. Slots 0 and 2 are claims about the wizard form and
@@ -5528,6 +5575,14 @@ export const VENUE_WIRE_CODE_TO_VERDICT: ReadonlyMap<
   // `MT5_SERVER_UNKNOWN_DETAIL` in `services/closed_sets.py`). A minted member with no
   // row here is unreachable, and the user lands on `UNKNOWN`.
   ["MT5_SERVER_UNKNOWN", { code: "KEY_MT5_SERVER_UNKNOWN", status: 424 }],
+  // Phase 265 (CARRIEDMEDIUMS) — minted by the SERVER branch of the `except
+  // Mt5AccountMismatchError` arm in `_validate_mt5_key_probe`: the session reports another
+  // broker server than requested, or none. Status 424, the emitter's own. Same mechanism as
+  // the rows above: this table resolves BEFORE the substring cascade, and the cascade has no
+  // branch for the detail (swept clean at the emitter, `MT5_SERVER_MISMATCH_DETAIL` in
+  // `services/closed_sets.py`), so this row is the ONLY recognition path. Without it the
+  // user lands on `UNKNOWN`.
+  ["MT5_SERVER_MISMATCH", { code: "KEY_MT5_SERVER_MISMATCH", status: 424 }],
   // 164.6.6.3.2 / item 7 (D-01) — the three ENV-GAP arms of `_validate_mt5_key_probe`
   // (endpoint unset or malformed, empty known-server list, inverted IPC timeout chain)
   // answer this wire code at 500, and the row's status is the emitter's own. The D-31
@@ -6736,6 +6791,14 @@ const DASHBOARD_DIALOG_ROUTE_CODES: ReadonlyMap<
       // the connect-surface bullets, so this dialog (no draft, no form) shows Retry
       // and neither of those two lines.
       "KEY_MT5_SERVER_UNKNOWN",
+      // 265 (CARRIEDMEDIUMS) — the server-mismatch verdict, on the same footing as the row
+      // above. `rotate_key_secret` runs `_validate_mt5_key_probe`, which answers wire
+      // `MT5_SERVER_MISMATCH` (424, `recoverable=True`) when the session reports another
+      // broker server than requested, or none, and the code reaches this route through
+      // `seamCode`. Omit this line and the membership check rejects the honest code and the
+      // dialog renders `UNKNOWN`. The card gates slots 0 and 2 to the connect surface, so
+      // this dialog shows the retry bullet and neither of the form or draft lines.
+      "KEY_MT5_SERVER_MISMATCH",
       // 164.6.6.3.2 D-01 — the three env-gap arms of `_validate_mt5_key_probe`, which
       // `rotate_key_secret` runs, answer wire `MT5_VALIDATION_UNCONFIGURED` (500), and it
       // reaches this route through `seamCode`. Omit this line and the membership check

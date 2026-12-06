@@ -817,7 +817,7 @@ class TestBybitReadDeadline:
         )
         flags = rec.analytics_upserts[-1]["data_quality_flags"]
         assert flags["phase2_fill_ingestion_failed"] is True
-        assert "read budget passed" in flags["phase2_error"]
+        assert flags["phase2_error"] == "BybitTradeWindowIncomplete"
         assert bounds.rows != {}, "the epilogue keeps the re-read bound over the unread span"
         assert _the_advance(rec)["p_last_fetched_ts"] is None, "the fills cursor is held"
         # Round 2 R2-WR-02: the Bybit read gets the handler budget REMAINING, never more than 840 s.

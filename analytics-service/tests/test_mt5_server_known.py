@@ -509,3 +509,20 @@ async def test_the_adapter_treats_an_empty_list_as_configuration(monkeypatch):
     assert "Anything-Live" not in message, "the user's server must never reach it"
     assert not isinstance(ei.value, Mt5ServerUnknownError)
     factory.assert_not_called()
+
+
+def test_server_mismatch_detail_collides_with_no_cascade_needle():
+    """Phase 265 (CARRIEDMEDIUMS, `[225-MT5-SERVER-MISMATCH-TRANSIENT-COPY]`). The
+    server-mismatch refusal's detail is forwarded VERBATIM by the dashboard key forms
+    (`recogniseValidateAndEncryptCode` names no arm for it), where a 4xx `detail` is
+    classified by the SAME substring cascade. `broker server` in particular would turn a
+    RETRYABLE refusal into KEY_MT5_WRONG_SERVER, the permanent one the founder ruled out
+    (aliasing is unmeasured, so a correct input must not be blamed), and `timeout` or
+    `rate` would put the old network-blip card back. The wire code must be the only way
+    it is recognised."""
+    from services.closed_sets import MT5_SERVER_MISMATCH_DETAIL
+
+    lower = MT5_SERVER_MISMATCH_DETAIL.lower()
+    hits = [n for n in _CASCADE_NEEDLES if n in lower]
+    assert hits == [], f"MT5_SERVER_MISMATCH_DETAIL collides with cascade needle(s) {hits}"
+    assert not ("ip" in lower and "allow" in lower), "collides with the ip+allow branch"

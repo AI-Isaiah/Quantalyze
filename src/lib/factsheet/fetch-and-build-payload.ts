@@ -490,7 +490,7 @@ async function resolveFactsheetInputs(
   // read, no basis gate, and a build the public cache must not store.
   const basisInFlight = analyticsUpdating || effectiveFlags.source === "snapshot";
   const dqf = effectiveFlags.flags as
-    | { composite?: unknown; mtm_gated_reason?: unknown; per_key?: unknown; gap_spans?: unknown; insufficient_window?: unknown; cumulative_method?: unknown; native_unit?: unknown; twr_chain_broken?: unknown; headline_since?: unknown; negative_nav_guard?: unknown; dust_nav_guard?: unknown; pnl_dominated_guard?: unknown; flow_timing_day_level?: unknown; flow_timing_day_level_large?: unknown; marks_since?: unknown; marks_trailing_since?: unknown; mark_gap_days?: unknown; unit_switch?: unknown }
+    | { composite?: unknown; mtm_gated_reason?: unknown; mtm_degrade_reason?: unknown; per_key?: unknown; gap_spans?: unknown; insufficient_window?: unknown; cumulative_method?: unknown; native_unit?: unknown; twr_chain_broken?: unknown; headline_since?: unknown; negative_nav_guard?: unknown; dust_nav_guard?: unknown; pnl_dominated_guard?: unknown; flow_timing_day_level?: unknown; flow_timing_day_level_large?: unknown; marks_since?: unknown; marks_trailing_since?: unknown; mark_gap_days?: unknown; unit_switch?: unknown }
     | null
     | undefined;
   let dailyReturns = resolveDailyReturnSeries(

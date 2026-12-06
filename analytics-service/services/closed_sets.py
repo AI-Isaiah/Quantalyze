@@ -107,6 +107,28 @@ MT5_SERVER_UNKNOWN_DETAIL = (
     "spelling of the name; if it is right, we have been notified and will add it."
 )
 
+# Phase 265 (CARRIEDMEDIUMS) / `[225-MT5-SERVER-MISMATCH-TRANSIENT-COPY]` - the refusal when the
+# session the validation just opened reports ANOTHER broker server than the one requested, OR
+# reports none (absent, None, empty, blank): `assert_expected_server` refuses both, so the
+# sentence must be true of both. Founder ruling 2026-12-06, "New retryable message": a distinct
+# 424 `MT5_SERVER_MISMATCH`, still `recoverable`, replacing the NETWORK_UNAVAILABLE answer that
+# told the user "try again" as if a network blip had happened. It is NOT the permanent
+# `MT5_WRONG_SERVER`: the aliasing case (one trade server reachable under several access-point
+# names) is unmeasured, so a correct input must not be blamed. Static: it interpolates no user
+# text and no server value, does not claim the name is wrong, and does not claim nothing was
+# sent to the broker (the sign-in happened). It says that submitting the same name again can
+# end at the same place.
+# ⛔ It is forwarded VERBATIM by the dashboard key forms, where a 4xx `detail` meets the
+# TypeScript classifier's substring cascade, so it must hit no needle ("broker server" in
+# particular, which would make it KEY_MT5_WRONG_SERVER);
+# `tests/test_mt5_server_known.py::test_server_mismatch_detail_collides_with_no_cascade_needle`
+# sweeps it.
+MT5_SERVER_MISMATCH_DETAIL = (
+    "We signed in, but your broker reported a different server name than the one you "
+    "entered, or reported none. Check the server name against your MT5 login window, "
+    "character for character. If it matches, submitting it again can end here too."
+)
+
 # Phase 225 (SIGNINREFUSED) - the refusal for a login-stage `last_error` of exactly -6
 # (`RES_E_AUTH_FAILED`, "authorization failed" in the MT5 Python docs' `mt5lasterror_py`
 # table). The broker ANSWERED and refused, so unlike `SIGN_IN_FAILED_DETAIL`

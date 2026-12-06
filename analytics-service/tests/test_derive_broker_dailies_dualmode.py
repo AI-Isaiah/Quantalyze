@@ -1396,7 +1396,7 @@ class TestStrategyModeDroppedRowFlag:
 #      test_the_derive_failed_stamp_still_carries_the_sync_time_keys goes RED.
 _SYNC_KEYS: dict[str, object] = {
     "binance_stop_below_cursor": True,
-    "binance_deadline_symbols": ["BTCUSDT"],
+    "binance_deadline_symbol_count": 1,
 }
 
 
@@ -1459,7 +1459,7 @@ class TestStrategyModeBinanceSyncFlagCarry:
         (prestamp,) = [u[1] for u in capture["upserts"] if u[0] == "strategy_analytics"]
         flags = prestamp["data_quality_flags"]
         assert flags["binance_stop_below_cursor"] is True
-        assert flags["binance_deadline_symbols"] == ["BTCUSDT"]
+        assert flags["binance_deadline_symbol_count"] == 1
         # A flag, never a warning: neither is in the guard set that promotes the status.
         from services.allocated_capital import ALLOCATED_CAPITAL_GUARD_KEYS
         from services.binance_sync_flags import BINANCE_SYNC_FLAG_KEYS
@@ -1481,6 +1481,27 @@ class TestStrategyModeBinanceSyncFlagCarry:
         assert result.outcome == DispatchOutcome.DONE  # type: ignore[attr-defined]
         (prestamp,) = [u[1] for u in capture["upserts"] if u[0] == "strategy_analytics"]
         assert not [k for k in prestamp["data_quality_flags"] if k.startswith("binance_")]
+
+    @pytest.mark.asyncio
+    async def test_a_legacy_symbol_list_on_the_prior_row_is_not_carried_by_the_prestamp(
+        self,
+    ) -> None:
+        """A row written before Phase 265 can hold the symbol list itself. The prestamp carries
+        counts only, so the names are not republished on the anon-readable column."""
+        result, capture = await self._derive(
+            {
+                "data_quality_flags": {
+                    "csv_source": True,
+                    "binance_deadline_symbols": ["ZQXOLD265USDT"],
+                },
+                "computed_at": None,
+            }
+        )
+        assert result.outcome == DispatchOutcome.DONE  # type: ignore[attr-defined]
+        (prestamp,) = [u[1] for u in capture["upserts"] if u[0] == "strategy_analytics"]
+        flags = prestamp["data_quality_flags"]
+        assert "binance_deadline_symbols" not in flags
+        assert "ZQXOLD265USDT" not in repr(flags)
 
     @pytest.mark.asyncio
     async def test_the_derive_failed_stamp_still_carries_the_sync_time_keys(self) -> None:

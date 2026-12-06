@@ -319,7 +319,14 @@ EXPECTED_HTTPEXCEPTION_SUBCLASSES = 1
 #: ``MT5_SIGN_IN_REFUSED`` (the wizard maps it to ``KEY_MT5_SIGN_IN_REFUSED`` in
 #: ``VENUE_WIRE_CODE_TO_VERDICT``); every other login-stage code keeps ``SIGN_IN_FAILED``.
 #: A 4xx, so blind spot (b) stays LATENT, and the status set stays {400, 424}.
-EXPECTED_SUBCLASS_CONSTRUCTION_SITES = 28
+#: 28 -> 29 (2026-12-06, Phase 265 CARRIEDMEDIUMS plan 06): the server branch of the MT5
+#: account-mismatch bracket in ``_validate_mt5_key_probe`` answers its own
+#: ``VenueTransientHTTPException(424, recoverable=True)`` with the new wire code
+#: ``MT5_SERVER_MISMATCH`` (founder ruling 2026-12-06, "New retryable message"), where it
+#: shared the ``NETWORK_UNAVAILABLE`` raise with the login half. The value was READ OFF THIS
+#: CENSUS'S OWN FAILURE MESSAGE ("assert 29 == 28"), never counted. A 4xx, so blind spot (b)
+#: stays LATENT, and the status set stays {400, 424}.
+EXPECTED_SUBCLASS_CONSTRUCTION_SITES = 29
 
 #: Vacuity fence. A scanner that matched nothing would report agreement with the
 #: quarantine forever, so the scan must prove it saw the tree. Loose floors on

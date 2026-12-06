@@ -68,7 +68,7 @@ from fastapi import HTTPException
 from unittest.mock import MagicMock
 
 from services import mt5_concurrency, mt5_terminal_scrub
-from services.closed_sets import MT5_WRONG_SERVER_DETAIL
+from services.closed_sets import MT5_SERVER_MISMATCH_DETAIL, MT5_WRONG_SERVER_DETAIL
 from services.exchange import AUTH_FAILED_DETAIL
 from services.ingestion.adapter import KeySubmissionRequest
 from services.ingestion.mt5 import Mt5Adapter
@@ -945,9 +945,16 @@ def test_a_session_on_another_server_is_refused_the_same_way_on_both_paths(
     assert "order_check" not in router_client.calls, router_client.calls
     assert "order_check" not in adapter_client.calls, adapter_client.calls
 
-    # The router: its existing account-mismatch arm, a transient 424.
+    # The router: its existing account-mismatch arm, a 424 that is still
+    # recoverable but, since Phase 265 (founder ruling 2026-12-06, "New retryable
+    # message"), names the server mismatch instead of a network blip. The adapter
+    # below keeps re-raising the original exception: the two paths still refuse the
+    # session the same way, and only the router has a user to tell.
     assert isinstance(router_outcome, HTTPException), router_outcome
     assert router_outcome.status_code == 424
+    assert getattr(router_outcome, "code", None) == "MT5_SERVER_MISMATCH"
+    assert getattr(router_outcome, "recoverable", None) is True
+    assert router_outcome.detail == MT5_SERVER_MISMATCH_DETAIL
     assert router_outcome.detail != MT5_WRONG_SERVER_DETAIL
     assert router_outcome.detail != AUTH_FAILED_DETAIL
 

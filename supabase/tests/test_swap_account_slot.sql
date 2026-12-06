@@ -23,8 +23,11 @@
 -- the handler runs. That guarantee is the database's, not this gate's: a body that wrote
 -- first and raised after would still pass here. (An earlier two-row fingerprint claimed to
 -- pin it and could not fail, so it was removed rather than kept as a decoration.) The lock
--- order (two swaps on sibling duplicates of one holder) is argued in the migration header
--- and is not driven here: the lane runs one session.
+-- order (two swaps on sibling duplicates of one holder): its dependent clause (the old
+-- holder's dependents join the id-ordered FOR UPDATE set) is pinned STATICALLY by
+-- SWAP-lockset, which reads the comment-stripped function source. The two-session
+-- interleaving itself (a real 40P01) is still not driven, because the lane runs one
+-- session; it is argued in the migration header.
 --
 -- pgTAP is not set up in this project, so every assertion RAISEs `TEST FAILED (<arm>)` on
 -- failure and a clean run prints NOTICEs only.
@@ -96,6 +99,7 @@ DECLARE
   v_holder  uuid;
   v_kind    text;
   v_n       int;
+  v_def     text;
 BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (uid_a, '00000000-0000-0000-0000-000000000000', 'test-swap-slot-a-' || v_run || '@quantalyze.test', now(), now()),
@@ -498,9 +502,27 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (SWAP-login-ws): a swap naming a tab-only login answered % — expected ACCOUNT_SLOT_IDENTITY_MISMATCH, the login being blank', v_res;
   END IF;
 
+  -- ----- SWAP-lockset. the old holder's dependents are in the id-ordered FOR UPDATE set ---
+  -- Two swaps on sibling duplicates (N1 and N2 both marked against H) must queue on the
+  -- SAME first row, so the lock query takes the old holder's dependents in the same
+  -- ORDER BY id pass. The lane runs one session, so a deadlock cannot be driven; this arm
+  -- reads the function source instead. It seeds no rows. The source is comment-stripped
+  -- first (lint R2) so a comment repeating the clause cannot satisfy it, and the pattern
+  -- spans the one lock query (IN list, the OR clause, ORDER BY id, FOR UPDATE), so the
+  -- re-point UPDATE's own `WHERE ... account_shared_with_api_key_id = p_old_holder`
+  -- cannot satisfy it either.
+  -- RED-UNDER: replace the clause with `OR false` in the migration: the lock query then
+  --            locks only the two named rows and every behavioural arm stays GREEN (one
+  --            session), so this arm is the only RED.
+  -- RED-UNDER-M: {"arm":"SWAP-lockset","apply":[{"kind":"edit","file":"supabase/migrations/20261123180100_swap_account_slot.sql","find":"OR account_shared_with_api_key_id = p_old_holder","replace":"OR false","occurrences":1}]}
+  v_def := regexp_replace(pg_get_functiondef('public.swap_account_slot(uuid,uuid,text,text)'::regprocedure), '--[^\n]*', '', 'g');
+  IF v_def !~ 'IN\s*\(\s*p_new_key\s*,\s*p_old_holder\s*\)\s+OR\s+account_shared_with_api_key_id\s*=\s*p_old_holder\s+ORDER\s+BY\s+id\s+FOR\s+UPDATE' THEN
+    RAISE EXCEPTION 'TEST FAILED (SWAP-lockset): the id-ordered FOR UPDATE pass no longer locks the old holder''s dependents, so two swaps on sibling duplicates can take locks in opposite orders and deadlock (40P01)';
+  END IF;
+
   -- Explicit, in FK order, rather than relying on the profiles -> api_keys cascade.
   DELETE FROM api_keys WHERE user_id IN (uid_a, uid_b);
   DELETE FROM auth.users WHERE id IN (uid_a, uid_b);
 
-  RAISE NOTICE 'PASS (swap_account_slot): a failing or inactive holder gives its slot to a working key and is marked duplicate against it, dependents follow, a marked new key is healed, the server wildcard holds (a NULL caller server keeps the holder''s server, the demoted holder gives its server up, tab/newline-only values are blank); every refusal branch (same key or blank login, not found, owner, departed key, exchange, login, server, over-long server, old holder marked, new key holds a login, new key marked against another key, working holder, failing new key, composite dependent) answers its own token; the function is service-role only and SECURITY DEFINER.';
+  RAISE NOTICE 'PASS (swap_account_slot): a failing or inactive holder gives its slot to a working key and is marked duplicate against it, dependents follow, a marked new key is healed, the server wildcard holds (a NULL caller server keeps the holder''s server, the demoted holder gives its server up, tab/newline-only values are blank); every refusal branch (same key or blank login, not found, owner, departed key, exchange, login, server, over-long server, old holder marked, new key holds a login, new key marked against another key, working holder, failing new key, composite dependent) answers its own token; the lock query takes the old holder''s dependents in its id-ordered FOR UPDATE pass (static pin, SWAP-lockset); the function is service-role only and SECURITY DEFINER.';
 END $swap$;

@@ -189,6 +189,16 @@ const EXPECTED: Readonly<
     wireRecoverable: true,
     envelopeRecoverable: true,
   },
+  // Phase 265 (CARRIEDMEDIUMS, founder ruling 2026-12-06 "New retryable message") - the
+  // SERVER half of case C4, `mt5_server_mismatch`: a session on another broker server, or
+  // on none. Both `recoverable` columns AGREE (`clear_and_retry` is in
+  // `RECOVERABLE_ACTIONS`), so it is not a second permitted divergence
+  // (`DIVERGENT_WIRE_CODE` stays at one).
+  MT5_SERVER_MISMATCH: {
+    wizardCode: "KEY_MT5_SERVER_MISMATCH",
+    wireRecoverable: true,
+    envelopeRecoverable: true,
+  },
   // Correct BY CONSTRUCTION: the contract's own control for a code the table
   // has never seen. It must reach UNKNOWN through the surviving cascade, not
   // through a short-circuit above it.
@@ -262,9 +272,16 @@ const DIVERGENT_WIRE_CODE = "AUTH_FAILED";
  * `NON_RECOVERABLE_WIRE_CODES` 2 → 3, each read off its own guard's failure message
  * ("expected 19 to be 18", "expected 4 to be 3"). The C5 pin on `SIGN_IN_FAILED` below
  * still holds: it filters by code, so it still sees ONE case at ONE site.
+ *
+ * ⚠️ Phase 265 (CARRIEDMEDIUMS, 2026-12-06) added ONE case at the SAME site C4,
+ * `mt5_server_mismatch`, with a NEW recoverable code `MT5_SERVER_MISMATCH` (the server half
+ * of the account-mismatch bracket, which no longer shares `NETWORK_UNAVAILABLE`):
+ * `TOTAL_CASES` 19 → 20 ("expected 20 to be 19") and `DISTINCT_WIRE_CODES` 12 → 13
+ * ("expected 13 to be 12"), each read off its own guard's failure message. Both
+ * non-recoverable counts did not move.
  */
-const TOTAL_CASES = 19;
-const DISTINCT_WIRE_CODES = 12;
+const TOTAL_CASES = 20;
+const DISTINCT_WIRE_CODES = 13;
 const NON_RECOVERABLE_WIRE_CASES = 4;
 const NON_RECOVERABLE_WIRE_CODES = 3;
 

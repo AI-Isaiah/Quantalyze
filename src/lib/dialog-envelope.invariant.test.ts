@@ -904,7 +904,14 @@ describe("[161-10 / WIZERR-07] the dashboard-dialog envelope population", () => 
     // reached through the same `seamCode`. 19 -> 20 on that one roster, 38 -> 39 overall.
     // MEASURED: this assertion read `expected 39 to be 38` with the row added and the pin
     // unmoved, before the pin was touched.
-    expect(checked).toBe(39);
+    //
+    // 39 -> 40 at Phase 265 plan 06 (CARRIEDMEDIUMS): the rotate-secret roster gained
+    // KEY_MT5_SERVER_MISMATCH - wire MT5_SERVER_MISMATCH (424), the server branch of the
+    // account-mismatch bracket of the same `_validate_mt5_key_probe` `rotate_key_secret`
+    // runs, reached through the same `seamCode`. 20 -> 21 on that one roster, 39 -> 40
+    // overall. MEASURED: this assertion read `expected 40 to be 39` with the row added and
+    // the pin unmoved, before the pin was touched.
+    expect(checked).toBe(40);
   });
 
   it("B. no rostered code is the generic terminal — that would defeat the roster", () => {

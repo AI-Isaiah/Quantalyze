@@ -37,6 +37,13 @@ import {
  * broker's own refusal, and without the row both forms would render UNKNOWN, whose copy
  * offers a Retry. Inserted in sorted position in both arrays; the vacuity floors below did
  * not move.
+ *
+ * +1 each at 2026-12-06 (Phase 265 plan 06): `KEY_MT5_SERVER_MISMATCH` arrives with its
+ * `VENUE_WIRE_CODE_TO_VERDICT` row (wire `MT5_SERVER_MISMATCH`, 424, `recoverable=True`), a
+ * deliberate roster decision (founder ruling 2026-12-06, "New retryable message"): a session on
+ * another broker server, or none, used to render the network card, and without the row both
+ * forms would render UNKNOWN. Inserted in sorted position in both arrays; the vacuity floors
+ * below did not move.
  */
 const FROZEN_CREATE_WITH_KEY_215: readonly string[] = [
   "DRAFT_ALREADY_EXISTS",
@@ -52,6 +59,7 @@ const FROZEN_CREATE_WITH_KEY_215: readonly string[] = [
   "KEY_MISSING_READ_SCOPE",
   "KEY_MISSING_REQUIRED_FIELD",
   "KEY_MT5_MASTER_PASSWORD",
+  "KEY_MT5_SERVER_MISMATCH",
   "KEY_MT5_SERVER_UNKNOWN",
   "KEY_MT5_SIGN_IN_REFUSED",
   "KEY_MT5_TERMINAL_BUSY",
@@ -96,6 +104,7 @@ const FROZEN_ADD_KEY_215: readonly string[] = [
   "KEY_MISSING_READ_SCOPE",
   "KEY_MISSING_REQUIRED_FIELD",
   "KEY_MT5_MASTER_PASSWORD",
+  "KEY_MT5_SERVER_MISMATCH",
   "KEY_MT5_SERVER_UNKNOWN",
   "KEY_MT5_SIGN_IN_REFUSED",
   "KEY_MT5_TERMINAL_BUSY",

@@ -842,7 +842,7 @@ export async function readHeadlineCoversFrom(admin: SupabaseClient, strategyId: 
  * Defensive on unknown jsonb, mirroring the strict-coercion style of this file.
  */
 export function singleKeyBasisOpts(
-  dqf: { mtm_gated_reason?: unknown } | null | undefined,
+  dqf: { mtm_gated_reason?: unknown; mtm_degrade_reason?: unknown } | null | undefined,
   metricsJsonByBasis: unknown,
   computationStatus: unknown,
   mtmSeries?: ParsedMtmSeries | null,
@@ -868,6 +868,8 @@ export function singleKeyBasisOpts(
   const smoothed = extractBasisObject("smoothed_mtm");
   // 2. Extract the reason iff a string (same server-truth coercion as :169).
   const reason = typeof dqf?.mtm_gated_reason === "string" ? dqf.mtm_gated_reason : undefined;
+  // 265 SFH-01: the superseded degrade cause, present-only so every other row's gate is unchanged.
+  const degradeReason = typeof dqf?.mtm_degrade_reason === "string" ? dqf.mtm_degrade_reason : undefined;
   // 3. MEDIUM-2 (plan-check): the early return now checks ALL THREE by-basis signals.
   //    Returning {} ONLY when mtm, reason, AND smoothed are absent keeps every
   //    non-options single-key path byte-identical (such rows have none of the three),
@@ -899,7 +901,7 @@ export function singleKeyBasisOpts(
   //    undefined) when absent so the SILENT-1 empty-result path stays byte-identical.
   return {
     metricsByBasis: hasAnyBasisScalars ? metricsByBasis : undefined,
-    mtmGate: { available, reason },
+    mtmGate: { available, reason, ...(degradeReason ? { degradeReason } : {}) },
     // No persisted smoothed-reason column exists (see FactsheetCommon.smoothedGate) —
     // the disabled reason is the single closed-set default.
     smoothedGate: {
@@ -987,6 +989,7 @@ export async function readSingleKeyBasisOpts(
   dqf:
     | {
         mtm_gated_reason?: unknown;
+        mtm_degrade_reason?: unknown;
         insufficient_window?: unknown;
         twr_chain_broken?: unknown;
         cumulative_method?: unknown;
@@ -1115,6 +1118,11 @@ export async function readSingleKeyBasisOpts(
     // composite-only, so a single-key row cannot carry it today (a composite-to-single
     // transition drops the reason), but a row that does must never fall through to the
     // whole-record cash computation, which is the artefact the reason names.
+    // CORRECTED 2026-12-06 (Phase 265): a single-key row CAN carry the reason now. The
+    // single-key strategy derive stamps it on a Deribit options book whose mark-to-market
+    // pass was attempted (success or degrade), and the CSV rebuild carries it through, so this
+    // branch is reachable by a live single-key options strategy, not only by a stale row. The
+    // sentence above is kept as lineage.
     // SFH-01 (D-03): the row is chain-broken but its stored headline is NOT applied
     // (a raw `cash_settlement` object, unprojected keys, or a row that is not
     // rankable). The page would then build the TypeScript whole-record headline,

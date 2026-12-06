@@ -312,7 +312,7 @@ class TestBinanceFillsThroughTheSyncJob:
         assert rec.analytics_upserts, "the job wrote no data_quality_flags"
         flags = rec.analytics_upserts[-1]["data_quality_flags"]
         assert flags.get("binance_fills_reach_clamped") is True
-        assert "binance_partial_symbols" not in flags
+        assert "binance_partial_symbol_count" not in flags
 
     async def test_tracer_an_unlisted_symbol_is_named_and_the_healthy_symbol_stamps(
         self,
@@ -352,8 +352,8 @@ class TestBinanceFillsThroughTheSyncJob:
         assert persisted.get("2") == NOW_MINUS_5D_ISO, persisted
         assert rec.analytics_upserts, "the job wrote no data_quality_flags"
         flags = rec.analytics_upserts[-1]["data_quality_flags"]
-        assert flags.get("binance_unlisted_symbols") == ["DELISTEDUSDT"]
-        assert "binance_partial_symbols" not in flags
+        assert flags.get("binance_unlisted_symbol_count") == 1
+        assert "binance_partial_symbol_count" not in flags
 
     async def test_a_transient_symbol_is_reread_on_the_next_clean_run(self) -> None:
         """SC-2 transient (T-250-09): only a BadSymbol skips without a hold. ETHUSDT's venue
@@ -387,8 +387,8 @@ class TestBinanceFillsThroughTheSyncJob:
 
         assert _the_advance(rec1)["p_last_fetched_ts"] is None, "a transient failure holds"
         flags1 = rec1.analytics_upserts[-1]["data_quality_flags"]
-        assert flags1.get("binance_partial_symbols") == ["ETHUSDT"]
-        assert "binance_unlisted_symbols" not in flags1
+        assert flags1.get("binance_partial_symbol_count") == 1
+        assert "binance_unlisted_symbol_count" not in flags1
         persisted1 = [f["timestamp"] for batch in rec1.upserted_batches for f in batch]
         assert persisted1, "the healthy symbol's fill still persists"
 
@@ -411,7 +411,7 @@ class TestBinanceFillsThroughTheSyncJob:
         # A clean run with nothing to name writes no flags at all; if it does write, the
         # holding flag must not be re-recorded.
         for upsert in rec2.analytics_upserts:
-            assert "binance_partial_symbols" not in upsert["data_quality_flags"]
+            assert "binance_partial_symbol_count" not in upsert["data_quality_flags"]
 
     async def test_a_capped_symbol_resumes_past_the_cap_on_the_next_run(
         self, monkeypatch: pytest.MonkeyPatch
@@ -479,7 +479,7 @@ class TestBinanceFillsThroughTheSyncJob:
         )
         assert rec1.analytics_upserts, "the job wrote no data_quality_flags"
         flags1 = rec1.analytics_upserts[-1]["data_quality_flags"]
-        assert flags1.get("binance_page_cap_symbols") == ["BTCUSDT"]
+        assert flags1.get("binance_page_cap_symbol_count") == 1
 
         rec2, fetch2 = await _run_live(
             venue,
@@ -497,7 +497,7 @@ class TestBinanceFillsThroughTheSyncJob:
         assert set(persisted1) | persisted2 == {"1", "2", "3", "4", "5", "6", "7", "11", "12"}
         assert _the_advance(rec2)["p_last_fetched_ts"] == f7_iso
         for upsert in rec2.analytics_upserts:
-            assert "binance_page_cap_symbols" not in upsert["data_quality_flags"]
+            assert "binance_page_cap_symbol_count" not in upsert["data_quality_flags"]
 
     async def test_a_cap_stamp_whose_overlap_hour_is_full_resumes_past_the_cap(self) -> None:
         """SC-3 with no exception (orchestrator decision 2026-11-25, T-250-15), REAL constants,
@@ -547,7 +547,7 @@ class TestBinanceFillsThroughTheSyncJob:
         assert len(venue1.calls_for("linear")) == 20
         assert rec1.analytics_upserts, "the job wrote no data_quality_flags"
         flags1 = rec1.analytics_upserts[-1]["data_quality_flags"]
-        assert flags1.get("binance_page_cap_symbols") == ["BTCUSDT"]
+        assert flags1.get("binance_page_cap_symbol_count") == 1
         assert flags1.get("binance_read_through_ms") == 1792590597000
         stamp1 = _the_advance(rec1)["p_last_fetched_ts"]
         assert stamp1 is not None and datetime.fromisoformat(stamp1) == b_instant
@@ -574,7 +574,7 @@ class TestBinanceFillsThroughTheSyncJob:
         late_ids = {str(21000 + m) for m in range(1, 101)}
         assert late_ids <= persisted2, f"{len(late_ids - persisted2)} late fills were not persisted"
         for upsert in rec2.analytics_upserts:
-            assert "binance_page_cap_symbols" not in upsert["data_quality_flags"], (
+            assert "binance_page_cap_symbol_count" not in upsert["data_quality_flags"], (
                 "run 2 capped again"
             )
         stamp2 = _the_advance(rec2)["p_last_fetched_ts"]
@@ -646,7 +646,7 @@ class TestBinanceFillsThroughTheSyncJob:
                 for f in batch:
                     persisted[str(f["exchange_fill_id"])] = f["timestamp"]
             stamp = _the_advance(rec)["p_last_fetched_ts"]
-            if "binance_deadline_symbols" not in flags:
+            if "binance_deadline_symbol_count" not in flags:
                 final_stamp = stamp
                 ended = True
                 break
@@ -733,7 +733,7 @@ class TestBinanceFillsThroughTheSyncJob:
         assert fetch1.await_args is not None and fetch1.await_args.kwargs["since_ms"] is None
         assert venue.calls[0][1]["startTime"] == reach_ms, "the cold read did not start at the reach"
         flags1 = rec1.analytics_upserts[-1]["data_quality_flags"]
-        assert flags1.get("binance_deadline_symbols") == ["BTCUSDT"], flags1
+        assert flags1.get("binance_deadline_symbol_count") == 1, flags1
         assert not rec1.upserted_batches, "the stopped prefix held a fill, nothing to anchor"
         assert synced, "Phase 1 stored no daily row, so the premise of the arm is gone"
 

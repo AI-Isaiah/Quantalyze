@@ -231,6 +231,11 @@ class DataQualityFlags(TypedDict, total=False):
     # annotation ONLY — like insufficient_window it NEVER promotes
     # computation_status. Read by Phase-102's disabled-with-reason toggle. ---
     mtm_gated_reason: str
+    # --- Review round 1 (SFH-01): the MTM degrade cause a single-key options book's prestamp
+    # keeps beside the options reason (``mtm_gated_reason`` holds the options reason on every
+    # attempted pass). Carried present-only like mtm_gated_reason; read only for the factsheet's
+    # disabled-reason copy and tone, never for the withhold. ---
+    mtm_degrade_reason: str
     # --- Phase 164.6.6.2 (D-08): the unit this account's series is measured in
     # when it is NOT USD (an MT5 account denominated in BTC). Stamped by the
     # broker derive's pre-stamp and carried present-only by
@@ -308,7 +313,9 @@ class DataQualityFlags(TypedDict, total=False):
     daily_pnl_malformed_bybit: bool
     # --- Phase 253 BINANCECURSOR (SC-3, D-08): the nine sync-time keys run_sync_trades_job writes
     # for a Binance fills read (services/binance_sync_flags.py BINANCE_SYNC_FLAG_KEYS, the
-    # explicit allowlist and the shape of each). Carried by run_csv_strategy_analytics from the
+    # explicit allowlist and the shape of each). The five symbol keys are COUNTS of the drained,
+    # capped symbol list (Phase 265: the names go to the operator log only, never this
+    # anon-readable column), so each reads "at least this many". Carried by run_csv_strategy_analytics from the
     # pre-stamped row (the derive carries them across its prestamp) and by the failure writers,
     # and cleared by the next Binance sync that does not raise them. FLAGS, never warnings: none is
     # in NAV_TWR_GUARD_KEYS or ALLOCATED_CAPITAL_GUARD_KEYS, so none can promote computation_status
@@ -316,11 +323,11 @@ class DataQualityFlags(TypedDict, total=False):
     binance_fills_reach_clamped: bool
     binance_fill_cursor_advance_plus1: bool
     binance_stop_below_cursor: bool
-    binance_partial_symbols: list[str]
-    binance_unlisted_symbols: list[str]
-    binance_page_cap_symbols: list[str]
-    binance_untimed_page_symbols: list[str]
-    binance_deadline_symbols: list[str]
+    binance_partial_symbol_count: int
+    binance_unlisted_symbol_count: int
+    binance_page_cap_symbol_count: int
+    binance_untimed_page_symbol_count: int
+    binance_deadline_symbol_count: int
     binance_read_through_ms: int
     # --- Phase 164.6.6.2.2 (D-05): the cumulative method this row's returns_series
     # was built with, RAW ('geometric' | 'simple'). Stamped by
@@ -2357,6 +2364,12 @@ async def run_csv_strategy_analytics(
             _mtm_reason = existing_flags.get("mtm_gated_reason")
             if _mtm_reason and not _was_composite:
                 data_quality_flags["mtm_gated_reason"] = _mtm_reason
+            # Review round 1 (SFH-01): the cause a single-key options book's MTM degrade left
+            # beside the options reason. Same present-only, non-promoting carry, same
+            # composite->single exclusion.
+            _mtm_degrade = existing_flags.get("mtm_degrade_reason")
+            if _mtm_degrade and not _was_composite:
+                data_quality_flags["mtm_degrade_reason"] = _mtm_degrade
 
             # Phase 164.6.6.2 (D-08): carry the unit PRESENT-ONLY and OUTSIDE both
             # `_warned` loops above. It tells the reader what the series is measured

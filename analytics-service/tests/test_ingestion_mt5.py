@@ -480,6 +480,59 @@ def test_validate_session_not_on_the_requested_server_propagates_the_mismatch(
     assert fake.shutdown_calls == 0
 
 
+@pytest.mark.parametrize(
+    "session_server", ["MyBroker-Live", None, "", "   "], ids=["another", "none", "empty", "blank"]
+)
+def test_the_worker_keeps_retrying_a_session_on_another_server_with_a_named_message(
+    monkeypatch, session_server
+) -> None:
+    """Phase 265 (founder ruling 2026-12-06, "New retryable message"), the ADAPTER TWIN
+    the `[225-MT5-SERVER-MISMATCH-TRANSIENT-COPY]` entry asked for. The router now
+    answers its own `MT5_SERVER_MISMATCH` code; this pins the worker half the CONTEXT
+    keeps: "the worker resync keeps the transient disposition; its failure message
+    names the server mismatch".
+
+    A PIN of unchanged behaviour, not a RED gate (the RED gate for the entry is the
+    router test in `test_mt5_validate.py`). WHY it matters anyway: the aliasing case
+    (one trade server reachable under several access-point names) is unmeasured, so a
+    key whose session reports another server must be RETRIED by the worker and never
+    parked as `permanent` on a case nobody has measured. `compute_jobs` only stops a
+    retry for `permanent` (`mark_compute_job_failed`); the catch-all `unknown` and
+    `transient` both retry. And the text that lands on the admin surface must name the
+    mismatch without carrying either server value (the requested one is the user's
+    submission, the reported one is the broker's).
+
+    Over the same four session shapes as the propagation test above: another server,
+    none, empty, blank.
+    """
+    from services.job_worker import classify_exception
+    from services.mt5_client import Mt5ServerMismatchError
+
+    fields = {"trade_allowed": False, "balance": 1000.0, "login": 123456}
+    if session_server is not None:
+        fields["server"] = session_server
+    _install_client(
+        monkeypatch,
+        {
+            "account": _FakeNamedTuple(**fields),
+            "order_check": _INVESTOR_ORDER_CHECK,
+            "terminal": _HEALTHY_TERMINAL,
+        },
+    )
+
+    # `raises` rules out a ValidationResult, so never `valid=True` and never a
+    # `permanent=True` stamp on the key.
+    with pytest.raises(Mt5ServerMismatchError) as excinfo:
+        asyncio.run(Mt5Adapter().validate(_req()))
+
+    kind, message = classify_exception(excinfo.value)
+
+    assert kind != "permanent", (kind, message)
+    assert "another broker server" in message, message
+    assert "MyBroker-Live" not in message
+    assert "Broker-Demo" not in message
+
+
 def test_validate_master_via_trade_allowed_rejected(monkeypatch) -> None:
     fake = _install_client(
         monkeypatch,
