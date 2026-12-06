@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.137.6] - 2026-12-06 — records: Phase 266 KEYAHEADCAP booked
+
+### Added
+- **Phase 266 KEYAHEADCAP is booked in v1.23 HARDEN** with `/gsd-phase` add, from the debug session `mt5-strategy-series-stale`. Three private MT5 strategies have strategy-mode rows that stop at 2026-11-25, while their keys have rows through 2026-12-04. The root cause is in Phase 214 FRESHTRUTH's no-advance weekly cap. It decides that a refresh cannot move a strategy's series by looking only at the strategy's own series, and never at its key-mode series. Both refreshers apply it: the hourly ledger fan-out and the key-derive epilogue helper. So a strategy whose key has written newer days can be held for up to 7 days.
+- ROADMAP: the Phase 266 section, overview bullet, Progress (HARDEN) row and the milestone's phase list. STATE: a roadmap-evolution entry, and 20 of 27 v1.23 phases complete (74 %). `state.json` gains the phase entry. The debug notes are carried as phase input (`266-DEBUG-INPUT.md`).
+
+### Notes
+- **Founder ruling 2026-12-06, verbatim: "Narrow the cap (Recommended)".** It narrows Phase 214's "weekly cap, never exclude" ruling: the cap releases when a strategy's key has a key-mode day newer than the strategy's last return date. No strategy is excluded. Idle accounts and composites keep the cap. Per the deviation policy, the ruling is recorded in the ROADMAP entry and in the phase CONTEXT.
+- No backfill is planned. The tiny-base days 2026-11-26..12-03 stay absent by design (Phase 188).
+
 ## [0.133.137.5] - 2026-12-06 — records: Phase 221 SENTRYSCRUB2 closed (verification passed)
 
 ### Changed

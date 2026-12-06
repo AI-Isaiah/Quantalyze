@@ -7,7 +7,7 @@
 - ✅ **v1.19 JOB/RATE** — Phases 143–146, 146.1, 146.2 (shipped 2026-08-20)
 - ✅ **v1.18 MT5-VERIFY & founder confirmations** — Phases 155, 155.1, 207–220 (shipped 2026-11-23; 155.2's remaining work, 157 and 221–225 moved to v1.22 2026-11-23, then 221 and 224 to v1.23 by F-10, and 155.2 and 157 to v1.23 2026-11-25)
 - ✅ **v1.22 TRUTH — data you can trust** — Phases 222, 223, 225, 226, 227, 229, 231–241, 250–253 (shipped 2026-12-01; 228 and 230 moved to v1.23 2026-11-27)
-- 🚧 **v1.23 HARDEN — security, alerting, tooling** — Phases 155.2, 157, 221, 224, 228, 230, 242–249, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 265 (current since v1.22 closed 2026-12-01; planned by founder 2026-11-23; 155.2 and 157 moved in from v1.22 2026-11-25, 228 and 230 on 2026-11-27)
+- 🚧 **v1.23 HARDEN — security, alerting, tooling** — Phases 155.2, 157, 221, 224, 228, 230, 242–249, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 265, 266 (current since v1.22 closed 2026-12-01; planned by founder 2026-11-23; 155.2 and 157 moved in from v1.22 2026-11-25, 228 and 230 on 2026-11-27)
 - ✅ **v1.17 MT5 — ingested, wizardable, surfaced** — Phases 147–154, 156 (shipped 2026-08-14)
 - ✅ **v1.16 Production Resilience & Reliability** — Phases 140–142 (shipped 2026-08-14)
 - Earlier milestones: see "Shipped Milestones" below.
@@ -155,6 +155,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [x] **Phase 263: OKXREACHEDGES — the edges 262 OKXREACHGUARD routed: flattened per-key rows, the stitched OKX member, the sparse first mark, and mark refusals on other venues** - Booked 2026-11-28 from 262 OKXREACHGUARD's routed limits, including the founder answer on the per-key rows ("Route to follow-up (Recommended)") (completed 2026-12-02)
 - [ ] **Phase 264: KEYBASE — the Feb..Jun 2026 key-mode base on two OKX keys** - Booked 2026-12-01 from 263 OKXREACHEDGES's PROD read; the founder decides when it starts
 - [ ] **Phase 265: CARRIEDMEDIUMS — the six MEDIUMs carried from v1.22 are fixed or ruled** - Booked 2026-12-01 at the v1.22 close by founder decision ("Book one v1.23 phase (Recommended)"); owns the six MEDIUM `TODOS.md` entries carried from v1.22. Not started.
+- [ ] **Phase 266: KEYAHEADCAP — the no-advance weekly cap releases when a strategy's key has newer days** - Booked 2026-12-06 from the debug session `mt5-strategy-series-stale`, by founder ruling "Narrow the cap (Recommended)" (narrows 214 FRESHTRUTH's "weekly cap, never exclude")
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -839,6 +840,20 @@ Plans:
 Plans:
 - [ ] TBD (run /gsd-plan-phase 265 to break down)
 
+### Phase 266: KEYAHEADCAP — the no-advance weekly cap releases when a strategy's key has newer days
+
+**Goal:** A key-backed strategy whose own key has written a key-mode day newer than the strategy's last return date gets its strategy re-derive at the next refresher pass, instead of being held up to 7 days by Phase 214 FRESHTRUTH's no-advance weekly cap. Idle accounts (key series idle too) and composites keep the cap.
+- Found by the debug session `mt5-strategy-series-stale` (2026-12-05/06) from the Phase 246 strategy-freshness prober check: three private MT5 strategies stopped at 2026-11-25 while their keys reached 2026-12-04. Trigger was data (a 2026-11-25 withdrawal of about 94% made 11-26..12-03 tiny-base days on both series); root cause is that the weekly cap judges "a refresh cannot move this series" from the strategy's own series only, in both the hourly fan-out `public.enqueue_ledger_refresh_for_strategies` and the key-derive epilogue helper `_enqueue_linked_strategy_recompute`.
+- ⭐ **Narrows Phase 214's founder ruling "weekly cap, never exclude" (deviation policy: recorded here and in `266-CONTEXT.md`).** Founder ruling 2026-12-06, verbatim: "Narrow the cap (Recommended)". The question was whether to narrow the cap so that it releases when a strategy's key has newer days. Nothing else about the 214 ruling changed: no strategy is excluded, and the cap still applies to every strategy whose key has no newer day.
+- No backfill: the tiny-base days 11-26..12-03 stay absent by design (Phase 188); the next admitted derive writes 12-04 onward.
+- Booked with `/gsd-phase` add and placed in v1.23 HARDEN, as 254 to 265 were.
+**Requirements**: none mapped (debug-session finding)
+**Depends on:** Phase 214 FRESHTRUTH (shipped); Phase 246 ALERTREADERS (its strategy-freshness check is the post-deploy signal)
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD — plans not listed yet
+
 ### Progress (HARDEN)
 
 | Phase | Plans Complete | Status | Completed |
@@ -869,6 +884,7 @@ Plans:
 | 263. OKXREACHEDGES | 7/7 | Complete (shipped v0.133.135.0, #1457; SC-1 PROD write of the 72 key-mode rows 2026-12-01, durability read passed 2026-12-02; verification passed; SECURITY 0 open; review clean after 3 rounds; founder rulings 2026-12-01: SC-1 option A, MT5 clock gate "Keep refusing (Recommended)"; 264 KEYBASE booked) | 2026-12-02 |
 | 264. KEYBASE | 0/? | Planned for v1.23 | - |
 | 265. CARRIEDMEDIUMS | 0/? | Planned for v1.23 | - |
+| 266. KEYAHEADCAP | 0/? | Planned for v1.23 | - |
 
 ---
 
