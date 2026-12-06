@@ -13,8 +13,9 @@ and both services are restarted as the last step.
 MT5D-03 asks that the MT5 derive values which moved without explanation are replayed under both
 server-clock settings, and that each moved value is attributed to the clock switch or to another named
 cause. This runbook is the tooling half: the capture contract, the write review, the commands, the replay
-and the attribution arithmetic. It closes the `TODOS.md` entry for `202-MT5-CLOCK-LEAD-01` once the
-coordinator records the per-scope counts.
+and the attribution arithmetic. ⛔ CORRECTED 2026-12-06: the `TODOS.md` entry `202-MT5-CLOCK-LEAD-01` is closed and
+deleted. The capture ran on 2026-12-06, and the full replay attributed every moved value (Phase 230 plan 10 SUMMARY).
+The id survives only as a label for 202's moved values.
 
 - **D-02 ("I run it (Recommended)").** The coordinator runs the capture. The phase's agents never run the
   capture, never log the terminal in and never touch PROD, TEST, Railway or the gateway.
@@ -351,3 +352,19 @@ Written by plan 10 of Phase 230 before the coordinator runs anything.
   inside `_PostgrestXLeaseBackend._call`, reachable only through `mt5_terminal_lease`, which the script never
   calls. Import time still only defines names and constants and validates the timing. The script, its sha256
   and the offline proof are unchanged. Use this sha as `<reviewed sha>` in step (0).
+- **⛔ CORRECTED 2026-12-06: the script that ran is NOT the `36aa23fe…` copy.** The `36aa23fe…` bytes were
+  recovered exactly. The write review was then re-run at the deployed sha
+  `9ca2bbd60fc7f6a05a7958b3beb9e1c9e50808c6`. Over the nine step (0) files, `8dbe2a60d` to `9ca2bbd60` changes
+  four:
+  - `mt5_client.py`: `Mt5ServerMismatchError`;
+  - `mt5_probe.py`: `assert_expected_server` and `mt5_session_server_verdict`, both pure compare-and-raise;
+  - `mt5_read.py`: the PRE and POST server brackets in `read_mt5_deal_ledger`;
+  - `mt5_xlease.py`: a docstring.
+
+  The two known write sites are unchanged and are still reachable only through `mt5_terminal_lease`, which the
+  script never calls. A leaf review then found that structlog, unconfigured in a bare `python3 -c` process,
+  prints its `mt5.stage` events to stdout. That broke the "stdout carries only CAPTURE lines" contract and put
+  the gateway host:port into the raw capture. The fix sends everything except the CAPTURE lines to stderr. The
+  re-review was clean, and the offline harness gained a proof that goes red on the `36aa23fe…` copy. **The
+  script that ran on 2026-12-06 has sha256 `b6fe136ae0afc815032d25c81793a835c238a661b2afaa8959d3a4de59b2c6f3`
+  (4333 bytes).** The run record and the per-scope counts are in the Phase 230 plan 10 SUMMARY.

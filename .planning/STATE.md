@@ -5,17 +5,17 @@ milestone_name: HARDEN — security, alerting, tooling
 current_phase: 252
 current_phase_name: DERIBITOPTIONS
 status: executing
-stopped_at: "Records PR: 221 SENTRYSCRUB2 (v1.23) shipped v0.133.103.0 (#1392) and closed (verification passed after the 2026-12-06 post-deploy production browser check; SECURITY 0 open)"
-last_updated: "2026-12-06T08:32:05.284Z"
+stopped_at: "Records PR: 230 MT5NIGHTLY (v1.23) closed (verification passed: nine clean nights 2026-11-27 to 2026-12-05; capture 2026-12-06 and full replay attributed every 202 moved value)"
+last_updated: "2026-12-06T09:35:04.234Z"
 last_activity: 2026-12-06
-last_activity_desc: "Records PR: 221 SENTRYSCRUB2 (v1.23) shipped v0.133.103.0 (#1392) and closed (verification passed after the 2026-12-06 post-deploy production browser check; SECURITY 0 open)"
-state_head: 94ed5b621456ebd0548c6abed8d9edbac0006247
+last_activity_desc: "Records PR: 230 MT5NIGHTLY (v1.23) closed (verification passed: nine clean nights 2026-11-27 to 2026-12-05; capture 2026-12-06 and full replay attributed every 202 moved value)"
+state_head: c4519205938e8101c7064911fbea76d5e6081e15
 progress:
   total_phases: 27
-  completed_phases: 20
+  completed_phases: 21
   total_plans: 146
-  completed_plans: 138
-  percent: 74
+  completed_plans: 140
+  percent: 78
 ---
 
 ## ⭐ STATE lineage
@@ -419,9 +419,9 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 Phase: v1.22 TRUTH closed 2026-12-01 and archived; v1.23 HARDEN is current, with its phases running in parallel (see ROADMAP Progress (HARDEN))
 Plan: —
-Status: v1.23 HARDEN in progress: 20 of 26 phases complete
-Last activity: 2026-12-06 — records PR: 221 SENTRYSCRUB2 (v1.23) shipped v0.133.103.0 (#1392) and closed (verification passed after the 2026-12-06 post-deploy production browser check; SECURITY 0 open)
-Progress: [████████░░] 77%
+Status: v1.23 HARDEN in progress: 21 of 27 phases complete
+Last activity: 2026-12-06 — records PR: 230 MT5NIGHTLY (v1.23) closed (verification passed: nine clean nights 2026-11-27 to 2026-12-05; capture 2026-12-06 and full replay attributed every 202 moved value)
+Progress: [████████░░] 78%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2095,7 +2095,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-11-23T18:28:35.274Z
-**Stopped At:** Phase 252 complete — all phases complete
+**Stopped At:** Records PR: 230 MT5NIGHTLY (v1.23) closed (verification passed: nine clean nights 2026-11-27 to 2026-12-05; capture 2026-12-06 and full replay attributed every 202 moved value)
 **Resume File:** None
 
 **Last Date:** 2026-11-14T07:30:26.000Z
