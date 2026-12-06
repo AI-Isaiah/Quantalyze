@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.137.5] - 2026-12-06 — records: Phase 221 SENTRYSCRUB2 closed (verification passed)
+
+### Changed
+- **Phase 221 SENTRYSCRUB2 is closed.** It shipped as v0.133.103.0 (#1392, merge `8875e9c0b`). Its three `TODOS.md` entries, `[209-SENTRY-DIRECT-CAPTURE-DETAILS]`, `[167.2.1-CLIENT-SENTRY-NOOP]` and `[219-CALLBACK-VERIFY-ERROR-LOG]`, were deleted in that ship and named in its CHANGELOG entry. This PR adds the phase directory (5 plans with summaries, review, security, verification, UAT) to `main`.
+- ROADMAP: the Phase 221 overview bullet and its 5 plan rows are ticked, and the Progress (HARDEN) row reads Complete. REQUIREMENTS: SCRB-01 to SCRB-03 are Complete. STATE: 20 of 26 v1.23 phases complete, 77 %.
+
+### Notes
+- **The post-deploy browser check passed on production on 2026-12-06, with no founder action.** The production CSP `connect-src` carries the DSN's ingest origin, so the Vercel build saw the DSN. The browser client reports `environment: production`. A direct `captureException` of a plain object carrying `details` and `hint` sentinels left both out of the envelope, and left the page's query string out too. The envelope request to the ingest origin returned HTTP 200. Verification moved from `human_needed` to `passed`.
+- **Declared limits of that check.** The event was not read back in the Sentry UI, because the Sentry MCP needed a re-authentication. The Vercel preview half was not exercised; preview builds run the same config with a different `VERCEL_ENV`.
+
 ## [0.133.137.4] - 2026-12-06 — DEPS: clear the nightly `npm audit` red (dompurify, minimatch, ws high; next, basic-ftp, glob moderate)
 
 ### Security
