@@ -117,7 +117,7 @@ import ccxt
 import pytest
 
 import services.exchange as exchange_mod
-from services.exchange import get_and_clear_last_dq_flags
+from services.exchange import BinancePerSymbolFetchError, get_and_clear_last_dq_flags
 from services.job_worker import (
     DispatchOutcome,
     Mt5Session,
@@ -205,15 +205,18 @@ def _make_supabase(
     *,
     stored_flags: Any = STORED_UNSET,
     flag_read_error: Exception | None = None,
+    flag_write_error: Exception | None = None,
     sync_trades_error: Exception | None = None,
     enqueue_error: Exception | None = None,
     update_result: list[dict[str, Any]] | Exception | None = None,
+    trades_upsert_error: Exception | None = None,
 ) -> tuple[MagicMock, _Recorder]:
     """`stored_flags` is the strategy's `data_quality_flags`; `None` means the
     strategy has NO `strategy_analytics` row yet (`maybe_single` yields data None).
     The fake REPLACES the stored dict from an upserted payload, as the real
     PostgREST upsert replaces the whole jsonb column. `flag_read_error` makes the
-    flag read raise.
+    flag read raise; `flag_write_error` makes the `data_quality_flags` upsert raise
+    before anything is recorded or stored, as a failed PostgREST upsert does.
 
     SC-5 (plan 02): `enqueue_error` makes the `enqueue_compute_job` RPC raise.
     `update_result` scripts the tail's conditional failed-row UPDATE: a list is the
@@ -239,7 +242,12 @@ def _make_supabase(
             return MagicMock(data=[])
 
         def upsert(self, payload: list[dict[str, Any]], **_k: Any) -> Any:
-            return MagicMock(execute=lambda: MagicMock(data=None))
+            def _execute() -> Any:
+                if trades_upsert_error is not None:
+                    raise trades_upsert_error
+                return MagicMock(data=None)
+
+            return MagicMock(execute=_execute)
 
     class _FakeUpdateChain:
         """The conditional failed-row UPDATE's filter chain; every filter returns
@@ -287,6 +295,8 @@ def _make_supabase(
 
         def upsert(self, payload: dict[str, Any], **_k: Any) -> Any:
             def _execute() -> Any:
+                if flag_write_error is not None:
+                    raise flag_write_error
                 rec.analytics_upserts.append(copy.deepcopy(payload))
                 stored.clear()
                 stored.update(copy.deepcopy(payload["data_quality_flags"]))
@@ -335,16 +345,20 @@ async def _run_job(
     rec: _Recorder,
     daily_rows: list[dict[str, Any]] | None = None,
     daily_flags: dict[str, Any] | None = None,
+    raw_dq_flags: dict[str, Any] | None = None,
     ingestion: bool = False,
     raw_fills: list[dict[str, Any]] | None = None,
     raw_mode: str = "return",
+    raw_exc: Exception | None = None,
     timeout_s: float | None = None,
     exchange: Any = None,
     publish_script: list[Any] | None = None,
 ) -> Any:
     """Drive the REAL `run_sync_trades_job`. The daily read plants `daily_flags`
     through the real `_record_dq_flag` and returns `daily_rows`; the drain is
-    never patched. `raw_mode` is `return` (the fills), `raise` or `hang`.
+    never patched. `raw_dq_flags` is planted the same way inside the fills walk
+    (Phase 265), so the real drain carries it into `exchange_dq_flags`.
+    `raw_mode` is `return` (the fills), `raise` or `hang`.
     Returns the DispatchResult, or lets the exception propagate.
 
     `publish_script` (SC-5) patches `services.job_worker.db_read_with_retry` BY
@@ -367,9 +381,11 @@ async def _run_job(
     async def _fake_fetch_raw(*_a: Any, **_k: Any) -> Any:
         rec.events.append(("fetch_raw",))
         if raw_mode == "raise":
-            raise RuntimeError("simulated fills walk failure")
+            raise raw_exc or RuntimeError("simulated fills walk failure")
         if raw_mode == "hang":
             await asyncio.sleep(3600)
+        for key, value in (raw_dq_flags or {}).items():
+            exchange_mod._record_dq_flag(key, value)
         return list(raw_fills or [])
 
     mock_exchange = AsyncMock() if exchange is None else exchange
@@ -749,6 +765,51 @@ class TestFlagWrite:
         assert rec.analytics_upserts == []
 
     @pytest.mark.asyncio
+    async def test_failed_flag_write_logs_the_lost_keys_at_error(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A lost flag write on a refused run holds `last_sync_at` with no named
+        reason, so the operator log is the only place the lost keys can be read:
+        it must be an ERROR naming the refusal state and the keys written and
+        cleared. The exception text (a PostgREST error can carry column or row
+        text) must reach no record, only its class."""
+        sentinel = "SENTINEL-pgrst-detail-9f3a"
+        supabase, rec = _make_supabase(
+            stored_flags={"daily_pnl_truncated_okx": True},
+            flag_write_error=RuntimeError(sentinel),
+        )
+        with caplog.at_level(logging.DEBUG, logger=LOGGER_NAME):
+            result = await _run_job(
+                supabase=supabase,
+                rec=rec,
+                daily_rows=[DAILY_ROW_1],
+                daily_flags={
+                    "daily_pnl_fetch_error": True,
+                    "daily_pnl_fetch_error_class": "NetworkError",
+                },
+                ingestion=False,
+            )
+        assert result.outcome == DispatchOutcome.DONE
+        assert rec.analytics_upserts == []
+        records = [
+            r
+            for r in caplog.records
+            if r.levelno == logging.ERROR and "data_quality_flags" in r.getMessage()
+        ]
+        assert len(records) == 1, [r.getMessage() for r in caplog.records]
+        msg = records[0].getMessage()
+        assert STRATEGY_ID in msg
+        assert "phase1_read_refused=True" in msg
+        assert "phase1_failed=False" in msg
+        assert "owned_written=['daily_pnl_fetch_error', 'daily_pnl_fetch_error_class']" in msg
+        assert "owned_cleared=['daily_pnl_truncated_okx']" in msg
+        assert "RuntimeError" in msg
+        assert records[0].exc_info is None
+        assert not any(sentinel in r.getMessage() for r in caplog.records), (
+            "the exception text must not reach any log record"
+        )
+
+    @pytest.mark.asyncio
     async def test_mt5_run_makes_no_daily_flag_read(self) -> None:
         """MT5 fetches no ccxt daily P&L, so it has no daily flags to record or
         clear: with ingestion off it never touches strategy_analytics."""
@@ -765,6 +826,48 @@ class TestFlagWrite:
             )
         assert result.outcome == DispatchOutcome.DONE
         assert "strategy_analytics" not in rec.tables_touched
+
+    @pytest.mark.asyncio
+    async def test_failed_flag_write_on_mt5_run_logs_without_the_daily_read(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The MT5 path never runs the ccxt daily read, so the post-merge owned
+        snapshot is never bound there: a log that read it would raise NameError
+        out of the `except` arm and turn a logged write failure into a failed job.
+        The handler must log by names bound on every path, name nothing as cleared
+        (the owned keys were not touched), and still return DONE."""
+        sentinel = "SENTINEL-pgrst-detail-77c1"
+        supabase, rec = _make_supabase(
+            stored_flags={**STALE_PHASE2_FLAGS, "daily_pnl_truncated_okx": True},
+            flag_write_error=RuntimeError(sentinel),
+        )
+        with caplog.at_level(logging.DEBUG, logger=LOGGER_NAME), patch(
+            "services.job_worker._fetch_mt5_account_balance",
+            new=AsyncMock(return_value=BALANCE),
+        ):
+            result = await _run_job(
+                supabase=supabase,
+                rec=rec,
+                ingestion=True,
+                raw_fills=[],
+                exchange=object.__new__(Mt5Session),
+            )
+        assert result.outcome == DispatchOutcome.DONE
+        assert rec.analytics_upserts == []
+        records = [
+            r
+            for r in caplog.records
+            if r.levelno == logging.ERROR and "data_quality_flags" in r.getMessage()
+        ]
+        assert len(records) == 1, [r.getMessage() for r in caplog.records]
+        msg = records[0].getMessage()
+        assert "phase1_read_refused=False" in msg
+        assert "phase1_failed=False" in msg
+        assert "owned_cleared=[]" in msg
+        assert "RuntimeError" in msg
+        assert not any(sentinel in r.getMessage() for r in caplog.records), (
+            "the exception text must not reach any log record"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1088,3 +1191,163 @@ class TestRereadAfterZeroRowWrite:
 
         source = inspect.getsource(job_worker.run_sync_trades_job)
         assert OLD_HANG_PHRASE not in source
+
+
+# ---------------------------------------------------------------------------
+# Phase 265 (253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS): no symbol string on the public row
+# ---------------------------------------------------------------------------
+
+# Synthetic, distinctive strings: one list per key the writer maps to a count.
+PLANTED_SYMBOL_LISTS: dict[str, list[str]] = {
+    "binance_partial_symbols": ["ZQXA265USDT", "ZQXB265USDT"],
+    "binance_unlisted_symbols": ["ZQXC265USDT"],
+    "binance_page_cap_symbols": ["ZQXD265USDT", "ZQXE265USDT", "ZQXF265USDT"],
+    "binance_untimed_page_symbols": ["ZQXG265USDT"],
+    "binance_deadline_symbols": ["ZQXH265USDT", "ZQXI265USDT"],
+    "fee_currency_mismatch_samples": ["ZQXJ265USDT:ZQXFEE265"],
+    "unknown_trade_side_samples": ["ZQXK265USDT:zqxside265", "ZQXL265USDT:zqxside266"],
+}
+EXPECTED_COUNT_KEYS = {
+    "binance_partial_symbols": "binance_partial_symbol_count",
+    "binance_unlisted_symbols": "binance_unlisted_symbol_count",
+    "binance_page_cap_symbols": "binance_page_cap_symbol_count",
+    "binance_untimed_page_symbols": "binance_untimed_page_symbol_count",
+    "binance_deadline_symbols": "binance_deadline_symbol_count",
+    "fee_currency_mismatch_samples": "fee_currency_mismatch_sample_count",
+    "unknown_trade_side_samples": "unknown_trade_side_sample_count",
+}
+
+
+def _every_string(node: Any) -> list[str]:
+    """Every dict key and every str value or list item of `node`, recursively."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            found.append(str(key))
+            found.extend(_every_string(value))
+    elif isinstance(node, (list, tuple)):
+        for item in node:
+            found.extend(_every_string(item))
+    elif isinstance(node, str):
+        found.append(node)
+    return found
+
+
+def _planted_strings_in(payload: Any, planted: dict[str, list[str]]) -> list[str]:
+    haystack = _every_string(payload)
+    return sorted(
+        item
+        for items in planted.values()
+        for item in items
+        if any(item in text for text in haystack)
+    )
+
+
+class TestNoSymbolStringOnPublicFlags:
+    """`strategy_analytics.data_quality_flags` is readable by anon for every published
+    strategy (the `analytics_read` policy plus the anon column grant), so a traded-symbol
+    string in the payload `run_sync_trades_job` upserts is a disclosure of a manager's
+    book. Founder ruling 2026-12-06: counts only on the public row, names in the operator
+    log. The writer is the gate: the literal PostgREST read as anon is not exercised in CI."""
+
+    @pytest.mark.asyncio
+    async def test_no_planted_symbol_reaches_the_upserted_flags(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        supabase, rec = _make_supabase(stored_flags={})
+        with caplog.at_level(logging.WARNING, logger=LOGGER_NAME):
+            result = await _run_job(
+                supabase=supabase,
+                rec=rec,
+                daily_rows=[DAILY_ROW_1],
+                raw_dq_flags=copy.deepcopy(PLANTED_SYMBOL_LISTS),
+                ingestion=True,
+            )
+        assert result.outcome == DispatchOutcome.DONE
+        assert len(rec.analytics_upserts) >= 1, rec.analytics_upserts
+        flags = rec.analytics_upserts[-1]["data_quality_flags"]
+        assert _planted_strings_in(flags, PLANTED_SYMBOL_LISTS) == [], flags
+        for list_key, count_key in EXPECTED_COUNT_KEYS.items():
+            assert list_key not in flags, flags
+            assert flags.get(count_key) == len(PLANTED_SYMBOL_LISTS[list_key]), flags
+        names_logged = "\n".join(
+            r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+        )
+        for items in PLANTED_SYMBOL_LISTS.values():
+            for item in items:
+                assert item in names_logged, names_logged
+
+    @pytest.mark.asyncio
+    async def test_a_legacy_list_on_the_stored_row_is_dropped_on_the_next_write(
+        self,
+    ) -> None:
+        legacy = {
+            "binance_partial_symbols": ["ZQXOLD265USDT"],
+            "fee_currency_mismatch_samples": ["ZQXOLD265USDT:ZQXOLDFEE"],
+        }
+        supabase, rec = _make_supabase(
+            stored_flags={**legacy, "last_success_snapshot": {"k": 1}}
+        )
+        result = await _run_job(
+            supabase=supabase,
+            rec=rec,
+            daily_rows=[DAILY_ROW_1],
+            ingestion=False,
+        )
+        assert result.outcome == DispatchOutcome.DONE
+        assert len(rec.analytics_upserts) == 1, rec.analytics_upserts
+        flags = rec.analytics_upserts[0]["data_quality_flags"]
+        assert _planted_strings_in(flags, {"old": ["ZQXOLD265USDT", "ZQXOLDFEE"]}) == []
+        assert flags == {"last_success_snapshot": {"k": 1}}
+
+
+class TestPhase2ErrorCarriesNoVenueText:
+    """Review round 1 WR-01: `phase2_error` is stored on the same anon-readable
+    `data_quality_flags` column, and `str(exc)` of a Binance per-symbol failure names a
+    symbol and carries the ccxt error repr. The stored value is the exception class name;
+    the detail stays in the operator log."""
+
+    @pytest.mark.asyncio
+    async def test_a_failed_fills_read_stores_no_symbol_or_venue_text(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        supabase, rec = _make_supabase(stored_flags={})
+        exc = BinancePerSymbolFetchError(
+            ["ZQXM265USDT"], RuntimeError("binance GET /fapi?symbol=ZQXN265USDT 418")
+        )
+        with caplog.at_level(logging.WARNING, logger=LOGGER_NAME):
+            result = await _run_job(
+                supabase=supabase,
+                rec=rec,
+                daily_rows=[DAILY_ROW_1],
+                ingestion=True,
+                raw_mode="raise",
+                raw_exc=exc,
+            )
+        assert result.outcome == DispatchOutcome.DONE
+        flags = rec.analytics_upserts[-1]["data_quality_flags"]
+        assert flags["phase2_fill_ingestion_failed"] is True
+        assert flags["phase2_error"] == "BinancePerSymbolFetchError", flags
+        planted = {"p": ["ZQXM265USDT", "ZQXN265USDT"]}
+        assert _planted_strings_in(flags, planted) == [], flags
+        logged = "\n".join(r.getMessage() for r in caplog.records)
+        assert "ZQXM265USDT" in logged, logged
+
+    @pytest.mark.asyncio
+    async def test_a_failed_fills_persist_stores_no_row_text(self) -> None:
+        supabase, rec = _make_supabase(
+            stored_flags={},
+            trades_upsert_error=RuntimeError('duplicate key ... (symbol)=(ZQXO265USDT)'),
+        )
+        result = await _run_job(
+            supabase=supabase,
+            rec=rec,
+            daily_rows=[DAILY_ROW_1],
+            ingestion=True,
+            raw_fills=[_fill("f-1", "2026-10-10T12:00:00+00:00")],
+        )
+        assert result.outcome == DispatchOutcome.DONE
+        flags = rec.analytics_upserts[-1]["data_quality_flags"]
+        assert flags["phase2_fill_ingestion_failed"] is True
+        assert flags["phase2_error"] == "RuntimeError", flags
+        assert _planted_strings_in(flags, {"p": ["ZQXO265USDT"]}) == [], flags

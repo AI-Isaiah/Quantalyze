@@ -22,6 +22,7 @@ from services.closed_sets import (
     MT5_DISABLED_DETAIL,
     MT5_MASTER_PASSWORD_DETAIL,
     MT5_WRONG_SERVER_DETAIL,
+    MT5_SERVER_MISMATCH_DETAIL,
     MT5_SERVER_UNKNOWN_DETAIL,
     MT5_SIGN_IN_REFUSED_DETAIL,
     MT5_TERMINAL_BUSY_DETAIL,
@@ -1002,6 +1003,18 @@ async def _validate_mt5_key_probe(
                     "— failing closed transient"
                 )
                 trace.outcome = "transient_server_mismatch"
+                # Phase 265 (founder ruling 2026-12-06, "New retryable message"): its
+                # own code, not NETWORK_UNAVAILABLE. The refusal is deterministic for
+                # a wrong name, so "network blip, try again" misled; but the aliasing
+                # case (one trade server under several access-point names) is
+                # unmeasured, so it stays RECOVERABLE and never becomes the
+                # permanent MT5_WRONG_SERVER. Covers a different server AND none.
+                raise VenueTransientHTTPException(
+                    status_code=424,
+                    code="MT5_SERVER_MISMATCH",
+                    detail=MT5_SERVER_MISMATCH_DETAIL,
+                    recoverable=True,
+                )
             else:
                 probe_disqualified = "probe_account_mismatch"
                 # RED-TEAM: a concurrent validate re-logged the shared terminal

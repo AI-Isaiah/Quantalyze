@@ -172,6 +172,26 @@ describe("basis-context", () => {
     expect(mtmDisabledReasonCopy()).toBe(fallback);
   });
 
+  it("Test 6c — 265 SFH-01: a persisted degrade cause wins the copy and the tone over the options reason", () => {
+    // A single-key options book keeps `unsmoothed_options_book` in the gate reason (the
+    // withhold) and the superseded degrade cause beside it. The disabled-reason copy and the
+    // amber/muted tone read the cause, so a self-healing timeout reads as transient again.
+    expect(mtmDisabledReasonCopy("unsmoothed_options_book", "mtm_second_pass_timeout")).toBe(
+      mtmDisabledReasonCopy("mtm_second_pass_timeout"),
+    );
+    expect(mtmDisabledReasonCopy("unsmoothed_options_book", "mtm_option_row_field_missing")).toBe(
+      mtmDisabledReasonCopy("mtm_option_row_field_missing"),
+    );
+    expect(mtmReasonTone("unsmoothed_options_book", "mtm_second_pass_timeout")).toBe("transient");
+    expect(mtmReasonTone("unsmoothed_options_book", "mtm_anchor_race")).toBe("transient");
+    expect(mtmReasonTone("unsmoothed_options_book", "mtm_summary_coverage_incomplete")).toBe("steady");
+    // No cause: the options reason keeps its own copy and a steady tone.
+    expect(mtmDisabledReasonCopy("unsmoothed_options_book", undefined)).toBe(
+      mtmDisabledReasonCopy("unsmoothed_options_book"),
+    );
+    expect(mtmReasonTone("unsmoothed_options_book", undefined)).toBe("steady");
+  });
+
   it("Test 6b — mtmReasonTone: amber ONLY for transient/recoverable reasons (DESIGN.md)", () => {
     // DESIGN.md: warning-amber is reserved for transient/recoverable states the
     // system re-attempts on its own. Only the timeout + anchor-race reasons

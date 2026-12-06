@@ -416,6 +416,22 @@ describe("[164.6.6.3.2 D-01/D-02] MultiKeyConnectStep — the two new MT5 key co
     expect(within(envelope).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
+  // Phase 265 (founder ruling 2026-12-06, "New retryable message"): a session on another
+  // broker server, or none, answers wire `MT5_SERVER_MISMATCH`, which the connect step must
+  // render as its own card. Before it answered `NETWORK_UNAVAILABLE` and the step told the
+  // user a network blip had happened. Recoverable on purpose (the aliasing case is
+  // unmeasured), so Retry is offered. Expected copy is typed here, not read from the table.
+  it("[265] renders KEY_MT5_SERVER_MISMATCH, not UNKNOWN, WITH a Retry, and never calls it a network fault", async () => {
+    const envelope = await failSecondKeyWith("KEY_MT5_SERVER_MISMATCH", 424);
+    expect(envelope).toHaveAttribute("data-error-code", "KEY_MT5_SERVER_MISMATCH");
+    expect(envelope).not.toHaveAttribute("data-error-code", "UNKNOWN");
+    expect(envelope.textContent).toContain(
+      "Your broker reported a different server than the one you entered.",
+    );
+    expect(envelope.textContent?.toLowerCase()).not.toContain("network");
+    expect(within(envelope).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
   it("[218] renders KEY_MT5_TERMINAL_NOT_READY, not UNKNOWN, WITH a Retry, and never says busy", async () => {
     const envelope = await failSecondKeyWith("KEY_MT5_TERMINAL_NOT_READY", 424);
     expect(envelope).toHaveAttribute("data-error-code", "KEY_MT5_TERMINAL_NOT_READY");

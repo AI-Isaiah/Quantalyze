@@ -163,6 +163,16 @@ EXPECTED_MT5_SERVER_UNKNOWN_DETAIL = (
     "spelling of the name; if it is right, we have been notified and will add it."
 )
 
+# Phase 265 (CARRIEDMEDIUMS, founder ruling 2026-12-06 "New retryable message") - the
+# server half of site C4: the session reports ANOTHER broker server, or none. Typed here
+# independently of `services/closed_sets.py`; the hoisted-copy pin below COMPARES the two.
+# Static: no submitted text and no reported server value is interpolated into it.
+EXPECTED_MT5_SERVER_MISMATCH_DETAIL = (
+    "We signed in, but your broker reported a different server name than the one you "
+    "entered, or reported none. Check the server name against your MT5 login window, "
+    "character for character. If it matches, submitting it again can end here too."
+)
+
 # Phase 164.6.6.3.2 D-02 - the terminal-busy refusals' shared detail, the wire body of
 # C9 (an owed scrub) and C10 (a held lease). Typed here independently of
 # `services/closed_sets.py`; the hoisted-copy pin below COMPARES the two. It is true at
@@ -220,6 +230,7 @@ EXPECTED_FIXTURE_TRIGGERS = {
     "sfox_http_503",
     "mt5_probe_timeout",
     "mt5_account_mismatch",
+    "mt5_server_mismatch",
     "mt5_client_error_transient",
     "mt5_sign_in_refused",
     "mt5_post_login_client_error",
@@ -626,6 +637,42 @@ def test_c4_mt5_account_mismatch_carries_a_machine_code(
         trigger="mt5_account_mismatch",
         detail=EXPECTED_NETWORK_ERROR_DETAIL,
         code="NETWORK_UNAVAILABLE",
+        recoverable=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        pytest.param({"login": 123456, "server": "Other-Broker-Live"}, id="another_server"),
+        pytest.param({"login": 123456}, id="no_server"),
+    ],
+)
+def test_c4_mt5_server_mismatch_carries_its_own_machine_code(
+    app_client, monkeypatch, account
+) -> None:
+    """C4, the SERVER half of the same `except Mt5AccountMismatchError` arm.
+
+    WHY this exists: the shared arm answered both halves with `NETWORK_UNAVAILABLE`,
+    which told a user whose broker named a different server (or none) that a network
+    blip had happened and to try again. Founder ruling 2026-12-06 ("New retryable
+    message"): its own recoverable code, so the wizard can render copy that is true.
+    Recoverable, not the permanent `MT5_WRONG_SERVER`, because the aliasing case (one
+    trade server under several access-point names) is unmeasured.
+
+    Driven through the REAL server bracket: the stubbed `account_info` returns the
+    REQUESTED login (so the login half does not fire) on another server, and then on
+    none; the exception is never stubbed in. The LOGIN half keeps its own case above.
+    """
+    _arrange_mt5(monkeypatch, account=account)
+
+    r = _post_validate_key(app_client, **_MT5_FIELDS)
+
+    _assert_flat_venue_body(
+        r,
+        trigger="mt5_server_mismatch",
+        detail=EXPECTED_MT5_SERVER_MISMATCH_DETAIL,
+        code="MT5_SERVER_MISMATCH",
         recoverable=True,
     )
 
@@ -1723,6 +1770,10 @@ def test_hoisted_copy_constants_match_the_literals_pinned_here() -> None:
     from services.closed_sets import MT5_SIGN_IN_REFUSED_DETAIL
 
     assert MT5_SIGN_IN_REFUSED_DETAIL == EXPECTED_MT5_SIGN_IN_REFUSED_DETAIL
+    # Phase 265 - the server half of C4, hoisted in the same module.
+    from services.closed_sets import MT5_SERVER_MISMATCH_DETAIL
+
+    assert MT5_SERVER_MISMATCH_DETAIL == EXPECTED_MT5_SERVER_MISMATCH_DETAIL
     # Phase 218 - C9's detail, hoisted in the same module.
     from services.closed_sets import MT5_TERMINAL_NOT_READY_DETAIL
 

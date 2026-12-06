@@ -169,9 +169,11 @@ from services.positions import (
 )
 from services.sfox_client import SfoxClient  # type annotations only
 from services.binance_sync_flags import (
+    SYMBOL_LIST_COUNT_KEYS,
     carry_binance_sync_flags,
     clear_absent_binance_sync_flags,
     read_binance_sync_flags,
+    symbol_lists_to_counts,
 )
 from services.trade_resume import (
     SEED_HOLD_KEY,
@@ -2897,7 +2899,9 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
                     str(e),
                 )
                 phase2_failed = True
-                phase2_error_message = str(e)[:200]
+                # Review round 1 WR-01: the stored text is anon-readable, so it is the class
+                # name only; the detail (a symbol, a venue reply) is in the log line above.
+                phase2_error_message = type(e).__name__
                 if isinstance(e, BybitTradeWindowIncomplete) and e.reason == "deadline":
                     # Phase 257: the persist block below stores the completed windows' fills and
                     # the epilogue bound becomes their end. The run stays flagged (`phase2_failed`).
@@ -3161,7 +3165,9 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
                 strategy_id, phase2_persisted, len(raw_fills), exc,
             )
             phase2_failed = True
-            phase2_error_message = str(exc)[:200]
+            # Review round 1 WR-01: class name only, as at the fills-read arm; the
+            # PostgREST text is in the warning above.
+            phase2_error_message = type(exc).__name__
             _fills_persist_failed = True
 
         # G12.A.6 amendment-detection observability (best-effort).
@@ -3443,6 +3449,21 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
         # cross-clobber is not a concern. ``exchange_dq_flags`` is {} on
         # the clean path (most common) so this is a no-op then.
         exchange_dq_flags_present = bool(exchange_dq_flags)
+        # Phase 265 (253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS): `data_quality_flags` is readable by
+        # anon for every published strategy, so the symbol lists and samples never reach it.
+        # A NEW dict carries counts in their place and `exchange_dq_flags` is not touched (the
+        # cursor gate above read the drained lists by truthiness); the names go to the operator
+        # log only, in one WARNING per run.
+        public_dq_flags, dq_symbol_names = symbol_lists_to_counts(exchange_dq_flags)
+        if dq_symbol_names:
+            logger.warning(
+                "sync_trades: strategy %s raised symbol-level data-quality signals; the names "
+                "are in this operator log only and the stored flags carry counts: %s",
+                strategy_id,
+                "; ".join(
+                    f"{key}={dq_symbol_names[key]}" for key in sorted(dq_symbol_names)
+                ),
+            )
         # Phase 251 items 3 and 4: on every run where the ccxt daily read ran,
         # the stored owned `daily_pnl_*` refusal keys are REPLACED by this run's
         # drained set: they are popped here, the drained set is merged in below,
@@ -3460,7 +3481,14 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
             ]:
                 existing_flags.pop(owned_key, None)
         if exchange_dq_flags_present:
-            existing_flags.update(exchange_dq_flags)
+            existing_flags.update(public_dq_flags)
+        # A row written before Phase 265 can still carry a list key; the load-and-write-back
+        # below would republish it, and `clear_absent_binance_sync_flags` pops allowlisted
+        # names only. Drop every legacy list key and make sure the row is written.
+        for legacy_list_key in SYMBOL_LIST_COUNT_KEYS:
+            if legacy_list_key in existing_flags:
+                existing_flags.pop(legacy_list_key)
+                write_needed = True
         if phase1_read_ran:
             # The stored class is the verdict's sanitized identifier, never the
             # raw drained string (a venue string must not reach the stored flags);
@@ -3490,7 +3518,7 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
             and not flag_load_failed
         ):
             binance_flags_cleared = clear_absent_binance_sync_flags(
-                existing_flags, exchange_dq_flags
+                existing_flags, public_dq_flags
             )
 
         # NEW-C12-02: emit DQ flag when Phase-1 (daily-PnL) RPC failed so
@@ -3580,10 +3608,24 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
             try:
                 await db_execute(_stamp_phase2_flags)
             except Exception as flag_exc:  # noqa: BLE001
-                logger.warning(
-                    "sync_trades: failed to stamp data_quality_flags "
-                    "phase2_* for strategy %s: %s",
-                    strategy_id, flag_exc,
+                # Phase 265 (251-FLAG-WRITE-FAILURE-LOG): this upsert also carries the
+                # sync-owned `daily_pnl_*` refusal keys and their clears, so a lost write
+                # on a refused run holds `last_sync_at` with no other named reason. Key
+                # names and the exception CLASS only: a PostgREST error can carry column
+                # or row text, so neither the exception text nor exc_info is logged. Only
+                # names bound on every path to this write are read (the post-merge
+                # owned snapshot is unbound when the ccxt daily read did not run).
+                owned_written = sorted(
+                    k for k in existing_flags if _is_sync_owned_daily_pnl_key(k)
+                )
+                owned_cleared = sorted(k for k in owned_before if k not in existing_flags)
+                logger.error(
+                    "sync_trades: failed to write data_quality_flags for strategy %s "
+                    "(%s): phase1_read_refused=%s phase1_failed=%s owned_written=%s "
+                    "owned_cleared=%s; the stored flags stay as they were until the "
+                    "next sync re-derives them",
+                    strategy_id, type(flag_exc).__name__, phase1_read_refused,
+                    phase1_failed, owned_written, owned_cleared,
                 )
 
     # NEW-C12-05 (CL12): fenced epilogue write. The two cursor checkpoints
@@ -13122,7 +13164,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # only when cash_settlement is ABSENT from the by-basis object.
     from services.metrics import periods_per_year_for_asset_class
     from services.allocated_capital import metrics_day_basis
-    from services.stitch_composite import MTM_REASON_SERIES_UNCOMPUTABLE
+    from services.stitch_composite import (
+        MTM_REASON_OPTIONS,
+        MTM_REASON_SERIES_UNCOMPUTABLE,
+    )
     from services.basis_series import (
         BasisSeriesResult,
         derive_basis_series,
@@ -13366,11 +13411,28 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     for _flag in ALLOCATED_CAPITAL_GUARD_KEYS:
         if meta.get(_flag):
             _prestamp_flags[_flag] = True
-    # MTM-01 (Phase 101): a STRUCTURAL mark_to_market degrade stamps the FIXED
-    # machine reason. Only on degrade — the prestamp REPLACES data_quality_flags
-    # wholesale (MED-3), so a stale reason self-heals on the next clean derive.
-    if mtm_attempted and mtm_gated_reason is not None:
-        _prestamp_flags["mtm_gated_reason"] = mtm_gated_reason
+    # MTM-01 (Phase 101) stamped the FIXED machine reason of a STRUCTURAL mark_to_market
+    # degrade here, on degrade only. Phase 265 ([252-SINGLEKEY-OPTIONS-CASH]): the pass is
+    # attempted only for a strategy-mode, cash-headline derive that saw option activity,
+    # and that book's cash-wallet headline leaves out its open option positions whether the
+    # MTM pass succeeded or degraded. Phase 252's withhold (isOptionsCashWalletReason) is
+    # strict equality on ONE string, so the options reason takes the single slot on every
+    # attempted pass and a degrade reason would otherwise hide it. The degrade cause is not
+    # lost: it is a fixed machine constant, named in one WARNING on this derive and (review
+    # round 1, SFH-01) persisted in ``mtm_degrade_reason`` so the factsheet's MTM copy and tone
+    # can still tell a self-healing timeout from a permanent coverage hole. Phase 252's withhold
+    # reads ``mtm_gated_reason`` only, so the second key never changes what is withheld. The
+    # prestamp still REPLACES data_quality_flags wholesale (MED-3), so a book that stops showing
+    # option activity self-heals on its next derive.
+    if mtm_attempted:
+        if mtm_gated_reason is not None:
+            _prestamp_flags["mtm_degrade_reason"] = mtm_gated_reason
+            logger.warning(
+                "derive_broker_dailies: strategy %s mtm_gated_reason %s superseded on the "
+                "public flag by %s (options book, cash-wallet headline withheld)",
+                strategy_id, mtm_gated_reason, MTM_REASON_OPTIONS,
+            )
+        _prestamp_flags["mtm_gated_reason"] = MTM_REASON_OPTIONS
     # 164.6.6.2 / D-08 — a series in the account's own (non-USD) unit says so. A FLAG that
     # the factsheet reads, NEVER a member of NAV_TWR_GUARD_KEYS: membership of the guard
     # sets is what promotes a row to complete_with_warnings, and a native-unit series is
@@ -16982,6 +17044,9 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     # stopped being option-active) a stale marker is popped so it can never outlive the
     # promotion. Exactly one of the two markers is present on an option-active row. Both
     # ride the ONE headline_payload upsert with the scalars they describe.
+    # SFH-01: the single-key degrade cause (``mtm_degrade_reason``) is not a composite's; this
+    # stitch owns the slot's meaning, so a stale one never sits beside the composite's reason.
+    merged_flags.pop("mtm_degrade_reason", None)
     if smoothed_promoted:
         merged_flags.pop("mtm_gated_reason", None)
         merged_flags[HEADLINE_BASIS_FLAG] = HEADLINE_BASIS_SMOOTHED

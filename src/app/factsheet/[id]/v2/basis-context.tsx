@@ -887,8 +887,10 @@ export function BaseLeverageNote({
  * basis-agnostic ("for this strategy") because the old "for this composite" was
  * wrong for a single-key options strategy.
  */
-export function mtmDisabledReasonCopy(reason?: string): string {
-  switch (reason) {
+export function mtmDisabledReasonCopy(reason?: string, degradeReason?: string): string {
+  // 265 SFH-01: a persisted degrade cause (`data_quality_flags.mtm_degrade_reason`) names why
+  // the MTM object is missing and beats the options reason that holds the withhold slot.
+  switch (degradeReason ?? reason) {
     case "unsmoothed_options_book":
       // The live composite-gate return (stitch_composite.py `mark_to_market_
       // available`, :325) for any options-member composite — the honest CURRENT
@@ -918,6 +920,17 @@ export function mtmDisabledReasonCopy(reason?: string): string {
       // Phase 252 (DERIBITOPTIONS): this reason also withholds the cash-wallet headline, so the
       // earlier wording (that such composites report their cash basis) was false beside it. The sentence now says
       // so. Steady tone (`mtmReasonTone`), and no flag name.
+      //
+      // CORRECTED 2026-12-06 (Phase 265): the "composite-only" audit above is no longer true.
+      // The single-key strategy derive now stamps this reason on any Deribit options book whose
+      // mark-to-market pass was attempted, on success and on a degrade, so Phase 252's
+      // cash-wallet withhold reaches a single-key book. A degrade reason it replaces is kept in
+      // `data_quality_flags.mtm_degrade_reason` (and one operator-log WARNING), and the second
+      // argument of this function and of `mtmReasonTone` prefers it, so a self-healing timeout
+      // still reads as transient and a missing ledger field still names itself. This case runs
+      // only when the book carries no degrade cause (a succeeded pass, or a composite). The copy
+      // below stays as it is: it is true for a single-key options book too. The audit text is
+      // kept as lineage.
       return "Mark-to-market unavailable: this strategy's open option positions are not valued at market prices, so its headline figures measured on the cash wallet are withheld.";
     case "mtm_basis_unavailable_for_venue":
       return "Mark-to-market unavailable for this venue.";
@@ -983,8 +996,8 @@ export function smoothedDisabledReasonCopy(reason?: string): string {
  * there would falsely signal self-healing (RESEARCH Pitfall 4 + DESIGN.md Color:
  * "warning is reserved for transient recoverable states").
  */
-export function mtmReasonTone(reason?: string): "transient" | "steady" {
-  switch (reason) {
+export function mtmReasonTone(reason?: string, degradeReason?: string): "transient" | "steady" {
+  switch (degradeReason ?? reason) {
     case "mtm_second_pass_timeout":
     case "mtm_anchor_race":
       return "transient";

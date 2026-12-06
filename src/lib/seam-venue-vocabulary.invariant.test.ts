@@ -833,6 +833,13 @@ const EXPECTED_EMITTED_CODES: readonly string[] = [
   "MT5_GATEWAY_UNCONFIGURED",
   "MT5_GATEWAY_UNREACHABLE",
   "MT5_MASTER_PASSWORD",
+  // 265 (CARRIEDMEDIUMS, 2026-12-06) - minted by the SERVER branch of `_validate_mt5_key_probe`'s
+  // `except Mt5AccountMismatchError` arm (routers/exchange.py): the session reports another
+  // broker server than requested, or none. A `VenueTransientHTTPException` 424 with
+  // `recoverable=True`. Takes a KEY_MT5_SERVER_MISMATCH verdict row at 424. Added here because
+  // this roster is the ARRIVAL gate: a new Python error_code with no TypeScript disposition
+  // falls through the substring cascade, which is what this file exists to prevent.
+  "MT5_SERVER_MISMATCH",
   // 164.6.6.3 / item 9 (D-09, D-10) — minted by `_validate_mt5_key_probe`'s
   // known-server pre-check (routers/exchange.py), a `VenueTransientHTTPException`
   // 424 with `recoverable=True`, raised BEFORE any client, lease or `login()`.
@@ -1005,6 +1012,12 @@ const EXPECTED_EMITTED_CODES: readonly string[] = [
  * and the set-equality assertion below agrees with the derived emitter set at 52 (read off
  * that assertion's own failure, which listed 52 derived against 51 typed, not a hand tally).
  * 0.6 x 52 = 31.2, floored to 31 - the rule MOVES the floor this time.
+ *
+ * 31 stays 31 (2026-12-06, Phase 265 plan 06): `MT5_SERVER_MISMATCH` arrives, the code the
+ * server branch of the account-mismatch bracket answers. The hand-typed roster holds 53 codes
+ * with it, and the set-equality assertion below agrees with the derived emitter set at 53 (read
+ * off that assertion's own failure, which listed 53 derived against 52 typed, not a hand tally).
+ * 0.6 x 53 = 31.8, floored to 31 - same rule, no move.
  */
 const DERIVED_FLOOR = 31;
 

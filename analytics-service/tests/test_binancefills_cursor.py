@@ -1143,11 +1143,11 @@ _ALL_NINE: dict[str, Any] = {
     "binance_fills_reach_clamped": True,
     "binance_fill_cursor_advance_plus1": True,
     "binance_stop_below_cursor": True,
-    "binance_partial_symbols": ["BTCUSDT"],
-    "binance_unlisted_symbols": ["XYZUSDT"],
-    "binance_page_cap_symbols": ["BTCUSDT"],
-    "binance_untimed_page_symbols": ["SOLUSDT"],
-    "binance_deadline_symbols": ["BTCUSDT"],
+    "binance_partial_symbol_count": 1,
+    "binance_unlisted_symbol_count": 1,
+    "binance_page_cap_symbol_count": 1,
+    "binance_untimed_page_symbol_count": 1,
+    "binance_deadline_symbol_count": 1,
     "binance_read_through_ms": B_MS,
 }
 
@@ -1164,7 +1164,7 @@ class TestBinanceSyncFlagClearing:
             raw_fills=[_bfill("fill-btc", B_TS, "BTCUSDT")],
             fills_flags=dict(_RUN_ONE_FLAGS),
         )
-        assert shared["binance_deadline_symbols"] == ["BTCUSDT"]
+        assert shared["binance_deadline_symbol_count"] == 1
         assert shared["binance_read_through_ms"] == B_MS
 
     async def test_a_clean_binance_sync_removes_the_keys_run_one_wrote_and_still_writes_the_row(
@@ -1179,7 +1179,7 @@ class TestBinanceSyncFlagClearing:
             exchange="binance",
             raw_fills=[_bfill("fill-btc2", HEALTHY_NEWER_TS, "BTCUSDT")],
         )
-        assert "binance_deadline_symbols" not in shared
+        assert "binance_deadline_symbol_count" not in shared
         assert "binance_read_through_ms" not in shared
         # Nothing else on the row changed, so only the clear can have caused this write.
         assert len(rec.analytics_upserts) == 1
@@ -1218,8 +1218,8 @@ class TestBinanceSyncFlagClearing:
                 "binance_read_through_ms": SECOND_STOP_MS,
             },
         )
-        assert "binance_deadline_symbols" not in shared
-        assert shared["binance_page_cap_symbols"] == ["ETHUSDT"]
+        assert "binance_deadline_symbol_count" not in shared
+        assert shared["binance_page_cap_symbol_count"] == 1
         assert shared["binance_read_through_ms"] == SECOND_STOP_MS
 
     async def test_a_raised_binance_read_keeps_the_keys_run_one_wrote(self) -> None:
@@ -1233,7 +1233,7 @@ class TestBinanceSyncFlagClearing:
             raw_error=RuntimeError("venue refused the fills read"),
         )
         # A raised read is not evidence the span was read: the keys stay.
-        assert shared["binance_deadline_symbols"] == ["BTCUSDT"]
+        assert shared["binance_deadline_symbol_count"] == 1
         assert shared["binance_read_through_ms"] == B_MS
         assert shared["phase2_fill_ingestion_failed"] is True
 
@@ -1247,7 +1247,7 @@ class TestBinanceSyncFlagClearing:
             exchange="okx",
             raw_fills=[_bfill("fill-okx", HEALTHY_NEWER_TS, "BTC-USDT-SWAP")],
         )
-        assert shared["binance_deadline_symbols"] == ["BTCUSDT"]
+        assert shared["binance_deadline_symbol_count"] == 1
         assert shared["binance_read_through_ms"] == B_MS
 
     async def test_a_switched_off_read_keeps_the_keys(self) -> None:
@@ -1260,7 +1260,7 @@ class TestBinanceSyncFlagClearing:
             exchange="binance",
             ingestion=False,
         )
-        assert shared["binance_deadline_symbols"] == ["BTCUSDT"]
+        assert shared["binance_deadline_symbol_count"] == 1
         assert shared["binance_read_through_ms"] == B_MS
         assert rec.analytics_upserts == []
 

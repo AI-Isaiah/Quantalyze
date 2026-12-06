@@ -1438,6 +1438,43 @@ async def test_mtm_gated_reason_survives_finalizer_single_key() -> None:
 
 
 @pytest.mark.asyncio
+async def test_options_reason_survives_finalizer_single_key() -> None:
+    """Phase 265 / [252-SINGLEKEY-OPTIONS-CASH], the CSV rebuild layer. The single-key
+    derive now prestamps ``MTM_REASON_OPTIONS`` on a never-composite options book, and
+    this run rebuilds data_quality_flags wholesale seconds later. Phase 252's withhold
+    keys on that exact string, so a carry that dropped it would let the cash-wallet
+    headline publish again. The assertion pins the imported constant so the two sites
+    cannot decouple. Neuter (delete the present-only carry under the ``_was_composite``
+    exclusion) -> the reason is wiped -> this reddens."""
+    from services.analytics_runner import run_csv_strategy_analytics
+    from services.stitch_composite import MTM_REASON_OPTIONS
+
+    sb = _make_broker_supabase_mock(
+        _daily_rows_15(), api_key_id="key-1",
+        existing_flags={"csv_source": True, "mtm_gated_reason": MTM_REASON_OPTIONS},
+    )
+    with patch("services.analytics_runner.get_supabase", return_value=sb), \
+         patch("services.analytics_runner.get_benchmark_returns",
+               new=AsyncMock(return_value=(None, True))), \
+         patch("services.basis_series.compute_all_metrics",
+               return_value=_make_metrics_result()):
+        await run_csv_strategy_analytics("single-key-options-book-uuid")
+
+    sa = sb.table("strategy_analytics")
+    completed = [
+        c for c in sa.upsert.call_args_list
+        if isinstance(c.args[0], dict)
+        and str(c.args[0].get("computation_status", "")).startswith("complete")
+    ]
+    assert completed, "expected a completed headline upsert"
+    dq = completed[0].args[0]["data_quality_flags"]
+    assert dq.get("mtm_gated_reason") == MTM_REASON_OPTIONS, (
+        "the prestamped options reason must SURVIVE the finalizer's wholesale "
+        f"data_quality_flags rebuild; it was wiped - got {dq!r}"
+    )
+
+
+@pytest.mark.asyncio
 async def test_mtm_gated_reason_does_not_promote_status() -> None:
     """NON-PROMOTING: the carried mtm_gated_reason is an availability annotation
     (like insufficient_window / HARD-04), NOT a NAV_TWR_GUARD_KEYS warn flag, so
@@ -2013,7 +2050,7 @@ async def test_a_non_true_daily_pnl_malformed_is_not_carried(bad) -> None:  # ty
 
 _BINANCE_SYNC_FLAGS = {
     "binance_stop_below_cursor": True,
-    "binance_deadline_symbols": ["BTCUSDT"],
+    "binance_deadline_symbol_count": 1,
 }
 _BINANCE_FAILED_FLAGS = {"csv_source": True, **_BINANCE_SYNC_FLAGS}
 
@@ -2026,7 +2063,7 @@ async def test_binance_sync_flags_are_carried_through_the_rebuild_and_never_prom
         "the sync-time key must survive the wholesale rebuild, or the run-time signal that "
         f"names an unread span is wiped one hop after the sync wrote it; got {dq!r}"
     )
-    assert dq.get("binance_deadline_symbols") == ["BTCUSDT"]
+    assert dq.get("binance_deadline_symbol_count") == 1
     assert payload["computation_status"] == "complete"
     assert payload["computation_warned"] is False
 
@@ -2037,9 +2074,11 @@ async def test_binance_sync_flags_are_carried_through_the_rebuild_and_never_prom
     [
         ("binance_stop_below_cursor", False),
         ("binance_stop_below_cursor", 1),
-        ("binance_deadline_symbols", []),
-        ("binance_deadline_symbols", [1]),
-        ("binance_deadline_symbols", "BTCUSDT"),
+        ("binance_deadline_symbol_count", 0),
+        ("binance_deadline_symbol_count", -1),
+        ("binance_deadline_symbol_count", True),
+        ("binance_deadline_symbol_count", ["BTCUSDT"]),
+        ("binance_deadline_symbol_count", "1"),
         ("binance_read_through_ms", True),
         ("binance_read_through_ms", -1),
     ],
@@ -2047,6 +2086,18 @@ async def test_binance_sync_flags_are_carried_through_the_rebuild_and_never_prom
 async def test_a_malformed_binance_sync_flag_is_not_carried(key: str, bad: object) -> None:
     payload, _spy, _bench = await _run_with_flags({"csv_source": True, key: bad})
     assert key not in payload["data_quality_flags"]
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_binance_symbol_list_on_the_prior_row_is_not_carried_through_the_rebuild() -> None:
+    """A row written before Phase 265 can hold the symbol list itself. The rebuild replaces the
+    column wholesale and carries counts only, so the names do not reach the anon-readable row."""
+    payload, _spy, _bench = await _run_with_flags(
+        {"csv_source": True, "binance_deadline_symbols": ["ZQXOLD265USDT"]}
+    )
+    dq = payload["data_quality_flags"]
+    assert "binance_deadline_symbols" not in dq
+    assert "ZQXOLD265USDT" not in repr(dq)
 
 
 async def _failed_upsert_flags(sb: MagicMock) -> dict[str, object]:
@@ -2497,3 +2548,73 @@ async def test_success_rebuild_drops_the_last_success_snapshot() -> None:
     )
     assert isinstance(dq.get("cumulative_method"), str) and dq["cumulative_method"]
     assert "last_success_snapshot" not in payload
+
+
+@pytest.mark.asyncio
+async def test_mtm_degrade_reason_survives_finalizer_single_key() -> None:
+    """Review round 1 (SFH-01), the CSV rebuild layer. The single-key derive prestamps the
+    superseded MTM degrade cause in ``mtm_degrade_reason`` beside the options reason, and this
+    run rebuilds data_quality_flags wholesale seconds later. A carry that dropped it would turn a
+    self-healing timeout back into a steady "not valued at market prices" on the factsheet.
+    Neuter (delete the present-only carry of ``mtm_degrade_reason``) -> wiped -> RED."""
+    from services.analytics_runner import run_csv_strategy_analytics
+    from services.stitch_composite import MTM_REASON_OPTIONS, MTM_REASON_SECOND_PASS_TIMEOUT
+
+    sb = _make_broker_supabase_mock(
+        _daily_rows_15(), api_key_id="key-1",
+        existing_flags={
+            "csv_source": True,
+            "mtm_gated_reason": MTM_REASON_OPTIONS,
+            "mtm_degrade_reason": MTM_REASON_SECOND_PASS_TIMEOUT,
+        },
+    )
+    with patch("services.analytics_runner.get_supabase", return_value=sb), \
+         patch("services.analytics_runner.get_benchmark_returns",
+               new=AsyncMock(return_value=(None, True))), \
+         patch("services.basis_series.compute_all_metrics",
+               return_value=_make_metrics_result()):
+        await run_csv_strategy_analytics("single-key-degraded-options-book-uuid")
+
+    sa = sb.table("strategy_analytics")
+    completed = [
+        c for c in sa.upsert.call_args_list
+        if isinstance(c.args[0], dict)
+        and str(c.args[0].get("computation_status", "")).startswith("complete")
+    ]
+    assert completed, "expected a completed headline upsert"
+    dq = completed[0].args[0]["data_quality_flags"]
+    assert dq.get("mtm_degrade_reason") == MTM_REASON_SECOND_PASS_TIMEOUT, dq
+    assert dq.get("mtm_gated_reason") == MTM_REASON_OPTIONS, "the withhold slot is unchanged"
+
+
+@pytest.mark.asyncio
+async def test_mtm_degrade_reason_dropped_on_composite_to_single() -> None:
+    """Review round 1 (SFH-01): the ``_was_composite`` exclusion applies to the degrade key as it
+    does to ``mtm_gated_reason``. A composite-era degrade cause is no verdict on the new
+    single-key headline. Neuter (drop ``and not _was_composite`` for the degrade key) -> RED."""
+    from services.analytics_runner import run_csv_strategy_analytics
+
+    sb = _make_broker_supabase_mock(
+        _daily_rows_15(), api_key_id="key-1",
+        existing_flags={
+            "csv_source": True,
+            "composite": True,
+            "mtm_gated_reason": "unsmoothed_options_book",
+            "mtm_degrade_reason": "mtm_second_pass_timeout",
+        },
+    )
+    with patch("services.analytics_runner.get_supabase", return_value=sb), \
+         patch("services.analytics_runner.get_benchmark_returns",
+               new=AsyncMock(return_value=(None, True))), \
+         patch("services.basis_series.compute_all_metrics",
+               return_value=_make_metrics_result()):
+        await run_csv_strategy_analytics("was-composite-degrade-uuid")
+
+    sa = sb.table("strategy_analytics")
+    completed = [
+        c for c in sa.upsert.call_args_list
+        if isinstance(c.args[0], dict)
+        and str(c.args[0].get("computation_status", "")).startswith("complete")
+    ]
+    assert completed, "expected a completed headline upsert"
+    assert "mtm_degrade_reason" not in completed[0].args[0]["data_quality_flags"]

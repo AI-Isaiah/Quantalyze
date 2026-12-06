@@ -4381,7 +4381,7 @@ class TestSyncTradesPhase2FailureFlag:
 
         # The new flag is present.
         assert stamped_flags["phase2_fill_ingestion_failed"] is True
-        assert "502" in stamped_flags["phase2_error"]
+        assert stamped_flags["phase2_error"] == "RuntimeError"
         assert "phase2_failed_at" in stamped_flags
 
         # Pre-existing sibling flags are PRESERVED (read-modify-write).

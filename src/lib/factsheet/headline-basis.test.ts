@@ -427,6 +427,18 @@ describe("252 the options-book withhold", () => {
       expect(headlineVerdict(OPTIONS, OK, "complete")).toEqual(withheld);
     });
 
+    it("a persisted MTM degrade cause beside the options reason leaves the withhold unchanged (265 SFH-01)", () => {
+      // `mtm_degrade_reason` is copy and tone only. The withhold keys on mtm_gated_reason alone,
+      // so a degraded single-key options book is still withheld for every degrade cause.
+      for (const cause of ["mtm_second_pass_timeout", "mtm_anchor_race", "mtm_summary_coverage_incomplete"]) {
+        const row = { mtm_gated_reason: "unsmoothed_options_book", mtm_degrade_reason: cause };
+        expect(isOptionsCashWalletBook(row)).toBe(true);
+        expect(headlineVerdict(row, OK, "complete")).toEqual(withheld);
+      }
+      // And the degrade key alone never withholds.
+      expect(isOptionsCashWalletBook({ mtm_degrade_reason: "unsmoothed_options_book" })).toBe(false);
+    });
+
     it.each<[string, StoredCashHeadlineGate]>([
       ["applicable", { applicable: true }],
       ["no_row", { applicable: false, reason: "no_row" }],

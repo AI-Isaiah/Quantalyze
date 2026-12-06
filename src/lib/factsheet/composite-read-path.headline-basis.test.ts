@@ -334,6 +334,57 @@ describe("D-01 / D-03 — the single-key arm reaches the same helper", () => {
 });
 
 /**
+ * Phase 265 ([252-SINGLEKEY-OPTIONS-CASH]) — the single-key read path, the last of the
+ * three layers the options reason crosses (derive prestamp, CSV rebuild carry, read).
+ * The single-key derive now stamps `mtm_gated_reason = "unsmoothed_options_book"` on a
+ * Deribit options book, and Phase 252's withhold has to reach it on THIS arm: the
+ * cash-wallet headline of an options book leaves out its open option positions, so a
+ * single-key page that published it would show a figure the composite arm withholds.
+ */
+describe("265 — a single-key options book is withheld on the single-key arm", () => {
+  it("an applicable stored headline carrying the options reason reads all seven scalars null and a withheld verdict", async () => {
+    const out = await readSingleKey({ mtm_gated_reason: "unsmoothed_options_book" });
+    for (const key of SEVEN_KEYS) {
+      expect(out.metricsByBasis?.cash_settlement?.[key], key).toBeNull();
+    }
+    expect(out.dataQuality).toMatchObject({
+      headlineWithheld: true,
+      headlineWithheldCause: "options_cash_wallet",
+    });
+    // Not chain-broken: the reason alone withholds, and it must not invent the chain flag.
+    expect(out.dataQuality).not.toHaveProperty("twrChainBroken");
+  });
+
+  it("the SFH-01 shape (no applicable stored headline) with the options reason is withheld too, never the whole-record computation", async () => {
+    const getAdmin = noAdmin();
+    const out = await readSingleKeyBasisOpts(
+      getAdmin,
+      "s1",
+      { mtm_gated_reason: "unsmoothed_options_book" },
+      null,
+      "complete",
+      null,
+    );
+    expect(getAdmin).not.toHaveBeenCalled();
+    for (const key of SEVEN_KEYS) {
+      expect(out.metricsByBasis?.cash_settlement?.[key], key).toBeNull();
+    }
+    expect(out.dataQuality).toMatchObject({
+      headlineWithheld: true,
+      headlineWithheldCause: "options_cash_wallet",
+    });
+  });
+
+  it("CONTROL: a degrade reason alone does not withhold the cash headline", async () => {
+    const out = await readSingleKey({ mtm_gated_reason: "mtm_summary_coverage_incomplete" });
+    for (const key of SEVEN_KEYS) {
+      expect(out.metricsByBasis?.cash_settlement?.[key], key).toBe(LEGACY_CASH[key]);
+    }
+    expect(out.dataQuality?.headlineWithheld).toBeUndefined();
+  });
+});
+
+/**
  * SFH-01 (review round 1, D-03): a chain-broken single-key row whose stored
  * headline is NOT applied used to skip `applyHeadlineBasis`. `singleKeyDataQuality`
  * carries the flag alone, so the page built the TypeScript whole-record headline

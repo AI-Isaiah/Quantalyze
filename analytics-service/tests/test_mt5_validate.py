@@ -67,6 +67,7 @@ from structlog.testing import capture_logs
 from services.closed_sets import (
     MT5_DISABLED_DETAIL,
     MT5_MASTER_PASSWORD_DETAIL,
+    MT5_SERVER_MISMATCH_DETAIL,
     MT5_WRONG_SERVER_DETAIL,
 )
 from services.exchange import AUTH_FAILED_DETAIL, NETWORK_ERROR_DETAIL, SIGN_IN_FAILED_DETAIL
@@ -1130,7 +1131,14 @@ async def test_mt5_session_on_another_server_fails_closed_transient(exchange_rou
     on ANOTHER server: the validation must fail CLOSED transient (an infra fault,
     never `valid`, never a user-blame stamp), and order_check must not even run.
     Before the server bracket this answered {valid: true} — the let-through that
-    would store a key whose server its session never proved."""
+    would store a key whose server its session never proved.
+
+    Phase 265 (founder ruling 2026-12-06, "New retryable message"): the answer is
+    its own 424 MT5_SERVER_MISMATCH, still `recoverable`, no longer
+    NETWORK_UNAVAILABLE. WHY: "try again" for a deterministic refusal invites the
+    user to retry forever, and a permanent answer (MT5_WRONG_SERVER) would blame a
+    correct input in the unmeasured aliasing case (one trade server reachable
+    under several access-point names)."""
     router = exchange_router
     client = _make_client(
         account={**_INVESTOR_ACCOUNT, "server": _OTHER_SERVER},
@@ -1143,7 +1151,10 @@ async def test_mt5_session_on_another_server_fails_closed_transient(exchange_rou
         await _call(router, _make_req())
 
     assert ei.value.status_code == 424
-    assert ei.value.detail == NETWORK_ERROR_DETAIL
+    assert getattr(ei.value, "code", None) == "MT5_SERVER_MISMATCH"
+    assert getattr(ei.value, "recoverable", None) is True
+    assert ei.value.detail == MT5_SERVER_MISMATCH_DETAIL
+    assert ei.value.detail != NETWORK_ERROR_DETAIL
     assert ei.value.detail != AUTH_FAILED_DETAIL
     assert ei.value.detail != MT5_WRONG_SERVER_DETAIL
     client.order_check.assert_not_called()
@@ -1245,7 +1256,10 @@ async def test_mt5_session_reporting_no_server_fails_closed_transient(
         await _call(router, _make_req())
 
     assert ei.value.status_code == 424
-    assert ei.value.detail == NETWORK_ERROR_DETAIL
+    assert getattr(ei.value, "code", None) == "MT5_SERVER_MISMATCH"
+    assert getattr(ei.value, "recoverable", None) is True
+    assert ei.value.detail == MT5_SERVER_MISMATCH_DETAIL
+    assert ei.value.detail != NETWORK_ERROR_DETAIL
     client.order_check.assert_not_called()
 
 
@@ -1270,7 +1284,10 @@ async def test_mt5_server_changing_after_the_probe_fails_closed_transient(
         await _call(router, _make_req())
 
     assert ei.value.status_code == 424
-    assert ei.value.detail == NETWORK_ERROR_DETAIL
+    assert getattr(ei.value, "code", None) == "MT5_SERVER_MISMATCH"
+    assert getattr(ei.value, "recoverable", None) is True
+    assert ei.value.detail == MT5_SERVER_MISMATCH_DETAIL
+    assert ei.value.detail != NETWORK_ERROR_DETAIL
     client.order_check.assert_called_once()
 
 
@@ -1300,7 +1317,10 @@ async def test_mt5_server_changing_before_the_short_circuit_verdict_fails_closed
     # Never the operator verdict computed on the foreign session.
     assert ei.value.status_code != 500
     assert ei.value.status_code == 424
-    assert ei.value.detail == NETWORK_ERROR_DETAIL
+    assert getattr(ei.value, "code", None) == "MT5_SERVER_MISMATCH"
+    assert getattr(ei.value, "recoverable", None) is True
+    assert ei.value.detail == MT5_SERVER_MISMATCH_DETAIL
+    assert ei.value.detail != NETWORK_ERROR_DETAIL
     client.order_check.assert_not_called()
     client.release.assert_called_once()
 

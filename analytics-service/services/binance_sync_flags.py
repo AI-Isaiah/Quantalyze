@@ -15,6 +15,18 @@ tampered or malformed value is dropped instead of being republished. ``daily_pnl
 and ``daily_pnl_binance_income_fallback`` belong to the daily-P&L path and have their own carry;
 they are NOT in the allowlist.
 
+COUNTS, NEVER NAMES (Phase 265, ``[253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS]``). ``data_quality_flags``
+is readable by anon for every published strategy, so a traded-symbol string on it is a disclosure.
+The producers (``services/exchange.py``) still drain symbol LISTS in-process, because the cursor
+gate reads them by truthiness. At the one site they reach the stored row, ``symbol_lists_to_counts``
+maps each list to a positive ``*_count`` key and hands the names back for the operator log only.
+The allowlist therefore carries the five COUNT keys, never a list: a legacy list on a prior row is
+not carried by the derive prestamp or the CSV rebuild. A count is the length of the drained list,
+which ``_record_dq_flag`` already deduplicated and capped, so it reads "at least this many". The
+two ``*_samples`` keys share the map because they share the stamp site, but they are NOT in the
+allowlist (they live until the next derive prestamp replaces the column), so their counts are not
+carried either.
+
 LEAF MODULE. Imports only ``logging``, ``copy`` and ``typing`` so ``services/job_worker.py`` and
 ``services/analytics_runner.py`` can both import it without a cycle. ``read_binance_sync_flags``
 takes the client as a parameter for the same reason.
@@ -39,37 +51,74 @@ _TRUE_KEYS: Final[tuple[str, ...]] = (
     "binance_fill_cursor_advance_plus1",
     "binance_stop_below_cursor",
 )
-# A non-empty list of str (symbol names).
-_SYMBOL_LIST_KEYS: Final[tuple[str, ...]] = (
-    "binance_partial_symbols",
-    "binance_unlisted_symbols",
-    "binance_page_cap_symbols",
-    "binance_untimed_page_symbols",
-    "binance_deadline_symbols",
+# A positive int (not a bool): the length of the drained, capped symbol list of the same name.
+_SYMBOL_COUNT_KEYS: Final[tuple[str, ...]] = (
+    "binance_partial_symbol_count",
+    "binance_unlisted_symbol_count",
+    "binance_page_cap_symbol_count",
+    "binance_untimed_page_symbol_count",
+    "binance_deadline_symbol_count",
 )
 # An int (not a bool), at least 0: an epoch-millisecond instant.
 _NON_NEGATIVE_INT_KEYS: Final[tuple[str, ...]] = ("binance_read_through_ms",)
 
 BINANCE_SYNC_FLAG_KEYS: Final[tuple[str, ...]] = (
     *_TRUE_KEYS,
-    *_SYMBOL_LIST_KEYS,
+    *_SYMBOL_COUNT_KEYS,
     *_NON_NEGATIVE_INT_KEYS,
 )
+
+# Drained list key -> the count key stored in its place. Seven entries: the five Binance symbol
+# lists and the two cross-venue sample keys. The count name is self-describing on purpose, so
+# nobody later "fixes" a count back into a list.
+SYMBOL_LIST_COUNT_KEYS: Final[Mapping[str, str]] = {
+    "binance_partial_symbols": "binance_partial_symbol_count",
+    "binance_unlisted_symbols": "binance_unlisted_symbol_count",
+    "binance_page_cap_symbols": "binance_page_cap_symbol_count",
+    "binance_untimed_page_symbols": "binance_untimed_page_symbol_count",
+    "binance_deadline_symbols": "binance_deadline_symbol_count",
+    "fee_currency_mismatch_samples": "fee_currency_mismatch_sample_count",
+    "unknown_trade_side_samples": "unknown_trade_side_sample_count",
+}
 
 
 def _valid(key: str, value: object) -> bool:
     """Whether ``value`` has the shape ``key`` is allowed to carry. Pure, never raises."""
     if key in _TRUE_KEYS:
         return value is True
-    if key in _SYMBOL_LIST_KEYS:
-        return (
-            isinstance(value, list)
-            and len(value) > 0
-            and all(isinstance(item, str) for item in value)
-        )
+    if key in _SYMBOL_COUNT_KEYS:
+        return isinstance(value, int) and not isinstance(value, bool) and value > 0
     if key in _NON_NEGATIVE_INT_KEYS:
         return isinstance(value, int) and not isinstance(value, bool) and value >= 0
     return False
+
+
+def symbol_lists_to_counts(
+    flags: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, list[str]]]:
+    """Split the drained ``flags`` into the public payload and the names for the operator log.
+
+    Returns ``(public, names)``. ``public`` is a NEW dict: ``flags`` minus every key of
+    ``SYMBOL_LIST_COUNT_KEYS``, plus a positive count key for each valid list (the length of the
+    drained list, already deduplicated and capped upstream, so "at least this many"). ``names``
+    maps each valid list key to a copy of its list. A malformed value (not a list, empty, or any
+    non-str item) yields neither a count nor names. ``flags`` is never mutated: the cursor gate
+    reads the drained lists by truthiness in the same function. Pure, never raises, logs nothing.
+    """
+    public: dict[str, Any] = {
+        key: value for key, value in flags.items() if key not in SYMBOL_LIST_COUNT_KEYS
+    }
+    names: dict[str, list[str]] = {}
+    for list_key, count_key in SYMBOL_LIST_COUNT_KEYS.items():
+        value = flags.get(list_key)
+        if (
+            isinstance(value, list)
+            and len(value) > 0
+            and all(isinstance(item, str) for item in value)
+        ):
+            public[count_key] = len(value)
+            names[list_key] = list(value)
+    return public, names
 
 
 def carry_binance_sync_flags(flags: object) -> dict[str, Any]:

@@ -30,7 +30,8 @@
 -- `authenticated` REGAINING EXECUTE, whose polarity Phase 156 / CONNECT-01
 -- inverted (see section 4); either body losing its auth.role() gate or
 -- reintroducing auth.uid() (section 3c); the scrub trigger missing or its
--- function turned SECURITY DEFINER. Section 6 adds the BEHAVIOURAL half: it seeds real api_keys
+-- function turned SECURITY DEFINER; the api_keys_venue_server_normal_form CHECK
+-- going missing (an upper-case or untrimmed server admitted, Phase 265). Section 6 adds the BEHAVIOURAL half: it seeds real api_keys
 -- rows and proves the index and the CHECK actually fire, so none of the
 -- structural assertions above can pass vacuously against a constraint that
 -- exists but does nothing.
@@ -65,7 +66,7 @@
 -- create_wizard_strategy canary — so a migration EDIT aborts the apply instead of
 -- reaching the gate. The `sql` steps drift the LIVE object after apply, which is
 -- what this gate exists to catch: state that was correct once and is not now.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260813150106_wizard_rpcs_service_role_writer.sql","supabase/migrations/20260814120000_wizard_rpcs_revoke_authenticated.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261125132334_api_keys_venue_server_owner_read.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260813150106_wizard_rpcs_service_role_writer.sql","supabase/migrations/20260814120000_wizard_rpcs_revoke_authenticated.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261125132334_api_keys_venue_server_owner_read.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261206120000_api_keys_venue_server_normal_form.sql"]}
 
 DO $$
 DECLARE
@@ -656,6 +657,11 @@ DECLARE
   c_s_same    CONSTANT TEXT := 'wizcont225-s-same';
   c_s_mix     CONSTANT TEXT := 'wizcont225-s-mix';
   c_s_own     CONSTANT TEXT := 'wizcont225-s-own';
+  -- Phase 265 / [225-VENUE-SERVER-NORMALISED-CHECK] (arm 6v-check-normal-form). Its own
+  -- synthetic login, so the row it leaves live never touches another arm.
+  c_s_norm    CONSTANT TEXT := 'wizcont265-s-norm';
+  v_key_norm  UUID;
+  v_norm_err  TEXT;
   c_idx       CONSTANT TEXT := 'api_keys_user_exchange_venue_account_uniq';
 BEGIN
   email_a := 'test-wizcont02-venue-a-' || v_run || '@quantalyze.test';
@@ -987,6 +993,65 @@ BEGIN
     END IF;
   END;
 
+  -- ----- 6v-check-normal-form. a NON-NORMALISED server is refused by NAME -------------
+  -- Phase 265 / [225-VENUE-SERVER-NORMALISED-CHECK]. The account index compares
+  -- venue_server byte for byte, so 'SRV-A' and 'srv-a' would be two accounts. Every writer
+  -- normalises today; api_keys_venue_server_normal_form is the backstop for a future writer
+  -- that does not. Asserted by constraint NAME, with two positive controls (a normalised
+  -- server and NULL are admitted) so the CHECK cannot pass vacuously by refusing everything.
+  -- The row is this arm's own (login c_s_norm), seeded with a normalised server.
+  -- RED-UNDER: DROP the LIVE api_keys_venue_server_normal_form constraint. A `sql` step,
+  --            not a migration edit: the drift worth catching is the constraint going
+  --            missing after apply, and the migration's own post-verify would abort an edit.
+  -- RED-UNDER-M: {"arm":"6v-check-normal-form","apply":[{"kind":"sql","stmt":"ALTER TABLE public.api_keys DROP CONSTRAINT api_keys_venue_server_normal_form"}]}
+  v_key_norm := gen_random_uuid();
+  v_norm_err := NULL;
+  BEGIN
+    INSERT INTO api_keys (id, user_id, exchange, label, api_key_encrypted, is_active, venue_account_id, venue_server)
+    VALUES (v_key_norm, uid_a, 'mt5', 'wizcont265 normal form', 'enc', true, c_s_norm, 'srv-nf');
+  EXCEPTION WHEN OTHERS THEN
+    v_norm_err := SQLSTATE;
+  END;
+  IF v_norm_err IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (6v-check-normal-form): a NORMALISED lower-case venue_server was refused with SQLSTATE % — the positive control failed, so a refusal below proves nothing', v_norm_err;
+  END IF;
+  BEGIN
+    UPDATE api_keys SET venue_server = 'SRV-NF' WHERE id = v_key_norm;
+    RAISE EXCEPTION 'TEST FAILED (6v-check-normal-form): an UPPER-CASE venue_server was ADMITTED — api_keys_venue_server_normal_form does not refuse it, so SRV-A and srv-a become two accounts at the identity index';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS v_cname = CONSTRAINT_NAME;
+    IF v_cname IS DISTINCT FROM 'api_keys_venue_server_normal_form' THEN
+      RAISE EXCEPTION 'TEST FAILED (6v-check-normal-form): an upper-case venue_server was refused by constraint % and not by api_keys_venue_server_normal_form', v_cname;
+    END IF;
+  END;
+  BEGIN
+    UPDATE api_keys SET venue_server = ' srv-nf' WHERE id = v_key_norm;
+    RAISE EXCEPTION 'TEST FAILED (6v-check-normal-form): a venue_server with a LEADING SPACE was ADMITTED — api_keys_venue_server_normal_form does not refuse an untrimmed server';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS v_cname = CONSTRAINT_NAME;
+    IF v_cname IS DISTINCT FROM 'api_keys_venue_server_normal_form' THEN
+      RAISE EXCEPTION 'TEST FAILED (6v-check-normal-form): a leading-space venue_server was refused by constraint % and not by api_keys_venue_server_normal_form', v_cname;
+    END IF;
+  END;
+  BEGIN
+    UPDATE api_keys SET venue_server = E'srv-nf\t' WHERE id = v_key_norm;
+    RAISE EXCEPTION 'TEST FAILED (6v-check-normal-form): a venue_server with a TRAILING TAB was ADMITTED — api_keys_venue_server_normal_form does not refuse an untrimmed server';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS v_cname = CONSTRAINT_NAME;
+    IF v_cname IS DISTINCT FROM 'api_keys_venue_server_normal_form' THEN
+      RAISE EXCEPTION 'TEST FAILED (6v-check-normal-form): a trailing-tab venue_server was refused by constraint % and not by api_keys_venue_server_normal_form', v_cname;
+    END IF;
+  END;
+  v_norm_err := NULL;
+  BEGIN
+    UPDATE api_keys SET venue_server = NULL WHERE id = v_key_norm;
+  EXCEPTION WHEN OTHERS THEN
+    v_norm_err := SQLSTATE;
+  END;
+  IF v_norm_err IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (6v-check-normal-form): setting venue_server to NULL was refused with SQLSTATE % — NULL means "not captured yet" and the CHECK must admit it', v_norm_err;
+  END IF;
+
   -- ----- 6v-omitted. today's 12-argument caller keeps working ---------------------
   -- The routes that exist today omit p_venue_server. The migration must merge ahead of
   -- the code that sends it, so a call without the parameter has to resolve and store
@@ -1159,5 +1224,5 @@ BEGIN
   DELETE FROM api_keys WHERE user_id IN (uid_a, uid_b);
   DELETE FROM auth.users WHERE id IN (uid_a, uid_b);
 
-  RAISE NOTICE 'PASS (behavioural): duplicate LIVE identity refused (23505); a soft-disconnected row does NOT squat the slot; reconnecting into an occupied slot refused (23505); '''' and ''   '' refused (23514); a different tenant admitted the same identity; a second live okx row on one account refused and admitted once the first is disconnected (6f CCXT); the 13-parameter wizard RPC stores the normalised broker server in the same INSERT (6v-writes) and a tab/newline-only login or server stores NULL (6v-writes-ws), a call that omits it stores NULL (6v-omitted), api_keys_venue_server_valid refuses a blank or 129-character server by name (6v-check-blank) and a tab/newline-only one (6v-check-ws), the owner may read api_keys.venue_server through the column grant (6v-owner-read), and the browser roles may not write it nor anon read it (6v-no-grant); two null servers on one login are refused by the identity index (6s-null-null), the same login on two servers is admitted (6s-two-servers) and on one server refused by name (6s-same-server), a null server beside a set one is admitted (6s-null-vs-set), and two owners on one login and server are both admitted (6s-two-owners).';
+  RAISE NOTICE 'PASS (behavioural): duplicate LIVE identity refused (23505); a soft-disconnected row does NOT squat the slot; reconnecting into an occupied slot refused (23505); '''' and ''   '' refused (23514); a different tenant admitted the same identity; a second live okx row on one account refused and admitted once the first is disconnected (6f CCXT); the 13-parameter wizard RPC stores the normalised broker server in the same INSERT (6v-writes) and a tab/newline-only login or server stores NULL (6v-writes-ws), a call that omits it stores NULL (6v-omitted), api_keys_venue_server_valid refuses a blank or 129-character server by name (6v-check-blank) and a tab/newline-only one (6v-check-ws), api_keys_venue_server_normal_form refuses an upper-case, leading-space or trailing-tab server by name and admits a normalised one and NULL (6v-check-normal-form), the owner may read api_keys.venue_server through the column grant (6v-owner-read), and the browser roles may not write it nor anon read it (6v-no-grant); two null servers on one login are refused by the identity index (6s-null-null), the same login on two servers is admitted (6s-two-servers) and on one server refused by name (6s-same-server), a null server beside a set one is admitted (6s-null-vs-set), and two owners on one login and server are both admitted (6s-two-owners).';
 END $behavioural$;

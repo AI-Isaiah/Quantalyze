@@ -3126,7 +3126,7 @@ function ControlBar({
   }, [unitViewMode, resetXRange]);
   const composite = gatePayload.dataQuality?.composite === true;
   const mtmAvailable = gatePayload.mtmGate?.available === true;
-  const mtmReason = mtmDisabledReasonCopy(gatePayload.mtmGate?.reason);
+  const mtmReason = mtmDisabledReasonCopy(gatePayload.mtmGate?.reason, gatePayload.mtmGate?.degradeReason);
   // Phase 133 (SMTM-01): the smoothed gate — enabled ⇔ the persisted smoothed_mtm
   // basis is available; disabled → the mapped closed-set reason copy. Always a STEADY
   // honest-empty condition (no self-healing transient), so the inline reason renders
@@ -3137,7 +3137,7 @@ function ControlBar({
   // transient/recoverable reasons (timeout, anchor-race — the system re-attempts
   // on the next derive); steady-state honest-empty reasons render muted. Amber on
   // a steady reason would falsely signal self-healing (RESEARCH Pitfall 4).
-  const mtmReasonTransient = mtmReasonTone(gatePayload.mtmGate?.reason) === "transient";
+  const mtmReasonTransient = mtmReasonTone(gatePayload.mtmGate?.reason, gatePayload.mtmGate?.degradeReason) === "transient";
   // Phase 90.5 (LEV-01, D1/D2/D5) + Phase 107 (LEV-BB, CONTEXT scope): fail-closed
   // eligibility — the leverage cluster renders IFF single-key (composite !== true) AND
   // periodsPerYear present AND the active basis is RESOLVED. Phase 107 levers the

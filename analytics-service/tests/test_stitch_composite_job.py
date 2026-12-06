@@ -6272,3 +6272,23 @@ async def test_g252_unchanged_settled_day_between_cash_read_and_reuse_still_prom
     headline = _headline_row(fake)
     assert headline is not None
     assert headline["data_quality_flags"]["headline_basis"] == "smoothed_mtm"
+
+
+@pytest.mark.asyncio
+async def test_a_stitch_drops_a_stale_single_key_mtm_degrade_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review round 1 (SFH-01): the stitch merges the stored flags, so a degrade cause a
+    single-key derive left (the strategy later became a composite) would sit beside the
+    composite's own ``mtm_gated_reason`` and the factsheet would prefer it. The stitch owns
+    that slot's meaning, so it drops the key. Neuter (delete the pop) -> survives -> RED."""
+    fake, result, _ = await _g252_run(
+        monkeypatch,
+        existing_flags={
+            "mtm_gated_reason": MTM_REASON_OPTIONS,
+            "mtm_degrade_reason": "mtm_second_pass_timeout",
+        },
+    )
+    assert result.outcome == DispatchOutcome.DONE
+    dq = _headline_row(fake)["data_quality_flags"]  # type: ignore[index]
+    assert "mtm_degrade_reason" not in dq

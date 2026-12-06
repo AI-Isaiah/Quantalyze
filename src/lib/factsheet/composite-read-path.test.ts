@@ -1535,6 +1535,51 @@ describe("SMTM-01 singleKeyBasisOpts — smoothed gate + series threading + exte
     expect(out.metricsByBasis && "smoothed_mtm" in out.metricsByBasis).toBe(false);
   });
 
+  it("265 KEPT RESIDUAL: the options reason leaves BOTH basis toggles available on a complete single-key row", () => {
+    // Phase 265 stamps `unsmoothed_options_book` on a single-key options book so Phase 252
+    // withholds its CASH-wallet headline. It deliberately does NOT touch the toggles: the
+    // single-key page still toggles to the stored mark-to-market and smoothed objects of
+    // such a book (the composite arm withholds the smoothed object on this reason; the
+    // single-key arm does not). Recorded as a residual, not widened. A change that makes
+    // the reason close either gate here widens the fix and must be a decision.
+    const out = singleKeyBasisOpts(
+      { mtm_gated_reason: "unsmoothed_options_book" },
+      { mark_to_market: MTM_FULL, smoothed_mtm: SM_FULL },
+      "complete",
+    );
+    expect(out.mtmGate).toEqual({ available: true, reason: "unsmoothed_options_book" });
+    expect(out.smoothedGate).toEqual({ available: true, reason: undefined });
+    expect(out.metricsByBasis).toEqual({ mark_to_market: MTM_FULL, smoothed_mtm: SM_FULL });
+  });
+
+  it("265 SFH-01: a persisted degrade cause rides the gate as `degradeReason`, and the options reason stays the gate reason", () => {
+    // The stamp keeps `mtm_gated_reason = unsmoothed_options_book` (Phase 252's withhold is
+    // strict equality on it) and the superseded degrade cause is persisted in
+    // `mtm_degrade_reason`; the gate carries both so the toggle's copy can name the cause.
+    const out = singleKeyBasisOpts(
+      { mtm_gated_reason: "unsmoothed_options_book", mtm_degrade_reason: "mtm_second_pass_timeout" },
+      { smoothed_mtm: SM_FULL },
+      "complete",
+    );
+    expect(out.mtmGate).toEqual({
+      available: false,
+      reason: "unsmoothed_options_book",
+      degradeReason: "mtm_second_pass_timeout",
+    });
+    // Present-only: a row without a degrade cause keeps its gate byte-identical.
+    expect(
+      singleKeyBasisOpts({ mtm_gated_reason: "unsmoothed_options_book" }, { smoothed_mtm: SM_FULL }, "complete").mtmGate,
+    ).toEqual({ available: false, reason: "unsmoothed_options_book" });
+    // Strict coercion: a non-string is no cause.
+    expect(
+      singleKeyBasisOpts(
+        { mtm_gated_reason: "unsmoothed_options_book", mtm_degrade_reason: 7 },
+        { smoothed_mtm: SM_FULL },
+        "complete",
+      ).mtmGate,
+    ).toEqual({ available: false, reason: "unsmoothed_options_book" });
+  });
+
   it("structural gate: a non-DONE status NEVER threads the smoothed series even when supplied", () => {
     for (const status of ["failed", "computing", undefined, null]) {
       const out = singleKeyBasisOpts(

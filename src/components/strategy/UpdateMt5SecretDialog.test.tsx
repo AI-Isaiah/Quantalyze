@@ -312,6 +312,35 @@ describe("UpdateMt5SecretDialog", () => {
     );
   });
 
+  // Phase 265 (founder ruling 2026-12-06, "New retryable message"). `rotate_key_secret`
+  // runs the same `_validate_mt5_key_probe`, whose server bracket now answers wire
+  // `MT5_SERVER_MISMATCH` (it used to answer `NETWORK_UNAVAILABLE`, rendered as a network
+  // blip). Without its roster row the recogniser answers `UNKNOWN` and the owner is told
+  // nothing about the server. Expected text is typed here, not read from the table.
+  it("KEY_MT5_SERVER_MISMATCH is recognised, not UNKNOWN, and hides the connect-surface bullets", async () => {
+    const envelope = await submitAndFailWith("KEY_MT5_SERVER_MISMATCH");
+    expect(envelope).not.toHaveAttribute("data-error-code", "UNKNOWN");
+    expect(envelope.textContent).toContain(
+      "Your broker reported a different server than the one you entered.",
+    );
+    expect(envelope.textContent).not.toContain("Try the last action again.");
+    // ⚠️ No Retry-button assertion, for the reason the SERVER_UNKNOWN case above gives:
+    // this dialog passes `ErrorEnvelope` no `onRetry`, so no code renders a Retry control
+    // here. The recoverable verdict is gated on the multi-key connect step
+    // (`MultiKeyConnectStep.test.tsx`) and in `wizardErrors.test.ts`.
+    // The first and third bullets speak of a submitted wizard form and a draft. This dialog
+    // has neither, so they must not render here.
+    expect(envelope.textContent).not.toContain(
+      "Check the server name against the one shown in your MT5 login window",
+    );
+    expect(envelope.textContent).not.toContain("Your draft is saved.");
+    // Non-vacuity: the surface-free bullet still renders, so the two absences above are
+    // about the gated slots and not about an empty list.
+    expect(envelope.textContent).toContain(
+      "If it matches, try again in a few minutes.",
+    );
+  });
+
   // Phase 225 (SIGNINREFUSED). `rotate_key_secret` runs the same `_validate_mt5_key_probe`,
   // which answers wire `MT5_SIGN_IN_REFUSED` for a login-stage -6. Without its roster row
   // the recogniser answers `UNKNOWN`, whose copy is recoverable. Expected text is typed

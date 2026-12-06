@@ -80,6 +80,7 @@ from services.nav_twr import NavReconstructionError
 from services.stitch_composite import (
     MTM_REASON_ANCHOR_RACE,
     MTM_REASON_OPTION_ROW_FIELD,
+    MTM_REASON_OPTIONS,
     MTM_REASON_SERIES_UNCOMPUTABLE,
     MTM_REASON_SUMMARY_COVERAGE,
 )
@@ -390,8 +391,9 @@ async def test_options_book_runs_second_mtm_pass_same_anchor() -> None:
 
 @pytest.mark.asyncio
 async def test_perp_only_book_runs_single_pass() -> None:
-    """Perp-only (has_option_activity=False): ONE cash crawl only — no second pass."""
-    ctx, _ = _ctx(strategy_row={"asset_class": "crypto"})
+    """Perp-only (has_option_activity=False): ONE cash crawl only — no second pass.
+    Phase 265 control: and it carries no options reason."""
+    ctx, capture = _ctx(strategy_row={"asset_class": "crypto"})
     reports = [_report(has_option_activity=False)]
     ledger_mock, calls = _recording_ledger(reports)
     combine = MagicMock(return_value=(_cash_series(), _ledger_meta()))
@@ -402,6 +404,8 @@ async def test_perp_only_book_runs_single_pass() -> None:
     assert result.outcome == DispatchOutcome.DONE
     assert len(calls) == 1, "perp-only book must NOT run a second crawl"
     assert calls[0]["pnl_basis"] == "cash_settlement"
+    assert _find_prestamp(capture) is not None
+    _assert_no_options_reason_written(capture)
 
 
 @pytest.mark.asyncio
@@ -412,7 +416,7 @@ async def test_key_mode_options_book_assembles_the_options_basis_without_a_secon
     of ``_KEY_MODE_OPTIONS_BASES``. A second transaction-log crawl would not fit the derive
     budget (the v1.11 incident). Neuter: re-add a second ``build_deribit_native_ledger`` call
     (``len(calls) == 2``) or drop ``retain_raw_rows=True`` -> RED."""
-    ctx, _ = _ctx(strategy_row=None, key_mode=True)
+    ctx, capture = _ctx(strategy_row=None, key_mode=True)
     reports = [_report(has_option_activity=True)]
     ledger_mock, calls = _recording_ledger(reports)
     combine = MagicMock(return_value=(_cash_series(), _ledger_meta()))
@@ -431,13 +435,20 @@ async def test_key_mode_options_book_assembles_the_options_basis_without_a_secon
     from services.job_worker import _KEY_MODE_OPTIONS_BASES
 
     assert options_mock.await_args.kwargs["pnl_basis"] == _KEY_MODE_OPTIONS_BASES[0]
+    # Phase 265 control: key mode returns before the strategy prestamp seam, so an options
+    # book read by an allocator key carries no options reason anywhere it writes.
+    _assert_no_options_reason_written(capture)
 
 
 @pytest.mark.asyncio
-async def test_structural_mtm_failure_degrades_with_reason() -> None:
+async def test_structural_mtm_failure_degrades_with_reason(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """LedgerValuationError on the MTM (second) crawl only: the derive still
     completes DONE, upserts csv_daily_returns, enqueues compute_analytics_from_csv,
-    and stamps mtm_gated_reason — the structural failure DEGRADES, never crashes."""
+    and stamps mtm_gated_reason — the structural failure DEGRADES, never crashes.
+    Phase 265: the public flag carries the options reason and a WARNING names the
+    superseded degrade reason (``_assert_options_reason_overrides``)."""
     ctx, capture = _ctx(strategy_row={"asset_class": "crypto"})
     reports = [_report(has_option_activity=True)]
     ledger_mock, calls = _recording_ledger(
@@ -461,12 +472,10 @@ async def test_structural_mtm_failure_degrades_with_reason() -> None:
     assert any(
         rpc == "enqueue_compute_job" for rpc, _ in capture["rpc_calls"]
     )
-    # the prestamp carries the degrade reason
+    # the prestamp carries the options reason; the degrade cause is named in a WARNING
     prestamp = _find_prestamp(capture)
     assert prestamp is not None
-    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == (
-        MTM_REASON_SUMMARY_COVERAGE
-    )
+    _assert_options_reason_overrides(prestamp, caplog, MTM_REASON_SUMMARY_COVERAGE)
 
 
 @pytest.mark.asyncio
@@ -510,7 +519,9 @@ async def test_transient_read_error_on_mtm_propagates() -> None:
 
 
 @pytest.mark.asyncio
-async def test_inception_reconciliation_on_mtm_stamps_anchor_race() -> None:
+async def test_inception_reconciliation_on_mtm_stamps_anchor_race(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """RACE-1: an InceptionReconciliationError on the MTM (second) crawl — the
     same-anchor race where a mid-crawl event lands in the MTM rows but not the
     once-read anchor — DEGRADES with the DISTINCT transient reason
@@ -547,8 +558,10 @@ async def test_inception_reconciliation_on_mtm_stamps_anchor_race() -> None:
     assert any(rpc == "enqueue_compute_job" for rpc, _ in capture["rpc_calls"])
     prestamp = _find_prestamp(capture)
     assert prestamp is not None
-    # the DISTINCT transient reason, NOT the coverage stamp
-    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == MTM_REASON_ANCHOR_RACE
+    # the DISTINCT transient reason, NOT the coverage stamp: Phase 265 moved it from the
+    # public flag to the superseded-degrade WARNING (the flag carries the options reason)
+    _assert_options_reason_overrides(prestamp, caplog, MTM_REASON_ANCHOR_RACE)
+    assert MTM_REASON_SUMMARY_COVERAGE not in _superseded_warnings(caplog)[0]
     assert MTM_REASON_ANCHOR_RACE != MTM_REASON_SUMMARY_COVERAGE
     # Phase 132: MTM degraded (its key healed/absent) but the smoothed pass SUCCEEDED,
     # so the by-basis object carries smoothed_mtm — smoothing OPENS what MTM keeps
@@ -557,7 +570,9 @@ async def test_inception_reconciliation_on_mtm_stamps_anchor_race() -> None:
 
 
 @pytest.mark.asyncio
-async def test_non_inception_structural_mtm_failure_keeps_coverage_reason() -> None:
+async def test_non_inception_structural_mtm_failure_keeps_coverage_reason(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """RACE-2: a NON-inception structural failure (a plain NavReconstructionError,
     the parent class) still stamps the coverage reason
     ``mtm_summary_coverage_incomplete`` — the new anchor-race branch must NOT hijack
@@ -582,13 +597,17 @@ async def test_non_inception_structural_mtm_failure_keeps_coverage_reason() -> N
     assert len(calls) == 3
     prestamp = _find_prestamp(capture)
     assert prestamp is not None
-    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == (
-        MTM_REASON_SUMMARY_COVERAGE
-    ), "a non-inception structural failure must keep the coverage reason"
+    # Phase 265: the coverage reason is now carried by the superseded-degrade WARNING
+    _assert_options_reason_overrides(prestamp, caplog, MTM_REASON_SUMMARY_COVERAGE)
+    assert MTM_REASON_ANCHOR_RACE not in _superseded_warnings(caplog)[0], (
+        "a non-inception structural failure must keep the coverage reason"
+    )
 
 
 @pytest.mark.asyncio
-async def test_missing_option_row_field_on_mtm_stamps_its_own_reason() -> None:
+async def test_missing_option_row_field_on_mtm_stamps_its_own_reason(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """SFH-04 (Phase 168 round-1 review): an option row lacking its commission
     (the likeliest first failure of an `assignment` under mark_to_market, whose
     carriage of that field the census left open) DEGRADES with its OWN reason
@@ -617,9 +636,8 @@ async def test_missing_option_row_field_on_mtm_stamps_its_own_reason() -> None:
     assert len(calls) == 3
     prestamp = _find_prestamp(capture)
     assert prestamp is not None
-    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == (
-        MTM_REASON_OPTION_ROW_FIELD
-    )
+    # Phase 265: its own reason is named in the superseded-degrade WARNING
+    _assert_options_reason_overrides(prestamp, caplog, MTM_REASON_OPTION_ROW_FIELD)
     assert MTM_REASON_OPTION_ROW_FIELD not in (
         MTM_REASON_SUMMARY_COVERAGE, MTM_REASON_ANCHOR_RACE,
     )
@@ -715,12 +733,14 @@ async def test_finite_mtm_object_persisted() -> None:
         assert _k in mtm, f"MTM object missing headline scalar {_k!r}"
     assert mtm["cumulative_return"] is not None
     assert pd.notna(mtm["cumulative_return"])
-    # No degrade reason on the success path.
-    assert "mtm_gated_reason" not in prestamp["data_quality_flags"]
+    # Phase 265: no degrade, but the options reason is stamped on the success path too.
+    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == MTM_REASON_OPTIONS
 
 
 @pytest.mark.asyncio
-async def test_degraded_mtm_persists_null_and_reason() -> None:
+async def test_degraded_mtm_persists_null_and_reason(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Wave-0 gap 3 (Phase-132 contract): a degraded MTM pass HEALS its own
     mark_to_market key (absent from the by-basis object) AND stamps
     data_quality_flags.mtm_gated_reason. Post-132 the object is NOT NULL when the
@@ -750,9 +770,7 @@ async def test_degraded_mtm_persists_null_and_reason() -> None:
     assert "mark_to_market" not in (prestamp["metrics_json_by_basis"] or {}), (
         "a degraded MTM pass must heal (omit) its mark_to_market key"
     )
-    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == (
-        MTM_REASON_SUMMARY_COVERAGE
-    )
+    _assert_options_reason_overrides(prestamp, caplog, MTM_REASON_SUMMARY_COVERAGE)
 
 
 @pytest.mark.asyncio
@@ -778,6 +796,8 @@ async def test_non_options_deribit_authoritatively_nulls_by_basis() -> None:
         "leave it untouched (a stale object would otherwise survive)"
     )
     assert "mtm_gated_reason" not in prestamp["data_quality_flags"]
+    # Phase 265 control: a perp-only book is never an options book, so never the options reason.
+    assert prestamp["data_quality_flags"].get("mtm_gated_reason") != MTM_REASON_OPTIONS
 
 
 @pytest.mark.asyncio
@@ -807,6 +827,8 @@ async def test_ccxt_venue_authoritatively_nulls_by_basis() -> None:
         "a ccxt derive must AUTHORITATIVELY NULL the single-key by-basis column"
     )
     assert "mtm_gated_reason" not in prestamp["data_quality_flags"]
+    # Phase 265 control: a ccxt venue never attempts the MTM pass, so never the options reason.
+    assert prestamp["data_quality_flags"].get("mtm_gated_reason") != MTM_REASON_OPTIONS
 
 
 @pytest.mark.asyncio
@@ -836,7 +858,131 @@ async def test_benchmark_failure_never_gates_mtm() -> None:
     by_basis = prestamp.get("metrics_json_by_basis")
     assert isinstance(by_basis, dict) and "mark_to_market" in by_basis
     assert pd.notna(by_basis["mark_to_market"]["cumulative_return"])
-    assert "mtm_gated_reason" not in prestamp["data_quality_flags"]
+    # Phase 265: a benchmark blip is not a degrade; the options reason is stamped regardless.
+    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == MTM_REASON_OPTIONS
+
+
+# ── Phase 265: a single-key options book carries the options reason ─────────
+
+
+def _superseded_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Messages of the WARNING the options override emits when it replaces a degrade reason."""
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname == "WARNING" and "superseded" in r.getMessage()
+    ]
+
+
+def _assert_no_options_reason_written(capture: dict) -> None:
+    """Phase 265 negative control: the options reason appears in NO payload the derive wrote
+    (upserts of any table, rpc payloads). A stamp that leaked onto a perp-only book, a key-mode
+    derive or a smoothed-headline strategy would withhold figures that are not wrong."""
+    import json
+
+    written = json.dumps(
+        [capture["upserts"], capture["rpc_calls"]], default=str, sort_keys=True,
+    )
+    assert MTM_REASON_OPTIONS not in written, (
+        "the options reason was written by a derive that is not a single-key cash-headline "
+        "options book"
+    )
+
+
+def _assert_options_reason_overrides(
+    prestamp: dict, caplog: pytest.LogCaptureFixture, degrade_reason: str
+) -> None:
+    """Phase 265: the degrade is still PROVEN, now by two facts. The public flag carries the
+    options reason (so Phase 252's strict-equality withhold reaches the book), and one
+    WARNING on that derive names the degrade reason the flag superseded. If the degrade
+    stopped happening the warning would be absent; if the override stopped the flag would
+    carry the degrade reason."""
+    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == MTM_REASON_OPTIONS
+    warned = _superseded_warnings(caplog)
+    assert len(warned) == 1, warned
+    assert degrade_reason in warned[0]
+    # Review round 1 (SFH-01): the cause is ALSO persisted, in a second fixed-constant key, so
+    # the factsheet can still tell a self-healing timeout from a permanent coverage hole.
+    assert prestamp["data_quality_flags"]["mtm_degrade_reason"] == degrade_reason
+
+
+@pytest.fixture(autouse=True)
+def _capture_worker_warnings(caplog: pytest.LogCaptureFixture) -> None:
+    """The worker logger's WARNINGs are what record a superseded degrade reason."""
+    caplog.set_level("WARNING", logger="quantalyze.analytics.job_worker")
+
+
+@pytest.mark.asyncio
+async def test_single_key_options_book_success_stamps_options_reason(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Phase 265 / [252-SINGLEKEY-OPTIONS-CASH], success path. Phase 252 withholds the
+    cash-wallet headline of an options book by keying on the exact string
+    ``unsmoothed_options_book`` in data_quality_flags.mtm_gated_reason. A single-key
+    options strategy whose mark-to-market pass SUCCEEDS never goes through the composite
+    stitch (the only other producer), so without this stamp it published cash-wallet
+    figures that leave out its open option positions. Neuter: restore the degrade-only
+    stamp (``if mtm_attempted and mtm_gated_reason is not None``) -> the key is absent -> RED."""
+    ctx, capture = _ctx(strategy_row={"asset_class": "crypto"})
+    reports = [_report(has_option_activity=True)] * 3
+    ledger_mock, _calls = _recording_ledger(reports)
+    combine = MagicMock(side_effect=[
+        (_cash_series(), _ledger_meta()),
+        (_mtm_series(), _ledger_meta()),
+        (_mtm_series(), _ledger_meta()),
+    ])
+    with caplog.at_level("WARNING", logger="quantalyze.analytics.job_worker"), _apply(
+        _base_patches(
+            ctx, key_mode=False, ledger_mock=ledger_mock, combine_mock=combine,
+        ) + [_patch_benchmark()]
+    ):
+        result = await run_derive_broker_dailies_job({"strategy_id": _STRATEGY_ID})
+    assert result.outcome == DispatchOutcome.DONE
+    prestamp = _find_prestamp(capture)
+    assert prestamp is not None
+    assert isinstance(prestamp.get("metrics_json_by_basis"), dict)
+    assert "mark_to_market" in prestamp["metrics_json_by_basis"], "the MTM pass succeeded"
+    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == MTM_REASON_OPTIONS
+    assert _superseded_warnings(caplog) == [], "nothing was superseded on the success path"
+    assert "mtm_degrade_reason" not in prestamp["data_quality_flags"], (
+        "a succeeded MTM pass has no degrade cause to record"
+    )
+
+
+@pytest.mark.asyncio
+async def test_single_key_options_book_degrade_stamps_options_reason_and_names_the_degrade(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Phase 265, degrade path. ``isOptionsCashWalletReason`` is strict equality on one
+    string, so a degrade reason holding the single slot would leave a degraded single-key
+    options book publishing the cash wallet. The options reason therefore OVERRIDES the
+    degrade reason, and the degrade cause stays visible in one WARNING on that derive
+    (the operator's only record of why the MTM object is missing). Neuter: restore the
+    degrade-only stamp -> the degrade reason wins -> RED on the first assert; drop the
+    warning -> RED on the second."""
+    ctx, capture = _ctx(strategy_row={"asset_class": "crypto"})
+    reports = [_report(has_option_activity=True)]
+    ledger_mock, calls = _recording_ledger(
+        reports,
+        side_effects=[None, LedgerValuationError("pre-rollout straddle: no V0 anchor")],
+    )
+    combine = MagicMock(return_value=(_cash_series(), _ledger_meta()))
+    with caplog.at_level("WARNING", logger="quantalyze.analytics.job_worker"), _apply(
+        _base_patches(
+            ctx, key_mode=False, ledger_mock=ledger_mock, combine_mock=combine,
+        )
+    ):
+        result = await run_derive_broker_dailies_job({"strategy_id": _STRATEGY_ID})
+    assert result.outcome == DispatchOutcome.DONE
+    assert len(calls) == 3, "the MTM pass was attempted before it degraded"
+    prestamp = _find_prestamp(capture)
+    assert prestamp is not None
+    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == MTM_REASON_OPTIONS
+    assert prestamp["data_quality_flags"]["mtm_gated_reason"] != MTM_REASON_SUMMARY_COVERAGE
+    warned = _superseded_warnings(caplog)
+    assert len(warned) == 1, warned
+    assert MTM_REASON_SUMMARY_COVERAGE in warned[0]
+    assert _STRATEGY_ID in warned[0]
 
 
 # ── Task 3: SC-4 derive-level cash parity (falsifiable) ─────────────────────
@@ -913,9 +1059,12 @@ async def test_sc4_cash_parity_mtm_on_vs_off() -> None:
     assert track_a["csv_deletes"] == track_b["csv_deletes"], (
         "MTM pass perturbed the reconcile-delete span — SC-4 breach"
     )
-    # On the success path neither run stamps mtm_gated_reason.
-    assert "mtm_gated_reason" not in track_a["dq_flags"]
-    assert track_a["dq_flags"] == track_b["dq_flags"], (
+    # Phase 265: run A (an options book) carries the options reason; pop it, then the rest
+    # of the cash data_quality_flags must match run B byte for byte.
+    dq_a = dict(track_a["dq_flags"])
+    assert dq_a.pop("mtm_gated_reason", None) == MTM_REASON_OPTIONS
+    assert "mtm_gated_reason" not in track_b["dq_flags"]
+    assert dq_a == track_b["dq_flags"], (
         "MTM pass perturbed the cash data_quality_flags — SC-4 breach"
     )
 
@@ -947,7 +1096,8 @@ async def test_sc4_cash_parity_mtm_degraded() -> None:
     assert track_a["csv_deletes"] == track_b["csv_deletes"]
     # Pop the additive degrade-only flag; the rest of the cash DQ dict must match.
     dq_a = dict(track_a["dq_flags"])
-    assert dq_a.pop("mtm_gated_reason", None) == MTM_REASON_SUMMARY_COVERAGE
+    assert dq_a.pop("mtm_gated_reason", None) == MTM_REASON_OPTIONS
+    assert dq_a.pop("mtm_degrade_reason", None) == MTM_REASON_SUMMARY_COVERAGE
     assert dq_a == track_b["dq_flags"], (
         "a degraded MTM pass perturbed the cash data_quality_flags beyond the "
         "additive mtm_gated_reason — SC-4 breach"
@@ -1007,7 +1157,9 @@ async def test_mtm_object_uses_allocated_capital_conventions() -> None:
 
 
 @pytest.mark.asyncio
-async def test_mtm_compute_valueerror_degrades() -> None:
+async def test_mtm_compute_valueerror_degrades(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """FINDING 2 regression: a compute_all_metrics ValueError (e.g. a simple-basis
     interior chain-break) on the MTM object DEGRADES: the derive still completes
     DONE, persists SQL NULL, and stamps the SERIES-UNCOMPUTABLE reason — the cash
@@ -1055,9 +1207,11 @@ async def test_mtm_compute_valueerror_degrades() -> None:
     # honest series is NOT a marks/fabrication failure), so the by-basis object heals
     # to SQL NULL exactly as before.
     assert prestamp["metrics_json_by_basis"] is None
-    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == (
-        MTM_REASON_SERIES_UNCOMPUTABLE
-    ), (
+    # Phase 265: the public flag carries the options reason; the compute-degrade branch's
+    # SERIES-UNCOMPUTABLE reason (NOT the settlement coverage-hole reason) is named in the
+    # superseded-degrade WARNING.
+    _assert_options_reason_overrides(prestamp, caplog, MTM_REASON_SERIES_UNCOMPUTABLE)
+    assert MTM_REASON_SUMMARY_COVERAGE not in _superseded_warnings(caplog)[0], (
         "the compute-degrade branch (math chain-break) must stamp the "
         "SERIES-UNCOMPUTABLE reason, NOT the settlement coverage-hole reason"
     )
@@ -1311,7 +1465,9 @@ async def test_terminal_failure_clears_stale_by_basis() -> None:
 # ── FIX 2 (Fable): the bounded MTM second pass degrades LOUD on timeout ──────
 
 @pytest.mark.asyncio
-async def test_mtm_second_pass_timeout_degrades_loud_not_failed_final() -> None:
+async def test_mtm_second_pass_timeout_degrades_loud_not_failed_final(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """FIX-2 regression: the additive MTM second pass is a FULL-HISTORY crawl bounded
     (asyncio.wait_for) to a fraction of the REMAINING derive budget. If it times out
     it must DEGRADE LOUD with the distinct ``mtm_second_pass_timeout`` reason — the
@@ -1344,9 +1500,8 @@ async def test_mtm_second_pass_timeout_degrades_loud_not_failed_final() -> None:
     # Phase 132: the MTM second-pass TIMEOUT degrades (its key absent) but the smoothed
     # THIRD pass still runs + succeeds → by-basis carries smoothed_mtm (pre-132: NULL).
     assert set(prestamp["metrics_json_by_basis"]) == {"smoothed_mtm"}
-    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == (
-        MTM_REASON_SECOND_PASS_TIMEOUT
-    ), "a bounded second-pass timeout must stamp the distinct timeout reason"
+    # Phase 265: the distinct timeout reason is named in the superseded-degrade WARNING
+    _assert_options_reason_overrides(prestamp, caplog, MTM_REASON_SECOND_PASS_TIMEOUT)
 
 
 # ── Phase 103 (MTM-04): single-key seam routes through the shared derive ─────
@@ -1477,7 +1632,9 @@ async def test_stale_benchmark_is_not_paired_with_mtm_or_smoothed(stale: bool) -
 
 
 @pytest.mark.asyncio
-async def test_single_key_derive_helper_valueerror_degrades_and_heals() -> None:
+async def test_single_key_derive_helper_valueerror_degrades_and_heals(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """WIRING FALSIFIABILITY: patch derive_basis_series to RAISE ValueError → the
     seam degrades EXACTLY like the compute-reject path (DONE, SQL-NULL by-basis,
     SERIES_UNCOMPUTABLE reason) AND heals the stale series row
@@ -1511,9 +1668,7 @@ async def test_single_key_derive_helper_valueerror_degrades_and_heals() -> None:
     prestamp = _find_prestamp(capture)
     assert prestamp is not None
     assert prestamp["metrics_json_by_basis"] is None
-    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == (
-        MTM_REASON_SERIES_UNCOMPUTABLE
-    )
+    _assert_options_reason_overrides(prestamp, caplog, MTM_REASON_SERIES_UNCOMPUTABLE)
     # The patched derive raises for the MTM, smoothed_mtm, AND the additive Phase-104
     # cash calls. ALL THREE heal (result=None): HIGH-02 (132 review) — the smoothed
     # persist guard keys on smoothed_ATTEMPTED (an option-activity signal, so SC-4's
@@ -1824,8 +1979,9 @@ async def test_smoothed_headline_config_flag_on_allowed() -> None:
     headline native-ledger crawl in the smoothed basis and completes DONE. This proves
     the guard is a pure flag gate (it refuses ONLY when the flag is off), not a blanket
     ban on the basis. Exactly ONE crawl runs (a smoothed headline is not cash, so the
-    additive MTM/smoothed passes — both gated on the cash headline — never engage)."""
-    ctx, _capture = _ctx(
+    additive MTM/smoothed passes — both gated on the cash headline — never engage).
+    Phase 265 control: the MTM pass is never attempted, so no options reason is written."""
+    ctx, capture = _ctx(
         strategy_row={
             "asset_class": "crypto",
             "returns_denominator_config": _SMOOTHED_HEADLINE_CONFIG,
@@ -1845,6 +2001,8 @@ async def test_smoothed_headline_config_flag_on_allowed() -> None:
     assert calls[0]["pnl_basis"] == "smoothed_mtm", (
         "the headline crawl must run in the configured smoothed_mtm basis when allowed"
     )
+    assert _find_prestamp(capture) is not None
+    _assert_no_options_reason_written(capture)
 
 
 @pytest.mark.asyncio
@@ -1887,7 +2045,9 @@ async def test_smoothed_dark_launch_mark_hole_cannot_fail_job(monkeypatch) -> No
 
 
 @pytest.mark.asyncio
-async def test_smoothed_persisted_when_mtm_degrades() -> None:
+async def test_smoothed_persisted_when_mtm_degrades(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """THE FEATURE VALUE: the MTM pass structurally DEGRADES (LedgerValuationError →
     mtm_gated_reason, by-basis mark_to_market absent) yet the smoothed pass SUCCEEDS,
     so by-basis == {"smoothed_mtm"} (NOT None). Smoothing is exactly the fix for the
@@ -1921,10 +2081,9 @@ async def test_smoothed_persisted_when_mtm_degrades() -> None:
     assert set(by_basis.keys()) == {"smoothed_mtm"}, (
         "MTM degraded → its key is absent; smoothed succeeded → its key is present"
     )
-    # the MTM degrade reason still stamps (MTM stays honestly gated off)
-    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == (
-        MTM_REASON_SUMMARY_COVERAGE
-    )
+    # MTM stays honestly gated off: Phase 265 moved its degrade reason from the public flag
+    # (which carries the options reason) to the superseded-degrade WARNING
+    _assert_options_reason_overrides(prestamp, caplog, MTM_REASON_SUMMARY_COVERAGE)
 
 
 @pytest.mark.asyncio
@@ -2026,7 +2185,9 @@ async def test_pre_mark_retention_stamps_complete_with_warnings() -> None:
 
 
 @pytest.mark.asyncio
-async def test_smoothed_third_pass_timeout_degrades_not_failed_final() -> None:
+async def test_smoothed_third_pass_timeout_degrades_not_failed_final(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """HIGH-01 (132 review) — FIX-2 sibling for the THIRD pass: the smoothed crawl is
     bounded to a slice of the REMAINING derive budget (the SAME machinery as the MTM
     second pass). If it times out it must DEGRADE (skip — the by-basis simply lacks
@@ -2065,13 +2226,18 @@ async def test_smoothed_third_pass_timeout_degrades_not_failed_final() -> None:
     assert prestamp is not None
     # MTM succeeded; ONLY smoothed degrades (its key absent — honest omission).
     assert set(prestamp["metrics_json_by_basis"]) == {"mark_to_market"}
-    assert "mtm_gated_reason" not in prestamp["data_quality_flags"], (
+    # Phase 265: the MTM pass succeeded, so the options reason is stamped and NOTHING was
+    # superseded; a SMOOTHED-pass timeout must not be mis-attributed to the MTM pass.
+    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == MTM_REASON_OPTIONS
+    assert _superseded_warnings(caplog) == [], (
         "a SMOOTHED-pass timeout must not be mis-attributed to the MTM pass"
     )
 
 
 @pytest.mark.asyncio
-async def test_smoothed_third_pass_insufficient_budget_skips_cash_ships() -> None:
+async def test_smoothed_third_pass_insufficient_budget_skips_cash_ships(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """HIGH-01 (132 review) — the refusal floor: when the cash crawl legitimately
     consumed (nearly) the whole 15-min derive budget, the smoothed third pass must
     REFUSE to start (same 60s floor as the MTM second pass), never launch a
@@ -2110,10 +2276,9 @@ async def test_smoothed_third_pass_insufficient_budget_skips_cash_ships() -> Non
     assert prestamp["metrics_json_by_basis"] is None, (
         "no additive basis is persisted when both passes refuse on the budget floor"
     )
-    # The MTM refusal stamps its distinct machine reason (pre-existing FIX-2).
-    assert prestamp["data_quality_flags"]["mtm_gated_reason"] == (
-        MTM_REASON_SECOND_PASS_TIMEOUT
-    )
+    # The MTM refusal's distinct machine reason (pre-existing FIX-2) is named in the
+    # Phase 265 superseded-degrade WARNING; the public flag carries the options reason.
+    _assert_options_reason_overrides(prestamp, caplog, MTM_REASON_SECOND_PASS_TIMEOUT)
 
 
 @pytest.mark.asyncio

@@ -2364,8 +2364,14 @@ describe("[140.3-10 / TRAP-4] the whole copy table, scanned for destructive-only
    * in `DESTRUCTIVE_ACTIONS`, so the destructive class is unchanged. The value was READ
    * OFF THIS GUARD'S OWN FAILURE MESSAGE ("expected 105 to be 104"), never counted, and
    * it moves in lockstep with the declaration in the SEAMUX-04 block.
+   * ⚠️ 105 → 106 (2026-12-06, Phase 265 plan 06): one arrival, `KEY_MT5_SERVER_MISMATCH`.
+   * Its actions are `clear_and_retry` and `request_call`, the pair `KEY_MT5_SERVER_UNKNOWN`
+   * already carries, so the destructive class is unchanged (the TRAP-4 scan below passed
+   * with the new entry present). The value was READ OFF THIS GUARD'S OWN FAILURE MESSAGE
+   * ("expected 106 to be 105"), never counted, and it moves in lockstep with the
+   * declaration in the SEAMUX-04 block.
    */
-  const EXPECTED_TABLE_SIZE = 105;
+  const EXPECTED_TABLE_SIZE = 106;
 
   it("the scan actually covers the table — hand-typed size guard", () => {
     expect(
@@ -3194,8 +3200,14 @@ describe("[140.3-12 / SEAMUX-04] no entry in the copy table makes a claim we can
    * the only fact it states). The value was READ OFF THIS GUARD'S OWN FAILURE MESSAGE
    * ("expected 105 to be 104"), never counted, and it moves in lockstep with the
    * declaration in the TRAP-4 block.
+   * ⚠️ 105 → 106 (2026-12-06, Phase 265 plan 06): one arrival, `KEY_MT5_SERVER_MISMATCH`.
+   * It takes no `FORBIDDEN_FRAGMENT_SUBSTANTIATED_FOR` exemption: it claims no stored-state
+   * fact beyond "we stored nothing" (a validation stores nothing on this refusal), no
+   * notification and no alert. The value was READ OFF THIS GUARD'S OWN FAILURE MESSAGE
+   * ("expected 106 to be 105"), never counted, and it moves in lockstep with the
+   * declaration in the TRAP-4 block.
    */
-  const EXPECTED_TABLE_SIZE = 105;
+  const EXPECTED_TABLE_SIZE = 106;
 
   it("the scan actually covers the table — hand-typed size guard", () => {
     expect(
@@ -7391,5 +7403,49 @@ describe("[228-02 / CONN-04] KEY_ORPHANED: the Disconnect bullet names the key",
     expect(
       formatKeyError("KEY_VENUE_ALREADY_CONNECTED", { holder: keyHolder("Gold book") }).fix,
     ).toEqual(WIZARD_ERROR_COPY.KEY_VENUE_ALREADY_CONNECTED.fix);
+  });
+});
+
+// Phase 265 (CARRIEDMEDIUMS, plan 06) — `[225-MT5-SERVER-MISMATCH-TRANSIENT-COPY]`.
+// Founder ruling 2026-12-06: "New retryable message". A session on another broker server
+// (or on none) used to answer 424 NETWORK_UNAVAILABLE, so the wizard told the user to
+// "try again" for a refusal that is deterministic, and a permanent answer would blame a
+// correct input in the unmeasured aliasing case. The wire code `MT5_SERVER_MISMATCH` is
+// recognised by machine code BEFORE the substring cascade, so the detail text can never
+// decide the card. Expected values are typed here, not read from the table under test.
+describe("[225-MT5-SERVER-MISMATCH] the wire code resolves to its own recoverable card", () => {
+  it("seamCode MT5_SERVER_MISMATCH wins over a message that would cascade elsewhere", () => {
+    // `broker server` is the cascade needle that would turn a message into
+    // KEY_MT5_WRONG_SERVER (a permanent refusal): the machine code must beat it.
+    const err = Object.assign(new Error("Broker server not found, rate limit timeout"), {
+      seamCode: "MT5_SERVER_MISMATCH",
+    });
+    expect(classifyKeyValidationError(err)).toEqual({
+      code: "KEY_MT5_SERVER_MISMATCH",
+      status: 424,
+    });
+  });
+
+  it("the card is recoverable (Retry offered), because retrying can clear a transient terminal state", () => {
+    expect(buildEnvelope("KEY_MT5_SERVER_MISMATCH", "corr-265").recoverable).toBe(true);
+  });
+
+  it("the card is static: it echoes no server and claims neither a notification nor an unsent request", () => {
+    const copy = WIZARD_ERROR_COPY.KEY_MT5_SERVER_MISMATCH;
+    const text = [copy.title, copy.cause, ...copy.fix].join(" ").toLowerCase();
+    expect(text).toContain("different server");
+    for (const fragment of [
+      "been notified",
+      "been alerted",
+      "nothing was sent",
+      "is wrong",
+      "network",
+    ]) {
+      expect(text).not.toContain(fragment);
+    }
+  });
+
+  it("it is not an our-defect code: the cause is not established as ours", () => {
+    expect(OUR_DEFECT_KEY_ERROR_CODES.has("KEY_MT5_SERVER_MISMATCH")).toBe(false);
   });
 });

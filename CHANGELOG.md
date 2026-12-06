@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.133.139.0] - 2026-12-06 — Phase 265 CARRIEDMEDIUMS: the six MEDIUMs carried from v1.22 are fixed
+
+### Fixed
+- **An MT5 connect whose terminal reports another broker server, or none, gets its own retryable answer instead of "network unavailable, try again".** (`[225-MT5-SERVER-MISMATCH-TRANSIENT-COPY]`)
+  - Founder ruling 2026-12-06, verbatim: "New retryable message (Recommended)".
+  - `validate_key` in `analytics-service/routers/exchange.py` answers the server half of the `Mt5AccountMismatchError` arm with 424 `MT5_SERVER_MISMATCH`, `recoverable=True`, and the static `MT5_SERVER_MISMATCH_DETAIL` (`services/closed_sets.py`). The concurrent-account half keeps `NETWORK_UNAVAILABLE`. It never answers `{valid: true}` and never blames the user permanently, because a broker that aliases server names could still trigger it with a correct input.
+  - `src/lib/wizardErrors.ts`: new card `KEY_MT5_SERVER_MISMATCH` (recoverable, actions `clear_and_retry` and `request_call`), its wire-code row and its rotate-secret roster entry. The copy interpolates no user text and makes no "notified" claim.
+  - The worker resync needs no change. `classify_exception` already answers `unknown` with a fixed "on another broker server" message, which retries like `transient`.
+- **The database refuses a `venue_server` that is not trimmed and lower-cased.** (`[225-VENUE-SERVER-NORMALISED-CHECK]`)
+  - New migration `20261206120000_api_keys_venue_server_normal_form.sql` adds CHECK `api_keys_venue_server_normal_form` on `public.api_keys`.
+  - The expression skips blank values, so `api_keys_venue_server_valid` still refuses those by its own name. It compares with `lower(... COLLATE "C")`, so it can never refuse what any of the three normalisers writes.
+  - It carries no data-reading guard. It has `lock_timeout` and a down file, `down/20261206120000-rollback.sql`.
+- **A failed `data_quality_flags` write in `run_sync_trades_job` is logged at ERROR and names the keys it lost.** (`[251-FLAG-WRITE-FAILURE-LOG]`)
+  - The line reads "failed to write data_quality_flags" and gives the exception class, `phase1_read_refused`, `phase1_failed`, and the owned keys written and cleared.
+  - It logs key names only, never exception text. The job outcome is unchanged.
+- **Binance traded-symbol strings no longer reach the anon-readable `strategy_analytics.data_quality_flags`.** (`[253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS]`)
+  - Founder ruling 2026-12-06, verbatim: "Counts only on public row (Recommended)".
+  - The five `binance_*_symbols` lists and the two `*_samples` lists are stored as `*_symbol_count` / `*_sample_count` integers (`symbol_lists_to_counts` in `services/binance_sync_flags.py`). The names go to one WARNING in the operator log.
+  - A legacy list key on a stored row is dropped at the next sync write. The derive and the CSV rebuild carry the five count keys.
+  - Review round 1 (WR-01): `phase2_error` now stores the exception class name at both Phase-2 arms. Before, a Binance read that failed for every symbol stored text naming a symbol there.
+- **A single-key Deribit options strategy is withheld on the cash wallet like an options composite.** (`[252-SINGLEKEY-OPTIONS-CASH]`)
+  - The derive prestamp stamps `mtm_gated_reason = "unsmoothed_options_book"` whenever the single-key mark-to-market pass was attempted, on success and on degrade. So Phase 252's withhold (`isOptionsCashWalletBook`) reaches it.
+  - Review round 1 (SFH-01): a degrade cause it supersedes is kept in `mtm_degrade_reason`. The CSV rebuild carries it, a composite stitch drops it, and the factsheet's MTM disabled copy and tone prefer it. A self-healing timeout reads as transient again. The headline withhold is unchanged.
+
+### Tests
+- `[225-SWAP-LOCKSET-PIN]`: new arm `SWAP-lockset` in `supabase/tests/test_swap_account_slot.sql`. It reads the comment-stripped function source and goes RED when the lock query's `OR account_shared_with_api_key_id = p_old_holder` becomes `OR false`.
+- New arm `6v-check-normal-form` in `supabase/tests/test_api_keys_venue_identity_uniq.sql`. It is RED on a lane without the migration, and the new migration is last in its `RED-UNDER-SETUP`.
+- Census: `ARMS_FLOOR` 1170 → 1172 (+2 twinned arms), re-measured on the tree merged with Phase 266 (`--parse-only`: `arms: 0/1172/0`), with its literal mirrors in `mutation-runner-floors.test.ts`, `mutation-annotation-parser.test.ts` and `gate-family-meta.test.ts`.
+- New handler tests drive the real `run_sync_trades_job`:
+  - a failing flag write, on a refused ccxt run and on an MT5 run;
+  - a walk of the upserted payload for planted symbol strings;
+  - a `BinancePerSymbolFetchError` and a trades-upsert error, neither of which may reach `phase2_error`.
+- `test_mtm_single_key.py`: 15 pins move to the options reason, with negative controls for perp-only, non-options Deribit, ccxt, SC-4 cash parity and the smoothed headline.
+- MT5:
+  - the four server-branch pins in `test_mt5_validate.py` are restated to the new code;
+  - fixture case `mt5_server_mismatch` with its TS parity counts;
+  - an adapter twin in `test_ingestion_mt5.py`;
+  - dialog and connect-step pins;
+  - `STATUS_CONTRACT.md` row S-32.
+- Every gate was shown RED on the pre-fix code or a neutered copy restored by byte copy, then GREEN (phase SUMMARYs).
+
+### Removed
+- `TODOS.md` entries closed by this phase and deleted: `[225-MT5-SERVER-MISMATCH-TRANSIENT-COPY]`, `[225-VENUE-SERVER-NORMALISED-CHECK]`, `[225-SWAP-LOCKSET-PIN]`, `[251-FLAG-WRITE-FAILURE-LOG]`, `[253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS]`, `[252-SINGLEKEY-OPTIONS-CASH]`. The Phase 252 routed-items heading that held only the last one goes with it.
+
+### Notes
+- **PROD, read through the Supabase MCP with the marker query first, 2026-12-06:**
+  - `api_keys`: 11 servers, 0 non-normalised, 0 non-ASCII.
+  - `strategy_analytics`: 0 rows carry any legacy symbol-list key, at the top level or inside `last_success_snapshot.flags`, and 0 carry `phase2_error`. So no strip migration is needed.
+  - 0 Binance keys.
+  - 0 non-composite strategies on a Deribit key, so no published figure moves.
+- **TEST:** 0 rows the new CHECK would refuse, so the TEST apply cannot block the PROD apply.
+- **Known limits, recorded and not fixed:**
+  - the single-key page keeps the stored mark-to-market and smoothed toggles of an options book;
+  - the anon read is gated at the writer, and CI does not exercise a PostgREST-as-anon read;
+  - `COLLATE "C"` admits an upper-case non-ASCII server name;
+  - the worker's `error_kind` for a server mismatch stays `unknown`;
+  - the dashboard key forms show the detail sentence, not the card;
+  - `phase2_error` no longer tells apart two causes that share an exception class (the full text stays in the log).
+- **Expected on this PR, not defects:** `baseline-content-drift` until the post-apply re-dump.
+
 ## [0.133.138.2] - 2026-12-06 — records: Phase 266 KEYAHEADCAP closed (verification passed)
 
 ### Changed
