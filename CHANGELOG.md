@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.133.139.3] - 2026-12-06 — TODOS sweep 3: 62 closed entries deleted
+
+### Removed
+`TODOS.md` goes from 4288 to 3613 lines. Founder request 2026-12-06: "See which items in todos can be closed. Closed items should be deleted to avoid cluttering." Each entry below was re-read against the code at HEAD before it was deleted. Rule (a) means fixed in code, (b) means superseded or obsolete, and (c) means a LOW or Info review survivor, which belongs in the phase's `REVIEW.md` (CLAUDE.md, "TODOS.md holds open work only").
+
+**Fixed in code or by a phase (a)**
+- `[T-OPEN-03]`: the CI gate exists (`src/__tests__/prod-prober-wiring.test.ts`, the manifest carries `ws-collapse-v2`), and `164.5.1-VERIFICATION.md` marks it satisfied. The entry graded itself low.
+- `[VAC08-SELFTEST-CI]`: `src/__tests__/drift-check-scripts.test.ts` spawns `test-ledger-drift-check.sh --self-test` and asserts every red mode by name, inside the CI vitest shards.
+- `[VAC04-ARMS-UNRUN]`: the compare/DRIFT arm fired on the real PROD credential in Phase 164.7, and the legitimate-zero arm fired in migration-drift-check run `47659007490` ("no functions defined, and the zero is LEGITIMATE"). The absurdity floor is behaviour-tested in `drift-check-scripts.test.ts`.
+- 142.1 `D-19` (reaper `LIMIT` bound): its own text records it closed on 2026-08-03 by PR #659, with the PROD body verified.
+- `DEF-149-C` (StrategyGrid card links dead-end): the grid links through `buildFactsheetHref` now, and the owner surface still forces table view.
+
+**Superseded or obsolete (b)**
+- `[170.1-READ-ONLY-ONLY-COPY]`: the doubled "READ ONLY ONLY" is the verbatim D-08 sentence (v0.16 phase 11 CONTEXT), the founder kept the wording, and `WithdrawalWarningStrip.test.tsx` pins it. There is nothing to fix.
+- `[164.8.4-PROSE-OVERCLAIM]`, `[164.8.2-GATE-RESIDUE]` and `[164.6-SOURCE-ANCHOR-ROT]`: dropped by name in the founder scope prune of 2026-09-17 (164.8.4, "DROPPED — Success Criterion 5").
+- `180-BYBIT-LIVE-FLOW-KINDS` and `[186-COMPOSITE-MEMBER-READ-GAPS]`: composite-only. Founder F-2 on 2026-11-23, "Forget about conposites", excludes both by name (`.planning/REQUIREMENTS.md` exclusion table).
+- 161.1-D9 (mixed-vintage factsheet founder call): the founder decided it, and 161.1-DEC-2 carries the work. DEC-2 stays.
+- `DEF-149-B` (two "My Strategies" h1s): its own text calls it a convention going forward, not a code change.
+- `FLAKE-153.7-01`: a single unnamed local flake from 2026-08-14 that never recurred.
+- The "tests are outside mypy strict" entry in the Phase 146 close-out duplicated the kept `B-mypy part j` entry, which `ci-mypy-strict-surface.contract.test.ts` cites.
+- 146.2's "SUMMARYs lack requirements-completed" (the v1.19 audit closed 9/9) and v1.19 audit INT-3, RATE-05 names `withRateLimit` (archived requirement text, already recorded in MILESTONES).
+- The `strategy_analytics` splat cross-reference: the Security entry it pointed at no longer exists.
+
+**LOW, Info or below-the-bar review survivors (c)**
+- `[170.1.2-VERIFIER-RESIDUALS]`: the release CHANGELOG booked W-1 to W-7 as low-severity residuals, and W-1 is unreachable today.
+- `[PGLANE-SELFTEST-NUMERATOR-UNPINNED]` (IN-A) and `[PGCRON-INSTALL-GUARD-STRINGCMP]` (IN-C): Info.
+- `[164.7-PLAN03-EVIDENCE-01]`: a provenance gap in a plan's evidence, no defect.
+- `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` no-op on `secret-scan` (P4, dead config) and `gstack-version-bump` writing three digits (P4, caught every time by `[CRITICAL-02]`).
+- 140.5 cosmetic `SEAMPROSE` bullet; `DEF-141.1-02-B` (prose-only, errs conservative); 141.2 #9 and #10 (doc caveats below the bar).
+- 142.1 W-3, W-5 and W-6 (plan-checker residuals, "none clears the bar"), WR-01 (a redundant guard, "not exposure") and WR-02 (doc over-claim, "no false green"). The section intro's D-19 paragraph goes with D-19.
+- `DEF-142.2-08` (rename `csv_daily_returns`, self-tagged cosmetic) and the v1.16 QA-sweep #5 (an observation, "decide-only").
+- Phase 150 WR-03 and the dead `bg-card` class (non-blocking section); Phase 151 WR-08 residual.
+- Phase 151/152 ship round, below Warning by its own intro: the `job_worker` transient arm, the three "smaller residuals" and the three "found at land time" tooling proposals (the class is covered by CLAUDE.md's cite-by-symbol rule and `verify-plan-anchors`).
+- 153.1-02 `Validating…` ellipsis; 153.4-03 (Button focus ring, the MetaTrader sentence), 153.4-04 (Button takes no `ref`), 153.4-05 (ellipsis), 153.4 WR-05; 154-02 third draft read (pinned by `wizard-draft-query-single-source.test.ts`); the four 154 ship-review non-blocking items.
+- Phase 145 `INTERNAL_API_TOKEN` env sets (self-tagged cosmetic); the two prose-only notes on `20260819150000`; 146.2's Part 3e/3d count blocks and the "60 lines" comment.
+- 161.1-D4 prose nits.
+
+Five section headings left with no entries go too: two Phase 164 SHARE headings, Phase 143 red-team residuals, the Phase 164.7 deep-audit heading and the Phase 164.9 closing residue.
+
+### Notes
+- Kept on purpose: `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` (pinned by `lint-migration-data-dependence.test.ts`), `[DRIFT-06]` (the drift gate prints "Tracked as DRIFT-06 in TODOS.md"), 161.1-D12 (Phase 211 left its window open), `CSV_FINALIZE_MOVED` (`process_key.py` and `test_process_key.py` still cite it), ACCEPTED RISK WR-10 (a founder acceptance), the two `[263-COMPOSITE-*]` entries (booked after F-2), and every FOUNDER OPS and trigger-gated entry.
+- No test, script or workflow reads any deleted id. The only reader of TODOS.md ids is `lint-migration-data-dependence.test.ts`, and its ids stay. Remaining pointers are lineage: CHANGELOG history, archived `.planning` docs and one e2e comment.
+- `.planning/STATE.md` still lists `DEF-141.1-02-B` as acknowledged. A ship branch changes nothing under `.planning`, so that line is left for a records PR.
+
 ## [0.133.139.2] - 2026-12-06 — records: Phase 265 CARRIEDMEDIUMS closed (verification passed)
 
 ### Changed

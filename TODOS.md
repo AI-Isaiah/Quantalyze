@@ -296,10 +296,6 @@ founder can take.
 
 - [ ] **[DEPS-REACT-HOOKS-7.1-LINT]** (logged 2026-10-30, found landing PR #1157, which superseded Dependabot #1122-#1124; owner: unassigned, book a phase when taken up) `eslint-config-next` 16.3.8 to 16.4.2 was LEFT OUT of #1157 because it pulls `eslint-plugin-react-hooks` 7.1.1, which raises 64 new lint errors in `src/` across six rules: `set-state-in-effect`, `refs`, `purity`, `immutability`, `preserve-manual-memoization` and `error-boundaries`. ⛔ Do NOT land it by downgrading those rules to `warn`; fix the sites, then take the bump. Dependabot will re-propose it; that PR stays red until the sites are fixed. Done when `eslint-config-next` is at 16.4.2 or later, `eslint.config.mjs` is unchanged in rule severity, and `npm run lint` exits 0.
 
-- **[170.1.2-VERIFIER-RESIDUALS]** (logged 2026-10-20, Phase 170.1.2 LABELS verification W-1 to W-7, none a FAILED truth; owner: the next phase touching each surface). One line each:
-  - W-1 (WARNING): `src/components/strategy/TrustTierLabel.tsx` reads `TRUST_TIER_TOKENS[trustTier]` with no guard and no census on `strategy_verifications_trust_tier_check`, so a new tier would make `/admin/csv-status` throw instead of reading a fallback; unreachable today.
-  **Closed when:** each line is fixed or struck by decision.
-
 - **[170.1-SC5-SCENARIO-NARROW-DEFECTS]** (logged 2026-10-20, Phase 170.1 COPY SC-5 measurement on the local stack; owner: Phase 170 LAYOUT or the next phase touching the scenario composer). **Still open:** (1) at 390 px the sticky commit bar's change summary ("+0.67 Sharpe · −6.5% Max DD · +4.5% TWR") runs underneath the "Reset" button, overlapping text (user-facing); (4) copy: the CSV envelope summary reads "(1 rows)". Item (2), the clipped chart axis labels, shipped in Phase 170.1.3 NARROWCHARTS. **Closed when:** each is fixed or ruled acceptable, with a 390 px measurement.
 
 - **[170.1-CSV-OFFSET-DATE-SHIFT-PROD]** (logged 2026-10-16, Phase 170.1 COPY, review finding D14-M3, founder decision "Measure now"; owner: the CSV timezone phase if the founder's split is booked, otherwise the founder). Before Phase 170.1's D-14 round, a CSV upload whose `date` column carried a single UTC offset with a time (for example `T00:00:00+02:00`, or `T20:00:00-05:00`) validated, and the `daily_returns_series` the wizard then finalized could sit one calendar day off the dates the user wrote, while the validator's `date_range` showed the written dates. 170.1 fixes it for new uploads (`daily_returns` and `daily_nav` keep the wall-clock date). **What cannot be measured:** the original upload is not kept anywhere; the validate envelope (`preview`, `date_range`) goes back to the browser and is never persisted, so only the parsed dates in `csv_daily_returns.date` exist, and a uniform one-day shift is invisible in them. **PROD reading 2026-10-16 (read-only, counts only, marker first):** 27 strategies with `source = 'csv'`, 0 published; 18 have no daily rows; 9 have a daily series. Weekday signature of those 9: 2 are Mon–Fri only (a shift would have made them Sun–Thu or Tue–Sat, so those 2 are unshifted); 7 carry every weekday, where a shift cannot be seen; 0 show a Sun–Thu or Tue–Sat signature. The 35 per-key series in `csv_daily_returns` (`api_key_id` set) are all seven-day, so equally undetectable. **Exposure today:** nothing published; at most 7 unpublished CSV strategies could carry a shifted series, unprovable either way. **Closed when:** the founder accepts the reading, or the owners of those strategies re-upload (a re-upload of the same file now stores the written dates). Trigger: any of the 7 being submitted for publication, or a user report of dates one day off.
@@ -529,16 +525,6 @@ in the same PR.
         local-stack lane to ≥16, OR a production enqueue failure carrying `40001`.
       ⏳ **Destination: AWAITS ROUTING via /gsd-phase (founder freeze 2026-09-27).**
 
-- [ ] **`[170.1-READ-ONLY-ONLY-COPY]` The connect-key warning strip reads "READ ONLY ONLY — keys with
-      Trade or Withdraw permissions are refused on submission." (seen by the founder on the composite
-      wizard, 2026-10-01).**
-      - **Where.** `src/app/(dashboard)/strategies/new/wizard/WithdrawalWarningStrip.tsx`; the bold
-        span `READ ONLY` is followed by the text `ONLY — …`, so the page shows the word twice.
-      - ⚠️ **A test pins it:** `WithdrawalWarningStrip.test.tsx`
-        asserts the sentence byte for byte as the "verbatim D-08 sentence". Find the D-08 decision
-        before changing it; if D-08 meant the doubled form, the fix is a decision, not a typo.
-      - **Destination: Phase 170.1 COPY.**
-
 - [ ] **`[169.1-UAT-SCENARIO-COMMIT-BAR-GAP]` On the /allocations Scenario tab at narrow widths, the
       sticky `No changes yet / Commit scenario` bar floats about 74 px above the bottom nav, and the
       chart scrolls visibly through the gap (seen in the 169.1 browser pass, 2026-10-01).**
@@ -697,22 +683,6 @@ in the same PR.
       a credential, not a flag edit.
       The condition is recorded at the source in `scripts/prod-body-drift-check.sh`, in the
       `⛔ NO RATCHET HERE` block, so a reader of the refusal meets its own caveat.
-
-- [ ] **`[T-OPEN-03]` `retention_compute_jobs_orphaned_running` was committed to
-      `scripts/prod-prober/cron-manifest.json` with 0 newlines and lexed to a pure comment, so
-      `visible = 0 of 1791` characters — an ATTRIBUTION gap, not a credential blind spot.**
-      MEASURED: a spliced key in that row still fires `long-token-anywhere` via the comment
-      producer, and `jwt-shape` / `service-role` / `pg-password` all still fire — only the
-      header-anchored rules and `vault-absent` were lost to the newline fold. Graded `low` on
-      measurement rather than accepted as booked, because the credential itself remains
-      detectable through the surviving rules; what is lost is which specific rule would have
-      named it.
-      **The DATA half was already discharged** by the 2026-09-11 re-capture at `ws-collapse-v2`
-      (capture run `34611594511`, landed by PR #776) — the newline fold is restored in the
-      committed manifest today. **The RESIDUAL owned here is the CI GATE, not the data:** nothing
-      in CI catches a future re-fold of the same shape, so this entry stays open until that gate
-      exists.
-      Owner: Phase 164.5.1 CRONREPOINT, plan 07.
 
 - [ ] **`[164.8.5-HYGIENE-RESIDUALS]` ◆ **IN PROGRESS 2026-09-12 — code-complete on `phase-164.8.6-proberhygiene` (v0.77.35.0) but NOT MERGED, and NOT yet clean.** Phase 164.8.6 plan 08 replaced the per-shape exemptions with ONE whole-token measure (`tokenMeasure`). ⛔ A code review then found the new measure fires the credential rule — whose remedy is "treat the named secret as EXPOSED and rotate it" — on credential-free PROSE assembled by `concat_ws` / `format` / `||`, hourly, against production. Reproduced independently. Under fix. **Do not tick until merged and the false-positive class is closed with green-corpus rows that exercise the new mechanism** (the original zero-FP evidence was vacuous for it: zero of the 14 committed manifest commands contain `||` or any builder callee).
   ↳ ORIGINAL ENTRY: Five credential shapes the prod-prober's hygiene rules still
@@ -944,31 +914,6 @@ in the same PR.
       `TEST FAILED (…)` and scores NO-IDENTITY — concrete evidence for the rename this item
       proposes.
 
-- [ ] **`[VAC08-SELFTEST-CI]` VAC-08's five-arm self-test never runs in CI (logged 2026-09-02, Phase 164.3.1 UAT test 2).**
-      `ci.yml:2051` invokes `bash scripts/test-ledger-drift-check.sh` with no argument, which the
-      script's `case` dispatches to `check` — the `--self-test` mode at
-      `scripts/test-ledger-drift-check.sh:671` is therefore never exercised by any workflow. The
-      gate itself runs and produces a real verdict, so this is not a dead gate; what is missing is
-      the machine proof that its four RED modes still fire. That proof is exactly what
-      `feedback_every_test_must_be_able_to_fail` requires, and today it exists only when a human
-      runs the flag by hand (the orchestrator did so at HEAD on 2026-09-02: `self-test OK (5/5)`).
-      Fix: add a `--self-test` step to the `sql-tests` job ahead of the live check, mirroring how
-      `sql-mutation` already runs `run.mjs --self-test` before its corpus pass. Guard hygiene, not
-      user-facing — recorded rather than blocking, per the stopping rule.
-
-- [ ] **`[VAC04-ARMS-UNRUN]` VAC-04's three behavioural arms have still never executed in CI (logged 2026-09-02, Phase 164.3.1 UAT test 2).**
-      PR #730 closed the big unknown — `migration-drift-check` run 33643046189 ran on a real
-      `pull_request` with the real PROD credential (`::notice::Drift-check credentials present.`),
-      which retires the WINDOWS.md 25 "never run against its real credential" entry. But that PR
-      changed no `supabase/migrations/**` files (it matched the paths filter on VAC-04's own script
-      entries), so `scripts/prod-body-drift-check.sh` exited at its EARLIEST short-circuit, `:198`
-      *"this PR changes no migration files — nothing to compare against PROD."* Never reached, and
-      therefore still unproven on the real credential: the D-13 LEGITIMATE-ZERO branch (`:448`), the
-      normal compare verdict, and the absurdity floor (`:608+`, index ≥ half the 118-body snapshot).
-      These need a migration-bearing PR to fire. ⛔ Do NOT manufacture one to tick this off while
-      the 164.3.1→164.4 window is open — UAT test 2 carries a standing instruction not to merge a
-      migration PR in that window. Close it on the next genuine migration PR and record the run id.
-
 - [ ] **`[MUT-SELFTEST-UNREGISTERED]` Three of the mutation runner's 15 self-test modes are not bound by name (logged 2026-09-02, Phase 164.3.1 re-verification finding O-3).**
       The ship-review pass took `scripts/mutation-runner/run.mjs --self-test` from 12 modes to 15
       (the count is visible as `SELF-TEST n/15` in the script). The three added modes fire and pass,
@@ -1048,74 +993,12 @@ and `[VAC08-LEDGER-32]`. ⛔ **Every entry below names a PHASE, not just a probl
       Close it, or record a dated reason why one 79-line single-function file does not need it.
       ⛔ Not silence.
 
-- [ ] **`[164.8.4-PROSE-OVERCLAIM]` four sentences that describe more than their code does (booked
-      2026-09-10; routed to Phase 164.8.4). COSMETIC — but this is the branch's own defect class, so
-      it is booked rather than shrugged off.**
-      1. `src/lib/seam-venue-vocabulary.invariant.test.ts` — the docblock says dropping the `^` from
-         `KEYWORD_ARG_RE` would red. MEASURED: it reds NOTHING and does not reintroduce the class
-         (the prefix from `kw.index` still cannot hold an `=`). The self-test DOES pin the genuinely
-         load-bearing property — relaxing the prefix to `([^\s]*)` on the `a=b=c` shape goes red,
-         verified — so the ARM is sound and only one clause of its prose is wrong.
-      2. `src/__tests__/restore-test-from-baseline.test.ts` — a sentence describing the sibling's
-         filter as `*.test.ts` went stale TWO COMMITS LATER on the same branch (`/\.test\.tsx?$/`).
-         Conclusion still holds, so it misleads without misdirecting.
-      3. `src/lib/pdf-render-token.test.ts` — one tautological illustration beside three
-         load-bearing legs.
-      4. `src/__tests__/test-restore-workflow-wiring.test.ts` — `SCAN_FILES.length > 130` over an
-         actual **139** lets nine test files be deleted silently. The in-code comment states the
-         limitation honestly; the floor still does not measure what a reader assumes.
-
 - [ ] **`[164.8.4-COMMENTISH-FALSE-RED]` the whole-directory floor's `commentish` test can false-RED
       on a legitimate docblock continuation (booked 2026-09-10; routed to Phase 164.8.4). REACH.**
       `/^\s*(\/\/|\/\*|\*)/` does not recognise a blanked continuation line that does not begin with
       `*`. MEASURED: **0 occurrences across all 139 scanned files**, and it fails in the LOUD
       direction, so it costs a false alarm rather than a false pass. Recorded so the next person to
       see it red knows it is this, not a stripper regression.
-
-- [ ] **`[164.8.2-GATE-RESIDUE]` seven small gate-integrity leftovers from Phase 164.8.2's four
-      review rounds, each below the bar that blocked the ship, none with an owner (booked
-      2026-09-10; routed to Phase 164.8.4).**
-      ⭐ Booked as ONE entry deliberately: one sweep over one file family. Splitting it into seven
-      thin entries is how a class becomes seven half-classes — which this branch demonstrated three
-      times.
-      1. **`src/__tests__/test-restore-workflow-wiring.test.ts` (ancestry arm)** asserts on `git`'s
-         own stderr wording (`/not a valid/i`). Upstream reword = red for a non-defect.
-      2. **`src/__tests__/supabase-migrate-test-first.test.ts`** pins three literal needles inside a
-         prose comment. Defensible as a documentation gate; a maintenance liability as a guard test.
-      3. **`src/__tests__/restore-test-from-baseline.test.ts:720`** governs softening tokens with a
-         COUNT (`{"|| true": 4, "set +e": 7}`), in the family whose sibling rule was rewritten to a
-         SITE SET precisely because a count is blind to a one-for-one swap. Pre-existing; the batch's
-         own reasoning now applies verbatim.
-      4. **The database-marker regexes are HAND-COPIED** from `restore-test-from-baseline.sh`'s
-         `RESTORE_EXPECT_MARKER_RE` / `RESTORE_REFUSE_MARKER_RE` defaults into
-         `test-restore-from-baseline.yml`, with nothing pinning the copies to each other. Tighten the
-         script and the cheap early gate silently becomes the weaker of the two. The workflow comment
-         says this out loud and does not fix it; a two-line assertion would.
-      5. **`staged_n`** is computed and printed and never compared — it exists to be a floor and is
-         not one.
-      6. **The artifact README advertises six diagnostic channels unconditionally**, including on the
-         denial path that stages NONE of them, so a reader opening the zip finds a document
-         describing files it does not carry.
-      7. **A dead local** (`body3`, shellcheck SC2034) in `restore-test-from-baseline.sh`, and a
-         reused failure message naming the wrong subject in the self-test step.
-
-- [ ] **`[164.6-SOURCE-ANCHOR-ROT]` `file:line` anchors in SOURCE comments are an unguarded class
-      (booked 2026-09-10, Phase 164.8.2 maintainability audit; routed to Phase 164.8.4).**
-      `plan-anchor-verify` re-resolves every anchor a pending PLAN.md asserts and fails loud.
-      NOTHING does that for a comment in a `.ts`/`.sh`/`.yml`/`.mjs` file — and those rot faster,
-      because every edit above an anchor moves it.
-      **MEASURED 2026-09-10** over the ten files 164.8.2 touched:
-      `grep -noE '[A-Za-z0-9_./-]+\.(ts|sh|yml|mjs|sql|md):[0-9]+'` finds ~30 anchors; spot-checks
-      found several that do not resolve (`test-restore-from-baseline.yml:412`/`:517`,
-      `test-ledger-drift-check.sh:281`/`:604`/`:667`/`:675`/`:140`, `ci.yml:2610`,
-      `restore-test-from-baseline.test.ts:217`). One was **already wrong on `main`** and pointed at
-      a bare `exit 1` in an unrelated step.
-      ⚠️ Only the TWO load-bearing anchors were pinned during 164.8.2 — converted to SYMBOLS with
-      an arm that reads the target file plus a calibration. Rewriting thirty by hand was refused
-      deliberately: it fixes today's instances and leaves the class open.
-      **DELIVERABLE: a repo-owned gate, `plan-anchor-verify`'s shape applied to source comments.**
-      ⭐ Prefer converting an anchor to a SYMBOL over re-pinning a number — a symbol survives the
-      edit that moves the line. Encode that preference in the gate's MESSAGE, not just its docs.
 
 - [ ] **`[167.2.1-LOCAL-STACK-NO-CROSS-WORKTREE-LOCK]` two worktrees running the local-stack lane at
       once collide on the same containers (booked 2026-09-26, Phase 167.2.1 FACTSHEETBUILDABLE)** —
@@ -1405,18 +1288,6 @@ finding was that these three were **accepted in conversation and written down no
 this section exists. None of these is a task. Each is a decision with a name against it.
 
 - **[SHARE-RES-R4] PITR / branch-DB restore defeats revocation.** **Still open:** a point-in-time restore or a Supabase branch DB restores `strategy_shares` with its nonce and generation counter, so every token that was live at the snapshot instant becomes live again. Nothing in-database can close this; the per-environment `SHARE_TOKEN_SECRET` bounds it to the restored environment, and the within-environment case is accepted. What is missing is the operational step: a PROD restore is also a share-link un-revoke, whoever runs one must re-revoke, and nothing reminds them.
-
-### Phase 164 (SHARE) — code-review + closure residuals (booked 2026-08-28)
-
-Source: `164-REVIEW.md` (0 critical / 3 warning / 6 info) plus two defects found while running the
-closure pipeline. The two user-reachable warnings (WR-02, WR-03) are FIXED and committed; what
-follows is everything that was not.
-
-
-### Phase 164 (SHARE) — /qa on PRODUCTION, post-deploy (booked 2026-08-28)
-
-Ran to close UAT 7 (Plausible) and UAT 9 (Sentry), which were recorded BLOCKED locally.
-Neither closed. Both found something better than a pass.
 
 ### Phase 164 (SHARE) — browser-UAT findings (booked 2026-08-28)
 
@@ -1717,15 +1588,6 @@ file, but a `workflow_dispatch` still scans every ref, and other refs carry find
 not suppress, so a dispatch can still go red. This entry stays open as `.planning/WINDOWS.md`
 entry 61 half (b), the missing working re-trigger for CI's `secret-scan` job.
 
-### `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` on `secret-scan` is now a no-op (raised 2026-08-23, PR #705 review)
-
-**Priority:** P4 — dead config, zero behavioral risk.
-
-The env was added when gitleaks-action's latest release was v2.3.9/node20. The step is now pinned to
-v3.0.0, whose `action.yml` declares `using: "node24"`, so the forcing var does nothing. Comment
-corrected in place; the var itself was left alone to avoid moving two variables in the PR that
-changed the scanner pin. Remove it in a standalone change.
-
 ### `gitleaks-allowlist.test.ts`'s real-scanner arm is probably skipped in CI (raised 2026-08-23, PR #705 review)
 
 **Priority:** P3 — a coverage claim that may not hold where it matters.
@@ -1738,22 +1600,6 @@ Combined with the new version-pin test being a YAML-text assertion, **nothing ru
 scanner-version-vs-config-form behavior** — the pin guard is a proxy for it, not a measurement of it.
 The `npm run secret-scan` script booked above would close both: it puts the pinned binary on PATH, so
 the H-0017 arm runs everywhere and local/CI can no longer drift.
-
-### `gstack-version-bump` writes a 3-digit package.json version this repo's own test rejects (raised 2026-08-24)
-
-**Priority:** P4 — caught every time by a committed guard, so it cannot ship silently.
-
-`gstack-version-bump write` writes the npm-valid 3-digit translation (`0.71.2`) into `package.json`,
-but `critical-regressions.test.ts` `[CRITICAL-02]` requires `package.json` to equal `VERSION`
-**exactly** — and this repo's convention is the full 4-digit form (`0.71.2.0`). Every bump through
-the CLI therefore reddens that test until the value is hand-corrected. Surfaced rather than blended
-per Rule 7: the repo's committed, enforced invariant wins over the tool's general convention.
-
-Two follow-ups: pin the repo's 4-digit choice somewhere the tool can read (a `.gstack/` setting if
-one exists), and note that `package-lock.json`'s root version is **stale at `0.70.0.0`** — it has
-been drifting for several releases with nothing enforcing it. `npm ci` tolerates the root-version
-mismatch today, so this is hygiene rather than breakage; left untouched here to keep the diff
-surgical.
 
 ### Money-path correctness (latent / flag-gated / edge cases)
 ### Reliability / observability
@@ -1815,56 +1661,6 @@ surgical.
 - [ ] **MAINTAINABILITY (deferred) — three copies of the same substring counter** (2026-09-02 /ship review): `occurrences()` in `src/__tests__/drift-check-scripts.test.ts`, `countOf` in `src/__tests__/gate-family-meta.test.ts` and `countOccurrences` in `scripts/mutation-runner/run.mjs`. Collapse to one helper under `src/__tests__/helpers/` (run.mjs is ESM outside vitest — either import the same module or leave its copy with a pointer).
 
 ### CI / test-infra ratchet
-
-- **`[PGLANE-SELFTEST-NUMERATOR-UNPINNED]` The new self-test caption pin constrains the arm COUNT
-  and the DENOMINATOR, never the NUMERATORS (raised 2026-09-05, review of the 164.4.1 fix pass,
-  IN-A).** `src/__tests__/drift-check-scripts.test.ts:3289-3300` — the pin
-  `[PGLANE-SELFTEST-COUNT-UNPINNED]` (closed; entry deleted 2026-11-23) asked for and got — does two things: it counts the
-  `=== SELF-TEST n/N:` captions and requires that count to equal the verdict's `N`, and it requires
-  each caption to match `=== SELF-TEST [0-9]+/N`. The numerator is `[0-9]+`. Nothing requires the
-  numerators to be 1..N, to be distinct, or to be in order.
-  ⚠️ MEASURED at `6f9c5172` + this fix pass, by renumbering `scripts/pg-lane/run.sh:703` from
-  `=== SELF-TEST 6/6:` to `=== SELF-TEST 7/6:` and running the whole file: **342/342 passed**, both
-  new assertions included (`7/6` still matches `[0-9]+/6`, and there are still 6 captions).
-  Restored from a byte backup and confirmed by `shasum` equality — deliberately not by a VCS
-  restore, which would have taken the pass's uncommitted edits with it.
-  So the surviving hole is duplicated or skipped numerators: captions reading `1,2,3,3,5,6` or
-  `1,2,3,4,5,7` beside `PASSED (6/6)` print a self-consistent-looking sequence that no arm reads.
-  That is smaller than the class the parent item was raised for — the COUNT is now pinned, so an
-  arm cannot be added or dropped silently — but it is the same shape.
-  **Fix** = extend the same loop to collect the numerators and assert they are exactly the set
-  `1..N`. No new mechanism, no new fixture.
-  ⛔ NOT fixed in this pass ON PURPOSE: the brief that raised it books it explicitly and forbids
-  introducing enforcement, and a pin added in the same pass that measures it would be a pin nobody
-  has yet seen fail on real drift.
-
-- **`[PGCRON-INSTALL-GUARD-STRINGCMP]` The macOS pg_cron installer's agreement guard compares path
-  SPELLINGS, so a symlinked `pg_ctl` false-refuses (raised 2026-09-05, review of the 164.4.1 fix
-  pass, IN-C; PRE-EXISTING and untouched by that pass).**
-  `scripts/pg-lane/install-pg-cron-macos.sh:107` is `if [ "$path_bin" != "$PGBIN" ]`, where
-  `path_bin` is `dirname "$(command -v pg_ctl)"`. Homebrew's `brew link` puts `pg_ctl` and
-  `pg_config` in a shared bin dir as SYMLINKS into the keg, so the two spellings differ while
-  naming the same binary — and the guard refuses.
-  ⚠️ MEASURED at `6f9c5172` + this fix pass, with PGBIN unset and a scratch dir first on PATH whose
-  `pg_ctl` and `pg_config` are symlinks into `/opt/homebrew/opt/postgresql@16/bin`:
-
-  ```
-  PATH pg_ctl        : <scratch>/linkbin/pg_ctl
-  resolves to        : /opt/homebrew/Cellar/postgresql@16/16.13/bin/pg_ctl
-  keg pg_ctl resolves: /opt/homebrew/Cellar/postgresql@16/16.13/bin/pg_ctl
-  ERROR: the lane and this script would resolve DIFFERENT PostgreSQL binaries:   (exit 1)
-  ```
-
-  Same real binary on both sides, refused anyway. The blast radius is bounded — the refusal is
-  LOUD, its remediation text is correct, and `export PGBIN=<keg>` clears it in one command — so
-  this costs an operator one confusing message, never a wrong install. It is a false NEGATIVE, not
-  a silent degrade, which is why it is booked rather than blocking.
-  **Fix** = compare the resolved binaries rather than the directory strings: `readlink -f` (or
-  `realpath`) both `pg_ctl` paths and refuse only when THOSE differ; keep printing the two original
-  spellings in the message so a genuine mismatch stays legible. ⚠️ macOS `readlink` gained `-f`
-  only in Ventura — check before relying on it, or resolve with `cd "$d" && pwd -P`.
-  ⛔ Booked, not fixed: the fix-pass brief that raised it scoped it to booking, and loosening a
-  safety guard is not a change to make beside four unrelated documentation fixes.
 
 - **`[PGLANE-SELFTEST-NOT-IN-CI]` No CI step runs the pg-lane's OWN self-test — its six arms are
   proven only on the authoring box (raised 2026-09-04, Phase 164.4.1 plan 01 Task 3).**
@@ -2006,7 +1802,6 @@ Full detail: **`.planning/phases/140.5-seamprose-attribution-copy-harness-fideli
 - **424 arrival breadth (§7, deferred by decision):** 140.5-06 task 2 landed 1 of 5 arrival routes + 0 of 5 re-homes. Owed to a future plan: 424 arrival cases at `keys/validate-and-encrypt`, `strategies/create-with-key`, `strategies/composite/add-key`, `verify-strategy`; and RE-HOMING (not deleting) five cannot-arrive suites onto an emittable status while keeping their forwarding assertions.
 - **Founder-owed (not code — do not plan around, §6):** copy-vs-`DESIGN.md`-§Voice review for the Claude-drafted CSV/KEY copy; **TRAP-4** five-clicks in a real browser (C-4) + **Sentry ingestion** in a preview via an unroutable `ANALYTICS_SERVICE_URL` (C-5); **⛔ D-01 live-Redis lane STILL UNVERIFIED** — `tests/redis/**` needs a live store, registration pins existence not execution.
   - ⚠️ **C-4/TRAP-4 live five-clicks ATTEMPTED in a real browser 2026-07-30 — blocked on key availability, not a defect.** Reaching a gate render (`GATE_NO_DATA_SOURCE` / `GATE_INSUFFICIENT_TRADES` / `COMPOSITE_MEMBERSHIP_UNKNOWN`) requires a read-only key in a valid-but-no/insufficient-data state; none was available, and entering keys is a Claude-prohibited action regardless. Property remains **code-proven** (mutation M103 RED; unconditional `<Link>` escape at `ErrorEnvelope:1609`). Still owed: a human paints it once in a real browser (or a seeded e2e — the PR #108 follow-up).
-- **Cosmetic (140.5 verifier/reviewer non-blockers, guard-hygiene):** `SEAMPROSE-01..08` IDs are not in `.planning/REQUIREMENTS.md` (inserted-phase convention, same as SEAMRIM/140.4 — all eight accounted for across the 8 plans); the contracts-registry batch label calls `seam-venue-vocabulary` `SEAMPROSE-05` while plan-02 frontmatter lists `-03/-07` (label drift, no functional effect).
 
 ### v1.16 Phase-141 / 141.1 (SEAM / SEAMBACKOFF) — deferred items (added 2026-07-31)
 
@@ -2032,7 +1827,6 @@ Full detail: **`.planning/phases/140.5-seamprose-attribution-copy-harness-fideli
 disagreed):
 
 - **DEF-141.1-06-A — the counting arm's FALL-THROUGH exit is still unlogged.** 141.1-06 gave the arm's `continue` (retry) exit a voice, deliberately worded "retrying" so it can never be misread. The fall-through covers **two different operator facts** — the D-01 `Retry-After` fail-fast and a last-attempt surrender — and neither is logged, so in production they remain **mutually indistinguishable**. Not a regression (it was silent before too); left rather than half-done, because one sentence covering both would report neither, which is the over-claim class this phase existed to remove. Closing it needs two distinct sentences, and the fail-fast one arguably belongs with the D-01 surface. Recorded in the runbook as a known gap so on-call is not misled by the absence of a line.
-- **DEF-141.1-02-B — `teaser`'s NO evidence overstates two of its three named writes.** It says each call writes a new `strategy_verifications` row "plus a NEW `public_token` and a NEW lead". Traced: the SV row is real; `public_token` is an UPDATE onto that **same** row, not a third write; the "lead" is a PostHog event (ADR-0023 §3), explicitly not a DB row — the route's own `@audit-skip` comment says so. Pre-existing text, outside the D-03…D-06 buckets 141.1-02 discharged, and the imprecision errs **conservative** (it overstates the write surface), so it cannot authorise a wrong retry. Verdict unaffected — `teaser` stays NO on the uncontested first item. Prose-only fix.
 - **DEF-141.1-09-A — two runbooks are indexed nowhere.** `docs/runbooks/` holds 26 runbooks + README; `sfox-go-live.md` and `flipretry-derived-equity-go-live.md` appear in no index. Both are go-live procedures — the class most likely to be needed under time pressure by someone who does not know the filename — and the README presents itself as the entry point, so a reader who trusts it will not find them. Needs a category call (the README has no "Go-live" section), not just two rows. Documentation discoverability only, not user-facing.
 
 ### v1.16 Phase-141.2 (SEAMFIX) — known limitations, residuals and class censuses (added 2026-08-01)
@@ -2043,9 +1837,6 @@ disagreed):
 3. **D-01 FOLLOW-UP — a CLIENT-MINTED stable idempotency key.** 141.2 made `onboard`'s retry conditional on the key it already had (`retriesForFlow` refuses a retry when `context.wizard_session_id` is falsy, using `Boolean()` to byte-match the Python truthiness gate). The better end state is to make the antecedent unconditionally TRUE rather than conditionally checked — and it is the same key `resync` would need to earn its grant back. Rejected in-phase on blast radius: it changes the cross-seam contract and the `strategy_verifications` uniqueness semantics, which is more than a defect fix should carry. Needs its own decision, not an inference from the registry entry.
 4. **CLASS — unbounded `.select()` on unbounded-growth tables (7 remaining sites).** **Still open:** PostgREST caps an unbounded select at 1000 rows and still answers HTTP 200 with `error: null`, so these chains truncate silently once their table passes 1000 rows: the two cron enqueue sweeps (`sync-funding`, `reconcile-strategies`, which would fund-sync or reconcile only the first 1000 strategies while reporting the truncated number as truth), `allocator/scenario/commit`'s holdings recompute, the `queries.ts` discovery aggregates, and the marketing page's headline AUM sum; `cron/cleanup-ack-tokens` caps its DELETE's RETURNING body, so its reported deletion COUNT is wrong (not the deletion). The highest-risk site, `api/benchmark/btc`, was closed by Phase 169.2. The fix is the same three-way choice each time (COUNT / `.range()` pagination / an explicit `.limit()` that says so). The 7 was never itemised site by site, so re-measure the census before relying on it.
 8. **`Boolean()` does NOT byte-agree with Python's `bool()` for empty JSON collections — the docblock says it does.** Found by the ship red-team pass. `seam-retry-registry.ts` `retriesForFlow` gates on `Boolean(context?.wizard_session_id)` and its docblock claims "the same truthiness predicate the Python gate uses" (`process_key.py`'s `bool(body.context.get("wizard_session_id"))`). True for `null` / `undefined` / `""` / `0` / `false` — the empty-string case it explicitly names is genuinely correct. **False for `[]` and `{}`**: truthy in JS, falsy in Python. A context carrying `wizard_session_id: []` would grant the retry TS-side while Python falls to `… or str(uuid.uuid4())`, mints a fresh session per attempt, skips the duplicate pre-check, and inserts a second draft `strategy_verifications` row — the exact harm D-03 withdrew resync's grant over. **Unreachable at HEAD**, which is why it is logged and not fixed: `retriesForFlow` short-circuits to 0 for every flow but `onboard`, and `onboard`-through-`postProcessKey` has one producer (`finalize-wizard`), whose context is a hand-listed allowlist of validated scalars plus a `wizardSessionId` read off a uuid DB column. Fix when touched: `typeof context?.wizard_session_id === "string" && context.wizard_session_id.length > 0`. Founder call 2026-08-01: ship as-is, the surface is well tested. *Re-raise if:* a second `onboard` producer appears, or any context field stops being an allowlisted scalar.
-9. **`hasContractualWait`'s docblock contradicts itself on the HTTP-date form.** `resilient-fetch.ts` states "A date-form wait is a contractual wait like any other and fails fast; there is no deliberate gap here to work around" two lines after correctly noting that no `Date` header yields null. `retry-after.ts` returns null when `Date` is absent, so a date-form 503 WITHOUT a `Date` header does not fail fast — it retries. Harmless in practice (HTTP/1.1 origins must send `Date`; our own emitter uses delta-seconds), but the gap is real and the sentence denies it. Prose-only, below the bar.
-10. **The denominator's "attempt over attempt" caveats miss a third class.** `flag-monitor/route.ts` names attempts refused above the audit write (429/401) and lost fire-and-forget writes. A seam attempt failing at the TRANSPORT layer (deadline, refused connection) can produce a Sentry event with no audit row in the window — numerator up, denominator flat. Same safe direction as the lost-write caveat, but unnamed.
-
 ### v1.16 SEAM-group close-out — live-ops items still owed (added 2026-08-01)
 
 Booked when the SEAM group (140 → 141.2) had its phase-close bookkeeping run in one
@@ -2060,11 +1851,6 @@ Items 1–5 and 7 were raised by the `gsd-plan-checker` across three verificatio
 plans. **None of those clears the founder blast-radius bar** — all are documentation-rationale or
 comment-coverage. Logged here so the next reader does not mistake their absence for oversight. W-1
 and W-2 were folded into plan `142.1-05` before execution and are recorded as discharged.
-
-⚠️ **Item 6 (`D-19`) is different in kind and the section heading does not cover it: it is an
-EXECUTION finding, not a planning residual** — a real defect found by running the gate against TEST
-on 2026-08-02, already fixed on this branch, with a live PROD residual that must be closed at merge.
-Read it as such.
 
 1. **⛔ `DEF-142.1-08` — D-08 was CUT from Phase 142.1, and must not be closed by bumping a
    literal.** The finding: `test_main_worker.py:1295`'s `assert len(TIMEOUT_PER_KIND) == 15`
@@ -2085,84 +1871,6 @@ Read it as such.
    exists to prevent, and it is why the item was raised. Confirmed unchanged at 142.1 execution time
    (`test_main_worker.py:1295` still asserts `len(TIMEOUT_PER_KIND) == 15`) — Phase 142.1
    deliberately implemented no part of D-08.
-2. **W-3 — inverted arm D's determinism rests on an unpinned assumption.** The D-11 companion cron
-   arm's `LIMIT 25` has no `ORDER BY`, so the inverted arm-D assertion is deterministic only while
-   fewer than 25 foreign `(computing, NULL, no-active-job)` rows exist on the shared TEST project.
-   Plan 142.1-05 requires the GATE-DETERMINISM NOTE in prose but — unlike plan 03's header
-   assumption, which carries an acceptance grep — pins it with none. Add acceptance greps on both
-   the migration side and the gate side when either is next touched.
-4. **W-5 — gate-file comments owned by no task.** In
-   `supabase/tests/test_strategy_analytics_stuck_computing_reaper.sql`: the file header (`:5`
-   "Guards migration 20260802120000", `:111` "Run order"), the Part-2 arm summary at `:263`, and
-   `:380`'s "arm D: the writer-bug skip rule". Plan 05 step 9 names only `:332-336` and `:390`.
-   After 142.1 these comments describe a superseded migration and a superseded arm-D semantics.
-   Comment rot only.
-5. **W-6 — `142.1-RESEARCH.md` § "Architecture Patterns" still carries the superseded
-   `BEFORE INSERT OR UPDATE` trigger sketch verbatim.** Every consuming plan carries an inline
-   ⚠️ supersession note in `read_first`, and CONTEXT § D-18 Part 1 states the supersession — but
-   the research document itself is never annotated, so a reader who opens it first gets the wrong
-   shape. One banner line fixes it.
-6. **⚠️ `D-19` — the reaper's `LIMIT`-25 bound is restored on THIS BRANCH ONLY; the PROD cron body
-   still carries the unbounded shape until it merges.** Found by the first end-to-end run of
-   `supabase/tests/test_strategy_analytics_stuck_computing_reaper.sql` against TEST (phase 142.1
-   plan 07 / D-16). Part 3 arm E: 26 seeded stranded rows, **zero** foreign competitors, one tick
-   terminalized **26 of 26** — expected 25. Cause: both arms bound their batch through
-   `WHERE strategy_id IN (SELECT … LIMIT 25 FOR UPDATE SKIP LOCKED)`; `FOR UPDATE` makes the subplan
-   un-hashable, so the planner attaches it as the inner side of a nested-loop semi-join and
-   **re-executes it once per outer row**, applying a fresh `LIMIT` each time — the cap is
-   per-rescan, never global (measured on PostgreSQL 17.6). Fixed by
-   `supabase/migrations/20260803130000_reaper_limit_bound_materialized_cte.sql` (commit `2b8c016f`),
-   which forces single evaluation of the bounded batch on **both** arms; verified on TEST before the
-   migration was written (`failed=25`, `still_computing=1`, the 26th survives) and the gate re-ran
-   green after. ⚠️ **A FROM-clause subquery form was ALSO measured and ALSO reaps 26 of 26** — the
-   planner is equally free to nest-loop it, so forcing single evaluation is load-bearing, not
-   stylistic; do not "simplify" it away. **Impact is a LOCK-DURATION and BLAST-RADIUS defect, NOT
-   data corruption** — the rows are genuinely stranded (>16 h, no active job), but unbounded, one
-   `*/15` tick against a backlog of N terminalizes all N in one statement and holds row locks on all
-   N, on a table every live analytics write touches. **RESIDUAL / ACTION:** ⛔ the migration is
-   applied to **TEST only** (stamped `20260802212852`). PROD's registered cron body is still the
-   unbounded shape until `feat/v1.16-142-146-job-rate` merges to `main` and the auto-apply runs.
-   **The merge-time PROD verification must re-confirm the deployed body carries the bound as TWO
-   single-evaluation batches — one per arm — not just that the `LIMIT` token is present.** That
-   token-presence check is exactly what every gate in phases 142 and 142.1 passed over. Class census
-   at discovery: of the 8 registered cron jobs, only `reap_strategy_analytics_stuck_computing` puts
-   a `LIMIT` inside an `IN (…)` subquery; the other seven carry no `LIMIT` at all — the class is
-   closed at one member, so no sweep is owed.
-   **✅ CLOSED 2026-08-03 (post-merge QA, PR #659 in `main`):** the merge-time PROD verification ran
-   read-only against `khslejtfbuezsmvmtsdn` and the deployed `cron.job.command` carries the bound as
-   required — NOT by token presence but by shape: the full body was read and eyeballed; each arm is a
-   single-evaluation `WITH batch AS MATERIALIZED (SELECT … LIMIT 25 FOR UPDATE SKIP LOCKED) UPDATE …
-   FROM batch`, the `AS MATERIALIZED` count is exactly 2, and no `IN (SELECT … LIMIT` shape remains.
-   Job registered `*/15 * * * *`, `active=true`. Bonus: the deployed body includes the non-destructive
-   clock-start companion arm for `(computing, NULL-stamp)` rows, which also closes 142-VERIFICATION
-   Gap 3's deploy-ordering observability window. PROD stuck-`computing` census at check time: **0**.
-
-8. **WR-01 — a D-19 self-verify guard that provably cannot fire (dead guard, NOT a hole).**
-   `supabase/migrations/20260803130000_reaper_limit_bound_materialized_cte.sql:188` asserts
-   `v_command ~* 'IN\s*\(\s*SELECT[^)]*LIMIT'` to ban the un-hashable-subplan shape D-19 removed.
-   `[^)]*` cannot cross a `)`, and BOTH arms carry `AND NOT EXISTS ( SELECT 1 … cj.status IN (…) )`
-   between `IN (SELECT` and `LIMIT` — measured against the exact superseded body: **no match**. The
-   bound is still genuinely guarded by the `v_mat <> 2` MATERIALIZED-count check immediately above
-   it (that one fires, and fails closed on formatting drift), so this is redundancy, not exposure.
-   ⚠️ **Deliberately NOT fixed in place:** `20260803130000` is already applied to TEST (stamped
-   `20260802212852`), and editing an applied migration is itself a tracked invariant violation
-   (migration-reviewer #11) — desyncing TEST's applied text from the file to repair a *redundant*
-   guard is the worse trade. Close it in the NEXT forward-only migration that touches this job, or
-   by asserting something that can actually fire (e.g. `FROM batch` occurring exactly twice).
-   Danger if left unread: the guard's `RAISE` text is what the next engineer will read as proof the
-   broken shape is banned. Found by migration review, 2026-08-03.
-
-9. **WR-02 — the `awk`-range hazard recurred in the gate file, and a SUMMARY over-claims it closed.**
-   `supabase/tests/test_strategy_analytics_stuck_computing_reaper.sql:16-18` explains that its final
-   part is named descriptively *because* its acceptance gate is an `awk '/Part 6/,0'` range. Plan
-   `142.1-05` (a different wave) then mentioned that literal twice in the Part 4 header, so the range
-   now starts at `:595` and sweeps Parts 4–6 instead of Part 6 alone. **The measured value is 0
-   either way, so there is no false green** — the exposure is that `142.1-08-SUMMARY.md:304` records
-   the hazard as closed when it is not. Fix: anchor the criterion on `^-- Part 6 --`, which matches
-   exactly once. Worth reading as a pattern rather than a nit: this phase was bitten by `awk` range
-   semantics **three separate times** (plans 05, 08, and here), always because prose *about* a gate
-   sits inside that gate's blast radius. Found by code review, 2026-08-03.
-
 ### v1.16 Phase-142.2 (MT5 on the unified backbone) — deferred items (added 2026-08-04)
 
 Booked at phase close (plan `142.2-08`). ⛔ **Read the boundary first: 142.2 delivered MT5
@@ -2201,11 +1909,6 @@ None of these clears the founder blast-radius bar as blocking. Each names its so
    a venue property. The TypeScript mirror was the trust judgement, and that one is gone. Turning
    the ingestion set into a property on the adapter that already knows the answer would remove the
    last venue literal; it is cheap, and **not required by the MT5-12 invariant**.
-8. **`DEF-142.2-08` — renaming `csv_daily_returns`.** The table is the canonical daily series for
-   **every** producer (keyed derive, composite stitch, CSV upload), so the `csv_` prefix now names
-   only one of three producers. Cosmetic relative to the MT5-12 invariant, which is satisfied by the
-   verdict column regardless of the table's name. Low value, non-trivial blast radius; do it only if
-   the table is being touched for another reason.
 9. **`DEF-142.2-09` — the Pitfall-6 healing population. ⛔ NEVER a backfill `UPDATE`.** **Still open
    (PROD read 2026-11-14, marker first):** 19 of 45 `strategy_analytics` rows still carry
    `series_completeness IS NULL`, and the gate (wizard `SyncPreviewStep`, admin approve) is fail-closed on
@@ -2242,32 +1945,6 @@ None of these clears the founder blast-radius bar as blocking. Each names its so
       BOTH Python and TypeScript.** ⚠️ **Do not "fix" this by importing one from the other** — the
       duplication is deliberate (producer set vs admissibility policy) and documented in the
       migration comment. The hygiene item is drift *detection*, not de-duplication.
-
-⚠️ **Cross-reference, do NOT duplicate:** the anon-readable `strategy_analytics` splat that plan
-04's A2 check re-confirmed (`anon` holds `SELECT` on `series_completeness`, as it does on every
-column of that table) is already booked above under § Security — *"`strategy_analytics (*)` splats
-every analytics column to anon on two public paths"* (commit `d935fa61`). The new column adds no
-new exposure class: it is an enum carrying no magnitude, and protecting one column while the splat
-stands would secure nothing.
-
-### v1.16 milestone human-audit QA sweep — authed-browser + PROD probes (added 2026-08-03)
-
-Run via /qa over the open GSD human-verification items of phases 140→142.1 against live PROD
-(authed browser as `qa-demo@quantalyze.app` + read-only Supabase/Upstash probes). Discharged that
-day: D-19 PROD cron body (see ✅ on the 142.1 item 6 above), PROD stuck-`computing` census = 0,
-TEST reaper cron registered/active, 140.1 index shape on PROD correct
-(`strategy_verifications_strategy_wizard_session_uniq` present, old index gone), 141.2 audit
-numbers re-confirmed (42/42/0 `wizard:`-prefix; resync 20/42; five breaker keys still ABSENT),
-wizard AUTH_FAILED arm renders named+actionable copy with Retry/Diagnostics and clean diagnostics
-(`code` + `correlation_id` only, no internals), teaser `/api/verify-strategy` rejection envelope
-carries `human_message` end-to-end and the TS-17 client fix (`human_message` read first) is live.
-New findings, none clearing the founder blast-radius bar as blocking:
-
-5. **Validation-rejected keys leave no audit trail (observation, decide-only).** A failed wizard
-   key validation (AUTH_FAILED) writes no `audit_log` `process_key` row — audit starts only when
-   a key enters processing. Consistent with current design; recorded so the 141.2 audit censuses
-   are read correctly (they count processed flows, not attempts). No action unless rejected-attempt
-   telemetry is wanted beyond Sentry.
 
 ### Phase 147 (SCEN-01) class-closure audit — `getPortfolioStrategies` consumers (added 2026-08-05)
 
@@ -2323,36 +2000,6 @@ Fix shape if taken: one sweep, both files, plus a check for any third instance
 ⚠️ Scope caveat: DESIGN.md's persistent-underline rule applies to **body-prose links only**; nav
 links, button-styled links, and card links keep their existing hover treatment, so a blanket
 `hover:underline` purge would be wrong.
-
-### Phase 149 (NAV-01, `/my-strategies`) — deferred items (added 2026-08-05)
-
-All three were routed out of phase 149 by ruling, not by omission. None is user-blocking: the
-surface ships fully functional with each of them open.
-
-**`DEF-149-B` — two live surfaces now render an `h1` reading "My Strategies".**
-The manager surface `/strategies` and the allocator surface `/my-strategies` share the title. This
-is **benign at runtime** — they are role-disjoint (the allocator never sees `/strategies`, gated by
-`requireRolePage`) and the sidebar entries differ. It is a TEST-AUTHORING landmine (research
-Pitfall 10): any future unit/e2e selector written as a bare `getByRole("heading", { name: /my
-strategies/i })` or `page.getByText("My Strategies")` can silently bind to the wrong surface and
-still pass. **Convention going forward (not a code change):** scope every selector for either
-surface by route, `href`, or `data-testid` — never by bare heading text. The phase-149 Sidebar
-cases already do this (`a[href="/my-strategies"]`).
-
-**`DEF-149-C` — `StrategyGrid` card links dead-end for any FUTURE owner-scoped grid consumer.**
-`StrategyGrid.tsx:52-53` builds `${basePath}/${categorySlug}/${s.id}`, which resolves through
-`getStrategyDetail` (`queries.ts:776`) → `withPublishedOnly` (`queries.ts:833`) → `notFound()`. For an own
-unpublished row that is both a dead end and an existence oracle. Phase 149 resolved it by making
-grid **unreachable** on the owner surface instead — the `effectiveViewMode` derivation forces
-`"table"` and `showViewToggle` hides the toggle (founder ruling; RESEARCH had recommended the prop
-instead). Both halves are pinned (gate pin 7 + `StrategyTable.visibility.test.tsx`). **The debt is
-latent, not live:** it becomes real the moment any surface passes
-`visibility="owner-all-statuses"` *and* wants grid view. **Fix shape then:** a `rowLinkMode` prop
-(`"category-detail" | "factsheet"`) threaded from `StrategyTable` into `StrategyGrid`, defaulting
-to today's category-detail form, plus a `StrategyGrid.test.tsx` case pinning the `/factsheet/{id}`
-href under the owner mode. Note the grid carries a second owner-surface problem that the
-toggle-hide also defers: `StrategyGrid.tsx:79-82` renders `VerifiedBadge` with
-`trustTier={s.trust_tier}`, which is null by construction for an unpublished row.
 
 ### Phase 162 (HONEST) — plan 162-08 filings (added 2026-08-26)
 
@@ -2883,16 +2530,10 @@ during an incident where the console shows the failure and Sentry does not.
 
 ## Phase 150 review — non-blocking findings (logged 2026-08-06, founder stopping rule)
 
-- [ ] WR-03: guard-test case 7c auth.uid() occurrence-count runs over pg_get_functiondef incl. comments (4 comment hits ≥ 3 threshold) — vacuous as a live-DB control; vitest pin P4 already covers the invariant comment-stripped. Fix: strip comments in 7c or count against exact === 7 total occurrences. (.planning/phases/150-*/150-REVIEW.md)
-- [ ] (WR-02 fix note) `bg-card` is a dead class — no `--color-card` token in globals.css @theme; 7 files repo-wide render transparent notice backgrounds. One cleanup pass wanted.
 ### Phase 151 (AUM) — deferred by ruling from plan 151-04 (added 2026-08-07)
 
 - [ ] **sFOX holdings: consider the `get_balance_history` `usd_value` NAV anchor instead of per-asset `get_balances`** — deferred from Phase 151, RESEARCH Open Q2. `_fetch_sfox_balance_rows` honours the CONTEXT lock on `get_balances()`, whose rows carry a STRING quantity and NO USD valuation, and whose facade has no ticker endpoint — so a non-stable asset is honestly SKIPPED and named rather than priced at an invented rate. `get_balance_history` returns a daily `usd_value` NAV series: an account-level USD anchor structurally identical to MT5's `account_info().equity`, which would value the whole book with no pricing problem at all. Switching is a CONTEXT amendment (a different method than the one locked), so it belongs to the sFOX go-live phase, not to 151. Until then a live sFOX key with non-stable holdings under-reports its AUM by exactly those assets — visibly, via the `complete_with_warnings` copy that names them.
 - [ ] **Overview "your live book" baseline: consider a partial-blend baseline now that the composer shows a partial book** — deferred from Phase 151, RESEARCH Open Q6. The honest-empty baseline is arguably too conservative once a partial-coverage book renders in the composer; 151-05 deliberately left the Overview on the old gate. Revisit as a product call, with an explicit test of what the baseline shows when only some keys contribute.
-
-### Phase 151 (AUM) — code-review residual (added 2026-08-07)
-
-- [ ] **WR-08 residual** `MT5_ENABLED=false` does not stop the preflight's RPyC connect — `Mt5Client.__init__` opens the connection before the kill-switch is consulted; a true pre-connect gate changes disabled-path semantics of two job kinds, deferred deliberately.
 
 ### Phase 152 (SCEN composer legibility) — deferred residuals (added 2026-08-07)
 
@@ -2916,134 +2557,12 @@ purpose, not by omission.
 **Repo-wide sweeps:**
 
 - [ ] **~20 files still use `focus-visible:ring-accent/20` or `/50` without `ring-inset`.** A 20%-alpha accent ring is ~1.3:1 against the surface, far under WCAG 1.4.11's 3:1 floor. Four surfaces were fixed this round (AllocateDialog's money input and its "Remove allocation" button, StrategyTable's ghost row actions, FactsheetView's masthead Rename). The rest remain: **`ui/Button.tsx:35` and `ui/Modal.tsx:33`** (shared primitives mounted by every dialog — the Modal close button is icon-only, so its ring is also its entire keyboard affordance), plus `ui/Input.tsx`, `ui/Select.tsx`, `ui/Textarea.tsx`, the `mandate/*` family, `ApiKeyForm.tsx`, `RenameStrategyDialog.tsx`, `MatchQueueIndex.tsx` and several wizard steps. Most have a border or background so the ring is not the sole affordance, but the 1.4.11 argument is identical. ⚠️ `AllocateDialog.test.tsx`'s focus sweep carves the two primitives out **by identity** and asserts the exempted set still carries `ring-accent/50` — so it goes RED the day they are fixed. That is the signal to delete the carve-out.
-- [ ] **`job_worker.py:~7183`'s transient arm hardcodes `error_kind="transient"`** and never walks the `raise … from exc` chain, so a classification lost at a call site is unrecoverable by design. This round's fix prevents the specific downgrade (a geo-block being retried forever against a host that will never answer); it does not make that arm defensive.
-
-**Smaller residuals:**
-
-- [ ] A partial-book commit can still trip `server_aum_manual_conflict`: the client narrows its AUM to the contributing keys' toggled-on holdings while the server sums the allocator's whole book. That is a key-SET difference, not a basis error (the basis was fixed); closing it needs the key set on the request.
-- [ ] Two stale comments at `ScenarioComposer.tsx:~3806` and `~3943` enumerate a drawdown-USD-scaling consumer of `liveHoldingsSum` that was actually deleted in Phase 38-03.
-- [ ] The geo-block's operator-actionable text ("move region or proxy") no longer reaches `api_keys.sync_error` — by design, since that column is end-user copy. It stays in `compute_jobs.last_error`, the audit metadata and the log/Sentry chain. Confirm that is where ops actually looks.
-
-**Found at land time (2026-08-08), not by any review:**
-
-- [ ] **⭐ Stale `file:line` citations live in SOURCE files too, and one class is invisible to any path-based guard.** Found 2026-08-08 while repairing the ledgers. Confirmed stale in shipped code: `src/lib/process-key-onboard-contract.ts:116` cites `process_key.py:680-690` (emitter is now :717-750); `analytics-service/routers/exchange.py:152` cites `wizardErrors.ts:936-1035` (`classifyKeyValidationError` is now :1927-2110); `analytics-service/docs/STATUS_CONTRACT.md:379` cites `routers/internal.py:442`/`:471` (now :488/:517). ⚠️ **The nastiest one is SELF-RELATIVE:** `analytics-service/services/broker_dailies.py:552`'s docstring cites `combine_native_ledger` **(:174)** when it is at **:268** — a coordinate pointing *inside its own file*, which no path-resolving checker would ever flag because there is no path to resolve. Any citation gate must therefore handle bare `:NNN` and same-file references, not just `path:NNN`.
-- [ ] **`file:line` citations across `.planning/REQUIREMENTS.md` and `ROADMAP.md` rot silently, and nothing catches it.** ✅ **BOTH LEDGERS REPAIRED 2026-08-08** — ROADMAP: 50 audited / 38 renumbered / 8 anchored / 0 undeterminable. REQUIREMENTS: 91 audited / 60 renumbered / 29 anchored / 2 deliberately left (both are quotations of coordinates *inside another document*, pinned to named commits where the drift IS the argument). Verified: 101 requirement IDs + checkbox states byte-identical, headings identical, independent drift audit 0 problems. **The gate itself is still unbuilt** — that is what remains open below. Audited all **109** distinct code citations on 2026-08-08. Cheap tests found little (1 missing file — `extension.py:506` in ROADMAP.md; 0 out-of-range), because an out-of-range check is far too weak: a citation can be *in range* and still point at unrelated code, which is exactly what WIZFORM-02's `:345` did. A symbol-anchored content check found **~13 high-confidence drifts**, several large: `wizardErrors.ts:967 → classifyKeyValidationError` actually at **:1927** (+960), `allocator_positions.py:154 → _fetch_spot_rows` at **:418**, `ScenarioComposer.tsx:2180 → addedStrategyMetadataLookup` at **:2486**, `wizardErrors.ts:1728 → EXCHANGE_PROBE_FAILED` (symbol no longer in that file at all). **Only the WIZFORM-01..05 + MT5-14 citations were repaired** (phase 153 is about to consume them); the rest stand. ⚠️ **A bare filename is itself the bug in one case: `exchange.py` is ambiguous** — `routers/exchange.py` and `services/exchange.py` both exist and only `routers/` holds `_MT5_PROBE_TIMEOUT_S` / `_validate_mt5_key`. Two candidate fixes: (a) a CI gate that resolves every `path:line` in the ledgers and fails on drift — needs symbol anchoring to be meaningful, and generic anchors (`href`, `ValueError`, `UNKNOWN`, `idempotent`) must be excluded or it is pure noise; (b) drop line numbers from the ledgers entirely in favour of symbol names, which do not rot. Cost of leaving it: every planner and executor that trusts a citation walks to the wrong code, and the reader cannot tell a stale pointer from a correct one without re-deriving.
-
-- [ ] **No gate catches an `e2e/` assertion whose copy no longer exists in `src/`.** Phase 150-03 renamed the MetadataStep heading and updated its own component test; two e2e specs kept waiting 15s for the dead string and only one of them reddened (the other is seed-gated and did not run). Ten specialist review passes, a red team, and 10,193 local tests all missed it, because the phase's own grep never left `src/`. A gate is buildable — extract literals from `getByRole(name:)` / `getByText` / `getByLabel` in `e2e/` and fail when one is absent from `src/` — but a naive version has ~6 false positives today (composed date ranges like `"2026-01-05 → 2026-01-09"`, seeded fixture names like `"E2E Test Key"`, and chart headings built at runtime), so it needs an allowlist to be useful rather than noisy. Same family as the v1.10 lesson that e2e grep-gates scan `src/` only.
 
 ### Phase 153.1-02 — deferred open questions from the venue-capability foundation (added 2026-08-09)
 
-Both are explicitly OUT OF SCOPE for phase 153 (RESEARCH §Open Questions Q2 and Q5); logged here so the decision is visible rather than implied by a default.
+The open question below was explicitly OUT OF SCOPE for phase 153 (RESEARCH §Open Questions); logged here so the decision is visible rather than implied by a default.
 
 - [ ] **Should sFOX also opt out of the submit-time scope probe?** `VENUE_CAPABILITIES.sfox` (`src/lib/closed-sets.ts`) asserts NO capability at all, so sFOX's submit path is byte-unchanged — that is D-22, pinned by `closed-sets.test.ts`'s *"sFOX asserts NO capability at all"* assertion. The question stands because sFOX asserts `read_only=True` **structurally** for the same reason MT5 does (`_validate_sfox_key`: the SfoxClient adapter has no order/withdraw/transfer surface, and sFOX exposes no per-key scope endpoint) — the same argument that earned MT5 `scopeProbeSupported: false`. What is unknown: whether the ccxt permissions probe currently *succeeds* for sFOX or has been silently failing on every sFOX submit. ⚠️ This is a SECURITY decision (the scope-broadening probe is ASVS V4) — do not flip it as a tidy-up; measure the probe's current behaviour against a live sFOX key first. Owner: unassigned. Reference: 153.1 D-22, RESEARCH Q2.
-- [ ] **`Validating…` (U+2026) at `CsvUploadStep.tsx:751` is the odd one out.** The four other live sites use ASCII `Validating...` (`ConnectKeyStep.tsx:782`, `MultiKeyConnectStep.tsx:1637`, `ApiKeyForm.tsx:199`, `StrategyForm.tsx:356`), and ASCII is the **recorded superseding decision** (`MultiKeyConnectStep.test.tsx:19-21` states it supersedes the UI-SPEC's typographic form). D-21 settles the spelling; a repo-wide copy sweep to apply it is not in phase 153's scope. ⚠️ Before changing any of these strings, grep `e2e/` — `e2e/api-key-flow.spec.ts:212` matches on the prefix regex `/Validating/i` and survives either form, but that is luck, not a guarantee for the next one. Owner: unassigned. Reference: 153.1 D-21, RESEARCH Q5.
-
-### Phase 153.4-03 (the long-wait card) — non-blocking findings, logged per the stopping rule (added 2026-08-10)
-
-Both are recorded rather than fixed: neither is user-facing today and neither is a
-data-integrity risk, so both sit below the founder stopping rule. Each is a conflict the
-plan resolved by SURFACING it (Rule 7), not by blending.
-
-- [ ] **`ui/Button.tsx:35` cannot be given a full-opacity focus ring by a caller.** It
-  hard-codes `focus-visible:ring-2 focus-visible:ring-accent/50` on EVERY variant, and
-  `cn` (`src/lib/utils.ts:72`) is a plain `filter(Boolean).join(" ")` — **not**
-  tailwind-merge — so a `className` passed in does not override the baked-in utility; it
-  merely appends a second, losing declaration. Consequence for this phase: the UI-SPEC
-  specifies `Button variant="ghost" size="sm"` for `Stop waiting`, but forbidden item #9
-  forbids a `/50` ring on a control this phase creates, so `ValidateWaitCard` renders a
-  plain `<button type="button">` carrying the ghost look plus the verbatim focus
-  contract. ⚠️ Fixing `Button.tsx` is a CROSS-SUITE change, not a one-line edit:
-  `AllocateDialog.test.tsx`'s focus sweep carves `ui/Button.tsx` and `ui/Modal.tsx` out
-  **by identity** and asserts they still carry `ring-accent/50`, so the fix reds an
-  unrelated suite and the carve-out must be deleted in the same commit. Same item as the
-  repo-wide `~20 files still use ring-accent/20 or /50` sweep above — this entry records
-  the *mechanism* (plain-join `cn`) that makes the two primitives un-overridable rather
-  than merely unfixed. Owner: the focus sweep.
-- [ ] **The UI-SPEC's queue-disclosure sentence names `MetaTrader` literally while its
-  render condition is the class-shaped `serialized` capability.** Copy (UI-SPEC Surface 1,
-  40% rung, shipped verbatim in `ValidateWaitCard.tsx`): *"Still signing in. MetaTrader
-  allows one sign-in at a time, so your check may be waiting behind another."* The gate is
-  `venueIsSerialized(exchange)` — correctly a class check, so a second serialized venue
-  would render this line automatically **and would read wrong**, naming a broker the user
-  is not connected to. Not fixed here because the remedy is a copy decision, not a code
-  one (`{VenueName} allows one sign-in at a time` loses the concrete, recognisable noun
-  that makes the sentence land for the only venue that has it today), and the copy table
-  is 153.1's. ⚠️ The trigger is not hypothetical-forever: it fires the day any second
-  venue gets `VENUE_CAPABILITIES.<venue>.serialized = true`. Whoever adds that row owns
-  this sentence. Owner: unassigned; reference 153.4-03, UI-SPEC Surface 1.
-
-### Phase 153.4-04 (the connect step's honest wait) — non-blocking findings, logged per the stopping rule (added 2026-08-11)
-
-- [ ] **`ui/Button.tsx` accepts no `ref`, so a caller cannot move focus to a shared
-  button.** `ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>`, which carries
-  no `ref`, and the component is a plain function — so `<Button ref={…}>` is a compile
-  error (measured 2026-08-11: `TS2322: Property 'ref' does not exist on type
-  'IntrinsicAttributes & ButtonProps'`). React 19 passes `ref` as an ordinary prop, so the
-  fix is one optional prop spread through `...props`; the reason it was not taken here is
-  the SAME cross-suite carve-out recorded in the 153.4-03 `Button.tsx` item above
-  (`AllocateDialog.test.tsx` asserts that component by identity), plus this phase's
-  UI-SPEC ⛔ on editing `Button.tsx`. Consequence today: `ConnectKeyStep`'s cancel path
-  holds a ref on the submit ROW and queries `button[type="submit"]` inside it to restore
-  focus — correct and asserted, but indirection a `ref` prop would delete. Bundle this
-  with the focus-ring sweep; both edits land in the same file. Owner: the focus sweep.
-
-### Phase 153.4-05 (the composite step's honest wait) — non-blocking findings, logged per the stopping rule (added 2026-08-11)
-
-- [ ] **The composite step's `Loading your saved keys…` banner is the file's one remaining
-  U+2026.** D-21 settles the busy label as ASCII and this plan added no new typographic
-  ellipsis, but the rehydrate banner (a different surface, untouched here) still carries
-  one — as does `CsvUploadStep.tsx:751`. Fold into the repo-wide ellipsis sweep already
-  logged under 153.4-03. Owner: that sweep.
-
-### Phase 153.4 code review — the findings the fix round consciously did NOT fix (added 2026-08-11)
-
-⚠️ **Logged late, and that is the point.** The stopping rule blocks only on user-facing or
-data-integrity defects; everything else gets **logged instead**. The 153.4 fix round closed
-4 criticals + 2 warnings and then recorded the other eight findings nowhere — they survived
-only in `.planning/phases/153.4-*/153.4-REVIEW.md`. The verifier escalated that as F-4. The
-bargain has two halves; this section is the second one. Source: `153.4-REVIEW.md`.
-
-- [ ] **WR-05 — `validatePanel` dereferences `panelsRef.current[idx]` with no guard**, while
-  its neighbour `handleStopWaiting` opens with `if (!p) return;`. `panelsRef` lags state by
-  one commit, so a click landing between a removal and the sync throws a `TypeError` out of
-  an unawaited async callback. **Non-blocking:** a one-commit ref-sync window nobody has hit.
-  ⭐ Wider than the review reported — `requestRemove` has the same unguarded shape, so fix the
-  CLASS (every `panelsRef.current[idx]` read in this file), not the one line. Owner: unassigned.
-
-### Phase 154-02 (WIZCONT-01 plumbing) — residual recorded while single-sourcing the draft query (added 2026-08-12)
-
-- [ ] **A THIRD latest-wizard-draft read still lives outside the helper** — `src/app/(dashboard)/strategies/page.tsx:41-49`
-  issues the same `source='wizard' AND status='draft' ORDER BY created_at DESC LIMIT 1` read that
-  `src/lib/wizard/draft-query.ts` now single-sources for the two wizard entry points, but with a
-  different column set (`id, name, created_at, review_note`) for a different consumer: the Resume
-  CTA + rejected-draft notice on the strategies list. It could not adopt the helper without widening
-  `InitialDraft` with `review_note`/`created_at` for a page outside Phase 154's scope. Consequence:
-  the /strategies Resume CTA and the wizard's own resume decision can still drift apart. The
-  divergence is NOT silent — `src/__tests__/wizard-draft-query-single-source.test.ts` Scan B pins the
-  latest-reader set to exactly these two files, so a THIRD one reddens. Fold it in when the helper
-  grows a column-set parameter. Owner: unassigned.
-
-### Phase 154 ship review — non-blocking findings (logged 2026-08-12, founder stopping rule)
-
-Raised by the `/ship` pre-landing + adversarial reviews. The four that met the blast-radius bar
-(user-facing or data-integrity) were FIXED in v0.59.0.0 and are not listed here. These did not.
-
-- [ ] **Orphaned `api_keys` rows from a deleted composite draft are never swept.**
-  `cleanup_abandoned_wizard_drafts.sql:19-24,41-49` cannot see them (the draft row is gone, and the
-  keys were never in `strategy_keys`). Found while fixing the composite-draft misclassification;
-  the deletion path is now closed, but rows already orphaned in PROD stay orphaned.
-- [ ] **Two copy-honesty nits in `SyncPreviewStep.tsx`.** (a) the lead paragraph still asserts a
-  present-tense exchange fetch under the amber/interrupted blocks, where the identical in-card
-  claim was just suppressed as false — gate it on `inFlightClaimIsCurrent` too; (b) with the
-  in-flight claim withheld, the status panel can collapse to a bordered box containing only an
-  unlabeled number.
-- [ ] **Residual: a genuinely-empty account still waits out the patience clock if `/sync-progress`
-  is dead or sustained-429.** The zero-history refusal needs positive finished-evidence, which that
-  route supplies. Closing this needs a threshold, which Phase 154 bans. Declared, not hidden.
-- [ ] **`154-03-TEST-APPLY.md` contradicts itself on whether the SQL gate ran.** §2 records a PASS
-  on TEST; §5 records a post-hoc migration amendment and says the seeded cases have NEVER executed;
-  `154-VERIFICATION.md` says the gate has not been executed. Honest reading: a pre-amendment
-  structural subset ran, the shipped file never has. Correct one of the two records.
 
 ### Phase 156 (CONNECT) — the two things this phase deliberately did NOT fix (added 2026-08-13)
 
@@ -3066,24 +2585,6 @@ named files are unmodified by the phase, so neither was quietly half-done.
   ⚠️ **Distinct from the former A-3** (the value's *shape*: a login is unique only within a broker
   server), closed by Phase 225 PR-3 in v0.133.92.0. This entry is about its *provenance*, which that fix
   does not touch.
-
-### Phase 153.7 ship gate — one unnamed vitest flake, recorded rather than lost (added 2026-08-14)
-
-- [ ] **`FLAKE-153.7-01` — the full local vitest suite failed exactly one test once, in parallel
-  mode, and I could not name it.** ⚠️ **This is a known-unknown on purpose.** Evidence, in order:
-  run 1 (`vitest run`, default parallel) → `Test Files 1 failed | 780 passed | 19 skipped`,
-  `Tests 1 failed | 11852 passed`; run 2 (identical command, no code change between) → exit 0;
-  run 3 (`vitest run --no-file-parallelism`) → `781 passed | 19 skipped`, `11853 passed`, exit 0.
-  Two clean full runs against one failure, so the phase gate is green and Phase 153.7 shipped on it.
-  ⛔ **Why this is written down instead of shrugged off:** the failing run's output was not captured,
-  so the test has no name. An unnamed flake that fires once locally is the shape that later fires in
-  a CI shard and reads as a regression in whatever PR happens to be open — costing a bisect against
-  an innocent diff. If a single-test failure appears in a vitest shard and does not reproduce under
-  `--no-file-parallelism`, check this entry BEFORE bisecting.
-  **What would close it:** capture a failing run (`vitest run > /tmp/run.txt 2>&1` in a loop until
-  non-zero) and name the test; then either fix the race or pin the file to `--no-file-parallelism`.
-  ⚠️ Local is Node 25, CI is Node 22 — reproduce under
-  `PATH=/opt/homebrew/opt/node@22/bin:$PATH` before concluding it is local-only.
 
 ### v1.17 milestone-audit residuals — logged per the stopping rule (added 2026-08-14)
 
@@ -3112,10 +2613,6 @@ file's header and in `143-CONTEXT.md`. Neither is a bug in the sweep; each needs
   `20260802120000`'s wording or build a real count surface. Until then, count healed rows with
   `SELECT count(*) FROM public.compute_jobs WHERE metadata->>'source' = 'reconcile-sweep' AND
   created_at >= <tick start>`, not by reading the run log.
-
-### Phase 143 red-team residuals (logged 2026-08-17, deliberate trade-offs)
-
-Both have a SAFE failure direction. Recorded so the trade-off is visible, not so it is forgotten.
 
 ## Phase 145 — recorded deferrals (logged 2026-08-17)
 
@@ -3188,13 +2685,6 @@ Items stay open HERE until 146.1 ships; close them here when it does.
   to naming only a code.
   **Where:** `analytics-service/routers/process_key.py` (the tombstone branch beside the
   API-6 envelope); the deliberate non-minting is recorded in the comment there.
-- [ ] **Residual: `INTERNAL_API_TOKEN` env sets inside csv-validate-route.test.ts.** NOT
-  touched by the 146.1-07 batch, deliberately. The file mixes csv-VALIDATE describes (which
-  legitimately forward to the Python service with that token, and pin its absence at
-  `:808`/`:1883`) with csv-FINALIZE describes (which no longer need it). Separating the ~28
-  occurrences requires per-describe analysis, and a wrong removal would make a token-absence
-  arm vacuous rather than merely untidy. Cosmetic; do it as its own pass with the suite run
-  between each removal, or split the file.
 ## v1.19 xhigh milestone review (2026-08-18) → Phase 146.1 owns the residue
 
 15 confirmed findings across `43069db9..4e3effb0` (PRs #687–#690). Full roster with file
@@ -3309,22 +2799,6 @@ backs ~9 surfaces — the remedy for any of its flows is a NEW named limiter, ne
 
 ## Phase 146 close-out notes (logged 2026-08-18)
 
-- [ ] **`analytics-service/tests/` are outside the mypy --strict gate — test_match_router.py
-  alone carries 274 strict errors.** The canonical gate (`python3 -m mypy --strict
-  --follow-imports=silent services/ routers/ models/`, clean at 91 files) deliberately
-  excludes tests/; measured 2026-08-18 while verifying the limiter-flake fix: running strict
-  on tests/test_match_router.py reports 274 errors (untyped fixtures/mocks — pre-existing,
-  not introduced by Phase 146). Decide: either annotate the test tree incrementally and
-  widen the gate directory-by-directory (start with the limiter/parity test files, which are
-  newest), or record tests/ as permanently out of strict scope in a mypy config comment so
-  the next session doesn't re-derive this. Never widen the gate in the same commit as a
-  behavior change.
-  ⛔ **CORRECTED 2026-09-23 — the gate command quoted above is no longer the gate.** As of Phase
-  164.6.1 it ALSO names the four top-level modules `main.py`, `main_worker.py`,
-  `main_worker_healthz.py` and `sentry_init.py` (100 source files). `tests/` and `scripts/`
-  remain outside for the same stated reasons; the policy question in this entry is unchanged
-  and is NOT carried by 164.6.1. The quoted command is kept as lineage.
-
 - [ ] **`[164.6.3-PLANNING-SUBJECT-DEFERRED-DETECTION]` two assertions whose SUBJECT is real
   `.planning/**` content are hosted by `frontend-test` — the job the docs-only filter now skips on
   exactly the PR class that can move that subject (logged 2026-09-13, Phase 164.6.3 wave 3).**
@@ -3395,27 +2869,6 @@ Phase 146.2 code review and is verified as of that date — it was NOT part of t
 sweep. Recorded because appending it silently left this preamble asserting "all four", which
 was then false: the same scope-amendment class this file exists to prevent.*
 
-- [ ] **`20260819150000_reconcile_sweep_readmit_attempt_ceiling.sql:283-288` — the performance
-  note cites the WRONG index.** It says the scalar subquery runs "over compute_jobs indexed by
-  strategy_id (20260808120000 and the table's own FK index)". Neither citation holds:
-  `20260808120000` creates `idx_strategies_user_id` on `strategies(user_id)` (`:127`), which is
-  a different table and a different column; and PostgreSQL does **not** auto-create indexes for
-  foreign keys, so there is no "table's own FK index". The index that actually supports the
-  subquery is `compute_jobs_strategy_id ON compute_jobs (strategy_id) WHERE strategy_id IS NOT
-  NULL`, created by `20260412094454_sync_strategy_analytics_status.sql:68-70`.
-  ⚠️ **The SUBSTANCE of the performance claim survives** — a supporting index does exist and no
-  new one is needed; only the provenance is wrong. Prose-only, non-blocking (the stopping rule
-  keeps citation defects off the blocking path). **Fix:** re-point the citation to
-  `20260412094454:68-70` and delete the FK-index phrase, in whatever commit next touches that
-  migration's header. Do NOT edit the migration solely for this — it is already applied.
-- [ ] **`20260819150000_...:283-288` — the same note asserts an execution ORDER the planner does
-  not promise.** It says the subquery runs "only AFTER the three cheaper NOT EXISTS conjuncts
-  have already discarded the corpus". PostgreSQL gives no guarantee about conjunct evaluation
-  order; cost estimates normally place the `NOT EXISTS` semi-joins first, but that is a
-  tendency, not a contract. **Reword to:** "the planner is free to order these conjuncts; cost
-  estimates normally place the NOT EXISTS semi-joins first." No behavioural impact — the
-  candidate set is bounded by `LIMIT 25` downstream and the sweep runs hourly. Prose-only,
-  non-blocking; same commit as the citation fix above.
 - [ ] **`process-key-client.ts` transport catch: a TRAP-1-shaped error could inline BODY
   credentials into a seam-level CONSOLE line.** The catch scrubs via `scrubSeamError(err)` whose
   per-request secret set is DERIVED from the OUTGOING HEADERS
@@ -3440,54 +2893,6 @@ being written down, and route.ts line numbers are paired with symbol anchors bec
 file moves. The founder rule stands, with a sharpened edge: "recorded" is a claim about THIS
 FILE, so grep it before you type it.*
 
-- [ ] **`supabase/tests/test_csv_finalize_atomic_fold.sql:565-574` — Part 3e's trailing
-  "committed nothing" count block CANNOT FAIL.** The fold call sits inside the probe's own
-  `BEGIN … EXCEPTION WHEN OTHERS` (`:545-553`). A plpgsql exception block is an implicit
-  SUBTRANSACTION, so any rows the fold wrote are rolled back when it raises — BEFORE `n_strat`
-  / `n_sv` / `n_dl` are read at `:565-571`. They are 0/0/0 for a healthy body AND 0/0/0 for the
-  exact defect the RAISE at `:572-574` names ("GUARD 1 ran AFTER a write instead of as the
-  FIRST statement"). ⚠️ **The Part is NOT vacuous as a whole** — its first three assertions
-  (`:555` raised-at-all, `:558` SQLSTATE is 22023, `:561` the message names `p_terminal_status`)
-  each discriminate, and the un-provable placement property is separately pinned by the new
-  Part 1d no-handler check (`:256-267`). This is guard hygiene, not a live break. ⚠️ **The same
-  shape is copied from PRE-EXISTING Part 3d (`:475-481`) — fix both or neither**; removing one
-  and leaving the other tells the next reader the shape was reviewed and blessed. ⭐ The sibling
-  file states these exact semantics as MEASURED fact —
-  `supabase/tests/test_csv_finalize_double_submit.sql:246-253`: a catch-write-and-re-raise
-  handler is "NOT caught, and not catchable by ANY row count" because the subtransaction rolls
-  the handler's own writes back too. Part 3e was written after that note and did not apply the
-  lesson to itself. **Fix:** delete both count blocks and replace them with a comment pointing
-  at Part 1d as the real pin, rather than leaving two assertions that read like coverage.
-- [ ] **Phase 146.2's own close-out made two completeness claims that were false when
-  written.** (a) The PR #694 body reports "5 INFO (recorded)" — the five entries above ARE that
-  record, first written 2026-08-20. (b) `146.2-VERIFICATION.md:176-177` states "all appear in
-  plan `requirements-completed` fields"; measured 2026-08-20, that field exists in five
-  SUMMARYs only (01→R1, 02→R2, 03→R4, 06→R7, 07→R6+W1), while `146.2-04-SUMMARY.md` (R3) and
-  `146.2-05-SUMMARY.md` (R5, W2, W3) carry NO such field — so **R3, R5, W2 and W3 appear in no
-  plan's `requirements-completed` at HEAD even though all four shipped**. ⚠️ Why this is more
-  than tidiness: that frontmatter is what a later milestone audit reads to decide a requirement
-  was delivered, so four silently-absent entries make shipped requirements look dropped — the
-  precise failure the field exists to prevent, and the inverse of the failure this section
-  exists to prevent. **Fix:** add `requirements-completed` to the 04 and 05 summaries, correct
-  the PR body, and treat "recorded" / "all appear" as claims to be grepped before typing.
-- [ ] **The audit-coverage window is stated as 60 lines; the mechanism is brace-balanced with a
-  200-line cap.** `src/app/api/strategies/csv-finalize/route.ts:708-711` warns "⚠️ THE EMISSION
-  MUST STAY WITHIN 60 LINES BELOW THIS CALL. That is the law's own coverage window
-  (audit-coverage.test.ts `isCovered`)". Measured at HEAD: `isCovered`
-  (`src/__tests__/audit-coverage.test.ts:374-424`) walks forward brace-balanced from the
-  mutation and stops at the close-brace of the ENCLOSING FUNCTION, with
-  `AUDIT_WINDOW_MAX_LINES = 200` (`:331`) only as a hard fail-safe. The flat 60-line window is
-  the PRE-P694 behaviour the brace walk deliberately replaced — a flat window let a mutation in
-  `POST()` be "covered" by a `logAuditEvent` inside `PATCH()` in the same file. Three lines of
-  `146.2-06-SUMMARY.md` (`:52`, `:235`, `:538`) repeat the 60. ⚠️ **The SUBSTANCE survives**:
-  the emission sits inside the same function body, 39 lines below the `.rpc(`, so the coverage
-  law does hold and the placement warning is still the right warning — only the integer and the
-  rule it names are wrong. The failure mode of leaving it: someone "safely" moves the emit 80
-  lines down (still same function, still covered) and, believing they broke the law, contorts
-  the code instead. **Fix:** restate the route docblock as "the emission must stay inside the
-  SAME FUNCTION BODY as the `.rpc(` call — brace-balanced walk, 200-line fail-safe" next time
-  that file is touched. Leave the SUMMARY as-is (a shipped artifact is history), but do not
-  re-copy the 60 into new prose.
 - [ ] **FOLLOW-UP PHASE CANDIDATE — make the FILL arm's recompute actually guaranteed instead
   of refusing when it cannot be.** Phase 146.2 closed the classification gap by REFUSING the
   fill when a recompute is already in flight. That is honest, but it is a NARROWING, not a
@@ -3549,12 +2954,6 @@ runaway), and every v1.19 requirement is satisfied as written.
   whole-surface derivation ∪ quarantine ∪ `in_neither` anti-vacuity arm) — port that
   partition to `src/app/api`. Phase 146's verification scoped this honestly (D-146-1); this
   item is the widening, not a regression.
-- [ ] **INT-3 — RATE-05's requirement text names an artifact that does not exist in source.**
-  `withRateLimit` appears in ~15 `.planning/` files and ZERO source files; the shipped
-  mechanism is `src/lib/api/withAuthLimited.ts` + `withAdminAuth({rateLimitKey})` (locked
-  D-146-1: VERIFIED-EXISTING, no second wrapper). Re-point the REQUIREMENTS.md RATE-05 text
-  (and any future grep-gates) at the real symbols so the ledger stops asserting a
-  ungreppable name.
 
 ## Phase 158 — recorded deferrals (logged 2026-08-20)
 
@@ -3717,31 +3116,6 @@ follows is what was deliberately left, with the reason.
   decision: should the badge hide entirely when nothing is computed, rather than score the
   absence? Founder call, not a defect.
 
-161.1-D9. **⚖️ FOUNDER CALL — D-15 publishes a MIXED-VINTAGE factsheet that did not exist before
-  this phase.** Raised by the red team (reasoned, not executed); the mechanism is a direct read.
-  - `run_derive_broker_dailies_job` is **not** read-only before it hands off. Before
-    `_enqueue_csv_analytics` it has already COMMITTED, for the NEW crawl: `csv_daily_returns`
-    rewritten, `persist_basis_series` for all three bases, and `_prestamp_payload` upserted with
-    `data_quality_flags` **wholesale-replaced** and `metrics_json_by_basis` authoritative.
-  - Hop 2 owns `metrics_json` / `returns_series` / `daily_returns` — the cash headline and the
-    chart the factsheet actually reads.
-  - So under D-15, a hop-2 failure now leaves a PUBLISHED row holding **new** dq flags + **new**
-    by-basis scalars + **new** persisted series, beside **old** `metrics_json` / `returns_series`.
-    The guard's `payload.pop("data_quality_flags")` reasons "the live row's flags are still the
-    truth" — but hop 1 already replaced them, so the flags describe data the headline does not
-    reflect. `computed_at` is correctly not advanced, so the freshness chip advertises the OLD
-    vintage over partly-NEW content.
-  - **Before this phase that state was never published** — hop 2's failure wrote `failed` and the
-    factsheet went dark. **The phase trades "dark" for "showing numbers it cannot justify".** Both
-    are top-severity classes here; the trade is nowhere acknowledged.
-  - The nearest existing comment calls the fresh-series/stale-scalar direction "benign … the next
-    re-derive lands the matching scalar and heals it" — reasoning that ASSUMED the analytics hop
-    would follow, which is exactly what D-15 removes. With a ~20h cooldown and a chronically
-    failing hop 2, the mismatch is durable, not transient.
-  - **This is a founder decision, not a defect:** D-15 was chosen deliberately. The options are
-    (a) accept mixed-vintage as better than dark, and say so in the header; (b) have hop 1 defer
-    its committed writes until hop 2 succeeds; (c) widen the guard to restore hop 1's writes too.
-
 161.1-D10. **The `v_protect_hold` scoping is narrower than its own comments claim — it misses the
   resync path's first and longest hop.** Arm I3 seeds the resync as a `derive_broker_dailies` job.
   A real resync does not start there: `_is_long_fetch` sends `flow_type in {onboard,resync}` to
@@ -3778,14 +3152,6 @@ follows is what was deliberately left, with the reason.
   and the persisted basis series before hop 2 runs, so widening needs (a) a snapshot at hop-1 entry of
   everything hop 1 touches and (b) a restore of all of it on the hop-2 failure path. If the snapshot turns
   out large or awkward, revisit atomicity before growing the failure path.
-
-161.1-D4. **Prose/derivation nits, non-blocking.**
-  - `analytics-service/tests/test_computing_started_at_stamp.py:649` — census docstring
-    self-contradicts: says "the 7 in analytics_runner.py are unchanged in COUNT" and "7 of those 11"
-    while asserting 8 and 12.
-  - `supabase/tests/test_ledger_refresh_composite_arm.sql:82` — "having executed ZERO of arms A-I"
-    left as-is deliberately: it is a dated record of a measurement taken when the file had arms A–I.
-    Editing it to A–J would misstate what was measured.
 
 - [ ] **[DRIFT-06] PROD runs an EARLIER revision of three function bodies than the migration chain renders** — ⭐ **SURFACED 2026-09-07 BY THE BASELINE REGENERATION ITSELF, and it is a finding the regeneration was expected to ERASE rather than expose.** All eight `CONTENT_DRIFT_ALLOWLIST` rows in `scripts/baseline-content-drift-check.mjs` were booked on 2026-09-07 with one shared diagnosis — *"the committed dump was taken from PROD on 2026-08-29; the chain has since been re-rendered from migrations that redefine this body"*, i.e. the dump is stale — and one shared `clearedBy`: *"A regeneration of supabase/schema/baseline.sql from PROD."* That regeneration has now been performed. **Five rows cleared and were deleted. Three did not clear, and their `snapshotHash` values did not move by a single bit** — meaning PROD's bodies were never stale, so the shared diagnosis was FALSE for them. The three are `check_fan_in_ready/1` (5 hunks), `reject_sentinel_writes/0` (9 hunks) and `retention_delete_guard/0` (2 hunks). ⚠️ **WHAT WAS MEASURED, per function.** `check_fan_in_ready` is defined by two migrations (`20260411144407`, then `20260510180226`) and PROD runs the EARLIER: the chain declares `v_row_found BOOLEAN` and `SELECT`s `true` into it to distinguish "no parent row" from "a parent row of NULLs"; PROD has neither, so this one is **executable, not cosmetic**. `reject_sentinel_writes` is likewise defined twice (`20260513073518`, then `20260515114310`) with PROD on the earlier: its three `RAISE EXCEPTION` messages carry the short 2026-05-13 wording rather than the 2026-05-15 wording that adds "by user-originated writes (sentinel reserved for sanitize_user)" and the "red-team Finding 4" citation — the guard LOGIC (which sentinel values are refused, on which three tables) is identical on both sides, so this one is message text only. `retention_delete_guard` is the cleanest specimen and the one that rules out the innocent explanation: **exactly ONE migration in this repository defines it** (`20260515113853_retention_crons_safe`), so there is no later revision for PROD to be behind — yet PROD's `RAISE` message omits the clause "This indicates an unbounded DELETE (missing WHERE) — aborting." that this single defining migration contains. A live catalogue cannot lag a migration it is the only definition of. ⛔ **THE TWO CANDIDATE CAUSES ARE NOT DISTINGUISHABLE FROM A READ-ONLY DUMP, and neither is assumed here:** either those migrations never reached PROD, or their FILES were retro-edited after being applied (the class `[⭐Re-base SQL fn before CREATE OR REPLACE]` and the "Drift = OLDER REVISION, not comment-stripped" memory both name). `retention_delete_guard` can only be the second. Settling it needs `pg_stat_statements`-independent evidence — the applied-migration ledger on PROD, or `git log -p` on each migration file looking for an edit dated after its apply. **NOT fixed here, deliberately:** every repair path writes to PROD or rewrites migration history, and this session was read-only by instruction. This is the DRIFT-04 family (production surface that no reviewed artifact describes), one step less severe: the functions ARE defined by migrations, just not by the revision PROD is running. Route any repair through the three-reviewer rule (`migration-reviewer` + `rls-policy-auditor` + `silent-failure-hunter`) before asking to apply. The three allowlist rows are RETAINED with corrected `reason`/`clearedBy` text naming this entry — ⛔ they must NOT be deleted to make the gate green, and a further regeneration will never clear them.
 
@@ -3888,18 +3254,6 @@ follows is what was deliberately left, with the reason.
       ⚠️ `check_fan_in_ready` remains the one with EXECUTABLE consequence: PROD lacks the `v_row_found BOOLEAN` tracking that distinguishes "no parent row" from "a parent row of NULLs".
 - [ ] **[SEC-DRIFTPATHS-01] `migration-drift-check.yml` runs PR-head script content with the PROD database password, and the `Production` environment has no required reviewers.** **Still open:** the founder removed the `Production` reviewers on 2026-09-23 (CLAUDE.md), so the question this entry asked is answered "no". Fork PRs are excluded by the workflow's same-repo `if:`, so today the blast radius is push-access collaborators, which is the founder alone. The day a non-founder committer is added it is arbitrary code execution with the production DB password: configure required reviewers (or another gate) before that. ⚠️ Do NOT fix it by removing the gate's own script paths from the workflow's `paths:` filter.
 
-## Phase 164.7 (APPSETTINGS) — SQL-fixer + three-reviewer residuals (logged 2026-09-07)
-
-None of these is blocking under the stopping rule (no user-facing or data-integrity
-blast radius). All were surfaced while the fixer grew
-`supabase/tests/test_analytics_service_settings_and_vault_tick.sql` from 7 arms to 11
-and the three reviewers (migration-reviewer, rls-policy-auditor, silent-failure-hunter)
-read the result.
-
-- [ ] **[164.7-PLAN03-EVIDENCE-01] Plan 03's lane evidence is not re-derivable from the artifacts it left.** The SUMMARY cites a lane result without the workdir, the apply list, or the exit code that would let a later reader reproduce it. Nothing is known to be WRONG — this is a provenance gap, not a contradicted claim. Recorded because "measured" with no re-derivable trace is exactly the shape that let a false stated-reason survive review twice in this milestone (see `[GATE-COMMENT-D2-FALSE]`). **Fix:** when re-touching plan 03's area, re-run the lane and record the invocation verbatim beside the number.
-
-## Phase 164.7 (APPSETTINGS) — post-merge `gsd-code-reviewer` deep audit (logged 2026-09-10)
-
 ## Phase 164.8.3 (PROBERAUTH) — residuals (logged 2026-09-13)
 
 - [ ] **`[164.8.3-CAPTURE-MANIFEST-ERREXIT]` One step in `prod-prober.yml` still carries the pre-`604d655f` status-capture shape — a latent trap, not a live defect (booked 2026-09-13)** — **The anchor, BY SYMBOL:** the step whose `- name:` key is `Capture the cron manifest (read-only; artifact, never a commit)` in `.github/workflows/prod-prober.yml`. ⛔ Cited by its `- name:` and not by a line number on purpose — this file carries a recorded `[164.7-CITATION-DRIFT-01]` class about re-numbering prose that then drifts, and it has already bitten once in `CLAUDE.md`.
@@ -3994,23 +3348,6 @@ re-measured at HEAD on the branch rather than carried over as dated claims.
       mechanism for saying so explicitly, not a reason to leave it uncovered.
       ⚠️ The phase's in-file scope comment states this gap. If the gap is closed, that comment
       becomes false and must move with it.
-
----
-
-## Phase 164.9 (TESTISOLATION) — closing residue (logged 2026-09-21, plan 11)
-
-⚠️ **Booked as the phase CLOSES, because the phase's own standing rule applies to its own
-residue first: an item two places disagree about is owned by NEITHER until someone decides, and a
-destination left blank is not a destination.** The matching statements live in the
-`### Phase 164.9` ROADMAP entry's CLOSING RESIDUE block; the two ledgers are meant to say the same
-thing, and a divergence between them is a defect in whichever was edited last.
-⛔ Three of the four entries below name a PROPOSED phase rather than a numbered one, because the
-executor is not permitted to number a phase. `/gsd-phase --insert` is the act that turns each
-proposal into a real destination; **until it runs the owner is the founder** — never blank, never
-a prose id. The fourth is owned by the founder outright and needs no phase.
-⚠️ **`[164.9-FANIN-STATUS-NEVER-SET]`, the confirmed PRODUCTION defect this phase surfaced, is
-deliberately NOT here — it is in `## 🔴 FIX NOW`**, because a live data-integrity defect filed in
-a tail residual section is the same disappearance this residue exists to prevent.
 
 ## Phase 164.4.2 (SUBSETSPLIT) — closing residue (logged 2026-09-24, plan 10)
 
@@ -4198,12 +3535,6 @@ It runs the marker query first and reports counts only.
 
 **Owner / Trigger:** no phase (orchestrator decision 2026-10-28: the mark refuses either way). Trigger: the first `option_value_unreadable` on an OKX key that coincides with a 429. Closed when both arms exist with a test that a 429 on the OKX option read stamps the cooldown.
 
-## Phase 180 (BYBITFUNDING) — routed items (logged 2026-10-29)
-
-### 180-BYBIT-LIVE-FLOW-KINDS — the live NAV / composite derive and broker-dailies Bybit readers keep their on-chain deposit and withdrawal kinds (booked 2026-10-29, Phase 180 D-02, DATA INTEGRITY)
-
-**Still open (re-measured 2026-11-14).** `run_derive_broker_dailies_job` now reads Bybit capital flows through `fetch_bybit_unified_flows` (Phase 186), but `run_stitch_composite_job` still reads only the on-chain deposit and withdrawal pair through `fetch_ccxt_transfers`, so a Bybit account funded off-chain (sub-account / universal transfers, as account a6 is) is read from different flows on the composite path. **Closed when:** the composite path reads the same kinds, with its own measurement, or the founder rules otherwise.
-
 ## Phase 176 (LEGACYRETIRE) — routed items (logged 2026-10-31)
 
 ### 176-PR1-REVIEW-RESIDUALS — four below-the-bar residues of the PR 1 review rounds, none user-facing at the time of writing (logged 2026-10-31, Phase 176 PR 1, DATA INTEGRITY and TEST)
@@ -4219,12 +3550,6 @@ It runs the marker query first and reports counts only.
 **Reading.** The Phase 184 re-run (184-07, 2026-11-01) found no Binance key and no sFOX key (`binance_state` and `sfox_state` both `no_keys`), so neither venue's first-mark offset was measured. The founder's Q4 answer was "Wait for their own measurement (Recommended)". Asked how the wait should be tracked, the founder answered (2026-11-01, AskUserQuestion "How should the wait be tracked?"): "TODOS entry with a trigger (Recommended)": "A TODOS item: when a Binance or sFOX key first gets a mark, measure its offset with the existing probe. It doesn't hold the milestone open." Both venues keep the wallet base until then. Nothing is built, and no published number changed.
 
 **Owner / Trigger:** unowned. Trigger: a Binance or sFOX key gets its first stored mark (marked `key_inputs`). Action: re-run the read-only walletoffset probe (`analytics-service/scripts/walletoffset_probe.py`) for that venue, then bring the per-key ratios to the founder under the Phase 184 D-02 rules (decide on the P&L part, 0.1% of NAV, a venue moves if any key is material). For sFOX, define the offset first: its chain links the venue's own daily NAV and books no realized P&L, so the probe prints `reader_not_built` for a marked sFOX key (184-RESEARCH A7), and the founder decides the definition before a reading. Closed when each venue has a measured reading and a founder decision recorded, or the founder rules otherwise.
-
-### [186-COMPOSITE-MEMBER-READ-GAPS] — the composite member derive does not get Phase 186's read refusal or Bybit Unified flow source (booked 2026-11-03, Phase 186 plan 04 gate, DATA INTEGRITY)
-
-**Reading.** Phase 186 makes the per-key derive refuse a truncated or failed realized or funding read by name and count Bybit Unified-edge transfers as flows. The composite strategy's member read is a separate path. The 186-01 PROD count found 0 composite strategies with a ccxt (OKX, Bybit or Binance) member (`composite_strategies_with_ccxt_member` 0, `composite_strategies_with_bybit_member` 0), so the gate booked it (`q-composite: book (no PROD exposure)`) instead of asking.
-
-**Owner / Trigger:** unowned. Trigger: a composite strategy gains an OKX, Bybit or Binance member on PROD. Action: give the composite member read the same refusal and, for Bybit members, the same flow source, or ask the founder. Closed when the member path carries both, or the founder rules otherwise.
 
 ### [186-SHARED-ACCOUNT-NO-WORKING-KEY] — a shared exchange account whose keys all fail still follows the D-18 (2026-09-27) path, not the "a dead key affects only itself" rule (booked 2026-11-03, Phase 186 plan 04 gate, USER-VISIBLE)
 
