@@ -154,7 +154,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [x] **Phase 262: OKXREACHGUARD — a nightly OKX derive never overwrites a stored day older than the bills reach, the flattened August days are restored, and a refused derive keeps its balance reading** - URGENT, booked 2026-11-28 by founder ruling (AskUserQuestion, "Urgent phase now (Recommended)") from the diagnosed `okx-headline-drop` debug session: every nightly OKX derive rebuilds the days older than the 93-day bills reach from funding alone and overwrites the stored realized rows (completed 2026-11-29)
 - [x] **Phase 263: OKXREACHEDGES — the edges 262 OKXREACHGUARD routed: flattened per-key rows, the stitched OKX member, the sparse first mark, and mark refusals on other venues** - Booked 2026-11-28 from 262 OKXREACHGUARD's routed limits, including the founder answer on the per-key rows ("Route to follow-up (Recommended)") (completed 2026-12-02)
 - [ ] **Phase 264: KEYBASE — the Feb..Jun 2026 key-mode base on two OKX keys** - Booked 2026-12-01 from 263 OKXREACHEDGES's PROD read; the founder decides when it starts
-- [ ] **Phase 265: CARRIEDMEDIUMS — the six MEDIUMs carried from v1.22 are fixed or ruled** - Booked 2026-12-01 at the v1.22 close by founder decision ("Book one v1.23 phase (Recommended)"); owns the six MEDIUM `TODOS.md` entries carried from v1.22. Not started.
+- [x] **Phase 265: CARRIEDMEDIUMS — the six MEDIUMs carried from v1.22 are fixed or ruled** - Booked 2026-12-01 at the v1.22 close by founder decision ("Book one v1.23 phase (Recommended)"); owns the six MEDIUM `TODOS.md` entries carried from v1.22. Shipped v0.133.139.0 (#1469); closed 2026-12-06 (verification passed). (completed 2026-12-06)
 - [x] **Phase 266: KEYAHEADCAP — the no-advance weekly cap releases when a strategy's key has newer days** - Booked 2026-12-06 from the debug session `mt5-strategy-series-stale`, by founder ruling "Narrow the cap (Recommended)" (narrows 214 FRESHTRUTH's "weekly cap, never exclude") (completed 2026-12-06)
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
@@ -830,16 +830,22 @@ Plans:
 - **`[253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS]`** (user-facing, dormant until the first Binance key): Binance sync flags put traded-symbol strings on the anon-readable `strategy_analytics.data_quality_flags`.
 - **`[252-SINGLEKEY-OPTIONS-CASH]`**: a single-key key-mode Deribit options strategy still headlines on the cash wallet and carries no options-book reason.
 - Booked at the v1.22 close (2026-12-01) by founder decision, verbatim: "Book one v1.23 phase (Recommended)". Book one v1.23 cleanup phase with /gsd-phase add, placed in v1.23 HARDEN. It owns the six carried MEDIUMs: [225-MT5-SERVER-MISMATCH-TRANSIENT-COPY], [225-VENUE-SERVER-NORMALISED-CHECK], [225-SWAP-LOCKSET-PIN], [251-FLAG-WRITE-FAILURE-LOG], [253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS] and [252-SINGLEKEY-OPTIONS-CASH]. Repoint each TODOS entry's owner to it. Don't start it.
-- Booked with `/gsd-phase` add and placed in v1.23 HARDEN, as 254 to 263 were. Not started.
+- Booked with `/gsd-phase` add and placed in v1.23 HARDEN, as 254 to 263 were. Shipped v0.133.139.0 (#1469) and closed 2026-12-06.
 **Requirements**: none mapped (carried `TODOS.md` MEDIUMs from v1.22)
 **Depends on:** none (each entry is independent; read each entry's own trigger first)
 **Success Criteria** (what must be TRUE):
 1. Each of the six entries is fixed with a test RED on the pre-fix code (PROOF-01), or carries a dated founder ruling that closes it.
 2. Each closed entry is deleted from `TODOS.md` in the shipping PR and named in its CHANGELOG entry (TODOS rule b).
-**Plans:** 0 plans
+**Plans:** 7/7 plans complete
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 265 to break down)
+- [x] 265-01-PLAN.md — wave 1, `[225-VENUE-SERVER-NORMALISED-CHECK]`: migration 20261206120000 adds the normal-form CHECK on `api_keys.venue_server` (disjoint from blank values, `COLLATE "C"`), a down file, arm `6v-check-normal-form`, the whole gate file through the mutation runner
+- [x] 265-02-PLAN.md — wave 2, `[225-SWAP-LOCKSET-PIN]`: static arm `SWAP-lockset` over the comment-stripped lock query; the one census move for both SQL arms (`ARMS_FLOOR` and its literal mirrors, measured)
+- [x] 265-03-PLAN.md — wave 3, `[251-FLAG-WRITE-FAILURE-LOG]`: a failed flag upsert logs at ERROR with the refusal state and the owned key names, exception class only, outcome unchanged
+- [x] 265-04-PLAN.md — wave 4, `[253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS]` (founder ruling "Counts only on public row"): seven list keys stored as counts, names to the operator log, legacy lists popped, counts carried through the derive and the CSV rebuild
+- [x] 265-05-PLAN.md — wave 5, `[252-SINGLEKEY-OPTIONS-CASH]`: the single-key derive stamps `unsmoothed_options_book` on option activity (it overrides a degrade reason), pinned through the CSV carry and the single-key read path
+- [x] 265-06-PLAN.md — wave 6, `[225-MT5-SERVER-MISMATCH-TRANSIENT-COPY]` part 1 (founder ruling "New retryable message"): the router answers 424 `MT5_SERVER_MISMATCH`, the wizard card, the rotate roster and the rosters it reddens
+- [x] 265-07-PLAN.md — wave 7, the same entry part 2: the contract fixture case with the TS parity counts, the adapter twin, the two surface pins, the STATUS_CONTRACT row
 
 ### Phase 266: KEYAHEADCAP — the no-advance weekly cap releases when a strategy's key has newer days
 
@@ -886,7 +892,7 @@ Plans:
 | 262. OKXREACHGUARD | 4/4 | Complete (shipped PR-1 v0.133.121.0, #1430, and PR-2 v0.133.124.0, #1432; PROD restore of 2026-08-02..08-19 done 2026-11-28; verification passed 2026-11-29 after the post-derive SC-3 re-read and the plan 04 visual check, delegated by the founder; 263 OKXREACHEDGES owns the routed limits) | 2026-11-29 |
 | 263. OKXREACHEDGES | 7/7 | Complete (shipped v0.133.135.0, #1457; SC-1 PROD write of the 72 key-mode rows 2026-12-01, durability read passed 2026-12-02; verification passed; SECURITY 0 open; review clean after 3 rounds; founder rulings 2026-12-01: SC-1 option A, MT5 clock gate "Keep refusing (Recommended)"; 264 KEYBASE booked) | 2026-12-02 |
 | 264. KEYBASE | 0/? | Planned for v1.23 | - |
-| 265. CARRIEDMEDIUMS | 0/? | Planned for v1.23 | - |
+| 265. CARRIEDMEDIUMS | 7/7 | Complete (shipped v0.133.139.0, #1469; migration 20261206120000 applied to TEST and PROD in run 47660733857, re-dump v0.133.139.1; verification passed 6/6; SECURITY 18/18 closed; review clean after 2 rounds; founder rulings 2026-12-06 "New retryable message (Recommended)" and "Counts only on public row (Recommended)"; owns and closes the six carried MEDIUMs) | 2026-12-06 |
 | 266. KEYAHEADCAP | 2/2 | Complete (shipped v0.133.138.0, #1467; migration 20261206103400 applied to TEST and PROD in run 47648796749, re-dump v0.133.138.1; verification passed 2026-12-06 after the post-deploy PROD read: all three strategies re-derived at the 12:25Z/13:25Z ticks; SECURITY 0 open; founder ruling 2026-12-06 "Narrow the cap (Recommended)") | 2026-12-06 |
 
 ---

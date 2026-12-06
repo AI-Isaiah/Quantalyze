@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.133.139.2] - 2026-12-06 — records: Phase 265 CARRIEDMEDIUMS closed (verification passed)
+
+### Changed
+- **Phase 265 CARRIEDMEDIUMS is closed.** It shipped as v0.133.139.0 (#1469, squash `364abae4`). Migration `20261206120000` was applied to TEST and PROD by Supabase Migrate run `47660733857`, and the baseline re-dump landed as v0.133.139.1.
+- Verification is `passed` (6/6), recorded with `verified_at_sha` and `drift_subjects`. SECURITY is secured, with 18/18 threats closed. The review was clean after two rounds (gsd-code-reviewer and silent-failure-hunter, one fixer round).
+- Founder rulings 2026-12-06, verbatim: "New retryable message (Recommended)" for `[225-MT5-SERVER-MISMATCH-TRANSIENT-COPY]`, and "Counts only on public row (Recommended)" for `[253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS]`. The six carried TODOS entries were deleted in #1469.
+- The phase artifacts (CONTEXT, RESEARCH, VALIDATION, seven PLANs and SUMMARYs, REVIEW, REVIEW-FIX, VERIFICATION, SECURITY) land under `.planning/phases/265-…`. `ROADMAP.md` ticks the phase and its seven plan rows. `STATE.md` progress moves to 23 of 27 phases, 85%.
+
+### Notes
+- PROD post-apply read at 14:42Z (Supabase MCP, marker query first): `api_keys_venue_server_normal_form` is present and validated, and the ledger row is present. 0 `strategy_analytics` rows carry a legacy symbol-list key, at the top level or nested, and 0 carry `phase2_error`.
+
 ## [0.133.139.1] - 2026-12-06 — BASELINE: automated re-dump after the PROD apply of 364abae4
 
 ### Changed
