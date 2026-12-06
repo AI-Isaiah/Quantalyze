@@ -16,7 +16,7 @@
     {
       "number": "221",
       "name": "SENTRYSCRUB2",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "224",
@@ -126,18 +126,18 @@
     {
       "number": "264",
       "name": "KEYBASE",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "265",
       "name": "CARRIEDMEDIUMS",
-      "status": "pending"
+      "status": "in_progress"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 252 (19 of 26 roadmap phases complete) · 73% · executing"
+    "reason": "Phase 252 (20 of 26 roadmap phases complete) · 77% · executing"
   },
-  "updated_at": "2026-12-05T21:48:11.467Z"
+  "updated_at": "2026-12-06T08:32:05.356Z"
 }

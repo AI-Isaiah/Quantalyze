@@ -131,7 +131,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 
 - [ ] **Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%** - The founder's scripted session on MM2, MM3 and FX-AI_V, Gate A and Gate B per account, every surface the same, every gap fixed at its root or ruled on; after 155, session after the 155.1 deploy
 - [ ] **Phase 157: FOUNDER-CONFIRM — the observations only the founder can make are made** - Wizard resume, the amber recomputing block and the four 153.7 copy members seen in a real wizard; the spike password rotated after the live reads and gate 1 re-checked; same sitting as the 155.2 session
-- [ ] **Phase 221: SENTRYSCRUB2 — no Sentry event carries PostgREST details or hint from any capture site, and browser captures actually report** - Sentry scrub at the last hop for direct capture sites, then client Sentry init; independent of the MT5 parity phases
+- [x] **Phase 221: SENTRYSCRUB2 — no Sentry event carries PostgREST details or hint from any capture site, and browser captures actually report** - Sentry scrub at the last hop for direct capture sites, then client Sentry init; independent of the MT5 parity phases (completed 2026-12-06)
 - [x] **Phase 224: DEADLEFTOVERS — dead SQL, retired job kinds still enqueued and inert plumbing are retired** - Dead SQL, the retired compute_analytics enqueue and kind rows, and inert plumbing, with a migration; the poll_positions enqueue stays live (F-8) (completed 2026-11-29)
 - [ ] **Phase 228: KEYANSWERS — a reconnect with a changed password and an orphaned key each get an answer that names the key** - Sibling of 225 on seam S4, right after it: the rotated MT5 password reconnect and the KEY_ORPHANED copy for allocators
 - [ ] **Phase 230: MT5NIGHTLY — every MT5 nightly derive ends done on its first attempt, for a named reason** - Data-gated on the JOBLEDGER records: the second-attempt cause fixed at its root, seven clean nights, the clock-switch replay
@@ -235,10 +235,14 @@ Plans:
 4. The auth callback's GoTrue error branch logs the `error_code` value, sliced short, and never `error_description`; a callback test sending `error_code=otp_expired` with the email-change marker asserts it, shown RED before the fix.
 5. The three TODOS entries above are deleted in the ship PR and named in its CHANGELOG entry.
 6. PROOF-01: each gate above goes RED on pre-fix code or a neutered copy with its named arm first. It is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 5/5 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 221-01-PLAN.md — SCRB-01: one arm in `scrubSentryEvent` drops `details` and `hint` from a non-Error capture's `extra.__serialized__`, and the scrub moves to `src/lib/sentry-scrub.ts` so the browser init can import the same function
+- [x] 221-02-PLAN.md — SCRB-03: the callback test proves the GoTrue `error_code` log fires on the email-change marker path and never reads `error_description`, RED on the route from before 701e4d9ca
+- [x] 221-03-PLAN.md — SCRB-02 build half: `next.config.ts` inlines the usable DSN and the build environment, and appends the DSN's ingest origin to the CSP `connect-src`
+- [x] 221-04-PLAN.md — SCRB-02 browser half: a client `Sentry.init` in `src/instrumentation-client.ts` whose `beforeSend` and `beforeSendTransaction` are the shared `scrubSentryEvent`
+- [x] 221-05-PLAN.md — real-bundler build smoke, pointer corrections, the three TODOS deletions and the phase gate
 
 ### Phase 224: DEADLEFTOVERS — dead SQL, retired job kinds still enqueued and inert plumbing are retired
 
@@ -841,7 +845,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 155.2. LIVEPARITY | 13/17 | In progress | - |
 | 157. FOUNDER-CONFIRM | 1/3 | In progress | - |
-| 221. SENTRYSCRUB2 | 0/? | Planned for v1.23 | - |
+| 221. SENTRYSCRUB2 | 5/5 | Complete (shipped v0.133.103.0, #1392; verification passed 2026-12-06 after the post-deploy production browser check, envelope accepted HTTP 200 with neither `details` nor `hint`; SECURITY 0 open; review clean after 3 rounds) | 2026-12-06 |
 | 224. DEADLEFTOVERS | 10/10 | Complete (PR-1 v0.133.123.0 #1429, PR-2 v0.133.127.0 #1436 with migration 20261128210000 applied to TEST and PROD, re-dump v0.133.127.1; verification passed 2026-11-29 after the post-apply catalogue reads; SECURITY 0 open; founder rulings 2026-11-28 "Block it, delete later (Recommended)" and "Debt, fix early v1.23 (Recommended)" (INT-01); `[224-RETIRED-KIND-ROWS]` booked) | 2026-11-29 |
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
 | 230. MT5NIGHTLY | 8/10 | Shipped v0.133.91.0 (#1358; migration 20261126140000 applied to TEST and PROD in supabase-migrate run 45807605366); verification human_needed (plan 09: seven clean nights after both services carry the lease; plan 10: the coordinator's capture and replay); moved from v1.22 2026-11-27 | - |
