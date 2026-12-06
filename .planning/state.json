@@ -136,13 +136,13 @@
     {
       "number": "266",
       "name": "KEYAHEADCAP",
-      "status": "pending"
+      "status": "complete"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 252 (21 of 27 roadmap phases complete) · 78% · executing"
+    "reason": "Phase 252 (22 of 27 roadmap phases complete) · 81% · executing"
   },
-  "updated_at": "2026-12-06T09:35:04.335Z"
+  "updated_at": "2026-12-06T13:29:49.935Z"
 }

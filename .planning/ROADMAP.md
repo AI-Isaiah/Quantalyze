@@ -155,7 +155,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [x] **Phase 263: OKXREACHEDGES — the edges 262 OKXREACHGUARD routed: flattened per-key rows, the stitched OKX member, the sparse first mark, and mark refusals on other venues** - Booked 2026-11-28 from 262 OKXREACHGUARD's routed limits, including the founder answer on the per-key rows ("Route to follow-up (Recommended)") (completed 2026-12-02)
 - [ ] **Phase 264: KEYBASE — the Feb..Jun 2026 key-mode base on two OKX keys** - Booked 2026-12-01 from 263 OKXREACHEDGES's PROD read; the founder decides when it starts
 - [ ] **Phase 265: CARRIEDMEDIUMS — the six MEDIUMs carried from v1.22 are fixed or ruled** - Booked 2026-12-01 at the v1.22 close by founder decision ("Book one v1.23 phase (Recommended)"); owns the six MEDIUM `TODOS.md` entries carried from v1.22. Not started.
-- [ ] **Phase 266: KEYAHEADCAP — the no-advance weekly cap releases when a strategy's key has newer days** - Booked 2026-12-06 from the debug session `mt5-strategy-series-stale`, by founder ruling "Narrow the cap (Recommended)" (narrows 214 FRESHTRUTH's "weekly cap, never exclude")
+- [x] **Phase 266: KEYAHEADCAP — the no-advance weekly cap releases when a strategy's key has newer days** - Booked 2026-12-06 from the debug session `mt5-strategy-series-stale`, by founder ruling "Narrow the cap (Recommended)" (narrows 214 FRESHTRUTH's "weekly cap, never exclude") (completed 2026-12-06)
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -848,12 +848,14 @@ Plans:
 - ⭐ **Narrows Phase 214's founder ruling "weekly cap, never exclude" (deviation policy: recorded here and in `266-CONTEXT.md`).** Founder ruling 2026-12-06, verbatim: "Narrow the cap (Recommended)". The question was whether to narrow the cap so that it releases when a strategy's key has newer days. Nothing else about the 214 ruling changed: no strategy is excluded, and the cap still applies to every strategy whose key has no newer day.
 - No backfill: the tiny-base days 11-26..12-03 stay absent by design (Phase 188); the next admitted derive writes 12-04 onward.
 - Booked with `/gsd-phase` add and placed in v1.23 HARDEN, as 254 to 265 were.
+- ✅ Shipped v0.133.138.0 (#1467, merge 7b26ee80). Migration `20261206103400` was applied to TEST and PROD in Supabase Migrate run 47648796749, followed by the re-dump v0.133.138.1. The post-deploy PROD read on 2026-12-06 found two strategies re-derived at the 12:25Z tick and the third at 13:25Z, with each strategy series ending at its key's newest day (2026-12-05); the idle account keeps the cap. Verification passed and SECURITY has 0 open threats. Review: 0 MEDIUM+ findings; migration-reviewer and rls-policy-auditor both clean.
 **Requirements**: none mapped (debug-session finding)
 **Depends on:** Phase 214 FRESHTRUTH (shipped); Phase 246 ALERTREADERS (its strategy-freshness check is the post-deploy signal)
-**Plans:** 0 plans
+**Plans:** 2/2 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 266-01-PLAN.md — forward migration: the key-ahead conjunct in the fan-out's candidate query and skip statement, arms KA1/KA2/SK5, every census, rollback and runbooks
+- [x] 266-02-PLAN.md — the key-derive helper drops its no-advance arm; rewritten pytest red on the unmodified helper first
 
 ### Progress (HARDEN)
 
@@ -885,7 +887,7 @@ Plans:
 | 263. OKXREACHEDGES | 7/7 | Complete (shipped v0.133.135.0, #1457; SC-1 PROD write of the 72 key-mode rows 2026-12-01, durability read passed 2026-12-02; verification passed; SECURITY 0 open; review clean after 3 rounds; founder rulings 2026-12-01: SC-1 option A, MT5 clock gate "Keep refusing (Recommended)"; 264 KEYBASE booked) | 2026-12-02 |
 | 264. KEYBASE | 0/? | Planned for v1.23 | - |
 | 265. CARRIEDMEDIUMS | 0/? | Planned for v1.23 | - |
-| 266. KEYAHEADCAP | 0/? | Planned for v1.23 | - |
+| 266. KEYAHEADCAP | 2/2 | Complete (shipped v0.133.138.0, #1467; migration 20261206103400 applied to TEST and PROD in run 47648796749, re-dump v0.133.138.1; verification passed 2026-12-06 after the post-deploy PROD read: all three strategies re-derived at the 12:25Z/13:25Z ticks; SECURITY 0 open; founder ruling 2026-12-06 "Narrow the cap (Recommended)") | 2026-12-06 |
 
 ---
 
