@@ -88,7 +88,7 @@ Severity is from each PLAN's register. Dispositions are all `mitigate` except th
 
 ## Tracked-text sweep (phase diff, `.planning` included)
 
-- Added lines checked for uuids, `/Users/`, `/home/`, `/private/`, e-mail addresses, private-key and `sk-` shapes, the username, the PROD project ref and 9+ digit runs: **0 hits**. The only long hex strings are git commit shas and three kit-file sha256 digests (`264-01-SUMMARY.md`), which are public hashes and reveal no id.
+- Added lines checked for uuids, absolute home-directory and temp-directory paths, e-mail addresses, private-key and `sk-` shapes, the username, the PROD project ref and 9+ digit runs: **0 hits**. The only long hex strings are git commit shas and three kit-file sha256 digests (`264-01-SUMMARY.md`), which are public hashes and reveal no id.
 - The only ids are 8-character prefixes (`5ece5214`, `dd0876fa`, `13f7b07f`, `cab4217c`, `37fbecf2`), as the policy allows. No venue account number or email appears.
 - `scripts/check-planning-hygiene.ts` printed OK for rules 1, 6 and 7 (13254 tracked files).
 - The kit path is written as `${HOME}/.cache/...` and `${SCRATCH}`, never an absolute home path.
