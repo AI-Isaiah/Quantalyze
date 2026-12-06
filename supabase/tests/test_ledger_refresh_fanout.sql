@@ -66,6 +66,27 @@
 -- `nth` 1 still the candidate query's compute test) and NA2's fixture gained the done
 -- derive its age twin needs. Every edit-kind twin was recounted against the migration's
 -- raw bytes: all 44 hold.
+-- ⛔ RE-POINTED A SEVENTH TIME, 2026-12-06 (Phase 266 KEYAHEADCAP plan 01). The apply list
+-- now ends with 20261206103400, which re-creates the SINGLE-KEY body alone (the no-advance
+-- cap releases once the strategy's own key holds a key-mode daily row newer than its last
+-- return date), so ALL 44 edit-kind twin steps that named 20261114152300 were re-pointed to
+-- it IN THE SAME COMMIT as the apply-list entry (TRAP E / C-02, a seventh time) and every
+-- `find` was recounted with a raw-text count on the new file's final bytes: all 44 hold,
+-- with the same occurrence counts and the same `nth`, because the re-based body adds only
+-- the two key-ahead conjuncts and no prose of the new file spells a `find`. The paragraphs
+-- above that name earlier migrations, and the per-arm RED-UNDER prose that names
+-- 20261114152300, are LINEAGE. The arm-Q twin that names 20260716130000 is NOT re-pointed.
+-- ⚠️ THE APPLY LIST GAINED FOUR ENTRIES, AND THEIR ORDER MATTERS. The new body reads
+-- public.csv_daily_returns, and plpgsql resolves that relation when it plans the candidate
+-- query, so a lane without the table would die 42P01 in EVERY arm. Three entries therefore
+-- sit immediately BEFORE 20260710120000_strategy_keys.sql: fixture 12 (the profiles
+-- is_admin column the per-key policy reads), the migration that creates the table and the
+-- per-key-axis migration that adds api_key_id, allocator_id and the source-xor CHECK. The
+-- new migration is LAST.
+-- Arms KA1, KA2 and SK5 are new in this phase: 41 arms -> 44; 47 twin sections -> 50. KA1
+-- is RED at 20261114152300 by construction (a strategy whose own key is ahead of it is
+-- still capped there), which is how the defect was shown. The NA and SK fixtures carry no
+-- key-mode rows, so their verdicts are unchanged.
 -- Arms P1, P2, P3, P4 and P5 are new in this phase: 26 arms -> 31; 32 twin sections ->
 -- 37. P1 is RED at the base migration by construction (its 2-day-old attempt is
 -- past the 20-hour window), which is how the phase's re-crawl cost was shown.
@@ -260,7 +281,7 @@
 --
 -- ✅ MECHANICALLY CLOSED (161.1-REVIEW WR-03 option (b), landed in
 -- .github/workflows/ci.yml): the `sql-tests` step now captures each file's output,
--- fails on a printed 'SKIP:', and reads the 'ALL 41 ARMS EXECUTED' sentinel back off
+-- fails on a printed 'SKIP:', and reads the 'ALL 44 ARMS EXECUTED' sentinel back off
 -- THIS file's RAISE NOTICE line and requires the run to have printed it. So an
 -- edit that neuters an arm in place — deleting the assertion, short-circuiting
 -- early — fails CI even though psql exits 0. ⚠️ The count in that notice is read
@@ -381,7 +402,7 @@
 -- ⚠️ The sentinel string itself is deliberately NOT repeated in this header:
 -- this file's own verify pins it to exactly ONE occurrence, so that the roster
 -- can only be edited where it is RAISED.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260716130000_strategies_status_private.sql","supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","scripts/pg-lane/fixtures/31-fixture-system-flags.sql","supabase/migrations/20260825130000_ledger_refresh_fanout_dormant.sql","supabase/migrations/20260825140000_ledger_refresh_composite_arm.sql","supabase/migrations/20260907130000_ledger_refresh_switch_to_system_flags.sql","scripts/pg-lane/fixtures/33-fixture-cron-runs.sql","supabase/migrations/20260911130000_ledger_fanout_grantees_and_dormancy.sql","supabase/migrations/20260917120000_ledger_fanout_admit_private.sql","supabase/migrations/20260924120000_ledger_fanout_failure_count.sql","supabase/migrations/20261030120000_ledger_fanout_marks_paused_weekly.sql","supabase/migrations/20261114151700_ledger_staleness_closed_composites.sql","supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260716130000_strategies_status_private.sql","supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","scripts/pg-lane/fixtures/31-fixture-system-flags.sql","supabase/migrations/20260825130000_ledger_refresh_fanout_dormant.sql","supabase/migrations/20260825140000_ledger_refresh_composite_arm.sql","supabase/migrations/20260907130000_ledger_refresh_switch_to_system_flags.sql","scripts/pg-lane/fixtures/33-fixture-cron-runs.sql","supabase/migrations/20260911130000_ledger_fanout_grantees_and_dormancy.sql","supabase/migrations/20260917120000_ledger_fanout_admit_private.sql","supabase/migrations/20260924120000_ledger_fanout_failure_count.sql","supabase/migrations/20261030120000_ledger_fanout_marks_paused_weekly.sql","supabase/migrations/20261114151700_ledger_staleness_closed_composites.sql","supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql"]}
 --
 -- Usage:
 --   psql "$TEST_SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f \
@@ -523,6 +544,18 @@ DECLARE
   v_sk_row     JSONB;    -- arm SK1: the skip row's metadata, read back keyed on SK1's id
   v_sk_status  TEXT;     -- arm SK1: that row's status
   v_sk_err     TEXT;     -- arm SK1: that row's error (must be NULL)
+  -- ⛔ Arm KA1 (Phase 266 KEYAHEADCAP plan 01), same rule as every DECLARE above: a
+  --    missing DECLARE is a 42601 that stops the WHOLE block compiling, so every arm
+  --    would vanish together.
+  k_ahead      UUID;     -- arm KA1: a key that holds a key-mode day NEWER than its strategy's last return date
+  s_ka1        UUID;     -- arm KA1: SK1's cap-shaped strategy on that key; the cap must NOT hold it
+  -- ⛔ Arms KA2 and SK5 (Phase 266 KEYAHEADCAP plan 01), same rule as every DECLARE above.
+  k_bound      UUID;     -- arm KA2: a key whose key-mode days are all ON OR BEFORE its strategy's last return date
+  s_ka2        UUID;     -- arm KA2: the cap-shaped strategy on that key; the cap must STILL hold it
+  k_sk5        UUID;     -- arm SK5: a key that holds a day newer than its strategy's last return date
+  s_sk5        UUID;     -- arm SK5: cap-shaped, key-ahead, and the THIRD stale strategy on its venue
+  s_f1         UUID;     -- arm SK5: a stale slot filler on the venue, ranked before s_sk5
+  s_f2         UUID;     -- arm SK5: a second stale slot filler on the venue, ranked before s_sk5
 BEGIN
   -- ----- applied-ness gate: ABSENCE IS A FAILURE, NOT A SKIP (WR-03) ------
   -- RED-UNDER: DROP the function on the live lane after the migrations have
@@ -890,6 +923,12 @@ BEGIN
           jsonb_build_object('marks_trailing_since', ''));
   INSERT INTO compute_jobs (strategy_id, kind, status, created_at)
   VALUES (s_mp5, 'derive_broker_dailies', 'done', now() - INTERVAL '2 days');
+  -- ⛔ THE NA AND SK FIXTURES BELOW DELIBERATELY CARRY NO KEY-MODE ROWS, and the keys
+  -- they sit on (k_led, k_led2, k_disc and the rest) must NEVER gain one. Since Phase 266
+  -- KEYAHEADCAP a key-mode csv_daily_returns day dated after a strategy's last return date
+  -- RELEASES the no-advance cap, so a row seeded on one of those keys would turn every
+  -- capped strategy here into an admitted one and change the verdict of arms NA1, NA4, NA5,
+  -- NA6 and SK1 to SK4. Arms KA1, KA2 and SK5 use keys of their own for exactly that reason.
   -- Arm NA1's rows (Phase 214 FRESHTRUTH plan 03). Both strategies carry a returns
   -- series whose newest date is 20 days old, so the view reads them stale with the
   -- reason series_behind, and the day each went stale (last return date + 5) is
@@ -987,6 +1026,64 @@ BEGIN
   INSERT INTO strategy_analytics (strategy_id, computation_status, computed_at, returns_series)
   VALUES (s_sk4, 'complete', now(),
           jsonb_build_array(jsonb_build_object('date', to_char(CURRENT_DATE - 20, 'YYYY-MM-DD'), 'value', 0.002)));
+  -- Arm KA1's rows (Phase 266 KEYAHEADCAP plan 01). SK1's cap-shaped strategy on a key of its
+  -- OWN: a returns series whose newest date is 20 days old, a done analytics job a day old and
+  -- a done derive 2 days old, so the 20261114152300 body caps it for a week. The key then holds
+  -- ONE key-mode csv_daily_returns day dated 10 days ago, i.e. AFTER the strategy's last return
+  -- date, which is the shape the three PROD strategies had. allocator_id must equal the key's
+  -- user_id (trigger csv_daily_returns_owner_coherence). Seeded by INSERT only
+  -- (test_sql_gate_scoped_updates.py pins this file's UPDATE count).
+  INSERT INTO api_keys (user_id, exchange, label, api_key_encrypted, is_active)
+  VALUES (uid, 'mt5', 'lrf key ahead', 'x', TRUE) RETURNING id INTO k_ahead;
+  INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_ahead, 'lrf KA1', 'draft') RETURNING id INTO s_ka1;
+  INSERT INTO strategy_analytics (strategy_id, computation_status, computed_at, returns_series)
+  VALUES (s_ka1, 'complete', now(),
+          jsonb_build_array(jsonb_build_object('date', to_char(CURRENT_DATE - 20, 'YYYY-MM-DD'), 'value', 0.002)));
+  INSERT INTO compute_jobs (strategy_id, kind, status, created_at)
+  VALUES (s_ka1, 'compute_analytics_from_csv', 'done', now() - INTERVAL '1 day'),
+         (s_ka1, 'derive_broker_dailies',      'done', now() - INTERVAL '2 days');
+  INSERT INTO public.csv_daily_returns (api_key_id, allocator_id, date, daily_return)
+  VALUES (k_ahead, uid, CURRENT_DATE - 10, 0.001);
+  -- Arm KA2's rows: KA1's cap-shaped strategy on a key of its OWN, but every key-mode day the
+  -- key holds is ON OR BEFORE the strategy's last return date (20 days ago): one exactly ON it,
+  -- one 5 days before it. Nothing is ahead, so the cap must still hold it. The row dated ON the
+  -- last return date is the boundary: a comparison that admits an equal day releases the cap.
+  INSERT INTO api_keys (user_id, exchange, label, api_key_encrypted, is_active)
+  VALUES (uid, 'mt5', 'lrf key bound', 'x', TRUE) RETURNING id INTO k_bound;
+  INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_bound, 'lrf KA2', 'draft') RETURNING id INTO s_ka2;
+  INSERT INTO strategy_analytics (strategy_id, computation_status, computed_at, returns_series)
+  VALUES (s_ka2, 'complete', now(),
+          jsonb_build_array(jsonb_build_object('date', to_char(CURRENT_DATE - 20, 'YYYY-MM-DD'), 'value', 0.002)));
+  INSERT INTO compute_jobs (strategy_id, kind, status, created_at)
+  VALUES (s_ka2, 'compute_analytics_from_csv', 'done', now() - INTERVAL '1 day'),
+         (s_ka2, 'derive_broker_dailies',      'done', now() - INTERVAL '2 days');
+  INSERT INTO public.csv_daily_returns (api_key_id, allocator_id, date, daily_return)
+  VALUES (k_bound, uid, CURRENT_DATE - 20, 0.001),
+         (k_bound, uid, CURRENT_DATE - 25, 0.001);
+  -- Arm SK5's rows: the skip statement must not name a key-ahead strategy that LOST ITS SLOT.
+  -- Two stale slot fillers (s_f1, s_f2) on k_led carry the two oldest return dates on the venue
+  -- (22 and 21 days ago), no jobs and no key-mode rows, so both are admitted and take the
+  -- venue's two slots. s_sk5 is KA1's shape on a key of its own, with one key-mode day dated
+  -- 10 days ago: the new condition admits it past the cap, it ranks THIRD (return date 20 days
+  -- ago), and the per-venue cap cuts it. It is then neither enqueued nor in flight, so only the
+  -- skip statement's own copy of the key-ahead condition keeps it out of the skip row.
+  INSERT INTO api_keys (user_id, exchange, label, api_key_encrypted, is_active)
+  VALUES (uid, 'mt5', 'lrf key sk5', 'x', TRUE) RETURNING id INTO k_sk5;
+  INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf F1', 'draft') RETURNING id INTO s_f1;
+  INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf F2', 'draft') RETURNING id INTO s_f2;
+  INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_sk5, 'lrf SK5', 'draft') RETURNING id INTO s_sk5;
+  INSERT INTO strategy_analytics (strategy_id, computation_status, computed_at, returns_series)
+  VALUES (s_f1, 'complete', now(),
+          jsonb_build_array(jsonb_build_object('date', to_char(CURRENT_DATE - 22, 'YYYY-MM-DD'), 'value', 0.002))),
+         (s_f2, 'complete', now(),
+          jsonb_build_array(jsonb_build_object('date', to_char(CURRENT_DATE - 21, 'YYYY-MM-DD'), 'value', 0.002))),
+         (s_sk5, 'complete', now(),
+          jsonb_build_array(jsonb_build_object('date', to_char(CURRENT_DATE - 20, 'YYYY-MM-DD'), 'value', 0.002)));
+  INSERT INTO compute_jobs (strategy_id, kind, status, created_at)
+  VALUES (s_sk5, 'compute_analytics_from_csv', 'done', now() - INTERVAL '1 day'),
+         (s_sk5, 'derive_broker_dailies',      'done', now() - INTERVAL '2 days');
+  INSERT INTO public.csv_daily_returns (api_key_id, allocator_id, date, daily_return)
+  VALUES (k_sk5, uid, CURRENT_DATE - 10, 0.001);
 
   RAISE NOTICE 'Seed OK.';
 
@@ -1031,7 +1128,7 @@ BEGIN
   --    the order rather than to widen the mutation.
   -- ⚠️ The needle spans the NOTICE line, which names THIS function, so it is
   --    unique in a file holding both fan-out bodies. No `nth` is needed or used.
-  -- RED-UNDER-M: {"arm":"A","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"IF v_enabled IS DISTINCT FROM TRUE THEN\n    RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: dormant","replace":"IF v_enabled IS NOT NULL AND v_enabled IS DISTINCT FROM TRUE THEN\n    RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: dormant","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"A","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"IF v_enabled IS DISTINCT FROM TRUE THEN\n    RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: dormant","replace":"IF v_enabled IS NOT NULL AND v_enabled IS DISTINCT FROM TRUE THEN\n    RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: dormant","occurrences":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_a;
 
   DELETE FROM public.system_flags WHERE key = 'ledger_refresh_enabled';
@@ -1086,7 +1183,7 @@ BEGIN
   --    it matches TWICE. `nth: 1` is the single-key body, MEASURED (its CREATE
   --    OR REPLACE is first in the file); the composite body is left UNMUTATED,
   --    which is what keeps the sibling gate's M1 independent of this one.
-  -- RED-UNDER-M: {"arm":"M1","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"v_cause := 'flag_row_invisible_or_absent';","replace":"v_cause := NULL;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"M1","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"v_cause := 'flag_row_invisible_or_absent';","replace":"v_cause := NULL;","occurrences":1}]}
   SELECT count(*) INTO v_cnt_m1
     FROM public.cron_runs
    WHERE cron_name = 'ledger_refresh_fanout'
@@ -1112,7 +1209,7 @@ BEGIN
   --    green. Neither mutation can redden both. The token
   --    `IS DISTINCT FROM TRUE` is preserved for the same apply-time reason arm
   --    A's twin preserves it.
-  -- RED-UNDER-M: {"arm":"K","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"IF v_enabled IS DISTINCT FROM TRUE THEN\n    RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: dormant","replace":"IF v_enabled IS NULL AND v_enabled IS DISTINCT FROM TRUE THEN\n    RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: dormant","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"K","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"IF v_enabled IS DISTINCT FROM TRUE THEN\n    RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: dormant","replace":"IF v_enabled IS NULL AND v_enabled IS DISTINCT FROM TRUE THEN\n    RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: dormant","occurrences":1}]}
   INSERT INTO public.system_flags (key, enabled)
   VALUES ('ledger_refresh_enabled', FALSE)
   ON CONFLICT (key) DO UPDATE SET enabled = FALSE;
@@ -1174,7 +1271,7 @@ BEGIN
   --    of the same guard, which is why three arms and not one.
   -- ⚠️ The needle spans the WARNING text, which names THIS function, so it is
   --    unique in a file holding both fan-out bodies. No `nth` is needed or used.
-  -- RED-UNDER-M: {"arm":"L","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"'enqueue_ledger_refresh_for_strategies: activation flag read failed (SQLSTATE %); treating as dormant', SQLSTATE;\n    v_enabled := NULL;","replace":"'enqueue_ledger_refresh_for_strategies: activation flag read failed (SQLSTATE %); treating as dormant', SQLSTATE;\n    v_enabled := TRUE;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"L","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"'enqueue_ledger_refresh_for_strategies: activation flag read failed (SQLSTATE %); treating as dormant', SQLSTATE;\n    v_enabled := NULL;","replace":"'enqueue_ledger_refresh_for_strategies: activation flag read failed (SQLSTATE %); treating as dormant', SQLSTATE;\n    v_enabled := TRUE;","occurrences":1}]}
   SET LOCAL lock_timeout = '2s';
   BEGIN
     ALTER TABLE public.system_flags RENAME TO system_flags_arm_l;
@@ -1272,7 +1369,7 @@ BEGIN
   --    leaving every other line of it intact, and the APPLY SURVIVES (the
   --    deletion is not a migration needle) while this arm is the FIRST failure —
   --    `TEST FAILED (M2): … wrote 0 instrument row(s) …`, lane exit 3. Unmutated,
-  --    the same lane prints ALL 41 ARMS EXECUTED and exits 0.
+  --    the same lane prints ALL 44 ARMS EXECUTED and exits 0.
   -- ⛔ THE TWO PROSE MENTIONS ABOVE CARRY THE COUNT ON PURPOSE AND MUST MOVE
   -- WITH IT. The anti-skip gate reads this file's sentinel with a
   -- `grep -aoE "ALL [0-9]+ ARMS EXECUTED" | head -1`, so the FIRST match in
@@ -1281,7 +1378,7 @@ BEGIN
   -- at 15 while the NOTICE said 18 made the gate read 15, disagree with
   -- ci.yml's derivation, and fail — with no hint that a COMMENT was the
   -- source. Prose here is load-bearing, not decoration.
-  -- RED-UNDER-M: {"arm":"M2","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"v_cause := 'flag_read_failed';","replace":"v_cause := NULL;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"M2","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"v_cause := 'flag_read_failed';","replace":"v_cause := NULL;","occurrences":1}]}
   IF v_cnt_m2 <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (M2): the flag read RAISED and the fan-out wrote % instrument row(s) naming flag_read_failed AND carrying a non-NULL metadata->>''sqlstate'', expected exactly 1. The guard swallows the error and WARNs, which is correct and is exactly what arm L proves — but a WARNING is not a trace pg_cron keeps, so without this row a fan-out that has been failing its activation read on every tick for weeks is indistinguishable from one that is dormant by design. This is the APPGUC-WARNING-UNINSTRUMENTED-01 half of WR-10. A count of 0 here is EITHER no row at all OR a row whose `sqlstate` key has gone: the key is what separates 42P01 from 42501 from a planner fault, check 7 of the migration cannot see its deletion (that check asserts the statement shape of the INSERT, which survives), and this arm is the only reader of the key.', v_cnt_m2;
   END IF;
@@ -1301,7 +1398,7 @@ BEGIN
   --            byte-for-byte marker the non-destructive failure guard in
   --            job_worker.py reads back before it declines to downgrade a
   --            published row.
-  -- RED-UNDER-M: {"arm":"B","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"'source', 'ledger-refresh',","replace":"'source', 'ledger-refresh-drifted',","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"B","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"'source', 'ledger-refresh',","replace":"'source', 'ledger-refresh-drifted',","occurrences":1}]}
   -- ARM B — POSITIVE (LEDGER-01). Same seed, switch on.
   -- ======================================================================
   v_ret := public.enqueue_ledger_refresh_for_strategies();
@@ -1360,7 +1457,7 @@ BEGIN
   --    failed-attempt cooldown with the same 20-hour window, placed AFTER
   --    its attempt cooldown, so the interval step reads `occurrences: 4`
   --    and `nth: 1` still selects THIS body's attempt cooldown.
-  -- RED-UNDER-M: {"arm":"E","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"INTERVAL '20 hours'","replace":"INTERVAL '0 hours'","occurrences":3,"nth":1},{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND cj2.status IN ('pending', 'running', 'done_pending_children', 'failed_retry')","replace":"AND cj2.status IN ('cancelled')","occurrences":2,"nth":1},{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"IF v_existing = 0 AND v_job_id IS NOT NULL THEN","replace":"IF v_job_id IS NOT NULL THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"INTERVAL '20 hours'","replace":"INTERVAL '0 hours'","occurrences":3,"nth":1},{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND cj2.status IN ('pending', 'running', 'done_pending_children', 'failed_retry')","replace":"AND cj2.status IN ('cancelled')","occurrences":2,"nth":1},{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"IF v_existing = 0 AND v_job_id IS NOT NULL THEN","replace":"IF v_job_id IS NOT NULL THEN","occurrences":1}]}
   -- ARM E — DEDUPE. A second tick while the job is in flight adds nothing.
   -- ======================================================================
   v_ret := public.enqueue_ledger_refresh_for_strategies();
@@ -1425,7 +1522,7 @@ BEGIN
   --    scripts/mutation-runner/GRAMMAR.md rule 2 records a real instance of that
   --    abort. What the migration asserts instead is the conjunct's SHAPE, bound
   --    to the column, which this mutation preserves by construction.
-  -- RED-UNDER-M: {"arm":"P","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND s.status IN ('published', 'pending_review', 'private')","replace":"AND s.status IN ('published', 'pending_review')","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"P","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND s.status IN ('published', 'pending_review', 'private')","replace":"AND s.status IN ('published', 'pending_review')","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'private' WHERE id = s_p;
 
   v_ret := public.enqueue_ledger_refresh_for_strategies();
@@ -1579,7 +1676,7 @@ BEGIN
   --    `occurrences: 1` makes the runner report occurrence-mismatch (the
   --    mutation not applied, so the arm not tested), and `nth: 2` would mutate
   --    the COMPOSITE body, which no arm in this file calls.
-  -- RED-UNDER-M: {"arm":"C","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"WHERE lrs.is_stale","replace":"WHERE (lrs.is_stale OR TRUE)","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"C","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"WHERE lrs.is_stale","replace":"WHERE (lrs.is_stale OR TRUE)","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_c;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   IF v_ret <> 0 THEN
@@ -1611,7 +1708,7 @@ BEGIN
   --            green here is trusted: the composite REACHES the conjunct (the
   --            api_keys join is LEFT and the key conjuncts are NULL-tolerant),
   --            so it is is_composite, and nothing else, that excludes it.
-  -- RED-UNDER-M: {"arm":"D","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND lrs.is_composite = FALSE","replace":"AND lrs.is_composite IS NOT NULL","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"D","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND lrs.is_composite = FALSE","replace":"AND lrs.is_composite IS NOT NULL","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_d;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   IF v_ret <> 0 THEN
@@ -1655,7 +1752,7 @@ BEGIN
   --    failed-attempt cooldown with the same 20-hour window, placed AFTER
   --    its attempt cooldown, so the interval step reads `occurrences: 4`
   --    and `nth: 1` still selects THIS body's attempt cooldown.
-  -- RED-UNDER-M: {"arm":"F","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"INTERVAL '20 hours'","replace":"INTERVAL '1 hour'","occurrences":3,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"F","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"INTERVAL '20 hours'","replace":"INTERVAL '1 hour'","occurrences":3,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_f;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   IF v_ret <> 0 THEN
@@ -1697,7 +1794,7 @@ BEGIN
   --            seven-day interval) still passes and the ARM, not the apply, is
   --            the first failure. P1's strategy is then admitted again, exactly
   --            as under the base migration's daily cooldown.
-  -- RED-UNDER-M: {"arm":"P1","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"THEN INTERVAL '7 days'","replace":"THEN INTERVAL '7 days' - INTERVAL '6 days'","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"P1","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"THEN INTERVAL '7 days'","replace":"THEN INTERVAL '7 days' - INTERVAL '6 days'","occurrences":1}]}
   UPDATE strategies SET status = 'published' WHERE id IN (s_mp1, s_mp2);
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   SELECT count(*) INTO v_cnt FROM compute_jobs
@@ -1713,7 +1810,7 @@ BEGIN
   --            predicate is kept intact so the apply-time verify still passes.
   --            P2's strategy then gets the 7-day window it must not have, and
   --            is NOT enqueued.
-  -- RED-UNDER-M: {"arm":"P2","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"WHEN EXISTS (","replace":"WHEN EXISTS (SELECT 1 FROM public.strategy_analytics sb WHERE sb.strategy_id = lrs.strategy_id AND sb.data_quality_flags = '{}'::jsonb) OR EXISTS (","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"P2","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"WHEN EXISTS (","replace":"WHEN EXISTS (SELECT 1 FROM public.strategy_analytics sb WHERE sb.strategy_id = lrs.strategy_id AND sb.data_quality_flags = '{}'::jsonb) OR EXISTS (","occurrences":1}]}
   SELECT count(*) INTO v_cnt2 FROM compute_jobs
    WHERE strategy_id = s_mp2 AND kind = 'derive_broker_dailies' AND created_at > now() - INTERVAL '1 hour';
   IF v_cnt2 <> 1 THEN
@@ -1737,7 +1834,7 @@ BEGIN
   --            P3's strategy is NOT enqueued, and a paused strategy is
   --            effectively excluded for a month. P1 stays green: widening only
   --            lengthens the throttle it measures.
-  -- RED-UNDER-M: {"arm":"P3","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"THEN INTERVAL '7 days'","replace":"THEN INTERVAL '7 days' + INTERVAL '23 days'","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"P3","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"THEN INTERVAL '7 days'","replace":"THEN INTERVAL '7 days' + INTERVAL '23 days'","occurrences":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_mp3;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   SELECT count(*) INTO v_cnt FROM compute_jobs
@@ -1763,7 +1860,7 @@ BEGIN
   --            passes and the ARM, not the apply, is the first failure. P4's
   --            one-day-old pause then gets the 7-day window and is NOT enqueued.
   --            P1 stays green: the cutoff only widens what counts as old.
-  -- RED-UNDER-M: {"arm":"P4","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"CURRENT_DATE - 3, 'YYYY-MM-DD')","replace":"CURRENT_DATE - 3 + 30, 'YYYY-MM-DD')","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"P4","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"CURRENT_DATE - 3, 'YYYY-MM-DD')","replace":"CURRENT_DATE - 3 + 30, 'YYYY-MM-DD')","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_mp4;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   SELECT count(*) INTO v_cnt FROM compute_jobs
@@ -1790,7 +1887,7 @@ BEGIN
   --            value then sorts below the cutoff, counts as an old pause, gets
   --            the 7-day window and is NOT enqueued. P1 stays green: its value
   --            is a real date.
-  -- RED-UNDER-M: {"arm":"P5","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND (sa.data_quality_flags ->> 'marks_trailing_since') ~ '^\\d{4}-\\d{2}-\\d{2}$'","replace":"AND TRUE","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"P5","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND (sa.data_quality_flags ->> 'marks_trailing_since') ~ '^\\d{4}-\\d{2}-\\d{2}$'","replace":"AND TRUE","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_mp5;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   SELECT count(*) INTO v_cnt FROM compute_jobs
@@ -1826,7 +1923,7 @@ BEGIN
   --            compute_analytics_from_csv job, so none can trip this twin first.
   --            On a lane whose apply list stops at 20261030120000 the signal does
   --            not exist at all and this arm is RED the same way.
-  -- RED-UNDER-M: {"arm":"NA1","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"(CURRENT_DATE - lrs.last_return_date) >= 8","replace":"(CURRENT_DATE - lrs.last_return_date) >= 800","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"NA1","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"(CURRENT_DATE - lrs.last_return_date) >= 8","replace":"(CURRENT_DATE - lrs.last_return_date) >= 800","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id IN (s_na1a, s_na1b);
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   SELECT count(*) INTO v_cnt FROM compute_jobs
@@ -1853,7 +1950,7 @@ BEGIN
   --            then satisfies the signal, NA2's strategy gets the week, and its
   --            day-old attempt holds it. NA1 stays green: age 20 is far past
   --            either threshold.
-  -- RED-UNDER-M: {"arm":"NA2","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"(CURRENT_DATE - lrs.last_return_date) >= 8","replace":"(CURRENT_DATE - lrs.last_return_date) >= 7","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"NA2","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"(CURRENT_DATE - lrs.last_return_date) >= 8","replace":"(CURRENT_DATE - lrs.last_return_date) >= 7","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_na2;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   SELECT count(*) INTO v_cnt FROM compute_jobs
@@ -1875,7 +1972,7 @@ BEGIN
   --            20261114152300, replacing it with a constant truth so the rest of
   --            the conjunction is intact. NA3's failed analytics job then counts,
   --            the signal is true, and the strategy is held for the week.
-  -- RED-UNDER-M: {"arm":"NA3","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND cj3.status = 'done'","replace":"AND TRUE","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"NA3","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND cj3.status = 'done'","replace":"AND TRUE","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_na3;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   SELECT count(*) INTO v_cnt FROM compute_jobs
@@ -1897,7 +1994,7 @@ BEGIN
   --            forward 5 days from the last return date. NA4's early job then
   --            counts, the signal is true, and its 2-day-old derive holds it for
   --            the week.
-  -- RED-UNDER-M: {"arm":"NA4","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"(lrs.last_return_date + 5)","replace":"(lrs.last_return_date - 100)","occurrences":4,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"NA4","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"(lrs.last_return_date + 5)","replace":"(lrs.last_return_date - 100)","occurrences":4,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_na4;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   SELECT count(*) INTO v_cnt FROM compute_jobs
@@ -1922,7 +2019,7 @@ BEGIN
   --            statement's copy). NA5's failed-status strategy then satisfies the
   --            signal, gets the week, and its day-old attempt holds it. NA1-NA4 stay
   --            green: each of them reads series_behind already.
-  -- RED-UNDER-M: {"arm":"NA5","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"lrs.stale_reason = 'series_behind'","replace":"TRUE","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"NA5","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"lrs.stale_reason = 'series_behind'","replace":"TRUE","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_na5;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   SELECT count(*) INTO v_cnt FROM compute_jobs
@@ -1946,7 +2043,7 @@ BEGIN
   --            text; the second is the skip statement's copy). NA6's done analytics job
   --            then satisfies BOTH existence tests, the signal is true, and the strategy
   --            is held for the week. NA1-NA5 each hold a done derive already.
-  -- RED-UNDER-M: {"arm":"NA6","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND cj4.kind = 'derive_broker_dailies'","replace":"AND cj4.kind = 'compute_analytics_from_csv'","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"NA6","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND cj4.kind = 'derive_broker_dailies'","replace":"AND cj4.kind = 'compute_analytics_from_csv'","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_na6;
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   SELECT count(*) INTO v_cnt FROM compute_jobs
@@ -1973,7 +2070,7 @@ BEGIN
   --            that serialises every job starves every other venue" result this
   --            arm names, and the discrimination the LIMIT-strictly-greater-
   --            than-cap rule exists to preserve.
-  -- RED-UNDER-M: {"arm":"G1","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"WHERE c.venue_rank <= 2","replace":"WHERE c.venue_rank <= 4","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"G1","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"WHERE c.venue_rank <= 2","replace":"WHERE c.venue_rank <= 4","occurrences":1}]}
   UPDATE strategies SET status = 'published' WHERE id = ANY(g1_v1);
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   IF v_ret <> 2 THEN
@@ -2006,7 +2103,7 @@ BEGIN
   --            is the static gate). The needle carries its indentation: the
   --            unindented `LIMIT 4` at :194 is PROSE, and mutating a comment
   --            would be a no-op reported as a non-biting arm.
-  -- RED-UNDER-M: {"arm":"G2","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"       LIMIT 4","replace":"       LIMIT 3","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"G2","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"       LIMIT 4","replace":"       LIMIT 3","occurrences":1}]}
   UPDATE strategies SET status = 'published' WHERE id = ANY(g2_v1) OR id = ANY(g2_v2);
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   IF v_ret <> 4 THEN
@@ -2041,7 +2138,7 @@ BEGIN
   --    `occurrences: 1` makes the runner report occurrence-mismatch (the
   --    mutation not applied, so the arm not tested), and `nth: 2` would mutate
   --    the COMPOSITE body, which no arm in this file calls.
-  -- RED-UNDER-M: {"arm":"H","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND ak.sync_status IS DISTINCT FROM 'revoked'","replace":"AND ak.sync_status IS DISTINCT FROM 'never-a-real-status'","occurrences":2,"nth":1}]}
+  -- RED-UNDER-M: {"arm":"H","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND ak.sync_status IS DISTINCT FROM 'revoked'","replace":"AND ak.sync_status IS DISTINCT FROM 'never-a-real-status'","occurrences":2,"nth":1}]}
   UPDATE strategies SET status = 'published' WHERE id IN (s_h_inact, s_h_revoked, s_h_disc);
   v_ret := public.enqueue_ledger_refresh_for_strategies();
   IF v_ret <> 0 THEN
@@ -2064,7 +2161,7 @@ BEGIN
   --    `occurrences: 1` makes the runner report occurrence-mismatch (the
   --    mutation not applied, so the arm not tested), and `nth: 2` would mutate
   --    the COMPOSITE body, which no arm in this file calls.
-  -- RED-UNDER-M: {"arm":"H/inactive","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND COALESCE(ak.is_active, TRUE)","replace":"AND (COALESCE(ak.is_active, TRUE) OR TRUE)","occurrences":2,"nth":1}],"neuter":[{"arm":"H"}]}
+  -- RED-UNDER-M: {"arm":"H/inactive","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND COALESCE(ak.is_active, TRUE)","replace":"AND (COALESCE(ak.is_active, TRUE) OR TRUE)","occurrences":2,"nth":1}],"neuter":[{"arm":"H"}]}
   SELECT count(*) INTO v_cnt FROM compute_jobs WHERE strategy_id = s_h_inact;
   IF v_cnt <> 0 THEN
     RAISE EXCEPTION 'TEST FAILED (H/inactive): an INACTIVE key produced % job(s), expected 0', v_cnt;
@@ -2083,7 +2180,7 @@ BEGIN
   --    `occurrences: 1` makes the runner report occurrence-mismatch (the
   --    mutation not applied, so the arm not tested), and `nth: 2` would mutate
   --    the COMPOSITE body, which no arm in this file calls.
-  -- RED-UNDER-M: {"arm":"H/revoked","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND ak.sync_status IS DISTINCT FROM 'revoked'","replace":"AND ak.sync_status IS DISTINCT FROM 'never-a-real-status'","occurrences":2,"nth":1}],"neuter":[{"arm":"H"}]}
+  -- RED-UNDER-M: {"arm":"H/revoked","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND ak.sync_status IS DISTINCT FROM 'revoked'","replace":"AND ak.sync_status IS DISTINCT FROM 'never-a-real-status'","occurrences":2,"nth":1}],"neuter":[{"arm":"H"}]}
   SELECT count(*) INTO v_cnt FROM compute_jobs WHERE strategy_id = s_h_revoked;
   IF v_cnt <> 0 THEN
     RAISE EXCEPTION 'TEST FAILED (H/revoked): a REVOKED key produced % job(s), expected 0 — a revoked key keeps is_active TRUE, so the is_active conjunct alone does not cover this case', v_cnt;
@@ -2102,7 +2199,7 @@ BEGIN
   --    `occurrences: 1` makes the runner report occurrence-mismatch (the
   --    mutation not applied, so the arm not tested), and `nth: 2` would mutate
   --    the COMPOSITE body, which no arm in this file calls.
-  -- RED-UNDER-M: {"arm":"H/disconnected","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND ak.disconnected_at IS NULL","replace":"AND (ak.disconnected_at IS NULL OR TRUE)","occurrences":2,"nth":1}],"neuter":[{"arm":"H"}]}
+  -- RED-UNDER-M: {"arm":"H/disconnected","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND ak.disconnected_at IS NULL","replace":"AND (ak.disconnected_at IS NULL OR TRUE)","occurrences":2,"nth":1}],"neuter":[{"arm":"H"}]}
   SELECT count(*) INTO v_cnt FROM compute_jobs WHERE strategy_id = s_h_disc;
   IF v_cnt <> 0 THEN
     RAISE EXCEPTION 'TEST FAILED (H/disconnected): a DISCONNECTED key produced % job(s), expected 0 — a soft-disconnected key also keeps is_active TRUE', v_cnt;
@@ -2365,7 +2462,7 @@ BEGIN
   --    mutated here, so the twin cannot abort the apply before the arms run
   --    and report a `no-red` that measured nothing — the trap GRAMMAR.md rule 2
   --    records.
-  -- RED-UNDER-M: {"arm":"R","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"RAISE WARNING 'enqueue_ledger_refresh_for_strategies: one candidate failed to enqueue (SQLSTATE %); continuing', SQLSTATE;","replace":"RAISE EXCEPTION 'enqueue_ledger_refresh_for_strategies: one candidate failed to enqueue (SQLSTATE %); continuing', SQLSTATE;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"R","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"RAISE WARNING 'enqueue_ledger_refresh_for_strategies: one candidate failed to enqueue (SQLSTATE %); continuing', SQLSTATE;","replace":"RAISE EXCEPTION 'enqueue_ledger_refresh_for_strategies: one candidate failed to enqueue (SQLSTATE %); continuing', SQLSTATE;","occurrences":1}]}
   CREATE FUNCTION pg_temp.lrf_poison() RETURNS TRIGGER LANGUAGE plpgsql AS $poison$
   BEGIN
     IF EXISTS (SELECT 1 FROM strategies WHERE id = NEW.strategy_id AND name LIKE 'lrf R%') THEN
@@ -2492,7 +2589,7 @@ BEGIN
   --    apply-time block needles the failed-target KEY and the failure row's
   --    count KEY, and this mutation preserves both, so the apply survives and
   --    the ARM is the first failure.
-  -- RED-UNDER-M: {"arm":"N","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"v_failed := v_failed + 1;","replace":"v_failed := v_failed + 0;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"N","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"v_failed := v_failed + 1;","replace":"v_failed := v_failed + 0;","occurrences":1}]}
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf N1', 'draft') RETURNING id INTO s_n1;
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf N2', 'draft') RETURNING id INTO s_n2;
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led2, 'lrf N3', 'draft') RETURNING id INTO s_n3;
@@ -2566,7 +2663,7 @@ BEGIN
   --            says enqueued 1 against a tick that returned 2, and the
   --            agreement read below fails.
   -- ⚠️ `occurrences: 2, nth: 1`, single-key body first. Not a migration needle.
-  -- RED-UNDER-M: {"arm":"N2","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"'enqueued_count', v_enqueued,","replace":"'enqueued_count', v_failed,","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"N2","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"'enqueued_count', v_enqueued,","replace":"'enqueued_count', v_failed,","occurrences":1}]}
   SELECT metadata INTO v_meta_n
     FROM public.cron_runs
    WHERE cron_name = 'ledger_refresh_fanout'
@@ -2614,7 +2711,7 @@ BEGIN
   --    the single-key body comes first. Not a migration needle: that file's
   --    apply-time block needles the failed-attempt cooldown by its heartbeat
   --    read, which this mutation leaves intact.
-  -- RED-UNDER-M: {"arm":"T","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"INTERVAL '20 hours'","replace":"INTERVAL '0 hours'","occurrences":3,"nth":2}]}
+  -- RED-UNDER-M: {"arm":"T","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"INTERVAL '20 hours'","replace":"INTERVAL '0 hours'","occurrences":3,"nth":2}]}
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf T1', 'draft') RETURNING id INTO s_t1;
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf T2', 'draft') RETURNING id INTO s_t2;
   INSERT INTO strategy_analytics (strategy_id, computation_status, computed_at, returns_series)
@@ -2663,7 +2760,7 @@ BEGIN
   --    the apply-time block's ordering needle until this arm was added; that
   --    block now needles the failure row's count KEY instead, so the apply
   --    survives this mutation and the ARM is the first failure.
-  -- RED-UNDER-M: {"arm":"N3","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"IF v_failed > 0 THEN","replace":"IF v_failed >= 0 THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"N3","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"IF v_failed > 0 THEN","replace":"IF v_failed >= 0 THEN","occurrences":1}]}
   SELECT count(*) INTO v_fail_post
     FROM public.cron_runs
    WHERE cron_name = 'ledger_refresh_fanout'
@@ -2703,7 +2800,7 @@ BEGIN
   --            still written, but the count BY CAUSE does not rise, and no earlier
   --            arm reads skip rows, so this is the first failure. On the plan 03
   --            body, which has no skip write, it is RED the same way.
-  -- RED-UNDER-M: {"arm":"SK1","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"'no_advance_weekly_cap'","replace":"'no_advance_weekly_cap_off'","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"SK1","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"'no_advance_weekly_cap'","replace":"'no_advance_weekly_cap_off'","occurrences":1}]}
   SELECT count(*) INTO v_sk_pre FROM public.cron_runs
    WHERE cron_name = 'ledger_refresh_fanout' AND metadata->>'cause' = 'no_advance_weekly_cap';
   SELECT count(*) INTO v_sk_fpre FROM public.cron_runs
@@ -2757,7 +2854,7 @@ BEGIN
   --            SK2's strategy is then counted as a cap skip and a row appears. SK1's
   --            attempts are a day and 2 days old and SK3's key is disconnected, so
   --            neither can trip this twin first.
-  -- RED-UNDER-M: {"arm":"SK2","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND cj.created_at > now() - INTERVAL '20 hours'","replace":"AND FALSE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"SK2","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND cj.created_at > now() - INTERVAL '20 hours'","replace":"AND FALSE","occurrences":1}]}
   SELECT count(*) INTO v_sk_pre FROM public.cron_runs
    WHERE cron_name = 'ledger_refresh_fanout' AND metadata->>'cause' = 'no_advance_weekly_cap';
   UPDATE strategies SET status = 'published' WHERE id = s_sk2;
@@ -2784,7 +2881,7 @@ BEGIN
   --            query's). SK3's strategy is then counted. SK1's key is connected and
   --            SK2's attempt is inside the ordinary window, so neither trips this
   --            twin first.
-  -- RED-UNDER-M: {"arm":"SK3","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"AND ak.disconnected_at IS NULL","replace":"AND TRUE","occurrences":2,"nth":2}]}
+  -- RED-UNDER-M: {"arm":"SK3","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"AND ak.disconnected_at IS NULL","replace":"AND TRUE","occurrences":2,"nth":2}]}
   SELECT count(*) INTO v_sk_pre FROM public.cron_runs
    WHERE cron_name = 'ledger_refresh_fanout' AND metadata->>'cause' = 'no_advance_weekly_cap';
   UPDATE strategies SET status = 'published' WHERE id = s_sk3;
@@ -2821,7 +2918,7 @@ BEGIN
   --            escapes the function, the call raises LRSK4 and pg_cron would roll back
   --            SK4's good enqueue. No earlier arm refuses a skip row, so this is the
   --            first failure.
-  -- RED-UNDER-M: {"arm":"SK4","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"RAISE WARNING 'enqueue_ledger_refresh_for_strategies: skip-count write failed (SQLSTATE %)', SQLSTATE;","replace":"RAISE;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"SK4","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"RAISE WARNING 'enqueue_ledger_refresh_for_strategies: skip-count write failed (SQLSTATE %)', SQLSTATE;","replace":"RAISE;","occurrences":1}]}
   CREATE FUNCTION pg_temp.lrf_refuse_skip_row() RETURNS TRIGGER LANGUAGE plpgsql AS $refuse_sk$
   BEGIN
     RAISE EXCEPTION 'arm SK4: the heartbeat table refuses the skip row' USING ERRCODE = 'LRSK4';
@@ -2894,7 +2991,7 @@ BEGIN
   --    (the composite body's NOTICE names composite jobs). Not a migration
   --    needle, and the apply-time block deliberately does not assert the
   --    raise ABSENT, so the apply survives and the ARM is the first failure.
-  -- RED-UNDER-M: {"arm":"U","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: enqueued %","replace":"IF v_enqueued = 0 AND v_failed > 0 THEN\n    RAISE EXCEPTION 'enqueue_ledger_refresh_for_strategies: every candidate this tick failed to enqueue (% failed, 0 enqueued)', v_failed;\n  END IF;\n  RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: enqueued %","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"U","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: enqueued %","replace":"IF v_enqueued = 0 AND v_failed > 0 THEN\n    RAISE EXCEPTION 'enqueue_ledger_refresh_for_strategies: every candidate this tick failed to enqueue (% failed, 0 enqueued)', v_failed;\n  END IF;\n  RAISE NOTICE 'enqueue_ledger_refresh_for_strategies: enqueued %","occurrences":1}]}
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf U1', 'draft') RETURNING id INTO s_u1;
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf U2', 'draft') RETURNING id INTO s_u2;
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf U3', 'draft') RETURNING id INTO s_u3;
@@ -3030,7 +3127,7 @@ BEGIN
   --            tick below enqueued its healthy candidate, so the re-raise rolls
   --            that good enqueue back and the call raises instead of returning.
   -- ⚠️ `occurrences: 2, nth: 1`, single-key body first. Not a migration needle.
-  -- RED-UNDER-M: {"arm":"V1","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"IF v_enqueued = 0 THEN","replace":"IF v_enqueued >= 0 THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"V1","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"IF v_enqueued = 0 THEN","replace":"IF v_enqueued >= 0 THEN","occurrences":1}]}
   UPDATE strategies SET status = 'published' WHERE id IN (s_v1, s_v2);
   v_ret := NULL;
   v_err_state := NULL;
@@ -3062,7 +3159,7 @@ BEGIN
   --            WARNING, and the tick returns 0 with no failure row at all:
   --            neither the prober nor the cooldown ever sees it.
   -- ⚠️ `occurrences: 2, nth: 1`, single-key body first. Not a migration needle.
-  -- RED-UNDER-M: {"arm":"V2","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"IF v_enqueued = 0 THEN","replace":"IF v_enqueued < 0 THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"V2","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"IF v_enqueued = 0 THEN","replace":"IF v_enqueued < 0 THEN","occurrences":1}]}
   UPDATE strategies SET status = 'published' WHERE id IN (s_v3, s_v4);
   v_err_state := NULL;
   v_err_msg := NULL;
@@ -3098,7 +3195,7 @@ BEGIN
   --            40001 candidate is then counted as a failure and named, and
   --            the lost-race name read below fails.
   -- ⚠️ `occurrences: 2, nth: 1`, single-key body first. Not a migration needle.
-  -- RED-UNDER-M: {"arm":"W","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"WHEN serialization_failure THEN","replace":"WHEN SQLSTATE 'LRW00' THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"W","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"WHEN serialization_failure THEN","replace":"WHEN SQLSTATE 'LRW00' THEN","occurrences":1}]}
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf W1', 'draft') RETURNING id INTO s_w1;
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led, 'lrf W2', 'draft') RETURNING id INTO s_w2;
   INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_led2, 'lrf W3', 'draft') RETURNING id INTO s_w3;
@@ -3149,7 +3246,7 @@ BEGIN
   -- ⚠️ `occurrences: 2, nth: 1`, single-key body first. Not a migration needle.
   --    A sub-arm of W, like H/inactive is of H: arm W's own assertion above
   --    still passes under this twin, so this read is the first failure.
-  -- RED-UNDER-M: {"arm":"W/deadlock","apply":[{"kind":"edit","file":"supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","find":"WHEN serialization_failure THEN","replace":"WHEN serialization_failure OR deadlock_detected THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"W/deadlock","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"WHEN serialization_failure THEN","replace":"WHEN serialization_failure OR deadlock_detected THEN","occurrences":1}]}
   SELECT metadata INTO v_meta_w
     FROM public.cron_runs
    WHERE cron_name = 'ledger_refresh_fanout'
@@ -3166,7 +3263,107 @@ BEGIN
 
   UPDATE strategies SET status = 'draft' WHERE id IN (s_w1, s_w2, s_w3, s_w4);
 
-  RAISE NOTICE 'ALL 41 ARMS EXECUTED (A, B, C, D, E, F, G, H, I, J, K, L, M1, M2, N, N2, N3, P, P1, P2, P3, P4, P5, NA1, NA2, NA3, NA4, NA5, NA6, SK1, SK2, SK3, SK4, Q, R, S1, T, U, V1, V2, W) and passed — the ledger refresh fan-out is dormant on a missing row, a FALSE row and a RAISING read, each of the two INVISIBLE dormant causes leaves exactly one counted instrument row, EXECUTE is held by the owner alone, the fan-out is bounded, a candidate that fails to enqueue is counted and named in one exact cron_runs row while its siblings still enqueue and is not re-selected inside the failed-attempt cooldown, a healthy tick writes no row, a tick in which every candidate failed returns 0 without raising, keeps its failure row and puts those candidates on the cooldown so a healthy candidate behind them is refreshed, a failure row that cannot be written costs the row and never a good enqueue, a lost enqueue race (40001) is counted apart from failures while a deadlock is counted and named as one, a strategy whose marks have been paused for 3 days or more is re-derived once a week and never excluded for good while a younger pause or a malformed flag value keeps the 20-hour cooldown, and every one of those claims is falsifiable.';
+  -- ======================================================================
+  -- ARM KA1 — A STRATEGY WHOSE OWN KEY IS AHEAD OF IT IS NOT HELD BY THE WEEKLY CAP
+  -- (Phase 266 KEYAHEADCAP, founder ruling 2026-12-06, "Narrow the cap"). One published
+  -- strategy in SK1's shape: age 20, a done analytics job a day old and a done derive 2
+  -- days old, a connected key, no marks-paused flag. The 20261114152300 body caps it for a
+  -- week. Its key, however, holds a key-mode csv_daily_returns day dated 10 days ago, newer
+  -- than the strategy's last return date, so a completed refresh CAN move the series: the
+  -- next tick must enqueue exactly one derive_broker_dailies for it.
+  --
+  -- ⛔ PLACED AFTER ARM W, BEFORE THE FINAL NOTICE, ON PURPOSE. No existing twin's target
+  -- can follow it, so it cannot be the first failure under another arm's twin and steal
+  -- its attribution (214-06 deviation 1). Its fixtures use a key of their own, so no
+  -- earlier arm's strategy is released by its key-mode row.
+  --
+  -- ⚠️ THE GATE RUNS IN ONE TRANSACTION, so now() is constant: jobs are counted PER
+  -- STRATEGY ID with the file's one-hour filter.
+  -- ======================================================================
+  -- RED-UNDER: neuter the candidate query's key-ahead comparison in
+  --            20261206103400 so it never holds (its date is pushed 100 years
+  --            out). The no-advance branch is then true again, the cap holds
+  --            KA1's strategy for the week, it is NOT enqueued, and KA1 is the
+  --            first failure. On a lane whose apply list stops at 20261114152300
+  --            the condition does not exist and this arm is RED the same way.
+  -- RED-UNDER-M: {"arm":"KA1","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"r.date > lrs.last_return_date","replace":"r.date > lrs.last_return_date + 36500","occurrences":2,"nth":1}]}
+  UPDATE strategies SET status = 'published' WHERE id = s_ka1;
+  v_ret := public.enqueue_ledger_refresh_for_strategies();
+  SELECT count(*) INTO v_cnt FROM compute_jobs
+   WHERE strategy_id = s_ka1 AND kind = 'derive_broker_dailies' AND created_at > now() - INTERVAL '1 hour';
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (KA1): a cap-shaped strategy (age 20, a done derive and compute run inside the week) whose own key holds a key-mode day dated after its last return date produced % new job(s), expected exactly 1 — the no-advance weekly cap still holds a strategy whose key is ahead of it, so the series waits for the very re-derive the cap blocks. Likely cause: the candidate query lost the key-ahead conjunct, or the lane lacks the key-mode table (this is also the failure on a database that has not applied migration 20261206103400_ledger_fanout_key_ahead_releases_cap.sql).', v_cnt;
+  END IF;
+  UPDATE strategies SET status = 'draft' WHERE id = s_ka1;
+
+  -- ======================================================================
+  -- ARM KA2 — THE CAP STILL HOLDS A STRATEGY WHOSE KEY IS NOT AHEAD OF IT (Phase 266
+  -- KEYAHEADCAP). KA1's exact shape (age 20, a done analytics job a day old, a done derive
+  -- 2 days old), but the key's key-mode days are all ON OR BEFORE the strategy's last return
+  -- date: one exactly ON it (20 days ago) and one before it (25 days ago). Nothing is newer,
+  -- so the weekly cap still applies and the tick must enqueue NOTHING for it. This is the
+  -- boundary arm: it pins "strictly after", and with KA1 it pins "only when the key is
+  -- ahead". Without it a body that releases the cap for EVERY key-backed strategy passes KA1.
+  -- ======================================================================
+  -- RED-UNDER: widen the candidate query's comparison in 20261206103400 from strictly
+  --            after to on-or-after. The key's row dated ON the last return date then
+  --            counts as ahead, the cap releases, and KA2's strategy is enqueued. KA1
+  --            stays green under this twin (its key day is 10 days AFTER the last
+  --            return date), so KA2 is the first failure.
+  -- RED-UNDER-M: {"arm":"KA2","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"r.date > lrs.last_return_date","replace":"r.date >= lrs.last_return_date","occurrences":2,"nth":1}]}
+  UPDATE strategies SET status = 'published' WHERE id = s_ka2;
+  v_ret := public.enqueue_ledger_refresh_for_strategies();
+  SELECT count(*) INTO v_cnt FROM compute_jobs
+   WHERE strategy_id = s_ka2 AND kind = 'derive_broker_dailies' AND created_at > now() - INTERVAL '1 hour';
+  IF v_cnt <> 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (KA2): a cap-shaped strategy whose key holds no key-mode day AFTER its last return date (one day exactly on it, one before it) produced % new job(s), expected 0 — the no-advance weekly cap releases for an idle key, so an idle account whose key is idle too is again re-derived every day. Likely cause: the key-ahead comparison admits an equal or older key day.', v_cnt;
+  END IF;
+  UPDATE strategies SET status = 'draft' WHERE id = s_ka2;
+
+  -- ======================================================================
+  -- ARM SK5 — THE SKIP ROW NEVER NAMES A KEY-AHEAD STRATEGY THAT LOST ITS SLOT (Phase 266
+  -- KEYAHEADCAP). Three published strategies on ONE venue: two stale slot fillers (return
+  -- dates 22 and 21 days ago, no jobs) and s_sk5, KA1's shape with a key-mode day 10 days
+  -- ago. All three are admitted past the cooldown, the venue has two slots, and s_sk5 ranks
+  -- THIRD, so the per-venue cap cuts it: it is not enqueued and has no job in flight.
+  -- Without the key-ahead condition in the SKIP statement, that statement would count it as
+  -- held by the weekly cap although it is not (its key is ahead, so the cap does not apply),
+  -- and the skip row would blame the cap for a strategy the venue cap dropped.
+  --
+  -- ⛔ A KEY-AHEAD STRATEGY THAT IS ADMITTED CANNOT MEASURE THIS. It is enqueued, so it has
+  -- a job in flight, and the skip statement's in-flight conjunct hides it with or without
+  -- the new condition. Only a strategy that LOSES ITS SLOT reaches that statement's own copy
+  -- of the condition, which is why this arm seeds two fillers.
+  -- ======================================================================
+  -- RED-UNDER: neuter the SKIP statement's key-ahead comparison in 20261206103400
+  --            (the SECOND occurrence in the text; the first is the candidate query's)
+  --            so it never holds. s_sk5 is then counted as held by the cap and named in
+  --            a skip row. KA1 and KA2 exercise only the candidate query, so neither can
+  --            trip this twin first.
+  -- RED-UNDER-M: {"arm":"SK5","apply":[{"kind":"edit","file":"supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","find":"r.date > lrs.last_return_date","replace":"r.date > lrs.last_return_date + 36500","occurrences":2,"nth":2}]}
+  SELECT count(*) INTO v_sk_pre FROM public.cron_runs
+   WHERE cron_name = 'ledger_refresh_fanout'
+     AND metadata->>'cause' = 'no_advance_weekly_cap'
+     AND metadata->'skipped_targets' @> jsonb_build_array(jsonb_build_object('strategy_id', s_sk5));
+  UPDATE strategies SET status = 'published' WHERE id IN (s_f1, s_f2, s_sk5);
+  v_ret := public.enqueue_ledger_refresh_for_strategies();
+  SELECT count(*) INTO v_cnt FROM compute_jobs
+   WHERE strategy_id IN (s_f1, s_f2) AND kind = 'derive_broker_dailies' AND created_at > now() - INTERVAL '1 hour';
+  SELECT count(*) INTO v_cnt2 FROM compute_jobs
+   WHERE strategy_id = s_sk5 AND kind = 'derive_broker_dailies' AND created_at > now() - INTERVAL '1 hour';
+  IF v_cnt <> 2 OR v_cnt2 <> 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (SK5): COULD NOT MEASURE — the two slot fillers produced % new job(s) (expected 2) and the key-ahead strategy produced % (expected 0). The per-venue cap did not cut the key-ahead strategy, so the fixture does not reach the skip statement: this is NOT the answer that the skip row is truthful. Likely cause: the fillers are not the two oldest stale strategies on the venue, or the venue cap changed.', v_cnt, v_cnt2;
+  END IF;
+  SELECT count(*) INTO v_sk_post FROM public.cron_runs
+   WHERE cron_name = 'ledger_refresh_fanout'
+     AND metadata->>'cause' = 'no_advance_weekly_cap'
+     AND metadata->'skipped_targets' @> jsonb_build_array(jsonb_build_object('strategy_id', s_sk5));
+  IF v_sk_post <> v_sk_pre THEN
+    RAISE EXCEPTION 'TEST FAILED (SK5): a key-ahead strategy that lost its slot to the per-venue cap is named in % skip-count row(s), expected 0 — the counter blames the weekly cap for a strategy whose key holds a newer day, so an operator reads a cap that no longer applies to it. Likely cause: the skip statement lost the key-ahead conjunct the candidate query carries.', v_sk_post - v_sk_pre;
+  END IF;
+  UPDATE strategies SET status = 'draft' WHERE id IN (s_f1, s_f2, s_sk5);
+
+  RAISE NOTICE 'ALL 44 ARMS EXECUTED (A, B, C, D, E, F, G, H, I, J, K, L, M1, M2, N, N2, N3, P, P1, P2, P3, P4, P5, NA1, NA2, NA3, NA4, NA5, NA6, KA1, KA2, SK1, SK2, SK3, SK4, SK5, Q, R, S1, T, U, V1, V2, W) and passed — the ledger refresh fan-out is dormant on a missing row, a FALSE row and a RAISING read, each of the two INVISIBLE dormant causes leaves exactly one counted instrument row, EXECUTE is held by the owner alone, the fan-out is bounded, a candidate that fails to enqueue is counted and named in one exact cron_runs row while its siblings still enqueue and is not re-selected inside the failed-attempt cooldown, a healthy tick writes no row, a tick in which every candidate failed returns 0 without raising, keeps its failure row and puts those candidates on the cooldown so a healthy candidate behind them is refreshed, a failure row that cannot be written costs the row and never a good enqueue, a lost enqueue race (40001) is counted apart from failures while a deadlock is counted and named as one, a strategy whose marks have been paused for 3 days or more is re-derived once a week and never excluded for good while a younger pause or a malformed flag value keeps the 20-hour cooldown, and every one of those claims is falsifiable.';
 END $$;
 
 ROLLBACK;

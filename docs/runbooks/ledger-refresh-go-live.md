@@ -701,7 +701,10 @@ Since migration `20261114152300_ledger_fanout_no_advance_weekly_cap.sql` (founde
 SC-2), a tick that holds one or more strategies back ONLY because of the no-advance weekly cap writes
 **one** `public.cron_runs` row under `cron_name = 'ledger_refresh_fanout'`. The cap: a strategy whose completed
 refresh cannot move its series gets a 7-day attempt cooldown instead of the 20-hour one, and is admitted again
-once its last attempt is older than that, never excluded.
+once its last attempt is older than that, never excluded. Since migration `20261206103400_ledger_fanout_key_ahead_releases_cap.sql` (Phase 266
+KEYAHEADCAP, founder ruling 2026-12-06) the cap does not apply to a strategy whose own key already holds a key-mode
+`csv_daily_returns` day dated after its last return date: such a strategy is back on the 20-hour cooldown and is never
+named in a skip row.
 
 - **Row shape.** `status = 'ok'`, `error IS NULL`, `metadata->>'cause' = 'no_advance_weekly_cap'`,
   `metadata->>'skipped_count'`, and `metadata->'skipped_targets'`, which names each capped strategy with
@@ -711,7 +714,9 @@ once its last attempt is older than that, never excluded.
   include it, the failed-attempt cooldown does not read it, and the trigger that refuses a failure row does
   not match it. A capped strategy is waiting for its week to pass, which is the cap working.
 - **Only the cap's own skips are counted.** A strategy enqueued this tick, one inside the ordinary 20-hour
-  cooldown, one with an ineligible key and one whose marks are paused are not named.
+  cooldown, one with an ineligible key, one whose marks are paused and, since Phase 266, one whose own key holds a
+  newer key-mode day (the cap does not apply to it, even when it loses its slot to the per-venue cap or the per-tick
+  limit) are not named.
 - ⚠️ **Growth.** At most one row per tick, about 8.8 thousand rows a year if something stays capped all year,
   and `cron_runs` is never purged. Always read with a window and a `cause` filter.
 - ⛔ **The per-target list holds strategy ids.** Read it in the admin editor and never paste it into this

@@ -5457,21 +5457,26 @@ def _enqueue_allocator_compose(supabase: Any, allocator_id: str) -> None:
     ).execute()
 
 
-# G4-1 (b), Phase 155.2 plan 16 (WR-03: aligned with the fan-out's WHOLE admission). The helper
-# mirrors the single-key ledger fan-out's candidate query in
-# supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql (the `AND NOT EXISTS`
-# attempt cooldown with its `CASE ... INTERVAL '7 days' ELSE INTERVAL '20 hours'` window, and the
-# `cj2` in-flight guard), so a nightly key fan-out adds at most one chain per strategy per window and
-# the two refreshers share one clock. No SQL function or view column exposes that admission, so it is
-# restated here; a change to the fan-out's admission must be mirrored in this helper.
+# G4-1 (b), Phase 155.2 plan 16 (WR-03: aligned with the fan-out's WHOLE admission; narrowed by
+# Phase 266). The helper mirrors the single-key ledger fan-out's admission,
+# `public.enqueue_ledger_refresh_for_strategies`, whose live body is the generated snapshot
+# supabase/schema/functions/enqueue_ledger_refresh_for_strategies.sql (its header names the source
+# migration): the `AND NOT EXISTS` attempt cooldown with its `CASE ... INTERVAL '7 days' ELSE
+# INTERVAL '20 hours'` window, and the `cj2` in-flight guard, so a nightly key fan-out adds at most
+# one chain per strategy per window and the two refreshers share one clock. No SQL function or view
+# column exposes that admission, so it is restated here; a change to the fan-out's admission must
+# be mirrored in this helper.
 #   * `_LINKED_RECOMPUTE_COOLDOWN`: a recent derive_broker_dailies or compute_analytics_from_csv
 #     ATTEMPT (any status) holds the re-entry back for 20 hours.
-#   * `_LINKED_RECOMPUTE_WEEKLY_COOLDOWN`: the window is 7 days instead when (a) the marks have been
+#   * `_LINKED_RECOMPUTE_WEEKLY_COOLDOWN`: the window is 7 days instead when the marks have been
 #     paused 3 or more days (Phase 174 D-01/D-04: `strategy_analytics.data_quality_flags.
-#     marks_trailing_since`, an ISO day at least 3 days old), or (b) a completed refresh cannot move
-#     the series (Phase 214 FRESHTRUTH, founder Q1 = A, "Weekly cap, never exclude": the view reads
-#     it `series_behind`, its last return date is 8 or more days old, and BOTH a compute job and a
-#     derive job reached `done` on or after `last_return_date + 5` days).
+#     marks_trailing_since`, an ISO day at least 3 days old).
+#   * The Phase 214 no-advance cap (FRESHTRUTH, founder Q1 = A, "Weekly cap, never exclude"), as
+#     narrowed by Phase 266 (founder ruling 2026-12-06, "Narrow the cap (Recommended)"): the fan-out
+#     releases it once the strategy's own key holds a key-mode day after the strategy's last return
+#     date. This helper reaches its window check only after `last_end < per_key_end`, with
+#     `per_key_end` the newest key-mode day this derive wrote, so that release always holds here
+#     and the helper needs no no-advance read.
 #   * `_LINKED_RECOMPUTE_INFLIGHT_STATUSES`: a strategy holding ANY in-flight job of ANY kind, with
 #     no age bound and `failed_retry` included, is never given a second derive: two concurrent
 #     derives for one strategy are what a venue that serialises on one shared terminal registry
@@ -5522,7 +5527,8 @@ async def _enqueue_linked_strategy_recompute(
     ``per_key_last_day``; the strategy holds no in-flight job of any kind
     (``_LINKED_RECOMPUTE_INFLIGHT_STATUSES``); and no derive or compute attempt was created inside
     the fan-out's cooldown, ``_LINKED_RECOMPUTE_COOLDOWN`` (20 hours) or the weekly
-    ``_LINKED_RECOMPUTE_WEEKLY_COOLDOWN`` where the fan-out applies it (see the constants' comment).
+    ``_LINKED_RECOMPUTE_WEEKLY_COOLDOWN`` when the strategy's marks have been paused 3 days or
+    more (see the constants' comment).
 
     The enqueue carries the single-key fan-out's ``ledger-refresh`` marker, so a failed background
     refresh keeps a published factsheet published (Phase 161.1 D-15). No correlation_id is sent, so
@@ -5578,7 +5584,7 @@ async def _enqueue_linked_strategy_recompute(
             def _read_last_return_date(sid: str = sid) -> dict[str, Any] | None:
                 return one(
                     supabase.table("ledger_refresh_staleness")
-                    .select("last_return_date, stale_reason")
+                    .select("last_return_date")
                     .eq("strategy_id", sid)
                     .maybe_single()
                     .execute()
@@ -5586,7 +5592,6 @@ async def _enqueue_linked_strategy_recompute(
 
             staleness_row = await db_read_with_retry(_read_last_return_date)
             raw_end = None if staleness_row is None else staleness_row.get("last_return_date")
-            stale_reason = None if staleness_row is None else staleness_row.get("stale_reason")
             if not isinstance(raw_end, str):
                 continue
             last_end = date.fromisoformat(raw_end)
@@ -5607,7 +5612,7 @@ async def _enqueue_linked_strategy_recompute(
             if await db_read_with_retry(_read_in_flight):
                 continue
 
-            # The fan-out's weekly window, both arms (see the constants' comment).
+            # The fan-out's marks-paused weekly window (see the constants' comment).
             today = datetime.now(timezone.utc).date()
 
             def _read_marks_flags(sid: str = sid) -> dict[str, Any] | None:
@@ -5627,28 +5632,6 @@ async def _enqueue_linked_strategy_recompute(
                 and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", paused_since) is not None
                 and paused_since <= (today - timedelta(days=3)).isoformat()
             )
-            if not weekly and stale_reason == "series_behind" and (today - last_end).days >= 8:
-                completed_from = last_end + timedelta(days=5)
-                completed_floor = datetime(
-                    completed_from.year, completed_from.month, completed_from.day,
-                    tzinfo=timezone.utc,
-                ).isoformat()
-
-                def _read_completed(
-                    sid: str = sid, completed_floor: str = completed_floor
-                ) -> list[dict[str, Any]]:
-                    return rows(
-                        supabase.table("compute_jobs")
-                        .select("kind")
-                        .eq("strategy_id", sid)
-                        .eq("status", "done")
-                        .in_("kind", list(_LINKED_RECOMPUTE_ATTEMPT_KINDS))
-                        .gte("created_at", completed_floor)
-                        .execute()
-                    )
-
-                completed_kinds = {r.get("kind") for r in await db_read_with_retry(_read_completed)}
-                weekly = set(_LINKED_RECOMPUTE_ATTEMPT_KINDS) <= completed_kinds
 
             window = _LINKED_RECOMPUTE_WEEKLY_COOLDOWN if weekly else _LINKED_RECOMPUTE_COOLDOWN
             cutoff = (datetime.now(timezone.utc) - window).isoformat()

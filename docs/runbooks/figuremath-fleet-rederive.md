@@ -392,7 +392,8 @@ returns when `auth.uid()` is NULL, which is the service-role path.
 **Do not use `enqueue_ledger_refresh_for_strategies()` for this.** It is a staleness-gated refresher,
 not a fleet re-derive, and it is blind to every CSV and Binance, OKX and Bybit strategy (the same
 view scope as above): it admits only stale ledger-venue strategies, at most 4 per tick and 2 per venue, behind a
-20 hour attempt cooldown that becomes 7 days under the weekly cap (the no-advance cap and the
+20 hour attempt cooldown that becomes 7 days under the weekly cap (the no-advance cap, which since Phase 266
+releases once the strategy's own key holds a newer key-mode day, and the
 paused-marks cap), it enqueues `derive_broker_dailies` (an exchange crawl that then chains into the
 same `compute_analytics_from_csv`), and it is dormant unless `system_flags.ledger_refresh_enabled`
 is TRUE. Using it would both miss every non-stale strategy and recompute the stale ones twice. The
