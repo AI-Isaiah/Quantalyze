@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.138.2] - 2026-12-06 — records: Phase 266 KEYAHEADCAP closed (verification passed)
+
+### Changed
+- **Phase 266 KEYAHEADCAP is closed.** It shipped as v0.133.138.0 (#1467, merge `7b26ee80`). Supabase Migrate run `47648796749` applied migration `20261206103400_ledger_fanout_key_ahead_releases_cap.sql` to TEST and then PROD, and pushed the re-dump v0.133.138.1. The analytics service runs `6ab299d80`, so the helper change is live too.
+  - Verification passed at 6/6 must-haves after the post-deploy PROD read. The security audit closed all 13 threats with 0 open.
+  - Code review and the silent-failure hunt found nothing at MEDIUM or above. migration-reviewer and rls-policy-auditor were both clean.
+  - The phase directory lands on `main` with CONTEXT, DISCUSSION-LOG, RESEARCH, VALIDATION, 2 PLANs and SUMMARYs, REVIEW, VERIFICATION and SECURITY.
+- ROADMAP: the Phase 266 overview bullet and its 2 plan rows are ticked, the section records the ship, and the Progress (HARDEN) row reads Complete. STATE: 22 of 27 v1.23 phases complete, 81 %.
+
+### Notes
+- **The post-deploy PROD read** was taken on 2026-12-06, read-only through the Supabase MCP, after the marker query.
+  - The live fan-out body carries the key read twice.
+  - The 12:25Z tick, the first after the apply, re-derived two of the three affected MT5 strategies. The 13:25Z tick re-derived the third, as the per-venue cap of 2 allows.
+  - All three strategy series now end at 2026-12-05, their keys' newest day. They no longer read stale, and the prober's key-versus-strategy gap is 0 days.
+  - The tiny-base days 2026-11-26..12-03 hold no strategy rows, so nothing was backfilled.
+  - The idle account keeps the cap.
+  - This happened three days before the cap alone would have re-admitted them, so the fix produced it.
+- **Known limit, recorded in the phase REVIEW and not booked:** a strategy whose key stays ahead permanently runs about one derive chain a day, and no counter names it. No live case is known.
+
 ## [0.133.138.1] - 2026-12-06 — BASELINE: automated re-dump after the PROD apply of 7b26ee80
 
 ### Changed
