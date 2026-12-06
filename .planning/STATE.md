@@ -5,17 +5,17 @@ milestone_name: HARDEN — security, alerting, tooling
 current_phase: 252
 current_phase_name: DERIBITOPTIONS
 status: executing
-stopped_at: "Records PR: 266 KEYAHEADCAP (v1.23) shipped v0.133.138.0 (#1467) and closed (verification passed after the post-deploy PROD read: all three strategies re-derived at the 12:25Z/13:25Z ticks and reach their key's newest day; SECURITY 0 open; PROD apply run 47648796749, re-dump v0.133.138.1)"
-last_updated: "2026-12-06T13:29:49.898Z"
+stopped_at: "Records PR: 265 CARRIEDMEDIUMS (v1.23) shipped v0.133.139.0 (#1469) and closed (verification passed 6/6; migration 20261206120000 applied to TEST and PROD in run 47660733857, re-dump v0.133.139.1; SECURITY 18/18 closed; review clean after 2 rounds; founder rulings 2026-12-06 "New retryable message (Recommended)" and "Counts only on public row (Recommended)")"
+last_updated: "2026-12-06T14:43:06.429Z"
 last_activity: 2026-12-06
-last_activity_desc: "Records PR: 266 KEYAHEADCAP (v1.23) shipped v0.133.138.0 (#1467) and closed (verification passed after the post-deploy PROD read: all three strategies re-derived at the 12:25Z/13:25Z ticks and reach their key's newest day; SECURITY 0 open; PROD apply run 47648796749, re-dump v0.133.138.1)"
-state_head: 6ab299d80a37ea99c6ad18fca3171b02092ad134
+last_activity_desc: "Records PR: 265 CARRIEDMEDIUMS (v1.23) shipped v0.133.139.0 (#1469) and closed (verification passed 6/6; migration 20261206120000 applied to TEST and PROD in run 47660733857, re-dump v0.133.139.1; SECURITY 18/18 closed; review clean after 2 rounds; founder rulings 2026-12-06 "New retryable message (Recommended)" and "Counts only on public row (Recommended)")"
+state_head: 81204b306ca19c6a14b5ad7df0b3b4a59e8e8f30
 progress:
   total_phases: 27
-  completed_phases: 22
-  total_plans: 148
-  completed_plans: 142
-  percent: 81
+  completed_phases: 23
+  total_plans: 155
+  completed_plans: 149
+  percent: 85
 ---
 
 ## ⭐ STATE lineage
@@ -419,9 +419,9 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 Phase: v1.22 TRUTH closed 2026-12-01 and archived; v1.23 HARDEN is current, with its phases running in parallel (see ROADMAP Progress (HARDEN))
 Plan: —
-Status: v1.23 HARDEN in progress: 22 of 27 phases complete
-Last activity: 2026-12-06 — records PR: 266 KEYAHEADCAP (v1.23) shipped v0.133.138.0 (#1467) and closed (verification passed after the post-deploy PROD read)
-Progress: [████████░░] 81%
+Status: v1.23 HARDEN in progress: 23 of 27 phases complete
+Last activity: 2026-12-06 — records PR: 265 CARRIEDMEDIUMS (v1.23) shipped v0.133.139.0 (#1469) and closed (verification passed)
+Progress: [█████████░] 85%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2095,7 +2095,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-11-23T18:28:35.274Z
-**Stopped At:** Records PR: 266 KEYAHEADCAP (v1.23) shipped v0.133.138.0 (#1467) and closed (verification passed after the post-deploy PROD read: all three strategies re-derived at the 12:25Z/13:25Z ticks and reach their key's newest day; SECURITY 0 open; PROD apply run 47648796749, re-dump v0.133.138.1)
+**Stopped At:** Records PR: 265 CARRIEDMEDIUMS (v1.23) shipped v0.133.139.0 (#1469) and closed (verification passed 6/6; migration 20261206120000 applied to TEST and PROD in run 47660733857, re-dump v0.133.139.1; SECURITY 18/18 closed; review clean after 2 rounds; founder rulings 2026-12-06 "New retryable message (Recommended)" and "Counts only on public row (Recommended)")
 **Resume File:** None
 
 **Last Date:** 2026-11-14T07:30:26.000Z
