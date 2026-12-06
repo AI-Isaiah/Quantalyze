@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.139.1] - 2026-12-06 — BASELINE: automated re-dump after the PROD apply of 364abae4
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `47660733857`, after the PROD apply of merge `364abae4`: sha256 `aea62e6c…` → `49fe8ee1…`.
+- Shape, old → new: tables 71 → 71, policies 155 → 155, function statements 150 → 150, distinct function names 148 → 148, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261206120000_api_keys_venue_server_normal_form.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-06` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.139.0 → 0.133.139.1.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=358 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 150 — MATCH 147, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `47660733857` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `47660733857` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.139.0] - 2026-12-06 — Phase 265 CARRIEDMEDIUMS: the six MEDIUMs carried from v1.22 are fixed
 
 ### Fixed

@@ -14389,6 +14389,9 @@ CREATE TABLE IF NOT EXISTS "public"."api_keys" (
     CONSTRAINT "api_keys_history_inclusion_valid" CHECK ((("history_inclusion" IS NULL) OR ("history_inclusion" = ANY (ARRAY['include'::"text", 'exclude'::"text"])))),
     CONSTRAINT "api_keys_sync_status_check" CHECK (("sync_status" = ANY (ARRAY['idle'::"text", 'syncing'::"text", 'computing'::"text", 'complete'::"text", 'complete_with_warnings'::"text", 'error'::"text", 'revoked'::"text", 'rate_limited'::"text", 'sign_in_failed'::"text"]))),
     CONSTRAINT "api_keys_venue_account_id_nonblank" CHECK ((("venue_account_id" IS NULL) OR ("btrim"("venue_account_id") <> ''::"text"))),
+    CONSTRAINT "api_keys_venue_server_normal_form" CHECK ((("venue_server" IS NULL) OR ("btrim"("venue_server", ' 	
+'::"text") = ''::"text") OR ("venue_server" = "lower"(("btrim"("venue_server", ' 	
+'::"text") COLLATE "C"))))),
     CONSTRAINT "api_keys_venue_server_valid" CHECK ((("venue_server" IS NULL) OR (("btrim"("venue_server", ' 	
 '::"text") <> ''::"text") AND ("char_length"("venue_server") <= 128))))
 );
