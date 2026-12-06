@@ -99,9 +99,9 @@ Moved out of v1.22 by founder ruling F-10 (2026-11-23, "Yes, split into two mile
 
 ### Carried phase 221 SENTRYSCRUB2
 
-- [ ] **SCRB-01**: A direct `Sentry.captureException` of a plain object carrying PostgREST `details` and `hint` produces an envelope with neither, proven by a real-SDK envelope test. (covers: 209-SENTRY-DIRECT-CAPTURE-DETAILS)
-- [ ] **SCRB-02**: A `captureToSentry` call in a `"use client"` module produces an event that passes the same scrub as a server event, and no build ships a client `Sentry.init` without that scrub in its `beforeSend`. (covers: 167.2.1-CLIENT-SENTRY-NOOP)
-- [ ] **SCRB-03**: The auth callback's GoTrue error branch logs the `error_code` value, sliced short, and never logs `error_description`. (covers: 219-CALLBACK-VERIFY-ERROR-LOG)
+- [x] **SCRB-01**: A direct `Sentry.captureException` of a plain object carrying PostgREST `details` and `hint` produces an envelope with neither, proven by a real-SDK envelope test. (covers: 209-SENTRY-DIRECT-CAPTURE-DETAILS)
+- [x] **SCRB-02**: A `captureToSentry` call in a `"use client"` module produces an event that passes the same scrub as a server event, and no build ships a client `Sentry.init` without that scrub in its `beforeSend`. (covers: 167.2.1-CLIENT-SENTRY-NOOP)
+- [x] **SCRB-03**: The auth callback's GoTrue error branch logs the `error_code` value, sliced short, and never logs `error_description`. (covers: 219-CALLBACK-VERIFY-ERROR-LOG)
 
 ### Observability: alert paging and readers (ALERTPAGE, ALERTREADERS)
 
@@ -188,9 +188,9 @@ The roadmapper fills the empty Phase cells. Status cells stay a bare `Pending`, 
 | FCONF-02 | Phase 157 (v1.23) | Pending |
 | FCONF-03 | Phase 157 (v1.23) | Pending |
 | FCONF-04 | Phase 157 (v1.23) | Pending |
-| SCRB-01 | Phase 221 (v1.23) | Pending |
-| SCRB-02 | Phase 221 (v1.23) | Pending |
-| SCRB-03 | Phase 221 (v1.23) | Pending |
+| SCRB-01 | Phase 221 (v1.23) | Complete |
+| SCRB-02 | Phase 221 (v1.23) | Complete |
+| SCRB-03 | Phase 221 (v1.23) | Complete |
 | DEAD-01 | Phase 224 (v1.23) | Complete |
 | DEAD-02 | Phase 224 (v1.23) | Complete |
 | DEAD-03 | Phase 224 (v1.23) | Complete |
