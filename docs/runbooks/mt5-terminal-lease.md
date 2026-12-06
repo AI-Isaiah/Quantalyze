@@ -167,14 +167,8 @@ service. A non-zero count means the migration or the schema cache was missing fo
 
 ## 6. Nightly evidence (MT5D-02)
 
-> **Lane proof PENDING (recorded 2026-11-26).** The queries below were checked statically against
-> the committed schema (the dump plus the one migration newer than it, the lease) and parsed by a
-> real PostgreSQL parser, but they have NOT been executed on a database. The lane run was deferred
-> by the load limit the coordinator set for this phase (no local Docker). It is owned by the
-> post-ship session that starts the nights and it is step 0: run it before night 1's first read.
-> Expected result of the lane command at the end of this section: the single row
-> `3|3|2|1|0|1|0|1|0`. That row is the EXPECTED value, not a result; do not copy it into a record.
-> If a column is missing or the row differs, fix the query in this section, never the seed.
+> **Lane proof done.** Recorded 2026-11-26 as pending, and later run on the private local-stack lane by
+> the post-ship session. It printed the expected row `3|3|2|1|0|1|0|1|0`.
 
 Seven consecutive passing nights are what ROADMAP SC-2 asks for. Everything here is read-only and
 records counts and dates only: never an id, login, amount, digest, host or server name.
@@ -334,6 +328,15 @@ One table row per night, counts and dates only, appended under this heading by t
 
 | Date (UTC) | jobs | done_first_attempt | second_attempts | not_done | ledger rows | poll second attempts | lease rows (job / validation) | waited | unavailable | lost |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 2026-11-27 | 11 | 11 | 0 | 0 | 0 | 0 | 1 / 1 | 0+0 | 0+0 | 0+0 |
+| 2026-11-28 | 14 | 14 | 0 | 0 | 0 | 0 | 1 / 1 | 0+1 (max 7763 ms, allocator_holdings) | 0+0 | 0+0 |
+| 2026-11-29 | 15 | 15 | 0 | 0 | 0 | 0 | 1 / 1 | 0+0 | 0+0 | 0+0 |
+| 2026-11-30 | 17 | 17 | 0 | 0 | 0 | 0 | 1 / 1 | 0+0 | 0+0 | 0+0 |
+| 2026-12-01 | 15 | 15 | 0 | 0 | 0 | 0 | 1 / 1 | 0+0 | 0+0 | 0+0 |
+| 2026-12-02 | 13 | 13 | 0 | 0 | 0 | 0 | 1 / 1 | 0+0 | 0+0 | 0+0 |
+| 2026-12-03 | 15 | 15 | 0 | 0 | 0 | 0 | 1 / 1 | 0+2 (max 25965 ms, allocator_holdings) | 0+0 | 0+0 |
+| 2026-12-04 | 13 | 13 | 0 | 0 | 0 | 0 | 1 / 1 | 0+0 | 0+0 | 0+0 |
+| 2026-12-05 | 15 | 15 | 0 | 0 | 0 | 0 | 1 / 1 | 0+0 | 0+0 | 0+0 |
 
 `waited`, `unavailable` and `lost` are written as `worker+api` counts (for example `1+0`), and a night
 with a wait adds its largest `duration_ms`.

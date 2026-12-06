@@ -321,13 +321,14 @@ Plans:
 - 2026-11-26, shipped as v0.133.91.0 (#1358). The migration was re-stamped at ship to `20261126140000_mt5_terminal_lease.sql`, so it sorts after 238's `20261126130000`. `supabase-migrate.yml` run 45807605366 applied it to TEST and PROD, and the baseline re-dump is v0.133.91.1 (#1365). The status stays `human_needed`: plan 09 needs seven clean nights counted from the first 00:40Z derive after both services carry the lease, and plan 10 needs the coordinator's capture and replay. Neither plan has a SUMMARY yet.
 
 ⭐ **Moved to v1.23 HARDEN, 2026-11-27 (founder ruling in chat; recorded here, in both milestone sections, in `230-CONTEXT.md` and in `REQUIREMENTS.md`, per the deviation policy).** Founder (2026-11-27): "let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one". This section moved from v1.22's section with its content unchanged. Verification stays `human_needed`: plan 09's seven clean nights (the soak runs to about 2026-12-03) and plan 10's capture and replay.
+- 2026-12-06, ⭐ founder override of D-02 (recorded here and in `230-CONTEXT.md`, per the deviation policy). Founder, answering "How should 230 close?": "Rebuild and run now". An agent rebuilt the capture script, had it reviewed, ran the `railway ssh` capture in the PROD backfill container and restarted both services. Plan 09: nine clean nights, 2026-11-27 to 2026-12-05. Plan 10: 11 of 11 keys captured. At count level, 113 of 159 moved values are consistent with the clock switch. 25 have no named cause, and s8's 21 are not measured because its strategy is gone. Whether SC-3 closes with that residual is a founder decision (`230-10-SUMMARY.md`).
 
 **Success Criteria** (what must be TRUE):
 1. The cause of MT5 second attempts is named from 227's per-attempt records over real nights before any fix is planned, and the fix lands at that cause.
 2. After the fix, seven consecutive nights show every MT5 derive `done` with `attempts=1`, read from stored job rows and recorded with their dates. No retry budget or watchdog threshold was raised. (MT5D-02)
 3. Each MT5 derive value that moved without explanation is replayed under both server-clock settings and attributed to the clock switch or to another named cause. The repo's record of the setting alone is not a replay. (MT5D-03)
 4. PROOF-01: a test that drives the named cause goes RED on pre-fix code or a neutered copy with its named arm first. It is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. Any migration passes migration-reviewer and rls-policy-auditor with no MEDIUM+ finding, in the one serial migration lane.
-**Plans:** 8/10 plans executed
+**Plans:** 10/10 plans executed
 
 Plans:
 - [x] 230-01-PLAN.md — the terminal lease table and its three token-fenced RPCs, proven on the pg-lane (MT5D-02)
@@ -338,8 +339,8 @@ Plans:
 - [x] 230-06-PLAN.md — the SQL, function and gate-file censuses moved to measured values (MT5D-02)
 - [x] 230-07-PLAN.md — [BLOCKING] the migration on the local-stack lane, the live PostgREST test, every suite green (MT5D-02)
 - [x] 230-08-PLAN.md — re-stamp rehearsal, the lease runbook, the corrected single-replica note, ship records (MT5D-02, MT5D-03)
-- [ ] 230-09-PLAN.md — the nightly evidence proven on the lane, then seven nights after both deploys (MT5D-02, human-gated)
-- [ ] 230-10-PLAN.md — the capture hand-off proven offline, then the coordinator's replay and the per-scope attribution (MT5D-03, human-gated)
+- [x] 230-09-PLAN.md — the nightly evidence proven on the lane, then seven nights after both deploys (MT5D-02, human-gated)
+- [x] 230-10-PLAN.md — the capture hand-off proven offline, then the coordinator's replay and the per-scope attribution (MT5D-03, human-gated)
 
 ### Phase 242: SECRETSHYGIENE — the full history is scanned on a schedule, and the cron service key goes only to named hosts
 
