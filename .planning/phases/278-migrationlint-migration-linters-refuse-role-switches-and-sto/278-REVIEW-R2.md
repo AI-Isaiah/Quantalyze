@@ -157,3 +157,23 @@ _Depth: standard_
 Minimal fix: accept a quoted or literal language name; accept an optional `U&`/`E` prefix before the body quote (`E` strings via the escape-aware reader); classify each EXECUTE literal's text with `classifySource` and merge its refusals. Anything left out goes into limitation 11 by name.
 
 LOW (recorded only): an unanchored `SCOPE_END_RE` test per EXECUTE segment (same as IN-R2-01); the softening scan region starts at the self-test step, so a job-level key above it is outside the region.
+
+## Fix round 2
+
+Fixer: gsd-code-fixer. Scope: WR-R2-01 and SFH-R2-M1 (MEDIUM). No LOW or Info item was touched (IN-R2-01 to IN-R2-04 stay recorded here only). Each fix was shown RED against the code before it (shapes added to the red fixture and the leg count raised first), then GREEN. Nothing was neutered, so no byte backup was needed. `REFUSALS_FLOOR` is unchanged at 4 because no rule was added.
+
+| Finding | Fix commit | RED (pre-fix) | GREEN (post-fix) |
+|---|---|---|---|
+| WR-R2-01 | `fb183288d` | Four DO shapes added to `r1-single-quoted-body.red.sql` (body before `LANGUAGE plpgsql` on one line and over several lines, `LANGUAGE "plpgsql"`, `LANGUAGE 'plpgsql'`) and the leg count raised 3 to 7: `SELF-TEST FAIL: r1-single-quoted-body.red.sql was refused 3 time(s) under R1-set-role, expected 7` | `QUOTED_BODY_RE` matches the bare `DO` or `AS`; only when no quote follows `DO` does one optional `LANGUAGE <word / "quoted" / 'literal'>` get skipped before the quote is tested again; self-test OK |
+| SFH-R2-M1 | `98f509ba9` | A `U&'...'` body, an `E'...'` body and two DO bodies nested in an EXECUTE literal (doubled quotes, and a dollar-quote) added to the same fixture, count raised 7 to 11: `... was refused 7 time(s) under R1-set-role, expected 11` | An optional `E` / `U&` prefix is accepted before the body quote; each EXECUTE literal's text is classified with `classifySource(text, true)` and its refusals merged; self-test OK (9 red, 5 green legs, floor 4) |
+
+SFH-R2-M1 (c) detail. The literal's text is a fragment of a statement whose scope the EXECUTE's own R3 check already judges, so classifying it whole would be wrong: `EXECUTE 'SET ROLE x'` followed by `RESET ROLE` would read as an R1 `unclosed` on the literal. The new `nestedOnly` argument therefore reads only what runs in a context of its own: single-quoted bodies in the literal, and the interiors of dollar-quoted bodies in it. That is also what avoids double-counting a switch R3 already refused on the same literal. A literal that does not lex alone (`'... VALUES (''' || v || ''')'`) is skipped instead of failing the file. A green twin in `r3-execute-role-switch.green.sql` (a nested `DO ''BEGIN NULL; END''` and a nested body whose switch is closed by privilege statements only) stays at 0 refusals.
+
+Gates after the last fix:
+- `node scripts/lint-migration-role-switch.mjs --self-test`: exit 0, 4 refusals, 9 red and 5 green legs, floor 4.
+- `node scripts/lint-migration-role-switch.mjs`: exit 0, 358 migrations, 212 GRANT statements, 21 dynamic EXECUTEs, 12 set_config calls, 0 refusals (census unchanged).
+- vitest `lint-migration-role-switch.test.ts` and `lint-migration-data-dependence.test.ts`: 36/36.
+- vitest `test-restore-workflow-wiring.test.ts --testTimeout 60000`: 151/151.
+- `npm run typecheck`: clean.
+
+Header limitation 11 and the R1 paragraph are updated to match. Named as still NOT read: a body whose quote follows a comment, a `U&` escape (`\XXXX`) inside a `U&` body (not decoded), a nested body split over concatenated literals, and a nested body in a literal fragment that does not lex on its own.
