@@ -54,194 +54,207 @@ export function PortfolioImpactPanel({
   onClose,
 }: PortfolioImpactPanelProps) {
   const [state, setState] = useState<FetchState>({ kind: "loading" });
-  const abortRef = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = "portfolio-impact-panel-title";
   const descriptionId = "portfolio-impact-panel-description";
+  const [attempt, setAttempt] = useState(0);
 
-  const fetchImpact = useCallback(async () => {
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
+  // A different portfolio or candidate starts a fresh simulation: show loading
+  // during render (the React "adjust state while rendering" shape), so the
+  // effect below never sets state synchronously.
+  const requestKey = `${portfolioId}|${candidateStrategyId}`;
+  const [prevRequestKey, setPrevRequestKey] = useState(requestKey);
+  if (prevRequestKey !== requestKey) {
+    setPrevRequestKey(requestKey);
     setState({ kind: "loading" });
-    try {
-      const res = await fetch("/api/simulator", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          portfolio_id: portfolioId,
-          candidate_strategy_id: candidateStrategyId,
-        }),
-        signal: controller.signal,
-      });
+  }
 
-      if (!res.ok) {
-        // F5 (M-0967/L-0060): validate the error body against the shared
-        // ErrorResponseSchema so `body` is typed (not `any`). A non-string
-        // `error` (e.g. `{ error: { nested } }`) fails the parse and yields an
-        // empty body → the cascade below falls back to static copy instead of
-        // coercing an object to "[object Object]". H-1127's multi-key read and
-        // B20's retryAfter precedence are preserved unchanged.
-        const raw = await res
-          .json()
-          .catch(() => ({ error: "Simulation failed" }));
-        // 140.3-01 / TS-05 — READ THE RAW BODY FIRST, ABOVE THE SCHEMA.
-        //
-        // ⚠️ THIS ORDER IS THE WHOLE FIX, and it is why three documents were
-        // wrong to call this file the fix-shape template (correction C-3).
-        // `/api/simulator` is a seam route, so a deliberate 4xx/5xx arrives as
-        // the nested `service_error` envelope `{detail: {code, dependency,
-        // retryable, detail}}`. `ErrorResponseSchema` declares
-        // `detail: z.string().optional()`, so that body FAILS `safeParse`
-        // outright and the `{}` fallback below discards `error`, `retryAfter`
-        // and `detail` TOGETHER — the entire error body, two lines before the
-        // `typeof body.detail` cascade could ever look at it. The user got
-        // "HTTP 500".
-        //
-        // The schema is NOT widened to fix this. It has exactly one production
-        // consumer (this file), and widening an error-body schema for one
-        // consumer is the documented Pitfall-3 hazard — its `{}` fallback is
-        // correct for the `{error, retryAfter}` fields it was designed for.
-        // Reading the raw body through the leaf first closes the class without
-        // touching a shared schema.
-        const seamCode = seamErrorCode(raw);
-        const seamMessage = seamHumanMessage(raw);
-        const parsedError = ErrorResponseSchema.safeParse(raw);
-        const body = parsedError.success ? parsedError.data : {};
-        // H-1127: error bodies do not always use `{ error }`. The Python
-        // service raises HTTPException with `detail`; other layers forward
-        // `message`. Read all three common keys so the real, actionable backend
-        // explanation reaches the user instead of an opaque "HTTP 500". Coerce
-        // to string so a nested/object value can't render as "[object Object]".
-        //
-        // 140.3-01: the leaf's result takes PRECEDENCE when it is non-null; the
-        // three-key cascade stays as the fallback for non-seam bodies (this
-        // component's own `{error: "Simulation failed"}` catch value, a
-        // platform `{message}`, an edge 5xx).
-        const serverMessage =
-          seamMessage ??
-          (typeof body.error === "string"
-            ? body.error
-            : typeof body.detail === "string"
-              ? body.detail
-              : typeof body.message === "string"
-                ? body.message
-                : undefined);
-        if (serverMessage === undefined) {
-          // Surface contract drift: neither the seam discriminator NOR the
-          // three-key cascade could read a human string, so we're falling back
-          // to "HTTP <code>". Kept, not deleted (TRAP-9) — it is a live
-          // drift signal — but RE-POINTED: `serverMessage === undefined`
-          // now implies the LEAF also returned null, so a recognised seam
-          // envelope no longer trips it. `seamCode` is logged because a body
-          // that carried a machine code but no readable sentence is a
-          // DIFFERENT drift from a body that carried neither, and an operator
-          // cannot tell them apart from the status alone.
-          console.error(
-            "[PortfolioImpactPanel] unrecognized error body shape",
-            { status: res.status, seamCode, body },
-          );
-        }
-        // B20: the route's own body.retryAfter takes precedence; otherwise parse
-        // the Retry-After header through the shared primitive. This adds HTTP-date
-        // handling — the old raw `Number()` produced NaN for a date-form header,
-        // left the Retry button ENABLED, and a re-click just re-429'd. This value
-        // is ADVISORY (disables the Retry button + drives the countdown), so it is
-        // intentionally NOT clamped — a 42-minute server wait must show as 42 min.
-        //
-        // 140.3-09 / SEAMUX-06 (B-23) — READ UNGATED, ABOVE THE STATUS BRANCH.
-        //
-        // This read used to sit INSIDE the throttle-status branch below. (That
-        // branch's condition is deliberately NOT reproduced in this comment: the
-        // acceptance check proving the read was hoisted OUT of it brackets the
-        // block by matching that very condition, so spelling it here would
-        // silently re-extend the range over these lines and make the check pass
-        // on an untouched tree. Same trap the permissions route documents.)
-        //
-        // `/api/simulator` publishes `Retry-After` on its 503 arms too — the
-        // breaker short-circuit (`String(err.retryAfterS)`) and the fail-CLOSED
-        // limiter-misconfigured arm — and every one of those waits was
-        // discarded, because a 503 never entered the block that did the reading.
-        // The user got a bare error with an enabled Retry button during an
-        // outage whose length the server had already told us. Status decides the
-        // COPY below; it must not decide whether we are willing to hear a wait
-        // at all.
-        const headerSec = parseRetryAfterSeconds(res.headers);
-        const retryAfter =
-          typeof body.retryAfter === "number"
-            ? body.retryAfter
-            : (headerSec ?? undefined);
-        if (res.status === 429) {
-          if (!controller.signal.aborted) {
-            setState({
-              kind: "error",
-              message: serverMessage ?? "Too many simulations. Try again later.",
-              retryAfter,
-            });
-          }
-          return;
-        }
-        if (retryAfter !== undefined) {
-          // A non-429 that advertised a wait — in practice the breaker's 503.
-          // Surfaced as the SAME error state the 429 path uses so the advisory
-          // countdown and the disabled Retry control come along, but with this
-          // status's own server-supplied copy rather than the throttle sentence.
-          //
-          // Logged here because this arm returns instead of throwing, so the
-          // outer catch's operator log never sees it — and a breaker trip is
-          // exactly the failure an operator needs in the console (Rule 12).
-          console.error(
-            "[PortfolioImpactPanel] simulate impact failed with an advertised wait",
-            { status: res.status, retryAfter, seamCode },
-          );
-          if (!controller.signal.aborted) {
-            setState({
-              kind: "error",
-              message: serverMessage ?? `HTTP ${res.status}`,
-              retryAfter,
-            });
-          }
-          return;
-        }
-        throw new Error(serverMessage ?? `HTTP ${res.status}`);
-      }
-
-      const data = (await res.json()) as SimulatorCandidate;
-      if (!controller.signal.aborted) {
-        setState({ kind: "success", data });
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      // M-0969: every caught error must be observable to operators — the user
-      // sees the (friendly) state, but without this log the operator only ever
-      // gets a screenshot. Log first, then translate to user copy.
-      console.error("[PortfolioImpactPanel] simulate impact failed", err);
-      if (!controller.signal.aborted) {
-        // M-0969: don't surface raw, browser-specific failure strings as user
-        // copy. `fetch` network failures throw a TypeError ("Failed to fetch" /
-        // "Load failed" / "NetworkError…"); a malformed success body throws a
-        // SyntaxError from res.json() ("Unexpected token < in JSON…"). Map both
-        // to actionable copy. Errors we threw deliberately above (the non-OK
-        // branch's `new Error(serverMessage)`) are plain Errors and keep their
-        // already-curated, server-provided message.
-        const message =
-          err instanceof TypeError
-            ? "Network error — check your connection and retry."
-            : err instanceof SyntaxError
-              ? "The server returned an unexpected response. Please retry."
-              : err instanceof Error
-                ? err.message
-                : "Failed to simulate impact.";
-        setState({ kind: "error", message });
-      }
-    }
-  }, [portfolioId, candidateStrategyId]);
+  // react-hooks/set-state-in-effect: the effect owns the AbortController and
+  // fetches, setting state only after an await. Cleanup aborts a superseded
+  // request. Retry sets loading in the handler and bumps `attempt`.
+  function retryImpact() {
+    setState({ kind: "loading" });
+    setAttempt((n) => n + 1);
+  }
 
   useEffect(() => {
-    fetchImpact();
-    return () => abortRef.current?.abort();
-  }, [fetchImpact]);
+    const controller = new AbortController();
+    async function run() {
+      try {
+        const res = await fetch("/api/simulator", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            portfolio_id: portfolioId,
+            candidate_strategy_id: candidateStrategyId,
+          }),
+          signal: controller.signal,
+        });
+
+        if (!res.ok) {
+          // F5 (M-0967/L-0060): validate the error body against the shared
+          // ErrorResponseSchema so `body` is typed (not `any`). A non-string
+          // `error` (e.g. `{ error: { nested } }`) fails the parse and yields an
+          // empty body → the cascade below falls back to static copy instead of
+          // coercing an object to "[object Object]". H-1127's multi-key read and
+          // B20's retryAfter precedence are preserved unchanged.
+          const raw = await res
+            .json()
+            .catch(() => ({ error: "Simulation failed" }));
+          // 140.3-01 / TS-05 — READ THE RAW BODY FIRST, ABOVE THE SCHEMA.
+          //
+          // ⚠️ THIS ORDER IS THE WHOLE FIX, and it is why three documents were
+          // wrong to call this file the fix-shape template (correction C-3).
+          // `/api/simulator` is a seam route, so a deliberate 4xx/5xx arrives as
+          // the nested `service_error` envelope `{detail: {code, dependency,
+          // retryable, detail}}`. `ErrorResponseSchema` declares
+          // `detail: z.string().optional()`, so that body FAILS `safeParse`
+          // outright and the `{}` fallback below discards `error`, `retryAfter`
+          // and `detail` TOGETHER — the entire error body, two lines before the
+          // `typeof body.detail` cascade could ever look at it. The user got
+          // "HTTP 500".
+          //
+          // The schema is NOT widened to fix this. It has exactly one production
+          // consumer (this file), and widening an error-body schema for one
+          // consumer is the documented Pitfall-3 hazard — its `{}` fallback is
+          // correct for the `{error, retryAfter}` fields it was designed for.
+          // Reading the raw body through the leaf first closes the class without
+          // touching a shared schema.
+          const seamCode = seamErrorCode(raw);
+          const seamMessage = seamHumanMessage(raw);
+          const parsedError = ErrorResponseSchema.safeParse(raw);
+          const body = parsedError.success ? parsedError.data : {};
+          // H-1127: error bodies do not always use `{ error }`. The Python
+          // service raises HTTPException with `detail`; other layers forward
+          // `message`. Read all three common keys so the real, actionable backend
+          // explanation reaches the user instead of an opaque "HTTP 500". Coerce
+          // to string so a nested/object value can't render as "[object Object]".
+          //
+          // 140.3-01: the leaf's result takes PRECEDENCE when it is non-null; the
+          // three-key cascade stays as the fallback for non-seam bodies (this
+          // component's own `{error: "Simulation failed"}` catch value, a
+          // platform `{message}`, an edge 5xx).
+          const serverMessage =
+            seamMessage ??
+            (typeof body.error === "string"
+              ? body.error
+              : typeof body.detail === "string"
+                ? body.detail
+                : typeof body.message === "string"
+                  ? body.message
+                  : undefined);
+          if (serverMessage === undefined) {
+            // Surface contract drift: neither the seam discriminator NOR the
+            // three-key cascade could read a human string, so we're falling back
+            // to "HTTP <code>". Kept, not deleted (TRAP-9) — it is a live
+            // drift signal — but RE-POINTED: `serverMessage === undefined`
+            // now implies the LEAF also returned null, so a recognised seam
+            // envelope no longer trips it. `seamCode` is logged because a body
+            // that carried a machine code but no readable sentence is a
+            // DIFFERENT drift from a body that carried neither, and an operator
+            // cannot tell them apart from the status alone.
+            console.error(
+              "[PortfolioImpactPanel] unrecognized error body shape",
+              { status: res.status, seamCode, body },
+            );
+          }
+          // B20: the route's own body.retryAfter takes precedence; otherwise parse
+          // the Retry-After header through the shared primitive. This adds HTTP-date
+          // handling — the old raw `Number()` produced NaN for a date-form header,
+          // left the Retry button ENABLED, and a re-click just re-429'd. This value
+          // is ADVISORY (disables the Retry button + drives the countdown), so it is
+          // intentionally NOT clamped — a 42-minute server wait must show as 42 min.
+          //
+          // 140.3-09 / SEAMUX-06 (B-23) — READ UNGATED, ABOVE THE STATUS BRANCH.
+          //
+          // This read used to sit INSIDE the throttle-status branch below. (That
+          // branch's condition is deliberately NOT reproduced in this comment: the
+          // acceptance check proving the read was hoisted OUT of it brackets the
+          // block by matching that very condition, so spelling it here would
+          // silently re-extend the range over these lines and make the check pass
+          // on an untouched tree. Same trap the permissions route documents.)
+          //
+          // `/api/simulator` publishes `Retry-After` on its 503 arms too — the
+          // breaker short-circuit (`String(err.retryAfterS)`) and the fail-CLOSED
+          // limiter-misconfigured arm — and every one of those waits was
+          // discarded, because a 503 never entered the block that did the reading.
+          // The user got a bare error with an enabled Retry button during an
+          // outage whose length the server had already told us. Status decides the
+          // COPY below; it must not decide whether we are willing to hear a wait
+          // at all.
+          const headerSec = parseRetryAfterSeconds(res.headers);
+          const retryAfter =
+            typeof body.retryAfter === "number"
+              ? body.retryAfter
+              : (headerSec ?? undefined);
+          if (res.status === 429) {
+            if (!controller.signal.aborted) {
+              setState({
+                kind: "error",
+                message: serverMessage ?? "Too many simulations. Try again later.",
+                retryAfter,
+              });
+            }
+            return;
+          }
+          if (retryAfter !== undefined) {
+            // A non-429 that advertised a wait — in practice the breaker's 503.
+            // Surfaced as the SAME error state the 429 path uses so the advisory
+            // countdown and the disabled Retry control come along, but with this
+            // status's own server-supplied copy rather than the throttle sentence.
+            //
+            // Logged here because this arm returns instead of throwing, so the
+            // outer catch's operator log never sees it — and a breaker trip is
+            // exactly the failure an operator needs in the console (Rule 12).
+            console.error(
+              "[PortfolioImpactPanel] simulate impact failed with an advertised wait",
+              { status: res.status, retryAfter, seamCode },
+            );
+            if (!controller.signal.aborted) {
+              setState({
+                kind: "error",
+                message: serverMessage ?? `HTTP ${res.status}`,
+                retryAfter,
+              });
+            }
+            return;
+          }
+          throw new Error(serverMessage ?? `HTTP ${res.status}`);
+        }
+
+        const data = (await res.json()) as SimulatorCandidate;
+        if (!controller.signal.aborted) {
+          setState({ kind: "success", data });
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        // M-0969: every caught error must be observable to operators — the user
+        // sees the (friendly) state, but without this log the operator only ever
+        // gets a screenshot. Log first, then translate to user copy.
+        console.error("[PortfolioImpactPanel] simulate impact failed", err);
+        if (!controller.signal.aborted) {
+          // M-0969: don't surface raw, browser-specific failure strings as user
+          // copy. `fetch` network failures throw a TypeError ("Failed to fetch" /
+          // "Load failed" / "NetworkError…"); a malformed success body throws a
+          // SyntaxError from res.json() ("Unexpected token < in JSON…"). Map both
+          // to actionable copy. Errors we threw deliberately above (the non-OK
+          // branch's `new Error(serverMessage)`) are plain Errors and keep their
+          // already-curated, server-provided message.
+          const message =
+            err instanceof TypeError
+              ? "Network error — check your connection and retry."
+              : err instanceof SyntaxError
+                ? "The server returned an unexpected response. Please retry."
+                : err instanceof Error
+                  ? err.message
+                  : "Failed to simulate impact.";
+          setState({ kind: "error", message });
+        }
+      }
+    }
+    void run();
+    return () => controller.abort();
+  }, [portfolioId, candidateStrategyId, attempt]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -338,7 +351,7 @@ export function PortfolioImpactPanel({
           {state.kind === "error" && (
             <ErrorState
               message={state.message}
-              onRetry={fetchImpact}
+              onRetry={retryImpact}
               retryAfter={state.retryAfter}
             />
           )}

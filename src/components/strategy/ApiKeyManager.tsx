@@ -665,11 +665,21 @@ export function ApiKeyManager({
     // keys"). It settles into the same retryable load-error card instead.
     // `loadKeys` itself is not wrapped, so the terminal re-read keeps its own
     // catch and capture. Logs the error object only, no key id or label.
-    loadKeys().catch((err: unknown) => {
-      console.error("[ApiKeyManager] api_keys first read threw:", err);
-      setLoadError(err instanceof Error ? err.message : "The key list read failed.");
-      setFirstReadSettled(true);
-    });
+    //
+    // react-hooks/set-state-in-effect: `loadKeys` sets no state before its
+    // first await (it takes a sequence number, builds the client, then awaits
+    // the read), so the first read runs from an async function and every state
+    // write lands after an await. The other `loadKeys` callers are unchanged.
+    async function firstRead() {
+      try {
+        await loadKeys();
+      } catch (err: unknown) {
+        console.error("[ApiKeyManager] api_keys first read threw:", err);
+        setLoadError(err instanceof Error ? err.message : "The key list read failed.");
+        setFirstReadSettled(true);
+      }
+    }
+    void firstRead();
   }, [loadKeys]);
 
   /**

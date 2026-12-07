@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { formatRelativeTime } from "@/lib/utils";
 import { RouteResponseError } from "@/lib/route-response-error";
 // 164.2-01 / 161-ERRPREFIX — client-safe by construction: `sentry-capture`
@@ -115,9 +115,27 @@ export function KeyPermissionBadge({ apiKeyId, className = "" }: KeyPermissionBa
    * render, so that ruling is preserved exactly as it stands.
    */
   const [errorCode, setErrorCode] = useState<string | null>(null);
-  const mountedRef = useRef(true);
+  const [attempt, setAttempt] = useState(0);
+  // react-hooks/purity: the "Detected ... ago" caption reads this clock, not
+  // Date.now() in render. It is refreshed when a probe result lands.
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const load = useCallback(async () => {
+  // A different key starts a fresh probe. Every verdict from the previous key
+  // is invalidated in the same breath, during render (the React "adjust state
+  // while rendering" shape), so the effect below never sets state synchronously.
+  const [prevApiKeyId, setPrevApiKeyId] = useState(apiKeyId);
+  if (prevApiKeyId !== apiKeyId) {
+    setPrevApiKeyId(apiKeyId);
+    setLoading(true);
+    setError(null);
+    setErrorCode(null);
+    setPerms(null);
+  }
+
+  // react-hooks/set-state-in-effect: the fetch runs inside the effect and sets
+  // state only after an await, behind a per-effect `cancelled` flag. "Re-check"
+  // performs the invalidations below, then bumps `attempt` to refetch.
+  function recheck() {
     setLoading(true);
     setError(null);
     // Invalidated with `error` and `perms` below, for the same reason and in
@@ -135,108 +153,113 @@ export function KeyPermissionBadge({ apiKeyId, className = "" }: KeyPermissionBa
     // Read/Trade/Withdraw verdict rendered beside the error — a stale SECURITY
     // claim about a money-bearing key, read as a current fact about its scope.
     setPerms(null);
-    try {
-      const res = await fetch(
-        `/api/keys/${encodeURIComponent(apiKeyId)}/permissions`,
-        { method: "GET", cache: "no-store" },
-      );
-      if (!res.ok) {
-        // Sentinel so we can distinguish a successful empty parse from a
-        // real JSON failure (HTML proxy error page, gzip corruption).
-        const PARSE_FAILED = Symbol("parse-failed");
-        const err = (await res.json().catch(() => PARSE_FAILED)) as
-          | { error?: string; code?: string }
-          | typeof PARSE_FAILED;
-        if (err === PARSE_FAILED) {
-          // Surface HTTP status + statusText so support has something to
-          // correlate against the proxy/CDN logs when no JSON body comes back.
-          // Both values are the response's own metadata, not upstream detail.
-          throw new RouteResponseError(
-            `HTTP ${res.status} (${res.statusText || "no body"})`,
-          );
-        }
-        const message = err.error ?? `HTTP ${res.status}`;
-        // 164.2-01 / 161-ERRPREFIX — THE CODE IS SPLIT OUT OF THE SENTENCE.
-        //
-        // This used to throw a ternary that interpolated the structured code,
-        // a colon and a space in front of the route's sentence, and the
-        // comment here justified it by support-ticket greppability.
-        //
-        // ⚠️ THAT IS A PARAPHRASE, NOT A QUOTATION, AND THE DIFFERENCE IS
-        // LOAD-BEARING — the same DEF-16-2 hazard `sentry-capture.ts:36-44`
-        // records one level up. 164.2's own verification greps this file for
-        // the removed expression; quoting it verbatim inside its own
-        // correction would re-seed the exact phrase the absence check looks
-        // for, so the check would fail on CORRECTED code and the next author
-        // would "fix" it by deleting the explanation.
-        // The founder ruling of 2026-08-26 is that both halves are owed, to
-        // DIFFERENT readers: the user reads the route's curated prose (they
-        // are not the reader of `PROBE_BACKEND_UNAVAILABLE`), and the machine
-        // code goes where the people who grep actually look — the browser
-        // console and Sentry. Dropping the code would have failed the ruling
-        // as surely as leaving the prefix in the render, so it is RELOCATED,
-        // not deleted.
-        //
-        // ⚠️ THE CODE MUST BE ITS OWN console.error ARGUMENT. Interpolating it
-        // into the string would defeat the identity assertion in the test
-        // (`call.some((arg) => arg === code)`, the B-27 idiom) and, more to
-        // the point, would put it back inside a sentence — the exact shape
-        // this change exists to end.
-        if (typeof err.code === "string" && err.code.length > 0) {
-          // Retained HERE — in the one branch that has already established the
-          // code is a non-empty string — so the affordance gate below and the
-          // two observability sinks beside it all read the SAME fact under the
-          // same guard. `mountedRef` for the same reason every other state
-          // write in this component takes it.
-          if (mountedRef.current) setErrorCode(err.code);
-          console.error(
-            "[KeyPermissionBadge] probe refused with code:",
-            err.code,
-            message,
-          );
-          // Not awaited: observability must never delay or fail the render
-          // path. `addSentryBreadcrumb` always RESOLVES (see its docblock), so
-          // `void` cannot produce an unhandled rejection here.
-          void addSentryBreadcrumb({
-            category: "key-permission-badge",
-            message: err.code,
-            data: { status: res.status },
-            level: "warning",
-          });
-        }
-        throw new RouteResponseError(message);
-      }
-      const data = (await res.json()) as Permissions;
-      if (mountedRef.current) setPerms(data);
-    } catch (e) {
-      // Preserve the raw error for the browser console before we squash
-      // it to a user-facing string. Stack traces and non-Error throws
-      // disappear once we hit setError(); without this log, debugging a
-      // probe failure from a user-submitted screenshot is much harder.
-      console.error("[KeyPermissionBadge] probe failed:", e);
-      if (mountedRef.current) {
-        // 140.3-07 / B-27 — only a message this component built from the route
-        // RESPONSE is rendered. A rejected fetch arrives as a TypeError whose
-        // message can embed an internal host, and res.json() on a proxy's HTML
-        // error page arrives as a SyntaxError; neither is copy. The route's own
-        // { error, code } body IS reviewed copy, so it still reaches the user
-        // and stays greppable in support tickets.
-        setError(
-          e instanceof RouteResponseError ? e.message : PROBE_UNAVAILABLE_COPY,
-        );
-      }
-    } finally {
-      if (mountedRef.current) setLoading(false);
-    }
-  }, [apiKeyId]);
+    setAttempt((n) => n + 1);
+  }
 
   useEffect(() => {
-    mountedRef.current = true;
-    load();
+    let cancelled = false;
+    async function run() {
+      try {
+        const res = await fetch(
+          `/api/keys/${encodeURIComponent(apiKeyId)}/permissions`,
+          { method: "GET", cache: "no-store" },
+        );
+        if (!res.ok) {
+          // Sentinel so we can distinguish a successful empty parse from a
+          // real JSON failure (HTML proxy error page, gzip corruption).
+          const PARSE_FAILED = Symbol("parse-failed");
+          const err = (await res.json().catch(() => PARSE_FAILED)) as
+            | { error?: string; code?: string }
+            | typeof PARSE_FAILED;
+          if (err === PARSE_FAILED) {
+            // Surface HTTP status + statusText so support has something to
+            // correlate against the proxy/CDN logs when no JSON body comes back.
+            // Both values are the response's own metadata, not upstream detail.
+            throw new RouteResponseError(
+              `HTTP ${res.status} (${res.statusText || "no body"})`,
+            );
+          }
+          const message = err.error ?? `HTTP ${res.status}`;
+          // 164.2-01 / 161-ERRPREFIX — THE CODE IS SPLIT OUT OF THE SENTENCE.
+          //
+          // This used to throw a ternary that interpolated the structured code,
+          // a colon and a space in front of the route's sentence, and the
+          // comment here justified it by support-ticket greppability.
+          //
+          // ⚠️ THAT IS A PARAPHRASE, NOT A QUOTATION, AND THE DIFFERENCE IS
+          // LOAD-BEARING — the same DEF-16-2 hazard `sentry-capture.ts:36-44`
+          // records one level up. 164.2's own verification greps this file for
+          // the removed expression; quoting it verbatim inside its own
+          // correction would re-seed the exact phrase the absence check looks
+          // for, so the check would fail on CORRECTED code and the next author
+          // would "fix" it by deleting the explanation.
+          // The founder ruling of 2026-08-26 is that both halves are owed, to
+          // DIFFERENT readers: the user reads the route's curated prose (they
+          // are not the reader of `PROBE_BACKEND_UNAVAILABLE`), and the machine
+          // code goes where the people who grep actually look — the browser
+          // console and Sentry. Dropping the code would have failed the ruling
+          // as surely as leaving the prefix in the render, so it is RELOCATED,
+          // not deleted.
+          //
+          // ⚠️ THE CODE MUST BE ITS OWN console.error ARGUMENT. Interpolating it
+          // into the string would defeat the identity assertion in the test
+          // (`call.some((arg) => arg === code)`, the B-27 idiom) and, more to
+          // the point, would put it back inside a sentence — the exact shape
+          // this change exists to end.
+          if (typeof err.code === "string" && err.code.length > 0) {
+            // Retained HERE — in the one branch that has already established the
+            // code is a non-empty string — so the affordance gate below and the
+            // two observability sinks beside it all read the SAME fact under the
+            // same guard. `cancelled` for the same reason every other state
+            // write in this component takes it.
+            if (!cancelled) setErrorCode(err.code);
+            console.error(
+              "[KeyPermissionBadge] probe refused with code:",
+              err.code,
+              message,
+            );
+            // Not awaited: observability must never delay or fail the render
+            // path. `addSentryBreadcrumb` always RESOLVES (see its docblock), so
+            // `void` cannot produce an unhandled rejection here.
+            void addSentryBreadcrumb({
+              category: "key-permission-badge",
+              message: err.code,
+              data: { status: res.status },
+              level: "warning",
+            });
+          }
+          throw new RouteResponseError(message);
+        }
+        const data = (await res.json()) as Permissions;
+        if (cancelled) return;
+        setPerms(data);
+        setNowMs(Date.now());
+      } catch (e) {
+        // Preserve the raw error for the browser console before we squash
+        // it to a user-facing string. Stack traces and non-Error throws
+        // disappear once we hit setError(); without this log, debugging a
+        // probe failure from a user-submitted screenshot is much harder.
+        console.error("[KeyPermissionBadge] probe failed:", e);
+        if (!cancelled) {
+          // 140.3-07 / B-27 — only a message this component built from the route
+          // RESPONSE is rendered. A rejected fetch arrives as a TypeError whose
+          // message can embed an internal host, and res.json() on a proxy's HTML
+          // error page arrives as a SyntaxError; neither is copy. The route's own
+          // { error, code } body IS reviewed copy, so it still reaches the user
+          // and stays greppable in support tickets.
+          setError(
+            e instanceof RouteResponseError ? e.message : PROBE_UNAVAILABLE_COPY,
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void run();
     return () => {
-      mountedRef.current = false;
+      cancelled = true;
     };
-  }, [load]);
+  }, [apiKeyId, attempt]);
 
   // 162-09 / HONEST-02 — ONE fact, decided ONCE, for every claim this panel
   // makes about the probe result. The plain-English summary below already
@@ -308,7 +331,7 @@ export function KeyPermissionBadge({ apiKeyId, className = "" }: KeyPermissionBa
         */}
         <button
           type="button"
-          onClick={load}
+          onClick={recheck}
           disabled={loading || errorCode === "KEY_UNDECRYPTABLE"}
           className="text-fixed-12 text-text-muted underline-offset-4 hover:text-text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50"
           data-testid="key-permission-recheck"
@@ -420,7 +443,7 @@ export function KeyPermissionBadge({ apiKeyId, className = "" }: KeyPermissionBa
             <p className="text-fixed-12 text-text-muted">
               Detected{" "}
               <time dateTime={perms.detected_at} title={perms.detected_at}>
-                {formatRelativeTime(perms.detected_at, Date.now())}
+                {formatRelativeTime(perms.detected_at, nowMs)}
               </time>
               {" "}from the exchange.
             </p>
