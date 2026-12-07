@@ -421,7 +421,7 @@ Plans:
 
 ### Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md
 
-**Goal:** A migration that switches role before a possibly refused call, or grants a role to the current user, is refused at author time. The data-dependence ledger's test pins its own invariant instead of reading `TODOS.md`, per V-4. Whether `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` is then deleted, or stays as open repair work for the 83 guards, is a founder ruling at plan time; repairing the guards is out of scope.
+**Goal:** A migration that switches role before a possibly refused call, or grants a role to the current user, is refused at author time. The data-dependence ledger's test pins its own invariant instead of reading `TODOS.md`, per V-4. Whether `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` is then deleted, or stays as open repair work for the 83 guards, is a founder ruling at plan time; repairing the guards is out of scope. ⭐ **Founder ruling 2026-12-07: "Delete it".** The ship PR deletes the entry, adds a dated CORRECTED note to CLAUDE.md, moves the entry's trigger signature into the ledger header, keeps the 83 tags as a class label only, and names the deletion in the CHANGELOG (recorded in `278-CONTEXT.md`).
 **Requirements**: DEBT-11, LEFT-01
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):

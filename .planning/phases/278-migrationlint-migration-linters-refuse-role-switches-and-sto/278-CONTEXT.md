@@ -1,7 +1,7 @@
 # Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md - Context
 
 **Gathered:** 2026-12-07
-**Status:** Waiting on one founder ruling (the census entry, SC3 tail) before planning
+**Status:** Ready for planning (founder ruling recorded 2026-12-07)
 
 <domain>
 ## Phase Boundary
@@ -20,8 +20,8 @@ PROOF-01 (V-2) applies: every gate the two requirements rely on goes RED on pre-
 <decisions>
 ## Implementation Decisions
 
-### Founder ruling — OPEN (asked at plan time, not decided here)
-- Whether `TODOS.md` `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` is deleted once the test stops reading it, or stays as open repair work for the 83 guards. REQUIREMENTS.md LEFT-01 and the ROADMAP goal both name this a founder ruling at plan time. It changes only the tail of SC3 (the TODOS.md entry, the ledger header sentence that points at it, and the CLAUDE.md pointer). Nothing else in this phase depends on it.
+### Founder ruling — DECIDED 2026-12-07: "Delete it"
+- `TODOS.md` `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` is DELETED in this phase's ship PR (founder, 2026-12-07, answering the plan-time ruling LEFT-01 names: "Delete it (Recommended)"). With it, in the same PR: a dated ⛔ CORRECTED note on the CLAUDE.md sentence that says the 83 guards "are carried by `[164.9-DATA-DEPENDENT-GUARD-CENSUS]`"; the ledger header of `scripts/lint-migration-data-dependence-baseline.txt` rewritten so it no longer points at TODOS.md, with the entry's trigger signature moved into it ("`apply-test` RED on a `RAISE` from a data-reading `DO` block while PROD's `plan` dry-run is CLEAN; red on both sides is an ordinary bad migration"); the 83 `# [164.9-DATA-DEPENDENT-GUARD-CENSUS]` tags kept, as a class label only; and the deletion named in the CHANGELOG entry. Repairing the guards stays out of scope. — **Reversibility:** costly — re-booking the entry later is possible but the CLAUDE.md, ledger and CHANGELOG records all move with it.
 
 ### Locked by REQUIREMENTS.md / ROADMAP (not open)
 - The DEBT-11 rule lives in the `sql-gate-lint` family, scans `supabase/migrations/*.sql`, ships a red and a green fixture, and has no opt-out marker of any kind. It carries no ledger and no allowlist: the measured corpus has zero executable hits (below), so the rule starts at zero and stays there.
