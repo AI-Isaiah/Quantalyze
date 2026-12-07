@@ -130,6 +130,12 @@ export const REFUSALS = [
     why:
       "Phase 249 V1 measured a `postgres` session that switches role and is then refused EXECUTE on a function killing the database backend on production's image (3 of 3 runs). The migration auto-applies to production with no human gate, so the shape is refused before it merges.",
   },
+  {
+    id: "R2-set-config-role",
+    title: "a set_config call that can switch role, followed by a statement that can reach a refused function",
+    why:
+      "R2 is requirement text from DEBT-11, not a measured crash: the only `set_config('role', ...)` shape Phase 249 measured was the PostgREST `authenticator` shape, which did not crash. A `postgres`-session `set_config('role', ...)` is assumed to follow V1 (a refused EXECUTE after a role switch kills the backend on production's image), and a variable target could be `'role'`.",
+  },
 ];
 
 /**
@@ -143,7 +149,7 @@ export const REFUSALS = [
  *
  * Raise it when the table grows durably. Never lower it to clear a red.
  */
-export const REFUSALS_FLOOR = 1;
+export const REFUSALS_FLOOR = 2;
 
 /**
  * The self-test corpus. A leg names a fixture basename and what it proves. Every
@@ -182,6 +188,36 @@ export const SELF_TEST_LEGS = [
     colour: "green",
     rule: "R1-set-role",
     why: "the documented remedy: SET ROLE <grantor>; privilege GRANT/REVOKE statements only; RESET ROLE (or SET ROLE NONE). This is the CONTEXT scope rule, not the stricter empty-slice rule.",
+  },
+  {
+    fixture: "r1-set-role-shapes.red.sql",
+    colour: "red",
+    rule: "R1-set-role",
+    via: "statement-between",
+    count: 11,
+    why: "every spelling: `role =`, `role TO`, quoted \"role\", a quoted target (which the lexer blanks with its quotes), a DO body, a CREATE FUNCTION body, a dollar-quoted EXECUTE, the two clause-level forms, and a canonical switch wrapped in marker-shaped comments. A spelling the pattern stops seeing changes the count.",
+  },
+  {
+    fixture: "r1-set-role-unclosed.red.sql",
+    colour: "red",
+    rule: "R1-set-role",
+    via: "unclosed",
+    count: 1,
+    why: "a switch with no scope end anywhere after it is treated as followed by a call.",
+  },
+  {
+    fixture: "r2-set-config-role.red.sql",
+    colour: "red",
+    rule: "R2-set-config-role",
+    via: "unclosed",
+    count: 3,
+    why: "a 'role' literal, a 'role' literal behind pg_catalog inside a body, and a variable target with no reset after it (a variable could be 'role').",
+  },
+  {
+    fixture: "r2-set-config-role.green.sql",
+    colour: "green",
+    rule: "R2-set-config-role",
+    why: "set_config of other parameters, bare and pg_catalog-qualified, and a role set_config closed by the very next statement.",
   },
 ];
 
@@ -269,6 +305,56 @@ function judgeScope(m, siteStart) {
   return null;
 }
 
+/**
+ * Read the plain string literal that opens at `src[k]` (a `'`), with `''`
+ * collapsed. Mirrors the quoting rule `maskSql` applies, for a literal whose
+ * start is already known to be one. Returns null when it never closes.
+ *
+ * @returns {{text:string, end:number}|null} `end` is the offset just past the closing quote
+ */
+function readStringLiteral(src, k) {
+  const escaped = /[Ee]/.test(src[k - 1] ?? "") && !/[A-Za-z0-9_$]/.test(src[k - 2] ?? "");
+  let text = "";
+  let j = k + 1;
+  while (j < src.length) {
+    if (escaped && src[j] === "\\") {
+      text += src.slice(j, j + 2);
+      j += 2;
+      continue;
+    }
+    if (src[j] === "'") {
+      if (src[j + 1] === "'") {
+        text += "'";
+        j += 2;
+        continue;
+      }
+      return { text, end: j + 1 };
+    }
+    text += src[j];
+    j++;
+  }
+  return null;
+}
+
+/**
+ * True when the `set_config(` call whose argument list starts at `argStart`
+ * (the offset just past the `(`) can set `role`: its first argument is NOT
+ * exactly one plain string literal whose content is something other than `role`.
+ * A `'role'` literal, a variable, an `E'...'` literal and a concatenation all
+ * count, because a static scan cannot tell they are not `'role'`.
+ */
+function setConfigTargetsRole(src, argStart) {
+  let p = argStart;
+  while (p < src.length && /\s/.test(src[p])) p++;
+  if (src[p] !== "'") return true;
+  const lit = readStringLiteral(src, p);
+  if (lit === null) return true;
+  let q = lit.end;
+  while (q < src.length && /\s/.test(src[q])) q++;
+  if (src[q] !== ",") return true;
+  return lit.text.toLowerCase() === "role";
+}
+
 // ---------------------------------------------------------------------------
 // Classification.
 // ---------------------------------------------------------------------------
@@ -325,6 +411,23 @@ export function classifySource(src) {
     record("R1-set-role", sw.index, via, "a role switch can reach a function the switched role may be refused EXECUTE on");
   }
 
+  // R2. `set_config(` is a role switch unless its first argument is exactly one
+  // plain string literal that is not `role`. The literal's text is read from the
+  // ORIGINAL source: the masked copy blanks it, quotes included, at the same
+  // offsets.
+  for (const sc of m.matchAll(SET_CONFIG_RE)) {
+    inspected.setConfigs++;
+    if (!setConfigTargetsRole(src, sc.index + sc[0].length)) continue;
+    const via = judgeScope(m, sc.index);
+    if (via === null) continue;
+    record(
+      "R2-set-config-role",
+      sc.index,
+      via,
+      "a set_config call can switch role, and a role switch can reach a function the switched role may be refused EXECUTE on",
+    );
+  }
+
   // Inspection counters: site counts for the census, the non-vacuity witnesses.
   for (const g of m.matchAll(GRANT_RE)) {
     // Statement-initial only: `WITH GRANT OPTION` and `ALTER DEFAULT PRIVILEGES
@@ -332,7 +435,6 @@ export function classifySource(src) {
     if (statementFirstWord(m, g.index, bodyStarts).word === null) inspected.grants++;
   }
   inspected.executes = [...m.matchAll(EXECUTE_RE)].length;
-  inspected.setConfigs = [...m.matchAll(SET_CONFIG_RE)].length;
 
   return { refusals, inspected };
 }
