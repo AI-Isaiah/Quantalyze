@@ -29,6 +29,30 @@ Allocators act on Bridge recommendations and see whether those suggestions
 actually worked — and can model the impact of composition changes before they
 make them.
 
+## ✅ Shipped: v1.23 HARDEN — security, alerting, tooling (2026-12-01 → 2026-12-07)
+
+**Closed 2026-12-07 with audit `tech_debt`** (`.planning/milestones/v1.23-MILESTONE-AUDIT.md`).
+- Requirements **39/39** satisfied: 38 phase-mapped plus PROOF-01.
+- Phases **24/24** verified `passed`: 221, 224, 230, 242–249 and 254–266.
+- Integration 10/12 seams traced and wired, 5/7 flows. Two seams were not traced.
+- App version v0.133.132.2 through v0.133.140.x.
+
+**Delivered:**
+- **Secrets and database access fenced (242, 243, 244).** Scheduled full-history secret scan; the cron key goes only to named hosts. Anon reads only named metric keys, and `api_keys` writes are caller-owned.
+- **Alerting pages once and fails loud (245, 246, 247, 221).** No Sentry event carries PostgREST details.
+- **CI and tooling tell the truth (248, 249, 258, 260, 224).** Census axes, live-DB lanes, direct baseline re-dumps and workflow size headroom; dead SQL retired.
+- **OKX read whole and never overwritten from a shorter read (256, 259, 261, 262, 263, 264).** Unit switch, archive fills, the reach guard, the archive floor, and transfers as flows. The Feb..Jun key-mode base on two keys was repaired in PROD.
+- **Stored days survive failed reads (254, 255, 257, 230, 266).**
+- **The six MEDIUMs carried from v1.22 fixed (265).**
+
+**Moved out at the close (founder ruling 2026-12-06, "Close v1.23 after 264 (Recommended)", plus "my blockers should be moved to the next milestone"):** 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM and 228 KEYANSWERS, all to v1.24 with their 12 requirements.
+
+**Carried debt:**
+- The `_okx_archive_floor_day` docstring.
+- Two untraced seams (257 under 259; 254 against the 262 flow reach).
+- The Nyquist backlog: 1 compliant, 20 not validated, 3 missing.
+- 264's unmeasured `ARCHIVE_BALCHG_IS_CCY_AMOUNT`.
+
 ## ✅ Shipped: v1.22 TRUTH — data you can trust (2026-11-23 → 2026-12-01)
 
 **Closed 2026-12-01 with audit `tech_debt`** (`.planning/milestones/v1.22-MILESTONE-AUDIT.md`).
@@ -61,19 +85,26 @@ make them.
 
 The original v1.22 goal and target-feature text is archived in `milestones/v1.22-ROADMAP.md` and `milestones/v1.22-REQUIREMENTS.md`.
 
-## Current Milestone: v1.23 HARDEN — security, alerting, tooling
+## Current Milestone: v1.24 TIGHTEN — carried debt, venue robustness, ops and upkeep
 
-⭐ **Current since v1.22 closed on 2026-12-01.** It was made current at the close without `/gsd-new-milestone`, on coordinator instruction ("v1.23 HARDEN already exists as the next milestone in ROADMAP. Make it current"). Its phases have run in parallel with v1.22 since 2026-11-25. Phase 265 CARRIEDMEDIUMS was added at the close. PROOF-01 re-opened for v1.23 by F-10. The paragraph below is the planning text of 2026-11-23, kept as written.
+⭐ **Started 2026-12-07 at the v1.23 close**, with `/gsd-new-milestone`, on the scope the founder approved on 2026-12-06. Research was skipped: the scope is carried debt, venue robustness, ops and upkeep, with no new domain.
 
-Planned by founder ruling F-10 (2026-11-23); starts after v1.22 closes. It holds the carried Phases 221
-SENTRYSCRUB2 and 224 DEADLEFTOVERS and the new 242–249: secrets hygiene beyond the demo accounts
-(SECR-03/04), database access backstops, held and throttled Sentry captures, alert paging and alert
-readers, SQL gate censuses and live-DB test lanes. Its 35 requirements keep their ids under "Planned for
-v1.23" in `.planning/REQUIREMENTS.md`; the phases are in ROADMAP's v1.23 section. ⭐ **2026-11-25 (founder ruling in
-chat, "We will Move 157 and 155.2 into the next milestone"):** it also holds 155.2 LIVEPARITY and 157 FOUNDER-CONFIRM, moved from v1.22
-with MT5-07..10, MT5-15, MT5-GOAL-01 and FCONF-01..04, which makes 45 requirements. ⭐ **2026-11-27 (founder ruling in chat,
-"let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one"):** it also holds 228 KEYANSWERS and 230 MT5NIGHTLY,
-moved from v1.22 with CONN-02, CONN-04, MT5D-02 and MT5D-03, which makes 49 requirements.
+**Goal:** close the founder-ruled backlog. Keep OKX and MT5 reads robust and measured, make ops and alerting report truthfully, add the missing venue data, and finish the small product and upkeep items.
+
+**Scope (founder 2026-12-06):**
+- TODOS sweep-3 items 1–9, plus the FILL-arm recompute 409 and 170.4-HOLDINGS-UPSERT-FALLBACK.
+- `[200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS]`, `[257-SEEDHOLD-DOUBLE-FAULT]` and `[255-OKX-BEGIN-REACH-PROBE]`.
+- Leftovers.
+- OKX and MT5 robustness.
+- Ops and alerting.
+- Missing venue data: 187 Binance income, 189 option replay, 164.6.6.3.6 MT5 server learn.
+- Product and upkeep.
+
+The requirements are in `.planning/REQUIREMENTS.md`, and the phases are in ROADMAP's v1.24 section.
+
+**Carried in:** 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM and 228 KEYANSWERS, with MT5-07..10, MT5-15, MT5-GOAL-01, FCONF-01..04, CONN-02 and CONN-04. All three wait only on founder actions.
+
+**Excluded by the founder:** FOUNDER OPS (RESEND_API_KEY, Zavara, sFOX/Nautilus) and the `[263-COMPOSITE-*]` entries, which stay in `TODOS.md`.
 
 ## ✅ Shipped: v1.18 MT5-VERIFY & founder confirmations (2026-08-14 → 2026-11-23; parked 2026-08-20 → 2026-11-13)
 
@@ -348,12 +379,13 @@ options MTM smoothing.
 - ✓ PARITY-01..04 — an MT5 parity harness that accepts only external oracles, goes RED on broken inputs, captures our side read-only and records a per-account pre-flight census — v1.18
 - ✓ MT5-06 — the MT5 server-UTC offset measured live inside the leased derive, asserted against the configured rule and kept write-once — v1.18
 - ✓ **TRUTH (v1.22, Phases 222–253)**: one account counts once, MT5 days kept and checked independently, venue reads complete or refuse by name, no stranded strategy, one figure convention, honest surfaces, options books never publish a cash-wallet artefact, demo credentials gone — v1.22 (67/67 requirements; `milestones/v1.22-REQUIREMENTS.md`)
+- ✓ **HARDEN (v1.23, Phases 221, 224, 230, 242–249, 254–266)**: secrets and database access fenced, alerting pages once and fails loud, CI censuses and live-DB lanes truthful, OKX read whole and never overwritten from a shorter read, stored days survive failed reads, the six v1.22 MEDIUMs fixed — v1.23 (39/39 requirements; `milestones/v1.23-REQUIREMENTS.md`)
 
 ### Active
 
 <!-- Carried out of v1.18 (closed 2026-11-23) into v1.22 TRUTH. v1.22's new requirements are defined in REQUIREMENTS.md. ⭐ 2026-12-01: v1.22 closed; REQUIREMENTS.md now holds v1.23 HARDEN. -->
 
-- ⭐ **v1.23 HARDEN (current since 2026-12-01):** the requirements in `REQUIREMENTS.md`; Phase 265 CARRIEDMEDIUMS owns the six MEDIUMs carried from v1.22; `reset-password-no-session` is a carried v1.23 check (one signed-out password reset on PROD).
+- ⭐ **v1.24 TIGHTEN (current since 2026-12-07):** the requirements in `REQUIREMENTS.md`, including the 12 carried with 155.2, 157 and 228. `reset-password-no-session` stays a carried check (one signed-out password reset on PROD).
 
 - **Carried into v1.22 with Phase 155.2 LIVEPARITY (founder 2026-11-23):** MT5-07, MT5-08, MT5-09, MT5-10, MT5-15 and the umbrella MT5-GOAL-01, bound by founder decisions D-A..D-E. Text in `milestones/v1.18-REQUIREMENTS.md`.
 - **Carried into v1.22 with Phase 157 FOUNDER-CONFIRM (founder 2026-11-23):** FCONF-01..04. Text in `milestones/v1.18-REQUIREMENTS.md`.
@@ -498,6 +530,9 @@ layer. Full per-phase detail: `.planning/MILESTONES.md` + `milestones/v1.6-*`.
 | **v1.22 close: acknowledge, resolve 2 debug (founder 2026-12-01, "Acknowledge, resolve 2 debug (Recommended)")** | `audit-open` listed 297 items. Nearly all were archived history or v1.23 carry-overs. Two debug sessions already had complete fixes. | ✓ 209 acknowledged; 86 archived table rows cannot be acknowledged by the CLI writer and are disclosed in STATE.md; okx-headline-drop and deribit-implausible-returns resolved; reset-password-no-session carried as a v1.23 check |
 | **v1.22 close: book one v1.23 phase for the carried MEDIUMs (founder 2026-12-01, "Book one v1.23 phase (Recommended)")** | Six MEDIUM `TODOS.md` entries had no phase owner: three from 225, one each from 251, 253 and 252. | — Pending (Phase 265 CARRIEDMEDIUMS booked, not started) |
 | **v1.22 close: v1.23 made current without `/gsd-new-milestone` (coordinator instruction 2026-12-01)** | v1.23 was already roadmapped (F-10) and its phases were running in parallel. `REQUIREMENTS.md` was kept as the v1.23 file instead of being removed with `git rm`. | ✓ Recorded as a workflow deviation in MILESTONES.md and the CHANGELOG |
+| **v1.23 close after 264 (founder 2026-12-06, "Close v1.23 after 264 (Recommended)")** | 24 of 27 phases had shipped and verified. The other three wait only on founder actions. | ✓ v1.23 closed 2026-12-07 (audit `tech_debt`, 39/39) |
+| **Founder blockers move to the next milestone (founder 2026-12-06, "my blockers should be moved to the next milestone")** | 155.2, 157 and 228 cannot finish without the founder, so they should not hold a milestone open. | ✓ Moved to v1.24 with their 12 requirements; their phase directories stay in `.planning/phases/` |
+| **v1.24 scope (founder 2026-12-06)** | The founder approved the list in full and excluded FOUNDER OPS and `[263-COMPOSITE-*]`. | — Pending (v1.24) |
 | **252: close with the named withhold kept (founder 2026-11-28, "Close 252, keep withhold (Recommended)")** | On PROD the evidence composites fail P4, so the smoothed headline does not promote. | ⚠️ Revisit when a composite first promotes (the promotion path has never run on PROD) |
 
 ## Evolution
@@ -518,6 +553,8 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ## Current State
+
+**v1.23 HARDEN — security, alerting, tooling shipped and closed 2026-12-07** (audit `tech_debt`, 39/39 requirements, 24/24 phases `passed`). See the `## ✅ Shipped: v1.23` section above. **v1.24 TIGHTEN is current** (see `## Current Milestone` above). It carries 155.2, 157 and 228. MT5 stays unadvertised until 155.2 passes. The paragraphs below are older and historical.
 
 **v1.22 TRUTH — data you can trust shipped and closed 2026-12-01** (audit `tech_debt`, 67/67 requirements,
 21/21 phases `passed`). See the `## ✅ Shipped: v1.22` section above. **v1.23 HARDEN is current** (see `## Current
@@ -604,4 +641,4 @@ the WCAG-AA floor stay green.
 </details>
 
 ---
-*Last updated: 2026-12-01 after the v1.22 milestone (v1.23 HARDEN made current). Earlier: 2026-11-23 at the start of milestone v1.22 (previously 2026-11-23 after the v1.18 milestone). Older shipped-milestone sections here are historical; `MILESTONES.md` + `milestones/` are authoritative.*
+*Last updated: 2026-12-07 after the v1.23 milestone (v1.24 TIGHTEN started). Earlier: 2026-12-01 after the v1.22 milestone (v1.23 HARDEN made current); 2026-11-23 at the start of milestone v1.22 (previously 2026-11-23 after the v1.18 milestone). Older shipped-milestone sections here are historical; `MILESTONES.md` + `milestones/` are authoritative.*
