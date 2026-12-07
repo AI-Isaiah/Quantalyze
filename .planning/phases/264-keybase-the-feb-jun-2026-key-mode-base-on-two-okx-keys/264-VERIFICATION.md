@@ -1,8 +1,8 @@
 ---
 phase: 264-keybase-the-feb-jun-2026-key-mode-base-on-two-okx-keys
 verified: 2026-12-06T00:00:00Z
-status: human_needed
-score: 5/5 must-haves verified in code and tests (D-01 verified from the recorded readbacks; its durability read and plan 264-07 are post-ship measurements, pending)
+status: passed
+score: 5/5 must-haves verified in code and tests; the two post-ship measurements (the SC-1 durability read and plan 264-07) recorded clean on 2026-12-07
 verified_at_sha: 93feea66b02fdbe2adec0ec356da74cf43762d03
 drift_subjects:
   - analytics-service/services/okx_transfer_flows.py
@@ -30,7 +30,7 @@ human_verification:
 
 **Phase Goal (ROADMAP):** On Feb..Jun 2026, the key-mode `csv_daily_returns` rows of two of the founder's four OKX keys are about 1.95x the matching strategy rows, while Sep..Nov they are equal. Diagnose which base is right, and repair the wrong rows with the founder's ruling. Second item: diagnose why the multi-venue book whose OKX key is in no strategy does not move with that key's rows.
 **Verified:** 2026-12-06 at `93feea66b02fdbe2adec0ec356da74cf43762d03` (branch `phase-264-keybase`, worktree clean)
-**Status:** human_needed
+**Status:** passed
 **Re-verification:** No, initial verification
 
 The ROADMAP entry carries no numbered Success Criteria, so the truths below are derived from the goal and the CONTEXT founder rulings (D-01, D-02, D-03 and the planning decisions). Nothing in this report was taken from a SUMMARY without a code, test or recorded-read check; where a claim could not be re-checked (PROD), it is labelled as read from the record.
@@ -122,3 +122,15 @@ No gap found. Every must-have that can be established from the code and the test
 
 _Verified: 2026-12-06_
 _Verifier: Claude (gsd-verifier)_
+
+
+## Post-ship measurements (2026-12-07)
+
+The two items this report held as `human_needed` were measured in PROD and recorded clean. The status is now `passed`.
+
+- **SC-1 durability (264-02 Task 2, `264-02-SUMMARY.md`).** Read after the early derive run (2026-12-06 23:41Z, by founder instruction) and again after the 2026-12-07 nightly chain, whose books recomposed at 01:45Z. Both times:
+  - 69/69 rows per key bit-equal to S1, and 69/69 USD points bit-equal to the csv;
+  - both books trustworthy, no degrade reasons, 223 points, window -2.1097%.
+  The kit was deleted afterwards.
+- **264-07 (`264-07-SUMMARY.md`).** Every OKX key was DONE on attempt 1 on both runs, in 55-66 s against the 397 s deadline (at least 84% margin). No refusal token, no `read_incomplete` row, 0 flows in the reach. Route: close.
+  `ARCHIVE_BALCHG_IS_CCY_AMOUNT` stays unmeasured: no transfer fell inside the reach. That is recorded as a known limit, not a gap.
