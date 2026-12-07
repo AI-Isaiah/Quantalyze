@@ -35,7 +35,10 @@
  *       `authenticator` one, which did not crash on either image; a
  *       `postgres`-session `set_config('role', ...)` is ASSUMED to follow V1.
  *   R3  a dynamic `EXECUTE` whose literal text carries a role switch or a
- *       `set_config` role call (R1 and R2 spelled dynamically).
+ *       `set_config` role call (R1 and R2 spelled dynamically). That includes a
+ *       literal that ENDS at ROLE with the target concatenated on
+ *       (`EXECUTE 'SET LOCAL ROLE ' || quote_ident(r)`, `concat('SET ROLE ', r)`):
+ *       the switch keyword is literal text, so the unknown target does not matter.
  *   R4  `GRANT <role> TO CURRENT_USER` or `TO CURRENT_ROLE` (the two are
  *       synonyms): no `ON` clause, so it is a role grant and not a privilege
  *       grant. At top level, in a body, or in an `EXECUTE` literal. UNCONDITIONAL,
@@ -267,8 +270,8 @@ export const SELF_TEST_LEGS = [
     colour: "red",
     rule: "R3-execute-role-switch",
     via: "unclosed",
-    count: 8,
-    why: "eight dynamic spellings: a plain literal, a format() template, the switch as a format() argument, a concatenation, a segment after a semicolon, RETURN QUERY EXECUTE, FOR ... IN EXECUTE, and a set_config role call with doubled quotes.",
+    count: 10,
+    why: "ten dynamic spellings: a plain literal, a format() template, the switch as a format() argument, a concatenation, a segment after a semicolon, RETURN QUERY EXECUTE, FOR ... IN EXECUTE, a set_config role call with doubled quotes, and a literal that ends at ROLE with the target concatenated on (a || operator, and a concat() argument).",
   },
   {
     fixture: "r3-execute-role-switch.green.sql",
@@ -459,8 +462,15 @@ function executeLiterals(src, m, a, e) {
   return lits;
 }
 
-/** Anchored forms of the switch shapes, for one `;`-segment of a literal. */
-const SWITCH_SEGMENT_RE = new RegExp(`^${SWITCH_RE.source}`, "i");
+/**
+ * Anchored forms of the switch shapes, for one `;`-segment of a literal. Unlike
+ * `SWITCH_RE` it also accepts a segment that ENDS at the keyword (`SET LOCAL ROLE`
+ * with nothing after it): a literal that stops at ROLE is incomplete SQL, so the
+ * target is concatenated on after it (`'SET ROLE ' || quote_ident(r)`,
+ * `concat('SET ROLE ', r)`), and that is the idiomatic dynamic switch.
+ */
+const SWITCH_SEGMENT_RE =
+  /^SET\s+(?:(?:SESSION|LOCAL)\s+)?"?role"?(?:\s*(?:=|\bTO\b)|\s+(?!NONE\b)\S|\s*$)/i;
 const SET_CONFIG_ROLE_SEGMENT_RE =
   /^(?:SELECT\s+)?(?:pg_catalog\s*\.\s*)?set_config\s*\(\s*'role'\s*,/i;
 
