@@ -69,8 +69,10 @@ surface), so it cannot authorise a wrong retry.
 uncontested first item (a fresh uuid4 session per submission ⇒ a new SV row per
 retry).
 
+**Resolved:** 2026-12-07, Phase 281 (v1.24, LEFT-02) — the teaser NO verdict now names the strategy_verifications INSERT and the public_token UPDATE onto that row, and says the path writes no lead row and emits no lead event (the Phase 281 review found no PostHog lead event on this path, so the "PostHog event" reading above is itself wrong at HEAD).
+
 ---
-  status: acknowledged
+  status: resolved
 
 ## DEF-141.1-09-A — two runbooks exist on disk but are absent from the index
 

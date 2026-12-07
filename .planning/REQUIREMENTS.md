@@ -109,7 +109,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 ### Leftovers — LEFT
 
 - [ ] **LEFT-01**: No test reads `TODOS.md` to keep `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` alive. Today the "every entry names … a booked destination" arm in `src/__tests__/lint-migration-data-dependence.test.ts` asserts that each ledger line's bracketed destination id appears in `TODOS.md`. That arm is replaced by a pin on the invariant itself, per V-4: the ledger shrinks only, and every entry names an existing migration and a declared rule. The ledger header and `scripts/lint-migration-data-dependence-baseline.txt` stop needing the `TODOS.md` entry. Whether the entry itself is then deleted, or stays as open repair work for the 83 guards, is a **(founder ruling at plan time)**; repairing the guards is not in this requirement. (covers: the `TODOS.md` dependency of 164.9-DATA-DEPENDENT-GUARD-CENSUS)
-- [ ] **LEFT-02**: `DEF-141.1-02-B` is no longer carried as stale. The `RETRY_AUDIT_NO_FLOW_TYPES.teaser` prose in `src/lib/seam-retry-registry.ts` names only the writes the path makes: the NEW `strategy_verifications` row and the `public_token` UPDATE onto that row, and no lead row (the lead is a PostHog event). Its `deferred_items` row in `.planning/STATE.md` (about line 370 on 2026-12-07) is removed in the same change. Deleting the prose with a retired teaser path also closes it, if that path is gone at plan time. (covers: `DEF-141.1-02-B`, `milestones/v1.16-phases/141.1-*/deferred-items.md`) **(verify at plan time: on 2026-12-07 the STATE row sat at line 370, not 375, and the overstating sentence was still present at `seam-retry-registry.ts:252`, so the defect is not fixed)**
+- [x] **LEFT-02**: `DEF-141.1-02-B` is no longer carried as stale. The `RETRY_AUDIT_NO_FLOW_TYPES.teaser` prose in `src/lib/seam-retry-registry.ts` names only the writes the path makes: the NEW `strategy_verifications` row and the `public_token` UPDATE onto that row, and no lead row (the lead is a PostHog event). Its `deferred_items` row in `.planning/STATE.md` (about line 370 on 2026-12-07) is removed in the same change. Deleting the prose with a retired teaser path also closes it, if that path is gone at plan time. (covers: `DEF-141.1-02-B`, `milestones/v1.16-phases/141.1-*/deferred-items.md`) ⛔ CORRECTED 2026-12-07 (Phase 281 review WR-06/WR-08): "(the lead is a PostHog event)" is false at HEAD — no lead event of any kind is emitted on the teaser path, so the shipped prose says the path writes no lead row and emits no lead event; the parenthetical is kept as lineage. **(verify at plan time: on 2026-12-07 the STATE row sat at line 370, not 375, and the overstating sentence was still present at `seam-retry-registry.ts:252`, so the defect is not fixed)**
 - [ ] **LEFT-03**: A push to `main` no longer turns CI red on the `sql-gate-lint` step "Baseline content-drift gate - committed baseline.sql agrees with the migration chain" in the window between a migration's merge and its baseline re-dump. All 6 failed runs among main's last 60 CI runs (2026-11-28 to 2026-12-06) failed that step, and `frontend` failed with it. Each of the six is first attributed to a cause, because no per-run cause has been traced yet. The window is then closed at its root, for example by ordering or by a named, scoped verdict that still goes red on real drift. Widening `CONTENT_DRIFT_ALLOWLIST`, or turning a real drift green, is not a close. **(verify at plan time: no TODOS entry exists for this item; the reading above was taken with `gh run list`/`gh run view` on 2026-12-07)**
 
 ### OKX and MT5 robustness — VROB
@@ -128,7 +128,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 - [ ] **OPSA-03**: A merge whose only migration is DML leaves `Supabase Migrate` green on `main`. When `baseline.sql` is byte-equal and only the carried-migrations marker moves, `composeAndPush` in `scripts/baseline-redump.mjs` composes a marker-only commit, or ends green with a named no-op verdict that says which. A `composeAndPush` arm with an unchanged `baseline.sql` proves it. (covers: 259-REDUMP-DATA-ONLY-RED)
 - [ ] **OPSA-04**: A re-dump push that lands on `main` while `git push` exits non-zero is reported as pushed. Before its moved/unmoved check, `composeAndPush` treats a fetched tip equal to the run's own HEAD as pushed. A self-test arm whose push seam runs the real push and then returns status 1 is shown RED on the current code, and `EXPECTED_ASSERTIONS` grows by one. (covers: 258-PUSH-LANDED-MISREPORT)
 - [ ] **OPSA-05**: A match-engine run that answers `partial` with `failed > 0` is no longer counted healthy by the prober's `cron-obs` arm. It raises a named defect, or a named warning signal outside the cron. This reverses the accepted limit recorded under decision MATCH-ARM in Phase 246 (in the arm header and `MATCH_BODY_HEALTHY`). The threshold, whether any failed allocator or a share of them, is a **(founder ruling at plan time)**. A fixture with `partial` and `failed > 0` is shown RED on today's arm. (covers: the MATCH-ARM accepted limit, Phase 246; no TODOS entry)
-- [ ] **OPSA-06**: A credential carried in a `/process-key` request body cannot survive the transport-catch scrub into a seam-level console line in `src/lib/process-key-client.ts`. Either the derived secret set includes body values of known credential-shaped keys, or the seam asserts that no credential-shaped key appears in the body. A test with an upstream error echoing a body credential fails first. (covers: "`process-key-client.ts` transport catch: a TRAP-1-shaped error could inline BODY credentials into a seam-level CONSOLE line")
+- [x] **OPSA-06**: A credential carried in a `/process-key` request body cannot survive the transport-catch scrub into a seam-level console line in `src/lib/process-key-client.ts`. Either the derived secret set includes body values of known credential-shaped keys, or the seam asserts that no credential-shaped key appears in the body. A test with an upstream error echoing a body credential fails first. (covers: "`process-key-client.ts` transport catch: a TRAP-1-shaped error could inline BODY credentials into a seam-level CONSOLE line")
 
 ### Missing venue data — VDATA
 
@@ -215,7 +215,7 @@ The roadmapper fills the `TBD` Phase cells. Status cells stay a bare `Pending`, 
 | TODO-02 | Phase 273 (v1.24) | Pending |
 | TODO-03 | Phase 272 (v1.24) | Pending |
 | LEFT-01 | Phase 278 (v1.24) | Pending |
-| LEFT-02 | Phase 281 (v1.24) | Pending |
+| LEFT-02 | Phase 281 (v1.24) | Complete |
 | LEFT-03 | Phase 279 (v1.24) | Pending |
 | VROB-01 | Phase 272 (v1.24) | Pending |
 | VROB-02 | Phase 272 (v1.24) | Pending |
@@ -228,7 +228,7 @@ The roadmapper fills the `TBD` Phase cells. Status cells stay a bare `Pending`, 
 | OPSA-03 | Phase 279 (v1.24) | Pending |
 | OPSA-04 | Phase 279 (v1.24) | Pending |
 | OPSA-05 | Phase 280 (v1.24) | Pending |
-| OPSA-06 | Phase 281 (v1.24) | Pending |
+| OPSA-06 | Phase 281 (v1.24) | Complete |
 | VDATA-01 | Phase 274 (v1.24) | Pending |
 | VDATA-02 | Phase 275 (v1.24) | Pending |
 | VDATA-03 | Phase 276 (v1.24) | Pending |

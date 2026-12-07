@@ -17,12 +17,107 @@
       "number": "228",
       "name": "KEYANSWERS",
       "status": "pending"
+    },
+    {
+      "number": "267",
+      "name": "PROVENANCE",
+      "status": "pending"
+    },
+    {
+      "number": "268",
+      "name": "ALLOCBOOK",
+      "status": "pending"
+    },
+    {
+      "number": "269",
+      "name": "RECOMPUTE",
+      "status": "pending"
+    },
+    {
+      "number": "270",
+      "name": "SWITCHEDKEYS",
+      "status": "pending"
+    },
+    {
+      "number": "271",
+      "name": "BALCHG",
+      "status": "pending"
+    },
+    {
+      "number": "272",
+      "name": "OKXARCHIVE",
+      "status": "pending"
+    },
+    {
+      "number": "273",
+      "name": "SYNCFAULTS",
+      "status": "pending"
+    },
+    {
+      "number": "274",
+      "name": "BINANCEINCOME",
+      "status": "pending"
+    },
+    {
+      "number": "275",
+      "name": "OPTIONREPLAY",
+      "status": "pending"
+    },
+    {
+      "number": "276",
+      "name": "MT5SERVERLEARN",
+      "status": "pending"
+    },
+    {
+      "number": "277",
+      "name": "PAGINATE",
+      "status": "pending"
+    },
+    {
+      "number": "278",
+      "name": "MIGRATIONLINT",
+      "status": "pending"
+    },
+    {
+      "number": "279",
+      "name": "REDUMP",
+      "status": "pending"
+    },
+    {
+      "number": "280",
+      "name": "PROBER",
+      "status": "pending"
+    },
+    {
+      "number": "281",
+      "name": "SEAMS",
+      "status": "complete"
+    },
+    {
+      "number": "282",
+      "name": "ALLOCSURFACES",
+      "status": "pending"
+    },
+    {
+      "number": "283",
+      "name": "FACTSHEETPANELS",
+      "status": "pending"
+    },
+    {
+      "number": "284",
+      "name": "SIGNOFF",
+      "status": "pending"
+    },
+    {
+      "number": "285",
+      "name": "UPKEEP",
+      "status": "pending"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "v1.24 TIGHTEN roadmapped: 22 phases (19 new, 267–285, plus 155.2, 157 and 228 carried) · 0% · planning"
+    "reason": "Phase 1 of 22 · 5% · executing"
   },
-  "updated_at": "2026-12-07T09:16:58.958Z"
+  "updated_at": "2026-12-07T17:44:52.532Z"
 }
