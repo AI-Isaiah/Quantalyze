@@ -1204,6 +1204,49 @@ export function ScenarioComposer({
     Record<string, SolveLeverageResult>
   >({});
 
+  // ---------------------------------------------------------------------------
+  // Phase 57 (WINDOW-01/04/05, POLISH-01) — the coverage window [winStart,winEnd].
+  //
+  // This is the ANALYTICAL blend window (which strategies are members), a
+  // SEPARATE axis from: the rolling-metrics `rollingWindow` above (63/126/252
+  // view of the blend's own series), the factsheet MasterBrush brush-zoom (a
+  // view pan, persist=false), and per-strategy `startDates` (legacy include-from).
+  // POLISH-01 (LOCKED) forbids conflating any of them.
+  //
+  // VIEW-SEED state (Phase 59 / review CR-01 split): winStart/winEnd carry the
+  // NON-persisted intersection auto-default (WINDOW-01) and the reopen seed.
+  // The EXPLICITLY-applied window is persisted in `scenario.draft.window` (the
+  // v3 draft field) via the applyWindow write-through; `coverageWindow` below
+  // prefers the draft's window over this local seed. The values are ISO
+  // "YYYY-MM-DD" strings (the engine + scenario-window helpers all compare
+  // lexicographically); Date conversion happens ONLY at the CustomRangePicker
+  // boundary via dateday helpers.
+  //
+  // Null default: an empty intersection (`defaultWindowFor` === null) seeds no
+  // window, leaving the engine on the union-when-absent path (the WINDOW-06
+  // guided-fix banner is Plan 03).
+  const [winStart, setWinStart] = useState<string | null>(null);
+  const [winEnd, setWinEnd] = useState<string | null>(null);
+  // Pitfall 3 — the intersection default is a one-time SEED (and the "Common
+  // period" preset target), never a controlled value. Once the user sets a
+  // window (preset or picker) this flag is true and the seed effect never
+  // re-snaps their choice.
+  const windowTouchedRef = useRef(false);
+
+  // -------------------------------------------------------------------------
+  // Phase 151 AUM-01 — the Scenario AUM input's text state.
+  //
+  // The DRAFT is the authority (`draft.manualAumUsd`); this holds only the raw
+  // keystrokes between commits, because the user must be able to type through
+  // intermediate states ("5", "50", "500000") that are not yet a value. It is
+  // SEEDED from the draft/live sum while untouched and never re-snapped after —
+  // the exact `windowTouchedRef` idiom (Pitfall 3): a controlled mirror would
+  // re-snap the allocator's override every time a holdings refresh moved the
+  // live sum.
+  // -------------------------------------------------------------------------
+  const [aumInputText, setAumInputText] = useState("");
+  const aumTouchedRef = useRef(false);
+
   // WEIGHTS-04 / F1 (2026-07-17) — the SINGLE teardown path for the transient
   // Target-mode trio (leverageByRef + the mode/solve twins). BEFORE this, four
   // seams reset the trio by hand and handleRemoveAdded dropped only
@@ -1452,166 +1495,7 @@ export function ScenarioComposer({
   // 194 D-14: a row count (63/126/252) or the 365-calendar-day option's id.
   const [rollingWindow, setRollingWindow] = useState<number | typeof ROLLING_1Y_ID>(126);
 
-  // ---------------------------------------------------------------------------
-  // Phase 57 (WINDOW-01/04/05, POLISH-01) — the coverage window [winStart,winEnd].
-  //
-  // This is the ANALYTICAL blend window (which strategies are members), a
-  // SEPARATE axis from: the rolling-metrics `rollingWindow` above (63/126/252
-  // view of the blend's own series), the factsheet MasterBrush brush-zoom (a
-  // view pan, persist=false), and per-strategy `startDates` (legacy include-from).
-  // POLISH-01 (LOCKED) forbids conflating any of them.
-  //
-  // VIEW-SEED state (Phase 59 / review CR-01 split): winStart/winEnd carry the
-  // NON-persisted intersection auto-default (WINDOW-01) and the reopen seed.
-  // The EXPLICITLY-applied window is persisted in `scenario.draft.window` (the
-  // v3 draft field) via the applyWindow write-through; `coverageWindow` below
-  // prefers the draft's window over this local seed. The values are ISO
-  // "YYYY-MM-DD" strings (the engine + scenario-window helpers all compare
-  // lexicographically); Date conversion happens ONLY at the CustomRangePicker
-  // boundary via dateday helpers.
-  //
-  // Null default: an empty intersection (`defaultWindowFor` === null) seeds no
-  // window, leaving the engine on the union-when-absent path (the WINDOW-06
-  // guided-fix banner is Plan 03).
-  const [winStart, setWinStart] = useState<string | null>(null);
-  const [winEnd, setWinEnd] = useState<string | null>(null);
-  // Pitfall 3 — the intersection default is a one-time SEED (and the "Common
-  // period" preset target), never a controlled value. Once the user sets a
-  // window (preset or picker) this flag is true and the seed effect never
-  // re-snaps their choice.
-  const windowTouchedRef = useRef(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-
-  // -------------------------------------------------------------------------
-  // Phase 151 AUM-01 — the Scenario AUM input's text state.
-  //
-  // The DRAFT is the authority (`draft.manualAumUsd`); this holds only the raw
-  // keystrokes between commits, because the user must be able to type through
-  // intermediate states ("5", "50", "500000") that are not yet a value. It is
-  // SEEDED from the draft/live sum while untouched and never re-snapped after —
-  // the exact `windowTouchedRef` idiom (Pitfall 3): a controlled mirror would
-  // re-snap the allocator's override every time a holdings refresh moved the
-  // live sum.
-  // -------------------------------------------------------------------------
-  const [aumInputText, setAumInputText] = useState("");
-  const aumTouchedRef = useRef(false);
-
-  function handleWeightChange(scopeRef: string, weight: number) {
-    if (!Number.isFinite(weight)) {
-      // F-08: log non-finite weight so a regression (broken input component,
-      // computation producing NaN/Infinity) is visible in production console
-      // rather than silently swallowed.
-      console.warn("[ScenarioComposer] handleWeightChange received non-finite weight", { scopeRef, weight });
-      setCommitError(
-        "Invalid weight — enter a value between 0 and 1. The previous value was kept.",
-      );
-      return;
-    }
-    // NEW-C18-07: surface an explicit error when the user enters a value >1
-    // (e.g. via paste). Showing the error makes the clamping visible and
-    // consistent with the non-finite path above.
-    if (weight > 1) {
-      setCommitError(
-        "Weight clamped to 1 — the most one strategy can take is 100% of scenario AUM.",
-      );
-    } else {
-      // IMP-3: unconditionally clear any stale clamp-error on in-range weights
-      // (including weight === 1). The `else if (commitError)` pattern was
-      // insufficient: after a >1 paste the state layer clamps to 1.0, triggering
-      // another handleWeightChange(ref, 1.0) — weight > 1 is false, but the stale
-      // "clamped" error message would persist until the next input event.
-      setCommitError(null);
-    }
-    // WR-03 (Phase 21 review): clamp authoritatively at THIS boundary — the
-    // boundary the "clamped to 1" message describes — instead of trusting the
-    // state layer's clampWeight to use the same bound. Mirrors handleLeverageChange,
-    // which clamps locally before dispatch. Keeps the message and the stored value
-    // in lockstep even if the downstream clamp bound ever changes.
-    const clampedWeight = Math.min(1, Math.max(0, weight));
-
-    // WEIGHTS-01 (Phase 112) + CR-01 (Phase 112 review) — weight-sum basis
-    // branch. In a MIXED book — one carrying at least one SELECTED per-key
-    // engine unit — EVERY weight edit (per-key AND added) must renormalize over
-    // the SELECTED ENGINE UNIT basis, NEVER setWeightOverride's `enabledIdsOf`
-    // basis. That basis (holding refs + added ids) EXCLUDES the per-key units
-    // (they are included-by-absence, never toggleByScopeRef === true), so
-    // renormalizing an ADDED edit over it makes the typed fraction compete
-    // against the raw per-key equity dollars still in projectionState: the typed
-    // 0.5 renders ~0% (CR-01 failure A), and a second added edit pushes
-    // `weightOverrides` past sum 1, silently dropping an untouched per-key row
-    // (failure B). The engine basis is exactly the basis the per-key edit
-    // already used; widening it to added edits closes the asymmetry and keeps
-    // the mixed per-key + added set at sum 1 (Pitfall 2 / the #528 apply-back
-    // drift class, D-locked decision 3).
-    //
-    // Keep the legacy `setWeightOverride` path for the NON-mixed case (no
-    // selected per-key engine unit — blank mode, or a book+gate render whose
-    // per-key returns are empty so the engine set is effectively added-only).
-    // There `enabledIdsOf` is the correct, tested basis, and a lone added unit
-    // must keep its RAW typed weight (the zero-size / >1 clamp gates read it)
-    // rather than be renormalized to 1.0 by a single-unit engine basis.
-    //
-    // `togglePerKeySource` stays the include/exclude channel untouched; because
-    // ALL mixed-book weight math now flows through this explicit engine-unit
-    // basis, the toggle's delete-on-re-include semantics no longer govern the
-    // weight — an exclusion honestly shrinks the denominator via the engine's
-    // ephemeral renorm (scenario.ts:314-319, read-only reference) while a typed
-    // weight persists in `weightOverrides` across exclude/re-include (Wave-0 pin
-    // (d)).
-    const basisIds = engineSet.strategies
-      .filter((s) => engineSet.state.selected[s.id])
-      .map((s) => s.id);
-    // Mixed book ⇔ the engine basis carries a per-key (non-added) unit. A pure
-    // added-only engine set (no per-key units) keeps the legacy path so a lone
-    // added weight is not renormalized to 1.0. RT-02 (Phase 112 red team): read
-    // the SHARED `isMixedPerKeyBook` memo — the identical condition the added-row
-    // DISPLAY basis reads — so the edit basis and the display basis can never
-    // diverge (the old inline `usePerKeySources && basisIds.some(...)` and the
-    // display's weaker `perKeySources.length > 0` desynced when all per-key
-    // sources were excluded).
-    if (!isMixedPerKeyBook) {
-      scenario.setWeightOverride(scopeRef, clampedWeight);
-      return;
-    }
-
-    const otherIds = basisIds.filter((id) => id !== scopeRef);
-    // RT-01 (Phase 112 red team) — a SOLE selected engine unit is trivially 100%.
-    // Renormalizing the vector {scopeRef: w} over a single-unit basis makes
-    // renormalizeWeights' sum-0 equal-split fallback lift ANY typed 0 ≤ w < 1 back
-    // to 1.0, and applyWeightOverrides would then STAMP that lifted 1.0 into
-    // userWeightOverrides — a poisoned override that survives exclude/re-include
-    // and silently drifts the default blend when the other unit is re-included
-    // (a gesture the UI rendered as a no-op). Refuse the edit visibly and write
-    // NOTHING, mirroring the added-only carve-out's honesty (a single constituent
-    // has no free weight to allocate).
-    if (otherIds.length === 0) {
-      setCommitError("A single constituent is always 100%.");
-      return;
-    }
-    const otherSum = otherIds.reduce(
-      (acc, id) => acc + (blendShareByRef[id] ?? 0),
-      0,
-    );
-    const remainingMass = 1 - clampedWeight;
-    const vector: Record<string, number> = { [scopeRef]: clampedWeight };
-    // otherIds is guaranteed non-empty here: the `=== 0` case already returned
-    // above. Distribute the remaining mass across the other constituents.
-    if (otherSum <= 0) {
-      // Mirror setWeightOverride's :599-602 equal-split fallback when the other
-      // selected units carry no share mass to scale.
-      const equal = remainingMass / otherIds.length;
-      for (const id of otherIds) vector[id] = equal;
-    } else {
-      const scale = remainingMass / otherSum;
-      for (const id of otherIds) {
-        vector[id] = (blendShareByRef[id] ?? 0) * scale;
-      }
-    }
-    // The vector sums to 1 over `basisIds`, so applyWeightOverrides reproduces the
-    // typed value exactly; `[scopeRef]` stamps ONE user gesture into
-    // userWeightOverrides (diffCount honesty — Task 1's parameter).
-    scenario.applyWeightOverrides(vector, basisIds, [scopeRef]);
-  }
 
   // R4 — leverage input change handler. Mirrors handleWeightChange's fail-loud
   // contract: a non-finite paste is rejected (the prior value is kept), and an
@@ -1872,6 +1756,55 @@ export function ScenarioComposer({
   // -------------------------------------------------------------------------
   // Phase 23 / PERSIST-02 — Save / Update / Save-as-new + codec-trichotomy Open.
   // -------------------------------------------------------------------------
+
+  // Seed the composer-local window VIEW state only (NO draft write). Used by
+  // the reopen path (openSavedScenario), where the saved window is ALREADY in
+  // the hydrated draft — routing the reopen through the write-through mutator
+  // would rebase a DRIFTED (fingerprint-mismatched) draft onto the default via
+  // `baseOf` and clobber the just-opened scenario. Gesture call sites use
+  // applyWindow (below) instead.
+  const seedWindowLocal = useCallback(
+    (range: { start: string; end: string }) => {
+      windowTouchedRef.current = true;
+      setWinStart(range.start);
+      setWinEnd(range.end);
+    },
+    [],
+  );
+
+  // v1.5 PERSIST-01 — reopen an UPGRADED-v2 (windowless) draft. Clearing the
+  // window state AND un-touching the ref lets the WINDOW-01 auto-default effect
+  // (above) re-fire once the newly-hydrated draft's `selectedSpans` recompute,
+  // seeding the intersection ("common period") — exactly the default rule the
+  // provenance note explains. This is the mirror of applyWindow: applyWindow
+  // pins an explicit (v3) window and BLOCKS the auto-default; this releases the
+  // gate so the intersection default takes over for a pre-window draft.
+  const resetWindowToDefaultOnReopen = useCallback(() => {
+    windowTouchedRef.current = false;
+    setWinStart(null);
+    setWinEnd(null);
+  }, []);
+
+  // WEIGHTS-02 (Phase 112, Pitfall 1) — the per-key `api_key_id`s whose stored
+  // leverage must survive Save. Folded into `pruneLeverageToDraftRefs` at both
+  // Save call sites so a leverage-only edit on an INCLUDED per-key source (no
+  // weightOverride, no toggle entry) is NOT dropped at Save.
+  //
+  // Phase 151 AUM-04 — DELIBERATELY NOT narrowed with `dataSourceKeys`, and
+  // deliberately decoupled from `usePerKeySources`. The keep-set stays on the
+  // allocator-ELIGIBLE basis because "not YET contributing" is TEMPORARY: the
+  // key gets its series on the next sync, and the row returns. Narrowing the
+  // keep-set to the contributing set — or emptying it whenever the per-key path
+  // is momentarily inactive (a reopened book draft syncs to blank mode while
+  // `targetEntryMode` stays frozen on the old all-or-nothing gate) — would
+  // silently destroy leverage the allocator saved. That is the exact
+  // Phase-112 / WEIGHTS-02 defect class, and silent destruction must be
+  // impossible. Preserving an entry keyed to a LIVE allocator key is never
+  // stranding: `allocatorEligibleApiKeyIds` is by construction not stale.
+  const eligiblePerKeyIds = useMemo(
+    () => payload.allocatorEligibleApiKeyIds ?? [],
+    [payload.allocatorEligibleApiKeyIds],
+  );
 
   // Reset wrapper — clears the loaded-scenario tracking alongside the hook's
   // localStorage clear so a fresh draft is no longer "the open saved scenario".
@@ -3363,27 +3296,6 @@ export function ScenarioComposer({
     return (payload.apiKeys ?? []).filter((k) => contributing.includes(k.id));
   }, [payload.apiKeys, payload.contributingApiKeyIds]);
 
-  // WEIGHTS-02 (Phase 112, Pitfall 1) — the per-key `api_key_id`s whose stored
-  // leverage must survive Save. Folded into `pruneLeverageToDraftRefs` at both
-  // Save call sites so a leverage-only edit on an INCLUDED per-key source (no
-  // weightOverride, no toggle entry) is NOT dropped at Save.
-  //
-  // Phase 151 AUM-04 — DELIBERATELY NOT narrowed with `dataSourceKeys`, and
-  // deliberately decoupled from `usePerKeySources`. The keep-set stays on the
-  // allocator-ELIGIBLE basis because "not YET contributing" is TEMPORARY: the
-  // key gets its series on the next sync, and the row returns. Narrowing the
-  // keep-set to the contributing set — or emptying it whenever the per-key path
-  // is momentarily inactive (a reopened book draft syncs to blank mode while
-  // `targetEntryMode` stays frozen on the old all-or-nothing gate) — would
-  // silently destroy leverage the allocator saved. That is the exact
-  // Phase-112 / WEIGHTS-02 defect class, and silent destruction must be
-  // impossible. Preserving an entry keyed to a LIVE allocator key is never
-  // stranding: `allocatorEligibleApiKeyIds` is by construction not stale.
-  const eligiblePerKeyIds = useMemo(
-    () => payload.allocatorEligibleApiKeyIds ?? [],
-    [payload.allocatorEligibleApiKeyIds],
-  );
-
   // Phase 151 AUM-04 — the partial-book note's counts. M = the allocator's own
   // eligible keys, N = those without a per-key series yet. MANAGER-side keys are
   // in NEITHER count: they are absent from `allocatorEligibleApiKeyIds` by
@@ -3562,6 +3474,123 @@ export function ScenarioComposer({
       ),
     [usePerKeySources, engineSet.strategies, projectionState, addedIdSet],
   );
+  function handleWeightChange(scopeRef: string, weight: number) {
+    if (!Number.isFinite(weight)) {
+      // F-08: log non-finite weight so a regression (broken input component,
+      // computation producing NaN/Infinity) is visible in production console
+      // rather than silently swallowed.
+      console.warn("[ScenarioComposer] handleWeightChange received non-finite weight", { scopeRef, weight });
+      setCommitError(
+        "Invalid weight — enter a value between 0 and 1. The previous value was kept.",
+      );
+      return;
+    }
+    // NEW-C18-07: surface an explicit error when the user enters a value >1
+    // (e.g. via paste). Showing the error makes the clamping visible and
+    // consistent with the non-finite path above.
+    if (weight > 1) {
+      setCommitError(
+        "Weight clamped to 1 — the most one strategy can take is 100% of scenario AUM.",
+      );
+    } else {
+      // IMP-3: unconditionally clear any stale clamp-error on in-range weights
+      // (including weight === 1). The `else if (commitError)` pattern was
+      // insufficient: after a >1 paste the state layer clamps to 1.0, triggering
+      // another handleWeightChange(ref, 1.0) — weight > 1 is false, but the stale
+      // "clamped" error message would persist until the next input event.
+      setCommitError(null);
+    }
+    // WR-03 (Phase 21 review): clamp authoritatively at THIS boundary — the
+    // boundary the "clamped to 1" message describes — instead of trusting the
+    // state layer's clampWeight to use the same bound. Mirrors handleLeverageChange,
+    // which clamps locally before dispatch. Keeps the message and the stored value
+    // in lockstep even if the downstream clamp bound ever changes.
+    const clampedWeight = Math.min(1, Math.max(0, weight));
+
+    // WEIGHTS-01 (Phase 112) + CR-01 (Phase 112 review) — weight-sum basis
+    // branch. In a MIXED book — one carrying at least one SELECTED per-key
+    // engine unit — EVERY weight edit (per-key AND added) must renormalize over
+    // the SELECTED ENGINE UNIT basis, NEVER setWeightOverride's `enabledIdsOf`
+    // basis. That basis (holding refs + added ids) EXCLUDES the per-key units
+    // (they are included-by-absence, never toggleByScopeRef === true), so
+    // renormalizing an ADDED edit over it makes the typed fraction compete
+    // against the raw per-key equity dollars still in projectionState: the typed
+    // 0.5 renders ~0% (CR-01 failure A), and a second added edit pushes
+    // `weightOverrides` past sum 1, silently dropping an untouched per-key row
+    // (failure B). The engine basis is exactly the basis the per-key edit
+    // already used; widening it to added edits closes the asymmetry and keeps
+    // the mixed per-key + added set at sum 1 (Pitfall 2 / the #528 apply-back
+    // drift class, D-locked decision 3).
+    //
+    // Keep the legacy `setWeightOverride` path for the NON-mixed case (no
+    // selected per-key engine unit — blank mode, or a book+gate render whose
+    // per-key returns are empty so the engine set is effectively added-only).
+    // There `enabledIdsOf` is the correct, tested basis, and a lone added unit
+    // must keep its RAW typed weight (the zero-size / >1 clamp gates read it)
+    // rather than be renormalized to 1.0 by a single-unit engine basis.
+    //
+    // `togglePerKeySource` stays the include/exclude channel untouched; because
+    // ALL mixed-book weight math now flows through this explicit engine-unit
+    // basis, the toggle's delete-on-re-include semantics no longer govern the
+    // weight — an exclusion honestly shrinks the denominator via the engine's
+    // ephemeral renorm (scenario.ts:314-319, read-only reference) while a typed
+    // weight persists in `weightOverrides` across exclude/re-include (Wave-0 pin
+    // (d)).
+    const basisIds = engineSet.strategies
+      .filter((s) => engineSet.state.selected[s.id])
+      .map((s) => s.id);
+    // Mixed book ⇔ the engine basis carries a per-key (non-added) unit. A pure
+    // added-only engine set (no per-key units) keeps the legacy path so a lone
+    // added weight is not renormalized to 1.0. RT-02 (Phase 112 red team): read
+    // the SHARED `isMixedPerKeyBook` memo — the identical condition the added-row
+    // DISPLAY basis reads — so the edit basis and the display basis can never
+    // diverge (the old inline `usePerKeySources && basisIds.some(...)` and the
+    // display's weaker `perKeySources.length > 0` desynced when all per-key
+    // sources were excluded).
+    if (!isMixedPerKeyBook) {
+      scenario.setWeightOverride(scopeRef, clampedWeight);
+      return;
+    }
+
+    const otherIds = basisIds.filter((id) => id !== scopeRef);
+    // RT-01 (Phase 112 red team) — a SOLE selected engine unit is trivially 100%.
+    // Renormalizing the vector {scopeRef: w} over a single-unit basis makes
+    // renormalizeWeights' sum-0 equal-split fallback lift ANY typed 0 ≤ w < 1 back
+    // to 1.0, and applyWeightOverrides would then STAMP that lifted 1.0 into
+    // userWeightOverrides — a poisoned override that survives exclude/re-include
+    // and silently drifts the default blend when the other unit is re-included
+    // (a gesture the UI rendered as a no-op). Refuse the edit visibly and write
+    // NOTHING, mirroring the added-only carve-out's honesty (a single constituent
+    // has no free weight to allocate).
+    if (otherIds.length === 0) {
+      setCommitError("A single constituent is always 100%.");
+      return;
+    }
+    const otherSum = otherIds.reduce(
+      (acc, id) => acc + (blendShareByRef[id] ?? 0),
+      0,
+    );
+    const remainingMass = 1 - clampedWeight;
+    const vector: Record<string, number> = { [scopeRef]: clampedWeight };
+    // otherIds is guaranteed non-empty here: the `=== 0` case already returned
+    // above. Distribute the remaining mass across the other constituents.
+    if (otherSum <= 0) {
+      // Mirror setWeightOverride's :599-602 equal-split fallback when the other
+      // selected units carry no share mass to scale.
+      const equal = remainingMass / otherIds.length;
+      for (const id of otherIds) vector[id] = equal;
+    } else {
+      const scale = remainingMass / otherSum;
+      for (const id of otherIds) {
+        vector[id] = (blendShareByRef[id] ?? 0) * scale;
+      }
+    }
+    // The vector sums to 1 over `basisIds`, so applyWeightOverrides reproduces the
+    // typed value exactly; `[scopeRef]` stamps ONE user gesture into
+    // userWeightOverrides (diffCount honesty — Task 1's parameter).
+    scenario.applyWeightOverrides(vector, basisIds, [scopeRef]);
+  }
+
   const dateMapCache = useMemo(
     // Reads ONLY strategies.daily_returns — key on the referentially-stable
     // `engineSet.strategies` (=== activeAdapterOutput.strategies) so a
@@ -3691,21 +3720,6 @@ export function ScenarioComposer({
     return { min, max: unionMax > today ? unionMax : today };
   }, [selectedSpans]);
 
-  // Seed the composer-local window VIEW state only (NO draft write). Used by
-  // the reopen path (openSavedScenario), where the saved window is ALREADY in
-  // the hydrated draft — routing the reopen through the write-through mutator
-  // would rebase a DRIFTED (fingerprint-mismatched) draft onto the default via
-  // `baseOf` and clobber the just-opened scenario. Gesture call sites use
-  // applyWindow (below) instead.
-  const seedWindowLocal = useCallback(
-    (range: { start: string; end: string }) => {
-      windowTouchedRef.current = true;
-      setWinStart(range.start);
-      setWinEnd(range.end);
-    },
-    [],
-  );
-
   // Review CR-01 (v1.5 PERSIST-01) — the USER-GESTURE window setter: the
   // presets, the custom picker, and the notes' "Show full range" all route
   // here. Writes the view state AND writes the window through into
@@ -3741,19 +3755,6 @@ export function ScenarioComposer({
     pendingWindowFocusRef.current = false;
     coverageWindowControlRef.current?.focus();
   });
-
-  // v1.5 PERSIST-01 — reopen an UPGRADED-v2 (windowless) draft. Clearing the
-  // window state AND un-touching the ref lets the WINDOW-01 auto-default effect
-  // (above) re-fire once the newly-hydrated draft's `selectedSpans` recompute,
-  // seeding the intersection ("common period") — exactly the default rule the
-  // provenance note explains. This is the mirror of applyWindow: applyWindow
-  // pins an explicit (v3) window and BLOCKS the auto-default; this releases the
-  // gate so the intersection default takes over for a pre-window draft.
-  const resetWindowToDefaultOnReopen = useCallback(() => {
-    windowTouchedRef.current = false;
-    setWinStart(null);
-    setWinEnd(null);
-  }, []);
 
   // WINDOW-04/05 — the two preset targets over the selected spans. "Common
   // period (all in)" = the intersection (defaultWindowFor); every selected
@@ -4855,19 +4856,6 @@ export function ScenarioComposer({
   // illustrative-shape note, and the ScenarioCommitDrawer prop.
   const scenarioAum = sanitizedManualAum ?? liveHoldingsSum;
 
-  // Seed the AUM input ONCE, then never again (windowTouchedRef idiom). Book
-  // mode seeds from the live-holdings total — it is the allocator's real size,
-  // and pre-filling it is what makes the field an OVERRIDE rather than a chore.
-  // Blank mode seeds "" and NEVER "0": a zero is a claim (UI-SPEC), and a
-  // pre-filled 0 would look like an answer to a question the user never
-  // answered. A reopened draft carrying a manual value seeds that instead.
-  useEffect(() => {
-    if (aumTouchedRef.current) return;
-    setAumInputText(committedAumText());
-    // committedAumText is a render-local closure over exactly these two values.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sanitizedManualAum, liveHoldingsSum]);
-
   // 151 UAT (founder, 2026-08-07) — WHOLE DOLLARS. The live-holdings sum is a
   // float sum of custody values, so the seeded field read `39963.1076231` on
   // the founder's book: eleven digits of false precision on a money input, and
@@ -4886,6 +4874,19 @@ export function ScenarioComposer({
       : liveHoldingsSum > 0
         ? displayDollars(liveHoldingsSum)
         : "";
+
+  // Seed the AUM input ONCE, then never again (windowTouchedRef idiom). Book
+  // mode seeds from the live-holdings total — it is the allocator's real size,
+  // and pre-filling it is what makes the field an OVERRIDE rather than a chore.
+  // Blank mode seeds "" and NEVER "0": a zero is a claim (UI-SPEC), and a
+  // pre-filled 0 would look like an answer to a question the user never
+  // answered. A reopened draft carrying a manual value seeds that instead.
+  useEffect(() => {
+    if (aumTouchedRef.current) return;
+    setAumInputText(committedAumText());
+    // committedAumText is a render-local closure over exactly these two values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sanitizedManualAum, liveHoldingsSum]);
 
   // Commit the typed AUM on blur / Enter (never per keystroke — the :5456
   // blank-≠-zero recipe this mirrors). Three refusals, none of which write:
