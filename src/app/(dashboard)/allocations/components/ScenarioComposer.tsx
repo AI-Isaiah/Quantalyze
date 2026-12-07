@@ -66,6 +66,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -1229,9 +1230,10 @@ export function ScenarioComposer({
   const [winEnd, setWinEnd] = useState<string | null>(null);
   // Pitfall 3 — the intersection default is a one-time SEED (and the "Common
   // period" preset target), never a controlled value. Once the user sets a
-  // window (preset or picker) this flag is true and the seed effect never
-  // re-snaps their choice.
-  const windowTouchedRef = useRef(false);
+  // window (preset or picker) this flag is true and the render-time seed never
+  // re-snaps their choice. State, not a ref: the seed below reads it during
+  // render, which the react-hooks/refs lint forbids for a ref.
+  const [windowTouched, setWindowTouched] = useState(false);
 
   // -------------------------------------------------------------------------
   // Phase 151 AUM-01 — the Scenario AUM input's text state.
@@ -1240,7 +1242,7 @@ export function ScenarioComposer({
   // keystrokes between commits, because the user must be able to type through
   // intermediate states ("5", "50", "500000") that are not yet a value. It is
   // SEEDED from the draft/live sum while untouched and never re-snapped after —
-  // the exact `windowTouchedRef` idiom (Pitfall 3): a controlled mirror would
+  // the exact `windowTouched` idiom (Pitfall 3): a controlled mirror would
   // re-snap the allocator's override every time a holdings refresh moved the
   // live sum.
   // -------------------------------------------------------------------------
@@ -1460,10 +1462,10 @@ export function ScenarioComposer({
   // and its component-local `dismissed` state survives — the note never
   // re-shows despite the per-open contract. Bumped on every COMPLETED open
   // (openSavedScenario, after the reset-outcome refusal) so reopening even the
-  // SAME scenario remounts the note fresh. A ref (not state): the open path
-  // already re-renders via its setStates, and a bare bump without a completed
-  // open must not remount anything.
-  const provenanceOpenNonceRef = useRef(0);
+  // SAME scenario remounts the note fresh. State, not a ref read in render
+  // (react-hooks/refs forbids that): the nonce is bumped at exactly one place,
+  // after a completed open, so a bare bump without one never remounts anything.
+  const [provenanceOpenNonce, setProvenanceOpenNonce] = useState(0);
   // Inline name input (NOT a modal). Opened by "Save scenario" (first save) and
   // by "Save as new scenario" (fork) — both POST a new row, so no mode flag is
   // needed; the success handler adopts the returned id either way.
@@ -1765,7 +1767,7 @@ export function ScenarioComposer({
   // applyWindow (below) instead.
   const seedWindowLocal = useCallback(
     (range: { start: string; end: string }) => {
-      windowTouchedRef.current = true;
+      setWindowTouched(true);
       setWinStart(range.start);
       setWinEnd(range.end);
     },
@@ -1773,14 +1775,14 @@ export function ScenarioComposer({
   );
 
   // v1.5 PERSIST-01 — reopen an UPGRADED-v2 (windowless) draft. Clearing the
-  // window state AND un-touching the ref lets the WINDOW-01 auto-default effect
-  // (above) re-fire once the newly-hydrated draft's `selectedSpans` recompute,
+  // window state AND un-touching the flag lets the WINDOW-01 auto-default seed
+  // (below) fire once the newly-hydrated draft's `selectedSpans` recompute,
   // seeding the intersection ("common period") — exactly the default rule the
   // provenance note explains. This is the mirror of applyWindow: applyWindow
   // pins an explicit (v3) window and BLOCKS the auto-default; this releases the
   // gate so the intersection default takes over for a pre-window draft.
   const resetWindowToDefaultOnReopen = useCallback(() => {
-    windowTouchedRef.current = false;
+    setWindowTouched(false);
     setWinStart(null);
     setWinEnd(null);
   }, []);
@@ -1825,9 +1827,9 @@ export function ScenarioComposer({
     // ineligible-member disclosure must not linger onto the fresh live book.
     setShowMembershipNote(false);
     // Review WR-01 — clear the window state too: a reopened scenario's saved
-    // window (applied via seedWindowLocal, windowTouchedRef=true) is
+    // window (applied via seedWindowLocal, windowTouched=true) is
     // prior-open context and must not narrow the fresh live-book draft.
-    // Releasing the gate lets the WINDOW-01 auto-default effect re-seed the
+    // Releasing the gate lets the WINDOW-01 auto-default seed re-seed the
     // intersection for the fresh draft — the same rule as any other fresh
     // open. (The DRAFT's persisted window is already gone: scenario.reset()
     // replaced the draft with the windowless default.) The Phase-57 "sticky by
@@ -1964,7 +1966,7 @@ export function ScenarioComposer({
       // scenario is reopened back-to-back. Deliberately AFTER the reset-outcome
       // refusal above: a refused open changes nothing and must not resurrect a
       // dismissed note on the next render.
-      provenanceOpenNonceRef.current += 1;
+      setProvenanceOpenNonce((n) => n + 1);
 
       // Re-review WR-01 — drift is decided SYNCHRONOUSLY here, with the same
       // predicate the hook's storedMismatch derives on the next render: the
@@ -2173,7 +2175,7 @@ export function ScenarioComposer({
       //     not applied would be dishonest, and the drift banner is already
       //     the honest signal.
       //   • v3 draft WITH a window → seedWindowLocal(...) VERBATIM (this sets
-      //     windowTouchedRef so the auto-default effect stays inert and does NOT
+      //     windowTouched so the auto-default seed stays inert and does NOT
       //     override the reopened window; the window itself is already in the
       //     hydrated draft — review CR-01 — so no draft write happens here).
       //     Provenance note stays hidden.
@@ -2244,10 +2246,13 @@ export function ScenarioComposer({
 
   // Register the imperative Open handler with the parent (the saved-scenarios
   // list, a later plan). Re-registers when the handler identity changes.
-  const onRegisterOpenRef = useRef(onRegisterOpen);
-  onRegisterOpenRef.current = onRegisterOpen;
+  // useEffectEvent reads the latest `onRegisterOpen` without a ref written
+  // during render, which the react-hooks/refs lint forbids.
+  const registerOpen = useEffectEvent((fn: typeof openSavedScenario) => {
+    onRegisterOpen?.(fn);
+  });
   useEffect(() => {
-    onRegisterOpenRef.current?.(openSavedScenario);
+    registerOpen(openSavedScenario);
   }, [openSavedScenario]);
 
   // Phase 116 / ADDALLOC-01 — register the imperative open-Browse handler with
@@ -2255,11 +2260,13 @@ export function ScenarioComposer({
   // handed-out function simply opens the StrategyBrowseDrawer; the host calls it
   // from the context-aware "+ Strategy" header button. Registered once on mount
   // (the handler only closes over the stable setBrowseOpen setter).
-  const onRegisterOpenBrowseRef = useRef(onRegisterOpenBrowse);
-  onRegisterOpenBrowseRef.current = onRegisterOpenBrowse;
+  // Same useEffectEvent seam as above (react-hooks/refs): no render-time ref.
+  const registerOpenBrowse = useEffectEvent((fn: () => void) => {
+    onRegisterOpenBrowse?.(fn);
+  });
   useEffect(() => {
     const openBrowse = () => setBrowseOpen(true);
-    onRegisterOpenBrowseRef.current?.(openBrowse);
+    registerOpenBrowse(openBrowse);
   }, []);
 
   // BENCH-01 — fetch the shared BTC closes once on mount. The route returns
@@ -3652,7 +3659,7 @@ export function ScenarioComposer({
     const prev = prevDraftWindowRef.current;
     prevDraftWindowRef.current = scenario.draft.window;
     if (prev && !scenario.draft.window) {
-      windowTouchedRef.current = false;
+      setWindowTouched(false);
       setWinStart(null);
       setWinEnd(null);
     }
@@ -3660,8 +3667,8 @@ export function ScenarioComposer({
 
   // WINDOW-01 — seed the default window ONCE from the intersection of the
   // selected spans (Pitfall 3: a one-time seed + preset target, NEVER a
-  // controlled value that re-snaps a user narrow). `windowTouchedRef` gates
-  // re-seeding: after the first non-empty seed (or any user set), the effect is
+  // controlled value that re-snaps a user narrow). `windowTouched` gates
+  // re-seeding: after the first non-empty seed (or any user set), the seed is
   // inert. An empty intersection (`defaultWindowFor` === null) seeds nothing and
   // leaves the engine on the union-when-absent path (WINDOW-06 banner is Plan 03).
   //
@@ -3673,15 +3680,19 @@ export function ScenarioComposer({
   // curve. Silently re-clamping to the new selection would override the window the
   // user explicitly chose — a worse surprise — so recovery stays a one-click
   // preset ("Common period" / "Full range") rather than an implicit move.
-  useEffect(() => {
-    if (windowTouchedRef.current) return;
+  //
+  // Seeded DURING RENDER ("adjust state while rendering", react.dev "You might
+  // not need an effect"), not in an effect, which the react-hooks/set-state-in-
+  // effect lint forbids. Setting `windowTouched` in the same block makes it
+  // one-shot: React re-renders at once and the guard is false.
+  if (!windowTouched) {
     const def = defaultWindowFor(selectedSpans);
     if (def) {
-      windowTouchedRef.current = true;
+      setWindowTouched(true);
       setWinStart(def.start);
       setWinEnd(def.end);
     }
-  }, [selectedSpans]);
+  }
 
   // The applied coverage window, or null when unset / empty-intersection. Null
   // means "no window key" — the engine stays on its own-book union-when-absent
@@ -4146,7 +4157,15 @@ export function ScenarioComposer({
   // returns { peer: null } (cohort below the RPC's min-N) → the peer panel is
   // silently absent. No cohort distribution ever reaches the client — only the
   // 3-percentile + count rank (T-42-13).
-  const [scenarioPeer, setScenarioPeer] = useState<PeerPercentilePayload | null>(null);
+  // The rank is stored WITH the request key it answers; `scenarioPeer` (derived
+  // below, after the peer inputs are declared) shows it only while that key is
+  // the current request. react-hooks/set-state-in-effect forbids clearing state
+  // at the top of the fetch effect, and the derivation makes the clear
+  // unnecessary.
+  const [peerResult, setPeerResult] = useState<{
+    key: string;
+    peer: PeerPercentilePayload | null;
+  } | null>(null);
 
   // Fetch effect keyed on the engine metrics triple + n, so the SAME blend
   // produces the SAME request (reload-stable) and a changed blend re-fetches.
@@ -4163,10 +4182,10 @@ export function ScenarioComposer({
   //
   // NO-STALE (intact) — the cleanup aborts both the pending timer AND the
   // in-flight request via an AbortController, so a superseded response can neither
-  // resolve into `setScenarioPeer` nor complete server-side (also frees the
+  // resolve into `setPeerResult` nor complete server-side (also frees the
   // limiter token a `cancelled` boolean alone would still burn). A blend under
   // D-15's minimum / non-finite returns a null body → no timer,
-  // no fetch, scenarioPeer reset to null synchronously.
+  // no fetch, scenarioPeer derives to null.
   // BLEND-01 PEER-RANK FENCE (raw-value contract — DO NOT RESCALE). The peer
   // percentile ranks the engine's RAW annualized Sharpe/Sortino/maxDD verbatim.
   // Annualized Sharpe is FREQUENCY-INVARIANT, so a √(252/365) or (365/252)
@@ -4204,33 +4223,32 @@ export function ScenarioComposer({
     [blendEffectiveStart, blendEffectiveEnd, peerN, blendBasis],
   );
   const blendGateState = gateAnnualized(blendRecord);
+  const peerRequestBody = buildScenarioPeerRankRequest({
+    sharpe: peerSharpe,
+    sortino: peerSortino,
+    max_drawdown: peerMaxDD,
+    n: peerN,
+  });
+  // Non-finite ranking metrics → no request → null key → no fetch, no panel.
+  const peerRequestKey = peerRequestBody ? JSON.stringify(peerRequestBody) : null;
+  // A NEW qualifying blend (the metric triple changed, hence a new key)
+  // invalidates the previous blend's rank the moment it renders: the stored key
+  // no longer matches, so the "Peer Percentile" panel honestly disappears until
+  // the fresh rank resolves, and never keeps showing the PREVIOUS blend's real
+  // decile rank as the current blend's. [red-team adversarial review]
+  const scenarioPeer =
+    peerRequestKey !== null && peerResult?.key === peerRequestKey
+      ? peerResult.peer
+      : null;
   useEffect(() => {
-    const body = buildScenarioPeerRankRequest({
-      sharpe: peerSharpe,
-      sortino: peerSortino,
-      max_drawdown: peerMaxDD,
-      n: peerN,
-    });
-    if (!body) {
-      // Non-finite ranking metrics — suppress (no fetch).
-      setScenarioPeer(null);
-      return;
-    }
-    // A NEW qualifying blend (the rounded metric triple changed, hence this
-    // re-run) invalidates the previous blend's rank: clear it NOW, before the
-    // debounce+fetch window. Otherwise the "Peer Percentile" panel would keep
-    // rendering the PREVIOUS blend's real decile rank — presented as the current
-    // blend's — while the rest of the factsheet has already moved on. The panel
-    // honestly disappears until the fresh rank resolves (never a stale "real"
-    // number). [red-team adversarial review]
-    setScenarioPeer(null);
+    if (peerRequestKey === null) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       fetch("/api/scenario/peer-rank", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: peerRequestKey,
         signal: ctrl.signal,
       })
         .then((r) => (r.ok ? r.json() : null))
@@ -4242,20 +4260,20 @@ export function ScenarioComposer({
             d && typeof d === "object" && "peer" in d
               ? (d as { peer: PeerPercentilePayload | null }).peer
               : null;
-          setScenarioPeer(peer ?? null);
+          setPeerResult({ key: peerRequestKey, peer: peer ?? null });
         })
         .catch(() => {
           if (ctrl.signal.aborted) return;
           // Network / JSON-parse failure → honest absence (panel hidden). An
           // abort throws here too but is filtered by the `aborted` guard above.
-          setScenarioPeer(null);
+          setPeerResult({ key: peerRequestKey, peer: null });
         });
     }, PEER_RANK_DEBOUNCE_MS);
     return () => {
       ctrl.abort();
       clearTimeout(timer);
     };
-  }, [peerSharpe, peerSortino, peerMaxDD, peerN]);
+  }, [peerRequestKey]);
 
   // 194 D-04 as superseded by D-15 — the metrics the "Scenario blend" strip
   // renders. The annualised figures read `gatedValue` over the blend record, so
@@ -4875,7 +4893,7 @@ export function ScenarioComposer({
         ? displayDollars(liveHoldingsSum)
         : "";
 
-  // Seed the AUM input ONCE, then never again (windowTouchedRef idiom). Book
+  // Seed the AUM input ONCE, then never again (windowTouched idiom). Book
   // mode seeds from the live-holdings total — it is the allocator's real size,
   // and pre-filling it is what makes the field an OVERRIDE rather than a chore.
   // Blank mode seeds "" and NEVER "0": a zero is a claim (UI-SPEC), and a
@@ -5975,7 +5993,7 @@ export function ScenarioComposer({
           "full range" to restore). */}
       {showMembershipNote && (
         <ProvenanceNote
-          key={`membership-${loadedScenarioId ?? "note"}-${provenanceOpenNonceRef.current}`}
+          key={`membership-${loadedScenarioId ?? "note"}-${provenanceOpenNonce}`}
           testId="scenario-membership-note"
           message="A data source saved with this scenario is no longer available — showing the remaining sources."
         />
@@ -5986,7 +6004,7 @@ export function ScenarioComposer({
         activeWindowIsCommonPeriod &&
         !showMembershipNote && (
           <ProvenanceNote
-            key={`${loadedScenarioId ?? "provenance"}-${provenanceOpenNonceRef.current}`}
+            key={`${loadedScenarioId ?? "provenance"}-${provenanceOpenNonce}`}
             onShowFullRange={() => fullRangeWindow && applyWindow(fullRangeWindow)}
           />
         )}
