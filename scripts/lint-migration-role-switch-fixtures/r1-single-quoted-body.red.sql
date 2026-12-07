@@ -17,3 +17,18 @@ END';
 
 CREATE FUNCTION public.fixture_wrapper() RETURNS void LANGUAGE plpgsql
 AS 'begin set role fixture_role; perform public.fixture_fn(); reset role; end';
+
+-- The LANGUAGE clause may come AFTER the body (DO options are order-free), and its
+-- name may be a quoted identifier or a literal instead of a bare word.
+DO 'BEGIN SET ROLE fixture_role; PERFORM public.fixture_fn(); END' LANGUAGE plpgsql;
+
+DO
+'BEGIN
+  SET ROLE fixture_role;
+  PERFORM public.fixture_fn();
+END'
+LANGUAGE plpgsql;
+
+DO LANGUAGE "plpgsql" 'BEGIN SET ROLE fixture_role; PERFORM public.fixture_fn(); END';
+
+DO LANGUAGE 'plpgsql' 'BEGIN SET ROLE fixture_role; PERFORM public.fixture_fn(); END';

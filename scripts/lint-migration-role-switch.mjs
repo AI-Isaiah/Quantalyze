@@ -23,7 +23,7 @@
  *       and the quoted `"role"` spelling, at top level, inside a `DO` body, and
  *       inside a `CREATE FUNCTION` body (dollar-quote interiors are scanned as
  *       code, because a stored body runs on PRODUCTION's image when it is called;
- *       a body written as a SINGLE-QUOTED literal, `DO '...'`,
+ *       a body written as a SINGLE-QUOTED literal, `DO '...' [LANGUAGE x]`,
  *       `DO LANGUAGE x '...'` or `AS '...'`, has its unescaped text classified
  *       with every rule here, on its own),
  *       and as a clause (`CREATE FUNCTION ... SET role = ...`,
@@ -129,9 +129,10 @@
  *    migration a named-role membership grant may be the same act as
  *    `TO CURRENT_USER`; nothing measured says it is safe.
  * 10. `supabase/migrations/down/` is not scanned.
- * 11. A single-quoted body is found by the keyword directly before its opening
- *     quote (`DO`, `DO LANGUAGE x`, `AS`). An `E'...'` body, and a body whose
- *     quote follows a comment, are not read. The scope check stops at the body's
+ * 11. A single-quoted body is found by the keyword before its opening quote:
+ *     `DO` (optionally followed by `LANGUAGE <word | "quoted" | 'literal'>`, which
+ *     DO accepts on either side of the body) or `AS`. An `E'...'` body, and a body
+ *     whose quote follows a comment, are not read. The scope check stops at the body's
  *     edge: a body's switch is not closed by a RESET ROLE outside it, and a reset
  *     inside a body does not close a switch outside it.
  *
@@ -260,8 +261,8 @@ export const SELF_TEST_LEGS = [
     colour: "red",
     rule: "R1-set-role",
     via: "statement-between",
-    count: 3,
-    why: "a switch inside a body written as a plain string literal, which the lexer blanks: a `DO '...'` block, a multi-line `DO LANGUAGE ... '...'` block, and a `CREATE FUNCTION ... AS '...'` body that resets after a call.",
+    count: 7,
+    why: "a switch inside a body written as a plain string literal, which the lexer blanks: a `DO '...'` block, a multi-line `DO LANGUAGE ... '...'` block, a `CREATE FUNCTION ... AS '...'` body that resets after a call, and four DO blocks with the LANGUAGE clause after the body (one on a single line, one multi-line) or a quoted or literal language name before it.",
   },
   {
     fixture: "r1-set-role-unclosed.red.sql",
@@ -363,8 +364,10 @@ const EXECUTE_RE = /(?<![A-Za-z0-9_$.])EXECUTE\b(?!\s+(?:ON|FUNCTION|PROCEDURE|R
 const SET_CONFIG_RE = /(?<![A-Za-z0-9_$])set_config\s*\(/gi;
 
 /** The keywords after which a single-quoted literal is a procedural BODY. */
-const QUOTED_BODY_RE =
-  /(?<![A-Za-z0-9_$.])(?:DO(?:\s+LANGUAGE\s+[A-Za-z_][A-Za-z0-9_]*)?|AS)\b/gi;
+const QUOTED_BODY_RE = /(?<![A-Za-z0-9_$.])(?:DO|AS)\b/gi;
+
+/** `DO LANGUAGE <name> '...'`: the name is a word, a "quoted" word or a literal. */
+const DO_LANGUAGE_RE = /^LANGUAGE\s+(?:[A-Za-z_][A-Za-z0-9_]*|"[^"]*"|'(?:[^']|'')*')/i;
 
 /**
  * The first word of the statement that contains `idx`, read from MASKED code.
@@ -673,7 +676,19 @@ export function classifySource(src) {
   // execution context, so the scope check does not cross its edge.
   for (const kw of m.matchAll(QUOTED_BODY_RE)) {
     let p = kw.index + kw[0].length;
-    while (p < src.length && /\s/.test(src[p])) p++;
+    const skipWs = () => {
+      while (p < src.length && /\s/.test(src[p])) p++;
+    };
+    skipWs();
+    // DO's options come in either order: when no quote follows DO, one
+    // `LANGUAGE <name>` may stand between it and the body.
+    if (src[p] !== "'" && /^DO$/i.test(kw[0])) {
+      const lang = DO_LANGUAGE_RE.exec(src.slice(p));
+      if (lang) {
+        p += lang[0].length;
+        skipWs();
+      }
+    }
     if (src[p] !== "'" || m[p] !== " ") continue;
     const lit = readStringLiteral(src, p);
     if (lit === null) continue;
