@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.133.141.0] - 2026-12-07 — Phase 281 SEAMS: the key-processing seam logs no body credential, and the retry registry claims only the writes it makes
+
+Phase 281 (v1.24 TIGHTEN) closes OPSA-06 and LEFT-02. 8 commits on the phase branch, in four themes: the body-credential scrub, the teaser verdict prose, the tests and pins behind both, and the TODOS bookkeeping.
+
+### Security
+- **No body credential reaches either `/process-key` transport log line (OPSA-06).** Both seam log sites scrubbed env secrets and header credentials only, while the public teaser sends the caller's raw exchange `api_key`, `api_secret` and `passphrase` in the request body. An undici-shaped transport error that inlines the body therefore wrote all three to the Vercel log, once per site.
+  - New `credentialBodyValues(init)` in `src/lib/resilient-fetch.ts`, beside `credentialHeaderValues`. It derives credentials from the bytes actually sent: the closed key list `api_key`, `api_secret`, `passphrase`, `new_secret`, matched case-insensitively at any depth of the parsed JSON body, plus each value's JSON-escaped form, sorted longest first. It is total: a missing, non-string or unparseable body yields nothing and the header scrub still applies.
+  - Both log sites now pass header values, then body values: the core's `network failure reaching the analytics service:` line, which covers every `resilientFetch` caller that sends credentials in the body (validate/encrypt, validate-and-encrypt, rotate's `new_secret`), and the `postProcessKey` transport catch in `src/lib/process-key-client.ts`, where the request body is now hoisted as `outgoingBody` and built inside the `try`.
+  - `ECONNREFUSED` and the other syscall tokens still survive on both lines (TRAP-1, two-sided).
+
+### Fixed
+- **The teaser NO verdict in `RETRY_AUDIT_NO_FLOW_TYPES` names only the writes its path makes (LEFT-02, `DEF-141.1-02-B`).** It said each call writes a new verification row "plus a NEW public_token and a NEW lead" and that a retry double-mints all three. Measured at HEAD: the call INSERTs one `strategy_verifications` row; the route then writes the `public_token` with an UPDATE onto that row after the seam returns; the path writes no lead row and emits no lead event. The prose now says exactly that, and that a seam retry doubles the `strategy_verifications` row. The verdict itself (NO) and the YES-map absence are unchanged. Comment and failure-message echoes of the old claim in the registry, its test, `process-key-client.ts` and `seam-constants.pin.test.ts` are corrected; no assertion changed.
+  - Review rounds corrected the prose twice before ship: it first said the lead "is a PostHog event" (no such event exists on the path, WR-06), then attributed a lead-audit policy to ADR-0023 §3 that the ADR does not state (WR-08).
+
+### Tests
+- `[281 / OPSA-06]` in `src/app/api/verify-strategy/route.seam.test.ts`: the real client through the real core, a transport error inlining the actual outgoing body; asserts the core line and the client line separately (no raw credential, `ECONNREFUSED` kept). Shown RED on pre-fix code.
+- Ten unit arms for `credentialBodyValues` and the core line (through `encrypt-key`) in `src/lib/resilient-fetch.test.ts`: depth, case-folding, empty values, the escaped form, longest-first ordering, totality.
+- Two drift pins for the teaser's `bodyCredentials`: a live-request case (every non-allowlisted `context` string is a known body credential) and a source-reading case (every `bodyCredentials` key in `route.ts` is in `CREDENTIAL_BODY_KEYS`).
+- `[281 / LEFT-02]` in `src/lib/seam-retry-registry.test.ts`: five arms pinning the runtime value of the teaser verdict.
+- PROOF-01: every gate was shown RED on pre-fix code or a cp-backed neutered copy, restored with `cp` and `cmp`, then GREEN. The transcripts are in the phase SUMMARYs and review file.
+
+### Removed
+- TODOS.md section "Phase 146.2 — recorded deferrals (logged 2026-08-19)", whose only entry ("`process-key-client.ts` transport catch: a TRAP-1-shaped error could inline BODY credentials into a seam-level CONSOLE line") OPSA-06 closes.
+
+### Notes
+- **Booked, not fixed:** `281-BODYCRED-PIN-SHAPES` (MEDIUM, review round 3 WR-09) in TODOS.md. The source-reading drift pin misses a credential key added to `bodyCredentials` as shorthand, a quoted key, a same-line property or a spread. No credential leaks today; the recorded fix is a compile-time gate (a typed key set) instead of source parsing.
+- Known residual, out of scope: the docstring of `analytics-service/tests/test_teaser_non_idempotent.py` still says a teaser retry doubles a lead.
+- No migration, no workflow change, no dependency change.
+
 ## [0.133.140.3] - 2026-12-07 — records: close milestone v1.23 HARDEN; start v1.24 TIGHTEN (22 phases)
 
 This is a records PR. It changes no source, test, workflow or migration file. It runs `/gsd-audit-milestone v1.23`, `/gsd-complete-milestone v1.23` and `/gsd-new-milestone`.

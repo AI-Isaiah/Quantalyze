@@ -164,11 +164,75 @@ describe("[SEAM-05 / SC1] seam retry-safety registry", () => {
   describe("SC3 belt — teaser and csv are ABSENT from the YES flow map", () => {
     it("RETRY_SAFE_FLOW_TYPES.teaser is strictly undefined", () => {
       // Absence semantics: a present teaser entry would be retried on the next
-      // Railway blip, double-minting verification + public_token + lead.
+      // Railway blip, doubling the strategy_verifications row.
       expect(RETRY_SAFE_FLOW_TYPES.teaser).toBeUndefined();
     });
     it("RETRY_SAFE_FLOW_TYPES.csv is strictly undefined", () => {
       expect(RETRY_SAFE_FLOW_TYPES.csv).toBeUndefined();
+    });
+  });
+
+  // 281 / LEFT-02 — the teaser NO verdict is evidence a later phase reads before
+  // it grants a teaser retry, so it must claim only the writes its path makes.
+  // The pin reads the RUNTIME value, because the claim is a concatenation of
+  // string literals and a source grep cannot see a phrase split across two of
+  // them. Each arm is its own case so a failure names the arm that broke.
+  describe("[281 / LEFT-02] the teaser NO verdict claims only the writes its path makes", () => {
+    const teaser = RETRY_AUDIT_NO_FLOW_TYPES.teaser;
+
+    it("arm (a): names the strategy_verifications row and the UPDATE onto it", () => {
+      expect(
+        typeof teaser === "string" && teaser.length > 0,
+        "arm (a) fence: the teaser NO verdict is missing or empty, so there is " +
+          "no prose to pin.",
+      ).toBe(true);
+      expect(
+        teaser,
+        "arm (a): the verdict must name the strategy_verifications row.",
+      ).toMatch(/strategy_verifications/);
+      expect(
+        teaser,
+        "arm (a): the token is an UPDATE onto the strategy_verifications row " +
+          "the route minted it for, not a separate write.",
+      ).toMatch(/UPDATE/);
+    });
+
+    it("arm (b): says this path writes no lead row and emits no lead event", () => {
+      expect(
+        teaser,
+        "arm (b): the verdict must say this path writes no lead row.",
+      ).toMatch(/writes no lead row/);
+      expect(
+        teaser,
+        "arm (b): no lead event is emitted on this path at HEAD, so the verdict " +
+          "must say so.",
+      ).toMatch(/no lead event is emitted/);
+      expect(
+        teaser,
+        "arm (b): the verdict must not claim a PostHog lead event exists on " +
+          "this path; none is emitted.",
+      ).not.toMatch(/lead\s+is\s+a\s+PostHog\s+event/);
+    });
+
+    it.each([
+      [
+        "arm (c1): a separate NEW token write",
+        /NEW\s+public_token/,
+      ],
+      [
+        "arm (c2): a NEW row for the landing-page lead",
+        /NEW\s+lead/,
+      ],
+      [
+        "arm (c3): a retry double-minting three things",
+        /double-mints\s+all\s+three/,
+      ],
+    ] as const)("%s is not claimed", (label, overstatement) => {
+      expect(
+        teaser,
+        `${label}: the measured consequence of a seam retry is a doubled ` +
+          `strategy_verifications row, and nothing else.`,
+      ).not.toMatch(overstatement);
     });
   });
 
@@ -577,9 +641,9 @@ describe("[SEAM-05 / SC1] seam retry-safety registry", () => {
   // `RETRY_SAFE_FLOW_TYPES.teaser = { retries: 1, evidence: "" }` and
   // `delete RETRY_SAFE_FLOW_TYPES.onboard` typechecked clean AND took at
   // runtime. A pushed row is a legitimate retry verdict from that moment on, and
-  // for `teaser` that verdict double-mints the verification, the public_token
-  // and the lead — the exact anti-feature the SC3 belt above exists to prevent,
-  // reached by writing to the belt instead of around it.
+  // for `teaser` that verdict doubles the strategy_verifications row — the
+  // exact anti-feature the SC3 belt above exists to prevent, reached by writing
+  // to the belt instead of around it.
   //
   // TWO MECHANISMS, PINNED SEPARATELY, BECAUSE THEY FAIL SEPARATELY. The
   // `@ts-expect-error` fixtures pin the COMPILE half (delete a comment and
@@ -754,9 +818,9 @@ describe("[SEAM-05 / SC1] seam retry-safety registry", () => {
         // Order of operations, pinned: the flow verdict is consulted FIRST. A
         // helper that checked key presence first would hand `teaser` a retry
         // the moment a caller happened to include a session id in its context —
-        // and a teaser retry double-mints the verification, the public_token
-        // and the lead, which is the SC3 anti-feature the belt above exists to
-        // prevent, reached through the new argument rather than around it.
+        // and a teaser retry doubles the strategy_verifications row, which is
+        // the SC3 anti-feature the belt above exists to prevent, reached
+        // through the new argument rather than around it.
         expect(
           retriesForFlow(flowType, { wizard_session_id: SESSION_ID }),
           `${flowType} was granted a retry because a session id happened to be ` +

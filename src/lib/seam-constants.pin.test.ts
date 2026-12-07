@@ -480,8 +480,8 @@ describe("SEAM_BUDGETS — every timeout pinned to a hand-typed literal", () => 
         "RETRY_SAFE_FLOW_TYPES no longer holds exactly 1 audited flow " +
           "(onboard). 141.2 / D-03 withdrew resync's grant — it was issued on a " +
           "sentence 141.1-02 deleted as false. Adding teaser or csv here is the " +
-          "SC3 landmine: a replayed teaser double-mints its " +
-          "verification/public_token/lead.",
+          "SC3 landmine: a replayed teaser doubles its " +
+          "strategy_verifications row.",
       ).toBe(1);
       expect(
         Object.keys(RETRY_AUDIT_NO_FLOW_TYPES).length,
@@ -596,13 +596,14 @@ describe("SEAM_BUDGETS — every timeout pinned to a hand-typed literal", () => 
     });
 
     it("the SC3 belt and the Pitfall-2 fence stay at retries 0 at the row grain", () => {
-      // process-key-sync carries teaser+csv: it must NEVER retry (double-mints a
-      // lead). keys-permissions is the fan-out route whose retry would breach the
-      // finalize-wizard composite's lambda ceiling (T-141-09). Hand-typed 0s.
+      // process-key-sync carries teaser+csv: it must NEVER retry (a retry doubles
+      // the teaser's strategy_verifications row). keys-permissions is the
+      // fan-out route whose retry would breach the finalize-wizard composite's
+      // lambda ceiling (T-141-09). Hand-typed 0s.
       expect(
         BUDGET_TABLE["process-key-sync"]?.retries,
         "process-key-sync retries flipped off 0 — the teaser shares this row and a " +
-          "retry double-mints its verification/public_token/lead (SC3).",
+          "retry doubles its strategy_verifications row (SC3).",
       ).toBe(0);
       expect(
         BUDGET_TABLE["keys-permissions"]?.retries,

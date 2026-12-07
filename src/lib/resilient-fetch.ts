@@ -2062,7 +2062,9 @@ const CREDENTIAL_HEADER_NAMES: readonly string[] = [
  * failure. That is precisely the "a caller who forgets is silently back to
  * leaking" failure this function was written to end, and it survived because
  * the client had no way to REUSE the derivation. Now it does. ⛔ A new seam log
- * site must call THIS, not hand-type a list.
+ * site must call THIS, not hand-type a list — and, since Phase 281 / OPSA-06,
+ * must also pass `credentialBodyValues` beside it, because this helper reaches
+ * nothing in the request body.
  */
 export function credentialHeaderValues(
   init: RequestInit | undefined,
@@ -2094,6 +2096,84 @@ export function credentialHeaderValues(
     return values;
   }
   return values;
+}
+
+/**
+ * The outgoing-body keys whose VALUES are credentials, lower-cased. Closed list,
+ * matched case-insensitively at any depth of the parsed JSON body. Who sends
+ * each: the teaser nests `api_key`, `api_secret` and `passphrase` under
+ * `context` (`postProcessKey`); analytics-client validate/encrypt and
+ * validate-and-encrypt send `api_key`, `api_secret` and `passphrase` at top
+ * level; rotate-secret sends `new_secret`.
+ */
+const CREDENTIAL_BODY_KEYS: readonly string[] = [
+  "api_key",
+  "api_secret",
+  "passphrase",
+  "new_secret",
+];
+
+/**
+ * Phase 281 / OPSA-06 — the BODY half of "which outgoing bytes are
+ * credentials", the sibling of `credentialHeaderValues`.
+ *
+ * THE HOLE. `credentialHeaderValues` reaches headers only. The teaser puts the
+ * raw exchange `api_key`, `api_secret` and `passphrase` into the request BODY,
+ * and an undici-shaped error inlines that body into `err.message` (TRAP-1), so
+ * both seam transport log lines wrote all three to the Vercel log verbatim.
+ *
+ * DERIVE, NEVER DECLARE. The credentials are read from the bytes this request
+ * is actually sending, so a caller cannot forget to name one. Asserting their
+ * absence is not an option: the teaser MUST send them.
+ *
+ * WHY THE ESCAPED FORM. An error that inlines the SERIALIZED body carries the
+ * JSON-escaped bytes, so a credential holding a quote or a backslash would
+ * survive an exact-value scrub of its raw form. The escaped form is added when
+ * it differs.
+ *
+ * WHY LONGEST FIRST. `scrubSeamString` applies candidates in the order given,
+ * so a shorter credential that is a substring of a longer one would split the
+ * longer one and leave fragments of it in the line. One sort closes that.
+ *
+ * TOTAL BY CONSTRUCTION, like its sibling: it feeds a catch block. A missing,
+ * non-string or unparseable body yields an empty array and the header scrub
+ * still applies; nothing here can replace the caller's real error.
+ *
+ * ⛔ Every log site that passes `credentialHeaderValues` must pass this too,
+ * header values FIRST (a short body value applied earlier could split a header
+ * credential before it is replaced).
+ */
+export function credentialBodyValues(init: RequestInit | undefined): string[] {
+  const found = new Set<string>();
+  try {
+    const body = init?.body;
+    if (typeof body !== "string") return [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item);
+        return;
+      }
+      if (node === null || typeof node !== "object") return;
+      for (const [key, value] of Object.entries(node)) {
+        if (
+          CREDENTIAL_BODY_KEYS.includes(key.toLowerCase()) &&
+          typeof value === "string" &&
+          value.length > 0
+        ) {
+          found.add(value);
+          const escaped = JSON.stringify(value).slice(1, -1);
+          if (escaped !== value) found.add(escaped);
+        }
+        walk(value);
+      }
+    };
+    walk(JSON.parse(body));
+    return [...found].sort((a, b) => b.length - a.length);
+  } catch {
+    // An unparseable body (or one deep enough to exhaust the stack) degrades to
+    // whatever was collected so far, which is nothing when the parse failed.
+    return [...found].sort((a, b) => b.length - a.length);
+  }
 }
 
 /**
@@ -2746,10 +2826,19 @@ export async function resilientFetch(
     // argument is `credentialHeaderValues(requestInit)` — DERIVED from whatever
     // headers THIS request carries — not a hardcoded list of one credential. It
     // is the mechanism, not the caller, and it must outlive both.
+    //
+    // ⚠️ Phase 281 / OPSA-06 (2026-12-07) — THE BODY WAS THE REMAINING
+    // PER-REQUEST CHANNEL. The header-derived set reaches nothing in the request
+    // body, and the teaser (and validate/encrypt, validate-and-encrypt, rotate's
+    // `new_secret`) sends raw credentials there, which undici inlines into the
+    // message just as it does headers. The second argument is therefore the
+    // header values THEN the body values: header values come first so a short
+    // body value cannot split a header credential before that credential is
+    // replaced. Both are DERIVED from `requestInit`; see `credentialBodyValues`.
     console.error(
       deadlineExceeded
         ? `[resilient-fetch] ${budgetKey}: deadline exceeded after ${timeoutMs}ms`
-        : `[resilient-fetch] ${budgetKey}: network failure reaching the analytics service: ${scrubSeamError(err, credentialHeaderValues(requestInit))}`,
+        : `[resilient-fetch] ${budgetKey}: network failure reaching the analytics service: ${scrubSeamError(err, [...credentialHeaderValues(requestInit), ...credentialBodyValues(requestInit)])}`,
     );
     // No status line at all, so the verdict is TRANSPORT and the key is the
     // residual global one. Asked of the discriminator rather than hardcoded here
@@ -2840,10 +2929,10 @@ export async function resilientFetch(
         // `requestInit`, whose headers and body carry raw exchange API secrets,
         // `INTERNAL_API_TOKEN` and a live end-user Supabase JWT. If an error
         // object is ever rendered into this line it goes through
-        // `scrubSeamError(err, credentialHeaderValues(requestInit))` with BOTH
-        // arguments; see the TS-15 incident note on the transport arm for what
-        // dropping the second one shipped. Pinned from the outside by the
-        // sentinel case SC-M′.
+        // `scrubSeamError(err, [...credentialHeaderValues(requestInit),
+        // ...credentialBodyValues(requestInit)])` with BOTH arguments; see the
+        // TS-15 incident note on the transport arm for what dropping the second
+        // one shipped. Pinned from the outside by the sentinel case SC-M′.
         console.error(
           `[resilient-fetch] ${budgetKey}: attempt ${attempt + 1} of ` +
             `${retries + 1} returned ${res.status} — retrying after backoff`,
