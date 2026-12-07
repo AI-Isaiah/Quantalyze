@@ -22,7 +22,10 @@
  *   R1  `SET [SESSION|LOCAL] ROLE <x>`, also `SET role = <x>`, `SET role TO <x>`
  *       and the quoted `"role"` spelling, at top level, inside a `DO` body, and
  *       inside a `CREATE FUNCTION` body (dollar-quote interiors are scanned as
- *       code, because a stored body runs on PRODUCTION's image when it is called),
+ *       code, because a stored body runs on PRODUCTION's image when it is called;
+ *       a body written as a SINGLE-QUOTED literal, `DO '...'`,
+ *       `DO LANGUAGE x '...'` or `AS '...'`, has its unescaped text classified
+ *       with every rule here, on its own),
  *       and as a clause (`CREATE FUNCTION ... SET role = ...`,
  *       `ALTER ROLE ... SET role ...`). ANY target role counts: a static scan
  *       cannot know which roles are refused EXECUTE on which functions.
@@ -126,6 +129,11 @@
  *    migration a named-role membership grant may be the same act as
  *    `TO CURRENT_USER`; nothing measured says it is safe.
  * 10. `supabase/migrations/down/` is not scanned.
+ * 11. A single-quoted body is found by the keyword directly before its opening
+ *     quote (`DO`, `DO LANGUAGE x`, `AS`). An `E'...'` body, and a body whose
+ *     quote follows a comment, are not read. The scope check stops at the body's
+ *     edge: a body's switch is not closed by a RESET ROLE outside it, and a reset
+ *     inside a body does not close a switch outside it.
  *
  * The EXACT commands CI runs, and the exact commands a developer runs locally:
  *
@@ -248,6 +256,14 @@ export const SELF_TEST_LEGS = [
     why: "every spelling: `role =`, `role TO`, quoted \"role\", a quoted target (which the lexer blanks with its quotes), a DO body, a CREATE FUNCTION body, a dollar-quoted EXECUTE, the two clause-level forms, and a canonical switch wrapped in marker-shaped comments. A spelling the pattern stops seeing changes the count.",
   },
   {
+    fixture: "r1-single-quoted-body.red.sql",
+    colour: "red",
+    rule: "R1-set-role",
+    via: "statement-between",
+    count: 3,
+    why: "a switch inside a body written as a plain string literal, which the lexer blanks: a `DO '...'` block, a multi-line `DO LANGUAGE ... '...'` block, and a `CREATE FUNCTION ... AS '...'` body that resets after a call.",
+  },
+  {
     fixture: "r1-set-role-unclosed.red.sql",
     colour: "red",
     rule: "R1-set-role",
@@ -296,8 +312,8 @@ export const SELF_TEST_LEGS = [
     colour: "red",
     rule: "R4-grant-role-to-current-user",
     via: "role-grant",
-    count: 4,
-    why: "a role granted to CURRENT_USER at top level, to current_role with a list, inside a DO body, and inside a dynamic EXECUTE literal. Unconditional: V3 crashed with nothing after it.",
+    count: 5,
+    why: "a role granted to CURRENT_USER at top level, to current_role with a list, inside a DO body, inside a dynamic EXECUTE literal, and through an EXECUTE inside a single-quoted DO body. Unconditional: V3 crashed with nothing after it.",
   },
   {
     fixture: "r4-grant-role-to-current-user.green.sql",
@@ -345,6 +361,10 @@ const BOUNDARY_WORD_RE = /\b(?:THEN|ELSE|BEGIN|LOOP|EXECUTE)\b/gi;
 const GRANT_RE = /(?<![A-Za-z0-9_$.])GRANT\b/gi;
 const EXECUTE_RE = /(?<![A-Za-z0-9_$.])EXECUTE\b(?!\s+(?:ON|FUNCTION|PROCEDURE|ROUTINE)\b)/gi;
 const SET_CONFIG_RE = /(?<![A-Za-z0-9_$])set_config\s*\(/gi;
+
+/** The keywords after which a single-quoted literal is a procedural BODY. */
+const QUOTED_BODY_RE =
+  /(?<![A-Za-z0-9_$.])(?:DO(?:\s+LANGUAGE\s+[A-Za-z_][A-Za-z0-9_]*)?|AS)\b/gi;
 
 /**
  * The first word of the statement that contains `idx`, read from MASKED code.
@@ -566,19 +586,15 @@ export function classifySource(src) {
   const seen = new Set();
   const inspected = { grants: 0, executes: 0, setConfigs: 0 };
 
-  /** One refusal, de-duplicated per (rule, line). */
-  const record = (rule, idx, via, what) => {
-    const line = lineOf(idx);
+  /** One refusal at a known line, de-duplicated per (rule, line). */
+  const push = (rule, line, via, reason) => {
     const key = `${rule}|${line}`;
     if (seen.has(key)) return;
     seen.add(key);
-    refusals.push({
-      rule,
-      line,
-      via,
-      reason: `${what} (${VIA_TEXT[via] ?? via}). ${REASON_TAIL}`,
-    });
+    refusals.push({ rule, line, via, reason });
   };
+  const record = (rule, idx, via, what) =>
+    push(rule, lineOf(idx), via, `${what} (${VIA_TEXT[via] ?? via}). ${REASON_TAIL}`);
 
   // R1. A role switch in code, unless its statement is a column assignment.
   for (const sw of m.matchAll(SWITCH_RE)) {
@@ -648,6 +664,26 @@ export function classifySource(src) {
       "role-grant",
       "a role is granted to the current user",
     );
+  }
+
+  // A body written as a SINGLE-QUOTED literal (`DO '...'`, `DO LANGUAGE x '...'`,
+  // `CREATE FUNCTION ... AS '...'`) is blanked by the lexer, so none of the scans
+  // above see it. Its unescaped text is classified on its own with the same rules
+  // and its lines are mapped back to the literal's start. A body is its own
+  // execution context, so the scope check does not cross its edge.
+  for (const kw of m.matchAll(QUOTED_BODY_RE)) {
+    let p = kw.index + kw[0].length;
+    while (p < src.length && /\s/.test(src[p])) p++;
+    if (src[p] !== "'" || m[p] !== " ") continue;
+    const lit = readStringLiteral(src, p);
+    if (lit === null) continue;
+    const sub = classifySource(lit.text);
+    const base = lineOf(p) - 1;
+    if (sub.error) return { error: sub.error, line: base + sub.line };
+    inspected.grants += sub.inspected.grants;
+    inspected.executes += sub.inspected.executes;
+    inspected.setConfigs += sub.inspected.setConfigs;
+    for (const r of sub.refusals) push(r.rule, base + r.line, r.via, r.reason);
   }
 
   return { refusals, inspected };

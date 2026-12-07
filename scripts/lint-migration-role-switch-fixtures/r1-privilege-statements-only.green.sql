@@ -14,3 +14,8 @@ GRANT SELECT ON public.fixture_t TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.fixture_fn(integer) FROM PUBLIC;
 SET ROLE NONE;
 COMMIT;
+
+-- The same remedy as a single-quoted DO body, and a single-quoted function body
+-- that holds no switch at all.
+DO 'BEGIN SET ROLE fixture_grantor; REVOKE TRUNCATE ON public.fixture_t FROM anon; RESET ROLE; END';
+CREATE FUNCTION public.fixture_plain() RETURNS integer LANGUAGE sql AS 'select 1';
