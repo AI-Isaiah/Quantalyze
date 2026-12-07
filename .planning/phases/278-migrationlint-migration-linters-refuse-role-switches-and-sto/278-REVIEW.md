@@ -220,3 +220,20 @@ All three are contrived.
 _Reviewed: 2026-12-07T20:29:10Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
+
+## Fix round 1
+
+Fixer: gsd-code-fixer. Scope: CR-01, WR-01, WR-02, SFH-M1 (MEDIUM and above). No LOW or Info item was touched. Each fix was shown RED against the pre-fix code (fixture or calibration added first, self-test or vitest failing), then GREEN after the fix. Nothing was neutered and restored, so no backup/`cmp` was needed.
+
+| Finding | Fix commit | RED (pre-fix) | GREEN (post-fix) |
+|---|---|---|---|
+| CR-01 | `a8f18fff9` | Two shapes added to `r3-execute-role-switch.red.sql` (`'SET LOCAL ROLE ' \|\| quote_ident(v_role)`, `concat('SET ROLE ', v_role)`) and the leg count raised 8 to 10: `SELF-TEST FAIL: r3-execute-role-switch.red.sql was refused 8 time(s) ..., expected 10` | `SWITCH_SEGMENT_RE` also matches a literal segment that ends at `ROLE`; self-test OK, leg count 10 |
+| WR-01 | `c5989ae76` | New `r3-execute-statement-between.red.sql` (3 refusals: each a switch plus a non-privilege statement in one literal, then a static `RESET ROLE`): `SELF-TEST FAIL: ... was NOT refused under R3-execute-role-switch` | `executeCarries` judges the literal's own segments after the switch with the shared privilege-only rule and records `statement-between`; self-test OK (8 red legs), and a privilege-only literal added to the R3 green fixture stays accepted |
+| WR-02 | `22d489248` | Calibrations inserting `continue-on-error: true` and `if: false` on the scan step added first, in both test files: `the assertion still holds after the calibration, so it cannot fail` (one failure in each file) | Both `soft` predicates now include `/^\s*(- )?(if\|continue-on-error):/`; 36/36 tests pass |
+| SFH-M1 | `bf0e60f58` | New `r1-single-quoted-body.red.sql` (3 refusals) and an R4 shape inside a single-quoted DO body (count 4 to 5): `SELF-TEST FAIL: r1-single-quoted-body.red.sql was NOT refused under R1-set-role` and `r4-... was refused 4 time(s) ..., expected 5` | A single-quoted literal directly after `DO`, `DO LANGUAGE x` or `AS` is classified on its own with the same rules, lines mapped back; self-test OK (9 red, 5 green legs); corpus scan still `0 refusal(s)` over 358 migrations with an unchanged census |
+
+Gates after the last fix: `--self-test` exit 0 (4 refusals, 9 red and 5 green legs, floor 4 unchanged); corpus scan exit 0 (358 migrations, 0 refusals); data-dependence scan exit 0 (83 refusals, 83 allowlisted, 0 NEW); vitest on the three named test files passes (`test-restore-workflow-wiring` passes 151/151, but one shell-spawning arm hit the 5 s default timeout once under load and passed with `--testTimeout 60000`); `npm run typecheck` clean; `npx eslint` clean on the three touched test files.
+
+Header text updated in `scripts/lint-migration-role-switch.mjs`: R1 (single-quoted bodies), R3 (a literal ending at ROLE), the scope-check paragraph (statements inside one EXECUTE literal) and a new limitation 11 (an `E'...'` body and a quote after a comment are not read; the scope check stops at a body's edge).
+
+Residual notes, not fixed (out of scope for this round): `'SET ROLE ' || 'NONE'` is now refused (an over-refusal biased toward refusing, contrived); a reset inside one EXECUTE literal does not make the later file text count as closed, which is the existing behaviour. IN-11 stands: the CLAUDE.md coverage sentence is accurate now that CR-01 and WR-01 are fixed, and the CHANGELOG obligation remains for `/gsd-ship`.
