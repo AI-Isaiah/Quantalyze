@@ -16,8 +16,14 @@
  *     `REFUSALS.length < REFUSALS_FLOOR`, so a floor set BELOW the table is
  *     invisible to it BY CONSTRUCTION. That is the two-floors-two-layers shape
  *     CLAUDE.md records for the mutation runner, and this file is layer 2;
- *   * the LEDGER RATCHET in its stale-low direction - the ledger may shrink,
- *     and it may not grow without its recorded count moving with it.
+ *   * the LEDGER RATCHET - the ledger may shrink, and it may not grow without
+ *     its recorded count moving with it. `ENTRY_CEILING` in the runner holds
+ *     GROWTH (the count and the lines share one file, so a line plus a bumped
+ *     count passes both); this file holds the stale-HIGH direction, a ceiling
+ *     left above a ledger that correctly shrank. The invariant arm asserts every
+ *     entry names an existing migration, a declared rule and the class label,
+ *     and that no entry repeats. Nothing here reads the backlog: a test that
+ *     keeps a backlog entry alive is the wrong shape.
  *
  * -- WHAT CAN AND CANNOT FAIL TODAY ----------------------------------------
  *   LIVE - every assertion here can fail against the repo as it stands. The AIM
@@ -37,6 +43,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CENSUS_RE,
+  DEFAULT_MIGRATIONS,
+  ENTRY_CEILING,
   REFUSALS,
   REFUSALS_FLOOR,
   SELF_TEST_LEGS,
@@ -46,14 +54,17 @@ import {
   classifySource,
   isCatalogueRelation,
   parseBaseline,
+  scanCorpus,
 } from "../../scripts/lint-migration-data-dependence.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPT = "scripts/lint-migration-data-dependence.mjs";
 const BASELINE_PATH = join(REPO_ROOT, "scripts", "lint-migration-data-dependence-baseline.txt");
-const TODOS_PATH = join(REPO_ROOT, "TODOS.md");
 const CI_WF = join(REPO_ROOT, ".github", "workflows", "ci.yml");
 const FIXTURES = join(REPO_ROOT, "scripts", "lint-migration-data-dependence-fixtures");
+
+/** The class label every ledger entry carries. The one place it is spelled. */
+const CLASS_LABEL = "[164.9-DATA-DEPENDENT-GUARD-CENSUS]";
 
 const SELF_TEST_CMD = `node ${SCRIPT} --self-test`;
 const SCAN_CMD = `node ${SCRIPT}`;
@@ -270,22 +281,84 @@ describe("the ledger is dated, shrink-only and count-verified", () => {
     );
   });
 
-  it("every entry names a migration that exists, a declared rule, and a booked destination", () => {
-    const todos = readFileSync(TODOS_PATH, "utf8");
+  /** The first ledger entry line, the anchor the calibrations below mutate. */
+  const firstEntry = text.split("\n").find((l) => l !== "" && !l.startsWith("#")) as string;
+
+  it("every entry names a migration that exists, a declared rule and the class label, and no entry repeats", () => {
     const ruleIds = new Set((REFUSALS as Array<{ id: string }>).map((r) => r.id));
+    const keys = new Set<string>();
     for (const e of parsed.entries) {
       expect(
         existsSync(join(REPO_ROOT, "supabase", "migrations", e.file)),
         `:${e.lineNo} names "${e.file}", which is not under supabase/migrations/`,
       ).toBe(true);
       expect(ruleIds, `:${e.lineNo} names an undeclared rule ${e.rule}`).toContain(e.rule);
-      const id = /\[([A-Za-z0-9._-]+)\]/.exec(e.destination);
-      expect(id, `:${e.lineNo} carries no bracketed destination id`).not.toBeNull();
       expect(
-        todos,
-        `:${e.lineNo} routes to [${id?.[1]}], which is not a booked id in TODOS.md - a destination nobody wrote is the FANOUT-GLOBAL-01 failure mode`,
-      ).toContain(`[${id?.[1]}]`);
+        e.destination,
+        `:${e.lineNo} carries a destination other than the class label ${CLASS_LABEL}`,
+      ).toBe(`# ${CLASS_LABEL}`);
+      const key = `${e.file}|${e.rule}|${e.relation}`;
+      expect(
+        keys.has(key),
+        `:${e.lineNo} repeats an earlier entry. A duplicated line plus a bumped ENTRY_COUNT collapses in the runner's allowed map and reads as no growth at all`,
+      ).toBe(false);
+      keys.add(key);
     }
+
+    const holds = (s: string) => {
+      const p = parseBaseline(s) as {
+        entries: Array<{ file: string; rule: string; relation: string; destination: string }>;
+      };
+      const seen = new Set(p.entries.map((e) => `${e.file}|${e.rule}|${e.relation}`));
+      return (
+        seen.size === p.entries.length &&
+        p.entries.every((e) => e.destination === `# ${CLASS_LABEL}`)
+      );
+    };
+    expect(holds(text), "the predicate must hold on the live ledger before it is calibrated").toBe(true);
+    calibrate(
+      "a duplicated entry line breaks uniqueness",
+      text,
+      (s) => s.replace(firstEntry, `${firstEntry}\n${firstEntry}`),
+      holds,
+    );
+    calibrate(
+      "a retagged entry breaks the class label",
+      text,
+      (s) => s.replace(firstEntry, firstEntry.replace(CLASS_LABEL, "[164.9-OTHER-LABEL]")),
+      holds,
+    );
+  });
+
+  it("ENTRY_CEILING - the ledger is at or under it, and the ceiling is not STALE", () => {
+    const entries = parsed.entries.length;
+    expect(
+      entries,
+      `the ledger carries ${entries} entr(y/ies) against ENTRY_CEILING = ${ENTRY_CEILING}. It ONLY SHRINKS: a new data-dependent guard is fixed in the MIGRATION, never absorbed here.`,
+    ).toBeLessThanOrEqual(ENTRY_CEILING);
+    // The direction the runner cannot see: a ceiling left above a shrunk ledger
+    // hands back room to grow.
+    expect(
+      ENTRY_CEILING,
+      `RATCHET STALE: the ledger is down to ${entries} entr(y/ies) but ENTRY_CEILING is still ${ENTRY_CEILING}, which re-opens ${ENTRY_CEILING - entries} slot(s) the ledger already gave up. Lower ENTRY_CEILING in scripts/lint-migration-data-dependence.mjs in the commit that shrank it.`,
+    ).toBe(entries);
+    calibrate(
+      "a ledger with one more entry exceeds the ceiling",
+      text,
+      (s) => s.replace(firstEntry, `${firstEntry}\n${firstEntry}`),
+      (s) => (parseBaseline(s) as { entries: unknown[] }).entries.length <= ENTRY_CEILING,
+    );
+  });
+
+  it("the runner refuses a ledger above ENTRY_CEILING, before it scans anything", () => {
+    const io = { out: [] as string[], err: [] as string[] };
+    const code = scanCorpus(io, DEFAULT_MIGRATIONS, BASELINE_PATH, ENTRY_CEILING - 1);
+    expect(code, "the runner accepted a ledger above its ceiling").toBe(1);
+    expect(
+      io.err.some((l) => l.includes("LEDGER GREW")),
+      `no LEDGER GREW refusal in:\n${io.err.join("\n")}`,
+    ).toBe(true);
+    expect(io.out, "the runner printed a census, so it scanned the corpus before refusing").toEqual([]);
   });
 
   it("states the DIRECTION rule and the forbidden closures - a list with no stated direction stops controlling", () => {
