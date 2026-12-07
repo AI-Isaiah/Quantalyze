@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -44,45 +44,58 @@ export function MatchQueueIndex() {
   const [mandateFilter, setMandateFilter] = useState<string>("all");
   const [killSwitch, setKillSwitch] = useState<boolean | null>(null);
 
-  const load = useCallback(async () => {
+  // react-hooks/set-state-in-effect: the fetch runs inside the effect and sets
+  // state only after an await, behind a per-effect `cancelled` flag. Handlers
+  // call `reload()`, which sets its own pre-fetch state and bumps `attempt`.
+  const [attempt, setAttempt] = useState(0);
+  const reload = () => {
     setLoading(true);
     setError(null);
-    try {
-      const [allocatorsRes, killSwitchRes] = await Promise.all([
-        fetch("/api/admin/match/allocators"),
-        fetch("/api/admin/match/kill-switch"),
-      ]);
-      // Surface a helpful migration-not-applied error if either endpoint reports 503
-      if (allocatorsRes.status === 503 || killSwitchRes.status === 503) {
-        const failed = allocatorsRes.status === 503 ? allocatorsRes : killSwitchRes;
-        const body = await failed.json().catch(() => ({}));
-        throw new Error(
-          body.error ||
-            "Match engine schema not found. Apply migration 011 to your Supabase project.",
-        );
-      }
-      if (!allocatorsRes.ok) {
-        const body = await allocatorsRes.json().catch(() => ({}));
-        throw new Error(body.error || "Failed to load allocators");
-      }
-      if (!killSwitchRes.ok) {
-        const body = await killSwitchRes.json().catch(() => ({}));
-        throw new Error(body.error || "Failed to load kill switch");
-      }
-      const { allocators: rows } = await allocatorsRes.json();
-      const { enabled } = await killSwitchRes.json();
-      setAllocators(rows ?? []);
-      setKillSwitch(enabled);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    setAttempt((n) => n + 1);
+  };
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let cancelled = false;
+    async function run() {
+      try {
+        const [allocatorsRes, killSwitchRes] = await Promise.all([
+          fetch("/api/admin/match/allocators"),
+          fetch("/api/admin/match/kill-switch"),
+        ]);
+        // Surface a helpful migration-not-applied error if either endpoint reports 503
+        if (allocatorsRes.status === 503 || killSwitchRes.status === 503) {
+          const failed = allocatorsRes.status === 503 ? allocatorsRes : killSwitchRes;
+          const body = await failed.json().catch(() => ({}));
+          throw new Error(
+            body.error ||
+              "Match engine schema not found. Apply migration 011 to your Supabase project.",
+          );
+        }
+        if (!allocatorsRes.ok) {
+          const body = await allocatorsRes.json().catch(() => ({}));
+          throw new Error(body.error || "Failed to load allocators");
+        }
+        if (!killSwitchRes.ok) {
+          const body = await killSwitchRes.json().catch(() => ({}));
+          throw new Error(body.error || "Failed to load kill switch");
+        }
+        const { allocators: rows } = await allocatorsRes.json();
+        const { enabled } = await killSwitchRes.json();
+        if (cancelled) return;
+        setAllocators(rows ?? []);
+        setKillSwitch(enabled);
+      } catch (err) {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : "Unknown error");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
 
   const filtered = useMemo(() => {
     let rows = allocators;
@@ -149,7 +162,7 @@ export function MatchQueueIndex() {
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ enabled: true }),
                 });
-                load();
+                reload();
               }}
             >
               Re-enable engine
@@ -219,7 +232,7 @@ export function MatchQueueIndex() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ enabled: newState }),
             });
-            load();
+            reload();
           }}
         />
       </div>

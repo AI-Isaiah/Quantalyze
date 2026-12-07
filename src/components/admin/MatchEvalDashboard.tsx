@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -51,49 +51,67 @@ interface MatchEvalDashboardProps {
 
 export function MatchEvalDashboard({ partnerTag }: MatchEvalDashboardProps = {}) {
   const [metrics, setMetrics] = useState<EvalMetrics | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [lookback, setLookback] = useState(28);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams({ lookback_days: String(lookback) });
-      if (partnerTag) params.set("partner_tag", partnerTag);
-      const res = await fetch(`/api/admin/match/eval?${params.toString()}`);
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        // 140.3-11 / TS-18 — a 424 is CALLER'S EXCHANGE (STATUS_CONTRACT §1,
-        // obligation O-1). The SAME arm as `AllocatorMatchQueue`, delivered in
-        // the SAME commit and reading the SAME sentence from one module: these
-        // two components are the two members of this class, and closing one
-        // while reporting the class done is this programme's signature failure.
-        //
-        // `dependency` comes from the ROUTE's flat `{error, dependency}` body,
-        // which the route extracted through `seamDependencyName` (slug-shaped,
-        // and never one of OUR service dependencies). The `typeof` guard is the
-        // second half of that check. It is `null` for the FLAT 424 shape, which
-        // carries no dependency at all, and the copy then names no venue rather
-        // than inventing one.
-        if (res.status === 424) {
-          const dependency =
-            typeof body.dependency === "string" ? body.dependency : null;
-          throw new Error(venueOutageMessage(dependency));
-        }
-        throw new Error(body.error || "Failed to load metrics");
-      }
-      setMetrics(await res.json());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setLoading(false);
-    }
-  }, [lookback, partnerTag]);
+  // react-hooks/set-state-in-effect: the fetch runs inside the effect and sets
+  // state only after an await, behind a per-effect `cancelled` flag. The
+  // visible loading / error state is derived from the request key
+  // (`lookback|partnerTag|attempt`) compared with the key of the last settled
+  // request, so a dependency change shows the spinner with no synchronous
+  // setState in the effect. Retry bumps `attempt`.
+  const [attempt, setAttempt] = useState(0);
+  const [settled, setSettled] = useState<{
+    key: string;
+    error: string | null;
+  } | null>(null);
+  const requestKey = `${lookback}|${partnerTag ?? ""}|${attempt}`;
+  const loading = settled?.key !== requestKey;
+  const error = settled && !loading ? settled.error : null;
 
   useEffect(() => {
-    load();
-  }, [load]);
+    let cancelled = false;
+    async function run() {
+      let data: EvalMetrics | null = null;
+      let succeeded = false;
+      let message: string | null = null;
+      try {
+        const params = new URLSearchParams({ lookback_days: String(lookback) });
+        if (partnerTag) params.set("partner_tag", partnerTag);
+        const res = await fetch(`/api/admin/match/eval?${params.toString()}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          // 140.3-11 / TS-18 — a 424 is CALLER'S EXCHANGE (STATUS_CONTRACT §1,
+          // obligation O-1). The SAME arm as `AllocatorMatchQueue`, delivered in
+          // the SAME commit and reading the SAME sentence from one module: these
+          // two components are the two members of this class, and closing one
+          // while reporting the class done is this programme's signature failure.
+          //
+          // `dependency` comes from the ROUTE's flat `{error, dependency}` body,
+          // which the route extracted through `seamDependencyName` (slug-shaped,
+          // and never one of OUR service dependencies). The `typeof` guard is the
+          // second half of that check. It is `null` for the FLAT 424 shape, which
+          // carries no dependency at all, and the copy then names no venue rather
+          // than inventing one.
+          if (res.status === 424) {
+            const dependency =
+              typeof body.dependency === "string" ? body.dependency : null;
+            throw new Error(venueOutageMessage(dependency));
+          }
+          throw new Error(body.error || "Failed to load metrics");
+        }
+        data = await res.json();
+        succeeded = true;
+      } catch (err) {
+        message = err instanceof Error ? err.message : "Unknown error";
+      }
+      if (cancelled) return;
+      if (succeeded) setMetrics(data);
+      setSettled({ key: requestKey, error: message });
+    }
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [lookback, partnerTag, requestKey]);
 
   if (loading) {
     return (
@@ -106,7 +124,9 @@ export function MatchEvalDashboard({ partnerTag }: MatchEvalDashboardProps = {})
     return (
       <Card className="border-negative/40">
         <p className="text-small text-negative">{error}</p>
-        <Button variant="secondary" size="sm" onClick={load} className="mt-3">
+        <Button variant="secondary" size="sm" onClick={() => setAttempt((n) => n + 1)}
+          className="mt-3"
+        >
           Retry
         </Button>
       </Card>
