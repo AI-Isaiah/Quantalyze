@@ -230,11 +230,24 @@ export function useCrossTabStorage<T>(
 
   // Refs that must stay stable across renders / never trigger re-render.
   const codecRef = useRef(codec);
-  codecRef.current = codec;
   const keyRef = useRef(key);
-  keyRef.current = key;
   const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
+  // sentryArea via ref so `persist` is a STABLE callback (deps []). When
+  // sentryArea defaults to `key`, a key change would otherwise recreate persist
+  // and fire the flush-effect cleanup against the wrong key.
+  const sentryAreaRef = useRef(sentryArea);
+  // Phase 285 / react-hooks 7.1 `refs`: the latest-value refs are written in an
+  // effect, never in render. It is declared BEFORE every other effect in this
+  // hook, and effects of one component run in declaration order, so each effect
+  // below (hydration, cross-tab, flush) already sees this render's values. The
+  // refs are only read from effects and event callbacks, which run after
+  // commit, so nothing observes a stale value.
+  useEffect(() => {
+    codecRef.current = codec;
+    keyRef.current = key;
+    enabledRef.current = enabled;
+    sentryAreaRef.current = sentryArea;
+  });
 
   // ---- Mount-time decode (shared by lazy + deferred) ---------------------
   // The lazy initializer runs exactly once. For "lazy" hydration it reads
@@ -248,7 +261,9 @@ export function useCrossTabStorage<T>(
     pending: DecodeResult<T> | null;
   }>(() => {
     if (hydration === "lazy" && enabled) {
-      const decoded = readDecoded(keyRef.current, codecRef.current, initial);
+      // key/codec are read directly: the lazy initialiser runs once, on mount,
+      // where they equal what the refs were seeded with.
+      const decoded = readDecoded(key, codec, initial);
       return {
         value: decoded.value,
         readOnly: decoded.outcome === "readonly",
@@ -296,12 +311,6 @@ export function useCrossTabStorage<T>(
   // would write the wrong value to the wrong key, corrupting the new scope
   // (CT-01 / B7A1-03). Snapshotting both here makes the scheduled write immune.
   const pendingWriteRef = useRef<{ key: string; value: T } | null>(null);
-  // sentryArea via ref so `persist` is a STABLE callback (deps []). When
-  // sentryArea defaults to `key`, a key change would otherwise recreate persist
-  // and fire the flush-effect cleanup against the wrong key.
-  const sentryAreaRef = useRef(sentryArea);
-  sentryAreaRef.current = sentryArea;
-
   const persist = useCallback((writeKey: string, next: T) => {
     if (!hasWindow()) return;
     try {
@@ -410,10 +419,9 @@ export function useCrossTabStorage<T>(
     // re-run is a key-flip / enabled transition, which must always adopt.
     const isInitialHydration = !hydratedOnceRef.current;
     hydratedOnceRef.current = true;
-    if (!enabled) {
-      setIsHydrated(true);
-      return;
-    }
+    // A disabled hook has nothing to hydrate. It reports hydrated through the
+    // returned `!enabled || isHydrated`, so no setState is needed here.
+    if (!enabled) return;
     const decoded = readDecoded(keyRef.current, codecRef.current, initial);
     if (decoded.outcome !== "ok") {
       if (decoded.outcome === "reset" && typeof console !== "undefined") {
@@ -527,5 +535,11 @@ export function useCrossTabStorage<T>(
     return () => window.removeEventListener("storage", onStorage);
   }, [crossTab, enabled, flushPending]);
 
-  return { value, setValue, removeStored, readOnly, isHydrated };
+  return {
+    value,
+    setValue,
+    removeStored,
+    readOnly,
+    isHydrated: !enabled || isHydrated,
+  };
 }

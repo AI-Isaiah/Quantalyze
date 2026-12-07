@@ -48,6 +48,14 @@ export function BridgeOutcomeNoteSection({
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
 
+  // Phase 193 D-09: last content known to be persisted. Seeded from the GET
+  // ("" only on a 404; any other failed load sets loadError and nothing saves)
+  // and advanced only when a save reports "saved", so a failed save stays
+  // dirty and a later blur retries. Declared above the load effect that seeds
+  // it (react-hooks 7.1 `immutability`: capture only after declaration).
+  const [persisted, setPersisted] = useState("");
+  const pendingSaveRef = useRef("");
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -113,12 +121,6 @@ export function BridgeOutcomeNoteSection({
     initialSavedAt,
   );
 
-  // Phase 193 D-09: last content known to be persisted. Seeded from the GET
-  // ("" only on a 404; any other failed load sets loadError and nothing saves)
-  // and advanced only when a save reports "saved", so a failed save stays
-  // dirty and a later blur retries.
-  const [persisted, setPersisted] = useState("");
-  const pendingSaveRef = useRef("");
   useEffect(() => {
     if (saveState === "saved") setPersisted(pendingSaveRef.current);
   }, [saveState]);
