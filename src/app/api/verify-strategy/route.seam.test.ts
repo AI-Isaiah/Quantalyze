@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { readFileSync } from "fs";
+import { join } from "path";
 import { NextRequest } from "next/server";
 import {
   installFetchMock,
@@ -8,6 +10,8 @@ import {
 // 146.1 / B2 — the scrub cases' vacuity fence reads production's own floor
 // rather than re-typing a number that could drift away from it.
 import { MIN_REDACTABLE_SECRET_LENGTH } from "@/lib/seam-redaction";
+// 281 / M1 — the drift pin below reads the core's derived scrub list.
+import { credentialBodyValues } from "@/lib/resilient-fetch";
 
 /**
  * Phase 140.3-02 / TS-15 — route-level SEAM proof for POST /api/verify-strategy.
@@ -604,6 +608,171 @@ describe("[140.3-13a / SEAMUX-08] POST /api/verify-strategy — the Sentry paylo
       Object.keys(sent2.context),
       "the wire shape changed: a caller on a two-credential venue now sends a passphrase key",
     ).not.toContain("passphrase");
+  });
+
+  /**
+   * Phase 281 / M1 — DRIFT PINS between the route's `bodyCredentials` (the
+   * teaser's single source of truth for what it sends) and the core's
+   * hand-declared `CREDENTIAL_BODY_KEYS`.
+   *
+   * WHY. `credentialBodyValues` derives the scrub list from the outgoing body,
+   * but only for the keys `CREDENTIAL_BODY_KEYS` names. A credential key added to
+   * `bodyCredentials` and not to that list would reach the wire and be logged in
+   * the clear with no test failing. Two cases cover the two ways that can drift:
+   *
+   *   · "[281 / M1] every bodyCredentials key ..." reads the KEY SET from
+   *     `route.ts` itself (the `bodyCredentials` literal), so a key added there
+   *     fails this case without anyone touching the fixture. It does not depend
+   *     on what `postReqWithSecret` sends.
+   *   · "[281 / M1] every teaser context string ..." sends a real request and
+   *     treats every string in `context` as a credential unless its key is on
+   *     the explicit non-credential allowlist, so a key added to `teaserContext`
+   *     OUTSIDE `bodyCredentials` also defaults to FAILING. It only sees keys
+   *     the fixture sends, so it is NOT the pin for `bodyCredentials` additions.
+   *
+   * Limit: the first case extracts keys with a regex over the source, so it
+   * depends on `bodyCredentials` staying a plain `key: value` object literal.
+   * The count fence fails loud if the literal is renamed or emptied. It does NOT
+   * catch every restructure: a shorthand, quoted, same-line or spread addition
+   * still clears the fence and goes unchecked (Phase 281 review WR-09, booked in
+   * TODOS.md as 281-BODYCRED-PIN-SHAPES).
+   */
+  it("[281 / M1] every bodyCredentials key declared in route.ts is a credential key credentialBodyValues knows", () => {
+    const src = readFileSync(
+      join(process.cwd(), "src", "app", "api", "verify-strategy", "route.ts"),
+      "utf-8",
+    );
+    const literal = src.match(/const bodyCredentials = \{([^}]*)\}/)?.[1] ?? "";
+    const keys = [...literal.matchAll(/^\s*([A-Za-z_]\w*)\s*:/gm)].map(
+      (m) => m[1],
+    );
+    // VACUITY FENCE: the route declares three real credentials, so a regex that
+    // stopped matching (rename, restructure) cannot make the loop pass empty.
+    expect(
+      keys.length,
+      "the bodyCredentials literal was not found in route.ts or was emptied, the pin is vacuous",
+    ).toBeGreaterThanOrEqual(3);
+    for (const key of keys) {
+      const probe = `probe-${key}-value`;
+      expect(
+        credentialBodyValues({
+          body: JSON.stringify({ context: { [key]: probe } }),
+        }),
+        `bodyCredentials.${key} is sent to /process-key but credentialBodyValues does not recognise it, so a transport error would log it in the clear. Add "${key}" to CREDENTIAL_BODY_KEYS in resilient-fetch.ts.`,
+      ).toContain(probe);
+    }
+  });
+
+  it("[281 / M1] every teaser context string that is not an allowlisted non-credential is in credentialBodyValues", async () => {
+    fetchMock.mockResolvedValue(successResponse());
+    const { POST } = await import("./route");
+
+    expect((await POST(postReqWithSecret())).status).toBe(200);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const sent = JSON.parse(init.body as string) as {
+      context: Record<string, unknown>;
+    };
+    const NON_CREDENTIAL_CONTEXT_KEYS = ["email", "exchange"];
+    const scrubbed = credentialBodyValues({ body: init.body });
+
+    const credentialEntries = Object.entries(sent.context).filter(
+      ([key, value]) =>
+        !NON_CREDENTIAL_CONTEXT_KEYS.includes(key) && typeof value === "string",
+    );
+    // VACUITY FENCE: the three real credentials are in play, so an empty
+    // filter cannot make the loop below pass.
+    expect(
+      credentialEntries.length,
+      "no credential-shaped context entries were found, the pin is vacuous",
+    ).toBeGreaterThanOrEqual(3);
+    for (const [key, value] of credentialEntries) {
+      expect(
+        scrubbed,
+        `context.${key} is sent to /process-key but is not in credentialBodyValues, so a transport error would log it in the clear. Add "${key}" to CREDENTIAL_BODY_KEYS in resilient-fetch.ts, or to NON_CREDENTIAL_CONTEXT_KEYS here if it is not a credential.`,
+      ).toContain(value);
+    }
+  });
+
+  /**
+   * Phase 281 / OPSA-06 — a transport error that inlines the outgoing BODY logs
+   * no body credential on EITHER seam line, and keeps ECONNREFUSED on both.
+   *
+   * WHAT IT PINS. The teaser puts the raw exchange api_key, api_secret and
+   * passphrase into the `/process-key` request body (`context`). Both transport
+   * log sites used to scrub env secrets plus HEADER credentials only, so an
+   * undici-shaped error that inlines the body (TRAP-1) wrote all three to the
+   * Vercel log, once per site. The probe message is built from the REAL captured
+   * body, so it cannot drift from what the seam sends.
+   *
+   * WHY TWO LINES ARE ASSERTED SEPARATELY. The core's network-failure line and
+   * the client's `/process-key upstream fetch threw` line are two independent
+   * scrub calls. One shared `logged` blob would stay green with either site
+   * neutered, because the other still hides nothing from the assertion.
+   *
+   * WHY IT LIVES IN THIS DESCRIBE. It needs `postReqWithSecret` (three real
+   * credentials) and the full seam `beforeEach`. The outer describe's `post`
+   * sends one-character credentials and is the wrong probe.
+   */
+  it("[281 / OPSA-06] a transport error inlining the outgoing BODY logs no body credential on either seam line, and keeps ECONNREFUSED", async () => {
+    let capturedBody = "";
+    fetchMock.mockImplementation(async (...args: unknown[]) => {
+      capturedBody = String((args[1] as RequestInit).body ?? "");
+      throw new Error(
+        `connect ECONNREFUSED 10.0.0.1:443 (body: ${capturedBody})`,
+      );
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { POST } = await import("./route");
+    const res = await POST(postReqWithSecret());
+
+    expect(res.status).toBe(502);
+    // VACUITY FENCE: the body that was sent is a real, non-empty string that
+    // carries all three credentials. No length floor: HI-03 forbids one for
+    // per-request secrets.
+    expect(capturedBody.length, "the seam sent no body, every scrub assertion below is vacuous").toBeGreaterThan(0);
+    for (const [name, raw] of [
+      ["api_key", RAW_API_KEY],
+      ["api_secret", RAW_API_SECRET],
+      ["passphrase", RAW_PASSPHRASE],
+    ] as const) {
+      expect(
+        capturedBody,
+        `the probe body does not carry the ${name}, so the scrub assertions are vacuous`,
+      ).toContain(raw);
+    }
+
+    const rendered = errorSpy.mock.calls.map((c) => c.map(String).join(" "));
+    const coreLines = rendered.filter((l) =>
+      l.includes("network failure reaching the analytics service"),
+    );
+    const clientLines = rendered.filter((l) =>
+      l.includes("/process-key upstream fetch threw"),
+    );
+    // Teaser retries are 0, so each site logs exactly once.
+    expect(coreLines, "expected exactly one core network-failure line").toHaveLength(1);
+    expect(clientLines, "expected exactly one client upstream-fetch-threw line").toHaveLength(1);
+
+    for (const [lineName, line] of [
+      ["core line", coreLines[0]],
+      ["client line", clientLines[0]],
+    ] as const) {
+      for (const [name, raw] of [
+        ["api_key", RAW_API_KEY],
+        ["api_secret", RAW_API_SECRET],
+        ["passphrase", RAW_PASSPHRASE],
+      ] as const) {
+        expect(
+          line,
+          `[${lineName}] the raw ${name} reached the ${lineName === "core line" ? "core network-failure line" : "client upstream-fetch-threw line"}`,
+        ).not.toContain(raw);
+      }
+      // THE OTHER HALF OF TRAP-1: the syscall token is the diagnosis.
+      expect(
+        line,
+        `[${lineName}] the scrub destroyed the ECONNREFUSED syscall token`,
+      ).toContain("ECONNREFUSED");
+    }
   });
 
   it("ANTI-REGRESSION: a clean terminal success dispatches NOTHING to Sentry", async () => {

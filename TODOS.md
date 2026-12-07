@@ -2521,6 +2521,30 @@ chain non-rejecting; give the three older helpers the same awaited `flush(2000)`
 **Owner / Trigger:** the next phase touching any of these hold helpers, or the first Sentry gap seen
 during an incident where the console shows the failure and Sentry does not.
 
+## Phase 281 (SEAMS) — routed review items (logged 2026-12-07)
+
+One MEDIUM that survived three review rounds, booked rather than fixed because it is a test-pin
+gap, not a live leak: every credential key the teaser sends today is scrubbed. Verdict file:
+`281-REVIEW.md` in the phase directory.
+
+### 281-BODYCRED-PIN-SHAPES — the bodyCredentials drift pin misses a key added in a non-`key: value` shape (booked 2026-12-07, review round 3 WR-09, MEDIUM)
+
+**Why it is open.** The `[281 / M1]` source-reading case in
+`src/app/api/verify-strategy/route.seam.test.ts` extracts the keys of the `bodyCredentials` literal in
+`src/app/api/verify-strategy/route.ts` with a line regex and a `>= 3` count fence. A new credential
+added as shorthand (`api_password,`), as a quoted key, as a second property on an existing line, or
+through a spread clears the fence and is never checked against `CREDENTIAL_BODY_KEYS` in
+`src/lib/resilient-fetch.ts`. Such a key would still reach `context` and be printed in the clear on
+both `/process-key` transport log lines. Measured RED for the one-per-line form, GREEN for the four
+other shapes (round 3, cp-backed neuters).
+**Fix.** Replace source parsing with a compile-time gate: export the key type from
+`resilient-fetch.ts` (`type CredentialBodyKey = (typeof CREDENTIAL_BODY_KEYS)[number]`, with the list
+declared `as const`) and type both `bodyCredentials` and the credential part of `teaserContext` as
+`Partial<Record<CredentialBodyKey, string | undefined>>`, so an unknown key fails `tsc` in any
+shape. Show the shorthand and spread additions RED under `npx tsc --noEmit`.
+**Owner / Trigger:** the next phase touching `verify-strategy/route.ts` or the seam credential scrub,
+or the first new credential field added to any `/process-key` body.
+
 ## ⚪ DON'T FIX — cosmetic, stale, superseded, speculative, or unsound
 
 - **"Do NOT implement" landmines (keep documented, do not touch):** bridge-scoring precompute;
@@ -2858,30 +2882,6 @@ backs ~9 surfaces — the remedy for any of its flows is a NEW named limiter, ne
   Source: `.github/workflows/ci.yml`'s `frontend-test` job header, which carries this same record so
   the ledger and the workflow say the same thing — until now only the workflow did; and
   `.planning/milestones/v1.20-phases/164.6.3-cidocspath-a-docs-only-pr-stops-running-the-code-gates-and-a/164.6.3-02-SUMMARY.md`.
-
-## Phase 146.2 — recorded deferrals (logged 2026-08-19)
-
-*The founder rule: an item ABSORBED into a phase is deleted from this file, but an item the
-phase deliberately does NOT fix must be re-recorded here. Silent drop is forbidden. The FIRST
-FOUR below were re-verified against HEAD on 2026-08-19 before being written down. The fifth
-(WR-01, the `createAdminClient()` request-path throw) was appended on 2026-08-20 from the
-Phase 146.2 code review and is verified as of that date — it was NOT part of the 2026-08-19
-sweep. Recorded because appending it silently left this preamble asserting "all four", which
-was then false: the same scope-amendment class this file exists to prevent.*
-
-- [ ] **`process-key-client.ts` transport catch: a TRAP-1-shaped error could inline BODY
-  credentials into a seam-level CONSOLE line.** The catch scrubs via `scrubSeamError(err)` whose
-  per-request secret set is DERIVED from the OUTGOING HEADERS
-  (`resilient-fetch.ts` `CREDENTIAL_HEADER_NAMES` → `credentialHeaderValues`, documented at
-  `process-key-client.ts:505-509`). That is a deliberate class fix for header-borne credentials,
-  and it is strictly better than the caller-declared list it replaced — but a credential carried
-  in the request BODY is not in the derived set, so an upstream error message echoing it back
-  would survive the scrub into the console line. **Sentry is unaffected: verified 2026-08-19,
-  the file contains zero `captureToSentry` call sites**, so the exposure is Vercel function logs
-  only. Not a live leak — no known body-borne credential crosses this seam today; recorded so
-  the next credential added to a `/process-key` body is not added blind. **Fix direction:** widen
-  the derived secret set to include body values of known credential-shaped keys, or assert at the
-  seam that no credential-shaped key appears in the body.
 
 ## Phase 146.2 — recorded deferrals, SECOND PASS (logged 2026-08-20)
 

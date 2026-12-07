@@ -67,7 +67,7 @@
  * else, so `RETRY_SAFE_FLOW_TYPES.teaser = { retries: 1, evidence: "" }` and
  * `delete RETRY_SAFE_FLOW_TYPES.onboard` both typechecked clean and both took at
  * runtime. A pushed row is a legitimate retry verdict from that moment on — for
- * `teaser` that is the double-minted verification/public_token/lead this whole
+ * `teaser` that is the doubled strategy_verifications row this whole
  * registry exists to prevent. Both levels are now closed:
  *
  *   · COMPILE — `as const satisfies Partial<Record<…>>` at each literal (the
@@ -249,9 +249,14 @@ export const RETRY_AUDIT_NO_FLOW_TYPES: Readonly<
     "Deliberately NON-idempotent. Every teaser submission unconditionally mints a " +
     "fresh uuid4 wizard_session_id at the teaser uuid4 mint in process_key.py, so " +
     "idempotent_by_session is always false at the flow-type gate there; each call " +
-    "writes a NEW strategy_verifications row plus a NEW public_token and a NEW " +
-    "lead. A retry double-mints all three — the anti-feature named in " +
-    "REQUIREMENTS Out of Scope. SC3 pins the YES-map ABSENCE of this key.",
+    "INSERTs a NEW strategy_verifications row upstream. The verify-strategy route " +
+    "then mints a public_token and writes it with an UPDATE onto that same row. " +
+    "This path writes no lead row, and no lead event is emitted on this path " +
+    "at HEAD. So a seam retry double-mints the strategy_verifications " +
+    "row: the route mints one public_token after the seam returns, onto the row " +
+    "whose id came back, and the first attempt's row is left without one. That is " +
+    "the anti-feature named in REQUIREMENTS Out of Scope. SC3 pins the YES-map " +
+    "ABSENCE of this key.",
   resync:
     "WITHDRAWN GRANT, 141.2 / D-03 — recorded as a correction rather than as a " +
     "fresh verdict, because the interesting fact is WHY it stood. Phase 141 " +
@@ -352,7 +357,7 @@ export const RETRY_AUDIT_NO_FLOW_TYPES: Readonly<
  * The flow verdict is consulted FIRST. Key presence can NARROW a YES verdict; it
  * can never create one. A helper that tested the key first would hand `teaser` a
  * retry the moment a caller happened to include a session id in its context —
- * the SC3 anti-feature (a doubled verification, public_token and lead), reached
+ * the SC3 anti-feature (a doubled strategy_verifications row), reached
  * through the new argument instead of around it.
  *
  * ── ⚠️ THE COST A GRANTED RETRY SPENDS — DISPOSITIONED, NOT FIXED (D-07) ─────

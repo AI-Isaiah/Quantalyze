@@ -5,6 +5,9 @@ import {
   // 146.1 / B2 — ONE definition of "which outgoing headers are credentials",
   // shared with the core rather than re-typed here. See the transport catch.
   credentialHeaderValues,
+  // 281 / OPSA-06 — the BODY half of the same derivation: the teaser's raw
+  // exchange credentials ride in the request body, not a header.
+  credentialBodyValues,
   SeamConfigError,
   SEAM_BUDGETS,
   type SeamBudgetKey,
@@ -75,7 +78,7 @@ export type FlowType = "teaser" | "onboard" | "resync" | "csv";
  * `process-key-sync` serves BOTH teaser and csv, and `process-key-enqueue` serves
  * BOTH onboard and resync, keying the retry on `budgetKey` would retry teaser the
  * moment csv were allowed onto the sync budget — the SC3 landmine (a retry
- * double-mints the teaser's verification/public_token/lead). So the retry gate at
+ * doubles the teaser's strategy_verifications row). So the retry gate at
  * the `resilientFetch` init below calls `retriesForFlow` with `args.flow_type`,
  * and that helper resolves absence from the YES map to zero WITHOUT delegating to
  * the budget row — a future flip of the `process-key-sync` row can never retry
@@ -527,17 +530,28 @@ export async function postProcessKey(
     // covering whatever this seam carries next; pruning the name would demote
     // it to an instance fix.
   };
+  /**
+   * Phase 281 / OPSA-06 — THE REQUEST BODY, HOISTED FOR THE SAME REASON AS
+   * `outgoingHeaders` above: the transport catch DERIVES this request's body
+   * credentials from the exact bytes sent (`credentialBodyValues`) instead of
+   * re-typing them. The teaser puts the raw exchange api_key, api_secret and
+   * passphrase in `context`, and undici inlines the body into `err.message`.
+   * Assigned as the first statement inside the `try` because `JSON.stringify`
+   * can throw and this function is declared never to throw.
+   */
+  let outgoingBody: string | undefined;
   try {
+    outgoingBody = JSON.stringify({
+      flow_type: args.flow_type,
+      source: args.source,
+      context: args.context,
+    });
     // Headers and body pass through the core byte-for-byte. A dropped
     // X-User-Id re-opens the CT-4 cross-tenant rate-limit-bucket defect.
     res = await resilientFetch(budgetKey, "/process-key", {
       method: "POST",
       headers: outgoingHeaders,
-      body: JSON.stringify({
-        flow_type: args.flow_type,
-        source: args.source,
-        context: args.context,
-      }),
+      body: outgoingBody,
       cache: "no-store",
       // Phase 141 / SEAM-06, narrowed by 141.2 / D-01 — the retry gate. ONE
       // function decides BOTH halves of the verdict: the flow's audited verdict
@@ -698,12 +712,21 @@ export async function postProcessKey(
     // ⛔ Do not delete the `scrubSeamError` call: it is also what keeps the env
     // secrets (INTERNAL_API_TOKEN) out of this line, and the syscall token
     // survives it — which is the whole reason the raw message is not dropped.
+    //
+    // ⚠️ Phase 281 / OPSA-06 (2026-12-07) — THE BODY WAS THE REMAINING
+    // PER-REQUEST CHANNEL. The teaser sends the raw exchange api_key,
+    // api_secret and passphrase in the body's `context`, and an undici-shaped
+    // error inlines that body, so the header-derived set alone shipped all three
+    // to the Vercel log. The second argument is the header values THEN the body
+    // values, both DERIVED from the hoisted `outgoingHeaders` / `outgoingBody`.
+    // Header values come first so a short body value cannot split a header
+    // credential before that credential is replaced.
     console.error(
       `[${tag}] /process-key upstream fetch threw:`,
-      scrubSeamError(
-        message,
-        credentialHeaderValues({ headers: outgoingHeaders }),
-      ),
+      scrubSeamError(message, [
+        ...credentialHeaderValues({ headers: outgoingHeaders }),
+        ...credentialBodyValues({ body: outgoingBody }),
+      ]),
     );
     return {
       ok: false,

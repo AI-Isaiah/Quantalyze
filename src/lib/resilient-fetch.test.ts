@@ -3176,6 +3176,249 @@ describe("[SEAMCORE-06 / A-10] the network-failure line is diagnostic AND safe",
 });
 
 /**
+ * Phase 281 / OPSA-06 — `credentialBodyValues` derives the credentials in the
+ * OUTGOING request body, and the core network-failure line scrubs them.
+ *
+ * ⚠️ WHY THIS EXISTS BESIDE THE SEAM CASE. `route.seam.test.ts` proves the
+ * teaser's two log lines end to end. This block pins the helper's own contract
+ * (closed key list, any depth, case-insensitive, string-only, escaped form,
+ * longest first, total) and the core line for a NON-teaser caller
+ * (`encrypt-key`), which the seam case cannot reach.
+ *
+ * Every fixture value is obviously fake and low-entropy, and none contains a
+ * `SEAM_PRESERVE_TOKENS` member. They deliberately do NOT reuse the RAW_*
+ * constants of `route.seam.test.ts`: that file is gitleaks-allowlisted and this
+ * one is not.
+ */
+describe("[281 / OPSA-06] body credentials are derived from the outgoing body and scrubbed from the network-failure line", () => {
+  const FAKE_KEY = "test-only-fake-api-key-aaaa";
+  const FAKE_SECRET = "test-only-fake-api-secret-bbbb";
+  const FAKE_PASSPHRASE = "test-only-fake-passphrase-cccc";
+  /** Holds a double quote and a backslash, so its JSON-escaped form differs. */
+  const FAKE_QUOTED_SECRET = 'test-only-fake-"quoted"-back\\slash-secret';
+  const escapeJson = (v: string) => JSON.stringify(v).slice(1, -1);
+
+  async function helper() {
+    vi.resetModules();
+    return (await import("./resilient-fetch")).credentialBodyValues;
+  }
+  const bodyOf = (value: unknown): RequestInit => ({
+    body: JSON.stringify(value),
+  });
+
+  it("the teaser shape (credentials nested under context) yields exactly the three credentials", async () => {
+    const credentialBodyValues = await helper();
+    const values = credentialBodyValues(
+      bodyOf({
+        flow_type: "teaser",
+        source: "okx",
+        context: {
+          email: "test-only@example.invalid",
+          exchange: "okx",
+          api_key: FAKE_KEY,
+          api_secret: FAKE_SECRET,
+          passphrase: FAKE_PASSPHRASE,
+        },
+      }),
+    );
+    expect(
+      [...values].sort(),
+      "OPSA-06: the teaser body credentials were not all derived, or a non-credential key (email, exchange) was",
+    ).toEqual([FAKE_KEY, FAKE_SECRET, FAKE_PASSPHRASE].sort());
+  });
+
+  it("the top-level validate/encrypt shape yields api_key and api_secret, and skips a null passphrase", async () => {
+    const credentialBodyValues = await helper();
+    const values = credentialBodyValues(
+      bodyOf({
+        exchange: "binance",
+        api_key: FAKE_KEY,
+        api_secret: FAKE_SECRET,
+        passphrase: null,
+      }),
+    );
+    expect(
+      [...values].sort(),
+      "OPSA-06: the top-level validate/encrypt shape was not derived as api_key + api_secret only",
+    ).toEqual([FAKE_KEY, FAKE_SECRET].sort());
+  });
+
+  it("the rotate shape yields new_secret and not user_id", async () => {
+    const credentialBodyValues = await helper();
+    expect(
+      credentialBodyValues(
+        bodyOf({ user_id: "test-only-user-id", new_secret: FAKE_SECRET }),
+      ),
+      "OPSA-06: rotate-secret's new_secret was not derived, or user_id was",
+    ).toEqual([FAKE_SECRET]);
+  });
+
+  it("an upper-cased key is matched, and a credential inside an array element is found", async () => {
+    const credentialBodyValues = await helper();
+    expect(
+      credentialBodyValues(bodyOf({ API_KEY: FAKE_KEY })),
+      "OPSA-06 upper-cased-key arm: the key match must be case-insensitive",
+    ).toEqual([FAKE_KEY]);
+    expect(
+      credentialBodyValues(
+        bodyOf({ batch: [{ keep: "x" }, { Api_Secret: FAKE_SECRET }] }),
+      ),
+      "OPSA-06 array arm: a credential inside an array element was not found",
+    ).toEqual([FAKE_SECRET]);
+  });
+
+  it("an empty-string credential value is skipped", async () => {
+    const credentialBodyValues = await helper();
+    const values = credentialBodyValues(
+      bodyOf({ api_key: "", api_secret: FAKE_SECRET }),
+    );
+    expect(
+      values,
+      "OPSA-06 empty-string arm: an empty value was collected",
+    ).not.toContain("");
+    expect(values).toEqual([FAKE_SECRET]);
+  });
+
+  it("non-string credential values (number, boolean, null, object) are skipped", async () => {
+    const credentialBodyValues = await helper();
+    expect(
+      credentialBodyValues(
+        bodyOf({
+          api_key: 12345,
+          api_secret: true,
+          passphrase: null,
+          new_secret: { note: "test-only-not-a-credential" },
+        }),
+      ),
+      "OPSA-06 string-only arm: a non-string credential value was collected",
+    ).toEqual([]);
+  });
+
+  it("a value with a quote and a backslash yields raw AND escaped forms; a plain value yields one entry", async () => {
+    const credentialBodyValues = await helper();
+    const quoted = credentialBodyValues(bodyOf({ api_secret: FAKE_QUOTED_SECRET }));
+    expect(
+      escapeJson(FAKE_QUOTED_SECRET),
+      "fixture sanity: the escaped form must differ from the raw one",
+    ).not.toBe(FAKE_QUOTED_SECRET);
+    expect(
+      quoted,
+      "OPSA-06 escaped-form arm: the raw form of a quote/backslash credential is missing",
+    ).toContain(FAKE_QUOTED_SECRET);
+    expect(
+      quoted,
+      "OPSA-06 escaped-form arm: the JSON-escaped form is missing, so an error inlining the serialized body would carry it",
+    ).toContain(escapeJson(FAKE_QUOTED_SECRET));
+    expect(
+      credentialBodyValues(bodyOf({ api_secret: FAKE_SECRET })),
+      "OPSA-06 escaped-form arm: a plain value must yield exactly one entry",
+    ).toEqual([FAKE_SECRET]);
+  });
+
+  it("is sorted longest first, so a short credential inside a long one cannot split it", async () => {
+    vi.resetModules();
+    const { credentialBodyValues } = await import("./resilient-fetch");
+    const { scrubSeamString } = await import("./seam-redaction");
+    const shorter = "test-only-fake-mid-part";
+    const longer = `test-only-fake-before-${shorter}-after-tail`;
+    // The SHORTER credential's key comes FIRST, so an unsorted walk returns it
+    // first and would split the longer one.
+    const values = credentialBodyValues(
+      bodyOf({ api_key: shorter, api_secret: longer }),
+    );
+    expect(
+      values[0],
+      "OPSA-06 longest-first arm: the longer credential must be applied first",
+    ).toBe(longer);
+    const scrubbed = scrubSeamString(`error inlined ${longer} here`, values);
+    expect(
+      scrubbed,
+      "OPSA-06 longest-first arm: the part of the longer credential BEFORE the shorter one survived",
+    ).not.toContain("test-only-fake-before");
+    expect(
+      scrubbed,
+      "OPSA-06 longest-first arm: the part of the longer credential AFTER the shorter one survived",
+    ).not.toContain("after-tail");
+  });
+
+  it("is total: an undefined init, a non-string body, a non-JSON body and JSON scalars yield an empty array without throwing", async () => {
+    const credentialBodyValues = await helper();
+    const cases: Array<[string, RequestInit | undefined]> = [
+      ["undefined init", undefined],
+      ["no body", {}],
+      ["URLSearchParams body", { body: new URLSearchParams({ api_key: FAKE_KEY }) }],
+      ["unparseable body", { body: "not json {" }],
+      ["JSON null", { body: "null" }],
+      ["JSON number", { body: "42" }],
+    ];
+    for (const [name, init] of cases) {
+      let out: string[] | undefined;
+      expect(
+        () => {
+          out = credentialBodyValues(init);
+        },
+        `OPSA-06 totality arm (${name}): the helper threw inside what is always a catch block`,
+      ).not.toThrow();
+      expect(out, `OPSA-06 totality arm (${name}): expected an empty array`).toEqual([]);
+    }
+  });
+
+  it("the core network-failure line, for a non-teaser caller (encrypt-key), carries none of the body credentials and keeps ECONNREFUSED", async () => {
+    const body = JSON.stringify({
+      exchange: "binance",
+      api_key: FAKE_KEY,
+      api_secret: FAKE_QUOTED_SECRET,
+      passphrase: FAKE_PASSPHRASE,
+    });
+    const rejection = new TypeError(
+      "fetch failed\n" +
+        "  [cause]: Error: connect ECONNREFUSED 10.0.0.1:8002\n" +
+        `  request: { body: ${body} }`,
+    );
+    // VACUITY FENCE. The ESCAPED secret is what an error inlining the JSON body
+    // carries; the raw one is not a substring of it, so fencing on the raw one
+    // would be unsatisfiable.
+    expect(rejection.message, "probe lacks the api_key").toContain(FAKE_KEY);
+    expect(rejection.message, "probe lacks the passphrase").toContain(FAKE_PASSPHRASE);
+    expect(
+      rejection.message,
+      "probe lacks the escaped api_secret",
+    ).toContain(escapeJson(FAKE_QUOTED_SECRET));
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = installFetchMock();
+    fetchMock.mockRejectedValue(rejection);
+    const { resilientFetch } = await import("./resilient-fetch");
+    await resilientFetch("encrypt-key", "/api/encrypt-key", {
+      method: "POST",
+      retriesOverride: 0,
+      body,
+    }).catch(() => undefined);
+
+    const lines = errorSpy.mock.calls
+      .map((c) => String(c[0]))
+      .filter((l) => l.includes("network failure reaching the analytics service"));
+    expect(lines, "expected exactly one network-failure line").toHaveLength(1);
+    const line = lines[0];
+    for (const [name, raw] of [
+      ["api_key", FAKE_KEY],
+      ["passphrase", FAKE_PASSPHRASE],
+      ["api_secret (escaped form)", escapeJson(FAKE_QUOTED_SECRET)],
+      ["api_secret (raw form)", FAKE_QUOTED_SECRET],
+    ] as const) {
+      expect(
+        line,
+        `OPSA-06 core-line arm: the ${name} reached the core network-failure line`,
+      ).not.toContain(raw);
+    }
+    expect(
+      line,
+      "OPSA-06 core-line arm: the scrub destroyed the ECONNREFUSED syscall token",
+    ).toContain("ECONNREFUSED");
+  });
+});
+
+/**
  * Phase 140.4 / SEAMRIM-04 — the breaker's three sinks reach a DELIVERING sink.
  *
  * ⚠️ WHY A `console.warn` WAS NEVER AN ALERT. `src/instrumentation.ts` calls
