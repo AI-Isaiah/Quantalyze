@@ -36,6 +36,10 @@ PROOF-01 (V-2) applies: every gate the two requirements rely on goes RED on pre-
 - [Rule scope] Q: 'Is CURRENT_ROLE treated like CURRENT_USER?' → Selected: 'Yes, they are synonyms; a privilege GRANT (one with an ON clause) is not a role grant and is not refused'.
 - [Messages] Q: 'What may the linter print?' → Selected: 'File names, line numbers, rule ids and counts only, never statement text', matching the data-dependence linter's public-repo rule.
 
+- [Rule scope, after research] Q: 'What counts as followed by a possibly refused function call?' → Selected: 'A role switch is refused unless every statement between it and the next RESET ROLE / SET ROLE NONE is a privilege GRANT or REVOKE (neither can invoke a function); an unclosed switch counts as followed' — this keeps the documented SET ROLE <grantor>; REVOKE …; RESET ROLE remedy (named in migration 20260911130000's message) legal, while refusing anything that can reach a function, including through a trigger, policy or default with no call token. Narrowing it further later is a founder ruling, never a marker.
+- [Rule scope, after research] Q: 'Which files are scanned?' → Selected: 'supabase/migrations/*.sql at top level, the same corpus the data-dependence linter reads' — down/ files never auto-apply.
+- [Rule scope, after research] Q: 'GRANT <role> TO <named role>, TO SESSION_USER, SET SESSION AUTHORIZATION?' → Selected: 'Out of scope: unmeasured by Phase 249 and not in DEBT-11; not refused and not put in green fixtures' — the rule header names them as unmeasured.
+
 ### Claude's Discretion
 - The exact definition of "possibly refused function call" (for example: any call-shaped token after the switch and before `RESET ROLE` / `SET ROLE NONE` / end of scope, minus a stated set of always-PUBLIC pg_catalog built-ins, or simply every role switch followed by any call). Whatever is chosen is stated in the script header and covered by fixtures.
 
