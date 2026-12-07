@@ -5035,6 +5035,7 @@ describe("164.8-03 A1 — the reference-data assertions' MEASURE_FAILs are reach
   const AUDIT_STEP =
     "Assert the allowlist audit PRINTED its census over a non-empty corpus";
   const MIGDEP_STEP = "Assert the data-dependence scan PRINTED its corpus census";
+  const ROLESWITCH_STEP = "Assert the role-switch scan PRINTED its corpus census";
 
   const workdir = mkdtempSync(join(tmpdir(), "a1-"));
   const bindir = join(workdir, "bin");
@@ -5049,6 +5050,7 @@ if [ "$1" = "-e" ]; then
 fi
 case "$*" in
   *lint-migration-data-dependence.mjs*) printf '%s' "\${STUB_MIGDEP_OUT:-}"; exit "\${STUB_MIGDEP_RC:-0}" ;;
+  *lint-migration-role-switch.mjs*) printf '%s' "\${STUB_ROLESWITCH_OUT:-}"; exit "\${STUB_ROLESWITCH_RC:-0}" ;;
   *--self-test*) printf '%s' "\${STUB_SELFTEST_OUT:-}"; exit "\${STUB_SELFTEST_RC:-0}" ;;
   *--audit*)     printf '%s' "\${STUB_AUDIT_OUT:-}";    exit "\${STUB_AUDIT_RC:-0}" ;;
 esac
@@ -5096,6 +5098,7 @@ exec ${REAL_GREP} "$@"
         REFDATA_SELFTEST_LOG: join(dir, "selftest.log"),
         REFDATA_AUDIT_LOG: join(dir, "audit.log"),
         MIGDEP_SCAN_LOG: join(dir, "migdep.log"),
+        ROLESWITCH_SCAN_LOG: join(dir, "roleswitch.log"),
         ...stub,
       },
     });
@@ -5523,6 +5526,98 @@ exec ${REAL_GREP} "$@"
       });
       expect(noBlocks.code, noBlocks.out).toBe(1);
       expect(noBlocks.out).toContain("found 0 anonymous blocks across 271 migrations");
+    });
+  });
+
+  // Phase 278 (DEBT-11), 2026-12-07. The role-switch refusal's census step is the
+  // same shape as the data-dependence step above: it reads a `node` exit status and
+  // a `grep` result into later branches, so every MEASURE_FAIL below is reached by
+  // EXECUTING the real step body under `bash -e` with a stub `node`, each beside an
+  // unbounded twin that loses the diagnosis. Its fifth arm covers the two counts
+  // that make a clean corpus believable: migrations read and GRANT statements seen.
+  describe(`${ROLESWITCH_STEP} — ${CI_PATH}`, () => {
+    const script = extractRunScript(CI, ROLESWITCH_STEP);
+    const BOUNDS = [" || status=$?", " || census_rc=$?"];
+    const CENSUS =
+      "lint-migration-role-switch: corpus 271 migration(s), 40 GRANT statement(s), 3 dynamic EXECUTE(s), 2 set_config call(s) inspected; 0 refusal(s).\n";
+    const SILENT_REASON = "printed NO 'lint-migration-role-switch: corpus";
+
+    it("GREEN — a census over a non-empty corpus with GRANTs exits 0 and echoes it", () => {
+      const r = runStep(script, { STUB_ROLESWITCH_OUT: CENSUS });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain(CENSUS.trim());
+    });
+
+    it("a SILENT ZERO reaches its own MEASURE_FAIL (unbounded twin: bash's silence)", () => {
+      const r = runStep(script, { STUB_ROLESWITCH_OUT: "" });
+      expect(
+        r.out,
+        "the silent-no-op MEASURE_FAIL did not print — under `bash -e` the non-matching grep killed the step before its own diagnosis",
+      ).toContain(SILENT_REASON);
+      expect(r.code, r.out).toBe(1);
+
+      const pre = runStep(unbind(script, BOUNDS), { STUB_ROLESWITCH_OUT: "" });
+      expect(
+        pre.out.includes(SILENT_REASON),
+        "CALIBRATION: the UNBOUNDED script printed the MEASURE_FAIL too, so the bound is not what makes it reachable",
+      ).toBe(false);
+      expect(pre.code, "CALIBRATION: the unbounded script did not go red").not.toBe(0);
+    });
+
+    it("a NON-ZERO scan reaches its named error AND its log (unbounded twin: neither)", () => {
+      const stub = {
+        STUB_ROLESWITCH_OUT: "refused: some_migration.sql\n",
+        STUB_ROLESWITCH_RC: "5",
+      };
+      const r = runStep(script, stub);
+      expect(r.out).toContain("the role-switch corpus scan failed (exit 5).");
+      expect(
+        r.out,
+        "the captured log was never `cat`ted, so the operator gets a status with no refusal to read",
+      ).toContain("refused: some_migration.sql");
+      expect(r.code, r.out).toBe(5);
+
+      const pre = runStep(unbind(script, BOUNDS), stub);
+      expect(
+        pre.out.includes("the role-switch corpus scan failed"),
+        "CALIBRATION: the unbounded script named the failure too",
+      ).toBe(false);
+      expect(
+        pre.out.includes("refused: some_migration.sql"),
+        "CALIBRATION: the unbounded script still printed the log, so `cat` was reached and the abort this arm is about did not happen",
+      ).toBe(false);
+      expect(pre.code, "CALIBRATION: the unbounded script did not go red").not.toBe(0);
+    });
+
+    it("a FAULTING grep for the census reaches its rc>1 branch by name", () => {
+      const stub = {
+        STUB_ROLESWITCH_OUT: CENSUS,
+        STUB_GREP_FAIL_ON: "lint-migration-role-switch: corpus",
+      };
+      const r = runStep(script, stub);
+      expect(r.out).toContain("grep exited 2 reading");
+      expect(r.code, r.out).toBe(1);
+
+      const pre = runStep(unbind(script, BOUNDS), stub);
+      expect(
+        pre.out.includes("grep exited 2"),
+        "CALIBRATION: the unbounded script named the grep fault too",
+      ).toBe(false);
+      expect(pre.code, "CALIBRATION: the unbounded script did not go red").not.toBe(0);
+    });
+
+    it("an EMPTY corpus and a corpus with NO GRANT statements are each a named MEASURE_FAIL", () => {
+      const noMigrations = runStep(script, {
+        STUB_ROLESWITCH_OUT: CENSUS.replace("corpus 271 migration", "corpus 0 migration"),
+      });
+      expect(noMigrations.code, noMigrations.out).toBe(1);
+      expect(noMigrations.out).toContain("the scan read 0 migrations");
+
+      const noGrants = runStep(script, {
+        STUB_ROLESWITCH_OUT: CENSUS.replace("40 GRANT statement", "0 GRANT statement"),
+      });
+      expect(noGrants.code, noGrants.out).toBe(1);
+      expect(noGrants.out).toContain("found 0 GRANT statements across 271 migrations");
     });
   });
 });
