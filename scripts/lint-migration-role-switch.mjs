@@ -89,6 +89,37 @@
  * test below. A third lexer here would be a second place the classification can
  * drift, which is the defect class the whole 164.x programme exists for.
  *
+ * -- KNOWN LIMITATIONS, STATED RATHER THAN HIDDEN ---------------------------
+ * 1. Variable indirection is invisible: `v := 'SET ROLE x'; EXECUTE v;`. The
+ *    masked scan blanks literals, and unmasking them would make a RAISE message
+ *    quoting `SET ROLE` trip the gate. The same shape of gap is stated by the
+ *    sibling linter.
+ * 2. A `format()` whose role text comes from a variable is missed
+ *    (`EXECUTE format('%s', v)`). Only literal text is read.
+ * 3. A switch quoted inside a dollar-quoted PROSE string (`COMMENT ... IS $c$ ...
+ *    $c$`) is seen as code, because dollar-quote interiors are code here.
+ * 4. The scope check is TEXTUAL, not control flow. A reset inside an `IF` ends
+ *    the scope for the scan, which biases toward ALLOWING. A stray `END IF;`
+ *    between the switch and its reset counts as a statement, `COMMIT` and
+ *    `RESET ALL` are not scope ends, and a dynamic switch is closed only by a
+ *    STATIC scope end; those bias toward refusing.
+ * 5. `SET ROLE 'none'` with a quoted none is blanked by the lexer, so it is not
+ *    seen as a scope end and is treated as a switch. It over-refuses.
+ * 6. A `;` inside a quoted string nested in a dynamic literal splits that
+ *    literal into segments.
+ * 7. The statement-first-word exemption (`UPDATE`/`INSERT`/`MERGE`/`WITH` own a
+ *    `SET role` as a column assignment) refuses an `INSERT ... SELECT` that
+ *    carries a `CASE ... THEN` before `ON CONFLICT ... DO UPDATE SET role`,
+ *    because THEN starts a statement for the scan. Rewrite it as a CTE.
+ * 8. A named-role grant carrying `GRANTED BY CURRENT_USER` is refused by R4.
+ * 9. OUT OF SCOPE, UNMEASURED, so NOT refused and never put in a green fixture:
+ *    `GRANT <role> TO <named role>`, `TO SESSION_USER`, `SET SESSION
+ *    AUTHORIZATION` and `set_config('session_authorization', ...)`. Phase 249
+ *    measured none of them and DEBT-11 does not name them. In a `postgres`-run
+ *    migration a named-role membership grant may be the same act as
+ *    `TO CURRENT_USER`; nothing measured says it is safe.
+ * 10. `supabase/migrations/down/` is not scanned.
+ *
  * The EXACT commands CI runs, and the exact commands a developer runs locally:
  *
  *     node scripts/lint-migration-role-switch.mjs --self-test
@@ -136,6 +167,18 @@ export const REFUSALS = [
     why:
       "R2 is requirement text from DEBT-11, not a measured crash: the only `set_config('role', ...)` shape Phase 249 measured was the PostgREST `authenticator` shape, which did not crash. A `postgres`-session `set_config('role', ...)` is assumed to follow V1 (a refused EXECUTE after a role switch kills the backend on production's image), and a variable target could be `'role'`.",
   },
+  {
+    id: "R3-execute-role-switch",
+    title: "a dynamic EXECUTE whose text switches role",
+    why:
+      "R3 is R1 and R2 spelled dynamically: the masked scan cannot see a literal's interior, so the literal text is read from the original source. Without it a switch written as EXECUTE 'SET ROLE ...' walks past R1 and R2 and reaches the same crash (Phase 249 V1).",
+  },
+  {
+    id: "R4-grant-role-to-current-user",
+    title: "a role granted to CURRENT_USER or CURRENT_ROLE",
+    why:
+      "Phase 249 V3 measured `GRANT <role> TO CURRENT_USER` in a `postgres` session killing the database backend on BOTH images, `17.6.1.104` and `17.6.1.113`, 3 of 3 runs, with nothing after it. It is therefore refused unconditionally, not by a scope rule. A GRANT with an ON clause is a privilege grant and is never refused.",
+  },
 ];
 
 /**
@@ -149,7 +192,7 @@ export const REFUSALS = [
  *
  * Raise it when the table grows durably. Never lower it to clear a red.
  */
-export const REFUSALS_FLOOR = 2;
+export const REFUSALS_FLOOR = 4;
 
 /**
  * The self-test corpus. A leg names a fixture basename and what it proves. Every
@@ -218,6 +261,34 @@ export const SELF_TEST_LEGS = [
     colour: "green",
     rule: "R2-set-config-role",
     why: "set_config of other parameters, bare and pg_catalog-qualified, and a role set_config closed by the very next statement.",
+  },
+  {
+    fixture: "r3-execute-role-switch.red.sql",
+    colour: "red",
+    rule: "R3-execute-role-switch",
+    via: "unclosed",
+    count: 8,
+    why: "eight dynamic spellings: a plain literal, a format() template, the switch as a format() argument, a concatenation, a segment after a semicolon, RETURN QUERY EXECUTE, FOR ... IN EXECUTE, and a set_config role call with doubled quotes.",
+  },
+  {
+    fixture: "r3-execute-role-switch.green.sql",
+    colour: "green",
+    rule: "R3-execute-role-switch",
+    why: "dynamic EXECUTE statements that are not switches (one with a comment inside it naming a switch, one whose literal only mentions SET ROLE mid-statement), the EXECUTE privilege statements, the trigger EXECUTE FUNCTION, and a dynamic switch closed by the very next statement.",
+  },
+  {
+    fixture: "r4-grant-role-to-current-user.red.sql",
+    colour: "red",
+    rule: "R4-grant-role-to-current-user",
+    via: "role-grant",
+    count: 4,
+    why: "a role granted to CURRENT_USER at top level, to current_role with a list, inside a DO body, and inside a dynamic EXECUTE literal. Unconditional: V3 crashed with nothing after it.",
+  },
+  {
+    fixture: "r4-grant-role-to-current-user.green.sql",
+    colour: "green",
+    rule: "R4-grant-role-to-current-user",
+    why: "privilege grants to CURRENT_USER and to a named role: an ON clause makes each a privilege grant, never a role grant. Carries no named-role membership grant (unmeasured, out of scope).",
   },
 ];
 
@@ -355,19 +426,88 @@ function setConfigTargetsRole(src, argStart) {
   return lit.text.toLowerCase() === "role";
 }
 
+/**
+ * The plain string literals inside one `EXECUTE` statement `[a, e)`, quotes
+ * dropped and `''` collapsed, read from the ORIGINAL source. A literal starts at
+ * a `'` that the masked copy blanked; comments are skipped first because
+ * `maskSql` blanks them the same way and a `-- SET ROLE ...` line inside a
+ * multi-line `EXECUTE` is not SQL text.
+ */
+function executeLiterals(src, m, a, e) {
+  const lits = [];
+  let k = a;
+  while (k < e) {
+    if (src[k] === "-" && src[k + 1] === "-" && m[k] === " ") {
+      const nl = src.indexOf("\n", k);
+      k = nl === -1 ? e : nl;
+      continue;
+    }
+    if (src[k] === "/" && src[k + 1] === "*" && m[k] === " ") {
+      const close = src.indexOf("*/", k + 2);
+      k = close === -1 ? e : close + 2;
+      continue;
+    }
+    if (src[k] === "'" && m[k] === " ") {
+      const lit = readStringLiteral(src, k);
+      if (lit === null) break;
+      lits.push(lit.text);
+      k = lit.end;
+      continue;
+    }
+    k++;
+  }
+  return lits;
+}
+
+/** Anchored forms of the switch shapes, for one `;`-segment of a literal. */
+const SWITCH_SEGMENT_RE = new RegExp(`^${SWITCH_RE.source}`, "i");
+const SET_CONFIG_ROLE_SEGMENT_RE =
+  /^(?:SELECT\s+)?(?:pg_catalog\s*\.\s*)?set_config\s*\(\s*'role'\s*,/i;
+
+/** An ON-less GRANT whose grantee list names CURRENT_USER or CURRENT_ROLE. */
+function isRoleGrantToCurrent(statement) {
+  return (
+    /^GRANT\b/i.test(statement) &&
+    !/\bON\b/i.test(statement) &&
+    /\bTO\b[\s\S]*?\b(?:CURRENT_USER|CURRENT_ROLE)\b/i.test(statement)
+  );
+}
+
+/**
+ * What one dynamic `EXECUTE` carries, judged per literal and over the literals
+ * joined with a space (so `'SET ' || 'ROLE x'` is seen), per `;`-segment.
+ *
+ * @returns {{switches:boolean, roleGrant:boolean}}
+ */
+function executeCarries(literals) {
+  const texts = literals.length > 1 ? [...literals, literals.join(" ")] : literals;
+  let switches = false;
+  let roleGrant = false;
+  for (const text of texts) {
+    for (const seg of text.split(";")) {
+      const t = seg.trim();
+      if (SWITCH_SEGMENT_RE.test(t) || SET_CONFIG_ROLE_SEGMENT_RE.test(t)) switches = true;
+      if (isRoleGrantToCurrent(t)) roleGrant = true;
+    }
+  }
+  return { switches, roleGrant };
+}
+
 // ---------------------------------------------------------------------------
 // Classification.
 // ---------------------------------------------------------------------------
 
 const REASON_TAIL =
   "A backend crash inside a migration that auto-applies to production is an outage no reviewer was asked to catch. " +
-  "Do the work as the migration owner without switching role, or move the role-behaviour check to supabase/tests. " +
+  "Do the work as the migration owner without switching role or granting a role to the current user, or move the role-behaviour check to supabase/tests. " +
   "There is no opt-out marker: narrowing this rule is a founder ruling, never a comment in a migration";
 
 const VIA_TEXT = {
   "statement-between":
     "a statement other than a privilege GRANT or REVOKE runs before the switch is closed",
   unclosed: "the switch is never closed by RESET ROLE or SET ROLE NONE in the rest of the file",
+  "role-grant":
+    "refused unconditionally: it has no ON clause, so it grants a role, and Phase 249 V3 crashed the backend on both images with nothing after it",
 };
 
 /**
@@ -428,13 +568,49 @@ export function classifySource(src) {
     );
   }
 
-  // Inspection counters: site counts for the census, the non-vacuity witnesses.
-  for (const g of m.matchAll(GRANT_RE)) {
-    // Statement-initial only: `WITH GRANT OPTION` and `ALTER DEFAULT PRIVILEGES
-    // ... GRANT` have a word before the keyword inside their statement.
-    if (statementFirstWord(m, g.index, bodyStarts).word === null) inspected.grants++;
+  // R3 and R4 (in a literal). Every EXECUTE not followed by ON, FUNCTION,
+  // PROCEDURE or ROUTINE is dynamic: that leaves `GRANT/REVOKE EXECUTE ON ...`
+  // and a trigger's `EXECUTE FUNCTION` alone. Its literal text is read from the
+  // original source. A role grant inside it is R4, unconditionally.
+  for (const ex of m.matchAll(EXECUTE_RE)) {
+    inspected.executes++;
+    const semi = m.indexOf(";", ex.index);
+    const e = semi === -1 ? m.length : semi;
+    const carries = executeCarries(executeLiterals(src, m, ex.index, e));
+    if (carries.roleGrant) {
+      record(
+        "R4-grant-role-to-current-user",
+        ex.index,
+        "role-grant",
+        "a dynamic EXECUTE grants a role to the current user",
+      );
+    }
+    if (!carries.switches) continue;
+    const via = judgeScope(m, ex.index);
+    if (via === null) continue;
+    record(
+      "R3-execute-role-switch",
+      ex.index,
+      via,
+      "a dynamic EXECUTE switches role, and a role switch can reach a function the switched role may be refused EXECUTE on",
+    );
   }
-  inspected.executes = [...m.matchAll(EXECUTE_RE)].length;
+
+  // R4. A GRANT statement with no ON clause whose grantee is the current user.
+  // Statement-initial only: `WITH GRANT OPTION` and `ALTER DEFAULT PRIVILEGES
+  // ... GRANT` have a word before the keyword inside their statement.
+  for (const g of m.matchAll(GRANT_RE)) {
+    if (statementFirstWord(m, g.index, bodyStarts).word !== null) continue;
+    inspected.grants++;
+    const semi = m.indexOf(";", g.index);
+    if (!isRoleGrantToCurrent(m.slice(g.index, semi === -1 ? m.length : semi))) continue;
+    record(
+      "R4-grant-role-to-current-user",
+      g.index,
+      "role-grant",
+      "a role is granted to the current user",
+    );
+  }
 
   return { refusals, inspected };
 }

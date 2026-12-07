@@ -1,0 +1,25 @@
+-- FIXTURE (red) - R4-grant-role-to-current-user.
+--
+-- A role granted to the current user (no ON clause, so a role grant and not a
+-- privilege grant): at top level, with CURRENT_ROLE and a list, in a DO body, and
+-- inside a dynamic EXECUTE. Refused unconditionally.
+--
+-- This file is a FIXTURE. It is never applied to any database.
+BEGIN;
+
+GRANT authenticated TO CURRENT_USER;
+GRANT fixture_a, fixture_b TO current_role WITH ADMIN OPTION;
+
+DO $fixture$
+BEGIN
+  GRANT fixture_role TO CURRENT_USER;
+END
+$fixture$;
+
+DO $fixture$
+BEGIN
+  EXECUTE 'GRANT fixture_role TO CURRENT_USER';
+END
+$fixture$;
+
+COMMIT;
