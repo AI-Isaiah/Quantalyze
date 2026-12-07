@@ -35,4 +35,9 @@ RESET ROLE;
 SET ROLE fixture_role;
 SET ROLE NONE;
 
+-- A quoted target is blanked by the masking lexer, quotes included, so the
+-- switch statement ends right after the word ROLE. It must still be closed.
+SET ROLE 'fixture_role';
+RESET ROLE;
+
 COMMIT;

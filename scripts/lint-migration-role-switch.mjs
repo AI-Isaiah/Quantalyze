@@ -251,8 +251,11 @@ function statementFirstWord(m, idx, bodyStarts) {
  *
  * @returns {null|"statement-between"|"unclosed"} null means the site is safe
  */
-function judgeScope(m, siteEnd) {
-  const semi = m.indexOf(";", siteEnd);
+function judgeScope(m, siteStart) {
+  // From the site's START, never from the end of its match: `maskSql` blanks a
+  // quoted target (`SET ROLE 'x';`), so a match can consume the statement's own
+  // `;` and the scan would then judge the NEXT statement's scope.
+  const semi = m.indexOf(";", siteStart);
   const from = semi === -1 ? m.length : semi + 1;
   const endRe = new RegExp(SCOPE_END_RE.source, "gi");
   endRe.lastIndex = from;
@@ -317,7 +320,7 @@ export function classifySource(src) {
   for (const sw of m.matchAll(SWITCH_RE)) {
     const first = statementFirstWord(m, sw.index, bodyStarts);
     if (first.word !== null && ASSIGN_STMT.has(first.word)) continue;
-    const via = judgeScope(m, sw.index + sw[0].length);
+    const via = judgeScope(m, sw.index);
     if (via === null) continue;
     record("R1-set-role", sw.index, via, "a role switch can reach a function the switched role may be refused EXECUTE on");
   }
