@@ -438,16 +438,16 @@ other lines are DM Sans `text-caption` (12 to 13 px), while the pill (`text-xs`)
 move to `text-caption`, after checking every surface that mounts the component, and DESIGN.md's
 typography stays one tier per role.
 
-### SECURITY-TXT-EXPIRES-01 — `security.txt` Expires lapses on 2027-04-10 and nothing renews it (booked 2026-10-07, Phase 164.6.6.3.5)
+### SECURITY-TXT-EXPIRES-01 — `security.txt` Expires lapses on 2027-11-01 and nothing renews it (booked 2026-10-07, Phase 164.6.6.3.5; re-booked 2026-12-07, Phase 285)
 
-**Why it is open.** `public/.well-known/security.txt` carries `Expires: 2027-04-10T00:00:00.000Z`.
+**Why it is open.** `public/.well-known/security.txt` carries `Expires: 2027-11-01T00:00:00.000Z`.
 RFC 9116 requires the field and says a file past its Expires date must be treated as stale; it
-RECOMMENDS an Expires less than a year ahead. Phase 164.6.6.3.5 moved the file to the contact form and
-left the date as it found it. Nothing in the repo renews it.
+RECOMMENDS an Expires less than a year ahead. Phase 285 renewed it and re-measured the four fields
+live, and nothing renews it automatically.
 
 **Owner: unrouted.** Founder to assign.
 
-**Trigger.** Renew by 2027-03-10: set a new `Expires` less than a year after the edit. `src/__tests__/security-txt.test.ts`
+**Trigger.** Renew by 2027-10-01: set a new `Expires` less than a year after the edit. `src/__tests__/security-txt.test.ts`
 (Phase 164.6.6.3.5 plan 09) is the check that goes red once the date lapses.
 
 **What closing it means.** The `Expires` value is a future date under a year ahead, the same edit
