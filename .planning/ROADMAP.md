@@ -399,10 +399,10 @@ Plans:
 2. A validation that succeeds against a broker server missing from `MT5_KNOWN_SERVERS` records that server, and a later validation against it needs no hand-edited list. (VDATA-03)
 3. The work follows the branch's CONTEXT, RESEARCH, plan 01 and gate protocol S0-S9, and each gate's result is recorded. (VDATA-03)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 1 plan
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [ ] 276-01-PLAN.md — The criterion-1 gate: the founder runs the headless-resolution measurement S0-S9 on the VALIDATION terminal and the verdict is recorded; the build for criteria 2-4 is re-planned from that verdict (D-14) (VDATA-03)
 
 ### Phase 277: PAGINATE — no read of a growing table silently stops at PostgREST's 1000-row cap
 
@@ -560,7 +560,7 @@ Plans:
 | 273. SYNCFAULTS | 0/? | Not started | - |
 | 274. BINANCEINCOME | 0/? | Not started | - |
 | 275. OPTIONREPLAY | 0/? | Not started | - |
-| 276. MT5SERVERLEARN | 0/? | Not started | - |
+| 276. MT5SERVERLEARN | 0/1 | Planned; the criterion-1 gate waits on the founder | - |
 | 277. PAGINATE | 0/? | Not started | - |
 | 278. MIGRATIONLINT | 0/? | Not started | - |
 | 279. REDUMP | 0/? | Not started | - |

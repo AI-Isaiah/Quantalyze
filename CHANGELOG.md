@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.141.2] - 2026-12-07 — records: Phase 276 MT5SERVERLEARN planned; its criterion-1 gate waits on the founder
+
+This is a records PR. It changes no source, test, workflow or migration file.
+
+### Added
+- **Phase 276 artifacts** in `.planning/phases/276-mt5serverlearn-…/`, ported from branch `feat/164.6.6.3.6-mt5serverlearn`: CONTEXT (founder decisions D-01..D-15 of 2026-10-15, carried verbatim), RESEARCH, PATTERNS, VALIDATION, plan 01 and the founder-run gate protocol S0-S9. Paths use the `276-` prefix. `164.6.6.3.6-BROKER-SERVERS.md` stays in the v1.20 archive, and plan 01's lint reads it there.
+
+### Changed
+- **ROADMAP Phase 276** lists plan 01 (the criterion-1 gate) in place of the `TBD` stub. Its Progress row reads 0/1, with the gate waiting on the founder.
+- Plan 01's verdict target is now the TODOS entry `[164.6.6.3.6-MT5SERVERLEARN-NEXT-MILESTONE]`. The `MT5-UNKNOWN-BROKER-SERVER-HANG-01` entry it named no longer exists in `TODOS.md`.
+
+### Notes
+- **Re-measured at HEAD `7c6362819`, by symbol:** the pre-check symbols, both validate sites, `Mt5Client.login`, the house park, the rpyc timeout raise, the env names the gate's park script reads, the liveness tick line and the runbook anchors all still stand. `verify-plan-anchors` on plan 01 reports 16 claims and 0 stale, after two fixes: an @-reference moved to the v1.20 archive, and a line number moved from 1257 to 1293. Plan 01's protocol lints re-run green.
+- **The gate is untaken, and nothing else in the phase can land before it** (success criterion 1). The build for criteria 2-4 is re-planned from the gate's verdict (D-14).
+
 ## [0.133.141.1] - 2026-12-07 — records: Phase 281 SEAMS shipped (#1483) and closed (verification passed)
 
 This is a records PR. It changes no source, test, workflow or migration file.
