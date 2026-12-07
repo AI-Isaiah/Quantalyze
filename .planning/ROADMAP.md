@@ -153,7 +153,7 @@ Planned by founder ruling 2026-11-23, "Yes, split into two milestones" (F-10 in 
 - [x] **Phase 261: UNITSWITCHEDGES — the edge shapes OKXUNITSWITCH routed: a re-pointed key, a first mark on a mixed day, a pre-mark deposit, keys with no early mark, and bills ageing out** - Booked 2026-11-27 by founder ruling (AskUserQuestion, "Book a follow-up phase (Recommended)") from 256 OKXUNITSWITCH review round 3 survivors R3-02, R3-04, R3-05, R3-07 and SF3-01 (completed 2026-12-05)
 - [x] **Phase 262: OKXREACHGUARD — a nightly OKX derive never overwrites a stored day older than the bills reach, the flattened August days are restored, and a refused derive keeps its balance reading** - URGENT, booked 2026-11-28 by founder ruling (AskUserQuestion, "Urgent phase now (Recommended)") from the diagnosed `okx-headline-drop` debug session: every nightly OKX derive rebuilds the days older than the 93-day bills reach from funding alone and overwrites the stored realized rows (completed 2026-11-29)
 - [x] **Phase 263: OKXREACHEDGES — the edges 262 OKXREACHGUARD routed: flattened per-key rows, the stitched OKX member, the sparse first mark, and mark refusals on other venues** - Booked 2026-11-28 from 262 OKXREACHGUARD's routed limits, including the founder answer on the per-key rows ("Route to follow-up (Recommended)") (completed 2026-12-02)
-- [ ] **Phase 264: KEYBASE — the Feb..Jun 2026 key-mode base on two OKX keys** - Booked 2026-12-01 from 263 OKXREACHEDGES's PROD read; the founder decides when it starts
+- [x] **Phase 264: KEYBASE — the Feb..Jun 2026 key-mode base on two OKX keys** - Booked 2026-12-01 from 263 OKXREACHEDGES's PROD read; the founder decides when it starts (completed 2026-12-07)
 - [x] **Phase 265: CARRIEDMEDIUMS — the six MEDIUMs carried from v1.22 are fixed or ruled** - Booked 2026-12-01 at the v1.22 close by founder decision ("Book one v1.23 phase (Recommended)"); owns the six MEDIUM `TODOS.md` entries carried from v1.22. Shipped v0.133.139.0 (#1469); closed 2026-12-06 (verification passed). (completed 2026-12-06)
 - [x] **Phase 266: KEYAHEADCAP — the no-advance weekly cap releases when a strategy's key has newer days** - Booked 2026-12-06 from the debug session `mt5-strategy-series-stale`, by founder ruling "Narrow the cap (Recommended)" (narrows 214 FRESHTRUTH's "weekly cap, never exclude") (completed 2026-12-06)
 
@@ -816,16 +816,16 @@ Plans:
 - Review ran a fourth fixer round (F), past the three-round limit, by founder ruling 2026-12-06, verbatim: "Fix both now (Recommended)". It fixes SFH3-M1 (introduced by this phase: a first switched derive in the reach-to-floor band stores an empty USD segment) and R3-WR-01 (older than the phase: one estimated label lost). Recorded in 264-CONTEXT.md.
 **Requirements**: none mapped (routed finding of Phase 263)
 **Depends on:** Phase 263 OKXREACHEDGES
-**Plans:** 5/7 plans complete
+**Plans:** 7/7 plans complete
 
 Plans:
 - [x] 264-01-PLAN.md — SC-1 part 1 (D-01): the guarded repair kit for keys A and B's 138 key-mode rows and 138 USD segment points, every guard proven on a throwaway lane, the exact write plan to the coordinator and a stop; approved by the founder 2026-12-06 ("Go (Recommended)")
-- [ ] 264-02-PLAN.md — SC-1 part 2 (D-01): the guarded PROD write (done 2026-12-06, readback bit-equal) and the recompute of both books through the product path (done); the durability read after the next nightly is still owed
+- [x] 264-02-PLAN.md — SC-1 part 2 (D-01): the guarded PROD write (done 2026-12-06, readback bit-equal) and the recompute of both books through the product path (done); the durability read passed 2026-12-07 after the early run and the nightly
 - [x] 264-03-PLAN.md — D-02 part 1: an OKX derive books its funding↔trading transfer bills as flows and stops reading deposit and withdrawal history on the key path, with closed refusal tokens
 - [x] 264-04-PLAN.md — D-03: item 2 closed as not a defect (level ratio vs flow-adjusted return), pinned GREEN with neuter→RED→restore
 - [x] 264-05-PLAN.md — D-02 part 2: switch-coin transfers at the day's stored close, the realized read's stable set, and the OKX flow terminus at the bills reach
 - [x] 264-06-PLAN.md — D-02 part 3: arms that pinned deposit history re-pointed to the transfer bills, and every 264-03 guard proven able to fail
-- [ ] 264-07-PLAN.md — the first PROD nightly after the code PR deploys (shipped as #1472, v0.133.140.0): per-key outcomes, transfer flows, walk time against the 397 s deadline, and the recorded route if it is not clean
+- [x] 264-07-PLAN.md — the first PROD nightly after the code PR deploys (shipped as #1472, v0.133.140.0): per-key outcomes, transfer flows, walk time against the 397 s deadline, and the recorded route if it is not clean
 
 ### Phase 265: CARRIEDMEDIUMS — the six MEDIUMs carried from v1.22 are fixed or ruled
 
@@ -898,7 +898,7 @@ Plans:
 | 261. UNITSWITCHEDGES | 7/7 | Complete (shipped v0.133.136.0, #1455; no migration; verification passed, security 0 open; founder ruling "Estimate from holdings" for R3-07) | 2026-12-05 |
 | 262. OKXREACHGUARD | 4/4 | Complete (shipped PR-1 v0.133.121.0, #1430, and PR-2 v0.133.124.0, #1432; PROD restore of 2026-08-02..08-19 done 2026-11-28; verification passed 2026-11-29 after the post-derive SC-3 re-read and the plan 04 visual check, delegated by the founder; 263 OKXREACHEDGES owns the routed limits) | 2026-11-29 |
 | 263. OKXREACHEDGES | 7/7 | Complete (shipped v0.133.135.0, #1457; SC-1 PROD write of the 72 key-mode rows 2026-12-01, durability read passed 2026-12-02; verification passed; SECURITY 0 open; review clean after 3 rounds; founder rulings 2026-12-01: SC-1 option A, MT5 clock gate "Keep refusing (Recommended)"; 264 KEYBASE booked) | 2026-12-02 |
-| 264. KEYBASE | 0/? | Planned for v1.23 | - |
+| 264. KEYBASE | 7/7 | Complete (shipped v0.133.140.0, #1472, records #1473; no migration; SC-1 PROD write of 138 key-mode rows and 138 USD points 2026-12-06, durability read passed 2026-12-07 after the early run and the nightly; 264-07 post-deploy read clean on all five OKX keys; verification passed; SECURITY 27/27 closed; review: four rounds, round F past the three-round limit by founder ruling "Fix both now (Recommended)") | 2026-12-07 |
 | 265. CARRIEDMEDIUMS | 7/7 | Complete (shipped v0.133.139.0, #1469; migration 20261206120000 applied to TEST and PROD in run 47660733857, re-dump v0.133.139.1; verification passed 6/6; SECURITY 18/18 closed; review clean after 2 rounds; founder rulings 2026-12-06 "New retryable message (Recommended)" and "Counts only on public row (Recommended)"; owns and closes the six carried MEDIUMs) | 2026-12-06 |
 | 266. KEYAHEADCAP | 2/2 | Complete (shipped v0.133.138.0, #1467; migration 20261206103400 applied to TEST and PROD in run 47648796749, re-dump v0.133.138.1; verification passed 2026-12-06 after the post-deploy PROD read: all three strategies re-derived at the 12:25Z/13:25Z ticks; SECURITY 0 open; founder ruling 2026-12-06 "Narrow the cap (Recommended)") | 2026-12-06 |
 

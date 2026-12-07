@@ -1,18 +1,20 @@
 ---
 phase: 264-keybase-the-feb-jun-2026-key-mode-base-on-two-okx-keys
 audited_at_sha: 152f4ec14
+reaudited_at_sha: 6fd856c6e
+reaudited_on: 2026-12-07
 asvs_level: 2
 block_on: high
-verdict: OPEN_THREATS
+verdict: SECURED
 threats_total: 27
-threats_closed: 25
-threats_open: 1
-threats_open_non_blocking: 1
+threats_closed: 27
+threats_open: 0
+threats_open_non_blocking: 0
 ---
 
 # Phase 264 KEYBASE: Security Audit
 
-**Verdict: OPEN_THREATS.** One blocking threat (T-264-26, high) is open for a reason that is not a code gap: its declared mitigation is a post-deploy measurement (plan 264-07) that has not run and cannot run before the ship. One medium threat (T-264-07) is open non-blocking on its owed durability read. No code mitigation is missing, and the diff holds no new leak or request-amplification risk.
+**Verdict: SECURED (re-audit 2026-12-07 at `6fd856c6e`).** The first audit (head `152f4ec14`) returned OPEN_THREATS: T-264-26 (high) was open on its post-deploy measurement and T-264-07 (medium) on its durability read. Both records now exist and close them, and T-264-27 holds for the new SUMMARYs. No code mitigation was missing in the first audit, and no source changed in this re-audit.
 
 Scope: `git diff origin/main...HEAD -- analytics-service` at head `152f4ec14` (branch `phase-264-keybase`), plus the tracked text of the phase diff. The ASVS level and `block_on` were not passed in, so the defaults are used (level 2, `block_on: high`). The SC-1 PROD write kit lives outside the repo and was judged from the 264-01 and 264-02 SUMMARY records only. No PROD query was run and no source file was edited. The four new service test files ran green (124 passed) from the main checkout's venv.
 
@@ -28,7 +30,7 @@ Severity is from each PLAN's register. Dispositions are all `mitigate` except th
 | T-264-04 race with a derive or compose | high | CLOSED (record) | V3 clock guard and V6/V7/V18 in-flight guards PASS. 264-02 re-checked at 12:03Z (0 jobs in flight, outside 00:00-01:45 UTC) and ran at 12:06Z. |
 | T-264-05 ids in tracked text | medium | CLOSED | See "Tracked-text sweep" below. Kit at mode 700 dirs, 600 files outside the checkout (264-01-SUMMARY:29). |
 | T-264-06 altered kit or stale state | high | CLOSED (record) | 264-02-SUMMARY:27-37: `shasum -a 256 -c` OK on all three files, dry pass raised only its named exception, marker, in-flight and clock re-checked, pre-write snapshot taken. |
-| T-264-07 nightly flattens the repair | medium | OPEN, non-blocking | Before-match and rollback file are recorded. The durability read after the 2026-12-07 01:45Z nightly is owed (264-02 Task 2, VERIFICATION human item 1). The kit's PROD capture copies and rollback must stay until it passes. |
+| T-264-07 nightly flattens the repair | medium | CLOSED (record, 2026-12-07) | 264-02-SUMMARY "Durability read" (lines 62-89): read after the nightly chain (derives from 00:40Z, `key_inputs` written 00:57Z and 01:15Z, books recomposed 01:45:53Z and 01:45:54Z; read at 08:45Z, marker PRODUCTION). Per key (A and B): 69 rows in window, 69 bit-equal to the before-snapshot, 69 USD points bit-equal; rows still last written 2026-12-06 12:06:18Z, so the nightly did not touch them. Both books 223 points, window return -2.1097%, trustworthy true, no degrade. A second read at 2026-12-06 23:41Z gave the same. The new code writes only the 87 days in the bills reach, so the repaired window is out of its range. The kit's PROD capture copies and rollback were deleted after the read. Judged from the record, no PROD query run here. |
 | T-264-08 service-role claim | medium | CLOSED (record) | 264-02-SUMMARY:32: `set_config(..., true)` (transaction-local) inside a marker-guarded DO block. The RPC is the product's own `enqueue_compute_job`. |
 | T-264-09 no audit trail | low | CLOSED (record) | Byte-exact before capture and rollback, `updated_at` moved on all 138 rows, readback counts in 264-02-SUMMARY. |
 | T-264-10 transfer not booked | high | CLOSED | `analytics-service/services/job_worker.py` derive `elif venue == "okx"` branch (diff hunk at about line 11107) books the type-1 bills. `exchange.py` adds the opt-in typed pass. The verifier reproduced the tracer RED on the pre-fix services. |
@@ -47,25 +49,26 @@ Severity is from each PLAN's register. Dispositions are all `mitigate` except th
 | T-264-23 archive `balChg` unit unestablished | high | CLOSED | `okx_transfer_flows.py:206-214` stamps `amount_established`. `job_worker.py` (`_book_switched_series`) returns `okx_transfer_coin_amount_unestablished` (permanent) before anything is valued, and the token is in `READ_INCOMPLETE_TOKENS`. The `ARCHIVE_BALCHG_IS_CCY_AMOUNT = True` assumption is disclosed per derive by a count log (M3). |
 | T-264-24 re-pointed arm loses oracle | medium | CLOSED (record) | 264-06 SUMMARY (AST diff with allow-lists, neuters N1-N7 RED then restored byte-identical). |
 | T-264-25 OKX arm stops reaching the derive | medium | CLOSED (record) | 264-06 pattern census and `comm` gate, judged from the SUMMARY. |
-| T-264-26 typed pass past the deadline, or a refusal storm | high | OPEN, blocking | Code-side bounds are present (see "Request amplification"). The declared mitigation is the plan 264-07 measurement and its route, and 264-07 has no SUMMARY. By design it cannot run before the merge, deploy and first nightly. Treated as OPEN per the fail-closed stance, not as a code gap. |
-| T-264-27 ids or amounts in the 264-07 SUMMARY | medium | CLOSED for existing text, re-check owed | The 264-07 SUMMARY does not exist yet. It must pass the uuid, home-path and hygiene greps when written. Existing tracked text is clean (below). |
+| T-264-26 typed pass past the deadline, or a refusal storm | high | CLOSED (record, 2026-12-07) | Code-side bounds unchanged and present (see "Request amplification"; `DAILY_PNL_READ_DEADLINE_S: float = 397.0` still at `analytics-service/services/exchange.py:311`, `okx_transfers` still wired in `job_worker.py`). The declared mitigation, the 264-07 measurement, is recorded in 264-07-SUMMARY: 5 OKX keys, two runs (early 2026-12-06 23:35-23:41Z, nightly 2026-12-07 00:40Z), every key DONE on attempt 1 in 55.3-66.3 s against the 397 s deadline (worst margin 332.5 s, 84%), token none, no `read_incomplete:` row on any OKX key, so no refusal storm and the route is "close the measurement" (no fixer round, no revert). Caveat, not a gap: the typed pass's own request count was not logged and 0 flows fell in the reach, so the per-transfer and refusal paths were not exercised by PROD data. The whole-job duration is the measured bound, as the plan defines it, and the code-side deadline check before every page remains the control. |
+| T-264-27 ids or amounts in the 264-07 SUMMARY | medium | CLOSED (re-checked 2026-12-07) | 264-07-SUMMARY, 264-02-SUMMARY (whole files) and the 115 added lines of commit `6fd856c6e` (adds both SUMMARYs and the VERIFICATION edit): 0 hits for full uuids, absolute home-directory and temp-directory paths, e-mail addresses, 9+ digit runs, `sk-` and private-key shapes, 20+ char hex strings and the username. Only 8-character id prefixes appear (`5bc9e1c6`, `5ece5214`, `6258ec71`, `7df15171`, `dd0876fa`, `cab4217c`, `37fbecf2`) and the merge short sha `0fb06215`, as policy allows. Amounts are durations, counts and a rounded book return, no balances or per-account figures. |
 | T-264-SC (x7) installs | low | CLOSED (accept) | `git diff origin/main...HEAD --name-only` shows no manifest or lockfile. Only `analytics-service/{services,tests}` and `.planning` changed. |
 
 ## Findings
 
 ### Blocking
 
-**T-264-26 (high, DoS): no code gap, verification pending.** `.planning/phases/264-keybase-the-feb-jun-2026-key-mode-base-on-two-okx-keys/264-07-PLAN.md` must run after deploy: per-key duration against `DAILY_PNL_READ_DEADLINE_S` (397.0 s, `analytics-service/services/exchange.py:311`) and the closed refusal tokens. The recorded route is a fixer round, or a revert if all four keys refuse. Re-run `/gsd-secure-phase` once 264-07-SUMMARY.md exists. The orchestrator may ship the code PR on the strength of the bounds below, since the plan defines the first nightly as the measurement, but the phase should not close on this audit.
+None. T-264-26 closed on the 264-07 record.
 
 ### Open, non-blocking
 
-**T-264-07 (medium):** the durability read after the 2026-12-07 01:45Z nightly is owed. Do not delete the kit's PROD capture copies or the rollback file before it passes.
+None. T-264-07 closed on the 264-02 durability read.
 
 ### Informational
 
-- **Unmeasured assumption.** `ARCHIVE_BALCHG_IS_CCY_AMOUNT = True` (`okx_transfer_flows.py:97`) is a tampering-class assumption (a mis-unit would mis-value a coin transfer). It is bounded: it applies only to a switch-coin transfer served by the bills-archive endpoint, and it is disclosed by the per-derive count log. 264-07 settles it.
+- **Unmeasured assumption, still unmeasured.** `ARCHIVE_BALCHG_IS_CCY_AMOUNT = True` (`okx_transfer_flows.py:97`) is a tampering-class assumption (a mis-unit would mis-value a coin transfer). It is bounded: it applies only to a switch-coin transfer served by the bills-archive endpoint, and it is disclosed by the per-derive count log. 264-07 did NOT settle it: no funding-trading transfer fell inside the bills reach on any key (264-07-SUMMARY "What this does not measure"), so the derive's count log will show the first one. Not a declared threat-register gap, since T-264-23 is closed by the refusal path and the disclosure.
 - **No magnitude cap.** A finite venue `balChg` is booked as a number with no sanity bound. The venue is the system of record and the value is stored only as a number, so this is not a text-injection path. Not raised as a threat.
-- **Kit copy at rest.** The kit's durable copy sits under the user's cache directory (mode 700/600) and holds full ids and PROD bytes until the durability read passes. It is untracked, which is the intended T-264-05 control. Delete it after the read, as the coordinator instructed.
+- **Kit copy at rest.** Closed: the kit and its PROD capture copies were deleted after the durability read (264-02-SUMMARY, Known limits).
+- **Measurements are records.** Both closures rest on SUMMARY records of PROD reads; per instruction no PROD query was run in this re-audit.
 
 ## Leak checks (venue key material, logs, markers, stored records)
 
@@ -93,4 +96,4 @@ Severity is from each PLAN's register. Dispositions are all `mitigate` except th
 - `scripts/check-planning-hygiene.ts` printed OK for rules 1, 6 and 7 (13254 tracked files).
 - The kit path is written as `${HOME}/.cache/...` and `${SCRATCH}`, never an absolute home path.
 
-**threats_open:** 1
+**threats_open:** 0
