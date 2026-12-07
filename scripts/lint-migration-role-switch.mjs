@@ -53,7 +53,11 @@
  * reach a function with no call token in sight (a trigger, a policy qualifier, a
  * column default), so it is refused. A switch that is never closed in the file
  * counts as followed, because the scan cannot see what runs next in the session.
- * The scope check is TEXTUAL, never control flow.
+ * The scope check is TEXTUAL, never control flow. Inside one dynamic EXECUTE
+ * literal the same rule applies to the literal's own `;`-segments after the
+ * switch (up to a scope end inside the literal): a statement there that is not a
+ * privilege GRANT or REVOKE is refused as `statement-between`, whatever follows
+ * the EXECUTE.
  *
  * -- IT IS A MECHANISM, NOT A PRAGMA ----------------------------------------
  * There is NO opt-out marker of any kind here: no `lint-disable` directive, no
@@ -274,6 +278,14 @@ export const SELF_TEST_LEGS = [
     why: "ten dynamic spellings: a plain literal, a format() template, the switch as a format() argument, a concatenation, a segment after a semicolon, RETURN QUERY EXECUTE, FOR ... IN EXECUTE, a set_config role call with doubled quotes, and a literal that ends at ROLE with the target concatenated on (a || operator, and a concat() argument).",
   },
   {
+    fixture: "r3-execute-statement-between.red.sql",
+    colour: "red",
+    rule: "R3-execute-role-switch",
+    via: "statement-between",
+    count: 3,
+    why: "a switch and a non-privilege statement inside ONE EXECUTE literal, each followed by a static RESET ROLE that looks like the remedy: a plain literal, a format() template, and a privilege REVOKE followed by a SELECT.",
+  },
+  {
     fixture: "r3-execute-role-switch.green.sql",
     colour: "green",
     rule: "R3-execute-role-switch",
@@ -353,6 +365,9 @@ function statementFirstWord(m, idx, bodyStarts) {
   return w ? { word: w[0].toUpperCase(), at: b + from + w.index } : { word: null, at: idx };
 }
 
+/** A privilege GRANT or REVOKE: begins with GRANT or REVOKE and carries an `ON` token. */
+const isPrivilegeStatement = (t) => /^(?:GRANT|REVOKE)\b/i.test(t) && /\bON\b/i.test(t);
+
 /**
  * The scope check. From the end of the site's own statement to the first scope
  * end, every `;`-segment must be a privilege GRANT or REVOKE (it begins with
@@ -374,7 +389,7 @@ function judgeScope(m, siteStart) {
   for (const seg of m.slice(from, end.index).split(";")) {
     const t = seg.trim();
     if (t === "") continue;
-    if (!/^(?:GRANT|REVOKE)\b/i.test(t) || !/\bON\b/i.test(t)) return "statement-between";
+    if (!isPrivilegeStatement(t)) return "statement-between";
   }
   return null;
 }
@@ -486,21 +501,34 @@ function isRoleGrantToCurrent(statement) {
 /**
  * What one dynamic `EXECUTE` carries, judged per literal and over the literals
  * joined with a space (so `'SET ' || 'ROLE x'` is seen), per `;`-segment.
+ * `statementBetween` is set when a segment AFTER a switching segment, in the same
+ * text and before any scope end inside it, is not a privilege GRANT or REVOKE: the
+ * literal runs it under the switched role, and the scope check that follows the
+ * EXECUTE statement never sees it.
  *
- * @returns {{switches:boolean, roleGrant:boolean}}
+ * @returns {{switches:boolean, statementBetween:boolean, roleGrant:boolean}}
  */
 function executeCarries(literals) {
   const texts = literals.length > 1 ? [...literals, literals.join(" ")] : literals;
   let switches = false;
+  let statementBetween = false;
   let roleGrant = false;
   for (const text of texts) {
+    let open = false;
     for (const seg of text.split(";")) {
       const t = seg.trim();
-      if (SWITCH_SEGMENT_RE.test(t) || SET_CONFIG_ROLE_SEGMENT_RE.test(t)) switches = true;
+      if (open && t !== "") {
+        if (new RegExp(SCOPE_END_RE.source, "i").test(t)) open = false;
+        else if (!isPrivilegeStatement(t)) statementBetween = true;
+      }
+      if (SWITCH_SEGMENT_RE.test(t) || SET_CONFIG_ROLE_SEGMENT_RE.test(t)) {
+        switches = true;
+        open = true;
+      }
       if (isRoleGrantToCurrent(t)) roleGrant = true;
     }
   }
-  return { switches, roleGrant };
+  return { switches, statementBetween, roleGrant };
 }
 
 // ---------------------------------------------------------------------------
@@ -596,7 +624,7 @@ export function classifySource(src) {
       );
     }
     if (!carries.switches) continue;
-    const via = judgeScope(m, ex.index);
+    const via = carries.statementBetween ? "statement-between" : judgeScope(m, ex.index);
     if (via === null) continue;
     record(
       "R3-execute-role-switch",
