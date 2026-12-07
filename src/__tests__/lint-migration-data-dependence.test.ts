@@ -440,19 +440,35 @@ describe("the gate is wired into ci.yml, self-test FIRST, with its census assert
   });
 
   it("carries no softening token inside the new steps", () => {
-    const lines = text.split("\n");
-    const first = lines.findIndex((l) => l.includes("Data-dependence gate self-test"));
-    expect(first, "the new steps are not in ci.yml at all").toBeGreaterThan(-1);
-    const after = lines.slice(first).findIndex((l) => /^  [a-z][a-z0-9-]*:$/.test(l));
-    const region = lines.slice(first, after > -1 ? first + after : lines.length);
+    // `if:` and `continue-on-error:` make a step advisory without touching its
+    // `run:` script. Precedent: the skippable rule in workflow-size-gate.test.ts.
+    const soft = (l: string) =>
+      /\|\|\s*true\b/.test(l) ||
+      /\|\|\s*exit\s+0\b/.test(l) ||
+      /^\s*exit 0\s*$/.test(l) ||
+      /^\s*(- )?(if|continue-on-error):/.test(l);
+    const regionOf = (t: string) => {
+      const lines = t.split("\n");
+      const first = lines.findIndex((l) => l.includes("Data-dependence gate self-test"));
+      expect(first, "the new steps are not in ci.yml at all").toBeGreaterThan(-1);
+      const after = lines.slice(first).findIndex((l) => /^  [a-z][a-z0-9-]*:$/.test(l));
+      return lines.slice(first, after > -1 ? first + after : lines.length);
+    };
+    const region = regionOf(text);
     expect(region.length, "the region scan found no lines").toBeGreaterThan(20);
-    const offenders = region.filter(
-      (l) => /\|\|\s*true\b/.test(l) || /\|\|\s*exit\s+0\b/.test(l) || /^\s*exit 0\s*$/.test(l),
-    );
+    const offenders = region.filter(soft);
     expect(
       offenders,
       `a softening token inside the data-dependence steps makes the gate advisory: ${offenders.join(" | ")}`,
     ).toEqual([]);
+    for (const key of ["continue-on-error: true", "if: false"]) {
+      calibrate(
+        `a step-level \`${key}\` on the scan step`,
+        text,
+        (s) => s.replace(`        run: ${SCAN_CMD}\n`, `        run: ${SCAN_CMD}\n        ${key}\n`),
+        (s) => regionOf(s).filter(soft).length === 0,
+      );
+    }
   });
 });
 

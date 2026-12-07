@@ -448,7 +448,10 @@ describe("the gate is wired into ci.yml, self-test FIRST, ahead of the drift ste
     const region = lines.slice(first, last);
     expect(region.length, "the region scan found no lines").toBeGreaterThan(20);
     const soft = (l: string) =>
-      /\|\|\s*true\b/.test(l) || /\|\|\s*exit\s+0\b/.test(l) || /^\s*exit 0\s*$/.test(l);
+      /\|\|\s*true\b/.test(l) ||
+      /\|\|\s*exit\s+0\b/.test(l) ||
+      /^\s*exit 0\s*$/.test(l) ||
+      /^\s*(- )?(if|continue-on-error):/.test(l);
     const offenders = region.filter(soft);
     expect(
       offenders,
@@ -459,6 +462,21 @@ describe("the gate is wired into ci.yml, self-test FIRST, ahead of the drift ste
         `a \`${token}\` appended to the scan line`,
         text,
         (s) => s.replace(`> "$ROLESWITCH_SCAN_LOG" 2>&1 || status=$?`, `> "$ROLESWITCH_SCAN_LOG" 2>&1 || status=$?\n          ${token.startsWith("exit") ? token : `echo x ${token}`}`),
+        (s) => {
+          const l = s.split("\n");
+          const a = l.findIndex((x) => x.includes("Role-switch gate self-test"));
+          const b = l.findIndex((x) => x.includes("Baseline content-drift gate self-test"));
+          return l.slice(a, b).filter(soft).length === 0;
+        },
+      );
+    }
+    // The two step-level keys that make a step advisory without touching its
+    // `run:` script. Precedent: workflow-size-gate.test.ts's `skippable`.
+    for (const key of ["continue-on-error: true", "if: false"]) {
+      calibrate(
+        `a step-level \`${key}\` on the scan step`,
+        text,
+        (s) => s.replace(`        run: ${SCAN_CMD}\n`, `        run: ${SCAN_CMD}\n        ${key}\n`),
         (s) => {
           const l = s.split("\n");
           const a = l.findIndex((x) => x.includes("Role-switch gate self-test"));
