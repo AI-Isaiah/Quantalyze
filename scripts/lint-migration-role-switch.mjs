@@ -25,7 +25,8 @@
  *       code, because a stored body runs on PRODUCTION's image when it is called;
  *       a body written as a SINGLE-QUOTED literal, `DO '...' [LANGUAGE x]`,
  *       `DO LANGUAGE x '...'` or `AS '...'`, has its unescaped text classified
- *       with every rule here, on its own),
+ *       with every rule here, on its own; so does a body nested in a dynamic
+ *       EXECUTE literal),
  *       and as a clause (`CREATE FUNCTION ... SET role = ...`,
  *       `ALTER ROLE ... SET role ...`). ANY target role counts: a static scan
  *       cannot know which roles are refused EXECUTE on which functions.
@@ -131,10 +132,15 @@
  * 10. `supabase/migrations/down/` is not scanned.
  * 11. A single-quoted body is found by the keyword before its opening quote:
  *     `DO` (optionally followed by `LANGUAGE <word | "quoted" | 'literal'>`, which
- *     DO accepts on either side of the body) or `AS`. An `E'...'` body, and a body
- *     whose quote follows a comment, are not read. The scope check stops at the body's
- *     edge: a body's switch is not closed by a RESET ROLE outside it, and a reset
- *     inside a body does not close a switch outside it.
+ *     DO accepts on either side of the body) or `AS`, with an optional `E` or `U&`
+ *     prefix on the quote (a `U&` body is read as an ordinary literal, so a
+ *     `\XXXX` escape inside it is not decoded). A body whose quote follows a
+ *     comment is not read. A body nested in a dynamic EXECUTE literal
+ *     (`EXECUTE 'DO ''...'''`, or a dollar-quoted body inside the literal) is read
+ *     per literal; a body split over concatenated literals, or in a literal
+ *     fragment that does not lex on its own, is not. The scope check stops at
+ *     the body's edge: a body's switch is not closed by a RESET ROLE outside it,
+ *     and a reset inside a body does not close a switch outside it.
  *
  * The EXACT commands CI runs, and the exact commands a developer runs locally:
  *
@@ -261,8 +267,8 @@ export const SELF_TEST_LEGS = [
     colour: "red",
     rule: "R1-set-role",
     via: "statement-between",
-    count: 7,
-    why: "a switch inside a body written as a plain string literal, which the lexer blanks: a `DO '...'` block, a multi-line `DO LANGUAGE ... '...'` block, a `CREATE FUNCTION ... AS '...'` body that resets after a call, and four DO blocks with the LANGUAGE clause after the body (one on a single line, one multi-line) or a quoted or literal language name before it.",
+    count: 11,
+    why: "a switch inside a body written as a plain string literal, which the lexer blanks: a `DO '...'` block, a multi-line `DO LANGUAGE ... '...'` block, a `CREATE FUNCTION ... AS '...'` body that resets after a call, four DO blocks with the LANGUAGE clause after the body (one on a single line, one multi-line) or a quoted or literal language name before it, a `U&'...'` and an `E'...'` body, and a DO body nested in a dynamic EXECUTE literal (doubled quotes, and a dollar-quote).",
   },
   {
     fixture: "r1-set-role-unclosed.red.sql",
@@ -473,6 +479,8 @@ function setConfigTargetsRole(src, argStart) {
  * a `'` that the masked copy blanked; comments are skipped first because
  * `maskSql` blanks them the same way and a `-- SET ROLE ...` line inside a
  * multi-line `EXECUTE` is not SQL text.
+ *
+ * @returns {Array<{text:string, at:number}>} `at` is the offset of the opening quote
  */
 function executeLiterals(src, m, a, e) {
   const lits = [];
@@ -491,7 +499,7 @@ function executeLiterals(src, m, a, e) {
     if (src[k] === "'" && m[k] === " ") {
       const lit = readStringLiteral(src, k);
       if (lit === null) break;
-      lits.push(lit.text);
+      lits.push({ text: lit.text, at: k });
       k = lit.end;
       continue;
     }
@@ -572,11 +580,15 @@ const VIA_TEXT = {
 };
 
 /**
- * Classify one migration's source.
+ * Classify one migration's source. `nestedOnly` is for the text of one dynamic
+ * EXECUTE literal: that text is one fragment of a statement whose scope the
+ * caller already judges (an R1 `unclosed` on `'SET ROLE x'` would be wrong, the
+ * reset is after the EXECUTE), so only what runs in a context of its own is read:
+ * the interiors of dollar-quoted bodies and single-quoted bodies inside it.
  *
  * @returns {{refusals:Array<{rule:string,line:number,via:string,reason:string}>, inspected:{grants:number,executes:number,setConfigs:number}} | {error:string, line:number}}
  */
-export function classifySource(src) {
+export function classifySource(src, nestedOnly = false) {
   const masked = maskSql(src);
   if (masked.error) return { error: masked.error, line: masked.line };
   const dq = dollarBodyRanges(src);
@@ -584,6 +596,7 @@ export function classifySource(src) {
   const m = masked.code;
   const lineOf = lineIndexer(src);
   const bodyStarts = dq.ranges.map((r) => r[0]).sort((a, b) => a - b);
+  const inScope = (idx) => !nestedOnly || dq.ranges.some(([s, e]) => idx >= s && idx < e);
 
   const refusals = [];
   const seen = new Set();
@@ -601,6 +614,7 @@ export function classifySource(src) {
 
   // R1. A role switch in code, unless its statement is a column assignment.
   for (const sw of m.matchAll(SWITCH_RE)) {
+    if (!inScope(sw.index)) continue;
     const first = statementFirstWord(m, sw.index, bodyStarts);
     if (first.word !== null && ASSIGN_STMT.has(first.word)) continue;
     const via = judgeScope(m, sw.index);
@@ -613,6 +627,7 @@ export function classifySource(src) {
   // ORIGINAL source: the masked copy blanks it, quotes included, at the same
   // offsets.
   for (const sc of m.matchAll(SET_CONFIG_RE)) {
+    if (!inScope(sc.index)) continue;
     inspected.setConfigs++;
     if (!setConfigTargetsRole(src, sc.index + sc[0].length)) continue;
     const via = judgeScope(m, sc.index);
@@ -630,10 +645,12 @@ export function classifySource(src) {
   // and a trigger's `EXECUTE FUNCTION` alone. Its literal text is read from the
   // original source. A role grant inside it is R4, unconditionally.
   for (const ex of m.matchAll(EXECUTE_RE)) {
+    if (!inScope(ex.index)) continue;
     inspected.executes++;
     const semi = m.indexOf(";", ex.index);
     const e = semi === -1 ? m.length : semi;
-    const carries = executeCarries(executeLiterals(src, m, ex.index, e));
+    const lits = executeLiterals(src, m, ex.index, e);
+    const carries = executeCarries(lits.map((l) => l.text));
     if (carries.roleGrant) {
       record(
         "R4-grant-role-to-current-user",
@@ -641,6 +658,19 @@ export function classifySource(src) {
         "role-grant",
         "a dynamic EXECUTE grants a role to the current user",
       );
+    }
+    // A body nested in a literal (`EXECUTE 'DO ''BEGIN SET ROLE x; ...'''`) is its
+    // own context, so each literal's text is read for bodies on its own. A
+    // fragment that does not lex (`'... VALUES (''' || v || ''')'`) is skipped:
+    // it is half a statement, not a body.
+    for (const lit of lits) {
+      const sub = classifySource(lit.text, true);
+      if (sub.error) continue;
+      const base = lineOf(lit.at) - 1;
+      inspected.grants += sub.inspected.grants;
+      inspected.executes += sub.inspected.executes;
+      inspected.setConfigs += sub.inspected.setConfigs;
+      for (const r of sub.refusals) push(r.rule, base + r.line, r.via, r.reason);
     }
     if (!carries.switches) continue;
     const via = carries.statementBetween ? "statement-between" : judgeScope(m, ex.index);
@@ -657,6 +687,7 @@ export function classifySource(src) {
   // Statement-initial only: `WITH GRANT OPTION` and `ALTER DEFAULT PRIVILEGES
   // ... GRANT` have a word before the keyword inside their statement.
   for (const g of m.matchAll(GRANT_RE)) {
+    if (!inScope(g.index)) continue;
     if (statementFirstWord(m, g.index, bodyStarts).word !== null) continue;
     inspected.grants++;
     const semi = m.indexOf(";", g.index);
@@ -689,6 +720,10 @@ export function classifySource(src) {
         skipWs();
       }
     }
+    // An `E` or `U&` prefix sits before the body quote. `E` strings go through the
+    // escape-aware reader; a `U&` body is read as an ordinary literal.
+    if (/^[Ee]'/.test(src.slice(p, p + 2))) p += 1;
+    else if (/^[Uu]&'/.test(src.slice(p, p + 3))) p += 2;
     if (src[p] !== "'" || m[p] !== " ") continue;
     const lit = readStringLiteral(src, p);
     if (lit === null) continue;

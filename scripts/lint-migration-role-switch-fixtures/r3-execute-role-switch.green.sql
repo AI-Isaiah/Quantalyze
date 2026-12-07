@@ -4,7 +4,8 @@
 -- comment inside it that names a switch and a literal that only mentions one
 -- mid-statement), the EXECUTE privilege statements and the trigger form, a
 -- dynamic switch closed by the very next statement, and a switch whose own
--- literal carries only a privilege REVOKE before the reset.
+-- literal carries only a privilege REVOKE before the reset, and two DO bodies
+-- nested inside an EXECUTE literal that switch nothing unsafe.
 --
 -- This file is a FIXTURE. It is never applied to any database.
 BEGIN;
@@ -30,6 +31,15 @@ BEGIN
   RESET ROLE;
   EXECUTE 'SET LOCAL ROLE fixture_role; REVOKE ALL ON public.fixture_t FROM PUBLIC';
   RESET ROLE;
+END
+$fixture$;
+
+-- A DO body nested inside a dynamic EXECUTE literal that is not a role switch, and
+-- one whose switch is closed by privilege statements only.
+DO $fixture$
+BEGIN
+  EXECUTE 'DO ''BEGIN NULL; END''';
+  EXECUTE 'DO ''BEGIN SET ROLE fixture_role; REVOKE ALL ON public.fixture_t FROM PUBLIC; RESET ROLE; END''';
 END
 $fixture$;
 

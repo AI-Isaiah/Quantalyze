@@ -32,3 +32,23 @@ LANGUAGE plpgsql;
 DO LANGUAGE "plpgsql" 'BEGIN SET ROLE fixture_role; PERFORM public.fixture_fn(); END';
 
 DO LANGUAGE 'plpgsql' 'BEGIN SET ROLE fixture_role; PERFORM public.fixture_fn(); END';
+
+-- A `U&` or `E` prefix before the body quote (the body is read as an ordinary literal).
+CREATE FUNCTION public.fixture_unicode() RETURNS void LANGUAGE plpgsql
+AS U&'begin set role fixture_role; perform public.fixture_fn(); end';
+
+DO E'BEGIN SET ROLE fixture_role; PERFORM public.fixture_fn(); END';
+
+-- A DO body nested inside a dynamic EXECUTE literal, written with doubled quotes and
+-- with a dollar-quote.
+DO $fixture$
+BEGIN
+  EXECUTE 'DO ''BEGIN SET ROLE fixture_role; PERFORM public.fixture_fn(); END''';
+END
+$fixture$;
+
+DO $fixture$
+BEGIN
+  EXECUTE 'DO $q$ BEGIN SET ROLE fixture_role; PERFORM public.fixture_fn(); END $q$';
+END
+$fixture$;
