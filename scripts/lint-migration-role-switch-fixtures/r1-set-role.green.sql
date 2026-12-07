@@ -40,4 +40,10 @@ SET ROLE NONE;
 SET ROLE 'fixture_role';
 RESET ROLE;
 
+-- `E` bodies with backslash escapes, decoded the way PostgreSQL reads them: `\n` is
+-- whitespace and `\'` is a quote, so the first is a column assignment and the
+-- second is a switch closed by the reset on its next line.
+DO E'BEGIN\nUPDATE t SET role = \'a\';\nEND';
+DO E'BEGIN SET ROLE fixture_role;\nRESET ROLE; END';
+
 COMMIT;

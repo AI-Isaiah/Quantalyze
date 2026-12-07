@@ -24,9 +24,9 @@
  *       inside a `CREATE FUNCTION` body (dollar-quote interiors are scanned as
  *       code, because a stored body runs on PRODUCTION's image when it is called;
  *       a body written as a SINGLE-QUOTED literal, `DO '...' [LANGUAGE x]`,
- *       `DO LANGUAGE x '...'` or `AS '...'`, has its unescaped text classified
- *       with every rule here, on its own; so does a body nested in a dynamic
- *       EXECUTE literal),
+ *       `DO LANGUAGE x '...'` or `AS '...'`, has its text classified with every
+ *       rule here, on its own (an `E` body after its backslash escapes are
+ *       decoded); so does a body nested in a dynamic EXECUTE literal),
  *       and as a clause (`CREATE FUNCTION ... SET role = ...`,
  *       `ALTER ROLE ... SET role ...`). ANY target role counts: a static scan
  *       cannot know which roles are refused EXECUTE on which functions.
@@ -133,8 +133,11 @@
  * 11. A single-quoted body is found by the keyword before its opening quote:
  *     `DO` (optionally followed by `LANGUAGE <word | "quoted" | 'literal'>`, which
  *     DO accepts on either side of the body) or `AS`, with an optional `E` or `U&`
- *     prefix on the quote (a `U&` body is read as an ordinary literal, so a
- *     `\XXXX` escape inside it is not decoded). A body whose quote follows a
+ *     prefix on the quote. An `E` body is decoded the way PostgreSQL reads it for
+ *     classification: `\'` and `\\` become the character, `\n \r \t \b \f` become
+ *     one space, any other `\c` becomes `c`; an octal, `\xHH` or `\uXXXX` escape
+ *     is NOT decoded. A `U&` body is read as an ordinary literal, so a `\XXXX`
+ *     escape inside it is not decoded either. A body whose quote follows a
  *     comment is not read. A body nested in a dynamic EXECUTE literal
  *     (`EXECUTE 'DO ''...'''`, or a dollar-quoted body inside the literal) is read
  *     per literal; a body split over concatenated literals, or in a literal
@@ -246,7 +249,7 @@ export const SELF_TEST_LEGS = [
     fixture: "r1-set-role.green.sql",
     colour: "green",
     rule: "R1-set-role",
-    why: "both corpus false-positive shapes (UPDATE ... SET role, DO UPDATE SET role), a CTE and a body spelling of the same assignment, a message string and two comments naming the switch, an ALTER COLUMN, a function clause setting another parameter, and two switches closed at once.",
+    why: "both corpus false-positive shapes (UPDATE ... SET role, DO UPDATE SET role), a CTE and a body spelling of the same assignment, a message string and two comments naming the switch, an ALTER COLUMN, a function clause setting another parameter, two switches closed at once, and two `E` bodies carrying `\\n` and `\\'` escapes (a column assignment, and a switch closed on the next line).",
   },
   {
     fixture: "r1-privilege-statements-only.green.sql",
@@ -267,8 +270,8 @@ export const SELF_TEST_LEGS = [
     colour: "red",
     rule: "R1-set-role",
     via: "statement-between",
-    count: 11,
-    why: "a switch inside a body written as a plain string literal, which the lexer blanks: a `DO '...'` block, a multi-line `DO LANGUAGE ... '...'` block, a `CREATE FUNCTION ... AS '...'` body that resets after a call, four DO blocks with the LANGUAGE clause after the body (one on a single line, one multi-line) or a quoted or literal language name before it, a `U&'...'` and an `E'...'` body, and a DO body nested in a dynamic EXECUTE literal (doubled quotes, and a dollar-quote).",
+    count: 14,
+    why: "a switch inside a body written as a plain string literal, which the lexer blanks: a `DO '...'` block, a multi-line `DO LANGUAGE ... '...'` block, a `CREATE FUNCTION ... AS '...'` body that resets after a call, four DO blocks with the LANGUAGE clause after the body (one on a single line, one multi-line) or a quoted or literal language name before it, a `U&'...'` and an `E'...'` body, `E` bodies whose lines are split by a `\\n` escape (a DO and a function body), and a DO body nested in a dynamic EXECUTE literal (doubled quotes, a dollar-quote, and an `E` literal with backslash-escaped quotes).",
   },
   {
     fixture: "r1-set-role-unclosed.red.sql",
@@ -319,8 +322,8 @@ export const SELF_TEST_LEGS = [
     colour: "red",
     rule: "R4-grant-role-to-current-user",
     via: "role-grant",
-    count: 5,
-    why: "a role granted to CURRENT_USER at top level, to current_role with a list, inside a DO body, inside a dynamic EXECUTE literal, and through an EXECUTE inside a single-quoted DO body. Unconditional: V3 crashed with nothing after it.",
+    count: 6,
+    why: "a role granted to CURRENT_USER at top level, to current_role with a list, inside a DO body, inside a dynamic EXECUTE literal, and through an EXECUTE inside a single-quoted DO body, and inside an `E` DO body split by a `\\n` escape. Unconditional: V3 crashed with nothing after it.",
   },
   {
     fixture: "r4-grant-role-to-current-user.green.sql",
@@ -425,7 +428,8 @@ function judgeScope(m, siteStart) {
 
 /**
  * Read the plain string literal that opens at `src[k]` (a `'`), with `''`
- * collapsed. Mirrors the quoting rule `maskSql` applies, for a literal whose
+ * collapsed and, for an `E` literal, its backslash escapes decoded (see the
+ * escaped branch below). Mirrors the quoting rule `maskSql` applies, for a literal whose
  * start is already known to be one. Returns null when it never closes.
  *
  * @returns {{text:string, end:number}|null} `end` is the offset just past the closing quote
@@ -436,7 +440,18 @@ function readStringLiteral(src, k) {
   let j = k + 1;
   while (j < src.length) {
     if (escaped && src[j] === "\\") {
-      text += src.slice(j, j + 2);
+      // Decode the way PostgreSQL reads an `E` string, so a `\n` before a keyword
+      // does not glue the two into one word. `\n \r \t \b \f` become ONE SPACE (a
+      // real newline would shift the line mapping); `\'` and `\\` become the
+      // character; any other `\c` becomes `c`. Octal, `\xHH` and `\uXXXX` are not
+      // decoded (header limitation 11). A backslash at the very end stays as is.
+      const c = src[j + 1];
+      if (c === undefined) {
+        text += "\\";
+        j += 1;
+        continue;
+      }
+      text += /[nrtbf]/.test(c) ? " " : c;
       j += 2;
       continue;
     }
@@ -702,7 +717,7 @@ export function classifySource(src, nestedOnly = false) {
 
   // A body written as a SINGLE-QUOTED literal (`DO '...'`, `DO LANGUAGE x '...'`,
   // `CREATE FUNCTION ... AS '...'`) is blanked by the lexer, so none of the scans
-  // above see it. Its unescaped text is classified on its own with the same rules
+  // above see it. Its text (decoded, for an `E` body) is classified on its own with the same rules
   // and its lines are mapped back to the literal's start. A body is its own
   // execution context, so the scope check does not cross its edge.
   for (const kw of m.matchAll(QUOTED_BODY_RE)) {
