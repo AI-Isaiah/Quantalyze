@@ -1,7 +1,7 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v1.23 — HARDEN — security, alerting, tooling",
+  "milestone": "v1.24 — TIGHTEN — carried debt, venue robustness, ops and upkeep",
   "phases": [
     {
       "number": "155.2",
@@ -14,135 +14,15 @@
       "status": "in_progress"
     },
     {
-      "number": "221",
-      "name": "SENTRYSCRUB2",
-      "status": "complete"
-    },
-    {
-      "number": "224",
-      "name": "DEADLEFTOVERS",
-      "status": "complete"
-    },
-    {
       "number": "228",
       "name": "KEYANSWERS",
       "status": "pending"
-    },
-    {
-      "number": "230",
-      "name": "MT5NIGHTLY",
-      "status": "complete"
-    },
-    {
-      "number": "242",
-      "name": "SECRETSHYGIENE",
-      "status": "complete"
-    },
-    {
-      "number": "243",
-      "name": "DBBACKSTOP",
-      "status": "complete"
-    },
-    {
-      "number": "244",
-      "name": "ACCESSGUARDS",
-      "status": "complete"
-    },
-    {
-      "number": "245",
-      "name": "ALERTPAGE",
-      "status": "complete"
-    },
-    {
-      "number": "246",
-      "name": "ALERTREADERS",
-      "status": "complete"
-    },
-    {
-      "number": "247",
-      "name": "SENTRYHELD",
-      "status": "complete"
-    },
-    {
-      "number": "248",
-      "name": "SQLGATES2",
-      "status": "complete"
-    },
-    {
-      "number": "249",
-      "name": "TESTLANES",
-      "status": "complete"
-    },
-    {
-      "number": "254",
-      "name": "OPENINGDEPOSIT",
-      "status": "complete"
-    },
-    {
-      "number": "255",
-      "name": "NULLANCHOR",
-      "status": "complete"
-    },
-    {
-      "number": "256",
-      "name": "OKXUNITSWITCH",
-      "status": "complete"
-    },
-    {
-      "number": "257",
-      "name": "SEEDHOLD",
-      "status": "complete"
-    },
-    {
-      "number": "258",
-      "name": "REDUMPDIRECT",
-      "status": "complete"
-    },
-    {
-      "number": "259",
-      "name": "OKXARCHIVEFILLS",
-      "status": "complete"
-    },
-    {
-      "number": "260",
-      "name": "CIHEADROOM",
-      "status": "complete"
-    },
-    {
-      "number": "261",
-      "name": "UNITSWITCHEDGES",
-      "status": "complete"
-    },
-    {
-      "number": "262",
-      "name": "OKXREACHGUARD",
-      "status": "complete"
-    },
-    {
-      "number": "263",
-      "name": "OKXREACHEDGES",
-      "status": "complete"
-    },
-    {
-      "number": "264",
-      "name": "KEYBASE",
-      "status": "complete"
-    },
-    {
-      "number": "265",
-      "name": "CARRIEDMEDIUMS",
-      "status": "complete"
-    },
-    {
-      "number": "266",
-      "name": "KEYAHEADCAP",
-      "status": "complete"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "24 of 27 roadmap phases complete · 89% · executing"
+    "reason": "v1.24 TIGHTEN roadmapped: 22 phases (19 new, 267–285, plus 155.2, 157 and 228 carried) · 0% · planning"
   },
-  "updated_at": "2026-12-07T08:46:16.631Z"
+  "updated_at": "2026-12-07T09:16:58.958Z"
 }

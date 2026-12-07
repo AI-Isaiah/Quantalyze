@@ -1,5 +1,57 @@
 # Milestones
 
+## v1.23 — HARDEN: security, alerting, tooling (CLOSED 2026-12-07, v0.133.132.2 → v0.133.140.x)
+
+**24 phases closed here (221, 224, 230, 242–249, 254–266), 2026-12-01 → 2026-12-07.** v1.23 was planned on 2026-11-23 and became current at the v1.22 close on 2026-12-01. Its phases shared `main` with v1.22 work from 2026-11-25.
+
+Three founder-blocked phases move to the next milestone with their requirements: 155.2 LIVEPARITY (MT5-07..10, MT5-15, MT5-GOAL-01), 157 FOUNDER-CONFIRM (FCONF-01..04) and 228 KEYANSWERS (CONN-02, CONN-04). Founder ruling 2026-12-06: "Close v1.23 after 264 (Recommended)", plus "my blockers should be moved to the next milestone".
+
+Audit `tech_debt`: 39/39 requirements (38 phase-mapped plus PROOF-01), 24/24 phases verified, 10/12 integration seams traced and wired, 5/7 flows. The audit was taken at `9372ceba6`.
+
+Archive: `.planning/milestones/v1.23-ROADMAP.md`, `v1.23-REQUIREMENTS.md`, `v1.23-MILESTONE-AUDIT.md`, phases in `v1.23-phases/`.
+
+### Key Accomplishments
+1. **Secrets and database access are fenced (242, 243, 244).**
+   - The full git history is scanned on a schedule, and the cron service key goes only to named hosts.
+   - Anon reads only named metric keys, an `api_keys` write must belong to its caller, and a client role cannot hold a table lock.
+   - An owner read without its key id fails to compile, and every route writes its audit row.
+2. **Alerting pages once and fails loud (245, 246, 247, 221).**
+   - An MT5 outage pages once, recovers once and closes once.
+   - Every alert reader sees every row, reports its own delivery failure and pages per account.
+   - A failing anonymous read reports exactly once, and no Sentry event carries PostgREST details from any capture site.
+3. **CI and tooling tell the truth (248, 249, 258, 260, 224).**
+   - SQL gate censuses fail when an axis drifts, and apply-test tells a seeded ledger row from an applied migration.
+   - Every live-DB lane test executes.
+   - The baseline re-dump commits straight to main.
+   - `ci.yml` sits under GitHub's file size limit.
+   - Dead SQL and retired job kinds are gone.
+4. **OKX is read whole and never overwritten from a shorter read (256, 259, 261, 262, 263, 264).**
+   - An account that moves from USDT into a coin is reported in USD then in that coin on every surface.
+   - Fills older than 3 months come from the bills archive.
+   - A nightly derive never overwrites a day older than the bills reach or the archive floor.
+   - Funding↔trading transfers are flows on the key path.
+   - The Feb..Jun base on two keys was repaired in PROD.
+5. **Every stored day survives a failed or partial read (254, 255, 257, 230, 266).**
+   - A fills read that fails after the daily store never leaves a span the next run skips, and a down re-read bound cannot move a seed past an unrecorded span.
+   - An opening deposit is recognised on every venue.
+   - Every MT5 nightly derive ends done on its first attempt.
+   - The weekly no-advance cap releases when the key has newer days.
+6. **The six MEDIUMs carried from v1.22 are fixed (265).**
+
+### Close notes
+- **Open items.** `audit-open` lists 86 deferred items, the same archived table rows from v0.15–v1.20 that the CLI writer refused at the v1.22 close ("cannot anchor a safe write"). There was nothing new to acknowledge.
+  - Known verification overrides: 0 newly acknowledged, 208 carried forward from the v1.22 close.
+  - The 86 stay disclosed in STATE.md `## Deferred Items`.
+- **Deviation from the close workflow.** `milestone complete` ran with `--no-archive-phases`, and the 24 closing phase directories were moved by hand to `v1.23-phases/`. The three moving phases (155.2, 157, 228) stay in `.planning/phases/` for the next milestone.
+- **Known deferred items at close:**
+  - the `_okx_archive_floor_day` docstring (integration check WARNING);
+  - two untraced seams (257 seed walk-start under the 259 fills writer; 254 opening deposit against the 262 flow reach);
+  - the Nyquist backlog: 1 compliant, 20 not validated, 3 missing;
+  - 264's unmeasured `ARCHIVE_BALCHG_IS_CCY_AMOUNT`;
+  - `reset-password-no-session`, carried again as a check.
+
+---
+
 ## v1.22 — TRUTH: data you can trust (CLOSED 2026-12-01, v0.133.61.4 → v0.133.131.x)
 
 **21 phases (222, 223, 225, 226, 227, 229, 231–241, 250–253), 153 plans, 141 tasks, 2026-11-23 → 2026-12-01.** It began with the roadmap PR #1312 and ended with the audit PR #1450 and this close. From 2026-11-25 its PRs shared `main` with v1.23 HARDEN work running in parallel.

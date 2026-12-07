@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.133.140.3] - 2026-12-07 — records: close milestone v1.23 HARDEN; start v1.24 TIGHTEN (22 phases)
+
+This is a records PR. It changes no source, test, workflow or migration file. It runs `/gsd-audit-milestone v1.23`, `/gsd-complete-milestone v1.23` and `/gsd-new-milestone`.
+
+### Added
+- **`milestones/v1.23-MILESTONE-AUDIT.md`**, status `tech_debt`, no blocker.
+  - 39/39 requirements (38 phase-mapped plus PROOF-01) and 24/24 phases passed.
+  - The integration check traced 10 of 12 seams and 5 of 7 flows, reading code and git; it ran no tests. Not traced: 257 SEEDHOLD under the 259 archive fills writer, and 254 OPENINGDEPOSIT against the 262 OKX flow reach.
+  - One WARNING: the `_okx_archive_floor_day` docstring in `analytics-service/services/job_worker.py` still says only `okx_zero_lead` reads it. It is booked as v1.24 AUDT-01.
+- **v1.24 TIGHTEN — carried debt, venue robustness, ops and upkeep**, on the founder-approved scope of 2026-12-06.
+  - `REQUIREMENTS.md` holds 58 requirements: PROOF-01, 12 carried and 45 new (DEBT 13, COPY 5, LINT 1, TODO 3, LEFT 3, VROB 6, OPSA 6, VDATA 3, UPKP 4, AUDT 1).
+  - ROADMAP has 19 new phases, 267–285, split by topic, plus the carried 155.2, 157 and 228. All 57 phase-mappable requirements are mapped.
+  - Six requirements carry a "verify at plan time" mark, where the source could not be confirmed at HEAD: DEBT-10, LEFT-02, LEFT-03, VROB-03, VROB-06 and OPSA-01.
+  - Founder exclusions are in Out of Scope: FOUNDER OPS (RESEND_API_KEY, Zavara, sFOX/Nautilus) and the `[263-COMPOSITE-*]` entries, which stay in TODOS.
+
+### Changed
+- **v1.23 HARDEN is archived.**
+  - Written: `milestones/v1.23-ROADMAP.md`, `v1.23-REQUIREMENTS.md` and `v1.23-MILESTONE-AUDIT.md`.
+  - The 24 closed phase directories (221, 224, 230, 242–249, 254–266) moved to `milestones/v1.23-phases/`.
+  - MILESTONES.md has a curated v1.23 entry. PROJECT.md had its evolution review: v1.23 shipped, v1.24 current, three Key Decisions rows. RETROSPECTIVE.md has a v1.23 section and a trend line.
+  - ROADMAP collapses v1.23 into a summary and opens the v1.24 section.
+- **155.2 LIVEPARITY, 157 FOUNDER-CONFIRM and 228 KEYANSWERS move to v1.24** with MT5-07..10, MT5-15, MT5-GOAL-01, FCONF-01..04, CONN-02 and CONN-04. Founder ruling 2026-12-06, verbatim: "Close v1.23 after 264 (Recommended)", plus "my blockers should be moved to the next milestone". Their phase directories, sections and Progress rows are unchanged.
+- STATE and `state.json` read v1.24: 22 phases, 0 complete, ready to plan.
+
+### Notes
+- **Open items:** `audit-open` lists only the 86 archived table-row deferred items that the CLI writer refused at the v1.22 close. Nothing new to acknowledge. Known verification overrides: 0 newly acknowledged, 208 carried forward.
+- **Deviations from the workflows, recorded rather than hidden:**
+  - `milestone complete` ran with `--no-archive-phases`, and the 24 closed directories were moved by hand, so the three carried phases keep theirs.
+  - `phases.clear` was not run, for the same reason.
+  - `/gsd-new-milestone`'s questioning, research and approval gates were skipped. The founder had approved the scope on 2026-12-06 ("use this list as the input to /gsd-new-milestone, split the phases by topic") and said "all in your suggestion" on 2026-12-07. Research was skipped because the scope is carried debt, robustness and ops, with no new domain.
+  - The STATE handlers again dropped the `Progress:` line and the single-field paragraph from `## Current Position`. Both were restored by hand.
+- **Railway:** both services now run current main. The API service deployed `9372ceba` at 09:21Z after its v0.133.140.0 build failed with no log and its v0.133.140.1 deploy was skipped on a red main.
+- **Tag:** `v1.23` goes on the squash commit after the merge.
+- No AI attribution and no CI skip tokens in commits or the PR.
+
 ## [0.133.140.2] - 2026-12-07 — records: Phase 264 KEYBASE closed (verification passed)
 
 ### Notes

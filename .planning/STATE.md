@@ -1,21 +1,16 @@
 ---
 gsd_state_version: "1.0"
-milestone: v1.23
-milestone_name: HARDEN — security, alerting, tooling
-current_phase: 252
-current_phase_name: DERIBITOPTIONS
-status: executing
-stopped_at: "Records PR: 265 CARRIEDMEDIUMS (v1.23) shipped v0.133.139.0 (#1469) and closed (verification passed 6/6; migration 20261206120000 applied to TEST and PROD in run 47660733857, re-dump v0.133.139.1; SECURITY 18/18 closed; review clean after 2 rounds; founder rulings 2026-12-06 "New retryable message (Recommended)" and "Counts only on public row (Recommended)")"
-last_updated: "2026-12-06T14:43:06.429Z"
-last_activity: 2026-12-06
-last_activity_desc: "Records PR: 265 CARRIEDMEDIUMS (v1.23) shipped v0.133.139.0 (#1469) and closed (verification passed 6/6; migration 20261206120000 applied to TEST and PROD in run 47660733857, re-dump v0.133.139.1; SECURITY 18/18 closed; review clean after 2 rounds; founder rulings 2026-12-06 "New retryable message (Recommended)" and "Counts only on public row (Recommended)")"
-state_head: 81204b306ca19c6a14b5ad7df0b3b4a59e8e8f30
+milestone: v1.24
+milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
+status: planning
+last_updated: "2026-12-07T09:35:00.000Z"
+last_activity: 2026-12-07
 progress:
-  total_phases: 27
-  completed_phases: 24
-  total_plans: 155
-  completed_plans: 151
-  percent: 89
+  total_phases: 22
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 ## ⭐ STATE lineage
@@ -417,11 +412,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.22 TRUTH closed 2026-12-01 and archived; v1.23 HARDEN is current, with its phases running in parallel (see ROADMAP Progress (HARDEN))
+Phase: Roadmap ready — v1.24 TIGHTEN, 19 phases (267–285); none started
 Plan: —
-Status: v1.23 HARDEN in progress: 24 of 27 phases complete
-Last activity: 2026-12-07 — records PR: 264 KEYBASE (v1.23) shipped v0.133.140.0 (#1472) and closed (verification passed)
-Progress: [█████████░] 89%
+Status: Ready to plan
+Last activity: 2026-12-07 — Milestone v1.24 TIGHTEN roadmapped
+Progress: [░░░░░░░░░░] 0%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2374,5 +2369,5 @@ and by name if the `VAC04-ZERO-PATH-FAILS-CLOSED` marker is deleted.
 
 ## Operator Next Steps
 
-- v1.23 HARDEN is current: run its open phases in parallel (`/gsd-autonomous --only N`); Phase 265 CARRIEDMEDIUMS is booked and not started
-- Carried v1.23 check: `reset-password-no-session` needs one signed-out password reset on PROD, then close the debug session
+- Start the next milestone with /gsd-new-milestone; 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM and 228 KEYANSWERS move into it
+- Carried check: `reset-password-no-session` needs one signed-out password reset on PROD, then close the debug session

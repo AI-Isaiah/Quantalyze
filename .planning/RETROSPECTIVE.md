@@ -276,6 +276,43 @@
 
 ---
 
+## Milestone: v1.23 — HARDEN: security, alerting, tooling
+
+**Shipped:** 2026-12-07 (v0.133.132.2 → v0.133.140.x; current from the v1.22 close on 2026-12-01; its first phases had shipped beside v1.22 from 2026-11-25)
+**Phases:** 24 closed (221, 224, 230, 242–249, 254–266); 155.2, 157 and 228 moved to v1.24 | **Timeline:** 2026-11-25 → 2026-12-07
+
+### What Was Built
+- **Secrets and database access fenced (242, 243, 244).** A scheduled full-history scan, exact-host cron keys, anon key allow-lists, caller-owned `api_keys` writes, and compile-time owner-read guards.
+- **Alert paging with an episode lifecycle and loud failures; scrubbed and held Sentry captures (221, 245, 246, 247).**
+- **CI census axes, executing live-DB lanes, direct baseline re-dumps and workflow size headroom; dead SQL retired (224, 248, 249, 258, 260).**
+- **An OKX pipeline read whole and never overwritten from a shorter read (256, 259, 261, 262, 263, 264).** Unit switch, archive fills, the reach guard, the archive floor, and transfers as flows. Two guarded PROD repairs.
+- **Stored days that survive failed or partial reads (254, 255, 257, 230, 266), and the six v1.22 MEDIUMs fixed (265).**
+
+### What Worked
+- **Routed findings became their own phases quickly** (254–266, all booked mid-milestone). Each was small enough to ship and verify in a day or two.
+- **Guarded PROD repairs with a lane proof, an exact write plan and a durability read** (262, 263, 264). Every repair held through the next nightly.
+- **Post-deploy measurement as a planned phase step** (264-07). A derive enqueued early through the product path gave the reading the same evening, and the nightly confirmed it.
+
+### What Was Inefficient
+- **The OKX chain took six phases.** Each fix surfaced the next edge: unit switch, archive fills, the reach guard, reach edges, the key base. The review rounds on 264 went to four.
+- **A failed API service build went unnoticed until the post-ship read.** Railway's skip-on-red then held the redeploy. The derive kinds were safe only because they run on the backfill worker.
+- **Records hygiene still bit:** a security record quoted path patterns literally and reddened a records PR.
+
+### Patterns Established
+- Founder-blocked phases move out at the close rather than holding the milestone open.
+- When a planned measurement waits on a nightly, it can run early through the product's own enqueue path. A second reading on the real nightly confirms it.
+- A milestone close can archive the closed phases by hand (`--no-archive-phases`) so that carried phases keep their directories.
+
+### Key Lessons
+- Check every Railway service's deploy after a merge, not just one. A worker that deployed does not mean the API did.
+- Name patterns in prose, never literally, in tracked planning text.
+
+### Cost Observations
+- Model mix: the orchestrator and code review on the large model; executors, fixers, verifiers and auditors on the mid model.
+- Notable: 24 phases in about 12 days, run up to five at a time.
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -286,3 +323,4 @@
 - v1.21: a persona review became the requirement source and closed 32/32 in a week; record-based withholding with a per-surface census replaced per-page fixes. The close exposed a tool refusal on archived history, recorded and drafted upstream.
 - v1.18: an agent-built harness proved it could fail before the founder's single scripted session, and founder-gated work moved to the next milestone instead of holding the close. The milestone's own goal (live parity) carried over with its phase.
 - v1.22: two milestones ran on one `main`: v1.23 phases shipped beside v1.22, and v1.23 became current at the v1.22 close without a new-milestone run. PROOF-01 on every phase let the audit close 67/67 with no unsatisfied row. The close now acknowledges archived open items through the CLI writer, but table-row deferred items stay outside its reach.
+- v1.23: routed findings became small phases booked mid-milestone, guarded PROD repairs gained a planned durability read, and founder-blocked phases moved out at the close. A planned post-deploy measurement can run early through the product enqueue path.
