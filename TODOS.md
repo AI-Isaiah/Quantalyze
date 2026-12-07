@@ -3385,17 +3385,6 @@ was measured and confirmed on PROD's image version; the founder routed it as an 
       **Unmeasured:** shared TEST's image version; PROD's CPU architecture (the containers ran aarch64).
       **Owner:** THE FOUNDER.
 
-- [ ] **`[249-MIGRATION-ROLE-SWITCH-GUARD]` refuse the supautils crash shapes in migrations at author
-      time (booked 2026-12-01, Phase 249 TESTLANES, founder ruling "Rule now, upgrade later").**
-      A merge that touches `supabase/migrations/**` auto-applies to TEST then PROD with no human
-      gate, so a migration with an executable `SET [LOCAL] ROLE` or `set_config('role', …)` followed
-      by a possibly refused function call, or a `GRANT <role> TO CURRENT_USER`, would crash a backend
-      on PROD's image (see `[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]`). Zero such statements
-      exist today (grep, 2026-12-01). **What to build:** a refusal in the `sql-gate-lint` family over
-      `supabase/migrations/*.sql`, with a red and a green fixture, and no opt-out marker.
-      **Owner:** the next phase that touches the migration linters. **Trigger:** that phase, or the
-      first migration that needs a role switch.
-
 - [ ] **`[249-FENCE-STATIC-SKIPS-REENABLE]` three fence tests in
       `analytics-service/tests/test_compute_jobs_fencing.py` are still `@pytest.mark.skip` (booked
       2026-12-01, Phase 249 TESTLANES review round 1, SF-M2).**
