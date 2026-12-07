@@ -126,7 +126,7 @@
     {
       "number": "264",
       "name": "KEYBASE",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "265",
@@ -142,7 +142,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 252 (23 of 27 roadmap phases complete) · 85% · executing"
+    "reason": "24 of 27 roadmap phases complete · 89% · executing"
   },
-  "updated_at": "2026-12-06T14:43:06.483Z"
+  "updated_at": "2026-12-07T08:46:16.631Z"
 }

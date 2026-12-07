@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.140.2] - 2026-12-07 — records: Phase 264 KEYBASE closed (verification passed)
+
+### Notes
+- **The SC-1 repair held.** The founder asked on 2026-12-06 for the durability read to be done earlier ("can you do it earlier?", "I authorize you"). Five OKX key-mode derives were enqueued through `enqueue_compute_job` at 23:35Z with the cron's call shape, and the read was then repeated after the 2026-12-07 nightly chain. Both times:
+  - keys A and B each held 69/69 rows bit-equal to the strategy values and 69/69 USD points bit-equal to the csv;
+  - both books were trustworthy, with 223 points and a -2.1097% window.
+
+  The SC-1 kit, with its PROD captures and rollback, was deleted after the read.
+- **264-07 post-deploy read: clean.** On both runs, all five OKX keys were DONE on attempt 1 in 55-66 s against the 397 s deadline, so every key kept at least 84% of it. No refusal token, no `read_incomplete` row, and 0 flows inside the 93-day reach. `ARCHIVE_BALCHG_IS_CCY_AMOUNT` stays unmeasured, because no transfer fell inside the reach.
+- **Verification `passed`. Security re-audit SECURED** (27/27 closed; T-264-26 and T-264-07 closed on the post-ship records).
+- `phase complete 264` was run, with the usual hand-fixes. The Progress row prose was restored. STATE was kept on v1.23 instead of advancing to 155.2, and now reads 24 of 27 phases (89%). The `next` block in `state.json` was restored.
+- **Deploy note.** Railway skipped the API service's deploy of the v0.133.140.1 merge because main CI was red on a runner Docker-networking fault, since re-run green. The API service also failed to build v0.133.140.0, with no build log. It still runs v0.133.139.3, which is safe because only the backfill worker, already on v0.133.140.0, claims the derive kinds. This merge redeploys main's head to the API service.
+
 ## [0.133.140.1] - 2026-12-07 — records: Phase 264 KEYBASE shipped (verification human_needed, two post-ship reads owed)
 
 ### Notes
