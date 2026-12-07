@@ -150,7 +150,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md** - The role-switch rule in the sql-gate-lint family, and the data-dependence ledger test pinned on its own invariant
 - [ ] **Phase 279: REDUMP — main stays green between a migration's merge and its baseline re-dump** - The six content-drift reds attributed and the window closed; the DML-only and push-landed `composeAndPush` arms
 - [ ] **Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues** - Delivered cadence measured, `cron-obs` defect lines scrubbed, `partial` with `failed > 0` raised
-- [ ] **Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes** - The `process-key-client.ts` transport catch and the `seam-retry-registry.ts` teaser prose
+- [x] **Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes** - The `process-key-client.ts` transport catch and the `seam-retry-registry.ts` teaser prose (completed 2026-12-07)
 - [ ] **Phase 282: ALLOCSURFACES — the allocator workspace says what is true, lays out cleanly at narrow widths, and its Add a Strategy entry does what the founder rules** - Blank-slate Scenario and Holdings empty states, the commit bars at 390, 500 and 735 px, row pluralisation, and the sidebar entry
 - [ ] **Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return** - The two panels dropped with the v2 route, and the BTC benchmark gap bridge
 - [ ] **Phase 284: SIGNOFF — the founder confirms or changes each accepted risk and default decision booked at the 200 verification** - Founder-only: T-200-06/09/10/13 and D-01..D-15, D-R1, D-06 first; every change booked or made
@@ -471,12 +471,16 @@ Plans:
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
 1. A credential in a `/process-key` request body cannot survive the transport-catch scrub into a seam-level console line: either the derived secret set includes body values of known credential-shaped keys, or the seam asserts that no credential-shaped key appears in the body. A test with an upstream error echoing a body credential fails first. (OPSA-06)
-2. The `RETRY_AUDIT_NO_FLOW_TYPES.teaser` prose names only the NEW `strategy_verifications` row and the `public_token` UPDATE onto that row, and no lead row (the lead is a PostHog event), or is deleted with a teaser path that is gone at plan time. Its `deferred_items` row in `.planning/STATE.md` is removed in the same change. (LEFT-02)
+2. The `RETRY_AUDIT_NO_FLOW_TYPES.teaser` prose names only the NEW `strategy_verifications` row and the `public_token` UPDATE onto that row, and no lead row (the lead is a PostHog event), or is deleted with a teaser path that is gone at plan time. Its `deferred_items` row in `.planning/STATE.md` is removed in the same change. (LEFT-02) ⛔ CORRECTED 2026-12-07 (Phase 281 review WR-06/WR-08): "(the lead is a PostHog event)" is false at HEAD — no lead event of any kind is emitted on the teaser path, so the shipped prose says the path writes no lead row and emits no lead event; the parenthetical is kept as lineage.
 3. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 2/2 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 281-01-PLAN.md — `credentialBodyValues` derives the body credentials from the outgoing body, and both transport log sites (the `postProcessKey` catch and the core network-failure line) scrub header values then body values; failing-first seam case, unit arms, PROOF-01 N1 to N9, the closed TODOS entry deleted (OPSA-06)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 281-02-PLAN.md — The `RETRY_AUDIT_NO_FLOW_TYPES.teaser` prose names the strategy_verifications INSERT, the public_token UPDATE onto that row and no lead row or lead event, pinned failing-first; the 141.1 deferred item is resolved at its source and its STATE row removed in a records-only commit (LEFT-02)
 
 ### Phase 282: ALLOCSURFACES — the allocator workspace says what is true, lays out cleanly at narrow widths, and its Add a Strategy entry does what the founder rules
 
@@ -561,7 +565,7 @@ Plans:
 | 278. MIGRATIONLINT | 0/? | Not started | - |
 | 279. REDUMP | 0/? | Not started | - |
 | 280. PROBER | 0/? | Not started | - |
-| 281. SEAMS | 0/? | Not started | - |
+| 281. SEAMS | 2/2 | Complete    | 2026-12-07 |
 | 282. ALLOCSURFACES | 0/? | Not started | - |
 | 283. FACTSHEETPANELS | 0/? | Not started | - |
 | 284. SIGNOFF | 0/? | Not started | - |

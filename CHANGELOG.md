@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.133.141.1] - 2026-12-07 — records: Phase 281 SEAMS shipped (#1483) and closed (verification passed)
+
+This is a records PR. It changes no source, test, workflow or migration file.
+
+### Added
+- **Phase 281 artifacts** in `.planning/phases/281-seams-…/`: CONTEXT and DISCUSSION-LOG (smart discuss; every question was a reversible technical choice, no founder ruling named), two PLANs (plan-checked, one revision), two SUMMARYs with the PROOF-01 transcripts (N1–N11), REVIEW (three code-review rounds, a silent-failure pass, two fixer rounds), VERIFICATION (`passed`, 3/3 success criteria, `verified_at_sha` + `drift_subjects`) and SECURITY (`secured`, 13/13 threats closed).
+
+### Changed
+- **Phase 281 closed** with `phase.complete`: ROADMAP bullet, plan rows and Progress row ticked; REQUIREMENTS OPSA-06 and LEFT-02 marked Complete; STATE progress re-derived (1 of 22 phases).
+- STATE's Current Position and frontmatter corrected by hand: the handler pointed them at Phase 155.2 in roadmap order, which is wrong while several v1.24 phases run in parallel.
+- **`DEF-141.1-02-B` resolved at its source.** The archived 141.1 `deferred-items.md` entry is `status: resolved` with a dated Resolved line, and its STATE `deferred_items` row is removed (106 → 105 acknowledged).
+- **ROADMAP SC-2 and REQUIREMENTS LEFT-02 carry a dated CORRECTED note.** Their parenthetical "(the lead is a PostHog event)" is false at HEAD: no lead event of any kind is emitted on the teaser path. The shipped prose says the path writes no lead row and emits no lead event. The original wording is kept as lineage.
+- Phase 281 CONTEXT carries a dated correction of its own [Registry prose] decision: a seam retry doubles the strategy_verifications row, not the public_token (the route mints the token after the seam returns).
+
+### Notes
+- Booked in the ship PR, not here: `281-BODYCRED-PIN-SHAPES` (TODOS.md, review round 3 WR-09, MEDIUM).
+- Deviations, recorded rather than hidden: research and the Nyquist VALIDATION step were skipped for this bug-fix phase (`phase.complete` warns VALIDATION.md is missing); executors ran sequentially in the phase worktree (isolation recorded as `none`) because each wave had one plan and a harness worktree would have forked without the phase's plans.
+
 ## [0.133.141.0] - 2026-12-07 — Phase 281 SEAMS: the key-processing seam logs no body credential, and the retry registry claims only the writes it makes
 
 Phase 281 (v1.24 TIGHTEN) closes OPSA-06 and LEFT-02. 8 commits on the phase branch, in four themes: the body-credential scrub, the teaser verdict prose, the tests and pins behind both, and the TODOS bookkeeping.
