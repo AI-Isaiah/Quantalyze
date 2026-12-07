@@ -157,3 +157,31 @@ _Depth: standard_
 ## Silent-failure-hunter round 3
 
 Same root cause as WR-R3-01: `EXECUTE E'DO \'BEGIN SET ROLE x; PERFORM f(); END\''` is accepted because `readStringLiteral` keeps `\'` raw. LOW (recorded only): the "does not lex on its own" skip in the EXECUTE nested-body path is silent; the limitation text naming it is accurate. LOW (invalid SQL): `DO LANGUAGE "pl""x" '..'` is skipped.
+
+## Fix round 3
+
+**WR-R3-01: fixed (requires human verification, logic change in a classifier).** Commit `fbb8fc953` `fix(278): WR-R3-01 decode E-string escapes before classifying a body`.
+
+`readStringLiteral`'s escaped branch now decodes: `\'` becomes `'`, `\\` becomes `\`, `\n \r \t \b \f` become one space (real newline characters are kept, so the line mapping does not shift), any other `\c` becomes `c`, and a trailing lone backslash stays. Octal, `\xHH` and `\uXXXX` are not decoded and are named in limitation 11. Corrected the header R1 paragraph ("unescaped text"), limitation 11, the body-loop code comment and the red fixture comment.
+
+Fixtures: `r1-single-quoted-body.red.sql` gained `DO E'BEGIN\nSET ROLE ...\nEND'`, a `CREATE FUNCTION ... AS E'...\n...'` body and `EXECUTE E'DO \'BEGIN SET ROLE ...\''` (count 11 to 14). `r4-grant-role-to-current-user.red.sql` gained `DO E'BEGIN\nGRANT ... TO CURRENT_USER;\nEND'` (count 5 to 6). `r1-set-role.green.sql` gained the two accepted shapes `DO E'BEGIN\nUPDATE t SET role = \'a\';\nEND'` and `DO E'BEGIN SET ROLE x;\nRESET ROLE; END'`.
+
+RED (fixtures and counts raised, code not yet fixed), verbatim:
+
+```
+SELF-TEST FAIL: r1-set-role.green.sql was REFUSED (R1-set-role at line 46, R1-set-role at line 47) - the refusal fires on a shape it must accept.
+SELF-TEST FAIL: r1-single-quoted-body.red.sql was refused 11 time(s) under R1-set-role, expected 14 - a shape in it is no longer seen.
+SELF-TEST FAIL: r4-grant-role-to-current-user.red.sql was refused 5 time(s) under R4-grant-role-to-current-user, expected 6 - a shape in it is no longer seen.
+```
+
+GREEN after the fix, verbatim:
+
+```
+lint-migration-role-switch self-test OK (4 refusals, red+green each.)
+  legs: 9 red, 5 green; floor 4.
+lint-migration-role-switch: corpus 358 migration(s), 212 GRANT statement(s), 21 dynamic EXECUTE(s), 12 set_config call(s) inspected; 0 refusal(s).
+```
+
+Ad hoc probes after the fix (not pinned in fixtures): `DO E'BEGIN\nEXECUTE \'SET ROLE x\';\nPERFORM f();\nEND'` gives R3, `EXECUTE E'\nSET ROLE x'` gives R3, an `E` string inside an `E` body (`E\'a\\\'b\'`) lexes without error, and a real newline body still maps to the right line (`@2`). R3's literal-level reading of `E` literals still refuses its red fixture (self-test green).
+
+`npx vitest run src/__tests__/lint-migration-role-switch.test.ts src/__tests__/lint-migration-data-dependence.test.ts`: 2 files, 36 tests passed. `npm run typecheck`: clean.
