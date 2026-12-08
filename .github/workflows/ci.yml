@@ -1355,6 +1355,63 @@ jobs:
         run: node scripts/lint-app-guc.mjs --self-test
       - name: App-GUC gate - zero unannotated app-GUC reads in supabase/migrations
         run: node scripts/lint-app-guc.mjs
+      # Phase 278 (DEBT-11), 2026-12-07. The role-switch refusal: a sibling over
+      # supabase/migrations, not a rule of lint-sql-gates. Hermetic (no database,
+      # no network). It refuses the Phase 249 crash shapes, a role switch followed
+      # by anything but privilege GRANT or REVOKE, and a role granted to the
+      # current user, with NO opt-out marker. Self-test FIRST, then the scan, then
+      # an assert step that reads the scan's own stdout, because an exit status
+      # alone is satisfied by a module that printed nothing.
+      # WHY THESE THREE STEPS SIT BEFORE THE BASELINE CONTENT-DRIFT STEPS BELOW.
+      # A failed step skips every later step in the job. The drift step reds on any
+      # PR whose migration adds or changes a function until the baseline is
+      # re-dumped, and that red is merged under the stale-baseline convention. A
+      # refusal placed after it would be skipped on exactly the PRs that touch
+      # functions, which is when a role switch is most likely. The contract test
+      # src/__tests__/lint-migration-role-switch.test.ts pins this order.
+      - name: Role-switch gate self-test - every refusal fires on its red fixture
+        run: node scripts/lint-migration-role-switch.mjs --self-test
+      - name: Role-switch gate - no role switch before a possibly refused call in supabase/migrations
+        run: node scripts/lint-migration-role-switch.mjs
+      - name: Assert the role-switch scan PRINTED its corpus census
+        env:
+          ROLESWITCH_SCAN_LOG: ${{ runner.temp }}/lint-migration-role-switch.log
+        run: |
+          set -uo pipefail
+          status=0
+          node scripts/lint-migration-role-switch.mjs > "$ROLESWITCH_SCAN_LOG" 2>&1 || status=$?
+          cat "$ROLESWITCH_SCAN_LOG"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::the role-switch corpus scan failed (exit $status). Do the work as the migration owner without switching role, or close the switch with RESET ROLE or SET ROLE NONE with only privilege GRANT or REVOKE statements between, and never grant a role TO CURRENT_USER. There is no opt-out marker, and narrowing the rule is a founder ruling."
+            exit "$status"
+          fi
+          # `grep` exits 1 on NO MATCH and >1 on a real fault. Only the first is this
+          # step's MEASURE_FAIL; the second means the line was never looked for.
+          census_rc=0
+          census=$(grep -a -m1 -E '^lint-migration-role-switch: corpus [0-9]+ migration\(s\), [0-9]+ GRANT statement\(s\), [0-9]+ dynamic EXECUTE\(s\), [0-9]+ set_config call\(s\) inspected; [0-9]+ refusal\(s\)\.$' "$ROLESWITCH_SCAN_LOG") || census_rc=$?
+          if [ "$census_rc" -gt 1 ]; then
+            echo "::error::MEASURE_FAIL: grep exited $census_rc reading $ROLESWITCH_SCAN_LOG, so the census line was NOT looked for. That is an unanswered question, not an absent line."
+            exit 1
+          fi
+          if [ -z "$census" ]; then
+            echo "::error::MEASURE_FAIL: the scan exited 0 but printed NO 'lint-migration-role-switch: corpus ... refusal(s).' census line. A zero status with no output is what a main guard that never fired looks like; it is not a clean corpus."
+            exit 1
+          fi
+          scanned=$(echo "$census" | sed -E 's|^lint-migration-role-switch: corpus ([0-9]+) migration.*|\1|')
+          case "$scanned" in ''|*[!0-9]*)
+            echo "::error::MEASURE_FAIL: could not read the migration count out of '$census'."; exit 1;; esac
+          if [ "$scanned" -eq 0 ]; then
+            echo "::error::MEASURE_FAIL: the scan read 0 migrations. An empty corpus refuses nothing BY CONSTRUCTION, so a wrong path reads exactly like a repository with no role switch."
+            exit 1
+          fi
+          grants=$(echo "$census" | sed -E 's|^.*, ([0-9]+) GRANT statement\(s\),.*|\1|')
+          case "$grants" in ''|*[!0-9]*)
+            echo "::error::MEASURE_FAIL: could not read the GRANT count out of '$census'."; exit 1;; esac
+          if [ "$grants" -eq 0 ]; then
+            echo "::error::MEASURE_FAIL: the scan found 0 GRANT statements across $scanned migrations. A corpus of applied migrations with no GRANT is a broken scanner, not a clean corpus."
+            exit 1
+          fi
+          echo "$census"
       # Rationale: docs/ci-yml-notes.md#sql-gate-lint-2
       - name: Baseline content-drift gate self-test - every finding kind fires on a synthetic corpus
         # Runs BEFORE the corpus scan, for the same reason the two self-tests
