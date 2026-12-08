@@ -584,16 +584,27 @@ export function MetadataStep({
    * server's refusal rather than block the user behind an invisible one.
    */
   function revealAndFocus(id: MetadataFieldId) {
-    const control = focusTargetFor(id);
-    if (!control) {
+    if (!focusField(id)) {
       setServerRefusal((prev) => (prev?.field === id ? null : prev));
-      return;
     }
+  }
+
+  /**
+   * The DOM half of `revealAndFocus`: open the disclosure and focus the control,
+   * or report `false` when there is no control to land on. It sets no state, so
+   * the effect that follows a server refusal can call it without tripping
+   * react-hooks/set-state-in-effect; the "no control" drop for that path is
+   * decided at render time from `metadataFieldIsRendered`.
+   */
+  function focusField(id: MetadataFieldId): boolean {
+    const control = focusTargetFor(id);
+    if (!control) return false;
     if (detailsRef.current?.contains(control)) {
       detailsRef.current.open = true;
     }
     control.focus();
     control.scrollIntoView({ block: "center" });
+    return true;
   }
 
   /**
@@ -612,12 +623,34 @@ export function MetadataStep({
    * back to the flagged field while the user types in another one. The prop is
    * a fresh object per refusal, so a SECOND refusal on the same field still
    * fires this.
+   *
+   * The STATE half of that arrival (mirroring the prop into `serverRefusal` and
+   * setting the blur flag that reveals it) is adjusted DURING RENDER on a
+   * previous-value state, compared with Object.is as the effect's dependency
+   * array did (react-hooks/set-state-in-effect). It starts at `null`, not at
+   * the prop, so a step MOUNTED with a refusal still reveals it, as the effect's
+   * first run did. Only the DOM focus, which needs the committed control, stays
+   * in the effect below.
    */
+  const [prevServerFieldError, setPrevServerFieldError] =
+    useState<MetadataStepProps["serverFieldError"]>(null);
+  if (!Object.is(prevServerFieldError, serverFieldError)) {
+    setPrevServerFieldError(serverFieldError);
+    // A refusal naming a field this surface does NOT render is dropped on
+    // arrival (153.2 review WR-01), decided here from `metadataFieldIsRendered`
+    // because the control it would be focused on does not exist.
+    setServerRefusal(
+      serverFieldError &&
+        metadataFieldIsRendered(serverFieldError.field, { showCapitalQuestion })
+        ? serverFieldError
+        : null,
+    );
+    if (serverFieldError) markBlurred(serverFieldError.field);
+  }
+
   useEffect(() => {
-    setServerRefusal(serverFieldError);
     if (!serverFieldError) return;
-    markBlurred(serverFieldError.field);
-    revealAndFocus(serverFieldError.field);
+    focusField(serverFieldError.field);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverFieldError]);
 

@@ -756,18 +756,36 @@ export function SyncPreviewStep({
   // Mirrors of the two refs for the render, refreshed on the 1 s tick.
   const [serverSaysInFlight, setServerSaysInFlight] = useState(false);
   const [settledPastGrace, setSettledPastGrace] = useState(false);
-  // Review-fix round 1 — forget the previous attempt's in-flight evidence. Run
-  // at the start of every kickoff (the effect below) and by the envelope Retry.
-  const resetInFlightEvidence = useCallback(() => {
+  // Review-fix round 1 — forget the previous attempt's in-flight evidence. The
+  // REF half runs at the start of every kickoff (the effect below) and by the
+  // envelope Retry. The STATE half (`settledPastGrace`) is split off because
+  // react-hooks/set-state-in-effect forbids setting it from that effect: it is
+  // adjusted during render on the same input tuple the kickoff effect depends
+  // on (`strategyId`, `cachedSnapshot`, `kickoffNonce`), compared element-wise
+  // with Object.is exactly as the effect's dependency array does. The initial
+  // tuple equals the mount's, so mount does not reset (the state starts false).
+  const resetInFlightRefs = useCallback(() => {
     lastInFlightReadAtRef.current = Number.NEGATIVE_INFINITY;
     notInFlightSinceRef.current = null;
-    setSettledPastGrace(false);
   }, []);
+  const [prevKickoffInputs, setPrevKickoffInputs] = useState([
+    strategyId,
+    cachedSnapshot,
+    kickoffNonce,
+  ] as const);
+  if (
+    !Object.is(prevKickoffInputs[0], strategyId) ||
+    !Object.is(prevKickoffInputs[1], cachedSnapshot) ||
+    !Object.is(prevKickoffInputs[2], kickoffNonce)
+  ) {
+    setPrevKickoffInputs([strategyId, cachedSnapshot, kickoffNonce] as const);
+    setSettledPastGrace(false);
+  }
 
   useEffect(() => {
     mountedRef.current = true;
     startedAtRef.current = Date.now();
-    resetInFlightEvidence();
+    resetInFlightRefs();
     /**
      * Round-2 review (reviewer #2, LOW-5) — what the server already holds for
      * this strategy, asked on a first mount before any kickoff POST:
@@ -1200,7 +1218,7 @@ export function SyncPreviewStep({
     // kickoffNonce: B-22's retry re-runs this effect deliberately. The effect
     // re-arms `mountedRef` on entry (first line), so a re-run behaves exactly
     // like a fresh mount rather than writing into a torn-down closure.
-  }, [strategyId, cachedSnapshot, kickoffNonce, resetInFlightEvidence]);
+  }, [strategyId, cachedSnapshot, kickoffNonce, resetInFlightRefs]);
 
   // SF-1 backstop — record when the observed computation_status last advanced.
   // Fires on mount (null) and on every change; a status frozen for the whole
@@ -2496,11 +2514,12 @@ export function SyncPreviewStep({
     // no settled grace. Without this the previous attempt's grace, frozen while
     // the envelope showed (the 1 s tick runs only while waiting), put the Retry
     // banner straight back up over the sync this click just started.
-    resetInFlightEvidence();
+    resetInFlightRefs();
+    setSettledPastGrace(false);
     setRetryFoundRunningSync(false);
     setPhase("kicking_off");
     setKickoffNonce((n) => n + 1);
-  }, [resetInFlightEvidence]);
+  }, [resetInFlightRefs]);
 
   /**
    * ⚠️ 140.4-11 / SEAMRIM-07 — TRAP-4, RESTATED AS A PROPERTY.
