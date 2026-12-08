@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.133.142.0] - 2026-12-08 — Phase 278 MIGRATIONLINT: migrations that switch role or grant a role to the current user are refused at author time, and the data-dependence ledger stops leaning on TODOS.md
+
+Phase 278 (v1.24 TIGHTEN) closes DEBT-11 and LEFT-01. 15 code commits on the phase branch, in five themes: the new role-switch refusal, its CI wiring and contract test, the data-dependence ledger pin, three review rounds of detector fixes, and the TODOS/CLAUDE.md bookkeeping.
+
+### Added
+- **`scripts/lint-migration-role-switch.mjs`, a hermetic `sql-gate-lint` sibling over `supabase/migrations/*.sql` (DEBT-11).** It refuses the two supautils crash shapes Phase 249 measured before a migration can merge and auto-apply to TEST and then PROD. Four rules, `REFUSALS_FLOOR = 4`:
+  - `R1-set-role`: an executable `SET [SESSION|LOCAL] ROLE`, `SET role =|TO` or clause form, inside dollar-quoted bodies and single-quoted `DO` / `AS` bodies too. `UPDATE … SET role`, `ON CONFLICT DO UPDATE SET role` and `MERGE … THEN UPDATE` column assignments are not switches.
+  - `R2-set-config-role`: `set_config` whose target is `'role'` or not a literal.
+  - `R3-execute-role-switch`: a dynamic `EXECUTE` whose literal (or `format()` template, or a literal concatenated with a variable target) switches role; bodies nested inside an EXECUTE literal are classified too.
+  - `R4-grant-role-to-current-user`: an ON-less `GRANT <role> TO CURRENT_USER|CURRENT_ROLE`, refused unconditionally (it crashed both images).
+  - "Followed by a possibly refused function call" is defined conservatively: a switch is legal only when every statement between it and the next `RESET ROLE` / `SET ROLE NONE` is a privilege `GRANT`/`REVOKE` carrying `ON`; an unclosed switch counts as followed. This keeps the documented `SET ROLE <grantor>; REVOKE …; RESET ROLE` remedy legal.
+  - No opt-out marker, no ledger, no allowlist. Narrowing the rule is a founder ruling. Output is file, line, rule id and counts only.
+  - Today's corpus: 358 migrations, 212 GRANT statements, 21 dynamic EXECUTEs, 12 set_config calls inspected, 0 refusals.
+- **`sql-gate-lint` runs the new linter's self-test, its scan, and a census assert step** that fails on a silent exit 0, a grep fault, 0 migrations or 0 GRANT statements. The three steps sit before the baseline content-drift steps, so a drift-red PR still runs them.
+- **`ENTRY_CEILING = 83` in `scripts/lint-migration-data-dependence.mjs`** with a `LEDGER GREW` refusal (LEFT-01). Before this, adding a ledger line and bumping `ENTRY_COUNT` in the same edit stayed green (measured).
+
+### Changed
+- **`src/__tests__/lint-migration-data-dependence.test.ts` no longer reads `TODOS.md` (LEFT-01, V-4).** The "booked destination" arm is replaced by an invariant arm (existing migration, declared rule, exact class label, unique entry key) plus a stale-high `ENTRY_CEILING` arm and a runner-refusal arm.
+- **The data-dependence ledger header** now carries what the deleted backlog entry carried: the trigger signature, the four forbidden closures, the note that repair needs its own phase, and `ENTRY_CEILING` as the growth bound. The 83 entry lines are unchanged; `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` survives only as their class label.
+- **`CLAUDE.md`** carries two dated `CORRECTED 2026-12-07 (Phase 278 MIGRATIONLINT)` notes: the author-time migration refusal now exists (INTERIM OPERATING RULE bullet), and the 83 guards are no longer carried by a backlog entry (Phase 164.8 currency bullet). The original sentences are kept as lineage.
+
+### Removed
+- `TODOS.md` `[249-MIGRATION-ROLE-SWITCH-GUARD]`, closed by the new refusal.
+- `TODOS.md` `[164.9-DATA-DEPENDENT-GUARD-CENSUS]`, deleted by founder ruling "Delete it" (2026-12-07). Repairing the 83 guards stays out of scope and unowned; the ledger header says so.
+
+### Fixed
+- Review rounds closed seven detector false negatives before ship: a quoted switch target swallowing its own `;`; `EXECUTE 'SET LOCAL ROLE ' || quote_ident(r)` and `concat(...)`; a switch plus a call inside one EXECUTE literal before `RESET ROLE`; single-quoted `DO '...'` / `AS '...'` bodies; `DO '<body>' LANGUAGE x` and quoted or literal language names; `U&`/`E` prefixed bodies and DO bodies nested in an EXECUTE literal; and `E'...'` escapes (`\n`, `\'`) left undecoded before classification.
+- The softening-token pins in both linter contract tests now also catch `continue-on-error:` and a step-level `if:`.
+
+### Tests
+- New `src/__tests__/lint-migration-role-switch.test.ts` (17 arms, each calibrated): the classifier aim, no specimen text in output, the floor, the wiring, the step placement before the drift steps, the drift tolerance, the softening region and the two commands end to end.
+- An executed `bash -e` describe for the new census assert step in `src/__tests__/test-restore-workflow-wiring.test.ts`.
+- PROOF-01: every gate was shown RED on pre-fix code or a cp-backed neutered copy with its named arm first, restored with `cp` and `cmp`, then GREEN. The transcripts are in the phase SUMMARYs and review files.
+
+### Notes
+- **Known exposure, recorded not fixed:** the data-dependence refusal steps still sit after the baseline content-drift step in `sql-gate-lint`, so on a PR whose drift step is red that V-3 guard is skipped. The new role-switch steps were placed before it for this reason.
+- Named limitations stay in the linter header (limitation 11 and siblings), among them a body whose quote follows a comment, undecoded `U&` escapes, and a nested body that does not lex on its own. `GRANT <role> TO <named role>`, `TO SESSION_USER` and `SET SESSION AUTHORIZATION` are unmeasured by Phase 249 and not refused.
+- `ENTRY_CEILING` makes ledger growth a visible three-file edit, not an impossible one.
+- The session-level interim rule in `CLAUDE.md` remains the only guard outside migrations (SQL editor, psql, MCP, `supabase/tests`).
+
 ## [0.133.141.2] - 2026-12-07 — records: Phase 276 MT5SERVERLEARN planned; its criterion-1 gate waits on the founder
 
 This is a records PR. It changes no source, test, workflow or migration file.
