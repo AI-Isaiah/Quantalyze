@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { trackForQuantsEventClient } from "@/lib/for-quants-analytics";
@@ -253,18 +253,23 @@ export function CsvUploadStep({
   // (initially empty) prop, so without this sync the user types into a
   // field that should have shown their resumed name.
   //
+  // Adjusted during render on a previous-value state, not in an effect
+  // (react-hooks/set-state-in-effect).
+  //
   // Clobber-guard: only sync when local state is still the empty default
-  // (`strategyName === ""`). React commits child effects before parent
-  // effects, so on slow paint the user could in theory type before the
-  // hydration prop update lands; the empty-string guard preserves any
-  // already-typed value. The CsvUploadStep.test.tsx suite pins both the
-  // resumed-name backfill and the clobber-guard explicitly.
-  useEffect(() => {
+  // (`strategyName === ""`). The guard runs during render, so on slow paint
+  // the user could in theory type before the hydration prop update lands; the
+  // empty-string guard preserves any already-typed value. The
+  // CsvUploadStep.test.tsx suite pins both the resumed-name backfill and the
+  // clobber-guard explicitly.
+  const [prevInitialStrategyName, setPrevInitialStrategyName] =
+    useState(initialStrategyName);
+  if (!Object.is(prevInitialStrategyName, initialStrategyName)) {
+    setPrevInitialStrategyName(initialStrategyName);
     if (initialStrategyName && strategyName === "") {
       setStrategyName(initialStrategyName);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialStrategyName]);
+  }
 
   const handleNameChange = useCallback((value: string) => {
     setStrategyName(value);

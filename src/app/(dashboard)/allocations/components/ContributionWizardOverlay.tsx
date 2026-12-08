@@ -109,11 +109,14 @@ export function ContributionWizardOverlay({
   // Panel node so we can pull focus INTO the dialog on open (see below).
   const panelRef = useRef<HTMLDivElement>(null);
 
-  // Esc-to-dismiss + reset-on-close. Hooks MUST run unconditionally, so this
-  // sits ABOVE the `!isOpen` early return (StrategyBrowseDrawer discipline).
-  // Resetting source to "api" on close means every fresh open starts on the
-  // API-key branch, matching the fresh-wizard (initialDraft=null) semantics.
-  useEffect(() => {
+  // Close-reset, adjusted DURING RENDER on the open→closed transition
+  // (react-hooks/set-state-in-effect: a previous-value state, not an effect,
+  // carries the reset). Resetting source to "api" on close means every fresh
+  // open starts on the API-key branch, matching the fresh-wizard
+  // (initialDraft=null) semantics.
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  if (prevIsOpen !== isOpen) {
+    setPrevIsOpen(isOpen);
     if (!isOpen) {
       // Close-reset (same pattern StrategyBrowseDrawer:210-227 blesses): the
       // overlay stays mounted while closed (renders null), so reset the source
@@ -125,8 +128,18 @@ export function ContributionWizardOverlay({
       // would reopen onto a blank credential form with their new choice
       // silently discarded.
       setPreselectDismissed(false);
-      return;
+      // ⭐ Close-reset, the companion of setSource("api") above. A draft
+      // fetched on open must be CLEARED on close, or a reopen resumes a draft
+      // the founder just deleted (or just finished submitting) — and the
+      // deferred mount below would not even re-ask.
+      setDraftRead(undefined);
     }
+  }
+
+  // Esc-to-dismiss. Hooks MUST run unconditionally, so this
+  // sits ABOVE the `!isOpen` early return (StrategyBrowseDrawer discipline).
+  useEffect(() => {
+    if (!isOpen) return;
     // Move focus INTO the dialog on open. Without this, opening from the mobile
     // drawer leaves focus on the hamburger BEHIND the portalled overlay (the
     // drawer's close transition calls triggerRef.focus()), so a Tab would walk
@@ -147,14 +160,9 @@ export function ContributionWizardOverlay({
   // Same hooks-above-the-null-gate discipline as the Esc effect: this MUST run
   // unconditionally, so it sits above `if (!isOpen) return null`.
   useEffect(() => {
-    if (!isOpen) {
-      // ⭐ Close-reset, the companion of setSource("api") above. A draft
-      // fetched on open must be CLEARED on close, or a reopen resumes a draft
-      // the founder just deleted (or just finished submitting) — and the
-      // deferred mount below would not even re-ask.
-      setDraftRead(undefined);
-      return;
-    }
+    // The close-reset of the draft read lives in the render-time transition
+    // block above.
+    if (!isOpen) return;
     let cancelled = false;
     void (async () => {
       try {

@@ -799,8 +799,19 @@ export function ConnectKeyStep({
   /**
    * The user pressed `Stop waiting`. NOT an error — see the neutral line rendered
    * below the form. Cleared on the next submit and the moment any field changes.
+   *
+   * Stored as the field values AT THE MOMENT OF CANCELLING (`cancelledFor`), and
+   * `cancelled` is DERIVED by comparing it to the live `inputsKey` below, so the
+   * line disappears on any field change without an effect mirroring the fields
+   * into state (react-hooks/set-state-in-effect).
    */
-  const [cancelled, setCancelled] = useState(false);
+  const [cancelledFor, setCancelledFor] = useState<string | null>(null);
+  // 153.4-04 — the ONE place the five fields a cancelled line depends on are
+  // joined. A sixth field cannot be added to the form without being added here,
+  // or a stale cancelled line would sit under edits to it. JSON, not a bare
+  // join, so no two distinct tuples can produce the same key.
+  const inputsKey = JSON.stringify([exchange, nickname, apiKey, apiSecret, passphrase]);
+  const cancelled = cancelledFor !== null && cancelledFor === inputsKey;
   /**
    * The venue of the CURRENT attempt, frozen at submit. The exchange cards stay
    * clickable while a validate is in flight, and every duration this component
@@ -967,18 +978,14 @@ export function ConnectKeyStep({
     };
   }, [waitStartedAt, attemptExchange]);
 
-  /**
-   * 153.4-04 — a stale cancelled line must never sit under a fresh attempt.
-   *
-   * The same discipline the 140.5-03 comment applies to `retryAfterSeconds`: the
-   * sentence says "your key details are still on this page", and once the user
-   * starts editing those details it is describing an attempt that no longer
-   * matches what they are looking at. Held here rather than in five `onChange`
-   * handlers so a sixth field cannot be added without it.
-   */
-  useEffect(() => {
-    setCancelled(false);
-  }, [exchange, nickname, apiKey, apiSecret, passphrase]);
+  // 153.4-04 — a stale cancelled line must never sit under a fresh attempt.
+  //
+  // The same discipline the 140.5-03 comment applies to `retryAfterSeconds`: the
+  // sentence says "your key details are still on this page", and once the user
+  // starts editing those details it is describing an attempt that no longer
+  // matches what they are looking at. Held in ONE place, the derivation of
+  // `cancelled` from `inputsKey` above, rather than in five `onChange` handlers,
+  // so a sixth field cannot be added without it.
 
   /**
    * 153.4-04 — move focus to the submit button after a cancel (UI-SPEC Surface 1).
@@ -1148,7 +1155,7 @@ export function ConnectKeyStep({
     // same reason, and starts the wait: the venue is frozen, the clock is stamped
     // from ONE `Date.now()` the tick then measures against, and the controller is
     // in place BEFORE the request leaves.
-    setCancelled(false);
+    setCancelledFor(null);
     setAttemptExchange(exchange);
     setElapsedMs(0);
     setShowWaitCard(false);
@@ -1296,7 +1303,7 @@ export function ConnectKeyStep({
           // ⛔ no `wizard_error` event: recording a deliberate cancel as an error
           // tells an operator the seam is failing when it is not, and it is the
           // funnel they would use to decide MT5 is broken (T-153.4-15).
-          setCancelled(true);
+          setCancelledFor(inputsKey);
           setSubmitting(false);
           return;
         }
