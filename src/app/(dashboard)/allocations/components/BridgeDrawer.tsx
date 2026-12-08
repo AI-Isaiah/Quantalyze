@@ -132,24 +132,22 @@ export function BridgeDrawer({
     onClose();
   };
 
-  // 09.1-REVIEW IN-04: split the previous combined effect into two so
-  // the eslint-disable scope only wraps the reset path, not the unrelated
-  // keydown listener. A cleaner alternative
-  // is key-based remount at the call site, but every existing caller
-  // depends on stable identity + internal reset semantics.
+  // 09.1-REVIEW IN-04: the reset and the unrelated keydown listener stay
+  // separate concerns. A cleaner alternative is key-based remount at the call
+  // site, but every existing caller depends on stable identity + internal
+  // reset semantics.
 
   // Reset transient state when the drawer closes. The union collapses the
   // four prior resets (stage/selectedRef/error/submitting) into one
-  // setState(INITIAL_STATE).
-  useEffect(() => {
-    if (isOpen) return;
-    // Intentional reset on the open→closed transition only (gated by the early
-    // return). No cascading render: INITIAL_STATE is a stable module const, so
-    // once reset, React bails on the identical reference. The rule fires only
-    // because the setter arg is a non-primitive it can't prove is stable (the
-    // prior four primitive setters did not trip it).
-    setState(INITIAL_STATE);
-  }, [isOpen]);
+  // setState(INITIAL_STATE). Adjusted during render on the open→closed
+  // transition only (react-hooks/set-state-in-effect): a previous-value state
+  // gates it, and INITIAL_STATE is a stable module const, so React bails on the
+  // identical reference once reset.
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  if (prevIsOpen !== isOpen) {
+    setPrevIsOpen(isOpen);
+    if (!isOpen) setState(INITIAL_STATE);
+  }
 
   // Esc-to-close handler — only attached while the drawer is open.
   // F9 M-0061: skip a pre-handled Esc (a nested popover marked it via
