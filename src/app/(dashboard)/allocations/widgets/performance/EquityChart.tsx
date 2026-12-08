@@ -333,6 +333,15 @@ type Props = {
    * range-gated: the curve ends before this day. Absent or `null`: nothing.
    */
   marksTrailingSince?: string | null;
+  /**
+   * Phase 285 / react-hooks 7.1 `purity`: the clock reading the two relative-time
+   * labels (the header sync stamp and the stale overlay's "Last updated") are
+   * computed from. The widget wrapper feeds its minute tick once that has
+   * resolved. Absent (the Scenario tab, standalone mounts) or `null` (the
+   * wrapper's SSR-parity placeholder): the chart falls back to the time it
+   * mounted at, read once in a lazy state initialiser and never in render.
+   */
+  nowMs?: number | null;
 };
 
 /**
@@ -574,7 +583,7 @@ const EMPTY_OVERLAYS: readonly OverlaySeries[] = Object.freeze([]);
 //     lie B14 exists to kill; surface honest onboarding copy instead.
 //   - `nowMs === null` is the wrapper's first-render placeholder (SSR/CSR parity,
 //     before the minute-tick resolves relative time). The inner stamp passes
-//     `Date.now()`, so it never reaches this branch.
+//     its own clock reading (`clockMs`), so it never reaches this branch.
 //   - `stale` is the upstream `allKeysStale` flag (>24h cutoff), independent of
 //     the syncing axis (see src/lib/sync-freshness/types.ts) — a plain boolean
 //     here, never folded into a precedence enum.
@@ -609,7 +618,12 @@ export function EquityChart({
   lastSyncAt = null,
   marksStart = null,
   marksTrailingSince = null,
+  nowMs,
 }: Props) {
+  // See `Props.nowMs`: the wrapper's minute tick when it has one, else the
+  // mount-time clock. Lazy so the impure `Date.now()` runs once, not in render.
+  const [mountedAtMs] = useState(() => Date.now());
+  const clockMs = nowMs ?? mountedAtMs;
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(960);
   // PR4 #1 — controlled-or-uncontrolled state: when the wrapper passes
@@ -1259,7 +1273,17 @@ export function EquityChart({
   // runs every render. `count` falls back to 0 and `pointerToIndex` guards on
   // `projection`, so the warming-up render (no <svg>, no pointer events) is a
   // harmless no-op.
-  const tap = useTapPin({
+  // Destructured, not held as one object: the compiler treats a hook's returned
+  // object as potentially ref-bearing, so reading `tap.x` in render trips
+  // react-hooks 7.1 `refs`. Each member is read directly instead.
+  const {
+    selectedIdx: tapSelectedIdx,
+    setChartEl: setTapChartEl,
+    onPointerDown: onTapPointerDown,
+    onPointerMove: onTapPointerMove,
+    onPointerUp: onTapPointerUp,
+    onPointerLeave: onTapPointerLeave,
+  } = useTapPin({
     count: projection?.n ?? 0,
     pointerToIndex: (clientX, _clientY, rect) => {
       if (!projection) return null;
@@ -1384,9 +1408,9 @@ export function EquityChart({
   // SAME precomputed values (no recompute). PIN-FIRST precedence mirrors
   // HeatmapPanels' `pinned ?? hovered`: on a hybrid touch+mouse device a stray
   // hover must NOT silently clear an explicit tap-pin. On a pure-mouse desktop
-  // `tap.selectedIdx` is always null (useTapPin only pins on pointerType
+  // `tapSelectedIdx` is always null (useTapPin only pins on pointerType
   // "touch"), so this stays byte-identical to the hover-only path.
-  const reveal = tap.selectedIdx ?? hoverIdx;
+  const reveal = tapSelectedIdx ?? hoverIdx;
 
   // ── Period toggle + range picker handlers ────────────────────────
   const setPeriodChecked = (p: Period) => {
@@ -1611,12 +1635,15 @@ export function EquityChart({
           >
             {/* B14 / NEW-C09-04 (H-1226): route through the shared
                 `syncStampLabel` so this inner stamp is stale-aware and never
-                renders the "sync just now" lie. `Date.now()` (not the wrapper's
-                minute-tick `now`) is passed because this inner stamp keeps no
-                SSR-parity placeholder state of its own. This header is visible
-                wherever the inner <EquityChart> renders without `hideHeader`
-                (e.g. the Scenario tab — ScenarioComposer). */}
-            {syncStampLabel(lastSyncAt, stale, Date.now())}
+                renders the "sync just now" lie. The clock is `clockMs`: the
+                wrapper's minute-tick `now` when one is fed in, else the
+                mount-time reading held in lazy state. It is never `Date.now()`
+                in render (react-hooks 7.1 `purity`), and it is never null, so
+                this inner stamp keeps no SSR-parity placeholder branch of its
+                own. This header is visible wherever the inner <EquityChart>
+                renders without `hideHeader` (e.g. the Scenario tab —
+                ScenarioComposer). */}
+            {syncStampLabel(lastSyncAt, stale, clockMs)}
           </div>
         </div>
       </div>
@@ -1670,7 +1697,7 @@ export function EquityChart({
         className="pointer-coarse:min-h-[44px]"
       >
         <svg
-          ref={tap.setChartEl}
+          ref={setTapChartEl}
           width={width}
           height={height}
           role="img"
@@ -1678,10 +1705,10 @@ export function EquityChart({
           style={{ display: "block", cursor: "crosshair", touchAction: "pan-y" }}
           onMouseMove={handleMove}
           onMouseLeave={() => setHoverIdx(null)}
-          onPointerDown={tap.onPointerDown}
-          onPointerMove={tap.onPointerMove}
-          onPointerUp={tap.onPointerUp}
-          onPointerLeave={tap.onPointerLeave}
+          onPointerDown={onTapPointerDown}
+          onPointerMove={onTapPointerMove}
+          onPointerUp={onTapPointerUp}
+          onPointerLeave={onTapPointerLeave}
         >
           {/* Gradient fill — uses the prefixed `--color-chart-strategy`
               token (DESIGN.md institutional teal). The bare
@@ -2057,7 +2084,7 @@ export function EquityChart({
           >
             <span className="rounded-md bg-surface px-3 py-1 text-sm font-medium text-text-secondary shadow-sm">
               {lastSyncAt
-                ? `Last updated ${formatRelativeTime(lastSyncAt, Date.now())}`
+                ? `Last updated ${formatRelativeTime(lastSyncAt, clockMs)}`
                 : "Data may be stale"}
             </span>
           </div>
@@ -2576,6 +2603,7 @@ function EquityChartWidgetInner({
           lastSyncAt={lastSyncAt}
           marksStart={marksStart}
           marksTrailingSince={marksTrailingSince}
+          nowMs={now}
           hideHeader
           hideLegend
         />
