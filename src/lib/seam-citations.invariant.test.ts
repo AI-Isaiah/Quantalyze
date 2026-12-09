@@ -160,8 +160,9 @@ export const SEAM_CITATION_SURFACE: readonly string[] = [
 /**
  * THE ALLOWLIST — frozen, length-pinned, each entry carrying a REASON.
  *
- * Sole member: `resilient-fetch.ts`'s reference to `@upstash/ratelimit@2.0.8`'s
- * bundled `dist/index.mjs`. It is an OUT-OF-REPO artefact this repo does not
+ * Sole member: `resilient-fetch.ts`'s reference to `@upstash/ratelimit@2.2.4`'s
+ * bundled `dist/index.mjs` (coordinates re-read against 2.2.4 in Phase 285).
+ * It is an OUT-OF-REPO artefact this repo does not
  * ship — version-pinned and deliberately EXPECTED to be wrong for any other
  * version, which is the OPPOSITE of the in-repo rot this guard bans. It was
  * annotated in place by 140.5-07 rather than converted, because there is no
@@ -180,7 +181,7 @@ const CITATION_ALLOWLIST: ReadonlyArray<{
     file: "src/lib/resilient-fetch.ts",
     target: "dist/index.mjs",
     reason:
-      "OUT-OF-REPO evidence reference to @upstash/ratelimit@2.0.8's bundled " +
+      "OUT-OF-REPO evidence reference to @upstash/ratelimit@2.2.4's bundled " +
       "dist/index.mjs — a third-party artefact this repo does not ship, " +
       "version-pinned and expected to be wrong for any other version. No " +
       "in-repo symbol exists to anchor it to; annotated in place by 140.5-07.",
