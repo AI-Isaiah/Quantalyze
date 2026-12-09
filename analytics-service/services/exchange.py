@@ -21,6 +21,7 @@ from services.account_identity import VENUES_WITH_ACCOUNT_ID, venue_account_id_f
 from services.binance_income import (
     BINANCE_INCOME_REACH_DAYS,
     BinanceIncomeCeilingExceeded,
+    BinanceIncomeDeadlineReached,
     binance_income_walk_start_ms,
     walk_binance_income,
 )
@@ -2198,9 +2199,10 @@ async def fetch_daily_pnl(
     Binance handler (the outer handler stamps ``daily_pnl_fetch_error`` and its class); any other
     failure keeps no income row and takes the BTC/USDT spot fallback with
     ``daily_pnl_binance_income_fallback``. A window the walk cannot finish stops it: a ceiling
-    stamps ``daily_pnl_truncated_binance`` and returns the contiguous oldest prefix of whole
-    windows (every row through the same conversion as a full read, so a non-USD row in the prefix
-    still refuses with ``daily_pnl_non_usd_binance``), never falling back to spot trades.
+    stamps ``daily_pnl_truncated_binance``, a passed deadline ``daily_pnl_deadline_binance``, and
+    either returns the contiguous oldest prefix of whole windows (every row through the same
+    conversion as a full read, so a non-USD row in the prefix still refuses with
+    ``daily_pnl_non_usd_binance``), never falling back to spot trades.
     """
     # Audit-2026-05-07 C-0319 (Bybit cutover) / maintainability — same
     # entry-seam reset as ``fetch_raw_trades``. The Bybit branch used to
@@ -2543,6 +2545,18 @@ async def fetch_daily_pnl(
                     exc.reason, len(exc.completed_rows),
                 )
                 _record_dq_flag("daily_pnl_truncated_binance", True)
+                _binance_records = _binance_income_to_daily_pnl(exc.completed_rows)
+                if _binance_records is None:
+                    return []
+                daily_pnl.extend(_binance_records)
+            except BinanceIncomeDeadlineReached as exc:
+                logger.warning(
+                    "Binance: read deadline (%.0fs) passed - returning the %d rows of the "
+                    "earlier whole windows only",
+                    read_deadline_s if read_deadline_s is not None else 0.0,
+                    len(exc.completed_rows),
+                )
+                _record_dq_flag("daily_pnl_deadline_binance", True)
                 _binance_records = _binance_income_to_daily_pnl(exc.completed_rows)
                 if _binance_records is None:
                     return []

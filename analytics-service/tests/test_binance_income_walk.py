@@ -695,3 +695,86 @@ async def test_a_non_usd_row_in_the_prefix_refuses_the_read_with_an_empty_list(
     assert flags.get("daily_pnl_non_usd_binance") is True
     assert "daily_pnl_binance_income_fallback" not in flags
     exchange.fetch_my_trades.assert_not_awaited()
+
+
+# --- plan 274-06 task 2: the deadline prefix, the no-deadline caller, the shared start ---------
+
+
+class _OffsetTicker:
+    """A monotonic stub for ``fetch_daily_pnl``: its setup call reads 0.0, then the k-th request
+    reads k (so a deadline of 5.5 is crossed by the sixth request)."""
+
+    def __init__(self) -> None:
+        self.n = 0
+
+    def __call__(self) -> float:
+        self.n += 1
+        return float(self.n - 1)
+
+
+def _three_window_rows() -> list[dict[str, Any]]:
+    rows = []
+    for w in range(3):
+        at = REACH_START_MS + w * WINDOW_MS + 1_000
+        rows.append(income_row("REALIZED_PNL", "1.0", "BTCUSDT", at, 9700 + w))
+        rows.append(income_row("COMMISSION", "-0.1", "BTCUSDT", at + 1, 9710 + w))
+    return rows
+
+
+async def test_a_deadline_returns_the_whole_window_prefix_flags_it_and_never_reads_spot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.job_worker import _realized_refusal_token
+
+    monkeypatch.setattr(ex, "_monotonic", _OffsetTicker())
+    exchange = _binance_exchange(
+        BinanceIncomeVenue(_three_window_rows()), spot_fills=[dict(_SPOT_FILL)]
+    )
+    get_and_clear_last_dq_flags()
+
+    got = await fetch_daily_pnl(exchange, read_deadline_s=5.5)
+
+    flags = get_and_clear_last_dq_flags()
+    assert [(r["side"], r["price"], r["timestamp"]) for r in got] == [
+        ("buy", 1.0, "2026-08-27T00:00:01+00:00"),
+        ("sell", 0.1, "2026-08-27T00:00:01.001000+00:00"),
+        ("buy", 1.0, "2026-09-03T00:00:01+00:00"),
+        ("sell", 0.1, "2026-09-03T00:00:01.001000+00:00"),
+    ]
+    assert flags.get("daily_pnl_deadline_binance") is True
+    assert "daily_pnl_truncated_binance" not in flags
+    assert "daily_pnl_binance_income_fallback" not in flags
+    exchange.fetch_my_trades.assert_not_awaited()
+    assert _realized_refusal_token("daily_pnl_deadline_binance") == "read_deadline"
+
+
+async def test_no_deadline_caller_is_never_truncated_by_the_clock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A clock that runs 1000 s per read: any finite deadline (the module's own 397 s default
+    # included) would be crossed by the second request, so only a truly absent deadline reads on.
+    ticks = iter(range(0, 10_000_000, 1000))
+    monkeypatch.setattr(ex, "_monotonic", lambda: float(next(ticks)))
+    exchange = _binance_exchange(BinanceIncomeVenue(_three_window_rows()))
+    get_and_clear_last_dq_flags()
+
+    got = await fetch_daily_pnl(exchange, read_deadline_s=None)
+
+    flags = get_and_clear_last_dq_flags()
+    assert len(got) == 6
+    assert "daily_pnl_deadline_binance" not in flags
+
+
+async def test_shared_start_realized_and_funding_send_the_same_first_start_time() -> None:
+    """CONTEXT settled [Reach]: at one clock with ``since_ms`` None both reads begin on the same
+    UTC day, so ``realized_reach_start`` can stay None for Binance."""
+    from services.funding_fetch import fetch_funding_binance
+
+    realized_venue = BinanceIncomeVenue([])
+    await fetch_daily_pnl(_binance_exchange(realized_venue))
+    get_and_clear_last_dq_flags()
+    funding_venue = BinanceIncomeVenue([])
+    await fetch_funding_binance(_binance_exchange(funding_venue), "strategy-1", None)
+
+    assert realized_venue.calls[0]["startTime"] == funding_venue.calls[0]["startTime"]
+    assert realized_venue.calls[0]["startTime"] == 1787788800000

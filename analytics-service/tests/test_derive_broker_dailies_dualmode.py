@@ -2399,7 +2399,11 @@ class TestRealizedReadRefusedByName:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("venue", "flag"),
-        [("okx", "daily_pnl_deadline_okx"), ("bybit", "daily_pnl_deadline_bybit")],
+        [
+            ("okx", "daily_pnl_deadline_okx"),
+            ("bybit", "daily_pnl_deadline_bybit"),
+            ("binance", "daily_pnl_deadline_binance"),
+        ],
     )
     async def test_a_deadline_hit_is_refused_by_name_but_as_transient_so_it_is_retried(
         self, venue: str, flag: str
