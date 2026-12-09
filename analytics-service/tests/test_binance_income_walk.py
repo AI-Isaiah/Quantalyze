@@ -229,6 +229,35 @@ async def test_a_spent_request_cap_raises_the_ceiling_with_the_prefix(
     assert len(venue.calls) == 3
 
 
+# --- WR-01: a heavy account does not re-bisect every window from its full width ------------------
+
+
+async def test_a_600_fills_a_day_account_needs_materially_fewer_requests() -> None:
+    """Every fill is one COMMISSION row and every second fill one REALIZED_PNL row, 85 days.
+    MEASURED on this fake: the bisection that restarted every (window, type) at 7 days sent 266
+    requests (about 399 s at the measured 1.5 s a request, over the 397 s derive deadline); carrying
+    the span of the last completed request into the next window of the same type sends 157."""
+    fills_per_day = 600
+    rows: list[dict[str, Any]] = []
+    tran_id = 0
+    for day in range(85):
+        for i in range(fills_per_day):
+            at = REACH_START_MS + day * DAY_MS + i * (DAY_MS // fills_per_day) + 1
+            if at > NOW_MS:
+                continue
+            tran_id += 1
+            rows.append(income_row("COMMISSION", "-0.01", "BTCUSDT", at, tran_id))
+            if i % 2 == 0:
+                tran_id += 1
+                rows.append(income_row("REALIZED_PNL", "0.5", "BTCUSDT", at, tran_id))
+    venue = BinanceIncomeVenue(rows)
+
+    got = await _walk(venue, ("REALIZED_PNL", "COMMISSION"))
+
+    assert len(got) == len(rows) == 76_500
+    assert len(venue.calls) <= 160
+
+
 # --- dedupe -------------------------------------------------------------------------------------
 
 
@@ -261,6 +290,37 @@ async def test_identical_rows_without_a_tran_id_are_one_row_and_a_lone_one_is_ke
     got = await _walk(venue)
 
     assert [(r["symbol"], r["income"]) for r in got] == [("BTCUSDT", "-0.3"), ("ETHUSDT", "-0.4")]
+
+
+async def test_two_rows_sharing_a_tran_id_and_type_but_differing_in_payload_both_survive() -> None:
+    """SF-M3: the key is the whole row payload, so a real row is never collapsed into another
+    that merely shares its tranId and incomeType."""
+    at = REACH_START_MS + DAY_MS
+    rows = [
+        income_row("FUNDING_FEE", "-0.1", "BTCUSDT", at, 8101),
+        income_row("FUNDING_FEE", "-0.7", "ETHUSDT", at, 8101),
+    ]
+    venue = BinanceIncomeVenue(rows)
+
+    got = await _walk(venue)
+
+    assert sorted((r["symbol"], r["income"]) for r in got) == [
+        ("BTCUSDT", "-0.1"),
+        ("ETHUSDT", "-0.7"),
+    ]
+
+
+async def test_an_unparseable_time_row_served_in_every_window_is_kept_once() -> None:
+    """The one expected repeat: the venue is modelled as serving a row whose ``time`` does not
+    parse in every window. It is byte-identical each time, so it merges to one row."""
+    bad = income_row("FUNDING_FEE", "-0.2", "BTCUSDT", REACH_START_MS, 8102)
+    bad["time"] = "n/a"
+    venue = BinanceIncomeVenue([bad])
+
+    got = await _walk(venue)
+
+    assert len(venue.calls) > 1
+    assert [r["tranId"] for r in got] == [8102]
 
 
 # --- the deadline, window-major ----------------------------------------------------------------
@@ -488,6 +548,29 @@ async def test_a_mid_walk_rate_limit_is_not_swallowed_into_the_spot_fallback() -
     assert "daily_pnl_binance_income_fallback" not in flags
 
 
+@pytest.mark.parametrize(
+    "error", [ccxt.RequestTimeout("timeout"), ccxt.ExchangeNotAvailable("502")]
+)
+async def test_a_mid_walk_transient_network_error_is_not_swallowed_into_the_spot_fallback(
+    error: ccxt.NetworkError,
+) -> None:
+    """WR-02 / SF-M2: a timeout or a 5xx at the fifth request is as transient as a 429. It ends
+    the read as ``daily_pnl_fetch_error`` plus the class (the derive retries it, as it does for
+    OKX), never the permanent income-fallback refusal, and no spot read is spent."""
+    venue = BinanceIncomeVenue(_two_window_realized_rows(), effect=error, effect_on_call=5)
+    exchange = _binance_exchange(venue, spot_fills=[dict(_SPOT_FILL)])
+    get_and_clear_last_dq_flags()
+
+    got = await fetch_daily_pnl(exchange)
+
+    flags = get_and_clear_last_dq_flags()
+    assert got == []
+    exchange.fetch_my_trades.assert_not_awaited()
+    assert flags.get("daily_pnl_fetch_error") is True
+    assert flags.get("daily_pnl_fetch_error_class") == type(error).__name__
+    assert "daily_pnl_binance_income_fallback" not in flags
+
+
 async def test_a_failed_walk_logs_no_signature_and_no_traceback(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -510,6 +593,58 @@ async def test_a_failed_walk_logs_no_signature_and_no_traceback(
     for rec in caplog.records:
         assert hmac_hex not in rec.getMessage()
         assert rec.exc_info is None
+
+
+# --- review SF-M5 / IN-02: a row with no usable ``income`` or ``time`` is malformed -----------
+
+
+def _convert(row: dict[str, Any]) -> tuple[list[dict[str, Any]] | None, dict[str, Any]]:
+    get_and_clear_last_dq_flags()
+    records = ex._binance_income_to_daily_pnl([row])
+    return records, get_and_clear_last_dq_flags()
+
+
+def _good_row(**over: Any) -> dict[str, Any]:
+    row = income_row("REALIZED_PNL", "5.0", "BTCUSDT", REACH_START_MS + DAY_MS, 9001)
+    row.update(over)
+    return row
+
+
+def test_a_row_with_no_income_key_is_malformed_not_a_zero_row() -> None:
+    row = _good_row()
+    del row["income"]
+
+    records, flags = _convert(row)
+
+    assert records == []
+    assert flags.get("daily_pnl_malformed_binance") is True
+
+
+@pytest.mark.parametrize(
+    "bad_time",
+    ["missing", 1_795_000_000.5, "2026-11-19T00:00:00Z", "n/a", "9" * 20],
+    ids=["missing", "float", "iso", "text", "out_of_range_numeric_text"],
+)
+def test_a_row_whose_time_does_not_parse_is_dropped_and_flagged(bad_time: Any) -> None:
+    """No raw timestamp survives and no ``fromtimestamp`` error reaches the generic spot fallback."""
+    row = _good_row()
+    if bad_time == "missing":
+        del row["time"]
+    else:
+        row["time"] = bad_time
+
+    records, flags = _convert(row)
+
+    assert records == []
+    assert flags.get("daily_pnl_malformed_binance") is True
+
+
+def test_a_row_with_a_valid_time_keeps_its_iso_timestamp_and_no_flag() -> None:
+    records, flags = _convert(_good_row(time=str(REACH_START_MS + DAY_MS)))
+
+    assert records is not None
+    assert [r["timestamp"] for r in records] == ["2026-08-28T00:00:00+00:00"]
+    assert "daily_pnl_malformed_binance" not in flags
 
 
 def _non_usd_rows(*, income: str = "-0.0021", asset: str = "BNB") -> list[dict[str, Any]]:

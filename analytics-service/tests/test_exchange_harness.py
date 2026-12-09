@@ -1153,7 +1153,8 @@ class TestExchangeErrorHandling:
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("_pinned_binance_clock")
     async def test_binance_api_timeout(self):
-        """Binance timeout falls back to spot trades, which also times out -- returns empty."""
+        """A Binance timeout is transient: it ends the read as ``daily_pnl_fetch_error`` and never
+        takes the spot fallback (WR-02), so the read is empty."""
         exchange = _make_binance_exchange()
         exchange.fapiprivate_get_income = AsyncMock(
             side_effect=ccxt.RequestTimeout("Binance timeout")
