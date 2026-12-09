@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -87,3 +88,75 @@ def test_the_bills_floor_does_not_follow_the_fills_floor(
         n.attr for n in ast.walk(body) if isinstance(n, ast.Attribute)
     }
     assert "_okx_fills_begin_floor_ms" not in referenced
+
+
+# Every reader the docstring must name, in the words a reader of the code would search for.
+_DOCSTRING_MUST_NAME = (
+    "okx_zero_lead",
+    "write floor",
+    "coin floor",
+    "covered-from",
+    "run_derive_broker_dailies_job",
+    "okx_archive_job",
+    "flow_window_first_day",
+    "_okx_archive_floor_ms",
+    "does not follow",
+)
+
+
+def test_okx_archive_floor_day_docstring_names_every_reader() -> None:
+    doc = " ".join((jw._okx_archive_floor_day.__doc__ or "").split())
+    missing = [phrase for phrase in _DOCSTRING_MUST_NAME if phrase not in doc]
+    assert not missing, f"the docstring of {_NAME} no longer names: {missing}"
+    assert "Only ``okx_zero_lead`` reads it" not in doc, "the stale single-reader sentence is back"
+
+
+# (file relative to analytics-service, enclosing function) -> number of references. The module
+# level import has no enclosing function and is counted under "<module>".
+_DOCUMENTED_CENSUS: Counter[tuple[str, str]] = Counter(
+    {
+        ("services/job_worker.py", "run_derive_broker_dailies_job"): 3,
+        ("services/okx_archive_job.py", "_live_reference"): 1,
+        ("services/okx_archive_job.py", "<module>"): 1,
+    }
+)
+
+
+def _census() -> Counter[tuple[str, str]]:
+    found: Counter[tuple[str, str]] = Counter()
+    for folder in ("services", "routers", "scripts"):
+        for path in sorted((_ROOT / folder).rglob("*.py")):
+            rel = path.relative_to(_ROOT).as_posix()
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+            stack: list[str] = []
+
+            def visit(node: ast.AST) -> None:
+                is_fn = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                if is_fn:
+                    stack.append(node.name)  # type: ignore[attr-defined]
+                where = (rel, stack[0] if stack else "<module>")
+                if isinstance(node, ast.Name) and node.id == _NAME:
+                    found[where] += 1
+                elif isinstance(node, ast.Attribute) and node.attr == _NAME:
+                    found[where] += 1
+                elif isinstance(node, ast.ImportFrom) and any(a.name == _NAME for a in node.names):
+                    found[where] += 1
+                for child in ast.iter_child_nodes(node):
+                    visit(child)
+                if is_fn:
+                    stack.pop()
+
+            visit(tree)
+    return found
+
+
+def test_every_reader_of_okx_archive_floor_day_is_named() -> None:
+    found = _census()
+    assert found, f"the scan found no reader of {_NAME}: the census is blind"
+    # The definition is a FunctionDef name, not a Name node, so it never counts itself.
+    unnamed = sorted(set(found) - set(_DOCUMENTED_CENSUS))
+    assert not unnamed, (
+        f"a reader of {_NAME} appeared that the docstring and this census do not name: {unnamed}. "
+        "Name it in the docstring of services.job_worker._okx_archive_floor_day, then here."
+    )
+    assert found == _DOCUMENTED_CENSUS, f"reader counts moved: found {dict(found)}"

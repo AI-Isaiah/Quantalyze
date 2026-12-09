@@ -6277,9 +6277,22 @@ def _okx_archive_floor_day(now_utc: datetime) -> str:
     """263 WR-01: the first UTC day the OKX bills archive is documented to serve in full, as an ISO day.
 
     The archive serves "the last 3 months", and the walk's 93-day reach is longer on purpose, so
-    the 1-3 days between the two are days the venue no longer returns. The rule is
-    ``_okx_archive_floor_ms``'s (now minus three calendar months plus one day, so the day is
-    served from its first instant). Only ``okx_zero_lead`` reads it."""
+    the 1-3 days between the two are days the venue no longer returns. The day comes from
+    ``exchange._okx_archive_floor_ms`` (now minus three calendar months plus one day, so the day is
+    served from its first instant). That rule equals the fills floor
+    (``_okx_fills_begin_floor_ms``) at Phase 272 and does not follow it: a re-measured fills floor
+    leaves every reader below unmoved (272 TODO-03).
+
+    Readers (AUDT-01; ``test_every_reader_of_okx_archive_floor_day_is_named`` fails on one this
+    list does not name):
+
+    - ``okx_zero_lead``'s ``archive_floor_day``, which leads the series with flat days;
+    - the OKX write floor and the coin floor in ``run_derive_broker_dailies_job``
+      (``_okx_archive_floor``, then ``_okx_write_floor`` and ``coin_floor=``);
+    - the covered-from check in the same function;
+    - the archive job seam: ``okx_archive_job`` imports this name and ``_live_reference`` sets
+      ``flow_window_first_day`` from it. Patching ``services.job_worker._okx_archive_floor_day``
+      does not reach that binding."""
     floor_ms = exchange_module._okx_archive_floor_ms(int(now_utc.timestamp() * 1000))
     return datetime.fromtimestamp(floor_ms // 1000, tz=timezone.utc).date().isoformat()
 
