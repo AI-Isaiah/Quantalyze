@@ -25,8 +25,16 @@ What each class pins, and why it can fail
 day and the reach is byte-unchanged after a DONE derive, nothing before the reach is written, and the
 in-reach funding-only day still is (the guard drops by the fetch's reach, never by the first realized
 record). Fails if the non-switched call stops passing the reach, or passes a reach that is too late.
-``TestOtherVenuesPassNoReach`` (SC-2, T-262-04): Bybit and Binance still open on their old funding.
+``TestOtherVenuesPassNoReach`` (SC-2, T-262-04): Bybit still opens on its old funding.
 Fails if the reach is passed to a venue whose realized read reaches 365 days or inception.
+``TestBinanceFlowsAreBoundedByTheIncomeReach`` (Phase 274, T-274-14/15/27): the Binance hazard is
+FLOWS, not funding. Both Binance P&L streams come from one income endpoint with one start, so the
+OKX code path is not reused (Binance still passes ``realized_reach_start=None``). The mechanism is
+one constant, ``BINANCE_DEPOSIT_TERMINUS_DAYS = BINANCE_INCOME_REACH_DAYS``, read by the existing
+single-source ``flow_retention_floor`` (CONTEXT settled [Days before the reach]). Without it the
+derive fetched deposits from ``since=0`` and one 200-day-old deposit opened the series 120 days
+before the first income day with flat 0.0 days. These arms run the REAL transfer converter and the
+REAL combiner over a transfer fake that honours ``since``, as the real fetch does.
 ``TestSwitchedBuilderBoundsUsdFunding`` (T-262-02): the builder drops USD-side funding older than
 ``bills_from_day`` for both USD runs and for the history verdict, and keeps funding ON that day.
 ``TestSwitchedDeriveKeepsPreReachRows`` (T-262-02): the real switched derive issues no
@@ -46,13 +54,15 @@ PROOF-01 (each guard neutered ALONE from a byte backup, its own class goes RED, 
 | N1 | the non-switched ``realized_reach_start=`` kwarg | delete the kwarg line | TestNonSwitchedDeriveKeepsPreReachRows |
 | N2 | the builder's USD-side bound | delete the bound | TestSwitchedBuilderBoundsUsdFunding + TestSwitchedDeriveKeepsPreReachRows |
 | N4 | the OKX-only condition | pass the reach on every venue | TestOtherVenuesPassNoReach |
+| N10 | the Binance flow bound | ``BINANCE_DEPOSIT_TERMINUS_DAYS = None`` | TestBinanceFlowsAreBoundedByTheIncomeReach (flow fetch, no row before the reach) |
+| N10c | Binance passes no realized reach | pass ``_okx_bills_reach_day`` on Binance too | test_binance_passes_no_realized_reach |
 
 (N3, the stitched member, is out of plan 01 by decision D-05: the composite stitch owns its series
 wholesale, so the same kwarg there would delete rows instead of keeping them.)
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import ExitStack
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -90,6 +100,8 @@ from services.unit_switch import SplitPnl
 
 # The value of ``OKX_BILLS_REACH_DAYS``. Typed here, never read back from the code under test.
 REACH_DAYS = 93
+# The value of ``BINANCE_INCOME_REACH_DAYS``. Typed here, never read back from the code under test.
+INCOME_REACH_DAYS = 85
 
 
 def _day(today: date, back: int) -> str:
@@ -161,12 +173,20 @@ async def _derive_with_real_combine(
     now: datetime,
     equity: float = 100000.0,
     stored_marks: bool = False,
+    transfers: Callable[..., Awaitable[list[dict[str, Any]]]] | None = None,
+    real_flow_rows: bool = False,
 ) -> Any:
     """A private copy of ``derive_ccxt_strategy``'s patch list with three changes: the REAL
     ``combine_realized_and_funding`` runs (D-03); the realized and funding fetches return the given
     records (the funding patch of ``venue`` only, the other two return nothing); no stored mark is
     read (unless ``stored_marks``, which lets the derive read the marks seeded in ``db``) and the
-    derive's clock is ``now``."""
+    derive's clock is ``now``.
+
+    Phase 274 adds two optional keywords whose defaults keep every patch above exactly as it was:
+    ``transfers`` replaces the ``fetch_ccxt_transfers`` mock with the given callable (called as the
+    real fetch is: ``(exchange, kind, since_ms, until_ms)``), and ``real_flow_rows=True`` drops the
+    ``ccxt_rows_to_dated_flows`` patch so the REAL converter turns those rows into flows. Without
+    both, no deposit could ever reach the combiner."""
     ctx, _capture = _build_ctx(
         key_row={"id": KEY, "exchange": venue, "user_id": USER},
         strategy_row={"id": STRATEGY, "user_id": USER},
@@ -205,16 +225,22 @@ async def _derive_with_real_combine(
         patch("services.funding_fetch.fetch_funding_okx", new=_funding_for("okx")),
         patch("services.funding_fetch.fetch_funding_binance", new=_funding_for("binance")),
         patch("services.funding_fetch.fetch_funding_bybit", new=_funding_for("bybit")),
-        patch("services.ccxt_flow_fetch.fetch_ccxt_transfers", new=AsyncMock(return_value=[])),
+        patch(
+            "services.ccxt_flow_fetch.fetch_ccxt_transfers",
+            new=transfers if transfers is not None else AsyncMock(return_value=[]),
+        ),
         patch("services.job_worker.fetch_bybit_unified_flows", new=AsyncMock(return_value=([], []))),
         patch("services.job_worker._resolve_ccxt_flow_price_index", new=AsyncMock(return_value={})),
-        patch(
-            "services.ccxt_flows.ccxt_rows_to_dated_flows",
-            new=MagicMock(side_effect=lambda *_a, **_k: []),
-        ),
         patch("services.job_worker.db_execute", new=AsyncMock(side_effect=lambda fn: fn())),
         patch("services.job_worker._utc_now", new=MagicMock(return_value=now)),
     ]
+    if not real_flow_rows:
+        patches.append(
+            patch(
+                "services.ccxt_flows.ccxt_rows_to_dated_flows",
+                new=MagicMock(side_effect=lambda *_a, **_k: []),
+            )
+        )
     if not stored_marks:
         patches.append(patch("services.job_worker.read_key_marks", new=MagicMock(return_value=[])))
     with ExitStack() as stack:
@@ -289,7 +315,7 @@ class TestNonSwitchedDeriveKeepsPreReachRows:
 
 class TestOtherVenuesPassNoReach:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("venue", ["bybit", "binance"])
+    @pytest.mark.parametrize("venue", ["bybit"])
     async def test_old_funding_still_opens_the_series_off_okx(self, venue: str) -> None:
         now = datetime.now(timezone.utc)
         today = now.date()
@@ -301,8 +327,123 @@ class TestOtherVenuesPassNoReach:
         )
 
         assert result.outcome == DispatchOutcome.DONE, result.error_message
-        # These venues' realized reads reach 365 days or inception, so their old funding is a real
-        # day and still opens the series.
+        # Bybit's realized read reaches 365 days, so its old funding is a real day and still opens
+        # the series. (Binance moved to TestBinanceFlowsAreBoundedByTheIncomeReach, Phase 274.)
+        assert _upserted_days(db)[0] == _day(today, 113)
+
+
+def _deposit_row(back: int, today: date) -> dict[str, Any]:
+    """A USDT deposit at noon UTC ``back`` days before ``today``, valued 1.0 (the
+    ``_stable_deposit`` row shape of the dualmode module)."""
+    return {
+        "id": f"dep-{back}",
+        "type": "deposit",
+        "currency": "USDT",
+        "amount": 5000.0,
+        "timestamp": _day(today, back) + "T12:00:00+00:00",
+        "internal": None,
+        "info": {},
+    }
+
+
+class TestBinanceFlowsAreBoundedByTheIncomeReach:
+    """Phase 274 (T-274-14, T-274-15, T-274-27): a Binance derive fetches deposits and withdrawals
+    from the UTC midnight of ``now - 85 days`` (CONTEXT settled [Days before the reach]), so a deposit
+    older than the income reach cannot open the series with invented flat 0.0 days (CONTEXT decided
+    [Realized P&L window]). The transfers fake honours ``since`` as the real fetch does."""
+
+    _REALIZED_BACKS = (80, 60, 40, 20, 5, 2)
+
+    async def _run(self, db: _BoundsDb, now: datetime) -> tuple[Any, list[tuple[str, int]]]:
+        today = now.date()
+        calls: list[tuple[str, int]] = []
+        old = _deposit_row(200, today)
+        old_instant_ms = int(datetime.fromisoformat(str(old["timestamp"])).timestamp() * 1000)
+
+        async def _transfers(
+            _exchange: Any, kind: str, since_ms: int, _until_ms: int
+        ) -> list[dict[str, Any]]:
+            calls.append((kind, since_ms))
+            if kind == "deposits" and old_instant_ms >= since_ms:
+                return [dict(old)]
+            return []
+
+        realized = [
+            _realized("binance", _day(today, back), 50.0 if back % 40 else -30.0)
+            for back in self._REALIZED_BACKS
+        ]
+        result = await _derive_with_real_combine(
+            db,
+            venue="binance",
+            realized=realized,
+            funding=[],
+            now=now,
+            transfers=_transfers,
+            real_flow_rows=True,
+        )
+        return result, calls
+
+    @pytest.mark.asyncio
+    async def test_the_binance_flow_fetch_starts_at_the_income_reach_not_the_epoch(self) -> None:
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        db = _BoundsDb()
+
+        result, calls = await self._run(db, now)
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        assert {kind for kind, _ in calls} == {"deposits", "withdrawals"}, calls
+        for kind, since_ms in calls:
+            assert since_ms > 0, (kind, since_ms)
+            since_day = datetime.fromtimestamp(since_ms / 1000, tz=timezone.utc).date()
+            # A UTC midnight between this clock and the derive's own can only move the floor later.
+            assert today - timedelta(days=INCOME_REACH_DAYS) <= since_day, (kind, since_day)
+            assert since_day <= today - timedelta(days=INCOME_REACH_DAYS - 1), (kind, since_day)
+
+    @pytest.mark.asyncio
+    async def test_a_deposit_older_than_the_reach_opens_no_row_before_the_reach(self) -> None:
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        reach = _day(today, INCOME_REACH_DAYS)
+        db = _BoundsDb()
+
+        result, _calls = await self._run(db, now)
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        upserted = _upserted_days(db)
+        assert upserted, "the derive wrote no row"
+        assert all(d >= reach for d in upserted), [d for d in upserted if d < reach]
+        # The series opens on the first realized day: no invented flat day before it.
+        assert upserted[0] == _day(today, 80)
+
+    @pytest.mark.asyncio
+    async def test_a_stored_row_older_than_the_reach_survives_a_binance_derive(self) -> None:
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        stored_day = _day(today, 100)
+        db = _BoundsDb()
+        db.csv[(STRATEGY, stored_day)] = _STORED
+
+        result, _calls = await self._run(db, now)
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        assert db.csv.get((STRATEGY, stored_day)) == _STORED
+
+    @pytest.mark.asyncio
+    async def test_binance_passes_no_realized_reach(self) -> None:
+        """Both Binance streams share one start, so the OKX realized-reach trim is not reused: old
+        funding (a shape the shared walk start keeps a real Binance read from producing) still opens
+        the series. Fails if ``realized_reach_start`` is passed on Binance."""
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        realized, funding = _old_funding_inputs("binance", today)
+        db = _BoundsDb()
+
+        result = await _derive_with_real_combine(
+            db, venue="binance", realized=realized, funding=funding, now=now
+        )
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
         assert _upserted_days(db)[0] == _day(today, 113)
 
 

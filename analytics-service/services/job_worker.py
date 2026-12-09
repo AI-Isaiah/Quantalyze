@@ -11058,8 +11058,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # derive_broker_dailies path is now the unconditional follow-on
             # (the funding kill-switch flag was retired in 106-08),
             # so flows need no extra guard. Bound the flow lookback to the
-            # venue's deposit-history retention (OKX 90d / Bybit 365d); Binance
-            # (no cap → None) fetches full history. This never spins empty
+            # venue's deposit-history retention (OKX 90d / Bybit 365d); Binance is
+            # bounded by its income reach (Phase 274, 85d). This never spins empty
             # pre-inception windows AND the DQ-02 terminus (below) segments any
             # window the return series extends before that retention.
             _now_utc = datetime.now(timezone.utc)
@@ -11069,7 +11069,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # uses (flow_retention_floor), NOT a wall-clock `now − retention`. The
             # two "retention" definitions now share ONE source so they can never
             # drift by the ≤1-day midnight-vs-wall-clock gap as the constants are
-            # tuned at P78. A no-cap venue (Binance) → None → since=0 (full history).
+            # tuned at P78. A venue with no known cap → None → since=0 (none today).
             _retention_floor = flow_retention_floor(venue, _now_utc)
             _flow_since_ms = (
                 0
@@ -11683,7 +11683,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
 
     # DQ-02 (v1.8): apply the flow-coverage terminus gate POST-COMBINE. When the
     # return window extends BEFORE the venue's deposit-history retention (OKX 90d /
-    # Bybit 365d — Binance has no cap → None), the earliest capital moves are
+    # Bybit 365d, Binance 85d = its income reach, Phase 274), the earliest capital moves are
     # UNFETCHABLE, so the pre-terminus reconstructed NAV cannot be trusted. The
     # standalone pure helper (nav_twr, 76-03) NaNs the pre-terminus days (refusing
     # a fabricated return over the gap) and raises the flow_coverage_incomplete
