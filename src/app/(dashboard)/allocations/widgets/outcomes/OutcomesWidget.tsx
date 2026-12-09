@@ -338,15 +338,14 @@ function ExpandedPanel({
     let cancelled = false;
     const controller = new AbortController();
 
-    // pr189-followup M2 (code-reviewer MED/8) — reset error to null at
-    // the start of each effect run so a previously-failed outcome.id
-    // doesn't carry the stale alert into a subsequent successful fetch
-    // (e.g. expanding outcome A fails, then expanding the same row
-    // refreshes the outcome.id and the cache-hit branch succeeds).
-    setError(null);
-
+    // pr189-followup M2 (code-reviewer MED/8) — a previously-failed
+    // outcome.id must not carry its stale alert into a later successful
+    // fetch. The reset is structural now (react-hooks/set-state-in-effect):
+    // this panel renders only inside the TimelineRow the list keys by
+    // `o.id`, and only while it is expanded, so every expand mounts fresh
+    // state. `error` starts null and `curve` starts from the cache, so the
+    // effect neither clears the error nor copies a cached curve.
     if (curvesCache.current.has(outcome.id)) {
-      setCurve(curvesCache.current.get(outcome.id)!);
       return () => {
         cancelled = true;
         controller.abort();

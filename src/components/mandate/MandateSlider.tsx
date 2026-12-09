@@ -79,11 +79,16 @@ export function MandateSlider({
   const renderValue = value !== null ? value : (min + max) / 2;
   const [draftValue, setDraftValue] = useState<number>(renderValue);
   // Sync local draft when the parent value prop changes (commits, resets,
-  // external updates). Intentionally re-runs only on renderValue change —
-  // drag-induced draft changes do not feed back into this effect.
-  useEffect(() => {
+  // external updates). Adjusted during render on a previous-value state
+  // (react-hooks/set-state-in-effect), compared with Object.is exactly as the
+  // removed effect's dependency array did, so a NaN cannot loop a render.
+  // Intentionally fires only on renderValue change — drag-induced draft
+  // changes do not feed back.
+  const [prevRenderValue, setPrevRenderValue] = useState<number>(renderValue);
+  if (!Object.is(prevRenderValue, renderValue)) {
+    setPrevRenderValue(renderValue);
     setDraftValue(renderValue);
-  }, [renderValue]);
+  }
   const displayValue =
     value !== null || draftValue !== (min + max) / 2
       ? formatValue(draftValue)

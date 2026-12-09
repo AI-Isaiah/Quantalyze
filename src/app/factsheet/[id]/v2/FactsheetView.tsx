@@ -2774,18 +2774,29 @@ function SectionNav() {
  * into Quantalyze. Activated by the `?share=1` query param — set by the
  * Share-link button. Reads window.location directly (client-only) since
  * App Router pushes us toward useSearchParams which forces Suspense.
+ *
+ * Phase 285 / react-hooks 7.1 `set-state-in-effect`: the read goes through
+ * `useSyncExternalStore` (the `useMediaQuery` shape) instead of a mount effect
+ * that set state. The server snapshot is `false`, so the server render and the
+ * first client paint are NOT in share mode, exactly as before; React then
+ * re-reads the URL after hydration and on every `popstate` (back/forward).
  */
+function subscribeShareMode(onChange: () => void): () => void {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+function getShareModeSnapshot(): boolean {
+  return new URLSearchParams(window.location.search).get("share") === "1";
+}
+function getShareModeServerSnapshot(): boolean {
+  return false;
+}
 function useShareMode(): boolean {
-  const [shareMode, setShareMode] = React.useState(false);
-  React.useEffect(() => {
-    if (typeof window === "undefined") return;
-    setShareMode(new URLSearchParams(window.location.search).get("share") === "1");
-    const onPop = () =>
-      setShareMode(new URLSearchParams(window.location.search).get("share") === "1");
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-  return shareMode;
+  return React.useSyncExternalStore(
+    subscribeShareMode,
+    getShareModeSnapshot,
+    getShareModeServerSnapshot,
+  );
 }
 
 /**

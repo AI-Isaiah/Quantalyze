@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.133.149.0] - 2026-12-09 — Phase 285 UPKEEP (PR-C): eslint-config-next 16.5.0, every react-hooks 7.1 site fixed at its root
+
+This is the last of Phase 285's three PRs and covers LINT-01. It carries 16 code commits in three themes:
+- root fixes for the 69 react-hooks 7.1 errors across 27 files;
+- the `eslint-config-next` bump;
+- the review-round tests and the one behaviour fix that review found.
+
+`eslint.config.mjs` is byte-identical to before. No rule severity changed and no `eslint-disable` was added; the diff removes 4 directives net.
+
+### Changed
+- **`eslint-config-next` 16.3.8 → 16.5.0 (exact pin, matching the installed `next` 16.5.0).** It brings `eslint-plugin-react-hooks` 7.1.1 and `@next/eslint-plugin-next` 16.5.0. The lockfile was regenerated with npm 10, CI's Node 22 toolchain. Its diff is the bump's own packages plus the transitive `@babel/*` 7.29.17/18 and browserslist family, and the root version re-sync.
+- **The 69 errors flagged by react-hooks 7.1 at the 2026-12-07 measurement were fixed at their root.** They covered six rules: `set-state-in-effect` 22, `refs` 20, `immutability` 10, `preserve-manual-memoization` 8, `purity` 5 and `error-boundaries` 4. Following the React guidance for each rule:
+  - **Fetch inside the effect** with a per-effect cancel flag, in eight loaders: AllocatorMatchQueue, MatchQueueIndex, MatchEvalDashboard, ComputeJobsTable, KeyPermissionBadge, PortfolioImpactPanel, ApiKeyManager and OutcomesWidget. AllocatorMatchQueue keeps an awaitable `load()` for its recompute handler, and both paths share a latest-wins id. The KeyPermissionBadge and PortfolioImpactPanel conversions also drop an old stale-key race.
+  - **Derive or adjust state during render instead of syncing it in an effect**, in StrategyForm, MandateSlider, BridgeDrawer, ContributionWizardOverlay, CsvUploadStep, MetadataStep, SyncPreviewStep, StrategyTable and the ScenarioComposer window seed.
+  - **Effect Events (`useEffectEvent`) for latest-value reads**, in the sign-out step and the ScenarioComposer registration. `cross-tab.ts` now writes its latest-value refs in an effect rather than during render.
+  - **Pure render.** The EquityChart clock comes from the widget's minute tick or a lazy mount-time value. The FactsheetView reads use `useSyncExternalStore`.
+  - **No JSX inside try/catch.** The attestation gates in the discovery layout and the recommendations page, and the factsheet v2 note card, now compute inside the try and render after it. Both gates stay fail-closed: a lookup error, a thrown lookup and a missing row each render the gate.
+  - **ScenarioComposer**: declarations are hoisted above their first capturing closure, and the peer rank is keyed to the request that produced it.
+
+### Fixed (found in review)
+- **ConnectKeyStep, Stop waiting.** The first conversion derived the "cancelled" line by comparing the submit-time inputs with the live ones. This caused two failures:
+  - an edit made during the wait hid the line and dropped focus to the page;
+  - an edit-and-revert afterwards brought the line back and pulled focus.
+
+  It is a boolean again. Cancelling sets it, and a change of inputs resets it during render.
+
+### Removed
+- `TODOS.md` `[DEPS-REACT-HOOKS-7.1-LINT]` is closed and deleted.
+
+### Tests
+- **New tests, each shown RED on a neuter and then GREEN after a byte-backup restore:**
+  - `src/app/(dashboard)/discovery/layout.test.tsx` and `src/app/(dashboard)/recommendations/page.attestation-gate.test.tsx`: the fail-closed attestation arms.
+  - A ScenarioComposer test that a new blend never shows the previous blend's peer rank.
+  - A ConnectKeyStep test: edit mid-wait, then Stop waiting, then the line shows and focus lands.
+- **Existing tests:** no test assertion was edited. The touched components' suites pass: 3704 tests on this branch, among them ScenarioComposer 604, the wizard 1106 and the admin loaders 1002.
+- **PROOF-01:** each plan re-inserted one removed pattern and the react-hooks rule named it, then the file was restored from a byte backup. The severity gate went RED on a `warn` downgrade and the suppression gate on an added directive.
+
+### Notes
+- Review ran three rounds (code review plus silent-failure hunts). Round 3 is clean, and secure-phase is SECURED (26/26).
+- **Known untested edges, recorded, not defects:**
+  - AllocatorMatchQueue's handler-path latest-wins and `await load()` are correct by reading but no test pins them (admin only).
+  - The EquityChart mount-time clock on a standalone mount has no live caller.
+  - Relative-age captions in three components now refresh per fetch rather than per render.
+
 ## [0.133.148.2] - 2026-12-09 — records: Phase 277 PAGINATE shipped (#1494) and closed (verification passed)
 
 ### Notes

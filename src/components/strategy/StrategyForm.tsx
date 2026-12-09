@@ -72,8 +72,8 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
   // the first category inside this effect — doing so required referencing
   // `categoryId` and the exhaustive-deps rule would flag it, creating a
   // re-run hazard where the user's manual selection could be clobbered.
-  // Instead, we auto-seed the selection below via a separate effect that
-  // only fires when `categories` changes from empty → populated.
+  // Instead, the effective selection is DERIVED below: the chosen id, else the
+  // first category's id (react-hooks/set-state-in-effect: derive, don't mirror).
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -89,11 +89,10 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
     };
   }, []);
 
-  useEffect(() => {
-    if (!categoryId && categories.length > 0) {
-      setCategoryId(categories[0].id);
-    }
-  }, [categories, categoryId]);
+  // Derived, not mirrored into state: with no list yet this is "", exactly what
+  // the removed defaulting effect left; once categories arrive and nothing is
+  // chosen it is the first category's id. A manual pick (`categoryId`) wins.
+  const effectiveCategoryId = categoryId || categories[0]?.id || "";
   const [selectedTypes, setSelectedTypes] = useState<string[]>(strategy?.strategy_types ?? []);
   const [selectedSubtypes, setSelectedSubtypes] = useState<string[]>(strategy?.subtypes ?? []);
   const [selectedMarkets, setSelectedMarkets] = useState<string[]>(strategy?.markets ?? []);
@@ -284,7 +283,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
       // around the name route's D-17 admin-review gate.
       ...(mode === "create" ? { name } : {}),
       description: description || null,
-      category_id: categoryId || null,
+      category_id: effectiveCategoryId || null,
       strategy_types: selectedTypes,
       subtypes: selectedSubtypes,
       markets: selectedMarkets,
@@ -343,7 +342,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
           <Select
             label="Category"
             options={categories.map((c) => ({ value: c.id, label: c.name }))}
-            value={categoryId}
+            value={effectiveCategoryId}
             onChange={(e) => setCategoryId(e.target.value)}
           />
         </div>

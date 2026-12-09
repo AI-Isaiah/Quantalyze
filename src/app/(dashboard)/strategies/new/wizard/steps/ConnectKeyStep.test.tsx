@@ -1656,6 +1656,59 @@ describe("[153.4-04 / WIZFORM-05] ConnectKeyStep — the honest long wait", () =
   });
 
   /**
+   * 285 review WR-01 — "cancelled" means cancelled SINCE THE INPUTS LAST CHANGED,
+   * not "the inputs equal what they were when the request was sent".
+   *
+   * The key fields stay editable during a validate, so a user can edit mid-wait
+   * and THEN press `Stop waiting`. The cancelled line and the focus move must
+   * still land (otherwise the card unmounts with focus inside it and focus falls
+   * to <body>). Afterwards, an edit clears the line, and typing the cancel-time
+   * value back must NOT resurrect it or pull focus off the field being edited.
+   */
+  it("285 WR-01: an edit mid-wait, then `Stop waiting`, still shows the line and moves focus; an edit-and-revert afterwards does not resurrect it", async () => {
+    mockAbortableFetch();
+    await renderFresh("binance");
+    fillAndSubmit("binance");
+    await advance(DEFAULT_BUDGET_MS * 0.4);
+
+    const keyInput = screen.getByPlaceholderText(
+      "Paste the read-only key",
+    ) as HTMLInputElement;
+    fireEvent.change(keyInput, { target: { value: "AK_LIVE_edited_mid_wait" } });
+
+    fireEvent.click(screen.getByRole("button", { name: STOP_WAITING }));
+    await advance(0);
+
+    expect(
+      screen.queryByTestId("wizard-connect-wait-cancelled"),
+      "the cancelled line did not show after an edit made mid-wait. `cancelled` " +
+        "was compared against the submit-time field values, so any edit between " +
+        "submit and `Stop waiting` suppressed it.",
+    ).not.toBeNull();
+    expect(
+      document.activeElement,
+      "focus did not move to the submit button after `Stop waiting`; the card " +
+        "unmounted with focus inside it and focus fell to <body>.",
+    ).toBe(screen.getByTestId("wizard-connect-submit"));
+
+    // An edit clears the line. Typing the cancel-time value back must not bring
+    // it back, and must not steal focus from the field the user is typing in.
+    fireEvent.change(keyInput, { target: { value: "AK_LIVE_edited_again" } });
+    expect(screen.queryByTestId("wizard-connect-wait-cancelled")).toBeNull();
+    keyInput.focus();
+    fireEvent.change(keyInput, { target: { value: "AK_LIVE_edited_mid_wait" } });
+    await advance(0);
+    expect(
+      screen.queryByTestId("wizard-connect-wait-cancelled"),
+      "re-typing the cancel-time value resurrected the cancelled line",
+    ).toBeNull();
+    expect(
+      document.activeElement,
+      "re-typing the cancel-time value pulled focus off the field being edited",
+    ).toBe(keyInput);
+  });
+
+  /**
    * 213 / WR-02 — the first attempt ends with NO answer (user abort or the client
    * deadline) while the route, which reads no `request.signal`, goes on to write
    * key A and its draft. The second attempt (the same or edited credentials)

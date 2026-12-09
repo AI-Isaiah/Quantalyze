@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect } from "react";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
@@ -72,6 +72,29 @@ const autoRefreshCodec = rawStringCodec<boolean>({
   serialize: (v) => String(v),
 });
 
+const JOBS_PAGE_SIZE = 50;
+
+// One page of jobs. Pure: no state, no refs. Throws the message the table shows.
+async function requestJobsPage(
+  offset: number,
+  statusFilter: string,
+  kindFilter: string,
+): Promise<ComputeJobAdminRow[]> {
+  const params = new URLSearchParams({
+    limit: String(JOBS_PAGE_SIZE),
+    offset: String(offset),
+  });
+  if (statusFilter) params.set("status", statusFilter);
+  if (kindFilter) params.set("kind", kindFilter);
+
+  const res = await fetch(`/api/admin/compute-jobs?${params.toString()}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as Record<string, string>).error ?? `HTTP ${res.status}`);
+  }
+  return (await res.json()) as ComputeJobAdminRow[];
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -100,97 +123,123 @@ export function ComputeJobsTable() {
     hydration: "deferred",
     sentryArea: "admin.compute-jobs.auto-refresh",
   });
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // react-hooks/purity: the relative ages read this clock, not Date.now() in
+  // render. It is read lazily on mount and refreshed right after each fetch's
+  // data lands, so ages still advance on the 10 s auto-refresh.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  // react-hooks/set-state-in-effect: a tick bumps this from the interval
+  // callback, and the data effect below re-fetches page one on it.
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const fetchJobs = useCallback(
-    async (newOffset: number, append: boolean) => {
-      setLoading(true);
-      setError(null);
+  // Page one: on mount, on a filter change and on each auto-refresh tick. The
+  // fetch runs inside the effect and sets state only after the await, behind a
+  // per-effect `cancelled` flag, so the later request's result is the one
+  // rendered. The pre-fetch state (loading, error, offset 0) is set by whoever
+  // triggers the fetch: the filter handlers and the tick.
+  useEffect(() => {
+    let cancelled = false;
+    async function run() {
       try {
-        const params = new URLSearchParams({ limit: "50", offset: String(newOffset) });
-        if (statusFilter) params.set("status", statusFilter);
-        if (kindFilter) params.set("kind", kindFilter);
-
-        const res = await fetch(`/api/admin/compute-jobs?${params.toString()}`);
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error((body as Record<string, string>).error ?? `HTTP ${res.status}`);
-        }
-
-        const data: ComputeJobAdminRow[] = await res.json();
-        setJobs((prev) => (append ? [...prev, ...data] : data));
-        setHasMore(data.length === 50);
+        const data = await requestJobsPage(0, statusFilter, kindFilter);
+        if (cancelled) return;
+        setJobs(data);
+        setHasMore(data.length === JOBS_PAGE_SIZE);
+        setNowMs(Date.now());
       } catch (err) {
+        if (cancelled) return;
         setError(err instanceof Error ? err.message : "Fetch failed");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
-    },
-    [statusFilter, kindFilter],
-  );
+    }
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [statusFilter, kindFilter, refreshTick]);
 
   // D-07: the Kind filter's options. A failed or malformed read keeps the list
   // the admin already has (only the error line is set), logs its cause, and
   // never touches the jobs list or its own alert. Reads can overlap (a filter
   // change starts a new one while an older one is in flight), so only the
-  // latest request may write state: an older response that lands late, good or
-  // failed, is dropped.
-  const kindsRequestRef = useRef(0);
-  const fetchKinds = useCallback(async () => {
-    const requestId = ++kindsRequestRef.current;
-    let status: number | null = null;
-    try {
-      const res = await fetch("/api/admin/compute-jobs?facets=kinds");
-      if (!res.ok) {
-        status = res.status;
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const body: unknown = await res.json();
-      const list = (body as { kinds?: unknown } | null)?.kinds;
-      if (!Array.isArray(list) || !list.every((k) => typeof k === "string")) {
-        throw new Error("Malformed kinds response");
-      }
-      if (requestId !== kindsRequestRef.current) return;
-      setKinds(list as string[]);
-      setKindsError(null);
-    } catch (err) {
-      console.error("[ComputeJobsTable] fetchKinds failed", { status, error: err });
-      if (requestId !== kindsRequestRef.current) return;
-      setKindsError(
-        status === null
-          ? "Could not load the job kinds."
-          : `Could not load the job kinds (HTTP ${status}).`,
-      );
-    }
-  }, []);
-
-  // Initial fetch + filter change. The kind facet is read here and ONLY here:
-  // on mount and on a filter change, never on Load more or the auto-refresh tick.
+  // latest request may write state: the per-effect `cancelled` flag drops an
+  // older response that lands late, good or failed.
+  // The kind facet is read here and ONLY here: on mount and on a filter
+  // change, never on Load more or the auto-refresh tick.
   useEffect(() => {
-    setOffset(0);
-    fetchJobs(0, false);
-    fetchKinds();
-  }, [fetchJobs, fetchKinds]);
+    let cancelled = false;
+    async function run() {
+      let status: number | null = null;
+      try {
+        const res = await fetch("/api/admin/compute-jobs?facets=kinds");
+        if (!res.ok) {
+          status = res.status;
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const body: unknown = await res.json();
+        const list = (body as { kinds?: unknown } | null)?.kinds;
+        if (!Array.isArray(list) || !list.every((k) => typeof k === "string")) {
+          throw new Error("Malformed kinds response");
+        }
+        if (cancelled) return;
+        setKinds(list as string[]);
+        setKindsError(null);
+      } catch (err) {
+        console.error("[ComputeJobsTable] fetchKinds failed", { status, error: err });
+        if (cancelled) return;
+        setKindsError(
+          status === null
+            ? "Could not load the job kinds."
+            : `Could not load the job kinds (HTTP ${status}).`,
+        );
+      }
+    }
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [statusFilter, kindFilter]);
 
   // Auto-refresh interval
   useEffect(() => {
-    if (autoRefresh) {
-      intervalRef.current = setInterval(() => fetchJobs(0, false), 10_000);
-    }
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
-  }, [autoRefresh, fetchJobs]);
+    if (!autoRefresh) return;
+    const id = setInterval(() => {
+      setLoading(true);
+      setError(null);
+      setRefreshTick((n) => n + 1);
+    }, 10_000);
+    return () => clearInterval(id);
+  }, [autoRefresh]);
 
   function toggleAutoRefresh() {
     // setValue persists through the primitive (debounced + cross-tab flush).
     setAutoRefresh((prev) => !prev);
   }
 
-  function loadMore() {
-    const next = offset + 50;
+  // A filter change restarts from page one: reset the offset and show the
+  // loading state here, in the handler, not from an effect.
+  function onFilterChange(apply: () => void) {
+    apply();
+    setOffset(0);
+    setLoading(true);
+    setError(null);
+  }
+
+  async function loadMore() {
+    const next = offset + JOBS_PAGE_SIZE;
     setOffset(next);
-    fetchJobs(next, true);
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await requestJobsPage(next, statusFilter, kindFilter);
+      setJobs((prev) => [...prev, ...data]);
+      setHasMore(data.length === JOBS_PAGE_SIZE);
+      setNowMs(Date.now());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Fetch failed");
+    } finally {
+      setLoading(false);
+    }
   }
 
   // D-07: "All kinds" plus the fetched kinds, with the selected kind always
@@ -202,7 +251,7 @@ export function ComputeJobsTable() {
       .map((kind) => ({ value: kind, label: computeJobKindLabel(kind) })),
   ];
 
-  const now = Date.now();
+  const now = nowMs;
 
   return (
     <div className="space-y-4" data-testid="compute-jobs-table">
@@ -215,7 +264,7 @@ export function ComputeJobsTable() {
           <Select
             options={STATUS_OPTIONS}
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => onFilterChange(() => setStatusFilter(e.target.value))}
             className="min-h-0 px-2 py-1 text-caption"
           />
         </Field>
@@ -224,7 +273,7 @@ export function ComputeJobsTable() {
           <Select
             options={kindOptions}
             value={kindFilter}
-            onChange={(e) => setKindFilter(e.target.value)}
+            onChange={(e) => onFilterChange(() => setKindFilter(e.target.value))}
             className="min-h-0 px-2 py-1 text-caption"
           />
         </Field>

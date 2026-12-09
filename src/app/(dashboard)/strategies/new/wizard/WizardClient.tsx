@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Modal } from "@/components/ui/Modal";
@@ -629,29 +629,30 @@ export function WizardClient({
     });
   }, [hydrated, stepHeld, step, wizardSessionId]);
 
-  // F6 (H-0187/M-0238): read `step` through a ref inside the auth listener so
-  // the subscription does NOT tear down + re-subscribe on every step
-  // transition. The previous `[wizardSessionId, step]` deps churned the
+  // F6 (H-0187/M-0238): read `step` through an Effect Event inside the auth
+  // listener so the subscription does NOT tear down + re-subscribe on every
+  // step transition. The previous `[wizardSessionId, step]` deps churned the
   // supabase-js auth channel on each step, leaving a teardown→resubscribe
   // window in which a token-refresh SIGNED_OUT could fire unheard (the wizard
   // then 401s on finalize and misreports it as KEY_NETWORK_TIMEOUT). The
   // listener now mounts once per wizard_session_id; telemetry still reports the
-  // live step via the ref.
-  const stepRef = useRef(step);
-  stepRef.current = step;
+  // live step because an Effect Event always reads the latest render's `step`.
+  // This replaces the former render-time `stepRef.current = step` write, which
+  // react-hooks/refs forbids.
+  const onSignedOut = useEffectEvent(() => {
+    setSessionExpired(true);
+    trackForQuantsEventClient("wizard_error", {
+      wizard_session_id: wizardSessionId,
+      step,
+      code: "SESSION_EXPIRED",
+    });
+  });
 
   useEffect(() => {
     const supabase = createClient();
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event) => {
-        if (event === "SIGNED_OUT") {
-          setSessionExpired(true);
-          trackForQuantsEventClient("wizard_error", {
-            wizard_session_id: wizardSessionId,
-            step: stepRef.current,
-            code: "SESSION_EXPIRED",
-          });
-        }
+        if (event === "SIGNED_OUT") onSignedOut();
       },
     );
     return () => {

@@ -151,6 +151,20 @@ interface QueueData {
   existing_contact_requests: { strategy_id: string; created_at: string; status: string }[];
 }
 
+/**
+ * One read of the queue. Pure: no state and no refs, so the effect (inline,
+ * behind its `cancelled` flag) and the handlers' awaitable `load()` (behind
+ * `loadIdRef`) share the request and parse without sharing a guard.
+ */
+async function fetchQueue(allocatorId: string): Promise<QueueData> {
+  const res = await fetch(`/api/admin/match/${allocatorId}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || "Failed to load match queue");
+  }
+  return (await res.json()) as QueueData;
+}
+
 // ─── Component ──────────────────────────────────────────────────────────
 
 /**
@@ -215,21 +229,34 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
   // actually holds.
   const recomputeIdRef = useRef(0);
 
+  // react-hooks/purity: the "Computed Nh ago" figure reads this clock, not
+  // Date.now() in render. It is refreshed right after data lands.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // A different allocator starts a fresh read: show the loading state during
+  // render (the React "adjust state while rendering" shape), so the effect
+  // below never sets state synchronously.
+  const [prevAllocatorId, setPrevAllocatorId] = useState(allocatorId);
+  if (prevAllocatorId !== allocatorId) {
+    setPrevAllocatorId(allocatorId);
+    setLoading(true);
+    setError(null);
+    setRecomputeNotice(null);
+  }
+
+  // The handlers' reload (decision saved, recompute done, Retry). Awaitable on
+  // purpose: `handleRecompute` awaits it and observes the outcome. `loadIdRef`
+  // keeps latest-wins, so a stale response never overwrites a newer one.
   const load = useCallback(async () => {
     const thisLoadId = ++loadIdRef.current;
     setLoading(true);
     setError(null);
     setRecomputeNotice(null);
     try {
-      const res = await fetch(`/api/admin/match/${allocatorId}`);
+      const json = await fetchQueue(allocatorId);
       if (loadIdRef.current !== thisLoadId) return; // A newer load is in flight
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to load match queue");
-      }
-      const json = await res.json();
-      if (loadIdRef.current !== thisLoadId) return;
       setData(json);
+      setNowMs(Date.now());
     } catch (err) {
       if (loadIdRef.current !== thisLoadId) return;
       setError(err instanceof Error ? err.message : "Unknown error");
@@ -240,16 +267,39 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
     }
   }, [allocatorId]);
 
+  // react-hooks/set-state-in-effect: the initial read runs inline in the
+  // effect and sets state only after the await, behind a per-effect
+  // `cancelled` flag. The pre-fetch state comes from the render-time block above.
+  // It also takes a `loadIdRef` id, so a handler `load()` started while this
+  // read is in flight (the `r` shortcut works behind the skeleton) wins when
+  // it is the later request.
   useEffect(() => {
-    load();
+    let cancelled = false;
+    const thisLoadId = ++loadIdRef.current;
+    const isStale = () => cancelled || loadIdRef.current !== thisLoadId;
+    async function run() {
+      try {
+        const json = await fetchQueue(allocatorId);
+        if (isStale()) return;
+        setData(json);
+        setNowMs(Date.now());
+      } catch (err) {
+        if (isStale()) return;
+        setError(err instanceof Error ? err.message : "Unknown error");
+      } finally {
+        if (!isStale()) setLoading(false);
+      }
+    }
+    void run();
     return () => {
-      // On unmount or allocator change, invalidate any in-flight response.
-      // We INCREMENT the ref here (not read it), so the usual "capture in
-      // variable" lint guidance doesn't apply — the bump is the point.
+      cancelled = true;
+      // On unmount or allocator change, also invalidate any in-flight handler
+      // `load()`. We INCREMENT the ref here (not read it), so the usual
+      // "capture in variable" lint guidance doesn't apply — the bump is the point.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       loadIdRef.current++;
     };
-  }, [load]);
+  }, [allocatorId]);
 
   const selectedCandidate = data?.candidates[selectedIdx] ?? null;
 
@@ -357,7 +407,10 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
   );
 
   // Keyboard shortcuts — only active at lg+ (1024+) per Sprint 4 T10.1.
-  // `readOnly` (below md) is checked by `guard`.
+  // `readOnly` (below md) is checked by `guard`. The u, d and r handlers (and
+  // the detail pane's KEEP / SKIP) check it inline instead: their callees read
+  // refs (`loadIdRef`, `recomputeIdRef`), and react-hooks/refs rejects a
+  // ref-reading closure handed to a render-time wrapper such as `guard`.
   const guard = useCallback(
     (fn: () => void) => () => {
       if (readOnly) return;
@@ -390,28 +443,28 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
     },
     {
       key: "u",
-      handler: guard(() => {
-        if (!isLg) return;
+      handler: () => {
+        if (readOnly || !isLg) return;
         if (selectedCandidate) {
-          handleDecision(selectedCandidate.strategy_id, "thumbs_up", selectedCandidate.id);
+          void handleDecision(selectedCandidate.strategy_id, "thumbs_up", selectedCandidate.id);
         }
-      }),
+      },
     },
     {
       key: "d",
-      handler: guard(() => {
-        if (!isLg) return;
+      handler: () => {
+        if (readOnly || !isLg) return;
         if (selectedCandidate) {
-          handleDecision(selectedCandidate.strategy_id, "thumbs_down", selectedCandidate.id);
+          void handleDecision(selectedCandidate.strategy_id, "thumbs_down", selectedCandidate.id);
         }
-      }),
+      },
     },
     {
       key: "r",
-      handler: guard(() => {
-        if (!isLg) return;
-        handleRecompute();
-      }),
+      handler: () => {
+        if (readOnly || !isLg) return;
+        void handleRecompute();
+      },
     },
   ]);
 
@@ -460,7 +513,7 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
   );
 
   const hoursAgo = batch?.computed_at
-    ? Math.floor((Date.now() - Date.parse(batch.computed_at)) / 3_600_000)
+    ? Math.floor((nowMs - Date.parse(batch.computed_at)) / 3_600_000)
     : null;
   const isStale = computeFreshness(batch?.computed_at ?? null) === "stale";
   const topThree = candidates.slice(0, 3);
@@ -711,12 +764,14 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
                 isKept={thumbsUpIds.has(selectedCandidate.strategy_id)}
                 isSkipped={thumbsDownIds.has(selectedCandidate.strategy_id)}
                 onSendIntro={guard(() => setSendIntroFor(selectedCandidate))}
-                onKeep={guard(() =>
-                  handleDecision(selectedCandidate.strategy_id, "thumbs_up", selectedCandidate.id),
-                )}
-                onSkip={guard(() =>
-                  handleDecision(selectedCandidate.strategy_id, "thumbs_down", selectedCandidate.id),
-                )}
+                onKeep={() => {
+                  if (readOnly) return;
+                  void handleDecision(selectedCandidate.strategy_id, "thumbs_up", selectedCandidate.id);
+                }}
+                onSkip={() => {
+                  if (readOnly) return;
+                  void handleDecision(selectedCandidate.strategy_id, "thumbs_down", selectedCandidate.id);
+                }}
               />
             )}
           </div>

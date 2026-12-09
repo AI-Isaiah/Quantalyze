@@ -890,17 +890,26 @@ export function StrategyTable({
   // clobbering user-driven column-sort or view-toggle changes that haven't
   // been persisted yet.
   //
+  // Phase 285 / react-hooks 7.1 `set-state-in-effect`: the mirror runs DURING
+  // render behind the `prefsMirrored` flag instead of in a mount effect. React
+  // discards the in-progress render and re-renders with the new state before
+  // anything commits, so the first committed paint already carries the mirrored
+  // view, sort and examples state. The flag makes it fire once: a post-Save
+  // re-render finds it set and applies nothing, which is the same guard the
+  // `[prefsHydrated]`-only dependency list gave the effect.
+  //
   // F9 M-0475/M-0476 — "once on hydration" is per-MOUNT, not per-session. On a
   // client-side category navigation (/discovery/crypto-sma → /discovery/equity-sma)
   // useDiscoveryPrefs returns the new slug's prefs, but `prefsHydrated` stays
-  // true across the key flip, so this effect would NOT re-fire and the legacy
+  // true across the key flip, so the flag would NOT reset and the legacy
   // view/sort/showExamples state would stay pinned to the previous category.
   // The fix lives at the call sites: both /discovery/[slug] and /browse/[slug]
   // now pass `key={(user,)slug}` so a scope change REMOUNTS this component and
-  // this effect re-runs cleanly for the new scope. Do not relax that key
+  // the mirror runs cleanly for the new scope. Do not relax that key
   // without re-introducing a slug-aware re-mirror here.
-  useEffect(() => {
-    if (!prefsHydrated) return;
+  const [prefsMirrored, setPrefsMirrored] = useState(false);
+  if (prefsHydrated && !prefsMirrored) {
+    setPrefsMirrored(true);
     setViewMode(prefs.view);
     // 2026-10-10 (170.7 / D-09) — an `initialSort` mount keeps its seeded sort.
     // A userId-less table hydrates IMMEDIATELY (`useDiscoveryPrefs` runs
@@ -926,8 +935,7 @@ export function StrategyTable({
     if (!managerRows) {
       setShowExamples(!prefs.hide_examples);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefsHydrated]);
+  }
 
   // 170.6.2 WR-01 — the client-only hydration signal for the e2e specs. Since
   // D-06 the server HTML already renders "Hide examples" checked, so
@@ -936,8 +944,8 @@ export function StrategyTable({
   // hydrated and its prefs have been read, so it is the one honest "ready"
   // mark. It lives on <html>, never inside the table: the default-mounts byte
   // pin compares `container.innerHTML` after effects, and the server HTML must
-  // not carry it either. Declared after the prefs-mirror effect so the mirror
-  // has already run in the same commit. Pinned by
+  // not carry it either. The prefs mirror above now runs in render, so it has
+  // already been applied by the time this effect fires. Pinned by
   // StrategyTable.prefs-applied.test.tsx.
   useEffect(() => {
     if (!prefsHydrated) return;
@@ -946,10 +954,13 @@ export function StrategyTable({
     return () => root.removeAttribute(PREFS_APPLIED_ATTR);
   }, [prefsHydrated]);
 
-  const handleOpenCustomize = useCallback(() => {
+  // A plain function, not `useCallback`: the compiler cannot preserve the manual
+  // memo here (react-hooks 7.1 `preserve-manual-memoization`), and the only
+  // consumer is a button's onClick, so a stable identity buys nothing.
+  const handleOpenCustomize = () => {
     setDraftPrefs(prefs);
     setCustomizeOpen(true);
-  }, [prefs]);
+  };
 
   const handleSavePrefs = useCallback(() => {
     setPrefs(draftPrefs);
@@ -1274,19 +1285,22 @@ export function StrategyTable({
   // ResponsiveTable region aria-label, so this only drives the aria-hidden cue.
   useEffect(() => {
     const el = scrollContainerRef.current;
-    if (!el) {
-      setHasMoreToScroll(false);
-      return;
-    }
+    // One measurement path for both outcomes: no scroll container (grid view,
+    // empty watchlist) reads as "nothing more to scroll", so the cue never
+    // survives a view change as a stale `true`. This effect IS the DOM
+    // measurement, so its one setState sits in `measure` beside the reads it
+    // reports, not in a separate unconditional reset branch.
     const measure = () => {
       const node = scrollContainerRef.current;
-      if (node)
-        setHasMoreToScroll(
-          node.scrollLeft + node.clientWidth <
-            node.scrollWidth - SCROLL_CUE_EPSILON_PX,
-        );
+      setHasMoreToScroll(
+        node
+          ? node.scrollLeft + node.clientWidth <
+              node.scrollWidth - SCROLL_CUE_EPSILON_PX
+          : false,
+      );
     };
     measure();
+    if (!el) return;
     // The cue must also re-evaluate as the user scrolls, not only when the box
     // resizes (D-02). Passive: it never calls preventDefault.
     el.addEventListener("scroll", measure, { passive: true });

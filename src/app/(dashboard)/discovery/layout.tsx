@@ -44,6 +44,11 @@ export default async function DiscoveryLayout({
   // wrapping catch would swallow it (fail-open).
   await requireRolePage(supabase, user, "allocator");
 
+  // Fail-closed by construction: an error or a throw below leaves `attestedAt`
+  // null, and the ONE `if (!attestedAt)` return after the try/catch renders the
+  // gate for every non-attested path. No JSX is returned from inside the
+  // try/catch (react-hooks 7.1 `error-boundaries`: a try/catch around returned
+  // JSX never caught render errors anyway). Pinned by layout.test.tsx.
   let attestedAt: string | null = null;
   try {
     const { data: attestation, error } = await supabase
@@ -53,12 +58,11 @@ export default async function DiscoveryLayout({
       .maybeSingle();
     if (error) {
       console.error("[discovery/layout] attestation lookup failed:", error.message);
-      return <AccreditedInvestorGate />;
+    } else {
+      attestedAt = attestation?.attested_at ?? null;
     }
-    attestedAt = attestation?.attested_at ?? null;
   } catch (err) {
     console.error("[discovery/layout] attestation lookup threw:", err);
-    return <AccreditedInvestorGate />;
   }
 
   if (!attestedAt) {
