@@ -15728,6 +15728,19 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         )
         # since_ms=None ⇒ ENTIRE account history (mirrors the derive block).
         realized = await fetch_all_trades(ctx.exchange, since_ms=None)
+        # 274 review WR-03 / SF-M1: drain the realized read's DQ flags on the next statement, as the
+        # single-key derive does (a funding or flow crawl below resets the buffer). A ceiling prefix,
+        # a non-USD refusal, the spot fallback or a failed read is not a complete realized stream, so
+        # the member degrades with the closed read-refusal token instead of joining the stitch; a
+        # swallowed venue rate limit is re-raised for the stitch's own 429 arm.
+        _realized_verdict = daily_pnl_read_verdict(get_and_clear_last_dq_flags())
+        if _realized_verdict.rate_limited:
+            raise ccxt.RateLimitExceeded("stitch_composite: realized read was rate limited")
+        if _realized_verdict.reasons:
+            _refusal_tokens = [_realized_refusal_token(r) for r in _realized_verdict.reasons]
+            raise _CcxtMemberDegrade(
+                next((t for t in _DAILY_PNL_REFUSAL_ORDER if t in _refusal_tokens), _refusal_tokens[0])
+            )
         # Funding label is a log/match-key only (it never scopes the exchange call);
         # strategy_id is a stable label and the rows are consumed IN-MEMORY only
         # (fed straight to combine — NEVER upserted per-key here).
