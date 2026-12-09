@@ -521,6 +521,35 @@ class TestQuarterPlan:
         assert world.decrypts == 0
 
     @pytest.mark.asyncio
+    async def test_WR02_a_reclaim_takes_its_plan_from_its_own_stored_block(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why this matters: the cursor is read on a job's FIRST claim only. A re-claim whose stored
+        block says ``fresh`` stays fresh even though a cursor row now exists (an operator's derived
+        read finished in between), and one that says ``continued`` with a block it cannot read stops
+        by name instead of falling back to a cursor read."""
+        cursor = _cursor_row(["2026-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)
+        world = _setup(monkeypatch, compute_jobs=[cursor])
+        first = fk.job({"mode": "fills_calibrate"}, created_at_ms=fx.NOW_MS)
+        fresh_block = {"info": {"walk": "fresh", "over_cap_quarters": []}, "quarters": []}
+        reclaimed = {**first, "metadata": {**first["metadata"], "member_progress": fresh_block}}
+
+        outcome = await dispatch(reclaimed)
+
+        assert outcome.outcome == DispatchOutcome.DONE, outcome.error_message
+        assert world.last_result()["info"]["walk"] == "fresh"
+        assert world.supabase is not None
+        assert [r for r in world.supabase.reads if r[0] == "compute_jobs"] == []
+
+        broken = {"info": {"walk": "continued", "over_cap_quarters": "2026-Q3"}, "quarters": []}
+        world = _setup(monkeypatch, compute_jobs=[cursor])
+        outcome = await dispatch(
+            {**first, "metadata": {**first["metadata"], "member_progress": broken}}
+        )
+        assert outcome.outcome == DispatchOutcome.FAILED
+        assert world.all_calls == []
+
+    @pytest.mark.asyncio
     async def test_W11_override_ignores_the_cursor(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Why this matters: the manual ``quarters`` override reads exactly what the operator chose
         and never touches the walk, so the cursor is not even read."""

@@ -201,6 +201,20 @@ async def recent_fills_apply_rows(
     return await db_read_with_retry(_read)
 
 
+def parse_quarter_tags(raw: Any) -> tuple[tuple[int, str], ...] | None:
+    """A list of ``YYYY-Qn`` tags (``okx_archive_job._quarter_tag``'s form) as ``(year, "Qn")`` pairs,
+    or None when ``raw`` is not a list of such tags. An empty list is an empty tuple."""
+    if not isinstance(raw, list):
+        return None
+    parsed: list[tuple[int, str]] = []
+    for tag in raw:
+        match = _QUARTER_TAG_RE.match(tag) if isinstance(tag, str) else None
+        if match is None:
+            return None
+        parsed.append((int(match.group(1)), match.group(2)))
+    return tuple(parsed)
+
+
 class WalkCursorUnreadable(Exception):
     """A finished derived read whose stored result (or ``created_at``) the walk cannot read. This is
     NOT "no cursor": a walk may be pending behind it, so the chain holds and the job stops by name
@@ -236,18 +250,10 @@ def walk_remaining(row: Mapping[str, Any]) -> tuple[tuple[int, str], ...] | None
         raise WalkCursorUnreadable
     if info.get("outcome") != "applied":
         return None
-    over_cap = info.get("over_cap_quarters")
-    if not isinstance(over_cap, list):
+    parsed = parse_quarter_tags(info.get("over_cap_quarters"))
+    if parsed is None:
         raise WalkCursorUnreadable
-    if not over_cap:
-        return None
-    parsed: list[tuple[int, str]] = []
-    for tag in over_cap:
-        match = _QUARTER_TAG_RE.match(tag) if isinstance(tag, str) else None
-        if match is None:
-            raise WalkCursorUnreadable
-        parsed.append((int(match.group(1)), match.group(2)))
-    return tuple(parsed)
+    return parsed or None
 
 
 def walk_cursor(rows_: Sequence[Mapping[str, Any]]) -> tuple[tuple[int, str], ...] | None:

@@ -232,3 +232,49 @@ async def test_W14_five_quarter_history_completes_across_two_reads(
     _set_clocks(monkeypatch, t3, date(2026, 11, 29))
     assert await chain_okx_archive_fills(world.supabase, CHAIN_KEY, fk.STRATEGY_ID) == "cooldown"
     assert len(_enqueues(world)) == 2
+
+
+@pytest.mark.asyncio
+async def test_WR02_a_reclaimed_step_keeps_the_plan_it_started_with(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Why this matters: a fills job is claimed many times (it defers while OKX builds the file) and
+    ``_prepare`` runs on every claim. If every claim re-read the walk cursor, a predecessor row that
+    left the 14-day window between two claims would flip a walk step into a fresh read of the newest
+    four quarters, and the new quarters would start at 0 applies: one job could then spend past the
+    budget the walk's per-day bound is built on. The job takes its plan from its own stored result
+    block on a re-claim, so the cursor is read once, on the first claim."""
+    world = _world(monkeypatch)
+    assert world.supabase is not None
+    t1 = fx.NOW_MS
+    _set_clocks(monkeypatch, t1, date(2026, 11, 27))
+    assert await chain_okx_archive_fills(world.supabase, CHAIN_KEY, fk.STRATEGY_ID) == "enqueued"
+    step1 = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=t1))
+    assert step1.outcome == DispatchOutcome.DONE, step1.error_message
+    _materialize(world, "job-1", t1, t1 + 5 * 60_000)
+
+    # ---- step 2, first claim: OKX has no file for 2025-Q3, so the job applies once and defers.
+    t2 = t1 + DAY_MS
+    _set_clocks(monkeypatch, t2, date(2026, 11, 28))
+    assert await chain_okx_archive_fills(world.supabase, CHAIN_KEY, fk.STRATEGY_ID) == "enqueued"
+    applies_before = world.calls_of(fk.APPLY)
+    default_status = world.answers[fk.STATUS]
+    world.answers[fk.STATUS] = fk.no_entry()
+    job2 = {**fk.job({"mode": "fills_apply"}, created_at_ms=t2), "id": "job-2"}
+    first = await dispatch(job2)
+    assert first.outcome == DispatchOutcome.DEFERRED, first.error_message
+    assert _tags(world.last_result()) == ["2025-Q3"]
+    assert world.last_result()["info"]["walk"] == "continued"
+
+    # ---- the predecessor leaves the 14-day window before the job is claimed again.
+    world.supabase.tables["compute_jobs"][:] = [
+        r for r in world.supabase.tables["compute_jobs"] if r["id"] != "job-1"
+    ]
+    world.answers[fk.STATUS] = default_status
+    second = await dispatch(world.reclaim(job2))
+
+    assert second.outcome == DispatchOutcome.DONE, second.error_message
+    result = world.last_result()
+    assert _tags(result) == ["2025-Q3"], "the re-claim must not switch to a fresh read"
+    assert result["info"]["walk"] == "continued"
+    assert world.calls_of(fk.APPLY) - applies_before <= APPLY_BUDGET

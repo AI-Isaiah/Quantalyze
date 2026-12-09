@@ -583,6 +583,11 @@ reaches them on its own:
   step per account per UTC day, never while another archive job of the account is in flight or was
   updated today (the spend guard, section 2). A five-quarter history completes across two reads; a
   nine-quarter one across three.
+- **One job keeps one plan.** A job is claimed many times (it defers while OKX builds a file), but it
+  reads the cursor only on its FIRST claim; a later claim takes its quarters from the result block the
+  job itself stored (`info.walk`, `quarters`, `info.over_cap_quarters`). So a predecessor read ageing
+  out of the 14-day window, or an operator's derived read finishing, between two claims cannot switch
+  the job to another plan or make it spend past one job's applies.
 - **How to watch it.** Read `info.over_cap_quarters` shrink and `info.walk` move from `fresh` to
   `continued` in each step's result block (section 7's query). A step that leaves nothing ends the
   walk: the next chained read finds no cursor and the 14-day cooldown holds. Once that window has

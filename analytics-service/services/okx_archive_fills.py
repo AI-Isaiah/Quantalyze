@@ -58,7 +58,10 @@ budget is bounded. The derived quarters it leaves out are listed by tag in
 those: ``_prepare`` reads the cursor in-claim (``walk_cursor`` in the chain module, the newest
 ``done`` derived-mode ``fills_apply`` read of the account within the 14-day window, parsed from its
 stored ``info.over_cap_quarters``) and ``plan_fill_quarters(remaining=)`` keeps only those quarters,
-so a history of any length completes, one step per account per UTC day. ``info.walk`` reports
+so a history of any length completes, one step per account per UTC day. The cursor is read on a job's
+FIRST claim only: a re-claim (the job defers while OKX builds files) takes its plan from the result block
+the job itself stored, so one job cannot change plans, or spend past one job's applies, between claims
+(``_pinned_walk``). ``info.walk`` reports
 ``fresh`` (no cursor), ``continued`` (a cursor and quarters left to read) or ``override`` (see
 ``WALK_STATES``). A cursor whose quarters the plan no longer derives (``walk_cursor_stale``), or one
 that cannot be read (``walk_cursor_unreadable``), stops ``invalid_input`` before any key is decrypted: a
@@ -134,6 +137,7 @@ from services.okx_archive_files import (
 from services.okx_archive_fills_chain import (
     WRITE_BOUND_MARGIN_MS,
     WalkCursorUnreadable,
+    parse_quarter_tags,
     recent_fills_apply_rows,
     walk_cursor,
 )
@@ -611,6 +615,38 @@ def _prior_applies(
     return out
 
 
+def _pinned_walk(job: Mapping[str, Any]) -> tuple[bool, frozenset[tuple[int, str]] | None]:
+    """The walk plan this job fixed on an earlier claim, read back from its own stored result block
+    (``metadata.member_progress``, the block ``_prior_applies`` reads), as ``(pinned, remaining)``.
+
+    A job is claimed many times, and the cursor is read over a window that slides with the clock. A
+    re-claim must not meet a different cursor than the first claim did (a predecessor row ageing out of
+    the window, an operator's derived read finishing in between): the plan would flip, the new quarters
+    would start at 0 applies and one job could spend past the walk's per-day bound. So a stored
+    ``info.walk`` of ``continued`` pins the quarters it read plus the ones it left, and ``fresh`` pins
+    no cursor; ``(False, None)`` means a first claim, which reads the cursor. A ``continued`` block that
+    cannot be read stops by name."""
+    metadata = job.get("metadata")
+    progress = metadata.get("member_progress") if isinstance(metadata, Mapping) else None
+    info = progress.get("info") if isinstance(progress, Mapping) else None
+    walk = info.get("walk") if isinstance(info, Mapping) else None
+    if walk == "fresh":
+        return True, None
+    if not isinstance(progress, Mapping) or not isinstance(info, Mapping) or walk != "continued":
+        return False, None
+    left = parse_quarter_tags(info.get("over_cap_quarters"))
+    entries = progress.get("quarters")
+    if left is None or not isinstance(entries, list):
+        raise _invalid("walk_pin_unreadable")
+    read: list[tuple[int, str]] = []
+    for entry in entries:
+        year, label = (entry.get("year"), entry.get("quarter")) if isinstance(entry, Mapping) else (None, None)
+        if isinstance(year, bool) or not isinstance(year, int) or not isinstance(label, str):
+            raise _invalid("walk_pin_unreadable")
+        read.append((year, label))
+    return True, frozenset(read) | frozenset(left)
+
+
 def _job_age_s(job: Mapping[str, Any]) -> float | None:
     """Seconds since the job was created, parsed from ``created_at`` exactly as ``_check_backstop``
     parses it, or None when it cannot be read."""
@@ -1005,31 +1041,37 @@ async def _prepare(
     # The walk cursor (VROB-01): in derived mode the quarters the account's newest finished derived
     # read left over. Read in-claim through the chain module's ONE selector over the same rows the
     # chain's cooldown reads, so the chain and this job can never disagree about it. An override read
-    # never consults the cursor.
-    cursor: tuple[tuple[int, str], ...] | None = None
+    # never consults the cursor, and only a job's FIRST claim does: a re-claim keeps the plan its own
+    # stored result block names (``_pinned_walk``).
+    remaining: frozenset[tuple[int, str]] | None = None
     if inp.quarters is None and inp.strategy_ids is None and account_key_ids:
-        try:
-            cursor = walk_cursor(await recent_fills_apply_rows(supabase, account_key_ids, now_ms))
-        except WalkCursorUnreadable:
-            # Not "no cursor": a walk may be pending behind it, and a fresh read would re-spend the
-            # applies on the newest four. Stop by name (no key decrypted, no apply).
-            raise _invalid("walk_cursor_unreadable") from None
+        pinned, remaining = _pinned_walk(job)
+        if not pinned:  # a first claim: the cursor is read once, a re-claim keeps its stored plan
+            try:
+                cursor = walk_cursor(
+                    await recent_fills_apply_rows(supabase, account_key_ids, now_ms)
+                )
+            except WalkCursorUnreadable:
+                # Not "no cursor": a walk may be pending behind it, and a fresh read would re-spend
+                # the applies on the newest four. Stop by name (no key decrypted, no apply).
+                raise _invalid("walk_cursor_unreadable") from None
+            remaining = None if cursor is None else frozenset(cursor)
     plan = plan_fill_quarters(
         [a for a in anchors if a is not None],
         write_bound_ms=write_bound_ms,
         floor_ms=floor_ms,
         today=_archive_job._utc_today(),
         override=inp.quarters,
-        remaining=None if cursor is None else frozenset(cursor),
+        remaining=remaining,
     )
-    if cursor is not None and not plan.read:
+    if remaining is not None and not plan.read:
         # A cursor that names quarters this plan no longer derives (the anchors are unreadable or
         # moved later). Finishing ``done`` here would be the newest derived row and erase the
         # cursor with the quarters neither read nor named, so stop by name and leave it standing.
         raise _invalid("walk_cursor_stale")
     if inp.quarters is not None or inp.strategy_ids is not None:
         walk = "override"
-    elif cursor is None:
+    elif remaining is None:
         walk = "fresh"
     else:
         walk = "continued"
