@@ -1,7 +1,7 @@
 """Funding-fee ingestion for perpetual futures.
 
 Three exchange-specific normalizers that fetch signed funding payments
-from Binance (fapiPrivate_get_income with incomeType=FUNDING_FEE), OKX
+from Binance (fapiprivate_get_income with incomeType=FUNDING_FEE), OKX
 (private_get_account_bills with type=8), and Bybit
 (private_get_v5_account_transaction_log with SETTLEMENT type filter).
 
@@ -35,6 +35,7 @@ hand-sync trap is closed by construction rather than by convention.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -43,6 +44,12 @@ from typing import Any, Literal, TypedDict
 import ccxt.async_support as ccxt
 from supabase import Client
 
+import services.exchange as _exchange
+from services.binance_income import (
+    BinanceIncomeCeilingExceeded,
+    binance_income_walk_start_ms,
+    walk_binance_income,
+)
 from services.db import db_execute
 from services.exchange import EXCHANGE_CLASSES, aclose_exchange, create_exchange, normalize_symbol
 from services.exchange_pagination import (
@@ -58,16 +65,15 @@ from services.redact import scrub_freeform_string
 logger = logging.getLogger("quantalyze.analytics.funding_fetch")
 
 
-# Binance's /income endpoint caps a single request at 1000 rows.
-BINANCE_PAGE_SIZE = 1000
+# Binance's page size lives in services.binance_income (BINANCE_INCOME_LIMIT).
 # OKX caps at 100 per page.
 OKX_PAGE_SIZE = 100
 # Bybit v5 transaction-log caps at 50 per page.
 BYBIT_PAGE_SIZE = 50
 
 # Safety cap on exchange pagination.
-# Binance 1000/page, OKX 100/page, Bybit 50/page × MAX_PAGES=200 →
-# caps at 200k, 20k, 10k rows respectively per fetch run.
+# OKX 100/page, Bybit 50/page × MAX_PAGES=200 → caps at 20k, 10k rows
+# respectively per fetch run. (Binance funding is a window walk, not a page loop.)
 MAX_PAGES = 200
 
 # NEW-C30-01: Bybit V5 /account/transaction-log caps any single request
@@ -97,8 +103,8 @@ class FundingFetchCeilingExceeded(PaginationCeilingExceeded):
     Phase-2 hardening promoted every other partial-completion mode
     (page-N exception, OKX shape mismatch, missing endpoint) from
     silent-warn to re-raise. Hitting ``MAX_PAGES`` while the exchange
-    still has more rows (Binance: full final page + advancing
-    ``last_seen_ts``; OKX: full final page + non-empty ``after_id``;
+    still has more rows (Binance: a window the income walk cannot finish,
+    a full one-millisecond window or a spent request cap; OKX: full final page + non-empty ``after_id``;
     Bybit: non-empty ``nextPageCursor``) was the only remaining silent
     truncation. Bybit is the worst exposure — at limit=50 × 200 pages =
     10k rows per category, a multi-pair whale strategy backfilling
@@ -159,7 +165,7 @@ class FundingFeeRow(TypedDict):
 # accidental PII/secret echo and guarantee JSON-serializability across
 # ccxt versions by limiting to known scalars / well-known IDs.
 _RAW_DATA_WHITELIST: tuple[str, ...] = (
-    # Binance fapiPrivate_get_income
+    # Binance fapiprivate_get_income
     "tranId", "income", "incomeType", "asset", "time",
     # OKX private_get_account_bills (type=8)
     "billId", "instId", "pnl", "ccy", "ts",
@@ -374,101 +380,85 @@ async def fetch_funding_binance(
     *,
     on_malformed: Literal["drop", "raise"] = "drop",
 ) -> list[FundingFeeRow]:
-    """Fetch signed funding fees from Binance fapiPrivate_get_income.
+    """Fetch signed funding fees from Binance fapiprivate_get_income.
 
-    Uses incomeType=FUNDING_FEE filter. Pagination walks forward in
-    BINANCE_PAGE_SIZE chunks by advancing startTime to ``last_seen_ts+1``
-    on each full page; the loop terminates on the first non-full or empty
-    response. A MAX_PAGES ceiling-hit on a still-full final page raises
-    :class:`FundingFetchCeilingExceeded` (audit-2026-05-07 red-team:289).
+    Phase 274 BINANCEINCOME: the read is ``services.binance_income.walk_binance_income``
+    with ``incomeType=FUNDING_FEE``. It walks 7-day windows oldest first, sends both bounds on
+    every request, splits a full reply at its midpoint (so the result does not depend on the
+    order the venue returns rows in), and deduplicates by (``tranId``, ``incomeType``), so the
+    derive's in-memory funding is never double counted.
+
+    The walk starts on the same UTC day as realized P&L (``binance_income_walk_start_ms``):
+    ``since_ms=None`` (the derive) starts at the UTC midnight of now minus 85 days, so funding
+    is not only Binance's default last 7 days, and a sync checkpoint older than that reach is
+    clamped to it.
+
+    A window the walk cannot finish (a full one-millisecond window, or a spent request cap)
+    raises :class:`FundingFetchCeilingExceeded` (audit-2026-05-07 red-team:289), never a short
+    read; the derive refuses with ``funding_truncated`` and the sync job classifies the job as
+    transient-failed. No deadline is passed: neither caller gives this read one (the derive
+    bounds it with ``asyncio.wait_for``).
 
     Signed amount: Binance returns `income` as a signed string — negative
     = paid, positive = received. Preserved verbatim via Decimal to avoid
     float drift.
     """
     rows: list[FundingFeeRow] = []
-    current_since = since_ms
-    last_seen_ts: int | None = None
     dropped = 0
-    last_page_full = False
+    # The clock is read through the module at call time so a test's patch of
+    # ``services.exchange._now_ms`` lands.
+    read_now = _exchange._now_ms()
+    start = binance_income_walk_start_ms(read_now, since_ms)
 
-    for page_idx in range(MAX_PAGES):
-        params: dict[str, Any] = {
-            "incomeType": "FUNDING_FEE",
-            "limit": BINANCE_PAGE_SIZE,
-        }
-        if current_since is not None:
-            params["startTime"] = current_since
+    try:
+        data = await walk_binance_income(
+            exchange.fapiprivate_get_income,
+            income_types=("FUNDING_FEE",),
+            start_ms=start,
+            now_ms=read_now,
+            deadline=math.inf,
+            monotonic=_exchange._monotonic,
+        )
+    except BinanceIncomeCeilingExceeded as exc:
+        logger.error(
+            "Binance funding_fetch walk ceiling (%s) for strategy %s after %d completed rows",
+            exc.reason, strategy_id, len(exc.completed_rows),
+        )
+        raise FundingFetchCeilingExceeded(
+            "Binance funding_fetch window walk could not read a window completely"
+        ) from exc
+    except Exception as exc:
+        # C-0322 / H-1103: a failed request silently truncated results and
+        # the worker reported DONE with partial rows. Promote to error
+        # log + re-raise so run_sync_funding_job classifies the job as
+        # transient-failed and retries (Sentry catches the trace). Log the
+        # class and scrubbed text only: the raw exception can carry the signed URL.
+        logger.error(
+            "Binance funding fetch failed for strategy %s: %s: %s",
+            strategy_id, type(exc).__name__, scrub_freeform_string(str(exc)),
+        )
+        raise
 
-        try:
-            data = await exchange.fapiPrivate_get_income(params)
-        except Exception as exc:
-            # C-0322 / H-1103: page-N failure silently truncated results and
-            # the worker reported DONE with partial rows. Promote to error
-            # log + re-raise so run_sync_funding_job classifies the job as
-            # transient-failed and retries (Sentry catches the trace).
-            logger.error(
-                "Binance funding fetch failed page %d for strategy %s: %s",
-                page_idx, strategy_id, exc,
-            )
-            raise
+    for item in data:
+        # Defense-in-depth: filter by incomeType even though we asked
+        # for FUNDING_FEE (some exchange variants return extras).
+        if item.get("incomeType") != "FUNDING_FEE":
+            continue
 
-        if not data:
-            last_page_full = False
-            break
+        row = _normalize_funding_row(
+            strategy_id=strategy_id,
+            exchange="binance",
+            symbol=item.get("symbol") or "",
+            amount_raw=item.get("income"),
+            ts_raw=item.get("time"),
+            currency=item.get("asset", "USDT") or "USDT",
+            raw_item=item,
+        )
+        if row is None:
+            dropped += 1
+            continue
 
-        last_page_full = len(data) >= BINANCE_PAGE_SIZE
-        for item in data:
-            # Defense-in-depth: filter by incomeType even though we asked
-            # for FUNDING_FEE (some exchange variants return extras).
-            if item.get("incomeType") != "FUNDING_FEE":
-                continue
-
-            row = _normalize_funding_row(
-                strategy_id=strategy_id,
-                exchange="binance",
-                symbol=item.get("symbol") or "",
-                amount_raw=item.get("income"),
-                ts_raw=item.get("time"),
-                currency=item.get("asset", "USDT") or "USDT",
-                raw_item=item,
-            )
-            if row is None:
-                dropped += 1
-                continue
-
-            rows.append(row)
-            ts_ms = int(row["timestamp"].timestamp() * 1000)
-            if last_seen_ts is None or ts_ms > last_seen_ts:
-                last_seen_ts = ts_ms
-
-        # Pagination: if we got a full page, advance startTime past the
-        # last row's timestamp (+ 1ms to avoid re-reading the boundary).
-        if len(data) < BINANCE_PAGE_SIZE:
-            break
-        if last_seen_ts is None:
-            break
-        current_since = last_seen_ts + 1
-    else:
-        # Phase-4 red-team (audit-2026-05-07, red-team:289 conf=8):
-        # ``for ... else`` runs only when the loop exhausts the
-        # ``range(MAX_PAGES)`` iterator without breaking. If the final
-        # page was full (``last_page_full``), Binance still has more
-        # rows past ``last_seen_ts`` and silently truncating here would
-        # leave partial P&L attribution. Raise so the worker classifies
-        # the job as transient-failed and retries with a tighter window.
-        if last_page_full:
-            logger.error(
-                "Binance funding_fetch hit MAX_PAGES=%d ceiling for "
-                "strategy %s with full final page (last_seen_ts=%s) — "
-                "more rows remain",
-                MAX_PAGES, strategy_id, last_seen_ts,
-            )
-            raise FundingFetchCeilingExceeded(
-                f"Binance funding_fetch exhausted MAX_PAGES={MAX_PAGES} "
-                f"with full final page; strategy {strategy_id} has "
-                f"more funding history past last_seen_ts={last_seen_ts}"
-            )
+        rows.append(row)
 
     # M-0930 / specialist:silent-failure-hunter: emit a structured warn
     # when normalize_funding_row dropped rows. Production filters at

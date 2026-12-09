@@ -1,18 +1,28 @@
 """Tests for analytics-service/services/funding_fetch.py.
 
 Exercises the three exchange-specific funding normalizers
-(Binance fapiPrivate_get_income, OKX account_bills type=8, Bybit
+(Binance fapiprivate_get_income, OKX account_bills type=8, Bybit
 v5_account_transaction_log SETTLEMENT) plus the top-level dispatcher.
 
 All tests mock the CCXT async exchange — no network calls.
+
+Phase 274 BINANCEINCOME plan 04: every Binance funding test drives the REAL window walk
+(``services.binance_income``) against ``BinanceIncomeVenue`` through the method name ccxt
+really has (``fapiprivate_get_income``), under a pinned clock. The walk is relative to now, so
+every Binance row is dated as an offset from ``REACH_START_MS`` (inside the 85-day reach).
 """
 from __future__ import annotations
 
+import logging
 from decimal import Decimal
-from unittest.mock import AsyncMock
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
+import ccxt
+import ccxt.async_support as ccxt_async
 import pytest
 
+import services.exchange as _ex
 from services.funding_fetch import (
     _bucket_8h,
     fetch_funding,
@@ -20,9 +30,48 @@ from services.funding_fetch import (
     fetch_funding_bybit,
     fetch_funding_okx,
 )
+from tests._binance_fills import DAY_MS, NOW_MS
+from tests._binance_income import BinanceIncomeVenue, income_row
 
 
 STRATEGY_ID = "00000000-0000-0000-0000-000000000001"
+
+# Phase 274: the pinned clock and the instants every Binance funding test is dated from.
+# NOW_MS is 1795176000000 (2026-11-20T12:00:00Z), imported so one instant is pinned for the suite.
+REACH_START_MS = 1787788800000  # 2026-08-27T00:00:00Z (UTC midnight of NOW_MS, minus 85 days)
+NOW_MINUS_200D_MS = 1777896000000  # 2026-05-04T12:00:00Z
+NOW_MINUS_10D_MS = 1794312000000  # 2026-11-10T12:00:00Z
+NOW_MINUS_10D_DAY_START_MS = 1794268800000  # 2026-11-10T00:00:00Z
+
+
+@pytest.fixture(autouse=True)
+def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the clock the Binance funding walk reads. OKX and Bybit fetchers do not read it."""
+    monkeypatch.setattr(_ex, "_now_ms", lambda: NOW_MS)
+
+
+def _fund(
+    offset_ms: int,
+    tran_id: str,
+    *,
+    symbol: str = "BTCUSDT",
+    income: str = "-0.01",
+    income_type: str = "FUNDING_FEE",
+    **extra: Any,
+) -> dict[str, Any]:
+    """One Binance income row ``offset_ms`` after REACH_START_MS, in the venue's field names."""
+    row = income_row(income_type, income, symbol, REACH_START_MS + offset_ms, tran_id)
+    row.update(extra)
+    return row
+
+
+def _binance_exchange(rows: list[dict[str, Any]], **venue_kwargs: Any) -> tuple[MagicMock, BinanceIncomeVenue]:
+    """An exchange exposing ONLY the real ccxt name (a spec'd mock refuses the wrong one)."""
+    venue = BinanceIncomeVenue(rows, **venue_kwargs)
+    ex = MagicMock(spec=ccxt_async.binance)
+    ex.id = "binance"
+    ex.fapiprivate_get_income = venue
+    return ex, venue
 
 # NEW-C30-01: helper for Bybit tests that only need to verify per-window
 # behavior.  fetch_funding_bybit now walks [since_ms, now] in 7-day windows
@@ -169,6 +218,51 @@ class TestFetchFundingBinance:
         )
         # Should have made 2 calls (page1 full → fetch again, page2 empty → stop)
         assert mock_exchange.fapiPrivate_get_income.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_reads_through_the_real_method_from_the_shared_walk_start(self) -> None:
+        """TRACER (274 ROADMAP criterion 2, 187 root cause). ccxt 4.5.89 has no
+        ``fapiPrivate_get_income``; the real name is ``fapiprivate_get_income``. The exchange
+        here exposes ONLY the real name, so a fetcher reading the wrong one raises
+        AttributeError. With ``since_ms=None`` (the derive) the walk starts at the shared reach
+        start, the UTC midnight of now minus 85 days, so the derive's funding is not Binance's
+        default last 7 days."""
+        ex, venue = _binance_exchange([
+            _fund(1 * DAY_MS, "tr-1", symbol="BTCUSDT", income="-0.012345"),
+            _fund(2 * DAY_MS, "tr-2", symbol="ETHUSDT", income="0.005"),
+            _fund(2 * DAY_MS, "tr-3", symbol="BTCUSDT", income="9.0", income_type="REALIZED_PNL"),
+        ])
+
+        rows = await fetch_funding_binance(ex, STRATEGY_ID, None, on_malformed="raise")
+
+        assert [(r["symbol"], r["amount"]) for r in rows] == [
+            ("BTCUSDT", Decimal("-0.012345")),
+            ("ETHUSDT", Decimal("0.005")),
+        ]
+        for r in rows:
+            assert r["exchange"] == "binance"
+            assert STRATEGY_ID in r["match_key"]
+            assert "binance" in r["match_key"]
+            assert r["symbol"] in r["match_key"]
+        assert len(venue.calls) == 13
+        for call in venue.calls:
+            assert call["incomeType"] == "FUNDING_FEE"
+            assert set(call) == {"incomeType", "startTime", "endTime", "limit"}
+        assert venue.calls[0]["startTime"] == 1787788800000
+
+    @pytest.mark.asyncio
+    async def test_a_since_older_than_the_reach_is_clamped_to_the_shared_start(self) -> None:
+        """A sync checkpoint older than the reach would start the walk where the venue has no
+        history; it is clamped to the same start realized P&L uses."""
+        ex, venue = _binance_exchange([])
+        await fetch_funding_binance(ex, STRATEGY_ID, NOW_MINUS_200D_MS)
+        assert venue.calls[0]["startTime"] == 1787788800000
+
+    @pytest.mark.asyncio
+    async def test_a_since_inside_the_reach_starts_on_its_utc_day(self) -> None:
+        ex, venue = _binance_exchange([])
+        await fetch_funding_binance(ex, STRATEGY_ID, NOW_MINUS_10D_MS)
+        assert venue.calls[0]["startTime"] == NOW_MINUS_10D_DAY_START_MS == 1794268800000
 
 
 # ---------------------------------------------------------------------------
