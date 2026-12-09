@@ -12,7 +12,27 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import ccxt.async_support as ccxt
 
-from services.exchange import create_exchange, fetch_daily_pnl
+from services.exchange import (
+    create_exchange,
+    daily_pnl_read_verdict,
+    fetch_daily_pnl,
+    get_and_clear_last_dq_flags,
+)
+from tests._binance_fills import DAY_MS, NOW_MS
+from tests._binance_income import BinanceIncomeVenue
+
+# Phase 274: the Binance realized read is a walk relative to NOW. A fixture instant from 2023 or
+# 2024 lies outside every window the walk requests, so each Binance fixture below is dated as an
+# offset from this pinned clock or from the reach start.
+REACH_START_MS = 1787788800000  # 2026-08-27T00:00:00Z: UTC midnight of NOW_MS minus 85 days
+_IN_REACH_TS = REACH_START_MS + 2 * DAY_MS + 14 * 3_600_000  # 2026-08-29T14:00:00Z
+
+
+@pytest.fixture
+def _pinned_binance_clock(monkeypatch):
+    import services.exchange as ex
+
+    monkeypatch.setattr(ex, "_now_ms", lambda: NOW_MS)
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +135,7 @@ def _make_binance_exchange() -> MagicMock:
     """Create a MagicMock that quacks like a Binance CCXT exchange."""
     exchange = MagicMock(spec=ccxt.binance)
     exchange.id = "binance"
-    exchange.fapiPrivate_get_income = AsyncMock(return_value=[])
+    exchange.fapiprivate_get_income = BinanceIncomeVenue([])
     exchange.fetch_my_trades = AsyncMock(return_value=[])
     return exchange
 
@@ -325,6 +345,7 @@ class TestOKXFetchDailyPnl:
 # Binance Tests
 # ===================================================================
 
+@pytest.mark.usefixtures("_pinned_binance_clock")
 class TestBinanceFetchDailyPnl:
     """Tests for the Binance branch of fetch_daily_pnl."""
 
@@ -334,7 +355,7 @@ class TestBinanceFetchDailyPnl:
         daily_pnl. FUNDING_FEE is handled separately via services/funding_fetch
         into the funding_fees table. See migration 044."""
         exchange = _make_binance_exchange()
-        ts = _ts(2024, 3, 10, 14)
+        ts = _IN_REACH_TS
 
         income_data = [
             _binance_income("REALIZED_PNL", "150.0", "BTCUSDT", ts),
@@ -344,7 +365,7 @@ class TestBinanceFetchDailyPnl:
             _binance_income("INTERNAL_TRANSFER", "500.0", "USDT", ts + 4000),  # excluded
         ]
 
-        exchange.fapiPrivate_get_income = AsyncMock(return_value=income_data)
+        exchange.fapiprivate_get_income = BinanceIncomeVenue(income_data)
 
         result = await fetch_daily_pnl(exchange)
 
@@ -361,13 +382,13 @@ class TestBinanceFetchDailyPnl:
         FUNDING_FEE rows must produce an empty daily_pnl list. Funding lives
         in funding_fees, not daily_pnl — full stop."""
         exchange = _make_binance_exchange()
-        ts = _ts(2024, 3, 10, 14)
+        ts = _IN_REACH_TS
         income_data = [
             _binance_income("FUNDING_FEE", "-0.01", "BTCUSDT", ts),
             _binance_income("FUNDING_FEE", "-0.02", "ETHUSDT", ts + 1000),
             _binance_income("FUNDING_FEE", "0.005", "BTCUSDT", ts + 2000),
         ]
-        exchange.fapiPrivate_get_income = AsyncMock(return_value=income_data)
+        exchange.fapiprivate_get_income = BinanceIncomeVenue(income_data)
 
         result = await fetch_daily_pnl(exchange)
         assert result == []
@@ -376,14 +397,14 @@ class TestBinanceFetchDailyPnl:
     async def test_income_positive_and_negative(self):
         """Positive income maps to side='buy', negative to side='sell'."""
         exchange = _make_binance_exchange()
-        ts = _ts(2024, 6, 1, 10)
+        ts = _IN_REACH_TS
 
         income_data = [
             _binance_income("REALIZED_PNL", "200.0", "BTCUSDT", ts),
             _binance_income("COMMISSION", "-8.0", "BTCUSDT", ts + 1000),
         ]
 
-        exchange.fapiPrivate_get_income = AsyncMock(return_value=income_data)
+        exchange.fapiprivate_get_income = BinanceIncomeVenue(income_data)
 
         result = await fetch_daily_pnl(exchange)
 
@@ -394,30 +415,39 @@ class TestBinanceFetchDailyPnl:
         assert commission["side"] == "sell"
 
     @pytest.mark.asyncio
-    async def test_since_ms_passed_as_starttime(self):
-        """The since_ms parameter is forwarded as 'startTime' to the Binance API."""
+    async def test_a_since_ms_newer_than_the_reach_is_kept_aligned_to_its_utc_day(self):
+        """CONTEXT [Realized P&L window]: a caller ``since_ms`` newer than the reach is kept,
+        aligned down to its UTC day (NOW_MS minus 10 days is 2026-11-10T12:00:00Z, so the first
+        request starts at 2026-11-10T00:00:00Z)."""
         exchange = _make_binance_exchange()
-        since_ms = _ts(2024, 1, 1)
 
-        await fetch_daily_pnl(exchange, since_ms)
+        await fetch_daily_pnl(exchange, NOW_MS - 10 * DAY_MS)
 
-        call_args = exchange.fapiPrivate_get_income.call_args
-        params = call_args[0][0] if call_args[0] else call_args[1].get("params", {})
-        assert params.get("startTime") == since_ms
+        assert exchange.fapiprivate_get_income.calls[0]["startTime"] == 1794268800000
+
+    @pytest.mark.asyncio
+    async def test_a_since_ms_older_than_the_reach_is_clamped_to_it(self):
+        """CONTEXT [Realized P&L window]: a caller ``since_ms`` older than the reach is clamped
+        to it (UTC midnight of NOW_MS minus 85 days is 2026-08-27T00:00:00Z)."""
+        exchange = _make_binance_exchange()
+
+        await fetch_daily_pnl(exchange, _ts(2024, 1, 1))
+
+        assert exchange.fapiprivate_get_income.calls[0]["startTime"] == 1787788800000
 
     @pytest.mark.asyncio
     async def test_timestamp_conversion(self):
         """Epoch millisecond timestamps are converted to ISO format strings."""
         exchange = _make_binance_exchange()
-        ts = _ts(2024, 7, 4, 12)  # 2024-07-04T12:00:00+00:00
+        ts = NOW_MS - 20 * DAY_MS  # 2026-10-31T12:00:00+00:00
 
         income_data = [_binance_income("REALIZED_PNL", "50.0", "BTCUSDT", ts)]
-        exchange.fapiPrivate_get_income = AsyncMock(return_value=income_data)
+        exchange.fapiprivate_get_income = BinanceIncomeVenue(income_data)
 
         result = await fetch_daily_pnl(exchange)
 
         assert len(result) == 1
-        assert "2024-07-04" in result[0]["timestamp"]
+        assert "2026-10-31" in result[0]["timestamp"]
 
     @pytest.mark.asyncio
     async def test_output_format(self):
@@ -427,10 +457,10 @@ class TestBinanceFetchDailyPnl:
         so this test uses REALIZED_PNL to drive the output-format assertion.
         """
         exchange = _make_binance_exchange()
-        ts = _ts(2024, 2, 14, 9)
+        ts = _IN_REACH_TS
 
         income_data = [_binance_income("REALIZED_PNL", "-3.0", "ETHUSDT", ts)]
-        exchange.fapiPrivate_get_income = AsyncMock(return_value=income_data)
+        exchange.fapiprivate_get_income = BinanceIncomeVenue(income_data)
 
         result = await fetch_daily_pnl(exchange)
 
@@ -447,7 +477,7 @@ class TestBinanceFetchDailyPnl:
     async def test_fallback_to_spot_trades(self):
         """When futures API fails, Binance falls back to fetch_my_trades for BTC/USDT."""
         exchange = _make_binance_exchange()
-        exchange.fapiPrivate_get_income = AsyncMock(side_effect=Exception("Futures API unavailable"))
+        exchange.fapiprivate_get_income = AsyncMock(side_effect=Exception("Futures API unavailable"))
 
         mock_trades = [
             {
@@ -946,15 +976,18 @@ class TestPageCapsStampTheTruncationFlag:
             assert ex.get_and_clear_last_dq_flags().get("daily_pnl_malformed_okx") is True
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("_pinned_binance_clock")
     async def test_binance_income_item_with_non_finite_income_stamps_the_malformed_flag(self):
         import services.exchange as ex
 
         ex.get_and_clear_last_dq_flags()
         exchange = _make_binance_exchange()
-        exchange.fapiPrivate_get_income = AsyncMock(
-            return_value=[
-                {"incomeType": "REALIZED_PNL", "income": "nan", "symbol": "BTCUSDT", "time": "1710500000000"},
-                {"incomeType": "REALIZED_PNL", "income": "5.0", "symbol": "BTCUSDT", "time": "1710500000000"},
+        exchange.fapiprivate_get_income = BinanceIncomeVenue(
+            [
+                {"incomeType": "REALIZED_PNL", "income": "nan", "symbol": "BTCUSDT", "asset": "USDT",
+                 "time": str(_IN_REACH_TS), "tranId": "9101"},
+                {"incomeType": "REALIZED_PNL", "income": "5.0", "symbol": "BTCUSDT", "asset": "USDT",
+                 "time": str(_IN_REACH_TS), "tranId": "9102"},
             ]
         )
 
@@ -1076,10 +1109,13 @@ class TestEmptyExchangeResponse:
         assert result == []
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("_pinned_binance_clock")
     async def test_binance_empty_income(self):
         exchange = _make_binance_exchange()
+        get_and_clear_last_dq_flags()
         result = await fetch_daily_pnl(exchange)
         assert result == []
+        assert "daily_pnl_binance_income_fallback" not in get_and_clear_last_dq_flags()
 
     @pytest.mark.asyncio
     async def test_bybit_empty_closed_pnl(self):
@@ -1115,10 +1151,11 @@ class TestExchangeErrorHandling:
         assert isinstance(result, list)
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("_pinned_binance_clock")
     async def test_binance_api_timeout(self):
         """Binance timeout falls back to spot trades, which also times out -- returns empty."""
         exchange = _make_binance_exchange()
-        exchange.fapiPrivate_get_income = AsyncMock(
+        exchange.fapiprivate_get_income = AsyncMock(
             side_effect=ccxt.RequestTimeout("Binance timeout")
         )
         exchange.fetch_my_trades = AsyncMock(
@@ -1128,17 +1165,27 @@ class TestExchangeErrorHandling:
         assert result == []
 
     @pytest.mark.asyncio
-    async def test_binance_rate_limit_falls_back(self):
-        """Binance rate limit on futures triggers the spot fallback path."""
+    @pytest.mark.usefixtures("_pinned_binance_clock")
+    @pytest.mark.parametrize("error_class", [ccxt.RateLimitExceeded, ccxt.DDoSProtection])
+    async def test_binance_rate_limit_is_not_swallowed_into_the_spot_fallback(self, error_class):
+        """CONTEXT settled [Rate limits]: a 429 mid-walk must be a transient rate-limit verdict,
+        not the permanent income-fallback refusal. The walk multiplies the request count, so the
+        old contract (a rate limit takes the BTC/USDT spot fallback and stamps
+        ``daily_pnl_binance_income_fallback``) would refuse a key for being throttled."""
         exchange = _make_binance_exchange()
-        exchange.fapiPrivate_get_income = AsyncMock(
-            side_effect=ccxt.RateLimitExceeded("Rate limit")
-        )
+        exchange.fapiprivate_get_income = AsyncMock(side_effect=error_class("Rate limit"))
         exchange.fetch_my_trades = AsyncMock(return_value=[])
+        get_and_clear_last_dq_flags()
+
         result = await fetch_daily_pnl(exchange)
-        # Futures failed, so fallback should have been attempted
-        exchange.fetch_my_trades.assert_awaited_once()
+
+        flags = get_and_clear_last_dq_flags()
         assert result == []
+        exchange.fetch_my_trades.assert_not_awaited()
+        assert flags.get("daily_pnl_fetch_error") is True
+        assert flags.get("daily_pnl_fetch_error_class") == error_class.__name__
+        assert "daily_pnl_binance_income_fallback" not in flags
+        assert daily_pnl_read_verdict(flags).rate_limited is True
 
     @pytest.mark.asyncio
     async def test_bybit_api_timeout(self):
