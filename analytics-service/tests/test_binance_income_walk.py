@@ -429,3 +429,173 @@ async def test_realized_since_newer_than_the_reach_is_kept_aligned_to_its_day() 
     get_and_clear_last_dq_flags()
 
     assert venue.calls[0]["startTime"] == 1794268800000
+
+
+# --- plan 274-03 task 3: atomic walk, rate limit, no signed URL in a log, non-USD refusal -------
+
+_SPOT_FILL: dict[str, Any] = {
+    "symbol": "BTC/USDT",
+    "side": "buy",
+    "price": 45000.0,
+    "amount": 0.01,
+    "fee": {"cost": 0.45, "currency": "USDT"},
+    "datetime": "2026-11-01T10:00:00Z",
+    "type": "market",
+}
+
+
+def _two_window_realized_rows() -> list[dict[str, Any]]:
+    """Realized rows in window 1 and window 2 (the walk's fifth request is in window 3)."""
+    return [
+        income_row("REALIZED_PNL", "40.0", "BTCUSDT", REACH_START_MS + DAY_MS, 8101),
+        income_row("REALIZED_PNL", "-7.0", "BTCUSDT", REACH_START_MS + 8 * DAY_MS, 8102),
+    ]
+
+
+async def test_a_mid_walk_failure_keeps_no_income_row_beside_the_spot_fallback() -> None:
+    """T-274-08: rows join ``daily_pnl`` only from a walk that returned. The old append-as-you-go
+    shape would leave windows 1 and 2 beside the spot fill, a mixed series nobody can interpret."""
+    venue = BinanceIncomeVenue(
+        _two_window_realized_rows(), effect=ccxt.ExchangeError("venue 502"), effect_on_call=5
+    )
+    exchange = _binance_exchange(venue, spot_fills=[dict(_SPOT_FILL)])
+    get_and_clear_last_dq_flags()
+
+    got = await fetch_daily_pnl(exchange)
+
+    flags = get_and_clear_last_dq_flags()
+    assert [(r["symbol"], r["price"]) for r in got] == [("BTC/USDT", 45000.0)]
+    assert flags.get("daily_pnl_binance_income_fallback") is True
+    exchange.fetch_my_trades.assert_awaited_once()
+
+
+async def test_a_mid_walk_rate_limit_is_not_swallowed_into_the_spot_fallback() -> None:
+    """T-274-09: a 429 at the fifth request ends the read as ``daily_pnl_fetch_error`` plus the
+    class, which the derive defers as transient, and the spot fallback never runs."""
+    venue = BinanceIncomeVenue(
+        _two_window_realized_rows(), effect=ccxt.RateLimitExceeded("429"), effect_on_call=5
+    )
+    exchange = _binance_exchange(venue, spot_fills=[dict(_SPOT_FILL)])
+    get_and_clear_last_dq_flags()
+
+    got = await fetch_daily_pnl(exchange)
+
+    flags = get_and_clear_last_dq_flags()
+    assert got == []
+    exchange.fetch_my_trades.assert_not_awaited()
+    assert flags.get("daily_pnl_fetch_error") is True
+    assert flags.get("daily_pnl_fetch_error_class") == "RateLimitExceeded"
+    assert "daily_pnl_binance_income_fallback" not in flags
+
+
+async def test_a_failed_walk_logs_no_signature_and_no_traceback(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """T-274-07: ccxt network errors embed the signed URL ending ``signature=<HMAC>``. The hex is
+    built at runtime so no credential-shaped literal is committed."""
+    import logging
+
+    hmac_hex = "ab" * 32
+    signed = ccxt.RequestTimeout(
+        "binance GET https://fapi.binance.com/fapi/v1/income?timestamp=1&signature=" + hmac_hex
+    )
+    venue = BinanceIncomeVenue([], effect=signed, effect_on_call=3)
+    exchange = _binance_exchange(venue)
+
+    with caplog.at_level(logging.DEBUG):
+        await fetch_daily_pnl(exchange)
+    get_and_clear_last_dq_flags()
+
+    assert caplog.records, "the failed walk must log something"
+    for rec in caplog.records:
+        assert hmac_hex not in rec.getMessage()
+        assert rec.exc_info is None
+
+
+def _non_usd_rows(*, income: str = "-0.0021", asset: str = "BNB") -> list[dict[str, Any]]:
+    return [
+        income_row("REALIZED_PNL", "40.0", "BTCUSDT", REACH_START_MS + DAY_MS, 8201),
+        income_row(
+            "COMMISSION", income, "BTCUSDT", REACH_START_MS + 8 * DAY_MS, 8202, asset=asset
+        ),
+    ]
+
+
+async def _read_with_log(
+    rows: list[dict[str, Any]], caplog: pytest.LogCaptureFixture
+) -> tuple[MagicMock, dict[str, Any], list[dict[str, Any]]]:
+    import logging
+
+    exchange = _binance_exchange(BinanceIncomeVenue(rows), spot_fills=[dict(_SPOT_FILL)])
+    get_and_clear_last_dq_flags()
+    with caplog.at_level(logging.WARNING, logger="quantalyze.analytics"):
+        got = await fetch_daily_pnl(exchange)
+    return exchange, get_and_clear_last_dq_flags(), got
+
+
+async def test_non_usd_a_bnb_commission_refuses_the_read_by_name(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """T-274-26: a BNB commission is never valued 1:1 as USDT."""
+    exchange, flags, got = await _read_with_log(_non_usd_rows(), caplog)
+
+    assert got == []
+    assert flags.get("daily_pnl_non_usd_binance") is True
+    assert "daily_pnl_binance_income_fallback" not in flags
+    exchange.fetch_my_trades.assert_not_awaited()
+    census = [r.getMessage() for r in caplog.records if "not a stable coin" in r.getMessage()]
+    assert len(census) == 1
+    assert "'BNB': 1" in census[0]
+
+
+async def test_non_usd_a_blank_asset_with_income_refuses_as_blank(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rows = [income_row("REALIZED_PNL", "40.0", "BTCUSDT", REACH_START_MS + DAY_MS, 8301, asset="")]
+    exchange, flags, got = await _read_with_log(rows, caplog)
+
+    assert got == []
+    assert flags.get("daily_pnl_non_usd_binance") is True
+    exchange.fetch_my_trades.assert_not_awaited()
+    census = [r.getMessage() for r in caplog.records if "not a stable coin" in r.getMessage()]
+    assert len(census) == 1
+    assert "'blank': 1" in census[0]
+
+
+async def test_non_usd_a_zero_income_bnb_row_does_not_refuse(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A zero contributes nothing at any rate, so it never refuses."""
+    exchange, flags, got = await _read_with_log(_non_usd_rows(income="0"), caplog)
+
+    assert [r["price"] for r in got] == [40.0, 0.0]
+    assert "daily_pnl_non_usd_binance" not in flags
+    exchange.fetch_my_trades.assert_not_awaited()
+
+
+async def test_non_usd_stable_assets_are_kept(caplog: pytest.LogCaptureFixture) -> None:
+    rows = [
+        income_row("REALIZED_PNL", "1.0", "BTCUSDT", REACH_START_MS + DAY_MS, 8401, asset="USDT"),
+        income_row("REALIZED_PNL", "2.0", "BTCUSDC", REACH_START_MS + DAY_MS + 1, 8402, asset="USDC"),
+        income_row("COMMISSION", "-3.0", "BTCFDUSD", REACH_START_MS + DAY_MS + 2, 8403, asset="FDUSD"),
+    ]
+    exchange, flags, got = await _read_with_log(rows, caplog)
+
+    assert [(r["side"], r["price"]) for r in got] == [("buy", 1.0), ("buy", 2.0), ("sell", 3.0)]
+    assert "daily_pnl_non_usd_binance" not in flags
+    exchange.fetch_my_trades.assert_not_awaited()
+
+
+def test_the_verdict_names_daily_pnl_non_usd_binance() -> None:
+    verdict = ex.daily_pnl_read_verdict({"daily_pnl_non_usd_binance": True})
+
+    assert verdict.reasons == ("daily_pnl_non_usd_binance",)
+    assert verdict.error_class is None
+    assert verdict.rate_limited is False
+
+
+def test_daily_pnl_non_usd_binance_is_sync_owned() -> None:
+    """The queued sync owns the key, so a clean later sync clears a refusal an earlier one stored."""
+    from services.job_worker import _is_sync_owned_daily_pnl_key
+
+    assert _is_sync_owned_daily_pnl_key("daily_pnl_non_usd_binance") is True

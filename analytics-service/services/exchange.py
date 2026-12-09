@@ -360,6 +360,11 @@ def daily_pnl_read_verdict(flags: Mapping[str, Any]) -> DailyPnlReadVerdict:
     drift from the trade sync's. The deliberate differences are ``daily_pnl_deadline_*`` (only the
     derive's opt-in ``read_deadline_s`` can set it), which the two older readers never name.
 
+    ``daily_pnl_non_usd_binance`` (Phase 274) is the Binance counterpart of OKX VREAD-06's
+    ``daily_pnl_non_usd_okx``. It is named here so the flag the Binance branch stamps is a reason
+    the queued sync owns (``services/job_worker.py::_is_sync_owned_daily_pnl_key`` asks this
+    function), at the boundary of the plan that stamps it.
+
     ``daily_pnl_malformed_*`` (a row the walk dropped because it could not be read) is NOT a
     reason, by founder decision D-12 (2026-11-04): a malformed row is stamped as a data-quality
     flag and the key keeps publishing, because refusing would remove a key from the book every day
@@ -376,6 +381,8 @@ def daily_pnl_read_verdict(flags: Mapping[str, Any]) -> DailyPnlReadVerdict:
         reasons.append("daily_pnl_binance_income_fallback")
     if flags.get("daily_pnl_non_usd_okx"):
         reasons.append("daily_pnl_non_usd_okx")
+    if flags.get("daily_pnl_non_usd_binance"):
+        reasons.append("daily_pnl_non_usd_binance")
     reasons.extend(
         key
         for key, value in flags.items()
@@ -2445,7 +2452,8 @@ async def fetch_daily_pnl(
                 )
                 # Rows join ``daily_pnl`` only from a walk that returned (T-274-08): a failure
                 # mid-walk must never leave income rows beside the spot-fallback rows.
-                converted_rows: list[dict[str, Any]] = []
+                _binance_rows: list[dict[str, Any]] = []
+                _binance_non_usd_census: Counter[str] = Counter()
                 for item in income:
                     # Sprint 5.6 cutover: FUNDING_FEE no longer routes into
                     # daily_pnl. Funding is ingested separately via
@@ -2466,7 +2474,20 @@ async def fetch_daily_pnl(
                             )
                             _record_dq_flag("daily_pnl_malformed_binance", True)
                             continue
-                        converted_rows.append({
+                        # Phase 274 (CONTEXT settled [Non-USD income], the Binance counterpart of
+                        # OKX VREAD-06): a nonzero amount in an asset that is not a stable coin
+                        # (a BNB commission is the common case) is never valued 1:1 as USDT. A
+                        # blank or missing ``asset`` counts as not stable. The check sits after
+                        # the finite parse on purpose: a non-finite income keeps the malformed
+                        # path above, and a zero income contributes 0 at any rate.
+                        _asset = str(item.get("asset") or "")
+                        if _income_raw != 0.0 and not is_stable_value(_asset):
+                            _binance_non_usd_census[
+                                _asset if _OKX_CCY_CODE_RE.fullmatch(_asset)
+                                else ("blank" if not _asset else "malformed")
+                            ] += 1
+                            continue
+                        _binance_rows.append({
                             "exchange": "binance",
                             "symbol": item.get("symbol", "PORTFOLIO"),
                             "side": "buy" if _income_raw >= 0 else "sell",
@@ -2477,11 +2498,24 @@ async def fetch_daily_pnl(
                             "timestamp": item.get("time", ""),
                             "order_type": "daily_pnl",
                         })
-                for entry in converted_rows:
+                if _binance_non_usd_census:
+                    # One non-stable row refuses EVERY row of the read (the same history fails
+                    # the same way on the next tick). The flag value is the boolean True; the
+                    # venue's asset codes go to this log line only, by count, after the regex
+                    # above. ``return []`` sits inside the branch's ``try``, so neither the
+                    # generic handler nor the spot fallback runs.
+                    _record_dq_flag("daily_pnl_non_usd_binance", True)
+                    logger.warning(
+                        "Binance daily P&L refused: income in an asset that is not a stable "
+                        "coin (census=%s, rows=%d)",
+                        dict(_binance_non_usd_census), sum(_binance_non_usd_census.values()),
+                    )
+                    return []
+                for entry in _binance_rows:
                     if entry["timestamp"] and str(entry["timestamp"]).isdigit():
                         ts = int(entry["timestamp"]) / 1000
                         entry["timestamp"] = datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
-                daily_pnl.extend(converted_rows)
+                daily_pnl.extend(_binance_rows)
             except (ccxt.RateLimitExceeded, ccxt.DDoSProtection):
                 # Phase 274 (CONTEXT settled [Rate limits]): the walk multiplies the request
                 # count, so a 429 mid-walk must reach the OUTER handler as

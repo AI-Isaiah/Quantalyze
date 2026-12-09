@@ -3990,8 +3990,8 @@ class TestFetchDailyPnlBinanceFailLoud:
 
         mock_exchange = MagicMock()
         mock_exchange.id = "binance"
-        # fapiPrivate_get_income raises → WARNING + fallback to fetch_my_trades.
-        mock_exchange.fapiPrivate_get_income = AsyncMock(
+        # fapiprivate_get_income raises → WARNING + fallback to fetch_my_trades.
+        mock_exchange.fapiprivate_get_income = AsyncMock(
             side_effect=RuntimeError(
                 "simulated Binance futures-income RPC failure"
             )
@@ -4080,7 +4080,7 @@ class TestFetchDailyPnlBinanceFailLoud:
 
         mock_exchange = MagicMock()
         mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(
+        mock_exchange.fapiprivate_get_income = AsyncMock(
             side_effect=RuntimeError("simulated futures-income failure")
         )
         mock_exchange.fetch_my_trades = AsyncMock(
@@ -4138,7 +4138,7 @@ class TestFetchDailyPnlBinanceFailLoud:
             "signature=abcdef0123456789deadbeefcafebabe1111222233334444"
         )
         signed_exc_msg = f"binance GET {fake_url}"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(
+        mock_exchange.fapiprivate_get_income = AsyncMock(
             side_effect=RuntimeError(signed_exc_msg)
         )
         # Fallback succeeds so we only observe the inner WARNING.
