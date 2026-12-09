@@ -15714,6 +15714,7 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         from services.ccxt_flow_fetch import fetch_ccxt_transfers
         from services.ccxt_flows import ccxt_rows_to_dated_flows
         from services.funding_fetch import (
+            FundingRowsMalformed,
             fetch_funding_binance,
             fetch_funding_bybit,
             fetch_funding_okx,
@@ -15754,16 +15755,28 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         # Funding label is a log/match-key only (it never scopes the exchange call);
         # strategy_id is a stable label and the rows are consumed IN-MEMORY only
         # (fed straight to combine — NEVER upserted per-key here).
-        if venue == "binance":
-            funding = await fetch_funding_binance(ctx.exchange, strategy_id, None)
-        elif venue == "okx":
-            funding = await fetch_funding_okx(ctx.exchange, strategy_id, None)
-        elif venue == "bybit":
-            funding = await fetch_funding_bybit(ctx.exchange, strategy_id, None)
-        else:  # pragma: no cover — routing only ever passes the 3 ccxt venues
-            raise NavReconstructionError(
-                f"unsupported ccxt composite venue {venue!r}"
-            )
+        # 274 review round 2, N2: ``on_malformed="raise"`` like the single-key derive, so a funding row
+        # the read could not parse (a non-stable or blank-asset Binance fee) degrades the member by
+        # the derive's own token instead of silently leaving the composite return.
+        try:
+            if venue == "binance":
+                funding = await fetch_funding_binance(
+                    ctx.exchange, strategy_id, None, on_malformed="raise"
+                )
+            elif venue == "okx":
+                funding = await fetch_funding_okx(
+                    ctx.exchange, strategy_id, None, on_malformed="raise"
+                )
+            elif venue == "bybit":
+                funding = await fetch_funding_bybit(
+                    ctx.exchange, strategy_id, None, on_malformed="raise"
+                )
+            else:  # pragma: no cover — routing only ever passes the 3 ccxt venues
+                raise NavReconstructionError(
+                    f"unsupported ccxt composite venue {venue!r}"
+                )
+        except FundingRowsMalformed:
+            raise _CcxtMemberDegrade("funding_rows_malformed")
 
         # FIX B (Phase 93.1 red-team HIGH): realized-empty + funding-present is the
         # honest-reconstruction-impossible signal. `fetch_all_trades` fetches closed

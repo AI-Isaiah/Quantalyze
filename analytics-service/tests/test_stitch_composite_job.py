@@ -3388,6 +3388,37 @@ async def test_ccxt_member_permanent_realized_refusals_still_degrade(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["binance", "okx", "bybit"])
+async def test_ccxt_member_funding_rows_malformed_degrades_the_member(venue: str) -> None:
+    """Phase 274 review round 2, N2: the composite member reads funding in ``on_malformed="raise"``
+    mode like the single-key derive, so a funding row that cannot be read (a non-stable or blank asset
+    fee, for Binance) degrades the member with the derive's own token instead of vanishing from a
+    published composite return. RED before the fix: the member joined the stitch with the row dropped."""
+    from services.funding_fetch import FundingRowsMalformed
+
+    fake = _FakeSupabase(members=[
+        _member(1, "2026-05-01", "2026-05-10"),
+        _member(2, "2026-06-01", None),
+    ])
+    m1 = _returns([("2026-05-01", 0.02), ("2026-05-02", 0.01)])
+    realized = [_ccxt_realized("2026-06-01", 50.0), _ccxt_realized("2026-06-03", -20.0)]
+    funding_mock = AsyncMock(side_effect=FundingRowsMalformed(f"{venue} funding read dropped 1 malformed row(s)"))
+    with _apply(_deribit_patches(
+        fake,
+        combine_returns=[(m1, {})],
+        has_option_activity=True,
+        preflight_side_effect=[_ctx("deribit"), _ctx(venue)],
+    ) + _ccxt_fetch_patches(realized=realized, funding=[]) + [
+        patch(f"services.funding_fetch.fetch_funding_{venue}", new=funding_mock)
+    ]):
+        result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+
+    assert result.outcome == DispatchOutcome.DONE
+    assert _degraded_members(fake) == [{"seq": 2, "venue": venue, "reason": "funding_rows_malformed"}]
+    assert funding_mock.await_args.kwargs.get("on_malformed") == "raise"
+
+
+@pytest.mark.asyncio
 async def test_ccxt_insufficient_history_degrade_consistent_across_mtm_passes() -> None:
     """Phase 93.1 FIX A/B x FIX 1 interaction: a FIX-A `insufficient_history` degrade
     must be CONSISTENT across the cash AND MTM passes so it does NOT trip the FIX-1
