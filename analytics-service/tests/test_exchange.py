@@ -3888,10 +3888,12 @@ class TestFetchMarkPricesFailLoud:
         )
 
         _reset_mark_price_cache_for_tests()
-        mock_exchange = MagicMock()
+        # Specced on the real ccxt class: reading a method name ccxt lacks
+        # raises AttributeError instead of auto-creating it (Phase 274).
+        mock_exchange = MagicMock(spec=ccxt_async.binance)
         mock_exchange.id = "binance"
         # Mixed response: BTCUSDT is fine, ETHUSDT has a non-numeric markPrice.
-        mock_exchange.fapiPublic_get_premiumindex = AsyncMock(
+        mock_exchange.fapipublic_get_premiumindex = AsyncMock(
             return_value=[
                 {"symbol": "BTCUSDT", "markPrice": "60000.0"},
                 {"symbol": "ETHUSDT", "markPrice": "NaN-string"},
@@ -3920,6 +3922,7 @@ class TestFetchMarkPricesFailLoud:
         msgs = " | ".join(r.getMessage() for r in drops)
         assert "ETHUSDT" in msgs, "WARNING must name ETHUSDT drop"
         assert "SOLUSDT" in msgs, "WARNING must name SOLUSDT drop"
+        assert mock_exchange.fapipublic_get_premiumindex.await_count == 1
 
     @pytest.mark.asyncio
     async def test_bybit_drops_unparseable_mark_price_with_warning(self, caplog):

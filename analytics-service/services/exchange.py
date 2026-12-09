@@ -4465,7 +4465,7 @@ async def fetch_mark_prices(
     Per-exchange branches:
       * OKX:     ``public_get_public_mark_price({"instId": sym})`` →
                  ``data[0].markPx``.
-      * Binance: ``fapiPublic_get_premiumindex()`` (mark-price endpoint;
+      * Binance: ``fapipublic_get_premiumindex()`` (mark-price endpoint;
                  returns a list keyed by ``symbol`` + ``markPrice``).
       * Bybit:   ``private_get_v5_market_tickers({"category": "linear"})``
                  → ``result.list[*].markPrice``.
@@ -4519,7 +4519,7 @@ async def fetch_mark_prices(
             _MARK_PRICE_CACHE[sym] = (price, now + _MARK_PRICE_TTL_S)
     elif exchange.id == "binance":
         try:
-            resp = await exchange.fapiPublic_get_premiumindex()
+            resp = await exchange.fapipublic_get_premiumindex()
             rows = resp if isinstance(resp, list) else []
             wanted = set(to_fetch)
             for row in rows:
