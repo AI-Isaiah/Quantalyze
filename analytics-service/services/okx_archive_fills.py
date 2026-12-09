@@ -51,15 +51,21 @@ outside the archive. Every span not read is named in ``info.unread_spans`` with 
 (``over_cap``, ``not_requested``, ``pre_archive``, ``unreachable``, and per target
 ``before_anchor``), never hidden.
 
-**Known gap ``259-ARCHIVE-QUARTER-CAP``.** One job reads at most ``MAX_FILLS_QUARTERS`` (4) quarters,
+**The quarter walk (Phase 272 VROB-01).** One job reads at most ``MAX_FILLS_QUARTERS`` (4) quarters,
 the newest kept, because the archive apply is budgeted at 12 a day per OKX user and one claim's
 budget is bounded. The derived quarters it leaves out are listed by tag in
-``info.over_cap_quarters`` (for example ``2025-Q1``), in a form an operator copies into a manual
-job's ``quarters`` override, at most 4 per job. The automatic chain never walks back through them:
-after each cooldown it re-reads the same newest four, idempotently. A quarter whose file OKX still
-serves with a live link costs no apply; a quarter whose link has died (links live about 5.5 h and the
-chain usually arrives later) costs one counted apply to have the file generated again.
-Quarter-walking is not built here.
+``info.over_cap_quarters`` (for example ``2025-Q1``). The next day's chained read walks exactly
+those: ``_prepare`` reads the cursor in-claim (``walk_cursor`` in the chain module, the newest
+``done`` derived-mode ``fills_apply`` read of the account within the 14-day window, parsed from its
+stored ``info.over_cap_quarters``) and ``plan_fill_quarters(remaining=)`` keeps only those quarters,
+so a history of any length completes, one step per account per UTC day. ``info.walk`` reports
+``fresh`` (no cursor), ``continued`` (a cursor and quarters left to read), ``finished`` (a cursor and
+nothing left, which takes the ``nothing_to_read`` exit below with no key decrypted) or ``override``
+(see ``WALK_STATES``). The manual ``quarters`` override still reads exactly the chosen quarters, never
+reads the cursor and never ends a walk. A quarter whose file OKX still serves with a live link costs
+no apply; a quarter whose link has died (links live about 5.5 h and the chain usually arrives later)
+costs one counted apply to have the file generated again. The seam between two steps is not
+bal-chain-checked (each step chains only its own adjacent run of quarters).
 
 **Order is the D-02 guarantee.** (1) validate the input; (2) ``_check_keys`` on the job key, pure
 database; (3) the targets; (4) ``_check_keys`` on the targets; (5) anchors and the quarter plan, and
@@ -87,7 +93,7 @@ reported and the job still ends DONE: it is the reading the runbook's go/no-go r
 ``quarters`` (one entry per read quarter, with ``role`` and ``applies`` beside the rebuild's keys);
 ``census`` (the archive's trade-bill counts); ``reconcile`` (``ts_column`` and one reading per
 target); ``info`` (``outcome``, ``floor_day``, ``write_bound_day``, ``unread_spans``,
-``over_cap_quarters``, ``targets_skipped_disconnected``, ``bal_chain``); ``strategies`` (one entry per
+``over_cap_quarters``, ``walk``, ``targets_skipped_disconnected``, ``bal_chain``); ``strategies`` (one entry per
 target). Days, counts, quarter tags and positions only.
 
 **Nothing sensitive is kept.** No download link, request ``ts``, amount, uid or tradeId is ever
@@ -123,7 +129,11 @@ from services.okx_archive_files import (
     ArchiveParseError,
     quarter_bounds,
 )
-from services.okx_archive_fills_chain import WRITE_BOUND_MARGIN_MS
+from services.okx_archive_fills_chain import (
+    WRITE_BOUND_MARGIN_MS,
+    recent_fills_apply_rows,
+    walk_cursor,
+)
 from services.okx_archive_fills_map import (
     ARCHIVE_TS_COLUMN,
     MAP_STOP_CLASSES,
@@ -191,8 +201,14 @@ FILLS_STOP_CLASSES: Final[frozenset[str]] = MAP_STOP_CLASSES | {
 FILLS_TRANSIENT_STOP_CLASSES: Final[frozenset[str]] = frozenset(
     {"fills_write_failed", "fills_count_not_persisted"}
 )
-#: The named known gap ``259-ARCHIVE-QUARTER-CAP``: one job reads at most this many quarters.
+#: One job reads at most this many quarters (the newest); the derived quarters it leaves out are
+#: named in ``info.over_cap_quarters`` and walked by the following days' chained reads (Phase 272
+#: VROB-01). An operator's ``quarters`` override is bounded by the same cap.
 MAX_FILLS_QUARTERS: Final[int] = 4
+#: ``info.walk``: ``fresh`` (derived read, no cursor), ``continued`` (a cursor and quarters left to
+#: read), ``finished`` (a cursor and nothing left, so nothing is read), ``override`` (an operator's
+#: ``quarters``; the cursor is not read). A closed vocabulary: the result block is size-bounded.
+WALK_STATES: Final[tuple[str, ...]] = ("fresh", "continued", "finished", "override")
 #: Read by plan 06: one quarter is applied for at most this many times, ever (OKX's own cap on a
 #: retry of a failed request; the persisted count is what makes the cap survive a restart).
 FILLS_MAX_APPLIES_PER_QUARTER: Final[int] = 2
@@ -293,8 +309,9 @@ def _read_fills_input(job: Mapping[str, Any], today: date) -> _FillsInput:
 
 async def _discover_targets(
     supabase: Any, job: Mapping[str, Any], inp: _FillsInput
-) -> tuple[tuple[str, ...], int]:
-    """The strategies this job reads for, and how many connected-key siblings were skipped.
+) -> tuple[tuple[str, ...], int, tuple[str, ...]]:
+    """The strategies this job reads for, how many connected-key siblings were skipped, and the ids
+    of every OKX key of the account (the walk cursor's scope).
 
     Account-scoped (CONTEXT: "one account's file serves every strategy whose key reads that
     account"): every non-archived strategy on a CONNECTED OKX key that shares the job key's
@@ -328,7 +345,7 @@ async def _discover_targets(
 
     account_keys = {str(r.get("id")): r for r in rows(await db_execute(_load_account_keys))}
     if not account_keys:
-        return (), 0
+        return (), 0, ()
     key_ids = sorted(account_keys)
 
     def _load_strategies() -> Any:
@@ -354,7 +371,7 @@ async def _discover_targets(
         if not set(inp.strategy_ids) <= set(targets):
             raise _invalid("fill_strategy_not_on_account")
         targets = tuple(sorted(inp.strategy_ids))
-    return targets, skipped
+    return targets, skipped, tuple(key_ids)
 
 
 # ---------------------------------------------------------------------------
@@ -367,7 +384,8 @@ class QuarterPlan:
     read: tuple[tuple[int, str], ...]
     #: The read quarter that contains the write bound (compared against stored fills), or None.
     reconcile: tuple[int, str] | None
-    #: Derived quarters left out by ``MAX_FILLS_QUARTERS``, oldest first (``259-ARCHIVE-QUARTER-CAP``).
+    #: Derived quarters left out by ``MAX_FILLS_QUARTERS``, oldest first: the next walk step's cursor
+    #: (``info.over_cap_quarters``; Phase 272 VROB-01).
     over_cap: tuple[tuple[int, str], ...]
     #: Every span not read: ``{"from_day", "until_day", "reason"}`` (UTC days of the start instant
     #: and of the exclusive end instant).
@@ -413,6 +431,7 @@ def plan_fill_quarters(
     floor_ms: int,
     today: date,
     override: tuple[tuple[int, str], ...] | None,
+    remaining: frozenset[tuple[int, str]] | None = None,
 ) -> QuarterPlan:
     """Which quarters to read, from the targets' anchors alone.
 
@@ -441,6 +460,10 @@ def plan_fill_quarters(
     first_cut_start = _cut_range(*_ARCHIVE_FIRST_QUARTER)[0]
     over_cap: tuple[tuple[int, str], ...] = ()
     if override is None:
+        if remaining is not None:
+            # A walk step: only the quarters the previous read left over (``remaining`` is ignored
+            # in override mode, which reads exactly the operator's quarters).
+            derived = [yq for yq in derived if yq in remaining]
         read = tuple(derived[-MAX_FILLS_QUARTERS:])
         over_cap = tuple(derived[: len(derived) - len(read)])
         reconcile = containing if containing in read else None
@@ -960,7 +983,7 @@ async def _prepare(
     inp = _read_fills_input(job, _archive_job._utc_today())
     result["mode"] = inp.mode
     await _check_keys(supabase, job, _JobInput(mode=inp.mode, quarters=(), target_strategy_ids=()))
-    strategy_ids, skipped = await _discover_targets(supabase, job, inp)
+    strategy_ids, skipped, account_key_ids = await _discover_targets(supabase, job, inp)
     scope = await _check_keys(
         supabase, job, _JobInput(mode=inp.mode, quarters=(), target_strategy_ids=strategy_ids)
     )
@@ -975,13 +998,27 @@ async def _prepare(
     now_ms = _archive_job._wall_ms()
     floor_ms = _okx_fills_begin_floor_ms(now_ms)
     write_bound_ms = floor_ms + WRITE_BOUND_MARGIN_MS
+    # The walk cursor (VROB-01): in derived mode the quarters the account's newest finished derived
+    # read left over. Read in-claim through the chain module's ONE selector over the same rows the
+    # chain's cooldown reads, so the chain and this job can never disagree about it. An override read
+    # never consults the cursor.
+    cursor: tuple[tuple[int, str], ...] | None = None
+    if inp.quarters is None and account_key_ids:
+        cursor = walk_cursor(await recent_fills_apply_rows(supabase, account_key_ids, now_ms))
     plan = plan_fill_quarters(
         [a for a in anchors if a is not None],
         write_bound_ms=write_bound_ms,
         floor_ms=floor_ms,
         today=_archive_job._utc_today(),
         override=inp.quarters,
+        remaining=None if cursor is None else frozenset(cursor),
     )
+    if inp.quarters is not None:
+        walk = "override"
+    elif cursor is None:
+        walk = "fresh"
+    else:
+        walk = "continued" if plan.read else "finished"
 
     strategies: list[dict[str, Any]] = []
     spans: list[dict[str, Any]] = [dict(s) for s in plan.unread_spans]
@@ -1026,6 +1063,7 @@ async def _prepare(
         "write_bound_day": _utc_day(write_bound_ms),
         "unread_spans": spans,
         "over_cap_quarters": [_quarter_tag(y, q) for (y, q) in plan.over_cap],
+        "walk": walk,
         "targets_skipped_disconnected": skipped,
         "bal_chain": None,
     }
