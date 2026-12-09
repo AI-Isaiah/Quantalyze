@@ -2361,6 +2361,32 @@ class TestRealizedReadRefusedByName:
         _assert_nothing_written_but_the_marker(seen)
 
     @pytest.mark.asyncio
+    async def test_binance_truncation_is_refused_permanently(self) -> None:
+        # Phase 274: a Binance realized walk that hit its ceiling returns a whole-window prefix, and
+        # the same history hits the ceiling again, so the refusal is permanent by its own token.
+        seen = await _refused_key_derive("binance", {"daily_pnl_truncated_binance": True})
+        result = seen["result"]
+        assert result.outcome == DispatchOutcome.FAILED  # type: ignore[attr-defined]
+        assert result.error_kind == "permanent"  # type: ignore[attr-defined]
+        markers = _read_incomplete_rows(seen["capture"])  # type: ignore[arg-type]
+        assert [m["payload"]["token"] for m in markers] == ["daily_pnl_truncated_binance"]
+        _assert_nothing_written_but_the_marker(seen)
+
+    @pytest.mark.asyncio
+    async def test_binance_non_usd_is_refused_permanently(self) -> None:
+        # Phase 274 (CONTEXT settled [Non-USD income], the Binance counterpart of VREAD-06): one
+        # non-stable income row fails the same way on every attempt, so the first attempt is
+        # already permanent (never in _TRANSIENT_REFUSAL_TOKENS) and the marker names it.
+        seen = await _refused_key_derive("binance", {"daily_pnl_non_usd_binance": True})
+        result = seen["result"]
+        assert result.outcome == DispatchOutcome.FAILED  # type: ignore[attr-defined]
+        assert result.error_kind == "permanent"  # type: ignore[attr-defined]
+        assert "daily_pnl_non_usd_binance" in result.error_message  # type: ignore[attr-defined]
+        markers = _read_incomplete_rows(seen["capture"])  # type: ignore[arg-type]
+        assert [m["payload"]["token"] for m in markers] == ["daily_pnl_non_usd_binance"]
+        _assert_nothing_written_but_the_marker(seen)
+
+    @pytest.mark.asyncio
     async def test_binance_income_fallback_is_refused_permanently(self) -> None:
         seen = await _refused_key_derive("binance", {"daily_pnl_binance_income_fallback": True})
         result = seen["result"]
@@ -2373,7 +2399,11 @@ class TestRealizedReadRefusedByName:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("venue", "flag"),
-        [("okx", "daily_pnl_deadline_okx"), ("bybit", "daily_pnl_deadline_bybit")],
+        [
+            ("okx", "daily_pnl_deadline_okx"),
+            ("bybit", "daily_pnl_deadline_bybit"),
+            ("binance", "daily_pnl_deadline_binance"),
+        ],
     )
     async def test_a_deadline_hit_is_refused_by_name_but_as_transient_so_it_is_retried(
         self, venue: str, flag: str
@@ -2798,6 +2828,8 @@ class TestReadIncompleteMarkerHelpers:
                 "daily_pnl_truncated_okx",
                 "daily_pnl_non_usd_okx",
                 "daily_pnl_truncated_bybit",
+                "daily_pnl_truncated_binance",
+                "daily_pnl_non_usd_binance",
                 "daily_pnl_binance_income_fallback",
                 "read_deadline",
                 "read_timeout",
