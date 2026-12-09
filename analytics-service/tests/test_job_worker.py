@@ -2227,6 +2227,11 @@ class TestDeriveBrokerDailies:
             stack.enter_context(
                 patch("services.job_worker._okx_archive_floor_day", new=lambda _now: "1970-01-01")
             )
+            # Phase 274 review round 2 (R2-H1): Binance's write floor (the flow floor's day) is lifted
+            # for the same reason; a real Binance read starts at its 85-day reach.
+            stack.enter_context(
+                patch("services.job_worker._binance_write_floor_day", new=lambda _now: "1970-01-01")
+            )
             result = await run_derive_broker_dailies_job(job)
 
         assert result.outcome == DispatchOutcome.DONE

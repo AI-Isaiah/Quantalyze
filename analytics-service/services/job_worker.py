@@ -6167,24 +6167,21 @@ def _okx_archive_floor_day(now_utc: datetime) -> str:
     return datetime.fromtimestamp(floor_ms // 1000, tz=timezone.utc).date().isoformat()
 
 
-def _binance_income_reach_day(now_utc: datetime) -> str:
-    """274 review CR-01: the first UTC day the Binance income walk serves, as an ISO day.
+def _binance_write_floor_day(now_utc: datetime) -> str:
+    """274 review CR-01 / R2-H1: the first UTC day a Binance derive may write or name, as an ISO day.
 
-    The same day ``binance_income_walk_start_ms`` starts the walk on (``since_ms`` None), read at
-    call time. It is Binance's counterpart of ``_okx_archive_floor_day``: no stored row older than
-    it is rewritten or deleted, because the venue no longer serves those days' income."""
+    The later of the income walk's first day (``binance_income_walk_start_ms`` with ``since_ms``
+    None, read at call time) and the Binance flow floor's day (``flow_retention_floor``). The two
+    agree by construction and the later one is taken if a UTC midnight splits them. It is Binance's
+    counterpart of ``_okx_archive_floor_day``, with NO marks carve-out: the marks own a day older
+    than it, but its deposits and withdrawals are no longer fetched, so a rewrite would read a flow
+    as P&L. A stored row older than the floor is neither rewritten nor named by the span."""
+    from services.nav_twr import flow_retention_floor
+
     start_ms = binance_income_walk_start_ms(int(now_utc.timestamp() * 1000), None)
-    return datetime.fromtimestamp(start_ms // 1000, tz=timezone.utc).date().isoformat()
-
-
-def _realized_reach_floor_day(venue: str, now_utc: datetime) -> str | None:
-    """The first UTC day the venue's realized-P&L input serves in full, or None for a venue whose
-    history is not bounded by one (the derive then writes and reconciles every day it judged)."""
-    if venue == "okx":
-        return _okx_archive_floor_day(now_utc)
-    if venue == "binance":
-        return _binance_income_reach_day(now_utc)
-    return None
+    walk_day = datetime.fromtimestamp(start_ms // 1000, tz=timezone.utc).date().isoformat()
+    flow_floor = flow_retention_floor("binance", now_utc)
+    return walk_day if flow_floor is None else max(walk_day, flow_floor.date().isoformat())
 
 
 def _ccxt_full_history_verdict(
@@ -12395,6 +12392,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         _applied_marks.covered_from is not None
     ):
         _okx_write_floor = min(_okx_write_floor, _applied_marks.covered_from)
+    if venue == "binance":
+        # 274 review R2-H1: Binance's floor is the flow floor's day, and the marks carve-out above
+        # (OKX only) does NOT apply, so a marks-owned day older than it keeps its stored row.
+        _okx_write_floor = _binance_write_floor_day(_utc_now())
     _segment_returns = (
         returns
         if _okx_write_floor is None
@@ -13322,10 +13323,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # 263 WR-01 / SC-3: the bound is the bills archive's floor, not the 93-day reach. Between the
         # two no day is served, so `okx_zero_lead` writes no lead there and a first mark in that
         # window has no base either; naming it would delete its stored row for good.
-        # 274 review CR-01: Binance's counterpart is the income walk's first day. Only this shift is
-        # needed there: a Binance read never produces a day before its walk start, so no other row
-        # older than it is written or named by the span.
-        _reach_floor = _realized_reach_floor_day(venue, _utc_now())
+        # 274 review CR-01 / R2-H1: Binance's bound is the same write floor (the flow floor's day),
+        # and the span block below drops every day older than it, so a marks-owned day older than the
+        # floor keeps its stored row. This shift covers the first mark day ON the floor.
+        _reach_floor = _okx_write_floor
         if _reach_floor is not None and _covered_from <= _reach_floor:
             _covered_from = min(
                 (date.fromisoformat(_covered_from) + timedelta(days=1)).isoformat(),
