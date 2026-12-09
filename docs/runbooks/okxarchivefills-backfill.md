@@ -73,12 +73,19 @@ at execution time):
 - its earliest stored OKX fill is absent or more than 2 days after that first daily return;
 - no `fills_apply` job in the last 14 days on ANY OKX key of the same venue account is in flight,
   done, or failed with a PERMANENT named stop: `last_error` starts `okx_archive_rebuild: ` and its
-  class is neither `invalid_input` nor a transient class (`claim_budget_exceeded`, `link_expired`,
+  class is neither `invalid_input` nor a transient class (`claim_budget_exceeded`,
   `live_fetch_failed`, `fills_write_failed`, `fills_count_not_persisted`). A `fills_calibrate` never
   counts, and neither does a failure without a named stop, with a `last_error` from anywhere else,
-  or one that ended on a transient class after its retries ran out: the next sync re-chains, and the
-  idempotent upsert completes a partial write (each target's batches are written newest first, so the
-  oldest fills are the ones a stopped write leaves for that re-chain).
+  or one that ended on one of those transient classes after its retries ran out: the next sync
+  re-chains, and the idempotent upsert completes a partial write (each target's batches are written
+  newest first, so the oldest fills are the ones a stopped write leaves for that re-chain). Since
+  Phase 272 (VROB-02) a `link_expired` that ran its retries out DOES start the account's 14-day
+  chain cooldown, because the job already re-applied and re-read within its retries and a fresh
+  chained read would only spend the shared apply budget again. The chain reads the class only,
+  never the `cause=` detail, so an exhausted `link_expired` whose detail is `cause=network` (a
+  download that failed on the network rather than a dead link, raised in `_download_quarter` in
+  `analytics-service/services/okx_archive_job.py`) also starts the 14-day cooldown; a manual
+  `fills_apply` enqueue is not gated by the cooldown.
 
 So the first daily trade-sync tick after deploy MAY start a `fills_apply` before any calibrate
 exists. That is safe in the sense that its gates are the calibrate's gates plus the
@@ -86,8 +93,9 @@ exists. That is safe in the sense that its gates are the calibrate's gates plus 
 lacks, or cannot be compared with), so it writes only when they pass. Two consequences:
 
 - A named permanent stop (`fills_legacy_mismatch` included) ends that job `failed_final` and starts
-  the account's 14-day chain cooldown. A transient class that ran its retries out ends `failed_final`
-  too but does NOT start it. A manual enqueue is never blocked by the cooldown.
+  the account's 14-day chain cooldown. Every transient class except `link_expired` that ran its
+  retries out ends `failed_final` too but does NOT start it; an exhausted `link_expired` does start
+  it (VROB-02). A manual enqueue is never blocked by the cooldown.
 - **The first step after the marker is to look for such a job and read it instead of calibrating**
   (section 7).
 
@@ -255,6 +263,8 @@ SELECT j.created_at, j.metadata ->> 'mode' AS mode, j.status, j.attempts, j.max_
   existing row.
 - **It ended `failed_final` with a named class:** that is a STOP (see the stop table in section 9).
   Read it, return to the founder. Its cooldown stays on the chain; a manual enqueue is unaffected.
+  An exhausted `link_expired` also holds the chain's cooldown (VROB-02); it is a retry class, so it
+  is not in the section 9 stop table, and a manual enqueue is still unaffected.
 - **None:** go to step 4.
 
 ## 8. Step 4 — calibrate
@@ -426,7 +436,8 @@ Stop classes a read can end with, each a STOP to return to the founder with the 
 for example `key_disconnected`, `download_refused`, `header_drift`, `duplicate_bill_conflict`).
 Transient (the job retries itself, wait): `link_expired`, `live_fetch_failed`,
 `claim_budget_exceeded`, `fills_write_failed`, `fills_count_not_persisted` (the apply count could not be
-stored, so no apply was POSTed; nothing was spent).
+stored, so no apply was POSTed; nothing was spent). Once its retries run out, `link_expired` starts
+the chain's cooldown (VROB-02).
 
 ## 10. Step 6 — backfill through the product path
 
