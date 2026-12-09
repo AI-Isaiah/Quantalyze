@@ -201,14 +201,22 @@ async def recent_fills_apply_rows(
     return await db_read_with_retry(_read)
 
 
+class WalkCursorUnreadable(Exception):
+    """A finished derived read whose stored result (or ``created_at``) the walk cannot read. This is
+    NOT "no cursor": a walk may be pending behind it, so the chain holds and the job stops by name
+    rather than reading the newest four quarters afresh (spending applies) over an unread cursor."""
+
+
 def walk_remaining(row: Mapping[str, Any]) -> tuple[tuple[int, str], ...] | None:
     """The quarters a finished read left for the walk, parsed from its stored result, or None.
 
-    Fail-closed in the posture of ``_prior_applies``: None unless the row is ``done``, a derived-mode
-    ``fills_apply`` (``metadata.quarters`` and ``metadata.fill_strategy_ids`` absent or null: an
-    operator's override or narrowed read is not a walk step), its ``member_progress.info`` is a mapping with ``outcome`` ``applied`` (a calibrate's
-    ``read_complete`` and an empty read's ``nothing_to_read`` are never a cursor) and its
-    ``over_cap_quarters`` is a non-empty list of ``YYYY-Qn`` tags. Any other shape means no cursor."""
+    None unless the row is ``done`` and a derived-mode ``fills_apply`` (``metadata.quarters`` and
+    ``metadata.fill_strategy_ids`` absent or null: an operator's override or narrowed read is not a
+    walk step), and its ``member_progress.info`` ``outcome`` is ``applied`` with ``over_cap_quarters``
+    a non-empty list of ``YYYY-Qn`` tags. A calibrate's ``read_complete``, an empty read's
+    ``nothing_to_read`` and an empty ``over_cap_quarters`` are answers (no cursor). A stored block that
+    is none of those shapes (``member_progress`` or ``info`` not a mapping, ``over_cap_quarters`` not a
+    list, a tag not ``YYYY-Qn``) raises ``WalkCursorUnreadable``: unreadable is not absent."""
     if row.get("status") != "done":
         return None
     metadata = row.get("metadata")
@@ -222,18 +230,22 @@ def walk_remaining(row: Mapping[str, Any]) -> tuple[tuple[int, str], ...] | None
         return None
     progress = metadata.get("member_progress")
     if not isinstance(progress, Mapping):
-        return None
+        raise WalkCursorUnreadable
     info = progress.get("info")
-    if not isinstance(info, Mapping) or info.get("outcome") != "applied":
+    if not isinstance(info, Mapping):
+        raise WalkCursorUnreadable
+    if info.get("outcome") != "applied":
         return None
     over_cap = info.get("over_cap_quarters")
-    if not isinstance(over_cap, list) or not over_cap:
+    if not isinstance(over_cap, list):
+        raise WalkCursorUnreadable
+    if not over_cap:
         return None
     parsed: list[tuple[int, str]] = []
     for tag in over_cap:
         match = _QUARTER_TAG_RE.match(tag) if isinstance(tag, str) else None
         if match is None:
-            return None
+            raise WalkCursorUnreadable
         parsed.append((int(match.group(1)), match.group(2)))
     return tuple(parsed)
 
@@ -244,8 +256,9 @@ def walk_cursor(rows_: Sequence[Mapping[str, Any]]) -> tuple[tuple[int, str], ..
 
     Override rows (``metadata.quarters`` set) and narrowed rows (``metadata.fill_strategy_ids`` set:
     their ``over_cap_quarters`` come from the narrowed targets' anchors alone) are skipped, so an
-    operator's manual read between two steps neither ends nor redirects the walk. A candidate whose ``created_at`` cannot be parsed
-    gives None (fail closed). This is the ONE selector: the chain and the job both call it over the
+    operator's manual read between two steps neither ends nor redirects the walk. A candidate whose
+    ``created_at`` cannot be parsed, or whose stored result is unreadable, raises
+    ``WalkCursorUnreadable`` (fail closed). This is the ONE selector: the chain and the job both call it over the
     rows ``recent_fills_apply_rows`` returns, so the two can never disagree about the cursor."""
     candidates: list[tuple[int, Mapping[str, Any]]] = []
     for row in rows_:
@@ -260,11 +273,22 @@ def walk_cursor(rows_: Sequence[Mapping[str, Any]]) -> tuple[tuple[int, str], ..
             continue
         created = _instant_ms(row.get("created_at"))
         if created is None:
-            return None
+            raise WalkCursorUnreadable
         candidates.append((created, row))
     if not candidates:
         return None
     return walk_remaining(max(candidates, key=lambda c: c[0])[1])
+
+
+def _walk_step_due(counting: Sequence[Mapping[str, Any]], recent: Sequence[Mapping[str, Any]]) -> bool:
+    """True when a walk step is pending: there is a counting job, every one is ``done`` and the newest
+    derived read left a cursor. An unreadable cursor is not due (the chain holds, fail closed)."""
+    if not counting or any(r.get("status") != "done" for r in counting):
+        return False
+    try:
+        return walk_cursor(recent) is not None
+    except WalkCursorUnreadable:
+        return False
 
 
 def _spend_guard_holds(rows_: Sequence[Mapping[str, Any]], now_ms: int) -> bool:
@@ -393,9 +417,7 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
     counting = [r for r in recent if _counts_toward_cooldown(r)]
     # No counting row: a fresh read. Otherwise enqueue only a WALK STEP: every counting row is a
     # finished (done) read and the newest derived-mode one left quarters to read.
-    if counting and (
-        any(r.get("status") != "done" for r in counting) or walk_cursor(recent) is None
-    ):
+    if counting and not _walk_step_due(counting, recent):
         logger.info("okx archive fills chain: strategy %s holds (walk_not_due)", strategy_id)
         return "cooldown"
 

@@ -499,6 +499,25 @@ class TestQuarterPlan:
         assert world.decrypts == 0
 
     @pytest.mark.asyncio
+    async def test_SFH_M3_an_unreadable_cursor_stops_by_name_and_never_reads_fresh(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why this matters: a cursor row whose stored result cannot be read may hide a pending walk.
+        Reading ``fresh`` there would re-read the newest four quarters and spend applies the walk's
+        per-day budget never allowed, so the job stops with ``invalid_input`` before it decrypts a key
+        or calls OKX."""
+        bad = _cursor_row(["2025-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)
+        bad["metadata"]["member_progress"] = {"info": {"outcome": "applied", "over_cap_quarters": "2025-Q3"}}
+        world = _setup(monkeypatch, compute_jobs=[bad])
+
+        outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
+
+        assert outcome.outcome == DispatchOutcome.FAILED
+        assert outcome.error_message == "okx_archive_rebuild: invalid_input"
+        assert world.all_calls == []
+        assert world.decrypts == 0
+
+    @pytest.mark.asyncio
     async def test_W11_override_ignores_the_cursor(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Why this matters: the manual ``quarters`` override reads exactly what the operator chose
         and never touches the walk, so the cursor is not even read."""

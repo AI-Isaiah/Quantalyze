@@ -898,6 +898,35 @@ class TestWalk:
         assert await _call(world) == "cooldown"
         assert world.archive_enqueues() == []
 
+    @pytest.mark.parametrize(
+        ("name", "progress", "unreadable"),
+        [
+            pytest.param(name, progress, name not in {"outcome_read_complete", "outcome_nothing_to_read"},
+                         id=f"SFH-M3_{name}")
+            for name, progress in MALFORMED_PROGRESS
+        ],
+    )
+    def test_SFH_M3_unreadable_is_not_absent(
+        self, name: str, progress: dict[str, Any] | None, unreadable: bool
+    ) -> None:
+        """Why this matters: ``walk_cursor`` used to answer None for BOTH "no cursor" and "a cursor I
+        cannot read". The chain holds on either, but the job read None as ``fresh`` and spent applies
+        re-reading the newest four quarters over a walk that may still be pending. A block that is not
+        the shape the job writes must raise; only a legitimate answer (a non-applied outcome, an empty
+        ``over_cap_quarters``) is None."""
+        row = _job_row("done", progress=progress, updated_at=UPDATED_YESTERDAY)
+        if unreadable:
+            with pytest.raises(chain_module.WalkCursorUnreadable):
+                chain_module.walk_cursor([row])
+        else:
+            assert chain_module.walk_cursor([row]) is None
+        assert chain_module.walk_cursor([_job_row("done", progress=_applied([]))]) is None
+
+    def test_SFH_M3_an_unparseable_created_at_is_unreadable(self) -> None:
+        row = _job_row("done", progress=_applied(["2025-Q3"]), created_at="not-an-instant")
+        with pytest.raises(chain_module.WalkCursorUnreadable):
+            chain_module.walk_cursor([row])
+
     def test_walk_remaining_parses_the_job_tag_form(self) -> None:
         """Why this matters: the cursor is the job's own ``over_cap_quarters`` text, so the chain's
         parser must read back exactly what ``okx_archive_job._quarter_tag`` writes. Were the job's

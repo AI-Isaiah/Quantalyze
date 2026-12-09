@@ -132,6 +132,7 @@ from services.okx_archive_files import (
 )
 from services.okx_archive_fills_chain import (
     WRITE_BOUND_MARGIN_MS,
+    WalkCursorUnreadable,
     recent_fills_apply_rows,
     walk_cursor,
 )
@@ -1005,7 +1006,12 @@ async def _prepare(
     # never consults the cursor.
     cursor: tuple[tuple[int, str], ...] | None = None
     if inp.quarters is None and inp.strategy_ids is None and account_key_ids:
-        cursor = walk_cursor(await recent_fills_apply_rows(supabase, account_key_ids, now_ms))
+        try:
+            cursor = walk_cursor(await recent_fills_apply_rows(supabase, account_key_ids, now_ms))
+        except WalkCursorUnreadable:
+            # Not "no cursor": a walk may be pending behind it, and a fresh read would re-spend the
+            # applies on the newest four. Stop by name (no key decrypted, no apply).
+            raise _invalid("walk_cursor_unreadable") from None
     plan = plan_fill_quarters(
         [a for a in anchors if a is not None],
         write_bound_ms=write_bound_ms,
