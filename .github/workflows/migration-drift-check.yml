@@ -125,7 +125,7 @@ jobs:
             exit 1
           fi
           echo "::notice::Drift-check credentials present."
-      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359  # v3.0.1
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
         with:
           version: 2.98.2
       - name: Log in to ghcr.io before the CLI pulls its images
@@ -204,7 +204,7 @@ jobs:
       # Redaction (T-164.3-04, public repo): the dump is written to a workspace
       # file and never echoed; the gate prints function names, argument counts,
       # sha256 hashes and differing-line counts only.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 22
       - name: VAC-04 - repo-vs-PROD function body drift
