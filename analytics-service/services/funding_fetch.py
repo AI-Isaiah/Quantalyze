@@ -60,6 +60,7 @@ from services.exchange_pagination import (
     _windows,
     walk_paginated,
 )
+from services.price_rule import is_stable_value
 from services.redact import scrub_freeform_string
 
 logger = logging.getLogger("quantalyze.analytics.funding_fetch")
@@ -445,16 +446,24 @@ async def fetch_funding_binance(
         if item.get("incomeType") != "FUNDING_FEE":
             continue
 
+        raw_asset = item.get("asset")
+        asset = raw_asset if isinstance(raw_asset, str) else ""
         row = _normalize_funding_row(
             strategy_id=strategy_id,
             exchange="binance",
             symbol=item.get("symbol") or "",
             amount_raw=item.get("income"),
             ts_raw=item.get("time"),
-            currency=item.get("asset", "USDT") or "USDT",
+            currency=asset,
             raw_item=item,
         )
         if row is None:
+            dropped += 1
+            continue
+        # 274 SF-M4: funding is stored as USD. A nonzero amount in a blank or non-stable asset
+        # (BNB, BTC) is a unit, not dollars, so it is a malformed row: dropped and counted, and
+        # refused under on_malformed="raise". A zero amount contributes nothing and passes.
+        if row["amount"] != 0 and not (asset and is_stable_value(asset)):
             dropped += 1
             continue
 

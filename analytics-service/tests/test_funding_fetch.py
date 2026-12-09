@@ -258,6 +258,56 @@ class TestFetchFundingBinance:
         assert [r["amount"] for r in rows] == [Decimal("-0.5")]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("asset", ["BNB", "BTC", ""])
+    async def test_a_nonzero_funding_row_in_a_non_stable_or_blank_asset_is_malformed(
+        self, asset: str, caplog
+    ) -> None:
+        """274 SF-M4: funding is stored as USD, so a nonzero BNB (or blank-asset) funding fee is
+        never booked as dollars. Drop mode drops and counts it (the stable row is kept); raise
+        mode, the derive's, refuses with FundingRowsMalformed carrying the count only."""
+        from services.funding_fetch import FundingRowsMalformed
+
+        rows_in = [
+            _fund(1 * DAY_MS, "ok-1", income="-0.5", asset="USDT"),
+            _fund(2 * DAY_MS, "bad-1", income="-0.7", asset=asset),
+        ]
+        ex, _ = _binance_exchange(rows_in)
+        with caplog.at_level("WARNING", logger="quantalyze.analytics.funding_fetch"):
+            rows = await fetch_funding_binance(ex, STRATEGY_ID, None)
+        assert [r["amount"] for r in rows] == [Decimal("-0.5")]
+        assert "dropped 1 malformed rows" in caplog.text
+
+        ex2, _ = _binance_exchange(rows_in)
+        with pytest.raises(FundingRowsMalformed) as err:
+            await fetch_funding_binance(ex2, STRATEGY_ID, None, on_malformed="raise")
+        assert "dropped 1 malformed row(s)" in str(err.value)
+        assert "BNB" not in str(err.value)
+
+    @pytest.mark.asyncio
+    async def test_a_missing_asset_key_is_malformed_not_defaulted_to_usdt(self) -> None:
+        from services.funding_fetch import FundingRowsMalformed
+
+        row = _fund(DAY_MS, "no-asset", income="-0.3")
+        del row["asset"]
+        ex, _ = _binance_exchange([row])
+        assert await fetch_funding_binance(ex, STRATEGY_ID, None) == []
+        ex2, _ = _binance_exchange([row])
+        with pytest.raises(FundingRowsMalformed):
+            await fetch_funding_binance(ex2, STRATEGY_ID, None, on_malformed="raise")
+
+    @pytest.mark.asyncio
+    async def test_stable_usd_assets_are_kept_and_a_zero_amount_in_any_asset_does_not_refuse(
+        self,
+    ) -> None:
+        ex, _ = _binance_exchange([
+            _fund(1 * DAY_MS, "u-1", income="-0.1", asset="USDT"),
+            _fund(2 * DAY_MS, "u-2", income="0.2", asset="USDC"),
+            _fund(3 * DAY_MS, "z-1", income="0", asset="BNB"),
+        ])
+        rows = await fetch_funding_binance(ex, STRATEGY_ID, None, on_malformed="raise")
+        assert sorted(r["amount"] for r in rows) == [Decimal("-0.1"), Decimal("0"), Decimal("0.2")]
+
+    @pytest.mark.asyncio
     async def test_a_failed_request_logs_the_class_and_scrubbed_text_never_the_signature(
         self, caplog
     ) -> None:
