@@ -3288,6 +3288,105 @@ async def test_ccxt_member_degrades_on_a_refused_or_incomplete_realized_read(fla
     assert _degraded_members(fake) == [{"seq": 2, "venue": "binance", "reason": flag}]
 
 
+def _persisted_degrades(fake: _FakeSupabase) -> list[Any]:
+    """Every degraded_members list any strategy_analytics write carried (none for a transient)."""
+    return [
+        payload["data_quality_flags"]["degraded_members"]
+        for table, payload, _ in fake.upserts
+        if table == "strategy_analytics"
+        and isinstance(payload, dict)
+        and isinstance(payload.get("data_quality_flags"), dict)
+        and payload["data_quality_flags"].get("degraded_members")
+    ]
+
+
+async def _run_ccxt_member_with_realized_flags(
+    venue: str, flags: dict[str, Any]
+) -> tuple[Any, _FakeSupabase]:
+    fake = _FakeSupabase(members=[
+        _member(1, "2026-05-01", "2026-05-10"),
+        _member(2, "2026-06-01", None),
+    ])
+    m1 = _returns([("2026-05-01", 0.02), ("2026-05-02", 0.01)])
+    realized = [_ccxt_realized("2026-06-01", 50.0), _ccxt_realized("2026-06-03", -20.0)]
+    funding = [_ccxt_funding("2026-06-01", -1.0), _ccxt_funding("2026-06-02", -2.0)]
+    stamp_429 = AsyncMock()
+    with _apply(_deribit_patches(
+        fake,
+        combine_returns=[(m1, {})],
+        has_option_activity=True,
+        preflight_side_effect=[_ctx("deribit"), _ctx(venue)],
+    ) + _ccxt_fetch_patches(realized=realized, funding=funding, realized_dq_flags=flags)
+        + [patch("services.job_worker._stamp_429", new=stamp_429)]):
+        try:
+            result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+        except Exception as exc:  # the generic arm re-raises; the dispatcher classifies it
+            result = exc
+    return result, fake
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["binance", "okx", "bybit"])
+@pytest.mark.parametrize("error_class", ["RequestTimeout", "ExchangeNotAvailable", "InvalidNonce"])
+async def test_ccxt_member_transient_realized_read_failure_retries_the_job(
+    venue: str, error_class: str
+) -> None:
+    """Phase 274 review round 2, R2-M1 / N1. A realized read that failed on a transient ccxt error
+    stamps ``daily_pnl_fetch_error`` (the single-key derive retries that token). The composite member
+    must end the WHOLE job as transient, never publish a composite with that leg removed. The same
+    error class raised one call later, from a funding read, reaches the generic arm and is transient;
+    the two reads must not disagree. RED before the fix: the member degraded with
+    ``daily_pnl_fetch_error`` and the job ended DONE."""
+    import ccxt
+    from services.job_worker import classify_exception
+
+    outcome, fake = await _run_ccxt_member_with_realized_flags(
+        venue, {"daily_pnl_fetch_error": True, "daily_pnl_fetch_error_class": error_class}
+    )
+
+    assert isinstance(outcome, ccxt.NetworkError), outcome
+    assert classify_exception(outcome)[0] == "transient"
+    assert not _persisted_degrades(fake)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["binance", "okx", "bybit"])
+async def test_ccxt_member_rate_limited_realized_read_is_the_stitch_429_arm(venue: str) -> None:
+    """Phase 274 review round 2, R2-M1: a swallowed venue rate limit on the realized read is
+    re-raised for the stitch's own 429 arm (whole-job transient, no degrade)."""
+    outcome, fake = await _run_ccxt_member_with_realized_flags(
+        venue, {"daily_pnl_fetch_error": True, "daily_pnl_fetch_error_class": "RateLimitExceeded"}
+    )
+
+    assert getattr(outcome, "outcome", None) == DispatchOutcome.FAILED, outcome
+    assert outcome.error_kind == "transient"
+    assert not _persisted_degrades(fake)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["binance", "okx", "bybit"])
+@pytest.mark.parametrize(
+    "flag",
+    ["daily_pnl_truncated_binance", "daily_pnl_non_usd_okx", "daily_pnl_truncated_okx", "daily_pnl_truncated_bybit"],
+)
+@pytest.mark.parametrize("with_transient", [False, True], ids=["alone", "beside-a-fetch-error"])
+async def test_ccxt_member_permanent_realized_refusals_still_degrade(
+    venue: str, flag: str, with_transient: bool
+) -> None:
+    """Phase 274 review round 2, R2-M1: only a verdict whose reasons are ALL transient retries the
+    job. A permanent token (the same history fails the same way) still degrades the member, and a
+    transient token beside a permanent one is a permanent verdict, as the derive's ordering names it."""
+    flags: dict[str, Any] = {flag: True}
+    if with_transient:
+        flags.update({"daily_pnl_fetch_error": True, "daily_pnl_fetch_error_class": "RequestTimeout"})
+    outcome, fake = await _run_ccxt_member_with_realized_flags(venue, flags)
+
+    assert getattr(outcome, "outcome", None) == DispatchOutcome.DONE, outcome
+    degraded = _degraded_members(fake)
+    assert degraded is not None and len(degraded) == 1
+    assert degraded[0]["seq"] == 2 and degraded[0]["reason"] == flag
+
+
 @pytest.mark.asyncio
 async def test_ccxt_insufficient_history_degrade_consistent_across_mtm_passes() -> None:
     """Phase 93.1 FIX A/B x FIX 1 interaction: a FIX-A `insufficient_history` degrade

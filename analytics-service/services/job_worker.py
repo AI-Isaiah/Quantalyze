@@ -15739,8 +15739,17 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
             raise ccxt.RateLimitExceeded("stitch_composite: realized read was rate limited")
         if _realized_verdict.reasons:
             _refusal_tokens = [_realized_refusal_token(r) for r in _realized_verdict.reasons]
+            # 274 review round 2, R2-M1: a verdict whose reasons are ALL transient (a mid-walk ccxt
+            # NetworkError is ``daily_pnl_fetch_error``) retries the whole job, as the single-key
+            # derive does; a retry may read the member in full, and a degrade would publish the
+            # composite without its leg. The generic arm classifies the error as transient.
+            _permanent_tokens = [t for t in _refusal_tokens if t not in _TRANSIENT_REFUSAL_TOKENS]
+            if not _permanent_tokens:
+                raise ccxt.NetworkError(
+                    "stitch_composite: realized read failed transiently"
+                )
             raise _CcxtMemberDegrade(
-                next((t for t in _DAILY_PNL_REFUSAL_ORDER if t in _refusal_tokens), _refusal_tokens[0])
+                next((t for t in _DAILY_PNL_REFUSAL_ORDER if t in _permanent_tokens), _permanent_tokens[0])
             )
         # Funding label is a log/match-key only (it never scopes the exchange call);
         # strategy_id is a stable label and the rows are consumed IN-MEMORY only
