@@ -229,6 +229,35 @@ async def test_a_spent_request_cap_raises_the_ceiling_with_the_prefix(
     assert len(venue.calls) == 3
 
 
+# --- WR-01: a heavy account does not re-bisect every window from its full width ------------------
+
+
+async def test_a_600_fills_a_day_account_needs_materially_fewer_requests() -> None:
+    """Every fill is one COMMISSION row and every second fill one REALIZED_PNL row, 85 days.
+    MEASURED on this fake: the bisection that restarted every (window, type) at 7 days sent 266
+    requests (about 399 s at the measured 1.5 s a request, over the 397 s derive deadline); carrying
+    the span of the last completed request into the next window of the same type sends 157."""
+    fills_per_day = 600
+    rows: list[dict[str, Any]] = []
+    tran_id = 0
+    for day in range(85):
+        for i in range(fills_per_day):
+            at = REACH_START_MS + day * DAY_MS + i * (DAY_MS // fills_per_day) + 1
+            if at > NOW_MS:
+                continue
+            tran_id += 1
+            rows.append(income_row("COMMISSION", "-0.01", "BTCUSDT", at, tran_id))
+            if i % 2 == 0:
+                tran_id += 1
+                rows.append(income_row("REALIZED_PNL", "0.5", "BTCUSDT", at, tran_id))
+    venue = BinanceIncomeVenue(rows)
+
+    got = await _walk(venue, ("REALIZED_PNL", "COMMISSION"))
+
+    assert len(got) == len(rows) == 76_500
+    assert len(venue.calls) <= 160
+
+
 # --- dedupe -------------------------------------------------------------------------------------
 
 

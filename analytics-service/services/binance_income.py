@@ -169,39 +169,56 @@ async def _read_window_type(
     start: int,
     end: int,
     *,
+    span: int,
+    window_span: int,
     deadline: float,
     monotonic: Callable[[], float],
-) -> list[dict[str, Any]]:
-    """Every row of ``income_type`` in [start, end], bisecting any full reply."""
+) -> tuple[list[dict[str, Any]], int]:
+    """Every row of ``income_type`` in [start, end], bisecting any full reply.
+
+    The window is read as consecutive chunks of ``span`` milliseconds (the span the last
+    completed request of the previous window of the same income type had, so a heavy account does
+    not re-bisect every window from its full width). A full reply is split in two and each half read again, so
+    the rows never depend on which end the venue dropped. Returns the rows and the span for the
+    next read: the span of the last request that completed (fewer than ``limit`` rows), doubled
+    up to ``window_span`` when that reply held under half a page.
+    """
     limit = BINANCE_INCOME_LIMIT
     cap = BINANCE_INCOME_WINDOW_REQUEST_CAP
     requests = 0
     out: list[dict[str, Any]] = []
-    stack: list[tuple[int, int]] = [(start, end)]
-    while stack:
-        lo, hi = stack.pop()
-        if monotonic() >= deadline:
-            raise BinanceIncomeDeadlineReached()
-        if requests >= cap:
-            raise BinanceIncomeCeilingExceeded("window_request_cap")
-        requests += 1
-        reply = await call(
-            {"incomeType": income_type, "startTime": lo, "endTime": hi, "limit": limit}
-        )
-        if not isinstance(reply, list) or any(not isinstance(r, dict) for r in reply):
-            raise BinanceIncomeReplyMalformed()
-        if len(reply) < limit:
-            for row in reply:
-                t = _parse_time_ms(row.get("time"))
-                if t is None or lo <= t <= hi:
-                    out.append(row)
-            continue
-        if lo == hi:
-            raise BinanceIncomeCeilingExceeded("one_ms_window_full")
-        mid = (lo + hi) // 2
-        stack.append((mid + 1, hi))
-        stack.append((lo, mid))
-    return out
+    cursor = start
+    while cursor <= end:
+        chunk_end = min(cursor + span - 1, end)
+        stack: list[tuple[int, int]] = [(cursor, chunk_end)]
+        while stack:
+            lo, hi = stack.pop()
+            if monotonic() >= deadline:
+                raise BinanceIncomeDeadlineReached()
+            if requests >= cap:
+                raise BinanceIncomeCeilingExceeded("window_request_cap")
+            requests += 1
+            reply = await call(
+                {"incomeType": income_type, "startTime": lo, "endTime": hi, "limit": limit}
+            )
+            if not isinstance(reply, list) or any(not isinstance(r, dict) for r in reply):
+                raise BinanceIncomeReplyMalformed()
+            if len(reply) < limit:
+                for row in reply:
+                    t = _parse_time_ms(row.get("time"))
+                    if t is None or lo <= t <= hi:
+                        out.append(row)
+                span = hi - lo + 1
+                if len(reply) * 2 < limit:
+                    span = min(span * 2, window_span)
+                continue
+            if lo == hi:
+                raise BinanceIncomeCeilingExceeded("one_ms_window_full")
+            mid = (lo + hi) // 2
+            stack.append((mid + 1, hi))
+            stack.append((lo, mid))
+        cursor = chunk_end + 1
+    return out, span
 
 
 async def walk_binance_income(
@@ -216,28 +233,31 @@ async def walk_binance_income(
     """Every income row of ``income_types`` from ``start_ms`` to ``now_ms``, or a named raise.
 
     Windows run oldest first, ``BINANCE_INCOME_WINDOW_DAYS`` wide; each window reads every income
-    type before the next window starts. Byte-identical rows are kept once and rows are sorted
+    type before the next window starts, starting at the span the last completed request of the
+    same income type had (WR-01). Byte-identical rows are kept once and rows are sorted
     by time. A failure raised by ``call`` propagates unchanged and is not logged here.
     """
     span = BINANCE_INCOME_WINDOW_DAYS * _DAY_MS
     joined: list[dict[str, Any]] = []
     seen: set[tuple[str, ...]] = set()
     window_start = start_ms
+    read_spans: dict[str, int] = {}
     while window_start < now_ms:
         window_end = min(window_start + span - 1, now_ms)
         window_rows: list[dict[str, Any]] = []
         try:
             for income_type in income_types:
-                window_rows.extend(
-                    await _read_window_type(
-                        call,
-                        income_type,
-                        window_start,
-                        window_end,
-                        deadline=deadline,
-                        monotonic=monotonic,
-                    )
+                rows, read_spans[income_type] = await _read_window_type(
+                    call,
+                    income_type,
+                    window_start,
+                    window_end,
+                    span=read_spans.get(income_type, span),
+                    window_span=span,
+                    deadline=deadline,
+                    monotonic=monotonic,
                 )
+                window_rows.extend(rows)
         except (BinanceIncomeCeilingExceeded, BinanceIncomeDeadlineReached) as exc:
             exc.completed_rows = _tidy(joined)
             raise
