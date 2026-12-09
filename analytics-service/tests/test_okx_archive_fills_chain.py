@@ -26,6 +26,9 @@ typed literal with its epoch ms hand-typed beside it, never computed by the code
 NEUTER (restored from a byte backup, recorded in plan 08): the arms
 `test_chain_after_follow_on_enqueue`, `test_chain_exception_leaves_outcome_done`,
 `test_cooldown_ignores_calibrate` and `test_seam_skips_failed_fills_read` are the PROOF-01 arms.
+Phase 272 VROB-02 adds `exhausted_link_expired_holds_the_cooldown` (a `test_cooldown_rules` param):
+re-adding `link_expired` to `_UNANSWERED_STOP_CLASSES` turns it and
+`test_cooldown_unanswered_classes_bind_the_job_sets` RED.
 """
 
 from __future__ import annotations
@@ -518,11 +521,20 @@ class TestCooldown:
                 )
                 for stop in (
                     "claim_budget_exceeded",
-                    "link_expired",
                     "live_fetch_failed",
                     "fills_write_failed",
                     "fills_count_not_persisted",
                 )
+            ),
+            # An exhausted dead link is OKX's answer: the job already re-applied and re-read within
+            # its own retries, so a fresh chained read only spends the shared apply budget again.
+            # VROB-02 (Phase 272): this class, alone among the transient ones, starts the cooldown.
+            pytest.param(
+                _job_row(
+                    "failed_final", last_error="okx_archive_rebuild: link_expired step=write"
+                ),
+                "cooldown",
+                id="exhausted_link_expired_holds_the_cooldown",
             ),
             pytest.param(
                 _job_row(
@@ -557,13 +569,21 @@ class TestCooldownClassBinding:
         """Why this matters: the chain cannot import the job modules (a cycle), so its list of
         classes that do not answer the read is a copy. If a transient class is added to the job
         without being added here, an exhausted transient stop would start a 14-day cooldown and a
-        partial write would never be completed. ``invalid_input`` is the one non-transient member."""
+        partial write would never be completed. ``invalid_input`` is the one non-transient member.
+
+        The one transient class NOT in the chain's set is ``link_expired`` (Phase 272 VROB-02): an
+        exhausted dead link is OKX's answer, not a partial write a retry can resume, so it is the
+        one transient class that counts toward the cooldown. The job must still retry it, so the
+        second assertion fails by name the day a later edit stops that."""
         from services import okx_archive_fills, okx_archive_job
 
         transient = (
             okx_archive_job.TRANSIENT_STOP_CLASSES | okx_archive_fills.FILLS_TRANSIENT_STOP_CLASSES
         )
-        assert chain_module._UNANSWERED_STOP_CLASSES == transient | {"invalid_input"}
+        assert chain_module._UNANSWERED_STOP_CLASSES == (transient - {"link_expired"}) | {
+            "invalid_input"
+        }
+        assert "link_expired" in okx_archive_job.TRANSIENT_STOP_CLASSES
 
 
 class TestWindowDeferral:

@@ -25,9 +25,12 @@ syncing key when ALL of these hold, and returns one named verdict otherwise:
   never counts (the mode filter is in the QUERY), so a dry run cannot suppress the backfill. A
   failure with no named stop, a ``last_error`` from anywhere else, ``invalid_input`` (what an old
   worker, mid-deploy, ends an unknown mode with), or a transient class that ran its retries out
-  (``claim_budget_exceeded``, ``link_expired``, ``live_fetch_failed``, ``fills_write_failed``,
+  (``claim_budget_exceeded``, ``live_fetch_failed``, ``fills_write_failed``,
   ``fills_count_not_persisted``) does not count, so the next sync re-chains and the idempotent
-  upsert completes a partial write.
+  upsert completes a partial write. An exhausted ``link_expired`` (a ``failed_final`` whose class is
+  ``link_expired``) DOES count (Phase 272 VROB-02): the job already re-applied and re-read within
+  its own retries, so the next sync must not re-chain a read that would spend archive applies
+  again. The job itself still retries a dead link.
 
 THE SHAPE. This is a best-effort cross-target re-entry on the api_key, NOT a parented follow-on:
 ``JOB_CHAIN_FOLLOW_ON``, ``TIMEOUT_PER_KIND`` and the reaper ceiling are unchanged. The enqueue
@@ -73,14 +76,14 @@ _IN_FLIGHT_STATUSES: Final = ("pending", "running", "done_pending_children", "fa
 #: ``last_error`` of a job the rebuild named: ``okx_archive_rebuild: <stop_class> ...``.
 _NAMED_ERROR_PREFIX: Final = "okx_archive_rebuild: "
 #: Stop classes that do NOT answer the read: ``invalid_input`` (what an old worker, mid-deploy, ends
-#: an unknown mode with) and the transient classes, which a retry resumes and which only reach
-#: ``failed_final`` when the retries ran out. This module cannot import the job modules (the fills
-#: job imports this one), so ``test_cooldown_unanswered_classes_bind_the_job_sets`` binds the
-#: transient part to ``TRANSIENT_STOP_CLASSES | FILLS_TRANSIENT_STOP_CLASSES``.
+#: an unknown mode with) and the transient classes a retry resumes, which only reach ``failed_final``
+#: when the retries ran out, EXCEPT a dead link that ran its retries out, which is OKX's answer and
+#: therefore counts (Phase 272 VROB-02). This module cannot import the job modules (the fills job
+#: imports this one), so ``test_cooldown_unanswered_classes_bind_the_job_sets`` binds the transient
+#: part to ``TRANSIENT_STOP_CLASSES | FILLS_TRANSIENT_STOP_CLASSES``.
 _UNANSWERED_STOP_CLASSES: Final = frozenset(
     {
         "invalid_input",
-        "link_expired",
         "live_fetch_failed",
         "claim_budget_exceeded",
         "fills_write_failed",
