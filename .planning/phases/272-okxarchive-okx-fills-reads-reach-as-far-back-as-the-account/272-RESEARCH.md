@@ -478,15 +478,19 @@ So one chained job (8) leaves 4 of 12 for anything else that day: an OKXHISTORY 
 | A8 | The calendar-three-months versus 90-days question can be settled from one run date only when `rules_distinguishable` is true | Probe | A non-distinguishing date keeps the later (smaller) floor |
 | A9 | Railway's MCP/CLI can set the start command and deploy from source pinned to a commit (the 231 precedent) | Run procedure | The run cannot happen; the plan's checkpoint says stop and report |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Floor decoupling (needs a ruling only if the probe moves the floor).**
    - What we know: `_okx_archive_floor_day` shares the fills rule; the probe measures `fills-history` only.
    - What's unclear: whether the founder wants the bills floor to follow a fills measurement.
    - Recommendation: keep the bills floor on the OLD rule via a separate function (behaviour unchanged, AUDT-01 honoured), unless the founder rules otherwise. Decide at the probe-result checkpoint, not now.
+   - RESOLVED: CONTEXT `### Decided autonomously` [TODO-03]: the bills floor keeps its current rule in its own function (plan 05).
 2. **The seam between walk steps is unchecked (P3).** Recommendation: record it in the runbook; do not spend an extra apply to check it.
+   - RESOLVED: recorded as a known limit in plan 02's runbook text.
 3. **Should the universal spend guard also apply to the first fresh read?** Recommendation: yes (the ruling says "one account's chained reads" per UTC day). It only delays a first read by up to a day when another archive job ran that day.
+   - RESOLVED: CONTEXT `### Decided autonomously` [VROB-01] spend guard: yes (plan 02).
 4. **Cost of the 14-day refresh.** After a completed walk the chain re-reads the newest four every 14 days when the earliest stored fill is not within two days of the anchor (existing behaviour for sparse accounts). The walk makes each such cycle longer (more steps). Not changed here; named so the founder is not surprised.
+   - RESOLVED: named in plan 02's runbook text; behaviour unchanged.
 
 ## Environment Availability
 
