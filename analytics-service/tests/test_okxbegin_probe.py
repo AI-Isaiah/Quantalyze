@@ -469,3 +469,513 @@ def test_the_write_name_pin_can_fail() -> None:
     assert re.search(_WRITE_NAMES, "client.table('x').insert(row)") is not None
     assert re.search(_WRITE_NAMES, "await view.withdraw(code, amount)") is not None
     assert re.search(_WRITE_NAMES, "await queue.enqueue(job)") is not None
+
+
+# ---------------------------------------------------------------------------
+# Task 2: three shapes, the stored band, a total verdict, reproduced against modelled venues.
+# ---------------------------------------------------------------------------
+
+from datetime import timedelta  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from scripts.walletoffset_probe import ReadOnlySupabase  # noqa: E402
+
+#: 2026-08-12T12:00:00Z, 120 days back: a venue whose reach is older than shape A's ``begin``.
+_ONE_TWENTY_EDGE_MS = 1786536000000
+
+
+def _base_readings(**overrides: Any) -> dict[str, Any]:
+    """A complete, informative reading in which only the calendar rule is consistent."""
+    readings: dict[str, Any] = {
+        "a_state": "complete",
+        "b_state": "complete",
+        "c_state": "complete",
+        "a_answer": "rows",
+        "b_answer": "rows",
+        "a_failure_class": "none",
+        "informative": True,
+        "edge_proven": True,
+        "calendar_rule_consistent": True,
+        "ninety_rule_consistent": False,
+    }
+    readings.update(overrides)
+    return readings
+
+
+#: Every row of the verdict table as a hand-typed reading and its expected token.
+_VERDICT_ROWS: list[tuple[str, dict[str, Any], str]] = [
+    ("row1-a-incomplete", {"a_state": "incomplete"}, "undecided"),
+    ("row1-b-failed", {"b_state": "failed"}, "undecided"),
+    ("row1-c-call-ceiling", {"c_state": "call_ceiling"}, "undecided"),
+    ("row1-not-informative", {"informative": False}, "undecided"),
+    ("row1-informative-absent", {"informative": FIELD_ABSENT}, "undecided"),
+    ("row1-state-absent", {"a_state": FIELD_ABSENT}, "undecided"),
+    ("row2-refuses-bad-request", {"a_answer": "error", "a_failure_class": "BadRequest"}, "refuses_older_begin"),
+    ("row2-refuses-exchange-error", {"a_answer": "error", "a_failure_class": "ExchangeError"}, "refuses_older_begin"),
+    ("row2-error-permission-denied", {"a_answer": "error", "a_failure_class": "PermissionDenied"}, "undecided"),
+    ("row2-error-but-b-empty", {"a_answer": "error", "a_failure_class": "BadRequest", "b_answer": "empty"}, "undecided"),
+    ("row3-empties", {"a_answer": "empty"}, "empties_older_begin"),
+    ("row3-both-empty", {"a_answer": "empty", "b_answer": "empty"}, "undecided"),
+    ("row4-unproven", {"edge_proven": False}, "edge_unproven"),
+    ("row5-calendar", {}, "edge_is_calendar_three_months"),
+    (
+        "row6-ninety",
+        {"calendar_rule_consistent": False, "ninety_rule_consistent": True},
+        "edge_is_ninety_days",
+    ),
+    (
+        "row7-both",
+        {"calendar_rule_consistent": True, "ninety_rule_consistent": True},
+        "edge_rules_indistinguishable",
+    ),
+    (
+        "row8-neither",
+        {"calendar_rule_consistent": False, "ninety_rule_consistent": False},
+        "edge_matches_neither",
+    ),
+    ("row9-proof-absent", {"edge_proven": FIELD_ABSENT}, "undecided"),
+    ("row9-a-failed-answer-absent", {"a_answer": FIELD_ABSENT}, "undecided"),
+    ("row9-one-rule-absent", {"ninety_rule_consistent": FIELD_ABSENT}, "undecided"),
+    ("row9-proof-without-flags", {"calendar_rule_consistent": FIELD_ABSENT, "ninety_rule_consistent": FIELD_ABSENT}, "undecided"),
+]
+
+
+@pytest.mark.parametrize(
+    "overrides, expected",
+    [(o, e) for _id, o, e in _VERDICT_ROWS],
+    ids=[i for i, _o, _e in _VERDICT_ROWS],
+)
+def test_floor_verdict_is_total_over_its_inputs(overrides: dict[str, Any], expected: str) -> None:
+    assert op.floor_verdict(_base_readings(**overrides)) == expected
+    assert expected in op.FLOOR_VERDICTS
+
+
+def test_every_verdict_token_is_reached_by_some_row_of_the_table() -> None:
+    # A token no row reaches is a verdict nobody checked.
+    assert {expected for _i, _o, expected in _VERDICT_ROWS} == set(op.FLOOR_VERDICTS)
+
+
+@pytest.mark.parametrize("garbage", [None, {}, [], "x", {"a_state": object()}, {"informative": True}])
+def test_floor_verdict_never_raises_and_reads_undecided_on_garbage(garbage: Any) -> None:
+    assert op.floor_verdict(garbage) == "undecided"
+
+
+@pytest.mark.parametrize(
+    "overrides, expected",
+    [
+        # An incomplete shape beside a refused older begin: row 1 outranks row 2.
+        ({"c_state": "incomplete", "a_answer": "error", "a_failure_class": "BadRequest"}, "undecided"),
+        # Not informative beside both rules consistent: row 1 outranks row 7.
+        ({"informative": False, "ninety_rule_consistent": True}, "undecided"),
+        # Both rules consistent reads the both-rules token, never either single-rule token.
+        ({"calendar_rule_consistent": True, "ninety_rule_consistent": True}, "edge_rules_indistinguishable"),
+        # A refused older begin beside a proof claim: row 2 outranks row 4.
+        (
+            {"a_answer": "error", "a_failure_class": "BadRequest", "edge_proven": False},
+            "refuses_older_begin",
+        ),
+        # An emptied older begin beside a calendar-consistent claim: row 3 outranks row 5.
+        ({"a_answer": "empty"}, "empties_older_begin"),
+    ],
+    ids=["incomplete-over-refuse", "not-informative-over-both", "both-not-single", "refuse-over-unproven", "empty-over-calendar"],
+)
+def test_floor_verdict_precedence(overrides: dict[str, Any], expected: str) -> None:
+    assert op.floor_verdict(_base_readings(**overrides)) == expected
+
+
+@pytest.mark.parametrize(
+    "now_ms, expected_ms",
+    [
+        (1796904000000, 1789041600000),  # 2026-12-10T12:00:00Z -> 2026-09-10T12:00:00Z
+        (1780185600000, 1772236800000),  # 2026-05-31T00:00:00Z -> 2026-02-28T00:00:00Z (clamped)
+        (1843344000000, 1835395200000),  # 2028-05-31T00:00:00Z -> 2028-02-29T00:00:00Z (leap)
+        (1799994600250, 1792045800250),  # 2027-01-15T06:30:00.250Z -> 2026-10-15T06:30:00.250Z (wrap)
+        (1774915200000, 1767139200000),  # 2026-03-31T00:00:00Z -> 2025-12-31T00:00:00Z
+        (1781567999999, 1773619199999),  # 2026-06-15T23:59:59.999Z -> 2026-03-15T23:59:59.999Z
+    ],
+    ids=["december", "month-end-clamp", "leap-february", "year-wrap-with-ms", "march-31", "last-ms"],
+)
+def test_the_calendar_edge_is_three_calendar_months(now_ms: int, expected_ms: int) -> None:
+    assert op._calendar_edge_ms(now_ms) == expected_ms
+
+
+def test_the_pinned_run_date_separates_the_two_rules() -> None:
+    # On 10 December the calendar edge is 91 days back and the shipped floor (the edge plus a day)
+    # is 90, so the run can tell the rules apart. The probe's own edge differs from the floor by
+    # exactly the day the floor adds.
+    assert op._calendar_edge_ms(_NOW_MS) == _CALENDAR_EDGE_MS
+    assert _NINETY_EDGE_MS - _CALENDAR_EDGE_MS == _DAY_MS
+
+
+# --- A fake read-only database, shaped like the three tables the probe reads ------------------
+
+_KEY_ONE = "fake-key-id-one"
+_KEY_SIBLING = "fake-key-id-sibling"
+_KEY_DECOY = "fake-key-id-decoy"
+_ACCOUNT = "fake-account-one"
+_USER_ONE = "fake-user-id-one"
+_CIPHER = "planted-cipher-text-zzz"
+
+
+class _FakeQuery:
+    """A select builder over one fake table: eq, in_, gte, lt, order and range, then execute."""
+
+    def __init__(self, data: list[dict[str, Any]], owner: _FakeSupabase) -> None:
+        self._data = [dict(r) for r in data]
+        self._owner = owner
+        self._filters: list[Any] = []
+        self._in_calls = 0
+        self._order: str | None = None
+        self._range: tuple[int, int] | None = None
+
+    def select(self, *_a: Any, **_k: Any) -> _FakeQuery:
+        return self
+
+    def eq(self, column: str, value: Any) -> _FakeQuery:
+        self._filters.append(lambda r: r.get(column) == value)
+        return self
+
+    def in_(self, column: str, values: list[Any]) -> _FakeQuery:
+        self._in_calls += 1
+        self._owner.max_in_per_query = max(self._owner.max_in_per_query, self._in_calls)
+        self._filters.append(lambda r: r.get(column) in values)
+        return self
+
+    def gte(self, column: str, value: str) -> _FakeQuery:
+        bound = datetime.fromisoformat(value)
+        self._filters.append(lambda r: datetime.fromisoformat(r[column]) >= bound)
+        return self
+
+    def lt(self, column: str, value: str) -> _FakeQuery:
+        bound = datetime.fromisoformat(value)
+        self._filters.append(lambda r: datetime.fromisoformat(r[column]) < bound)
+        return self
+
+    def order(self, column: str, **_k: Any) -> _FakeQuery:
+        self._order = column
+        return self
+
+    def range(self, start: int, end: int) -> _FakeQuery:
+        self._range = (start, end)
+        return self
+
+    def execute(self) -> Any:
+        self._owner.executed += 1
+        if self._owner.fail_on == self._table:
+            raise RuntimeError(_VENUE_MESSAGE)
+        data = [r for r in self._data if all(f(r) for f in self._filters)]
+        if self._order is not None:
+            column = self._order
+            data = sorted(data, key=lambda r: str(r.get(column)))
+        if self._range is not None:
+            data = data[self._range[0] : self._range[1] + 1]
+        return SimpleNamespace(data=data)
+
+    _table = ""
+
+    def insert(self, *_a: Any, **_k: Any) -> _FakeQuery:
+        self._owner.writes.append("insert")
+        return self
+
+
+class _FakeSupabase:
+    def __init__(self, tables: dict[str, list[dict[str, Any]]], fail_on: str = "") -> None:
+        self._tables = tables
+        self.fail_on = fail_on
+        self.tables_touched: list[str] = []
+        self.writes: list[str] = []
+        self.executed = 0
+        self.max_in_per_query = 0
+
+    def table(self, name: str) -> _FakeQuery:
+        self.tables_touched.append(name)
+        query = _FakeQuery(self._tables.get(name, []), self)
+        query._table = name
+        return query
+
+
+def _iso(ms: int) -> str:
+    return (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=ms)).isoformat()
+
+
+def _key_row(key_id: str = _KEY_ONE, **o: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": key_id, "user_id": _USER_ONE, "exchange": "okx", "is_active": True,
+        "disconnected_at": None, "sync_status": "complete", "created_at": "2026-01-01T00:00:00+00:00",
+        "venue_account_id": _ACCOUNT, "api_key_encrypted": _CIPHER,
+    }
+    row.update(o)
+    return row
+
+
+def _trade(fill_id: str | None, ms: int, strategy: str = "s1", **o: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": f"{strategy}-{fill_id}-{ms}", "strategy_id": strategy, "exchange": "okx",
+        "is_fill": True, "exchange_fill_id": fill_id, "timestamp": _iso(ms),
+    }
+    row.update(o)
+    return row
+
+
+def _tables(trades: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    return {
+        "api_keys": [
+            _key_row(),
+            _key_row(_KEY_SIBLING),  # the same OKX account under a second login
+            _key_row(_KEY_DECOY, venue_account_id="fake-account-other"),
+        ],
+        "strategies": [
+            {"id": "s1", "api_key_id": _KEY_ONE},
+            {"id": "s2", "api_key_id": _KEY_SIBLING},
+            {"id": "s-decoy", "api_key_id": _KEY_DECOY},
+        ],
+        "trades": trades,
+    }
+
+
+def _fills_at(ages: list[float]) -> list[dict[str, str]]:
+    """One venue fill per age; the first is a SPOT fill so more than one instrument type is read."""
+    return [_fill(i, age, "SPOT" if i == 0 else "SWAP") for i, age in enumerate(ages)]
+
+
+def _stored_from(fills: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """The account stores every fill the venue holds, keyed by the venue's ``tradeId``."""
+    return [_trade(f["tradeId"], int(f["ts"])) for f in fills]
+
+
+async def _measure(
+    fills: list[dict[str, str]],
+    *,
+    trades: list[dict[str, Any]] | None = None,
+    db: _FakeSupabase | None = None,
+    **venue: Any,
+) -> dict[str, Any]:
+    client = _FakeOkx(fills, **venue)
+    database = db if db is not None else _FakeSupabase(_tables(_stored_from(fills) if trades is None else trades))
+    values: dict[str, Any] = await op.measure_key(client, ReadOnlySupabase(database), _key_row(), _NOW_MS)
+    return values
+
+
+# A venue modelled independently of the probe: it only knows its edge instant and what it does
+# with an older begin. Ages are days before the run; each venue-held fill is also stored.
+_MATRIX_CASES: list[tuple[str, list[float], dict[str, Any], str]] = [
+    # Edge three calendar months back (91 days). A fill 90.5 days old is served, one 91.5 is not.
+    (
+        "calendar", [5, 40, 80, 89.5, 90.5, 91.5, 92.5],
+        {"edge_ms": _CALENDAR_EDGE_MS, "older_begin": "clip"}, "edge_is_calendar_three_months",
+    ),
+    # Edge 90 days back: the fill 90.5 days old is NOT served, so the calendar rule is out.
+    (
+        "ninety", [5, 40, 80, 89.5, 90.5, 91.5, 92.5],
+        {"edge_ms": _NINETY_EDGE_MS, "older_begin": "clip"}, "edge_is_ninety_days",
+    ),
+    # No stored fill between 90 and 91 days: the calendar venue is consistent with both rules.
+    (
+        "indistinguishable", [5, 40, 80, 89.5, 91.5, 92.5],
+        {"edge_ms": _CALENDAR_EDGE_MS, "older_begin": "clip"}, "edge_rules_indistinguishable",
+    ),
+    (
+        "empties", [5, 40, 80, 89.5, 90.5, 91.5, 92.5],
+        {"edge_ms": _CALENDAR_EDGE_MS, "older_begin": "empty"}, "empties_older_begin",
+    ),
+    (
+        "refuses", [5, 40, 80, 89.5, 90.5, 91.5, 92.5],
+        {"edge_ms": _CALENDAR_EDGE_MS, "older_begin": "error"}, "refuses_older_begin",
+    ),
+    # Shape A's begin (94 days) is inside a 120-day venue: it serves the whole band, so no
+    # stored fill older than its oldest went unserved and the edge is not proven.
+    (
+        "unproven", [5, 40, 80, 89.5, 91.5, 92.5],
+        {"edge_ms": _ONE_TWENTY_EDGE_MS, "older_begin": "clip"}, "edge_unproven",
+    ),
+    # A quiet account: nothing aged 88 days or more anywhere.
+    ("quiet", [5, 40, 80], {"edge_ms": _CALENDAR_EDGE_MS, "older_begin": "clip"}, "undecided"),
+    # A venue that reaches only 85 days: neither rule fits, and the stored band proves it.
+    (
+        "neither", [5, 40, 80, 86.5, 88.5, 89.5],
+        {"edge_ms": _EIGHTY_FIVE_EDGE_MS, "older_begin": "clip"}, "edge_matches_neither",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "ages, venue, expected",
+    [(a, v, e) for _i, a, v, e in _MATRIX_CASES],
+    ids=[i for i, _a, _v, _e in _MATRIX_CASES],
+)
+async def test_every_verdict_is_reproduced_against_a_modelled_venue(
+    ages: list[float], venue: dict[str, Any], expected: str
+) -> None:
+    values = await _measure(_fills_at(ages), **venue)
+
+    assert values["verdict"] == expected
+    assert values["a_state"] == values["b_state"] == values["c_state"] == "complete"
+    # The record the readings build is one valid line carrying nothing finer than a whole day.
+    line = op.emit_record(op._key_record("k1", _RUN_DATE, measured=True, **values))
+    assert re.search(r"[0-9]{6,}", line) is None
+    assert "trade-" not in line and "bill-" not in line and _PLANTED_AMOUNT not in line
+
+
+async def test_the_calendar_venue_readings_are_whole_days_and_booleans() -> None:
+    values = await _measure(
+        _fills_at([5, 40, 80, 89.5, 90.5, 91.5, 92.5]), edge_ms=_CALENDAR_EDGE_MS, older_begin="clip"
+    )
+
+    assert values["floor_age_days"] == 90 and values["calendar_edge_age_days"] == 91
+    assert values["rules_distinguishable"] is True
+    assert values["a_rows"] == 5 and values["a_oldest_age_days"] == 90 and values["a_rows_before_floor"] == 1
+    assert values["b_rows"] == 4 and values["b_rows_before_floor"] == 0
+    assert values["c_rows"] == 5
+    assert values["stored_band_rows"] == 4  # 89.5, 90.5, 91.5 and 92.5 days old
+    assert values["stored_band_served_a"] == 2 and values["stored_band_served_b"] == 1
+    assert values["stored_band_served_c"] == 2
+    assert values["edge_proven"] is True
+    assert values["edge_after_days"] == 90 and values["edge_before_days"] == 91
+    assert values["calendar_rule_consistent"] is True and values["ninety_rule_consistent"] is False
+    assert values["informative"] is True and values["c_short_window"] is False
+
+
+async def test_the_ninety_day_venue_leaves_the_calendar_rule_inconsistent() -> None:
+    values = await _measure(
+        _fills_at([5, 40, 80, 89.5, 90.5, 91.5, 92.5]), edge_ms=_NINETY_EDGE_MS, older_begin="clip"
+    )
+
+    assert values["edge_after_days"] == 89 and values["edge_before_days"] == 90
+    assert values["calendar_rule_consistent"] is False and values["ninety_rule_consistent"] is True
+    # Shape B sends exactly the 90-day edge: not older than the venue's reach, so it serves rows.
+    assert values["b_answer"] == "rows" and values["b_rows"] == 4
+
+
+async def test_a_refused_older_begin_leaves_the_edge_readings_absent_and_keeps_b_and_c() -> None:
+    values = await _measure(
+        _fills_at([5, 40, 80, 89.5, 90.5]),
+        edge_ms=_CALENDAR_EDGE_MS, older_begin="error",
+    )
+
+    assert values["a_answer"] == "error" and values["a_failure_class"] == "BadRequest"
+    assert values["a_rows"] == 0 and values["a_oldest_age_days"] == FIELD_ABSENT
+    assert values["edge_proven"] == FIELD_ABSENT and values["calendar_rule_consistent"] == FIELD_ABSENT
+    assert values["b_answer"] == "rows" and values["c_answer"] == "rows"
+    assert values["verdict"] == "refuses_older_begin"
+    assert _VENUE_MESSAGE not in json.dumps(values)
+
+
+async def test_a_short_no_begin_window_is_a_boolean_not_a_verdict() -> None:
+    # C reaches 7 days while A and B reach 90: recorded as c_short_window, verdict unchanged.
+    values = await _measure(
+        _fills_at([5, 40, 80, 89.5, 90.5, 91.5, 92.5]),
+        edge_ms=_CALENDAR_EDGE_MS, older_begin="clip", no_begin_window_ms=7 * _DAY_MS,
+    )
+
+    assert values["c_short_window"] is True
+    assert values["c_oldest_age_days"] == 5
+    assert values["verdict"] == "edge_is_calendar_three_months"
+
+
+async def test_a_shape_that_did_not_finish_leaves_the_verdict_undecided() -> None:
+    # Shape C is cut off by a network failure: the other two shapes would decide, but a verdict
+    # drawn beside an unfinished shape is not evidence.
+    values = await _measure(
+        _fills_at([5, 40, 80, 89.5, 90.5, 91.5, 92.5]),
+        edge_ms=_CALENDAR_EDGE_MS, older_begin="clip",
+        raise_on=lambda _n, p: ccxt.NetworkError(_VENUE_MESSAGE) if "begin" not in p else None,
+    )
+
+    assert values["c_state"] == "failed" and values["c_failure_class"] == "NetworkError"
+    assert values["a_state"] == values["b_state"] == "complete"
+    assert values["verdict"] == "undecided"
+
+
+async def test_a_spent_shape_budget_reads_call_ceiling_and_the_others_still_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(op, "A_CEILING", 2)
+    values = await _measure(
+        _fills_at([5, 40, 80, 89.5, 90.5, 91.5, 92.5]), edge_ms=_CALENDAR_EDGE_MS, older_begin="clip"
+    )
+
+    assert values["a_state"] == "call_ceiling"
+    assert values["b_state"] == "complete" and values["c_state"] == "complete"
+    assert values["verdict"] == "undecided"
+
+
+async def test_the_stored_band_reads_only_this_accounts_okx_fills_in_the_band() -> None:
+    # Decoys that must NOT enter the ground truth, each placed so that counting it would change
+    # the edge: an unserved older fill of ANOTHER account, a legacy summary row (is_fill false), a
+    # fill stored for another exchange, a fill in no strategy of the account. The sibling login's
+    # strategy stores the 91.5-day fill a second time: one fill, one count.
+    fills = _fills_at([5, 40, 80, 89.5, 90.5, 91.5, 92.5])
+    trades = _stored_from(fills) + [
+        _trade(fills[5]["tradeId"], int(fills[5]["ts"]), strategy="s2"),
+        _trade("decoy-other-account", _at(90.7), strategy="s-decoy"),
+        _trade("decoy-summary-row", _at(90.8), is_fill=False),
+        _trade("decoy-other-exchange", _at(90.6), exchange="binance"),
+        _trade("decoy-no-strategy", _at(90.9), strategy="s-unknown"),
+    ]
+    db = _FakeSupabase(_tables(trades))
+    values = await _measure(fills, db=db, edge_ms=_CALENDAR_EDGE_MS, older_begin="clip")
+
+    assert values["stored_band_rows"] == 4
+    assert values["edge_before_days"] == 91
+    assert values["verdict"] == "edge_is_calendar_three_months"
+    # Read only: select on the three tables, one in_ per query, nothing written.
+    assert db.writes == []
+    assert set(db.tables_touched) == {"api_keys", "strategies", "trades"}
+    assert db.max_in_per_query == 1
+
+
+async def test_a_key_with_no_venue_account_reads_its_own_strategies_only() -> None:
+    fills = _fills_at([5, 89.5, 91.5, 92.5])
+    db = _FakeSupabase(_tables(_stored_from(fills)))
+    client = _FakeOkx(fills, edge_ms=_CALENDAR_EDGE_MS)
+
+    values = await op.measure_key(
+        client, ReadOnlySupabase(db), _key_row(venue_account_id=None), _NOW_MS
+    )
+
+    assert values["stored_band_rows"] == 3
+    assert "api_keys" not in db.tables_touched  # no account to look siblings up by
+
+
+async def test_an_unreadable_stored_band_makes_every_stored_reading_absent_not_zero() -> None:
+    fills = _fills_at([5, 40, 80, 89.5, 90.5, 91.5, 92.5])
+    db = _FakeSupabase(_tables(_stored_from(fills)), fail_on="trades")
+    values = await _measure(fills, db=db, edge_ms=_CALENDAR_EDGE_MS, older_begin="clip")
+
+    for key in ("stored_band_rows", "stored_band_served_a", "edge_proven", "edge_before_days"):
+        assert values[key] == FIELD_ABSENT
+    assert values["a_state"] == "complete"
+    assert values["verdict"] == "undecided"
+    assert _VENUE_MESSAGE not in json.dumps(values)
+
+
+async def test_a_stored_band_past_the_page_cap_is_unavailable_not_short(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Four band rows with a page of two and a cap of one page: the read never sees a short page.
+    monkeypatch.setattr(op, "_BAND_PAGE", 2)
+    monkeypatch.setattr(op, "_BAND_MAX_PAGES", 1)
+    values = await _measure(
+        _fills_at([5, 40, 80, 89.5, 90.5, 91.5, 92.5]), edge_ms=_CALENDAR_EDGE_MS, older_begin="clip"
+    )
+
+    assert values["stored_band_rows"] == FIELD_ABSENT
+    assert values["verdict"] == "undecided"
+
+
+async def test_a_stored_fill_without_an_id_makes_the_band_unavailable() -> None:
+    fills = _fills_at([5, 89.5, 91.5, 92.5])
+    values = await _measure(
+        fills, trades=[*_stored_from(fills), _trade(None, _at(90.5))],
+        edge_ms=_CALENDAR_EDGE_MS, older_begin="clip",
+    )
+
+    assert values["stored_band_rows"] == FIELD_ABSENT
+
+
+async def test_the_stored_band_is_paged_in_a_stable_order() -> None:
+    # 2,500 stored fills need three pages of 1,000: every fill is read exactly once.
+    fills = [_fill(i, 90.5 + i / 100_000) for i in range(2500)]
+    values = await _measure(fills, edge_ms=_CALENDAR_EDGE_MS, older_begin="clip")
+
+    assert values["stored_band_rows"] == 2500

@@ -96,9 +96,11 @@ EXIT CODES
 
 from __future__ import annotations
 
+import calendar
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Final
 
@@ -190,7 +192,7 @@ _SHAPE_FIELDS: Final[tuple[str, ...]] = (
 
 
 def _shape_keys(prefix: str) -> tuple[str, ...]:
-    return tuple(f"{prefix}_{field}" for field in _SHAPE_FIELDS)
+    return tuple(f"{prefix}_{name}" for name in _SHAPE_FIELDS)
 
 
 _KEY_HEADER_KEYS: Final[tuple[str, ...]] = (
@@ -202,9 +204,29 @@ _KEY_HEADER_KEYS: Final[tuple[str, ...]] = (
     "unmeasurable_reason",
 )
 
+#: Run-level readings, taken after the three shapes and the stored band.
+_RUN_LEVEL_KEYS: Final[tuple[str, ...]] = (
+    "floor_age_days",
+    "calendar_edge_age_days",
+    "rules_distinguishable",
+    "stored_band_rows",
+    "stored_band_served_a",
+    "stored_band_served_b",
+    "stored_band_served_c",
+    "edge_proven",
+    "edge_after_days",
+    "edge_before_days",
+    "calendar_rule_consistent",
+    "ninety_rule_consistent",
+    "informative",
+    "c_short_window",
+    "verdict",
+)
+
 KEY_RECORD_KEYS: Final[tuple[str, ...]] = (
     *_KEY_HEADER_KEYS,
-    *_shape_keys("a"),
+    *(key for shape in SHAPES for key in _shape_keys(shape)),
+    *_RUN_LEVEL_KEYS,
 )
 
 SUMMARY_RECORD_KEYS: Final[tuple[str, ...]] = ("record", "run_date")
@@ -212,6 +234,10 @@ SUMMARY_RECORD_KEYS: Final[tuple[str, ...]] = ("record", "run_date")
 
 def _is_bool(x: Any) -> bool:
     return isinstance(x, bool)
+
+
+def _is_bool_or_absent(x: Any) -> bool:
+    return isinstance(x, bool) or (isinstance(x, str) and x == FIELD_ABSENT)
 
 
 def _is_count(x: Any) -> bool:
@@ -258,7 +284,22 @@ _KEY_VALIDATORS: dict[str, Callable[[Any], bool]] = {
     "run_date": _is_str_matching(_DATE_RE),
     "measured": _is_bool,
     "unmeasurable_reason": _is_one_of(UNMEASURABLE_REASONS),
-    **_shape_validators("a"),
+    **{key: check for shape in SHAPES for key, check in _shape_validators(shape).items()},
+    "floor_age_days": _is_count_or_absent,
+    "calendar_edge_age_days": _is_count_or_absent,
+    "rules_distinguishable": _is_bool_or_absent,
+    "stored_band_rows": _is_count_or_absent,
+    "stored_band_served_a": _is_count_or_absent,
+    "stored_band_served_b": _is_count_or_absent,
+    "stored_band_served_c": _is_count_or_absent,
+    "edge_proven": _is_bool_or_absent,
+    "edge_after_days": _is_count_or_absent,
+    "edge_before_days": _is_count_or_absent,
+    "calendar_rule_consistent": _is_bool_or_absent,
+    "ninety_rule_consistent": _is_bool_or_absent,
+    "informative": _is_bool_or_absent,
+    "c_short_window": _is_bool_or_absent,
+    "verdict": _is_token_or_absent(FLOOR_VERDICTS),
 }
 
 _SUMMARY_VALIDATORS: dict[str, Callable[[Any], bool]] = {
@@ -454,7 +495,7 @@ async def walk_shape(
 
 def shape_fields(prefix: str, walk: Mapping[str, Any]) -> dict[str, Any]:
     """The printable fields of one walk, named by the shape's prefix (``a``, ``b`` or ``c``)."""
-    return {f"{prefix}_{field}": walk[field] for field in _SHAPE_FIELDS}
+    return {f"{prefix}_{name}": walk[name] for name in _SHAPE_FIELDS}
 
 
 # ---------------------------------------------------------------------------
@@ -478,3 +519,272 @@ def _key_record(label: str, run_date: str, **values: Any) -> dict[str, Any]:
         "unmeasurable_reason": "none",
         **values,
     }
+
+
+# ---------------------------------------------------------------------------
+# The calendar rule, by this module's own arithmetic.
+# ---------------------------------------------------------------------------
+
+
+def _calendar_edge_ms(now_ms: int) -> int:
+    """Now minus three CALENDAR months, the day clamped to the shorter month, in ms.
+
+    This is the venue-edge candidate the calendar rule predicts. It is deliberately NOT the
+    shipped floor function: that one adds a day, and the probe must check the venue against the
+    rule itself, not against the repo's reading of it."""
+    base = datetime.fromtimestamp(now_ms // 1000, tz=timezone.utc)
+    year, month = (base.year, base.month - 3) if base.month > 3 else (base.year - 1, base.month + 9)
+    day = min(base.day, calendar.monthrange(year, month)[1])
+    shifted = base.replace(year=year, month=month, day=day)
+    return int(shifted.timestamp()) * 1000 + now_ms % 1000
+
+
+# ---------------------------------------------------------------------------
+# The stored band: ground truth for "the venue serves this fill".
+# ---------------------------------------------------------------------------
+
+#: Rows per database page, and the page cap past which the stored reading is dropped (a capped
+#: read would make every stored reading a lower bound).
+_BAND_PAGE: int = 1000
+_BAND_MAX_PAGES: int = 20
+
+_EPOCH: Final[datetime] = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+@dataclass(frozen=True)
+class StoredBand:
+    """The account's stored OKX fills in the band, ``exchange_fill_id`` to ``timestamp`` in ms.
+
+    ``available`` is False when the read failed or was capped: every reading taken from it is
+    then ``field-absent``, never a measured zero."""
+
+    fills: dict[str, int] = field(default_factory=dict)
+    available: bool = False
+
+
+def _timestamp_ms(raw: Any) -> int:
+    """A stored ``timestamp`` as integer milliseconds. Integer arithmetic only: a float
+    ``timestamp() * 1000`` can land a millisecond off, which matters against an edge instant."""
+    if not isinstance(raw, str):
+        raise ValueError("stored fill has no readable timestamp")
+    parsed = datetime.fromisoformat(raw)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    delta = parsed - _EPOCH
+    return (delta.days * 86_400 + delta.seconds) * 1000 + delta.microseconds // 1000
+
+
+def _iso_seconds(ms: int) -> str:
+    return datetime.fromtimestamp(ms // 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+async def _select_rows(build: Callable[[], Any]) -> list[dict[str, Any]]:
+    """Run one read-only query off the event loop and return its rows."""
+    from services.db import db_execute, rows
+
+    return rows(await db_execute(lambda: build().execute()))
+
+
+async def read_stored_band(supabase: Any, key_row: Mapping[str, Any], now_ms: int) -> StoredBand:
+    """The account's stored OKX fills aged from ``A_BEGIN_DAYS`` up to ``BAND_MIN_AGE_DAYS``.
+
+    Read through the read-only database view, select only. The account is the key's
+    ``venue_account_id`` (only the key itself when that is blank): its OKX keys, their
+    strategies, then their ``trades`` rows with ``is_fill`` true, ONE ``in_`` per query, paged
+    with an explicit order. Deduplicated by ``exchange_fill_id`` (one fill can be stored once per
+    strategy of the account). Any failure, a row without a readable id or time, or a read past
+    the page cap makes the band unavailable rather than short."""
+    low_ms = now_ms - A_BEGIN_DAYS * _DAY_MS
+    high_ms = now_ms - BAND_MIN_AGE_DAYS * _DAY_MS
+    try:
+        account = key_row.get("venue_account_id")
+        key_ids = [str(key_row["id"])]
+        if isinstance(account, str) and account.strip():
+            same_account = await _select_rows(
+                lambda: supabase.table("api_keys")
+                .select("id")
+                .eq("exchange", "okx")
+                .eq("venue_account_id", account)
+            )
+            key_ids = sorted({*key_ids, *(str(r["id"]) for r in same_account)})
+        strategies = await _select_rows(
+            lambda: supabase.table("strategies").select("id").in_("api_key_id", key_ids)
+        )
+        strategy_ids = sorted({str(r["id"]) for r in strategies})
+        fills: dict[str, int] = {}
+        if not strategy_ids:
+            return StoredBand(fills, True)
+        for page in range(_BAND_MAX_PAGES):
+            start = page * _BAND_PAGE
+            batch = await _select_rows(
+                lambda: supabase.table("trades")
+                .select("exchange_fill_id,timestamp")
+                .in_("strategy_id", strategy_ids)
+                .eq("exchange", "okx")
+                .eq("is_fill", True)
+                .gte("timestamp", _iso_seconds(low_ms))
+                .lt("timestamp", _iso_seconds(high_ms + 999))
+                .order("id")
+                .range(start, start + _BAND_PAGE - 1)
+            )
+            for row in batch:
+                fill_id = row.get("exchange_fill_id")
+                if not (isinstance(fill_id, str) and fill_id):
+                    raise ValueError("stored fill has no exchange_fill_id")
+                stamp = _timestamp_ms(row.get("timestamp"))
+                if low_ms <= stamp < high_ms:
+                    fills.setdefault(fill_id, stamp)
+            if len(batch) < _BAND_PAGE:
+                return StoredBand(fills, True)
+        return StoredBand({}, False)  # more pages than the cap: a lower bound, so no reading
+    except Exception:  # noqa: BLE001 - an unreadable band leaves its readings absent, no message kept
+        return StoredBand({}, False)
+
+
+# ---------------------------------------------------------------------------
+# The readings and the verdict.
+# ---------------------------------------------------------------------------
+
+
+def _oldest_ms(walk: Mapping[str, Any]) -> int | None:
+    stamps: Mapping[str, int] = walk["_stamps"]
+    return min(stamps.values()) if stamps else None
+
+
+def compute_readings(
+    walks: Mapping[str, Mapping[str, Any]], band: StoredBand, now_ms: int
+) -> dict[str, Any]:
+    """Every run-level reading but the verdict, from the three walks and the stored band.
+
+    The edge rules are decided here at millisecond precision; only booleans and whole-day ages
+    leave. A rule's edge ``R`` is consistent when A's oldest served fill is no older than ``R`` AND
+    the youngest stored-but-unserved fill older than A's oldest is older than ``R``: the venue's
+    real edge then sits between those two fills on the same side of ``R`` as they do."""
+    floor_ms = _okx_fills_begin_floor_ms(now_ms)
+    calendar_ms = _calendar_edge_ms(now_ms)
+    ninety_ms = now_ms - 90 * _DAY_MS
+    calendar_age = _age_days(now_ms, calendar_ms)
+    stored = band.fills if band.available else None
+
+    readings: dict[str, Any] = {
+        "floor_age_days": _age_days(now_ms, floor_ms),
+        "calendar_edge_age_days": calendar_age,
+        "rules_distinguishable": calendar_age != 90,
+        "stored_band_rows": len(stored) if stored is not None else FIELD_ABSENT,
+    }
+    for shape in SHAPES:
+        walk = walks[shape]
+        readings[f"stored_band_served_{shape}"] = (
+            sum(1 for fill_id in stored if fill_id in walk["_stamps"])
+            if stored is not None and walk["state"] == "complete"
+            else FIELD_ABSENT
+        )
+
+    a_walk = walks["a"]
+    a_oldest = _oldest_ms(a_walk)
+    readings["edge_proven"] = FIELD_ABSENT
+    readings["edge_after_days"] = FIELD_ABSENT
+    readings["edge_before_days"] = FIELD_ABSENT
+    readings["calendar_rule_consistent"] = FIELD_ABSENT
+    readings["ninety_rule_consistent"] = FIELD_ABSENT
+    if a_walk["state"] == "complete" and a_walk["answer"] == "rows" and a_oldest is not None:
+        readings["edge_after_days"] = _age_days(now_ms, a_oldest)
+        if stored is not None:
+            unserved_older = [
+                stamp
+                for fill_id, stamp in stored.items()
+                if stamp < a_oldest and fill_id not in a_walk["_stamps"]
+            ]
+            readings["edge_proven"] = bool(unserved_older)
+            if unserved_older:
+                youngest = max(unserved_older)
+                readings["edge_before_days"] = _age_days(now_ms, youngest)
+                readings["calendar_rule_consistent"] = (
+                    a_oldest >= calendar_ms and youngest < calendar_ms
+                )
+                readings["ninety_rule_consistent"] = a_oldest >= ninety_ms and youngest < ninety_ms
+
+    informative_ms = now_ms - INFORMATIVE_MIN_AGE_DAYS * _DAY_MS
+    shape_olds = [oldest for oldest in (_oldest_ms(walks[s]) for s in SHAPES) if oldest is not None]
+    readings["informative"] = any(oldest <= informative_ms for oldest in shape_olds) or (
+        stored is not None and any(stamp <= informative_ms for stamp in stored.values())
+    )
+
+    c_oldest = _oldest_ms(walks["c"])
+    reach_ms = now_ms - BAND_MIN_AGE_DAYS * _DAY_MS
+    readings["c_short_window"] = (
+        FIELD_ABSENT
+        if c_oldest is None
+        else c_oldest > now_ms - SHORT_WINDOW_DAYS * _DAY_MS
+        and any(oldest <= reach_ms for oldest in shape_olds)
+    )
+    return readings
+
+
+def _flag(value: Any) -> bool | None:
+    """A reading as a bool, or None when it is absent or not a bool."""
+    return value if isinstance(value, bool) else None
+
+
+def floor_verdict(readings: Mapping[str, Any]) -> str:
+    """The floor verdict from one key's readings: pure, total, never raises, first match wins.
+
+    The table is in the module docstring. Any reading a row needs that is ``field-absent`` (or
+    not the type the row expects) makes THAT row not match, so a missing reading falls toward
+    ``undecided`` and never toward a pass. Rows 5 and 6 are tested after row 7 and so do not
+    repeat the negation: a reading where both rules are consistent must never read as either
+    single-rule token."""
+    if not isinstance(readings, Mapping):
+        return "undecided"
+    states = (readings.get("a_state"), readings.get("b_state"), readings.get("c_state"))
+    if any(state != "complete" for state in states) or _flag(readings.get("informative")) is not True:
+        return "undecided"  # row 1
+    a_answer = readings.get("a_answer")
+    b_answer = readings.get("b_answer")
+    if (
+        a_answer == "error"
+        and readings.get("a_failure_class") in _ANSWER_ERROR_CLASSES
+        and b_answer == "rows"
+    ):
+        return "refuses_older_begin"  # row 2
+    if a_answer == "empty" and b_answer == "rows":
+        return "empties_older_begin"  # row 3
+    if a_answer != "rows":
+        return "undecided"
+    proven = _flag(readings.get("edge_proven"))
+    if proven is False:
+        return "edge_unproven"  # row 4
+    calendar_ok = _flag(readings.get("calendar_rule_consistent"))
+    ninety_ok = _flag(readings.get("ninety_rule_consistent"))
+    if proven is True and calendar_ok is not None and ninety_ok is not None:
+        if calendar_ok and ninety_ok:
+            return "edge_rules_indistinguishable"  # row 7, before 5 and 6
+        if calendar_ok:
+            return "edge_is_calendar_three_months"  # row 5
+        if ninety_ok:
+            return "edge_is_ninety_days"  # row 6
+        return "edge_matches_neither"  # row 8
+    return "undecided"  # row 9
+
+
+async def measure_key(
+    client: Any, supabase: Any, key_row: Mapping[str, Any], now_ms: int
+) -> dict[str, Any]:
+    """One key's readings: the three shapes (each in its own view and ceiling), the stored band,
+    the run-level readings and the verdict. A shape that fails or runs out of budget keeps its
+    state and leaves the verdict ``undecided``; the other shapes still run."""
+    plans = (
+        ("a", now_ms - A_BEGIN_DAYS * _DAY_MS, A_CEILING),
+        ("b", _okx_fills_begin_floor_ms(now_ms), B_CEILING),
+        ("c", None, C_CEILING),
+    )
+    walks: dict[str, dict[str, Any]] = {}
+    for shape, begin_ms, ceiling in plans:
+        walks[shape] = await walk_shape(_shape_view(client, ceiling), begin_ms, now_ms)
+    band = await read_stored_band(supabase, key_row, now_ms)
+    values: dict[str, Any] = {}
+    for shape in SHAPES:
+        values.update(shape_fields(shape, walks[shape]))
+    values.update(compute_readings(walks, band, now_ms))
+    values["verdict"] = floor_verdict(values)
+    return values
