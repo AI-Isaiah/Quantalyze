@@ -9,6 +9,7 @@ import { ensureAuthUser } from "@/lib/supabase/admin-users";
 import { adminActionLimiter, checkLimit, isRateLimitMisconfigured } from "@/lib/ratelimit";
 import { capAuditMetadata, emitAsUser } from "@/lib/audit";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
+import { readAllRanges } from "@/lib/read-all-pages";
 import {
   validateDisplayName,
   ProfileValidationError,
@@ -123,6 +124,15 @@ class StrategyTierConflictError extends Error {
 // realistic single-partner onboarding. Protects against fat-finger paste and
 // deliberate resource exhaustion.
 const MAX_IMPORT_ROWS = 500;
+
+// Phase 277: the existing-strategy read chunks its manager ids (the `.in()` list rides in the URL).
+const IN_CHUNK = 100;
+
+function chunk<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
 
 // B15b (audit-2026-05-07) — raw request-body byte cap. partner-import was the
 // one admin bulk route with no hard cap on the buffered body before parse:
@@ -731,13 +741,23 @@ export async function POST(request: Request): Promise<NextResponse> {
     // pre-check closes the demo-day re-run window in the meantime.
     const managerUserIds = Array.from(new Set(managerIdByEmail.values()));
     const existingStrategyKeys = new Set<string>();
-    if (managerUserIds.length > 0) {
-      const { data: existingStrategies, error: existingErr } = await admin
-        .from("strategies")
-        .select("user_id, name")
-        .in("user_id", managerUserIds);
-      if (existingErr) throw existingErr;
-      for (const row of existingStrategies ?? []) {
+    // Phase 277: up to MAX_IMPORT_ROWS managers can already hold well over 1000 strategies, and
+    // PostgREST answers 200 with a silently cut body past `max_rows`, which let a duplicate slip
+    // past this check. The id list is chunked (it rides in the URL) and every chunk is paged on
+    // `id`, a total order, so no existing (user_id, name) pair is missed.
+    for (const idChunk of chunk(managerUserIds, IN_CHUNK)) {
+      const existing = await readAllRanges<{ user_id: string; name: string }>({
+        label: "partner-import existing strategies",
+        fetchRange: (from, to) =>
+          admin
+            .from("strategies")
+            .select("user_id, name")
+            .in("user_id", idChunk)
+            .order("id", { ascending: true })
+            .range(from, to),
+      });
+      if (existing.error) throw existing.error;
+      for (const row of existing.data) {
         existingStrategyKeys.add(`${row.user_id}::${row.name}`);
       }
     }

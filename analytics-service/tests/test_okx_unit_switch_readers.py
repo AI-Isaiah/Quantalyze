@@ -252,8 +252,10 @@ async def test_match_router_loaders_read_the_switched_row_as_usd_without_a_unit(
     def _table(name: str) -> MagicMock:
         t = MagicMock()
         if name == "strategies":
-            t.select.return_value.eq.return_value.execute.return_value = MagicMock(
-                data=[{"id": "s-sw", "name": "S"}]
+            # 277: the strategies read is paged (`.order("id").range(...)`); one row
+            # is a short page, so it is the whole result.
+            t.select.return_value.eq.return_value.order.return_value.range.return_value.execute.return_value = (
+                MagicMock(data=[{"id": "s-sw", "name": "S"}])
             )
             return t
         if name == "strategy_analytics":

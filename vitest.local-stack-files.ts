@@ -33,4 +33,8 @@ export const LOCAL_STACK_LANE_FILES: string[] = [
   // never-classified wizard session, driven from two clients with separate access
   // tokens.
   "src/__tests__/csv-finalize-concurrent-never-classified.test.ts",
+  // DEBT-04 / Phase 277 plan 08, RESEARCH assumption A3 — real PostgREST with
+  // `max_rows = 1000`: `delete({ count: "exact" })` answers the FULL count above the
+  // cap (and no body), which `cron/cleanup-ack-tokens` reports as `deleted`.
+  "src/__tests__/cleanup-ack-tokens-delete-count.test.ts",
 ];

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 /**
  * Tests for POST /api/admin/partner-import — audit-2026-05-07 Cluster A.
@@ -35,7 +36,12 @@ vi.mock("next/server", async () => {
   };
 });
 
+type PagesDouble = ReturnType<typeof createPostgrestPages>;
+
 const STATE = vi.hoisted(() => ({
+  // The existing-strategy pre-check reads through the cap-honouring PostgREST double (Phase 277):
+  // it answers at most 1000 rows per response, like the real server, and logs every call.
+  pages: null as unknown,
   authUser: { id: "00000000-0000-0000-0000-000000000001", email: "admin@x" } as
     | { id: string; email: string }
     | null,
@@ -46,7 +52,7 @@ const STATE = vi.hoisted(() => ({
     retryAfter: number;
   },
   // Existing strategies returned by the `.in('user_id', ...)` pre-check
-  existingStrategies: [] as Array<{ user_id: string; name: string }>,
+  existingStrategies: [] as Array<{ id?: string; user_id: string; name: string }>,
   // If true, the existing-strategies pre-check returns an error so the
   // catch path runs. Pinned by the Phase-2 testing finding so a regression
   // that swallows existingErr lands red.
@@ -81,15 +87,8 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (table: string) => {
       if (table === "strategies") {
         return {
-          select: () => ({
-            in: () =>
-              STATE.failExistingStrategiesSelect
-                ? {
-                    data: null,
-                    error: { message: "simulated select failure" },
-                  }
-                : { data: STATE.existingStrategies, error: null },
-          }),
+          select: (cols: string) =>
+            (STATE.pages as PagesDouble).client.from("strategies").select(cols),
           insert: (payload: Record<string, unknown>) => {
             if (
               STATE.failOnStrategyName &&
@@ -268,6 +267,16 @@ beforeEach(() => {
   STATE.checkLimitResult = { success: true, retryAfter: 0 };
   STATE.existingStrategies = [];
   STATE.failExistingStrategiesSelect = false;
+  STATE.pages = createPostgrestPages({
+    maxRows: 1000,
+    tables: {
+      strategies: {
+        rows: () => STATE.existingStrategies,
+        error: () =>
+          STATE.failExistingStrategiesSelect ? { message: "simulated select failure" } : null,
+      },
+    },
+  });
   STATE.existingProfiles = [];
   STATE.insertedStrategies = [];
   STATE.insertedProfiles = [];
@@ -1036,5 +1045,111 @@ describe("NEW-C28 — partner-import input validation and audit fixes", () => {
     // The diagnostic is operator-actionable (names the offending cell + fix).
     expect(body.error).toMatch(/remove the leading "="/);
     expect(auditEmissions).toHaveLength(0);
+  });
+});
+
+/**
+ * Phase 277 (DEBT-04) — the duplicate check sees every existing strategy past PostgREST's cap.
+ *
+ * `strategies` has no UNIQUE(user_id, name), so this pre-check is the only thing between a re-run
+ * and a duplicate row. PostgREST answers 200 with `error: null` and at most `max_rows` rows, so
+ * the unbounded read let a duplicate whose existing twin sat past the first 1000 rows through.
+ * `STATE.pages` is the cap-honouring double, so these arms are RED against the unbounded read.
+ */
+describe("POST /api/admin/partner-import — Phase 277 duplicate check past the 1000-row cap", () => {
+  const managerId = (m: number): string =>
+    `00000000-0000-0000-0001-${String(m).padStart(12, "0")}`;
+
+  /** `managers` managers, `perManager` strategies each in the CSV, ids pre-resolved. */
+  function csvFor(managers: number, perManager: number): string {
+    const lines = ["manager_email,strategy_name,disclosure_tier"];
+    for (let m = 0; m < managers; m += 1) {
+      STATE.ensureAuthUserMap.set(`m${m}@x`, managerId(m));
+      for (let k = 0; k < perManager; k += 1) {
+        lines.push(`m${m}@x,Strat ${m}-${k},institutional`);
+      }
+    }
+    return lines.join("\n");
+  }
+
+  it("recognises a strategy that sits past the first 1000 existing rows (250 managers, 1500 existing)", async () => {
+    // 250 managers x 2 CSV rows = 500 rows (the import cap). Each manager already holds 6
+    // strategies; the two the CSV names are the LAST two in id order, so the twins of the final
+    // managers' rows sit at positions 1400+ of the 1500 existing rows.
+    const csv = csvFor(250, 2);
+    const existing: Array<{ id: string; user_id: string; name: string }> = [];
+    for (let m = 0; m < 250; m += 1) {
+      for (let k = 0; k < 6; k += 1) {
+        existing.push({
+          id: `s-${String(m * 6 + k).padStart(6, "0")}`,
+          user_id: managerId(m),
+          name: k < 4 ? `Other ${m}-${k}` : `Strat ${m}-${k - 4}`,
+        });
+      }
+    }
+    STATE.existingStrategies = existing;
+
+    const res = await POST(buildRequest({ partner_tag: "demo-partner", managers_csv: csv, allocators_csv: "" }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.strategies_skipped_existing).toBe(500);
+    expect(body.strategies_created).toBe(0);
+    expect(STATE.insertedStrategies).toHaveLength(0);
+
+    // The user-id lists are chunks of at most 100, together covering all 250 managers.
+    const calls = (STATE.pages as PagesDouble).calls.filter((c) => c.table === "strategies");
+    const seen = new Set<string>();
+    for (const call of calls) {
+      const filters = call.filters.filter(([op, col]) => op === "in" && col === "user_id");
+      expect(filters).toHaveLength(1);
+      const ids = filters[0][2] as string[];
+      expect(ids.length).toBeLessThanOrEqual(100);
+      for (const id of ids) seen.add(id);
+      expect(call.select).toBe("user_id, name");
+      expect(call.order).toEqual([["id", true]]);
+    }
+    expect(seen.size).toBe(250);
+  });
+
+  it("pages inside a chunk: 100 managers holding 1200 existing strategies, the duplicate last", async () => {
+    // One 100-id chunk holds 1200 rows, past the cap on its own. The CSV names each manager's
+    // LAST existing strategy, which sorts into the second page.
+    const csv = ["manager_email,strategy_name,disclosure_tier"];
+    const existing: Array<{ id: string; user_id: string; name: string }> = [];
+    for (let m = 0; m < 100; m += 1) {
+      STATE.ensureAuthUserMap.set(`m${m}@x`, managerId(m));
+      csv.push(`m${m}@x,Strat ${m}-11,institutional`);
+    }
+    for (let k = 0; k < 12; k += 1) {
+      for (let m = 0; m < 100; m += 1) {
+        existing.push({
+          id: `s-${String(k * 100 + m).padStart(6, "0")}`,
+          user_id: managerId(m),
+          name: `Strat ${m}-${k}`,
+        });
+      }
+    }
+    STATE.existingStrategies = existing;
+
+    const res = await POST(
+      buildRequest({ partner_tag: "demo-partner", managers_csv: csv.join("\n"), allocators_csv: "" }),
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.strategies_skipped_existing).toBe(100);
+    expect(body.strategies_created).toBe(0);
+    expect(STATE.insertedStrategies).toHaveLength(0);
+    const calls = (STATE.pages as PagesDouble).calls.filter((c) => c.table === "strategies");
+    expect(calls.some((c) => c.range !== null && c.range[0] === 1000)).toBe(true);
+  });
+
+  it("still inserts a strategy that does not exist yet while skipping the ones that do", async () => {
+    const csv = csvFor(3, 2);
+    STATE.existingStrategies = [{ id: "s-000001", user_id: managerId(0), name: "Strat 0-0" }];
+    const res = await POST(buildRequest({ partner_tag: "demo-partner", managers_csv: csv, allocators_csv: "" }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.strategies_skipped_existing).toBe(1);
+    expect(body.strategies_created).toBe(5);
   });
 });

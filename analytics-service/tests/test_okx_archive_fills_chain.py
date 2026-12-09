@@ -175,6 +175,7 @@ class _Query:
         self._filters: list[tuple[str, str, Any]] = []
         self._order: tuple[str, bool] | None = None
         self._limit: int | None = None
+        self._range: tuple[int, int] | None = None
 
     def select(self, cols: str = "*", *_a: Any, **_k: Any) -> "_Query":
         names = [c.strip() for c in cols.split(",")]
@@ -201,6 +202,11 @@ class _Query:
         self._limit = n
         return self
 
+    # 277: the cooldown read is paged through `paginated_select` (order, range, execute).
+    def range(self, start: int, end: int) -> "_Query":
+        self._range = (start, end)
+        return self
+
     def _keep(self, row: dict[str, Any]) -> bool:
         for kind, col, val in self._filters:
             got = _value(row, col)
@@ -220,9 +226,12 @@ class _Query:
         matched = [r for r in self._world.tables.get(self._name, []) if self._keep(r)]
         if self._order is not None:
             col, desc = self._order
-            matched.sort(key=lambda r: str(r[col]), reverse=desc)
+            # `.get`: the cooldown read orders by `id` (277), which job rows here omit.
+            matched.sort(key=lambda r: str(r.get(col)), reverse=desc)
         if self._limit is not None:
             matched = matched[: self._limit]
+        if self._range is not None:
+            matched = matched[self._range[0] : self._range[1] + 1]
         if self._cols is not None:
             matched = [{c: r.get(c) for c in self._cols} for r in matched]
         return SimpleNamespace(data=[dict(r) for r in matched])

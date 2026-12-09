@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 /**
  * Phase 239 (CACHE-04) — Discovery ranks a BTC-unit strategy beside USD strategies as
@@ -15,28 +16,19 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * `queries.percentile-columns.test.ts` already does that and is not duplicated here.
  */
 
+// Phase 277 PAGINATE (DEBT-04): the percentile reads page under PostgREST's `max_rows`, so the
+// client is the cap-honouring double (`createPostgrestPages`), rebuilt for every test. The double
+// APPLIES plain-column filters, so a seeded row is published (`withPublishedOnly`) unless it says
+// otherwise.
 const strategiesResolver = vi.hoisted(() => ({
   data: null as unknown,
   error: null as unknown,
+  pages: null as unknown as { client: { from: (table: string) => unknown } },
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: () => {
-      const chain: Record<string, unknown> = {};
-      chain.select = () => chain;
-      chain.eq = () => chain;
-      // getPercentiles awaits the chain directly (no .single()). Make the
-      // chain thenable so `await query` resolves to the seeded payload.
-      chain.then = (
-        onFulfilled: (v: { data: unknown; error: unknown }) => unknown,
-      ) =>
-        Promise.resolve({
-          data: strategiesResolver.data,
-          error: strategiesResolver.error,
-        }).then(onFulfilled);
-      return chain;
-    },
+    from: (table: string) => strategiesResolver.pages.client.from(table),
   }),
 }));
 
@@ -51,6 +43,19 @@ import { getOwnRowPercentiles, getPercentiles, shapeRowAnalytics } from "./queri
 beforeEach(() => {
   strategiesResolver.data = null;
   strategiesResolver.error = null;
+  strategiesResolver.pages = createPostgrestPages({
+    maxRows: 1000,
+    tables: {
+      strategies: {
+        rows: () =>
+          (strategiesResolver.data as Record<string, unknown>[] | null)?.map((r) => ({
+            status: "published",
+            ...r,
+          })) ?? null,
+        error: () => strategiesResolver.error,
+      },
+    },
+  });
 });
 
 /** A complete analytics row; every KPI but cagr and cumulative_return is held equal. */

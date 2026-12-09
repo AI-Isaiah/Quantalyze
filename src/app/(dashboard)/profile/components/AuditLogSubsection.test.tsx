@@ -191,6 +191,31 @@ describe("AuditLogSubsection (S6 / D-05)", () => {
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
   });
 
+  it("Test 10 — a truncated export (X-Export-Truncated) shows a visible notice; a whole one does not", async () => {
+    const csv = (extra: Record<string, string>) =>
+      new Response("a,b,c\n1,2,3\n", {
+        status: 200,
+        headers: { "Content-Type": "text/csv; charset=utf-8", ...extra },
+      });
+    mockFetch.mockResolvedValueOnce(csv({ "X-Export-Truncated": "row-cap-10000" }));
+
+    render(<AuditLogSubsection />);
+    const btn = screen.getByRole("button", { name: /Download audit log CSV/ });
+    fireEvent.click(btn);
+    expect(
+      await screen.findByText("Only the newest 10,000 events are included."),
+    ).toBeInTheDocument();
+
+    // A later whole download clears the notice.
+    mockFetch.mockResolvedValueOnce(csv({}));
+    fireEvent.click(btn);
+    await waitFor(() => {
+      expect(
+        screen.queryByText("Only the newest 10,000 events are included."),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   it("Test 9 — Download button has the locked aria-label", () => {
     render(<AuditLogSubsection />);
     const btn = screen.getByRole("button", { name: VERBATIM_ARIA });

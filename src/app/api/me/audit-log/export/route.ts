@@ -6,6 +6,13 @@ import {
 } from "@/lib/audit-log-csv";
 import { auditLogExportLimiter, checkLimit } from "@/lib/ratelimit";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
+import { readAllRanges } from "@/lib/read-all-pages";
+
+/**
+ * BLOCK-1: the in-memory row ceiling. `readAllRanges` enforces it as `maxRows`
+ * and reports `truncated` past it, so the ceiling is named, never silent.
+ */
+const AUDIT_EXPORT_ROW_CAP = 10000;
 
 /**
  * GET /api/me/audit-log/export — Phase 11 / D-05 self-serve audit-log CSV.
@@ -13,7 +20,9 @@ import { NO_STORE_HEADERS } from "@/lib/api/headers";
  * Returns the caller's last 90 days of `audit_log` rows as a downloadable
  * CSV. The response is bounded at 10,000 rows (BLOCK-1 mitigation: caps
  * the in-memory `rows.map(...).join("\n")` build at roughly 2 MB so a
- * pathological caller cannot OOM the serverless function).
+ * pathological caller cannot OOM the serverless function). The rows are the
+ * NEWEST 10,000 of the window; when more exist the response says so by name
+ * in the `X-Export-Truncated: row-cap-10000` header (and a server warning).
  *
  * Authority chain:
  *   - Per-user isolation is enforced by the existing `audit_log_owner_read`
@@ -24,8 +33,11 @@ import { NO_STORE_HEADERS } from "@/lib/api/headers";
  *     DB layer.
  *   - The 90-day window is enforced TS-side via the `.gte('created_at', …)`
  *     filter on the SELECT chain.
- *   - The 10K row cap is enforced TS-side via the SELECT chain's `.limit`
- *     call below.
+ *   - The 10K row cap is `maxRows` on a PAGED read (`readAllRanges`, offset
+ *     over the total order `created_at desc, id desc`). PostgREST caps every
+ *     response at `max_rows` (1000), so the former single read capped at
+ *     10,000 rows had only ever returned 1000 and said nothing; the read now
+ *     walks every page up to the ceiling and reports a truncation.
  *
  * No CSRF check: this is a GET; CSRF defense is for state-mutating verbs.
  *
@@ -86,25 +98,42 @@ export async function GET(_req: NextRequest): Promise<NextResponse> {
   ).toISOString();
 
   // RLS policy `audit_log_owner_read` (USING user_id = auth.uid()) does the
-  // per-user gating; this client is user-scoped so the policy applies.
-  // BLOCK-1: the hard row ceiling on the next chain — do not remove without
-  // replacing with a streaming implementation.
-  const { data: rows, error } = await supabase
-    .from("audit_log")
-    .select("created_at, action, entity_type, entity_id, metadata")
-    .gte("created_at", ninetyDaysAgo)
-    .order("created_at", { ascending: false })
-    .limit(10000);
+  // per-user gating; this client is user-scoped so the policy applies to every
+  // page. BLOCK-1: `maxRows` below is the hard row ceiling — do not remove
+  // without replacing with a streaming implementation. Each page is a FRESH
+  // chain (postgrest-js builders mutate in place); `id` is the unique tiebreak
+  // that makes the order total, so no row is skipped or repeated at a page
+  // boundary.
+  const read = await readAllRanges({
+    label: "api/me/audit-log/export",
+    maxRows: AUDIT_EXPORT_ROW_CAP,
+    fetchRange: (from, to) =>
+      supabase
+        .from("audit_log")
+        .select("created_at, action, entity_type, entity_id, metadata")
+        .gte("created_at", ninetyDaysAgo)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+  });
 
-  if (error) {
-    console.error("[api/me/audit-log/export] query failed:", error);
+  if (read.error) {
+    console.error("[api/me/audit-log/export] query failed:", read.error);
     return NextResponse.json(
       { error: "Failed to read audit log" },
       { status: 500, headers: NO_STORE_HEADERS },
     );
   }
 
-  const csv = serializeAuditLogCsv((rows ?? []) as AuditLogRow[]);
+  const extraHeaders: Record<string, string> = {};
+  if (read.truncated) {
+    console.warn(
+      `[api/me/audit-log/export] row-cap-${AUDIT_EXPORT_ROW_CAP}: more than ${AUDIT_EXPORT_ROW_CAP} audit rows in the 90-day window for user ${user.id}; the CSV holds the newest ${AUDIT_EXPORT_ROW_CAP}`,
+    );
+    extraHeaders["X-Export-Truncated"] = `row-cap-${AUDIT_EXPORT_ROW_CAP}`;
+  }
+
+  const csv = serializeAuditLogCsv(read.data as AuditLogRow[]);
   const filename = `quantalyze-audit-log-${new Date()
     .toISOString()
     .slice(0, 10)}.csv`;
@@ -115,6 +144,7 @@ export async function GET(_req: NextRequest): Promise<NextResponse> {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${filename}"`,
       ...NO_STORE_HEADERS,
+      ...extraHeaders,
     },
   });
 }

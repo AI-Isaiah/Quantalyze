@@ -35,20 +35,39 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // PostgREST filter.
   const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
+  // Phase 277 PAGINATE (DEBT-04): `deleted` is the DELETE's own exact count
+  // (`Prefer: count=exact`, read from `content-range`), NOT the length of a
+  // RETURNING body. The count is the server's own answer, needs no body, and a
+  // missing one is detectable below. Measured on the local-stack lane
+  // (`cleanup-ack-tokens-delete-count.test.ts`, 2026-12-07): `max_rows` caps a
+  // SELECT but NOT a DELETE's RETURNING body, so the previous
+  // `.select("token_hash")` length was not under-reporting on that PostgREST;
+  // this removes the dependency on a body rather than fixing a measured
+  // undercount. No `.select()` here: it would ask for a body this route does not need.
+  //
   // @audit-skip: cron garbage collection, no user attribution. Deletes
   // 30-day-old used_ack_tokens rows; nothing user-visible changes.
-  const { data, error } = await admin
+  const { count, error } = await admin
     .from("used_ack_tokens")
-    .delete()
-    .lt("used_at", cutoff)
-    .select("token_hash");
+    .delete({ count: "exact" })
+    .lt("used_at", cutoff);
 
   if (error) {
+    // M-0916: keep the raw PostgREST message (schema/column/constraint names)
+    // in the log only — return a stable code so a leaked envelope can't be
+    // used to map the DB surface.
     console.error("[cron/cleanup-ack-tokens] delete failed:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "cleanup_delete_failed" }, { status: 500 });
   }
 
-  return NextResponse.json({ deleted: data?.length ?? 0 });
+  if (count === null) {
+    // Never `count ?? 0`: a missing count would read as "nothing to clean"
+    // and the replay-prevention table would grow unbounded behind a green run.
+    console.error("[cron/cleanup-ack-tokens] delete returned no count");
+    return NextResponse.json({ error: "cleanup_count_unavailable" }, { status: 500 });
+  }
+
+  return NextResponse.json({ deleted: count });
 }
 
 export const GET = handle;

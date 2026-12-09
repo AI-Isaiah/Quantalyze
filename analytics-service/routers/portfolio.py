@@ -25,7 +25,7 @@ from models.schemas import (
 )
 from services.audit import log_audit_event
 from services.benchmark import get_benchmark_returns, get_btc_closes
-from services.db import chunked_in_query, get_supabase, one, rows
+from services.db import chunked_in_query, get_supabase, one, paginated_select, rows
 from services.dispersion import dispersing_corrwith, pairwise_correlation_or_none
 from services.native_to_usd import (
     UsdSeriesConverter,
@@ -1611,19 +1611,28 @@ def _generate_rebalance_drift_alert(supabase: Client, portfolio_id: str) -> None
         if age_days < 7:
             return
 
-        # Latest weight_snapshots row per strategy for this portfolio
-        ws_rows = supabase.table("weight_snapshots").select(
-            "strategy_id, target_weight, actual_weight, snapshot_date"
-        ).eq("portfolio_id", portfolio_id).order(
-            "snapshot_date", desc=True
-        ).execute()
-        if not ws_rows.data:
+        # Latest weight_snapshots row per strategy for this portfolio.
+        #
+        # 277 (DEBT-04): paged. One row per strategy per day accumulates, so a
+        # portfolio outgrows PostgREST's 1000-row response. The keep-first loop
+        # below needs every strategy's NEWEST row, and the newest-first order is
+        # what makes a cut safe only if nothing is cut: a capped read would judge
+        # a strategy on a stale row, or never see it. `id` (the uuid primary key)
+        # makes the newest-first order total, so no page skips or repeats a row.
+        ws_rows = paginated_select(
+            supabase.table("weight_snapshots")
+            .select("strategy_id, target_weight, actual_weight, snapshot_date")
+            .eq("portfolio_id", portfolio_id),
+            order_by=(("snapshot_date", True), ("id", True)),
+            truncation_hint=f"rebalance-drift weight_snapshots portfolio_id={portfolio_id}",
+        )
+        if not ws_rows:
             return
 
         # Keep most recent per strategy. Rows come back ordered DESC.
         seen: set[str] = set()
         latest: list[dict[str, Any]] = []
-        for row in rows(ws_rows):
+        for row in ws_rows:
             sid = row["strategy_id"]
             if sid in seen:
                 continue

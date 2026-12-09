@@ -152,3 +152,187 @@ def test_returned_rows_are_copies() -> None:
     db = FakeDb({"t": [{"id": 1, "v": 1}]})
     db.table("t").execute().data[0]["v"] = 99
     assert db.tables["t"][0]["v"] == 1
+
+
+# --- Phase 277: the filters the Python fix plans send, against PostgREST's 1000-row cap ---
+
+
+def test_filtered_builder_drains_past_the_1000_row_ceiling_through_paginated_select() -> None:
+    """The tracer: with max_rows = 1000 a ``gt`` / ``is_`` filtered read still returns EVERY match.
+
+    The fake must filter BEFORE it ranges and caps, as PostgREST does. A fake that capped
+    first would return fewer than the 1200 matches here and let a truncating fix pass.
+    """
+    rows = [
+        {"id": i, "score": i, "disconnected_at": None if i % 5 else "2026-01-01"}
+        for i in range(2500)
+    ]
+    db = FakeDb({"t": rows})
+    db.max_rows = 1000
+    want = [r["id"] for r in rows if r["score"] > 999 and r["disconnected_at"] is None]
+    assert len(want) == 1200  # sanity: spans two pages, so a single capped read cannot satisfy it
+
+    got = paginated_select(
+        db.table("t").select("*").gt("score", 999).is_("disconnected_at", "null"),
+        order_by=(("id", False),),
+    )
+
+    assert [r["id"] for r in got] == want
+    assert _range_calls(db) == [(0, 999), (1000, 1999)]
+    assert all(
+        r.filters == (("gt", "score", 999), ("is", "disconnected_at", "null")) for r in db.read_log
+    )
+
+
+def test_is_null_keeps_none_rows_and_is_true_keeps_true_rows() -> None:
+    db = FakeDb(
+        {
+            "t": [
+                {"id": 1, "x": None},
+                {"id": 2},  # missing key reads as NULL
+                {"id": 3, "x": True},
+                {"id": 4, "x": False},
+                {"id": 5, "x": "a"},
+            ]
+        }
+    )
+    assert [r["id"] for r in db.table("t").is_("x", "null").execute().data] == [1, 2]
+    assert [r["id"] for r in db.table("t").is_("x", True).execute().data] == [3]
+    assert [r["id"] for r in db.table("t").is_("x", False).execute().data] == [4]
+
+
+def test_gt_lt_lte_neq_filter_like_postgrest_and_a_null_never_passes() -> None:
+    db = FakeDb({"t": [{"id": 1, "n": 1}, {"id": 2, "n": 2}, {"id": 3, "n": 3}, {"id": 4, "n": None}]})
+
+    def ids(q: Any) -> list[int]:
+        return [r["id"] for r in q.execute().data]
+
+    assert ids(db.table("t").gt("n", 1)) == [2, 3]
+    assert ids(db.table("t").lt("n", 3)) == [1, 2]
+    assert ids(db.table("t").lte("n", 2)) == [1, 2]
+    assert ids(db.table("t").neq("n", 2)) == [1, 3]  # the NULL row is excluded, as SQL's <> does
+
+
+def test_filters_combine_with_eq_in_and_gte() -> None:
+    db = FakeDb({"t": [{"id": i, "k": "a" if i % 2 else "b", "n": i} for i in range(10)]})
+    got = db.table("t").eq("k", "a").in_("id", [1, 3, 5, 7]).gte("n", 3).lt("n", 7).execute().data
+    assert [r["id"] for r in got] == [3, 5]
+
+
+def test_not_in_not_is_and_not_eq_negate_and_drop_null_rows_where_sql_does() -> None:
+    db = FakeDb(
+        {
+            "t": [
+                {"id": 1, "x": "a"},
+                {"id": 2, "x": "b"},
+                {"id": 3, "x": "c"},
+                {"id": 4, "x": None},
+            ]
+        }
+    )
+
+    def ids(q: Any) -> list[int]:
+        return [r["id"] for r in q.execute().data]
+
+    assert ids(db.table("t").not_.in_("x", ["a", "b"])) == [3]  # NOT (NULL IN ...) is NULL
+    assert ids(db.table("t").not_.eq("x", "a")) == [2, 3]  # NOT (NULL = 'a') is NULL
+    assert ids(db.table("t").not_.is_("x", "null")) == [1, 2, 3]
+    assert ids(db.table("t").not_.is_("x", True)) == [1, 2, 3, 4]  # NOT (x IS TRUE) keeps NULL
+    assert db.read_log[0].filters == (("not.in", "x", ("a", "b")),)
+
+
+def test_like_matches_a_percent_wildcard_anchored_at_both_ends() -> None:
+    db = FakeDb(
+        {
+            "t": [
+                {"id": 1, "name": "p277-a"},
+                {"id": 2, "name": "p277-"},
+                {"id": 3, "name": "xp277-a"},
+                {"id": 4, "name": "p277a"},
+                {"id": 5, "name": None},
+            ]
+        }
+    )
+    got = db.table("t").like("name", "p277-%").execute().data
+    assert [r["id"] for r in got] == [1, 2]  # anchored at both ends; the dash is literal
+
+
+def test_filters_are_logged_in_call_order_and_a_plain_read_logs_none() -> None:
+    db = FakeDb({"t": [{"id": 1}]})
+    db.table("t").eq("id", 1).execute()
+    assert db.read_log[-1].filters == ()
+    db.table("t").neq("id", 2).not_.is_("id", "null").lte("id", 9).execute()
+    assert db.read_log[-1].filters == (
+        ("neq", "id", 2),
+        ("not.is", "id", "null"),
+        ("lte", "id", 9),
+    )
+
+
+def test_an_unsupported_is_operand_fails_loud() -> None:
+    db = FakeDb({"t": [{"id": 1}]})
+    with pytest.raises(ValueError, match="unsupported is_ operand"):
+        db.table("t").is_("id", "maybe").execute()
+
+
+def test_fakeread_positional_construction_and_equality_still_work_without_filters() -> None:
+    """Existing tests build ``FakeRead(table, eq, gte, range)``; the new field must stay optional."""
+    assert FakeRead("t", (), (), None) == FakeRead("t", (), (), None, ())
+
+
+# --- Phase 277: count and head ---
+
+
+def test_exact_count_is_the_filtered_total_before_range_limit_and_max_rows() -> None:
+    """PostgREST's count is the Content-Range total: it ignores the page window and the row ceiling."""
+    db = FakeDb({"t": [{"id": i, "keep": i % 2 == 0} for i in range(2500)]})
+    db.max_rows = 1000
+
+    res = db.table("t").select("id", count="exact").eq("keep", True).range(0, 9).execute()
+
+    assert res.count == 1250
+    assert len(res.data) == 10
+    capped = db.table("t").select("id", count="exact").limit(5).execute()
+    assert capped.count == 2500
+    assert len(capped.data) == 5
+
+
+def test_a_countmethod_member_is_accepted_like_its_string_value() -> None:
+    from postgrest.types import CountMethod
+
+    db = FakeDb({"t": [{"id": 1}, {"id": 2}]})
+    assert db.table("t").select("id", count=CountMethod.exact).execute().count == 2
+    assert db.read_log[-1].count == "exact"
+
+
+def test_head_returns_no_rows_and_the_full_count() -> None:
+    db = FakeDb({"t": [{"id": i, "n": i} for i in range(2500)]})
+    db.max_rows = 1000
+    res = db.table("t").select("id", count="exact", head=True).gt("n", 99).execute()
+    assert res.data == []
+    assert res.count == 2400
+    assert db.read_log[-1].head is True
+
+
+def test_no_count_asked_means_count_is_none_and_head_defaults_false() -> None:
+    db = FakeDb({"t": [{"id": 1}]})
+    res = db.table("t").select("*").execute()
+    assert res.count is None
+    assert db.read_log[-1].count is None
+    assert db.read_log[-1].head is False
+
+
+def test_a_count_with_no_matching_rows_is_zero_not_none() -> None:
+    db = FakeDb({"t": [{"id": 1}]})
+    assert db.table("t").select("id", count="exact").eq("id", 9).execute().count == 0
+
+
+def test_only_exact_count_is_modelled_so_an_estimate_is_never_read_as_a_count() -> None:
+    db = FakeDb({"t": [{"id": 1}]})
+    for method in ("planned", "estimated"):
+        with pytest.raises(ValueError, match="only count='exact'"):
+            db.table("t").select("id", count=method)
+
+
+def test_fakeread_count_and_head_are_defaulted_after_filters() -> None:
+    assert FakeRead("t", (), (), None, (), None, False) == FakeRead("t", (), (), None)

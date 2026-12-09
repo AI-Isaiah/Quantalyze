@@ -18,6 +18,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render } from "@testing-library/react";
 import React from "react";
 import { installFetchMock, restoreFetchMock } from "@/test/helpers/fetch";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 vi.mock("server-only", () => ({}));
 // Phase 199 plan 10 (D-02, CD-12): the page now ranks the owner's rows and
@@ -67,7 +68,7 @@ type ReadResult = { data: unknown; error: { message: string } | null };
 const state = vi.hoisted(() => ({
   strategies: [] as unknown[] | null,
   strategiesError: null as { message: string } | null,
-  contactRequests: [] as unknown[],
+  contactRequests: [] as Array<Record<string, unknown>>,
   wizardDraft: null as { id: string; name: string; created_at: string; review_note: string | null } | null,
 }));
 
@@ -95,7 +96,12 @@ vi.mock("@/lib/supabase/server", () => ({
           ? { data: null, error: state.strategiesError }
           : { data: state.strategies, error: null };
       } else if (table === "contact_requests") {
-        result = { data: state.contactRequests, error: null };
+        // 277-12: read page by page, so it is served by the cap-honouring double
+        // (a fixed answer for every call would never end the keyset loop).
+        return createPostgrestPages({
+          maxRows: 1000,
+          tables: { contact_requests: { rows: () => state.contactRequests } },
+        }).client.from(table);
       } else if (table === "strategy_keys" || table === "api_keys" || table === "strategy_shares") {
         result = { data: [], error: null };
       } else {
@@ -226,7 +232,9 @@ describe("StrategiesPage — the wizard-submitted status line (170.1 D-07, UI-SP
 
   it("sits under the page header and above the pending intros and the list", async () => {
     state.strategies = [publishedRow("s-1")];
-    state.contactRequests = [{ id: "r-1" }];
+    state.contactRequests = [
+      { id: "r-1", strategy_id: "s-1", created_at: "2026-01-02T00:00:00.000Z" },
+    ];
 
     const container = await renderPage({ wizard_submitted: "1" });
 

@@ -18,15 +18,22 @@ import {
  *   Test 4 — 500 envelope when supabase returns a query error.
  *   Test 5 (live-DB) — RLS isolation: allocator A's CSV omits allocator B's rows.
  *   Test 6 — Cache-Control: no-store header is set.
- *   Test 7 — Date filter: SELECT chain calls .gte('created_at', <90 days ago ISO>).
+ *   Test 7 — Date filter: EVERY page carries .gte('created_at', <90 days ago ISO>).
  *   Test 8 — audit-coverage compatibility: this file appears in route.ts but is
  *            read-only (.select only) so the audit-coverage regex (which scans
  *            for .insert/.update/.delete/.upsert) cannot flag it. The
  *            `@audit-skip:` pragma above the .from('audit_log') call provides
  *            defense-in-depth in case the regex is widened in the future.
- *   Test 9 (BLOCK-1) — SELECT chain calls .limit(10000) — bounds in-memory build.
+ *   Test 9 (BLOCK-1, Phase 277) — the read is PAGED over the total order
+ *            created_at desc, id desc: 2500 rows → 2500 CSV lines (a single
+ *            un-paged read returns 1000 under PostgREST's cap); 9b: 10005 rows
+ *            → the newest 10,000 plus `X-Export-Truncated: row-cap-10000` and
+ *            a warning; 9c: exactly 10,000 rows → complete, no header.
  *   Test 10 (live-DB, BLOCK-1 regression) — 10005 seeded rows → response body
- *            has at most caption + header + 10000 data lines.
+ *            has at most caption + header + 10000 data lines. NOTE: Test 10
+ *            (and Test 5) re-implement the query chain against a live client
+ *            instead of calling the route; their query text is not the
+ *            route's and is left as written.
  */
 
 // audit.ts imports `server-only` which throws under the vitest jsdom env.
@@ -49,49 +56,54 @@ vi.mock("@/lib/ratelimit", () => ({
 }));
 
 // State shared across the unit-test mock and assertions.
+type AuditRow = {
+  id?: string;
+  created_at: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  metadata: Record<string, unknown> | null;
+};
 const STATE = vi.hoisted(() => ({
   authUser: {
     id: "00000000-0000-0000-0000-000000000001",
   } as { id: string } | null,
-  selectArg: null as string | null,
-  gteArgs: null as { column: string; value: string } | null,
-  orderArgs: null as { column: string; opts: unknown } | null,
-  limitArg: null as number | null,
-  limitCallCount: 0,
-  rows: [] as Array<{
-    created_at: string;
-    action: string;
-    entity_type: string;
-    entity_id: string | null;
-    metadata: Record<string, unknown> | null;
-  }>,
+  // PostgREST's max_rows. The double applies it to EVERY response, which is
+  // what makes a single un-paged read go RED here (Phase 277).
+  maxRows: 1000,
+  rows: [] as AuditRow[],
   queryError: null as { code?: string; message?: string } | null,
+  // One record per page the route executed (filled by the double).
+  calls: [] as Array<{
+    select: string | null;
+    filters: Array<[string, string, unknown]>;
+    order: Array<[string, boolean]>;
+    range: [number, number] | null;
+    limit: number | null;
+    returned: number;
+  }>,
 }));
 
-// User-scoped Supabase client — chain methods are spies that record their args
-// so Test 7 (gte filter), Test 9 (limit cap), and Test 4 (DB error envelope)
-// can assert without rebuilding the chain in every test.
+// User-scoped Supabase client backed by the cap-honouring PostgREST double
+// (`createPostgrestPages`): it sorts, filters, slices by `.range` and applies
+// `maxRows` to every page, so a read that stops at the first page is RED here.
+// `calls` records every page so the tests assert the filter, the select and the
+// order on EACH page, not just the last.
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
-    const builder = {
-      select: (cols: string) => {
-        STATE.selectArg = cols;
-        return builder;
+    const { createPostgrestPages } = await import(
+      "@/test/helpers/postgrest-pages"
+    );
+    const pages = createPostgrestPages({
+      maxRows: STATE.maxRows,
+      tables: {
+        audit_log: {
+          rows: () => STATE.rows,
+          error: () => STATE.queryError,
+        },
       },
-      gte: (column: string, value: string) => {
-        STATE.gteArgs = { column, value };
-        return builder;
-      },
-      order: (column: string, opts: unknown) => {
-        STATE.orderArgs = { column, opts };
-        return builder;
-      },
-      limit: async (n: number) => {
-        STATE.limitArg = n;
-        STATE.limitCallCount += 1;
-        return { data: STATE.rows, error: STATE.queryError };
-      },
-    };
+    });
+    STATE.calls = pages.calls;
     return {
       auth: {
         getUser: async () => ({
@@ -99,10 +111,31 @@ vi.mock("@/lib/supabase/server", () => ({
           error: null,
         }),
       },
-      from: (_table: string) => builder,
+      from: (table: string) => pages.client.from(table),
     };
   },
 }));
+
+/**
+ * `count` audit rows for the caller inside the 90-day window, with distinct
+ * `created_at` seconds (row 0 is the NEWEST) and a zero-padded unique `id`.
+ */
+function seedAuditRows(count: number): AuditRow[] {
+  const newest = Date.now() - 60_000;
+  return Array.from({ length: count }, (_, i) => ({
+    id: `id-${String(i).padStart(6, "0")}`,
+    created_at: new Date(newest - i * 1000).toISOString(),
+    action: `test.action_${i}`,
+    entity_type: "test_marker",
+    entity_id: null,
+    metadata: null,
+  }));
+}
+
+/** Data lines of a CSV body: everything after the caption and the header. */
+function dataLines(csv: string): string[] {
+  return csv.split("\n").filter((l) => l !== "").slice(2);
+}
 
 function makeRequest(): NextRequest {
   return new NextRequest("http://localhost:3000/api/me/audit-log/export", {
@@ -113,11 +146,8 @@ function makeRequest(): NextRequest {
 
 beforeEach(() => {
   STATE.authUser = { id: "00000000-0000-0000-0000-000000000001" };
-  STATE.selectArg = null;
-  STATE.gteArgs = null;
-  STATE.orderArgs = null;
-  STATE.limitArg = null;
-  STATE.limitCallCount = 0;
+  STATE.maxRows = 1000;
+  STATE.calls = [];
   STATE.rows = [];
   STATE.queryError = null;
 });
@@ -201,6 +231,8 @@ describe("GET /api/me/audit-log/export", () => {
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body.error).toBe("Failed to read audit log");
+    // Same no-store contract on the error envelope as on success.
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
   });
 
   it("Test 6 — sets Cache-Control: private, no-store on the success response", async () => {
@@ -213,30 +245,92 @@ describe("GET /api/me/audit-log/export", () => {
   });
 
   it("Test 7 — chains .gte('created_at', <90 days ago ISO>) on the SELECT", async () => {
+    // 2500 rows → three pages (1000, 1000, 500) plus the empty stop page, and
+    // EVERY page must carry the window filter, not just the first one.
+    STATE.rows = seedAuditRows(2500);
     const before = Date.now();
     const { GET } = await import("./route");
     const res = await GET(makeRequest());
     const after = Date.now();
 
     expect(res.status).toBe(200);
-    expect(STATE.gteArgs).not.toBeNull();
-    expect(STATE.gteArgs!.column).toBe("created_at");
-
-    // The threshold ISO should be ~90 days ago (within the test execution window).
-    const isoMs = Date.parse(STATE.gteArgs!.value);
-    expect(Number.isFinite(isoMs)).toBe(true);
-    const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000;
-    expect(isoMs).toBeGreaterThanOrEqual(before - ninetyDaysMs - 100);
-    expect(isoMs).toBeLessThanOrEqual(after - ninetyDaysMs + 100);
+    expect(STATE.calls.length).toBeGreaterThan(1);
+    for (const call of STATE.calls) {
+      const gte = call.filters.filter(([op]) => op === "gte");
+      expect(gte).toHaveLength(1);
+      expect(gte[0][1]).toBe("created_at");
+      // The threshold ISO should be ~90 days ago (within the test window).
+      const isoMs = Date.parse(String(gte[0][2]));
+      expect(Number.isFinite(isoMs)).toBe(true);
+      const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000;
+      expect(isoMs).toBeGreaterThanOrEqual(before - ninetyDaysMs - 100);
+      expect(isoMs).toBeLessThanOrEqual(after - ninetyDaysMs + 100);
+    }
   });
 
-  it("Test 9 (BLOCK-1) — SELECT chain caps at .limit(10000)", async () => {
+  it("Test 9 (BLOCK-1) — pages over every row, newest first, on a total order", async () => {
+    // 2500 rows under PostgREST's 1000-row cap: a single un-paged read
+    // returns 1000 lines and says nothing. The paged read returns all 2500.
+    STATE.rows = seedAuditRows(2500);
     const { GET } = await import("./route");
     const res = await GET(makeRequest());
 
     expect(res.status).toBe(200);
-    expect(STATE.limitArg).toBe(10000);
-    expect(STATE.limitCallCount).toBe(1);
+    const lines = dataLines(await res.text());
+    expect(lines).toHaveLength(2500);
+    // Newest first: row 0 (the newest) leads, the oldest row closes.
+    expect(lines[0]).toContain("test.action_0,");
+    expect(lines[2499]).toContain("test.action_2499,");
+    // Under the ceiling, no truncation signal.
+    expect(res.headers.get("X-Export-Truncated")).toBeNull();
+
+    // Every page: same select, the user-scoped table, the total order
+    // (created_at desc then id desc) and a range, never a limit.
+    expect(STATE.calls.length).toBeGreaterThanOrEqual(3);
+    for (const call of STATE.calls) {
+      expect(call.select).toBe(
+        "created_at, action, entity_type, entity_id, metadata",
+      );
+      expect(call.order).toEqual([
+        ["created_at", false],
+        ["id", false],
+      ]);
+      expect(call.range).not.toBeNull();
+      expect(call.limit).toBeNull();
+    }
+  });
+
+  it("Test 9b (BLOCK-1) — more than 10,000 rows: the newest 10,000, named in X-Export-Truncated and a warning", async () => {
+    STATE.rows = seedAuditRows(10005);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { GET } = await import("./route");
+      const res = await GET(makeRequest());
+
+      expect(res.status).toBe(200);
+      const lines = dataLines(await res.text());
+      expect(lines).toHaveLength(10000);
+      // The NEWEST 10,000: row 0 first, row 9999 last, rows 10000..10004 gone.
+      expect(lines[0]).toContain("test.action_0,");
+      expect(lines[9999]).toContain("test.action_9999,");
+      expect(res.headers.get("X-Export-Truncated")).toBe("row-cap-10000");
+      expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(
+        warn.mock.calls.some((c) => String(c[0]).includes("row-cap-10000")),
+      ).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("Test 9c (BLOCK-1) — exactly 10,000 rows is complete, not truncated", async () => {
+    STATE.rows = seedAuditRows(10000);
+    const { GET } = await import("./route");
+    const res = await GET(makeRequest());
+
+    expect(res.status).toBe(200);
+    expect(dataLines(await res.text())).toHaveLength(10000);
+    expect(res.headers.get("X-Export-Truncated")).toBeNull();
   });
 
   it("selects the expected columns (created_at, action, entity_type, entity_id, metadata)", async () => {
@@ -244,7 +338,8 @@ describe("GET /api/me/audit-log/export", () => {
     const res = await GET(makeRequest());
 
     expect(res.status).toBe(200);
-    expect(STATE.selectArg).toBe(
+    expect(STATE.calls.length).toBeGreaterThanOrEqual(1);
+    expect(STATE.calls[0].select).toBe(
       "created_at, action, entity_type, entity_id, metadata",
     );
   });

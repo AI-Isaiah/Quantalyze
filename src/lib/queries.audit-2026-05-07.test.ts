@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 /**
  * audit-2026-05-07 regression tests for `getMyAllocationDashboard` and
@@ -49,9 +50,13 @@ const buildResult = vi.hoisted(() => ({
   // auth.uid() === userId. Tests that exercise the happy path keep
   // authUserId = "user-1"; the H-0502 mismatch test overrides it.
   authUserId: "user-1" as string | null,
+  // Phase 277 PAGINATE (DEBT-04): a table listed here is served by the cap-honouring double
+  // (`createPostgrestPages`) instead of the single-answer chain, because its reader pages by key.
+  pagesByTable: {} as Record<string, ReturnType<typeof createPostgrestPages>>,
 }));
 
 function reset() {
+  buildResult.pagesByTable = {};
   buildResult.byTable = {};
   buildResult.countByTable = {};
   buildResult.maybeSingleByTable = {};
@@ -118,7 +123,7 @@ function chainFor(table: string) {
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: (table: string) => chainFor(table),
+    from: (table: string) => buildResult.pagesByTable[table]?.client.from(table) ?? chainFor(table),
     auth: {
       getUser: async () => ({
         data: {
@@ -385,16 +390,21 @@ describe("getMyAllocationDashboard — audit-2026-05-07 G8.A.11 (P44)", () => {
       },
       error: null,
     };
-    buildResult.byTable["portfolio_alerts"] = {
-      data: [
-        { id: "a1", severity: "critical" },
-        { id: "a2", severity: "high" },
-        { id: "a3", severity: "medium" },
-        { id: "a4", severity: "low" },
-        { id: "a5", severity: "weird-future-value" },
-      ],
-      error: null,
-    };
+    // Phase 277: the alert read pages by `id`, so the table is served by the cap-honouring double.
+    buildResult.pagesByTable["portfolio_alerts"] = createPostgrestPages({
+      maxRows: 1000,
+      tables: {
+        portfolio_alerts: {
+          rows: [
+            { id: "a1", portfolio_id: "real-1", acknowledged_at: null, severity: "critical" },
+            { id: "a2", portfolio_id: "real-1", acknowledged_at: null, severity: "high" },
+            { id: "a3", portfolio_id: "real-1", acknowledged_at: null, severity: "medium" },
+            { id: "a4", portfolio_id: "real-1", acknowledged_at: null, severity: "low" },
+            { id: "a5", portfolio_id: "real-1", acknowledged_at: null, severity: "weird-future-value" },
+          ],
+        },
+      },
+    });
 
     const { getMyAllocationDashboard } = await import("./queries");
     const payload = await getMyAllocationDashboard("user-1");
@@ -1044,6 +1054,207 @@ describe("portfolio helpers — audit-2026-05-07 M-0557 round-2 (Sentry alerting
       op: "getAllocationEvents",
     });
     errSpy.mockRestore();
+  });
+
+  /**
+   * Phase 277 PAGINATE (DEBT-04, T-277-34). `allocation_events` is an append-only log with no
+   * retention, and PostgREST answers an unbounded read with the first 1000 rows and a 200, so a
+   * portfolio past 1000 events silently lost its history. The reader pages by `id` and restores its
+   * newest-first contract in JS. The oracle is built by construction, not by sorting: event `i`
+   * has `event_date = day(i % 500)` and id `i`, so five events share each date and the expected
+   * order is: dates 499 down to 0, and inside a date the larger id (k = 4 down to 0) first.
+   */
+  describe("Phase 277 - getAllocationEvents reads every event, newest first", () => {
+    const idOf = (i: number) => `70610001-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const dayOf = (d: number) => new Date(Date.UTC(2025, 0, 1 + d)).toISOString().slice(0, 10);
+    const events = (): Record<string, unknown>[] => {
+      const rows: Record<string, unknown>[] = Array.from({ length: 2500 }, (_, i) => ({
+        id: idOf(i),
+        portfolio_id: "p-1",
+        event_date: dayOf(i % 500),
+      }));
+      // Another portfolio's event, past the cap: the tenant filter must exclude it.
+      rows.push({ id: idOf(2600), portfolio_id: "p-2", event_date: dayOf(999) });
+      return rows;
+    };
+    const seed = (errorOnCall?: { call: number; error: unknown }) => {
+      const pages = createPostgrestPages({
+        maxRows: 1000,
+        tables: { allocation_events: { rows: events(), ...(errorOnCall ? { errorOnCall } : {}) } },
+      });
+      buildResult.pagesByTable["allocation_events"] = pages;
+      return pages;
+    };
+
+    it("returns all 2500 events of the portfolio ordered by event_date descending, then id descending", async () => {
+      seed();
+      const { getAllocationEvents } = await import("./queries");
+      const result = await getAllocationEvents("p-1");
+
+      const expected: string[] = [];
+      for (let d = 499; d >= 0; d--) for (let k = 4; k >= 0; k--) expected.push(idOf(d + 500 * k));
+      expect(result.map((e) => e.id)).toEqual(expected);
+      expect(result).toHaveLength(2500);
+      expect(result.some((e) => e.portfolio_id === "p-2")).toBe(false);
+    });
+
+    it("every page reads the full row and carries portfolio_id = the id, in id order", async () => {
+      const pages = seed();
+      const { getAllocationEvents } = await import("./queries");
+      await getAllocationEvents("p-1");
+
+      const calls = pages.calls.filter((c) => c.table === "allocation_events");
+      expect(calls.length).toBeGreaterThanOrEqual(4);
+      for (const call of calls) {
+        expect(call.select).toBe("*");
+        expect(call.filters).toContainEqual(["eq", "portfolio_id", "p-1"]);
+        expect(call.order).toEqual([["id", true]]);
+      }
+    });
+
+    it("a page that fails after the first logs, reports to Sentry and returns [] rather than a partial history", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      seed({ call: 3, error: { code: "57014", message: "canceling statement due to statement timeout" } });
+      const { getAllocationEvents } = await import("./queries");
+      const result = await getAllocationEvents("p-1");
+
+      expect(result).toEqual([]);
+      expect(errSpy).toHaveBeenCalledWith(
+        "[queries.getAllocationEvents] supabase error:",
+        expect.objectContaining({
+          portfolioId: "p-1",
+          message: expect.stringContaining("page 3 failed: canceling statement due to statement timeout"),
+        }),
+      );
+      expect(captureToSentryState.calls).toHaveLength(1);
+      expect(captureToSentryState.calls[0].options.tags).toEqual({ op: "getAllocationEvents" });
+      errSpy.mockRestore();
+    });
+  });
+
+  /**
+   * Phase 277 review round 1, topic D. `portfolio_alerts_dedup_unacked` (portfolio_id, alert_type,
+   * WHERE unacknowledged) excludes `rebalance_drift` (migration 20260416125431), and
+   * `portfolio_alerts_rebalance_drift_weekly` lets one through per (portfolio, strategy, week) with no
+   * retention, so a portfolio's unacknowledged alerts are not bounded by any unique index. Seed: 2500
+   * unacknowledged alerts of p-1, plus an ACKNOWLEDGED alert of p-1 and an alert of p-2 past the cap
+   * (both must stay out). Triggered times are built by construction: alert i fires at second
+   * `i % 500` of one day, so the newest-first order is seconds 499 down to 0 and, inside a second, the
+   * larger id first.
+   */
+  describe("Phase 277 - the portfolio_alerts reads see every unacknowledged alert past the cap", () => {
+    const idOf = (i: number) => `70610002-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
+    const SEVERITIES = ["critical", "high", "medium", "low"] as const;
+    const alerts = (): Record<string, unknown>[] => {
+      const rows: Record<string, unknown>[] = Array.from({ length: 2500 }, (_, i) => ({
+        id: idOf(i),
+        portfolio_id: "p-1",
+        severity: SEVERITIES[i % 4],
+        alert_type: "rebalance_drift",
+        triggered_at: at(i % 500),
+        acknowledged_at: null,
+      }));
+      rows.push({ ...rows[0], id: idOf(2600), acknowledged_at: at(1) });
+      rows.push({ ...rows[0], id: idOf(2601), portfolio_id: "p-2" });
+      return rows;
+    };
+    const seed = (errorOnCall?: { call: number; error: unknown }) => {
+      const pages = createPostgrestPages({
+        maxRows: 1000,
+        tables: { portfolio_alerts: { rows: alerts(), ...(errorOnCall ? { errorOnCall } : {}) } },
+      });
+      buildResult.pagesByTable["portfolio_alerts"] = pages;
+      return pages;
+    };
+
+    it("getPortfolioAlerts returns all 2500, newest first, none acknowledged and none of another portfolio", async () => {
+      seed();
+      const { getPortfolioAlerts } = await import("./queries");
+      const result = await getPortfolioAlerts("p-1");
+
+      const expected: string[] = [];
+      for (let s = 499; s >= 0; s--) for (let k = 4; k >= 0; k--) expected.push(idOf(s + 500 * k));
+      expect(result.map((a) => a.id)).toEqual(expected);
+      expect(result).toHaveLength(2500);
+    });
+
+    it("getPortfolioAlerts: every page reads the full row, unacknowledged, tenant-filtered, in id order", async () => {
+      const pages = seed();
+      const { getPortfolioAlerts } = await import("./queries");
+      await getPortfolioAlerts("p-1");
+
+      const calls = pages.calls.filter((c) => c.table === "portfolio_alerts");
+      expect(calls.length).toBeGreaterThanOrEqual(4);
+      for (const call of calls) {
+        expect(call.select).toBe("*");
+        expect(call.filters).toContainEqual(["eq", "portfolio_id", "p-1"]);
+        expect(call.filters).toContainEqual(["is", "acknowledged_at", null]);
+        expect(call.order).toEqual([["id", true]]);
+      }
+    });
+
+    it("getPortfolioAlerts: a page that fails after the first reports to Sentry and returns [], never a prefix", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      seed({ call: 3, error: { code: "57014", message: "canceling statement due to statement timeout" } });
+      const { getPortfolioAlerts } = await import("./queries");
+      const result = await getPortfolioAlerts("p-1");
+
+      expect(result).toEqual([]);
+      expect(errSpy).toHaveBeenCalledWith(
+        "[queries.getPortfolioAlerts] supabase error:",
+        expect.objectContaining({
+          portfolioId: "p-1",
+          message: expect.stringContaining("page 3 failed: canceling statement due to statement timeout"),
+        }),
+      );
+      expect(captureToSentryState.calls).toHaveLength(1);
+      expect(captureToSentryState.calls[0].options.tags).toEqual({ op: "getPortfolioAlerts" });
+      errSpy.mockRestore();
+    });
+
+    const dashboardPortfolio = () => {
+      buildResult.maybeSingleByTable["portfolios"] = {
+        data: {
+          id: "p-1",
+          user_id: "user-1",
+          name: "Active",
+          description: null,
+          created_at: "2024-06-01T00:00:00Z",
+          is_test: false,
+        },
+        error: null,
+      };
+    };
+
+    it("getMyAllocationDashboard tallies all 2500 unacknowledged alerts by severity", async () => {
+      dashboardPortfolio();
+      const pages = seed();
+      const { getMyAllocationDashboard } = await import("./queries");
+      const payload = await getMyAllocationDashboard("user-1");
+
+      // i % 4 cycles the four severities, 2500 = 625 of each.
+      expect(payload.alertCount).toEqual({ critical: 625, high: 625, medium: 625, low: 625, total: 2500 });
+      const calls = pages.calls.filter((c) => c.table === "portfolio_alerts");
+      expect(calls.length).toBeGreaterThanOrEqual(4);
+      for (const call of calls) {
+        expect(call.select).toBe("id, severity");
+        expect(call.filters).toContainEqual(["eq", "portfolio_id", "p-1"]);
+        expect(call.filters).toContainEqual(["is", "acknowledged_at", null]);
+        expect(call.order).toEqual([["id", true]]);
+      }
+    });
+
+    it("getMyAllocationDashboard: a page that fails after the first throws, never a partial tally", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      dashboardPortfolio();
+      seed({ call: 3, error: { code: "57014", message: "canceling statement due to statement timeout" } });
+      const { getMyAllocationDashboard } = await import("./queries");
+      await expect(getMyAllocationDashboard("user-1")).rejects.toThrow(
+        /getMyAllocationDashboard\.portfolio_alerts: .*page 3 failed: canceling statement due to statement timeout/,
+      );
+      errSpy.mockRestore();
+    });
   });
 });
 

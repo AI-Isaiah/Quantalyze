@@ -28,12 +28,17 @@
  * named-arm failure.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 const seeded = vi.hoisted(() => ({
   error: null as { code: string; message: string } | null,
   sentry: [] as Array<{ err: unknown; opts: unknown }>,
   queries: 0,
   capture: Promise.resolve() as Promise<void>,
+  // Phase 277 PAGINATE (DEBT-04): when set, `from(...)` is served by the cap-honouring double so the
+  // paged LIST reads see a real `max_rows` cap, `.gt` cursor and page-number error. When null, the
+  // legacy chain below answers (the `.single()` readers and the error / empty arms).
+  pages: null as unknown as { client: { from: (table: string) => unknown } } | null,
 }));
 
 vi.mock("@/lib/sentry-capture", () => ({
@@ -76,20 +81,22 @@ const buildChain = () => {
   const chain: Record<string, unknown> = {};
   chain.select = () => chain;
   chain.eq = () => chain;
+  chain.gt = () => chain;
   chain.order = () => chain;
   chain.limit = () => chain;
   // `.single()` readers (detail + tearsheet)
   chain.single = () => Promise.resolve({ data: null, error: seeded.error });
   chain.maybeSingle = () => Promise.resolve({ data: null, error: null });
-  // LIST reader awaits the builder itself
+  // LIST reader awaits the builder itself. With no error its answer is an EMPTY page (`[]`), the
+  // shape PostgREST gives for "no rows"; a paged read treats `data: null` with no error as a fault.
   chain.then = (onFulfilled: (v: { data: unknown; error: unknown }) => unknown) =>
-    Promise.resolve({ data: null, error: seeded.error }).then(onFulfilled);
+    Promise.resolve({ data: seeded.error ? null : [], error: seeded.error }).then(onFulfilled);
   return chain;
 };
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: () => buildChain(),
+    from: (table: string) => (seeded.pages ? seeded.pages.client.from(table) : buildChain()),
     rpc: async () => ({ data: [], error: null }),
   }),
 }));
@@ -119,6 +126,7 @@ beforeEach(() => {
   seeded.sentry = [];
   seeded.queries = 0;
   seeded.capture = Promise.resolve();
+  seeded.pages = null;
   hold.afterCallbacks.length = 0;
   hold.afterThrows = false;
   sentryFlush.calls = [];
@@ -141,7 +149,7 @@ describe("getStrategiesByCategory - a read error is not an empty category", () =
 
   it("still returns [] and stays quiet for a genuinely empty category", async () => {
     seeded.error = null;
-    // data: null with no error is the mock's "no rows" answer
+    // an empty page with no error is the mock's "no rows" answer
     await expect(getStrategiesByCategory("crypto-sma")).resolves.toEqual([]);
     expect(seeded.sentry).toHaveLength(0);
   });
@@ -162,7 +170,7 @@ describe("getPopulatedCategorySlugs - a read error is not an empty category (Pha
 
   it("still returns [] and stays quiet for a genuinely empty read", async () => {
     seeded.error = null;
-    // data: null with no error is the mock's "no rows" answer
+    // an empty page with no error is the mock's "no rows" answer
     await expect(getPopulatedCategorySlugs()).resolves.toEqual([]);
     expect(seeded.sentry).toHaveLength(0);
   });
@@ -260,12 +268,14 @@ describe("failAnonRead holds its capture before the throw (Phase 247 HELD-01)", 
     {
       name: "getStrategiesByCategory",
       run: () => getStrategiesByCategory("crypto-sma"),
-      message: "getStrategiesByCategory(crypto-sma) failed: permission denied for table strategies",
+      message:
+        "getStrategiesByCategory(crypto-sma) failed: queries.getStrategiesByCategory: page 1 failed: permission denied for table strategies",
     },
     {
       name: "getPopulatedCategorySlugs",
       run: () => getPopulatedCategorySlugs(),
-      message: "getPopulatedCategorySlugs(published) failed: permission denied for table strategies",
+      message:
+        "getPopulatedCategorySlugs(published) failed: queries.getPopulatedCategorySlugs: page 1 failed: permission denied for table strategies",
     },
     {
       name: "getFactsheetDetail",
@@ -294,7 +304,7 @@ describe("failAnonRead holds its capture before the throw (Phase 247 HELD-01)", 
     hold.afterThrows = true;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     await expect(getStrategiesByCategory("crypto-sma")).rejects.toThrow(
-      "getStrategiesByCategory(crypto-sma) failed: permission denied for table strategies",
+      "getStrategiesByCategory(crypto-sma) failed: queries.getStrategiesByCategory: page 1 failed: permission denied for table strategies",
     );
     expect(seeded.sentry).toHaveLength(1);
     expect(warn).toHaveBeenCalledWith(
@@ -303,4 +313,95 @@ describe("failAnonRead holds its capture before the throw (Phase 247 HELD-01)", 
       ),
     );
   });
+});
+
+/**
+ * Phase 277 PAGINATE (DEBT-04, T-277-34). Both anonymous list readers cover EVERY published
+ * strategy. PostgREST caps an unbounded response at 1000 rows and answers 200, so before this fix
+ * a catalogue past 1000 published strategies silently lost its tail: the browse nav missed any
+ * category whose strategies all sat past the cap. The oracle is the seed: ids are zero-padded so
+ * their uuid-string order is the numeric order, rows 0-1499 carry one slug and rows 1500-2499
+ * another, so the second slug exists ONLY past the first 1000 rows.
+ */
+describe("Phase 277 - the anonymous list readers page past the 1000-row cap", () => {
+  const idOf = (i: number) => `70610001-0000-4000-8000-${String(i).padStart(12, "0")}`;
+  const catalogue = () => {
+    const rows: Record<string, unknown>[] = Array.from({ length: 2500 }, (_, i) => ({
+      id: idOf(i),
+      status: "published",
+      discovery_categories: [{ slug: i < 1500 ? "early" : "late" }],
+      strategy_analytics: null,
+    }));
+    // Published-only: a draft past the cap in a category nothing else carries must not surface.
+    rows.push({
+      id: idOf(2501),
+      status: "draft",
+      discovery_categories: [{ slug: "draft-only" }],
+      strategy_analytics: null,
+    });
+    return rows;
+  };
+  const seedPages = (extra: { call: number; error: { code: string; message: string } } | null = null) => {
+    const pages = createPostgrestPages({
+      maxRows: 1000,
+      tables: { strategies: { rows: catalogue(), ...(extra ? { errorOnCall: extra } : {}) } },
+    });
+    seeded.pages = pages;
+    return pages;
+  };
+
+  it("getPopulatedCategorySlugs lists a slug carried only by rows past the first 1000, and no draft-only slug", async () => {
+    seedPages();
+    const slugs = await getPopulatedCategorySlugs();
+    expect([...slugs].sort()).toEqual(["early", "late"]);
+  });
+
+  it("getPopulatedCategorySlugs asks for `id` plus the category embed on every page, published-only, in id order", async () => {
+    const pages = seedPages();
+    await getPopulatedCategorySlugs();
+    const calls = pages.calls.filter((c) => c.table === "strategies");
+    expect(calls.length).toBeGreaterThanOrEqual(4);
+    for (const call of calls) {
+      expect(call.select).toBe("id, discovery_categories!inner(slug)");
+      expect(call.filters).toContainEqual(["eq", "status", "published"]);
+      expect(call.order).toEqual([["id", true]]);
+    }
+  });
+
+  it("getStrategiesByCategory returns all 2500 published rows, none of them the draft", async () => {
+    seedPages();
+    const rows = await getStrategiesByCategory("late");
+    expect(rows).toHaveLength(2500);
+    expect(rows.some((r) => r.id === idOf(2499))).toBe(true);
+    expect(rows.some((r) => r.id === idOf(2501))).toBe(false);
+  });
+
+  it.each([
+    {
+      name: "getStrategiesByCategory",
+      run: () => getStrategiesByCategory("late"),
+      message:
+        /^getStrategiesByCategory\(late\) failed: queries\.getStrategiesByCategory: page 3 failed: canceling statement due to statement timeout$/,
+    },
+    {
+      name: "getPopulatedCategorySlugs",
+      run: () => getPopulatedCategorySlugs(),
+      message:
+        /^getPopulatedCategorySlugs\(published\) failed: queries\.getPopulatedCategorySlugs: page 3 failed: canceling statement due to statement timeout$/,
+    },
+  ])(
+    "$name: a failure on page 3 throws with the PostgREST message and reports its code, never a partial list",
+    async ({ name, run, message }) => {
+      seedPages({ call: 3, error: { code: "57014", message: "canceling statement due to statement timeout" } });
+      const thrown = await run().then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toMatch(message);
+      expect(seeded.sentry).toHaveLength(1);
+      expect(seeded.sentry[0].opts).toEqual({ tags: { op: name, code: "57014" }, level: "error" });
+      expect(hold.afterCallbacks).toHaveLength(1);
+    },
+  );
 });

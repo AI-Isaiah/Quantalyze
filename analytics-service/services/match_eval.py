@@ -76,8 +76,16 @@ def compute_hit_rate_metrics(
     )
     if filtered_allocator_ids is not None:
         intros_query = intros_query.in_("allocator_id", filtered_allocator_ids)
-    intros_result = intros_query.execute()
-    intros = intros_result.data or []
+    # 277 (DEBT-04): every sent_as_intro decision of the window counts, and PostgREST
+    # caps one response at max_rows (1000) with no error, so a single execute() computed
+    # the hit rate over the first 1000 only. paginated_select drains the pages in a total
+    # order (match_decisions.id is the uuid primary key) and raises PaginatedSelectTruncated
+    # at its page ceiling, which the eval endpoint answers as EVAL_WINDOW_TOO_LARGE.
+    intros = paginated_select(
+        intros_query,
+        order_by=(("created_at", False), ("id", False)),
+        truncation_hint="match_eval sent_as_intro window",
+    )
 
     if not intros:
         return _empty_metrics(lookback_days)

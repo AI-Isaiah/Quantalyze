@@ -20,11 +20,13 @@ Contract:
 from __future__ import annotations
 
 import logging
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from services.position_reconstruction import reconstruct_positions
+from tests.fake_postgrest import FakeDb, FakeQuery
 
 
 # ---------------------------------------------------------------------------
@@ -50,7 +52,12 @@ def _make_mock_supabase_with_funding(
     m_eq1 = MagicMock()
     m_eq2 = MagicMock()
     m_order = MagicMock()
-    m_order.execute.return_value = MagicMock(data=fills)
+    # 277: `paginated_select` calls order() once per key, then range(start, end),
+    # then execute(). Every order() answers the same builder; range() serves its slice.
+    m_order.order.return_value = m_order
+    m_order.range.side_effect = lambda s, e, _rows=fills: MagicMock(
+        execute=lambda: MagicMock(data=_rows[s : e + 1])
+    )
     m_eq2.order.return_value = m_order
     m_eq1.eq.return_value = m_eq2
     m_sel.eq.return_value = m_eq1
@@ -75,6 +82,7 @@ def _make_mock_supabase_with_funding(
         MagicMock(data=[]),
     ]
     f_order.range.return_value = f_range
+    f_order.order.return_value = f_order  # 277 review: (timestamp, id) total order
     f_lte.order.return_value = f_order
     f_gte.lte.return_value = f_lte
     f_eq1.gte.return_value = f_gte
@@ -382,7 +390,12 @@ async def test_attribute_funding_pagination_includes_all_rows() -> None:
     m_eq1 = MagicMock()
     m_eq2 = MagicMock()
     m_order = MagicMock()
-    m_order.execute.return_value = MagicMock(data=fills)
+    # 277: `paginated_select` calls order() once per key, then range(start, end),
+    # then execute(). Every order() answers the same builder; range() serves its slice.
+    m_order.order.return_value = m_order
+    m_order.range.side_effect = lambda s, e, _rows=fills: MagicMock(
+        execute=lambda: MagicMock(data=_rows[s : e + 1])
+    )
     m_eq2.order.return_value = m_order
     m_eq1.eq.return_value = m_eq2
     m_sel.eq.return_value = m_eq1
@@ -403,6 +416,7 @@ async def test_attribute_funding_pagination_includes_all_rows() -> None:
         MagicMock(data=[]),
     ]
     f_order.range.return_value = f_range
+    f_order.order.return_value = f_order  # 277 review: (timestamp, id) total order
     f_lte.order.return_value = f_order
     f_gte.lte.return_value = f_lte
     f_eq1.gte.return_value = f_gte
@@ -688,7 +702,12 @@ def _make_mock_supabase_funding_fetch_raises(
     m_eq1 = MagicMock()
     m_eq2 = MagicMock()
     m_order = MagicMock()
-    m_order.execute.return_value = MagicMock(data=fills)
+    # 277: `paginated_select` calls order() once per key, then range(start, end),
+    # then execute(). Every order() answers the same builder; range() serves its slice.
+    m_order.order.return_value = m_order
+    m_order.range.side_effect = lambda s, e, _rows=fills: MagicMock(
+        execute=lambda: MagicMock(data=_rows[s : e + 1])
+    )
     m_eq2.order.return_value = m_order
     m_eq1.eq.return_value = m_eq2
     m_sel.eq.return_value = m_eq1
@@ -705,6 +724,7 @@ def _make_mock_supabase_funding_fetch_raises(
     f_range = MagicMock()
     f_range.execute.side_effect = exc
     f_order.range.return_value = f_range
+    f_order.order.return_value = f_order  # 277 review: (timestamp, id) total order
     f_lte.order.return_value = f_order
     f_gte.lte.return_value = f_lte
     f_eq1.gte.return_value = f_gte
@@ -1077,6 +1097,7 @@ async def test_funding_window_bounds_skip_corrupt_closed_at() -> None:
 
             # M-0939: order() interposed before range().
             f_order.range.return_value = f_range
+            f_order.order.return_value = f_order  # 277 review: (timestamp, id) total order
             f_lte.order.return_value = f_order
             f_gte.lte.side_effect = _capture_lte
             f_eq.gte.side_effect = _capture_gte
@@ -1268,6 +1289,7 @@ async def test_funding_window_all_closed_at_corrupt_defaults_to_now() -> None:
 
             # M-0939: order() between lte and range.
             f_order.range.return_value = f_range
+            f_order.order.return_value = f_order  # 277 review: (timestamp, id) total order
             f_lte.order.return_value = f_order
             f_gte.lte.side_effect = _capture_lte
             f_eq.gte.return_value = f_gte
@@ -1327,6 +1349,7 @@ def _capture_bounds_table(captured: dict, *, funding_data=None, fetch_exc=None):
 
             # M-0939: order() between lte and range.
             f_order.range.return_value = f_range
+            f_order.order.return_value = f_order  # 277 review: (timestamp, id) total order
             f_lte.order.return_value = f_order
             f_gte.lte.side_effect = _cap_lte
             f_eq.gte.side_effect = _cap_gte
@@ -1667,3 +1690,84 @@ async def test_funding_not_double_counted_across_overlapping_same_symbol_positio
     )
     # Total across both = 3 + 7 = 10 (no row summed twice).
     assert sum(p["funding_pnl"] for p in inserted_rows) == pytest.approx(10.0, abs=1e-9)
+
+
+# ---------------------------------------------------------------------------
+# Phase 277 review (SFH): the funding_fees offset pages need a TOTAL order.
+# ---------------------------------------------------------------------------
+
+
+class _TieFlippingDb(FakeDb):
+    """FakeDb that, like Postgres, owes no order to rows tied on every ORDER BY key.
+
+    Each execute() reverses the stored row order first, so rows that tie on the
+    requested keys come back in a different order on every page request. A read
+    whose ORDER BY is a total order is unaffected; one that leaves ties
+    unresolved skips and repeats rows across OFFSET pages.
+    """
+
+    def table(self, name: str) -> FakeQuery:
+        db = self
+
+        class _Flipping(FakeQuery):
+            def execute(self) -> Any:
+                db.tables[name].reverse()
+                return super().execute()
+
+        return _Flipping(self, name)
+
+
+@pytest.mark.asyncio
+async def test_funding_pages_use_a_total_order_so_tied_timestamps_are_not_lost() -> None:
+    """Every symbol settles funding on the same 8-hourly instant, so a page
+    boundary falls inside a run of rows tied on `timestamp`. With `.order("timestamp")`
+    alone the tied rows reorder between page requests and the rows past the first
+    page are skipped or repeated, silently changing funding_pnl. The unique `id`
+    tiebreak pins the order, so every position owns exactly its own funding row.
+    """
+    from services.position_reconstruction import _attribute_funding
+
+    n = 1200  # > one 1000-row page, so a boundary falls inside the tied run
+    settle = "2024-01-01T08:00:00+00:00"
+    funding = [
+        {
+            "id": i,
+            "strategy_id": "strat-1",
+            "symbol": f"SYM{i:04d}",
+            "exchange": "binance",
+            "currency": "USDT",
+            "amount": str(i + 1),
+            "timestamp": settle,
+        }
+        for i in range(n)
+    ]
+    positions = [
+        {
+            "symbol": f"SYM{i:04d}",
+            "exchange": "binance",
+            "opened_at": "2024-01-01T00:00:00+00:00",
+            "closed_at": "2024-01-02T00:00:00+00:00",
+            "funding_pnl": 0.0,
+        }
+        for i in range(n)
+    ]
+    db = _TieFlippingDb({"funding_fees": funding})
+    flags: dict = {}
+
+    with patch(
+        "services.position_reconstruction.db_execute",
+        side_effect=_mock_db_execute,
+    ):
+        await _attribute_funding("strat-1", positions, db, flags=flags)
+
+    wrong = [
+        (p["symbol"], p["funding_pnl"])
+        for i, p in enumerate(positions)
+        if p["funding_pnl"] != pytest.approx(float(i + 1))
+    ]
+    assert not wrong, (
+        f"{len(wrong)} positions lost or mis-attributed funding across pages "
+        f"(first: {wrong[:3]!r}); the funding_fees read must order by a total key"
+    )
+    assert len(db.read_log) == 2  # one full page, one short page
+    assert "funding_attribution_failed" not in flags

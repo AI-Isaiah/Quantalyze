@@ -226,8 +226,9 @@ const SAMPLES = {
   "strategies.list-unreadable": { args: undefined, labels: [], days: [] },
   "strategies.key-status-unreadable": { args: undefined, labels: [], days: [] },
   "strategies.placeholder-keys-unreadable": { args: undefined, labels: [], days: [] },
+  "strategies.intros-unreadable": { args: undefined, labels: [], days: [] },
   "strategies.share-note": { args: undefined, labels: [], days: [] },
-  "strategies.empty": { args: undefined, labels: [], days: [] },
+  "strategies.empty":{ args: undefined, labels: [], days: [] },
   "strategies.empty-allocator": { args: undefined, labels: [], days: [] },
   // 199-18 Task 1: the factsheet. The owner view names the excluded member keys (scope key); the
   // recipient and public view names none (class recipient, scope recipient). The two USD-view

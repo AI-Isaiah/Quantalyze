@@ -178,6 +178,7 @@ import { CandidateDetail } from "@/components/admin/CandidateDetail";
 import type { CandidateRow } from "@/components/admin/AllocatorMatchQueue";
 import { captureToSentry } from "@/lib/sentry-capture";
 import { createClient } from "@/lib/supabase/server";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 import { getFactsheetDetail } from "@/lib/queries";
 import { getUserRolesResult } from "@/lib/auth";
 import { rowRecord } from "@/components/strategy/annualized-cell";
@@ -951,12 +952,14 @@ describe("194.2 parity: a malformed first, last or headline date is withheld on 
       asset_class: "crypto",
       strategy_analytics: { ...kpis(i + 1), ...(id === "E" ? aliasAnalytics(c) : aliasAnalytics({ name: "ok" })) },
     }));
-    const chain: Record<string, unknown> = {};
-    chain.select = () => chain;
-    chain.eq = () => chain;
-    chain.neq = () => chain;
-    chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve);
-    vi.mocked(createClient).mockResolvedValueOnce({ from: () => chain } as unknown as Awaited<ReturnType<typeof createClient>>);
+    // Phase 277 PAGINATE: `getPercentiles` pages under PostgREST's `max_rows`, so the client is the
+    // cap-honouring double. It applies the plain-column `status = 'published'` filter, so the seeded
+    // rows are published.
+    const pages = createPostgrestPages({
+      maxRows: 1000,
+      tables: { strategies: { rows: rows.map((r) => ({ status: "published", ...r })) } },
+    });
+    vi.mocked(createClient).mockResolvedValueOnce(pages.client as unknown as Awaited<ReturnType<typeof createClient>>);
     const map = (await realGetPercentiles())!;
     expect(map.A.sharpe).toBeDefined();
     expect(map.E.sharpe).toBeUndefined();

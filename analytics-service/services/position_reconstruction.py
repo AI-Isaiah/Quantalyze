@@ -26,7 +26,7 @@ from postgrest.base_request_builder import APIResponse
 from supabase import Client
 
 from services.closed_sets import PositionSide, TRADE_SIDES
-from services.db import db_execute, rows
+from services.db import db_execute, paginated_select, rows
 from services.equity.fallback import merge_dq_flags
 
 # Audit-2026-05-07 M-0935: Sentry capture is best-effort. The sentry_sdk
@@ -364,25 +364,31 @@ async def _reconstruct_positions_inner(
     + batched INSERT pair could partial-fail mid-flight, leaving the
     dashboard with empty positions and contradictory trade_metrics.
     """
-    # Query fills ordered by timestamp
-    def _fetch_fills() -> APIResponse:
-        # Boundary re-assertion: supabase 2.15.1 types Client.table() as Any so
-        # `.execute()` statically yields Any. Re-assert the genuine runtime
-        # APIResponse here (the same stub-gap bridge services/db.py applies
-        # in rows()/one()) so the consumed rows(result) read stays typed — no
-        # cast, no ignore.
-        resp: APIResponse = (
+    # Query every fill, oldest first, in a TOTAL order (timestamp, then id).
+    #
+    # 277 (DEBT-04): paged. PostgREST answers at most 1000 rows per response, and
+    # an ascending read capped at 1000 keeps the OLDEST rows: it looks complete
+    # while every later fill is missing, so a position opened early and closed
+    # late stays open, with no error. `timestamp` alone is not a total order (two
+    # fills can share it), and an unstable order across pages skips or repeats
+    # rows, so `id` (the uuid primary key) breaks the ties.
+    #
+    # Boundary re-assertion: the sibling reads below that still call `.execute()`
+    # re-assert the genuine runtime APIResponse (the same stub-gap bridge
+    # services/db.py applies in rows()/one()), because supabase 2.15.1 types
+    # Client.table() as Any. This read needs none: `paginated_select` already
+    # returns the typed row list.
+    def _fetch_fills() -> list[dict[str, Any]]:
+        return paginated_select(
             supabase.table("trades")
             .select("*")
             .eq("strategy_id", strategy_id)
-            .eq("is_fill", True)
-            .order("timestamp")
-            .execute()
+            .eq("is_fill", True),
+            order_by=(("timestamp", False), ("id", False)),
+            truncation_hint=f"position_reconstruction fills strategy_id={strategy_id}",
         )
-        return resp
 
-    result = await db_execute(_fetch_fills)
-    fills = rows(result)
+    fills = await db_execute(_fetch_fills)
 
     if not fills:
         logger.info("No fills found for strategy %s", strategy_id)
@@ -858,7 +864,15 @@ async def _attribute_funding(
                     # corrupting funding_pnl. Ascending by timestamp also
                     # matches the per-(symbol, exchange) timeline sort below,
                     # so a single-page response arrives pre-sorted.
+                    #
+                    # Phase 277 review (SFH): `timestamp` alone is NOT a total
+                    # order — every symbol settles on the same 8-hourly
+                    # instant, so many rows tie and Postgres may order the
+                    # tied rows differently per OFFSET page, skipping or
+                    # repeating them (a silent funding_pnl change). `id` is
+                    # the table's primary key, so the pair is unique.
                     .order("timestamp")
+                    .order("id")
                     .range(s, e)
                     .execute()
                 )
@@ -1794,20 +1808,22 @@ async def compute_exposure_metrics(
                 strategy_id, exc,
             )
 
-    def _fetch_snapshots() -> APIResponse:
-        # Boundary re-assertion (see _fetch_fills): supabase types `.execute()`
-        # as Any; re-assert APIResponse for rows().
-        resp: APIResponse = (
+    # 277 (DEBT-04): paged. One row per (strategy, day, symbol, side) is written,
+    # so a long-lived strategy outgrows PostgREST's 1000-row response, and an
+    # ascending read capped there keeps the OLDEST days: the exposure mean, std
+    # and max would be computed without the newest history, with no error.
+    # `position_snapshots_unique_per_day` is exactly (strategy_id, snapshot_date,
+    # symbol, side), so with `strategy_id` fixed the order below is total.
+    def _fetch_snapshots() -> list[dict[str, Any]]:
+        return paginated_select(
             supabase.table("position_snapshots")
             .select("snapshot_date, side, size_usd")
-            .eq("strategy_id", strategy_id)
-            .order("snapshot_date")
-            .execute()
+            .eq("strategy_id", strategy_id),
+            order_by=(("snapshot_date", False), ("symbol", False), ("side", False)),
+            truncation_hint=f"position_reconstruction snapshots strategy_id={strategy_id}",
         )
-        return resp
 
-    result = await db_execute(_fetch_snapshots)
-    snapshots = rows(result)
+    snapshots = await db_execute(_fetch_snapshots)
 
     # Audit H-0738: collect data-quality markers in one place. The
     # apikey-lookup-failed marker is shared across the no-snapshots

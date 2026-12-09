@@ -51,7 +51,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Final
 
 from services import exchange as _exchange
-from services.db import db_execute, db_read_with_retry, rows
+from services.db import db_execute, db_read_with_retry, paginated_select, rows
 from services.exchange import _okx_fills_begin_floor_ms
 
 logger = logging.getLogger(__name__)
@@ -217,15 +217,20 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
         - timedelta(days=COOLDOWN_DAYS)
     ).isoformat()
 
+    # 277 (DEBT-04): paged. Only `any(...)` over the rows is used, but a read cut at
+    # PostgREST's 1000-row response can drop exactly the one job that counts toward
+    # the cooldown, and the chain would enqueue a second rebuild. `id` is the uuid
+    # primary key, so the order is total.
     def _read_recent_jobs() -> list[dict[str, Any]]:
-        return rows(
+        return paginated_select(
             supabase.table("compute_jobs")
             .select("status,last_error")
             .eq("kind", CHAIN_KIND)
             .in_("api_key_id", sorted(key_ids))
             .eq("metadata->>mode", FILLS_APPLY_MODE)
-            .gt("created_at", cutoff)
-            .execute()
+            .gt("created_at", cutoff),
+            order_by=(("id", False),),
+            truncation_hint="okx archive fills chain recent compute_jobs",
         )
 
     if any(_counts_toward_cooldown(r) for r in await db_read_with_retry(_read_recent_jobs)):

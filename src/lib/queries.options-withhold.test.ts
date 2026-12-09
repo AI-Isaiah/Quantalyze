@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 /**
  * Phase 252 plan 04 - the list-side options-book withhold.
@@ -15,17 +16,23 @@ import { describe, it, expect, vi } from "vitest";
  * whatever the source says.
  */
 
+// Phase 277 PAGINATE (DEBT-04): `getPercentiles` and `getOwnRowPercentiles` page under PostgREST's
+// `max_rows`, so the cookie client is the cap-honouring double (`createPostgrestPages`), rebuilt for
+// every test. The double APPLIES plain-column filters, so a seeded `strategies` row is published and
+// owned by OWNER unless it says otherwise: that satisfies `withPublishedOnly` (`status`) for the
+// percentile reads and `.eq("user_id", ...)` for `getOwnCapitalStrategies`, whose read is not paged.
+const OWNER = "00000000-0000-4000-8000-0000000000bb";
 const state = vi.hoisted(() => ({
   queryResult: { data: null as unknown, error: null as unknown },
-  lastSelect: "",
+  pages: null as unknown as {
+    client: { from: (table: string) => unknown };
+    calls: { select: string | null }[];
+  },
 }));
 
 function builder() {
   const chain: Record<string, unknown> = {};
-  chain.select = (columns: string) => {
-    state.lastSelect = columns;
-    return chain;
-  };
+  chain.select = () => chain;
   chain.eq = () => chain;
   chain.neq = () => chain;
   chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(state.queryResult).then(resolve);
@@ -33,13 +40,31 @@ function builder() {
 }
 
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ from: () => builder() }),
+  createClient: async () => ({ from: (table: string) => state.pages.client.from(table) }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: () => builder() }),
 }));
 
 import { getOwnCapitalStrategies, getOwnRowPercentiles, getPercentiles, shapeRowAnalytics } from "./queries";
+
+beforeEach(() => {
+  state.queryResult = { data: null, error: null };
+  state.pages = createPostgrestPages({
+    maxRows: 1000,
+    tables: {
+      strategies: {
+        rows: () =>
+          (state.queryResult.data as Record<string, unknown>[] | null)?.map((r) => ({
+            status: "published",
+            user_id: OWNER,
+            ...r,
+          })) ?? null,
+        error: () => state.queryResult.error,
+      },
+    },
+  });
+});
 import { EMPTY_ANALYTICS } from "./utils";
 import { gateAnnualized, withheldCellTitle } from "./figure-gate";
 import { rowRecord } from "@/components/strategy/annualized-cell";
@@ -474,7 +499,7 @@ describe("252 getOwnCapitalStrategies - figure_withheld_by on the Holdings marke
   });
   const read = async (flags: unknown) => {
     state.queryResult = { data: [row(flags)], error: null };
-    const out = await getOwnCapitalStrategies("00000000-0000-4000-8000-0000000000bb");
+    const out = await getOwnCapitalStrategies(OWNER);
     expect(out).not.toBeNull();
     return out![0];
   };
@@ -500,7 +525,7 @@ describe("252 getOwnCapitalStrategies - figure_withheld_by on the Holdings marke
     expect((await read(snapshot(COMPUTED_AT))).figure_withheld_by).toBe("options_cash_wallet");
     // The mock returns whatever it is handed, so pin the projection itself: without `computed_at`
     // in the select a bound snapshot could never apply against the real read.
-    expect(state.lastSelect).toMatch(/\bcomputed_at\b/);
+    expect(state.pages.calls.at(-1)?.select).toMatch(/\bcomputed_at\b/);
     expect((await read(snapshot(OTHER_COMPUTED_AT))).figure_withheld_by).toBeNull();
   });
 

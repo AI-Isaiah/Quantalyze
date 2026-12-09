@@ -64,6 +64,7 @@ import {
 } from "@/lib/factsheet/fetch-and-build-payload";
 import { withPublishedOrOwner } from "@/lib/visibility";
 import { PendingIntros } from "@/components/strategy/PendingIntros";
+import { readAllPages } from "@/lib/read-all-pages";
 import Link from "next/link";
 import { ContactPointerText } from "@/components/contact/ContactPointerText";
 import { contactHref } from "@/lib/contact";
@@ -86,6 +87,9 @@ import {
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+/** The paged `contact_requests` row: the two fields the keyset and the newest-first sort read. */
+type IntroReadRow = { id: string; created_at: string };
 
 /**
  * Phase 167.2 / KCS-06 — the key-status projection this page reads. An
@@ -663,13 +667,49 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
 
   // D-02: introductions are a manager surface. An allocator's page makes no
   // `contact_requests` read at all (not a read thrown away), and `both` reads.
-  const { data: introRequests } = isManager && strategyIds.length > 0
-    ? await supabase
-        .from("contact_requests")
-        .select("id, status, message, created_at, strategy_id, founder_notes, profiles!contact_requests_allocator_id_fkey(display_name, company), strategies!contact_requests_strategy_id_fkey(id, name, codename, disclosure_tier)")
-        .in("strategy_id", strategyIds)
-        .order("created_at", { ascending: false })
-    : { data: [] };
+  //
+  // Phase 277 (DEBT-04): `.in("strategy_id", <the manager's strategies>)` is not
+  // a row bound. A strategy fans out to every allocator who asked about it (one
+  // `(allocator_id, strategy_id)` pair per row), so the set grows past
+  // PostgREST's 1000-row `max_rows` and a single read silently dropped the rest.
+  // Read EVERY page by keyset on the primary key (`readAllPages`), on the
+  // request-scoped client under RLS with the select string unchanged, then sort
+  // newest first in code: the keyset order is `id`, and `PendingIntros` renders
+  // in the order it receives. `created_at` is an ISO string in one format, so a
+  // string compare is exact (including sub-millisecond), ties break on `id`.
+  // A failed page renders no list at all, never a prefix of it: logged and
+  // captured, and the page says so (`strategies.intros-unreadable`), because a
+  // vanished block reads as "no one has asked".
+  let introRequests: IntroReadRow[] = [];
+  let introsUnreadable = false;
+  if (isManager && strategyIds.length > 0) {
+    const read = await readAllPages<IntroReadRow>({
+      label: "strategies/page contact_requests",
+      keyOf: (r) => r.id,
+      // A fresh chain per page: postgrest-js builders mutate in place.
+      fetchPage: (after, n) => {
+        let q = supabase
+          .from("contact_requests")
+          .select("id, status, message, created_at, strategy_id, founder_notes, profiles!contact_requests_allocator_id_fkey(display_name, company), strategies!contact_requests_strategy_id_fkey(id, name, codename, disclosure_tier)")
+          .in("strategy_id", strategyIds);
+        if (after !== null) q = q.gt("id", after as string);
+        return q.order("id", { ascending: true }).limit(n);
+      },
+    });
+    if (read.error) {
+      introsUnreadable = true;
+      console.error("[strategies/page] contact_requests read failed", read.error.message);
+      captureToSentry(new Error(read.error.message), {
+        tags: { route: "strategies/page", stage: "intros" },
+      });
+    } else {
+      introRequests = [...read.data].sort((a, b) =>
+        a.created_at === b.created_at
+          ? a.id < b.id ? 1 : -1
+          : a.created_at < b.created_at ? 1 : -1,
+      );
+    }
+  }
 
   // Phase 167.2 / KCS-06 — which rows are fed by an untrusted key. A row's
   // feeding keys are the SET `[api_key_id, ...strategy_keys members by seq]`,
@@ -1485,6 +1525,18 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
           {strategiesUnreadable
             ? "Strategy submitted."
             : "Strategy submitted. It is listed below as pending review."}
+        </p>
+      )}
+
+      {isManager && introsUnreadable && (
+        <p
+          data-testid="strategies-intros-unreadable"
+          className="mb-4 text-sm text-text-secondary"
+        >
+          <DegradeLine
+            id="strategies.intros-unreadable"
+            segments={degradeSegments("strategies.intros-unreadable", undefined)}
+          />
         </p>
       )}
 

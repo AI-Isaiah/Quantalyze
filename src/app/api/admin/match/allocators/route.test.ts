@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 /**
  * audit-2026-05-07 C-0041 — defense-in-depth CSRF guard on a GET that
@@ -34,12 +35,13 @@ vi.mock("@/lib/admin", () => ({
   isAdminUser: async () => adminFlag.isAdmin,
 }));
 
+// Phase 277: the route pages its reads, so the admin client is the cap-honouring PostgREST double
+// (`createPostgrestPages`), which answers at most `maxRows` per response like the real server.
+// The default answers every table empty; a test installs its own seeds through `adminHolder`.
+const adminHolder = vi.hoisted(() => ({ client: null as unknown }));
+
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: () => ({
-      select: () => ({ in: async () => ({ data: [], error: null }) }),
-    }),
-  }),
+  createAdminClient: () => adminHolder.client,
 }));
 
 function makeReq(headers: Record<string, string>): NextRequest {
@@ -53,6 +55,7 @@ describe("GET /api/admin/match/allocators — C-0041 same-origin guard", () => {
   beforeEach(() => {
     userState.current = { id: "admin-1" };
     adminFlag.isAdmin = true;
+    adminHolder.client = createPostgrestPages({ tables: {} }).client;
     vi.resetModules();
   });
 
@@ -121,47 +124,27 @@ describe("GET /api/admin/match/allocators — M-0273 triage scoring", () => {
     vi.resetModules();
   });
 
-  /** Install an admin client whose per-table responses match the fixture. */
+  /**
+   * Install an admin client whose per-table responses match the fixture. The client is the
+   * cap-honouring double, so these arms also run through the paged reads the route now issues.
+   */
   function mockAdminClient(fx: AdminFixture): void {
-    const profilesResp = fx.profiles ?? {
-      data: fx.profiles === undefined ? [] : null,
-      error: null,
-    };
-    vi.doMock("@/lib/supabase/admin", () => ({
-      createAdminClient: () => ({
-        from: (table: string) => {
-          if (table === "profiles") {
-            return { select: () => ({ in: async () => profilesResp }) };
-          }
-          if (table === "match_batches") {
-            return {
-              select: () => ({
-                in: () => ({
-                  order: async () => ({ data: fx.batches ?? [], error: null }),
-                }),
-              }),
-            };
-          }
-          if (table === "allocator_preferences") {
-            return {
-              select: () => ({ in: async () => ({ data: fx.prefs ?? [], error: null }) }),
-            };
-          }
-          if (table === "match_decisions") {
-            return {
-              select: () => ({
-                eq: () => ({
-                  in: () => ({
-                    order: async () => ({ data: fx.intros ?? [], error: null }),
-                  }),
-                }),
-              }),
-            };
-          }
-          throw new Error(`unexpected from(${table})`);
+    const profileError = fx.profiles?.error ?? null;
+    const pages = createPostgrestPages({
+      tables: {
+        profiles: {
+          rows: fx.profiles?.data ?? [],
+          error: () => profileError,
         },
-      }),
-    }));
+        match_batches: { rows: fx.batches ?? [] },
+        allocator_preferences: { rows: fx.prefs ?? [] },
+        // The route filters `decision = sent_as_intro`, which the double applies to plain columns.
+        match_decisions: {
+          rows: (fx.intros ?? []).map((row) => ({ decision: "sent_as_intro", ...row })),
+        },
+      },
+    });
+    adminHolder.client = pages.client;
   }
 
   function okReq(): NextRequest {
@@ -337,5 +320,254 @@ describe("GET /api/admin/match/allocators — M-0273 triage scoring", () => {
     expect(res.status).toBe(503);
     const body = await res.json();
     expect(body.error).toMatch(/migration 011/i);
+  });
+});
+
+/**
+ * Phase 277 (DEBT-04) — the roster past PostgREST's 1000-row cap.
+ *
+ * PostgREST answers HTTP 200 with `error: null` and at most `max_rows` rows whatever the client
+ * asked for. Before this phase the route read every allocator and every retained batch, preference
+ * and intro with one unbounded select each, so past 1000 allocators the roster silently lost
+ * allocators, and past ~143 allocators (7 retained batches each) the batch read silently lost the
+ * NEWEST batches of the allocators it dropped. The client here is the cap-honouring double, so
+ * these arms are RED against the unbounded reads.
+ */
+// 1500 allocators x 7 batches (and 18000 intros in one arm) are filtered through the double in
+// memory: well under a second alone, but past the 5 s default when the whole suite loads the CPU.
+describe("GET /api/admin/match/allocators — Phase 277 past the 1000-row cap", { timeout: 60_000 }, () => {
+  const ALLOCATORS = 1500;
+  const BATCHES_EACH = 7;
+  const SELECT_BATCHES = "id, allocator_id, computed_at, mode, candidate_count, filter_relaxed";
+  const DAY_MS = 86_400_000;
+
+  const idOf = (i: number): string => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+
+  beforeEach(() => {
+    userState.current = { id: "admin-1" };
+    adminFlag.isAdmin = true;
+    vi.resetModules();
+  });
+
+  function seedLarge(
+    extra: {
+      batchError?: { call: number; error: unknown };
+      prefsError?: { call: number; error: unknown };
+      introsError?: { call: number; error: unknown };
+      introsPerAllocator?: number;
+    } = {},
+  ) {
+    const now = Date.now();
+    const profiles = Array.from({ length: ALLOCATORS }, (_, i) => ({
+      id: idOf(i),
+      display_name: `A${i}`,
+      company: "Co",
+      email: `a${i}@x.test`,
+      role: i % 2 === 0 ? "allocator" : "both",
+      preferences_updated_at: null,
+    }));
+    // Seed oldest-batch-first so the NEWEST batch of the last allocator is the last seeded row
+    // (the 10,500th). An unpaged read that keeps the first 1000 rows by recency drops allocators.
+    const batches: Array<Record<string, unknown>> = [];
+    for (let j = BATCHES_EACH - 1; j >= 0; j -= 1) {
+      for (let i = 0; i < ALLOCATORS; i += 1) {
+        batches.push({
+          id: `batch-${i}-${j}`,
+          allocator_id: idOf(i),
+          // j = 0 is the newest. Allocators differ by minutes so recency alone never ties.
+          computed_at: new Date(now - j * DAY_MS - i * 60_000).toISOString(),
+          mode: "auto",
+          candidate_count: 1,
+          filter_relaxed: false,
+        });
+      }
+    }
+    const prefs = profiles.map((p, i) => ({
+      user_id: p.id,
+      mandate_archetype: `arch-${i}`,
+      founder_notes: i % 3 === 0 ? "note" : null,
+    }));
+    const introsEach = extra.introsPerAllocator ?? 1;
+    const intros: Array<Record<string, unknown>> = [];
+    for (let k = 0; k < introsEach; k += 1) {
+      for (let i = 0; i < ALLOCATORS; i += 1) {
+        intros.push({
+          id: `intro-${i}-${k}`,
+          decision: "sent_as_intro",
+          allocator_id: idOf(i),
+          // k = 0 is the newest intro: (i % 20) whole days plus an hour, so floor() is i % 20.
+          created_at: new Date(now - (i % 20) * DAY_MS - 3_600_000 - k * 30 * DAY_MS).toISOString(),
+        });
+      }
+    }
+    const pages = createPostgrestPages({
+      maxRows: 1000,
+      tables: {
+        profiles: { rows: profiles },
+        match_batches: {
+          rows: batches,
+          ...(extra.batchError ? { errorOnCall: extra.batchError } : {}),
+        },
+        allocator_preferences: {
+          rows: prefs,
+          ...(extra.prefsError ? { errorOnCall: extra.prefsError } : {}),
+        },
+        match_decisions: {
+          rows: intros,
+          ...(extra.introsError ? { errorOnCall: extra.introsError } : {}),
+        },
+      },
+    });
+    adminHolder.client = pages.client;
+    return pages;
+  }
+
+  type RosterRow = {
+    id: string;
+    mandate_archetype: string | null;
+    has_founder_notes: boolean;
+    days_since_last_intro: number | null;
+    latest_batch: { id: string; computed_at: string } | null;
+  };
+
+  async function getRoster(): Promise<{
+    status: number;
+    body: { allocators: RosterRow[]; error?: string };
+  }> {
+    const { GET } = await import("./route");
+    const res = await GET(makeReq({ origin: "http://localhost:3000" }));
+    return { status: res.status, body: await res.json() };
+  }
+
+  it("lists all 1500 allocators, each with its true latest batch, preferences and latest intro", async () => {
+    seedLarge();
+    const { status, body } = await getRoster();
+    expect(status).toBe(200);
+    expect(body.allocators).toHaveLength(ALLOCATORS);
+    const byId = new Map(body.allocators.map((a) => [a.id, a]));
+    expect(byId.size).toBe(ALLOCATORS);
+    for (let i = 0; i < ALLOCATORS; i += 1) {
+      const a = byId.get(idOf(i));
+      expect(a, `allocator ${i} is on the roster`).toBeDefined();
+      // The newest of the 7 retained batches, never an older one and never none.
+      expect(a?.latest_batch?.id).toBe(`batch-${i}-0`);
+      expect(a?.mandate_archetype).toBe(`arch-${i}`);
+      expect(a?.has_founder_notes).toBe(i % 3 === 0);
+      expect(a?.days_since_last_intro).toBe(i % 20);
+    }
+  });
+
+  it("reads each dependent table in chunks of at most 100 allocator ids, covering every allocator, and pages inside a chunk", async () => {
+    // 12 intros each: one 100-id chunk holds 1200 intro rows, past the 1000-row cap on its own.
+    const pages = seedLarge({ introsPerAllocator: 12 });
+    const { status, body } = await getRoster();
+    expect(status).toBe(200);
+    expect(body.allocators).toHaveLength(ALLOCATORS);
+
+    for (const [table, column] of [
+      ["match_batches", "allocator_id"],
+      ["allocator_preferences", "user_id"],
+      ["match_decisions", "allocator_id"],
+    ] as const) {
+      const calls = pages.calls.filter((c) => c.table === table);
+      const seen = new Set<string>();
+      for (const call of calls) {
+        const inFilters = call.filters.filter(([op, col]) => op === "in" && col === column);
+        expect(inFilters, `${table}: one ${column} in-filter per page`).toHaveLength(1);
+        const ids = inFilters[0][2] as string[];
+        expect(ids.length).toBeLessThanOrEqual(100);
+        for (const id of ids) seen.add(id);
+      }
+      expect(seen.size, `${table}: every allocator id is read`).toBe(ALLOCATORS);
+    }
+
+    // A 100-id chunk holds 1200 intro rows, which the server cuts at 1000: a second page was
+    // needed, and the offset advanced by the rows actually returned.
+    const decisionPages = pages.calls.filter((c) => c.table === "match_decisions");
+    expect(decisionPages.some((c) => c.range !== null && c.range[0] === 1000)).toBe(true);
+    // The latest intro per allocator is still the newest one (k = 0), not an older page-2 row.
+    const byId = new Map(body.allocators.map((a) => [a.id, a]));
+    expect(byId.get(idOf(7))?.days_since_last_intro).toBe(7);
+  });
+
+  it("keeps each select string, the existing filters and the recency order on every page", async () => {
+    const pages = seedLarge();
+    await getRoster();
+
+    const profileCalls = pages.calls.filter((c) => c.table === "profiles");
+    expect(profileCalls.length).toBeGreaterThan(1);
+    for (const call of profileCalls) {
+      expect(call.select).toBe("id, display_name, company, email, role, preferences_updated_at");
+      expect(call.filters).toContainEqual(["in", "role", ["allocator", "both"]]);
+      expect(call.order).toEqual([["id", true]]);
+    }
+    const batchCalls = pages.calls.filter((c) => c.table === "match_batches");
+    expect(batchCalls.length).toBeGreaterThan(1);
+    for (const call of batchCalls) {
+      expect(call.select).toBe(SELECT_BATCHES);
+      expect(call.order).toEqual([
+        ["computed_at", false],
+        ["id", false],
+      ]);
+    }
+    const decisionCalls = pages.calls.filter((c) => c.table === "match_decisions");
+    expect(decisionCalls.length).toBeGreaterThan(1);
+    for (const call of decisionCalls) {
+      expect(call.select).toBe("allocator_id, created_at");
+      expect(call.filters).toContainEqual(["eq", "decision", "sent_as_intro"]);
+      expect(call.order).toEqual([
+        ["created_at", false],
+        ["id", false],
+      ]);
+    }
+    const prefCalls = pages.calls.filter((c) => c.table === "allocator_preferences");
+    expect(prefCalls.length).toBeGreaterThan(1);
+    for (const call of prefCalls) {
+      expect(call.select).toBe("user_id, mandate_archetype, founder_notes");
+    }
+  });
+
+  it("answers 503 with the migration hint when a match_batches page fails with PGRST205", async () => {
+    seedLarge({
+      batchError: { call: 2, error: { code: "PGRST205", message: "schema cache miss" } },
+    });
+    const { status, body } = await getRoster();
+    expect(status).toBe(503);
+    expect(body.error).toMatch(/migration 011/i);
+  });
+
+  it("answers 500 'Failed to load match data' when a later match_batches page fails, never a partial roster", async () => {
+    // Call 1 is the first chunk's first page; call 2 is its terminating page.
+    seedLarge({ batchError: { call: 2, error: { code: "57014", message: "statement timeout" } } });
+    const { status, body } = await getRoster();
+    expect(status).toBe(500);
+    expect(body.error).toBe("Failed to load match data");
+  });
+
+  it.each([
+    ["allocator_preferences", "prefsError"],
+    ["match_decisions", "introsError"],
+  ] as const)(
+    "answers 500 'Failed to load match data', not a 200 with null fields, when a %s page fails (no raw DB text in the body)",
+    async (_table, key) => {
+      seedLarge({
+        [key]: { call: 1, error: { code: "57014", message: "statement timeout SECRET-DB-TEXT" } },
+      });
+      const { status, body } = await getRoster();
+      expect(status).toBe(500);
+      expect(body.error).toBe("Failed to load match data");
+      expect(JSON.stringify(body)).not.toContain("SECRET-DB-TEXT");
+    },
+  );
+
+  it("answers 500 'Failed to load allocators' when a profiles page fails with a non-schema error", async () => {
+    adminHolder.client = createPostgrestPages({
+      tables: {
+        profiles: { rows: [], error: () => ({ code: "57014", message: "statement timeout" }) },
+      },
+    }).client;
+    const { status, body } = await getRoster();
+    expect(status).toBe(500);
+    expect(body.error).toBe("Failed to load allocators");
   });
 });

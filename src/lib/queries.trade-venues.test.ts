@@ -21,6 +21,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 const ID_A = "70610001-0000-4000-8000-00000000000a";
 const ID_B = "70610001-0000-4000-8000-00000000000b";
@@ -33,20 +34,16 @@ const rec = vi.hoisted(() => ({
   sentry: [] as { err: unknown; opts: unknown }[],
   adminCreated: 0,
   rpcThrow: null as unknown,
+  pages: null as unknown as ReturnType<typeof createPostgrestPages>,
 }));
 
+// Phase 277 PAGINATE (DEBT-04): `getStrategiesByCategory` pages under PostgREST's `max_rows`, so
+// the client is the cap-honouring double (`createPostgrestPages`) over `rec.rows`, read lazily at
+// execution time. The double APPLIES plain-column filters, so a seeded row is published
+// (`withPublishedOnly`) and owned by `u-1` (`getMyStrategies`) unless it says otherwise.
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: () => {
-      const chain: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "order", "limit", "in", "neq"]) {
-        chain[m] = () => chain;
-      }
-      chain.then = (
-        onFulfilled: (v: { data: unknown; error: unknown }) => unknown,
-      ) => Promise.resolve({ data: rec.rows, error: null }).then(onFulfilled);
-      return chain;
-    },
+    from: (table: string) => rec.pages.client.from(table),
     rpc: (name: string, params: Record<string, unknown>) => {
       rec.rpcCalls.push([name, params]);
       if (name === "get_published_trade_venues" && rec.rpcThrow) {
@@ -71,10 +68,14 @@ vi.mock("@/lib/supabase/admin", () => ({
 vi.mock("@/lib/sentry-capture", () => ({
   captureToSentry: (err: unknown, opts: unknown) => {
     rec.sentry.push({ err, opts });
+    // failAnonRead holds the capture through after() / a microtask fallback that calls
+    // `.catch` on it, so the stub returns a promise like the real captureToSentry.
+    return Promise.resolve();
   },
 }));
 
-import { getStrategiesByCategory, getMyStrategies } from "./queries";
+import { CATEGORY_RANKING_ANALYTICS_COLUMNS, getStrategiesByCategory, getMyStrategies } from "./queries";
+import { STRATEGY_PUBLIC_COLUMNS } from "./constants";
 
 function venueCalls() {
   return rec.rpcCalls.filter(([n]) => n === "get_published_trade_venues");
@@ -91,6 +92,15 @@ beforeEach(() => {
   rec.sentry = [];
   rec.adminCreated = 0;
   rec.rpcThrow = null;
+  rec.pages = createPostgrestPages({
+    maxRows: 1000,
+    tables: {
+      strategies: {
+        rows: () =>
+          (rec.rows as Record<string, unknown>[]).map((r) => ({ status: "published", user_id: "u-1", ...r })),
+      },
+    },
+  });
   vi.restoreAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -307,6 +317,83 @@ describe("getStrategiesByCategory - a failed or malformed venue read is UNAVAILA
     expect(b.tradeVenuesUnavailable).toBeUndefined();
     expect(venueLogs(consoleError)).toHaveLength(0);
     expect(venueSentry()).toHaveLength(0);
+  });
+});
+
+/**
+ * Phase 277 PAGINATE (DEBT-04, T-277-34). A browse category lists EVERY published strategy in it.
+ * PostgREST answers 200 with the first 1000 rows of an unbounded read, so before this fix a
+ * category past 1000 published strategies silently lost the rest of its list AND the rest of the
+ * venue and trust-signal reads, which are batched over the listed ids. The oracle is the seed
+ * itself: 2500 distinct ids in, 2500 rows out and 2500 ids to each batched read.
+ */
+describe("getStrategiesByCategory - Phase 277: every published strategy past the 1000-row cap", () => {
+  const TOTAL = 2500;
+  const idOf = (i: number) => `70610001-0000-4000-8000-${String(i).padStart(12, "0")}`;
+  const seed = () => {
+    rec.rows = Array.from({ length: TOTAL }, (_, i) => ({ id: idOf(i), strategy_analytics: null }));
+    // A draft the published predicate must exclude, placed past the first 1000 rows.
+    (rec.rows as Record<string, unknown>[]).push({
+      id: idOf(TOTAL + 1),
+      strategy_analytics: null,
+      status: "draft",
+    });
+  };
+
+  it("returns all 2500 published rows and hands all 2500 ids to the venue and trust-signal reads", async () => {
+    seed();
+    const rows = await getStrategiesByCategory("crypto-sma");
+
+    expect(rows).toHaveLength(TOTAL);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(TOTAL);
+    expect(rows.some((r) => r.id === idOf(TOTAL - 1))).toBe(true);
+    expect(rows.some((r) => r.id === idOf(TOTAL + 1))).toBe(false);
+
+    const venue = venueCalls();
+    expect(venue).toHaveLength(1);
+    expect((venue[0][1].p_strategy_ids as string[]).length).toBe(TOTAL);
+    const trust = rec.rpcCalls.filter(([n]) => n === "get_published_trust_signals");
+    expect(trust).toHaveLength(1);
+    expect((trust[0][1].p_strategy_ids as string[]).length).toBe(TOTAL);
+  });
+
+  it("every page keeps the byte-stable public select, the category filter, the published predicate and an id order", async () => {
+    seed();
+    await getStrategiesByCategory("crypto-sma");
+
+    const pages = rec.pages.calls.filter((c) => c.table === "strategies");
+    // 2500 rows at 1000 per page is three full-or-partial pages, plus the empty page that ends the read.
+    expect(pages.length).toBeGreaterThanOrEqual(4);
+    for (const call of pages) {
+      expect(call.select).toBe(
+        `${STRATEGY_PUBLIC_COLUMNS}, discovery_categories!inner(slug), strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
+      );
+      expect(call.filters).toContainEqual(["eq", "discovery_categories.slug", "crypto-sma"]);
+      expect(call.filters).toContainEqual(["eq", "status", "published"]);
+      expect(call.order).toEqual([["id", true]]);
+    }
+    // Only the pages after the first carry the cursor, and each cursor is the last id already read.
+    expect(pages[0].filters.some(([op, col]) => op === "gt" && col === "id")).toBe(false);
+    for (const call of pages.slice(1)) {
+      expect(call.filters.filter(([op, col]) => op === "gt" && col === "id")).toHaveLength(1);
+    }
+  });
+
+  it("a page that fails after the first returns no list: the read throws instead of listing a prefix", async () => {
+    seed();
+    rec.pages = createPostgrestPages({
+      maxRows: 1000,
+      tables: {
+        strategies: {
+          rows: () => (rec.rows as Record<string, unknown>[]).map((r) => ({ status: "published", ...r })),
+          errorOnCall: { call: 3, error: { code: "57014", message: "canceling statement due to statement timeout" } },
+        },
+      },
+    });
+    await expect(getStrategiesByCategory("crypto-sma")).rejects.toThrow(
+      /getStrategiesByCategory\(crypto-sma\) failed: .*page 3 failed: canceling statement due to statement timeout/,
+    );
+    expect(venueCalls()).toHaveLength(0);
   });
 });
 

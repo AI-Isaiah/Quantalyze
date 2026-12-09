@@ -13,8 +13,30 @@ import {
 } from "@/components/admin/AdminTabs";
 import { RECORD_SCALAR_ALIASES } from "@/lib/figure-record-scalars";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
+import { readAllRanges, type ReadAllResult } from "@/lib/read-all-pages";
 
 export const metadata: Metadata = { title: "Admin dashboard" };
+
+/**
+ * Phase 277: a queue renders EVERY pending row, so each one is read page by page (PostgREST
+ * answers at most `max_rows` rows with no error, which would cut a long queue silently). The
+ * paging helper wraps a failed page as `{ message, cause }`; the load-error path below logs the
+ * PostgREST `code` / `message`, which live on the cause.
+ */
+function asQueueResult<Row>(read: ReadAllResult<Row>): {
+  data: Row[] | null;
+  error: { code?: string; message: string } | null;
+} {
+  if (!read.error) return { data: read.data, error: null };
+  const cause = read.error.cause;
+  return {
+    data: null,
+    error:
+      typeof cause === "object" && cause !== null
+        ? (cause as { code?: string; message: string })
+        : { message: read.error.message },
+  };
+}
 
 export default async function AdminPage() {
   const supabase = await createClient();
@@ -35,39 +57,57 @@ export default async function AdminPage() {
       // single object for these many-to-one joins. .returns<> asserts the real
       // runtime shape so the typed AdminTabs props hold (H-0353).
       .returns<IntroRequestRow[]>(),
-    admin
-      .from("strategies")
-      .select(
-        // 194.1 B12a (D-12 / D-15): `asset_class` and the four record scalar aliases let each
-        // review card judge its CAGR and Sharpe on that strategy's total record. The aliases
-        // are scalar JSON paths, never `returns_series` or `metrics_json` whole.
-        `id, name, status, source, strategy_types, created_at, user_id, asset_class,
+    readAllRanges<PendingStrategyRow>({
+      label: "admin pendingStrategies",
+      fetchRange: (from, to) =>
+        admin
+          .from("strategies")
+          .select(
+            // 194.1 B12a (D-12 / D-15): `asset_class` and the four record scalar aliases let each
+            // review card judge its CAGR and Sharpe on that strategy's total record. The aliases
+            // are scalar JSON paths, never `returns_series` or `metrics_json` whole.
+            `id, name, status, source, strategy_types, created_at, user_id, asset_class,
          profiles!strategies_user_id_fkey(display_name, email),
          strategy_analytics (cagr, sharpe, max_drawdown, computation_status, computed_at, ${RECORD_SCALAR_ALIASES})`,
-      )
-      .eq("status", "pending_review")
-      .order("created_at", { ascending: false })
-      .returns<PendingStrategyRow[]>(),
-    admin
-      .from("profiles")
-      .select("id, display_name, company, email, role, allocator_status, created_at")
-      .in("allocator_status", ["newbie", "pending"])
-      .in("role", ["allocator", "both"])
-      .order("created_at", { ascending: false })
-      .returns<PendingProfileRow[]>(),
+          )
+          .eq("status", "pending_review")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to)
+          .returns<PendingStrategyRow[]>(),
+    }).then(asQueueResult),
+    readAllRanges<PendingProfileRow>({
+      label: "admin pendingAllocators",
+      fetchRange: (from, to) =>
+        admin
+          .from("profiles")
+          .select("id, display_name, company, email, role, allocator_status, created_at")
+          .in("allocator_status", ["newbie", "pending"])
+          .in("role", ["allocator", "both"])
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to)
+          .returns<PendingProfileRow[]>(),
+    }).then(asQueueResult),
     // task #14 (2026-05-21): symmetric pending-managers query so the
     // universal-approval gate has a manager-side surface in the admin
     // dashboard. role IN ('manager','both') filter mirrors the allocator
     // query's role guard so the two lists stay disjoint for single-role
     // users and overlap for role='both' (correct: a `both` profile must
     // be approved on both sides before reaching the dashboard).
-    admin
-      .from("profiles")
-      .select("id, display_name, company, email, role, manager_status, created_at")
-      .in("manager_status", ["newbie", "pending"])
-      .in("role", ["manager", "both"])
-      .order("created_at", { ascending: false })
-      .returns<PendingManagerRow[]>(),
+    readAllRanges<PendingManagerRow>({
+      label: "admin pendingManagers",
+      fetchRange: (from, to) =>
+        admin
+          .from("profiles")
+          .select("id, display_name, company, email, role, manager_status, created_at")
+          .in("manager_status", ["newbie", "pending"])
+          .in("role", ["manager", "both"])
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to)
+          .returns<PendingManagerRow[]>(),
+    }).then(asQueueResult),
   ]);
 
   // SFH-170-03: read every query's error. `data ?? []` alone turned a failed

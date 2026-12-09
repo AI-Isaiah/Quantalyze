@@ -61,31 +61,29 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, within, fireEvent } from "@testing-library/react";
 import type { Strategy, StrategyAnalytics } from "@/lib/types";
 import { installFetchMock, restoreFetchMock } from "@/test/helpers/fetch";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 // --- Supabase mock (Group A + B) -----------------------------------------
-// `getStrategiesByCategory` awaits the builder itself (no `.single()`), so the
-// chain is a thenable. `readPublicVerificationSignals` — which shapeRankingRows
-// calls before mapping — goes through `.rpc()`; it is seeded empty so every row
-// arrives with `trust_tier: null`, keeping the badge surface out of this spec.
+// Phase 277 PAGINATE (DEBT-04): `getPercentiles` pages under PostgREST's `max_rows`, so the client
+// is the cap-honouring double (`createPostgrestPages`) and `getStrategiesByCategory` (a plain
+// await of the builder, not paged) is served by the same double. The double sorts, `.gt`-filters and
+// caps like the server and APPLIES plain-column filters, so every fixture row below carries
+// `status: "published"` to satisfy `withPublishedOnly`; the embedded category filter is recorded,
+// not applied. `readPublicVerificationSignals` — which shapeRankingRows calls before mapping — goes
+// through `.rpc()`; it is seeded empty so every row arrives with `trust_tier: null`, keeping the
+// badge surface out of this spec.
 const seeded = vi.hoisted(() => ({
   rows: [] as unknown[],
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({
-    from: () => {
-      const chain: Record<string, unknown> = {};
-      chain.select = () => chain;
-      chain.eq = () => chain;
-      chain.order = () => chain;
-      chain.limit = () => chain;
-      chain.then = (
-        onFulfilled: (v: { data: unknown; error: unknown }) => unknown,
-      ) => Promise.resolve({ data: seeded.rows, error: null }).then(onFulfilled);
-      return chain;
-    },
-    rpc: async () => ({ data: [], error: null }),
-  }),
+  createClient: async () => {
+    const pages = createPostgrestPages({
+      maxRows: 1000,
+      tables: { strategies: { rows: () => seeded.rows as Record<string, unknown>[] } },
+    });
+    return { from: pages.client.from, rpc: async () => ({ data: [], error: null }) };
+  },
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: () => ({}) }),

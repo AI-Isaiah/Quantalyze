@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { safeCompare } from "@/lib/timing-safe-compare";
 import { FUNDING_EXCHANGES } from "@/lib/utils";
 import { getCorrelationId } from "@/lib/correlation-id";
+import { readAllPages } from "@/lib/read-all-pages";
 
 /**
  * Vercel Cron — daily (04:00 UTC), enqueue a `sync_funding` compute_job for
@@ -18,6 +19,9 @@ import { getCorrelationId } from "@/lib/correlation-id";
  */
 
 export const dynamic = "force-dynamic";
+
+/** Most `enqueue_compute_job` RPCs in flight at once (Phase 277 review WR-04). */
+const ENQUEUE_BATCH_SIZE = 50;
 
 /**
  * Stable response envelope. Every non-auth exit path returns this same flat
@@ -56,24 +60,39 @@ async function handle(req: NextRequest): Promise<NextResponse<SyncFundingRespons
   // Find every strategy with a connected api_key on a perp-supporting
   // exchange. We pre-filter in SQL (api_keys.is_active + exchange IN
   // (...)) so the per-row enqueue loop stays small.
-  const { data: strategies, error: fetchError } = await admin
-    .from("strategies")
-    .select("id, api_keys!inner(exchange, is_active)")
-    .eq("api_keys.is_active", true)
-    .in("api_keys.exchange", Array.from(PERP_EXCHANGES));
+  //
+  // Phase 277 PAGINATE (DEBT-04): PostgREST caps every response at `max_rows`
+  // (1000) and answers 200 with a PARTIAL body, so a single unbounded read
+  // enqueued only the first 1000 candidates and reported that as the total.
+  // Keyset on the `id` primary key, every page a fresh chain (postgrest-js
+  // builders mutate in place), stop on an EMPTY page. A failed page fails the
+  // whole sweep: a prefix is never enqueued as if it were every candidate.
+  const read = await readAllPages<{ id: string }>({
+    label: "cron/sync-funding strategies",
+    keyOf: (row) => row.id,
+    fetchPage: (after, pageSize) => {
+      let query = admin
+        .from("strategies")
+        .select("id, api_keys!inner(exchange, is_active)")
+        .eq("api_keys.is_active", true)
+        .in("api_keys.exchange", Array.from(PERP_EXCHANGES));
+      if (after !== null) query = query.gt("id", after);
+      return query.order("id", { ascending: true }).limit(pageSize);
+    },
+  });
 
-  if (fetchError) {
+  if (read.error) {
     // M-0916: keep the raw PostgREST message (schema/column/constraint names)
     // in the log only — return a stable code so a leaked envelope can't be
     // used to map the DB surface.
-    console.error("[cron/sync-funding] strategy fetch failed:", fetchError);
+    console.error("[cron/sync-funding] strategy fetch failed:", read.error);
     return NextResponse.json(
       { error: "strategy_fetch_failed" },
       { status: 500 },
     );
   }
 
-  const rows = strategies ?? [];
+  const rows = read.data;
   if (rows.length === 0) {
     // M-0913/M-0915: same flat envelope as the populated path (the orphan
     // `skipped` field is dropped — nothing is ever "skipped" in this route).
@@ -86,21 +105,29 @@ async function handle(req: NextRequest): Promise<NextResponse<SyncFundingRespons
   // same batch in compute_jobs.metadata->>'correlation_id'.
   const correlation_id = await getCorrelationId();
 
-  // @audit-skip: scheduled cron tick with no acting user. Enqueuing
-  // sync_funding compute jobs is platform-internal maintenance, not a
-  // user-attributable action. Vercel Cron requests don't carry a JWT
-  // and an audit row with NULL acting_user would be meaningless. The
-  // downstream worker emits per-strategy events with platform
-  // service-role attribution.
-  const results = await Promise.allSettled(
-    rows.map((row) =>
-      admin.rpc("enqueue_compute_job", {
-        p_strategy_id: row.id,
-        p_kind: "sync_funding",
-        p_metadata: { correlation_id },
-      }),
-    ),
-  );
+  // Phase 277 review (WR-04): `rows` is the full drained set (up to 100,000),
+  // so the enqueue runs in fixed-size batches rather than all at once. `results`
+  // stays index-aligned with `rows`.
+  const results = [];
+  for (let i = 0; i < rows.length; i += ENQUEUE_BATCH_SIZE) {
+    results.push(
+      ...(await Promise.allSettled(
+        rows.slice(i, i + ENQUEUE_BATCH_SIZE).map((row) =>
+          // @audit-skip: scheduled cron tick with no acting user. Enqueuing
+          // sync_funding compute jobs is platform-internal maintenance, not a
+          // user-attributable action. Vercel Cron requests don't carry a JWT
+          // and an audit row with NULL acting_user would be meaningless. The
+          // downstream worker emits per-strategy events with platform
+          // service-role attribution.
+          admin.rpc("enqueue_compute_job", {
+            p_strategy_id: row.id,
+            p_kind: "sync_funding",
+            p_metadata: { correlation_id },
+          }),
+        ),
+      )),
+    );
+  }
 
   let enqueued = 0;
   let failed = 0;

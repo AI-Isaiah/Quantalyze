@@ -250,8 +250,12 @@ class TestGenerateRebalanceDriftAlert:
         tables["portfolios"] = portfolios_t
 
         ws_t = MagicMock()
-        ws_t.select.return_value.eq.return_value.order.return_value.execute.return_value = MagicMock(
-            data=weight_snapshots or []
+        # 277: `paginated_select` calls order() once per key, then range(start, end), then
+        # execute(). Every order() answers the same builder; range() serves its slice.
+        _ws_order = ws_t.select.return_value.eq.return_value.order.return_value
+        _ws_order.order.return_value = _ws_order
+        _ws_order.range.side_effect = lambda s, e, _rows=weight_snapshots or []: MagicMock(
+            execute=lambda: MagicMock(data=_rows[s : e + 1])
         )
         tables["weight_snapshots"] = ws_t
 
@@ -432,8 +436,11 @@ class TestRebalanceDriftStrategyNameChunking:
         )
 
         ws_t = MagicMock()
-        ws_t.select.return_value.eq.return_value.order.return_value.execute.return_value = MagicMock(
-            data=snapshots
+        # 277: order(), order(), range(), execute() as `paginated_select` drives it.
+        _ws_order = ws_t.select.return_value.eq.return_value.order.return_value
+        _ws_order.order.return_value = _ws_order
+        _ws_order.range.side_effect = lambda s, e, _rows=snapshots: MagicMock(
+            execute=lambda: MagicMock(data=_rows[s : e + 1])
         )
 
         rows_by_id = {r["id"]: r for r in strategies_rows}

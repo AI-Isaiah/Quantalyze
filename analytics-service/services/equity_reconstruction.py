@@ -29,7 +29,7 @@ import httpx
 
 from services.ccxt_flow_fetch import _rate_limit_sleep
 from services.dateday import epoch_ms_to_iso_day
-from services.db import db_execute
+from services.db import db_execute, paginated_select
 from services.exchange import aclose_exchange
 from services.price_rule import gap_disposition, is_stable_value, usable_price
 from services.redact import scrub_freeform_string
@@ -290,23 +290,27 @@ async def _read_cached_prices(
     Only rows tagged ``COINGECKO_CLOSE_SOURCE`` are read: older rows carry the price at the
     START of their date and would be an open read as a close (MARKSOURCE D-02).
     """
-    def _sel() -> Any:
-        return (
+    def _sel() -> list[dict[str, Any]]:
+        # Every cached close of the window. ``token_price_history`` has the primary key
+        # (symbol, asof) and the symbol is fixed, so ``asof`` is a total order. An unpaged read
+        # stopped at PostgREST's 1000-row response: a window longer than 1000 days lost its
+        # newest closes and the reconstruction priced those days from a refetch or not at all.
+        return paginated_select(
             supabase.table("token_price_history")
             .select("asof, price_usd")
             .eq("symbol", symbol)
             .eq("source", COINGECKO_CLOSE_SOURCE)
             .gte("asof", start_iso)
-            .lte("asof", end_iso)
-            .execute()
+            .lte("asof", end_iso),
+            order_by=(("asof", False),),
+            truncation_hint=f"token_price_history symbol={symbol}",
         )
 
     try:
-        res = await db_execute(_sel)
+        data = await db_execute(_sel)
     except Exception as exc:  # noqa: BLE001
         logger.warning("token_price_history read failed symbol=%s: %s", symbol, exc)
         return {}
-    data = getattr(res, "data", None) or []
     return {r["asof"]: float(r["price_usd"]) for r in data if r.get("asof") is not None}
 
 

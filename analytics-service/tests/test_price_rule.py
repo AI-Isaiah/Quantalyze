@@ -175,6 +175,14 @@ class _RecordingTable:
     def lte(self, *_a: Any, **_k: Any) -> "_RecordingTable":
         return self
 
+    def order(self, *_a: Any, **_k: Any) -> "_RecordingTable":
+        return self
+
+    def range(self, start: int, end: int) -> "_RecordingTable":
+        # The cached-price read is paged through paginated_select (Phase 277).
+        self._range = (start, end)
+        return self
+
     def execute(self) -> Any:
         class _Res:
             data: list[dict[str, Any]] = []
@@ -184,6 +192,9 @@ class _RecordingTable:
             r for r in self._owner.stored
             if all(r.get(col) == val for col, val in self._filters)
         ]
+        rng = getattr(self, "_range", None)
+        if rng is not None:
+            res.data = res.data[rng[0] : rng[1] + 1]
         return res
 
 

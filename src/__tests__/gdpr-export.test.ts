@@ -33,6 +33,7 @@ import {
   encodeExportBundle,
   rowsForTable,
   projectedRowsForTable,
+  totalOrderFor,
   EXPORT_PER_TABLE_ROW_CAP,
   EXPORT_SIZE_CAP_BYTES,
   EXPORT_PARENT_ID_IN_CHUNK,
@@ -40,6 +41,10 @@ import {
   type ExportBundle,
   type UserExportTable,
 } from "@/lib/gdpr-export";
+import {
+  createPostgrestPages,
+  type PostgrestTableSeed,
+} from "@/test/helpers/postgrest-pages";
 import {
   HAS_LIVE_DB,
   createLiveAdminClient,
@@ -118,72 +123,97 @@ describe("USER_EXPORT_TABLES manifest invariants", () => {
 });
 
 /**
- * Build a mock Supabase client that answers SELECTs with canned data
- * keyed by table name. Direct queries hit the table directly; indirect
- * queries first select parent ids and then fetch children.
+ * The admin client under test is the cap-honouring PostgREST double
+ * (`createPostgrestPages`, Phase 277). It applies PostgREST's 1000-row
+ * `max_rows` to EVERY response, sorts by `.order()`, honours `.range()` and
+ * applies the plain-column filters (`.eq`, `.in`), so a read that stops at its
+ * first page gets 1000 rows here and its test goes RED. The hand-rolled
+ * `.order().limit()` mocks this file used before could not do that, and a
+ * mock without `.range()` would now make every read throw, which
+ * `Promise.allSettled` turns into a quiet `fetch_error`: those tests would
+ * have passed while testing nothing.
  *
- * The direct-fetch and parent-id-probe both land on the same
- * `from(parent_table).select().eq()` shape, so we differentiate by the
- * projection passed to `.select(arg)`:
- *   - `.select("id")` → parent-id probe (returns {id} rows)
- *   - `.select("*")`  → direct fetch (returns full rows)
+ * Because the double filters, seeded rows must carry the column the read
+ * filters on (`user_id` for direct tables, the via column for children).
+ * `.or(...)` is recorded in `calls` and not applied (the double's documented
+ * limit), so a projected spec with an `or_filter` returns the whole seed.
  *
- * Each call records the table name so assertions can check the client
- * was driven through every expected table.
+ * `calls` holds one record per executed page: table, select string, filters,
+ * order and range. `visited` is gone; `calls.map(c => c.table)` is its twin.
  */
+type SeedRow = Record<string, unknown>;
+type TableSeed = SeedRow[] | PostgrestTableSeed;
+const POSTGREST_MAX_ROWS = 1000;
+
 function makeMockClient(
-  rowsByTable: Record<string, unknown[]>,
+  tables: Record<string, TableSeed> = {},
+  opts: { maxRows?: number } = {},
 ) {
-  const visited: string[] = [];
-  // H-0456 fix: every select chain now goes through `.order(col,
-  // {ascending}).limit(n)`. The mock mirrors that chain so production
-  // code paths exercise correctly. `.order()` returns the same shape
-  // as the previous direct-`.limit()` step so the existing terminal
-  // resolver continues to work.
-  const directResolver = (table: string) => async () => ({
-    data: rowsByTable[table] ?? [],
-    error: null,
+  const seeds: Record<string, PostgrestTableSeed> = {};
+  for (const [name, seed] of Object.entries(tables)) {
+    seeds[name] = Array.isArray(seed) ? { rows: seed } : seed;
+  }
+  // PostgREST's `max_rows` (1000 on the hosted project and the local stack):
+  // the cap the production reads must page past.
+  const pages = createPostgrestPages({
+    tables: seeds,
+    maxRows: opts.maxRows ?? POSTGREST_MAX_ROWS,
   });
-  const parentIdResolver = (table: string) => async () => {
-    const rows = (rowsByTable[table] ?? []) as Array<{ id?: string }>;
-    return {
-      data: rows
-        .filter((r) => typeof r.id === "string")
-        .map((r) => ({ id: r.id })),
-      error: null,
-    };
-  };
   return {
-    visited,
+    calls: pages.calls,
+    from: (table: string) => pages.client.from(table),
+  };
+}
+
+/** Zero-padded parent id: ascending string order equals numeric order. */
+function parentId(prefix: string, i: number): string {
+  return `${prefix}-${String(i).padStart(4, "0")}`;
+}
+
+/** `n` parent rows (strategies / portfolios) owned by `subject`. */
+function seedParents(prefix: string, n: number, subject: string): SeedRow[] {
+  return Array.from({ length: n }, (_, i) => ({
+    id: parentId(prefix, i),
+    user_id: subject,
+  }));
+}
+
+/**
+ * Wrap a double so awaiting ANY read first runs `gate(table)`: a delay to model
+ * latency, or a throw to model a rejected (not error-valued) fetch. The chain
+ * methods keep returning the wrapped builder.
+ */
+function gated(
+  client: { from: (table: string) => object },
+  gate: (table: string) => Promise<void>,
+) {
+  return {
     from: (table: string) => {
-      visited.push(table);
-      return {
-        select: (projection: string) => {
-          // Parent-id probe (indirect path's first hop): projection
-          // is "id". Return the id field of each seeded row.
-          // Direct fetch: full rows.
-          const limitFn =
-            projection === "id" ? parentIdResolver(table) : directResolver(table);
-          return {
-            eq: () => ({
-              order: () => ({ limit: limitFn }),
-              limit: limitFn,
-            }),
-            // NEW-C16-02: audit_log_for_user now filters via `.or()`
-            // (actor OR entity OR metadata-target) instead of `.eq()`.
-            // The mock mirrors `.eq()` so the projected fetch resolves
-            // the seeded rows for the source table.
-            or: () => ({
-              order: () => ({ limit: limitFn }),
-              limit: limitFn,
-            }),
-            in: () => ({
-              order: () => ({ limit: directResolver(table) }),
-              limit: directResolver(table),
-            }),
+      const builder = client.from(table) as PromiseLike<unknown> &
+        Record<string | symbol, unknown>;
+      const proxy: object = new Proxy(builder, {
+        get(target, prop) {
+          if (prop === "then") {
+            return (
+              onFulfilled?: (v: unknown) => unknown,
+              onRejected?: (e: unknown) => unknown,
+            ) =>
+              gate(table)
+                .then(() => target as PromiseLike<unknown>)
+                .then(onFulfilled, onRejected);
+          }
+          const value = Reflect.get(target, prop, target);
+          if (typeof value !== "function") return value;
+          return (...args: unknown[]) => {
+            const result = (value as (...a: unknown[]) => unknown).apply(
+              target,
+              args,
+            );
+            return result === target ? proxy : result;
           };
         },
-      };
+      });
+      return proxy;
     },
   };
 }
@@ -191,7 +221,7 @@ function makeMockClient(
 describe("collectUserExportBundle — mocked client", () => {
   it("visits every table in the manifest, wiring direct and indirect paths correctly", async () => {
     const TEST_USER_ID = "11111111-1111-1111-1111-111111111111";
-    const rowsByTable: Record<string, unknown[]> = {
+    const rowsByTable: Record<string, SeedRow[]> = {
       profiles: [{ id: TEST_USER_ID, display_name: "Alice" }],
       api_keys: [{ id: "k1", user_id: TEST_USER_ID }],
       strategies: [{ id: "s1", user_id: TEST_USER_ID }, { id: "s2", user_id: TEST_USER_ID }],
@@ -233,9 +263,10 @@ describe("collectUserExportBundle — mocked client", () => {
     // Craft a single table's payload that bloats past the cap.
     const bigRows = Array.from({ length: 10 }, (_, i) => ({
       id: `row${i}`,
+      user_id: "11111111-1111-1111-1111-111111111111",
       blob: "x".repeat(15 * 1024 * 1024), // 15MB each → 150MB total
     }));
-    const rowsByTable: Record<string, unknown[]> = {
+    const rowsByTable: Record<string, SeedRow[]> = {
       // Put the bloat under the FIRST manifest table (alphabetically
       // that's allocator_preferences).
       allocator_preferences: bigRows,
@@ -269,6 +300,7 @@ describe("collectUserExportBundle — mocked client", () => {
     const rowBytes = Math.floor((EXPORT_SIZE_CAP_BYTES / 6) * 0.95);
     const tightlyPackableRows = Array.from({ length: 10 }, (_, i) => ({
       id: `row${i}`,
+      user_id: "11111111-1111-1111-1111-111111111111",
       blob: "x".repeat(rowBytes),
     }));
     const mock = makeMockClient({
@@ -395,30 +427,11 @@ describe("collectUserExportBundle — parallel fetch (P449 regression)", () => {
    */
   it("collapses sequential fetches into bounded-concurrency batches", async () => {
     const FETCH_LATENCY_MS = 50;
-    // H-0456 fix: chain `.order(...)` between `.eq()` and `.limit()`.
-    const delayedLimit = async () => {
-      await new Promise((r) => setTimeout(r, FETCH_LATENCY_MS));
-      return { data: [], error: null };
-    };
-    const mock = {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            order: () => ({ limit: delayedLimit }),
-            limit: delayedLimit,
-          }),
-          // NEW-C16-02: audit_log_for_user filters via `.or()`.
-          or: () => ({
-            order: () => ({ limit: delayedLimit }),
-            limit: delayedLimit,
-          }),
-          in: () => ({
-            order: () => ({ limit: delayedLimit }),
-            limit: delayedLimit,
-          }),
-        }),
-      }),
-    };
+    // Every read awaits a fixed latency before the double answers.
+    const mock = gated(
+      makeMockClient({}),
+      () => new Promise<void>((resolve) => setTimeout(resolve, FETCH_LATENCY_MS)),
+    );
 
     const t0 = Date.now();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -433,35 +446,13 @@ describe("collectUserExportBundle — parallel fetch (P449 regression)", () => {
   });
 
   it("uses Promise.allSettled — one rejected fetch does not abort the bundle", async () => {
-    // Make one specific table reject; everything else succeeds.
-    const mock = {
-      from: (table: string) => {
-        const limit = async () => {
-          if (table === "api_keys") {
-            throw new Error("simulated network failure for api_keys");
-          }
-          return { data: [], error: null };
-        };
-        const indirectLimit = async () => ({ data: [], error: null });
-        return {
-          select: () => ({
-            eq: () => ({
-              order: () => ({ limit }),
-              limit,
-            }),
-            // NEW-C16-02: audit_log_for_user filters via `.or()`.
-            or: () => ({
-              order: () => ({ limit }),
-              limit,
-            }),
-            in: () => ({
-              order: () => ({ limit: indirectLimit }),
-              limit: indirectLimit,
-            }),
-          }),
-        };
-      },
-    };
+    // Make one specific table REJECT (a thrown error, not an error value);
+    // everything else succeeds.
+    const mock = gated(makeMockClient({}), async (table) => {
+      if (table === "api_keys") {
+        throw new Error("simulated network failure for api_keys");
+      }
+    });
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, "44444444-4444-4444-4444-444444444444");
@@ -482,40 +473,15 @@ describe("collectUserExportBundle — parallel fetch (P449 regression)", () => {
   });
 
   it("Issue 5: a PG error (not a rejection) also sets fetch_error + partial", async () => {
-    // Simulate a per-table .from().select().eq().limit() returning an
-    // error: { code, message } instead of throwing. This is the path
-    // that pre-fix silently substituted [] inside fetchRowsForSpec.
-    const mock = {
-      from: (table: string) => {
-        const limit = async () => {
-          if (table === "profiles") {
-            return {
-              data: null,
-              error: { code: "57014", message: "statement timeout" },
-            };
-          }
-          return { data: [], error: null };
-        };
-        const indirectLimit = async () => ({ data: [], error: null });
-        return {
-          select: () => ({
-            eq: () => ({
-              order: () => ({ limit }),
-              limit,
-            }),
-            // NEW-C16-02: audit_log_for_user filters via `.or()`.
-            or: () => ({
-              order: () => ({ limit }),
-              limit,
-            }),
-            in: () => ({
-              order: () => ({ limit: indirectLimit }),
-              limit: indirectLimit,
-            }),
-          }),
-        };
+    // Simulate a per-table read answering error: { code, message } instead of
+    // throwing. This is the path that pre-fix silently substituted [] inside
+    // fetchRowsForSpec.
+    const mock = makeMockClient({
+      profiles: {
+        rows: [],
+        error: () => ({ code: "57014", message: "statement timeout" }),
       },
-    };
+    });
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, "55555555-5555-5555-5555-555555555555");
@@ -529,26 +495,7 @@ describe("collectUserExportBundle — parallel fetch (P449 regression)", () => {
   });
 
   it("Issue 5: a fully successful bundle has partial=false and failed_tables=[]", async () => {
-    const emptyLimit = async () => ({ data: [], error: null });
-    const mock = {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            order: () => ({ limit: emptyLimit }),
-            limit: emptyLimit,
-          }),
-          // NEW-C16-02: audit_log_for_user filters via `.or()`.
-          or: () => ({
-            order: () => ({ limit: emptyLimit }),
-            limit: emptyLimit,
-          }),
-          in: () => ({
-            order: () => ({ limit: emptyLimit }),
-            limit: emptyLimit,
-          }),
-        }),
-      }),
-    };
+    const mock = makeMockClient({});
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, "66666666-6666-6666-6666-666666666666");
@@ -579,6 +526,7 @@ describe("collectUserExportBundle — cumulative-size budget (P450 regression)",
     const ROW_SIZE = 12 * 1024 * 1024; // 12MB per row, 10 rows = 120MB > cap
     const rows = Array.from({ length: 10 }, (_, i) => ({
       id: `r${i}`,
+      user_id: "77777777-7777-7777-7777-777777777777",
       blob: "x".repeat(ROW_SIZE),
     }));
     const mock = makeMockClient({ allocator_preferences: rows });
@@ -634,37 +582,12 @@ describe("collectUserExportBundle — M-0520 indirect parent error fails loud (n
     // MUST all report fetch_error+partial — pre-M-0520, they silently
     // reported row_count=0, truncated_at_cap=false (= GDPR compliance
     // claim "complete export" while the data was actually missing).
-    const mock = {
-      from: (table: string) => {
-        const limit = async () => {
-          if (table === "strategies") {
-            return {
-              data: null,
-              error: { code: "57014", message: "parent timeout" },
-            };
-          }
-          return { data: [], error: null };
-        };
-        const indirectLimit = async () => ({ data: [], error: null });
-        return {
-          select: () => ({
-            eq: () => ({
-              order: () => ({ limit }),
-              limit,
-            }),
-            // NEW-C16-02: audit_log_for_user filters via `.or()`.
-            or: () => ({
-              order: () => ({ limit }),
-              limit,
-            }),
-            in: () => ({
-              order: () => ({ limit: indirectLimit }),
-              limit: indirectLimit,
-            }),
-          }),
-        };
+    const mock = makeMockClient({
+      strategies: {
+        rows: [],
+        error: () => ({ code: "57014", message: "parent timeout" }),
       },
-    };
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, "88888888-8888-8888-8888-888888888888");
     expect(bundle.partial).toBe(true);
@@ -701,36 +624,15 @@ describe("collectUserExportBundle — H-0453 parent_id_truncated regression", ()
     // portfolio_analytics, portfolio_alerts, allocation_events,
     // weight_snapshots) — each child should reflect the truncation flag
     // for its parent.
-    const parentRows = Array.from({ length: 2000 }, (_, i) => ({
-      id: `parent-${i}`,
-    }));
-    const mock = {
-      from: (table: string) => {
-        const probeLimit = async () => ({ data: parentRows, error: null });
-        const childLimit = async () => ({
-          data: [{ id: `${table}-row-1` }],
-          error: null,
-        });
-        const directLimit = async () => ({ data: [], error: null });
-        return {
-          select: (projection: string) => {
-            // Parent-id probe returns the saturated 2000 rows.
-            const limit =
-              projection === "id" ? probeLimit : directLimit;
-            return {
-              eq: () => ({
-                order: () => ({ limit }),
-                limit,
-              }),
-              in: () => ({
-                order: () => ({ limit: childLimit }),
-                limit: childLimit,
-              }),
-            };
-          },
-        };
-      },
-    };
+    //
+    // Phase 277: the probe is PAGED (PostgREST answers at most 1000 rows per
+    // response), so 2000 parents are two full pages plus an empty one. The
+    // single-read form returned 1000 ids and could not reach this cap.
+    const SUBJECT = "99999999-9999-9999-9999-999999999999";
+    const mock = makeMockClient({
+      strategies: seedParents("parent", 2000, SUBJECT),
+      portfolios: seedParents("pf", 2000, SUBJECT),
+    });
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, "99999999-9999-9999-9999-999999999999");
@@ -773,7 +675,10 @@ describe("collectUserExportBundle — H-0453 parent_id_truncated regression", ()
 
   it("leaves parent_id_truncated=false when parent probe returns < cap", async () => {
     const mock = makeMockClient({
-      strategies: [{ id: "s1" }, { id: "s2" }],
+      strategies: [
+        { id: "s1", user_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" },
+        { id: "s2", user_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" },
+      ],
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -794,6 +699,7 @@ describe("collectUserExportBundle — H-0454 envelope reservation regression", (
     const ROW_SIZE = 10 * 1024 * 1024; // 10MB rows
     const rows = Array.from({ length: 12 }, (_, i) => ({
       id: `row-${i}`,
+      user_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
       blob: "x".repeat(ROW_SIZE),
     }));
     const mock = makeMockClient({
@@ -811,166 +717,233 @@ describe("collectUserExportBundle — H-0454 envelope reservation regression", (
 
 describe("collectUserExportBundle — H-0456 ORDER BY determinism regression", () => {
   it("every select chain runs through `.order(col)` so row order is deterministic", async () => {
-    // Spy on `.order(...)` invocations across all `from(...).select(...).eq(...)`
-    // chains. Every direct, projected, and indirect (parent + child) hop
-    // MUST include an explicit ORDER BY — without it Postgres row order
-    // is implementation-defined and the size-cap truncation tail is
-    // non-deterministic between requests for the same user.
-    const orderCalls: Array<{ table: string; col: string }> = [];
-    const mock = {
-      from: (table: string) => {
-        const limit = async () => ({ data: [], error: null });
-        return {
-          select: () => ({
-            eq: () => ({
-              order: (col: string) => {
-                orderCalls.push({ table, col });
-                return { limit };
-              },
-              // Bare `.limit()` without order is the legacy path; the
-              // test mock still exposes it but production code MUST
-              // route through `.order(...).limit(...)`. A regression
-              // that drops the order step will leave `orderCalls`
-              // empty for that table.
-              limit,
-            }),
-            in: () => ({
-              order: (col: string) => {
-                orderCalls.push({ table, col });
-                return { limit };
-              },
-              limit,
-            }),
-          }),
-        };
-      },
-    };
-
+    // Every direct, projected, and indirect (parent + child) hop MUST include
+    // an explicit ORDER BY — without it Postgres row order is
+    // implementation-defined and the size-cap truncation tail is
+    // non-deterministic between requests for the same user. Phase 277: the
+    // double records the order of EVERY page, so the assertion covers each
+    // page of each read, not just the last.
+    const SUBJECT = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+    const mock = makeMockClient({
+      // One parent per parent table so the indirect CHILD selects fire too.
+      strategies: [{ id: "s-0001", user_id: SUBJECT }],
+      portfolios: [{ id: "p-0001", user_id: SUBJECT }],
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await collectUserExportBundle(mock as any, "cccccccc-cccc-cccc-cccc-cccccccccccc");
+    await collectUserExportBundle(mock as any, SUBJECT);
 
-    // Every direct and projected entry should appear at least once.
-    // Indirect entries appear TWICE (parent probe + child select),
-    // but a single appearance is sufficient to verify ORDER BY is in
-    // the chain.
-    const tablesOrdered = new Set(orderCalls.map((c) => c.table));
-    const directTables = USER_EXPORT_TABLES.filter(
-      (t) => t.kind === "direct",
-    ).map((t) => t.table);
-    for (const t of directTables) {
-      expect(tablesOrdered.has(t)).toBe(true);
+    expect(mock.calls.length).toBeGreaterThan(0);
+    for (const call of mock.calls) {
+      expect(
+        call.order.length,
+        `${call.table} read ran with no ORDER BY`,
+      ).toBeGreaterThan(0);
+      // Paged, never a bare limit: a limit is what PostgREST truncates.
+      expect(call.range, `${call.table} read has no range`).not.toBeNull();
+      expect(call.limit, `${call.table} read still uses a limit`).toBeNull();
     }
-    // Indirect children: their `.in().order()` is exercised on the
-    // child SELECT.
-    const indirectChildren = USER_EXPORT_TABLES.filter(
-      (t) => t.kind === "indirect",
-    );
-    // The empty-parent short-circuit means child selects may not
-    // fire when parent returns []. Verify the parents themselves did
-    // get an ORDER BY hop.
-    const parents = new Set(
-      indirectChildren.map((t) => (t.kind === "indirect" ? t.parent_table : "")),
-    );
-    for (const p of parents) {
-      expect(tablesOrdered.has(p)).toBe(true);
+
+    // Every direct and projected source table was read, and every parent.
+    const tablesRead = new Set(mock.calls.map((c) => c.table));
+    for (const spec of USER_EXPORT_TABLES) {
+      if (spec.kind === "direct") expect(tablesRead.has(spec.table)).toBe(true);
+      if (spec.kind === "projected") {
+        expect(tablesRead.has(spec.source_table)).toBe(true);
+      }
+      if (spec.kind === "indirect") {
+        expect(tablesRead.has(spec.parent_table)).toBe(true);
+        // The parents are non-empty here, so the child select fired too.
+        expect(tablesRead.has(spec.table)).toBe(true);
+      }
     }
   });
 });
 
-describe("collectUserExportBundle — H-0456 / NEW-C16-01 getOrderColumn per-table column (specialist apply, pr-test HIGH conf-9)", () => {
-  it("audit_log sorts by created_at; id-less tables sort by their override column; every other table by id", async () => {
-    // Spy on `.order(col, ...)` invocations and capture the column
-    // passed for each table. The audit_log projected source MUST sort
-    // by `created_at` (so size-cap truncation is chronological); the
-    // four id-less tables MUST sort by their NOT-NULL override column
-    // (NEW-C16-01 — a `.order("id")` against them raises Postgres
-    // 42703 and 500s every export); every other table MUST sort by
-    // `id` (UUID PK).
-    const orderCalls: Array<{ table: string; col: string }> = [];
-    // Indirect parent probes (strategies, portfolios) MUST return at
-    // least one id so the indirect CHILD select (e.g. portfolio_strategies)
-    // actually fires its `.in().order()` — otherwise the child order
-    // column would never be exercised and a regression there would
-    // slip through. Every other table returns no rows.
-    const PARENT_TABLES = new Set(["strategies", "portfolios"]);
-    const mock = {
-      from: (table: string) => {
-        const limit = async () =>
-          PARENT_TABLES.has(table)
-            ? {
-                data: [{ id: "11111111-1111-1111-1111-111111111111" }],
-                error: null,
-              }
-            : { data: [], error: null };
-        return {
-          select: () => ({
-            eq: () => ({
-              order: (col: string) => {
-                orderCalls.push({ table, col });
-                return { limit };
-              },
-              limit,
-            }),
-            // NEW-C16-02: audit_log_for_user filters via `.or()` — record
-            // its order column the same way so the audit_log assertion
-            // (sorts by created_at) still fires.
-            or: () => ({
-              order: (col: string) => {
-                orderCalls.push({ table, col });
-                return { limit };
-              },
-              limit,
-            }),
-            in: () => ({
-              order: (col: string) => {
-                orderCalls.push({ table, col });
-                return { limit };
-              },
-              limit,
-            }),
-          }),
-        };
-      },
-    };
+describe("collectUserExportBundle — H-0456 / NEW-C16-01 / Phase 277 total order per table (pr-test HIGH conf-9)", () => {
+  // HAND-TYPED from `supabase/schema/baseline.sql`, keyed by the table the
+  // SELECT actually hits (the SOURCE table for a projected spec). Not computed
+  // by `totalOrderFor`, so a change to the function cannot move its own oracle.
+  // NEW-C16-01: id-less tables order by their NOT-NULL override column, NEVER
+  // "id" (a `.order("id")` against them raises Postgres 42703 and 500s every
+  // export). Phase 277: offset paging needs a TOTAL order, so a column that is
+  // not unique within the read's filter carries the primary key as a tiebreak.
+  const EXPECTED_ORDER_BY_QUERIED_TABLE: Record<string, string[]> = {
+    allocator_equity_derived: ["kind"],
+    allocator_holdings: ["id"],
+    allocator_preferences: ["updated_at", "user_id"],
+    api_key_nav_marks: ["id"],
+    api_keys: ["id"],
+    audit_log: ["created_at", "id"],
+    audit_log_cold: ["created_at", "id"],
+    bridge_outcome_dismissals: ["id"],
+    bridge_outcomes: ["id"],
+    compute_job_attempt_failures: ["id"],
+    contact_requests: ["id"],
+    csv_daily_returns: ["id"],
+    data_deletion_requests: ["id"],
+    funding_fees: ["id"],
+    investor_attestations: ["attested_at", "user_id"],
+    match_batches: ["id"],
+    match_candidates: ["id"],
+    match_decisions: ["id"],
+    organization_members: ["joined_at", "organization_id"],
+    portfolio_alerts: ["id"],
+    portfolio_analytics: ["id"],
+    portfolio_strategies: ["added_at", "portfolio_id", "strategy_id"],
+    portfolios: ["id"],
+    position_snapshots: ["id"],
+    positions: ["id"],
+    profiles: ["id"],
+    reconciliation_reports: ["id"],
+    scenario_shares: ["id"],
+    scenarios: ["id"],
+    strategies: ["id"],
+    strategy_analytics: ["id"],
+    strategy_shares: ["id"],
+    trades: ["id"],
+    user_app_roles: ["granted_at", "role"],
+    user_favorites: ["created_at", "strategy_id"],
+    user_notes: ["id"],
+    weight_snapshots: ["id"],
+    allocation_events: ["id"],
+  };
+
+  it("every page of every read orders by the expected total order for its table", async () => {
+    const SUBJECT = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+    // Indirect parent probes (strategies, portfolios) MUST return at least one
+    // id so the indirect CHILD select (e.g. portfolio_strategies) actually
+    // fires — otherwise the child order column would never be exercised.
+    const mock = makeMockClient({
+      strategies: [{ id: "s-0001", user_id: SUBJECT }],
+      portfolios: [{ id: "p-0001", user_id: SUBJECT }],
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await collectUserExportBundle(mock as any, "dddddddd-dddd-dddd-dddd-dddddddddddd");
+    await collectUserExportBundle(mock as any, SUBJECT);
 
-    // audit_log (hot) + audit_log_cold (NEW-C16-03 archive) sort by
-    // created_at — chronological packing of the size-cap tail.
-    const auditTables = new Set(["audit_log", "audit_log_cold"]);
-    const auditCalls = orderCalls.filter((c) => auditTables.has(c.table));
-    expect(auditCalls.length).toBeGreaterThanOrEqual(2);
-    for (const c of auditCalls) expect(c.col).toBe("created_at");
-
-    // NEW-C16-01: the four id-less tables order by their explicit
-    // NOT-NULL column — NEVER "id" (which would 42703).
-    const idLessOrderColumns: Record<string, string> = {
-      user_app_roles: "granted_at",
-      user_favorites: "created_at",
-      allocator_preferences: "updated_at",
-      portfolio_strategies: "added_at",
-      // Phase 115.1: allocator_equity_derived PK (allocator_id, kind), no `id`
-      // column — orders by `kind` (NOT NULL, unique within an allocator's rows).
-      allocator_equity_derived: "kind",
-      investor_attestations: "attested_at",
-      organization_members: "joined_at",
-      // csv_daily_returns is intentionally absent: the Phase 35 per-key-axis
-      // migration (20260624120000) gave it a surrogate `id` PK, so it now
-      // falls into the "every remaining table sorts by 'id'" assertion below.
-    };
-    for (const [table, expectedCol] of Object.entries(idLessOrderColumns)) {
-      const calls = orderCalls.filter((c) => c.table === table);
-      expect(calls.length).toBeGreaterThanOrEqual(1);
-      for (const c of calls) expect(c.col).toBe(expectedCol);
+    const seen = new Set<string>();
+    for (const call of mock.calls) {
+      const expected = EXPECTED_ORDER_BY_QUERIED_TABLE[call.table];
+      expect(expected, `no hand-typed order for ${call.table}`).toBeDefined();
+      expect(
+        call.order,
+        `${call.table} ordered by ${JSON.stringify(call.order)}`,
+      ).toEqual(expected.map((col) => [col, true]));
+      seen.add(call.table);
     }
-
-    // Every remaining table (has a UUID PK) sorts by 'id'.
-    const idLessTables = new Set(Object.keys(idLessOrderColumns));
-    const idTables = orderCalls.filter(
-      (c) => !auditTables.has(c.table) && !idLessTables.has(c.table),
+    // The oracle is not vacuous: it was exercised for every queried table.
+    expect([...seen].sort()).toEqual(
+      Object.keys(EXPECTED_ORDER_BY_QUERIED_TABLE).sort(),
     );
-    expect(idTables.length).toBeGreaterThan(0);
-    for (const c of idTables) expect(c.col).toBe("id");
+  });
+});
+
+describe("totalOrderFor — a TOTAL order for every manifest entry (Phase 277)", () => {
+  // Hand-typed by BUNDLE name (`spec.table`): the order list each spec's reads
+  // use, written from the baseline constraints, not computed.
+  const EXPECTED_BY_SPEC: Record<string, string[]> = {
+    allocator_equity_derived: ["kind"],
+    allocator_holdings: ["id"],
+    allocator_preferences: ["updated_at", "user_id"],
+    api_key_nav_marks: ["id"],
+    api_keys: ["id"],
+    audit_log_cold_for_user: ["created_at", "id"],
+    audit_log_for_user: ["created_at", "id"],
+    bridge_outcome_dismissals: ["id"],
+    bridge_outcomes: ["id"],
+    compute_job_attempt_failures: ["id"],
+    contact_requests: ["id"],
+    csv_daily_returns: ["id"],
+    csv_daily_returns_per_key: ["id"],
+    data_deletion_requests: ["id"],
+    funding_fees: ["id"],
+    investor_attestations: ["attested_at", "user_id"],
+    match_batches: ["id"],
+    match_candidates: ["id"],
+    match_decisions: ["id"],
+    organization_members: ["joined_at", "organization_id"],
+    portfolio_alerts: ["id"],
+    portfolio_analytics: ["id"],
+    portfolio_strategies: ["added_at", "portfolio_id", "strategy_id"],
+    portfolios: ["id"],
+    position_snapshots: ["id"],
+    positions: ["id"],
+    profiles: ["id"],
+    reconciliation_reports: ["id"],
+    scenario_shares: ["id"],
+    scenarios: ["id"],
+    strategies: ["id"],
+    strategy_analytics: ["id"],
+    strategy_shares: ["id"],
+    trades: ["id"],
+    user_app_roles: ["granted_at", "role"],
+    user_favorites: ["created_at", "strategy_id"],
+    user_notes: ["id"],
+    weight_snapshots: ["id"],
+    allocation_events: ["id"],
+  };
+
+  it("has a hand-typed expectation for EVERY manifest entry and returns it", () => {
+    // A new manifest entry without an expectation fails here, so a new table
+    // cannot ship with an unreviewed (possibly non-total) order.
+    expect(Object.keys(EXPECTED_BY_SPEC).sort()).toEqual(
+      USER_EXPORT_TABLES.map((s) => s.table).sort(),
+    );
+    for (const spec of USER_EXPORT_TABLES) {
+      expect(totalOrderFor(spec), spec.table).toEqual(
+        EXPECTED_BY_SPEC[spec.table],
+      );
+    }
+  });
+
+  it("the order columns plus the filter's pinned columns cover the table's primary key (so no two rows of a read tie)", () => {
+    // Independent oracle: parse the PRIMARY KEY of every queried table out of
+    // `supabase/schema/baseline.sql`. Offset paging is exact only when the
+    // ORDER BY is total, i.e. no two rows of the read share every ORDER BY
+    // value. That holds when the order columns, together with any column the
+    // read pins to a single value (`.eq(user_column, subject)`), include the
+    // whole primary key. An `.or()` filter and an `.in()` filter pin nothing.
+    const baseline = readFileSync(
+      join(process.cwd(), "supabase", "schema", "baseline.sql"),
+      "utf8",
+    );
+    const pkByTable = new Map<string, string[]>();
+    const pkRe =
+      /ALTER TABLE ONLY "public"\."(\w+)"\s+ADD CONSTRAINT "[^"]+" PRIMARY KEY \(([^)]*)\)/g;
+    for (const m of baseline.matchAll(pkRe)) {
+      pkByTable.set(
+        m[1],
+        m[2].split(",").map((c) => c.trim().replace(/"/g, "")),
+      );
+    }
+    // Anchor: the parser really found the baseline's primary keys.
+    expect(pkByTable.get("allocator_equity_derived")).toEqual([
+      "allocator_id",
+      "kind",
+    ]);
+    expect(pkByTable.get("portfolio_strategies")).toEqual([
+      "portfolio_id",
+      "strategy_id",
+    ]);
+    expect(pkByTable.size).toBeGreaterThan(40);
+
+    for (const spec of USER_EXPORT_TABLES) {
+      const queried = spec.kind === "projected" ? spec.source_table : spec.table;
+      const pk = pkByTable.get(queried);
+      expect(pk, `no primary key parsed for ${queried}`).toBeDefined();
+      const pinned =
+        spec.kind === "direct"
+          ? [spec.user_column]
+          : spec.kind === "projected" && !spec.or_filter
+            ? [spec.user_column]
+            : [];
+      const covered = new Set([...totalOrderFor(spec), ...pinned]);
+      for (const col of pk!) {
+        expect(
+          covered.has(col),
+          `${spec.table}: primary key column ${col} of ${queried} is neither ordered by nor pinned`,
+        ).toBe(true);
+      }
+    }
   });
 });
 
@@ -998,44 +971,32 @@ describe("collectUserExportBundle — NEW-C16-02 audit_log widened to entity/met
       created_at: "2026-05-01T00:00:00Z",
     };
 
-    let auditOrFilter: string | null = null;
-    let auditUsedEq = false;
-    const mock = {
-      from: (table: string) => {
-        const empty = async () => ({ data: [], error: null });
-        const auditRows = async () => ({
-          data: [adminOnSubjectRow],
-          error: null,
-        });
-        return {
-          select: () => ({
-            eq: () => {
-              if (table === "audit_log") auditUsedEq = true;
-              return {
-                order: () => ({ limit: empty }),
-                limit: empty,
-              };
-            },
-            or: (filter: string) => {
-              if (table === "audit_log") auditOrFilter = filter;
-              return {
-                order: () => ({
-                  limit: table === "audit_log" ? auditRows : empty,
-                }),
-                limit: table === "audit_log" ? auditRows : empty,
-              };
-            },
-            in: () => ({
-              order: () => ({ limit: empty }),
-              limit: empty,
-            }),
-          }),
-        };
-      },
-    };
-
+    const mock = makeMockClient({ audit_log: [adminOnSubjectRow] });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    // What the double recorded for the audit_log source table: the `.or()`
+    // filter string, and whether a bare `.eq()` was ever used.
+    const auditCalls = mock.calls.filter((c) => c.table === "audit_log");
+    expect(auditCalls.length).toBeGreaterThan(0);
+    const auditUsedEq = auditCalls.some((c) =>
+      c.filters.some(([op]) => op === "eq"),
+    );
+    const auditOrFilter =
+      (auditCalls[0].filters.find(([op]) => op === "or")?.[2] as
+        | string
+        | undefined) ?? null;
+    // Phase 277: EVERY page of the read carries the same `.or()` predicate and
+    // the total order (created_at, then the id tiebreak).
+    for (const c of auditCalls) {
+      expect(c.filters.filter(([op]) => op === "or")).toEqual([
+        ["or", "", auditOrFilter],
+      ]);
+      expect(c.order).toEqual([
+        ["created_at", true],
+        ["id", true],
+      ]);
+    }
 
     // The audit_log source MUST be queried via `.or()`, never the
     // actor-only `.eq()`.
@@ -1113,23 +1074,7 @@ describe("collectUserExportBundle — NEW-C16-03 audit_log_cold archive is expor
       metadata: { role: "manager" },
       created_at: "2023-01-01T00:00:00Z",
     };
-    const mock = {
-      from: (table: string) => {
-        const empty = async () => ({ data: [], error: null });
-        const coldRows = async () => ({ data: [coldRow], error: null });
-        const resolver = table === "audit_log_cold" ? coldRows : empty;
-        return {
-          select: () => ({
-            eq: () => ({ order: () => ({ limit: empty }), limit: empty }),
-            or: () => ({
-              order: () => ({ limit: resolver }),
-              limit: resolver,
-            }),
-            in: () => ({ order: () => ({ limit: empty }), limit: empty }),
-          }),
-        };
-      },
-    };
+    const mock = makeMockClient({ audit_log_cold: [coldRow] });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, SUBJECT);
     const coldTable = bundle.tables.find(
@@ -1348,27 +1293,20 @@ describe("encodeExportBundle — direct unit tests (red-team #4)", () => {
     // Drive collectUserExportBundle so the WeakMap is populated for
     // one bundle; then construct a structurally identical bundle by
     // hand (no cache) and assert bytes match.
-    const rows = [{ id: "row-a", label: "x" }, { id: "row-b", label: "y" }];
-    const emptyLimit = async () => ({ data: [], error: null });
-    const userNotesLimit = async () => ({ data: rows, error: null });
-    const mock = {
-      from: (table: string) => ({
-        select: () => ({
-          eq: () => ({
-            order: () => ({
-              limit: table === "user_notes" ? userNotesLimit : emptyLimit,
-            }),
-            limit: table === "user_notes" ? userNotesLimit : emptyLimit,
-          }),
-          in: () => ({
-            order: () => ({ limit: emptyLimit }),
-            limit: emptyLimit,
-          }),
-        }),
-      }),
-    };
+    const SUBJECT = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
+    const mock = makeMockClient({
+      user_notes: [
+        { id: "row-a", user_id: SUBJECT, label: "x" },
+        { id: "row-b", user_id: SUBJECT, label: "y" },
+      ],
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cachedBundle = await collectUserExportBundle(mock as any, "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+    // Not a hollow comparison: the rows really went through the read.
+    expect(cachedBundle.partial).toBe(false);
+    expect(
+      cachedBundle.tables.find((t) => t.table === "user_notes")!.row_count,
+    ).toBe(2);
     const cachedBytes = encodeExportBundle(cachedBundle);
     const cachedText = new TextDecoder().decode(cachedBytes);
     // Sanity: cached path produces parseable JSON that round-trips.
@@ -1389,25 +1327,10 @@ describe("encodeExportBundle — direct unit tests (red-team #4)", () => {
     // array. A post-collect mutation must throw, surfacing the cache-
     // staleness invariant violation BEFORE encodeExportBundle ships
     // pre-mutation bytes.
-    const rows = [{ id: "row-mut", field: "before" }];
-    const limit = async () => ({ data: rows, error: null });
-    const emptyLimit = async () => ({ data: [], error: null });
-    const mock = {
-      from: (table: string) => ({
-        select: () => ({
-          eq: () => ({
-            order: () => ({
-              limit: table === "user_notes" ? limit : emptyLimit,
-            }),
-            limit: table === "user_notes" ? limit : emptyLimit,
-          }),
-          in: () => ({
-            order: () => ({ limit: emptyLimit }),
-            limit: emptyLimit,
-          }),
-        }),
-      }),
-    };
+    const SUBJECT = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+    const mock = makeMockClient({
+      user_notes: [{ id: "row-mut", user_id: SUBJECT, field: "before" }],
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, "ffffffff-ffff-ffff-ffff-ffffffffffff");
     const notes = bundle.tables.find((t) => t.table === "user_notes");
@@ -1531,47 +1454,17 @@ describe("collectUserExportBundle — indirect null parent IDs are tolerated (re
     // NEW-C16-08: keep the no-lockout property (no fetch_error / partial), but
     // surface parent_id_null_dropped_tables so the route refuses to ship it as
     // a complete Art. 15 export.
-    const parentRowsWithNull = [
-      { id: "s-1" },
-      { id: null },
-      { id: "s-2" },
-    ];
-    const childRows = [{ id: "t-1", strategy_id: "s-1" }];
-    const mock = {
-      from: (table: string) => {
-        const probeLimit = async () => ({
-          data: parentRowsWithNull,
-          error: null,
-        });
-        const childLimit = async () => ({ data: childRows, error: null });
-        const emptyLimit = async () => ({ data: [], error: null });
-        return {
-          select: (projection: string) => {
-            const limit =
-              projection === "id" && table === "strategies"
-                ? probeLimit
-                : emptyLimit;
-            return {
-              eq: () => ({
-                order: () => ({ limit }),
-                limit,
-              }),
-              // NEW-C16-02: audit_log_for_user filters via `.or()`.
-              or: () => ({
-                order: () => ({ limit }),
-                limit,
-              }),
-              in: () => ({
-                order: () => ({
-                  limit: table === "trades" ? childLimit : emptyLimit,
-                }),
-                limit: table === "trades" ? childLimit : emptyLimit,
-              }),
-            };
-          },
-        };
-      },
-    };
+    const SUBJECT = "12121212-1212-1212-1212-121212121212";
+    const mock = makeMockClient({
+      strategies: [
+        { id: "s-1", user_id: SUBJECT },
+        // A legacy NULL-keyed parent. The ORDER BY puts NULL first in the
+        // double (nulls sort first), which is where the production read sees it.
+        { id: null, user_id: SUBJECT },
+        { id: "s-2", user_id: SUBJECT },
+      ],
+      trades: [{ id: "t-1", strategy_id: "s-1" }],
+    });
     // Silence the expected console.warn — the null drop is logged
     // but does NOT fail the bundle.
     const consoleWarnSpy = vi
@@ -1596,31 +1489,11 @@ describe("collectUserExportBundle — indirect null parent IDs are tolerated (re
   });
 
   it("a non-null, non-string parent id STILL triggers fetch_error (bigint/composite case)", async () => {
-    const parentRows = [{ id: 42 as unknown as string }];
-    const mock = {
-      from: (table: string) => {
-        const probeLimit = async () => ({ data: parentRows, error: null });
-        const emptyLimit = async () => ({ data: [], error: null });
-        return {
-          select: (projection: string) => {
-            const limit =
-              projection === "id" && table === "strategies"
-                ? probeLimit
-                : emptyLimit;
-            return {
-              eq: () => ({
-                order: () => ({ limit }),
-                limit,
-              }),
-              in: () => ({
-                order: () => ({ limit: emptyLimit }),
-                limit: emptyLimit,
-              }),
-            };
-          },
-        };
-      },
-    };
+    // A bigint parent id arrives as a JS number; the seed is typed loosely.
+    const SUBJECT = "13131313-1313-1313-1313-131313131313";
+    const mock = makeMockClient({
+      strategies: [{ id: 42, user_id: SUBJECT }],
+    });
     const consoleErrSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
@@ -1643,42 +1516,18 @@ describe("collectUserExportBundle — fetch_error suppresses parent_id_truncated
   it("indirect child SELECT error clears parent_id_truncated on the failed payload", async () => {
     // Parent probe returns >= cap rows (truncated=true). The child
     // fetch then errors.
-    const saturatedParents = Array.from({ length: 2000 }, (_, i) => ({
-      id: `p-${i}`,
-    }));
-    const mock = {
-      from: (table: string) => {
-        const probeLimit = async () => ({
-          data: saturatedParents,
-          error: null,
-        });
-        const childErr = async () => ({
-          data: null,
+    const SUBJECT = "14141414-1414-1414-1414-141414141414";
+    const mock = makeMockClient({
+      strategies: seedParents("p", 2000, SUBJECT),
+      // `errorOnCall` fails the FIRST `trades` execution: the child fetch.
+      trades: {
+        rows: [],
+        errorOnCall: {
+          call: 1,
           error: { code: "57014", message: "child timeout" },
-        });
-        const emptyLimit = async () => ({ data: [], error: null });
-        return {
-          select: (projection: string) => {
-            const limit =
-              projection === "id" && table === "strategies"
-                ? probeLimit
-                : emptyLimit;
-            return {
-              eq: () => ({
-                order: () => ({ limit }),
-                limit,
-              }),
-              in: () => ({
-                order: () => ({
-                  limit: table === "trades" ? childErr : emptyLimit,
-                }),
-                limit: table === "trades" ? childErr : emptyLimit,
-              }),
-            };
-          },
-        };
+        },
       },
-    };
+    });
     const consoleErrSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
@@ -1712,217 +1561,352 @@ describe("collectUserExportBundle — chunked indirect IN under proxy limits (re
   });
 
   it("fans out across multiple .in() SELECTs for > 1000 parent IDs", async () => {
-    // Capture every `.in(col, ids)` call across the indirect child
-    // SELECTs. With 1200 parent ids and chunk=500, the child SELECT
-    // for `trades` should fire 3 times (500 + 500 + 200).
-    const parentRows = Array.from({ length: 1200 }, (_, i) => ({
-      id: `s-${i}`,
-    }));
-    const childRows = [{ id: "t-1", strategy_id: "s-0" }];
-    const inCalls: number[] = [];
-    const mock = {
-      from: (table: string) => {
-        const probeLimit = async () => ({ data: parentRows, error: null });
-        const childLimit = async () => ({ data: childRows, error: null });
-        const emptyLimit = async () => ({ data: [], error: null });
-        return {
-          select: (projection: string) => {
-            const limit =
-              projection === "id" && table === "strategies"
-                ? probeLimit
-                : emptyLimit;
-            return {
-              eq: () => ({
-                order: () => ({ limit }),
-                limit,
-              }),
-              in: (_col: string, ids: unknown[]) => {
-                if (table === "trades") {
-                  inCalls.push(ids.length);
-                }
-                return {
-                  order: () => ({
-                    limit: table === "trades" ? childLimit : emptyLimit,
-                  }),
-                  limit: table === "trades" ? childLimit : emptyLimit,
-                };
-              },
-            };
-          },
-        };
-      },
-    };
+    // Every `.in(col, ids)` the indirect child SELECT for `trades` issues is
+    // in the double's call log. With 1200 parent ids and chunk=500 the first
+    // page of each chunk is 500 + 500 + 200 ids.
+    const SUBJECT = "15151515-1515-1515-1515-151515151515";
+    const mock = makeMockClient({
+      strategies: seedParents("s", 1200, SUBJECT),
+      trades: [{ id: "t-1", strategy_id: "s-0000" }],
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await collectUserExportBundle(mock as any, "15151515-1515-1515-1515-151515151515");
+    await collectUserExportBundle(mock as any, SUBJECT);
 
-    // Verify chunking happened
-    expect(inCalls.length).toBeGreaterThan(1);
-    // Every chunk must be <= EXPORT_PARENT_ID_IN_CHUNK (500)
-    for (const n of inCalls) {
-      expect(n).toBeLessThanOrEqual(EXPORT_PARENT_ID_IN_CHUNK);
+    const firstPages = mock.calls.filter(
+      (c) => c.table === "trades" && c.range?.[0] === 0,
+    );
+    const inLists = firstPages.map(
+      (c) => c.filters.find(([op]) => op === "in")![2] as string[],
+    );
+    // Verify chunking happened and every chunk fits the proxy budget.
+    expect(inLists.map((l) => l.length)).toEqual([500, 500, 200]);
+    for (const l of inLists) {
+      expect(l.length).toBeLessThanOrEqual(EXPORT_PARENT_ID_IN_CHUNK);
     }
-    // Total ids processed must reflect every parent (1200)
-    const total = inCalls.reduce((s, n) => s + n, 0);
-    expect(total).toBe(1200);
+    // Every parent is asked about exactly once across the chunks.
+    expect(new Set(inLists.flat()).size).toBe(1200);
   });
 
   it("NEW-C16-07: multi-chunk indirect fetch is globally sorted post-collection, not chunk-ordered", async () => {
     // Scenario: 2 chunks of parent IDs. Chunk 1 (parents p-0..p-499) returns
-    // child rows with id/orderCol values "t-Z" (lexically LAST). Chunk 2
-    // (parents p-500..p-999) returns child rows with id "t-A" (lexically
+    // child rows with id/orderCol values "t-Z*" (lexically LAST). Chunk 2
+    // (parents p-500..p-502) returns child rows with id "t-A*" (lexically
     // FIRST). Pre-fix the cap sliced the concatenation — chunk 1 rows all had
     // a high orderCol so if the cap was hit, chunk 1 rows (which come first in
     // the concatenation) would survive while chunk 2 rows (t-A, which are
     // globally older) would be dropped. The fix sorts globally BEFORE capping.
-    //
-    // We seed 3 rows from chunk 1 (id: t-Z2, t-Z1, t-Z0 — lexically late)
-    // and 3 from chunk 2 (id: t-A2, t-A1, t-A0 — lexically early). Global
-    // sort ascending should order t-A0 < t-A1 < t-A2 < t-Z0 < t-Z1 < t-Z2.
-
-    const chunk1ParentRows = Array.from({ length: EXPORT_PARENT_ID_IN_CHUNK }, (_, i) => ({
-      id: `p-${i}`,
-    }));
-    const chunk2ParentRows = Array.from({ length: 3 }, (_, i) => ({
-      id: `p-${EXPORT_PARENT_ID_IN_CHUNK + i}`,
-    }));
-    const allParentRows = [...chunk1ParentRows, ...chunk2ParentRows];
-
-    // Chunk 1 children — lexically LAST orderCol values
-    const chunk1Children = [
-      { id: "t-Z2", strategy_id: "p-0" },
-      { id: "t-Z1", strategy_id: "p-1" },
-      { id: "t-Z0", strategy_id: "p-2" },
-    ];
-    // Chunk 2 children — lexically FIRST orderCol values
-    const chunk2Children = [
-      { id: "t-A2", strategy_id: `p-${EXPORT_PARENT_ID_IN_CHUNK}` },
-      { id: "t-A1", strategy_id: `p-${EXPORT_PARENT_ID_IN_CHUNK + 1}` },
-      { id: "t-A0", strategy_id: `p-${EXPORT_PARENT_ID_IN_CHUNK + 2}` },
-    ];
-
-    // Separate counter per table so other indirect tables don't interfere.
-    const tradesInCallCount = { v: 0 };
-    const mock = {
-      from: (table: string) => {
-        const probeLimit = async () => ({ data: allParentRows, error: null });
-        const emptyLimit = async () => ({ data: [], error: null });
-        return {
-          select: (projection: string) => {
-            const limit =
-              projection === "id" && table === "strategies"
-                ? probeLimit
-                : emptyLimit;
-            return {
-              eq: () => ({
-                order: () => ({ limit }),
-                limit,
-              }),
-              in: (_col: string, _ids: unknown[]) => {
-                if (table !== "trades") {
-                  return {
-                    order: () => ({ limit: emptyLimit }),
-                    limit: emptyLimit,
-                  };
-                }
-                const chunkIdx = tradesInCallCount.v++;
-                const rows = chunkIdx === 0 ? chunk1Children : chunk2Children;
-                return {
-                  order: () => ({
-                    limit: async () => ({ data: rows, error: null }),
-                  }),
-                  limit: async () => ({ data: rows, error: null }),
-                };
-              },
-            };
-          },
-        };
-      },
-    };
+    // Global sort ascending should order t-A0 < t-A1 < t-A2 < t-Z0 < t-Z1 < t-Z2.
+    const SUBJECT = "17171717-1717-1717-1717-171717171717";
+    const chunk2First = EXPORT_PARENT_ID_IN_CHUNK;
+    const mock = makeMockClient({
+      strategies: seedParents("p", EXPORT_PARENT_ID_IN_CHUNK + 3, SUBJECT),
+      trades: [
+        // Chunk 1 children — lexically LAST orderCol values
+        { id: "t-Z2", strategy_id: parentId("p", 0) },
+        { id: "t-Z1", strategy_id: parentId("p", 1) },
+        { id: "t-Z0", strategy_id: parentId("p", 2) },
+        // Chunk 2 children — lexically FIRST orderCol values
+        { id: "t-A2", strategy_id: parentId("p", chunk2First) },
+        { id: "t-A1", strategy_id: parentId("p", chunk2First + 1) },
+        { id: "t-A0", strategy_id: parentId("p", chunk2First + 2) },
+      ],
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const bundle = await collectUserExportBundle(mock as any, "17171717-1717-1717-1717-171717171717");
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
 
     const tradesEntry = bundle.tables.find((t) => t.table === "trades");
     expect(tradesEntry).toBeDefined();
     // All 6 rows must be present (well under the cap).
     expect(tradesEntry!.row_count).toBe(6);
     const ids = (tradesEntry!.rows as Array<{ id: string }>).map((r) => r.id);
-    // Global sort: t-A0, t-A1, t-A2 come before t-Z0, t-Z1, t-Z2.
-    // Without the fix, the order would be t-Z2, t-Z1, t-Z0, t-A2, t-A1, t-A0
+    // Without the fix, the order would be t-Z0, t-Z1, t-Z2, t-A0, t-A1, t-A2
     // (chunk 1 first, then chunk 2).
     expect(ids).toEqual(["t-A0", "t-A1", "t-A2", "t-Z0", "t-Z1", "t-Z2"]);
   });
 
-  it("NEW-C16-10: indirect fetch stops accumulating after the first chunk that exceeds the cap (memory bound)", async () => {
-    // Red-team M conf=9: the original NEW-C16-07 fix fetched
-    // EXPORT_PER_TABLE_ROW_CAP rows PER chunk (no early exit), accumulating
-    // up to 4 × 50K rows in the heap before the post-sort splice truncated.
-    // The fix breaks out of the chunk loop as soon as aggregated.length >
-    // EXPORT_PER_TABLE_ROW_CAP, bounding memory to cap + one chunk's rows.
-    //
-    // This test verifies that when chunk 1 already returns > cap rows,
-    // chunk 2 is NOT fetched (the mock tracks which chunks were called).
-
-    // 2 chunks of parents
-    const chunk1Parents = Array.from({ length: EXPORT_PARENT_ID_IN_CHUNK }, (_, i) => ({
-      id: `q-${i}`,
-    }));
-    const chunk2Parents = [{ id: `q-${EXPORT_PARENT_ID_IN_CHUNK}` }];
-    const allParents = [...chunk1Parents, ...chunk2Parents];
-
-    // Chunk 1 returns cap + 1 rows — triggers early-exit.
+  it("NEW-C16-07 / R2-WR-01: a later chunk holding globally-earlier rows displaces the cap rows of an earlier chunk", async () => {
+    // Chunk 1 holds exactly the cap, every id lexically LATE ("b-"). Chunk 2
+    // holds 10 rows that sort BEFORE all of them ("a-"). The kept rows must be
+    // the global first cap by orderCol: the 10 chunk-2 rows, then chunk 1's
+    // first cap - 10. A per-chunk remaining budget, or a `>= cap` early exit
+    // once chunk 1 fills the cap, keeps chunk 1 whole and drops (some of) the
+    // a-rows. It does NOT catch a break on a TRUNCATED chunk (chunk 1 holds
+    // exactly the cap here, which the read helper does not report as truncated):
+    // that shape is pinned by the "chunk 1 over the cap" test below.
+    const SUBJECT = "18181818-1818-1818-1818-181818181818";
     const cap = EXPORT_PER_TABLE_ROW_CAP;
-    const chunk1Children = Array.from({ length: cap + 1 }, (_, i) => ({
-      id: `r-${String(i).padStart(6, "0")}`,
-      strategy_id: `q-${i % EXPORT_PARENT_ID_IN_CHUNK}`,
-    }));
-    const chunk2Children = [{ id: "r-chunk2-sentinel", strategy_id: `q-${EXPORT_PARENT_ID_IN_CHUNK}` }];
-
-    const tradesChunkCalls: number[] = [];
-    const mock = {
-      from: (table: string) => {
-        return {
-          select: (projection: string) => {
-            const probeLimit = async () => ({ data: allParents, error: null });
-            const emptyLimit = async () => ({ data: [], error: null });
-            const limit =
-              projection === "id" && table === "strategies"
-                ? probeLimit
-                : emptyLimit;
-            return {
-              eq: () => ({ order: () => ({ limit }), limit }),
-              in: (_col: string, _ids: unknown[]) => {
-                if (table !== "trades") {
-                  return { order: () => ({ limit: emptyLimit }), limit: emptyLimit };
-                }
-                const callIdx = tradesChunkCalls.length;
-                tradesChunkCalls.push(callIdx);
-                const rows = callIdx === 0 ? chunk1Children : chunk2Children;
-                return {
-                  order: () => ({ limit: async () => ({ data: rows, error: null }) }),
-                  limit: async () => ({ data: rows, error: null }),
-                };
-              },
-            };
-          },
-        };
-      },
-    };
+    const late = Array.from({ length: cap }, (_, i) => `b-${String(i).padStart(6, "0")}`);
+    const early = Array.from({ length: 10 }, (_, i) => `a-${String(i).padStart(6, "0")}`);
+    const mock = makeMockClient({
+      strategies: seedParents("q", EXPORT_PARENT_ID_IN_CHUNK + 1, SUBJECT),
+      trades: [
+        ...late.map((id) => ({ id, strategy_id: parentId("q", 0) })),
+        ...early.map((id) => ({ id, strategy_id: parentId("q", EXPORT_PARENT_ID_IN_CHUNK) })),
+      ],
+    });
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const bundle = await collectUserExportBundle(mock as any, "18181818-1818-1818-1818-181818181818");
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
 
-    // Only chunk 1 should have been fetched; chunk 2 is skipped by early-exit.
-    expect(tradesChunkCalls.length).toBe(1);
+    const trades = bundle.tables.find((t) => t.table === "trades")!;
+    expect(trades.fetch_error).toBeNull();
+    expect(trades.truncated_at_cap).toBe(true);
+    const ids = (trades.rows as Array<{ id: string }>).map((r) => r.id);
+    expect(ids).toEqual([...early, ...late.slice(0, cap - early.length)]);
+  }, 120_000);
 
-    const tradesEntry = bundle.tables.find((t) => t.table === "trades");
-    expect(tradesEntry).toBeDefined();
-    // Row count is capped at EXPORT_PER_TABLE_ROW_CAP.
-    expect(tradesEntry!.row_count).toBe(cap);
-    expect(tradesEntry!.truncated_at_cap).toBe(true);
-    // The chunk-2 sentinel must NOT appear (chunk 2 was not fetched).
-    const ids = (tradesEntry!.rows as Array<{ id: string }>).map((r) => r.id);
-    expect(ids).not.toContain("r-chunk2-sentinel");
+  it("NEW-C16-07 / R2b: once chunk 1 fills the cap, later chunks read ONLY the rows that displace kept ones (keyset lt), not their whole 50k", async () => {
+    // 2000 parents = 4 chunks (the parent cap). Chunk 1 holds exactly the cap,
+    // every id late ("b-"). Each of chunks 2-4 holds 3000 rows that sort AFTER
+    // the boundary ("c-") plus 5 that sort BEFORE it ("a-"). The kept rows must
+    // be the global first cap (the 15 a-rows, then chunk 1's first cap - 15). The
+    // 9000 c-rows can never be kept, so a later chunk read must not return them:
+    // without the `lt` keyset filter each later chunk reads its full 3005 rows
+    // (and, with more rows, up to the cap) only for the trim to throw them away.
+    const SUBJECT = "22222222-2222-2222-2222-222222222222";
+    const cap = EXPORT_PER_TABLE_ROW_CAP;
+    const chunks = 4;
+    const late = Array.from({ length: cap }, (_, i) => `b-${String(i).padStart(6, "0")}`);
+    const trades: SeedRow[] = late.map((id) => ({ id, strategy_id: parentId("r", 0) }));
+    const early: string[] = [];
+    for (let k = 1; k < chunks; k++) {
+      const parent = parentId("r", k * EXPORT_PARENT_ID_IN_CHUNK);
+      for (let i = 0; i < 3000; i++) {
+        trades.push({ id: `c-${k}-${String(i).padStart(5, "0")}`, strategy_id: parent });
+      }
+      for (let i = 0; i < 5; i++) {
+        const id = `a-${k}-${i}`;
+        early.push(id);
+        trades.push({ id, strategy_id: parent });
+      }
+    }
+    const mock = makeMockClient({
+      strategies: seedParents("r", chunks * EXPORT_PARENT_ID_IN_CHUNK, SUBJECT),
+      trades,
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const out = bundle.tables.find((t) => t.table === "trades")!;
+    expect(out.fetch_error).toBeNull();
+    expect(out.truncated_at_cap).toBe(true);
+    // (a) exact kept rows: the global first cap by id.
+    const ids = (out.rows as Array<{ id: string }>).map((r) => r.id);
+    expect(ids).toEqual([...early.sort(), ...late.slice(0, cap - early.length)]);
+
+    // (b) bounded reads: every page of chunks 2-4 carries the keyset filter and
+    // the three later chunks returned exactly the 15 displacing rows in total.
+    const tradeCalls = mock.calls.filter((c) => c.table === "trades");
+    const laterCalls = tradeCalls.filter((c) => {
+      const inList = c.filters.find(([op]) => op === "in")![2] as string[];
+      return !inList.includes(parentId("r", 0));
+    });
+    expect(laterCalls.length).toBeGreaterThan(0);
+    for (const c of laterCalls) {
+      expect(c.filters.some(([op, col]) => op === "lt" && col === "id")).toBe(true);
+    }
+    expect(laterCalls.reduce((n, c) => n + c.returned, 0)).toBe(early.length);
+    // One data page and one empty probe page per later chunk, no more.
+    expect(laterCalls.length).toBe(2 * (chunks - 1));
+  }, 120_000);
+
+  it("R3-WR-01: chunk 1 over the cap (its read is truncated) does not end the loop, a later chunk's globally-earlier rows still displace kept ones", async () => {
+    // Chunk 1 holds cap + 1 rows, every id late ("b-"), so its paged read stops
+    // at the cap and the helper reports `truncated: true`. Chunk 2 holds 10 rows
+    // that sort BEFORE every kept row ("a-"). The kept rows must be the global
+    // first cap: the 10 a-rows, then chunk 1's first cap - 10. A
+    // `if (chunkRead.truncated) break;` returns chunk 1's first cap rows and
+    // drops every a-row. (The R2-WR-01 test cannot see that: its chunk 1 holds
+    // exactly the cap, which the helper does not call truncated.)
+    const SUBJECT = "23232323-2323-2323-2323-232323232323";
+    const cap = EXPORT_PER_TABLE_ROW_CAP;
+    const late = Array.from({ length: cap + 1 }, (_, i) => `b-${String(i).padStart(6, "0")}`);
+    const early = Array.from({ length: 10 }, (_, i) => `a-${String(i).padStart(6, "0")}`);
+    const mock = makeMockClient({
+      strategies: seedParents("u", EXPORT_PARENT_ID_IN_CHUNK + 1, SUBJECT),
+      trades: [
+        ...late.map((id) => ({ id, strategy_id: parentId("u", 0) })),
+        ...early.map((id) => ({ id, strategy_id: parentId("u", EXPORT_PARENT_ID_IN_CHUNK) })),
+      ],
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const trades = bundle.tables.find((t) => t.table === "trades")!;
+    expect(trades.fetch_error).toBeNull();
+    expect(trades.truncated_at_cap).toBe(true);
+    const ids = (trades.rows as Array<{ id: string }>).map((r) => r.id);
+    expect(ids).toEqual([...early, ...late.slice(0, cap - early.length)]);
+  }, 120_000);
+
+  it("R3-WR-01: csv_daily_returns bigint ids are ordered and keyset-bounded NUMERICALLY across chunks (string order would keep the wrong rows)", async () => {
+    // csv_daily_returns orders by a bigint `id` that arrives as a number. Chunk
+    // 1 holds cap rows with ids 100000..149999. Chunk 2 holds ids 7 and 99999,
+    // which sort before them numerically but AFTER them as strings ("7" > "1..",
+    // "99999" > "1.."). The kept rows must be the numeric first cap:
+    // [7, 99999, 100000 .. 149997]. Without the numeric comparator the trim
+    // orders strings, keeps 100000..149999 whole and drops 7 and 99999.
+    const SUBJECT = "24242424-2424-2424-2424-242424242424";
+    const cap = EXPORT_PER_TABLE_ROW_CAP;
+    const first = Array.from({ length: cap }, (_, i) => 100000 + i);
+    const second = [7, 99999];
+    const mock = makeMockClient({
+      strategies: seedParents("v", EXPORT_PARENT_ID_IN_CHUNK + 1, SUBJECT),
+      csv_daily_returns: [
+        ...first.map((id) => ({ id, strategy_id: parentId("v", 0) })),
+        ...second.map((id) => ({ id, strategy_id: parentId("v", EXPORT_PARENT_ID_IN_CHUNK) })),
+      ],
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const out = bundle.tables.find((t) => t.table === "csv_daily_returns")!;
+    expect(out.fetch_error).toBeNull();
+    expect(out.truncated_at_cap).toBe(true);
+    const ids = (out.rows as Array<{ id: number }>).map((r) => r.id);
+    expect(ids).toEqual([...second, ...first.slice(0, cap - second.length)]);
+  }, 120_000);
+
+  it("R3-WR-01: chunk 1 exactly at the cap and a later chunk whose rows all sort after the boundary still flags truncated_at_cap (rows existed beyond the cap)", async () => {
+    // Chunk 1 holds exactly the cap ("a-"), so its read is not truncated. Chunk
+    // 2 holds 5 rows that all sort AFTER the boundary ("b-"), so the keyset `lt`
+    // returns 0 rows for it: no chunk read is truncated and the in-loop trim
+    // never fires. Rows WERE left out of the export, and only a `>= cap` check
+    // reports it. Two layers carry that check (the `>= cap` arm of the indirect
+    // `source_truncated`, and the bundle's own `rows.length >= cap` fallback), so
+    // dropping ONE of them is an equivalent mutant at the bundle level; this
+    // pins the flag end to end and goes RED when both are gone.
+    const SUBJECT = "25252525-2525-2525-2525-252525252525";
+    const cap = EXPORT_PER_TABLE_ROW_CAP;
+    const first = Array.from({ length: cap }, (_, i) => `a-${String(i).padStart(6, "0")}`);
+    const second = Array.from({ length: 5 }, (_, i) => `b-${String(i).padStart(6, "0")}`);
+    const mock = makeMockClient({
+      strategies: seedParents("w", EXPORT_PARENT_ID_IN_CHUNK + 1, SUBJECT),
+      trades: [
+        ...first.map((id) => ({ id, strategy_id: parentId("w", 0) })),
+        ...second.map((id) => ({ id, strategy_id: parentId("w", EXPORT_PARENT_ID_IN_CHUNK) })),
+      ],
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const trades = bundle.tables.find((t) => t.table === "trades")!;
+    expect(trades.fetch_error).toBeNull();
+    expect(trades.truncated_at_cap).toBe(true);
+    expect(trades.row_count).toBe(cap);
+    const ids = (trades.rows as Array<{ id: string }>).map((r) => r.id);
+    expect(ids).toEqual(first);
+    // The keyset made the later chunk's reads return nothing.
+    const laterCalls = mock.calls.filter((c) => {
+      if (c.table !== "trades") return false;
+      const inList = c.filters.find(([op]) => op === "in")![2] as string[];
+      return !inList.includes(parentId("w", 0));
+    });
+    expect(laterCalls.length).toBeGreaterThan(0);
+    expect(laterCalls.reduce((n, c) => n + c.returned, 0)).toBe(0);
+  }, 120_000);
+
+  // ---- Phase 277 (DEBT-04): the parent probe and every chunk are PAGED. ----
+  // PostgREST caps a response at 1000 rows. Before this phase the parent probe
+  // (limited to 2000) returned 1000 ids and each chunk read (limited to cap + 1)
+  // returned 1000 rows, so a user past 1000 parents or 1000 children per
+  // chunk silently lost data and neither truncation flag could fire.
+
+  it("277: 1500 parent ids (past the 1000-row response cap) fetch the children of ALL 1500 parents, parent_id_truncated=false", async () => {
+    const SUBJECT = "19191919-1919-1919-1919-191919191919";
+    const mock = makeMockClient({
+      strategies: seedParents("s", 1500, SUBJECT),
+      // One child per parent: a 1000-parent probe would return only 1000.
+      trades: Array.from({ length: 1500 }, (_, i) => ({
+        id: `t-${String(i).padStart(4, "0")}`,
+        strategy_id: parentId("s", i),
+      })),
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const trades = bundle.tables.find((t) => t.table === "trades")!;
+    expect(trades.fetch_error).toBeNull();
+    expect(trades.row_count).toBe(1500);
+    expect(trades.parent_id_truncated).toBe(false);
+    expect(trades.truncated_at_cap).toBe(false);
+    expect(bundle.parent_id_truncated_tables).not.toContain("trades");
+    // Every parent was named in some chunk: 500 + 500 + 500.
+    const firstPages = mock.calls.filter(
+      (c) => c.table === "trades" && c.range?.[0] === 0,
+    );
+    const asked = new Set(
+      firstPages.flatMap(
+        (c) => c.filters.find(([op]) => op === "in")![2] as string[],
+      ),
+    );
+    expect(asked.size).toBe(1500);
   });
+
+  it("277: 2001 parent ids keep 2000, flag parent_id_truncated and list the table", async () => {
+    const SUBJECT = "20202020-2020-2020-2020-202020202020";
+    const mock = makeMockClient({
+      strategies: seedParents("s", 2001, SUBJECT),
+      trades: Array.from({ length: 2001 }, (_, i) => ({
+        id: `t-${String(i).padStart(4, "0")}`,
+        strategy_id: parentId("s", i),
+      })),
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const trades = bundle.tables.find((t) => t.table === "trades")!;
+    expect(trades.fetch_error).toBeNull();
+    expect(trades.parent_id_truncated).toBe(true);
+    expect(bundle.parent_id_truncated_tables).toContain("trades");
+    // The first 2000 parents (ascending id) are kept; the 2001st is dropped.
+    expect(trades.row_count).toBe(2000);
+    const kept = (trades.rows as Array<{ strategy_id: string }>).map(
+      (r) => r.strategy_id,
+    );
+    expect(kept).not.toContain(parentId("s", 2000));
+  });
+
+  it("277: one chunk whose children exceed 1000 rows returns ALL of them (paged)", async () => {
+    const SUBJECT = "21212121-2121-2121-2121-212121212121";
+    const mock = makeMockClient({
+      strategies: seedParents("s", 1, SUBJECT),
+      trades: Array.from({ length: 2500 }, (_, i) => ({
+        id: `t-${String(i).padStart(4, "0")}`,
+        strategy_id: parentId("s", 0),
+      })),
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const trades = bundle.tables.find((t) => t.table === "trades")!;
+    expect(trades.fetch_error).toBeNull();
+    expect(trades.row_count).toBe(2500);
+    expect(trades.truncated_at_cap).toBe(false);
+  });
+
+  it("277: a chunk past EXPORT_PER_TABLE_ROW_CAP keeps the cap and sets truncated_at_cap", async () => {
+    const SUBJECT = "22222222-2222-2222-2222-222222222222";
+    const cap = EXPORT_PER_TABLE_ROW_CAP;
+    const mock = makeMockClient({
+      strategies: seedParents("s", 1, SUBJECT),
+      trades: Array.from({ length: cap + 1 }, (_, i) => ({
+        id: `t-${String(i).padStart(6, "0")}`,
+        strategy_id: parentId("s", 0),
+      })),
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const trades = bundle.tables.find((t) => t.table === "trades")!;
+    expect(trades.fetch_error).toBeNull();
+    expect(trades.row_count).toBe(cap);
+    expect(trades.truncated_at_cap).toBe(true);
+  }, 120_000);
 });
 
 /**
@@ -1951,24 +1935,9 @@ describe("rowsForTable + projectedRowsForTable — wired into production (red-te
   });
 
   it("rowsForTable returns the typed array when the table is present", async () => {
-    const mock = {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            order: () => ({
-              limit: async () => ({ data: [{ id: "u" }], error: null }),
-            }),
-            limit: async () => ({ data: [{ id: "u" }], error: null }),
-          }),
-          in: () => ({
-            order: () => ({
-              limit: async () => ({ data: [], error: null }),
-            }),
-            limit: async () => ({ data: [], error: null }),
-          }),
-        }),
-      }),
-    };
+    const mock = makeMockClient({
+      profiles: [{ id: "16161616-1616-1616-1616-161616161616" }],
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, "16161616-1616-1616-1616-161616161616");
     const profiles = rowsForTable(bundle, "profiles");
@@ -2004,42 +1973,24 @@ describe("rowsForTable + projectedRowsForTable — wired into production (red-te
  */
 describe("collectUserExportBundle — concurrent same-user exports observe independent cached rows (red-team #13)", () => {
   it("two concurrent calls produce bundles whose ExportTablePayload identities are disjoint", async () => {
-    const rowsA = [{ id: "row-A", tag: "alpha" }];
-    const rowsB = [{ id: "row-B", tag: "beta" }];
-    let callIdx = 0;
-    const mock = {
-      from: (_table: string) => ({
-        select: () => ({
-          eq: () => ({
-            order: () => ({
-              limit: async () => {
-                callIdx += 1;
-                // Alternate rows between calls to mimic two concurrent
-                // exports each returning their own row set.
-                return {
-                  data: callIdx % 2 === 1 ? rowsA : rowsB,
-                  error: null,
-                };
-              },
-            }),
-            limit: async () => ({
-              data: callIdx % 2 === 1 ? rowsA : rowsB,
-              error: null,
-            }),
-          }),
-          in: () => ({
-            order: () => ({ limit: async () => ({ data: [], error: null }) }),
-            limit: async () => ({ data: [], error: null }),
-          }),
-        }),
-      }),
-    };
+    const USER_A = "17171717-1717-1717-1717-171717171717";
+    const USER_B = "18181818-1818-1818-1818-181818181818";
+    // Each export must carry ONLY its own subject's row: the double applies
+    // the `profiles` `.eq("id", subject)` filter, so the two bundles read
+    // different rows (the older mock alternated rows by call order, which
+    // modelled nothing the production read does).
+    const mock = makeMockClient({
+      profiles: [
+        { id: USER_A, tag: "alpha" },
+        { id: USER_B, tag: "beta" },
+      ],
+    });
 
     const [bundleA, bundleB] = await Promise.all([
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      collectUserExportBundle(mock as any, "17171717-1717-1717-1717-171717171717"),
+      collectUserExportBundle(mock as any, USER_A),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      collectUserExportBundle(mock as any, "18181818-1818-1818-1818-181818181818"),
+      collectUserExportBundle(mock as any, USER_B),
     ]);
 
     // The two bundles produce distinct ExportTablePayload object
@@ -2062,6 +2013,164 @@ describe("collectUserExportBundle — concurrent same-user exports observe indep
     expect(JSON.parse(textB)).toEqual(JSON.parse(JSON.stringify(bundleB)));
   });
 });
+/**
+ * Phase 277 (DEBT-04): the direct and projected reads are PAGED up to
+ * EXPORT_PER_TABLE_ROW_CAP. PostgREST caps every response at 1000 rows, so the
+ * single reads limited to the cap returned at most 1000 rows, and
+ * `truncated_at_cap` could never fire: a data subject with more than 1000 rows
+ * in a table silently received a partial Art. 15 bundle. The double applies the
+ * 1000-row cap to every response, so each of these goes RED on a single read.
+ */
+describe("collectUserExportBundle — direct and projected reads page past PostgREST's 1000-row cap (Phase 277)", () => {
+  const SUBJECT = "23232323-2323-2323-2323-232323232323";
+  const OTHER = "24242424-2424-2424-2424-242424242424";
+
+  function holdings(n: number, owner = SUBJECT): SeedRow[] {
+    return Array.from({ length: n }, (_, i) => ({
+      id: `h-${String(i).padStart(6, "0")}`,
+      allocator_id: owner,
+    }));
+  }
+
+  function auditRows(n: number): SeedRow[] {
+    const t0 = Date.UTC(2026, 0, 1);
+    return Array.from({ length: n }, (_, i) => ({
+      id: `a-${String(i).padStart(6, "0")}`,
+      user_id: SUBJECT,
+      action: "test.action",
+      entity_type: "test_marker",
+      entity_id: null,
+      metadata: null,
+      created_at: new Date(t0 + i * 1000).toISOString(),
+    }));
+  }
+
+  it("a direct spec with 2500 rows under the 1000-row cap returns all 2500, truncated_at_cap=false, and filters the subject on EVERY page", async () => {
+    const mock = makeMockClient({
+      // Another subject's rows must never reach this bundle.
+      allocator_holdings: [...holdings(2500), ...holdings(5, OTHER)],
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const entry = bundle.tables.find((t) => t.table === "allocator_holdings")!;
+    expect(entry.fetch_error).toBeNull();
+    expect(entry.row_count).toBe(2500);
+    expect(entry.truncated_at_cap).toBe(false);
+    expect(
+      (entry.rows as Array<{ allocator_id: string }>).every(
+        (r) => r.allocator_id === SUBJECT,
+      ),
+    ).toBe(true);
+
+    const pages = mock.calls.filter((c) => c.table === "allocator_holdings");
+    expect(pages.length).toBeGreaterThanOrEqual(3);
+    for (const page of pages) {
+      expect(page.filters).toEqual([["eq", "allocator_id", SUBJECT]]);
+      expect(page.order).toEqual([["id", true]]);
+    }
+  });
+
+  it("a direct spec with EXPORT_PER_TABLE_ROW_CAP + 1 rows returns the cap and sets truncated_at_cap", async () => {
+    const cap = EXPORT_PER_TABLE_ROW_CAP;
+    const mock = makeMockClient({ allocator_holdings: holdings(cap + 1) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const entry = bundle.tables.find((t) => t.table === "allocator_holdings")!;
+    expect(entry.fetch_error).toBeNull();
+    expect(entry.row_count).toBe(cap);
+    expect(entry.truncated_at_cap).toBe(true);
+    // The kept rows are the FIRST cap rows of the total order.
+    const ids = (entry.rows as Array<{ id: string }>).map((r) => r.id);
+    expect(ids[0]).toBe("h-000000");
+    expect(ids[cap - 1]).toBe(`h-${String(cap - 1).padStart(6, "0")}`);
+  }, 120_000);
+
+  it("a projected spec with an or_filter (audit_log_for_user) projects ALL 2500 source rows and carries the .or() on every page", async () => {
+    const mock = makeMockClient({ audit_log: auditRows(2500) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const entry = bundle.tables.find((t) => t.table === "audit_log_for_user")!;
+    expect(entry.fetch_error).toBeNull();
+    expect(entry.row_count).toBe(2500);
+    expect(entry.truncated_at_cap).toBe(false);
+
+    const pages = mock.calls.filter((c) => c.table === "audit_log");
+    expect(pages.length).toBeGreaterThanOrEqual(3);
+    for (const page of pages) {
+      expect(page.filters).toEqual([
+        [
+          "or",
+          "",
+          `user_id.eq.${SUBJECT},and(entity_id.eq.${SUBJECT},entity_type.eq.user),metadata->>target_user_id.eq.${SUBJECT}`,
+        ],
+      ]);
+      expect(page.order).toEqual([
+        ["created_at", true],
+        ["id", true],
+      ]);
+    }
+  });
+
+  it("a projected spec with EXPORT_PER_TABLE_ROW_CAP + 1 source rows projects the cap and sets truncated_at_cap (source_truncated)", async () => {
+    const cap = EXPORT_PER_TABLE_ROW_CAP;
+    const mock = makeMockClient({ audit_log: auditRows(cap + 1) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+
+    const entry = bundle.tables.find((t) => t.table === "audit_log_for_user")!;
+    expect(entry.fetch_error).toBeNull();
+    // `project` received exactly the cap, and the cap-hit signal survives it.
+    expect(entry.row_count).toBe(cap);
+    expect(entry.truncated_at_cap).toBe(true);
+  }, 120_000);
+
+  it("a projected read error keeps the `projected select failed for <source> (->bundle)` envelope", async () => {
+    const mock = makeMockClient({
+      audit_log: {
+        rows: [],
+        error: () => ({ code: "57014", message: "audit timeout" }),
+      },
+    });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+    errSpy.mockRestore();
+
+    const entry = bundle.tables.find((t) => t.table === "audit_log_for_user")!;
+    expect(entry.fetch_error).toMatch(
+      /^projected select failed for audit_log \(->audit_log_for_user\): .*audit timeout/,
+    );
+    expect(bundle.partial).toBe(true);
+    expect(bundle.failed_tables).toContain("audit_log_for_user");
+  });
+
+  it("a page that fails MID-READ fails the table: no prefix of the rows is exported as if it were the whole", async () => {
+    const mock = makeMockClient({
+      allocator_holdings: {
+        rows: holdings(2500),
+        // Page 1 (1000 rows) succeeds; page 2 fails.
+        errorOnCall: { call: 2, error: { code: "57014", message: "page timeout" } },
+      },
+    });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bundle = await collectUserExportBundle(mock as any, SUBJECT);
+    errSpy.mockRestore();
+
+    const entry = bundle.tables.find((t) => t.table === "allocator_holdings")!;
+    expect(entry.fetch_error).toMatch(
+      /^direct select failed for allocator_holdings: .*page timeout/,
+    );
+    expect(entry.rows).toEqual([]);
+    expect(entry.row_count).toBe(0);
+    expect(bundle.partial).toBe(true);
+    expect(bundle.failed_tables).toContain("allocator_holdings");
+  });
+});
+
 
 describe("GDPR export — live DB integration", () => {
   it.skipIf(!HAS_LIVE_DB)(

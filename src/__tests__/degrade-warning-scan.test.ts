@@ -224,6 +224,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "strategies.analytics-failed-undated",
       "strategies.compute-status-unreadable",
       "strategies.empty",
+      "strategies.intros-unreadable",
       "strategies.key-problem",
       "strategies.key-status-unreadable",
       "strategies.list-unreadable",
@@ -233,7 +234,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "strategies.stale-no-data",
     ],
     reason:
-      "the strategies list page: the row note's Health detail (Analytics failed, Stale, Stale with no data yet, and the unreadable-day sentence), the list-unreadable card and the placeholder-key line render registry text through DegradeLine; the key-status line, the untrusted-key line, the share note and the manager empty card keep their shipped JSX and carry their markers. The three trip hits are NOT warnings: the row note's review-feedback paragraph and the wizard-draft banner's Review feedback line (a reviewer's own words, a review state; the UI-SPEC keeps shipped amber surfaces as they are) and the just-submitted line (the announcement of the viewer's own submit)",
+      "the strategies list page: the row note's Health detail (Analytics failed, Stale, Stale with no data yet, and the unreadable-day sentence), the list-unreadable card, the placeholder-key line and the introductions-unreadable line (a failed contact_requests read, Phase 277 SFH-M3) render registry text through DegradeLine; the key-status line, the untrusted-key line, the share note and the manager empty card keep their shipped JSX and carry their markers. The three trip hits are NOT warnings: the row note's review-feedback paragraph and the wizard-draft banner's Review feedback line (a reviewer's own words, a review state; the UI-SPEC keeps shipped amber surfaces as they are) and the just-submitted line (the announcement of the viewer's own submit)",
   },
   [LIST_EMPTY_STATE]: {
     tripHits: 0,

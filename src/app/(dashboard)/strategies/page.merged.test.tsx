@@ -19,6 +19,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import React from "react";
 import { installFetchMock, restoreFetchMock } from "@/test/helpers/fetch";
 import { OWN_CAPITAL } from "@/lib/capital-ownership";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
+import { captureToSentry } from "@/lib/sentry-capture";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
@@ -45,7 +47,15 @@ vi.mock("@/components/strategy/StrategyActions", () => ({
     React.createElement("span", { "data-testid": `actions-${props.strategyId}` }),
 }));
 vi.mock("@/components/strategy/PendingIntros", () => ({
-  PendingIntros: () => React.createElement("div", { "data-testid": "pending-intros" }),
+  // 277-12: expose what the page handed over (count, first and last id) so a
+  // test can tell a 1000-row prefix from the whole 2500-row list, and its order.
+  PendingIntros: ({ requests }: { requests: Array<{ id: string }> }) =>
+    React.createElement("div", {
+      "data-testid": "pending-intros",
+      "data-count": String(requests.length),
+      "data-first": requests[0]?.id,
+      "data-last": requests[requests.length - 1]?.id,
+    }),
 }));
 vi.mock("@/components/discovery/SimulateImpactButton", () => ({
   SimulateImpactButton: (props: { candidateStrategyId: string }) =>
@@ -199,7 +209,14 @@ const state = vi.hoisted(() => ({
   },
   strategies: [] as unknown[],
   /** What the introductions read answers (a manager's pending requests). */
-  intros: [{ id: "i-1" }] as unknown[],
+  intros: [] as Array<Record<string, unknown>>,
+  /**
+   * 277-12: the page-aware, 1000-row-capped double that serves `contact_requests`
+   * (rebuilt in beforeEach, so its call log and its execution counter are this
+   * test's own).
+   */
+  introPages: null as ReturnType<typeof createPostgrestPages> | null,
+
   /** Every table the page asked the request client for, in order. */
   tables: [] as string[],
   /** Every `.eq(col, val)` chained on a `strategies` read. */
@@ -267,9 +284,12 @@ vi.mock("@/lib/supabase/server", () => ({
         };
         return p;
       }
+      // 277-12: `contact_requests` is read page by page on the request client, so
+      // it is served by the cap-honouring double: a single unbounded read answers
+      // 1000 rows here, exactly as PostgREST does.
+      if (table === "contact_requests") return state.introPages!.client.from(table);
       if (
         table !== "strategies" &&
-        table !== "contact_requests" &&
         table !== "api_keys" &&
         table !== "strategy_keys" &&
         table !== "strategy_shares"
@@ -281,9 +301,7 @@ vi.mock("@/lib/supabase/server", () => ({
           ? state.listError
             ? { data: null, error: { message: "list read failed" } }
             : { data: state.strategies, error: null }
-          : table === "contact_requests"
-            ? { data: state.intros, error: null }
-            : table === "api_keys" && state.keysError
+          : table === "api_keys" && state.keysError
               ? { data: null, error: { message: "keys read failed" } }
               : table === "strategy_keys"
                 ? state.membersError
@@ -316,6 +334,26 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+
+/**
+ * 277-12: the `contact_requests` double. `state.intros` is read lazily at each
+ * execution, so a test may seed it after this is built; `failOnCall` fails only
+ * the Nth execution (a page after the first), which is how a mid-read failure is
+ * staged. Capped at 1000 rows like the hosted PostgREST.
+ */
+function makeIntroPages(failOnCall = 0) {
+  return createPostgrestPages({
+    maxRows: 1000,
+    tables: {
+      contact_requests: {
+        rows: () => state.intros,
+        ...(failOnCall > 0
+          ? { errorOnCall: { call: failOnCall, error: { message: "intros page failed" } } }
+          : {}),
+      },
+    },
+  });
+}
 
 async function renderToElement(
   searchParams: Record<string, string | string[] | undefined> = {},
@@ -352,6 +390,10 @@ beforeEach(() => {
   asRole("manager");
   state.strategies = [row("s-pub", "published"), row("s-priv", "private")];
   state.tables = [];
+  state.intros = [
+    { id: "i-1", strategy_id: "s-pub", created_at: "2026-01-02T00:00:00.000Z" },
+  ];
+  state.introPages = makeIntroPages();
   state.strategyEqs = [];
   state.ranking = "map";
   state.populationSize = 7;
@@ -1953,5 +1995,108 @@ describe("NEVERCOMPUTED role matrix: two notes typed out whole, so the lead and 
     expect(shareNoteOf("Strategy s-1")!.textContent).toBe(
       "Right now, a private link to this strategy shows that its factsheet is not available. A CSV strategy's data is fixed at upload. To publish a corrected series, upload a new CSV strategy, or use the contact form.",
     );
+  });
+});
+
+/**
+ * 277-12 (DEBT-04): a manager's introductions list is EVERY request on their
+ * strategies. `contact_requests` fans out per allocator, so the set outgrows
+ * PostgREST's 1000-row cap, and a single read silently handed `PendingIntros`
+ * the first 1000. The double below applies that cap to every response.
+ */
+describe("/strategies introductions read past the 1000-row cap (277-12)", () => {
+  const INTRO_SELECT =
+    "id, status, message, created_at, strategy_id, founder_notes, profiles!contact_requests_allocator_id_fkey(display_name, company), strategies!contact_requests_strategy_id_fkey(id, name, codename, disclosure_tier)";
+
+  /** Lowercase-hex uuid-style id, so string order equals Postgres uuid order. */
+  const introId = (n: number) =>
+    `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+
+  /**
+   * `n` requests on the manager's published strategy. `created_at` rises WITH the
+   * id, so the keyset order (id ascending) is the OLDEST-first order and the
+   * newest-first sort in the page is what puts the greatest id on top. Three more
+   * rows sit on a strategy the viewer does not own: the `in` filter must keep
+   * them out.
+   */
+  function seedIntros(n: number) {
+    const base = Date.parse("2026-01-01T00:00:00.000Z");
+    state.intros = [
+      ...Array.from({ length: n }, (_, i) => ({
+        id: introId(i),
+        strategy_id: "s-pub",
+        created_at: new Date(base + i * 1000).toISOString(),
+      })),
+      ...Array.from({ length: 3 }, (_, i) => ({
+        id: introId(10_000 + i),
+        strategy_id: "s-someone-elses",
+        created_at: new Date(base + 99_999_000).toISOString(),
+      })),
+    ];
+  }
+
+  it("a manager with 2500 requests gets all 2500, newest created_at first", async () => {
+    asRole("manager");
+    seedIntros(2500);
+
+    await renderPage();
+
+    const el = screen.getByTestId("pending-intros");
+    expect(el.getAttribute("data-count")).toBe("2500");
+    expect(el.getAttribute("data-first")).toBe(introId(2499));
+    expect(el.getAttribute("data-last")).toBe(introId(0));
+  });
+
+  it("every page is read on the request client with the unchanged select and the viewer's own strategy ids", async () => {
+    asRole("manager");
+    seedIntros(2500);
+
+    await renderPage();
+
+    const calls = state.introPages!.calls.filter((c) => c.table === "contact_requests");
+    // 2500 rows under a 1000 cap: 1000 + 1000 + 500, then the empty page.
+    expect(calls.map((c) => c.returned)).toEqual([1000, 1000, 500, 0]);
+    for (const c of calls) {
+      expect(c.select).toBe(INTRO_SELECT);
+      expect(c.filters).toContainEqual(["in", "strategy_id", ["s-pub", "s-priv"]]);
+      expect(c.order).toEqual([["id", true]]);
+    }
+  });
+
+  it("an allocator-only viewer still makes no contact_requests read", async () => {
+    asRole("allocator");
+    seedIntros(1500);
+
+    await renderPage();
+
+    expect(state.introPages!.calls).toHaveLength(0);
+    expect(screen.queryByTestId("pending-intros")).toBeNull();
+    expect(screen.queryByTestId("strategies-intros-unreadable")).toBeNull();
+  });
+
+  it("a failed 2nd page renders no intros list at all, and the failure is logged and captured with stage intros", async () => {
+    asRole("manager");
+    seedIntros(2500);
+    state.introPages = makeIntroPages(2);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(captureToSentry).mockClear();
+
+    await renderPage();
+
+    // Never a 1000-row prefix dressed as the whole list.
+    expect(screen.queryByTestId("pending-intros")).toBeNull();
+    // SFH-M3: the block must not vanish silently ("no one has asked" is a claim).
+    expect(screen.getByTestId("strategies-intros-unreadable").textContent).toBe(
+      "We could not load your introduction requests. Reload this page to try again.",
+    );
+    expect(logged).toHaveBeenCalledWith(
+      "[strategies/page] contact_requests read failed",
+      expect.stringContaining("intros page failed"),
+    );
+    expect(captureToSentry).toHaveBeenCalledTimes(1);
+    expect(captureToSentry).toHaveBeenCalledWith(expect.any(Error), {
+      tags: { route: "strategies/page", stage: "intros" },
+    });
+    logged.mockRestore();
   });
 });
