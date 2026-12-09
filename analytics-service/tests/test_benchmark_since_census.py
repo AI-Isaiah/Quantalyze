@@ -77,6 +77,9 @@ EXPECTED_SINCE_SITES: Counter[SiteKey] = Counter(
         # Broker derive: the mark-to-market basis AND the smoothed basis each read
         # the benchmark for their own series, so two calls in one function.
         ("job_worker.py", "run_derive_broker_dailies_job"): 2,
+        # Phase 270 DEBT-03: the switched derive lands the latest completed day's close itself
+        # (days=2, since=that day, require_persist=True) when it is missing.
+        ("job_worker.py", "_land_latest_switch_close"): 1,
         # Composite stitch: pairs BTC with the stitched cash series.
         ("job_worker.py", "run_stitch_composite_job"): 1,
         # Portfolio compare: pairs BTC with the blended portfolio series.
