@@ -424,6 +424,16 @@ This file is edited freely. `src/__tests__/workflow-size-gate.test.ts` fails whe
 # --check` in sql-function-snapshot.yml), NOT a live replay — 69 of 262
 # migrations fail to replay from empty, so a live replay is impossible
 # here rather than merely slow.
+#
+# ⭐ 2026-12-09 (Phase 279 LEFT-03): a DRIFT or SNAPSHOT_MISSING row whose
+# chain file's `-- source migration:` basename the sha-bound
+# supabase/schema/baseline-carried-migrations.txt does NOT list prints as
+# `awaiting-redump` and is NOT a finding, so this corpus step stays green
+# between a function-changing migration's merge and its re-dump (the dump
+# is a PROD dump, and PROD cannot carry a migration before it merges and
+# applies). Real drift (a carried source), allowlisted functions,
+# SNAPSHOT_ONLY and UNCOMPARABLE are unchanged, and the sentence above
+# saying a red corpus step is a REGRESSION still holds.
 ```
 
 <a id="sql-gate-lint-3"></a>

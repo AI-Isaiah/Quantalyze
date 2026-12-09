@@ -793,7 +793,11 @@ function firstLine(e) {
  * last.
  *
  * Phase 164.9.6.1 (D-02, D-04, D-05): `{ tolerateBaselineDrift: true }` is an
- * OPT-IN that only `scripts/sql-gate-subset.mjs` passes. With it, a predecessor
+ * OPT-IN. Phase 279 (WR-04): NO production caller passes it any more, because
+ * after Phase 279 a DRIFT / SNAPSHOT_MISSING error row is real drift, not a
+ * migration awaiting its re-dump (that is a green `awaiting-redump` verdict).
+ * `scripts/sql-gate-subset.mjs` calls this strict, like the docs-only path;
+ * the option stays only so its own self-test arms keep covering it. With it, a predecessor
  * red ONLY with the founder-tolerated stale-baseline drift (a `sql-gate-lint`
  * failure whose job log, read through `fetchJobLog`, shows only DRIFT /
  * SNAPSHOT_MISSING rows, plus the `frontend` aggregator red with it in the same

@@ -818,54 +818,33 @@ function parseMarker(text) {
 }
 
 /**
- * PURE: given already-read facts, determine the replay set or name why it
- * cannot be determined. No I/O, so `--self-test` drives the real decision.
+ * PURE: the marker half of the replay-set decision, shared by `judgeReplaySet`
+ * (the lane and compose's currency gate) and `scripts/baseline-content-drift-check.mjs`
+ * (Phase 279 LEFT-03), so ONE reader decides what "the dump carries X" means and
+ * what binds that list to the dump. The marker binds only when its
+ * `baseline-sha256:` value equals `baselineSha` by string equality.
  *
- * @param {{
- *   markerText: string|null,      // null = the marker could not be read
- *   baselineSha: string|null,     // sha256 hex of baseline.sql; null = unreadable
- *   migrations: Array<{name: string, isDir: boolean}>|null, // top-level entries; null = unreadable dir
- *   migrationTexts?: Record<string, string>, // file name -> contents (replay files at least)
- *   refdataAllowlistUnreadable?: boolean,
- *   markerLabel?: string, baselineLabel?: string, migrationsLabel?: string,
- * }} facts
- * @returns {{carried: string[], replay: string[], markerSha: "match"|"MISMATCH"|"ABSENT",
- *            defects: Array<{kind: string, detail: string}>}}
+ * @param {{markerText: string|null|undefined, baselineSha: string|null,
+ *          markerLabel?: string, baselineLabel?: string}} facts
+ * @returns {{carried: string[], markerSha: "match"|"MISMATCH"|"ABSENT",
+ *            defects: Array<{kind: string, detail: string}>, unreadable: boolean}}
  */
-export function judgeReplaySet({
+export function judgeCarriedMarker({
   markerText,
   baselineSha,
-  migrations,
-  migrationTexts = {},
-  refdataAllowlistUnreadable = false,
   markerLabel = "the carried-migrations marker",
   baselineLabel = "the baseline file",
-  migrationsLabel = "the migrations directory",
 }) {
   const defects = [];
   const push = (kind, detail) => defects.push({ kind, detail });
 
-  if (refdataAllowlistUnreadable) {
-    push(
-      "refdata-allowlist-unreadable",
-      `REFDATA_ALLOWLIST_IN could not be read. The lane never falls back to an unfiltered or empty ` +
-        `copy: an unfiltered one would run a replayed migration's reference rows twice.`,
-    );
-  }
-  if (migrations === null) {
-    push(
-      "migrations-dir-unreadable",
-      `${migrationsLabel} could not be listed, so which migrations are newer than the dump is unknown. ` +
-        `"Could not list" is not "nothing to replay".`,
-    );
-  }
   if (markerText === null || markerText === undefined) {
     push(
       "marker-unreadable",
       `${markerLabel} could not be read. Without it the carried set is unknown, and an unknown set is ` +
         `never read as empty — that would replay all 270-odd migrations onto a dump that already carries them.`,
     );
-    return { carried: [], replay: [], markerSha: "ABSENT", defects };
+    return { carried: [], markerSha: "ABSENT", defects, unreadable: true };
   }
 
   const parsed = parseMarker(markerText);
@@ -910,6 +889,57 @@ export function judgeReplaySet({
   }
 
   const carried = [...seen].sort();
+  return { carried, markerSha, defects, unreadable: false };
+}
+
+/**
+ * PURE: given already-read facts, determine the replay set or name why it
+ * cannot be determined. No I/O, so `--self-test` drives the real decision.
+ *
+ * @param {{
+ *   markerText: string|null,      // null = the marker could not be read
+ *   baselineSha: string|null,     // sha256 hex of baseline.sql; null = unreadable
+ *   migrations: Array<{name: string, isDir: boolean}>|null, // top-level entries; null = unreadable dir
+ *   migrationTexts?: Record<string, string>, // file name -> contents (replay files at least)
+ *   refdataAllowlistUnreadable?: boolean,
+ *   markerLabel?: string, baselineLabel?: string, migrationsLabel?: string,
+ * }} facts
+ * @returns {{carried: string[], replay: string[], markerSha: "match"|"MISMATCH"|"ABSENT",
+ *            defects: Array<{kind: string, detail: string}>}}
+ */
+export function judgeReplaySet({
+  markerText,
+  baselineSha,
+  migrations,
+  migrationTexts = {},
+  refdataAllowlistUnreadable = false,
+  markerLabel = "the carried-migrations marker",
+  baselineLabel = "the baseline file",
+  migrationsLabel = "the migrations directory",
+}) {
+  const defects = [];
+  const push = (kind, detail) => defects.push({ kind, detail });
+
+  if (refdataAllowlistUnreadable) {
+    push(
+      "refdata-allowlist-unreadable",
+      `REFDATA_ALLOWLIST_IN could not be read. The lane never falls back to an unfiltered or empty ` +
+        `copy: an unfiltered one would run a replayed migration's reference rows twice.`,
+    );
+  }
+  if (migrations === null) {
+    push(
+      "migrations-dir-unreadable",
+      `${migrationsLabel} could not be listed, so which migrations are newer than the dump is unknown. ` +
+        `"Could not list" is not "nothing to replay".`,
+    );
+  }
+  const reader = judgeCarriedMarker({ markerText, baselineSha, markerLabel, baselineLabel });
+  for (const d of reader.defects) defects.push(d);
+  if (reader.unreadable) return { carried: [], replay: [], markerSha: "ABSENT", defects };
+  const markerSha = reader.markerSha;
+  const carried = reader.carried;
+  const seen = new Set(carried);
   let replay = [];
   if (migrations !== null) {
     const onDisk = new Set();

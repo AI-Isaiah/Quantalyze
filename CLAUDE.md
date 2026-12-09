@@ -431,6 +431,13 @@ crossing is answered by measurement, never by raising it. On a push, the SQL gat
 treats a predecessor red ONLY with `baseline-content-drift` `DRIFT` / `SNAPSHOT_MISSING` rows as
 proven (`predecessorVerdict`'s opt-in `tolerateBaselineDrift`, used only by
 `scripts/sql-gate-subset.mjs`). The docs-only path stays strict.
+⛔ **CORRECTED 2026-12-09 (Phase 279 REDUMP):** `sql-gate-subset.mjs` no longer passes
+`tolerateBaselineDrift`, so a predecessor that is red for any reason runs FULL. The sentence
+above is kept as lineage. The content-drift gate now reports a migration that the dump does not
+carry yet as a green `awaiting-redump` row, sha-bound to
+`supabase/schema/baseline-carried-migrations.txt`. Every `DRIFT` / `SNAPSHOT_MISSING` error row
+left is therefore real drift. A red content-drift step on `main` is no longer the stale-baseline
+window and does not count as green.
 
 📜 **Dated lineage for Phases 164.3 → 164.7 — every historical arm tally, ubuntu run id and
 superseded CURRENCY paragraph — now lives in `docs/sql-gate-lineage.md`.** It is history; nothing
