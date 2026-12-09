@@ -41,9 +41,12 @@
  *
  * ── EVERY STATUS IS DISPOSITIONED. NONE IS SILENTLY IGNORED ────────────────
  *   MATCH             pass.
- *   DRIFT             finding (allowlistable) — the gate's primary target.
+ *   DRIFT             finding (allowlistable) — the gate's primary target — or
+ *                     awaiting-redump when the chain file's source migration is
+ *                     not carried by the dump (the section below).
  *   SNAPSHOT_MISSING  finding (allowlistable) — the chain has a function the
- *                     committed dump has no body for.
+ *                     committed dump has no body for — or awaiting-redump on the
+ *                     same condition.
  *   SNAPSHOT_ONLY     finding (allowlistable) — a committed body whose
  *                     same-named chain counterpart matched something else.
  *                     `sql-body-normalize.mjs` calls this "advisory"; a status
@@ -53,6 +56,74 @@
  *                     that no status is unhandled.
  *   UNCOMPARABLE      MEASURE_FAIL, exit 1. NEVER a pass, never allowlistable.
  *                     An absent measurement is not a zero (D-02).
+ *
+ * ── AWAITING-REDUMP: A MIGRATION THE DUMP DOES NOT CARRY YET IS NOT DRIFT ──
+ * (Phase 279 LEFT-03.) A DRIFT or SNAPSHOT_MISSING row, on a function with NO
+ * CONTENT_DRIFT_ALLOWLIST row, whose chain file's `-- source migration:` header
+ * names a basename that `supabase/schema/baseline-carried-migrations.txt` does
+ * NOT list, while that marker's `baseline-sha256:` equals the sha256 of the
+ * committed `baseline.sql` bytes, is printed as `awaiting-redump` and is not a
+ * finding. The verdict reads the TREE only: no allowlist row, no event name, no
+ * git history, so it applies on push and pull request alike.
+ *
+ * WHY THE WINDOW EXISTS. The committed dump is a PROD dump, and PROD cannot
+ * carry a migration before that migration has merged and applied. At the merge
+ * sha the tree is therefore behind the chain by construction for every function
+ * the migration defines, and no job ordering can change that tree.
+ *
+ * WHY THIS DOES NOT MASK REAL DRIFT. Every commit that moves the dump runs this
+ * gate against its own marker (compose, in `redump-push`, and `sql-gate-lint` on
+ * that commit's push) and must print `findings 0`. That certifies the snapshot
+ * equals the chain for every carried, not-allowlisted function at the carried
+ * frontier. With the marker's sha binding, the only body that can then disagree
+ * without a finding is one that a not-yet-carried migration moved.
+ *
+ * FAIL-CLOSED. The classification lives only inside the not-allowlisted branch,
+ * so an allowlisted function never reaches it: an uncarried redefinition of one
+ * is `allowlist-hash-moved`. SNAPSHOT_ONLY, UNCOMPARABLE, a function whose
+ * chain file has no source header (or whose header segment holds more than one
+ * definition), and every row of a run whose marker cannot bind (absent, no sha
+ * line, another dump's sha, empty or malformed) stay findings; the unavailable
+ * binding is ONE MEASURE_FAIL naming the reader's defect kind. An uncarried
+ * source counts as awaiting only when that basename exists in the tree's
+ * top-level `supabase/migrations/*.sql`: a header naming a missing or
+ * misspelled file stays a finding, and an unreadable directory is ONE
+ * MEASURE_FAIL. The listing is read lazily too. The marker is
+ * read by the same `judgeCarriedMarker` the lane and compose use, and only when
+ * a row needs it. A clean tree with a deleted marker is therefore green HERE
+ * and is caught by `check-baseline-currency.mjs --replay-set` in the lane jobs
+ * and in compose.
+ *
+ * THE NAMED LIMIT. A re-dump that never lands leaves the function awaiting
+ * forever: this gate does not time-bound the window. That red lives in Supabase
+ * Migrate (`apply-test`, `apply`, `redump-dump` or `redump-push` fails on that
+ * merge's run), which is where it belongs.
+ *
+ * TAMPER LIMITS, NAMED AND NOT CLAIMED CLOSED. A hand edit that removes a
+ * basename from the marker keeps the sha binding, so it could make a carried
+ * migration's real drift read awaiting. That is bounded by the lane replaying
+ * the migration onto a dump that already carries it, and by review of
+ * `supabase/schema/**`. A hand edit to a `-- source migration:` header fails
+ * `tsx scripts/dump-sql-functions.ts --check`.
+ *
+ * OUTPUT. The census line stays a raw status count. `findings N` excludes the
+ * awaiting rows; one `awaiting-redump N` line prints on EVERY run, at zero too,
+ * then one plain stdout line per awaiting row (never `::`-prefixed, never
+ * stderr), so `parseBaselineDriftLog` and `tolerateBaselineDrift` in
+ * `scripts/classify-changed-paths.mjs` read the same as before.
+ *
+ * CHECKED AGAINST THE SIX RED MERGES (probe run 2026-12-09, each tree extracted
+ * with `git archive`; pre-fix each had exactly the one attributed finding,
+ * post-fix each reads ok with exactly that function awaiting):
+ *   416a2efb6  enforce_api_keys_insert_writer_fence/0  SNAPSHOT_MISSING  20261127220100_api_keys_insert_fence.sql
+ *   9a6e30391  set_compute_job_seed_hold/3             SNAPSHOT_MISSING  20261128120000_compute_job_seed_hold.sql
+ *   07fd2c9c1  first_hop_enqueue_sweep/0               DRIFT             20261128210000_deadleftovers_drop.sql
+ *   dc3d3dd7c  sanitize_user/1                         DRIFT             20261201150000_sanitize_user_finite_ban.sql
+ *   d96d15669  ops_staleness_check/0                   DRIFT             20261202160000_ops_staleness_delivery_and_episodes.sql
+ *   7b26ee804  enqueue_ledger_refresh_for_strategies/0 DRIFT            20261206103400_ledger_fanout_key_ahead_releases_cap.sql
+ * Controls on 7b26ee804: the attributed migration added to its marker reads red
+ * again (one content-drift finding), and a marker path that does not exist is
+ * one `marker-unreadable` MEASURE_FAIL with the row kept as a finding.
  *
  * ── THE ALLOWLIST IS A DATED RATCHET, NOT A MUTE BUTTON ────────────────────
  * P-03 of the plan chose PRECEDENT B (a dated, name-AND-HASH-pinned ratchet)
@@ -90,16 +161,34 @@
  *   node scripts/baseline-content-drift-check.mjs             # the real corpus
  *   node scripts/baseline-content-drift-check.mjs --self-test # synthetic arms
  */
-import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs";
+import {
+  readFileSync,
+  readdirSync,
+  existsSync,
+  realpathSync,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 
-import { diffFunctionBodies } from "./sql-body-normalize.mjs";
+import { diffFunctionBodies, extractFunctionDefs } from "./sql-body-normalize.mjs";
+import { judgeCarriedMarker } from "./check-baseline-currency.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Repo-relative, so the header, the CI step and every finding name one path. */
 export const SNAPSHOT_FILE = "supabase/schema/baseline.sql";
+
+/** The tree's migrations, whose top-level basenames a source header must name. */
+export const MIGRATIONS_DIR = "supabase/migrations";
+
+/** Which migrations the dump already carries, bound to the dump's sha256. */
+export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
 
 /**
  * [WR-C] The PARTIAL-drop ratchet. The `compared === 0` floor below catches a
@@ -458,8 +547,18 @@ export const SNAPSHOT_FILE = "supabase/schema/baseline.sql";
 export const COMPARED_FLOOR = 151;
 export const CHAIN_DIR = "supabase/schema/functions";
 
+/**
+ * The self-test's declared assertion count. A deleted, skipped or added arm that
+ * does not move this fails loud: a shrinking self-test that still says OK is the
+ * defect (the sibling `check-baseline-currency.mjs` declares its own).
+ */
+export const EXPECTED_ASSERTIONS = 67;
+
 /** Statuses that are a FINDING unless a row pins them exactly. */
 export const FINDABLE_STATUSES = ["DRIFT", "SNAPSHOT_MISSING", "SNAPSHOT_ONLY"];
+
+/** `-- source migration: <basename>` at a line start; split captures the basename. */
+const SOURCE_HEADER_RE = /^-- source migration:[ \t]*(\S+)[ \t]*$/m;
 
 /** A sha256 hex digest as `normalizedHash()` renders it. */
 const HASH_RE = /^[0-9a-f]{64}$/;
@@ -671,11 +770,34 @@ export function buildChainSql(absDir) {
     .sort();
   const parts = [];
   const index = new Map();
+  const sources = new Map();
+  const ambiguous = new Set();
   for (const n of names) {
-    parts.push(readFileSync(join(absDir, n), "utf8"));
+    const text = readFileSync(join(absDir, n), "utf8");
+    parts.push(text);
     index.set(n.slice(0, -4), `${CHAIN_DIR}/${n}`);
+    // [pre, basename, segment, basename, segment, ...]: each definition's source is
+    // the `-- source migration:` header that precedes it. Text before the first
+    // header has no source, and neither has a segment that does not yield exactly
+    // one definition: no source means no awaiting verdict (fail closed).
+    const pieces = text.split(SOURCE_HEADER_RE);
+    for (let i = 1; i + 1 < pieces.length; i += 2) {
+      let defs;
+      try {
+        defs = extractFunctionDefs(pieces[i + 1]);
+      } catch (err) {
+        // A charset refusal is `checkContentDrift`'s to report, as a named MEASURE_FAIL.
+        if (err?.charsetRefusal) continue;
+        throw err;
+      }
+      if (defs.length !== 1) continue;
+      const key = `${defs[0].name}/${defs[0].nargs}`;
+      if (sources.has(key) && sources.get(key) !== pieces[i]) ambiguous.add(key);
+      sources.set(key, pieces[i]);
+    }
   }
-  return { sql: parts.join("\n"), files: names, index };
+  for (const key of ambiguous) sources.delete(key);
+  return { sql: parts.join("\n"), files: names, index, sources };
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -761,6 +883,36 @@ export function validateAllowlist(allowlist) {
 
 const identity = (r) => `${r.function ?? r.name}#${r.nargs}`;
 
+/**
+ * The carried-migrations set, read by the SAME reader the lane and compose's
+ * currency gate use (`judgeCarriedMarker`), so one rule decides what binds the
+ * list to the dump. `{ ok: true, set }`, or `{ ok: false, kinds, detail }` when
+ * the binding is unavailable (absent, unbound, or malformed marker).
+ */
+export function carriedFromMarker({ markerText, baselineSha }) {
+  const r = judgeCarriedMarker({
+    markerText,
+    baselineSha,
+    markerLabel: MARKER_FILE,
+    baselineLabel: SNAPSHOT_FILE,
+  });
+  if (r.defects.length === 0) return { ok: true, set: new Set(r.carried) };
+  return {
+    ok: false,
+    kinds: [...new Set(r.defects.map((d) => d.kind))],
+    detail: r.defects[0].detail,
+  };
+}
+
+/** The migrations listing is unavailable: no source can be shown to exist. */
+const MIGRATIONS_NOT_SUPPLIED = () => null;
+
+const CARRIED_NOT_SUPPLIED = () => ({
+  ok: false,
+  kinds: ["marker-not-supplied"],
+  detail: "no carried-migrations marker was supplied",
+});
+
 /** Names + hashes + magnitudes ONLY. Never a slice of a body. */
 function describeRow(r) {
   return (
@@ -775,9 +927,39 @@ function describeRow(r) {
  * so every red arm here and in the vitest runs with no file, no lane and no
  * credential.
  */
-export function checkContentDrift({ snapshotSql, chainSql, allowlist = CONTENT_DRIFT_ALLOWLIST, chainIndex = new Map() }) {
+export function checkContentDrift({
+  snapshotSql,
+  chainSql,
+  allowlist = CONTENT_DRIFT_ALLOWLIST,
+  chainIndex = new Map(),
+  chainSources = new Map(),
+  carried = CARRIED_NOT_SUPPLIED,
+  migrations = MIGRATIONS_NOT_SUPPLIED,
+}) {
   const findings = validateAllowlist(allowlist);
   const measureFails = [];
+  const awaiting = [];
+  // The marker is read at most once, and only when a row needs classifying.
+  let carriedValue;
+  let carriedLoaded = false;
+  const loadCarried = () => {
+    if (!carriedLoaded) {
+      carriedValue = typeof carried === "function" ? carried() : carried;
+      carriedLoaded = true;
+    }
+    return carriedValue;
+  };
+
+  // The migrations listing is read at most once too, and only for an uncarried source.
+  let migrationsValue;
+  let migrationsLoaded = false;
+  const loadMigrations = () => {
+    if (!migrationsLoaded) {
+      migrationsValue = typeof migrations === "function" ? migrations() : migrations;
+      migrationsLoaded = true;
+    }
+    return migrationsValue;
+  };
 
   let rows;
   try {
@@ -801,6 +983,8 @@ export function checkContentDrift({ snapshotSql, chainSql, allowlist = CONTENT_D
 
   const byIdentity = new Map(allowlist.map((row) => [identity(row), row]));
   const consumed = new Set();
+  let markerFailReported = false;
+  let migrationsFailReported = false;
   // WR-06: a ternary used to sit here returning SNAPSHOT_FILE from BOTH arms —
   // dead code shaped like a rule. Its apparent intent ("SNAPSHOT_ONLY names the
   // dump, because it has no chain counterpart") does not hold either:
@@ -826,6 +1010,39 @@ export function checkContentDrift({ snapshotSql, chainSql, allowlist = CONTENT_D
 
     const pinned = byIdentity.get(identity(r));
     if (!pinned) {
+      // AWAITING-REDUMP (Phase 279): only here, in the not-allowlisted branch, so an
+      // allowlisted function can never reach the verdict. Only DRIFT and
+      // SNAPSHOT_MISSING with a KNOWN source migration are candidates.
+      const source = chainSources.get(`${r.name}/${r.nargs}`);
+      if ((r.status === "DRIFT" || r.status === "SNAPSHOT_MISSING") && source !== undefined) {
+        const c = loadCarried();
+        if (c.ok) {
+          if (!c.set.has(source)) {
+            // Uncarried is only half of "not carried YET": the migration must also exist in
+            // the tree. A header naming a missing or misspelled file keeps the row a finding.
+            const onDisk = loadMigrations();
+            if (onDisk?.has(source)) {
+              awaiting.push({ name: r.name, nargs: r.nargs, status: r.status, source });
+              continue;
+            }
+            if (!onDisk && !migrationsFailReported) {
+              migrationsFailReported = true;
+              measureFails.push({
+                reason:
+                  "the migrations directory could not be listed, so no source migration can be shown " +
+                  "to exist. The rows that needed it stay findings.",
+              });
+            }
+          }
+        } else if (!markerFailReported) {
+          markerFailReported = true;
+          measureFails.push({
+            reason:
+              `the carried-migrations marker could not bind to ${SNAPSHOT_FILE} (${c.kinds.join(", ")}): ` +
+              `${c.detail} The rows that needed it stay findings.`,
+          });
+        }
+      }
       findings.push({
         kind: "content-drift",
         file: fileFor(r),
@@ -878,15 +1095,17 @@ export function checkContentDrift({ snapshotSql, chainSql, allowlist = CONTENT_D
     findings,
     measureFails,
     allowlist,
+    awaiting,
     ok: findings.length === 0 && measureFails.length === 0,
   });
 }
 
-function summarize({ rows, counts, findings, measureFails, allowlist, ok }) {
+function summarize({ rows, counts, findings, measureFails, allowlist, awaiting, ok }) {
   return {
     ok,
     findings,
     measureFails,
+    awaiting: awaiting ?? [],
     rows: rows ?? [],
     counts: counts ?? { MATCH: 0, DRIFT: 0, SNAPSHOT_MISSING: 0, SNAPSHOT_ONLY: 0, UNCOMPARABLE: 0 },
     compared: (rows ?? []).length,
@@ -939,11 +1158,34 @@ export function checkRepo(opts = {}) {
       chainFiles: 0,
     };
 
+  // Read the dump ONCE as bytes: the marker binds to the hash of exactly what was
+  // compared, never to a sha the marker states about itself.
+  const snapBytes = readFileSync(snapPath);
+  const baselineSha = createHash("sha256").update(snapBytes).digest("hex");
+  const markerFile = resolve(opts.markerFile ?? join(REPO_ROOT, MARKER_FILE));
+  const migrationsDir = resolve(opts.migrationsDir ?? join(REPO_ROOT, MIGRATIONS_DIR));
   const result = checkContentDrift({
-    snapshotSql: readFileSync(snapPath, "utf8"),
+    snapshotSql: snapBytes.toString("utf8"),
     chainSql: chain.sql,
     allowlist,
     chainIndex: chain.index,
+    chainSources: chain.sources,
+    carried: () => {
+      let markerText = null;
+      try {
+        markerText = readFileSync(markerFile, "utf8");
+      } catch {
+        markerText = null;
+      }
+      return carriedFromMarker({ markerText, baselineSha });
+    },
+    migrations: () => {
+      try {
+        return new Set(readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")));
+      } catch {
+        return null;
+      }
+    },
   });
   // [CR-01] The FLOOR. The three guards above prove the two paths EXIST and that
   // the chain directory is non-empty; none of them proves a single function was
@@ -1026,6 +1268,17 @@ export function report(result) {
       (result.allowlisted ? (result.allowlistNames ?? []).join(", ") : "(none)"),
   );
   console.log(`baseline-content-drift: findings ${result.findings.length}`);
+  // Awaiting rows are a DISPOSITION of some DRIFT / SNAPSHOT_MISSING rows, not a
+  // finding: plain stdout, never `::`-prefixed, never stderr. Names, counts,
+  // statuses and basenames only.
+  const awaiting = result.awaiting ?? [];
+  console.log(`baseline-content-drift: awaiting-redump ${awaiting.length}`);
+  for (const a of awaiting) {
+    console.log(
+      `baseline-content-drift: awaiting ${a.name}/${a.nargs} — ${a.status}, ` +
+        `source migration ${a.source} is not carried by the dump yet`,
+    );
+  }
   console.log(`baseline-content-drift: ${SCOPE_SENTENCE}`);
   if (!result.ok) {
     console.error(
@@ -1251,14 +1504,409 @@ export function selfTest() {
     );
   }
 
+  // Run `report()` with console swapped out, restoring both in a `finally`.
+  const capture = (result) => {
+    const lines = [];
+    const origLog = console.log;
+    const origErr = console.error;
+    console.log = (...a) => lines.push(a.join(" "));
+    console.error = (...a) => lines.push(a.join(" "));
+    let code;
+    try {
+      code = report(result);
+    } finally {
+      console.log = origLog;
+      console.error = origErr;
+    }
+    return { code, lines: lines.flatMap((l) => l.split("\n")) };
+  };
+
+  // ── E2E-FILES (tracer, Phase 279 LEFT-03). The whole path off DISK: a chain file
+  // whose source migration the dump does not carry, a marker bound to the dump's
+  // own bytes, and `report()` printing the verdict by name. ────────────────────
+  {
+    const sha256Hex = (buf) => createHash("sha256").update(buf).digest("hex");
+    const SRC_NEW = "20260102000000_alpha_redefined.sql";
+    const SRC_OLD = "20260101000000_alpha_created.sql";
+    const dumpText = fn("alpha", "  PERFORM 1;");
+    const dir = mkdtempSync(join(tmpdir(), "baseline-drift-e2e-"));
+    try {
+      const snapshotFile = join(dir, "baseline.sql");
+      const chainDir = join(dir, "functions");
+      mkdirSync(chainDir);
+      const migrationsDir = join(dir, "migrations");
+      mkdirSync(migrationsDir);
+      for (const m of [SRC_OLD, SRC_NEW]) writeFileSync(join(migrationsDir, m), "-- synthetic\n");
+      writeFileSync(snapshotFile, dumpText);
+      writeFileSync(
+        join(chainDir, "alpha.sql"),
+        `-- source migration: ${SRC_NEW}\n${fn("alpha", "  PERFORM 2;")}`,
+      );
+      const writeMarker = (name, shaHex, entries) => {
+        const f = join(dir, name);
+        writeFileSync(f, `# self-test marker\nbaseline-sha256: ${shaHex}\n${entries.join("\n")}\n`);
+        return f;
+      };
+      const dumpSha = sha256Hex(Buffer.from(dumpText, "utf8"));
+      const go = (markerFile) =>
+        checkRepo({ snapshotFile, chainDir, markerFile, migrationsDir, allowlist: [], comparedFloor: 0 });
+
+      // (1)(2)(3) uncarried source, marker bound to the dump's bytes -> awaiting, green.
+      const markerOk = writeMarker("marker-ok.txt", dumpSha, [SRC_OLD]);
+      const res = go(markerOk);
+      const aw = res.awaiting ?? [];
+      assert(
+        res.ok && res.findings.length === 0 && res.measureFails.length === 0,
+        "E2E-FILES: an uncarried redefinition with a sha-bound marker is green, with no finding and no MEASURE_FAIL",
+      );
+      assert(
+        aw.length === 1 &&
+          aw[0].name === "alpha" &&
+          aw[0].nargs === 0 &&
+          aw[0].status === "DRIFT" &&
+          aw[0].source === SRC_NEW,
+        "E2E-FILES: exactly one awaiting row, naming alpha/0, DRIFT and the uncarried source migration",
+      );
+      const out = capture(res);
+      assert(
+        out.code === 0 &&
+          out.lines.filter((l) => l === "baseline-content-drift: awaiting-redump 1").length === 1 &&
+          out.lines.filter((l) => l.startsWith("baseline-content-drift: awaiting alpha/0 ") && l.includes(SRC_NEW))
+            .length === 1 &&
+          out.lines.includes("baseline-content-drift: findings 0") &&
+          !out.lines.some((l) => l.startsWith("::")),
+        "E2E-FILES: report() exits 0 and prints the awaiting-redump 1 line, the per-function line and findings 0, with no `::` line",
+      );
+
+      // (4) the same corpus with the source migration CARRIED is real drift.
+      const markerCarried = writeMarker("marker-carried.txt", dumpSha, [SRC_OLD, SRC_NEW]);
+      const resC = go(markerCarried);
+      const outC = capture(resC);
+      assert(
+        !resC.ok &&
+          kinds(resC).join() === "content-drift" &&
+          (resC.awaiting ?? []).length === 0 &&
+          outC.code === 1 &&
+          outC.lines.includes("baseline-content-drift: awaiting-redump 0"),
+        "E2E-FILES: with the source migration carried the same drift is one content-drift finding and awaiting-redump is 0",
+      );
+
+      // (5) a marker bound to a DIFFERENT dump's bytes: checkRepo must bind to the
+      // bytes it READ, so this is one MEASURE_FAIL and the row stays a finding.
+      const otherDump = sha256Hex(Buffer.from(fn("alpha", "  PERFORM 2;"), "utf8"));
+      const resM = go(writeMarker("marker-other.txt", otherDump, [SRC_OLD]));
+      assert(
+        !resM.ok &&
+          resM.measureFails.length === 1 &&
+          resM.measureFails[0].reason.includes("marker-sha-mismatch") &&
+          kinds(resM).join() === "content-drift" &&
+          (resM.awaiting ?? []).length === 0 &&
+          capture(resM).code === 1,
+        "E2E-FILES: a marker bound to another dump's bytes is one marker-sha-mismatch MEASURE_FAIL and the row stays a finding",
+      );
+
+      // (6) WR-03: a header naming a migration that is not in the migrations directory
+      // (a typo) is not "uncarried": the row stays a finding.
+      writeFileSync(
+        join(chainDir, "alpha.sql"),
+        `-- source migration: 20260102000000_alpha_redefind.sql\n${fn("alpha", "  PERFORM 2;")}`,
+      );
+      const resT = go(markerOk);
+      assert(
+        !resT.ok &&
+          kinds(resT).join() === "content-drift" &&
+          (resT.awaiting ?? []).length === 0 &&
+          resT.measureFails.length === 0 &&
+          capture(resT).code === 1,
+        "E2E-FILES: a header naming a migration that does not exist on disk stays one content-drift finding, never awaiting",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // ── AWAITING-REDUMP arms A-L (Phase 279 LEFT-03). In-memory through
+  // `checkContentDrift`; every `carried` value comes from the REAL
+  // `carriedFromMarker`, so each arm runs the shared reader. ─────────────────────
+  {
+    const SHA = "ab".repeat(32);
+    const SHA_OFF_BY_ONE = SHA.slice(0, -1) + (SHA.endsWith("b") ? "a" : "b");
+    const SRC_C = "20260101000000_alpha_created.sql"; // listed by the marker: carried
+    const SRC_U = "20260102000000_alpha_redefined.sql"; // not listed: uncarried
+    const SRC_X = "20260103000000_alpha_again.sql"; // not listed: uncarried
+    const markerText = (sha, entries) => `# synthetic\nbaseline-sha256: ${sha}\n${entries.join("\n")}\n`;
+    const carriedOk = carriedFromMarker({ markerText: markerText(SHA, [SRC_C]), baselineSha: SHA });
+    const srcMap = (entries) => new Map(entries);
+    const go = (snapshotSql, chainSql, over = {}) =>
+      checkContentDrift({
+        snapshotSql,
+        chainSql,
+        allowlist: [],
+        chainSources: srcMap([["alpha/0", SRC_U]]),
+        carried: carriedOk,
+        migrations: new Set([SRC_C, SRC_U, SRC_X]),
+        ...over,
+      });
+
+    // A: an uncarried SNAPSHOT_MISSING is awaiting, not a finding.
+    {
+      const res = go("", chainA);
+      assert(
+        res.ok && res.findings.length === 0 && res.measureFails.length === 0,
+        "AWAITING-A: an uncarried SNAPSHOT_MISSING is green, with no finding and no MEASURE_FAIL",
+      );
+      const aw = res.awaiting ?? [];
+      assert(
+        aw.length === 1 && aw[0].status === "SNAPSHOT_MISSING" && aw[0].source === SRC_U,
+        "AWAITING-A: the row is awaiting, with its status and its uncarried source",
+      );
+    }
+    // B: an uncarried DRIFT is awaiting.
+    {
+      const res = go(snapA, chainA);
+      assert(res.ok && (res.awaiting ?? []).length === 1, "AWAITING-B: an uncarried DRIFT is green and awaiting");
+    }
+    // C: a carried DRIFT is real drift.
+    {
+      const res = go(snapA, chainA, { chainSources: srcMap([["alpha/0", SRC_C]]) });
+      assert(
+        !res.ok && kinds(res).join() === "content-drift" && (res.awaiting ?? []).length === 0,
+        "AWAITING-C: a DRIFT whose source migration the marker LISTS is one content-drift finding, not awaiting",
+      );
+    }
+    // D: a carried and an uncarried DRIFT in one run stay separate.
+    {
+      const snap = fn("alpha", "  PERFORM 1;") + fn("beta", "  PERFORM 1;");
+      const chain = fn("alpha", "  PERFORM 2;") + fn("beta", "  PERFORM 2;");
+      const res = go(snap, chain, {
+        chainSources: srcMap([
+          ["alpha/0", SRC_C],
+          ["beta/0", SRC_U],
+        ]),
+      });
+      assert(
+        !res.ok &&
+          res.findings.length === 1 &&
+          res.findings[0].message.includes("alpha") &&
+          !res.findings[0].message.includes("beta"),
+        "AWAITING-D: beside an uncarried one, the carried DRIFT is the only finding",
+      );
+      assert(
+        (res.awaiting ?? []).map((a) => a.name).join() === "beta",
+        "AWAITING-D: and the uncarried one is the only awaiting row",
+      );
+    }
+    // E: an allowlisted function never reaches the verdict.
+    {
+      const res = go(snapA, fn("alpha", "  PERFORM 3;"), { allowlist: [pinA] });
+      assert(
+        kinds(res).join() === "allowlist-hash-moved" && (res.awaiting ?? []).length === 0,
+        "AWAITING-E: an uncarried redefinition of an ALLOWLISTED function stays allowlist-hash-moved",
+      );
+    }
+    // F: the binding compares the full sha; one hex character off is a mismatch.
+    {
+      const off = carriedFromMarker({ markerText: markerText(SHA_OFF_BY_ONE, [SRC_C]), baselineSha: SHA });
+      const res = go(snapA, chainA, { carried: off });
+      assert(
+        !res.ok && res.measureFails.length === 1 && res.measureFails[0].reason.includes("marker-sha-mismatch"),
+        "AWAITING-F: a marker bound to a sha one hex character off is one marker-sha-mismatch MEASURE_FAIL",
+      );
+      assert(
+        kinds(res).join() === "content-drift" && (res.awaiting ?? []).length === 0,
+        "AWAITING-F: and the row stays a content-drift finding",
+      );
+    }
+    // G: an absent marker is never read as an empty carried set.
+    {
+      const absent = carriedFromMarker({ markerText: null, baselineSha: SHA });
+      const res = go(snapA, chainA, { carried: absent });
+      assert(
+        !res.ok &&
+          res.measureFails.length === 1 &&
+          res.measureFails[0].reason.includes("marker-unreadable") &&
+          kinds(res).join() === "content-drift",
+        "AWAITING-G: an absent marker is one marker-unreadable MEASURE_FAIL and the row stays a finding",
+      );
+    }
+    // H: the marker is read lazily, and only when a row needs it.
+    {
+      let calls = 0;
+      const counting = () => {
+        calls += 1;
+        return { ok: false, kinds: ["marker-unreadable"], detail: "x" };
+      };
+      const same = fn("alpha", "  PERFORM 1;");
+      const identical = go(same, same, { carried: counting });
+      go(snapA, chainA, { carried: counting, chainSources: new Map() });
+      assert(
+        calls === 0 && identical.ok && identical.measureFails.length === 0,
+        "AWAITING-H: identical corpora and a headerless DRIFT never evaluate the marker",
+      );
+    }
+    // I: a function with no known source migration has no verdict.
+    {
+      const res = go(snapA, chainA, { chainSources: new Map() });
+      assert(
+        kinds(res).join() === "content-drift" && (res.awaiting ?? []).length === 0,
+        "AWAITING-I: a DRIFT on a function whose chain file has no source header stays a finding",
+      );
+    }
+    // J: SNAPSHOT_ONLY never reaches the verdict, even with an uncarried source.
+    {
+      const snap = fn("alpha", "  PERFORM 1;") + fn("alpha", "  PERFORM 9;", "p int");
+      const res = go(snap, fn("alpha", "  PERFORM 1;"), { chainSources: srcMap([["alpha/1", SRC_U]]) });
+      assert(
+        res.counts.SNAPSHOT_ONLY === 1 && kinds(res).join() === "content-drift" && (res.awaiting ?? []).length === 0,
+        "AWAITING-J: a SNAPSHOT_ONLY row with an uncarried source stays a content-drift finding",
+      );
+    }
+    // K: two overloads in one chain file are keyed by name/nargs, each from its own header.
+    {
+      const dir = mkdtempSync(join(tmpdir(), "baseline-drift-sources-"));
+      try {
+        writeFileSync(
+          join(dir, "alpha.sql"),
+          `-- source migration: 20260101000000_alpha_zero.sql\n${fn("alpha", "  PERFORM 1;")}\n` +
+            `-- source migration: 20260102000000_alpha_one.sql\n${fn("alpha", "  PERFORM 2;", "p int")}`,
+        );
+        writeFileSync(join(dir, "beta.sql"), fn("beta", "  PERFORM 3;"));
+        const { sources } = buildChainSql(dir);
+        assert(
+          sources.get("alpha/0") === "20260101000000_alpha_zero.sql" &&
+            sources.get("alpha/1") === "20260102000000_alpha_one.sql" &&
+            !sources.has("beta/0"),
+          "AWAITING-K: two overloads in one chain file take each its own header, and a headerless file has no source",
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    // L: output contract — names, counts and basenames, never body text.
+    {
+      const uncomparable = "CREATE OR REPLACE FUNCTION public.beta() RETURNS int LANGUAGE sql AS 'SELECT 1';\n";
+      const res = go(snapA, chainA + uncomparable);
+      const text = capture(res).lines.join("\n");
+      assert(
+        (res.awaiting ?? []).length === 1 &&
+          res.measureFails.length === 1 &&
+          !text.includes("PERFORM") &&
+          !text.includes("$$") &&
+          text.includes("alpha") &&
+          text.includes(SRC_U),
+        "AWAITING-L: a report holding an awaiting row and a MEASURE_FAIL names the row and carries no body text",
+      );
+    }
+    // WR-01: a charset refusal inside a HEADERED chain segment is the named MEASURE_FAIL, not a throw.
+    {
+      const dir = mkdtempSync(join(tmpdir(), "baseline-drift-charset-"));
+      try {
+        const snapshotFile = join(dir, "baseline.sql");
+        const chainDir = join(dir, "functions");
+        mkdirSync(chainDir);
+        writeFileSync(snapshotFile, fn("alpha", "  PERFORM 1;"));
+        writeFileSync(
+          join(chainDir, "alpha.sql"),
+          `-- source migration: ${SRC_U}\n${fn("f\u00fa", "  PERFORM 2;")}`,
+        );
+        let res = null;
+        let threw = null;
+        try {
+          res = checkRepo({ snapshotFile, chainDir, allowlist: [], comparedFloor: 0 });
+        } catch (err) {
+          threw = err;
+        }
+        assert(
+          threw === null &&
+            res !== null &&
+            !res.ok &&
+            res.measureFails.some((m) => m.reason.includes("sql-body-normalize refused an identifier")) &&
+            capture(res).code === 1,
+          "WR-01: a headered chain file with a non-ASCII identifier is the named charset-refusal MEASURE_FAIL and report() exits 1, never an uncaught throw",
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    // WR-02a: a function two chain files attribute to different sources has no source: it stays a finding.
+    {
+      const dir = mkdtempSync(join(tmpdir(), "baseline-drift-ambiguous-"));
+      try {
+        writeFileSync(join(dir, "a.sql"), `-- source migration: ${SRC_U}\n${fn("alpha", "  PERFORM 2;")}`);
+        writeFileSync(
+          join(dir, "b.sql"),
+          `-- source migration: ${SRC_X}\n${fn("alpha", "  PERFORM 2;")}`,
+        );
+        const { sql, sources } = buildChainSql(dir);
+        const res = go(snapA, sql, { chainSources: sources });
+        assert(
+          !sources.has("alpha/0") && !res.ok && kinds(res).includes("content-drift") && (res.awaiting ?? []).length === 0,
+          "WR-02: a function two chain files attribute to different sources gets no source, and its DRIFT stays a content-drift finding",
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    // WR-02b: a header segment holding more than one definition gives none of them a source.
+    {
+      const dir = mkdtempSync(join(tmpdir(), "baseline-drift-twodefs-"));
+      try {
+        writeFileSync(
+          join(dir, "a.sql"),
+          `-- source migration: ${SRC_U}\n${fn("alpha", "  PERFORM 2;")}${fn("beta", "  PERFORM 2;")}`,
+        );
+        const { sql, sources } = buildChainSql(dir);
+        const res = go(snapA, sql, { chainSources: sources });
+        assert(
+          !sources.has("alpha/0") &&
+            !sources.has("beta/0") &&
+            !res.ok &&
+            kinds(res).includes("content-drift") &&
+            (res.awaiting ?? []).length === 0,
+          "WR-02: a header segment with two definitions gives neither a source, and the DRIFT stays a content-drift finding",
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    // WR-03: an uncarried source counts as awaiting only when that migration exists in the tree.
+    {
+      const res = go(snapA, chainA, { migrations: new Set([SRC_C]) });
+      assert(
+        !res.ok &&
+          kinds(res).join() === "content-drift" &&
+          (res.awaiting ?? []).length === 0 &&
+          res.measureFails.length === 0,
+        "WR-03: an uncarried source absent from the migrations listing stays a content-drift finding, never awaiting",
+      );
+      const none = go(snapA, chainA, { migrations: () => null });
+      assert(
+        !none.ok &&
+          none.measureFails.length === 1 &&
+          none.measureFails[0].reason.includes("migrations directory") &&
+          kinds(none).join() === "content-drift" &&
+          (none.awaiting ?? []).length === 0,
+        "WR-03: an unreadable migrations listing is one MEASURE_FAIL and the row stays a finding",
+      );
+    }
+  }
+
   const failed = checks.filter((c) => !c.cond);
   for (const c of failed) console.error(`SELF-TEST FAIL: ${c.msg}`);
+  if (checks.length !== EXPECTED_ASSERTIONS) {
+    console.error(
+      `=== SELF-TEST FAILED: ${checks.length} assertion(s) ran, but this self-test declares ` +
+        `${EXPECTED_ASSERTIONS}. An arm was deleted, skipped, or added without updating ` +
+        "EXPECTED_ASSERTIONS. A shrinking self-test that still says PASSED is the defect. ===",
+    );
+    return 1;
+  }
   if (failed.length === 0) {
     console.log(
-      `baseline-content-drift self-test OK: ${checks.length} assertions across ` +
+      `baseline-content-drift self-test OK: ${checks.length} assertions (declared ${EXPECTED_ASSERTIONS}) across ` +
         `${FINDING_KINDS.length} finding kinds (content-drift, allowlist-hash-moved, ` +
         "allowlist-stale, allowlist-malformed), plus UNCOMPARABLE->MEASURE_FAIL, the " +
-        "no-body-text output contract, and one all-green arm.",
+        "awaiting-redump verdict, the no-body-text output contract, and one all-green arm.",
     );
   }
   return failed.length === 0 ? 0 : 1;

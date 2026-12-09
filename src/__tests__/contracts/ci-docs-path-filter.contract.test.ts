@@ -815,7 +815,7 @@ describe("[164.6.3 / CI-DOCSPATH-01] the PARTITION, pinned as an exact set in BO
     ).toBe(1);
   });
 
-  it("D-04: only `sql-gate-subset.mjs` opts into the tolerance; `classifyPushRange`'s predecessorVerdict call has exactly two arguments", () => {
+  it("D-04 + Phase 279 WR-04: no caller opts into the tolerance; both `classifyPushRange` and `sql-gate-subset.mjs` call predecessorVerdict with exactly two arguments", () => {
     /** Strip block and line comments, so prose explaining the scope cannot turn a pin red. */
     const stripComments = (src: string): string =>
       src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
@@ -858,12 +858,16 @@ describe("[164.6.3 / CI-DOCSPATH-01] the PARTITION, pinned as an exact set in BO
         "main would skip CI while main reads green over an unresolved drift.",
     ).toEqual(["sha", "fetchPredecessor"]);
     const subset = stripComments(readFileSync(join(ROOT, "scripts/sql-gate-subset.mjs"), "utf8"));
-    const optIns = callArgs(subset).filter((a) => a.length === 3 && /\btolerateBaselineDrift:\s*true\b/.test(a[2]));
+    const subsetCalls = callArgs(subset).filter((a) => a[0] === "pushRange.sha");
+    expect(subsetCalls.length, "scripts/sql-gate-subset.mjs must call predecessorVerdict on `pushRange.sha` exactly once (vacuity fence)").toBe(1);
     expect(
-      optIns.length,
-      "scripts/sql-gate-subset.mjs must call predecessorVerdict with { tolerateBaselineDrift: true } (Phase " +
-        "164.9.6.1 D-02): without it a drift-only red main forces every next push's sql-mutation to FULL again.",
-    ).toBe(1);
+      subsetCalls[0],
+      "Phase 279 (WR-04): scripts/sql-gate-subset.mjs calls predecessorVerdict WITHOUT the " +
+        "`tolerateBaselineDrift` opt-in. Before Phase 279 that tolerance accepted a stale-baseline drift red as " +
+        "proven green. After it, a migration awaiting its re-dump is a green `awaiting-redump` verdict, so every " +
+        "DRIFT / SNAPSHOT_MISSING error row left is real drift (a carried source, or a function with no source " +
+        "header). A predecessor red for real drift must run the FULL corpus, never narrow.",
+    ).toEqual(["pushRange.sha", "fetchPredecessor"]);
   });
 
   // ── the CONDITION FORM: one physical line, fail-closed spelling ──────────

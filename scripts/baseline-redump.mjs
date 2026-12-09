@@ -34,6 +34,9 @@
  * exception: `RECORDED_SHA_RE_ALL` is imported from check-baseline-staleness.mjs
  * (node builtins only itself, and its `main` is guarded by `invokedDirectly()`),
  * so this writer and CI's co-edit gate read the provenance row with ONE regex.
+ * A second import, `checkContentDrift`, `carriedFromMarker` and `report` from
+ * baseline-content-drift-check.mjs (node builtins only, `main` guarded), feeds only the
+ * self-test arm that judges the drift gate's real output (LEFT-03).
  * `scripts/check-version-bump.mjs` is NOT imported: it calls
  * `process.exit(main())` at module scope. Its three defects are MIRRORED in
  * `judgeVersionBump()` below instead.
@@ -65,6 +68,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RECORDED_SHA_RE_ALL } from "./check-baseline-staleness.mjs";
+// Self-test only: the drift gate's real report() is judged by the real judgeDriftLine (LEFT-03).
+// The module is node builtins only and its main is guarded by invokedDirectly().
+import { carriedFromMarker, checkContentDrift, report as reportDrift } from "./baseline-content-drift-check.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -122,6 +128,11 @@ export const STAGED_PATHS = [
   "supabase/schema/baseline-carried-migrations.txt",
   "supabase/schema/baseline.sql",
 ];
+/**
+ * The five paths of a marker-only commit (OPSA-03): `STAGED_PATHS` without `baseline.sql`, sorted.
+ * A data-only merge leaves the dump byte-equal, so the dump is never staged and never claimed re-taken.
+ */
+export const STAGED_PATHS_MARKER_ONLY = STAGED_PATHS.filter((p) => p !== "supabase/schema/baseline.sql");
 /** Must equal `ci.yml`'s `secret-scan` job `GITLEAKS_VERSION:` (D-26; plan 09 pins the equality). */
 export const GITLEAKS_VERSION = "8.30.1";
 
@@ -451,6 +462,8 @@ const REGENERATED_HEADING_RE = /^### Regenerated /;
  * full-64-hex row, `Shape`) inside `provenanceSpan` ONLY (D-16), then insert
  * `values.section` (composeRegeneratedSection) immediately above the FIRST
  * `### Regenerated` heading, which must be the heading that ends the span.
+ * With `values.captureRows === false` (default true) the four replacements are skipped
+ * and nothing else changes.
  *
  * ⛔ The count is exactly-once INSIDE the span, never file-wide. File-wide the
  * real file carries four `| Shape |` and five `| sha256 |` rows, and every bot
@@ -476,7 +489,10 @@ export function rewriteBaselineMd(text, values) {
     Shape: `| Shape | ${shapeProse(values.shapes)} |`,
   };
   const defects = [];
-  for (const [key, row] of Object.entries(rows)) {
+  // `captureRows: false` (a marker-only commit, OPSA-03): the dump was not re-taken, so the capture
+  // rows stay byte-identical. The section insert and the one-full-sha-row check below still run.
+  const replaceRows = values.captureRows === false ? [] : Object.entries(rows);
+  for (const [key, row] of replaceRows) {
     const esc = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp(`^\\|\\s*${esc}\\s*\\|`);
     const hits = [];
@@ -632,6 +648,81 @@ export function composeCommitMessage(m) {
   ].join("\n");
 }
 
+/*
+ * ── The marker-only composers (OPSA-03) ──
+ * A merge whose only migration is DML leaves the dump byte-equal to main's and moves
+ * only the carried-migrations marker. These four say exactly that and never claim a dump
+ * was re-taken: one phrase drives the title, the CHANGELOG heading, the section heading and
+ * the commit message, so an empty marker diff cannot be reported as an advance.
+ */
+function markerOnlyPhrase(m) {
+  return m.newlyCarried.length > 0
+    ? "carried-migrations marker advanced for a data-only migration"
+    : "carried-migrations marker regenerated with no newly carried migration";
+}
+
+export function composeMarkerOnlyCommitTitle(m) {
+  return `chore(release): v${m.newVersion} — ${markerOnlyPhrase(m)} after the PROD apply of ${short(m.merge)}, dump byte-equal`;
+}
+
+export function composeMarkerOnlyCommitMessage(m) {
+  const carried = m.newlyCarried.length === 0 ? "(none)" : m.newlyCarried.join(", ");
+  return [
+    composeMarkerOnlyCommitTitle(m),
+    "",
+    `Automated by the redump jobs of Supabase Migrate run ${m.runId}, after the PROD apply of merge ${short(m.merge)}.`,
+    "The dump taken after that apply is byte-equal to the committed baseline.sql, so only the marker moves.",
+    "",
+    `- sha256 ${short(m.newSha)}… (unchanged)`,
+    `- migrations newly carried: ${carried}`,
+    `- VERSION ${m.oldVersion} -> ${m.newVersion}`,
+    "",
+  ].join("\n");
+}
+
+export function composeMarkerOnlyChangelogEntry(m) {
+  const carried = m.newlyCarried.length === 0 ? NONE_CARRIED : m.newlyCarried.map((b) => `\`${b}\``).join(", ");
+  return [
+    `## [${m.newVersion}] - ${m.date} — BASELINE: ${markerOnlyPhrase(m)} after the PROD apply of ${short(m.merge)}, dump byte-equal`,
+    "",
+    "### Changed",
+    `- \`supabase/schema/baseline-carried-migrations.txt\` regenerated by Supabase Migrate run \`${m.runId}\`, ` +
+      `after the PROD apply of merge \`${short(m.merge)}\`. Migrations the marker newly carries: ${carried}.`,
+    `- \`supabase/schema/baseline.sql\` is byte-equal to the dump taken after that apply (sha256 \`${short(m.newSha)}…\`), ` +
+      "so it is not in this commit.",
+    `- \`supabase/schema/BASELINE.md\` gets a dated \`### Regenerated ${m.date}\` section; its \`## Provenance\` capture rows are unchanged; ` +
+      `VERSION and package.json ${m.oldVersion} → ${m.newVersion}.`,
+    `- The gates on the composed tree, verbatim: \`${m.currencyLine}\`, \`${m.driftComparedLine}\`, \`${m.driftFindingsLine}\`.`,
+    "",
+    "### Notes",
+    m.newlyCarried.length === 0
+      ? "- No migration is newly carried, so the local-stack lane's replay set is unchanged."
+      : "- The local-stack lane stops replaying the newly carried migration(s): the committed dump already holds their effect.",
+    '- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. ' +
+      "Every figure above is measured.",
+  ].join("\n");
+}
+
+export function composeMarkerOnlySection(m) {
+  const carried = m.newlyCarried.length === 0 ? [`- ${NONE_CARRIED}`] : m.newlyCarried.map((b) => `- \`${b}\``);
+  return [
+    `### Regenerated ${m.date} — ${markerOnlyPhrase(m)}, dump byte-equal (Supabase Migrate run ${m.runId})`,
+    "",
+    `The dump taken read-only by the \`redump-dump\` job of Supabase Migrate run \`${m.runId}\`, after that run's \`apply\` job ` +
+      `applied merge \`${short(m.merge)}\` to PRODUCTION, is byte-equal to the committed \`baseline.sql\` (sha256 \`${short(m.newSha)}…\`, unchanged). ` +
+      "Only the carried-migrations marker moved, and the `## Provenance` capture rows above are unchanged.",
+    "",
+    "**Which migrations the marker now carries** — from the marker diff:",
+    "",
+    ...carried,
+    "",
+    "**MEASURED:**",
+    "",
+    `- Currency gate: \`${m.currencyLine}\``,
+    `- Body drift: \`${m.driftComparedLine}\`; \`${m.driftFindingsLine}\``,
+  ].join("\n");
+}
+
 /**
  * MIRROR of `scripts/check-version-bump.mjs` `judge()` and its `DEFECTS`
  * (`version-not-bumped`, `version-package-mismatch`, `changelog-missing-entry`),
@@ -679,34 +770,55 @@ export function judgeCurrencyLine(stdout) {
 }
 
 /**
- * `baseline-content-drift-check.mjs` prints FIVE `baseline-content-drift:` lines
- * (chain files, functions compared, allowlisted rows, findings, and a SCOPE
- * prose line). Only the line matching this regex carries the verdict; the first
- * line, or any line merely mentioning findings, is not it.
+ * `baseline-content-drift-check.mjs` prints SIX `baseline-content-drift:` lines
+ * (chain files, functions compared, allowlisted rows, findings, awaiting-redump,
+ * and a SCOPE prose line) plus one plain line per awaiting row. Only the line
+ * matching `DRIFT_FINDINGS_RE` carries the verdict on drift; the line matching
+ * `DRIFT_AWAITING_RE` carries the count of functions whose source migration the
+ * dump does not carry yet (LEFT-03). The first line, a per-function
+ * `baseline-content-drift: awaiting <name>/<nargs> — …` line, or any line merely
+ * mentioning findings, is neither.
  */
 export const DRIFT_FINDINGS_RE = /^baseline-content-drift: findings (\d+)$/;
+export const DRIFT_AWAITING_RE = /^baseline-content-drift: awaiting-redump (\d+)$/;
 
 export function judgeDriftLine(stdout) {
-  const hits = String(stdout).split(/\r?\n/).filter((l) => DRIFT_FINDINGS_RE.test(l));
+  const lines = String(stdout).split(/\r?\n/);
+  const hits = lines.filter((l) => DRIFT_FINDINGS_RE.test(l));
   if (hits.length !== 1) {
     return {
       verdict: "measure_fail",
       line: null,
+      awaiting: null,
       detail: `the content-drift gate printed ${hits.length} line(s) matching ${DRIFT_FINDINGS_RE}; exactly 1 is required`,
+    };
+  }
+  const awaitingHits = lines.filter((l) => DRIFT_AWAITING_RE.test(l));
+  if (awaitingHits.length !== 1) {
+    return {
+      verdict: "measure_fail",
+      line: null,
+      awaiting: null,
+      detail:
+        `the content-drift gate printed ${awaitingHits.length} line(s) matching ${DRIFT_AWAITING_RE} (DRIFT_AWAITING_RE); exactly 1 is required: ` +
+        "a gate which stopped printing its awaiting-redump verdict is not a green gate",
     };
   }
   const [line] = hits;
   const n = Number(DRIFT_FINDINGS_RE.exec(line)[1]);
+  const awaiting = Number(DRIFT_AWAITING_RE.exec(awaitingHits[0])[1]);
   if (n !== 0) {
     return {
       verdict: "refuse",
       line,
+      awaiting,
       detail:
-        `the content-drift gate reports ${n} finding(s). Likely cause: main holds a migration that has not applied to PROD yet; ` +
-        "the queued apply run will produce the right dump",
+        `the content-drift gate reports ${n} finding(s): a function whose source migration this dump carries disagrees with the migration chain, ` +
+        "an allowlist defect, or a SNAPSHOT_ONLY row — real drift, not a migration awaiting its re-dump " +
+        "(those print on the awaiting-redump line and do not count here)",
     };
   }
-  return { verdict: "pass", line, detail: "" };
+  return { verdict: "pass", line, awaiting, detail: "" };
 }
 
 const HEX64_RE = /^[0-9a-f]{64}$/;
@@ -774,12 +886,14 @@ export function judgeMeasured(text) {
 const showPath = (p) => (/^[A-Za-z0-9._/-]{1,200}$/.test(String(p)) ? String(p) : "an unprintable path");
 
 /**
- * D-17: the staged list must be exactly `STAGED_PATHS`, in any order. Returns a
+ * D-17: the staged list must be exactly `expected` (default `STAGED_PATHS`, the six;
+ * a marker-only commit passes `STAGED_PATHS_MARKER_ONLY`), in any order. Returns a
  * list of `{kind, detail}`: `staged-duplicate`, `staged-extra` (for example
  * `supabase/.temp/project-ref`, which `supabase link` writes on the runner) and
  * `staged-missing`.
  */
-export function judgeStagedSet(paths) {
+export function judgeStagedSet(paths, expected = STAGED_PATHS) {
+  const what = expected === STAGED_PATHS_MARKER_ONLY ? "the five marker-only paths" : "the six paths";
   const defects = [];
   const seen = new Set();
   for (const p of paths) {
@@ -787,10 +901,12 @@ export function judgeStagedSet(paths) {
     seen.add(p);
   }
   for (const p of seen) {
-    if (!STAGED_PATHS.includes(p)) defects.push({ kind: "staged-extra", detail: `'${showPath(p)}' is staged but is not one of the six paths` });
+    if (!expected.includes(p)) {
+      defects.push({ kind: "staged-extra", detail: `'${showPath(p)}' is staged but is not one of ${what}` });
+    }
   }
-  for (const p of STAGED_PATHS) {
-    if (!seen.has(p)) defects.push({ kind: "staged-missing", detail: `'${p}' is one of the six paths but is not staged` });
+  for (const p of expected) {
+    if (!seen.has(p)) defects.push({ kind: "staged-missing", detail: `'${p}' is one of ${what} but is not staged` });
   }
   return defects;
 }
@@ -1244,7 +1360,9 @@ function captureLine(stdout, prefix, gateName) {
 
 /**
  * --compose. Run from the repo root of a checkout of `main`. Returns
- * `{committed, staged, measured}`. Throws on any refusal.
+ * `{committed, staged, measured, markerOnly}`; `markerOnly` is true when the gated dump is
+ * byte-equal to main's committed one and only the marker moved (a data-only merge).
+ * Throws on any refusal.
  */
 export function compose({ repoRoot, inDir, runner, emit, date }) {
   const judgedMeasured = judgeMeasured(readFileSync(join(inDir, "measured.json"), "utf8"));
@@ -1337,8 +1455,11 @@ export function compose({ repoRoot, inDir, runner, emit, date }) {
     );
   }
 
+  // OPSA-03: a dump byte-equal to main's committed one (the markers differ, or the no-op guard above
+  // would have returned) is a data-only merge. Only the marker moves; baseline.sql is never written.
+  const markerOnly = oldSha === measured.dump_sha256;
   const oldShapes = countShapes(oldDumpBytes.toString("utf8"));
-  writeFileSync(join(repoRoot, BASELINE_SQL_REL), newDump);
+  if (!markerOnly) writeFileSync(join(repoRoot, BASELINE_SQL_REL), newDump);
   writeFileSync(join(repoRoot, MARKER_REL), newMarker);
 
   // D-09: each gate needs a zero exit (runGate) AND a green verdict line.
@@ -1352,7 +1473,17 @@ export function compose({ repoRoot, inDir, runner, emit, date }) {
   );
   runGate(runner, repoRoot, "node", ["scripts/baseline-content-drift-check.mjs", "--self-test"]);
   const driftOut = runGate(runner, repoRoot, "node", ["scripts/baseline-content-drift-check.mjs"]);
-  const driftFindingsLine = passedLine(judgeDriftLine(driftOut), "the content-drift gate");
+  const driftJudged = judgeDriftLine(driftOut);
+  const driftFindingsLine = passedLine(driftJudged, "the content-drift gate");
+  // LEFT-03: a pass means findings 0, so every carried function matched. A non-zero awaiting count is
+  // a later migration merged but not applied; it never reaches the CHANGELOG entry or BASELINE.md
+  // (only the `functions compared` and `findings` lines are captured), and the log names a count only.
+  if (driftJudged.awaiting > 0) {
+    console.log(
+      `baseline-redump compose: the content-drift gate reports ${driftJudged.awaiting} function(s) awaiting a later re-dump ` +
+        "(merged after this dump's merge, not applied yet); every carried function matched",
+    );
+  }
   const driftComparedLine = captureLine(driftOut, "baseline-content-drift: functions compared", "the content-drift gate");
 
   const oldVersion = readFileSync(join(repoRoot, "VERSION"), "utf8").replace(/\n$/, "");
@@ -1383,8 +1514,8 @@ export function compose({ repoRoot, inDir, runner, emit, date }) {
   const pkgPath = join(repoRoot, "package.json");
   const clPath = join(repoRoot, "CHANGELOG.md");
   const mdPath = join(repoRoot, BASELINE_MD_REL);
-  const entry = composeChangelogEntry(m);
-  const section = composeRegeneratedSection(m);
+  const entry = markerOnly ? composeMarkerOnlyChangelogEntry(m) : composeChangelogEntry(m);
+  const section = markerOnly ? composeMarkerOnlySection(m) : composeRegeneratedSection(m);
   const pkg = bumpPackageJson(readFileSync(pkgPath, "utf8"), oldVersion, newVersion);
   const cl = insertChangelogEntry(readFileSync(clPath, "utf8"), entry);
   const md = rewriteBaselineMd(readFileSync(mdPath, "utf8"), {
@@ -1394,6 +1525,7 @@ export function compose({ repoRoot, inDir, runner, emit, date }) {
     sha: m.newSha,
     shapes: m.shapes,
     section,
+    captureRows: !markerOnly,
   });
   const writerDefects = [...pkg.defects, ...cl.defects, ...md.defects];
   if (writerDefects.length > 0) refuseWriterDefects(writerDefects);
@@ -1412,17 +1544,18 @@ export function compose({ repoRoot, inDir, runner, emit, date }) {
 
   runGate(runner, repoRoot, "node", ["scripts/check-baseline-staleness.mjs"]);
 
-  // D-17: exactly the six paths, by explicit path — never `-A` or `.`.
-  // `supabase link` writes supabase/.temp/* on the runner; that is never staged.
-  git(repoRoot, ["add", "--", ...STAGED_PATHS]);
+  // D-17: exactly the six paths (the five marker-only paths for a data-only merge), by explicit
+  // path — never `-A` or `.`. `supabase link` writes supabase/.temp/* on the runner; that is never staged.
+  const expectedPaths = markerOnly ? STAGED_PATHS_MARKER_ONLY : STAGED_PATHS;
+  git(repoRoot, ["add", "--", ...expectedPaths]);
   const staged = git(repoRoot, ["diff", "--cached", "--name-only"]).split("\n").filter(Boolean).sort();
-  const stagedDefects = judgeStagedSet(staged);
+  const stagedDefects = judgeStagedSet(staged, expectedPaths);
   if (stagedDefects.length > 0) refuseWriterDefects(stagedDefects, "nothing was committed");
 
   // D-14: the composed CHANGELOG entry and Regenerated section are judged beside
   // the commit message (CONTEXT A8), the only inputs that carry free text (the date).
   // All three run BEFORE the commit, on every call, a retry's re-compose included.
-  const message = composeCommitMessage(m);
+  const message = markerOnly ? composeMarkerOnlyCommitMessage(m) : composeCommitMessage(m);
   const tokenHits = [
     ["the commit message", message],
     ["the CHANGELOG entry", entry],
@@ -1453,12 +1586,20 @@ export function compose({ repoRoot, inDir, runner, emit, date }) {
     rmSync(tmp, { recursive: true, force: true });
   }
 
-  console.log(
-    `baseline-redump compose: VERSION ${oldVersion} -> ${newVersion} sha256=${short(oldSha)}… -> ${short(m.newSha)}… ` +
-      `newly-carried=${newlyCarried.length} staged=${staged.length}`,
-  );
+  if (markerOnly) {
+    console.log(
+      `baseline-redump compose: marker-only (dump byte-equal) VERSION ${oldVersion} -> ${newVersion} sha256=${short(m.newSha)}… unchanged ` +
+        `newly-carried=${newlyCarried.length} staged=${staged.length}`,
+    );
+    console.log("::notice::baseline-redump: only the carried-migrations marker moved; the dump is byte-equal to main's, so baseline.sql is not in the commit");
+  } else {
+    console.log(
+      `baseline-redump compose: VERSION ${oldVersion} -> ${newVersion} sha256=${short(oldSha)}… -> ${short(m.newSha)}… ` +
+        `newly-carried=${newlyCarried.length} staged=${staged.length}`,
+    );
+  }
   emit("committed", "true");
-  return { committed: true, staged, measured: m };
+  return { committed: true, staged, measured: m, markerOnly };
 }
 
 /**
@@ -1467,6 +1608,9 @@ export function compose({ repoRoot, inDir, runner, emit, date }) {
  * frozen argv. A refusal while origin/main moved is retried by re-composing onto the
  * fresh main, at most MAX_PUSH_ATTEMPTS attempts in all. Returns `{ pushed, attempts }`;
  * throws on every refusal.
+ *
+ * A non-zero push exit whose fetched origin/main tip is this run's own commit counts as
+ * pushed (the push landed and then reported a failure); only a tip that is not ours is a refusal.
  *
  * `token` is the credential `takePushToken` removed from `process.env` first; this
  * function hands it to the push seam and to nothing else. The seam is injectable so
@@ -1496,6 +1640,18 @@ export function composeAndPush({ repoRoot, inDir, runner, emit, date, token, rem
       return { pushed: true, attempts: attempt };
     }
     const fresh = fetchMain({ repoRoot, remote });
+    // OPSA-04: a push can land and still exit non-zero. HEAD is a commit THIS run created, so
+    // origin/main's tip can equal it only if the remote holds it: that is pushed, not a refusal.
+    const own = git(repoRoot, ["rev-parse", "HEAD"]).trim();
+    if (fresh === own) {
+      console.log(
+        `baseline-redump push: ${short(own)} pushed to main on attempt ${attempt} of ${MAX_PUSH_ATTEMPTS} ` +
+          `(the push exited ${status}, but origin/main's tip is this run's own commit)`,
+      );
+      emit("committed", "true");
+      emit("pushed", "true");
+      return { pushed: true, attempts: attempt };
+    }
     if (fresh === base) {
       throw new Error(
         `the push to main was refused although origin/main did not move from ${short(base)}: not a race ` +
@@ -1526,7 +1682,7 @@ export function composeAndPush({ repoRoot, inDir, runner, emit, date, token, rem
  * together with the arm that adds one; lowering it to make a run green is
  * deleting a proof.
  */
-export const EXPECTED_ASSERTIONS = 201;
+export const EXPECTED_ASSERTIONS = 216;
 /**
  * How many MORE `ok()` calls `--self-test --with-gitleaks` runs: the real-binary
  * arms the `redump-dump` job runs (D-18, D-21). Same rule as above.
@@ -1937,6 +2093,45 @@ function selfTest({ withGitleaks = false } = {}) {
     "judgeStagedSet refuses one missing path, naming it",
   );
   ok(list(() => judgeStagedSet([...STAGED_PATHS, "VERSION"]))?.some((d) => d.kind === "staged-duplicate"), "judgeStagedSet refuses a duplicated path");
+  const baselineSqlPath = "supabase/schema/baseline.sql";
+  ok(
+    STAGED_PATHS_MARKER_ONLY.length === 5 &&
+      STAGED_PATHS_MARKER_ONLY.join(",") === STAGED_PATHS.filter((p) => p !== baselineSqlPath).join(",") &&
+      STAGED_PATHS_MARKER_ONLY.join(",") === [...STAGED_PATHS_MARKER_ONLY].sort().join(",") &&
+      !STAGED_PATHS_MARKER_ONLY.includes(baselineSqlPath),
+    "STAGED_PATHS_MARKER_ONLY is STAGED_PATHS minus supabase/schema/baseline.sql, sorted, five paths (OPSA-03)",
+  );
+  ok(
+    list(() => judgeStagedSet([...STAGED_PATHS_MARKER_ONLY].reverse(), STAGED_PATHS_MARKER_ONLY))?.length === 0 &&
+      list(() => judgeStagedSet([...STAGED_PATHS_MARKER_ONLY, baselineSqlPath], STAGED_PATHS_MARKER_ONLY))
+        ?.some((d) => d.kind === "staged-extra" && d.detail.includes(baselineSqlPath)),
+    "judgeStagedSet with the marker-only set passes its five paths in any order and refuses a staged baseline.sql as staged-extra, naming it (OPSA-03)",
+  );
+  ok(
+    list(() => judgeStagedSet(STAGED_PATHS_MARKER_ONLY))?.some((d) => d.kind === "staged-missing" && d.detail.includes(baselineSqlPath)),
+    "judgeStagedSet called with one argument still means the six paths: the five marker-only paths alone are staged-missing baseline.sql (OPSA-03)",
+  );
+  const moNone = { ...M, newlyCarried: [] };
+  const moOne = { ...M, newlyCarried: ["20260301000000_first_fixture.sql"] };
+  const moOutputs = (x) => [
+    safe(() => composeMarkerOnlyCommitTitle(x)),
+    safe(() => composeMarkerOnlyChangelogEntry(x)).split("\n")[0],
+    safe(() => composeMarkerOnlySection(x)).split("\n")[0],
+  ];
+  const moAll = (x) => [
+    ...moOutputs(x),
+    safe(() => composeMarkerOnlyCommitMessage(x)),
+    safe(() => composeMarkerOnlyChangelogEntry(x)),
+    safe(() => composeMarkerOnlySection(x)),
+  ];
+  ok(
+    moOutputs(moNone).every((t) => t.includes("regenerated with no newly carried migration") && !t.includes("advanced for a data-only migration")) &&
+      safe(() => composeMarkerOnlyChangelogEntry(moNone)).includes("none — the marker diff added no migration basename") &&
+      safe(() => composeMarkerOnlySection(moNone)).includes("none — the marker diff added no migration basename") &&
+      moOutputs(moOne).every((t) => t.includes("advanced for a data-only migration") && !t.includes("regenerated with no newly carried migration")) &&
+      [moNone, moOne].every((x) => moAll(x).every((t) => t !== "" && !/re-dump/i.test(t))),
+    "the marker-only composers say 'regenerated with no newly carried migration' (and 'none — …') for an empty marker diff and 'advanced for a data-only migration' for a non-empty one, and none says re-dump (OPSA-03)",
+  );
   // Every token below is assembled from fragments at runtime; this file spells none of them.
   const bracketed = (a, b) => `[${a} ${b}]`;
   const tokenClasses = [
@@ -1994,17 +2189,22 @@ function selfTest({ withGitleaks = false } = {}) {
     "judgeCurrencyLine: no 'baseline-currency:' line, or no output at all, is MEASURE_FAIL and never a pass",
   );
   /**
-   * The REAL five-line shape of `baseline-content-drift-check.mjs` (measured), with
-   * `findingsLines` in the fourth position. The SCOPE line is synthetic prose that
-   * CONTAINS the word "findings", so a judge reading the first line, or any line
-   * mentioning findings, fails the green arm below.
+   * The REAL shape of `baseline-content-drift-check.mjs` (measured): six
+   * `baseline-content-drift:` lines (chain files, functions compared, allowlisted
+   * rows, findings, awaiting-redump, and a SCOPE prose line) plus one plain line per
+   * awaiting row, which the gate prints between the awaiting-redump line and SCOPE.
+   * `findingsLines` take the fourth position and `awaitingLines` the fifth onward. The
+   * SCOPE line is synthetic prose that CONTAINS the word "findings", so a judge
+   * reading the first line, or any line mentioning findings, fails the green arm below.
    */
-  const driftOut = (findingsLines) =>
+  const AWAITING_0 = "baseline-content-drift: awaiting-redump 0";
+  const driftOut = (findingsLines, awaitingLines = [AWAITING_0]) =>
     [
       "baseline-content-drift: chain files 121 (supabase/schema/functions/*.sql, sorted)",
       "baseline-content-drift: functions compared 123 — MATCH 120, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0",
       "baseline-content-drift: allowlisted rows 3 — fixture_a/1, fixture_b/0, fixture_c/0",
       ...findingsLines,
+      ...awaitingLines,
       "baseline-content-drift: SCOPE — this gate compares FUNCTION BODIES ONLY; its findings count says nothing about tables or policies",
       "",
     ].join("\n");
@@ -2014,11 +2214,12 @@ function selfTest({ withGitleaks = false } = {}) {
     dg?.verdict === "pass" && dg.line === FINDINGS_0,
     "judgeDriftLine passes the REAL five-line shape on its 'findings 0' line only (a first-line or any-'findings' judge fails here)",
   );
-  const d2 = jg(() => judgeDriftLine(driftOut(["baseline-content-drift: findings 2"])));
+  const d2 = jg(() =>
+    judgeDriftLine(driftOut(["baseline-content-drift: findings 2"], ["baseline-content-drift: awaiting-redump 2"])),
+  );
   ok(
-    d2?.verdict === "refuse" &&
-      d2.detail.includes("main holds a migration that has not applied to PROD yet; the queued apply run will produce the right dump"),
-    "judgeDriftLine refuses 'findings 2', naming the likely cause: a migration on main that has not applied to PROD yet",
+    d2?.verdict === "refuse" && d2.awaiting === 2 && d2.detail.includes("real drift, not a migration awaiting its re-dump"),
+    "judgeDriftLine refuses 'findings 2' beside 'awaiting-redump 2', naming real drift: an awaiting count never offsets findings",
   );
   ok(
     jg(() => judgeDriftLine(driftOut([])))?.verdict === "measure_fail",
@@ -2028,6 +2229,57 @@ function selfTest({ withGitleaks = false } = {}) {
   ok(
     jg(() => judgeDriftLine(driftOut([`${FINDINGS_0} — trailing text`])))?.verdict === "measure_fail",
     "judgeDriftLine: a findings line with trailing text does not match '^…findings \\d+$' and is MEASURE_FAIL",
+  );
+  // LEFT-03 contract: the gate's REAL report() on a synthetic uncarried corpus is judged by the
+  // REAL judgeDriftLine. A literal drifting on either side turns this arm red, which no
+  // hand-written fixture can do.
+  {
+    const dFn = (body) =>
+      `CREATE OR REPLACE FUNCTION public.alpha()\nRETURNS void\nLANGUAGE plpgsql\nAS $$\nBEGIN\n${body}\nEND;\n$$;\n`;
+    const dSha = "ab".repeat(32);
+    const dSrc = "20260105000000_alpha_redefined.sql";
+    const dMarker = (entries) => `# synthetic\nbaseline-sha256: ${dSha}\n${entries.join("\n")}\n`;
+    const dReal = (carriedEntries) => {
+      const res = checkContentDrift({
+        snapshotSql: dFn("  PERFORM 1;"),
+        chainSql: dFn("  PERFORM 2;"),
+        allowlist: [],
+        chainSources: new Map([["alpha/0", dSrc]]),
+        carried: carriedFromMarker({ markerText: dMarker(carriedEntries), baselineSha: dSha }),
+        migrations: new Set([dSrc]),
+      });
+      return judgeDriftLine(capture(() => reportDrift(res)).text);
+    };
+    const uncarried = jg(() => dReal(["20260101000000_other.sql"]));
+    const carriedCtl = jg(() => dReal(["20260101000000_other.sql", dSrc]));
+    ok(
+      uncarried?.verdict === "pass" &&
+        uncarried.line === FINDINGS_0 &&
+        uncarried.awaiting === 1 &&
+        carriedCtl?.verdict === "refuse",
+      "the drift gate's REAL report() on an uncarried redefinition is judged pass with awaiting 1 by the real judgeDriftLine, and its carried control is refused",
+    );
+  }
+  const dNoAw = jg(() => judgeDriftLine(driftOut([FINDINGS_0], [])));
+  ok(
+    dNoAw?.verdict === "measure_fail" && dNoAw.detail.includes("DRIFT_AWAITING_RE"),
+    "judgeDriftLine: a gate that stopped printing its awaiting-redump line is MEASURE_FAIL naming DRIFT_AWAITING_RE, never a pass",
+  );
+  ok(
+    jg(() => judgeDriftLine(driftOut([FINDINGS_0], [AWAITING_0, AWAITING_0])))?.verdict === "measure_fail",
+    "judgeDriftLine: two awaiting-redump lines are MEASURE_FAIL",
+  );
+  const dPer = jg(() =>
+    judgeDriftLine(
+      driftOut([FINDINGS_0], [
+        "baseline-content-drift: awaiting-redump 1",
+        "baseline-content-drift: awaiting fixture_b/0 — DRIFT, source migration 20260105000000_b.sql is not carried by the dump yet",
+      ]),
+    ),
+  );
+  ok(
+    dPer?.verdict === "pass" && dPer.awaiting === 1 && dPer.line === FINDINGS_0,
+    "judgeDriftLine passes 'findings 0' with 'awaiting-redump 1' and counts 1: the per-function 'awaiting <name>/<nargs>' lines never count toward the awaiting-redump regex",
   );
 
   ok(judgeGitleaksReport({ rc: 0, reportText: "[]" }).verdict === "clean", "judgeGitleaksReport: exit 0 with an empty array is the one clean");
@@ -2578,9 +2830,9 @@ function selfTest({ withGitleaks = false } = {}) {
     );
     ok(
       driftRed.threw !== null &&
-        driftRed.threw.message.includes("main holds a migration that has not applied to PROD yet; the queued apply run will produce the right dump") &&
+        driftRed.threw.message.includes("real drift, not a migration awaiting its re-dump") &&
         driftRed.noCommit && driftRed.nothingStaged,
-      "a content-drift gate that exits 0 but prints 'findings 2' refuses, naming the likely cause (D-09), and no commit is made",
+      "a content-drift gate that exits 0 but prints 'findings 2' refuses, naming real drift (D-09), and no commit is made",
     );
     const driftSilent = composeIn(join(dir, "art2"), runnerWith({ drift: { status: 0, stdout: "", stderr: "" } }));
     ok(
@@ -3004,7 +3256,7 @@ function selfTest({ withGitleaks = false } = {}) {
       return f;
     };
     /** The fake gate runner, recording whether a push credential was visible in process.env at each call. */
-    const recordingRunner = ({ findingsOnDriftCall } = {}) => {
+    const recordingRunner = ({ findingsOnDriftCall, awaitingOnDriftCall } = {}) => {
       const f = (cmd, args) => {
         f.calls += 1;
         f.leaks.push(process.env.GH_TOKEN !== undefined || process.env.GITHUB_TOKEN !== undefined);
@@ -3012,6 +3264,16 @@ function selfTest({ withGitleaks = false } = {}) {
           f.driftCalls += 1;
           if (f.driftCalls === findingsOnDriftCall) {
             return { status: 0, stdout: driftOut(["baseline-content-drift: findings 2"]), stderr: "" };
+          }
+          if (f.driftCalls === awaitingOnDriftCall) {
+            return {
+              status: 0,
+              stdout: driftOut([FINDINGS_0], [
+                "baseline-content-drift: awaiting-redump 1",
+                "baseline-content-drift: awaiting fixture_b/0 — DRIFT, source migration 20260105000000_b.sql is not carried by the dump yet",
+              ]),
+              stderr: "",
+            };
           }
         }
         return fakeRunner(cmd, args);
@@ -3069,6 +3331,25 @@ function selfTest({ withGitleaks = false } = {}) {
       "a refused push with origin/main unmoved fails at once naming 'not a race' (auth, a ruleset or a network fault): one push call, the remote untouched",
     );
 
+    // OPSA-04 (formerly TODOS [258-PUSH-LANDED-MISREPORT], closed and deleted by Phase 279): the push really lands, then the seam reports a
+    // non-zero exit (a post-push hook, a connection cut after the ref update). origin/main's tip
+    // is this run's own commit, so the run pushed.
+    const landed = pushOrigin();
+    let landedCalls = 0;
+    const landedPush = ({ repoRoot, token }) => {
+      landedCalls += 1;
+      const real = pushToMain({ repoRoot, token });
+      return real.status === 0 ? { ...real, status: 1 } : real;
+    };
+    const landedRun = pushRun(landed, { push: landedPush });
+    ok(
+      landedRun.threw === null && landedRun.res?.pushed === true && landedRun.res.attempts === 1 && landedCalls === 1 &&
+        bareTip(landed.bare) === g(["rev-parse", "HEAD"], { cwd: landed.clone }).trim() &&
+        landedRun.outputs.join(",") === "committed=true,pushed=true" &&
+        /^baseline-redump push: .*the push exited 1, but origin\/main's tip is this run's own commit/m.test(landedRun.text),
+      "a push that landed while git push exited non-zero is reported pushed on its own attempt (origin/main's tip is this run's own commit): one seam call, committed=true then pushed=true, and the log names the non-zero exit ([258-PUSH-LANDED-MISREPORT])",
+    );
+
     const exhausted = pushOrigin();
     const exhaustedPush = racingPush(exhausted.bare, ["merge", "merge", "merge"]);
     const exhaustedRun = pushRun(exhausted, { push: exhaustedPush });
@@ -3101,9 +3382,24 @@ function selfTest({ withGitleaks = false } = {}) {
     const migMergeRun = pushRun(migMerge, { push: migMergePush, runner: recordingRunner({ findingsOnDriftCall: 2 }) });
     ok(
       migMergeRun.threw !== null &&
-        migMergeRun.threw.message.includes("main holds a migration that has not applied to PROD yet; the queued apply run will produce the right dump") &&
+        migMergeRun.threw.message.includes("real drift, not a migration awaiting its re-dump") &&
         migMergePush.calls === 1,
-      "a re-compose whose content-drift gate reports findings (a migration merged since) is refused naming the likely cause, after one push call",
+      "a re-compose whose content-drift gate reports findings is refused naming real drift, after one push call",
+    );
+
+    // LEFT-03: migration A's re-dump lands while a later migration B is merged but not applied.
+    // The re-compose's drift gate prints findings 0 with awaiting-redump 1 (B's function), so the
+    // run pushes on attempt 2 and compose says how many functions await a later re-dump.
+    const awaitB = pushOrigin();
+    const awaitBPush = racingPush(awaitB.bare, ["merge"]);
+    const awaitBRun = pushRun(awaitB, { push: awaitBPush, runner: recordingRunner({ awaitingOnDriftCall: 2 }) });
+    const awaitBTip = bareTip(awaitB.bare);
+    ok(
+      awaitBRun.threw === null && awaitBRun.res?.pushed === true && awaitBRun.res.attempts === 2 && awaitBPush.calls === 2 &&
+        g(["rev-parse", `${awaitBTip}^`], { cwd: awaitB.bare }).trim() === awaitBPush.raceTips[0] &&
+        g(["diff", "--name-only", `${awaitBTip}^`, awaitBTip], { cwd: awaitB.bare }).split("\n").filter(Boolean).sort().join(",") === STAGED_PATHS.join(",") &&
+        /^baseline-redump compose: the content-drift gate reports 1 function\(s\) awaiting a later re-dump/m.test(awaitBRun.text),
+      "a re-compose whose gate prints findings 0 with awaiting-redump 1 (a later migration merged, not applied) lands A's six-path re-dump on attempt 2 and logs the awaiting count",
     );
 
     const noFetch = pushOrigin();
@@ -3153,6 +3449,90 @@ function selfTest({ withGitleaks = false } = {}) {
       skipRun.threw !== null && /skip-token class 1 of 6/.test(skipRun.threw.message) && !skipRun.text.includes(tokenDate.slice(11)) &&
         skipPush.calls === 0,
       "a skip token in the composed text refuses before the commit with zero push calls, naming the class index and never the token (D-14, T-258-04)",
+    );
+
+    console.log("=== SELF-TEST 4g/4: a data-only merge composes a marker-only commit (OPSA-03)");
+    // A merge whose only migration is DML leaves the dump byte-equal and moves only the carried-migrations
+    // marker. The artifact below is that case: the committed dump, and the committed marker plus one basename.
+    const moCommittedDump = committedBytes(repo, "HEAD", BASELINE_SQL_REL);
+    const moCommittedMarker = committedBytes(repo, "HEAD", MARKER_REL).toString("utf8");
+    const moNew = "20260104000000_dml_only.sql";
+    const moMarker = buildMarker({
+      headerLines: markerHeaderLines(moCommittedMarker),
+      sha: sha256(moCommittedDump),
+      basenames: [...markerBasenames(moCommittedMarker), moNew],
+    });
+    const moArt = artVariant("art-marker-only", {
+      dump: moCommittedDump,
+      measuredPatch: { marker_sha256: sha256(Buffer.from(moMarker, "utf8")), carried_count: markerBasenames(moMarker).length },
+    });
+    writeFileSync(join(moArt, "baseline-carried-migrations.txt"), moMarker);
+    const moOrigin = pushOrigin();
+    const moRun = pushRun(moOrigin, { inDir: moArt });
+    const moTip = bareTip(moOrigin.bare);
+    const moAt = (ref, rel) => g(["show", `${ref}:${rel}`], { cwd: moOrigin.bare });
+    ok(
+      moRun.threw === null && moRun.res?.pushed === true && moRun.res.attempts === 1 &&
+        moTip === g(["rev-parse", "HEAD"], { cwd: moOrigin.clone }).trim() &&
+        g(["diff", "--name-only", `${moTip}^`, moTip], { cwd: moOrigin.bare }).split("\n").filter(Boolean).sort().join(",") ===
+          "CHANGELOG.md,VERSION,package.json,supabase/schema/BASELINE.md,supabase/schema/baseline-carried-migrations.txt" &&
+        moAt(moTip, "VERSION") === JSON.parse(moAt(moTip, "package.json")).version &&
+        moRun.outputs.join(",") === "committed=true,pushed=true" &&
+        /^baseline-redump compose: marker-only \(dump byte-equal\)/m.test(moRun.text),
+      "a dump byte-equal to main's with a moved marker composes a marker-only commit that --compose-and-push pushes on attempt 1: exactly the five marker-only paths (never baseline.sql), VERSION equal to package.json's, committed=true then pushed=true, and the marker-only verdict line in the log (OPSA-03)",
+    );
+    const moMessage = g(["log", "-1", "--format=%B", moTip], { cwd: moOrigin.bare });
+    const moTitle = g(["log", "-1", "--format=%s", moTip], { cwd: moOrigin.bare }).trim();
+    const moChangelogLines = moAt(moTip, "CHANGELOG.md").split("\n");
+    const moClHead = moChangelogLines.findIndex((l) => l.startsWith("## ["));
+    const moClNext = moChangelogLines.findIndex((l, i) => i > moClHead && l.startsWith("## ["));
+    const moEntry = moChangelogLines.slice(moClHead, moClNext === -1 ? undefined : moClNext).join("\n");
+    const moMdLines = moAt(moTip, BASELINE_MD_REL).split("\n");
+    const moMdHead = moMdLines.findIndex((l) => l.startsWith("### Regenerated "));
+    const moMdNext = moMdLines.findIndex((l, i) => i > moMdHead && /^#{1,6} /.test(l));
+    const moSection = moMdLines.slice(moMdHead, moMdNext === -1 ? undefined : moMdNext).join("\n");
+    const moParentMdLines = moAt(`${moTip}^`, BASELINE_MD_REL).split("\n");
+    const moSpanText = (lines) => {
+      const sp = provenanceSpan(lines);
+      return sp === null ? null : lines.slice(sp[0], sp[1]).join("\n");
+    };
+    const moPhrase = "carried-migrations marker advanced for a data-only migration";
+    const moHeadOk = (line) => line.includes(moPhrase) && line.includes("dump byte-equal");
+    ok(
+      moHeadOk(moTitle) && moHeadOk(moEntry.split("\n")[0]) && moHeadOk(moSection.split("\n")[0]) &&
+        [moTitle, moMessage, moEntry, moSection].every((t) => !/re-dump/i.test(t)) &&
+        moEntry.includes(moNew) && moSection.includes(moNew) &&
+        moSpanText(moMdLines) !== null && moSpanText(moMdLines) === moSpanText(moParentMdLines) &&
+        g(["rev-parse", `${moTip}:${BASELINE_SQL_REL}`], { cwd: moOrigin.bare }) === g(["rev-parse", `${moTip}^:${BASELINE_SQL_REL}`], { cwd: moOrigin.bare }),
+      "the marker-only commit's title, first CHANGELOG heading and first Regenerated heading name the marker advance and the byte-equal dump, none of the title, message, entry or section says re-dump, BASELINE.md's Provenance capture rows are byte-identical to the parent's, and baseline.sql's blob is unchanged (OPSA-03)",
+    );
+    // rewriteBaselineMd with captureRows false, on the fixture's own committed BASELINE.md.
+    const moMdIn = committedBytes(repo, "HEAD", BASELINE_MD_REL).toString("utf8");
+    const moSecIn = { ...M, newlyCarried: [moNew] };
+    const moRewrite = (sha) =>
+      rewriteBaselineMd(moMdIn, { date: "2026-03-04", cliVersion: "x", runId: "1", sha, shapes: M.shapes, section: composeMarkerOnlySection(moSecIn), captureRows: false });
+    const moRw = moRewrite(sha256(moCommittedDump));
+    const moRwLines = moRw.text === null ? [] : moRw.text.split("\n");
+    const moRwShaRows = moRw.text === null ? [] : moRw.text.match(RECORDED_SHA_RE_ALL) ?? [];
+    ok(
+      moRw.defects.length === 0 && moRw.text !== null &&
+        moSpanText(moRwLines) !== null && moSpanText(moRwLines) === moSpanText(moMdIn.split("\n")) &&
+        moRwLines.find((l) => l.startsWith("### Regenerated ")) === composeMarkerOnlySection(moSecIn).split("\n")[0] &&
+        moRwShaRows.length === 1 && moRwShaRows[0].includes(sha256(moCommittedDump)),
+      "rewriteBaselineMd with captureRows false leaves the Provenance capture rows byte-identical, inserts the marker-only section as the first Regenerated heading, and keeps exactly one full-sha row, equal to the unchanged dump sha (OPSA-03)",
+    );
+    const moRwBad = moRewrite("f".repeat(64));
+    ok(
+      moRwBad.text === null && moRwBad.defects.some((d) => d.kind === "sha-row-count"),
+      "rewriteBaselineMd with captureRows false still refuses 'sha-row-count' when the one full-sha row is not the sha it was given (OPSA-03)",
+    );
+    const moSkipOrigin = pushOrigin();
+    const moSkipPush = refusingPush();
+    const moSkipRun = pushRun(moSkipOrigin, { inDir: moArt, push: moSkipPush, date: tokenDate });
+    ok(
+      moSkipRun.threw !== null && /skip-token class 1 of 6/.test(moSkipRun.threw.message) && !moSkipRun.text.includes(tokenDate.slice(11)) &&
+        moSkipPush.calls === 0,
+      "a skip token in the composed marker-only text refuses before the commit with zero push calls, naming the class index and never the token (D-14, T-258-04)",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

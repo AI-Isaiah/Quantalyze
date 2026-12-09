@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.133.150.0] - 2026-12-10 — Phase 279 REDUMP: main stays green between a migration's merge and its baseline re-dump, a data-only merge leaves Supabase Migrate green, and a landed re-dump push is reported as pushed
+
+Phase 279 (v1.24 TIGHTEN) delivers LEFT-03, OPSA-03 and OPSA-04. The phase branch holds 13 code commits in five themes: the content-drift verdict, its consumer in the re-dump script, the marker-only re-dump, the landed-push report, and one review round of fixes.
+
+### Root cause
+- **Six red `main` runs between 2026-11-28 and 2026-12-06** (CI runs 46136704495, 46155170474, 46194005714, 46676075101, 47567289726, 47648796792) all failed the `sql-gate-lint` step "Baseline content-drift gate".
+  - Each was the push run of a migration merge, and it named exactly the function that merge's migration created or redefined.
+  - The bot's re-dump landed 3 to 4 minutes later, and its run was green.
+  - The committed `baseline.sql` is a PROD dump, so at the merge sha it cannot carry a migration that has not merged and applied yet. That sha's tree is fixed, so re-ordering jobs could not make its run green.
+  - Four other merges in the window touched migrations and stayed green. None of them changed a function body.
+
+### Changed
+- **`scripts/baseline-content-drift-check.mjs`: a migration the dump does not carry yet is a named `awaiting-redump` row, not a finding.** A DRIFT or SNAPSHOT_MISSING row reads awaiting only when all of these hold:
+  - its chain file's `-- source migration:` is absent from `supabase/schema/baseline-carried-migrations.txt`;
+  - that marker is sha-bound to the `baseline.sql` bytes the gate read;
+  - the source migration exists in `supabase/migrations/`;
+  - the function has no `CONTENT_DRIFT_ALLOWLIST` row.
+
+  These all stay red: carried-source drift, allowlisted functions, SNAPSHOT_ONLY rows, functions without a header, and ambiguous or multi-definition sources. An absent, unreadable or mismatched marker is one MEASURE_FAIL. Every run prints `baseline-content-drift: awaiting-redump N` plus one plain line per awaiting row. The allowlist, `COMPARED_FLOOR` and `FINDING_KINDS` are unchanged. The gate now declares `EXPECTED_ASSERTIONS = 67`; before, it only printed a count (41).
+- **`scripts/check-baseline-currency.mjs`: the marker reader is one exported function, `judgeCarriedMarker`.** `--replay-set` and the drift gate both call it, so no second parser exists. Its self-test stays 49/49.
+- **`scripts/baseline-redump.mjs`: `judgeDriftLine` requires exactly one awaiting-redump line, and an awaiting count never offsets `findings N`.** A re-dump for migration A now lands while a later migration B is merged and awaits its own re-dump. Before, compose refused that case.
+- **`scripts/sql-gate-subset.mjs` no longer passes `tolerateBaselineDrift`.**
+  - The stale-baseline red it tolerated no longer exists, so every DRIFT/SNAPSHOT_MISSING row left is real drift, and a predecessor that is red for any reason now runs the FULL mutation corpus.
+  - The contract test pins the strict two-argument call.
+  - Its self-test goes from 99 to 94 assertions, because three tolerated-path arms became one FULL arm.
+  - `toleratedDriftVerdict` stays in `classify-changed-paths.mjs`, uncalled.
+  - CLAUDE.md carries a dated correction: a red content-drift step on `main` no longer counts as the stale-baseline window.
+
+### Fixed
+- **A data-only merge leaves `Supabase Migrate` green (OPSA-03).**
+  - When the gated dump is byte-equal and only the carried-migrations marker moves, `compose` writes a five-path marker-only commit: marker, VERSION, package.json, CHANGELOG.md and a BASELINE.md section.
+  - It never stages `baseline.sql`, and its title and texts never say "baseline re-dump". All the real gates still run on the composed tree.
+  - Before, `redump-push` failed with `staged-missing`, and the local-stack lane kept replaying the migration.
+- **A re-dump push that lands while the push command exits non-zero is reported as pushed (OPSA-04).** After a non-zero push, `composeAndPush` compares main's freshly fetched tip with its own HEAD before the not-a-race and retry checks. Before, attempts 1 and 2 said nothing was pushed, and attempt 3 went red.
+- **Review round 1:**
+  - A charset refusal in a headered chain segment is the named MEASURE_FAIL, not an uncaught throw (WR-01).
+  - The two fail-closed source branches now have arms (WR-02).
+  - A header naming a migration the tree does not hold keeps its row a finding (WR-03).
+  - The `tolerateBaselineDrift` change above (WR-04).
+
+### Tests
+- `baseline-redump.mjs` `EXPECTED_ASSERTIONS` goes from 201 to 216. The OPSA-04 arm alone is +1, in its own commit.
+- Every new gate arm was shown RED on pre-fix code or a neutered copy, restored with `cp` and `cmp`, and shown GREEN.
+- The six red merge trees, replayed through the new gate, each read green with exactly the attributed function awaiting.
+
+### Removed
+- `TODOS.md` entries `[259-REDUMP-DATA-ONLY-RED]` and `[258-PUSH-LANDED-MISREPORT]`, both closed by this phase.
+
+### Notes
+- **Known limits:**
+  - A re-dump that never lands still reds `Supabase Migrate`, not this gate.
+  - Removing a basename from the marker by hand is a named limit, bounded by the lane replay and review.
+  - The shared-TEST restore path's `baseline-stale` refusal after a data-only merge is pre-existing and manual-dispatch only. That path never reads the marker.
+  - A landed push followed by a human merge before the fetch still reports nothing pushed, because the check uses equality, not ancestry.
+  - An uncarried redefinition of an allowlisted function, or a drop that leaves a SNAPSHOT_ONLY row, still reds until the re-dump.
+
 ## [0.133.149.1] - 2026-12-09 — records: Phase 285 UPKEEP shipped (#1492, #1496, #1499) and closed (verification passed)
 
 ### Notes
