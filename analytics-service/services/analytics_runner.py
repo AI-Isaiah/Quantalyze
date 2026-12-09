@@ -329,6 +329,8 @@ class DataQualityFlags(TypedDict, total=False):
     binance_untimed_page_symbol_count: int
     binance_deadline_symbol_count: int
     binance_read_through_ms: int
+    # Phase 272 TODO-03: carried like the Binance sync keys, cleared by the next clean OKX read.
+    okx_fills_reach_clamped: bool
     # --- Phase 164.6.6.2.2 (D-05): the cumulative method this row's returns_series
     # was built with, RAW ('geometric' | 'simple'). Stamped by
     # run_csv_strategy_analytics beside the curve (the composite stitch already wrote
@@ -2454,7 +2456,9 @@ async def run_csv_strategy_analytics(
 
             # Phase 253 (SC-3, D-08): carry the sync-time binance_* keys (explicit allowlist, shape
             # validated) from the pre-stamped row, OUTSIDE both `_warned` loops: they are flags,
-            # never warnings, so a flagged strategy stays exact-string "complete".
+            # never warnings, so a flagged strategy stays exact-string "complete". Phase 272
+            # (TODO-03): the same carry republishes okx_fills_reach_clamped (True only), which the
+            # next clean OKX sync clears.
             for _binance_key, _binance_value in carry_binance_sync_flags(existing_flags).items():
                 data_quality_flags[_binance_key] = _binance_value  # type: ignore[literal-required]
 
