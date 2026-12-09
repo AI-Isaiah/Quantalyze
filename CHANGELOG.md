@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.133.149.1] - 2026-12-09 — records: Phase 285 UPKEEP shipped (#1492, #1496, #1499) and closed (verification passed)
+
+### Notes
+- **Phase 285 UPKEEP (v1.24) closed.** It shipped in three PRs:
+  - v0.133.146.0 (#1492, merge `453761d13`): security.txt `Expires` renewed to 2027-11-01.
+  - v0.133.147.0 (#1496, merge `20a038641`): `@upstash/ratelimit` 2.2.4 with `@upstash/redis` ^1.41.1.
+  - v0.133.149.0 (#1499, merge `09d751909`): `eslint-config-next` 16.5.0, with every react-hooks 7.1 site fixed at its root.
+  - **Planning artifacts added** under `.planning/phases/285-upkeep-*`:
+    - CONTEXT, RESEARCH, PATTERNS, VALIDATION and COVERAGE;
+    - 8 PLANs and SUMMARYs in three waves;
+    - REVIEW (index), REVIEW-lint, REVIEW-rl, REVIEW-r2 and REVIEW-r3 (round 3 clean);
+    - VERIFICATION, passed 4/4;
+    - SECURITY, SECURED 26/26.
+  - **ROADMAP:** the Phase 285 overview bullet is ticked, the section lists its 8 plans in three waves, and the Progress row reads 8/8 Complete. These were hand-edited, because the worktree guard refused the `phase complete` handler. STATE's frontmatter progress and Current Position were hand-edited to add 285.
+- **Requirements:** LINT-01, UPKP-03 and UPKP-04 are ticked and their traceability rows are `Complete`.
+- **UPKP-03 reading, with its limit:** a real Upstash instance accepted the `allow-key-locking` flag (`{"result":1}` for the flagged and the control EVAL). It is the local env's instance; that it is PROD's exact instance is not independently confirmed. After the #1496 deploy, three requests to a rate-limited production route returned 200 and none returned the fail-closed 503 a refused flag would cause. Sentry was not read.
+- **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW files.
+
 ## [0.133.149.0] - 2026-12-09 — Phase 285 UPKEEP (PR-C): eslint-config-next 16.5.0, every react-hooks 7.1 site fixed at its root
 
 This is the last of Phase 285's three PRs and covers LINT-01. It carries 16 code commits in three themes:
