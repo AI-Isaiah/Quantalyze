@@ -34,12 +34,37 @@
 # the block SEEDS the row it then reads back - a self-verifying probe rather
 # than a precondition on production data - and the scan cannot tell those apart
 # from a genuine precondition without executing them. Deciding which is which,
-# one migration at a time, is what the destination owns.
+# one migration at a time, is the owed repair work described below.
 #
-# EVERY ENTRY CARRIES THE SAME DESTINATION, and that is deliberate rather than
+# EVERY ENTRY CARRIES THE SAME CLASS LABEL, and that is deliberate rather than
 # lazy: this is ONE campaign over one corpus, not 83 independent defects.
-# [164.9-DATA-DEPENDENT-GUARD-CENSUS] in TODOS.md carries the owner, the
-# trigger and the forbidden closures.
+#
+# REWRITTEN 2026-12-07 (Phase 278 MIGRATIONLINT, founder ruling "Delete it"):
+# the backlog entry that used to carry the owner, the trigger and the forbidden
+# closures is DELETED, and the id [164.9-DATA-DEPENDENT-GUARD-CENSUS] survives
+# only as the class label on every line below. Nothing reads the backlog to keep
+# this ledger alive; what the entry carried now lives here.
+#
+# TRIGGER - the condition that says this has come due, stated so a human
+# recognises it under pressure:
+#   `apply-test` RED on a `RAISE` from a data-reading `DO` block while PROD's `plan` dry-run is CLEAN; red on both sides is an ordinary bad migration
+# That divergence is the signature, and it is not any other red.
+#
+# FORBIDDEN CLOSURES, four of them:
+#   1. relaxing the classifier;
+#   2. widening this ledger;
+#   3. adding an opt-out marker to the linter;
+#   4. deleting a ledger line for any reason other than the scan no longer
+#      refusing it.
+#
+# REPAIR IS OWED AND NO PHASE OWNS IT TODAY. Repairing the censused guards (per
+# entry: benign, so delete the line, or repair the guard) needs its own phase,
+# booked through `/gsd-phase`.
+#
+# GROWTH IS BOUNDED OUTSIDE THIS FILE: ENTRY_CEILING in
+# scripts/lint-migration-data-dependence.mjs. A line, the recorded count and that
+# constant are three coordinated edits, so growth cannot happen silently. It is
+# lowered in the commit that shrinks the ledger and never raised to clear a red.
 #
 # WHAT THIS PLAN DID NOT DO, stated so nobody reads the ledger as a repair
 # record: NO migration was edited. Repairing an APPLIED migration is a separate

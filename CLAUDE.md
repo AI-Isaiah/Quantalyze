@@ -85,6 +85,14 @@ about the CLI link and the marker.
   commit so it no longer needs it. The id survives only as a class label (in `supabase-migrate.yml`'s
   cause (3), its pinning test and applied migration comments); this paragraph is its record. Reverting the merge stays the remedy if such a refusal ever reaches
   `apply-test` anyway.
+  ⛔ **CORRECTED 2026-12-07 (Phase 278 MIGRATIONLINT) — `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` is
+  DELETED from `TODOS.md` by founder ruling ("Delete it"); the sentences above are kept as
+  lineage.** The id survives only as the class label on the lines of
+  `scripts/lint-migration-data-dependence-baseline.txt`, whose header now carries the entry's
+  trigger signature and forbidden closures. The ledger is shrink-only by `ENTRY_CEILING` in
+  `scripts/lint-migration-data-dependence.mjs` (read it by symbol), and
+  `src/__tests__/lint-migration-data-dependence.test.ts` no longer reads the backlog. Repairing the
+  censused guards is owned by no phase and needs its own phase booked through `/gsd-phase`.
   ⚠️ Since PR #767 (Phase 164.8.1 REFDATA, merged AFTER the restore above) a FUTURE restore
   replays allowlisted migration-seeded reference data, so "every public table comes back empty"
   describes the 2026-09-08 restore and will not describe the next one. Re-read the allowlist
@@ -210,6 +218,15 @@ about the CLI link and the marker.
   `TODOS.md` `[164.4.2-PROD-SUPAUTILS-FUNCTION-DENIAL-CRASH]`). (2) does NOT end with that
   upgrade, because it crashes `.113` too. Shared TEST's image version is unmeasured, so treat it
   the same. The author-time migration refusal is booked as `[249-MIGRATION-ROLE-SWITCH-GUARD]`.
+  ⛔ **CORRECTED 2026-12-07 (Phase 278 MIGRATIONLINT) — the refusal is BUILT; the sentence above is
+  kept as lineage.** `scripts/lint-migration-role-switch.mjs`, run by `sql-gate-lint` ahead of the
+  baseline content-drift steps, refuses a migration whose role switch (`SET [LOCAL] ROLE`,
+  `set_config('role', …)`, or either through a dynamic `EXECUTE`) is followed, before its
+  `RESET ROLE` / `SET ROLE NONE`, by anything other than privilege GRANT or REVOKE statements, and
+  refuses `GRANT <role> TO CURRENT_USER` (or `CURRENT_ROLE`) outright, with no opt-out marker. The
+  `[249-MIGRATION-ROLE-SWITCH-GUARD]` id is deleted from `TODOS.md`. The refusal reads
+  `supabase/migrations/*.sql` only, so in a session (SQL editor, psql, MCP) this rule is still the
+  only guard.
 
 ⚠️ TEST is SHARED with other people's CI. A write there is not private, and a global assertion
 there is NOT reliable — "no stuck jobs exist", "the table is empty" measure other people's rows

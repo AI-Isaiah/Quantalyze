@@ -194,6 +194,34 @@ export const REFUSALS = [
 export const REFUSALS_FLOOR = 5;
 
 /**
+ * PINNED LEDGER CEILING.
+ *
+ * ⛔ SHRINK-ONLY IS A MECHANISM HERE, NOT A SENTENCE. The ledger's recorded
+ * `# ENTRY_COUNT` and its entry lines live in the SAME file, so an author who
+ * appends a line for a NEW data-dependent guard and bumps the count beside it
+ * satisfies the count check and the scan alike (measured 2026-12-07: `84
+ * allowlisted, 0 NEW`, exit 0). This constant is the bound that lives OUTSIDE
+ * the ledger, so growth takes three coordinated edits in one commit - the
+ * line, `# ENTRY_COUNT`, and this number - each a named line in a diff a
+ * reviewer reads. That makes growth impossible to do SILENTLY. It does NOT make
+ * growth impossible, and nothing here claims it does.
+ *
+ * The runner gates on `entries.length > ENTRY_CEILING` (`LEDGER GREW`), so it
+ * sees growth in CI with no vitest involved. Lower it, in the commit that
+ * shrinks the ledger. ⛔ Never raise it to clear a red: a new data-dependent
+ * guard is fixed in the MIGRATION, never ledgered. The stale-HIGH direction - a
+ * ceiling left above a ledger that correctly shrank, quietly handing back room
+ * to grow - is caught one layer up by
+ * `src/__tests__/lint-migration-data-dependence.test.ts`, the same two-layers
+ * split `REFUSALS_FLOOR` uses and the repo's own precedent,
+ * `ENTRY_CEILING` in `scripts/live-db-execution-ledger.mjs`.
+ */
+// SET 2026-12-07 (Phase 278 MIGRATIONLINT, LEFT-01): the ledger's entry count at
+// that commit, replacing a test arm that kept the ledger alive by reading the
+// backlog. Read the number by symbol, never from prose.
+export const ENTRY_CEILING = 83;
+
+/**
  * The self-test corpus. A leg names a fixture basename and what it proves. Every
  * entry in REFUSALS must be carried by at least one red leg AND at least one
  * green leg - `selfTest` asserts that rather than trusting this table's shape.
@@ -1015,7 +1043,7 @@ export const SELF_TEST_OK_RE =
 // Mode: corpus scan (default).
 // ---------------------------------------------------------------------------
 
-export function scanCorpus(io, migrationsDir, baselinePath) {
+export function scanCorpus(io, migrationsDir, baselinePath, entryCeiling = ENTRY_CEILING) {
   if (!existsSync(migrationsDir)) {
     refuse(io, { file: rel(migrationsDir), reason: "migrations directory not found" });
     return 1;
@@ -1055,6 +1083,13 @@ export function scanCorpus(io, migrationsDir, baselinePath) {
     refuse(io, {
       file: rel(baselinePath),
       reason: `the ledger records ENTRY_COUNT = ${baseline.recorded} but carries ${baseline.entries.length} entr(ies). Move the count in the same commit as the line`,
+    });
+    bad = 1;
+  }
+  if (baseline.entries.length > entryCeiling) {
+    refuse(io, {
+      file: rel(baselinePath),
+      reason: `LEDGER GREW: ${baseline.entries.length} entr(y/ies) against ENTRY_CEILING = ${entryCeiling}. ⛔ This ledger is SHRINK-ONLY. A new data-dependent guard is fixed in the MIGRATION - make its self-verification catalogue-only, or make the read tolerant of an empty table - never ledgered. Raising ENTRY_CEILING to clear this message is the defect, not the fix.`,
     });
     bad = 1;
   }
