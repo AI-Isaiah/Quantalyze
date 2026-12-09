@@ -350,6 +350,8 @@ def _make_mock_supabase_for_cron_sync(
             self._cols = cols
             self._eq: list[tuple[str, Any]] = []
             self._is: list[tuple[str, Any]] = []
+            self._order: list[tuple[str, bool]] = []
+            self._range: tuple[int, int] | None = None
 
         def eq(self, col: str, val: Any) -> "_FakeApiKeysQuery":
             self._eq.append((col, val))
@@ -357,6 +359,18 @@ def _make_mock_supabase_for_cron_sync(
 
         def is_(self, col: str, val: Any) -> "_FakeApiKeysQuery":
             self._is.append((col, val))
+            return self
+
+        # 277 (DEBT-04): `cron_sync` pages this read through `paginated_select`,
+        # which applies `.order(...)` per key and then `.range(start, end)`. The
+        # fake sorts and slices like PostgREST, so a fixture longer than a page
+        # is drained across pages instead of answered whole.
+        def order(self, col: str, desc: bool = False) -> "_FakeApiKeysQuery":
+            self._order.append((col, desc))
+            return self
+
+        def range(self, start: int, end: int) -> "_FakeApiKeysQuery":
+            self._range = (start, end)
             return self
 
         def execute(self) -> Any:
@@ -375,10 +389,16 @@ def _make_mock_supabase_for_cron_sync(
                 ):
                     continue
                 matched.append(r)
+            for col, desc in reversed(self._order):
+                matched.sort(key=lambda r, c=col: r.get(c) or "", reverse=desc)
+            if self._range is not None:
+                matched = matched[self._range[0] : self._range[1] + 1]
             return MagicMock(data=matched)
 
+    # `paginated_select` (277): order, order, range, execute. Every page answers
+    # `ps_data`; fixtures are shorter than one page, so the first page is the last.
     ps_chain = MagicMock()
-    ps_chain.select.return_value.in_.return_value.execute.return_value = MagicMock(
+    ps_chain.select.return_value.in_.return_value.order.return_value.order.return_value.range.return_value.execute.return_value = MagicMock(
         data=ps_data
     )
 
@@ -1059,7 +1079,7 @@ class TestPortfolioRecomputeErrorIsolation:
         # api_keys SELECT returns a single ok key with one strategy
         # 167.1.2.2.2 plan 06 (D-13): the select now ends `.eq(...).is_(...)`.
         keys_chain = MagicMock()
-        keys_chain.select.return_value.eq.return_value.is_.return_value.execute.return_value = (
+        keys_chain.select.return_value.eq.return_value.is_.return_value.order.return_value.range.return_value.execute.return_value = (
             MagicMock(
                 data=[
                     {
@@ -1077,7 +1097,7 @@ class TestPortfolioRecomputeErrorIsolation:
         # portfolio_strategies SELECT returns three portfolios for the
         # synced strategy
         ps_chain = MagicMock()
-        ps_chain.select.return_value.in_.return_value.execute.return_value = (
+        ps_chain.select.return_value.in_.return_value.order.return_value.order.return_value.range.return_value.execute.return_value = (
             MagicMock(
                 data=[
                     {"portfolio_id": "p1"},
@@ -1107,8 +1127,8 @@ class TestPortfolioRecomputeErrorIsolation:
             if name == "api_keys":
                 t = MagicMock()
                 # SELECT path
-                t.select.return_value.eq.return_value.is_.return_value.execute.return_value = (
-                    keys_chain.select.return_value.eq.return_value.is_.return_value.execute.return_value
+                t.select.return_value.eq.return_value.is_.return_value.order.return_value.range.return_value.execute.return_value = (
+                    keys_chain.select.return_value.eq.return_value.is_.return_value.order.return_value.range.return_value.execute.return_value
                 )
                 # UPDATE path
                 t.update.return_value = update_chain
@@ -1779,7 +1799,7 @@ class TestApiKeysSelectFailureRaises500:
         # Make the keys SELECT chain raise on .execute().
         chain = MagicMock()
         # 167.1.2.2.2 plan 06 (D-13): the select now ends `.eq(...).is_(...)`.
-        chain.select.return_value.eq.return_value.is_.return_value.execute.side_effect = (
+        chain.select.return_value.eq.return_value.is_.return_value.order.return_value.range.return_value.execute.side_effect = (
             RuntimeError("supabase down")
         )
         mock_supabase.table.return_value = chain
@@ -2242,7 +2262,7 @@ class TestRecomputeLookupErrorPreservesSync:
         def _table_with_ps_failure(name: str):
             if name == "portfolio_strategies":
                 ps = MagicMock()
-                ps.select.return_value.in_.return_value.execute.side_effect = (
+                ps.select.return_value.in_.return_value.order.return_value.order.return_value.range.return_value.execute.side_effect = (
                     RuntimeError("supabase blip")
                 )
                 return ps
@@ -2410,7 +2430,7 @@ class TestPartialKeyStillTriggersRecompute:
                         for sid in requested_strategy_ids
                         if sid in strategy_to_portfolio
                     ]
-                    chain.execute.return_value = MagicMock(data=rows)
+                    chain.order.return_value.order.return_value.range.return_value.execute.return_value = MagicMock(data=rows)
                     return chain
 
                 ps.select.return_value.in_.side_effect = _in_filter
@@ -8534,7 +8554,7 @@ class TestCronSyncHeartbeat:
         def _table(name: str) -> Any:
             if name == "api_keys":
                 t = MagicMock()
-                t.select.return_value.eq.return_value.is_.return_value.execute.side_effect = (
+                t.select.return_value.eq.return_value.is_.return_value.order.return_value.range.return_value.execute.side_effect = (
                     RuntimeError("supabase down at https://x.invalid")
                 )
                 return t

@@ -1774,7 +1774,11 @@ async def test_real_compute_exposure_metrics_derives_series_from_snapshots() -> 
             sel = MagicMock()
             eq = MagicMock()
             order = MagicMock()
-            order.execute.return_value = MagicMock(data=snapshot_rows)
+            # 277: order() per key, then range(start, end), then execute() (`paginated_select`).
+            order.order.return_value = order
+            order.range.side_effect = lambda s, e, _rows=snapshot_rows: MagicMock(
+                execute=lambda: MagicMock(data=_rows[s : e + 1])
+            )
             eq.order.return_value = order
             sel.eq.return_value = eq
             t.select.return_value = sel

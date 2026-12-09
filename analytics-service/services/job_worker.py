@@ -18536,9 +18536,14 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
     # Step 2: load DB fills for the same window. We only select the
     # columns that diff_strategy_fills actually reads (verified against
     # services/reconciliation.py:_summarize + matcher key extraction).
-    # Hard cap at 50k rows so a runaway-strategy can't OOM the worker.
+    # The 50,000-row memory ceiling that keeps a runaway strategy from OOMing the worker is
+    # ``hard_cap_pages=50`` at ``page_size=1000``. A single read with a 50,000 limit was never that ceiling:
+    # PostgREST cuts any response at its ``max_rows`` (1000) with no error, so the diff ran
+    # against the first 1000 fills and reported every later fill as missing in the DB. Reaching
+    # the ceiling now raises ``PaginatedSelectTruncated`` and the job fails loud, never diffing
+    # a cut set. ``trades.id`` is the primary key, so ``(timestamp, id)`` is a total order.
     def _load_db_fills() -> list[dict[str, Any]]:
-        res = (
+        builder = (
             ctx.supabase.table("trades")
             .select(
                 "exchange, exchange_fill_id, symbol, side, price, quantity, timestamp"
@@ -18546,10 +18551,14 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
             .eq("strategy_id", strategy_id)
             .eq("is_fill", True)
             .gte("timestamp", since_iso)
-            .limit(50_000)
-            .execute()
         )
-        return rows(res)
+        return paginated_select(
+            builder,
+            order_by=(("timestamp", False), ("id", False)),
+            page_size=1000,
+            hard_cap_pages=50,
+            truncation_hint=f"reconcile db fills strategy_id={strategy_id}",
+        )
 
     db_fills = await db_execute(_load_db_fills)
 
@@ -18686,13 +18695,18 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
         return (one(res) or {}).get("name") or "Strategy"
 
     def _load_portfolio_ids() -> list[str]:
-        res = (
+        # Every portfolio holding the strategy. ``portfolio_strategies`` has the composite
+        # primary key (portfolio_id, strategy_id), so ``portfolio_id`` is a total order once
+        # ``strategy_id`` is fixed. An unpaged read stopped at PostgREST's 1000-row response
+        # and the alert never reached the portfolios past it.
+        found = paginated_select(
             ctx.supabase.table("portfolio_strategies")
             .select("portfolio_id")
-            .eq("strategy_id", strategy_id)
-            .execute()
+            .eq("strategy_id", strategy_id),
+            order_by=(("portfolio_id", False),),
+            truncation_hint=f"reconcile alert portfolios strategy_id={strategy_id}",
         )
-        return [r["portfolio_id"] for r in rows(res) if r.get("portfolio_id")]
+        return [r["portfolio_id"] for r in found if r.get("portfolio_id")]
 
     strategy_name = await db_execute(_load_strategy_name)
     portfolio_ids = await db_execute(_load_portfolio_ids)
@@ -18717,15 +18731,25 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
     # update payloads in a single statement; in practice escalations are
     # rare so the per-row UPDATE is acceptable.
     def _load_existing_alerts() -> dict[str, dict[str, Any]]:
-        res = (
-            ctx.supabase.table("portfolio_alerts")
-            .select("id, portfolio_id, severity")
-            .in_("portfolio_id", portfolio_ids)
-            .eq("alert_type", "sync_failure")
-            .is_("acknowledged_at", "null")
-            .execute()
-        )
-        return {r["portfolio_id"]: r for r in rows(res)}
+        # The portfolio list is now complete, so the IN list is sliced to 200 ids to keep each
+        # request URL under the PostgREST/nginx ceiling (414). The slice loop is chunking for
+        # URL length, not a paging loop: bounding the IN list does not bound the result, so each
+        # chunk is drained by ``paginated_select``. ``chunked_in_query`` is not used because it
+        # calls ``.execute()`` on the builder its closure returns and so cannot drain a chunk.
+        existing: dict[str, dict[str, Any]] = {}
+        for start in range(0, len(portfolio_ids), 200):
+            chunk = portfolio_ids[start : start + 200]
+            for r in paginated_select(
+                ctx.supabase.table("portfolio_alerts")
+                .select("id, portfolio_id, severity")
+                .in_("portfolio_id", chunk)
+                .eq("alert_type", "sync_failure")
+                .is_("acknowledged_at", "null"),
+                order_by=(("id", False),),
+                truncation_hint=f"reconcile existing sync_failure alerts strategy_id={strategy_id}",
+            ):
+                existing[r["portfolio_id"]] = r
+        return existing
 
     existing_by_portfolio = await db_execute(_load_existing_alerts)
 
@@ -19024,12 +19048,13 @@ async def run_compute_intro_snapshot_job(job: dict[str, Any]) -> DispatchResult:
         def _count_alerts() -> int:
             res = (
                 supabase.table("portfolio_alerts")
-                .select("id", count=CountMethod.exact)
+                .select("id", count=CountMethod.exact, head=True)
                 .eq("portfolio_id", portfolio_id)
                 .gte("triggered_at", seven_days_ago)
                 .execute()
             )
-            # supabase-py returns count on res.count for 'exact'.
+            # supabase-py returns count on res.count for 'exact'. ``head=True`` moves no rows:
+            # only the number is used.
             return int(res.count or 0)
 
         snapshot["alerts_last_7d"] = await db_execute(_count_alerts)

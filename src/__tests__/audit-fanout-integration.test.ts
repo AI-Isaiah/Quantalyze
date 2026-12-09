@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 /**
  * Sprint 6 closeout Task 7.1b — per-site audit emission integration tests.
@@ -923,11 +924,14 @@ describe("POST /api/admin/partner-import — admin.partner_import emission", () 
             return {
               // Audit-2026-05-07 C-0055: pre-check existing strategies
               // via `.select('user_id, name').in('user_id', ids)` to
-              // skip duplicates on re-run. Mock returns no existing
-              // rows so all strategies in the test CSV land fresh.
-              select: () => ({
-                in: () => Promise.resolve({ data: [], error: null }),
-              }),
+              // skip duplicates on re-run. Phase 277: the route pages that
+              // read (chunked `in`, `order`, `range`), so it goes through
+              // the PostgREST double. It holds no existing rows, so all
+              // strategies in the test CSV land fresh.
+              select: (cols: string) =>
+                createPostgrestPages({ tables: { strategies: { rows: [] } } })
+                  .client.from("strategies")
+                  .select(cols),
               insert: async () => ({ data: null, error: null }),
             };
           }

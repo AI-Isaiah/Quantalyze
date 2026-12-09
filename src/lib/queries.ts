@@ -98,6 +98,7 @@ import { deriveSyncFreshness } from "@/lib/sync-freshness/types";
 import { safeFraction } from "./units";
 import { drainById } from "./drain-by-id";
 import { isDiscoveryVisible, withPublishedOnly } from "./visibility";
+import { readAllPages, type PageResponse } from "./read-all-pages";
 import {
   accountLoginIdentity,
   departedHistoryInclusion,
@@ -377,6 +378,20 @@ type PercentileSourceRow = {
 };
 
 /**
+ * A failed page of a paged read (percentiles, browse categories, allocation events), shaped for
+ * the log and Sentry: the helper's message names the page that failed, and `code` is the
+ * PostgREST error code when the failure came from the server.
+ */
+function pagedReadError(error: { message: string; cause?: unknown }): Error & { code?: string } {
+  const cause = error.cause;
+  const code =
+    typeof cause === "object" && cause !== null && "code" in cause && typeof cause.code === "string"
+      ? cause.code
+      : undefined;
+  return Object.assign(new Error(error.message), code === undefined ? {} : { code });
+}
+
+/**
  * Compute percentile ranks for each published strategy across key metrics.
  * Returns null when fewer than 5 published strategies exist (not enough data).
  *
@@ -397,27 +412,40 @@ export async function getPercentiles(categorySlug?: string): Promise<PercentileM
   // the four record aliases ride in the same place for the same reason, and the
   // strategy's own `asset_class` (anon-readable, STRATEGY_PUBLIC_COLUMNS) is selected
   // beside `id` to pick the record's annualisation convention.
-  const query = categorySlug
-    ? withPublishedOnly(
-        supabase
-          .from("strategies")
-          .select(percentileSelect("discovery_categories!inner(slug), "))
-          .eq("discovery_categories.slug", categorySlug),
-      )
-    : withPublishedOnly(supabase.from("strategies").select(percentileSelect()));
-
-  const { data, error } = await query;
-  const strategies = data as unknown as PercentileSourceRow[] | null;
+  // Phase 277: every published strategy, past PostgREST's 1000-row cap. The percentile
+  // population is the WHOLE set (a rank over the first 1000 is a different, wrong number), so
+  // the read pages by `id`. Each page rebuilds the same two-branch chain from `.from(...)`
+  // (postgrest-js builders mutate in place) with its `select` and `withPublishedOnly` unchanged.
+  const read = await readAllPages<PercentileSourceRow>({
+    label: "queries.getPercentiles",
+    keyOf: (s) => s.id,
+    fetchPage: (after, pageSize) => {
+      let query = categorySlug
+        ? withPublishedOnly(
+            supabase
+              .from("strategies")
+              .select(percentileSelect("discovery_categories!inner(slug), "))
+              .eq("discovery_categories.slug", categorySlug),
+          )
+        : withPublishedOnly(supabase.from("strategies").select(percentileSelect()));
+      if (after !== null) query = query.gt("id", after);
+      return query
+        .order("id", { ascending: true })
+        .limit(pageSize) as unknown as PageResponse<PercentileSourceRow>;
+    },
+  });
   // NEW-C03-05: split error vs genuinely-empty so a transient DB/RLS outage
   // is logged rather than silently appearing as "market too small to rank".
   // captureToSentry ensures ops alerting fires (console.error alone is only
   // visible in a Vercel log-tail session; Sentry creates an actionable event).
-  if (error) {
-    console.error("[queries.getPercentiles] supabase error:", error.message ?? error);
+  // A failed PAGE takes this same path: a partial population is never ranked.
+  if (read.error) {
+    const error = pagedReadError(read.error);
+    console.error("[queries.getPercentiles] supabase error:", error.message);
     captureToSentry(error, { tags: { op: "getPercentiles" }, level: "error" });
     return null;
   }
-  if (!strategies) return null;
+  const strategies = read.data;
   if (strategies.length < 5) return null;
 
   // Extract analytics for each strategy
@@ -741,18 +769,34 @@ export async function getStrategiesByCategory(categorySlug: string): Promise<Pub
   // admits 'resync' + 'onboard'). Without these modifiers a future second
   // insert would pull the entire history per strategy and force the
   // JS-side .sort()+[0] pick to discard all but one row per response.
-  const { data: strategies, error } = await withPublishedOnly(
-    supabase
-      .from("strategies")
-      .select(
-        `${STRATEGY_PUBLIC_COLUMNS}, discovery_categories!inner(slug), strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
-      )
-      .eq("discovery_categories.slug", categorySlug),
-  );
+  //
+  // Phase 277: EVERY published strategy in the category, past PostgREST's 1000-row cap, paged by
+  // `id`. Each page rebuilds the same chain from `.from(...)` (postgrest-js builders mutate in
+  // place) with the select string and `withPublishedOnly` unchanged. A failed page throws through
+  // `failAnonRead` like the single read did: a prefix of the category is never listed as the whole.
+  const read = await readAllPages<{ id: string }>({
+    label: "queries.getStrategiesByCategory",
+    keyOf: (s) => s.id,
+    fetchPage: (after, pageSize) => {
+      let query = withPublishedOnly(
+        supabase
+          .from("strategies")
+          .select(
+            `${STRATEGY_PUBLIC_COLUMNS}, discovery_categories!inner(slug), strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
+          )
+          .eq("discovery_categories.slug", categorySlug),
+      );
+      if (after !== null) query = query.gt("id", after);
+      return query
+        .order("id", { ascending: true })
+        .limit(pageSize) as unknown as PageResponse<{ id: string }>;
+    },
+  });
 
-  if (error) failAnonRead("getStrategiesByCategory", categorySlug, error);
+  if (read.error) failAnonRead("getStrategiesByCategory", categorySlug, pagedReadError(read.error));
+  const strategies = read.data;
 
-  if (!strategies || strategies.length === 0) return [];
+  if (strategies.length === 0) return [];
 
   // Phase 126 (FACTSHEET-01, founder Option B): project trust_tier via the
   // published-gated `get_published_trust_signals` SECURITY DEFINER RPC
@@ -1614,17 +1658,27 @@ export async function getOwnRowPercentiles(
   // RANK-01: same composition as getPercentiles — the gate column rides
   // ALONGSIDE the byte-frozen KPI list, never appended to it, and so do the four
   // 194 record aliases (PERCENTILE_SPAN_COLUMNS) beside `asset_class`.
-  const { data, error } = await withPublishedOnly(
-    supabase.from("strategies").select(percentileSelect()),
-  );
-  const strategies = data as unknown as PercentileSourceRow[] | null;
+  // Phase 277: the owner's percentile is scored against EVERY published strategy, paged by `id`
+  // exactly as getPercentiles reads it (same select, same wrapper, fresh chain per page).
+  const read = await readAllPages<PercentileSourceRow>({
+    label: "queries.getOwnRowPercentiles",
+    keyOf: (s) => s.id,
+    fetchPage: (after, pageSize) => {
+      let query = withPublishedOnly(supabase.from("strategies").select(percentileSelect()));
+      if (after !== null) query = query.gt("id", after);
+      return query
+        .order("id", { ascending: true })
+        .limit(pageSize) as unknown as PageResponse<PercentileSourceRow>;
+    },
+  });
 
-  if (error) {
-    console.error("[queries.getOwnRowPercentiles] supabase error:", error.message ?? error);
+  if (read.error) {
+    const error = pagedReadError(read.error);
+    console.error("[queries.getOwnRowPercentiles] supabase error:", error.message);
     captureToSentry(error, { tags: { op: "getOwnRowPercentiles" }, level: "error" });
     return null;
   }
-  if (!strategies) return null;
+  const strategies = read.data;
   if (strategies.length < 5) return null;
 
   const populationRows: { id: string; analytics: Record<string, number | null> }[] = [];
@@ -1697,11 +1751,23 @@ export async function getOwnRowPercentiles(
 export async function getPopulatedCategorySlugs(): Promise<string[]> {
   const supabase = await createClient();
 
-  const { data, error } = await withPublishedOnly(
-    supabase
-      .from("strategies")
-      .select("discovery_categories!inner(slug)"),
-  );
+  // Phase 277: the slug set over EVERY published strategy, past PostgREST's 1000-row cap, paged by
+  // `id` (anon holds column SELECT on `strategies.id`; the projection adds nothing else). A slug
+  // carried only by rows past the first 1000 must still be listed, and a failed page takes the
+  // throw below rather than yielding the slugs of a prefix.
+  const read = await readAllPages<{ id: string }>({
+    label: "queries.getPopulatedCategorySlugs",
+    keyOf: (s) => s.id,
+    fetchPage: (after, pageSize) => {
+      let query = withPublishedOnly(
+        supabase.from("strategies").select("id, discovery_categories!inner(slug)"),
+      );
+      if (after !== null) query = query.gt("id", after);
+      return query
+        .order("id", { ascending: true })
+        .limit(pageSize) as unknown as PageResponse<{ id: string }>;
+    },
+  });
 
   // NEW-C03-06 / Phase 208 D-02: a read error is logged, captured to Sentry and
   // THROWN through the shared `failAnonRead` contract, so `/browse` can tell an
@@ -1711,8 +1777,8 @@ export async function getPopulatedCategorySlugs(): Promise<string[]> {
   // message embeds `error.message` exactly as the three anonymous readers
   // already do (scrubbing raw PostgREST detail at the capture boundary is
   // Phase 209's scope).
-  if (error) failAnonRead("getPopulatedCategorySlugs", "published", error);
-  if (!data) return [];
+  if (read.error) failAnonRead("getPopulatedCategorySlugs", "published", pagedReadError(read.error));
+  const data = read.data;
 
   const slugs = new Set<string>();
   for (const row of data) {
@@ -2579,25 +2645,51 @@ export async function getPortfolioAnalyticsWithFallback(
  */
 export async function getPortfolioAlerts(portfolioId: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("portfolio_alerts")
-    .select("*")
-    .eq("portfolio_id", portfolioId)
-    .is("acknowledged_at", null)
-    .order("triggered_at", { ascending: false });
-  if (error) {
+  // Phase 277: EVERY unacknowledged alert of the portfolio, past PostgREST's 1000-row cap.
+  // `portfolio_alerts_dedup_unacked` excludes `rebalance_drift` (migration 20260416125431), which
+  // `portfolio_alerts_rebalance_drift_weekly` lets through once per (portfolio, strategy, week)
+  // with no retention, so the unacknowledged set has no row bound. The read pages by `id` (the
+  // server's newest-first order cannot be the page order of a keyset on `id`; alerts are written
+  // while the list is read, which an offset would repeat or skip), and the newest-first contract
+  // is restored in JS below. Each page rebuilds the chain from `.from(...)`.
+  const read = await readAllPages<PortfolioAlert>({
+    label: "queries.getPortfolioAlerts",
+    keyOf: (a) => a.id,
+    fetchPage: (after, pageSize) => {
+      let query = supabase
+        .from("portfolio_alerts")
+        .select("*")
+        .eq("portfolio_id", portfolioId)
+        .is("acknowledged_at", null);
+      if (after !== null) query = query.gt("id", after);
+      return query
+        .order("id", { ascending: true })
+        .limit(pageSize) as unknown as PageResponse<PortfolioAlert>;
+    },
+  });
+  if (read.error) {
+    const error = pagedReadError(read.error);
     console.error(
       "[queries.getPortfolioAlerts] supabase error:",
-      { portfolioId, message: error.message ?? error },
+      { portfolioId, message: error.message },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
     // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // A failed PAGE takes this same path and returns []: a prefix of the list is never shown.
     captureToSentry(error, {
       tags: { op: "getPortfolioAlerts" },
       level: "error",
     });
+    return [] as PortfolioAlert[];
   }
-  return (data ?? []) as PortfolioAlert[];
+  // Newest first: triggered_at descending, then id descending (a total order, so ties are stable).
+  // The ISO strings PostgREST renders for one timestamptz column (UTC offset, fraction trimmed of
+  // trailing zeros) order as the instants do, microseconds included, which a Date parse would lose.
+  return [...read.data].sort((a, b) =>
+    a.triggered_at === b.triggered_at
+      ? (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+      : (a.triggered_at < b.triggered_at ? 1 : -1),
+  );
 }
 
 /**
@@ -2612,24 +2704,42 @@ export async function getPortfolioAlerts(portfolioId: string) {
  */
 export async function getAllocationEvents(portfolioId: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("allocation_events")
-    .select("*")
-    .eq("portfolio_id", portfolioId)
-    .order("event_date", { ascending: false });
-  if (error) {
+  // Phase 277: EVERY event of the portfolio, past PostgREST's 1000-row cap. The log is append-only
+  // with no retention, so it only grows. The read pages by `id` (the server's newest-first order
+  // cannot be the page order of a keyset on `id`), and the newest-first contract is restored in JS
+  // below. Each page rebuilds the chain from `.from(...)` (postgrest-js builders mutate in place).
+  const read = await readAllPages<AllocationEvent>({
+    label: "queries.getAllocationEvents",
+    keyOf: (e) => e.id,
+    fetchPage: (after, pageSize) => {
+      let query = supabase.from("allocation_events").select("*").eq("portfolio_id", portfolioId);
+      if (after !== null) query = query.gt("id", after);
+      return query
+        .order("id", { ascending: true })
+        .limit(pageSize) as unknown as PageResponse<AllocationEvent>;
+    },
+  });
+  if (read.error) {
+    const error = pagedReadError(read.error);
     console.error(
       "[queries.getAllocationEvents] supabase error:",
-      { portfolioId, message: error.message ?? error },
+      { portfolioId, message: error.message },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
     // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // A failed PAGE takes this same path and returns []: a prefix of the history is never shown.
     captureToSentry(error, {
       tags: { op: "getAllocationEvents" },
       level: "error",
     });
+    return [] as AllocationEvent[];
   }
-  return (data ?? []) as AllocationEvent[];
+  // Newest first: event_date descending, then id descending (a total order, so ties are stable).
+  return [...read.data].sort((a, b) =>
+    a.event_date === b.event_date
+      ? (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+      : (a.event_date < b.event_date ? 1 : -1),
+  );
 }
 
 export async function getAllocatorAggregates(userId: string) {
@@ -6201,11 +6311,28 @@ export const getMyAllocationDashboard = cache(
         )
         .eq("portfolio_id", portfolio.id)
         .order("current_weight", { ascending: false }),
-      supabase
-        .from("portfolio_alerts")
-        .select("id, severity")
-        .eq("portfolio_id", portfolio.id)
-        .is("acknowledged_at", null),
+      // Phase 277: EVERY unacknowledged alert of the portfolio, past PostgREST's 1000-row cap.
+      // `portfolio_alerts_dedup_unacked` excludes `rebalance_drift` (migration 20260416125431), which
+      // `portfolio_alerts_rebalance_drift_weekly` lets through once per (portfolio, strategy, week)
+      // with no retention, so the unacknowledged set has no row bound and the per-severity tally
+      // below would silently stop at 1000. The tally is order-independent, so the read pages by
+      // `id`. A failed page resolves `{ data: null, error }`, and `assertOk` below throws on it:
+      // a prefix is never tallied as the whole. Each page rebuilds the chain from `.from(...)`.
+      readAllPages<{ id: string; severity: string }>({
+        label: "queries.getMyAllocationDashboard.portfolio_alerts",
+        keyOf: (a) => a.id,
+        fetchPage: (after, pageSize) => {
+          let query = supabase
+            .from("portfolio_alerts")
+            .select("id, severity")
+            .eq("portfolio_id", portfolio.id)
+            .is("acknowledged_at", null);
+          if (after !== null) query = query.gt("id", after);
+          return query
+            .order("id", { ascending: true })
+            .limit(pageSize) as unknown as PageResponse<{ id: string; severity: string }>;
+        },
+      }),
       // fan-out: strategies introduced to this allocator.
       // Uses admin client because match_decisions has no allocator-self-SELECT
       // RLS policy (reads are admin-only at the table level). The explicit

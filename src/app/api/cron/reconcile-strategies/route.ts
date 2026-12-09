@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { safeCompare } from "@/lib/timing-safe-compare";
 import { FUNDING_EXCHANGES } from "@/lib/utils";
 import { getCorrelationId } from "@/lib/correlation-id";
+import { readAllPages } from "@/lib/read-all-pages";
 
 /**
  * Vercel Cron — nightly (03:30 UTC), enqueue a `reconcile_strategy`
@@ -27,6 +28,9 @@ import { getCorrelationId } from "@/lib/correlation-id";
 
 export const dynamic = "force-dynamic";
 
+/** Most `enqueue_compute_job` RPCs in flight at once (Phase 277 review WR-04). */
+const ENQUEUE_BATCH_SIZE = 50;
+
 // Only strategies on exchanges we can actually reconcile against (the
 // Python handler uses ccxt fetch_my_trades, which is available for all
 // three supported exchanges). Sourced from the DECOUPLED FUNDING_EXCHANGES
@@ -50,22 +54,40 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // have nothing fresh to reconcile and would waste an exchange call.
   const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-  const { data: strategies, error: fetchError } = await admin
-    .from("strategies")
-    .select("id, api_keys!inner(exchange, is_active, last_sync_at)")
-    .eq("api_keys.is_active", true)
-    .in("api_keys.exchange", Array.from(RECONCILABLE_EXCHANGES))
-    .gt("api_keys.last_sync_at", cutoff);
+  //
+  // Phase 277 PAGINATE (DEBT-04): PostgREST caps every response at `max_rows`
+  // (1000) and answers 200 with a PARTIAL body, so a single unbounded read
+  // reconciled only the first 1000 candidates. Keyset on the `id` primary key,
+  // every page a fresh chain (postgrest-js builders mutate in place), stop on an
+  // EMPTY page. A failed page fails the whole sweep: a prefix is never enqueued
+  // as if it were every candidate.
+  const read = await readAllPages<{ id: string }>({
+    label: "cron/reconcile-strategies strategies",
+    keyOf: (row) => row.id,
+    fetchPage: (after, pageSize) => {
+      let query = admin
+        .from("strategies")
+        .select("id, api_keys!inner(exchange, is_active, last_sync_at)")
+        .eq("api_keys.is_active", true)
+        .in("api_keys.exchange", Array.from(RECONCILABLE_EXCHANGES))
+        .gt("api_keys.last_sync_at", cutoff);
+      if (after !== null) query = query.gt("id", after);
+      return query.order("id", { ascending: true }).limit(pageSize);
+    },
+  });
 
-  if (fetchError) {
-    console.error("[cron/reconcile-strategies] strategy fetch failed:", fetchError);
+  if (read.error) {
+    // M-0916: keep the raw PostgREST/helper message (schema/column/constraint
+    // names) in the log only — return a stable code so a leaked envelope can't
+    // be used to map the DB surface.
+    console.error("[cron/reconcile-strategies] strategy fetch failed:", read.error);
     return NextResponse.json(
-      { error: fetchError.message },
+      { error: "strategy_fetch_failed" },
       { status: 500 },
     );
   }
 
-  const rows = strategies ?? [];
+  const rows = read.data;
   if (rows.length === 0) {
     return NextResponse.json({ enqueued: 0, skipped: 0 });
   }
@@ -76,21 +98,29 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // same batch in compute_jobs.metadata->>'correlation_id'.
   const correlation_id = await getCorrelationId();
 
-  // @audit-skip: scheduled cron tick with no acting user. Enqueuing
-  // reconcile_strategy compute jobs is platform-internal maintenance,
-  // not a user-attributable action — Vercel Cron requests don't carry
-  // a JWT, so an audit row with NULL acting_user would be meaningless.
-  // The downstream worker emits `reconcile.compare` per strategy with
-  // the platform service-role attribution (analytics-service path).
-  const results = await Promise.allSettled(
-    rows.map((row) =>
-      admin.rpc("enqueue_compute_job", {
-        p_strategy_id: row.id,
-        p_kind: "reconcile_strategy",
-        p_metadata: { correlation_id },
-      }),
-    ),
-  );
+  // Phase 277 review (WR-04): `rows` is the full drained set (up to 100,000),
+  // so the enqueue runs in fixed-size batches rather than all at once. `results`
+  // stays index-aligned with `rows`.
+  const results = [];
+  for (let i = 0; i < rows.length; i += ENQUEUE_BATCH_SIZE) {
+    results.push(
+      ...(await Promise.allSettled(
+        rows.slice(i, i + ENQUEUE_BATCH_SIZE).map((row) =>
+          // @audit-skip: scheduled cron tick with no acting user. Enqueuing
+          // reconcile_strategy compute jobs is platform-internal maintenance,
+          // not a user-attributable action — Vercel Cron requests don't carry
+          // a JWT, so an audit row with NULL acting_user would be meaningless.
+          // The downstream worker emits `reconcile.compare` per strategy with
+          // the platform service-role attribution (analytics-service path).
+          admin.rpc("enqueue_compute_job", {
+            p_strategy_id: row.id,
+            p_kind: "reconcile_strategy",
+            p_metadata: { correlation_id },
+          }),
+        ),
+      )),
+    );
+  }
 
   let enqueued = 0;
   const errors: string[] = [];
@@ -106,7 +136,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         result.reason,
       );
     } else if (result.value.error) {
-      errors.push(`${row.id}: ${result.value.error.message}`);
+      // M-0916: a RESOLVED RPC error can echo PG/RPC internals (table/column/
+      // constraint names) — keep the raw message in the log only and surface a
+      // stable, UUID-tagged code in the response.
+      errors.push(`${row.id}: enqueue_failed`);
       console.error(
         `[cron/reconcile-strategies] enqueue failed for strategy=${row.id}:`,
         result.value.error,

@@ -27,10 +27,12 @@ import { Button } from "@/components/ui/Button";
 export function AuditLogSubsection() {
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [truncated, setTruncated] = useState(false);
 
   const handleDownload = async () => {
     setDownloading(true);
     setError(null);
+    setTruncated(false);
     try {
       const res = await fetch("/api/me/audit-log/export", {
         method: "GET",
@@ -40,6 +42,9 @@ export function AuditLogSubsection() {
         throw new Error(`Download failed (${res.status})`);
       }
       const blob = await res.blob();
+      // The route caps the export and names the cut in this header
+      // (phase 277). Show it: the CSV looks whole and is not.
+      setTruncated(res.headers.get("X-Export-Truncated") !== null);
       // Extract filename from Content-Disposition; fall back to a
       // sensible default mirroring the route's filename shape.
       const cd = res.headers.get("Content-Disposition") ?? "";
@@ -99,6 +104,14 @@ export function AuditLogSubsection() {
             Retry
           </button>
         </div>
+      )}
+      {truncated && (
+        <p
+          role="status"
+          className="mt-3 rounded-md border border-warning/30 bg-warning/5 p-3 text-sm text-text-primary"
+        >
+          Only the newest 10,000 events are included.
+        </p>
       )}
       <p className="mt-3 text-xs text-text-muted">
         Includes: timestamp, action, entity type, entity reference. ~5–50 KB

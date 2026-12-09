@@ -101,7 +101,12 @@ def _make_mock_supabase(fills: list[dict]) -> MagicMock:
     mock_eq1 = MagicMock()
     mock_eq2 = MagicMock()
     mock_order = MagicMock()
-    mock_order.execute.return_value = MagicMock(data=fills)
+    # 277: `paginated_select` calls order() once per key, then range(start, end),
+    # then execute(). Every order() answers the same builder; range() serves its slice.
+    mock_order.order.return_value = mock_order
+    mock_order.range.side_effect = lambda s, e, _rows=fills: MagicMock(
+        execute=lambda: MagicMock(data=_rows[s : e + 1])
+    )
     mock_eq2.order.return_value = mock_order
     mock_eq1.eq.return_value = mock_eq2
     mock_select.eq.return_value = mock_eq1
@@ -820,7 +825,12 @@ def _make_exposure_snapshots_mock(snapshots: list[dict]) -> MagicMock:
     m_sel = MagicMock()
     m_eq = MagicMock()
     m_order = MagicMock()
-    m_order.execute.return_value = MagicMock(data=snapshots)
+    # 277: `paginated_select` calls order() once per key, then range(start, end),
+    # then execute(). Every order() answers the same builder; range() serves its slice.
+    m_order.order.return_value = m_order
+    m_order.range.side_effect = lambda s, e, _rows=snapshots: MagicMock(
+        execute=lambda: MagicMock(data=_rows[s : e + 1])
+    )
     m_eq.order.return_value = m_order
     m_sel.eq.return_value = m_eq
     mock_table.select.return_value = m_sel
@@ -1560,7 +1570,10 @@ class TestExposureSharedApiKeyGuard:
         sn_sel = MagicMock()
         sn_eq = MagicMock()
         sn_order = MagicMock()
-        sn_order.execute.return_value = MagicMock(data=[
+        # 277: `paginated_select` calls order() once per key, then range(), then
+        # execute(). Every order() answers the same builder; range() serves one page.
+        sn_order.order.return_value = sn_order
+        sn_order.range.return_value.execute.return_value = MagicMock(data=[
             {"snapshot_date": "2024-01-01", "side": "long", "size_usd": 500.0},
         ])
         sn_eq.order.return_value = sn_order
@@ -3850,6 +3863,7 @@ class TestFundingPaginationOrderingInvariants:
             MagicMock(data=[]),
         ]
         f_order.range.return_value = f_range
+        f_order.order.return_value = f_order  # 277 review: (timestamp, id) total order
         f_lte.order.return_value = f_order
         f_gte.lte.return_value = f_lte
         f_eq1.gte.return_value = f_gte
@@ -3966,6 +3980,7 @@ class TestFundingPaginationOrderingInvariants:
                 MagicMock(data=[]),
             ]
             f_order.range.return_value = f_range
+            f_order.order.return_value = f_order  # 277 review: (timestamp, id) total order
             f_lte.order.return_value = f_order
             f_gte.lte.return_value = f_lte
             f_eq1.gte.return_value = f_gte

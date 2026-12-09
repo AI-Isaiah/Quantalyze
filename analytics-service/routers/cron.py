@@ -17,7 +17,7 @@ from services import benchmark as benchmark_service
 from services.benchmark import get_benchmark_returns
 from services.error_contract import service_error
 from services import ops_alert
-from services.db import db_execute, get_supabase, rows
+from services.db import db_execute, get_supabase, paginated_select, rows
 from services.encryption import decrypt_credentials, get_kek
 from services.exchange import aclose_exchange, create_exchange, fetch_all_trades, parse_since_ms, fetch_usdt_balance, validate_key_permissions, get_and_clear_last_dq_flags, EXCHANGE_CLASSES, DAILY_PNL_VENUES
 from services.trade_resume import load_strategy_high_waters as _load_strategy_high_waters
@@ -2301,13 +2301,22 @@ async def cron_sync() -> dict[str, Any]:
     # a disconnect only stamps `disconnected_at`, the credentials remain, so an
     # unfiltered tick would resume reading a user's exchange account after they
     # disconnected it. The strategy-less half is applied after the flatten below.
+    #
+    # 277 (DEBT-04): the read is paged. PostgREST answers at most 1000 rows per
+    # response, so a single `.execute()` would silently sync only the first
+    # 1000 connected keys once the fleet outgrew that, with no error and a
+    # complete-looking tick. `id` is the uuid primary key, a total order, so no
+    # page can skip or repeat a key. A page failure, including
+    # PaginatedSelectTruncated, still lands in the `except` below and answers
+    # the same 500 with the exception class name only.
     try:
-        keys_result = (
+        raw_keys = paginated_select(
             supabase.table("api_keys")
             .select("*, strategies!strategies_api_key_id_fkey(id, status)")
             .eq("is_active", True)
-            .is_("disconnected_at", "null")
-            .execute()
+            .is_("disconnected_at", "null"),
+            order_by=(("id", False),),
+            truncation_hint="cron_sync api_keys",
         )
     except Exception as exc:
         logger.exception("cron_sync: initial api_keys SELECT failed (%s)", type(exc).__name__)
@@ -2315,7 +2324,6 @@ async def cron_sync() -> dict[str, Any]:
             status_code=500,
             detail=f"cron_sync: api_keys SELECT failed: {type(exc).__name__}",
         ) from exc
-    raw_keys = rows(keys_result)
 
     # Flatten the embed: `strategy_ids` is the full linked set (each
     # downstream `sync_trades` RPC fans out across all of them);
@@ -2637,16 +2645,25 @@ async def cron_sync() -> dict[str, Any]:
             # single-caller partial-on-error type. The IN-list is already bounded
             # at _CRON_IN_LIST_PAGE_SIZE here, so the 414 risk is closed; only the
             # uniform coverage flag is forgone.
+            #
+            # 277 (DEBT-04): each chunk's read is itself paged. A 50-id IN-list
+            # bounds the URL, not the result: a strategy held by many portfolios
+            # can return more than PostgREST's 1000-row response in one chunk,
+            # and the rest of its portfolios would silently miss the recompute.
+            # (portfolio_id, strategy_id) is the table's composite primary key,
+            # so the order is total.
             ps_data: list[dict[str, Any]] = []
             for _page_start in range(0, len(synced_strategy_ids), _CRON_IN_LIST_PAGE_SIZE):
                 _chunk = synced_strategy_ids[_page_start:_page_start + _CRON_IN_LIST_PAGE_SIZE]
-                _page = (
-                    supabase.table("portfolio_strategies")
-                    .select("portfolio_id")
-                    .in_("strategy_id", _chunk)
-                    .execute()
+                ps_data.extend(
+                    paginated_select(
+                        supabase.table("portfolio_strategies")
+                        .select("portfolio_id")
+                        .in_("strategy_id", _chunk),
+                        order_by=(("portfolio_id", False), ("strategy_id", False)),
+                        truncation_hint="cron_sync portfolio_strategies",
+                    )
                 )
-                ps_data.extend(rows(_page))
             candidate_portfolio_ids = list(
                 set(r["portfolio_id"] for r in ps_data)
             )

@@ -425,8 +425,17 @@ def _load_candidate_universe(demo_only: bool = False) -> dict[str, Any]:
     )
     if demo_only:
         strategies_query = strategies_query.eq("is_example", True)
-    strategies_result = strategies_query.execute()
-    strategies = rows(strategies_result)
+    # 277 (DEBT-04): every published strategy is needed, and PostgREST caps one
+    # response at max_rows (1000) with no error, so a single execute() silently
+    # dropped every strategy past the first 1000 from the universe, and none of
+    # them could ever be recommended. paginated_select drains the pages in a total
+    # order (id is the primary key) and raises PaginatedSelectTruncated at its page
+    # ceiling rather than returning a partial universe.
+    strategies = paginated_select(
+        strategies_query,
+        order_by=(("id", False),),
+        truncation_hint="match universe strategies",
+    )
     strategy_ids = [s["id"] for s in strategies]
 
     if not strategy_ids:
@@ -2931,7 +2940,13 @@ def _bounded_env(name: str, default: float, low: float, high: float) -> float:
     return clamped
 
 
-CRON_BATCH_SIZE = int(_bounded_env("MATCH_ENGINE_CRON_BATCH_SIZE", 10.0, 1.0, 1000.0))
+# The allocator page asks for CRON_BATCH_SIZE + 1 rows (the extra one tells the
+# caller whether more remain) and PostgREST returns at most 1000 rows per response.
+# At a batch size of 1000 the probe row could never arrive, `has_more` could never
+# be true, and the pass would wrap past every allocator beyond the first page. So
+# the knob's ceiling is 999, the largest size whose probe row still fits (L-4).
+_CRON_BATCH_SIZE_MAX = 999.0
+CRON_BATCH_SIZE = int(_bounded_env("MATCH_ENGINE_CRON_BATCH_SIZE", 10.0, 1.0, _CRON_BATCH_SIZE_MAX))
 # Upper clamp at 55s: strictly below the 60s gateway ceiling, so a knob set
 # to "120" cannot silently disable the boundary it exists to enforce.
 CRON_BATCH_BUDGET_S = _bounded_env("MATCH_ENGINE_CRON_BUDGET_S", 25.0, 1.0, 55.0)

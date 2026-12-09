@@ -1,5 +1,85 @@
 # Changelog
 
+## [0.133.148.0] - 2026-12-09 — Phase 277 PAGINATE: no read of a growing table silently stops at PostgREST's 1000-row cap, and two census gates keep it that way
+
+Phase 277 (v1.24 TIGHTEN) delivers DEBT-04. Hosted PostgREST caps every response at 1000 rows and still answers HTTP 200 with `error: null`, so an unbounded `.select()` on a growing table returned a partial body that callers took as the whole. The phase branch holds 59 code commits in six themes: the paging helpers and test doubles, the TypeScript and Python census gates, the TypeScript defect sites, the Python defect sites, the user-visible failure surfaces, and three review rounds of fixes.
+
+### Added
+- **`src/lib/read-all-pages.ts`: `readAllPages` (keyset) and `readAllRanges` (offset).** They stop on an empty page and read over a total order. A failed, null or non-increasing page returns an error, never the rows read so far. `maxRows` sets a ceiling and returns a `truncated` flag, and `maxPages` (default 100) bounds every loop. The Python side uses the existing `paginated_select`, which raises `PaginatedSelectTruncated` past its hard cap.
+- **The unbounded-select census, two layers.**
+  - TypeScript: `scripts/unbounded-select-census/` (scan, policy, judge, run, `ledger-ts.txt`) plus `src/__tests__/unbounded-select-census.test.ts`.
+  - Python: `analytics-service/tests/test_unbounded_select_census.py` plus `ledger-py.txt`.
+  - Each layer finds every `.select()` with no root-row bound and fails on an UNACCOUNTED site, a STALE ledger row, an unknown class, a `.limit()` above the cap, a vacuous scan, or a changed residual count.
+  - Every remaining unbounded read carries a classed ledger row with a reason. `PS` (provably small) is refused on tables with a time-driven writer.
+  - A new unbounded read now fails CI until it is paged, bounded or classed.
+- **Test doubles that honour the cap.** `src/test/helpers/postgrest-pages.ts` (`createPostgrestPages`, with `maxRows`) and `analytics-service/tests/fake_postgrest.py` (now with `is_`, `gt`, `lt`, `lte`, `neq`, `not_`, `like`, and `count`/`head` taken before range and limit), each with its own tests.
+
+### Fixed
+- **TypeScript reads that stopped at 1000 rows now read every row:**
+  - the `sync-funding` and `reconcile-strategies` cron sweeps, which fund-synced or reconciled only the first 1000 candidates while reporting that number as the total;
+  - the marketing page's headline AUM sum;
+  - the `queries.ts` percentile ranks, browse categories, populated-slug set, strategies-by-category, allocation events and portfolio alerts;
+  - the admin dashboard queues and the admin match allocator roster;
+  - partner import's existing-strategy check;
+  - the manager intros list on `/strategies`;
+  - the shared-account partner notice.
+- **`cron/cleanup-ack-tokens` reports the DELETE's exact count** with `delete({count:"exact"})` instead of counting a capped RETURNING body. A null count answers 500 `cleanup_count_unavailable`, never `deleted: 0`.
+- **GDPR Art. 15 export (`src/lib/gdpr-export.ts`).**
+  - Every direct, parent and indirect read is paged up to its ceiling (50,000 rows per table, 2,000 parents) over a total order, and its truncation flags now come from the helper. Before, a 1000-row response meant those flags could never fire.
+  - Indirect tables keep exactly the global first 50,000 rows by order column across every parent chunk, with no early exit.
+  - Once the kept set is full, a later chunk reads only the rows that would displace kept ones.
+  - Numeric ids (`csv_daily_returns`) now sort numerically.
+- **Audit-log CSV export** pages to a 10,000-row ceiling and says when it cuts.
+- **Python reads that stopped at 1000 rows now read every row, or fail loud past a stated ceiling:**
+  - the match universe and its hit-rate decision window;
+  - the cron sync tick's connected keys and portfolio links;
+  - the reconcile job's DB fills (fails loud past 50,000), its alert fan-out (chunked) and its cached prices;
+  - position reconstruction's fills and snapshots, read in a total order (`funding_fees` by `(timestamp, id)`);
+  - drift weights and the OKX cooldown read.
+  - The intro snapshot now counts with `head=True`, and the match cron batch size is clamped to 999.
+
+### Changed
+- **The audit-log export says when it was cut.** The response carries `X-Export-Truncated: row-cap-10000`, and the profile page's Audit log section shows "Only the newest 10,000 events are included."
+- **`/strategies` shows `strategies.intros-unreadable`** (a new degrade-registry line) when the introductions read fails, instead of an empty list.
+- **`/api/admin/match/allocators` answers the same 500/503 as `match_batches`** when an `allocator_preferences` or `match_decisions` page fails. Before, it answered a 200 with null-filled rows.
+- **The cron sweeps answer stable codes** (`strategy_fetch_failed`, `enqueue_failed`) with raw error text in server logs only, and enqueue in batches of 50.
+
+### Removed
+- `TODOS.md` "CLASS — unbounded `.select()` on unbounded-growth tables (7 remaining sites)", closed by this phase. The census re-measured and itemised every site. The six named candidates are fixed, and `allocator/scenario/commit` was already closed at HEAD (its holdings read is a `.limit(1000)` with a fail-loud check).
+- The census's transitional `pending/` mechanism. Both gates read ledger rows only.
+
+### Fixed (review rounds)
+- **Round 1:**
+  - the audit-log cut is visible to the user;
+  - the allocators route returns 500 on a failed page;
+  - the intros-unreadable line;
+  - cron enqueue concurrency is capped at 50;
+  - `funding_fees` is read in a total order;
+  - `portfolio_alerts` TS reads are paged;
+  - both census gates were hardened (an embedded-table `limit`/`range` bounds nothing, `*` is evaluated, residual counts are pinned, variables are scoped per binding, each select gets its own table handle, `PS` is refused on time-driven tables).
+- **Round 2:**
+  - the GDPR indirect export keeps the global first rows, where a per-chunk remaining budget had kept a chunk-ordered subset;
+  - the GDPR indirect chunks keyset once the cap fills, fixing an automated resource-exhaustion finding;
+  - the Python census treats `range(a, b, "<table>")` as embedded, so the read stays unbounded.
+- **Round 3:** tests pin the truncated-chunk, numeric-order and exact-cap flag shapes of the GDPR export.
+- **Ship CI:** batching the cron enqueue had moved each `@audit-skip` pragma out of range of its `enqueue_compute_job` call, so `audit-coverage.test.ts` went red. The pragma now sits beside the call, with the same reason text and no allowlist change.
+
+### Tests
+- Red and green fixtures for every judge arm on both layers. A planted unbounded read, a `.limit()` above the cap and the positional embedded `range` each go RED.
+- PROOF-01: every gate was shown RED on pre-fix code or a neutered copy with its named arm first, then restored with `cp` and `cmp`, then GREEN. The lines are in the phase SUMMARYs and REVIEW files.
+- Strict mypy at CI's 2.4.0 with CI's command: no issues in 151 source files.
+
+### Notes
+- **Lane-only spec.** `src/__tests__/cleanup-ack-tokens-delete-count.test.ts` runs on the local-stack lane only. It proves the DELETE's exact count above `max_rows`.
+- **Pinned residuals.** These reads stay unbounded on purpose; the count of each kind is pinned, so a new one fails the gate:
+  - TS: 6 reads stop at a `.limit()` equal to the cap and fail loud or warn there, 6 have a limit the scanner cannot resolve, and 28 go through a paginator the scanner cannot see into.
+  - Python: 6 stop at the cap and 8 have an unresolved limit.
+- **Known limits, recorded rather than fixed:**
+  - **GDPR export memory.** The 50,000-row ceiling is now reachable. A table that fills it peaks at about 2 x 50,000 rows, with 10 tables fetched at once. Measure the worst case if function memory is tight.
+  - **Python paged reads with no `hard_cap_pages`** can hold up to 1,000,000 rows. They still fail loud past that.
+  - **`paginated_select` stops on a short page,** which is correct only while the server `max_rows` is at least 1000.
+  - **The cron sweeps refuse above 100,000 candidates.**
+  - Low and info review items are in the phase REVIEW files.
 ## [0.133.147.0] - 2026-12-09 — Phase 285 UPKEEP (PR-B): @upstash/ratelimit 2.2.4 ships, held no longer
 
 This is the second of Phase 285's three PRs and covers UPKP-03. It carries 8 code commits in four themes: the bump, a new wire-form pin, a re-read of every comment and citation that rested on 2.0.8, and three review rounds. The `@upstash/ratelimit` hold (2.0.8, since Dependabot #951) ends.

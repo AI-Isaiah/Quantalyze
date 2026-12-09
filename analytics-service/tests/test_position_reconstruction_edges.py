@@ -59,7 +59,12 @@ def _make_snapshots_mock(snapshots: list[dict]) -> MagicMock:
     m_sel = MagicMock()
     m_eq = MagicMock()
     m_order = MagicMock()
-    m_order.execute.return_value = MagicMock(data=snapshots)
+    # 277: `paginated_select` calls order() once per key, then range(start, end),
+    # then execute(). Every order() answers the same builder; range() serves its slice.
+    m_order.order.return_value = m_order
+    m_order.range.side_effect = lambda s, e, _rows=snapshots: MagicMock(
+        execute=lambda: MagicMock(data=_rows[s : e + 1])
+    )
     m_eq.order.return_value = m_order
     m_sel.eq.return_value = m_eq
     mock_table.select.return_value = m_sel
@@ -81,7 +86,12 @@ def _make_trades_funding_mock(
     m_eq1 = MagicMock()
     m_eq2 = MagicMock()
     m_order = MagicMock()
-    m_order.execute.return_value = MagicMock(data=fills)
+    # 277: `paginated_select` calls order() once per key, then range(start, end),
+    # then execute(). Every order() answers the same builder; range() serves its slice.
+    m_order.order.return_value = m_order
+    m_order.range.side_effect = lambda s, e, _rows=fills: MagicMock(
+        execute=lambda: MagicMock(data=_rows[s : e + 1])
+    )
     m_eq2.order.return_value = m_order
     m_eq1.eq.return_value = m_eq2
     m_sel.eq.return_value = m_eq1
@@ -97,6 +107,7 @@ def _make_trades_funding_mock(
     f_range.execute.side_effect = funding_execute_side_effect
     # M-0939: order() between lte and range.
     f_order.range.return_value = f_range
+    f_order.order.return_value = f_order  # 277 review: (timestamp, id) total order
     f_lte.order.return_value = f_order
     f_gte.lte.return_value = f_lte
     f_eq1.gte.return_value = f_gte

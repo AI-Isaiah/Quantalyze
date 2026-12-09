@@ -56,6 +56,10 @@ vi.mock("@/lib/supabase/server", () => ({
       chain.select = () => chain;
       chain.eq = () => chain;
       chain.not = () => chain;
+      // The landing AUM read is keyset-paged (Phase 277), so it also chains gt/order/limit.
+      chain.gt = () => chain;
+      chain.order = () => chain;
+      chain.limit = () => chain;
       chain.then = (
         onFulfilled: (v: unknown) => unknown,
         onRejected?: (e: unknown) => unknown,

@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isAdminUser } from "@/lib/admin";
 import { captureToSentry } from "@/lib/sentry-capture";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readAllPages } from "@/lib/read-all-pages";
 import { withPublishedOnly } from "@/lib/visibility";
 
 /**
@@ -38,6 +39,8 @@ export type PartnerMap = Record<string, string[]>;
 
 type StrategyRow = { id: string; name: string; api_key_id: string | null };
 type StrategyKeyRow = { strategy_id: string; api_key_id: string };
+/** A `strategy_keys` page row: the link id is the keyset key and never leaves this module. */
+type StrategyKeyPageRow = StrategyKeyRow & { id: string };
 type ApiKeyRow = {
   id: string;
   exchange: string | null;
@@ -54,9 +57,12 @@ const IN_CHUNK = 100;
 /**
  * Rows per strategies page. PostgREST truncates a response at `max_rows` (1000 in
  * supabase/config.toml) without an error, so the published read is paged to stay
- * at or under it. The chunked `.in()` reads below stay unpaged on purpose: a chunk
- * is at most 100 ids, so `api_keys` returns at most 100 rows and `strategy_keys`
- * would need more than ten links per strategy to reach the cap.
+ * at or under it. The `strategy_keys` read is paged per chunk too (`readAllPages`,
+ * keyset on the link id): the chunk bounds the URL, the page bounds the rows,
+ * because a strategy can carry more than ten links (the ten-member figure is a
+ * route cap, not a schema cap) and 100 ids x 10 links is exactly the cap with no
+ * headroom. `api_keys` stays one request per chunk: `.in("id", ...)` on a unique
+ * column returns at most the chunk's 100 rows.
  */
 const PAGE = 1000;
 
@@ -169,18 +175,29 @@ export async function getSharedAccountPartners(
     }
     if (strategies.length === 0) return {};
 
-    const strategyKeys: StrategyKeyRow[] = [];
+    const strategyKeys: StrategyKeyPageRow[] = [];
     for (const ids of chunk(
       strategies.map((s) => s.id),
       IN_CHUNK,
     )) {
-      const { data, error } = await admin
-        .from("strategy_keys")
-        .select("strategy_id, api_key_id")
-        .in("strategy_id", ids)
-        .returns<StrategyKeyRow[]>();
-      if (error) return failed("strategy_keys_read_error", error.message);
-      strategyKeys.push(...(data ?? []));
+      const read = await readAllPages<StrategyKeyPageRow>({
+        label: "shared-account-partners strategy_keys",
+        keyOf: (r) => r.id,
+        // A fresh chain per page: postgrest-js builders mutate in place.
+        fetchPage: (after, n) => {
+          let q = admin
+            .from("strategy_keys")
+            .select("id, strategy_id, api_key_id")
+            .in("strategy_id", ids);
+          if (after !== null) q = q.gt("id", after as string);
+          return q
+            .order("id", { ascending: true })
+            .limit(n)
+            .returns<StrategyKeyPageRow[]>();
+        },
+      });
+      if (read.error) return failed("strategy_keys_read_error", read.error.message);
+      strategyKeys.push(...read.data);
     }
 
     const keyIds = [

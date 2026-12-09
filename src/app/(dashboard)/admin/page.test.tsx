@@ -6,11 +6,34 @@
  * read "All caught up. No strategies pending review." while strategies sat in
  * `pending_review`. The page now reads each query's `error`, logs it with the
  * query name, and throws so `./error.tsx` renders the load-error state.
+ *
+ * Phase 277 (DEBT-04) — each queue also renders EVERY pending row. PostgREST answers HTTP 200 with
+ * `error: null` and at most `max_rows` rows, so an unbounded read cut a long queue silently. The
+ * admin client here is the cap-honouring double (`createPostgrestPages`), so the queue tests below
+ * are RED against the unbounded reads.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { createPostgrestPages, type PostgrestCall } from "@/test/helpers/postgrest-pages";
 
-const failing = vi.hoisted(() => ({ table: null as string | null }));
+type Seeds = {
+  strategies: Array<Record<string, unknown>>;
+  profiles: Array<Record<string, unknown>>;
+  contact_requests: Array<Record<string, unknown>>;
+};
+
+const state = vi.hoisted(() => ({
+  failing: null as string | null,
+  failingOnCall: null as { table: string; call: number } | null,
+  seeds: { strategies: [], profiles: [], contact_requests: [] } as unknown as Seeds,
+  client: null as unknown,
+  tabs: null as null | {
+    introRequests: Array<Record<string, unknown>>;
+    pendingStrategies: Array<Record<string, unknown>>;
+    pendingAllocators: Array<Record<string, unknown>>;
+    pendingManagers: Array<Record<string, unknown>>;
+  },
+}));
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((to: string) => {
@@ -27,37 +50,21 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 // The tab shell is a client component with its own suite; this file only
-// needs the page's own heading, so the shell renders as an inert stub.
+// needs the page's own heading and the props it hands the shell, so the shell
+// renders as an inert stub that records them.
 vi.mock("@/components/admin/AdminTabs", () => ({
-  AdminTabs: () => null,
+  AdminTabs: (props: NonNullable<typeof state.tabs>) => {
+    state.tabs = props;
+    return null;
+  },
 }));
 
 vi.mock("@/lib/admin", () => ({
   isAdminUser: vi.fn(async () => true),
 }));
 
-// Self-returning query builder: every filter returns the builder, and the
-// terminal `.returns()` resolves the result. The table named in
-// `failing.table` resolves a PostgREST error with null data.
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: (table: string) => {
-      const builder: Record<string, unknown> = {};
-      for (const method of ["select", "eq", "in", "order", "limit"]) {
-        builder[method] = () => builder;
-      }
-      builder.returns = () =>
-        Promise.resolve(
-          table === failing.table
-            ? {
-                data: null,
-                error: { code: "PGRST200", message: "embed not found" },
-              }
-            : { data: [], error: null },
-        );
-      return builder;
-    },
-  }),
+  createAdminClient: () => state.client,
 }));
 
 import AdminPage from "./page";
@@ -65,10 +72,51 @@ import { isAdminUser } from "@/lib/admin";
 import { redirect } from "next/navigation";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 
+const MAX_ROWS = 1000;
+const PENDING = 1500;
+const MINUTE = 60_000;
+
+/** Build the double. A table named in `failing` answers a PostgREST error on every read. */
+function installClient(seeds: Seeds): { calls: PostgrestCall[] } {
+  state.seeds = seeds;
+  const failingError = { code: "PGRST200", message: "embed not found" };
+  const pages = createPostgrestPages({
+    maxRows: MAX_ROWS,
+    tables: {
+      contact_requests: {
+        rows: () => state.seeds.contact_requests,
+        error: () => (state.failing === "contact_requests" ? failingError : null),
+      },
+      strategies: {
+        rows: () => state.seeds.strategies,
+        error: () => (state.failing === "strategies" ? failingError : null),
+        ...(state.failingOnCall?.table === "strategies"
+          ? { errorOnCall: { call: state.failingOnCall.call, error: failingError } }
+          : {}),
+      },
+      profiles: {
+        rows: () => state.seeds.profiles,
+        error: () => (state.failing === "profiles" ? failingError : null),
+      },
+    },
+  });
+  state.client = pages.client;
+  return pages;
+}
+
+const idOf = (prefix: string, i: number): string =>
+  `${prefix}-0000-4000-8000-${String(i).padStart(12, "0")}`;
+
+/** Newest first means the HIGHEST index is the newest row. */
+const createdAt = (i: number): string => new Date(Date.UTC(2026, 0, 1) + i * MINUTE).toISOString();
+
 let errorSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-  failing.table = null;
+  state.failing = null;
+  state.failingOnCall = null;
+  state.tabs = null;
+  installClient({ strategies: [], profiles: [], contact_requests: [] });
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -78,7 +126,7 @@ afterEach(() => {
 
 describe("AdminPage queue reads", () => {
   it("throws, and logs the query name, when the pending-strategies query fails", async () => {
-    failing.table = "strategies";
+    state.failing = "strategies";
     await expect(AdminPage()).rejects.toThrow(/pendingStrategies query failed/);
     expect(errorSpy).toHaveBeenCalledWith(
       "[admin] pendingStrategies query failed",
@@ -87,7 +135,7 @@ describe("AdminPage queue reads", () => {
   });
 
   it("throws when a sibling query (contact_requests) fails", async () => {
-    failing.table = "contact_requests";
+    state.failing = "contact_requests";
     await expect(AdminPage()).rejects.toThrow(/introRequests query failed/);
   });
 
@@ -113,5 +161,157 @@ describe("AdminPage queue reads", () => {
       throw new Error(`REDIRECT:${to}`);
     }) as never);
     await expect(AdminPage()).rejects.toThrow(`REDIRECT:${ROLE_HOME_ROUTE}`);
+  });
+});
+
+describe("AdminPage queues past the 1000-row cap (Phase 277)", () => {
+  function pendingStrategies(count: number): Array<Record<string, unknown>> {
+    const rows: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < count; i += 1) {
+      rows.push({ id: idOf("aaaaaaaa", i), name: `S${i}`, status: "pending_review", created_at: createdAt(i) });
+    }
+    // Decoys the status filter must exclude, interleaved by recency with the pending rows.
+    rows.push({ id: idOf("bbbbbbbb", 0), name: "Draft", status: "draft", created_at: createdAt(count + 5) });
+    rows.push({ id: idOf("bbbbbbbb", 1), name: "Published", status: "published", created_at: createdAt(count + 6) });
+    return rows;
+  }
+
+  function profiles(count: number): Array<Record<string, unknown>> {
+    const rows: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < count; i += 1) {
+      rows.push({
+        id: idOf("cccccccc", i),
+        display_name: `Alloc ${i}`,
+        role: "allocator",
+        allocator_status: i % 2 === 0 ? "newbie" : "pending",
+        manager_status: "approved",
+        created_at: createdAt(i),
+      });
+      rows.push({
+        id: idOf("dddddddd", i),
+        display_name: `Mgr ${i}`,
+        role: "manager",
+        allocator_status: "approved",
+        manager_status: i % 2 === 0 ? "newbie" : "pending",
+        created_at: createdAt(i),
+      });
+    }
+    // Decoys: an approved allocator and an approved manager, both newer than every pending row.
+    rows.push({
+      id: idOf("eeeeeeee", 0),
+      role: "allocator",
+      allocator_status: "approved",
+      manager_status: "approved",
+      created_at: createdAt(count + 5),
+    });
+    rows.push({
+      id: idOf("eeeeeeee", 1),
+      role: "manager",
+      allocator_status: "approved",
+      manager_status: "approved",
+      created_at: createdAt(count + 6),
+    });
+    return rows;
+  }
+
+  function assertNewestFirst(rows: Array<Record<string, unknown>>): void {
+    const stamps = rows.map((r) => String(r.created_at));
+    const sorted = [...stamps].sort().reverse();
+    expect(stamps).toEqual(sorted);
+  }
+
+  it("hands the review list all 1500 pending_review strategies, newest first", async () => {
+    installClient({ strategies: pendingStrategies(PENDING), profiles: [], contact_requests: [] });
+    render(await AdminPage());
+    const rows = state.tabs!.pendingStrategies;
+    expect(rows).toHaveLength(PENDING);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(PENDING);
+    expect(rows.every((r) => r.status === "pending_review")).toBe(true);
+    assertNewestFirst(rows);
+    expect(rows[0].id).toBe(idOf("aaaaaaaa", PENDING - 1));
+  });
+
+  it("hands the allocator and manager queues all 1500 pending profiles each, newest first", async () => {
+    installClient({ strategies: [], profiles: profiles(PENDING), contact_requests: [] });
+    render(await AdminPage());
+    const allocators = state.tabs!.pendingAllocators;
+    const managers = state.tabs!.pendingManagers;
+    expect(allocators).toHaveLength(PENDING);
+    expect(managers).toHaveLength(PENDING);
+    expect(allocators.every((r) => r.role === "allocator")).toBe(true);
+    expect(managers.every((r) => r.role === "manager")).toBe(true);
+    assertNewestFirst(allocators);
+    assertNewestFirst(managers);
+    expect(allocators[0].id).toBe(idOf("cccccccc", PENDING - 1));
+    expect(managers[0].id).toBe(idOf("dddddddd", PENDING - 1));
+  });
+
+  it("carries the select string, the status/role filters and the total order on every page", async () => {
+    const pages = installClient({
+      strategies: pendingStrategies(PENDING),
+      profiles: profiles(PENDING),
+      contact_requests: [],
+    });
+    render(await AdminPage());
+
+    const strategyCalls = pages.calls.filter((c) => c.table === "strategies");
+    expect(strategyCalls.length).toBeGreaterThan(1);
+    for (const call of strategyCalls) {
+      expect(call.select).toMatch(/^id, name, status, source, strategy_types, created_at, user_id, asset_class,/);
+      expect(call.filters).toContainEqual(["eq", "status", "pending_review"]);
+      expect(call.order).toEqual([
+        ["created_at", false],
+        ["id", false],
+      ]);
+      expect(call.range).not.toBeNull();
+    }
+
+    const profileCalls = pages.calls.filter((c) => c.table === "profiles");
+    const allocatorCalls = profileCalls.filter((c) => c.select?.includes("allocator_status"));
+    const managerCalls = profileCalls.filter((c) => c.select?.includes("manager_status"));
+    expect(allocatorCalls.length).toBeGreaterThan(1);
+    expect(managerCalls.length).toBeGreaterThan(1);
+    for (const call of allocatorCalls) {
+      expect(call.filters).toContainEqual(["in", "allocator_status", ["newbie", "pending"]]);
+      expect(call.filters).toContainEqual(["in", "role", ["allocator", "both"]]);
+      expect(call.order).toEqual([
+        ["created_at", false],
+        ["id", false],
+      ]);
+    }
+    for (const call of managerCalls) {
+      expect(call.filters).toContainEqual(["in", "manager_status", ["newbie", "pending"]]);
+      expect(call.filters).toContainEqual(["in", "role", ["manager", "both"]]);
+      expect(call.order).toEqual([
+        ["created_at", false],
+        ["id", false],
+      ]);
+    }
+  });
+
+  it("leaves the intro-requests read as the top-50 it is by design", async () => {
+    const contactRequests = Array.from({ length: 80 }, (_, i) => ({
+      id: idOf("ffffffff", i),
+      status: "pending",
+      created_at: createdAt(i),
+    }));
+    const pages = installClient({ strategies: [], profiles: [], contact_requests: contactRequests });
+    render(await AdminPage());
+    const calls = pages.calls.filter((c) => c.table === "contact_requests");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].limit).toBe(50);
+    expect(calls[0].range).toBeNull();
+    expect(state.tabs!.introRequests).toHaveLength(50);
+  });
+
+  it("throws, never renders a partial queue, when a later strategies page fails", async () => {
+    // Call 1 is page 1 (1000 rows), call 2 is page 2 (500 rows): the failure is mid-queue.
+    state.failingOnCall = { table: "strategies", call: 2 };
+    installClient({ strategies: pendingStrategies(PENDING), profiles: [], contact_requests: [] });
+    await expect(AdminPage()).rejects.toThrow(/pendingStrategies query failed/);
+    expect(errorSpy).toHaveBeenCalledWith("[admin] pendingStrategies query failed", {
+      code: "PGRST200",
+      message: "embed not found",
+    });
   });
 });

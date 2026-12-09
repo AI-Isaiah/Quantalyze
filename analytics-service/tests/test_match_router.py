@@ -3257,6 +3257,14 @@ class TestLoadCandidateUniverseAnalyticsPagination:
             def eq(self, *_):
                 return self
 
+            # 277: the strategies read is paged (order + range); the fake returns
+            # the whole short result on page 0.
+            def order(self, *_, **__):
+                return self
+
+            def range(self, *_):
+                return self
+
             def in_(self, col, ids):
                 if self._name == "strategy_analytics":
                     analytics_in_calls.append(list(ids))
@@ -3675,6 +3683,14 @@ class TestUniverseAnalyticsCoverageEscalation:
                 return self
 
             def eq(self, *_):
+                return self
+
+            # 277: the strategies read is paged (order + range); the fake returns
+            # the whole short result on page 0.
+            def order(self, *_, **__):
+                return self
+
+            def range(self, *_):
                 return self
 
             def in_(self, col, ids):
@@ -4567,7 +4583,7 @@ class TestLoadUniverseAnalyticsSelectOmitsDeadFields:
         sb = MagicMock()
 
         strategies_chain = MagicMock()
-        strategies_chain.select.return_value.eq.return_value.execute.return_value = (
+        strategies_chain.select.return_value.eq.return_value.order.return_value.range.return_value.execute.return_value = (
             MagicMock(data=[{"id": "s1", "aum": None, "start_date": None}])
         )
 
@@ -5888,7 +5904,9 @@ class TestLoadersCarryTheNativeUnitFromTheSameRow:
         def _table(name):
             t = MagicMock()
             if name == "strategies":
-                t.select.return_value.eq.return_value.execute.return_value = MagicMock(data=strategies)
+                t.select.return_value.eq.return_value.order.return_value.range.return_value.execute.return_value = (
+                    MagicMock(data=strategies)
+                )
                 return t
 
             def _select(cols):
@@ -6064,7 +6082,9 @@ def _universe_supabase(strategies, analytics, selects):
     def _table(name):
         t = MagicMock()
         if name == "strategies":
-            t.select.return_value.eq.return_value.execute.return_value = MagicMock(data=strategies)
+            t.select.return_value.eq.return_value.order.return_value.range.return_value.execute.return_value = (
+                MagicMock(data=strategies)
+            )
             return t
 
         def _select(cols):

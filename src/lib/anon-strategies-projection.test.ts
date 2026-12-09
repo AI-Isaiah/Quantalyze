@@ -398,7 +398,7 @@ const READER_CLASSES: Record<string, { cls: ReaderClass; scope?: string; reason:
   },
   getPopulatedCategorySlugs: {
     cls: "anon-narrow",
-    reason: "A published-only category-slug read through withPublishedOnly; selects only the category embed.",
+    reason: "A published-only category-slug read through withPublishedOnly; selects `id` (the page key) and the category embed.",
   },
   getMyAllocationDashboard: {
     cls: "authenticated-cross-owner",

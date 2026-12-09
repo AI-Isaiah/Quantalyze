@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 /**
  * Regression test for the audit finding that `getPercentiles` ranked
@@ -13,28 +14,26 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * low value = good" the same way it does for volatility.
  */
 
+// Phase 277 PAGINATE (DEBT-04): the percentile reads are paged under PostgREST's `max_rows`, so
+// the client is the cap-honouring double (`createPostgrestPages`): it answers at most `maxRows`
+// rows per response with `error: null`, exactly like the server, and sorts and `.gt`-filters by
+// `id` itself. A read that asks once ranks a prefix and goes RED. `rows` and `error` are lazy so a
+// test seeds `strategiesResolver` in the body, and each test gets a fresh double (fresh call log).
 const strategiesResolver = vi.hoisted(() => ({
   data: null as unknown,
   error: null as unknown,
+  errorOnCall: null as null | { call: number; error: unknown },
+  pages: null as unknown as {
+    client: { from: (table: string) => unknown };
+    calls: import("@/test/helpers/postgrest-pages").PostgrestCall[];
+  },
 }));
+
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: () => {
-      const chain: Record<string, unknown> = {};
-      chain.select = () => chain;
-      chain.eq = () => chain;
-      // getPercentiles awaits the chain directly (no .single()). Make the
-      // chain thenable so `await query` resolves to the seeded payload.
-      chain.then = (
-        onFulfilled: (v: { data: unknown; error: unknown }) => unknown,
-      ) =>
-        Promise.resolve({
-          data: strategiesResolver.data,
-          error: strategiesResolver.error,
-        }).then(onFulfilled);
-      return chain;
-    },
+    from: (table: string) => strategiesResolver.pages.client.from(table),
   }),
 }));
 
@@ -44,11 +43,32 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: () => ({}) }),
 }));
 
+import { captureToSentry } from "@/lib/sentry-capture";
 import { getPercentiles, getOwnRowPercentiles } from "./queries";
 
 beforeEach(() => {
   strategiesResolver.data = null;
   strategiesResolver.error = null;
+  strategiesResolver.errorOnCall = null;
+  vi.mocked(captureToSentry).mockClear();
+  strategiesResolver.pages = createPostgrestPages({
+    maxRows: 1000,
+    tables: {
+      strategies: {
+        // `withPublishedOnly` filters `status = 'published'` and the double APPLIES plain-column
+        // filters, so a seeded row is published unless a test says otherwise.
+        rows: () =>
+          (strategiesResolver.data as Record<string, unknown>[] | null)?.map((r) => ({
+            status: "published",
+            ...r,
+          })) ?? null,
+        error: () => strategiesResolver.error,
+        get errorOnCall() {
+          return strategiesResolver.errorOnCall ?? undefined;
+        },
+      },
+    },
+  });
 });
 
 describe("getPercentiles — max_drawdown sign convention", () => {
@@ -641,4 +661,154 @@ describe("getOwnRowPercentiles - D-15 total-record rule, population and subjects
     expect(result.ownMap.W).toEqual(result.publishedMap.W);
     expect(result.ownMap.W.sharpe).toBeUndefined();
   });
+});
+
+/**
+ * Phase 277 PAGINATE (DEBT-04, T-277-19) - a percentile is a rank against the WHOLE published
+ * population. PostgREST answers 200 with `error: null` and only the first `max_rows` (1000) rows of
+ * an unbounded read, so a population past 1000 was ranked as if it were the first 1000: every rank
+ * wrong, every strategy past the cap unranked, and no error anywhere. The double caps at 1000 like
+ * the server, so these go RED on the single-read code.
+ *
+ * Oracles are hand-computed from the scoring rule (rank = count of values <= v over the effective
+ * population, over n, times 100, rounded), never read back from the function under test.
+ */
+describe("percentile reads rank EVERY published strategy past the 1000-row cap", () => {
+  const TOTAL = 2500;
+  /** Zero-padded so JS string order equals the id order the keyset reader relies on. */
+  const idAt = (k: number) => `s${String(k).padStart(4, "0")}`;
+  /** Row k carries the value k on every KPI, so every KPI rank is a pure function of k. */
+  const rowAt = (k: number, extra: Record<string, unknown> = {}) => ({
+    id: idAt(k),
+    strategy_analytics: {
+      computation_status: "complete",
+      sharpe: k,
+      cagr: k,
+      sortino: k,
+      calmar: k,
+      cumulative_return: k,
+      // Both lower-is-better KPIs sit at a constant: they carry no ordering information here.
+      volatility: 0.2,
+      max_drawdown: -0.1,
+    },
+    ...extra,
+  });
+  const population = () => Array.from({ length: TOTAL }, (_, k) => rowAt(k));
+
+  it("getPercentiles() ranks all 2500, including the strategy with the largest id", async () => {
+    strategiesResolver.data = population();
+    const result = await getPercentiles();
+
+    expect(result).not.toBeNull();
+    expect(Object.keys(result!)).toHaveLength(TOTAL);
+    // Past the cap: the last id exists and holds the top rank. By hand: 2500/2500 * 100 = 100.
+    expect(result![idAt(TOTAL - 1)].sharpe).toBe(100);
+    // The 1500th value sits at 1500/2500 * 100 = 60, a number the first 1000 rows cannot produce.
+    expect(result![idAt(1499)].sharpe).toBe(60);
+    // And the page past the cap is a real page: 1000 + 1000 + 500 rows, then the empty page.
+    expect(strategiesResolver.pages.calls.map((c) => c.returned)).toEqual([1000, 1000, 500, 0]);
+  });
+
+  it("getPercentiles(slug) ranks all 2500 in-category rows, with the category filter on every page", async () => {
+    strategiesResolver.data = population();
+    const result = await getPercentiles("momentum");
+
+    expect(result).not.toBeNull();
+    expect(Object.keys(result!)).toHaveLength(TOTAL);
+    expect(result![idAt(TOTAL - 1)].sharpe).toBe(100);
+    const { calls } = strategiesResolver.pages;
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      expect(call.filters).toContainEqual(["eq", "discovery_categories.slug", "momentum"]);
+      expect(call.filters).toContainEqual(["eq", "status", "published"]);
+    }
+  });
+
+  it("getPercentiles reads only published rows: a draft past the cap neither ranks nor counts", async () => {
+    strategiesResolver.data = [...population(), rowAt(TOTAL, { status: "draft" })];
+    const result = await getPercentiles();
+
+    expect(Object.keys(result!)).toHaveLength(TOTAL);
+    expect(result![idAt(TOTAL)]).toBeUndefined();
+    expect(result![idAt(TOTAL - 1)].sharpe).toBe(100);
+  });
+
+  it("getOwnRowPercentiles scores the owner row against all 2500, not the first 1000", async () => {
+    strategiesResolver.data = population();
+    const own = {
+      id: "own-draft",
+      asset_class: null,
+      analytics: { ...(rowAt(0).strategy_analytics as object), sharpe: 1500.5 } as never,
+    };
+    const result = await getOwnRowPercentiles([own]);
+
+    expect(result).not.toBeNull();
+    expect(result!.populationSize).toBe(TOTAL);
+    // Effective population = 2500 values 0..2499 plus the owner's own: n = 2501. Values <= 1500.5
+    // are 0..1500 (1501 of them) plus the owner itself = 1502. 1502 / 2501 * 100 = 60.06 -> 60.
+    // Against only the first 1000 rows it would be 1001 / 1001 * 100 = 100.
+    expect(result!.ownMap["own-draft"].sharpe).toBe(60);
+    expect(result!.publishedMap[idAt(TOTAL - 1)].sharpe).toBe(100);
+  });
+
+  it("every page of every read carries the byte-stable select string, the published predicate and an id order", async () => {
+    strategiesResolver.data = population();
+    await getPercentiles();
+    await getPercentiles("momentum");
+    await getOwnRowPercentiles([]);
+
+    const { calls } = strategiesResolver.pages;
+    expect(calls).toHaveLength(12);
+    // One select string per read, repeated on every one of its four pages.
+    for (const group of [calls.slice(0, 4), calls.slice(4, 8), calls.slice(8, 12)]) {
+      expect(new Set(group.map((c) => c.select)).size).toBe(1);
+    }
+    expect(calls[0].select).toMatch(/^id, asset_class, strategy_analytics \(/);
+    expect(calls[4].select).toMatch(/^id, asset_class, discovery_categories!inner\(slug\), strategy_analytics \(/);
+    for (const call of calls) {
+      expect(call.filters).toContainEqual(["eq", "status", "published"]);
+      expect(call.order).toEqual([["id", true]]);
+    }
+  });
+});
+
+/**
+ * Phase 277 - a read that cannot see the whole population must not rank a part of it. A failed page
+ * (the first or a later one) takes the pre-existing failure path: log, Sentry, null.
+ */
+describe("percentile reads fail whole, never on a partial population", () => {
+  const fails = (label: string, op: string, run: () => Promise<unknown>) => {
+    it(`${label}: a first-page error logs, reports to Sentry and returns null`, async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      strategiesResolver.error = { message: "statement timeout", code: "57014" };
+
+      expect(await run()).toBeNull();
+
+      expect(log).toHaveBeenCalledWith(`[queries.${op}] supabase error:`, expect.stringContaining("page 1 failed"));
+      expect(captureToSentry).toHaveBeenCalledTimes(1);
+      const [reported, ctx] = vi.mocked(captureToSentry).mock.calls[0];
+      expect(ctx).toMatchObject({ tags: { op }, level: "error" });
+      expect((reported as { code?: string }).code).toBe("57014");
+      log.mockRestore();
+    });
+
+    it(`${label}: a failure on page 3 of 3 returns null, not a ranking of the first 2000`, async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      strategiesResolver.data = Array.from({ length: 2500 }, (_, k) => ({
+        id: `s${String(k).padStart(4, "0")}`,
+        strategy_analytics: { computation_status: "complete", sharpe: k, cagr: k, sortino: k, calmar: k, cumulative_return: k, volatility: 0.2, max_drawdown: -0.1 },
+      }));
+      strategiesResolver.errorOnCall = { call: 3, error: { message: "connection reset" } };
+
+      expect(await run()).toBeNull();
+
+      expect(log).toHaveBeenCalledWith(`[queries.${op}] supabase error:`, expect.stringContaining("page 3 failed"));
+      expect(captureToSentry).toHaveBeenCalledTimes(1);
+      log.mockRestore();
+    });
+  };
+
+  fails("getPercentiles", "getPercentiles", () => getPercentiles());
+  fails("getPercentiles(slug)", "getPercentiles", () => getPercentiles("momentum"));
+  fails("getOwnRowPercentiles", "getOwnRowPercentiles", () => getOwnRowPercentiles([]));
 });

@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isUuid } from "@/lib/utils";
 import { captureToSentry } from "@/lib/sentry-capture";
+import { readAllRanges, type PageResponse } from "@/lib/read-all-pages";
 import {
   USER_EXPORT_TABLES,
   getOrderColumn,
@@ -944,25 +945,80 @@ interface FetchRowsResult {
 }
 
 
+/**
+ * Columns appended AFTER `getOrderColumn(spec)` so the ORDER BY of every export
+ * read is TOTAL (no two rows of the read tie), keyed by the table the SELECT
+ * actually hits (`spec.table`, or `spec.source_table` for a projected spec).
+ *
+ * Phase 277 (DEBT-04): every export read now pages with `.range()` (PostgREST
+ * caps a response at 1000 rows), and offset paging over a non-total order can
+ * skip or repeat a row at a page boundary. A table absent from this map is
+ * ordered by `getOrderColumn` alone, which is total ONLY because that column is
+ * the table's single-column primary key (`id`) or is unique within the read's
+ * filter. Derived from `supabase/schema/baseline.sql`:
+ *   - allocator_equity_derived  order `kind`: PK (allocator_id, kind) and the
+ *     read pins allocator_id, so `kind` is unique within the filter.
+ *   - allocator_preferences     PK (user_id): `updated_at` is not unique.
+ *   - investor_attestations     PK (user_id): `attested_at` is not unique.
+ *   - organization_members      PK (organization_id, user_id), read pins user_id.
+ *   - user_app_roles            PK (user_id, role), read pins user_id.
+ *   - user_favorites            PK (user_id, strategy_id), read pins user_id.
+ *   - portfolio_strategies      PK (portfolio_id, strategy_id); the indirect
+ *     read spans up to 500 portfolios per chunk, so the whole PK is the tiebreak.
+ *   - audit_log / audit_log_cold  order `created_at` (not unique, and the
+ *     `.or()` filter spans several users) with PK `id` as the tiebreak.
+ * Every other manifest table orders by its surrogate `id` primary key.
+ */
+const TOTAL_ORDER_TIEBREAKS: Readonly<Record<string, readonly string[]>> = {
+  allocator_preferences: ["user_id"],
+  investor_attestations: ["user_id"],
+  organization_members: ["organization_id"],
+  user_app_roles: ["role"],
+  user_favorites: ["strategy_id"],
+  portfolio_strategies: ["portfolio_id", "strategy_id"],
+  audit_log: ["id"],
+  audit_log_cold: ["id"],
+};
+
+/**
+ * The full ORDER BY (ascending, in this order) for one spec's reads. Exported
+ * for the table-driven test that pins it, by hand, for EVERY manifest entry.
+ */
+export function totalOrderFor(spec: UserExportTable): string[] {
+  const queried = spec.kind === "projected" ? spec.source_table : spec.table;
+  return [getOrderColumn(spec), ...(TOTAL_ORDER_TIEBREAKS[queried] ?? [])];
+}
+
 async function fetchRowsForSpec(
   admin: SupabaseClient,
   spec: UserExportTable,
   userId: string,
 ): Promise<FetchRowsResult> {
-  const orderCol = getOrderColumn(spec);
+  const orderCols = totalOrderFor(spec);
 
   if (spec.kind === "direct") {
-    const { data, error } = await admin
-      .from(spec.table)
-      .select("*")
-      .eq(spec.user_column, userId)
-      .order(orderCol, { ascending: true })
-      .limit(EXPORT_PER_TABLE_ROW_CAP);
-    if (error) {
+    // Phase 277: a PAGED read up to EXPORT_PER_TABLE_ROW_CAP. PostgREST caps
+    // every response at 1000 rows, so the former single read limited to the
+    // cap returned at most 1000 and `source_truncated` could never fire. Each
+    // page is a fresh chain (postgrest-js builders mutate in place) with the
+    // subject filter and the total order.
+    const read = await readAllRanges({
+      label: `gdpr-export direct ${spec.table}`,
+      maxRows: EXPORT_PER_TABLE_ROW_CAP,
+      fetchRange: (from, to) => {
+        let q = admin
+          .from(spec.table)
+          .select("*")
+          .eq(spec.user_column, userId);
+        for (const col of orderCols) q = q.order(col, { ascending: true });
+        return q.range(from, to);
+      },
+    });
+    if (read.error) {
       // Issue 5 fix: surface the error to the bundle instead of silently
       // substituting `[]`. The route's gate refuses to mint a signed URL
       // when ANY table reports a fetch_error.
-      const msg = `direct select failed for ${spec.table}: ${error.message}`;
+      const msg = `direct select failed for ${spec.table}: ${read.error.message}`;
       console.error(`[gdpr-export] ${msg}`);
       return {
         rows: [],
@@ -972,17 +1028,19 @@ async function fetchRowsForSpec(
         source_truncated: false,
       };
     }
-    const arr = data ?? [];
+    const arr = read.data;
     return {
       rows: arr,
       error: null,
       parent_id_truncated: false,
       parent_id_null_dropped: false,
       // No projection drops rows for direct specs, so the post-fetch
-      // length matches the SQL cap exactly. The Phase 2 fallback
+      // length matches the cap exactly. The Phase 2 fallback
       // (rows.length >= cap) still applies symmetrically, but setting
-      // the flag here lets all three kinds use a single signal.
-      source_truncated: arr.length >= EXPORT_PER_TABLE_ROW_CAP,
+      // the flag here lets all three kinds use a single signal. The helper's
+      // `truncated` (more than the cap existed) is OR-ed in; the `>=` keeps
+      // the former semantics of flagging a table that sits exactly at the cap.
+      source_truncated: read.truncated || arr.length >= EXPORT_PER_TABLE_ROW_CAP,
     };
   }
 
@@ -1020,17 +1078,25 @@ async function fetchRowsForSpec(
     // IS the exact predicate the projection enforces. `userId` is
     // UUID-validated upstream (C-0021), so interpolating it into the
     // PostgREST filter string is safe.
-    const filtered = admin
-      .from(spec.source_table)
-      .select("*");
-    const scoped = spec.or_filter
-      ? filtered.or(spec.or_filter(userId))
-      : filtered.eq(spec.user_column, userId);
-    const { data, error } = await scoped
-      .order(orderCol, { ascending: true })
-      .limit(EXPORT_PER_TABLE_ROW_CAP + 1);
-    if (error) {
-      const msg = `projected select failed for ${spec.source_table} (->${spec.table}): ${error.message}`;
+    //
+    // Phase 277: the source read is PAGED up to EXPORT_PER_TABLE_ROW_CAP and
+    // the helper reads one row past it, so `read.truncated` IS the
+    // "more than the cap existed" signal the cap + 1 probe used to carry.
+    // Every page rebuilds the chain with the same subject predicate.
+    const read = await readAllRanges({
+      label: `gdpr-export projected ${spec.source_table}`,
+      maxRows: EXPORT_PER_TABLE_ROW_CAP,
+      fetchRange: (from, to) => {
+        const filtered = admin.from(spec.source_table).select("*");
+        let q = spec.or_filter
+          ? filtered.or(spec.or_filter(userId))
+          : filtered.eq(spec.user_column, userId);
+        for (const col of orderCols) q = q.order(col, { ascending: true });
+        return q.range(from, to);
+      },
+    });
+    if (read.error) {
+      const msg = `projected select failed for ${spec.source_table} (->${spec.table}): ${read.error.message}`;
       console.error(`[gdpr-export] ${msg}`);
       return {
         rows: [],
@@ -1040,21 +1106,15 @@ async function fetchRowsForSpec(
         source_truncated: false,
       };
     }
-    const sourceArr = data ?? [];
-    const sourceTruncated = sourceArr.length > EXPORT_PER_TABLE_ROW_CAP;
+    // The helper already returns at most EXPORT_PER_TABLE_ROW_CAP rows.
     // Run the redaction projection. This is where cross-party PII in
     // metadata gets blanked.
     return {
-      rows: spec.project(
-        sourceTruncated
-          ? sourceArr.slice(0, EXPORT_PER_TABLE_ROW_CAP)
-          : sourceArr,
-        userId,
-      ),
+      rows: spec.project(read.data, userId),
       error: null,
       parent_id_truncated: false,
       parent_id_null_dropped: false,
-      source_truncated: sourceTruncated,
+      source_truncated: read.truncated,
     };
   }
 
@@ -1062,14 +1122,26 @@ async function fetchRowsForSpec(
   // is at least deterministic between requests (H-0456); same for the
   // child select.
   const parentIdColumn = spec.parent_id_column ?? "id";
-  const { data: parentRows, error: parentErr } = await admin
-    .from(spec.parent_table)
-    .select(parentIdColumn)
-    .eq(spec.parent_user_column, userId)
-    .order(parentIdColumn, { ascending: true })
-    .limit(EXPORT_PARENT_ID_CAP);
-  if (parentErr) {
-    const msg = `parent select failed for ${spec.parent_table} (via ${spec.table}): ${parentErr.message}`;
+  // Phase 277: the parent-id probe is PAGED up to EXPORT_PARENT_ID_CAP. The
+  // former single read limited to the cap returned at most 1000 ids, so a user
+  // with 1001..2000 parents silently lost the children of the tail and
+  // `parent_id_truncated` could never fire past 1000. The parent id column is
+  // the parent's primary key, so ordering by it alone is a total order.
+  // The dynamic select string types its rows as a generic-string error, hence
+  // the cast on the page (the runtime shape is checked by the filters below).
+  const parentRead = await readAllRanges<Record<string, unknown>>({
+    label: `gdpr-export parent ${spec.parent_table}`,
+    maxRows: EXPORT_PARENT_ID_CAP,
+    fetchRange: (from, to) =>
+      admin
+        .from(spec.parent_table)
+        .select(parentIdColumn)
+        .eq(spec.parent_user_column, userId)
+        .order(parentIdColumn, { ascending: true })
+        .range(from, to) as unknown as PageResponse<Record<string, unknown>>,
+  });
+  if (parentRead.error) {
+    const msg = `parent select failed for ${spec.parent_table} (via ${spec.table}): ${parentRead.error.message}`;
     console.error(`[gdpr-export] ${msg}`);
     return {
       rows: [],
@@ -1099,9 +1171,7 @@ async function fetchRowsForSpec(
   // filter below will drop ALL parent ids and the indirect child
   // will silently return zero rows — re-examine `parent_id_column`
   // + the filter widening in that PR.
-  const parentRowsArr = ((parentRows ?? []) as unknown) as Array<
-    Record<string, unknown>
-  >;
+  const parentRowsArr = parentRead.data;
   const parentIdsRaw = parentRowsArr.map((r) => r[parentIdColumn]);
   // Audit 2026-05-07 red-team #3 (HIGH conf-8): split null tolerance
   // from non-null type-mismatch detection. Pre-fix, ANY value that
@@ -1169,7 +1239,10 @@ async function fetchRowsForSpec(
       },
     );
   }
-  const parentIdTruncated = parentRowsArr.length >= EXPORT_PARENT_ID_CAP;
+  // `parentRead.truncated` (more than the cap existed) is OR-ed in; the `>=`
+  // keeps the former semantics of flagging a probe that sits exactly at the cap.
+  const parentIdTruncated =
+    parentRead.truncated || parentRowsArr.length >= EXPORT_PARENT_ID_CAP;
   if (parentIds.length === 0) {
     return {
       rows: [],
@@ -1193,77 +1266,84 @@ async function fetchRowsForSpec(
   // intermediate-proxy URL limits. For users with > 500 parent rows
   // we fan out across multiple SELECTs and concatenate the results.
   //
-  // NEW-C16-07 (audit 2026-05-26, MED conf-8): pre-fix, the loop used
-  // `remainingBudget` (= cap - aggregated.length) as the per-chunk
-  // LIMIT and short-circuited early once the running total hit the cap.
-  // This is INCORRECT for >1 chunk: each chunk is ordered within itself
-  // by orderCol, but the concatenation is ordered by (chunk index, then
-  // orderCol) — NOT globally by orderCol. The cap then drops whichever
-  // rows happened to sit at the tail of the last processed chunk rather
-  // than the globally-oldest rows, violating the H-0456 determinism
-  // contract and silently omitting a non-deterministic subset.
+  // NEW-C16-07 (audit 2026-05-26, MED conf-8): each chunk is ordered within
+  // itself by orderCol, but the concatenation is ordered by (chunk index, then
+  // orderCol), NOT globally by orderCol. Capping the concatenation, giving a
+  // chunk only the budget the earlier chunks left, or stopping once the
+  // aggregate is over the cap all keep a chunk-ordered subset and drop
+  // globally-earlier rows of later chunks, violating the H-0456 determinism
+  // contract. The retained subset must equal a single global
+  // `ORDER BY orderCol LIMIT EXPORT_PER_TABLE_ROW_CAP`, for any number of chunks.
   //
-  // FIX: each chunk queries `EXPORT_PER_TABLE_ROW_CAP + 1` rows (one
-  // extra so we can detect source-side truncation within a single chunk
-  // — mirrors the projected-path probe pattern). After ALL chunks are
-  // collected, the full aggregated list is sorted GLOBALLY by orderCol
-  // (ascending, string-compare — correct for both UUID and ISO-8601
-  // timestamp columns, which are the only orderCol shapes in the
-  // current manifest). The row cap is then applied as a post-sort slice
-  // so the retained subset matches a single global
-  // `ORDER BY orderCol LIMIT cap`. `aggregatedTruncated` is set when
-  // the pre-cap total exceeds the cap (we had more globally-sorted rows
-  // to give than the cap allows).
+  // Phase 277 (R2-WR-01): each chunk is a PAGED read (PostgREST caps a response
+  // at 1000 rows) up to the FULL cap. After each chunk the aggregate is sorted
+  // GLOBALLY by orderCol (ascending: numeric for numbers, string-compare
+  // otherwise, which is correct for UUID and ISO-8601 timestamp columns) and
+  // trimmed to the cap, and the result is marked truncated when rows were
+  // dropped. EVERY chunk is read, with no early exit: a later chunk can hold
+  // rows that sort before rows already kept. A chunk read the helper reports
+  // `truncated` kept only its first cap rows in the total order; those cover
+  // every row of that chunk that can fall in the global first cap, so the trim
+  // stays exact.
   //
-  // NEW-C16-10 (audit 2026-05-26, MED conf-9): the original NEW-C16-07
-  // fix fetched up to EXPORT_PER_TABLE_ROW_CAP (50K) rows PER chunk with
-  // no early-exit, accumulating up to 4 × 50K = 200K rows in the heap
-  // before the post-sort splice. With EXPORT_FETCH_CONCURRENCY = 10, up
-  // to 10 such indirect fetches can be in-flight simultaneously → ~600MB
-  // of heap pressure, a DoS amplification vector. The global-sort
-  // correctness requirement is preserved: we break after the first chunk
-  // that pushes the aggregate ABOVE the cap (we already have enough rows
-  // to determine truncation AND produce a globally-sorted cap-row subset).
-  // Memory ceiling is now cap + EXPORT_PARENT_ID_IN_CHUNK × max_row_width
-  // instead of 4 × cap.
+  // Phase 277 (R2b, resource exhaustion): once the aggregate holds the cap, a
+  // later chunk can only matter for rows that sort STRICTLY before the last kept
+  // row (the kept sort is stable, so a tying later row never displaces an
+  // earlier one). That chunk's query therefore adds `.lt(orderCols[0],
+  // boundary)` and returns only the rows that displace kept ones, plus one empty
+  // probe page. Every indirect spec orders by a NOT NULL column (uuid `id`,
+  // bigint `id` for csv_daily_returns, `added_at` for portfolio_strategies), so
+  // SQL `lt` and the in-memory comparator agree. The chunk count is bounded by
+  // EXPORT_PARENT_ID_CAP / EXPORT_PARENT_ID_IN_CHUNK (at most 4). Peak heap is
+  // about 2 x cap rows per spec only for the chunk that fills the cap; a later
+  // chunk adds at most the rows that displace kept ones. The per-chunk re-sort
+  // is O(cap log cap) and is not the exhaustion, so it is left as is.
   const aggregated: unknown[] = [];
   let aggregatedError: string | null = null;
+  let aggregatedTruncated = false;
   for (let start = 0; start < parentIds.length; start += EXPORT_PARENT_ID_IN_CHUNK) {
     const chunk = parentIds.slice(start, start + EXPORT_PARENT_ID_IN_CHUNK);
-    const { data: chunkData, error: chunkErr } = await admin
-      .from(spec.table)
-      .select("*")
-      .in(spec.via_column, chunk)
-      .order(orderCol, { ascending: true })
-      .limit(EXPORT_PER_TABLE_ROW_CAP + 1);
-    if (chunkErr) {
-      aggregatedError = `indirect select failed for ${spec.table}: ${chunkErr.message}`;
+    // The orderCol value of the last kept row once the aggregate is full.
+    const boundary =
+      aggregated.length >= EXPORT_PER_TABLE_ROW_CAP
+        ? (aggregated[EXPORT_PER_TABLE_ROW_CAP - 1] as Record<string, unknown>)[
+            orderCols[0]
+          ]
+        : null;
+    const chunkRead = await readAllRanges({
+      label: `gdpr-export indirect ${spec.table}`,
+      maxRows: EXPORT_PER_TABLE_ROW_CAP,
+      fetchRange: (from, to) => {
+        let q = admin.from(spec.table).select("*").in(spec.via_column, chunk);
+        // Fresh chain per page, so the keyset filter is re-applied on each one.
+        if (boundary != null) q = q.lt(orderCols[0], boundary as string | number);
+        for (const col of orderCols) q = q.order(col, { ascending: true });
+        return q.range(from, to);
+      },
+    });
+    if (chunkRead.error) {
+      aggregatedError = `indirect select failed for ${spec.table}: ${chunkRead.error.message}`;
       console.error(`[gdpr-export] ${aggregatedError}`);
       break;
     }
-    const chunkRows = chunkData ?? [];
-    aggregated.push(...chunkRows);
-    // NEW-C16-10: early-exit once we have more rows than the cap. We now
-    // know truncation will occur; additional chunks cannot change the
-    // post-sort slice. This bounds heap to cap + one chunk's worth of
-    // rows regardless of how many parent-id chunks remain.
+    if (chunkRead.truncated) aggregatedTruncated = true;
+    for (const row of chunkRead.data) aggregated.push(row);
+    // Global stable sort by orderCol across all chunks read so far (NEW-C16-07).
+    aggregated.sort((a, b) => {
+      const av = (a as Record<string, unknown>)[orderCols[0]];
+      const bv = (b as Record<string, unknown>)[orderCols[0]];
+      if (av == null && bv == null) return 0;
+      if (av == null) return -1;
+      if (bv == null) return 1;
+      // bigint ids (csv_daily_returns) arrive as numbers: compare numerically,
+      // as the SQL ORDER BY and the `lt` keyset filter do.
+      if (typeof av === "number" && typeof bv === "number") return av - bv;
+      return String(av) < String(bv) ? -1 : String(av) > String(bv) ? 1 : 0;
+    });
     if (aggregated.length > EXPORT_PER_TABLE_ROW_CAP) {
-      break;
+      aggregatedTruncated = true;
+      aggregated.splice(EXPORT_PER_TABLE_ROW_CAP);
     }
-  }
-  // Global stable sort by orderCol across all chunks (NEW-C16-07).
-  // String comparison is monotone for both UUID and ISO-8601 columns.
-  aggregated.sort((a, b) => {
-    const av = (a as Record<string, unknown>)[orderCol];
-    const bv = (b as Record<string, unknown>)[orderCol];
-    if (av == null && bv == null) return 0;
-    if (av == null) return -1;
-    if (bv == null) return 1;
-    return String(av) < String(bv) ? -1 : String(av) > String(bv) ? 1 : 0;
-  });
-  const aggregatedTruncated = aggregated.length > EXPORT_PER_TABLE_ROW_CAP;
-  if (aggregatedTruncated) {
-    aggregated.splice(EXPORT_PER_TABLE_ROW_CAP);
   }
   if (aggregatedError) {
     // Audit 2026-05-07 red-team #12 (MED conf-8, chain): precedence

@@ -28,8 +28,12 @@ def _build_supabase_mock_with_strategy(strategy: dict) -> MagicMock:
     def _table(name: str):
         chain = MagicMock()
         if name == "strategies":
+            # 277: the strategies read is paged (`paginated_select` adds
+            # `.order("id")` and `.range(...)`); one row is a short page, so it
+            # is the whole result.
             (
-                chain.select.return_value.eq.return_value.execute.return_value
+                chain.select.return_value.eq.return_value.order.return_value
+                .range.return_value.execute.return_value
             ) = MagicMock(data=[strategy])
         elif name == "strategy_analytics":
             (

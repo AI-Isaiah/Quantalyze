@@ -26,7 +26,14 @@ type Result = { count?: number | null; data?: unknown; error: { code: string; me
 const seeded = vi.hoisted(() => ({
   strategiesCount: null as unknown,
   contactCount: null as unknown,
-  aum: null as unknown,
+  // Phase 277 PAGINATE (DEBT-04): the AUM read is paged, so it is served by the
+  // cap-honouring double (`createPostgrestPages`) from these seeds instead of a
+  // single canned result that every page would repeat.
+  aumRows: [] as Array<Record<string, unknown>>,
+  aumError: null as unknown,
+  aumErrorOnCall: undefined as undefined | { call: number; error: unknown },
+  maxRows: 1000,
+  pages: null as null | { calls: import("@/test/helpers/postgrest-pages").PostgrestCall[] },
   sentry: [] as Array<{ err: unknown; opts: unknown }>,
   capture: Promise.resolve() as Promise<void>,
   afterCallbacks: [] as Array<() => unknown>,
@@ -71,29 +78,49 @@ vi.mock("next/navigation", () => ({
 }));
 
 // withPublishedOnly is applied to a thenable; the mock builder is its own thenable.
+// The two COUNT reads (head: true) answer from the canned results; the AUM read
+// (no head) is a real double builder, so its `eq status` / `not aum is null` /
+// `gt id` / `order` / `limit` are applied or recorded and `max_rows` is honoured.
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-    from: (table: string) => {
-      let kind: "strategiesCount" | "contactCount" | "aum" = "aum";
-      const chain: Record<string, unknown> = {};
-      chain.select = (_cols: string, opts?: { count?: string; head?: boolean }) => {
-        if (table === "contact_requests") kind = "contactCount";
-        else kind = opts?.head ? "strategiesCount" : "aum";
+  createClient: async () => {
+    const { createPostgrestPages } = await import("@/test/helpers/postgrest-pages");
+    const pages = createPostgrestPages({
+      maxRows: seeded.maxRows,
+      tables: {
+        strategies: {
+          rows: seeded.aumRows,
+          error: () => seeded.aumError,
+          ...(seeded.aumErrorOnCall ? { errorOnCall: seeded.aumErrorOnCall } : {}),
+        },
+      },
+    });
+    seeded.pages = pages;
+    return {
+      auth: { getUser: async () => ({ data: { user: null } }) },
+      from: (table: string) => {
+        let kind: "strategiesCount" | "contactCount" = "contactCount";
+        const chain: Record<string, unknown> = {};
+        chain.select = (cols: string, opts?: { count?: string; head?: boolean }) => {
+          if (table === "strategies" && !opts?.head) {
+            return pages.client.from("strategies").select(cols);
+          }
+          kind = table === "contact_requests" ? "contactCount" : "strategiesCount";
+          return chain;
+        };
+        chain.eq = () => chain;
+        chain.not = () => chain;
+        chain.then = (onFulfilled: (v: Result) => unknown, onRejected?: (e: unknown) => unknown) =>
+          Promise.resolve(seeded[kind] as Result).then(onFulfilled, onRejected);
         return chain;
-      };
-      chain.eq = () => chain;
-      chain.not = () => chain;
-      chain.then = (onFulfilled: (v: Result) => unknown, onRejected?: (e: unknown) => unknown) =>
-        Promise.resolve(seeded[kind] as Result).then(onFulfilled, onRejected);
-      return chain;
-    },
-  }),
+      },
+    };
+  },
 }));
 
 import Home from "./page";
 
 const DENIED = { code: "42501", message: "permission denied for table strategies" };
+const TIMEOUT_ERR = { code: "57014", message: "canceling statement due to statement timeout" };
 
 async function renderHome() {
   render(await Home());
@@ -115,7 +142,14 @@ beforeEach(async () => {
   sentryFlush.impl = () => Promise.resolve(true);
   seeded.strategiesCount = { count: 7, error: null };
   seeded.contactCount = { count: 3, error: null };
-  seeded.aum = { data: [{ aum: 1_500_000 }, { aum: 2_500_000 }], error: null };
+  seeded.aumRows = [
+    { id: "00000000-0000-4000-8000-000000000001", status: "published", aum: 1_500_000 },
+    { id: "00000000-0000-4000-8000-000000000002", status: "published", aum: 2_500_000 },
+  ];
+  seeded.aumError = null;
+  seeded.aumErrorOnCall = undefined;
+  seeded.maxRows = 1000;
+  seeded.pages = null;
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -126,6 +160,52 @@ describe("landing social-proof stats", () => {
     expect(statValue("AUM tracked")).toBe("$4.0M");
     expect(statValue("Introductions made")).toBe("3+");
     expect(seeded.sentry).toHaveLength(0);
+  });
+
+  // Phase 277 PAGINATE (DEBT-04). PostgREST answers an unbounded read with the
+  // first `max_rows` (1000) rows and `error: null`; the pre-fix read summed those
+  // 1000 and showed the figure as the whole headline. 2500 published strategies
+  // at 1000 each sum to 2.5M ("$2.5M"); a single capped read would say "$1.0M".
+  it("DEBT-04: the AUM headline sums EVERY published strategy when the server caps a response at 1000 rows", async () => {
+    seeded.aumRows = Array.from({ length: 2500 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      status: "published",
+      aum: 1000,
+    }));
+    await renderHome();
+    expect(statValue("AUM tracked")).toBe("$2.5M");
+    expect(statValue("Verified strategies")).toBe("7+");
+    expect(seeded.sentry).toHaveLength(0);
+    // Every page is the published-only, non-null-aum read, keyset-ordered on id.
+    const calls = seeded.pages?.calls ?? [];
+    expect(calls.length).toBeGreaterThanOrEqual(4); // 3 data pages + 1 empty page
+    for (const call of calls) {
+      expect(call.select).toBe("id, aum");
+      expect(call.filters).toContainEqual(["eq", "status", "published"]);
+      expect(call.filters).toContainEqual(["not.is", "aum", null]);
+      expect(call.order).toEqual([["id", true]]);
+      // The AUM read carries no `count:` option (anon-strategies-projection pins
+      // exactly one landing strategies count, and it is the head read).
+      expect(call.count).toBeNull();
+    }
+  });
+
+  it("DEBT-04: an aum page error on page 2 renders the dash (never a partial sum), reports the code, and leaves the other stats alone", async () => {
+    seeded.aumRows = Array.from({ length: 2500 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      status: "published",
+      aum: 1000,
+    }));
+    seeded.aumErrorOnCall = { call: 2, error: TIMEOUT_ERR };
+    await renderHome();
+    expect(statValue("AUM tracked")).toBe("—");
+    expect(statValue("Verified strategies")).toBe("7+");
+    expect(statValue("Introductions made")).toBe("3+");
+    expect(seeded.sentry).toHaveLength(1);
+    expect(seeded.sentry[0].opts).toEqual({
+      tags: { op: "getSocialProofStats", stat: "aum", code: "57014" },
+      level: "error",
+    });
   });
 
   it("reports a strategies-count 42501 to Sentry, shows the dash, and keeps the other stats", async () => {
@@ -142,7 +222,7 @@ describe("landing social-proof stats", () => {
   });
 
   it("reports an AUM read 42501 to Sentry and shows the dash instead of $0", async () => {
-    seeded.aum = { data: null, error: DENIED };
+    seeded.aumError = DENIED;
     await renderHome();
     expect(statValue("AUM tracked")).toBe("—");
     expect(statValue("Verified strategies")).toBe("7+");
@@ -187,7 +267,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
   it("one view with three failing stats sends ONE event naming every stat, and logs each stat", async () => {
     seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
     seeded.contactCount = { count: null, error: INTROS_ERR };
-    seeded.aum = { data: null, error: AUM_ERR };
+    seeded.aumError = AUM_ERR;
     const errorSpy = vi.spyOn(console, "error");
     errorSpy.mockClear();
     await renderHome();
@@ -264,7 +344,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
 
   it("distinct codes are all named: strategies 42501 plus aum 57014 tag code 42501,57014", async () => {
     seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
-    seeded.aum = { data: null, error: TIMEOUT };
+    seeded.aumError = TIMEOUT;
     await Home();
     expect(seeded.sentry).toHaveLength(1);
     expect(seeded.sentry[0].opts).toEqual({
@@ -357,7 +437,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
   });
 
   it("a failing stat and a thrown read in one view still send only one event", async () => {
-    seeded.aum = { data: null, error: AUM_ERR };
+    seeded.aumError = AUM_ERR;
     seeded.strategiesCount = { get count(): number { throw new Error("boom"); }, error: null };
     const errorSpy = vi.spyOn(console, "error");
     errorSpy.mockClear();

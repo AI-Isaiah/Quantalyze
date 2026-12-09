@@ -37,6 +37,7 @@ import {
   API_KEYS_REDACTED_COLUMNS,
   REDACTED_PLACEHOLDER,
 } from "@/lib/gdpr-export";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 describe("USER_EXPORT_TABLES — raw audit_log must NOT be in the manifest (P460)", () => {
   it("does not include 'audit_log' as a directly-exported table", () => {
@@ -373,40 +374,14 @@ describe("collectUserExportBundle — audit_log replaced by audit_log_for_user (
         metadata: {},
       },
     ];
-    return {
-      from: (table: string) => {
-        const limit = async () => {
-          // Projected fetcher queries the SOURCE table (audit_log)
-          // and then post-processes via redactAuditLogForUser.
-          if (table === "audit_log") {
-            return { data: auditRowsRaw, error: null };
-          }
-          return { data: [], error: null };
-        };
-        const indirectLimit = async () => ({ data: [], error: null });
-        return {
-          select: () => ({
-            // H-0456 fix: chain `.order(...)` between `.eq()` and `.limit()`.
-            eq: () => ({
-              order: () => ({ limit }),
-              limit,
-            }),
-            // NEW-C16-02: audit_log_for_user now filters via `.or()`
-            // (actor OR entity OR metadata-target). The mock returns the
-            // raw audit rows regardless of predicate; redactAuditLogForUser
-            // is the authoritative retention gate the assertions verify.
-            or: () => ({
-              order: () => ({ limit }),
-              limit,
-            }),
-            in: () => ({
-              order: () => ({ limit: indirectLimit }),
-              limit: indirectLimit,
-            }),
-          }),
-        };
-      },
-    };
+    // The cap-honouring PostgREST double (Phase 277). `.or()` is recorded, not
+    // applied, so the raw audit rows are returned regardless of predicate;
+    // redactAuditLogForUser is the authoritative retention gate the assertions
+    // verify. Every other table answers empty.
+    return createPostgrestPages({
+      tables: { audit_log: { rows: auditRowsRaw } },
+      maxRows: 1000, // PostgREST's max_rows
+    }).client;
   }
 
   it("emits audit_log_for_user with rows filtered+redacted; raw audit_log is absent", async () => {
@@ -462,24 +437,13 @@ describe("collectUserExportBundle — api_keys ciphertext stripped end-to-end (s
         created_at: "2026-05-01T00:00:00Z",
       },
     ];
-    const limit = async () => ({ data: apiKeyRows, error: null });
-    const emptyLimit = async () => ({ data: [], error: null });
-    const mock = {
-      from: (table: string) => ({
-        select: () => ({
-          eq: () => ({
-            order: () => ({
-              limit: table === "api_keys" ? limit : emptyLimit,
-            }),
-            limit: table === "api_keys" ? limit : emptyLimit,
-          }),
-          in: () => ({
-            order: () => ({ limit: emptyLimit }),
-            limit: emptyLimit,
-          }),
-        }),
-      }),
-    };
+    // The cap-honouring PostgREST double (Phase 277): it pages, sorts and filters
+    // `.eq("user_id", subject)` like the real read, so a read that stops at its
+    // first page is RED here. Other tables answer empty.
+    const mock = createPostgrestPages({
+      tables: { api_keys: { rows: apiKeyRows } },
+      maxRows: 1000, // PostgREST's max_rows
+    }).client;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bundle = await collectUserExportBundle(mock as any, "19191919-1919-1919-1919-191919191919");
     const tbl = bundle.tables.find((t) => t.table === "api_keys");

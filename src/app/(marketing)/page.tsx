@@ -4,6 +4,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 import { withPublishedOnly } from "@/lib/visibility";
+import { readAllPages } from "@/lib/read-all-pages";
 import { EXCHANGES } from "@/lib/constants";
 import { captureToSentry, shouldCaptureNow } from "@/lib/sentry-capture";
 import {
@@ -83,7 +84,24 @@ async function getSocialProofStats(): Promise<SocialProofStats> {
     const [strategyRes, introRes, aumRes] = await Promise.all([
       withPublishedOnly(supabase.from("strategies").select("id", { count: "exact", head: true })),
       supabase.from("contact_requests").select("*", { count: "exact", head: true }),
-      withPublishedOnly(supabase.from("strategies").select("aum")).not("aum", "is", null),
+      // Phase 277 PAGINATE (DEBT-04): PostgREST caps a response at `max_rows`
+      // (1000) with a 200 and a PARTIAL body, so the single read this was summed
+      // at most 1000 strategies' `aum` and showed it as the whole headline.
+      // Keyset on `id` (anon holds column SELECT on both `id` and `aum`), every
+      // page a fresh chain, stop on an empty page. One request per 1000
+      // published strategies per anonymous view is accepted (OQ7); a failed page
+      // is an error, so the headline renders the dash, never a partial sum.
+      readAllPages<{ id: string; aum: number | null }>({
+        label: "marketing aum",
+        keyOf: (row) => row.id,
+        fetchPage: (after, pageSize) => {
+          let query = withPublishedOnly(
+            supabase.from("strategies").select("id, aum"),
+          ).not("aum", "is", null);
+          if (after !== null) query = query.gt("id", after);
+          return query.order("id", { ascending: true }).limit(pageSize);
+        },
+      }),
     ]);
     const failed: Array<{ stat: string; error: { code?: string; message?: string } }> = [];
     const reported = (stat: string, error: { code?: string; message?: string } | null) => {
@@ -94,7 +112,19 @@ async function getSocialProofStats(): Promise<SocialProofStats> {
     };
     const strategiesFailed = reported("strategies", strategyRes.error);
     const introsFailed = reported("intros", introRes.error);
-    const aumFailed = reported("aum", aumRes.error);
+    // The helper's error is `{ message, cause }`; `cause` is the failed page's
+    // PostgREST error, which is where the code (42501, 57014) lives. A ceiling
+    // or truncation error has no code and is tagged `none`.
+    const aumCause = aumRes.error?.cause as { code?: unknown } | null | undefined;
+    const aumFailed = reported(
+      "aum",
+      aumRes.error
+        ? {
+            message: aumRes.error.message,
+            code: typeof aumCause?.code === "string" ? aumCause.code : undefined,
+          }
+        : null,
+    );
     // At most one landing event per 60 s window per server instance, the first
     // always sent (ROADMAP SC-2). `captureToSentry` is not CALLED when suppressed
     // (the `ratelimit.ts` precedent), and the log lines above stay unconditional
@@ -117,7 +147,7 @@ async function getSocialProofStats(): Promise<SocialProofStats> {
     return {
       strategies: strategiesFailed ? null : strategyRes.count ?? 0,
       intros: introsFailed ? null : introRes.count ?? 0,
-      aum: aumFailed ? null : (aumRes.data?.reduce((sum, s) => sum + (s.aum ?? 0), 0) ?? 0),
+      aum: aumRes.data === null || aumFailed ? null : aumRes.data.reduce((sum, s) => sum + (s.aum ?? 0), 0),
     };
   } catch (err) {
     console.error("[marketing.getSocialProofStats] read threw:", err);

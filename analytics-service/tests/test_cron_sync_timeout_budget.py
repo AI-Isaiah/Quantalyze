@@ -186,6 +186,14 @@ class TestTheModelMatchesTheRoute:
             def is_(self, *_a: Any, **_k: Any) -> "_Query":
                 return self
 
+            # 277: `cron_sync` pages the key read (order, then range); the
+            # census here is far under one page, so the first page is the last.
+            def order(self, *_a: Any, **_k: Any) -> "_Query":
+                return self
+
+            def range(self, *_a: Any, **_k: Any) -> "_Query":
+                return self
+
             def execute(self) -> Any:
                 return MagicMock(data=[dict(k, strategies=list(k["strategies"])) for k in keys])
 

@@ -5,9 +5,17 @@
  * decide it, and never from a render-time gate. Each case fails when its report is removed.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
+// Phase 277 PAGINATE (DEBT-04): `getPercentiles` pages under PostgREST's `max_rows`, so the cookie
+// client is the cap-honouring double (`createPostgrestPages`) and a fresh one is built per test.
+// The double APPLIES plain-column filters, so a seeded `strategies` row is published and owned by
+// OWNER unless it says otherwise: that satisfies `withPublishedOnly` (`status`) for the percentile
+// read and `.eq("user_id", ...)` for `getOwnCapitalStrategies`, whose read is not paged.
+const OWNER = "00000000-0000-4000-8000-0000000000bb";
 const state = vi.hoisted(() => ({
   queryResult: { data: null as unknown, error: null as unknown },
+  pages: null as unknown as { client: { from: (table: string) => unknown } },
 }));
 
 function builder() {
@@ -20,7 +28,7 @@ function builder() {
 }
 
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ from: () => builder() }),
+  createClient: async () => ({ from: (table: string) => state.pages.client.from(table) }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: () => builder() }),
@@ -43,6 +51,20 @@ beforeEach(async () => {
   ({ getOwnCapitalStrategies, getPercentiles } = await import("./queries"));
   ({ captureToSentry } = await import("@/lib/sentry-capture"));
   state.queryResult = { data: null, error: null };
+  state.pages = createPostgrestPages({
+    maxRows: 1000,
+    tables: {
+      strategies: {
+        rows: () =>
+          (state.queryResult.data as Record<string, unknown>[] | null)?.map((r) => ({
+            status: "published",
+            user_id: OWNER,
+            ...r,
+          })) ?? null,
+        error: () => state.queryResult.error,
+      },
+    },
+  });
 });
 
 describe("getPercentiles reports an unreadable percentile record (R5 SFH-M3)", () => {
@@ -142,7 +164,7 @@ describe("getOwnCapitalStrategies reports an unreadable Holdings record (R5 SFH-
   });
   const read = async (flags: unknown) => {
     state.queryResult = { data: [row(flags)], error: null };
-    const out = await getOwnCapitalStrategies("00000000-0000-4000-8000-0000000000bb");
+    const out = await getOwnCapitalStrategies(OWNER);
     expect(out).not.toBeNull();
     return out![0];
   };

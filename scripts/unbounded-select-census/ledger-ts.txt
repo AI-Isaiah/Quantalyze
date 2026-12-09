@@ -1,0 +1,152 @@
+# Phase 277 (DEBT-04) - src/ unbounded-select ledger.
+# Dated 2026-12-07, measured at HEAD 1070ad0e3cda36eafb13cff975af921422713a18.
+#
+# WHAT THIS IS. The itemised census of the PostgREST `.from(t)...select(...)` chains under src/
+# that have no syntactic bound and are bounded by construction instead.
+# src/__tests__/unbounded-select-census.test.ts scans src/ with the scripts/unbounded-select-census
+# scanner and fails on a chain that is neither syntax-bounded nor a row here. The gate is strict:
+# only a row of this file with a class from the closed set below, or a bound the scanner accepts
+# by syntax, accounts for a chain, and no other file excuses one. It also fails on a STALE row (no
+# chain has the key any more), an UNKNOWN CLASS (a finding verdict such as UNBOUNDED is not a
+# class), a MALFORMED row and a wrong row count.
+#
+# WHAT THIS IS NOT. It is NOT shrink-only: other phases legitimately add key-bounded reads, and
+# a new row carries a reviewed reason in its PR diff. It must NEVER be used to excuse a
+# growth-table read. PostgREST caps every response at 1000 rows and answers 200 with a partial
+# body, so a row whose set can pass 1000 is a defect and is fixed (a paged read, a count with
+# head: true, or a limit that detects reaching its cap), never ledgered. A limit that resolves
+# above 1000 (LIMIT_OVER_CAP) cannot be ledgered at all.
+#
+# ROW FORMAT. Exactly 7 TAB-separated fields:
+#   layer  file  table  function  ordinal  class  # note
+# `file` is repo-relative; `table` is the literal, or <dynamic:EXPR> for a non-literal argument;
+# `function` is the nearest enclosing function (a variable holding it names it, for example a
+# useCallback); `ordinal` is 1-based by source position among ALL select candidates on that table
+# inside that function, bounded or not.
+#
+# CLASSES (closed set).
+#   UK   equality on a primary or unique key.
+#   IN   in(<unique column>, list) with a bounded list; the note states the list's derivation.
+#   REF  a closed reference table or curated platform list.
+#   MUT  a mutation filtered to at most a few rows by a unique key.
+#   PS   parent-scoped entity set: rows one parent (a user, a portfolio, a composite, a partner
+#        cohort) owns, created by that parent's own explicit action, with no time-driven writer
+#        and no database cap. PS means BOUNDED BY HUMAN USAGE, NOT BY A SCHEMA CAP. It is
+#        REFUSED for any table that has a time-driven writer.
+#   UIS  bounded by a partial unique index (the note names it).
+#   WC   bounded by a writer-side constant (the note names the constant and the writer).
+#   RET  bounded by a retention sweep that runs. No src/ row uses it today.
+#   OP   operational singleton. No src/ row uses it today.
+#
+# SCOPE AND OMISSIONS, WITH REASONS.
+#   Scanned: src/**/*.ts and src/**/*.tsx, minus tests (__tests__/, *.test.*, *.spec.*,
+#   *.test-utils.*). Not scanned:
+#   scripts/ (operator tools run by hand, CONTEXT); e2e/, tests/, tools/ (test and lint-plugin
+#     code; e2e specs call .from() against the live client for fixtures).
+#   supabase/functions/notify-admin/index.ts: scanned by hand at HEAD, no .from(), .select() or
+#     .rpc() call (0 chains), named so the omission is a measurement.
+#   Non-Supabase .select( (DOM Selection, SQL strings).
+#   .rpc() set-returning calls are an UNMEASURED residual, not select chains. Upper bound from
+#     RESEARCH: 46 literal-name .rpc() calls over 37 distinct names, 14 distinct names that return
+#     a set or table by a regex join with supabase/schema/baseline.sql (RETURNS TABLE includes
+#     single-row returns, so 14 is an upper bound; whether each is bounded by its own limit was
+#     not read).
+#
+# RESIDUAL, ACCEPTED AND PINNED. A .limit or .range argument that resolves to exactly 1000
+# (limit-at-cap) or cannot be resolved (limit-unresolved), and a read inside a paginator's page
+# factory, are accepted, as CONTEXT accepts .limit. The census test prints them on every run and
+# pins each count exactly (RESIDUAL_PINS), so a NEW one fails until it is read and the pin moves.
+# A .limit or .range aimed at an embedded resource (referencedTable) is not a bound at all.
+# PS is also refused, by policy.ts TIME_DRIVEN_TABLES, for a table a cron or sync writes.
+#
+# NAMED CANDIDATE CLOSED AT HEAD: src/app/api/allocator/scenario/commit/route.ts. The route has
+# no .from( chain, so it has no row here. Its holdings recompute calls
+# fetchLatestHoldingsPerKey (src/lib/latest-holdings-per-key.ts), whose two row-returning reads
+# (the owner's api_keys, and the per-key allocator_holdings rows) are each
+# .limit(HOLDINGS_ROW_CAP) followed by a `>=` fail-loud check; the remaining per-key reads are
+# .limit(1). First commit carrying HOLDINGS_ROW_CAP: a953d5b5b (Phase 167.1.2). The other five
+# named candidates were defects, fixed by plans 277-08, 277-09 and 277-15: fixed, never ledgered.
+#
+# ENTRY_COUNT: 82
+ts	src/app/(dashboard)/admin/deletion-requests/page.tsx	profiles	AdminDeletionRequestsPage	1	IN	# id list = user_id of the rows of a .limit(200) read of data_deletion_requests; profiles.id is the primary key
+ts	src/app/(dashboard)/admin/intros/page.tsx	profiles	AdminIntrosPage	1	IN	# id list = allocator ids of the rows of a .limit(200) read of contact_requests; profiles.id is the primary key
+ts	src/app/(dashboard)/admin/intros/page.tsx	strategies	AdminIntrosPage	1	IN	# id list = strategy_id and replacement_for of the same .limit(200) read; strategies.id is the primary key
+ts	src/app/(dashboard)/admin/partner-pilot/[partner_tag]/page.tsx	profiles	PartnerPilotPage	1	PS	# the profiles carrying one partner_tag, created by an admin partner-import (500 rows per request); no time-driven writer
+ts	src/app/(dashboard)/admin/partner-pilot/[partner_tag]/page.tsx	strategies	PartnerPilotPage	1	PS	# the strategies of one partner_tag cohort, created by the same explicit admin import; no time-driven writer
+ts	src/app/(dashboard)/admin/partner-pilot/[partner_tag]/page.tsx	profiles	PartnerPilotPage	2	IN	# id list = owners of the cohort strategies above; profiles.id is the primary key
+ts	src/app/(dashboard)/admin/usage/page.tsx	profiles	AdminUsagePage	1	IN	# id list = distinct_ids of one PostHog HogQL read (sessionHeatmap in lib/admin/usage-metrics.ts, session_start over 14 days, no LIMIT in the query so PostHog's own default row limit applies); profiles.id is the primary key. READ IN 277-04: the list is bounded by that external row limit, which this repo does not pin
+ts	src/app/(dashboard)/admin/users/[id]/page.tsx	user_app_roles	AdminUserDetailPage	1	UK	# equality on user_id of the composite primary key user_app_roles_pkey (user_id, role); the role set is closed
+ts	src/app/(dashboard)/admin/users/[id]/page.tsx	profiles	AdminUserDetailPage	2	IN	# id list = granted_by of one user's role rows (at most the closed role set); profiles.id is the primary key
+ts	src/app/(dashboard)/allocations/lib/watchlist-read.ts	user_favorites	getFavoritesWithStrategies	1	PS	# one allocator's own favourites, each an explicit user action; no time-driven writer
+ts	src/app/(dashboard)/allocations/lib/watchlist-read.ts	portfolios	getOptimizerPrefetch	1	PS	# one user's own portfolios, created by that user; no time-driven writer
+ts	src/app/(dashboard)/compare/page.tsx	strategies	ComparePage	1	IN	# id list sliced to COMPARE_MAX_ITEMS = 4; strategies.id is the primary key
+ts	src/app/(dashboard)/recommendations/page.tsx	strategy_analytics	RecommendationsPage	1	IN	# strategy_id list = the rows of the match RPC, one batch of TOP_N_CANDIDATES = 30; strategy_analytics_strategy_id_key is unique
+ts	src/app/(dashboard)/recommendations/page.tsx	strategies	RecommendationsPage	1	IN	# id list = the same RPC rows (at most 30); strategies.id is the primary key
+ts	src/app/(dashboard)/strategies/new/wizard/steps/MetadataStep.tsx	discovery_categories	MetadataStep	1	REF	# closed reference table of discovery categories, curated by the platform
+ts	src/app/(dashboard)/strategies/new/wizard/steps/SyncPreviewStep.tsx	strategy_keys	SyncPreviewStep	1	PS	# the members of one composite strategy; the composite routes cap members at MAX_COMPOSITE_MEMBERS = 10
+ts	src/app/(dashboard)/strategies/page.tsx	strategies	StrategiesPage	1	PS	# one manager's own strategies, created by that manager; no time-driven writer
+ts	src/app/(dashboard)/strategies/page.tsx	strategy_shares	StrategiesPage	1	IN	# strategy_id list = the owner's unpublished strategies; strategy_shares_strategy_id_key is unique
+ts	src/app/(dashboard)/strategies/page.tsx	strategy_keys	StrategiesPage	1	PS	# links between one manager's strategies and keys, each an explicit user action
+ts	src/app/(dashboard)/strategies/page.tsx	api_keys	StrategiesPage	1	IN	# id list = the key ids of the owner's strategies; api_keys.id is the primary key
+ts	src/app/api/admin/allocators/[id]/holdings/route.ts	portfolio_strategies	GET	1	PS	# membership of one allocator's portfolio; the portfolio cap MAX_PORTFOLIO_STRATEGIES = 100 applies on write
+ts	src/app/api/admin/compute-jobs/route.ts	compute_job_kinds	GET	1	REF	# closed reference table of compute job kinds
+ts	src/app/api/admin/match/decisions/route.ts	match_decisions	DELETE	1	MUT	# a delete of one sent_as_intro pair; uniq_match_dec_sent_per_pair and the per-holding unique indexes bound the match to a row or two
+ts	src/app/api/admin/match/eval/route.ts	profiles	GET	1	IN	# id list = allocator ids of the eval's missed rows, which the Python service caps with missed[:50] in services/match_eval.py; profiles.id is the primary key. READ IN 277-04
+ts	src/app/api/admin/match/eval/route.ts	strategies	GET	1	IN	# id list = strategy ids of the same missed rows (at most 50); strategies.id is the primary key. READ IN 277-04
+ts	src/app/api/admin/partner-import/route.ts	profiles	POST	1	IN	# email list is at most MAX_IMPORT_ROWS = 500 (managers plus allocators, deduplicated). READ IN 277-04: profiles.email carries NO unique index, but it is derived from auth.users.email (handle_new_user and sync_profile_email_from_auth), which is unique, so it is one profile per listed email; reaching the cap would need on average two profiles per listed email
+ts	src/app/api/admin/users/[id]/roles/route.ts	user_app_roles	fetchUserRoles	1	UK	# equality on user_id of the composite primary key (user_id, role); the role set is closed
+ts	src/app/api/alerts/[id]/acknowledge/route.ts	portfolios	POST	1	PS	# ownership read of one portfolio by id and user; at most the caller's own portfolios
+ts	src/app/api/allocator/scenario/saved/route.ts	scenarios	GET	1	PS	# one allocator's saved scenarios, created by that allocator; RLS scopes to allocator_id = auth.uid()
+ts	src/app/api/allocator/scenario/saved/route.ts	scenario_shares	GET	1	UIS	# scenario_shares_one_active_idx: one active share per scenario, over the caller's own scenarios
+ts	src/app/api/allocator/scenario/share/revoke/route.ts	scenario_shares	POST	1	MUT	# scenario_shares_one_active_idx: one active share per scenario
+ts	src/app/api/bridge/outcome/[id]/curves/route.ts	strategy_analytics	GET	1	IN	# strategy_id list = the outcome strategy and its original strategy (one or two ids); strategy_analytics_strategy_id_key is unique
+ts	src/app/api/keys/[id]/memberships/route.ts	strategy_keys	GET	1	PS	# the strategies one key feeds, each link an explicit user action
+ts	src/app/api/keys/[id]/memberships/route.ts	strategies	GET	1	PS	# the strategies of one key's owner, created by that owner
+ts	src/app/api/keys/feeds/route.ts	api_keys	GET	1	PS	# one user's own keys, created by the user's own connect action
+ts	src/app/api/keys/feeds/route.ts	strategy_keys	GET	1	PS	# the links of one user's keys, each an explicit user action
+ts	src/app/api/keys/feeds/route.ts	strategies	GET	1	PS	# the strategies of one user, created by that user
+ts	src/app/api/portfolio-alerts/route.ts	portfolios	GET	1	PS	# one user's own portfolios, created by that user
+ts	src/app/api/portfolio-alerts/route.ts	portfolios	PATCH	1	PS	# ownership read of the caller's own portfolios
+ts	src/app/api/portfolio-strategies/alias/route.ts	portfolio_strategies	PATCH	1	MUT	# an update by the composite primary key (portfolio_id, strategy_id): one row
+ts	src/app/api/portfolio-strategies/allocation/route.ts	portfolio_strategies	POST	1	MUT	# an upsert by the composite primary key (portfolio_id, strategy_id): one row
+ts	src/app/api/portfolio-strategies/allocation/route.ts	portfolio_strategies	DELETE	1	MUT	# a delete by the composite primary key (portfolio_id, strategy_id): one row
+ts	src/app/api/strategies/[id]/ownership/route.ts	portfolios	PATCH	1	PS	# the caller's own portfolios, created by that user
+ts	src/app/api/strategies/[id]/ownership/route.ts	portfolio_strategies	PATCH	1	IN	# composite primary key (portfolio_id, strategy_id): .eq(strategy_id) plus .in(portfolio_id) is at most one row per listed portfolio
+ts	src/app/api/strategies/composite/members/route.ts	strategy_keys	GET	1	PS	# the members of one composite strategy; capped at MAX_COMPOSITE_MEMBERS = 10 by the composite routes
+ts	src/app/api/strategies/composite/set-members/route.ts	api_keys	POST	1	IN	# id list = the composite's requested members, at most MAX_COMPOSITE_MEMBERS = 10; api_keys.id is the primary key
+ts	src/app/scenario-share/[token]/page.tsx	strategies	ScenarioSharePage	1	IN	# id list = the strategies named by one saved scenario; strategies.id is the primary key
+ts	src/app/scenario-share/[token]/page.tsx	strategy_analytics	ScenarioSharePage	1	IN	# strategy_id list = the same scenario strategies; strategy_analytics_strategy_id_key is unique
+ts	src/components/exchanges/AllocatorExchangeManager.tsx	allocator_equity_derived	AllocatorExchangeManager	1	IN	# allocator_equity_derived_pkey (allocator_id, kind): one row per kind for the caller, RLS scoped
+ts	src/components/org/OrganizationTab.tsx	organization_members	loadData	1	PS	# the caller's own memberships; RLS-only (org_members_read through is_org_member)
+ts	src/components/org/OrganizationTab.tsx	organization_invites	loadData	1	PS	# the invites of the caller's organisation, each an explicit admin action
+ts	src/components/strategy/ApiKeyManager.tsx	api_keys	loadKeys	1	PS	# the caller's own keys; RLS-only (api_keys_owner: user_id = auth.uid())
+ts	src/components/strategy/StrategyForm.tsx	discovery_categories	StrategyForm	1	REF	# closed reference table of discovery categories, curated by the platform
+ts	src/lib/admin/match.ts	contact_requests	getAllocatorMatchPayload	1	PS	# one allocator's intro requests, each an explicit action; unique (allocator_id, strategy_id)
+ts	src/lib/admin/match.ts	match_candidates	getAllocatorMatchPayload	1	WC	# writer-side caps TOP_N_CANDIDATES = 30 and TOP_N_EXCLUDED = 50 per batch (analytics-service match engine); one batch is read
+ts	src/lib/admin/match.ts	strategy_analytics	getAllocatorMatchPayload	1	IN	# strategy_id list = the candidates of one batch (at most 80); strategy_analytics_strategy_id_key is unique
+ts	src/lib/auth.ts	user_app_roles	fetchUserRolesResult	1	UK	# equality on user_id of the composite primary key (user_id, role); the role set is closed
+ts	src/lib/discovery/shared-account-partners.ts	api_keys	getSharedAccountPartners	1	IN	# id list = key ids of one chunk of at most IN_CHUNK = 100; api_keys.id is the primary key
+ts	src/lib/finalize-rerun.ts	strategy_keys	decideFinalizeRerun	1	PS	# the members of one strategy's composite, capped at MAX_COMPOSITE_MEMBERS = 10
+ts	src/lib/finalize-rerun.ts	compute_jobs	decideFinalizeRerun	2	UIS	# compute_jobs_one_inflight_per_kind_strategy: one in-flight job per (kind, strategy)
+ts	src/lib/intro/snapshot.ts	portfolio_strategies	computePortfolioSnapshot	1	PS	# membership of one portfolio; the portfolio cap MAX_PORTFOLIO_STRATEGIES = 100 applies on write
+ts	src/lib/queries.ts	strategies	getMyStrategies	1	PS	# one manager's own strategies, created by that manager; no time-driven writer
+ts	src/lib/queries.ts	strategy_keys	getStrategylessActiveKeys	1	PS	# the links of one user's keys, each an explicit user action
+ts	src/lib/queries.ts	api_keys	getStrategylessActiveKeys	1	PS	# one user's own keys, created by the user's own connect action
+ts	src/lib/queries.ts	strategies	getStrategylessActiveKeys	1	PS	# the strategies of one user, created by that user
+ts	src/lib/queries.ts	portfolios	getUserPortfolios	1	PS	# one user's own portfolios, created by that user
+ts	src/lib/queries.ts	decks	getDecks	1	REF	# READ IN 277-04: decks_read is USING (true) and the only policy on decks (no INSERT, UPDATE or DELETE policy), decks_slug_key is unique, and no file under src/ or supabase/migrations writes decks, so rows arrive only through the service role: a founder-curated list
+ts	src/lib/queries.ts	portfolio_strategies	getPortfolioStrategies	1	PS	# membership of one portfolio; the portfolio cap MAX_PORTFOLIO_STRATEGIES = 100 applies on write
+ts	src/lib/queries.ts	strategies	getOwnCapitalStrategies	1	PS	# one manager's own strategies, created by that manager
+ts	src/lib/queries.ts	portfolios	getAllocatorAggregates	1	PS	# one allocator's own portfolios, created by that allocator
+ts	src/lib/queries.ts	api_keys	getUserApiKeys	1	PS	# one user's own keys, created by the user's own connect action
+ts	src/lib/queries.ts	allocator_equity_derived	readMarksStart	1	IN	# allocator_equity_derived_pkey (allocator_id, kind): the caller's rows over a short kind list
+ts	src/lib/queries.ts	match_decisions	getMyAllocationDashboard	1	PS	# one allocator's decisions, each an explicit user action, at most one per strategy seen
+ts	src/lib/queries.ts	bridge_outcomes	getMyAllocationDashboard	2	PS	# one allocator's own allocate or reject outcomes, each an explicit user action
+ts	src/lib/queries.ts	strategies	getMyAllocationDashboard	1	IN	# id list = candidate ids read from one batch JSONB (at most 80); strategies.id is the primary key
+ts	src/lib/queries.ts	portfolio_strategies	getMyAllocationDashboard	1	PS	# membership of one portfolio; the portfolio cap MAX_PORTFOLIO_STRATEGIES = 100 applies on write
+ts	src/lib/queries.ts	match_decisions	getMyAllocationDashboard	2	PS	# one allocator's decisions, each an explicit user action
+ts	src/lib/queries.ts	bridge_outcomes	getMyAllocationDashboard	3	PS	# one allocator's own allocate or reject outcomes, each an explicit user action
+ts	src/lib/queries.ts	bridge_outcome_dismissals	getMyAllocationDashboard	1	PS	# one allocator's own dismissals, each an explicit user action
+ts	src/lib/queries.ts	user_favorites	getMyWatchlist	1	PS	# one allocator's own favourites, each an explicit user action
+ts	src/lib/strategy-shape.ts	strategy_keys	readCompositeMemberKeyIds	1	PS	# the members of one composite strategy, capped at MAX_COMPOSITE_MEMBERS = 10
+ts	src/lib/venue-identity.ts	api_keys	readLiveSameLoginKeys	1	PS	# one user's live keys on one venue login, created by the user's own connect action

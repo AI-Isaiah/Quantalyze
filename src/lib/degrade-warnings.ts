@@ -1109,6 +1109,21 @@ export const DEGRADE_WARNINGS = [
       { action: "A-RELOAD" },
     ],
   },
+  // Phase 277 review (SFH-M3): the pending-introductions read failed. Without this line the
+  // PendingIntros block vanished, which reads as "no one has asked". Same shape as the
+  // placeholder-key line: names no key or day, ends on the existing A-RELOAD action. Origin: the
+  // placeholder-keys entry above (class, scope and action); the first sentence is new copy.
+  {
+    id: "strategies.intros-unreadable",
+    surface: "strategies-list",
+    class: "read_failure",
+    scope: "none",
+    action: "A-RELOAD",
+    text: (): DegradeSegment[] => [
+      "We could not load your introduction requests. ",
+      { action: "A-RELOAD" },
+    ],
+  },
   // MARKER-ONLY (the surface keeps its shipped JSX and carries `data-degrade-id`): the share
   // note describes what a link's recipient sees, not data missing here (UI-SPEC "What
   // counts"); the two empty states are honest empty accounts, not degrades.

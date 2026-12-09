@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 /**
  * Phase 166 (D-12 / D-18) — BYTE PIN on the KPI projection the two percentile
@@ -38,24 +39,19 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const PINNED_KPI_PROJECTION =
   "strategy_analytics (cagr, sharpe, sortino, calmar, max_drawdown, volatility, cumulative_return, computation_status, series_start:returns_series->0->>date, series_end:returns_series->-1->>date, headline_since:data_quality_flags->>headline_since, record_observations:metrics_json->record_observations, computed_at, cumulative_method:data_quality_flags->>cumulative_method, last_success_cumulative_method:data_quality_flags->last_success_snapshot->flags->>cumulative_method, last_success_computed_at:data_quality_flags->last_success_snapshot->>computed_at, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)";
 
-const recorded = vi.hoisted(() => ({ selects: [] as string[] }));
+// Phase 277 PAGINATE (DEBT-04): the percentile reads are paged, so the pin must hold on EVERY page,
+// not once. The client is the cap-honouring double (`createPostgrestPages`) seeded with 2500
+// published rows, which makes each read take four requests (1000, 1000, 500, then the empty page);
+// the select string of each request is read back from the double's call log.
+const recorded = vi.hoisted(() => ({
+  pages: null as unknown as {
+    client: { from: (table: string) => unknown };
+    calls: { select: string | null }[];
+  },
+}));
 
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({
-    from: () => {
-      const chain: Record<string, unknown> = {};
-      chain.select = (columns: string) => {
-        recorded.selects.push(columns);
-        return chain;
-      };
-      chain.eq = () => chain;
-      // Both callers await the chain directly. Resolve to an empty population:
-      // the select has already been recorded by then, and `< 5` returns null.
-      chain.then = (onFulfilled: (v: { data: unknown; error: unknown }) => unknown) =>
-        Promise.resolve({ data: [], error: null }).then(onFulfilled);
-      return chain;
-    },
-  }),
+  createClient: async () => ({ from: (table: string) => recorded.pages.client.from(table) }),
 }));
 
 // queries.ts imports the admin client; mock it so the module loads in vitest.
@@ -65,31 +61,52 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { getPercentiles, getOwnRowPercentiles } from "./queries";
 
+/** 2500 published rows: three data pages and the empty page that ends the read. */
+const POPULATION = 2500;
+const PAGES_PER_READ = 4;
+
 beforeEach(() => {
-  recorded.selects = [];
+  recorded.pages = createPostgrestPages({
+    maxRows: 1000,
+    tables: {
+      strategies: {
+        rows: () =>
+          Array.from({ length: POPULATION }, (_, k) => ({
+            id: `s${String(k).padStart(4, "0")}`,
+            status: "published",
+          })),
+      },
+    },
+  });
 });
 
+/** The select string of every request the double has answered, in order. */
+const selects = () => recorded.pages.calls.map((c) => c.select);
+/** What a whole read must have sent: the one pinned string, on EVERY page. */
+const everyPage = (select: string, reads = 1) => Array(PAGES_PER_READ * reads).fill(select);
+
 describe("percentile KPI projection — byte pin (Phase 159 D-03, Phase 166 D-18)", () => {
-  it("getPercentiles() without a category projects the pinned KPI list byte-for-byte", async () => {
+  it("getPercentiles() without a category projects the pinned KPI list byte-for-byte, on every page", async () => {
     await getPercentiles();
-    expect(recorded.selects).toEqual([`id, asset_class, ${PINNED_KPI_PROJECTION}`]);
+    expect(selects()).toEqual(everyPage(`id, asset_class, ${PINNED_KPI_PROJECTION}`));
   });
 
-  it("getPercentiles(slug) projects the same pinned KPI list byte-for-byte", async () => {
+  it("getPercentiles(slug) projects the same pinned KPI list byte-for-byte, on every page", async () => {
     await getPercentiles("some-slug");
-    expect(recorded.selects).toEqual([
-      `id, asset_class, discovery_categories!inner(slug), ${PINNED_KPI_PROJECTION}`,
-    ]);
+    expect(selects()).toEqual(
+      everyPage(`id, asset_class, discovery_categories!inner(slug), ${PINNED_KPI_PROJECTION}`),
+    );
   });
 
-  it("getOwnRowPercentiles() projects the same pinned KPI list byte-for-byte", async () => {
+  it("getOwnRowPercentiles() projects the same pinned KPI list byte-for-byte, on every page", async () => {
     await getOwnRowPercentiles([]);
-    expect(recorded.selects).toEqual([`id, asset_class, ${PINNED_KPI_PROJECTION}`]);
+    expect(selects()).toEqual(everyPage(`id, asset_class, ${PINNED_KPI_PROJECTION}`));
   });
 
   it("the six withhold generation aliases follow the four span aliases and are scalar paths (Phase 252 W5)", async () => {
     await getPercentiles();
-    const [select] = recorded.selects;
+    // Every page carries the same string, so judging the first judges them all (asserted above).
+    const [select] = selects() as string[];
     const tail = select.slice(select.indexOf("record_observations:metrics_json->record_observations") + 1);
     const after = tail.slice(tail.indexOf(",") + 1).replace(/\)$/, "").split(",").map((c) => c.trim());
     expect(after).toEqual([
@@ -106,8 +123,8 @@ describe("percentile KPI projection — byte pin (Phase 159 D-03, Phase 166 D-18
     await getPercentiles();
     await getPercentiles("some-slug");
     await getOwnRowPercentiles([]);
-    expect(recorded.selects).toHaveLength(3);
-    for (const select of recorded.selects) {
+    expect(selects()).toHaveLength(3 * PAGES_PER_READ);
+    for (const select of selects() as string[]) {
       // Every reference to a blob column is an aliased `->` / `->>` path, never the bare column.
       for (const blob of ["returns_series", "data_quality_flags", "metrics_json"]) {
         const bare = new RegExp(`(^|[\\s,(])${blob}(?![-\\w])`);

@@ -10,6 +10,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createPostgrestPages } from "@/test/helpers/postgrest-pages";
 
 // server-only throws under jsdom/vitest; the module under test and the admin
 // client both import it.
@@ -38,8 +39,10 @@ type Call = {
   select: string;
   eqs: Array<[string, unknown]>;
   ins: Array<[string, unknown[]]>;
+  gts: Array<[string, unknown]>;
   orders: string[];
   range?: [number, number];
+  limit?: number;
 };
 
 let fixtures: Record<string, TableFixture> = {};
@@ -49,7 +52,7 @@ const createAdminClient = vi.fn();
 function fakeAdminClient() {
   return {
     from(table: string) {
-      const call: Call = { table, select: "", eqs: [], ins: [], orders: [] };
+      const call: Call = { table, select: "", eqs: [], ins: [], gts: [], orders: [] };
       calls.push(call);
       const builder = {
         select(cols: string) {
@@ -64,8 +67,17 @@ function fakeAdminClient() {
           call.ins.push([col, vals]);
           return builder;
         },
+        // 277-12: a strict greater-than on the stringified column (the keyset cursor).
+        gt(col: string, val: unknown) {
+          call.gts.push([col, val]);
+          return builder;
+        },
         order(col: string) {
           call.orders.push(col);
+          return builder;
+        },
+        limit(n: number) {
+          call.limit = n;
           return builder;
         },
         range(from: number, to: number) {
@@ -85,13 +97,14 @@ function fakeAdminClient() {
           const data = fx.rows
             .filter((r) => call.eqs.every(([c, v]) => r[c] === v))
             .filter((r) => call.ins.every(([c, vs]) => vs.includes(r[c])))
+            .filter((r) => call.gts.every(([c, v]) => String(r[c]) > String(v)))
             // PostgREST orders, then applies the range, then caps at max_rows (1000).
             .sort((a, b) => {
               const col = call.orders[0];
               return col ? String(a[col]).localeCompare(String(b[col])) : 0;
             })
             .slice(call.range ? call.range[0] : 0, call.range ? call.range[1] + 1 : 1000)
-            .slice(0, 1000)
+            .slice(0, Math.min(call.limit ?? 1000, 1000))
             // PostgREST projects only the selected columns; so does the fake.
             .map((r) => Object.fromEntries(cols.map((c) => [c, r[c]])));
           return resolve({ data, error: null });
@@ -498,5 +511,95 @@ describe("getSharedAccountPartners - fail closed (T-197-07)", () => {
     const out = await getSharedAccountPartners(supabase, user, ["s1"]);
     expect(out).toBeNull();
     expectCaptured("read_threw");
+  });
+});
+
+/**
+ * 277-12 (DEBT-04): a chunk of 100 strategies reads up to 100 x (links per
+ * strategy) `strategy_keys` rows, and the ten-member figure is a route cap, not a
+ * schema cap. At eleven links each the chunk is 1100 rows, past PostgREST's
+ * 1000-row cap, and a single read silently dropped the last 100. The double
+ * below applies that cap to every response.
+ */
+describe("getSharedAccountPartners - strategy_keys read past the 1000-row cap (277-12)", () => {
+  const hex = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+  const STRATEGIES = 100;
+  const LINKS_EACH = 11;
+  const idA = hex(0);
+  const idB = hex(STRATEGIES - 1);
+
+  /**
+   * 100 published strategies (one IN_CHUNK slice), 11 links each, every link on
+   * its own key. Link ids rise with the seed index, so the greatest id is the
+   * LAST link: it points strategy B at strategy A's first link key, and that is
+   * the only thing the two share. It is row 1100 of the chunk, past the cap.
+   */
+  function seed(failOnCall = 0) {
+    const links = Array.from({ length: STRATEGIES * LINKS_EACH }, (_, i) => ({
+      id: hex(100_000 + i),
+      strategy_id: hex(i % STRATEGIES),
+      api_key_id: `key-${i}`,
+    }));
+    links[links.length - 1].strategy_id = idB;
+    links[links.length - 1].api_key_id = "key-0";
+    return createPostgrestPages({
+      maxRows: 1000,
+      tables: {
+        strategies: {
+          rows: Array.from({ length: STRATEGIES }, (_, i) => strat(hex(i), `S-${i}`, null)),
+        },
+        strategy_keys: {
+          rows: links,
+          ...(failOnCall > 0
+            ? { errorOnCall: { call: failOnCall, error: { message: "keys page failed" } } }
+            : {}),
+        },
+      },
+    });
+  }
+
+  beforeEach(() => {
+    isAdminUser.mockResolvedValue(true);
+  });
+
+  it("names a pair that shares an account only through a link past row 1000 of the chunk", async () => {
+    const pages = seed();
+    createAdminClient.mockImplementation(() => pages.client);
+
+    const out = await getSharedAccountPartners(
+      supabase,
+      user,
+      Array.from({ length: STRATEGIES }, (_, i) => hex(i)),
+    );
+
+    expect(out).toEqual({ [idA]: ["S-99"], [idB]: ["S-0"] });
+  });
+
+  it("reads id, strategy_id and api_key_id only, on at most 100 ids per page: 2 non-empty pages and 1 empty one", async () => {
+    const pages = seed();
+    createAdminClient.mockImplementation(() => pages.client);
+
+    await getSharedAccountPartners(supabase, user, [idA, idB]);
+
+    const keyCalls = pages.calls.filter((c) => c.table === "strategy_keys");
+    expect(keyCalls.map((c) => c.returned)).toEqual([1000, 100, 0]);
+    for (const c of keyCalls) {
+      expect(c.select).toBe("id, strategy_id, api_key_id");
+      const inFilter = c.filters.find(([op, col]) => op === "in" && col === "strategy_id");
+      expect((inFilter?.[2] as unknown[]).length).toBeLessThanOrEqual(100);
+      expect(c.order).toEqual([["id", true]]);
+    }
+  });
+
+  it("a strategy_keys error on its 2nd page returns null, captured once, never a partial map", async () => {
+    const pages = seed(2);
+    createAdminClient.mockImplementation(() => pages.client);
+
+    const out = await getSharedAccountPartners(supabase, user, [idA, idB]);
+
+    expect(out).toBeNull();
+    expect(captureToSentry).toHaveBeenCalledTimes(1);
+    const [, opts] = captureToSentry.mock.calls[0] as [Error, { tags: Record<string, string> }];
+    expect(opts.tags.reason).toBe("strategy_keys_read_error");
   });
 });

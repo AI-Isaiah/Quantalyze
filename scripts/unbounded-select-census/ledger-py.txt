@@ -1,0 +1,110 @@
+# Phase 277 (DEBT-04) - analytics-service unbounded-select ledger.
+# Dated 2026-12-07, measured at HEAD 4001a44b2f4750518505a1bdfecaa7c3a7bc6a25.
+#
+# WHAT THIS IS. The itemised census of the supabase-py `.table(...)...select(...)` chains in
+# analytics-service that have no syntactic bound and are bounded by construction instead.
+# analytics-service/tests/test_unbounded_select_census.py walks the tree with `ast` and
+# fails on a chain that is neither syntax-bounded nor a row here. The gate is strict: this
+# file is the only row source, and nothing else can excuse a finding. It also fails on a STALE
+# row (no chain has the key any more), an UNKNOWN CLASS (a finding verdict such as UNBOUNDED
+# or LIMIT_OVER_CAP in the class column is one), a MALFORMED row and a wrong row count.
+#
+# WHAT THIS IS NOT. It is NOT shrink-only: other phases legitimately add key-bounded reads,
+# and a new row carries a reviewed reason in its PR diff. It must NEVER be used to excuse a
+# growth-table read. PostgREST caps every response at 1000 rows and answers 200 with a
+# partial body, so a row whose set can pass 1000 is a defect and is fixed (paginated_select,
+# a count with head=True, or a limit that detects reaching its cap), never ledgered.
+# A limit that resolves above 1000 (LIMIT_OVER_CAP) cannot be ledgered at all.
+#
+# ROW FORMAT. Exactly 7 TAB-separated fields:
+#   layer  file  table  function  ordinal  class  # note
+# `file` is repo-relative; `table` is the literal, or <NAME> for a module constant; `function`
+# is the nearest enclosing def or <module>; `ordinal` is 1-based by source position among ALL
+# select candidates on that table inside that function, bounded or not.
+#
+# CLASSES (closed set).
+#   UK   equality on a primary or unique key.
+#   IN   in_(<unique column>, list) with a bounded list; the note states the list's derivation.
+#   REF  a closed reference table or curated platform list.
+#   MUT  a mutation filtered to at most a few rows by a unique key.
+#   PS   parent-scoped entity set: rows one parent (a user, a portfolio, a composite, a partner
+#        cohort) owns, created by that parent's own explicit action, with no time-driven writer
+#        and no database cap. PS means BOUNDED BY HUMAN USAGE, NOT BY A SCHEMA CAP. It is
+#        REFUSED for any table that has a time-driven writer.
+#   UIS  bounded by a partial unique index (the note names it).
+#   WC   bounded by a writer-side constant (the note names the constant and the writer).
+#   RET  bounded by a retention sweep that runs. The note names the sweep: it is a runtime
+#        sweep, not a constraint.
+#   OP   operational singleton (running rows of one cron name).
+#
+# OMISSIONS, WITH REASONS.
+#   tests/ (test code); .venv, venv, __pycache__, node_modules.
+#   analytics-service/scripts/: operator tools run by hand, the same reason the repo-root
+#     scripts/ is out of the census (OQ2). Measured by this scanner on 2026-12-07: 23 select
+#     chains, 11 of them unbounded (operator probes and backfills that read every key on an
+#     exchange or every analytics row).
+#   .rpc() set-returning calls are an UNMEASURED residual, not select chains. Upper bound: 3
+#     distinct set-returning names (claim_compute_jobs, claim_compute_jobs_with_priority,
+#     renew_compute_job_claims); whether each is bounded by its p_limit was not read.
+#
+# RESIDUAL, ACCEPTED AND PINNED. A .limit/.range argument that resolves to exactly 1000
+# (limit-at-cap) or cannot be resolved (limit-unresolved) is accepted, as CONTEXT accepts .limit.
+# The census prints it and pins each count exactly (RESIDUAL_PINS in the test), so a NEW one
+# fails until it is read and the pin moves. A .limit/.range with foreign_table= or
+# referenced_table= is aimed at an embedded resource and is not a bound at all. PS is also
+# refused, by TIME_DRIVEN_TABLES in the test, for a table a cron or sync writes.
+#
+# ACCEPTED ASSUMPTION (OQ4). services.db.paginated_select stops on a SHORT page. That is
+# accepted only while hosted max_rows equals its default page_size of 1000; a server cap
+# below 1000 would make every page short and truncate.
+#
+# ENTRY_COUNT: 49
+py	analytics-service/routers/cron.py	<_STRATEGY_SYNC_CURSOR_TABLE>	cron_sync	1	IN	# in_ over the strategy ids of one 50-id chunk; one cursor row per strategy
+py	analytics-service/routers/cron.py	portfolios	cron_sync	1	IN	# in_ over portfolio ids from a 50-id chunk (primary key)
+py	analytics-service/routers/match.py	strategy_analytics	_load_candidate_universe	1	IN	# chunked_in_query, chunk 200, one analytics row per strategy id
+py	analytics-service/routers/match.py	portfolios	_load_allocator_context	1	PS	# one allocator's own portfolios, created by that allocator, no time-driven writer
+py	analytics-service/routers/match.py	portfolio_strategies	_load_allocator_context	1	PS	# membership of one allocator's portfolios; assert_portfolio_within_cap / MAX_PORTFOLIO_STRATEGIES = 100 refuses a truncated read
+py	analytics-service/routers/match.py	strategy_analytics	_load_allocator_context	1	IN	# chunked_in_query, chunk 200, one analytics row per strategy id
+py	analytics-service/routers/match.py	match_decisions	_load_allocator_context	1	PS	# one allocator's thumbs_down decisions, each an explicit user action, at most one per strategy the allocator has seen
+py	analytics-service/routers/portfolio.py	portfolio_strategies	_compute_portfolio_analytics	1	PS	# membership of one portfolio; assert_portfolio_within_cap / MAX_PORTFOLIO_STRATEGIES = 100 refuses a truncated read
+py	analytics-service/routers/portfolio.py	strategy_analytics	_compute_portfolio_analytics	1	IN	# in_ over the strategy ids of one portfolio (strategy_analytics_strategy_id_key unique, list capped at 100 members)
+py	analytics-service/routers/portfolio.py	portfolio_alerts	_generate_alerts	1	UIS	# filtered to alert_type IN (the types of this compute: drawdown, correlation_spike, regime_shift, underperformance, concentration_creep) and unacknowledged; portfolio_alerts_dedup_unacked allows one such row per (portfolio, alert_type), and rebalance_drift, which that index excludes, is never in the list (it has its own limit(1) probe)
+py	analytics-service/routers/portfolio.py	strategies	_generate_rebalance_drift_alert	1	IN	# chunked_in_query, chunk 200, primary key
+py	analytics-service/routers/portfolio.py	portfolio_strategies	portfolio_optimizer	1	PS	# membership of one portfolio; assert_portfolio_within_cap / MAX_PORTFOLIO_STRATEGIES = 100 refuses a truncated read
+py	analytics-service/routers/portfolio.py	strategy_analytics	portfolio_optimizer	1	IN	# in_ over the strategy ids of one portfolio (strategy_analytics_strategy_id_key unique)
+py	analytics-service/routers/portfolio.py	strategy_analytics	portfolio_optimizer	2	IN	# in_ over the strategy ids of one portfolio (strategy_analytics_strategy_id_key unique)
+py	analytics-service/routers/portfolio.py	portfolio_strategies	portfolio_bridge	1	PS	# membership of one portfolio; assert_portfolio_within_cap / MAX_PORTFOLIO_STRATEGIES = 100 refuses a truncated read
+py	analytics-service/routers/portfolio.py	strategy_analytics	portfolio_bridge	1	IN	# in_ over the strategy ids of one portfolio (strategy_analytics_strategy_id_key unique)
+py	analytics-service/routers/portfolio.py	strategy_analytics	portfolio_bridge	2	IN	# in_ over the strategy ids of one portfolio (strategy_analytics_strategy_id_key unique)
+py	analytics-service/routers/portfolio.py	strategy_analytics	verify_strategy	1	IN	# in_ over the strategy ids of one verification request (strategy_analytics_strategy_id_key unique)
+py	analytics-service/routers/simulator.py	portfolio_strategies	portfolio_simulator	1	PS	# membership of one portfolio; assert_portfolio_within_cap / MAX_PORTFOLIO_STRATEGIES = 100 refuses a truncated read
+py	analytics-service/routers/simulator.py	strategy_analytics	portfolio_simulator	1	IN	# in_ over the strategy ids of one portfolio (strategy_analytics_strategy_id_key unique)
+py	analytics-service/services/account_identity.py	api_keys	_q	1	PS	# one user's keys on one exchange account (user_id, exchange, venue_account_id), connected only; created by the user's own connect action
+py	analytics-service/services/account_identity.py	strategy_keys	_q	1	PS	# in_ over exactly two api_key ids; each key's strategy links are explicit user actions
+py	analytics-service/services/allocator_positions.py	allocator_equity_derived	_read	1	IN	# primary key (allocator_id, kind): one row per kind in the list, which has one entry per api key id
+py	analytics-service/services/feedback_engine.py	bridge_outcomes	_fetch_eligible_outcomes	1	PS	# one allocator's rejected bridge outcomes, one per explicit bridge action; delta columns update existing rows, no time-driven insert
+py	analytics-service/services/feedback_engine.py	bridge_outcomes	_fetch_eligible_outcomes	2	PS	# one allocator's allocated bridge outcomes, one per explicit bridge action; delta columns update existing rows, no time-driven insert
+py	analytics-service/services/feedback_engine.py	match_batches	_fetch_score_breakdowns	1	RET	# _retention_sweep(keep=7) keeps the newest 7 batches per allocator; a runtime sweep, not a schema constraint
+py	analytics-service/services/feedback_engine.py	match_candidates	_fetch_score_breakdowns	1	WC	# the sole writer (routers/match.py _persist_batch_and_candidates) inserts result['candidates'] (<= TOP_N_CANDIDATES = 30) and result['excluded'] (<= TOP_N_EXCLUDED = 50) only: <= 80 rows per batch, and the batch list is the <= 7-8 retained batches, so < 1000
+py	analytics-service/services/flow_price_store.py	<FLOW_PRICES_TABLE>	read_flow_prices	1	IN	# chunked in_ with a len(rows) > len(chunk) raise
+py	analytics-service/services/job_worker.py	trades	_select_existing	1	IN	# chunk 100; unique (strategy, exchange, fill id) per id in the chunk
+py	analytics-service/services/job_worker.py	strategies	_read_strategies	1	PS	# strategies on one api_key_id, created by the owner's own actions
+py	analytics-service/services/job_worker.py	api_keys	_sel_owner_keys	1	PS	# one owner's keys, created by the owner's own connect action
+py	analytics-service/services/job_worker.py	strategy_keys	_load_members	1	PS	# members of one composite strategy, linked by the owner
+py	analytics-service/services/job_worker.py	portfolio_strategies	_load_links	1	PS	# membership of one portfolio; assert_portfolio_within_cap / MAX_PORTFOLIO_STRATEGIES = 100 refuses a truncated read
+py	analytics-service/services/job_worker.py	strategy_analytics	_load_strategy_sharpes	1	IN	# in_ over the strategy ids of one portfolio (strategy_analytics_strategy_id_key unique)
+py	analytics-service/services/job_worker.py	api_keys	_load_keys	1	PS	# one allocator's keys, created by the allocator's own connect action
+py	analytics-service/services/job_worker.py	allocator_equity_derived	_load_key_inputs	1	PS	# primary key (allocator_id, kind): at most one key_inputs row per key the allocator owns
+py	analytics-service/services/job_worker.py	allocator_equity_derived	_load_read_incomplete_markers	1	PS	# primary key (allocator_id, kind): at most one read_incomplete marker per key the allocator owns
+py	analytics-service/services/match_eval.py	profiles	compute_hit_rate_metrics	1	PS	# allocators of one partner_tag, onboarded by explicit partner action; the admin eval's cohort, no time-driven writer
+py	analytics-service/services/mt5_session_episodes.py	cron_runs	_select	1	OP	# single-flight: running rows of one cron_name, zero or more-than-one handled explicitly
+py	analytics-service/services/okx_archive_fills.py	api_keys	_load_account_keys	1	PS	# every key on one OKX venue_account_id (a few logins of one account, intended), created by connect actions
+py	analytics-service/services/okx_archive_fills.py	strategies	_load_strategies	1	PS	# strategies on the keys of one OKX venue account, created by the owners' own actions
+py	analytics-service/services/okx_archive_fills_chain.py	api_keys	_read_account_keys	1	PS	# every key on one OKX venue_account_id (a few logins of one account, intended), created by connect actions
+py	analytics-service/services/okx_archive_job.py	strategies	_load_strategies	1	IN	# in_ over the strategy ids of one archive job (primary key)
+py	analytics-service/services/okx_archive_job.py	api_keys	_load_target_keys	1	IN	# in_ over the key ids of one archive job (primary key)
+py	analytics-service/services/okx_archive_job.py	strategy_analytics	_load	1	IN	# in_ over the strategy ids of one archive job (strategy_analytics_strategy_id_key unique)
+py	analytics-service/services/okx_opening_balance.py	token_price_history	_sel	1	UK	# primary key (symbol, asof) equality: at most one row
+py	analytics-service/services/ops_alert_open.py	cron_runs	_select	1	OP	# single-flight: running rows of one cron_name, zero or more-than-one handled explicitly
+py	analytics-service/services/position_reconstruction.py	strategies	_fetch_siblings	1	PS	# strategies sharing one api_key_id; the caller refuses to compute when more than one exists
+py	analytics-service/services/strategy_matching.py	strategy_analytics	find_matched_strategy	1	IN	# in_ over candidate strategy ids (strategy_analytics_strategy_id_key unique)
