@@ -234,6 +234,37 @@ describe("@upstash/ratelimit behaviour answers the repo's limiter code relies on
     ).toMatchObject({ success: true, limit: 0, remaining: 0, reset: 0, reason: "timeout" });
   });
 
+  it("[default timeout] a limiter built with NO timeout option answers the sentinel at exactly 5000 ms", async () => {
+    // `makeLimiter` and `breakerLimiter` both omit `timeout`, so production runs on the
+    // library default. 4999 and 5000 are hand-typed, never read from the package.
+    vi.useFakeTimers();
+    try {
+      // The store would answer a within-limit verdict, but only after 10 s.
+      const recorded = stubFetch(() => ({ result: [4, 5] }), 10_000);
+      let settled = false;
+      const pending = buildLimiter("http://localhost:8079")
+        .limit("default-timeout-id")
+        .finally(() => {
+          settled = true;
+        });
+
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(recorded.length, "[default timeout] the slow request was never sent").toBeGreaterThan(0);
+      expect(settled, "[default timeout] the limiter answered before 5000 ms").toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled, "[default timeout] the limiter had not answered by 5000 ms").toBe(true);
+      expect(
+        await pending,
+        "[default timeout] the limiter did not answer the hand-typed fail-open sentinel",
+      ).toMatchObject({ success: true, limit: 0, remaining: 0, reset: 0, reason: "timeout" });
+    } finally {
+      // Let the 10 s store answer land (pass or fail) so `afterEach` can drain it.
+      await vi.runAllTimersAsync();
+      vi.useRealTimers();
+    }
+  });
+
   it("[cacheBlock] a second call for an already-denied identifier is answered in memory", async () => {
     const base = "https://pin-test.upstash.io";
     // NOSCRIPT for EVALSHA, then an over-limit sliding-window answer for EVAL.
