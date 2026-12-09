@@ -488,6 +488,29 @@ async def test_a_mid_walk_rate_limit_is_not_swallowed_into_the_spot_fallback() -
     assert "daily_pnl_binance_income_fallback" not in flags
 
 
+@pytest.mark.parametrize(
+    "error", [ccxt.RequestTimeout("timeout"), ccxt.ExchangeNotAvailable("502")]
+)
+async def test_a_mid_walk_transient_network_error_is_not_swallowed_into_the_spot_fallback(
+    error: ccxt.NetworkError,
+) -> None:
+    """WR-02 / SF-M2: a timeout or a 5xx at the fifth request is as transient as a 429. It ends
+    the read as ``daily_pnl_fetch_error`` plus the class (the derive retries it, as it does for
+    OKX), never the permanent income-fallback refusal, and no spot read is spent."""
+    venue = BinanceIncomeVenue(_two_window_realized_rows(), effect=error, effect_on_call=5)
+    exchange = _binance_exchange(venue, spot_fills=[dict(_SPOT_FILL)])
+    get_and_clear_last_dq_flags()
+
+    got = await fetch_daily_pnl(exchange)
+
+    flags = get_and_clear_last_dq_flags()
+    assert got == []
+    exchange.fetch_my_trades.assert_not_awaited()
+    assert flags.get("daily_pnl_fetch_error") is True
+    assert flags.get("daily_pnl_fetch_error_class") == type(error).__name__
+    assert "daily_pnl_binance_income_fallback" not in flags
+
+
 async def test_a_failed_walk_logs_no_signature_and_no_traceback(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

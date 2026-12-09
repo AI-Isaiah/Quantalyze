@@ -2195,8 +2195,9 @@ async def fetch_daily_pnl(
     Binance (Phase 274 BINANCEINCOME): the walk reads UTC-day-aligned 7-day windows from the shared
     reach start (``services.binance_income.binance_income_walk_start_ms``) through
     ``walk_binance_income``, window-major over REALIZED_PNL then COMMISSION, every request carrying
-    both bounds and a limit. A ``RateLimitExceeded`` or ``DDoSProtection`` is re-raised past the
-    Binance handler (the outer handler stamps ``daily_pnl_fetch_error`` and its class); any other
+    both bounds and a limit. A ``ccxt.NetworkError`` (RequestTimeout, ExchangeNotAvailable,
+    RateLimitExceeded, DDoSProtection) is re-raised past the Binance handler (the outer handler
+    stamps ``daily_pnl_fetch_error`` and its class, a transient refusal); any other
     failure keeps no income row and takes the BTC/USDT spot fallback with
     ``daily_pnl_binance_income_fallback``. A window the walk cannot finish stops it: a ceiling
     stamps ``daily_pnl_truncated_binance``, a passed deadline ``daily_pnl_deadline_binance``, and
@@ -2561,12 +2562,15 @@ async def fetch_daily_pnl(
                 if _binance_records is None:
                     return []
                 daily_pnl.extend(_binance_records)
-            except (ccxt.RateLimitExceeded, ccxt.DDoSProtection):
-                # Phase 274 (CONTEXT settled [Rate limits]): the walk multiplies the request
-                # count, so a 429 mid-walk must reach the OUTER handler as
-                # ``daily_pnl_fetch_error`` plus its class, which the derive defers as
-                # transient. The permanent ``daily_pnl_binance_income_fallback`` refusal is
-                # reserved for the endpoint failing, and no spot fallback runs on a rate limit.
+            except ccxt.NetworkError:
+                # Phase 274 (CONTEXT settled [Rate limits]; review WR-02 / SF-M2): the walk
+                # multiplies the request count (26 to 266 requests), so a transient failure
+                # mid-walk must reach the OUTER handler as ``daily_pnl_fetch_error`` plus its
+                # class, which the derive defers as transient, as it does for OKX and Bybit.
+                # ``NetworkError`` is the ccxt family of RequestTimeout, ExchangeNotAvailable,
+                # RateLimitExceeded and DDoSProtection (ccxt 4.5.89). The permanent
+                # ``daily_pnl_binance_income_fallback`` refusal is reserved for the endpoint
+                # failing, and no spot fallback runs on a transient failure.
                 raise
             except Exception as exc:  # noqa: BLE001
                 # fail-soft fallback: keep the spot-trades fallback so the
