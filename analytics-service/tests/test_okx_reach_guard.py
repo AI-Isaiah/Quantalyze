@@ -642,3 +642,39 @@ class TestNightlyFirstMarkRow:
         db, today = await _derive_nightly_marked(REACH_DAYS + 7, gap_after_first=3, stale_back=REACH_DAYS + 5)
         assert (STRATEGY, _day(today, REACH_DAYS + 5)) not in db.csv
         assert db.csv.get((STRATEGY, _day(today, REACH_DAYS + 7))) == _STORED
+
+
+class TestBinanceNightlyFirstMarkRow:
+    """Phase 274 review CR-01: the OKX first-mark guard (R2-01) is OKX-only, so a Binance key's
+    stored first-mark row was deleted the night the 85-day income reach passed it, and no later
+    night can restore it (the venue no longer serves that day's income). The write floor and the
+    span are bounded by the walk's first UTC day for Binance, exactly as OKX bounds them by the
+    archive floor. The reach is typed here as a literal 85, never read back from the code."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("first_back", [INCOME_REACH_DAYS + 7, INCOME_REACH_DAYS + 1, INCOME_REACH_DAYS])
+    async def test_the_first_mark_row_survives_the_income_reach_reaching_it(self, first_back: int) -> None:
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        realized = [
+            _realized("binance", _day(today, back), pnl)
+            for back, pnl in ((INCOME_REACH_DAYS, 120.0), (70, -60.0), (50, 90.0), (30, 40.0), (10, -20.0), (2, 30.0))
+        ]
+        funding = [_funding(_day(today, INCOME_REACH_DAYS), -0.5), _funding(_day(today, 60), -1.0)]
+        db = _BoundsDb()
+        first = _day(today, first_back)
+        db.csv[(STRATEGY, first)] = _STORED
+        nav = 100000.0
+        seed_mark(db, first, nav)
+        for back in range(first_back - 1, 0, -1):
+            nav += 10.0
+            seed_mark(db, _day(today, back), nav)
+
+        result = await _derive_with_real_combine(
+            db, venue="binance", realized=realized, funding=funding, now=now, stored_marks=True
+        )
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        assert db.csv.get((STRATEGY, first)) == _STORED
+        for record in db.csv_deletes:
+            assert first not in record["days"], record
