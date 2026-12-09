@@ -1192,6 +1192,17 @@ census counts each one:
   write is fire-and-forget, so a dropped row leaves nothing; the key owner's confirmation recorded
   in P7 is the control for that residual, and an account for which it cannot be given is not rebuilt.
 
+⛔ **CORRECTED 2026-12-07 (Phase 268 ALLOCBOOK, founder ruling 2026-12-07 "Withhold"):** the
+`allocator_holdings` history bullet and the scenario-commit audit bullet above are kept as lineage
+and no longer describe what a reader shows. The history rows stay as stored (no PROD write).
+`getAllocationSeries` now withholds every day on which a counted OKX spot cash row is dated on or
+before 2026-10-28, as a named gap kind carrying no weight, until those days leave its 730-day
+window. `getNetExposureSeries` never counted cash, so it needed no change. The audit half is a
+measured zero: 0 audit rows from OKX-holding allocators on 2026-12-07. The census
+`src/__tests__/holdings-history-reader-census.test.ts` is the standing proof that no reader
+presents those rows as measured. The ledger entry this section names
+(`167.2.1.1.1.1-OKX-DOUBLE-COUNT-BEYOND-REBUILD-WINDOW`) is closed and deleted from `TODOS.md`.
+
 **The hand-computed subtraction is not a product path and is not in this runbook.** Subtracting
 the same-day OKX derivative open profit from the USDT row and from the snapshot is deterministic
 in principle, but no later run reproduces it, and CONTEXT D-05 allows a correction only where it

@@ -248,3 +248,45 @@ describe("departedHistoryCard — the switch and the line never disagree (SFH-C4
     expect(card.toggleTo).toBeNull();
   });
 });
+
+// 268 R2-WR-01: whether a departed key's saved row can be levelled is decided by TWO readers, the
+// derive's pre-pass and this card. They read ONE fixture so they cannot disagree: before it, the
+// card called a key with an unreadable native field "included" while the book left it out.
+const ANCHOR_FIXTURE = resolve(
+  process.cwd(),
+  "analytics-service/tests/fixtures/departed_anchor_payloads.json",
+);
+const anchorSpec = JSON.parse(readFileSync(ANCHOR_FIXTURE, "utf8")) as {
+  cases: { name: string; readable: boolean; native: Record<string, unknown> }[];
+};
+
+describe("departedAnchorOf — the shared departed_anchor_payloads spec (268 R2-WR-01)", () => {
+  it("reads the three malformed rows and the readable control", () => {
+    expect(anchorSpec.cases.filter((c) => !c.readable)).toHaveLength(3);
+    expect(anchorSpec.cases.filter((c) => c.readable)).toHaveLength(1);
+  });
+
+  it.each(anchorSpec.cases)("$name", (c) => {
+    const anchor = departedAnchorOf({ payload: { anchor_usd: 500, ...c.native } });
+    expect(anchor).toEqual(
+      c.readable
+        ? { state: "anchored" }
+        : { state: "unusable", reason: "native_fields_unreadable" },
+    );
+  });
+
+  it("an unreadable key's card says so, and does not invite a switch that cannot take effect", () => {
+    const knownCase = spec.cases.find((c) => c.name.startsWith("01_"))!;
+    const knownKey = knownCase.keys.find((k) => k.id === "k-dep")!;
+    const card = departedHistoryCard(knownKey, knownCase.keys, {
+      state: "unusable",
+      reason: "native_fields_unreadable",
+    });
+    expect(card).toEqual({
+      sentence:
+        "History not available: a day or an amount saved with this key's history could not be read, so its history cannot be measured from its last balance.",
+      checked: false,
+      toggleTo: null,
+    });
+  });
+});

@@ -684,3 +684,148 @@ describe("no-admin-import (T-98-07 owner-RLS boundary, source-level)", () => {
     expect(src).not.toMatch(/createAdminClient/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Phase 268 DEBT-01 (founder ruling 2026-12-07, "Withhold"). Before #1141 a
+// stored OKX cash balance counted open profit twice, and the payload carries no
+// `cashBal` to correct it from, so the allocation series withholds the WHOLE day
+// on which a counted OKX spot cash row is dated on or before 2026-10-28. The
+// withheld day is a named gap, never a plain gap and never a weight.
+// ---------------------------------------------------------------------------
+describe("268 DEBT-01: the allocation series withholds exactly the pre-fix OKX cash days", () => {
+  const WITHHELD = "withheld_okx_cash_open_profit" as const;
+
+  // Binance on K1, OKX on K2: two keys on two accounts, so D-11 counts both.
+  beforeEach(() => {
+    keysResolver.rows = [
+      keyRow(K1, { exchange: "binance", venue_account_id: "ACCT-BINANCE" }),
+      keyRow(K2, { exchange: "okx", venue_account_id: "ACCT-OKX" }),
+    ];
+  });
+
+  const binance = (asof: string, overrides: Partial<HoldingRow> = {}) =>
+    row({ asof, venue: "binance", symbol: "BTC", value_usd: 100, ...overrides });
+  const okxCash = (asof: string, overrides: Partial<HoldingRow> = {}) =>
+    row({
+      asof,
+      venue: "okx",
+      symbol: "USDT",
+      value_usd: 300,
+      api_key_id: K2,
+      ...overrides,
+    });
+
+  it("boundary: 2026-10-28 is withheld, 2026-10-29 is a measured okx weight (the constant is inclusive)", async () => {
+    holdingsResolver.rows = [
+      binance("2026-10-27"),
+      binance("2026-10-28"),
+      binance("2026-10-29"),
+      okxCash("2026-10-28"),
+      okxCash("2026-10-29"),
+    ];
+    const series = await getAllocationSeries(USER_ID);
+    expect(series.points.map((p) => p.asof)).toEqual(["2026-10-27", "2026-10-29"]);
+    expect(series.gaps).toEqual([
+      { start: "2026-10-28", end: "2026-10-28", kind: WITHHELD, days: 1 },
+    ]);
+    const okx = series.points[1].venues.find((v) => v.venue === "okx")!;
+    expect(okx.weight).toBeCloseTo(0.75, 9);
+  });
+
+  it("venue case: an 'OKX' row on 2026-10-28 is withheld like 'okx'", async () => {
+    holdingsResolver.rows = [
+      binance("2026-10-27"),
+      binance("2026-10-28"),
+      binance("2026-10-29"),
+      okxCash("2026-10-28", { venue: "OKX" }),
+    ];
+    const series = await getAllocationSeries(USER_ID);
+    expect(series.points.map((p) => p.asof)).toEqual(["2026-10-27", "2026-10-29"]);
+    expect(series.gaps).toEqual([
+      { start: "2026-10-28", end: "2026-10-28", kind: WITHHELD, days: 1 },
+    ]);
+  });
+
+  it("scope: a pre-cutoff binance USDT spot row leaves the day a normal point", async () => {
+    holdingsResolver.rows = [
+      binance("2026-10-27"),
+      binance("2026-10-28", { symbol: "USDT" }),
+    ];
+    const series = await getAllocationSeries(USER_ID);
+    expect(series.points.map((p) => p.asof)).toEqual(["2026-10-27", "2026-10-28"]);
+    expect(series.gaps).toEqual([]);
+  });
+
+  it("scope: a pre-cutoff okx BTC spot row leaves the day a normal point (only cash withholds)", async () => {
+    holdingsResolver.rows = [
+      binance("2026-10-27"),
+      row({ asof: "2026-10-28", venue: "okx", symbol: "BTC", api_key_id: K2 }),
+    ];
+    const series = await getAllocationSeries(USER_ID);
+    expect(series.points.map((p) => p.asof)).toEqual(["2026-10-27", "2026-10-28"]);
+    expect(series.gaps).toEqual([]);
+  });
+
+  it("scope: a pre-cutoff okx USDT derivative-typed row leaves the day a normal point (the cash rule is spot-only)", async () => {
+    holdingsResolver.rows = [
+      binance("2026-10-27"),
+      okxCash("2026-10-28", { holding_type: "derivative" }),
+    ];
+    const series = await getAllocationSeries(USER_ID);
+    expect(series.points.map((p) => p.asof)).toEqual(["2026-10-27", "2026-10-28"]);
+    expect(series.gaps).toEqual([]);
+  });
+
+  it("mixed runs keep their own kinds, sorted by start, with no day reported twice", async () => {
+    holdingsResolver.rows = [
+      binance("2026-10-23"),
+      // 10-24: zero gross, skipped as a plain gap.
+      binance("2026-10-24", { side: "flat", value_usd: 0 }),
+      // 10-25 and 10-26: withheld run (binance rows on those days are withheld too).
+      binance("2026-10-25"),
+      okxCash("2026-10-25"),
+      binance("2026-10-26"),
+      okxCash("2026-10-26"),
+      // 10-27: no rows at all, a calendar hole.
+      // 10-28: a separate withheld span after the hole.
+      binance("2026-10-28"),
+      okxCash("2026-10-28"),
+      binance("2026-10-29"),
+    ];
+    const series = await getAllocationSeries(USER_ID);
+    expect(series.points.map((p) => p.asof)).toEqual(["2026-10-23", "2026-10-29"]);
+    expect(series.gaps).toEqual([
+      { start: "2026-10-24", end: "2026-10-24", kind: "gap", days: 1 },
+      { start: "2026-10-25", end: "2026-10-26", kind: WITHHELD, days: 2 },
+      { start: "2026-10-27", end: "2026-10-27", kind: "gap", days: 1 },
+      { start: "2026-10-28", end: "2026-10-28", kind: WITHHELD, days: 1 },
+    ]);
+  });
+
+  it("a book whose every day is withheld is { points: [], gaps: [withheld span] }, never honest-empty", async () => {
+    holdingsResolver.rows = [okxCash("2026-10-27"), okxCash("2026-10-28")];
+    const series = await getAllocationSeries(USER_ID);
+    expect(series.points).toEqual([]);
+    expect(series.gaps).toEqual([
+      { start: "2026-10-27", end: "2026-10-28", kind: WITHHELD, days: 2 },
+    ]);
+  });
+
+  it("getNetExposureSeries is pinned unchanged: cash is already excluded, so the day still reads from the derivative alone", async () => {
+    holdingsResolver.rows = [
+      okxCash("2026-10-28"),
+      row({
+        asof: "2026-10-28",
+        venue: "okx",
+        symbol: "BTC-PERP",
+        holding_type: "derivative",
+        side: "long",
+        value_usd: 500,
+        api_key_id: K2,
+      }),
+    ];
+    const net = await getNetExposureSeries(USER_ID);
+    expect(net.points).toEqual([{ asof: "2026-10-28", netUsd: 500, grossUsd: 500 }]);
+    expect(net.gaps).toEqual([]);
+  });
+});

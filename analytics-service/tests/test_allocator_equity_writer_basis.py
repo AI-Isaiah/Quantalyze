@@ -1548,6 +1548,243 @@ async def test_a_stitched_account_on_the_legacy_roll_says_so_in_the_payload(
     assert payload["degrade_reasons"] == ["inception_unreconciled"]
 
 
+# 268 DEBT-08 (167.1.2.2.1-WRITER-BASIS-EMPTY-READS-LEGACY): a stored basis that is PRESENT but
+# EMPTY (``composed_flows == []`` and ``composed_day_pnl == []``) is told apart from an ABSENT one
+# at the compose job's call sites. ``read_writer_basis`` is unchanged: None for absent, ({}, {})
+# for empty. These constants name the new benign flag and count.
+_EMPTY_TOKEN = "writer_basis_empty"
+_EMPTY_COUNT = "writer_basis_empty_keys"
+
+
+def _empty_basis(rows: list[dict], keys: frozenset[str]) -> list[dict]:
+    """``rows`` with each key in ``keys`` storing an empty-but-present writer basis."""
+    for r in rows:
+        if r["id"] in keys:
+            r["payload"] = {**r["payload"], "composed_flows": [], "composed_day_pnl": []}
+    return rows
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["deribit", "mt5"])
+async def test_an_all_empty_stitched_account_raises_the_absent_marker(
+    measured: _Measured, measured_payload: dict, venue: str
+) -> None:
+    """DEBT-08: every member of a stitched basis-venue account stores an empty basis. The joined
+    basis is empty, so the account composes on the legacy roll exactly like a fully pre-deploy
+    account (every member ABSENT), and it must say so the same way: the absent marker and the
+    member counts, never the partial token (no member is on a real basis), and never the
+    non-stitched ``writer_basis_empty`` flag (a joined account is not a non-stitched key)."""
+    rows = _empty_basis(_member_rows(measured, measured_payload), frozenset(_STITCH_WINDOWS))
+    for r in rows:
+        r["api_key"] = {**r["api_key"], "exchange": venue}
+    payload = await _compose_job(rows)
+
+    assert _ABSENT_TOKEN in payload["flags"]
+    assert _PARTIAL_TOKEN not in payload["flags"]
+    assert _EMPTY_TOKEN not in payload["flags"]
+    assert _EMPTY_COUNT not in payload["inputs"]
+    assert payload["inputs"][_MISSING_COUNT] == 3
+    assert payload["inputs"][_STITCHED_COUNT] == 3
+    # visibility only: the marker adds no degrade reason of its own
+    assert payload["degrade_reasons"] == ["inception_unreconciled"]
+
+
+# HEAD's outcome for ONE stitched member storing an empty basis while the others carry a real one,
+# measured on HEAD (a59c83c1 plus this phase's plan 01) for each of key-A, key-B and key-M: the
+# three members read identically. The empty member is registered as a basis row, so the joined
+# basis is non-empty on some members and the account refuses as ``key_inputs_mismatch`` through
+# ``writer_basis_mismatch``. The refusal is BLOCKING and this plan must not soften it: a fix that
+# stopped registering an empty basis would turn it into a non-blocking flagged legacy roll.
+_PARTLY_EMPTY_DEGRADE = ["inception_unreconciled", "key_inputs_mismatch"]
+_PARTLY_EMPTY_FLAGS = [
+    "duplicate_shared_account_counted_once",
+    "shared_account_history_stitched",
+    "sole_key",
+    "writer_basis_mismatch",
+]
+_PARTLY_EMPTY_INPUT_KEYS = {"anchor_asof", "n_keys"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("empty_member", ["key-A", "key-B", "key-M"])
+async def test_a_partly_empty_stitched_account_keeps_todays_blocking_refusal(
+    measured: _Measured, measured_payload: dict, empty_member: str
+) -> None:
+    """DEBT-08 pin: SOME members empty and the rest on a real basis is HEAD's blocking outcome,
+    unchanged. The whole sorted flags list and the whole set of ``inputs`` keys are pinned, so a
+    token or a count leaking onto this account (``writer_basis_empty``, the absent marker, a
+    count) turns it RED, and so does any softening of the refusal."""
+    rows = _empty_basis(_member_rows(measured, measured_payload), frozenset({empty_member}))
+    payload = await _compose_job(rows)
+
+    assert payload["degrade_reasons"] == _PARTLY_EMPTY_DEGRADE
+    assert payload["is_trustworthy"] is False
+    assert sorted(payload["flags"]) == _PARTLY_EMPTY_FLAGS
+    assert {k for k in payload["inputs"] if k != "composed_at"} == _PARTLY_EMPTY_INPUT_KEYS
+
+
+@pytest.mark.asyncio
+async def test_an_absent_and_empty_stitched_account_is_counted_once(
+    measured: _Measured, measured_payload: dict
+) -> None:
+    """DEBT-08 pin: key-A has NO basis and key-B and key-M store an EMPTY one. The account is on
+    the legacy roll through the absent trigger alone, so it is counted ONCE (three stitched
+    members, never six) with the one absent member, and keeps HEAD's partial token (the empty
+    members carry basis rows). The all-empty trigger must not fire on top of it."""
+    rows = _member_rows(measured, measured_payload, strip=frozenset({"key-A"}))
+    payload = await _compose_job(_empty_basis(rows, frozenset({"key-B", "key-M"})))
+
+    assert _ABSENT_TOKEN in payload["flags"]
+    assert _PARTIAL_TOKEN in payload["flags"]
+    assert _EMPTY_TOKEN not in payload["flags"]
+    assert _EMPTY_COUNT not in payload["inputs"]
+    assert payload["inputs"][_MISSING_COUNT] == 1
+    assert payload["inputs"][_STITCHED_COUNT] == 3  # never 6: one account, counted once
+    assert payload["degrade_reasons"] == ["inception_unreconciled"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["binance", "okx"])
+async def test_an_all_empty_stitched_account_on_a_venue_that_writes_no_basis_carries_no_marker(
+    measured: _Measured, measured_payload: dict, venue: str
+) -> None:
+    """DEBT-08 guard (R2-WR-03 again): a venue that writes no basis never carries one, so an
+    all-empty stitched account there is not a degradation and raises neither token, neither
+    stitched count nor the non-stitched empty flag."""
+    rows = _empty_basis(_member_rows(measured, measured_payload), frozenset(_STITCH_WINDOWS))
+    for r in rows:
+        r["api_key"] = {**r["api_key"], "exchange": venue}
+    payload = await _compose_job(rows)
+
+    assert "shared_account_history_stitched" in payload["flags"]
+    assert _ABSENT_TOKEN not in payload["flags"]
+    assert _PARTIAL_TOKEN not in payload["flags"]
+    assert _EMPTY_TOKEN not in payload["flags"]
+    assert _MISSING_COUNT not in payload["inputs"]
+    assert _STITCHED_COUNT not in payload["inputs"]
+    assert _EMPTY_COUNT not in payload["inputs"]
+
+
+def _without_empty_visibility(payload: dict) -> dict:
+    """``payload`` with the DEBT-08 flag, count and the ``composed_at`` stamp set aside."""
+    out = {k: v for k, v in payload.items() if k not in ("flags", "inputs")}
+    out["flags"] = sorted(t for t in payload["flags"] if t != _EMPTY_TOKEN)
+    out["inputs"] = {
+        k: v for k, v in payload["inputs"].items() if k not in ("composed_at", _EMPTY_COUNT)
+    }
+    return out
+
+
+@pytest.mark.asyncio
+async def test_a_non_stitched_key_with_an_empty_basis_raises_the_empty_flag(
+    measured: _Measured, measured_payload: dict, caplog: pytest.LogCaptureFixture
+) -> None:
+    """DEBT-08: the single basis-venue key stores an empty-but-present basis. It composes on the
+    legacy roll like the same row stored with no basis fields, and now says so: the benign flag,
+    a count, and ONE counts-only warning. Nothing else moves, so ``degrade_reasons`` and
+    ``is_trustworthy`` are those of the fieldless row."""
+    import logging
+
+    empty_row = _stored_row(measured_payload)
+    empty_row["composed_flows"] = []
+    empty_row["composed_day_pnl"] = []
+    with caplog.at_level(logging.WARNING):
+        empty = await _compose_job(
+            [{"id": "key-drb", "payload": empty_row, "returns": measured.stored_returns}]
+        )
+    fieldless = await _compose_job(
+        [{
+            "id": "key-drb",
+            "payload": _stored_row(measured_payload, drop_fields=True),
+            "returns": measured.stored_returns,
+        }]
+    )
+
+    assert _EMPTY_TOKEN in empty["flags"]
+    assert empty["inputs"][_EMPTY_COUNT] == 1
+    assert _EMPTY_TOKEN not in fieldless["flags"]
+    assert _EMPTY_COUNT not in fieldless["inputs"]
+    assert empty["degrade_reasons"] == fieldless["degrade_reasons"] == ["inception_unreconciled"]
+    assert empty["is_trustworthy"] is fieldless["is_trustworthy"] is False
+    assert _without_empty_visibility(empty) == _without_empty_visibility(fieldless)
+
+    lines = [r.getMessage() for r in caplog.records if "empty writer basis" in r.getMessage()]
+    assert len(lines) == 1, lines
+    assert all(r.levelno == logging.WARNING for r in caplog.records if "empty writer basis" in r.getMessage())
+    assert "key-drb" not in lines[0] and _ALLOC not in lines[0], lines  # counts only (T-167.1.2-22)
+
+
+@pytest.mark.asyncio
+async def test_a_departed_key_with_an_empty_basis_raises_the_empty_flag() -> None:
+    """DEBT-08: a DEPARTED basis-venue key whose saved row stores an empty basis is a non-stitched
+    key as well. It composes on the legacy replay and raises the same flag and count."""
+    acct = _Forward()
+    last_live = 20
+    live_days = [_iso(i) for i in range(0, last_live + 1)]
+    live = {
+        "id": "key-L",
+        "payload": {
+            "flows": [], "anchor_usd": 1000.0, "anchor_null_reason": None,
+            "anchor_asof": f"{live_days[-1]}T06:00:00+00:00", "venue": "binance",
+        },
+        "returns": pd.Series([0.01] * len(live_days), index=live_days),
+        "api_key": {"exchange": "binance"},
+    }
+    tday, tusd = acct.terminal
+
+    def _departed(*, basis: str) -> dict:
+        payload = {
+            "flows": [{"utc_day_iso": f.utc_day_iso, "usd_signed": f.usd_signed} for f in acct.event_flows],
+            "anchor_usd": tusd, "anchor_null_reason": None,
+            "anchor_asof": f"{tday}T06:00:00+00:00", "venue": "deribit",
+            "realized_terminal_usd": tusd, "realized_terminal_day": tday,
+        }
+        if basis == "empty":
+            payload["composed_flows"] = []
+            payload["composed_day_pnl"] = []
+        return {
+            "id": "key-D", "payload": payload, "returns": acct.returns,
+            "api_key": {"sync_status": "revoked", "venue_account_id": "acct-departed"},
+        }
+
+    empty = await _compose_job([live, _departed(basis="empty")])
+    fieldless = await _compose_job([live, _departed(basis="absent")])
+
+    assert "departed_history_included" in empty["flags"]  # the departed key is in the book
+    assert _EMPTY_TOKEN in empty["flags"]
+    assert empty["inputs"][_EMPTY_COUNT] == 1
+    assert _EMPTY_TOKEN not in fieldless["flags"]
+    assert _EMPTY_COUNT not in fieldless["inputs"]
+    assert empty["degrade_reasons"] == fieldless["degrade_reasons"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("venue", "basis"), [("deribit", "absent"), ("binance", "empty")], ids=["absent-deribit", "empty-binance"]
+)
+async def test_the_empty_flag_needs_a_present_empty_basis_on_a_basis_venue(
+    measured: _Measured, measured_payload: dict, venue: str, basis: str
+) -> None:
+    """DEBT-08 scope guards (CONTEXT decision): an ABSENT basis on a non-stitched key is the legacy
+    row D-06 kept composing as before, and an empty basis on a venue that writes none is not a
+    degradation. Neither raises the flag nor the count."""
+    row = _stored_row(measured_payload, drop_fields=basis == "absent")
+    if basis == "empty":
+        row["composed_flows"] = []
+        row["composed_day_pnl"] = []
+    payload = await _compose_job(
+        [{
+            "id": "key-drb",
+            "payload": row,
+            "returns": measured.stored_returns,
+            "api_key": {"exchange": venue},
+        }]
+    )
+
+    assert _EMPTY_TOKEN not in payload["flags"]
+    assert _EMPTY_COUNT not in payload["inputs"]
+
+
 @pytest.mark.asyncio
 async def test_a_stitched_account_on_the_writer_basis_carries_no_absence_marker(
     measured: _Measured, measured_payload: dict
@@ -2071,6 +2308,211 @@ async def test_a_stitch_source_or_counted_key_with_the_token_blocks_the_book(
     assert "key_inputs_mismatch" not in clean["degrade_reasons"]
     assert "key_inputs_mismatch" in book["degrade_reasons"], book["degrade_reasons"]
     assert book["is_trustworthy"] is False
+
+
+# 268 DEBT-09: a stitch source's interior unpriced day. A joined stitched series cannot be split
+# inside the stitch, so a JOINED source whose own row carries an interior hole refuses the book.
+_HOLE_COUNT = "stitch_source_hole_keys"
+
+
+def _source_with_unpriced_day(
+    rows: list[dict], key: str, day: str, *, drop_return: bool = True
+) -> list[dict]:
+    """``rows`` with ``key``'s row naming ``day`` as an unpriced day and, as the writer leaves it,
+    no stored return on that day. The day must carry no flow and no dropped-day P&L row, so the
+    only thing that separates the key's events across it is the missing return."""
+    for r in rows:
+        if r["id"] != key:
+            continue
+        payload = r["payload"]
+        assert day not in {f["utc_day_iso"] for f in payload["flows"]}, "fixture has a flow there"
+        assert day not in {
+            d["utc_day_iso"] for d in payload["dropped_day_pnl"]
+        }, "fixture has a dropped-day P&L there"
+        r["payload"] = {**payload, "unpriced_days": [day]}
+        if drop_return:
+            r["returns"] = r["returns"][[d for d in r["returns"].index if str(d) != day]]
+    return rows
+
+
+def _stitch_source_warnings(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if "stitch-source" in r.getMessage()]
+
+
+@pytest.mark.asyncio
+async def test_a_joined_stitch_source_with_an_interior_hole_blocks_the_book(
+    measured: _Measured, measured_payload: dict, caplog
+) -> None:
+    """268 DEBT-09 (founder decision: a stitch-source key that carries interior holes refuses the
+    book). key-B is a source of the JOINED account (window 5..12, owning 5..9) and its row names
+    ``_iso(7)`` as unpriced with no return there. The stitch joins interior gaps silently, so the
+    hole would be summed into the account as a stored series that never priced that day. Without
+    the fix the book composes trustworthy-looking on it; with it the book is refused as
+    ``key_inputs_mismatch`` with a count and a counts-only warning."""
+    import logging
+
+    base = await _compose_job(_member_rows(measured, measured_payload))
+    assert base["degrade_reasons"] == []  # the base shape is clean, so the refusal is the hole's
+    assert _HOLE_COUNT not in base["inputs"]
+
+    rows = _source_with_unpriced_day(_member_rows(measured, measured_payload), "key-B", _iso(7))
+    with caplog.at_level(logging.WARNING):
+        book = await _compose_job(rows)
+    assert "shared_account_history_stitched" in book["flags"]  # the account IS joined
+    assert "key_inputs_mismatch" in book["degrade_reasons"], book["degrade_reasons"]
+    assert book["inputs"][_HOLE_COUNT] == 1
+    assert book["is_trustworthy"] is False
+    lines = _stitch_source_warnings(caplog)
+    assert len(lines) == 1, lines
+    assert "1 stitch-source key(s)" in lines[0], lines
+    assert not any(k in lines[0] for k in ("key-A", "key-B", "key-M", _ALLOC)), lines
+    assert _iso(7) not in lines[0]
+    # SFH-R2 M3: a proven hole is not counted with unreadable sources, and its remedy says what
+    # clears it: a source's saved row changes only when that key derives again.
+    assert "stitch_source_unreadable_keys" not in book["inputs"]
+    assert "derives again" in lines[0] and "works again" not in lines[0], lines
+
+
+@pytest.mark.asyncio
+async def test_an_unjoined_stitch_source_with_a_hole_is_not_counted_as_a_hole(
+    measured: _Measured, measured_payload: dict, caplog
+) -> None:
+    """268 DEBT-09 narrowing (a): an un-joined source's series is never summed into the book. Its
+    account is kept on the counted key alone under the truncation reason, so there is no stitched
+    series for its hole to mis-scale and the hole refusal must not fire. key-A's returns end at
+    ``_iso(3)``, before the day before key-B's first day, so ``stitch_shared_account`` returns
+    None; key-A names ``_iso(1)`` as unpriced with that return dropped, between its day-0 and day-2 flows
+    (a real interior hole)."""
+    import logging
+
+    rows = _member_rows(measured, measured_payload)
+    for r in rows:
+        if r["id"] == "key-A":
+            r["returns"] = r["returns"][[d for d in r["returns"].index if str(d) <= _iso(3)]]
+    rows = _source_with_unpriced_day(rows, "key-A", _iso(1))
+    with caplog.at_level(logging.WARNING):
+        book = await _compose_job(rows)
+    assert "shared_account_history_truncated" in book["degrade_reasons"], book["degrade_reasons"]
+    assert _HOLE_COUNT not in book["inputs"]
+    assert _stitch_source_warnings(caplog) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("where", "day"), [("before-first", _iso(4)), ("after-last", _iso(13))]
+)
+async def test_a_stitch_source_hole_outside_its_events_does_not_block(
+    measured: _Measured, measured_payload: dict, caplog, where: str, day: str
+) -> None:
+    """268 DEBT-09 narrowing (b): an unpriced day before a source's first event or after its last
+    separates no two segments, so by ``hole_segment_ends`` (the one definition the writer and the
+    compose share) it is not an interior hole. key-B's events run ``_iso(5)``..``_iso(12)``. The
+    book must read exactly as the base shape does."""
+    import logging
+
+    base = await _compose_job(_member_rows(measured, measured_payload))
+    rows = _source_with_unpriced_day(
+        _member_rows(measured, measured_payload), "key-B", day, drop_return=False
+    )
+    with caplog.at_level(logging.WARNING):
+        book = await _compose_job(rows)
+    assert book["degrade_reasons"] == base["degrade_reasons"], where
+    assert _HOLE_COUNT not in book["inputs"], where
+    assert _stitch_source_warnings(caplog) == [], where
+
+
+@pytest.mark.asyncio
+async def test_a_stitch_source_hole_on_a_day_its_successor_owns_does_not_block(
+    measured: _Measured, measured_payload: dict, caplog
+) -> None:
+    """268 CR-01 (a). ``stitch_shared_account`` takes a day only from the member that OWNS it
+    (``_stitch_owned_window``): key-B's row runs to ``_iso(12)`` but key-M's first return day is
+    ``_iso(11)``, so key-B owns ``_iso(6)``..``_iso(10)`` and ``_iso(11)`` is key-M's. A hole key-B
+    names on ``_iso(11)`` (its return there dropped, as the writer leaves it) never reaches the
+    joined series, so it must neither refuse the book nor move the curve."""
+    import logging
+
+    base = await _compose_job(_member_rows(measured, measured_payload))
+    rows = _source_with_unpriced_day(_member_rows(measured, measured_payload), "key-B", _iso(11))
+    with caplog.at_level(logging.WARNING):
+        book = await _compose_job(rows)
+    assert book["degrade_reasons"] == base["degrade_reasons"] == []
+    assert _HOLE_COUNT not in book["inputs"]
+    assert _curve_of(book) == _curve_of(base)
+    assert _stitch_source_warnings(caplog) == []
+
+
+@pytest.mark.asyncio
+async def test_a_stitch_source_hole_on_its_last_owned_day_still_blocks(
+    measured: _Measured, measured_payload: dict
+) -> None:
+    """268 CR-01 (b). The owned-window narrowing must not let a hole the joined series DOES contain
+    through. key-B owns ``_iso(6)``..``_iso(10)``; its return on ``_iso(10)`` is missing, so the
+    joined series has ``_iso(9)`` and then key-M's ``_iso(11)`` with an unpriced owned day between
+    them. The events that bound the hole are the JOINED series' own days, not only the source's
+    owned ones (key-M's ``_iso(11)`` is not key-B's)."""
+    rows = _source_with_unpriced_day(_member_rows(measured, measured_payload), "key-B", _iso(10))
+    book = await _compose_job(rows)
+    assert "shared_account_history_stitched" in book["flags"]
+    assert "key_inputs_mismatch" in book["degrade_reasons"], book["degrade_reasons"]
+    assert book["inputs"][_HOLE_COUNT] == 1
+
+
+_MALFORMED_NATIVE = {
+    "not-an-iso-day": {"unpriced_days": ["20260605"]},
+    "non-positive-level": {
+        "unpriced_days": [_iso(7)],
+        "segment_terminals": [{"utc_day_iso": _iso(6), "level_usd": 0.0}],
+    },
+    "terminal-missing-its-level": {
+        "unpriced_days": [_iso(7)],
+        "segment_terminals": [{"utc_day_iso": _iso(6)}],
+    },
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fields", list(_MALFORMED_NATIVE.values()), ids=list(_MALFORMED_NATIVE))
+async def test_a_stitch_source_with_an_unreadable_native_field_blocks_the_book_by_name(
+    measured: _Measured, measured_payload: dict, fields: dict, caplog
+) -> None:
+    """268 WR-01 (T-268-11). The stitch-source branch reads the native hole fields from a row
+    nothing rewrites. A field the reader cannot use (``ValueError`` on a bad day or a non-positive
+    level, ``KeyError`` on a terminal without its level) must not end the job as a permanent
+    corrupt input, which would refuse the whole book for good. It is read like a hole: the source's
+    history cannot be proven hole-free, so the joined book is blocked as ``key_inputs_mismatch``, as
+    reported and not permanent. R2 SFH-R2 M3: it is counted apart from a PROVEN hole
+    (``stitch_source_unreadable_keys``), so a reader of the payload and the log is not told the
+    source carries a hole it was never shown to have. No stored value, key id or allocator id
+    reaches a log line."""
+    import logging
+
+    rows = _member_rows(measured, measured_payload)
+    for r in rows:
+        if r["id"] == "key-B":
+            r["payload"] = {**r["payload"], **fields}
+    with caplog.at_level(logging.WARNING):
+        book = await _compose_job(rows)  # the job ends DONE
+    assert "shared_account_history_stitched" in book["flags"]
+    assert "key_inputs_mismatch" in book["degrade_reasons"], book["degrade_reasons"]
+    assert book["inputs"]["stitch_source_unreadable_keys"] == 1
+    assert _HOLE_COUNT not in book["inputs"]
+    assert book["is_trustworthy"] is False
+    lines = _stitch_source_warnings(caplog)
+    assert len(lines) == 1, lines
+    assert "1 stitch-source key(s)" in lines[0], lines
+    assert "interior unpriced stretch" not in lines[0], lines
+    # The remedy names what clears it: a source's saved row changes only when that key derives
+    # again, so it does not promise the block ends when the key "works again".
+    assert "derives again" in lines[0] and "works again" not in lines[0], lines
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "20260605" not in logged
+    assert not any(k in lines[0] for k in ("key-A", "key-B", "key-M", _ALLOC)), lines
+    # SFH-R2 M1: the cause is logged once, as the exception class and the reader's message.
+    causes = [r.getMessage() for r in caplog.records if "native field that cannot be read" in r.getMessage()]
+    assert len(causes) == 1, causes
+    assert any(f"({name}: " in causes[0] for name in ("ValueError", "TypeError", "KeyError")), causes
+    assert not any(k in causes[0] for k in ("key-A", "key-B", "key-M", _ALLOC, "20260605")), causes
 
 
 @pytest.mark.asyncio

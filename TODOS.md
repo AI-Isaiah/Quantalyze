@@ -2128,20 +2128,6 @@ the old wedge produced, and no form in the re-baseline runbook reads it by desig
 behind a stated basis flag, with a test.
 ⛔ **Not a close:** reconnecting the key to re-derive it without the owner's consent.
 
-### 167.1.2.2.1-WRITER-BASIS-EMPTY-READS-LEGACY — an empty or half-present writer basis reads as a legacy row, including an all-empty stitched account (booked 2026-10-10, SFH-03, SFH-R2-F3)
-
-**Why it is open.** `read_writer_basis` returns `None` for a row that carries no fields, so an
-empty-but-present basis behaves like a row written before D-06. In a stitched account whose members
-ALL store an empty basis, no `writer_basis_absent_stitched` flag is raised either. The effect is a
-quiet fall back to the legacy roll, which is the path D-06 was written to retire.
-
-**Owner:** unrouted; the founder routes it with the next compose phase.
-**Trigger:** the first Deribit key whose derive stores an empty basis (a NAV with no rolled bucket),
-or any change to `read_writer_basis`.
-**Gate (what closes it):** an empty basis is told apart from an absent one and a stitched account
-with all-empty members raises its flag, with a test that fails first.
-⛔ **Not a close:** noting that the legacy roll is "still correct" for that account.
-
 ### 167.1.2.2.1-EMPTIED-CONSTANTS — two constants the fixer chose are not founder-blessed (booked 2026-10-10, PR-2 review round 2 fix scope)
 
 **Why it is open.** The emptied-stretch fixes use `EMPTIED_NEGATIVE_FRACTION = 1e-4` (a level more
@@ -2182,23 +2168,6 @@ form containing one.
 ⛔ **Not a close:** a reviewer's reading that the forms are SELECT-only.
 
 ## Phase 164.6.6.2.1 (BTCUSDVIEW) — routed items (logged 2026-10-09)
-
-### 164.6.6.2.1-STITCH-DEPARTED-HOLE-SPLIT — a departed or stitch-source BTC key with an interior price hole is replayed unsplit (booked 2026-10-10, Phase 164.6.6.2.1 review WR-01)
-
-**Why it is open.** The allocator compose job reads a BTC key's interior unpriced days and segment
-terminals (`read_native_key_inputs`, mechanism I2) only for counted keys. The departed-key and
-stitch-source branches `continue` before that read, so such a key is replayed as one segment
-across a stored-close hole, which is the mis-scaling I2 exists to remove, with no
-`key_inputs_mismatch`. Review confidence 6, below the fix bar; exposure is low today (PROD's one BTC
-key was live on 2026-10-09). No test covers it.
-
-**Owner:** unrouted; the founder routes it at the next allocator-book phase.
-**Trigger:** a BTC key departs or is stitched as a source while its stored history holds an
-interior hole, or the next phase that touches the compose job's key_inputs read.
-**Gate (what closes it):** departed and stitch-source BTC keys are split at their holes exactly
-like counted keys (or refuse with `key_inputs_mismatch` when they carry holes), with a test that
-fails first on today's code.
-⛔ **Not a close:** a comment saying departed keys are rare.
 
 ### 164.6.6.2.1-HOLDINGS-UNITLESS-QTY — a native holdings row with a missing or malformed unit prints a bare BTC quantity (booked 2026-10-10, Phase 164.6.6.2.1 review SFH-04)
 
@@ -2289,23 +2258,6 @@ today, because the default `overflowOf` matches and the region is asserted visib
 **Owner / Trigger:** as 170.7-E2E-HEADER-PROBE-COVERAGE.
 
 ## Phase 170.4 (ALLOCHOLDINGS) — routed review items (logged 2026-10-11)
-
-### 170.4-HOLDINGS-UPSERT-FALLBACK — remove the writer's 42P10 fallback once PR 2 is applied on PROD (booked 2026-10-11, Phase 170.4 plan 10)
-
-**Why it is open.** `persist_allocator_holdings` still retries once on the pre-D10 four-column target
-(`HOLDINGS_CONFLICT_TARGET_PRE_D10`) when Postgres answers 42P10. After PR 2's migration
-(`20261011120000`) applies on PROD that branch is dead. It was not removed in PR 2 because Railway can
-redeploy the worker before the PROD apply finishes, and a worker without the fallback would then fail
-every holdings poll with 42P10 in that window.
-**Fix.** Remove `HOLDINGS_CONFLICT_TARGET_PRE_D10` and its 42P10 branch from `persist_allocator_holdings`
-with its tests (`test_persist_holdings_conflict_target.py`). In the SAME change, update the header of
-`supabase/migrations/down/20261011120000-rollback.sql`: that manual rollback relies on the fallback to
-keep ingestion alive after it runs, so once the constant is gone the writer must be rolled back FIRST
-(review INFO-2). Do `170.4-WRITER-FALLBACK-SILENT` (stale; entry deleted 2026-11-23, the five-column unique index exists on PROD and in the baseline, so the fallback window is closed) first or with it, so the fallback's use is observable
-before it is removed.
-**Owner:** Phase 170.4 follow-up.
-**Trigger:** PR 2's PROD apply verified: the marker query names PROD, and `pg_indexes` on
-`allocator_holdings` shows the five-column unique index and not the four-column one.
 
 ### 170.4-STRATEGIES-TABLE-CONNECT-COPY — the Holdings tab's Strategies table still says "Connect an exchange API key or upload a CSV" (verification warning 4, booked 2026-10-11)
 
@@ -3476,10 +3428,6 @@ It runs the marker query first and reports counts only.
 **Owner / Trigger:** unowned; the next phase that touches `services/wealth_returns.py` or its tests, or a second occurrence. Minimal fix: count only records from the logger the code under test uses.
 
 ## Phase 167.2.1.1.1.1 (MARKSOURCE) — routed items (logged 2026-10-27)
-
-### 167.2.1.1.1.1-OKX-DOUBLE-COUNT-BEYOND-REBUILD-WINDOW — OKX open profit stays counted twice in the stored rows no product path can rewrite (booked 2026-10-27, Phase 167.2.1.1.1.1 MARKSOURCE D-05, DATA INTEGRITY, user-facing)
-
-**Still open (narrowed 2026-11-02 by Phase 176).** Before the Phase 167.2.1.1.1.1 poll fix, the holdings poll stored an OKX-holding allocator's USDT row from OKX's `eq`, which already contains open profit, while the refresh added that profit again. Two stores keep the double count because no product path rewrites them: every `allocator_holdings` history row of an OKX-holding allocator (point-in-time venue reads that the Exposure-over-time charts show), and the append-only scenario-commit audit sizes. The `allocator_equity_snapshots` store went with its table. `docs/runbooks/marksource-okx-history-correction.md` names both under "What this cannot reach". **Trigger:** a founder request to correct them, or a reader that starts presenting past `allocator_holdings` levels as measured. **Closed when:** those rows age out of every reader, or the founder rules them corrected by another path.
 
 ### 167.2.1.1.1.1-OKX-OPTION-READ-429-MASKED — a 429 on the OKX option-positions read is masked as `option_value_unreadable` with no cooldown stamp (booked 2026-10-28, Phase 167.2.1.1.1.1 MARKSOURCE final review round, OBSERVABILITY)
 

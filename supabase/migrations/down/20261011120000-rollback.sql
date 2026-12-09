@@ -18,12 +18,11 @@
 -- those rows deliberately (the keys' owner, or an operator, decides which row
 -- stays) and re-run. Rows for one key are unaffected.
 --
--- ⚠️ THE WRITER. After this runs, the analytics worker's first upsert attempt on
--- the five-column target answers 42P10 and plan 08's writer retries once on the
--- four-column target (HOLDINGS_CONFLICT_TARGET_PRE_D10), so ingestion keeps
--- working on either side. That fallback is the writer's own booked constant: if it
--- has been removed since, roll the writer back FIRST or every holdings poll fails
--- 42P10 the moment this file commits.
+-- ⚠️ THE WRITER MUST BE ROLLED BACK FIRST. The analytics worker upserts
+-- allocator_holdings on the five-column target only and has no fallback. Once this
+-- file commits, that target matches no unique index, so every holdings poll fails
+-- with 42P10. Before running this file, deploy a worker build that upserts on the
+-- four-column target (allocator_id, venue, symbol, asof), and only then run it.
 --
 -- ⚠️ THE MIGRATION LEDGER ROW IS LEFT IN PLACE. This file does not touch
 -- supabase_migrations.schema_migrations, so after it runs the ledger still

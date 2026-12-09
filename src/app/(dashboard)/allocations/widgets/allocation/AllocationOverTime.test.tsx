@@ -206,6 +206,97 @@ describe("AllocationOverTime — F-2 all-zero-gross window (points empty, gaps p
   });
 });
 
+// Phase 268 DEBT-01: a window whose only gaps include a withheld span has no point
+// because the data is not trusted, not because it is ~0. The zero-notional copy
+// would be false there.
+describe("268 DEBT-01: AllocationOverTime — a withheld window is named, not 'no non-zero-gross days'", () => {
+  const withheld = (start: string, end: string, days: number): AsofGap => ({
+    start,
+    end,
+    kind: "withheld_okx_cash_open_profit",
+    days,
+  });
+  const CAPTION =
+    // Testing Library collapses U+00A0 to a plain space before matching, so the
+    // helper's day form reads "Oct 28, 2026" here.
+    "OKX cash balances read on or before Oct 28, 2026 counted open profit twice, so those days are not shown as measured.";
+
+  it("points empty + one 3-day withheld span: the withheld sentence with the count and the cutoff day, never the ~0 notional copy", () => {
+    const { container } = render(
+      <AllocationOverTime points={[]} gaps={[withheld("2026-10-26", "2026-10-28", 3)]} />,
+    );
+    expect(screen.getByText("We withhold 3 days of allocation weights in this window.")).toBeTruthy();
+    expect(screen.getByText(CAPTION)).toBeTruthy();
+    // The cutoff day is the helper's form, never the raw ISO day.
+    expect(container.textContent).not.toContain("2026-10-28");
+    expect(screen.queryByText("No non-zero-gross days in this window.")).toBeNull();
+    expect(container.textContent).not.toContain("~0 notional");
+    expect(screen.queryByText("No allocation history yet.")).toBeNull();
+  });
+
+  it("uses the singular for one withheld day", () => {
+    render(<AllocationOverTime points={[]} gaps={[withheld("2026-10-28", "2026-10-28", 1)]} />);
+    expect(screen.getByText("We withhold 1 day of allocation weights in this window.")).toBeTruthy();
+  });
+
+  it("points empty + a withheld span AND a plain gap: the withheld card, counting only the withheld days", () => {
+    const gaps: AsofGap[] = [
+      { start: "2026-10-20", end: "2026-10-21", kind: "gap", days: 2 },
+      withheld("2026-10-26", "2026-10-28", 3),
+    ];
+    const { container } = render(<AllocationOverTime points={[]} gaps={gaps} />);
+    expect(screen.getByText("We withhold 3 days of allocation weights in this window.")).toBeTruthy();
+    expect(screen.queryByText("No non-zero-gross days in this window.")).toBeNull();
+    expect(container.textContent).not.toContain("~0 notional");
+  });
+
+  it("points present + a withheld span: the chart renders and the band title starts with Withheld", () => {
+    const points = [
+      ap("2026-10-27", [venue("binance", 100, 1)]),
+      ap("2026-10-29", [venue("binance", 100, 1)]),
+    ];
+    const { container } = render(
+      <AllocationOverTime points={points} gaps={[withheld("2026-10-28", "2026-10-28", 1)]} />,
+    );
+    const titles = Array.from(container.querySelectorAll("title")).map((t) => t.textContent ?? "");
+    expect(titles.some((t) => t.startsWith("Withheld 2026-10-28"))).toBe(true);
+    expect(screen.queryByText(/We withhold/)).toBeNull();
+  });
+
+  // WR-02: the band <title> sits under pointer-events none inside a role=img
+  // wrapper, so nobody perceives it. A visible caption must carry the count and
+  // the cutoff day, including for a band under the 5-day label threshold. The
+  // wording says "may have", because not every pre-cutoff row was doubled.
+  it("points present + a withheld span under 5 days: a visible caption names the days and the cutoff, hedged", () => {
+    const points = [
+      ap("2026-10-27", [venue("binance", 100, 1)]),
+      ap("2026-10-29", [venue("binance", 100, 1)]),
+    ];
+    render(
+      <AllocationOverTime points={points} gaps={[withheld("2026-10-28", "2026-10-28", 1)]} />,
+    );
+    expect(
+      screen.getByText(
+        "1 day in this window is withheld. OKX cash balances read on or before Oct 28, 2026 may have counted open profit twice, so that day is not shown as measured.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("points present + a plain gap only: no withheld caption", () => {
+    const points = [
+      ap("2026-10-27", [venue("binance", 100, 1)]),
+      ap("2026-10-29", [venue("binance", 100, 1)]),
+    ];
+    const { container } = render(
+      <AllocationOverTime
+        points={points}
+        gaps={[{ start: "2026-10-28", end: "2026-10-28", kind: "gap", days: 1 }]}
+      />,
+    );
+    expect(container.textContent).not.toContain("withheld.");
+  });
+});
+
 describe("AllocationOverTime — F-3 venue named 'asofMs' cannot clobber the x-coord", () => {
   it("preserves the numeric x-coord when a venue is literally named 'asofMs'", () => {
     const points = [

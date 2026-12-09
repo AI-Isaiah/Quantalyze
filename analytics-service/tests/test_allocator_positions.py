@@ -172,7 +172,7 @@ async def test_idempotent_upsert(api_key_row_factory):
     # The client must use the allocator-holdings table
     mock_supabase.table.assert_called_with("allocator_holdings")
     # The conflict target must be exactly the per-key tuple (INGEST-04 widened by D-10).
-    # These mocks never raise 42P10, so the first (and only) call per persist carries it.
+    # Each persist makes exactly one upsert call, on the per-key target.
     assert mock_table.upsert.call_count == 2
     for call in mock_table.upsert.call_args_list:
         kwargs = call.kwargs
