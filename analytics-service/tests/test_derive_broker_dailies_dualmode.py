@@ -57,10 +57,13 @@ _LEDGER_VERDICT = "ledger_complete"
 
 
 def _two_day_returns() -> pd.Series:
-    """A >=2-day dense daily-return series (the upsert path requires >=2)."""
+    """A >=2-day dense daily-return series (the upsert path requires >=2).
+
+    Phase 274 review round 2 (R2-H1): the days sit inside the Binance write floor (3 and 2 days back,
+    relative to the live clock), because a Binance derive writes and names no day older than it."""
     return pd.Series(
         [0.01, -0.02],
-        index=pd.DatetimeIndex(["2024-05-01", "2024-05-02"]),
+        index=pd.DatetimeIndex([_utc_day(3), _utc_day(2)]),
         dtype="float64",
     )
 
@@ -1065,7 +1068,7 @@ class TestDerivePersistReconcilesAxis:
         # Both clean days are upserted -> retained history is preserved.
         csv_upserts = [u for u in capture["upserts"] if u[0] == "csv_daily_returns"]
         _name, payload, _oc = csv_upserts[0]
-        assert sorted(row["date"] for row in payload) == ["2024-05-01", "2024-05-02"]
+        assert sorted(row["date"] for row in payload) == [_utc_day(3), _utc_day(2)]
 
     @pytest.mark.asyncio
     async def test_key_mode_span_delete_scoped_to_api_key_axis(self) -> None:
@@ -1134,10 +1137,11 @@ def _series_deletes_for_kind(capture: dict, kind: str) -> list[dict]:
 
 
 def _interior_nan_returns() -> pd.Series:
-    """A 4-day dense series with a single INTERIOR guard-day NaN (2024-05-02) —
-    finite days 05-01, 05-03, 05-04, so the sparse cash series carries a clean
-    interior gap_span at 05-02."""
-    idx = pd.DatetimeIndex(["2024-05-01", "2024-05-02", "2024-05-03", "2024-05-04"])
+    """A 4-day dense series with a single INTERIOR guard-day NaN (5 days back) —
+    finite days 6, 4 and 3 days back, so the sparse cash series carries a clean
+    interior gap_span at 5 days back. Phase 274 review round 2 (R2-H1): the days sit inside the
+    Binance write floor, relative to the live clock."""
+    idx = pd.DatetimeIndex([_utc_day(back) for back in (6, 5, 4, 3)])
     return pd.Series([0.01, np.nan, -0.02, 0.03], index=idx, dtype="float64")
 
 
@@ -1173,11 +1177,11 @@ class TestCashSettlementSeriesPersist:
         csv_rows = {r["date"]: r["daily_return"] for r in csv_payload}
         cash_rows = {r["date"]: r["return"] for r in cash["rows"]}
         assert cash_rows == csv_rows == {
-            "2024-05-01": 0.01, "2024-05-03": -0.02, "2024-05-04": 0.03,
+            _utc_day(6): 0.01, _utc_day(4): -0.02, _utc_day(3): 0.03,
         }
 
-        # gap_spans covers the interior guard-day (2024-05-02).
-        assert cash["gap_spans"] == [{"start": "2024-05-02", "end": "2024-05-02"}]
+        # gap_spans covers the interior guard-day (5 days back).
+        assert cash["gap_spans"] == [{"start": _utc_day(5), "end": _utc_day(5)}]
 
         # conventions echo: asset-class periods + geometric/calendar + UNCONDITIONAL
         # benchmark identity (no denominator override on a plain strategy → geometric).
@@ -1328,7 +1332,7 @@ class TestCashSettlementSeriesPersist:
         assert len(csv_upserts) == 1
         _n2, csv_payload, on_conflict = csv_upserts[0]
         assert on_conflict == "strategy_id,date"
-        assert sorted(r["date"] for r in csv_payload) == ["2024-05-01", "2024-05-02"]
+        assert sorted(r["date"] for r in csv_payload) == [_utc_day(3), _utc_day(2)]
 
 
 # ── Phase 115 (E2 / STITCH-01): deribit key-mode parity ─────────────────────
