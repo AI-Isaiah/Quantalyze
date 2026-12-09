@@ -1,0 +1,34 @@
+{
+  "_comment": "268 R2-WR-01. ONE spec for whether a departed key's saved key_inputs row can be levelled, read by BOTH sides: the derive's departed pre-pass (python read_native_key_inputs) and the Exchanges card (src/lib/departed-history.ts departedAnchorOf). Every row carries a finite anchor_usd, so the only thing that decides the verdict is the two native fields below. `readable: false` means the derive leaves the key out under departed_history_unavailable and the card must say so; `readable: true` means both sides call the key anchored.",
+  "cases": [
+    {
+      "name": "readable_control",
+      "readable": true,
+      "native": {
+        "unpriced_days": [],
+        "segment_terminals": [{ "utc_day_iso": "2026-06-04", "level_usd": 1000.0 }]
+      }
+    },
+    {
+      "name": "not-an-iso-day",
+      "readable": false,
+      "native": { "unpriced_days": ["20260605"] }
+    },
+    {
+      "name": "non-positive-level",
+      "readable": false,
+      "native": {
+        "unpriced_days": ["2026-06-05"],
+        "segment_terminals": [{ "utc_day_iso": "2026-06-04", "level_usd": 0.0 }]
+      }
+    },
+    {
+      "name": "terminal-missing-its-level",
+      "readable": false,
+      "native": {
+        "unpriced_days": ["2026-06-05"],
+        "segment_terminals": [{ "utc_day_iso": "2026-06-04" }]
+      }
+    }
+  ]
+}

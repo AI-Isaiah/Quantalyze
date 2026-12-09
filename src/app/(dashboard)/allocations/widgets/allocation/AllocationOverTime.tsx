@@ -4,6 +4,7 @@ import { useId } from "react";
 import { Area, AreaChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
 
 import type { AllocationPoint, AsofGap } from "@/lib/portfolio-exposure";
+import { OKX_CASH_DOUBLE_COUNT_LAST_DAY } from "@/lib/okx-cash-cutoff";
 import { Card } from "@/components/ui/Card";
 import { venueLabel } from "@/lib/display-labels";
 import { TouchTooltip } from "@/components/charts/TouchTooltip";
@@ -126,6 +127,12 @@ export function AllocationOverTime({
   // collision-free, instance-unique pattern id.
   const patternId = `gap${rawPatternId.replace(/:/g, "")}`;
 
+  // Phase 268 (DEBT-01): days a withheld band covers, for the empty-state card
+  // and for the caption under the chart (the band <title> is not perceivable).
+  const withheldDays = gaps
+    .filter((g) => g.kind === "withheld_okx_cash_open_profit")
+    .reduce((n, g) => n + g.days, 0);
+
   if (points.length === 0) {
     // Snapshots EXIST but every observed asof had total gross 0, so per-venue
     // weights (share of gross) are unformable — getAllocationSeries returns no
@@ -133,6 +140,23 @@ export function AllocationOverTime({
     // would lie (NetExposureChart plots real 0-lines for the same days), so use
     // distinct honest copy whenever coverage gaps are present. Only the truly
     // empty case (no points AND no gaps) keeps the no-history card.
+    //
+    // Phase 268 (DEBT-01): a withheld span is the exception. Those days HOLD
+    // stored data (a pre-fix OKX cash balance that counted open profit twice),
+    // so "~0 notional" would be false for them; name the withhold, with its
+    // count and cutoff day, whenever any gap is the withheld kind.
+    if (withheldDays > 0) {
+      return (
+        <div className="rounded-lg border border-border bg-surface px-4 py-8 text-center">
+          <p className="text-small text-text-muted">
+            {`We withhold ${withheldDays} ${withheldDays === 1 ? "day" : "days"} of allocation weights in this window.`}
+          </p>
+          <p className="text-caption text-text-muted">
+            {`OKX cash balances read on or before ${formatDay(OKX_CASH_DOUBLE_COUNT_LAST_DAY)} counted open profit twice, so those days are not shown as measured.`}
+          </p>
+        </div>
+      );
+    }
     if (gaps.length > 0) {
       return (
         <div className="rounded-lg border border-border bg-surface px-4 py-8 text-center">
@@ -241,6 +265,11 @@ export function AllocationOverTime({
           </AreaChart>
         </ResponsiveContainer>
       </div>
+      {withheldDays > 0 && (
+        <p className="mt-2 text-caption text-text-muted">
+          {`${withheldDays} ${withheldDays === 1 ? "day in this window is" : "days in this window are"} withheld. OKX cash balances read on or before ${formatDay(OKX_CASH_DOUBLE_COUNT_LAST_DAY)} may have counted open profit twice, so ${withheldDays === 1 ? "that day is" : "those days are"} not shown as measured.`}
+        </p>
+      )}
     </Card>
   );
 }

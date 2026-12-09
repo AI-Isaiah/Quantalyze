@@ -139,3 +139,46 @@ describe("chart-gaps — makeDateTickFormatter (year-aware)", () => {
     expect(fmt(utc("2025-11-03"))).toBe("25-11-03");
   });
 });
+
+describe("268 DEBT-01: a withheld_okx_cash_open_profit band says Withheld, not No data", () => {
+  const withheldBand = (end: string, days: number): AsofGap => ({
+    start: "2026-01-04",
+    end,
+    kind: "withheld_okx_cash_open_profit",
+    days,
+  });
+
+  function renderBands(gaps: AsofGap[], patternId: string) {
+    const bands = toGapBands(gaps);
+    const points = [utc("2026-01-01"), utc("2026-01-31")];
+    const { container } = render(
+      <ComposedChart width={400} height={200} data={points.map((asofMs) => ({ asofMs, v: 1 }))}>
+        <XAxis dataKey="asofMs" type="number" domain={gapXDomain(points, bands)} />
+        <YAxis />
+        <Line dataKey="v" />
+        {renderGapAreas(bands, patternId)}
+      </ComposedChart>,
+    );
+    return container;
+  }
+
+  it("titles a 6-day withheld band and labels it '6d — withheld'", () => {
+    const c = renderBands([withheldBand("2026-01-09", 6)], "gap-withheld-a");
+    const titles = Array.from(c.querySelectorAll("title")).map((t) => t.textContent);
+    expect(titles).toContain(
+      "Withheld 2026-01-04 → 2026-01-09 (6 days): OKX cash balances read on these days counted open profit twice",
+    );
+    expect(titles.some((t) => t?.startsWith("No data"))).toBe(false);
+    expect(c.textContent).toContain("6d — withheld");
+    expect(c.textContent).not.toContain("no data");
+  });
+
+  it("keeps the title and OMITS the label for a 4-day withheld band", () => {
+    const c = renderBands([withheldBand("2026-01-07", 4)], "gap-withheld-b");
+    const titles = Array.from(c.querySelectorAll("title")).map((t) => t.textContent);
+    expect(titles).toContain(
+      "Withheld 2026-01-04 → 2026-01-07 (4 days): OKX cash balances read on these days counted open profit twice",
+    );
+    expect(c.textContent).not.toContain("4d — withheld");
+  });
+});

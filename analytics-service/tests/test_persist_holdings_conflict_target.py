@@ -1,17 +1,16 @@
-"""170.4 D-10: ``persist_allocator_holdings`` upserts on the per-key conflict target and
-falls back to the pre-D-10 target ONLY on SQLSTATE 42P10.
+"""``persist_allocator_holdings`` upserts once on the per-key conflict target and lets every
+error propagate unchanged.
 
-WHY this matters (the deploy window): the plan 09 migration widens ``allocator_holdings``'
-unique index to include ``api_key_id`` and auto-applies to PROD on merge, while the Railway
-worker deploys separately. Until that index exists, Postgres refuses the per-key
-``ON CONFLICT`` with 42P10 (no unique index matches). The fallback keeps the worker writing
-on either side of the migration. It must NOT widen: a 23505, an RLS refusal or a timeout is
-a real failure that ``sync_status`` has to record, so each of those propagates untouched.
+WHY this matters: ``allocator_holdings`` is unique on (allocator_id, venue, symbol, asof,
+api_key_id), so two live keys on one venue holding one symbol keep one row each (170.4 D-10).
+The writer makes ONE upsert on that target. A 23505, an RLS refusal, a timeout and a 42P10 are
+all real failures that ``sync_status`` has to record, so each propagates after one call and
+none is retried on another target. ``test_the_writers_conflict_target_is_the_migrations_unique_index``
+keeps the constant honest against the migration's index.
 """
 
 from __future__ import annotations
 
-import logging
 import re
 from pathlib import Path
 from typing import Any
@@ -22,7 +21,6 @@ from postgrest.exceptions import APIError
 
 from services.allocator_positions import (
     HOLDINGS_CONFLICT_TARGET,
-    HOLDINGS_CONFLICT_TARGET_PRE_D10,
     persist_allocator_holdings,
 )
 
@@ -70,9 +68,8 @@ def _client(*outcomes: Exception | None) -> tuple[MagicMock, list[dict[str, Any]
     return client, calls
 
 
-def test_constants_are_the_per_key_and_the_pre_d10_targets():
+def test_the_constant_is_the_per_key_target():
     assert HOLDINGS_CONFLICT_TARGET == "allocator_id,venue,symbol,asof,api_key_id"
-    assert HOLDINGS_CONFLICT_TARGET_PRE_D10 == "allocator_id,venue,symbol,asof"
 
 
 _PER_KEY_MIGRATION = (
@@ -80,6 +77,15 @@ _PER_KEY_MIGRATION = (
     / "supabase"
     / "migrations"
     / "20261011120000_allocator_holdings_per_key_unique.sql"
+)
+
+
+_PER_KEY_ROLLBACK = (
+    Path(__file__).resolve().parents[2]
+    / "supabase"
+    / "migrations"
+    / "down"
+    / "20261011120000-rollback.sql"
 )
 
 
@@ -131,30 +137,6 @@ async def test_first_attempt_uses_the_per_key_target_and_stamps_every_row():
 
 
 @pytest.mark.asyncio
-async def test_42p10_retries_once_on_the_old_target_with_the_same_rows(caplog):
-    client, calls = _client(NO_MATCHING_INDEX, None)
-
-    with caplog.at_level(logging.INFO, logger="quantalyze.analytics.allocator_positions"):
-        written = await persist_allocator_holdings(
-            client, _holdings(), ALLOCATOR_ID, API_KEY_ID, ASOF
-        )
-
-    assert written == 2
-    assert [c["on_conflict"] for c in calls] == [
-        "allocator_id,venue,symbol,asof,api_key_id",
-        "allocator_id,venue,symbol,asof",
-    ]
-    assert calls[0]["rows"] == calls[1]["rows"], "the retry must write the SAME rows"
-
-    fallback_logs = [
-        r
-        for r in caplog.records
-        if r.levelno == logging.INFO and HOLDINGS_CONFLICT_TARGET_PRE_D10 in r.getMessage()
-    ]
-    assert len(fallback_logs) == 1, "the fallback is logged exactly once per call"
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "error",
     [
@@ -173,21 +155,32 @@ async def test_any_other_error_propagates_after_exactly_one_call(error):
         )
 
     assert raised.value is error, "the original error propagates unchanged"
-    assert len(calls) == 1, "a non-42P10 failure is never retried"
+    assert len(calls) == 1, "a failed upsert is never retried"
 
 
 @pytest.mark.asyncio
-async def test_42p10_on_the_fallback_itself_propagates_with_no_third_call():
-    second = APIError({"code": "42P10", "message": "still no matching index"})
-    client, calls = _client(NO_MATCHING_INDEX, second)
+async def test_a_42p10_propagates_after_exactly_one_call():
+    """A 42P10 is a real failure now that the per-key index is the only one: it must reach
+    ``sync_status`` after one upsert, like every other error, and never be swallowed by a retry."""
+    client, calls = _client(NO_MATCHING_INDEX)
 
     with pytest.raises(APIError) as raised:
         await persist_allocator_holdings(
             client, _holdings(), ALLOCATOR_ID, API_KEY_ID, ASOF
         )
 
-    assert raised.value is second, "the fallback's own error is the one that surfaces"
-    assert len(calls) == 2, "exactly one retry, never a third attempt"
+    assert raised.value is NO_MATCHING_INDEX, "the original 42P10 propagates unchanged"
+    assert len(calls) == 1, "a 42P10 is never retried on another target"
+    assert calls[0]["on_conflict"] == "allocator_id,venue,symbol,asof,api_key_id"
+
+
+def test_the_writer_no_longer_carries_the_deploy_window_fallback():
+    """The four-column target and its 42P10 code exist only for a deploy window that has closed;
+    a name left behind would invite the next reader to wire the retry back in."""
+    import services.allocator_positions as writer
+
+    for removed in ("HOLDINGS_CONFLICT_TARGET_PRE_D10", "_NO_MATCHING_CONFLICT_INDEX"):
+        assert not hasattr(writer, removed), f"{removed} is still defined in the writer"
 
 
 @pytest.mark.asyncio
@@ -197,3 +190,14 @@ async def test_empty_holdings_returns_zero_with_no_call():
     assert await persist_allocator_holdings(client, [], ALLOCATOR_ID, API_KEY_ID, ASOF) == 0
     assert calls == []
     client.table.assert_not_called()
+
+
+def test_the_down_header_says_the_writer_is_rolled_back_first():
+    """The manual rollback re-creates the four-column index and drops the five-column one the
+    writer upserts on. With no fallback left, a writer still on the five-column target fails
+    42P10 on every poll the moment that file commits, so the header must order the writer first
+    and must not promise a retry that no longer exists."""
+    header = _PER_KEY_ROLLBACK.read_text()
+    assert "THE WRITER MUST BE ROLLED BACK FIRST" in header
+    assert "HOLDINGS_CONFLICT_TARGET_PRE_D10" not in header
+    assert "retries once" not in header

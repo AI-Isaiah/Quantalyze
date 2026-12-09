@@ -83,6 +83,13 @@
  *   unchanged (D-03): every day that had a point still has one. A failed or
  *   capped identity read, or an unparseable `updated_at`, rejects the series.
  *
+ * DEBT-01 (Phase 268). Allocation-over-time WITHHOLDS every day on which a
+ *   counted OKX spot cash row is dated on or before
+ *   `OKX_CASH_DOUBLE_COUNT_LAST_DAY` (its pre-#1141 value counted open profit
+ *   twice and cannot be corrected from the stored payload). The days come back
+ *   as `kind: "withheld_okx_cash_open_profit"` gaps. `getNetExposureSeries` is
+ *   unchanged (cash adds nothing there, ROUTE-08).
+ *
  * Edge case (98-03 plan-checker W4). The series fetch caps rows at 730 days via
  *   `.gte("asof", today - 730d)`, mirroring the reconstruction BACKFILL_CAP_DAYS
  *   (queries.ts:2540-2542). An allocator whose holdings are all >730 days old
@@ -93,6 +100,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { oneKeyPerAccountDay } from "@/lib/holdings-account-day";
 import { isCashHolding } from "@/lib/closed-sets";
+import { OKX_CASH_DOUBLE_COUNT_LAST_DAY } from "@/lib/okx-cash-cutoff";
 import {
   HOLDINGS_ROW_CAP,
   KEY_IDENTITY_COLUMNS,
@@ -149,10 +157,23 @@ export interface ExposureSnapshot {
   cashUsd: number | null;
 }
 
+// The cutoff lives in its own client-safe module (see okx-cash-cutoff.ts) so the
+// widget can print it without a runtime import of this server-only file.
+export { OKX_CASH_DOUBLE_COUNT_LAST_DAY };
+
+/**
+ * The closed set of gap kinds a series span can carry. `"gap"` is a calendar day
+ * with no usable data; `"withheld_okx_cash_open_profit"` is a day that DOES hold
+ * data which is not trusted (a pre-fix OKX cash row, see
+ * `OKX_CASH_DOUBLE_COUNT_LAST_DAY`). A closed tuple, so a typo cannot type-check.
+ */
+export const ASOF_GAP_KINDS = ["gap", "withheld_okx_cash_open_profit"] as const;
+export type AsofGapKind = (typeof ASOF_GAP_KINDS)[number];
+
 export interface AsofGap {
   start: string;
   end: string;
-  kind: "gap";
+  kind: AsofGapKind;
   days: number;
 }
 
@@ -357,6 +378,49 @@ function distinctSortedAsofs(rows: HoldingRow[]): string[] {
 }
 
 /**
+ * DEBT-01: an OKX spot cash row read on or before `OKX_CASH_DOUBLE_COUNT_LAST_DAY`.
+ * Reuses `isCashHolding` (the one cash predicate, spot-only, never a second
+ * symbol list), so an OKX derivative-typed USDT row is not withheld. A plain
+ * `YYYY-MM-DD` string compare is date-correct.
+ */
+function isPreFixOkxCash(r: HoldingRow): boolean {
+  return (
+    r.venue.toLowerCase() === "okx" &&
+    isCashHolding(r) &&
+    r.asof <= OKX_CASH_DOUBLE_COUNT_LAST_DAY
+  );
+}
+
+/** Runs of consecutive calendar days in an ascending list of distinct days. */
+function withheldSpans(sortedDays: string[]): AsofGap[] {
+  const spans: AsofGap[] = [];
+  let runStart: string | null = null;
+  let prev = "";
+  for (const day of sortedDays) {
+    if (
+      runStart !== null &&
+      utcMs(day) - utcMs(prev) !== MS_PER_DAY
+    ) {
+      spans.push(closeWithheld(runStart, prev));
+      runStart = null;
+    }
+    if (runStart === null) runStart = day;
+    prev = day;
+  }
+  if (runStart !== null) spans.push(closeWithheld(runStart, prev));
+  return spans;
+}
+
+function closeWithheld(start: string, end: string): AsofGap {
+  return {
+    start,
+    end,
+    kind: "withheld_okx_cash_open_profit",
+    days: Math.round((utcMs(end) - utcMs(start)) / MS_PER_DAY) + 1,
+  };
+}
+
+/**
  * PI-02 — signed net (+ gross) exposure per existing `asof` day, with interior
  * calendar holes MARKED as gaps. Never zero-fills a missing day.
  *
@@ -410,6 +474,16 @@ export async function getNetExposureSeries(
  * Cash stays in the venue weights (198 decision, ROUTE-08): this chart shows
  * where capital sits, not exposure, so a stablecoin balance is still capital on
  * its venue. `getNetExposureSeries` is the one that excludes cash.
+ *
+ * DEBT-01 (268, founder ruling 2026-12-07): the one exception to "cash stays in
+ * the weights" is an OKX spot cash row dated on or before
+ * `OKX_CASH_DOUBLE_COUNT_LAST_DAY`, whose stored value counted open profit twice.
+ * That whole day is withheld: no point, and the day is returned as a
+ * `withheld_okx_cash_open_profit` gap (never a plain gap, never a weight). A book
+ * whose every day is withheld returns `{ points: [], gaps: [withheld spans] }`,
+ * not the honest-empty `{ points: [], gaps: [] }`. `getNetExposureSeries` is
+ * deliberately unchanged: it adds nothing for cash (ROUTE-08), so the doubled
+ * balance never reaches it. No stored row is written or corrected.
  */
 export async function getAllocationSeries(
   userId: string,
@@ -417,17 +491,25 @@ export async function getAllocationSeries(
   const rows = await fetchHoldings(userId);
   if (rows.length === 0) return { points: [], gaps: [] };
 
+  // DEBT-01: a day with a counted pre-fix OKX cash row is withheld WHOLE, so no
+  // partial point is drawn from the rest of that day's rows. The counted rows
+  // come from `fetchHoldings`, so the D-11 account rule has already chosen them.
+  const withheldDays = new Set(rows.filter(isPreFixOkxCash).map((r) => r.asof));
+
   const byAsof = new Map<string, Map<string, number>>();
   for (const r of rows) {
+    if (withheldDays.has(r.asof)) continue;
     const venueGross = byAsof.get(r.asof) ?? new Map<string, number>();
     venueGross.set(r.venue, (venueGross.get(r.venue) ?? 0) + r.value_usd);
     byAsof.set(r.asof, venueGross);
   }
 
+  // Every observed day stays in the domain, so a withheld boundary day is marked.
   const observed = distinctSortedAsofs(rows);
   const points: AllocationPoint[] = [];
   for (const asof of observed) {
-    const venueGross = byAsof.get(asof)!;
+    const venueGross = byAsof.get(asof);
+    if (venueGross === undefined) continue; // withheld day
     const total = Array.from(venueGross.values()).reduce((a, v) => a + v, 0);
     if (total <= 0) continue; // zero-gross asof — skip, becomes a marked gap
     const venues = Array.from(venueGross.entries()).map(([venue, valueUsd]) => ({
@@ -438,11 +520,17 @@ export async function getAllocationSeries(
     points.push({ asof, venues });
   }
 
-  const covered = new Set(points.map((p) => p.asof));
-  const gaps = computeCoverageGaps(
+  // A withheld day is never also a plain gap: it is "covered" for the plain
+  // detector and reported once, under its own kind.
+  const covered = new Set([...points.map((p) => p.asof), ...withheldDays]);
+  const plain = computeCoverageGaps(
     observed[0],
     observed[observed.length - 1],
     covered,
+  );
+  const withheld = withheldSpans(Array.from(withheldDays).sort());
+  const gaps = [...plain, ...withheld].sort((a, b) =>
+    a.start < b.start ? -1 : a.start > b.start ? 1 : 0,
   );
   return { points, gaps };
 }

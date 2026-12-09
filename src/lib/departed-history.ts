@@ -369,7 +369,9 @@ export function departedHistoryInclusion(
  * What the derive can level a departed key's history from: its
  * `key_inputs:<id>` row in allocator_equity_derived. `missing` is no row (the
  * pre-plan-09 orphan cleanup deleted it); `unusable` is a row whose last
- * balance read stamped a null anchor with `anchor_null_reason` (SFH-C4-06).
+ * balance read stamped a null anchor with `anchor_null_reason` (SFH-C4-06), or
+ * whose saved anchor sits beside a native field the derive cannot read
+ * (`native_fields_unreadable`, 268 R2-WR-01).
  * Either way the derive leaves the key out under `departed_history_unavailable`.
  */
 export type DepartedAnchor =
@@ -377,15 +379,66 @@ export type DepartedAnchor =
   | { state: "missing" }
   | { state: "unusable"; reason: string | null };
 
+/** Python truthiness for a JSON value: `None`, `False`, `0`, `""`, `[]` and `{}` are all falsy. */
+function pyTruthy(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (value !== null && typeof value === "object") return Object.keys(value).length > 0;
+  return Boolean(value);
+}
+
+/** An ISO `YYYY-MM-DD` day exactly as written (the derive's `_strict_iso_day`). */
+function isStrictIsoDay(value: unknown): boolean {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < "0001-01-01") {
+    return false;
+  }
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Whether the derive can read a departed row's native-unit fields: the same checks as
+ * `read_native_key_inputs` (analytics-service/services/allocator_equity_compose.py), in the same
+ * order, so a row it rejects is the row this rejects. The derive leaves such a key out of the book
+ * by name, so its card must not call it anchored (268 R2-WR-01). Both read
+ * analytics-service/tests/fixtures/departed_anchor_payloads.json.
+ */
+function nativeFieldsReadable(payload: Record<string, unknown>): boolean {
+  const unit = payload.native_unit ?? null;
+  if (unit === null && !pyTruthy(payload.unpriced_days) && !pyTruthy(payload.segment_terminals)) {
+    return true; // a USD key: nothing native to read
+  }
+  if (unit !== null && (typeof unit !== "string" || unit === "")) return false;
+  const days = payload.unpriced_days ?? null;
+  if (days !== null && !Array.isArray(days)) return false;
+  if (!(days ?? []).every(isStrictIsoDay)) return false;
+  const terminals = payload.segment_terminals ?? null;
+  if (terminals !== null && !Array.isArray(terminals)) return false;
+  const seen = new Set<string>();
+  for (const row of terminals ?? []) {
+    if (row === null || typeof row !== "object" || Array.isArray(row)) return false;
+    const { utc_day_iso: day, level_usd: level } = row as Record<string, unknown>;
+    if (!isStrictIsoDay(day) || typeof level !== "number" || !Number.isFinite(level) || level <= 0) {
+      return false;
+    }
+    if (seen.has(day as string)) return false;
+    seen.add(day as string);
+  }
+  const through = payload.priced_through ?? null;
+  const closeDay = payload.unpriced_close_day ?? null;
+  return (through === null || isStrictIsoDay(through)) && (closeDay === null || isStrictIsoDay(closeDay));
+}
+
 /** The anchor state of a key_inputs row, or `missing` when there is none. */
 export function departedAnchorOf(row: { payload: unknown } | undefined): DepartedAnchor {
   if (row === undefined) return { state: "missing" };
   const payload =
     row.payload !== null && typeof row.payload === "object"
-      ? (row.payload as { anchor_usd?: unknown; anchor_null_reason?: unknown })
+      ? (row.payload as Record<string, unknown>)
       : {};
   if (typeof payload.anchor_usd === "number" && Number.isFinite(payload.anchor_usd)) {
-    return { state: "anchored" };
+    return nativeFieldsReadable(payload)
+      ? { state: "anchored" }
+      : { state: "unusable", reason: "native_fields_unreadable" };
   }
   const reason = payload.anchor_null_reason;
   return {
@@ -419,6 +472,10 @@ function unavailableSentence(anchor: DepartedAnchor): string {
       // last balance has no stored close for its day. The currency is supported and
       // the read worked; what is missing is a price for that one day.
       return "History not available: no BTC close is stored for this account's last day, so its last balance cannot be priced in USD.";
+    case "native_fields_unreadable":
+      // 268 R2-WR-01: the key HAS a saved balance. A day or an amount stored beside it cannot be
+      // read, so the derive leaves the key out rather than price its history on a guess.
+      return "History not available: a day or an amount saved with this key's history could not be read, so its history cannot be measured from its last balance.";
     default:
       return "History not available: the last balance read before this key stopped gave no usable balance to measure its history from.";
   }

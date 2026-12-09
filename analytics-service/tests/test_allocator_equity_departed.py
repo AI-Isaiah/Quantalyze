@@ -21,7 +21,9 @@ Fakes only; no network, no database.
 """
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -58,17 +60,27 @@ def _csv(key_id: str, days: list[str], r: float) -> list[dict[str, Any]]:
     ]
 
 
-def _key_inputs(key_id: str, anchor: float, asof: str) -> dict[str, Any]:
-    return {
-        "allocator_id": ALLOC,
-        "kind": f"key_inputs:{key_id}",
-        "payload": {
-            "flows": [],
-            "anchor_usd": anchor,
-            "anchor_asof": asof,
-            "venue": "binance",
-        },
+def _key_inputs(
+    key_id: str,
+    anchor: float,
+    asof: str,
+    *,
+    unpriced_days: Any = None,
+    segment_terminals: Any = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "flows": [],
+        "anchor_usd": anchor,
+        "anchor_asof": asof,
+        "venue": "binance",
     }
+    # 268 DEBT-09: the two native fields a USD key that crossed a missing close carries. Absent by
+    # default, so every existing arm's payload is byte-identical to before.
+    if unpriced_days is not None:
+        payload["unpriced_days"] = unpriced_days
+    if segment_terminals is not None:
+        payload["segment_terminals"] = segment_terminals
+    return {"allocator_id": ALLOC, "kind": f"key_inputs:{key_id}", "payload": payload}
 
 
 async def _run(fake: _FakeSupabase) -> Any:
@@ -97,7 +109,11 @@ def _live_level(day: str) -> float:
     return _level(LIVE_ANCHOR, LIVE_R, len(DAYS) - 1 - DAYS.index(day))
 
 
-def _live_and_departed(departed: dict[str, Any], dep_days: list[str]) -> _FakeSupabase:
+def _live_and_departed(
+    departed: dict[str, Any],
+    dep_days: list[str],
+    dep_inputs: dict[str, Any] | None = None,
+) -> _FakeSupabase:
     return _FakeSupabase({
         "api_keys": [
             _gate_key("key-L", ALLOC, venue_account_id="acct-live"),
@@ -106,7 +122,7 @@ def _live_and_departed(departed: dict[str, Any], dep_days: list[str]) -> _FakeSu
         "csv_daily_returns": _csv("key-L", DAYS, LIVE_R) + _csv(departed["id"], dep_days, DEP_R),
         DERIVED_TABLE: [
             _key_inputs("key-L", LIVE_ANCHOR, DAYS[-1]),
-            _key_inputs(departed["id"], DEP_ANCHOR, dep_days[-1]),
+            dep_inputs or _key_inputs(departed["id"], DEP_ANCHOR, dep_days[-1]),
         ],
     })
 
@@ -179,6 +195,158 @@ async def test_revoked_key_stops_on_its_last_returns_day() -> None:
     result = await _run(fake)
     assert result.outcome.name == "DONE"
     _assert_exit(_book(fake), "2026-06-08")
+
+
+_HOLE = [DAYS[4], DAYS[5]]
+
+
+def _hole_native_fields() -> dict[str, Any]:
+    """The two native fields of a key whose USD series skips ``_HOLE``: the interior unpriced days
+    and the realized USD level on the last priced day before them (the key's own level on DAYS[3],
+    the constant-return replay from its 500 anchor on DAYS[9])."""
+    return {
+        "unpriced_days": list(_HOLE),
+        "segment_terminals": [
+            {"utc_day_iso": DAYS[3], "level_usd": _level(DEP_ANCHOR, DEP_R, 9 - 3)}
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_departed_btc_key_is_split_at_its_interior_hole_like_a_counted_key() -> None:
+    """268 DEBT-09 (164.6.6.2.1-STITCH-DEPARTED-HOLE-SPLIT). A departed key composed from the same
+    flows as a counted one must also be split at the holes its saved row names: on the hole days it
+    is NOT in the book. Read as unsplit, the replay carries it through the hole (the curve is the
+    live level plus the departed level, and ``missing_return_inside_coverage`` is raised) and the
+    $-curve overstates the book on days the key had no priced close. The control is the same
+    native fields on a COUNTED key: the departed key must match it, so the two paths cannot drift."""
+    dep_days = [d for d in DAYS[:10] if d not in _HOLE]
+    departed = _gate_key(
+        "key-R", ALLOC, venue_account_id="acct-revoked", sync_status="revoked",
+    )
+    fake = _live_and_departed(
+        departed,
+        dep_days,
+        _key_inputs("key-R", DEP_ANCHOR, DAYS[9], **_hole_native_fields()),
+    )
+    result = await _run(fake)
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    payload = _book(fake)
+    curve = _curve(payload)
+    for day in _HOLE:
+        assert curve[day] == pytest.approx(_live_level(day), rel=1e-9), day
+    assert "native_unpriced_key_omitted" in payload["flags"]
+    assert "missing_return_inside_coverage" not in payload["flags"]
+
+    # Control: the same hole on a COUNTED key (live through the window) leaves the book the same way.
+    counted_days = [d for d in DAYS if d not in _HOLE]
+    control = _FakeSupabase({
+        "api_keys": [
+            _gate_key("key-L", ALLOC, venue_account_id="acct-live"),
+            _gate_key("key-C", ALLOC, venue_account_id="acct-counted"),
+        ],
+        "csv_daily_returns": _csv("key-L", DAYS, LIVE_R) + _csv("key-C", counted_days, DEP_R),
+        DERIVED_TABLE: [
+            _key_inputs("key-L", LIVE_ANCHOR, DAYS[-1]),
+            _key_inputs("key-C", DEP_ANCHOR, DAYS[-1], **_hole_native_fields()),
+        ],
+    })
+    control_result = await _run(control)
+    assert control_result.outcome.name == "DONE"
+    control_curve = _curve(_book(control))
+    for day in _HOLE:
+        assert control_curve[day] == pytest.approx(curve[day], rel=1e-9), day
+
+
+# 268 WR-01 / R2-WR-01: the three ways a stored native field can be unreadable, each a different
+# failure of ``read_native_key_inputs`` (ValueError, ValueError, KeyError), plus one readable control.
+# The rows live in ONE fixture that ``src/lib/departed-history.test.ts`` reads too, so the derive's
+# verdict and the Exchanges card's cannot drift. The stored value must never reach a log line.
+_ANCHOR_CASES = json.loads(
+    (Path(__file__).parent / "fixtures" / "departed_anchor_payloads.json").read_text()
+)["cases"]
+_MALFORMED_NATIVE = {c["name"]: c["native"] for c in _ANCHOR_CASES if not c["readable"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fields", list(_MALFORMED_NATIVE.values()), ids=list(_MALFORMED_NATIVE))
+async def test_a_departed_key_with_an_unreadable_native_field_is_left_out_by_name(
+    fields: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """268 WR-01 (T-268-11). The departed branch reads the native hole fields, and the row is
+    worker-written but untrusted. A departed row is never rewritten, so a field the reader cannot
+    use must not refuse the owner's WHOLE book for good (INPUT_CORRUPT): the key is left out BY
+    NAME, as a counted key with the same field is, and the book carries the benign
+    ``departed_history_unavailable`` flag. Nothing is priced on a guess, and no stored value or
+    key id reaches a log line."""
+    import logging
+
+    dep_days = DAYS[:10]
+    departed = _gate_key(
+        "key-R", ALLOC, venue_account_id="acct-revoked", sync_status="revoked",
+    )
+    fake = _live_and_departed(
+        departed,
+        dep_days,
+        _key_inputs("key-R", DEP_ANCHOR, DAYS[9], **fields),
+    )
+    with caplog.at_level(logging.WARNING):
+        result = await _run(fake)
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    payload = _book(fake)
+    assert "departed_history_unavailable" in payload["flags"]
+    assert "departed_history_included" not in payload["flags"]
+    assert payload["inputs"]["departed_history_unavailable_keys"] == 1
+    # R2-WR-01 / SFH-R2 M3: the key HAS a saved anchor, so it is not a failed balance read. It is
+    # counted in its own bucket and never as "no anchor".
+    assert payload["inputs"]["departed_history_unavailable_unreadable_keys"] == 1
+    assert payload["inputs"]["departed_history_unavailable_no_anchor_keys"] == 0
+    assert "key_inputs_mismatch" not in payload["degrade_reasons"], payload["degrade_reasons"]
+    assert payload["is_trustworthy"] is True
+    curve = _curve(payload)
+    for day in DAYS:  # the departed key is out of every day: the book is the live key alone
+        assert curve[day] == pytest.approx(_live_level(day), rel=1e-9), day
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "20260605" not in logged
+    assert "key-R" not in logged
+    # SFH-R2 M1: the cause is logged once, as the exception class and the reader's message (which
+    # names the field and never the stored value, a key id or the allocator id).
+    causes = [r.getMessage() for r in caplog.records if "cannot be read" in r.getMessage()]
+    assert len(causes) == 1, causes
+    assert ALLOC not in causes[0], causes
+    assert any(f"({name}: " in causes[0] for name in ("ValueError", "TypeError", "KeyError")), causes
+    # SFH-R2 M2: the unavailable warning does not call this a failed balance read.
+    assert "native_unpriced" not in logged
+    unavailable = [r.getMessage() for r in caplog.records if "no usable anchor" in r.getMessage()]
+    assert len(unavailable) == 1, unavailable
+    assert "0 whose last balance read gave no anchor" in unavailable[0], unavailable
+    assert "1 whose saved inputs could not be read" in unavailable[0], unavailable
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", _ANCHOR_CASES, ids=[c["name"] for c in _ANCHOR_CASES])
+async def test_the_derives_anchored_verdict_matches_the_shared_fixture(
+    case: dict[str, Any]
+) -> None:
+    """268 R2-WR-01. The Exchanges card (``departedAnchorOf``) reads this same fixture and must
+    call a departed key anchored exactly when the derive does. A readable row leaves the key in the
+    book; an unreadable one leaves it out under ``departed_history_unavailable`` and counts it in
+    its own bucket, never as a failed balance read."""
+    departed = _gate_key(
+        "key-R", ALLOC, venue_account_id="acct-revoked", sync_status="revoked",
+    )
+    fake = _live_and_departed(
+        departed,
+        DAYS[:10],
+        _key_inputs("key-R", DEP_ANCHOR, DAYS[9], **case["native"]),
+    )
+    result = await _run(fake)
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    inputs = _book(fake)["inputs"]
+    assert inputs.get("departed_history_unavailable_unreadable_keys", 0) == (
+        0 if case["readable"] else 1
+    )
+    assert inputs.get("departed_history_unavailable_no_anchor_keys", 0) == 0
 
 
 @pytest.mark.asyncio
@@ -424,9 +592,6 @@ async def test_an_unanchored_departed_key_does_not_zero_the_key_it_would_have_co
 
 
 # ── Task 2: the D-09 rule, ONE spec for Python and TypeScript ─────────────────
-
-import json  # noqa: E402
-from pathlib import Path  # noqa: E402
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "departed_history_inclusion.json"
 FIXTURE = json.loads(FIXTURE_PATH.read_text())
@@ -676,6 +841,7 @@ _SC7_KEYS = (
     "departed_history_unavailable_keys",
     "departed_history_unavailable_no_inputs_keys",
     "departed_history_unavailable_no_anchor_keys",
+    "departed_history_unavailable_unreadable_keys",
 )
 
 

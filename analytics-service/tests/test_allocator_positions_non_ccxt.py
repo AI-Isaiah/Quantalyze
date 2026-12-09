@@ -2102,7 +2102,7 @@ async def test_two_accounts_under_one_allocator_do_not_collapse_on_upsert(
 
     `allocator_holdings` was UNIQUE on (allocator_id, venue, symbol, asof) with
     NO api_key_id in the key until 170.4 D-10 (migration 20261011120000), and
-    the writer still retries on that old target on 42P10. The founder runs THREE
+    the writer upserts on the per-key target only. The founder runs THREE
     MT5 accounts under one allocator: if their rows shared a symbol, an upsert
     on the old key would converge them to ONE row and AUM would report a single account's equity
     while the survivor's attribution flipped between syncs. So this drives the
@@ -2159,7 +2159,7 @@ async def test_two_accounts_under_one_allocator_do_not_collapse_on_upsert(
 
     # The conflict target is what actually decides collapse — so assert the two
     # rows differ in the KEY TUPLE, not merely in some field.
-    # (D-10: the mock never raises 42P10, so the first call carries the per-key target.)
+    # (D-10: the writer upserts once, on the per-key target.)
     assert captured["on_conflict"] == ap.HOLDINGS_CONFLICT_TARGET
     keys = {
         (r["allocator_id"], r["venue"], r["symbol"], r["asof"]) for r in upserted

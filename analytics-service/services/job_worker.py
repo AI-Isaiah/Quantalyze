@@ -19644,12 +19644,15 @@ async def run_derive_allocator_equity_job(
 
     from services.allocator_equity_compose import (
         compose_allocator_equity,
+        hole_segment_ends,
         read_native_key_inputs,
     )
     from services.allocator_equity_derive import (
         FULL_HISTORY_VENUES,
         LEDGER_PROOF_VENUES,
         SHARED_ACCOUNT_KINDS,
+        _owns_day,
+        _stitch_owned_window,
         WRITER_BASIS_WITHHELD_TOKENS,
         DegradeReason,
         DeriveRefusal,
@@ -19963,6 +19966,24 @@ async def run_derive_allocator_equity_job(
         if not isinstance(departed_payload, Mapping):
             departed_payload = {}
         if departed_payload.get("anchor_usd") is not None:
+            # 268 WR-01: a departed row is never rewritten, so a native hole field the reader
+            # cannot use must not refuse the owner's whole book for good. The key cannot be
+            # levelled on a guess, so it is left out by name here, ahead of the D-09 rule, the
+            # same way a key without an anchor is, under its own reason: the key HAS an anchor, so
+            # it is neither ``native_unpriced`` nor a failed balance read (268 R2-WR-01).
+            # The cause is logged as the exception class and the reader's message, which names
+            # the field and carries no stored value; no key id, allocator id, day or amount.
+            try:
+                read_native_key_inputs(departed_payload)
+            except (ValueError, TypeError, KeyError) as _departed_exc:
+                logger.warning(
+                    "derive_allocator_equity: a departed key_inputs row has a native field that "
+                    "cannot be read (%s: %s) - the key is left out of the book by name",
+                    type(_departed_exc).__name__,
+                    _departed_exc,
+                )
+                departed_null_anchor_reasons[api_key_id] = "native_fields_unreadable"
+                continue
             departed_anchored.add(api_key_id)
             continue
         _departed_reason = departed_payload.get("anchor_null_reason")
@@ -19975,8 +19996,11 @@ async def run_derive_allocator_equity_job(
     # D-05 / D-09 (plan 09): a departed key's history stays in the book up to its
     # end day. The rule reads first/last returns days and disconnected_at only,
     # the same inputs the overview (src/lib/departed-history.ts) reads, plus
-    # whether the key can be levelled (the overview reads the same key_inputs
-    # rows for that).
+    # whether the key can be levelled: a saved anchor AND native fields
+    # ``read_native_key_inputs`` accepts. The overview's ``departedAnchorOf``
+    # applies the same checks to the same key_inputs row; one fixture,
+    # tests/fixtures/departed_anchor_payloads.json, pins the two together
+    # (268 R2-WR-01).
     departed_decisions = departed_history_inclusion(
         [
             {
@@ -20213,6 +20237,12 @@ async def run_derive_allocator_equity_job(
     # stitch source's is kept apart: the account's basis is decided after the stitch below.
     writer_basis_raw: dict[str, tuple[dict[str, float], dict[str, float]]] = {}
     source_writer_basis: dict[str, tuple[dict[str, float], dict[str, float]]] = {}
+    # 268 DEBT-08 (167.1.2.2.1-WRITER-BASIS-EMPTY-READS-LEGACY): the keys whose stored basis is
+    # PRESENT but EMPTY (an empty day P&L, the job's own "no basis" rule below). An empty basis is
+    # still registered in the two dicts above exactly as before (a stitched account with SOME empty
+    # members keeps its blocking ``writer_basis_mismatch`` refusal); this set is what tells it
+    # apart from an ABSENT basis, which is in neither.
+    empty_basis_keys: set[str] = set()
     # 229 MT5D-07: a key whose row carries ``writer_basis_withheld`` (a TIMED MT5 key the derive
     # could build no basis for), mapped to the stored token. Any entry blocks the book as
     # ``key_inputs_mismatch``. Keyed on the stored token, never on an absent basis: a row written
@@ -20269,6 +20299,12 @@ async def run_derive_allocator_equity_job(
     # compose replays the key in segments split there and rolls each back from its own level.
     unpriced_days_by_key: dict[str, tuple[str, ...]] = {}
     segment_terminals_by_key: dict[str, dict[str, float]] = {}
+    # 268 DEBT-09: the unpriced days a stitch source's own row names. A joined stitched series
+    # cannot be split inside the stitch, so the stitch loop judges them there, inside the days the
+    # source OWNS in the joined account (``stitch_source_hole_keys``).
+    source_unpriced_days: dict[str, tuple[str, ...]] = {}
+    # 268 WR-01: stitch sources whose native hole fields could not be read at all.
+    source_native_unreadable: set[str] = set()
     orphan_kinds: list[str] = []
     # M3: the JSONB→python coercions below (float(usd_signed), float(anchor_usd))
     # sit OUTSIDE the compose NavReconstructionError catch — a corrupt persisted
@@ -20310,6 +20346,8 @@ async def run_derive_allocator_equity_job(
                     _departed_basis = read_writer_basis(departed_payload)
                     if _departed_basis is not None:
                         writer_basis_raw[api_key_id] = _departed_basis
+                        if not _departed_basis[1]:
+                            empty_basis_keys.add(api_key_id)
                     _departed_withheld = read_writer_basis_withheld(departed_payload)
                     if _departed_withheld is not None:
                         departed_basis_unchecked.add(api_key_id)
@@ -20320,6 +20358,22 @@ async def run_derive_allocator_equity_job(
                         _departed_basis is not None,
                         departed_basis_unchecked,
                     )
+                    # 268 DEBT-09 (164.6.6.2.1-STITCH-DEPARTED-HOLE-SPLIT): a departed key is
+                    # composed from ``flows_by_key`` like a counted one, so a hole its saved row
+                    # names must split it the same way, or the replay carries it through days it
+                    # had no priced close. Only the hole fields are read: the counted branch's
+                    # ``unpriced_close_day`` / T1 anchoring is NOT carried over (a departed key
+                    # already has its saved anchor and ``departed_end_by_key`` already ends it).
+                    # Not wrapped in a try here: the departed pre-pass above already read this same
+                    # row's native fields and left a key whose fields cannot be read out of
+                    # ``departed_anchored`` (268 WR-01), so a key that reaches this read cannot raise.
+                    # A row written before the I2 mechanism carries neither field and reads None.
+                    _departed_native = read_native_key_inputs(departed_payload)
+                    if _departed_native is not None and _departed_native.unpriced_days:
+                        unpriced_days_by_key[api_key_id] = _departed_native.unpriced_days
+                        segment_terminals_by_key[api_key_id] = dict(
+                            _departed_native.segment_terminals
+                        )
                 continue
             if api_key_id not in counted_ids:
                 # A shared-account key left out by the group resolution: still
@@ -20343,9 +20397,33 @@ async def run_derive_allocator_equity_job(
                         for _f in (source_payload.get("flows") or [])
                     ]
                     source_dropped_pnl[api_key_id] = read_dropped_day_pnl(source_payload)
+                    # 268 DEBT-09: a source whose own row names unpriced days. Kept here and
+                    # judged in the stitch loop, where the days the source owns are known.
+                    # 268 WR-01: a stitch source's row is never rewritten, so a native field the
+                    # reader cannot use must not end the job as a permanent corrupt input, which
+                    # would refuse the whole book for good. It is read like a hole: the source's
+                    # history cannot be proven hole-free, so the joined book is blocked by name
+                    # in the stitch loop (``stitch_source_unreadable_keys``). The cause is logged
+                    # as the exception class and the reader's message (the field, never the
+                    # stored value); no key id, allocator id, day or amount.
+                    try:
+                        _source_native = read_native_key_inputs(source_payload)
+                    except (ValueError, TypeError, KeyError) as _source_exc:
+                        logger.warning(
+                            "derive_allocator_equity: a source key_inputs row of a shared account "
+                            "has a native field that cannot be read (%s: %s)",
+                            type(_source_exc).__name__,
+                            _source_exc,
+                        )
+                        source_native_unreadable.add(api_key_id)
+                        _source_native = None
+                    if _source_native is not None and _source_native.unpriced_days:
+                        source_unpriced_days[api_key_id] = _source_native.unpriced_days
                     _source_basis = read_writer_basis(source_payload)
                     if _source_basis is not None:
                         source_writer_basis[api_key_id] = _source_basis
+                        if not _source_basis[1]:
+                            empty_basis_keys.add(api_key_id)
                     _source_withheld = read_writer_basis_withheld(source_payload)
                     if _source_withheld is not None:
                         withheld_by_key[api_key_id] = _source_withheld
@@ -20372,6 +20450,8 @@ async def run_derive_allocator_equity_job(
             _basis = read_writer_basis(payload)
             if _basis is not None:
                 writer_basis_raw[api_key_id] = _basis
+                if not _basis[1]:
+                    empty_basis_keys.add(api_key_id)
             _withheld = read_writer_basis_withheld(payload)
             if _withheld is not None:
                 withheld_by_key[api_key_id] = _withheld
@@ -20574,6 +20654,15 @@ async def run_derive_allocator_equity_job(
     absent_members = 0
     absent_stitched_members = 0
     partial_writer_basis = False
+    # 268 DEBT-09: the sources of JOINED accounts only that carry an interior hole inside the days
+    # they own. A truncated (un-joined) account's source is never summed into the book, so its hole
+    # has no stitched series to mis-scale. No no-history pruning is needed for this set: that rule
+    # pops only keys in ``counted_ids``, a stitch source is never a counted key, and a kept key
+    # with no returns is never joined.
+    stitch_source_hole_keys: set[str] = set()
+    # 268 WR-01 / SFH-R2 M3: joined sources whose native fields cannot be read, so no hole can be
+    # proven to sit outside the days they own. Blocks like a proven hole, counted apart from it.
+    stitch_source_unreadable_keys: set[str] = set()
     for kept_id, source_ids in stitch_sources.items():
         kept_series = returns_by_key.get(kept_id)
         if kept_series is None:
@@ -20604,6 +20693,18 @@ async def run_derive_allocator_equity_job(
             absent_stitched_members += len(source_ids) + 1
             absent_members += len(source_ids) + 1 - _members_with_basis
             partial_writer_basis = partial_writer_basis or _members_with_basis > 0
+        # 268 DEBT-08: an account whose EVERY member stores an EMPTY basis joins to an empty basis
+        # and composes on today's roll, the same fallback as a fully absent one, so it says so the
+        # same way. Mutually exclusive with the trigger above by construction: every member in
+        # ``empty_basis_keys`` means every member is registered (``_members_with_basis`` equals the
+        # member count), and the trigger above needs at least one member with none. A SOME-empty
+        # account is deliberately not here: it keeps its blocking ``writer_basis_mismatch`` refusal.
+        if kept_id in writer_basis_venue_ids and all(
+            k in empty_basis_keys for k in (*source_ids, kept_id)
+        ):
+            absent_stitched_accounts += 1
+            absent_stitched_members += len(source_ids) + 1
+            absent_members += len(source_ids) + 1
         if all(k in source_writer_basis for k in source_ids) and kept_id in writer_basis_raw:
             _links = [source_returns[k] for k in source_ids] + [kept_series]
             _bases = [source_writer_basis[k] for k in source_ids] + [writer_basis_raw[kept_id]]
@@ -20617,6 +20718,26 @@ async def run_derive_allocator_equity_job(
                 _owned_pnl,
             )
         stitched_kept.add(kept_id)
+        # 268 DEBT-09 (CR-01): the stitch takes a day only from the member that owns it, so only
+        # a hole on a day the source owns can reach the joined series. It is judged against the
+        # JOINED series' own events (returns, flows, dropped-day P&L), so a hole between the
+        # source's last owned day and its successor's first day is still caught.
+        _joined_events = {str(_d) for _d in stitched[0].index}
+        _joined_events |= {_f.utc_day_iso for _f in stitched[1]}
+        _joined_events |= set(dropped_pnl_by_key[kept_id])
+        _link_firsts = [min(str(_d) for _d in _s.index) for _s, _ in stitch_links]
+        for _i, _k in enumerate(source_ids):
+            if _k in source_native_unreadable:
+                # 268 WR-01: its holes cannot be read, so none can be proven to sit outside the
+                # days it owns; it blocks the joined book by name, as a proven hole does.
+                stitch_source_unreadable_keys.add(_k)
+                continue
+            _window = _stitch_owned_window(_link_firsts, _i)
+            _owned_unpriced = [
+                _d for _d in source_unpriced_days.get(_k, ()) if _owns_day(_window, _d)
+            ]
+            if _owned_unpriced and hole_segment_ends(_joined_events, _owned_unpriced):
+                stitch_source_hole_keys.add(_k)
         returns_by_key[kept_id], flows_by_key[kept_id] = stitched
         stitched_accounts += 1
     if flows_disagree_accounts:
@@ -20640,6 +20761,19 @@ async def run_derive_allocator_equity_job(
             allocator_id,
             DegradeReason.SHARED_ACCOUNT_HISTORY_TRUNCATED.value,
         )
+
+    # 268 DEBT-08: the NON-stitched keys on a basis venue whose stored basis is present but empty.
+    # They compose on the legacy roll exactly like a key with no basis, and now say so. A stitch
+    # source of ANY account (joined or not) and a joined account's kept key are excluded by name:
+    # a stitched account is judged as a whole in the loop above, never key by key. A kept key of a
+    # truncated (un-joined) account is not in ``stitched_kept`` and so is included.
+    empty_nonstitched_keys: set[str] = {
+        k
+        for k in empty_basis_keys
+        if k not in stitch_source_ids
+        and k not in stitched_kept
+        and k in writer_basis_venue_ids
+    }
 
     # D-06: which keys compose on the writer's basis. A stitched account takes the joined basis
     # or none (a member without the fields leaves the account on today's path, byte for byte);
@@ -20945,12 +21079,18 @@ async def run_derive_allocator_equity_job(
             if k in departed_null_anchor_reasons:
                 reason_token = departed_null_anchor_reasons[k]
                 null_anchor_counts[reason_token] = null_anchor_counts.get(reason_token, 0) + 1
+        # 268 R2-WR-01: a key whose saved inputs cannot be read HAS an anchor, so it is counted
+        # apart and never as a failed balance read.
+        unreadable_total = null_anchor_counts.pop("native_fields_unreadable", 0)
         null_anchor_total = sum(null_anchor_counts.values())
-        departed_no_inputs_total = len(departed_unavailable) - null_anchor_total
+        departed_no_inputs_total = (
+            len(departed_unavailable) - null_anchor_total - unreadable_total
+        )
         logger.warning(
             "derive_allocator_equity: %d departed key(s) for allocator %s are "
             "included by the history rule but have no usable anchor: %d with no "
-            "saved inputs row, %d whose last balance read gave no anchor (%s); "
+            "saved inputs row, %d whose last balance read gave no anchor (%s), "
+            "%d whose saved inputs could not be read; "
             "their history is left out of the book (%s)",
             len(departed_unavailable),
             allocator_id,
@@ -20960,12 +21100,14 @@ async def run_derive_allocator_equity_job(
                 f"{token}={count}" for token, count in sorted(null_anchor_counts.items())
             )
             or "none",
+            unreadable_total,
             "departed_history_unavailable",
         )
         departed_unavailable_counts = {
             "departed_history_unavailable_keys": len(departed_unavailable),
             "departed_history_unavailable_no_inputs_keys": departed_no_inputs_total,
             "departed_history_unavailable_no_anchor_keys": null_anchor_total,
+            "departed_history_unavailable_unreadable_keys": unreadable_total,
         }
 
     # A key with returns but no key_inputs row → anchor None (compose honestly
@@ -21088,6 +21230,28 @@ async def run_derive_allocator_equity_job(
             len(stamp_mismatch_days_by_key),
             sum(stamp_mismatch_days_by_key.values()),
         )
+    if stitch_source_hole_keys:
+        # 268 DEBT-09: counts only (no key id, allocator id, day or amount - T-167.1.2-22).
+        logger.warning(
+            "derive_allocator_equity: compose blocks the book as key_inputs_mismatch, %d "
+            "stitch-source key(s) carry an interior unpriced stretch a joined series cannot "
+            "split (268 DEBT-09); a source key's saved row changes only when that key derives "
+            "again, so the block lasts until a derive stores a row with no such stretch in the "
+            "days it owns, or the key leaves the account",
+            len(stitch_source_hole_keys),
+        )
+    if stitch_source_unreadable_keys:
+        # 268 WR-01: counts only, as above. These sources are not known to carry a hole: a field
+        # of their saved row could not be read, so none can be shown to sit outside the days
+        # they own.
+        logger.warning(
+            "derive_allocator_equity: compose blocks the book as key_inputs_mismatch, %d "
+            "stitch-source key(s) have a saved row whose native fields could not be read "
+            "(268 WR-01); a source key's saved row changes only when that key derives again, "
+            "so the block lasts until a derive stores a readable row, or the key leaves the "
+            "account",
+            len(stitch_source_unreadable_keys),
+        )
     if departed_basis_unchecked:
         # 229 MR-01: counts only. Non-blocking: a departed key is exempt from the writer-basis and
         # stamp checks, so its history composes as stored. No key id, allocator id, day or amount.
@@ -21095,6 +21259,15 @@ async def run_derive_allocator_equity_job(
             "derive_allocator_equity: %d departed key(s) carry no writer basis or disagree with "
             "their returns stamp and are exempt from that block (229 MR-01)",
             len(departed_basis_unchecked),
+        )
+    if empty_nonstitched_keys:
+        # 268 DEBT-08: counts only. Non-blocking: a non-stitched key on a basis venue stores an
+        # empty writer basis, so it composes on the legacy roll. No key id, allocator id, venue
+        # id, day or amount (T-167.1.2-22).
+        logger.warning(
+            "derive_allocator_equity: %d key(s) on a basis venue store an empty writer basis and "
+            "compose on the legacy roll (268 DEBT-08)",
+            len(empty_nonstitched_keys),
         )
     if stampless_basis_rows[0]:
         logger.info(
@@ -21125,6 +21298,10 @@ async def run_derive_allocator_equity_job(
                     # fully pre-deploy account.
                     ("writer_basis_absent_stitched", absent_stitched_accounts > 0),
                     ("writer_basis_partial_stitched", partial_writer_basis),
+                    # 268 DEBT-08: non-blocking. A non-stitched basis-venue key whose stored
+                    # basis is empty-but-present composes on the legacy roll and says so. Never
+                    # a degrade reason (no DegradeReason, no TS mirror).
+                    ("writer_basis_empty", bool(empty_nonstitched_keys)),
                 )
                 if raised
             ]
@@ -21138,9 +21315,13 @@ async def run_derive_allocator_equity_job(
                     (DegradeReason.ACCOUNT_IDENTITY_PENDING, identity_pending_venue_count > 0),
                     # 229 MT5D-07: a timed MT5 key stored no writer basis (blocking).
                     # 229 HOLD-03: a key's stored returns disagree with the stamp of its row.
+                    # 268 DEBT-09: a joined stitch source carries an interior unpriced stretch.
                     (
                         DegradeReason.KEY_INPUTS_MISMATCH,
-                        bool(withheld_by_key) or bool(stamp_mismatch_days_by_key),
+                        bool(withheld_by_key)
+                        or bool(stamp_mismatch_days_by_key)
+                        or bool(stitch_source_hole_keys)
+                        or bool(stitch_source_unreadable_keys),
                     ),
                 )
                 if raised
@@ -21306,6 +21487,21 @@ async def run_derive_allocator_equity_job(
         # account took the joined basis, so a healthy payload is unchanged.
         payload["inputs"]["writer_basis_missing_members"] = absent_members
         payload["inputs"]["writer_basis_stitched_members"] = absent_stitched_members
+
+    if empty_nonstitched_keys:
+        # 268 DEBT-08: counts only, absent when no key stores an empty basis (a healthy payload is
+        # unchanged).
+        payload["inputs"]["writer_basis_empty_keys"] = len(empty_nonstitched_keys)
+
+    if stitch_source_hole_keys:
+        # 268 DEBT-09: counts only, absent when no joined source carries a hole (a healthy payload
+        # is unchanged). Blocking: it is the count behind ``key_inputs_mismatch``.
+        payload["inputs"]["stitch_source_hole_keys"] = len(stitch_source_hole_keys)
+
+    if stitch_source_unreadable_keys:
+        # 268 WR-01: counts only, absent when every joined source's native fields read. Blocking
+        # like ``stitch_source_hole_keys``, and counted apart so it is not read as a proven hole.
+        payload["inputs"]["stitch_source_unreadable_keys"] = len(stitch_source_unreadable_keys)
 
     # 234 NOCAP-03: one benign counts-only field names every route a no-capital key took to
     # ``dropped_key`` this run: the compose's own (replay refused, blocking reason, ...) merged with

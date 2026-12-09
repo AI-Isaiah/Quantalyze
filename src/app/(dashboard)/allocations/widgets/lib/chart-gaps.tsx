@@ -22,13 +22,18 @@
  * understating missing coverage (the opposite of "honest"). This geometric
  * adaptation is the ONE documented deviation from the factsheet gap convention
  * and is explicitly surfaced for design-review (do not hide it).
+ *
+ * A second band kind exists since Phase 268 (DEBT-01): `withheld_okx_cash_open_profit`
+ * draws the SAME hatch but says "Withheld" instead of "No data", because those
+ * days DO hold stored data that is not trusted (a pre-fix OKX cash balance that
+ * counted open profit twice); "No data" would be false for them.
  * ───────────────────────────────────────────────────────────────────────────
  */
 
 import { ReferenceArea } from "recharts";
 import type { ReactElement } from "react";
 
-import type { AsofGap } from "@/lib/portfolio-exposure";
+import type { AsofGap, AsofGapKind } from "@/lib/portfolio-exposure";
 
 /** Half a calendar day in ms — the ±pad that gives a 1-day gap visible width. */
 export const HALF_DAY_MS = 43_200_000;
@@ -58,6 +63,8 @@ export interface GapBand {
   days: number;
   start: string;
   end: string;
+  /** The gap kind the band names; picks the title and label copy. */
+  kind: AsofGapKind;
 }
 
 /**
@@ -76,6 +83,7 @@ export function toGapBands(gaps: AsofGap[]): GapBand[] {
       days: g.days,
       start: g.start,
       end: g.end,
+      kind: g.kind,
     };
   });
 }
@@ -94,7 +102,8 @@ export function gapXDomain(pointMs: number[], bands: GapBand[]): [number, number
 /**
  * Custom ReferenceArea `shape` — recharts injects x/y/width/height (the mapped
  * band rect). Renders the factsheet hatch texture + an always-present SVG
- * <title>, plus the "{days}d — no data" label ONLY at days ≥ 5 (below that the
+ * <title>, plus the "{days}d — no data" label (or "{days}d — withheld" for a
+ * withheld band) ONLY at days ≥ 5 (below that the
  * band is too narrow to hold the label at daily grain — deterministic and
  * testable). fontSize is a numeric SVG prop, not a Tailwind class, per the
  * existing chart idiom (lint-clean under no-raw-font-px).
@@ -108,9 +117,13 @@ function GapBandShape(props: {
   patternId: string;
 }): ReactElement {
   const { x = 0, y = 0, width = 0, height = 0, band, patternId } = props;
+  const withheld = band.kind === "withheld_okx_cash_open_profit";
+  const title = withheld
+    ? `Withheld ${band.start} → ${band.end} (${band.days} days): OKX cash balances read on these days counted open profit twice`
+    : `No data ${band.start} → ${band.end} (${band.days} days)`;
   return (
     <g pointerEvents="none">
-      <title>{`No data ${band.start} → ${band.end} (${band.days} days)`}</title>
+      <title>{title}</title>
       <rect x={x} y={y} width={width} height={height} fill={`url(#${patternId})`} />
       {band.days >= 5 && (
         <text
@@ -121,7 +134,7 @@ function GapBandShape(props: {
           fontFamily="var(--font-mono)"
           fill="var(--color-text-muted)"
         >
-          {band.days}d — no data
+          {withheld ? `${band.days}d — withheld` : `${band.days}d — no data`}
         </text>
       )}
     </g>
