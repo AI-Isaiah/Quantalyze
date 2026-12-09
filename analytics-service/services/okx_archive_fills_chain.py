@@ -7,7 +7,10 @@ Left to an operator that read is never run for a FUTURE strategy, so ``sync_trad
 itself, the way it already chains ``derive_broker_dailies`` (CONTEXT, "Trigger and scope").
 
 THE PREDICATE, in prose. ``chain_okx_archive_fills`` enqueues one ``fills_apply`` job on the
-syncing key when ALL of these hold, and returns one named verdict otherwise:
+account's lowest-id connected OKX key (the syncing key only when no account key reads connected, so
+the choice depends on the account's key rows alone) when ALL of these hold, and returns one named
+verdict otherwise. Naming one key per account means concurrent syncs of sibling keys send the same
+(api_key, kind), so the ``compute_jobs_one_inflight_per_kind_api_key`` unique index keeps one job:
 
 * the key is an OKX key that carries a ``venue_account_id`` (the job refuses a key with no account
   at its own account check, so there is nothing to chain);
@@ -17,13 +20,20 @@ syncing key when ALL of these hold, and returns one named verdict otherwise:
 * the strategy's earliest stored OKX fill is absent, or more than two days after the anchor
   (``REACH_SLACK_MS``): a stored fill within two days of the anchor means the reach already
   covers the track record; an empty but clean read counts as answered by the cooldown below;
+* the SPEND GUARD (Phase 272 VROB-01) holds nothing back: no archive job of ANY mode on any OKX key
+  of the account is in flight, and none was last written (``updated_at``) on the current UTC day. An
+  archive job lives at most 24 h, so a 14-day window sees every one. This keeps one account's chained
+  spend at one job's worth of the shared apply budget per UTC day, and it stands down on a day an
+  OKXHISTORY rebuild or a ``fills_calibrate`` touched the account. A missing or unparseable
+  ``updated_at`` holds (fail closed);
 * no ``fills_apply`` job was created in the last 14 days on ANY OKX key of the same
   ``venue_account_id`` that is in flight, done, or failed with a PERMANENT named stop (``last_error``
   starts ``okx_archive_rebuild: `` and its class is not ``invalid_input`` or a transient class).
   The read itself is scoped per OKX account and one job serves every strategy of the account, so
   the cooldown is account-scoped, not key-scoped. A ``fills_calibrate`` job
-  never counts (the mode filter is in the QUERY), so a dry run cannot suppress the backfill. A
-  failure with no named stop, a ``last_error`` from anywhere else, ``invalid_input`` (what an old
+  never counts toward the cooldown (the mode filter is in the QUERY), so a dry run cannot suppress
+  the backfill; its own activity holds the chain only for the rest of its UTC day (the spend guard).
+  A failure with no named stop, a ``last_error`` from anywhere else, ``invalid_input`` (what an old
   worker, mid-deploy, ends an unknown mode with), or a transient class that ran its retries out
   (``claim_budget_exceeded``, ``live_fetch_failed``, ``fills_write_failed``,
   ``fills_count_not_persisted``) does not count, so the next sync re-chains and the idempotent
@@ -31,6 +41,13 @@ syncing key when ALL of these hold, and returns one named verdict otherwise:
   ``link_expired``) DOES count (Phase 272 VROB-02): the job already re-applied and re-read within
   its own retries, so the next sync must not re-chain a read that would spend archive applies
   again. The job itself still retries a dead link.
+  THE WALK STEP (Phase 272 VROB-01) is the one exception to the cooldown: when EVERY counting job is
+  ``done`` and the newest ``done`` derived-mode read (no ``quarters`` override; ``walk_cursor``)
+  stored a result with ``info.outcome`` ``applied`` and a non-empty ``info.over_cap_quarters``, the
+  next UTC day's chain enqueues the next read, which reads exactly those quarters. So a history of
+  more than four archive quarters completes without an operator, one step per account per UTC day.
+  No cursor (a fresh read, a malformed or non-applied result, a finished walk) holds the 14-day
+  cooldown. An operator's override read neither ends nor redirects the walk.
 
 THE SHAPE. This is a best-effort cross-target re-entry on the api_key, NOT a parented follow-on:
 ``JOB_CHAIN_FOLLOW_ON``, ``TIMEOUT_PER_KIND`` and the reaper ceiling are unchanged. The enqueue
@@ -38,6 +55,11 @@ carries ``{"mode": "fills_apply"}`` and nothing else: no strategy list and no qu
 because the per-api_key in-flight dedupe drops new metadata and the job derives both in-claim.
 The caller (the seam at the tail of ``run_sync_trades_job``) never lets this change the sync's
 outcome: it runs after the follow-on enqueue, on the DONE path only, in its own try/except.
+
+Residual, recorded: the dedupe above covers chained enqueues only. An operator-enqueued manual or
+OKXHISTORY job on another key is not deduped by it (the runbook's one-job-at-a-time rule owns that),
+and a chained job that finishes between another chain's guard read and its enqueue spent no apply in
+that window, because every apply is followed by a wait during which the job stays pending.
 
 Every malformed answer is fail-closed: no enqueue. An enqueue inside the 00:00 to 01:45 UTC
 daily-chain window is deferred to 01:50 UTC the same day (``p_run_at``), so the archive job never
@@ -253,6 +275,18 @@ def _spend_guard_holds(rows_: Sequence[Mapping[str, Any]], now_ms: int) -> bool:
     return False
 
 
+def _key_reads_connected(row: Mapping[str, Any]) -> bool:
+    """Connected = active, not disconnected, not revoked; an ``is_active`` that is anything but
+    ``True`` (NULL included) reads as not connected. A copy of ``okx_archive_job._key_is_connected``
+    (this module cannot import the job modules);
+    ``test_the_chain_connected_rule_binds_the_job_rule`` binds the two."""
+    return (
+        row.get("is_active") is True
+        and row.get("disconnected_at") is None
+        and row.get("sync_status") != "revoked"
+    )
+
+
 async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) -> str:
     if key_row.get("exchange") != "okx":
         return "not_okx"
@@ -311,17 +345,26 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
     def _read_account_keys() -> list[dict[str, Any]]:
         return rows(
             supabase.table("api_keys")
-            .select("id")
+            .select("id,is_active,disconnected_at,sync_status")
             .eq("exchange", "okx")
             .eq("venue_account_id", account)
             .execute()
         )
 
     key_ids = {key_id}
+    connected_ids: set[str] = set()
     for krow in await db_read_with_retry(_read_account_keys):
         kid = krow.get("id")
         if isinstance(kid, str) and kid.strip():
             key_ids.add(kid)
+            if _key_reads_connected(krow):
+                connected_ids.add(kid)
+    # The job is account-scoped, so which connected key carries it does not change what it reads.
+    # Naming the account's lowest-id connected key (the syncing key only when none reads connected,
+    # never added to the connected set) makes concurrent syncs of sibling keys send the SAME
+    # (api_key, kind), which the compute_jobs_one_inflight_per_kind_api_key unique index collapses
+    # into one job, atomically in the database. The choice depends on the account's key rows alone.
+    enqueue_key_id = min(connected_ids) if connected_ids else key_id
 
     def _read_spend_guard_rows() -> list[dict[str, Any]]:
         return rows(
@@ -351,7 +394,7 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
 
     payload: dict[str, Any] = {
         "p_strategy_id": None,
-        "p_api_key_id": key_id,
+        "p_api_key_id": enqueue_key_id,
         "p_kind": CHAIN_KIND,
         "p_metadata": {"mode": FILLS_APPLY_MODE},
     }

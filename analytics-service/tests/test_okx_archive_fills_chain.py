@@ -4,7 +4,7 @@ WHY THE CHAIN EXISTS. OKX's `fills-history` endpoint reaches back about three mo
 strategy whose track record starts earlier has no stored fills for its oldest quarters; only the
 bills archive can recover them. Left to an operator that read never runs for a future strategy,
 so a finished `sync_trades` chains one `okx_archive_rebuild` job (mode `fills_apply`) on the
-syncing key, the way it already chains `derive_broker_dailies`.
+account's lowest-id connected OKX key, the way it already chains `derive_broker_dailies`.
 
 WHY IT MUST NEVER CHANGE THE SYNC OUTCOME. The chain is a best-effort bonus on a job whose real
 work (the daily store, the fills store, the cursor, the follow-on enqueue) is already done. A
@@ -14,7 +14,25 @@ re-read OKX for nothing and could re-store rows. The raise and hang arms read th
 
 WHY A CALIBRATE MUST NOT SUPPRESS THE BACKFILL. `fills_calibrate` is the PROD dry run that
 precedes the first apply. If it counted toward the 14-day cooldown, the dry run that proves the
-read is safe would be the thing that stops the backfill from ever running.
+read is safe would be the thing that stops the backfill from ever running. It still must not
+suppress the backfill; the Phase 272 spend guard can only DELAY it to the next UTC day, because any
+archive job of the account that is in flight or was written today (a calibrate included) holds the
+chain until then (W3).
+
+WHY THE QUARTER WALK (VROB-01). One job reads at most four archive quarters. Before Phase 272 a done
+read that left older quarters started a 14-day cooldown and the next read re-read the same newest
+four, so only an operator reached the rest. Now a done, applied, derived-mode read that left quarters
+in `info.over_cap_quarters` makes the next UTC day's chained read take exactly those (W1, W14 in
+`test_okx_archive_fills_walk.py`). ONE step per account per UTC day, because the archive apply is
+budgeted per OKX user and the spend guard keeps a day's chained spend at one job's worth (W2, W2b,
+W16). A malformed stored result is no cursor (W7), a calibrate is never one (W8), and an operator's
+override read between two steps neither ends nor redirects the walk (W15).
+
+WHY CONCURRENT SIBLING SYNCS COLLAPSE INTO ONE JOB. The spend guard is read-then-enqueue, so two syncs
+of sibling keys of one account can both pass it. The in-flight dedupe is per (api_key, kind), so the
+chain enqueues on the account's lowest-id connected OKX key (the syncing key only when no account key
+reads connected): both syncs name the same key and the `compute_jobs_one_inflight_per_kind_api_key`
+unique index keeps one job, atomically in the database (W18, W19, W20 and the connected-rule binding).
 
 THE FAKES. `_FakeSupabase.table()` serves `csv_daily_returns`, `trades`, `api_keys`,
 `compute_jobs` and `strategy_analytics` with REAL `eq`, `in_`, `gt`, `order` and `limit`
@@ -26,6 +44,11 @@ typed literal with its epoch ms hand-typed beside it, never computed by the code
 NEUTER (restored from a byte backup, recorded in plan 08): the arms
 `test_chain_after_follow_on_enqueue`, `test_chain_exception_leaves_outcome_done`,
 `test_cooldown_ignores_calibrate` and `test_seam_skips_failed_fills_read` are the PROOF-01 arms.
+Phase 272 VROB-01 PROOF-01 neuters (each on a byte backup of the chain module, restored with cp and
+cmp): a walk step that is never due (W1, W14), a spend guard that reads `created_at` (W2b),
+`walk_cursor` taking an override row (W15), `walk_remaining` accepting any outcome (W7), the enqueue
+key set back to the syncing key (W18), the connected rule dropped from the canonical choice (W19) and
+the syncing key always a candidate (W20).
 Phase 272 VROB-02 adds `exhausted_link_expired_holds_the_cooldown` (a `test_cooldown_rules` param):
 re-adding `link_expired` to `_UNANSWERED_STOP_CLASSES` turns it and
 `test_cooldown_unanswered_classes_bind_the_job_sets` RED.
@@ -75,6 +98,9 @@ FILL_3_DAYS_AFTER_ANCHOR = "2026-02-26T09:00:00+00:00"
 CREATED_1_DAY = "2026-11-26T12:00:00+00:00"
 CREATED_3_DAYS = "2026-11-24T12:00:00+00:00"
 CREATED_15_DAYS = "2026-11-12T12:00:00+00:00"
+# `updated_at` of a row, relative to the UTC day of NOW_MS (2026-11-27; 00:00Z is 1795737600000).
+UPDATED_TODAY = "2026-11-27T03:00:00+00:00"  # 1795748400000
+UPDATED_YESTERDAY = "2026-11-26T22:00:00+00:00"  # 1795730400000
 
 ARCHIVE_ENQUEUE = {
     "p_strategy_id": None,
@@ -145,6 +171,7 @@ class _World:
         anchor: str | None = ANCHOR_OLD,
         fills: list[dict[str, Any]] | None = None,
         jobs: list[dict[str, Any]] | None = None,
+        key_columns: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self.tables: dict[str, list[dict[str, Any]]] = {
             "csv_daily_returns": (
@@ -158,6 +185,10 @@ class _World:
             ],
             "compute_jobs": list(jobs or []),
         }
+        # Connection columns by key id (default: none, so no key reads connected and the chain
+        # names the syncing key, as ARCHIVE_ENQUEUE expects).
+        for key_row in self.tables["api_keys"]:
+            key_row.update((key_columns or {}).get(key_row["id"], {}))
         self.table_reads: list[str] = []
         self.rpcs: list[tuple[str, dict[str, Any]]] = []
         self.bounds = RereadBounds()
@@ -324,7 +355,7 @@ async def _run_handler(
         else AsyncMock(return_value=[])
     )
     job = {"id": "job-259-03", "kind": "sync_trades", "strategy_id": STRATEGY_ID}
-    patches = [
+    patches: list[Any] = [
         patch(
             "services.job_worker._exchange_preflight",
             new=AsyncMock(return_value=mock_ctx),
@@ -484,7 +515,9 @@ class TestCooldown:
         assert world.archive_enqueues() == []
 
     async def test_cooldown_ignores_calibrate(self, clock: Any) -> None:
-        # The PROD dry run must not suppress the backfill it precedes.
+        # The PROD dry run must not suppress the backfill it precedes: a calibrate never counts
+        # toward the 14-day cooldown. Its own activity holds the chain only for the rest of its UTC
+        # day (the Phase 272 spend guard, W3); this one was last written yesterday.
         world = _World(
             fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)],
             jobs=[_job_row("done", mode="fills_calibrate", created_at=CREATED_1_DAY)],
@@ -596,6 +629,284 @@ class TestCooldownClassBinding:
             "invalid_input"
         }
         assert "link_expired" in okx_archive_job.TRANSIENT_STOP_CLASSES
+
+
+CONNECTED: dict[str, Any] = {"is_active": True, "disconnected_at": None, "sync_status": "idle"}
+
+
+def _jobs_after_the_inflight_index(payloads: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the database keeps when these enqueues all land while no job is in flight: the
+    compute_jobs_one_inflight_per_kind_api_key unique index (supabase/schema/baseline.sql) allows one
+    pending / running / done_pending_children row per (api_key_id, kind), so the first insert wins and
+    every later one returns it (the enqueue RPC's dedupe)."""
+    kept: dict[tuple[str, str], dict[str, Any]] = {}
+    for payload in payloads:
+        kept.setdefault((payload["p_api_key_id"], payload["p_kind"]), payload)
+    return list(kept.values())
+
+
+class TestConcurrentSiblingSyncs:
+    """Two syncs of sibling keys of one account can both pass the read-then-enqueue spend guard
+    (each reads before either enqueue lands). The in-flight dedupe is per (api_key, kind), so the
+    chain enqueues on the account's lowest-id connected key: both name the same key and the unique
+    index keeps ONE job, atomically in the database."""
+
+    async def test_W18_concurrent_sibling_syncs_collapse_to_one_job(self, clock: Any) -> None:
+        columns = {KEY_ID: CONNECTED, SIBLING_KEY_ID: CONNECTED}
+        first = _World(fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)], key_columns=columns)
+        second = _World(fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)], key_columns=columns)
+
+        assert await _call(first, _key_row(id=KEY_ID)) == "enqueued"
+        assert await _call(second, _key_row(id=SIBLING_KEY_ID)) == "enqueued"
+
+        payloads = first.archive_enqueues() + second.archive_enqueues()
+        assert [p["p_api_key_id"] for p in payloads] == [KEY_ID, KEY_ID]
+        assert len(_jobs_after_the_inflight_index(payloads)) == 1
+
+    @pytest.mark.parametrize(
+        "state",
+        [
+            pytest.param({"is_active": False}, id="inactive"),
+            pytest.param({"disconnected_at": "2026-11-01T00:00:00+00:00"}, id="disconnected"),
+            pytest.param({"sync_status": "revoked"}, id="revoked"),
+        ],
+    )
+    async def test_W19_the_canonical_key_skips_a_key_that_is_not_connected(
+        self, clock: Any, state: dict[str, Any]
+    ) -> None:
+        # The lowest-id key is not connected, so the job rides the lowest-id CONNECTED key.
+        world = _World(
+            fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)],
+            key_columns={KEY_ID: {**CONNECTED, **state}, SIBLING_KEY_ID: CONNECTED},
+        )
+        assert await _call(world, _key_row(id=SIBLING_KEY_ID)) == "enqueued"
+        assert [p["p_api_key_id"] for p in world.archive_enqueues()] == [SIBLING_KEY_ID]
+
+    async def test_W20_a_syncing_key_that_is_not_connected_defers_to_a_connected_sibling(
+        self, clock: Any
+    ) -> None:
+        # KEY_ID is the lower id and is syncing, but it was disconnected mid-sync. It must not pick
+        # itself: the sibling's own chain would name SIBLING_KEY_ID, so the pair still collapses.
+        columns = {
+            KEY_ID: {**CONNECTED, "disconnected_at": "2026-11-27T11:00:00+00:00"},
+            SIBLING_KEY_ID: CONNECTED,
+        }
+        syncing = _World(fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)], key_columns=columns)
+        sibling = _World(fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)], key_columns=columns)
+        assert await _call(syncing, _key_row(id=KEY_ID)) == "enqueued"
+        assert await _call(sibling, _key_row(id=SIBLING_KEY_ID)) == "enqueued"
+        payloads = syncing.archive_enqueues() + sibling.archive_enqueues()
+        assert [p["p_api_key_id"] for p in payloads] == [SIBLING_KEY_ID, SIBLING_KEY_ID]
+        assert len(_jobs_after_the_inflight_index(payloads)) == 1
+
+
+def _applied(tags: list[str], *, outcome: str = "applied") -> dict[str, Any]:
+    """The part of a finished read's stored result block the walk reads."""
+    return {"info": {"outcome": outcome, "over_cap_quarters": tags}}
+
+
+def _walk_step_row(**extra: Any) -> dict[str, Any]:
+    """A finished derived read that left 2025-Q3, last written yesterday: a walk step is due."""
+    return _job_row(
+        "done", progress=_applied(["2025-Q3"]), updated_at=UPDATED_YESTERDAY, **extra
+    )
+
+
+# (id, jobs, verdict). Every id is a behavior of the walk or of the spend guard; the verdict
+# `enqueued` is the only one that adds an enqueue.
+WALK_CASES: list[tuple[str, list[dict[str, Any]], str]] = [
+    ("W1_walk_step_due_next_utc_day", [_walk_step_row()], "enqueued"),
+    (
+        "W2_walk_held_same_utc_day",
+        [_job_row("done", progress=_applied(["2025-Q3"]), updated_at=UPDATED_TODAY)],
+        "cooldown",
+    ),
+    (
+        # created yesterday, last written today: only the spend guard's day test can tell.
+        "W2b_day_guard_reads_updated_at_not_created_at",
+        [
+            _job_row(
+                "done",
+                progress=_applied(["2025-Q3"]),
+                created_at=CREATED_1_DAY,
+                updated_at=UPDATED_TODAY,
+            )
+        ],
+        "cooldown",
+    ),
+    (
+        # An OKXHISTORY rebuild (mode `calibrate`) on the SIBLING key touched the account today.
+        "W3_walk_held_when_another_archive_job_ran_today[okxhistory]",
+        [
+            _walk_step_row(),
+            _job_row(
+                "done",
+                api_key_id=SIBLING_KEY_ID,
+                mode="calibrate",
+                created_at=CREATED_1_DAY,
+                updated_at=UPDATED_TODAY,
+            ),
+        ],
+        "cooldown",
+    ),
+    (
+        "W3_walk_held_when_another_archive_job_ran_today[fills_calibrate]",
+        [
+            _walk_step_row(),
+            _job_row(
+                "done",
+                api_key_id=SIBLING_KEY_ID,
+                mode="fills_calibrate",
+                created_at=CREATED_1_DAY,
+                updated_at=UPDATED_TODAY,
+            ),
+        ],
+        "cooldown",
+    ),
+    (
+        # created and last written yesterday, so only its being in flight can hold the chain.
+        "W4_walk_held_when_another_archive_job_is_in_flight",
+        [
+            _walk_step_row(),
+            _job_row(
+                "pending",
+                api_key_id=SIBLING_KEY_ID,
+                mode="preflight",
+                created_at=CREATED_1_DAY,
+                updated_at=UPDATED_YESTERDAY,
+            ),
+        ],
+        "cooldown",
+    ),
+    (
+        "W5_nothing_left_holds_the_14_day_cooldown",
+        [_job_row("done", progress=_applied([]), updated_at=UPDATED_YESTERDAY)],
+        "cooldown",
+    ),
+    (
+        "W6_walk_held_when_a_step_stopped_permanently",
+        [
+            _walk_step_row(),
+            _job_row(
+                "failed_final",
+                last_error="okx_archive_rebuild: archive_incomplete cause=bal_chain_break",
+                created_at=CREATED_1_DAY,
+                updated_at=UPDATED_YESTERDAY,
+            ),
+        ],
+        "cooldown",
+    ),
+    (
+        "W8_calibrate_result_is_never_a_cursor",
+        [
+            _job_row(
+                "done",
+                mode="fills_calibrate",
+                progress=_applied(["2025-Q3"], outcome="read_complete"),
+                updated_at=UPDATED_YESTERDAY,
+            )
+        ],
+        "enqueued",
+    ),
+    (
+        # The override row is NEWER and its own result left nothing: the walk is still due.
+        "W15_an_override_read_between_steps_keeps_the_walk",
+        [
+            _walk_step_row(),
+            _job_row(
+                "done",
+                progress=_applied([]),
+                quarters=[{"year": 2025, "quarter": "Q3"}],
+                created_at=CREATED_1_DAY,
+                updated_at=UPDATED_YESTERDAY,
+            ),
+        ],
+        "enqueued",
+    ),
+    (
+        # No fills_apply row at all: a FRESH read, which the spend guard also bounds.
+        "W16_a_fresh_read_is_also_held_by_the_spend_guard",
+        [
+            _job_row(
+                "done",
+                mode="preflight",
+                created_at=CREATED_1_DAY,
+                updated_at=UPDATED_TODAY,
+            )
+        ],
+        "cooldown",
+    ),
+]
+
+# A stored result block that is not exactly the shape the job writes is NO cursor, and no cursor
+# means the 14-day cooldown holds (T-272-04).
+MALFORMED_PROGRESS: list[tuple[str, dict[str, Any] | None]] = [
+    ("member_progress_missing", None),
+    ("info_not_a_mapping", {"info": "applied"}),
+    ("over_cap_quarters_not_a_list", {"info": {"outcome": "applied", "over_cap_quarters": "2025-Q3"}}),
+    ("tag_not_in_the_YYYY_Qn_form", _applied(["2025Q3"])),
+    ("tag_with_a_quarter_outside_Q1_to_Q4", _applied(["2025-Q5"])),
+    ("outcome_read_complete", _applied(["2025-Q3"], outcome="read_complete")),
+    ("outcome_nothing_to_read", _applied(["2025-Q3"], outcome="nothing_to_read")),
+]
+
+
+class TestWalk:
+    @pytest.mark.parametrize(
+        ("jobs", "verdict"),
+        [pytest.param(jobs, verdict, id=case_id) for case_id, jobs, verdict in WALK_CASES],
+    )
+    async def test_walk_and_spend_guard(
+        self, clock: Any, jobs: list[dict[str, Any]], verdict: str
+    ) -> None:
+        world = _World(fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)], jobs=jobs)
+        assert await _call(world) == verdict
+        assert world.archive_enqueues() == ([ARCHIVE_ENQUEUE] if verdict == "enqueued" else [])
+
+    @pytest.mark.parametrize(
+        "progress",
+        [pytest.param(progress, id=f"W7_malformed_result_block_fails_closed[{name}]")
+         for name, progress in MALFORMED_PROGRESS],
+    )
+    async def test_W7_malformed_result_block_fails_closed(
+        self, clock: Any, progress: dict[str, Any] | None
+    ) -> None:
+        world = _World(
+            fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)],
+            jobs=[_job_row("done", progress=progress, updated_at=UPDATED_YESTERDAY)],
+        )
+        assert await _call(world) == "cooldown"
+        assert world.archive_enqueues() == []
+
+    def test_walk_remaining_parses_the_job_tag_form(self) -> None:
+        """Why this matters: the cursor is the job's own ``over_cap_quarters`` text, so the chain's
+        parser must read back exactly what ``okx_archive_job._quarter_tag`` writes. Were the job's
+        tag form to change, every walk would read as no cursor and silently stop."""
+        from services import okx_archive_job
+
+        tag = okx_archive_job._quarter_tag(2025, "Q3")
+        row = _job_row("done", progress=_applied([tag, okx_archive_job._quarter_tag(2025, "Q4")]))
+        assert chain_module.walk_remaining(row) == ((2025, "Q3"), (2025, "Q4"))
+
+
+class TestConnectedRuleBinding:
+    def test_the_chain_connected_rule_binds_the_job_rule(self) -> None:
+        """Why this matters: the chain cannot import the job modules (they import it), so its
+        notion of a connected key is a copy. If the job's rule changed and the copy did not, the
+        chain would name a key the job refuses, and the chained read would stop at its own key check
+        every day."""
+        from services import okx_archive_job
+
+        for is_active, disconnected_at, sync_status in itertools.product(
+            (True, False, None), (None, "2026-11-01T00:00:00+00:00"), ("idle", "revoked")
+        ):
+            row = {
+                "is_active": is_active,
+                "disconnected_at": disconnected_at,
+                "sync_status": sync_status,
+            }
+            assert chain_module._key_reads_connected(row) == okx_archive_job._key_is_connected(row), row
+        assert chain_module._key_reads_connected({}) == okx_archive_job._key_is_connected({})
 
 
 class TestWindowDeferral:
