@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.146.0] - 2026-12-09 — Phase 285 UPKEEP (PR-A): security.txt carries a fresh Expires
+
+Phase 285 (v1.24 TIGHTEN) ships in three PRs. This one is UPKP-04, with one code commit. The `@upstash/ratelimit` upgrade (UPKP-03) and the react-hooks 7.1 lint upgrade (LINT-01) follow separately.
+
+### Changed
+- `public/.well-known/security.txt`: `Expires` moves from `2027-04-10T00:00:00.000Z` to `2027-11-01T00:00:00.000Z`. That is 328 days after the edit, under RFC 9116's recommended one-year ceiling. No other line changed.
+- Before the edit, the live `https://quantalyze.xyz/.well-known/security.txt` was re-measured:
+  - It was byte-identical to the repo file.
+  - The `Contact`, `Canonical` and `Policy` URLs each answered 200.
+  - The `/security` page carries the `#acknowledgments` anchor.
+- `TODOS.md` `SECURITY-TXT-EXPIRES-01` is re-booked in place for the next renewal (renew by 2027-10-01), not deleted. UPKP-04 closes the current instance only.
+
+### Tests
+- `src/__tests__/security-txt.test.ts` passes 6/6, unedited.
+- Three neuters each went RED on a named arm, then GREEN after a byte-backup restore:
+  - an `Expires` more than a year out
+  - an `Expires` already past
+  - a `Contact` on another host
+
 ## [0.133.145.1] - 2026-12-09 — records: Phase 268 ALLOCBOOK shipped (#1488) and closed (verification passed)
 
 This is a records PR. It changes no source, test, workflow or migration file.
