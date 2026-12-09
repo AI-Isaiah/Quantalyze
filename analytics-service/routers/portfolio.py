@@ -37,7 +37,7 @@ from services.error_contract import RETRY_AFTER_SECONDS, service_error
 # collapse) is the seventh member of the class whose other six live in
 # routers/exchange.py; the shape rationale is documented at the C6 raise there.
 from services.error_contract import VenueTransientHTTPException
-from services.exchange import aclose_exchange, create_exchange, fetch_all_trades, fetch_usdt_balance, validate_key_permissions, PERMANENT_VALIDATION_ERROR_CODES
+from services.exchange import aclose_exchange, create_exchange, daily_pnl_read_verdict, fetch_all_trades, fetch_usdt_balance, get_and_clear_last_dq_flags, validate_key_permissions, PERMANENT_VALIDATION_ERROR_CODES
 from services.metrics import (
     _safe_float,
     interval_matched_benchmark_pair,
@@ -2603,9 +2603,24 @@ async def verify_strategy(request: Request, req: VerifyStrategyRequest) -> dict[
         exchange = create_exchange(req.exchange, api_key, api_secret, passphrase)
         try:
             trades = await fetch_all_trades(exchange)
+            # 274 review SF-M1: drain the realized read's DQ flags on the next statement (the
+            # balance call must not reset them), as the cron sync does.
+            _read_verdict = daily_pnl_read_verdict(get_and_clear_last_dq_flags())
             account_balance = await fetch_usdt_balance(exchange)
         finally:
             await aclose_exchange(exchange)
+
+        # A refused or incomplete realized read (a non-USD Binance account's `[]`, a ceiling prefix,
+        # the spot fallback, a failed read) is not a short history: name it instead of reporting
+        # "Insufficient trade history" or scoring spot fills. Closed tokens, no exchange text.
+        if _read_verdict.reasons:
+            _fail_vr("Realized read refused or incomplete: " + ", ".join(_read_verdict.reasons))
+            raise VenueTransientHTTPException(
+                status_code=424,
+                code=_read_verdict.reasons[0],
+                detail="Failed to fetch trades from exchange: " + ", ".join(_read_verdict.reasons),
+                recoverable=set(_read_verdict.reasons) == {"daily_pnl_fetch_error"},
+            )
 
         if not trades or len(trades) < 2:
             _fail_vr("Insufficient trade history. At least 2 trades required for verification.")
