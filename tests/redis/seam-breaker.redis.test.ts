@@ -293,13 +293,15 @@ async function landInNextWindowAt(
  * Drain the limiter's IN-PROCESS ephemeral block.
  *
  * ⚠️ REAL PRODUCTION PROPERTY, discovered by this lane and not documented in the
- * core. `@upstash/ratelimit@2.0.8` defaults `ephemeralCache` to a live in-memory
- * `Map` when the option is omitted (`dist/index.mjs:757-761`), and
+ * core. `@upstash/ratelimit@2.2.4` defaults `ephemeralCache` to a live in-memory
+ * `Map` when the option is omitted (`dist/index.mjs:836-840`), and
  * `src/lib/resilient-fetch.ts` omits it. On a DENIED `limit()` the limiter calls
  * `ctx.cache.blockUntil(identifier, reset)` with `reset = (currentWindow + 1) *
- * windowSize` (`:1580-1585`); every later call for that identifier then
+ * windowSize` (`:1710-1716`); every later call for that identifier then
  * short-circuits IN MEMORY with `reason: "cacheBlock"` and NEVER REACHES REDIS
- * until the bucket ends (`:1560-1569`).
+ * until the bucket ends (`:1688-1700`). Re-read on 2.2.4 in Phase 285
+ * (2.0.8 coordinates were 757-761, 1580-1585, 1560-1569); the answers are
+ * pinned by `src/lib/upstash-ratelimit.pin.test.ts`. COMMENT-ONLY edit.
  *
  * That state lives on the module-scope limiter object, so no amount of keyspace
  * clearing can reset it — a case that denies must let the bucket roll over

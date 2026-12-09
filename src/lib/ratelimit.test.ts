@@ -328,7 +328,9 @@ describe("checkLimit", () => {
 
   // ── SEAMRIM-04 — the THIRD posture becomes observable ────────────────
   //
-  // `checkLimit` has never had two postures. `@upstash/ratelimit` 2.0.8 races a
+  // `checkLimit` has never had two postures. `@upstash/ratelimit` (2.0.8 when this
+  // was found; re-read on 2.2.4 in Phase 285 and pinned against the real library by
+  // `src/lib/upstash-ratelimit.pin.test.ts`) races a
   // 5 000 ms timeout that resolves `{ success: true, limit: 0, remaining: 0,
   // reset: 0, reason: "timeout" }` — "I could not reach the counter, let the
   // traffic through". Only `{ success, reset }` were destructured, so that
