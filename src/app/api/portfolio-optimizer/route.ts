@@ -144,12 +144,22 @@ export async function POST(req: NextRequest) {
   // was implemented as `bridgeComputeLimiter.resetUsedTokens(rateLimitKey)`.
   //
   // MEASURED, because the whole decision turns on it: `@upstash/ratelimit`
-  // v2.0.8 exposes exactly four operations on a limiter — `limit`,
-  // `blockUntilReady`, `getRemaining` and `resetUsedTokens` — and
-  // `resetUsedTokens` DELETES every store key matching `<prefix>:<identifier>*` —
-  // it delegates to the algorithm's `resetTokens`, which issues that wildcard
-  // delete. There is no decrement. "Give this caller back the ONE token their failed request spent"
-  // is not an operation this library can perform.
+  // (read on 2.0.8, re-read on 2.2.4 in Phase 285; the method set is unchanged)
+  // offers `limit`, `blockUntilReady`, `getRemaining` and `resetUsedTokens` on a
+  // limiter (plus `setDynamicLimit` and `getDynamicLimit`) — and
+  // `resetUsedTokens` SCANS `<prefix>:<identifier>:*` and DELETES every match
+  // whose remainder after `<prefix>:<identifier>:` is all digits (a window
+  // number; 2.0.8 deleted every match) — it delegates to the algorithm's
+  // `resetTokens`, which issues that scan-and-delete (wire form pinned by
+  // `src/lib/upstash-ratelimit.pin.test.ts`). So "give this caller back the ONE
+  // token their failed request spent" is not what `resetUsedTokens` does.
+  // ⚠️ A one-token decrement DOES exist on both versions, as a negative `rate` on
+  // `limit` (`limit(key, { rate: -1 })`); an earlier version of this note said the
+  // library had none, which was wrong. Leaving the refund out is therefore a
+  // DECISION and not a limit of the library, and the reasons below that do not
+  // depend on the library's surface (the second bucket, the extra store round
+  // trip, the single-limiter pin) still stand. Whether to refund through a
+  // negative rate is an open question for whoever owns this route's posture.
   //
   // Zeroing the window was survivable while this route spent `userActionLimiter`
   // (5/60s): a window that self-heals in a minute is close enough to a one-token
@@ -167,8 +177,8 @@ export async function POST(req: NextRequest) {
   //
   // THE BREAKER ARM IS THE STRONGEST CASE FOR KEEPING ONE — that request never
   // left Vercel, so nothing upstream was consumed and charging for it is
-  // unfair. It goes too, for the same mechanical reason: the only refund
-  // available is a whole-window reset, so a caller looping against an open
+  // unfair. It goes too, for the same mechanical reason: the refund this route
+  // had was a whole-window reset, so a caller looping against an open
   // breaker would hold a permanently full bucket. A limiter that any caller can
   // zero on demand is not a limiter.
   //

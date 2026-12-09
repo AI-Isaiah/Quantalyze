@@ -34,8 +34,8 @@
     "@sparticuz/chromium": "^153.0.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
-    "@upstash/ratelimit": "^2.0.8",
-    "@upstash/redis": "^1.38.0",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "lightweight-charts": "^5.2.1",
     "next": "^16.4.2",
     "posthog-js": "^1.438.19",
@@ -83,5 +83,5 @@
     "postcss": "^8.5.23",
     "basic-ftp": "^6.2.1"
   },
-  "version": "0.133.146.0"
+  "version": "0.133.147.0"
 }

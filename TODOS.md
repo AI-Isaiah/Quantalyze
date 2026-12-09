@@ -471,20 +471,6 @@ real-sdk test (recording `before_send`) showing the tag is absent from a later u
 Regenerate the census with `grep -rn "sentry_sdk.set_tag(" --include='*.py' analytics-service`
 excluding tests.
 
-### UPSTASH-RATELIMIT-KEY-LOCKING-01 — @upstash/ratelimit is held at 2.0.8; 2.2.0's scripts are refused by the CI Redis (booked 2026-10-05, Dependabot #951)
-
-**Why it is open.** Dependabot #951 bumped @upstash/ratelimit 2.0.8 → 2.2.0. The `frontend-seam-redis`
-lane failed: every scripted call returned `ERR Unexpected flag in script shebang: allow-key-locking`
-from the lane's pinned Redis image behind `serverless-redis-http`, and `resilient-fetch` logged that
-the breaker state may be stale. The rest of the group shipped; the package is pinned at 2.0.8 and
-`.github/dependabot.yml` ignores it.
-
-**What closing it means.** Establish whether PROD's Upstash accepts the `allow-key-locking` flag (a
-read against the real service, not an assumption), then either move the lane to a Redis that accepts
-it or keep the hold with the reason measured. Adopt the new version and remove the Dependabot ignore
-in the same PR.
-⛔ **Not a close:** shipping 2.2.0 to production on the strength of the lane being skipped or relaxed.
-
 - [ ] **`[164.9.3.2.1-OQ1-DEPARTED-KEY-55006-DEFEATS-RETRY]` `set_departed_key_history_inclusion` turns the
       enqueue race-loss 40001 into a 55006 "try again", so the user is asked to retry a race PostgREST 14
       would have absorbed (booked 2026-10-02, Phase 164.9.3.2.1 review WR-02, RESEARCH open question 1).**

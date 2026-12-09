@@ -1308,7 +1308,7 @@ describe("[SEAMCORE-03 / A-04] the breaker's own store is bounded", () => {
     const signal = shared.redisConfigs[0]?.signal;
 
     // A FUNCTION, for two independent reasons, both read at source in
-    // `@upstash/redis/chunk-2X4SLXT7.mjs`:
+    // `@upstash/redis/chunk-HJPPKKDO.mjs` (1.41.1, re-read in Phase 285):
     //
     //  1. The client evaluates `isSignalFunction ? signal() : signal` once per
     //     `request()`. A single AbortSignal INSTANCE is therefore already

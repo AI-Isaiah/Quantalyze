@@ -109,9 +109,14 @@ const STATE = vi.hoisted(() => ({
    *
    * ⚠️ THIS MODELS THE LIBRARY, NOT THE FIX. `used` counts consumed tokens and
    * `reset()` sets it back to ZERO — because that is what
-   * `@upstash/ratelimit` v2.0.8 actually does: `resetUsedTokens` DELETES every
-   * store key matching `<prefix>:<identifier>*` (dist/index.js:881-884 ->
-   * `resetTokens`), and the package exposes no decrement. If the double
+   * `@upstash/ratelimit` (2.0.8, re-read on 2.2.4 in Phase 285) actually does:
+   * `resetUsedTokens` DELETES every store key matching
+   * `<prefix>:<identifier>:*` whose remainder is a window number, all digits
+   * (2.0.8 deleted every match; it delegates to `resetTokens`; wire form pinned
+   * by `src/lib/upstash-ratelimit.pin.test.ts`), and `resetUsedTokens` is not a
+   * decrement. (The library does have a one-token decrement, a negative `rate`
+   * on `limit`, which this route does not use: the no-refund posture is a
+   * decision, not a limit of the library.) If the double
    * implemented a one-token give-back the invariant test below would pass with
    * the defect in place, which is the vacuity this note exists to prevent.
    */
@@ -441,7 +446,9 @@ describe("POST /api/portfolio-optimizer — audit-2026-05-07 cluster A", () => {
   // R-0002's "symmetric refund", correct against the 5/60s bucket this route
   // spent when it was written. Phase 163 SEC-04 moved the route to 10/3600s
   // WITHOUT revisiting the refund, and `resetUsedTokens` clears the WHOLE
-  // window (there is no decrement in @upstash/ratelimit v2.0.8), so the refund
+  // window (`resetUsedTokens` is not a decrement; a one-token decrement exists in
+  // @upstash/ratelimit as a negative `rate` on `limit` on both 2.0.8 and 2.2.4,
+  // and this route deliberately does not use it), so the refund
   // handed back up to ten tokens and up to an hour per failed call. They are
   // INVERTED rather than deleted because the old behaviour is the defect and a
   // reader needs to see that the reversal was deliberate.

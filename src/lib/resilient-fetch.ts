@@ -366,7 +366,9 @@ export const SEAM_RETRIES = 0;
 //
 // Before these three, the client was a bare `Redis.fromEnv()` and therefore
 // took the SDK defaults, read at source in
-// `node_modules/@upstash/redis/chunk-2X4SLXT7.mjs`:
+// `node_modules/@upstash/redis/chunk-HJPPKKDO.mjs` (re-read on 1.41.1 in
+// Phase 285: the defaults below are unchanged; the file was `chunk-2X4SLXT7.mjs`
+// when they were first measured):
 //
 //   attempts = (config.retry?.retries ?? 5) and the loop is `i <= attempts`,
 //   so SIX fetches; backoff = `Math.exp(i) * 50`, summing to ≈4 290 ms; and
@@ -381,7 +383,7 @@ export const SEAM_RETRIES = 0;
  * Wall-clock deadline handed to each breaker-store command.
  *
  * ⚠️ THE SDK EVALUATES THE FACTORY ONCE PER COMMAND, NOT ONCE PER ATTEMPT
- * (`chunk-2X4SLXT7.mjs`: `requestOptions` is built before the retry loop, with
+ * (`chunk-HJPPKKDO.mjs`: `requestOptions` is built before the retry loop, with
  * `signal: isSignalFunction ? signal() : signal`). So this is a per-COMMAND
  * deadline that all of that command's attempts share, and the real worst case
  * for one command is closer to `TIMEOUT + one backoff` than to
@@ -1098,7 +1100,7 @@ export const SEAM_EXCLUSIONS: Record<string, string> = {
  * straight to the HttpClient — so this is a CONFIG change, not a rewrite.
  *
  * THE FACTORY FORM IS CHOSEN, and both reasons are read at source in
- * `@upstash/redis/chunk-2X4SLXT7.mjs`:
+ * `@upstash/redis/chunk-HJPPKKDO.mjs` (1.41.1, re-read in Phase 285):
  *
  *  1. `signal: isSignalFunction ? signal() : signal` is evaluated once per
  *     `request()`. A single `AbortSignal` INSTANCE would therefore be
@@ -1107,7 +1109,9 @@ export const SEAM_EXCLUSIONS: Record<string, string> = {
  *  2. THE ABORT SEMANTICS DIFFER. In the catch arm, `if (signal?.aborted &&
  *     isSignalFunction) throw error_;` — the factory form RETHROWS. The plain
  *     form takes the `else` branch and fabricates `new Response(blob, { status:
- *     200 })` whose body is `signal.reason ?? "Aborted"`. That fabricated 200
+ *     200 })` whose body is `{ result: <signal.reason, or null for an Error
+ *     reason> }` (1.41.1; older clients used `signal.reason ?? "Aborted"`; the
+ *     status stays 200 either way). That fabricated 200
  *     would make an aborted `mget` look like a SUCCESSFUL read of values that
  *     are not locks (harmlessly fail-open) and an aborted `set` look like a lock
  *     that was WRITTEN — an unarmed breaker reported as armed, silently. The
@@ -1166,16 +1170,21 @@ if (!redis) {
  * reasoning: `node_modules` is not ours to anchor into, the file is a BUILD
  * ARTEFACT with no stable symbol names to cite, and the version pin is what
  * makes the coordinates meaningful — they are reproducible for
- * `@upstash/ratelimit@2.0.8` specifically and are expected to be wrong for any
+ * `@upstash/ratelimit@2.2.4` specifically and are expected to be wrong for any
  * other version, which is the opposite of the in-repo rot this phase is
  * correcting. If the pin moves, RE-READ the artefact; do not "fix" the numbers.
  *
- * `@upstash/ratelimit@2.0.8` builds one whenever the option is omitted
- * (`dist/index.mjs:757-761`); on a DENIED `limit()` it calls
- * `ctx.cache.blockUntil(identifier, reset)` (same file, lines 1580-1585) and
- * every later call for that identifier short-circuits IN MEMORY with
+ * `@upstash/ratelimit@2.2.4` builds one whenever the option is omitted
+ * (`dist/index.mjs:836-840`); on a DENIED `limit()` it calls
+ * `ctx.cache.blockUntil(identifier, reset)` (same file, lines 1710-1716, the
+ * single-region sliding-window algorithm this module builds) and every later
+ * call for that identifier short-circuits IN MEMORY with
  * `reason: "cacheBlock"`, never reaching Redis until the bucket ends (same file,
- * lines 1560-1569).
+ * lines 1688-1700).
+ *
+ * Re-read in Phase 285 against 2.2.4 (the 2.0.8 coordinates were 757-761,
+ * 1580-1585 and 1560-1569); the timeout sentinel, `cacheBlock` and reset answers
+ * are pinned by `src/lib/upstash-ratelimit.pin.test.ts`.
  *
  * Three reasons it stays (140.2-06 decision, recorded rather than inherited):
  *   1. The block is keyed by IDENTIFIER, and identifiers are now per-dependency.
@@ -1633,7 +1642,7 @@ export async function isBreakerOpen(budgetKey: SeamBudgetKey): Promise<{
  * under a per-dependency name — ledger row M20R, falsified by the real-Redis
  * lane's R-1.
  *
- * ⚠️ THE LIMITER MAY NOT REACH REDIS. `@upstash/ratelimit@2.0.8` defaults
+ * ⚠️ THE LIMITER MAY NOT REACH REDIS. `@upstash/ratelimit@2.2.4` defaults
  * `ephemeralCache` to a live in-memory `Map` and this module omits the option,
  * so after a DENIED `limit()` every later call for the SAME identifier
  * short-circuits in memory until the epoch bucket rolls over. Kept deliberately

@@ -293,18 +293,30 @@ export const auditLogExportLimiter = makeLimiter(10, "3600 s");
 // ⛔ (d) NEVER "REFUND" A TOKEN ON THIS BUCKET WITH `resetUsedTokens`. WR-03
 // (163 review) found exactly that on `/api/portfolio-optimizer`, where a 5xx
 // refund was implemented as `bridgeComputeLimiter.resetUsedTokens(key)`.
-// MEASURED: `@upstash/ratelimit` v2.0.8 offers `limit`, `blockUntilReady`,
-// `getRemaining` and `resetUsedTokens` — and `resetUsedTokens` DELETES every
-// store key matching `<prefix>:<identifier>*` — its implementation delegates to
-// the algorithm's `resetTokens`, which issues the wildcard delete. There is NO
-// decrement primitive anywhere in that surface, so a
-// "refund" of one token is a reset of the whole window. On a 5/60s bucket that
-// is nearly harmless and on the export route's 1/day bucket it is exact; on
-// THIS bucket it returns up to ten tokens and up to an hour, so a caller
-// looping into upstream 5xx never gets denied and clause (c) above is void.
-// A caller who can zero their own window on demand is not rate-limited.
-// If a refund is ever genuinely needed here, it needs a primitive that
-// decrements — not this one.
+// MEASURED: `@upstash/ratelimit` (read on 2.0.8, re-read on 2.2.4 in Phase 285;
+// the method set is unchanged) has the methods `limit`, `blockUntilReady`,
+// `getRemaining` and `resetUsedTokens` (plus `setDynamicLimit` and
+// `getDynamicLimit`) — and `resetUsedTokens` SCANS `<prefix>:<identifier>:*` and
+// DELETES every match whose remainder after `<prefix>:<identifier>:` is all
+// digits (a window number). 2.0.8 deleted every match; the digit filter is new
+// in 2.2.4, and reserved identifiers are now refused and glob characters in the
+// identifier escaped. Its implementation delegates to the algorithm's
+// `resetTokens`, which issues the scan-and-delete (`src/lib/upstash-ratelimit.pin.test.ts`
+// pins the scan pattern, the ARGV start prefix, the digit filter in the script
+// source, and the `<prefix>:<id>:<window number>` shape of the keys `limit()` writes
+// on slidingWindow; it does not run the script against a real Redis). None of
+// those methods decrements,
+// so a "refund" of one token through `resetUsedTokens` is a reset of the whole
+// window. (A one-token decrement DOES exist in the library, on both versions:
+// `limit(identifier, { rate: -1 })`. This module does not use it and the no-refund
+// posture below is a decision, not a limit of the library; the open question of
+// whether to refund that way belongs to whoever owns this route's posture.)
+// On a 5/60s bucket the reset is nearly harmless and on the export route's
+// 1/day bucket it is exact; on THIS bucket it returns up to ten tokens and up
+// to an hour, so a caller looping into upstream 5xx never gets denied and
+// clause (c) above is void. A caller who can zero their own window on demand
+// is not rate-limited. A `resetUsedTokens` refund is therefore never to be
+// used here.
 export const bridgeComputeLimiter = makeLimiter(10, "3600 s");
 
 /**
@@ -502,11 +514,13 @@ export function rateLimitDenyText(rl: DenyResult): NextResponse {
 const MISCONFIGURED_RETRY_AFTER_S = 60;
 
 /**
- * `@upstash/ratelimit` 2.0.8's FAIL-OPEN timeout sentinel, hand-typed.
+ * `@upstash/ratelimit` 2.2.4's FAIL-OPEN timeout sentinel, hand-typed.
  *
  * `applyTimeout` races the real verdict against a 5 000 ms timer that resolves
  * `{ success: true, limit: 0, remaining: 0, reset: 0, reason: "timeout" }` —
  * the library saying "I could not reach the counter, let the traffic through".
+ * Re-read on 2.2.4 in Phase 285, and the sentinel and its default timeout are
+ * pinned against the real library by `src/lib/upstash-ratelimit.pin.test.ts`.
  *
  * ⚠️ THE DISCRIMINATOR IS `reason`, NOT `limit === 0`. `"cacheBlock"` is the
  * OTHER reason the limiter can answer without touching Redis and it is a
