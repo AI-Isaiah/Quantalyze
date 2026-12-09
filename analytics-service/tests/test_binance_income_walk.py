@@ -146,3 +146,215 @@ async def test_one_income_type_is_walked_from_the_reach_start_to_now_with_both_b
 def test_the_walker_sits_in_the_pagination_ceiling_family() -> None:
     assert issubclass(BinanceIncomeCeilingExceeded, PaginationCeilingExceeded)
     assert bi.BINANCE_INCOME_REACH_DAYS == 85
+
+
+# --- order independence, the ceiling and the cap -----------------------------------------------
+
+# Ten FUNDING_FEE rows at distinct instants, all inside the first window, tranId 4001..4010 in
+# time order.
+_TEN_ROWS = [_funding(i * 420_000 + 1_000, 4000 + i) for i in range(1, 11)]
+_TEN_IDS = [4001, 4002, 4003, 4004, 4005, 4006, 4007, 4008, 4009, 4010]
+
+
+@pytest.mark.parametrize("order", ["ascending", "descending", "shuffled"])
+async def test_order_does_not_change_the_rows(
+    monkeypatch: pytest.MonkeyPatch, order: str
+) -> None:
+    monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+    venue = BinanceIncomeVenue(_TEN_ROWS, order=order, seed=7)
+
+    got = await _walk(venue)
+
+    assert [r["tranId"] for r in got] == _TEN_IDS
+
+
+async def test_a_full_one_millisecond_window_raises_the_ceiling_with_the_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+    same_ms = WINDOW_MS + 5_000  # inside the second window
+    rows = [
+        _funding(1_000, 5001),
+        _funding(2_000, 5002),
+        _funding(same_ms, 5003),
+        _funding(same_ms, 5004),
+        _funding(same_ms, 5005),
+    ]
+    venue = BinanceIncomeVenue(rows)
+
+    with pytest.raises(BinanceIncomeCeilingExceeded) as caught:
+        await _walk(venue)
+
+    assert caught.value.reason == "one_ms_window_full"
+    assert [r["tranId"] for r in caught.value.completed_rows] == [5001, 5002]
+
+
+async def test_a_same_millisecond_pair_a_cursor_page_would_straddle_is_returned_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+    at = 3 * DAY_MS
+    rows = [
+        _funding(at - 2_000, 6001),
+        _funding(at - 1_000, 6002),
+        _funding(at, 6003),
+        _funding(at, 6004),
+    ]
+    venue = BinanceIncomeVenue(rows)
+
+    got = await _walk(venue)
+
+    assert sorted(r["tranId"] for r in got) == [6001, 6002, 6003, 6004]
+
+
+async def test_a_spent_request_cap_raises_the_ceiling_with_the_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+    monkeypatch.setattr(bi, "BINANCE_INCOME_WINDOW_REQUEST_CAP", 2)
+    rows = [_funding(1_000, 7001)] + [
+        _funding(WINDOW_MS + i * 60_000, 7100 + i) for i in range(1, 11)
+    ]
+    venue = BinanceIncomeVenue(rows)
+
+    with pytest.raises(BinanceIncomeCeilingExceeded) as caught:
+        await _walk(venue)
+
+    assert caught.value.reason == "window_request_cap"
+    assert [r["tranId"] for r in caught.value.completed_rows] == [7001]
+    # window 1: one request; window 2: the two the cap allows, never a third
+    assert len(venue.calls) == 3
+
+
+# --- dedupe -------------------------------------------------------------------------------------
+
+
+async def test_a_repeated_row_is_kept_once() -> None:
+    row = _funding(DAY_MS, 8001)
+    venue = BinanceIncomeVenue([row, row])
+
+    got = await _walk(venue)
+
+    assert [r["tranId"] for r in got] == [8001]
+
+
+async def test_the_same_tran_id_under_two_income_types_is_two_rows() -> None:
+    rows = [
+        income_row("FUNDING_FEE", "-0.1", "BTCUSDT", REACH_START_MS + DAY_MS, 8002),
+        income_row("COMMISSION", "-0.2", "BTCUSDT", REACH_START_MS + DAY_MS, 8002),
+    ]
+    venue = BinanceIncomeVenue(rows)
+
+    got = await _walk(venue, ("FUNDING_FEE", "COMMISSION"))
+
+    assert sorted(r["incomeType"] for r in got) == ["COMMISSION", "FUNDING_FEE"]
+
+
+async def test_identical_rows_without_a_tran_id_are_one_row_and_a_lone_one_is_kept() -> None:
+    twin = income_row("FUNDING_FEE", "-0.3", "BTCUSDT", REACH_START_MS + DAY_MS, None)
+    lone = income_row("FUNDING_FEE", "-0.4", "ETHUSDT", REACH_START_MS + 2 * DAY_MS, None)
+    venue = BinanceIncomeVenue([twin, twin, lone])
+
+    got = await _walk(venue)
+
+    assert [(r["symbol"], r["income"]) for r in got] == [("BTCUSDT", "-0.3"), ("ETHUSDT", "-0.4")]
+
+
+# --- the deadline, window-major ----------------------------------------------------------------
+
+
+class _Ticker:
+    """A monotonic stub: the k-th call returns k."""
+
+    def __init__(self) -> None:
+        self.n = 0
+
+    def __call__(self) -> float:
+        self.n += 1
+        return float(self.n)
+
+
+async def test_the_deadline_stops_window_major_with_whole_windows_only() -> None:
+    types = ("REALIZED_PNL", "COMMISSION")
+    rows = []
+    for w in range(3):  # one row of each type in each of the first three windows
+        at = REACH_START_MS + w * WINDOW_MS + 1_000
+        rows.append(income_row("REALIZED_PNL", "1", "BTCUSDT", at, 9100 + w))
+        rows.append(income_row("COMMISSION", "-0.1", "BTCUSDT", at + 1, 9200 + w))
+    venue = BinanceIncomeVenue(rows)
+    # monotonic() is read once per request: calls 1-2 are window 1, 3-4 window 2, 5 is window 3's
+    # REALIZED_PNL, 6 is window 3's COMMISSION and crosses the deadline.
+    with pytest.raises(BinanceIncomeDeadlineReached) as caught:
+        await _walk(venue, types, deadline=5.5, monotonic=_Ticker())
+
+    assert [r["tranId"] for r in caught.value.completed_rows] == [9100, 9200, 9101, 9201]
+    assert len(venue.calls) == 5
+
+
+async def test_an_infinite_deadline_never_stops_a_walk() -> None:
+    venue = BinanceIncomeVenue([_funding(DAY_MS, 9301)])
+
+    got = await _walk(venue, deadline=math.inf, monotonic=lambda: 1e18)
+
+    assert [r["tranId"] for r in got] == [9301]
+
+
+# --- malformed replies, caller errors, time typing ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reply", [{"code": -1}, [{"time": 1}, "not a row"]], ids=["dict", "non_dict_element"]
+)
+async def test_a_reply_that_is_not_a_list_of_dicts_raises(reply: Any) -> None:
+    async def call(params: dict[str, Any]) -> Any:
+        return reply
+
+    with pytest.raises(BinanceIncomeReplyMalformed):
+        await walk_binance_income(
+            call,
+            income_types=("FUNDING_FEE",),
+            start_ms=REACH_START_MS,
+            now_ms=NOW_MS,
+            deadline=math.inf,
+            monotonic=_never,
+        )
+
+
+async def test_an_exception_from_the_call_propagates_as_the_same_object() -> None:
+    boom = ccxt.RateLimitExceeded("binance 429")
+    venue = BinanceIncomeVenue([], effect=boom, effect_on_call=2)
+
+    with pytest.raises(ccxt.RateLimitExceeded) as caught:
+        await _walk(venue)
+
+    assert caught.value is boom
+
+
+async def test_time_served_as_a_string_gives_the_same_rows_as_an_int() -> None:
+    as_int = await _walk(BinanceIncomeVenue(_TEN_ROWS, time_as="int"))
+    as_str = await _walk(BinanceIncomeVenue(_TEN_ROWS, time_as="str"))
+
+    assert [(r["tranId"], int(r["time"])) for r in as_str] == [
+        (r["tranId"], int(r["time"])) for r in as_int
+    ]
+    assert len(as_str) == 10
+
+
+async def test_a_row_with_an_unparseable_time_is_kept_after_the_timed_rows() -> None:
+    bad = income_row("FUNDING_FEE", "-0.5", "BTCUSDT", 0, 9401)
+    bad["time"] = "n/a"
+    venue = BinanceIncomeVenue([_funding(DAY_MS, 9402), bad, _funding(2 * DAY_MS, 9403)])
+
+    got = await _walk(venue)
+
+    assert [r["tranId"] for r in got] == [9402, 9403, 9401]
+
+
+def test_stop_exception_messages_carry_no_digit_and_no_row_data() -> None:
+    for exc in (
+        BinanceIncomeCeilingExceeded("one_ms_window_full"),
+        BinanceIncomeCeilingExceeded("window_request_cap"),
+        BinanceIncomeDeadlineReached(),
+        BinanceIncomeReplyMalformed(),
+    ):
+        assert not any(ch.isdigit() for ch in str(exc))
