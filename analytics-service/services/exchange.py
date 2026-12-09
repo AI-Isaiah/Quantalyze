@@ -18,6 +18,11 @@ from typing import Any, Final, Literal, NamedTuple, TypedDict
 from supabase import Client
 
 from services.account_identity import VENUES_WITH_ACCOUNT_ID, venue_account_id_from
+from services.binance_income import (
+    BINANCE_INCOME_REACH_DAYS,
+    binance_income_walk_start_ms,
+    walk_binance_income,
+)
 from services.closed_sets import is_trade_side
 from services.exchange_pagination import (
     PageRequest,
@@ -2108,6 +2113,14 @@ async def fetch_daily_pnl(
     days of the windows read before it, a contiguous oldest prefix; a window past the page cap
     stamps ``daily_pnl_truncated_okx`` and the walk stops with the same kind of prefix. A caller
     re-reading from the newest returned day completes the range.
+
+    Binance (Phase 274 BINANCEINCOME): the walk reads UTC-day-aligned 7-day windows from the shared
+    reach start (``services.binance_income.binance_income_walk_start_ms``) through
+    ``walk_binance_income``, window-major over REALIZED_PNL then COMMISSION, every request carrying
+    both bounds and a limit. A ``RateLimitExceeded`` or ``DDoSProtection`` is re-raised past the
+    Binance handler (the outer handler stamps ``daily_pnl_fetch_error`` and its class); any other
+    failure keeps no income row and takes the BTC/USDT spot fallback with
+    ``daily_pnl_binance_income_fallback``.
     """
     # Audit-2026-05-07 C-0319 (Bybit cutover) / maintainability — same
     # entry-seam reset as ``fetch_raw_trades``. The Bybit branch used to
@@ -2408,10 +2421,31 @@ async def fetch_daily_pnl(
         elif exchange.id == "binance":
             # Binance: fetch income history (futures P&L)
             try:
-                binance_params: dict[str, int] = {"limit": 1000}
-                if since_ms:
-                    binance_params["startTime"] = since_ms
-                income = await exchange.fapiPrivate_get_income(binance_params)
+                # Phase 274 BINANCEINCOME: ``fapiprivate_get_income`` is the snake_case name
+                # ccxt 4.5.89 generates (the mixed-case spelling does not exist there, so the
+                # read used to fall to BTC/USDT spot trades on every key). With ``since_ms``
+                # None the venue would serve its last 7 days as one page, so the read is a
+                # window walk from the shared reach start; a caller ``since_ms`` older than the
+                # reach is clamped to it and a newer one is kept, aligned to its UTC day.
+                _binance_now_ms = _now_ms()
+                _binance_walk_start = binance_income_walk_start_ms(_binance_now_ms, since_ms)
+                if since_ms is not None and _binance_walk_start > since_ms:
+                    logger.info(
+                        "Binance: since_ms is %d days older than the %d-day income reach; "
+                        "the walk starts at the reach",
+                        (_binance_walk_start - since_ms) // 86_400_000, BINANCE_INCOME_REACH_DAYS,
+                    )
+                income = await walk_binance_income(
+                    exchange.fapiprivate_get_income,
+                    income_types=("REALIZED_PNL", "COMMISSION"),
+                    start_ms=_binance_walk_start,
+                    now_ms=_binance_now_ms,
+                    deadline=_read_deadline,
+                    monotonic=_monotonic,
+                )
+                # Rows join ``daily_pnl`` only from a walk that returned (T-274-08): a failure
+                # mid-walk must never leave income rows beside the spot-fallback rows.
+                converted_rows: list[dict[str, Any]] = []
                 for item in income:
                     # Sprint 5.6 cutover: FUNDING_FEE no longer routes into
                     # daily_pnl. Funding is ingested separately via
@@ -2432,7 +2466,7 @@ async def fetch_daily_pnl(
                             )
                             _record_dq_flag("daily_pnl_malformed_binance", True)
                             continue
-                        daily_pnl.append({
+                        converted_rows.append({
                             "exchange": "binance",
                             "symbol": item.get("symbol", "PORTFOLIO"),
                             "side": "buy" if _income_raw >= 0 else "sell",
@@ -2443,10 +2477,18 @@ async def fetch_daily_pnl(
                             "timestamp": item.get("time", ""),
                             "order_type": "daily_pnl",
                         })
-                for entry in daily_pnl:
+                for entry in converted_rows:
                     if entry["timestamp"] and str(entry["timestamp"]).isdigit():
                         ts = int(entry["timestamp"]) / 1000
                         entry["timestamp"] = datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+                daily_pnl.extend(converted_rows)
+            except (ccxt.RateLimitExceeded, ccxt.DDoSProtection):
+                # Phase 274 (CONTEXT settled [Rate limits]): the walk multiplies the request
+                # count, so a 429 mid-walk must reach the OUTER handler as
+                # ``daily_pnl_fetch_error`` plus its class, which the derive defers as
+                # transient. The permanent ``daily_pnl_binance_income_fallback`` refusal is
+                # reserved for the endpoint failing, and no spot fallback runs on a rate limit.
+                raise
             except Exception as exc:  # noqa: BLE001
                 # fail-soft fallback: keep the spot-trades fallback so the
                 # parent sync never aborts on Binance futures-income drift,

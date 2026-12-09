@@ -39,10 +39,13 @@ import math
 from typing import Any
 
 import ccxt
+import ccxt.async_support as ccxt_async
 import pytest
+from unittest.mock import AsyncMock, MagicMock
 
 import services.binance_income as bi
 import services.exchange as ex
+from services.exchange import fetch_daily_pnl, get_and_clear_last_dq_flags
 from services.binance_income import (
     BinanceIncomeCeilingExceeded,
     BinanceIncomeDeadlineReached,
@@ -358,3 +361,71 @@ def test_stop_exception_messages_carry_no_digit_and_no_row_data() -> None:
         BinanceIncomeReplyMalformed(),
     ):
         assert not any(ch.isdigit() for ch in str(exc))
+
+
+# --- plan 274-03: the realized read through fetch_daily_pnl ------------------------------------
+#
+# Every arm drives the REAL ``fetch_daily_pnl`` on ``MagicMock(spec=ccxt.async_support.binance)``,
+# so a method name ccxt 4.5.89 does not have raises ``AttributeError`` exactly as it does in
+# production. WHY the realized arms exist: on 4.5.89 the old mixed-case name did not exist, every
+# Binance realized read raised into the generic handler and fell back to BTC/USDT spot trades.
+
+
+def _binance_exchange(venue: Any, *, spot_fills: list[dict[str, Any]] | None = None) -> MagicMock:
+    exchange = MagicMock(spec=ccxt_async.binance)
+    exchange.id = "binance"
+    exchange.fapiprivate_get_income = venue
+    exchange.fetch_my_trades = AsyncMock(return_value=spot_fills if spot_fills is not None else [])
+    return exchange
+
+
+def _realized_rows() -> list[dict[str, Any]]:
+    day = REACH_START_MS + 2 * DAY_MS + 14 * 3_600_000  # 2026-08-29T14:00:00Z
+    return [
+        income_row("REALIZED_PNL", "150.0", "BTCUSDT", day, 8001),
+        income_row("COMMISSION", "-5.0", "BTCUSDT", day + 1000, 8002),
+        income_row("FUNDING_FEE", "-2.5", "ETHUSDT", day + 2000, 8003),
+        income_row("REALIZED_PNL", "-3.0", "ETHUSDT", NOW_MS - 10 * DAY_MS, 8004),
+    ]
+
+
+async def test_realized_tracer_reads_income_through_the_real_ccxt_name() -> None:
+    venue = BinanceIncomeVenue(_realized_rows())
+    exchange = _binance_exchange(venue)
+    get_and_clear_last_dq_flags()
+
+    got = await fetch_daily_pnl(exchange)
+
+    flags = get_and_clear_last_dq_flags()
+    assert [(r["side"], r["price"]) for r in got] == [("buy", 150.0), ("sell", 5.0), ("sell", 3.0)]
+    assert [r["timestamp"] for r in got] == [
+        "2026-08-29T14:00:00+00:00",
+        "2026-08-29T14:00:01+00:00",
+        "2026-11-10T12:00:00+00:00",
+    ]
+    assert {r["order_type"] for r in got} == {"daily_pnl"}
+    assert "daily_pnl_binance_income_fallback" not in flags
+    exchange.fetch_my_trades.assert_not_awaited()
+    assert len(venue.calls) == 26
+    assert venue.calls[0]["startTime"] == 1787788800000
+    assert all({"startTime", "endTime", "limit"} <= set(c) for c in venue.calls)
+    # window-major: per window REALIZED_PNL then COMMISSION
+    assert [c["incomeType"] for c in venue.calls[:4]] == [
+        "REALIZED_PNL", "COMMISSION", "REALIZED_PNL", "COMMISSION",
+    ]
+
+
+async def test_realized_since_older_than_the_reach_is_clamped_to_it() -> None:
+    venue = BinanceIncomeVenue([])
+    await fetch_daily_pnl(_binance_exchange(venue), NOW_MINUS_200D_MS)
+    get_and_clear_last_dq_flags()
+
+    assert venue.calls[0]["startTime"] == 1787788800000
+
+
+async def test_realized_since_newer_than_the_reach_is_kept_aligned_to_its_day() -> None:
+    venue = BinanceIncomeVenue([])
+    await fetch_daily_pnl(_binance_exchange(venue), NOW_MINUS_10D_MS)
+    get_and_clear_last_dq_flags()
+
+    assert venue.calls[0]["startTime"] == 1794268800000

@@ -160,7 +160,7 @@ class _FakeBinance:
         self._income_error = income_error
         self.calls: list[str] = []
 
-    async def fapiPrivate_get_income(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+    async def fapiprivate_get_income(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         self.calls.append("income")
         if self._income_error is not None:
             raise self._income_error
@@ -433,7 +433,10 @@ class _Inner:
         self.hits.append("transfer")
         return {}
 
-    async def fapiPrivate_get_income(self, *_a: Any) -> list[Any]:
+    async def fapiprivate_get_income(self, *_a: Any) -> list[Any]:
+        return []
+
+    async def fapipublic_get_premiumindex(self, *_a: Any) -> list[Any]:
         return []
 
     async def public_get_public_time(self, *_a: Any) -> dict[str, Any]:
@@ -463,7 +466,7 @@ async def test_the_view_forwards_plain_attributes_and_counts_each_get_call() -> 
     assert view.id == "okx"
     assert view.rateLimit == 0
     await view.private_get_account_bills({"instType": "SWAP"})
-    await view.fapiPrivate_get_income({})
+    await view.fapiprivate_get_income({})
     await view.public_get_public_time()
     await view.fetch_balance()
 
@@ -471,6 +474,20 @@ async def test_the_view_forwards_plain_attributes_and_counts_each_get_call() -> 
     assert view.replies["private_get_account_bills"] == [{"data": []}]
     assert view.requests["private_get_account_bills"] == [{"instType": "SWAP"}]
     assert inner.hits == ["get"]
+
+
+async def test_the_view_resolves_the_real_binance_futures_names() -> None:
+    """ccxt 4.5.89 generates ``fapiprivate_get_income`` and ``fapipublic_get_premiumindex``; the
+    fetchers call exactly those, so the view must admit them (Phase 274, CONTEXT [Derivegaps probe])."""
+    inner = _Inner()
+    view = _view(inner)
+
+    await view.fapiprivate_get_income({"incomeType": "REALIZED_PNL"})
+    await view.fapipublic_get_premiumindex({})
+
+    assert view.calls == 2
+    assert view.requests["fapiprivate_get_income"] == [{"incomeType": "REALIZED_PNL"}]
+    assert view.requests["fapipublic_get_premiumindex"] == [{}]
 
 
 async def test_the_view_refuses_the_call_that_would_exceed_its_ceiling() -> None:
