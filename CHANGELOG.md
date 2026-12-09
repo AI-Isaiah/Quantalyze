@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.133.145.0] - 2026-12-09 — Phase 270 SWITCHEDKEYS: a switched OKX key waits for a late BTC close instead of failing the night, and the 12-01..12-04 move is attributed to BTC's fall
+
+Phase 270 (v1.24 TIGHTEN) delivers DEBT-03 and VROB-06. There are 6 code commits on the phase branch, in three themes: the derive-side fix, its late-close test arms and harness, and the boundary arms with the PROOF-01 record. VROB-06 is a recorded verdict with no code change.
+
+### Root cause
+- **When the close is written, and by whom (DEBT-03 SC-1).** Every BTC close in `benchmark_prices` is written by `services.benchmark.get_benchmark_returns`. One caller is the Vercel cron `/api/cron/refresh-benchmark` at 00:05Z. The other is the cache miss of any analytics compute, most of them `ledger-refresh` jobs that run downstream of the derives.
+- **The 30-night measurement (2026-11-08..12-07).** The close landed at 00:05Z on 15 nights, between 00:10Z and 00:28Z on 13, and at 01:49Z on 2. The refresh returned 500 on 15 of the 30 nights.
+- **The 2026-12-02 failure.** Binance answered HTTP 418 at 00:05Z and 00:23Z. CoinGecko had no 12-01 point at 00:05Z and answered 429 at 00:23Z. A `ledger-refresh` compute wrote the close at 01:49:35Z. By then one switched key's derive had spent its three attempts (30 s, then 2 min) and ended `failed_final` at 01:48:51Z.
+- **Conclusion.** The arrival has no bound, so the fix orders the derive after the close lands rather than widening a retry window.
+
+### Fixed
+- **A switched OKX derive whose latest completed day has no stored BTC close no longer fails the night (DEBT-03, `analytics-service/services/job_worker.py`).** The new branch sits right after the stored closes are read in the switched builder, before the held-transfer loop and the splitter.
+  - The derive asks the writer itself, once: `get_benchmark_returns("BTC", days=2, since=<latest day>, require_persist=True)`, bounded at 60 s.
+  - It re-reads the closes and judges success only by that re-read.
+  - If the close is still missing before 06:00Z of the next UTC day, it defers the job by 900 s through the existing `defer_compute_job`. The defer is claim-token fenced and burns no attempt; a worker that lost the job yields it.
+  - At or after 06:00Z today's refusal stands unchanged: transient `switch_anchor_unpriced`, the queue's budget, then `failed_final`.
+  - The cause is detected by the predicate "latest day not in the stored closes", never by the token. The anchor-equity causes and the empty-store refusal keep today's behaviour.
+  - A held switch-coin transfer or coin bill dated on the latest day, which was refused only because that day's close was missing, now waits and resolves.
+  - The private sentinel `switch_close_pending` is in no refusal token set, so it can never reach a job message.
+  - No migration and no change to `mark_compute_job_failed`.
+
+### Tests
+- **New private harness and test file:** `tests/fixtures/okx_switched_late_close_harness.py` and `tests/test_okx_switched_late_close.py` (18 tests).
+  - They drive the real `dispatch` through a fake queue whose claim, fail and defer rules are pinned to `supabase/schema/baseline.sql`, with a pinned clock and a stubbed writer.
+  - Arms: `test_late_close` (the close lands at 01:49:35Z virtual: deferred claims, then `done` with attempts 1), `test_writer_lands`, `test_never_arrives` (22 deferrals, then the loud `failed_final` by 06:12:30Z), `test_transfer`, `test_transfer_writer_lands` and `test_late_close_strategy`.
+  - Boundary arms cover the anchor cause, an empty store, writer failure and timeout, lost ownership, the defer payload, no marker on a deferred claim, the sentinel constants and the queue model's SQL pin.
+- **PROOF-01 (V-2).** `test_late_close` is RED on pre-fix code: `status=failed_final attempts=3 ... unit switch: switch_anchor_unpriced (expected done after deferrals)`. N0b and N1 to N24 each went RED on a neutered copy under their own node id, were restored by `cp` with a silent `cmp`, and went GREEN.
+  - Two neuters did not bite as first specified. In both cases the arm was fixed, never the neuter: the marker assertion was moved first, and the two-run oracle was extended to the stored key inputs with a new `test_transfer_writer_lands` arm.
+- **Existing tests:** `tests/test_benchmark_since_census.py` gains the row for the new writer caller. `test_no_close_for_the_latest_completed_day_refuses_transient` now pins the clock past the cutoff and stubs the writer, so it makes no network call.
+- **Full suite:** 18580 passed. The 19 failures (quantstats-version parity and `test_xdist_group_is_real` without xdist) fail identically on the pre-fix code. Strict mypy: no issues in 151 source files.
+
+### Notes
+- **VROB-06 verdict: market, no defect.** The -23.9% on the two switched OKX keys over 2026-12-01..12-04 is the USD headline: -23.93% and -23.83% compounded, against Binance -23.67% and OKX `1Dutc` -23.69%. In BTC units the account moved -0.02%.
+  - The account was about 99.7% spot BTC. Each day equals the key's mark-to-mark NAV return.
+  - The residual against the exchange close, at most 0.44 pp a day, is the valuation instant: the marks are read 10 to 25 minutes after 00:00Z.
+- **Removed from `TODOS.md`:** `[261-SWITCH-ANCHOR-CLOSE-LATE]`, closed by this phase.
+- **Booked in `TODOS.md`:**
+  - `[270-BENCHMARK-REFRESH-HALF-FAILS]`: the refresh fails on about half the nights. The CoinGecko-fallback closes differ from Binance by up to about 0.30%, against the 0.05% the benchmark comment states.
+  - `[270-DEFER-TRACE]`: review SFH-M1 and SFH-M2. A deferred night leaves only a log line, and a writer persist fault is logged without its cause.
+- **Known limit, accepted.** On a late-close night a strategy-mode switched derive keeps its strategy at `computing`, with figures kept, for up to about 5 h 20 m. The four affected keys are key mode.
+- **Reviews.** The code review found no MEDIUM or higher. The silent-failure hunt found two MEDIUMs, both operator visibility; they are booked, with no fixer round. Secure-phase closed 16 of 16 threats.
+
 ## [0.133.144.1] - 2026-12-09 — records: Phase 280 PROBER shipped (#1489); go-live and the SC-1 measurement wait on the founder token
 
 ### Changed
@@ -11,6 +53,7 @@
 
 ### Notes
 - PROD read after the apply (marker query first): `public.prod_prober_dispatch()` is SECURITY DEFINER, `search_path=public, pg_catalog`, owned by `postgres`, 0 non-owner EXECUTE grants, ledger row present; no `prod_prober_dispatch` cron row and no Vault secret yet, as intended.
+
 
 ## [0.133.144.0] - 2026-12-09 — Phase 268 ALLOCBOOK: an allocator's book is composed from honest inputs, and pre-fix OKX cash days are withheld rather than shown as measured
 
