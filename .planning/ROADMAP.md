@@ -369,10 +369,16 @@ Plans:
 2. A Binance futures key's realized P&L and funding reach the derive, and its marks read real mark prices. (VDATA-01)
 3. The six success criteria and the census of mixed-case implicit calls in the Phase 187 spec are each met, and the result is recorded. (VDATA-01)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 7 plans
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [ ] 274-01-PLAN.md — Binance income window walker, 85-day reach, shared start, fake (VDATA-01)
+- [ ] 274-02-PLAN.md — fetch_mark_prices real names (premiumIndex, Bybit public tickers) (VDATA-01)
+- [ ] 274-03-PLAN.md — realized P&L on the walker, rate-limit re-raise, probe view, mocks (VDATA-01)
+- [ ] 274-04-PLAN.md — funding on the walker from the shared start, mocks (VDATA-01)
+- [ ] 274-05-PLAN.md — Binance flows bounded by the income reach (VDATA-01)
+- [ ] 274-06-PLAN.md — ceiling/deadline prefix flags, daily_pnl_truncated_binance token (VDATA-01)
+- [ ] 274-07-PLAN.md — repo-wide ccxt implicit-name contract test, prose (VDATA-01)
 
 ### Phase 275: OPTIONREPLAY — a Deribit options book that cannot be replayed gets replayed values or a named refusal
 
