@@ -229,15 +229,14 @@ async def test_a_spent_request_cap_raises_the_ceiling_with_the_prefix(
     assert len(venue.calls) == 3
 
 
-# --- WR-01: a heavy account does not re-bisect every window from its full width ------------------
+# --- WR-01 / WR-01-R: the request count follows the load, not a power-of-two cliff ---------------
+
+#: Measured: ``/fapi/v1/income`` costs about 1.5 s a request (the 274 PROD-shape probe).
+_SECONDS_PER_REQUEST = 1.5
 
 
-async def test_a_600_fills_a_day_account_needs_materially_fewer_requests() -> None:
-    """Every fill is one COMMISSION row and every second fill one REALIZED_PNL row, 85 days.
-    MEASURED on this fake: the bisection that restarted every (window, type) at 7 days sent 266
-    requests (about 399 s at the measured 1.5 s a request, over the 397 s derive deadline); carrying
-    the span of the last completed request into the next window of the same type sends 157."""
-    fills_per_day = 600
+def _heavy_account_rows(fills_per_day: int) -> list[dict[str, Any]]:
+    """Every fill is one COMMISSION row and every second fill one REALIZED_PNL row, 85 days."""
     rows: list[dict[str, Any]] = []
     tran_id = 0
     for day in range(85):
@@ -250,12 +249,74 @@ async def test_a_600_fills_a_day_account_needs_materially_fewer_requests() -> No
             if i % 2 == 0:
                 tran_id += 1
                 rows.append(income_row("REALIZED_PNL", "0.5", "BTCUSDT", at, tran_id))
+    return rows
+
+
+@pytest.mark.parametrize("fills_per_day", [100, 300, 600, 1000, 1500])
+async def test_a_heavy_account_walk_fits_the_derive_deadline(fills_per_day: int) -> None:
+    """WHY: Binance accounts up to about 1500 fills a day must be read, not refused. The walk's
+    steady load is requests x 1.5 s and the derive's budget is ``DAILY_PNL_READ_DEADLINE_S``.
+    MEASURED on this fake (requests, uniform fills): 600/day 266 (restart every window) -> 157
+    (WR-01, carried span) -> 113; 1000/day 157 -> 157; 1100/day 157 -> 179; 1150/day 316 -> 203;
+    1500/day 316 -> 249 (374 s). The load where the budget runs out is about 1600/day (271
+    requests): the page-count limit of a walk that fills 90 percent of each page, not a cliff."""
+    rows = _heavy_account_rows(fills_per_day)
     venue = BinanceIncomeVenue(rows)
 
     got = await _walk(venue, ("REALIZED_PNL", "COMMISSION"))
 
-    assert len(got) == len(rows) == 76_500
-    assert len(venue.calls) <= 160
+    assert len(got) == len(rows)
+    assert len(venue.calls) * _SECONDS_PER_REQUEST < ex.DAILY_PNL_READ_DEADLINE_S
+
+
+async def test_the_request_count_grows_smoothly_with_the_load() -> None:
+    """The cliff the doubling/halving walk had was a doubling of the requests for 5 percent
+    more fills (157 -> 316 between 1100 and 1150 a day, uniform fills). A smooth walk stays within 30 percent."""
+    counts = []
+    for fills_per_day in (1100, 1150):
+        venue = BinanceIncomeVenue(_heavy_account_rows(fills_per_day))
+        await _walk(venue, ("REALIZED_PNL", "COMMISSION"))
+        counts.append(len(venue.calls))
+
+    assert counts[1] <= counts[0] * 1.3
+
+
+async def test_a_window_clipped_tail_does_not_reset_the_carried_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A row every 3 hours with a 10-row page sizes chunks to about 27 hours, so a 7-day window
+    ends in a clipped tail of a few hours. That tail must not become the next window's width."""
+    monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 10)
+    rows = [_funding(i * 3 * 3_600_000, 8000 + i) for i in range(1, 8 * 12 * 5)]
+    venue = BinanceIncomeVenue(rows)
+
+    await _walk(venue)
+
+    def first_width(window: int) -> int:
+        lo_bound = REACH_START_MS + window * WINDOW_MS
+        starts = [c for c in venue.calls if lo_bound <= c["startTime"] < lo_bound + WINDOW_MS]
+        first = min(starts, key=lambda c: c["startTime"])
+        return int(first["endTime"] - first["startTime"] + 1)
+
+    assert first_width(2) == first_width(3) == first_width(4)
+    assert first_width(2) > 12 * 3_600_000
+
+
+async def test_order_does_not_change_the_rows_across_density_sizing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A burst, a quiet stretch and a clipped tail across three windows, a 5-row page: the span
+    the walk carries changes from chunk to chunk, and the rows must not depend on the order."""
+    monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 5)
+    rows = [_funding(i * 60_000 + 500, 3000 + i) for i in range(40)]  # a burst, 40 rows in 40 min
+    rows += [_funding(2 * DAY_MS + i * 7_200_000, 3100 + i) for i in range(12)]
+    rows += [_funding(WINDOW_MS + 3 * DAY_MS + i * 20_000_000, 3200 + i) for i in range(25)]
+    rows += [_funding(2 * WINDOW_MS + 5 * DAY_MS + i * 4_000_000, 3300 + i) for i in range(30)]
+    expected = sorted(r["tranId"] for r in rows)
+
+    for order in ("ascending", "descending", "shuffled"):
+        got = await _walk(BinanceIncomeVenue(rows, order=order, seed=3))
+        assert sorted(r["tranId"] for r in got) == expected, order
 
 
 # --- dedupe -------------------------------------------------------------------------------------

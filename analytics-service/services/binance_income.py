@@ -76,6 +76,10 @@ BINANCE_INCOME_LIMIT: int = 1000
 #: rows of one income type in one 7-day window. A single budget for the whole walk would refuse
 #: an account with about 600 fills a day. The caller's deadline still bounds the whole walk.
 BINANCE_INCOME_WINDOW_REQUEST_CAP: int = 200
+#: The share of a page (percent) the next chunk is sized to hold, from the last completed chunk's
+#: row density. Under 100 so ordinary density noise does not turn into a full reply (a bisection
+#: costs two more requests); close to it so a chunk is mostly page, not air.
+BINANCE_INCOME_TARGET_FILL_PCT: int = 90
 
 
 class BinanceIncomeCeilingExceeded(PaginationCeilingExceeded):
@@ -176,12 +180,14 @@ async def _read_window_type(
 ) -> tuple[list[dict[str, Any]], int]:
     """Every row of ``income_type`` in [start, end], bisecting any full reply.
 
-    The window is read as consecutive chunks of ``span`` milliseconds (the span the last
-    completed request of the previous window of the same income type had, so a heavy account does
-    not re-bisect every window from its full width). A full reply is split in two and each half read again, so
-    the rows never depend on which end the venue dropped. Returns the rows and the span for the
-    next read: the span of the last request that completed (fewer than ``limit`` rows), doubled
-    up to ``window_span`` when that reply held under half a page.
+    The window is read as consecutive chunks of ``span`` milliseconds. A full reply is split in
+    two and each half read again, so the rows never depend on which end the venue dropped.
+    Returns the rows and the span for the next read, sized from the observed row density of the
+    last request that completed (fewer than ``limit`` rows): the width that would hold
+    ``BINANCE_INCOME_TARGET_FILL_PCT`` percent of a page at that density, up to ``window_span``.
+    Sizing by density, not by doubling and halving, keeps every chunk close to a page, so the
+    request count grows smoothly with the load (WR-01-R). A chunk the window end clipped does not
+    update the span: its width is the tail, not the account's rhythm.
     """
     limit = BINANCE_INCOME_LIMIT
     cap = BINANCE_INCOME_WINDOW_REQUEST_CAP
@@ -190,6 +196,7 @@ async def _read_window_type(
     cursor = start
     while cursor <= end:
         chunk_end = min(cursor + span - 1, end)
+        clipped = chunk_end - cursor + 1 < span
         stack: list[tuple[int, int]] = [(cursor, chunk_end)]
         while stack:
             lo, hi = stack.pop()
@@ -208,9 +215,18 @@ async def _read_window_type(
                     t = _parse_time_ms(row.get("time"))
                     if t is None or lo <= t <= hi:
                         out.append(row)
-                span = hi - lo + 1
-                if len(reply) * 2 < limit:
-                    span = min(span * 2, window_span)
+                if not clipped:
+                    # Density = rows / width; the next chunk targets a fixed share of a page.
+                    # ``max(.., 1)`` reads an empty reply as one row, so the span widens to at
+                    # most ``width * target`` and is clamped to the window.
+                    span = max(
+                        1,
+                        min(
+                            window_span,
+                            (hi - lo + 1) * (limit * BINANCE_INCOME_TARGET_FILL_PCT // 100)
+                            // max(len(reply), 1),
+                        ),
+                    )
                 continue
             if lo == hi:
                 raise BinanceIncomeCeilingExceeded("one_ms_window_full")
