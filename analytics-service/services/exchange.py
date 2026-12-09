@@ -3616,8 +3616,13 @@ async def _fetch_raw_trades_okx(
         # 93 days old, and how OKX answers an out-of-reach `begin` is undocumented. A raised start
         # is named with the non-holding `okx_fills_reach_clamped` (never `sync_truncated_*`, which
         # would hold the cursor on every run the clamp recurs), like Binance's flag.
+        # Phase 272 TODO-03 adds the WARNING; it recurs while a held cursor keeps the seed old.
         begin_floor_ms = _okx_fills_begin_floor_ms(_now_ms())
         if since_ms < begin_floor_ms:
+            logger.warning(
+                "OKX fills: start %d is older than the begin floor %d; the read starts at the "
+                "floor (okx_fills_reach_clamped)", since_ms, begin_floor_ms,
+            )
             _record_dq_flag("okx_fills_reach_clamped", True)
             since_ms = begin_floor_ms
     all_fills: list[dict[str, Any]] = []

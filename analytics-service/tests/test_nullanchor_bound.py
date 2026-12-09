@@ -913,6 +913,29 @@ class TestOkxBeginStaysInsideTheDocumentedReach:
                 f"seed {seed}: {flags}"
             )
 
+    async def test_the_clamp_logs_one_warning(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Phase 272 TODO-03: before this WARNING the only trace of a clamped start was a flag the
+        next derive replaced, so an operator could not see a held cursor re-walking from the
+        floor on every sync. The record carries the two integers and the flag name."""
+        with caplog.at_level(logging.WARNING, logger="quantalyze.analytics"):
+            await ex._fetch_raw_trades_okx(_begin_capturing_okx_exchange(), REACH_ANCHOR_MS["okx"])
+        clamp = [
+            r for r in caplog.records if "okx_fills_reach_clamped" in r.getMessage()
+        ]
+        assert len(clamp) == 1, f"expected exactly one clamp WARNING, got {[r.getMessage() for r in clamp]}"
+        assert clamp[0].levelno == logging.WARNING
+        assert str(REACH_ANCHOR_MS["okx"]) in clamp[0].getMessage()
+        assert str(_OKX_BEGIN_FLOOR_MS) in clamp[0].getMessage()
+
+    @pytest.mark.parametrize("seed", [NOW_MS - 10 * _DAY_MS, None])
+    async def test_no_warning_when_the_start_is_in_reach(
+        self, seed: int | None, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A seed inside the documented reach, or none, is not clamped and must not log the clamp."""
+        with caplog.at_level(logging.WARNING, logger="quantalyze.analytics"):
+            await ex._fetch_raw_trades_okx(_begin_capturing_okx_exchange(), seed)
+        assert not [r for r in caplog.records if "okx_fills_reach_clamped" in r.getMessage()]
+
     async def test_the_flag_names_the_clamp_but_never_holds_the_cursor(self) -> None:
         # The REAL reader, clamped by an old seed, feeds the real worker.
         async def _history(params: dict[str, str]) -> dict[str, Any]:
