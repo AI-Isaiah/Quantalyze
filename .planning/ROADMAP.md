@@ -139,7 +139,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 267: PROVENANCE — every strategy_analytics row carries a true provenance and completeness stamp** - The DEF-142.2-15 (a)-(c) stamp fixes in `analytics_runner.py` and `broker_dailies.py`, then the NULL `series_completeness` rows re-produced through their own producers
 - [x] **Phase 268: ALLOCBOOK — an allocator's book is composed from honest inputs, and its stored history never shows a double count as measured** - Stitched and departed keys in the equity compose, the OKX double count in `allocator_holdings` history, and the pre-D10 holdings fallback removed (completed 2026-12-09)
 - [ ] **Phase 269: RECOMPUTE — a recompute that fails halfway or races a classification fill leaves the figures whole** - A hop-2 failure restores hop 1's writes; a CSV `asset_class` fill mid-recompute reaches the figures instead of a 409
-- [ ] **Phase 270: SWITCHEDKEYS — the switched OKX keys finish their derive on time, and their BTC-unit stretch is explained** - The late BTC close against the `switch_anchor_unpriced` retry budget, and the 12-01..12-04 stretch on keys A and B attributed day by day
+- [x] **Phase 270: SWITCHEDKEYS — the switched OKX keys finish their derive on time, and their BTC-unit stretch is explained** - The late BTC close against the `switch_anchor_unpriced` retry budget, and the 12-01..12-04 stretch on keys A and B attributed day by day (completed 2026-12-09)
 - [ ] **Phase 271: BALCHG — the OKX archive transfer amount unit is measured against a real transfer bill** - `ARCHIVE_BALCHG_IS_CCY_AMOUNT` checked on a live bill; kept apart because it waits for a transfer inside the 93-day reach
 - [ ] **Phase 272: OKXARCHIVE — OKX fills reads reach as far back as the account needs and stop when OKX says stop** - More than four archive quarters, the `link_expired` cooldown, the measured `begin` floor, and the `_okx_archive_floor_day` docstring
 - [ ] **Phase 273: SYNCFAULTS — a lost seed-hold mark or a moved MT5 terminal never makes the next run skip data** - The seed-hold double fault (founder ruling on the mechanism) and the cross-process MT5 registry handover
@@ -311,7 +311,7 @@ Plans:
 
 ### Phase 270: SWITCHEDKEYS — the switched OKX keys finish their derive on time, and their BTC-unit stretch is explained
 
-**Goal:** A switched OKX key ends its derive `done` on a night when its latest BTC close lands late, and the -23.9% move in BTC units on the two switched OKX keys (keys A and B) over 2026-12-01..12-04 is traced to its causes. Both follow the v1.23 switched-key work of 261 and 264. VROB-06 carries a verify-at-plan-time mark: the -23.9% figure was not found in any tracked file on 2026-12-07, and 264 records only the stretch, as out of scope. The archive `balChg` unit question belongs to Phase 271, kept apart so that its wait for a transfer bill does not hold this phase. Any migration follows V-3.
+**Goal:** A switched OKX key ends its derive `done` on a night when its latest BTC close lands late, and the -23.9% move in the USD headline on the two switched OKX keys (keys A and B) over 2026-12-01..12-04 is traced to its causes. Both follow the v1.23 switched-key work of 261 and 264. VROB-06 carries a verify-at-plan-time mark: the -23.9% figure was not found in any tracked file on 2026-12-07, and 264 records only the stretch, as out of scope. ⛔ **CORRECTED 2026-12-09 (Phase 270 plan-time reading):** the -23.9% is the USD headline of keys A and B (-23.93% and -23.83% compounded over 12-01..12-04), not a move in BTC units: their BTC segment moved -0.02%. The verdict is market, no defect (`270-03-SUMMARY.md`). The original wording is kept above as lineage only in this note. The archive `balChg` unit question belongs to Phase 271, kept apart so that its wait for a transfer bill does not hold this phase. Any migration follows V-3.
 **Requirements**: DEBT-03, VROB-06
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
@@ -319,10 +319,15 @@ Plans:
 2. A switched OKX key whose close lands after the derive's current retry budget still ends `done` that night: the `switch_anchor_unpriced` retry window outlasts the measured time, or the derive is ordered after the close lands. A derive arm in which the close arrives after the current budget is shown RED on today's scheduling. (DEBT-03)
 3. Each day of the move on keys A and B over 2026-12-01..12-04 is traced to a real market or account cause, or to a named defect that is fixed at its root with a test that fails first, and the verdict is recorded. (VROB-06)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
-**Plans:** 0 plans
+**Plans:** 3/3 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 270-01-PLAN.md — A switched OKX derive whose latest close is missing calls the writer itself, re-reads, and defers with `defer_compute_job` (900 s, claim-token fenced) until 06:00Z, then refuses as today; the late-close arm is RED on pre-fix and GREEN after, through real `dispatch` and a fake queue (DEBT-03)
+- [x] 270-03-PLAN.md — The 12-01..12-04 move on keys A and B attributed day by day against Binance and OKX `1Dutc` public closes, with the CoinGecko-fallback gap sized; records only, verdict in the SUMMARY (VROB-06)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 270-02-PLAN.md — Boundary arms (anchor, empty store, writer failure, fence, no marker, sentinel, the queue model's `baseline.sql` pin), PROOF-01 N0b and N1 to N24 by `cp`/`cmp`, full suite and mypy strict (DEBT-03)
 
 ### Phase 271: BALCHG — the OKX archive transfer amount unit is measured against a real transfer bill
 
@@ -583,7 +588,7 @@ Plans:
 | 267. PROVENANCE | 0/? | Not started | - |
 | 268. ALLOCBOOK | 6/6 | Complete    | 2026-12-09 |
 | 269. RECOMPUTE | 0/? | Not started | - |
-| 270. SWITCHEDKEYS | 0/? | Not started | - |
+| 270. SWITCHEDKEYS | 3/3 | Complete    | 2026-12-09 |
 | 271. BALCHG | 0/? | Not started | - |
 | 272. OKXARCHIVE | 0/? | Not started | - |
 | 273. SYNCFAULTS | 0/? | Not started | - |
