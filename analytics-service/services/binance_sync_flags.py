@@ -153,17 +153,22 @@ def carry_binance_sync_flags(flags: object) -> dict[str, Any]:
 
 
 def clear_absent_binance_sync_flags(
-    existing: dict[str, Any], fresh: Mapping[str, Any]
+    existing: dict[str, Any],
+    fresh: Mapping[str, Any],
+    *,
+    keys: tuple[str, ...] = BINANCE_SYNC_FLAG_KEYS,
 ) -> bool:
-    """Pop from ``existing`` every allowlisted key that ``fresh`` does not carry (D-09).
+    """Pop from ``existing`` every key of ``keys`` that ``fresh`` does not carry (D-09).
 
     ``fresh`` is what the sync that just ran raised. Returns whether anything was popped, so the
     caller can write the row even when nothing else changed. The caller owns WHEN this is safe
-    (a read that ran and did not raise, a Binance key, a flag load that succeeded); this function
-    only does the removal.
+    (a read that ran and did not raise, a flag load that succeeded) and WHICH venue's allowlist
+    applies: it passes ``keys=OKX_SYNC_FLAG_KEYS`` for an OKX read and takes the Binance default
+    otherwise, so one venue's read never clears another venue's keys. This function only does the
+    removal.
     """
     cleared = False
-    for key in BINANCE_SYNC_FLAG_KEYS:
+    for key in keys:
         if key in existing and key not in fresh:
             existing.pop(key)
             cleared = True

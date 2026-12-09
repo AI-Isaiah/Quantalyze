@@ -196,6 +196,13 @@ def test_the_guarded_read_carries_the_okx_flag() -> None:
     assert read_binance_sync_flags(client, "strat-1") == {"okx_fills_reach_clamped": True}
 
 
+def test_clear_with_okx_keys_pops_only_the_okx_key() -> None:
+    """The clear is venue-scoped through `keys`: an OKX read must never pop a Binance key."""
+    existing: dict[str, Any] = {**_VALID, "okx_fills_reach_clamped": True, "csv_source": True}
+    assert clear_absent_binance_sync_flags(existing, {}, keys=OKX_SYNC_FLAG_KEYS) is True
+    assert existing == {**_VALID, "csv_source": True}
+
+
 def _client(answer: object) -> MagicMock:
     client = MagicMock()
     execute = client.table.return_value.select.return_value.eq.return_value.maybe_single.return_value.execute
