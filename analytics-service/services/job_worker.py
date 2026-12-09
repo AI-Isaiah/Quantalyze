@@ -5378,6 +5378,112 @@ _UNIT_SWITCH_DETAIL_TOKENS: Final[frozenset[str]] = (
     UNIT_SWITCH_REFUSALS | _UNIT_SWITCH_TRANSIENT_TOKENS | {_UNIT_SWITCH_STORED_MALFORMED}
 )
 
+#: Phase 270 SWITCHEDKEYS (DEBT-03): a switched OKX derive whose latest completed day has no stored BTC
+#: close WAITS for it instead of spending the queue's attempt budget (3 attempts, 30 s then 2 min
+#: backoff, about 2.5 minutes in all). Measured on the 30 nights 2026-11-08..12-07: the close arrived
+#: at 00:05Z on 15 nights, between 00:10Z and 00:28Z on 13, and at 01:49Z on 2 (the latest 01:49:35Z,
+#: 2026-12-02, after one key's derive had already ended ``failed_final``). Its arrival has no bound: it
+#: depends on a public source answering and on a job happening to miss the cache.
+#: How long a deferred claim waits before the next one re-checks. Below the SQL cap of 3600 s in
+#: ``defer_compute_job`` and below the 30-minute ``backfill_queue_stalled`` ceiling of
+#: ``ops_staleness_check``, so a live worker keeps claiming well inside the alert window.
+_SWITCH_CLOSE_DEFER_SECONDS: Final[int] = 15 * 60
+#: The cutoff, measured from 00:00Z of the UTC day AFTER the latest completed day: 06:00Z, more than
+#: 4 hours past the latest measured arrival (01:49:35Z), leaving the morning readers a settled figure.
+#: At or after it, today's refusal stands unchanged (transient, the queue's budget, ``failed_final``).
+_SWITCH_CLOSE_CUTOFF_AFTER_MIDNIGHT: Final[timedelta] = timedelta(hours=6)
+#: How long the derive's own call to the benchmark writer may take. A source that hangs must not eat
+#: the 15-minute handler timeout (``TIMEOUT_PER_KIND``).
+_SWITCH_CLOSE_WRITER_TIMEOUT_S: Final[float] = 60.0
+#: The private sentinel ``_book_switched_series`` returns while the close is pending and the clock is
+#: before the cutoff. An internal signal, never a job message: it is deliberately NOT in
+#: ``_UNIT_SWITCH_TRANSIENT_TOKENS`` or ``_UNIT_SWITCH_DETAIL_TOKENS`` (T-256-17), so no refusal path
+#: can echo it, and the call site turns it into a defer before the generic ``isinstance(str)`` branch.
+_SWITCH_CLOSE_PENDING: Final[str] = "switch_close_pending"
+
+
+def _switch_close_cutoff(latest_close_day: str) -> datetime:
+    """The instant at or after which a missing latest-day close is refused as today's transient
+    refusal: 00:00Z of the day after ``latest_close_day`` plus ``_SWITCH_CLOSE_CUTOFF_AFTER_MIDNIGHT``.
+    Pure and timezone-aware, so a unit test can pin it."""
+    next_day = date.fromisoformat(latest_close_day) + timedelta(days=1)
+    return (
+        datetime.combine(next_day, datetime.min.time(), tzinfo=timezone.utc)
+        + _SWITCH_CLOSE_CUTOFF_AFTER_MIDNIGHT
+    )
+
+
+async def _land_latest_switch_close(latest_close_day: str, *, job_id: Any) -> None:
+    """Ask the benchmark writer, once, to store the latest completed day's BTC close.
+
+    Never decides anything: it returns normally whatever the writer does, and the caller judges
+    success only by re-reading the stored closes. A failure is logged by class name only (never the
+    message, which may carry venue text); a programming error is also sent to Sentry."""
+    from services.benchmark import get_benchmark_returns
+
+    try:
+        await asyncio.wait_for(
+            get_benchmark_returns(
+                "BTC",
+                days=2,
+                since=date.fromisoformat(latest_close_day),
+                require_persist=True,
+            ),
+            timeout=_SWITCH_CLOSE_WRITER_TIMEOUT_S,
+        )
+    except asyncio.CancelledError:
+        raise  # never swallow cancellation: propagate to worker shutdown
+    except _READ_PROGRAMMING_ERRORS as exc:
+        logger.error(
+            "derive_broker_dailies: switch close writer raised a programming error (%s)",
+            type(exc).__name__,
+        )
+        _capture_read_failure(exc, job_id=job_id)
+    except Exception as exc:  # noqa: BLE001 - a timeout included; "still missing" is the re-read's call
+        logger.warning(
+            "derive_broker_dailies: switch close writer failed (%s)", type(exc).__name__
+        )
+
+
+async def _defer_switch_close(supabase: Client, job: dict[str, Any]) -> DispatchResult:
+    """Defer the claimed job ``_SWITCH_CLOSE_DEFER_SECONDS`` through ``defer_compute_job``: claim-token
+    fenced, and it does not burn an attempt. Mirrors ``_check_circuit_breaker``'s defer: a worker that
+    lost the job (the fence raises) yields it, any other error is re-raised for ``dispatch`` to
+    classify."""
+
+    def _defer() -> None:
+        supabase.rpc(
+            "defer_compute_job",
+            {
+                "p_job_id": job["id"],
+                "p_defer_seconds": _SWITCH_CLOSE_DEFER_SECONDS,
+                "p_reason": _SWITCH_CLOSE_PENDING,
+                "p_claim_token": job.get("claim_token"),
+            },
+        ).execute()
+
+    try:
+        await db_execute(_defer)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        if _defer_lost_ownership(exc):
+            logger.info(
+                "derive_broker_dailies: switch close defer preempted for job %s (%s); "
+                "another worker owns it, yielding",
+                job["id"], type(exc).__name__,
+            )
+            return DispatchResult(outcome=DispatchOutcome.DEFERRED)
+        raise
+    # The post-ship evidence: ``last_error`` is cleared on the next claim, so this line is the only
+    # trace of a deferred night.
+    logger.info(
+        "derive_broker_dailies: latest completed day's BTC close not stored yet; deferred job %s "
+        "%d s (%s)",
+        job["id"], _SWITCH_CLOSE_DEFER_SECONDS, _SWITCH_CLOSE_PENDING,
+    )
+    return DispatchResult(outcome=DispatchOutcome.DEFERRED)
+
 #: The ``allocator_holdings`` read is paged (PostgREST returns at most 1000 rows per request); a key
 #: holding a few symbols a day for years stays far under this many pages, so reaching the cap is a
 #: read that cannot be trusted, never a quietly shortened history.
@@ -11410,6 +11516,30 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             closes_by_day = {
                 ts.date().isoformat(): value for ts, value in _usable_closes(closes).items()
             }
+            # Phase 270 DEBT-03: the latest completed day's close is not stored yet. The cause is
+            # detected by this predicate, never by the token (the anchor causes keep today's
+            # refusal), and it sits BEFORE the held-transfer loop and the splitter so a close the
+            # writer lands reaches both. The derive asks the writer once, re-reads, and judges
+            # success only by the re-read. Still missing before the cutoff: return the private
+            # sentinel (the call site defers without burning an attempt). At or after it, fall
+            # through and refuse exactly as today. The empty-store return above is unchanged.
+            if latest_close_day not in closes_by_day:
+                await _land_latest_switch_close(latest_close_day, job_id=job.get("id"))
+                try:
+                    _reread = await read_btc_closes()
+                except BtcClosesReadError:
+                    return _UNIT_SWITCH_CLOSES_READ_FAILED
+                if _reread is not None:
+                    closes = _reread
+                    closes_by_day = {
+                        ts.date().isoformat(): value
+                        for ts, value in _usable_closes(closes).items()
+                    }
+                if (
+                    latest_close_day not in closes_by_day
+                    and _utc_now() < _switch_close_cutoff(latest_close_day)
+                ):
+                    return _SWITCH_CLOSE_PENDING
             # Phase 264 plan 05: each remaining held switch-coin transfer is a coin amount, valued
             # at the stored close of its own UTC day, the close this builder reads and the splitter
             # applies to a coin bill. A day with no usable close refuses with the realized path's
@@ -11564,6 +11694,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 # named failure with the closed token appended.
                 _switch_candidate = _unit_switch_read.switch
                 _booked = await _book_switched_series(_unit_switch_read, _switch_candidate)
+                if _booked == _SWITCH_CLOSE_PENDING:
+                    # Phase 270 DEBT-03: checked FIRST. A sentinel that reached the generic
+                    # ``isinstance(_booked, str)`` branch below would classify ``permanent=True``
+                    # (it is not a transient token) and end the night failed_final.
+                    return await _defer_switch_close(ctx.supabase, job)
                 if _booked == "okx_transfer_coin_amount_unestablished":
                     # Phase 264 plan 05: not a unit-switch detail, a flow-read refusal of its own.
                     return await _refuse_incomplete_read(

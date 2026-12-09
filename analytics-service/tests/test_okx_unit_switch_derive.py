@@ -27,7 +27,8 @@ import json
 
 import time
 from typing import Any
-from datetime import datetime, time as dtime, timezone
+from datetime import date, datetime, time as dtime, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pandas as pd
 import pytest
@@ -674,9 +675,22 @@ class TestRefusalsKeepTodaysNamedFailure:
         _assert_refused(run, "stored_returns_read_failed", kind="transient")
 
     async def test_no_close_for_the_latest_completed_day_refuses_transient(self) -> None:
+        """Phase 270: at or after the 06:00Z cutoff the refusal is today's; before it the derive
+        defers (see ``tests/test_okx_switched_late_close.py``). The clock is pinned past it and the
+        writer stubbed down, so the derive asks the writer once and re-reads before it refuses."""
         cal = Calendar.now()
-        run = await run_switched_derive(cal=cal, closes=founder_closes(cal).iloc[:-1])
+        writer = AsyncMock(return_value=(None, True))
+        past_cutoff = datetime.combine(cal.today, dtime(6, 30), tzinfo=timezone.utc)
+        with (
+            patch("services.benchmark.get_benchmark_returns", new=writer),
+            patch("services.job_worker._utc_now", new=MagicMock(return_value=past_cutoff)),
+        ):
+            run = await run_switched_derive(cal=cal, closes=founder_closes(cal).iloc[:-1])
         _assert_refused(run, "switch_anchor_unpriced", kind="transient")
+        writer.assert_awaited_once_with(
+            "BTC", days=2, since=date.fromisoformat(cal.day(1)), require_persist=True
+        )
+        assert run.closes_reads == 2
 
     async def test_no_close_for_the_switch_day_refuses_permanent(self) -> None:
         cal = Calendar.now()
