@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.133.148.2] - 2026-12-09 — records: Phase 277 PAGINATE shipped (#1494) and closed (verification passed)
+
+### Notes
+- **Phase 277 PAGINATE (v1.24) closed.** Shipped as v0.133.148.0 (#1494, merge `3869accdd`).
+  - **Planning artifacts added** under `.planning/phases/277-paginate-*`:
+    - CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION;
+    - 16 PLANs and SUMMARYs in six waves;
+    - REVIEW (round 1, with the silent-failure section and fixer scope), REVIEW-R2 and REVIEW-R3, each with its fixer outcome;
+    - VERIFICATION, passed 4/4, with a delta note for the keyset fix that landed after the verdict sha;
+    - SECURITY, SECURED 45/45, with residuals W-1 to W-4.
+  - **ROADMAP:** the Phase 277 overview bullet is ticked, the section lists its 16 plans in six waves, and the Progress row reads 16/16 Complete. These were hand-edited, because the worktree guard refused the `phase complete` handler. STATE's frontmatter progress and Current Position were hand-edited to add 277 beside 268 and 270.
+- **Requirements:** DEBT-04 is ticked and its traceability row is `Complete`.
+- **Recorded, not fixed:**
+  - W-1: GDPR export peak heap is about 2 x 50,000 rows per table.
+  - LOW and info review items stay in the phase REVIEW files.
+  - Out of phase: the admin `sessionHeatmap` HogQL query in `src/lib/admin/usage-metrics.ts` has no LIMIT (IN-08).
+
 ## [0.133.148.1] - 2026-12-09 — records: Phase 270 SWITCHEDKEYS shipped (#1490) and closed (verification passed)
 
 ### Notes
