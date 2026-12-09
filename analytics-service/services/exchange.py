@@ -4467,7 +4467,7 @@ async def fetch_mark_prices(
                  ``data[0].markPx``.
       * Binance: ``fapipublic_get_premiumindex()`` (mark-price endpoint;
                  returns a list keyed by ``symbol`` + ``markPrice``).
-      * Bybit:   ``private_get_v5_market_tickers({"category": "linear"})``
+      * Bybit:   ``public_get_v5_market_tickers({"category": "linear"})``
                  → ``result.list[*].markPrice``.
 
     Failures are logged at warning level; the symbol simply does not appear
@@ -4549,7 +4549,7 @@ async def fetch_mark_prices(
             logger.warning("fetch_mark_prices Binance failed: %s", exc)
     elif exchange.id == "bybit":
         try:
-            resp = await exchange.private_get_v5_market_tickers(
+            resp = await exchange.public_get_v5_market_tickers(
                 {"category": "linear"}
             )
             tickers = (resp or {}).get("result", {}).get("list", []) or []

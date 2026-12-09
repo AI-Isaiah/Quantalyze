@@ -3933,9 +3933,10 @@ class TestFetchMarkPricesFailLoud:
         )
 
         _reset_mark_price_cache_for_tests()
-        mock_exchange = MagicMock()
+        # Specced on the real ccxt class (Phase 274): a name ccxt lacks raises.
+        mock_exchange = MagicMock(spec=ccxt_async.bybit)
         mock_exchange.id = "bybit"
-        mock_exchange.private_get_v5_market_tickers = AsyncMock(
+        mock_exchange.public_get_v5_market_tickers = AsyncMock(
             return_value={
                 "result": {
                     "list": [
@@ -3951,6 +3952,9 @@ class TestFetchMarkPricesFailLoud:
             )
         assert result.get("BTCUSDT") == 60000.0
         assert "ETHUSDT" not in result
+        mock_exchange.public_get_v5_market_tickers.assert_awaited_once_with(
+            {"category": "linear"}
+        )
         drops = [
             r for r in caplog.records
             if "fetch_mark_prices Bybit" in r.getMessage()
