@@ -1,18 +1,28 @@
 """Tests for analytics-service/services/funding_fetch.py.
 
 Exercises the three exchange-specific funding normalizers
-(Binance fapiPrivate_get_income, OKX account_bills type=8, Bybit
+(Binance fapiprivate_get_income, OKX account_bills type=8, Bybit
 v5_account_transaction_log SETTLEMENT) plus the top-level dispatcher.
 
 All tests mock the CCXT async exchange — no network calls.
+
+Phase 274 BINANCEINCOME plan 04: every Binance funding test drives the REAL window walk
+(``services.binance_income``) against ``BinanceIncomeVenue`` through the method name ccxt
+really has (``fapiprivate_get_income``), under a pinned clock. The walk is relative to now, so
+every Binance row is dated as an offset from ``REACH_START_MS`` (inside the 85-day reach).
 """
 from __future__ import annotations
 
+import logging
 from decimal import Decimal
-from unittest.mock import AsyncMock
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
+import ccxt
+import ccxt.async_support as ccxt_async
 import pytest
 
+import services.exchange as _ex
 from services.funding_fetch import (
     _bucket_8h,
     fetch_funding,
@@ -20,9 +30,57 @@ from services.funding_fetch import (
     fetch_funding_bybit,
     fetch_funding_okx,
 )
+from tests._binance_fills import DAY_MS, NOW_MS
+from tests._binance_income import BinanceIncomeVenue, income_row
 
 
 STRATEGY_ID = "00000000-0000-0000-0000-000000000001"
+
+# Phase 274: the pinned clock and the instants every Binance funding test is dated from.
+# NOW_MS is 1795176000000 (2026-11-20T12:00:00Z), imported so one instant is pinned for the suite.
+REACH_START_MS = 1787788800000  # 2026-08-27T00:00:00Z (UTC midnight of NOW_MS, minus 85 days)
+NOW_MINUS_200D_MS = 1777896000000  # 2026-05-04T12:00:00Z
+NOW_MINUS_10D_MS = 1794312000000  # 2026-11-10T12:00:00Z
+NOW_MINUS_10D_DAY_START_MS = 1794268800000  # 2026-11-10T00:00:00Z
+
+
+@pytest.fixture(autouse=True)
+def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the clock the Binance funding walk reads. OKX and Bybit fetchers do not read it."""
+    monkeypatch.setattr(_ex, "_now_ms", lambda: NOW_MS)
+
+
+def _fund(
+    offset_ms: int,
+    tran_id: str,
+    *,
+    symbol: str = "BTCUSDT",
+    income: str = "-0.01",
+    income_type: str = "FUNDING_FEE",
+    **extra: Any,
+) -> dict[str, Any]:
+    """One Binance income row ``offset_ms`` after REACH_START_MS, in the venue's field names."""
+    row = income_row(income_type, income, symbol, REACH_START_MS + offset_ms, tran_id)
+    row.update(extra)
+    return row
+
+
+def _binance_exchange_calling(call: Any) -> MagicMock:
+    """An exchange whose income endpoint is ``call``, for a venue that misbehaves (a reply the
+    fake would never give: an off-type row, a repeated page)."""
+    ex = MagicMock(spec=ccxt_async.binance)
+    ex.id = "binance"
+    ex.fapiprivate_get_income = call
+    return ex
+
+
+def _binance_exchange(rows: list[dict[str, Any]], **venue_kwargs: Any) -> tuple[MagicMock, BinanceIncomeVenue]:
+    """An exchange exposing ONLY the real ccxt name (a spec'd mock refuses the wrong one)."""
+    venue = BinanceIncomeVenue(rows, **venue_kwargs)
+    ex = MagicMock(spec=ccxt_async.binance)
+    ex.id = "binance"
+    ex.fapiprivate_get_income = venue
+    return ex, venue
 
 # NEW-C30-01: helper for Bybit tests that only need to verify per-window
 # behavior.  fetch_funding_bybit now walks [since_ms, now] in 7-day windows
@@ -71,29 +129,13 @@ def _bybit_mock_with_fallback(
 class TestFetchFundingBinance:
     @pytest.mark.asyncio
     async def test_single_page_two_rows(self) -> None:
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(return_value=[
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.012345",
-                "asset": "USDT",
-                "time": 1700000000000,
-                "tranId": "abc123",
-            },
-            {
-                "symbol": "ETHUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "0.005",
-                "asset": "USDT",
-                "time": 1700003000000,
-                "tranId": "def456",
-            },
+        mock_exchange, venue = _binance_exchange([
+            _fund(1 * DAY_MS, "abc123", symbol="BTCUSDT", income="-0.012345"),
+            _fund(1 * DAY_MS + 3_000_000, "def456", symbol="ETHUSDT", income="0.005"),
         ])
 
         rows = await fetch_funding_binance(
-            mock_exchange, STRATEGY_ID, since_ms=1699000000000
+            mock_exchange, STRATEGY_ID, since_ms=REACH_START_MS
         )
 
         assert len(rows) == 2
@@ -108,34 +150,26 @@ class TestFetchFundingBinance:
         assert "binance" in first["match_key"]
         assert "BTCUSDT" in first["match_key"]
         # Verify incomeType filter was passed to the API call
-        call_args = mock_exchange.fapiPrivate_get_income.await_args
-        params = call_args.args[0] if call_args.args else call_args.kwargs.get("params", {})
-        assert params.get("incomeType") == "FUNDING_FEE"
+        assert venue.calls[0]["incomeType"] == "FUNDING_FEE"
 
     @pytest.mark.asyncio
     async def test_non_funding_rows_filtered_even_if_returned(self) -> None:
         """Defense in depth: even if the exchange returns a non-funding row,
-        the normalizer must drop it."""
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(return_value=[
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "REALIZED_PNL",
-                "income": "10.0",
-                "asset": "USDT",
-                "time": 1700000000000,
-                "tranId": "x1",
-            },
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700003000000,
-                "tranId": "x2",
-            },
-        ])
+        the normalizer must drop it. The fake honours ``incomeType`` the way the venue does,
+        so this venue is a misbehaving one that answers every request with both rows."""
+        both = [
+            _fund(1 * DAY_MS, "x1", income="10.0", income_type="REALIZED_PNL"),
+            _fund(1 * DAY_MS, "x2", income="-0.01"),
+        ]
+
+        async def _ignores_the_filter(params: dict[str, Any]) -> list[dict[str, Any]]:
+            return [
+                dict(r)
+                for r in both
+                if params["startTime"] <= r["time"] <= params["endTime"]
+            ]
+
+        mock_exchange = _binance_exchange_calling(_ignores_the_filter)
 
         rows = await fetch_funding_binance(
             mock_exchange, STRATEGY_ID, since_ms=None
@@ -144,31 +178,107 @@ class TestFetchFundingBinance:
         assert rows[0]["amount"] == Decimal("-0.01")
 
     @pytest.mark.asyncio
-    async def test_pagination_advances_startTime(self) -> None:
-        """Second page request must advance startTime past the last row's timestamp."""
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
+    @pytest.mark.parametrize("order", ["ascending", "descending", "shuffled"])
+    @pytest.mark.asyncio
+    async def test_funding_window_holding_more_rows_than_the_limit_is_bisected_and_read_whole(
+        self, monkeypatch: pytest.MonkeyPatch, order: str
+    ) -> None:
+        """CONTEXT settled [Pagination]: the old forward cursor (``startTime = last_seen_ts + 1``)
+        depended on ascending order and dropped rows sharing a millisecond across a page
+        boundary. One 7-day window holding 10 rows at limit 3 is split at its midpoint until
+        every reply is short, so all 10 rows come back whatever order the venue answers in."""
+        import services.binance_income as bi
 
-        page1 = [
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700000000000,
-                "tranId": "p1-1",
-            },
-        ] * 1000  # full page triggers pagination
-        page2: list[dict] = []  # empty terminates
+        monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+        ex, venue = _binance_exchange(
+            [_fund(1_000 * i, f"w{i}", income=f"-0.0{i}") for i in range(1, 11)],
+            order=order,
+        )
 
-        mock_exchange.fapiPrivate_get_income = AsyncMock(
-            side_effect=[page1, page2]
+        rows = await fetch_funding_binance(ex, STRATEGY_ID, since_ms=None)
+
+        assert sorted(r["raw_data"]["tranId"] for r in rows) == sorted(f"w{i}" for i in range(1, 11))
+        assert all(c["limit"] == 3 for c in venue.calls)
+        assert len(venue.calls) > 13  # the crowded window cost extra requests
+
+    @pytest.mark.asyncio
+    async def test_reads_through_the_real_method_from_the_shared_walk_start(self) -> None:
+        """TRACER (274 ROADMAP criterion 2, 187 root cause). ccxt 4.5.89 has
+        no mixed-case spelling of the income method; the real name is ``fapiprivate_get_income``.
+        The exchange here exposes ONLY the real name, so a fetcher reading any other spelling
+        raises AttributeError. With ``since_ms=None`` (the derive) the walk starts at the shared reach
+        start, the UTC midnight of now minus 85 days, so the derive's funding is not Binance's
+        default last 7 days."""
+        ex, venue = _binance_exchange([
+            _fund(1 * DAY_MS, "tr-1", symbol="BTCUSDT", income="-0.012345"),
+            _fund(2 * DAY_MS, "tr-2", symbol="ETHUSDT", income="0.005"),
+            _fund(2 * DAY_MS, "tr-3", symbol="BTCUSDT", income="9.0", income_type="REALIZED_PNL"),
+        ])
+
+        rows = await fetch_funding_binance(ex, STRATEGY_ID, None, on_malformed="raise")
+
+        assert [(r["symbol"], r["amount"]) for r in rows] == [
+            ("BTCUSDT", Decimal("-0.012345")),
+            ("ETHUSDT", Decimal("0.005")),
+        ]
+        for r in rows:
+            assert r["exchange"] == "binance"
+            assert STRATEGY_ID in r["match_key"]
+            assert "binance" in r["match_key"]
+            assert r["symbol"] in r["match_key"]
+        assert len(venue.calls) == 13
+        for call in venue.calls:
+            assert call["incomeType"] == "FUNDING_FEE"
+            assert set(call) == {"incomeType", "startTime", "endTime", "limit"}
+        assert venue.calls[0]["startTime"] == 1787788800000
+
+    @pytest.mark.asyncio
+    async def test_a_since_older_than_the_reach_is_clamped_to_the_shared_start(self) -> None:
+        """A sync checkpoint older than the reach would start the walk where the venue has no
+        history; it is clamped to the same start realized P&L uses."""
+        ex, venue = _binance_exchange([])
+        await fetch_funding_binance(ex, STRATEGY_ID, NOW_MINUS_200D_MS)
+        assert venue.calls[0]["startTime"] == 1787788800000
+
+    @pytest.mark.asyncio
+    async def test_a_since_inside_the_reach_starts_on_its_utc_day(self) -> None:
+        ex, venue = _binance_exchange([])
+        await fetch_funding_binance(ex, STRATEGY_ID, NOW_MINUS_10D_MS)
+        assert venue.calls[0]["startTime"] == NOW_MINUS_10D_DAY_START_MS == 1794268800000
+
+    @pytest.mark.asyncio
+    async def test_a_repeated_funding_row_is_one_row(self) -> None:
+        """The derive consumes funding in memory, so a row the venue serves twice would be
+        counted twice. The same (tranId, FUNDING_FEE) pair yields one funding row."""
+        row = _fund(DAY_MS, "dup-1", income="-0.5")
+        ex, _ = _binance_exchange([row, dict(row)])
+
+        rows = await fetch_funding_binance(ex, STRATEGY_ID, None, on_malformed="raise")
+
+        assert [r["amount"] for r in rows] == [Decimal("-0.5")]
+
+    @pytest.mark.asyncio
+    async def test_a_failed_request_logs_the_class_and_scrubbed_text_never_the_signature(
+        self, caplog
+    ) -> None:
+        """A network error's text can carry the signed URL. The failure log names the class
+        and the scrubbed text only, and the original exception is re-raised unchanged."""
+        sig = "ab" * 32  # built at runtime: no credential-shaped literal in the file
+        exc = ccxt.RequestTimeout(
+            f"binance GET https://fapi.example.invalid/fapi/v1/income?timestamp=1&signature={sig} timed out"
         )
-        rows = await fetch_funding_binance(
-            mock_exchange, STRATEGY_ID, since_ms=1600000000000
-        )
-        # Should have made 2 calls (page1 full → fetch again, page2 empty → stop)
-        assert mock_exchange.fapiPrivate_get_income.await_count == 2
+        ex, _ = _binance_exchange([], effect=exc)
+
+        caplog.set_level(logging.ERROR, logger="quantalyze.analytics.funding_fetch")
+        with pytest.raises(ccxt.RequestTimeout) as ei:
+            await fetch_funding_binance(ex, STRATEGY_ID, None)
+
+        assert ei.value is exc
+        errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert errors, "the failure must be logged"
+        for r in errors:
+            assert sig not in r.getMessage()
+        assert any("RequestTimeout" in r.getMessage() for r in errors)
 
 
 # ---------------------------------------------------------------------------
@@ -539,25 +649,10 @@ class TestMatchKeyDeterminism:
         funding events. With the per-exchange 1h bucket, two events 4h
         apart produce DIFFERENT match_keys.
         """
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(return_value=[
-            {
-                "symbol": "BTCDOMUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700006460000,  # 00:01:00 UTC
-                "tranId": "a",
-            },
-            {
-                "symbol": "BTCDOMUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700021400000,  # 04:10:00 UTC (~4h later)
-                "tranId": "b",
-            },
+        # REACH_START_MS is 00:00:00 UTC of its day: +1 minute, then +4h10m.
+        mock_exchange, _ = _binance_exchange([
+            _fund(60_000, "a", symbol="BTCDOMUSDT"),  # 00:01:00 UTC
+            _fund(15_000_000, "b", symbol="BTCDOMUSDT"),  # 04:10:00 UTC (~4h later)
         ])
 
         rows = await fetch_funding_binance(
@@ -568,25 +663,9 @@ class TestMatchKeyDeterminism:
 
     @pytest.mark.asyncio
     async def test_different_symbols_different_keys(self) -> None:
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(return_value=[
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700000000000,
-                "tranId": "a",
-            },
-            {
-                "symbol": "ETHUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700000000000,
-                "tranId": "b",
-            },
+        mock_exchange, _ = _binance_exchange([
+            _fund(DAY_MS, "a", symbol="BTCUSDT"),
+            _fund(DAY_MS, "b", symbol="ETHUSDT"),
         ])
 
         rows = await fetch_funding_binance(
@@ -607,10 +686,8 @@ class TestBinanceSwallowExchangeError:
         retries. Previously the warning-and-break contract silently
         truncated to partial data and reported DONE.
         """
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(
-            side_effect=Exception("network timeout")
+        mock_exchange = _binance_exchange_calling(
+            AsyncMock(side_effect=Exception("network timeout"))
         )
         with pytest.raises(Exception, match="network timeout"):
             await fetch_funding_binance(
@@ -1009,16 +1086,14 @@ class TestNormalizeFundingRowSkips:
 
     @pytest.mark.asyncio
     async def test_normalize_skips_malformed_rows(self) -> None:
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(return_value=[
+        mock_exchange, _ = _binance_exchange([
             # (a) empty symbol → skipped
             {
                 "symbol": "",
                 "incomeType": "FUNDING_FEE",
                 "income": "-0.01",
                 "asset": "USDT",
-                "time": 1700000000000,
+                "time": REACH_START_MS + DAY_MS,
                 "tranId": "skip-a",
             },
             # (b) None amount → skipped
@@ -1027,7 +1102,7 @@ class TestNormalizeFundingRowSkips:
                 "incomeType": "FUNDING_FEE",
                 "income": None,
                 "asset": "USDT",
-                "time": 1700000000000,
+                "time": REACH_START_MS + DAY_MS,
                 "tranId": "skip-b",
             },
             # (c) non-numeric amount → skipped
@@ -1036,7 +1111,7 @@ class TestNormalizeFundingRowSkips:
                 "incomeType": "FUNDING_FEE",
                 "income": "not-a-number",
                 "asset": "USDT",
-                "time": 1700000000000,
+                "time": REACH_START_MS + DAY_MS,
                 "tranId": "skip-c",
             },
             # (d) bad timestamp → skipped
@@ -1227,21 +1302,14 @@ class TestRawDataSanitization:
 
     @pytest.mark.asyncio
     async def test_raw_data_drops_unknown_keys(self) -> None:
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(return_value=[
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700000000000,
-                "tranId": "good",
+        mock_exchange, _ = _binance_exchange([
+            _fund(
+                DAY_MS, "good",
                 # PII-shaped extras that should NOT be echoed:
-                "uid": "112233",
-                "accountId": "ACC-XYZ",
-                "secret_field": "hush",
-            },
+                uid="112233",
+                accountId="ACC-XYZ",
+                secret_field="hush",
+            ),
         ])
         rows = await fetch_funding_binance(
             mock_exchange, STRATEGY_ID, since_ms=None
@@ -1265,18 +1333,7 @@ class TestRawDataSanitization:
 
         from services.funding_fetch import serialize_funding_row
 
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(return_value=[
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700000000000,
-                "tranId": "abc",
-            },
-        ])
+        mock_exchange, _ = _binance_exchange([_fund(DAY_MS, "abc")])
         rows = await fetch_funding_binance(
             mock_exchange, STRATEGY_ID, since_ms=None
         )
@@ -1431,42 +1488,12 @@ class TestDroppedRowCounter:
     async def test_binance_logs_dropped_count(self, caplog) -> None:
         import logging
 
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(return_value=[
-            # 2 valid + 2 dropped (bad amount, bad ts)
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700000000000,
-                "tranId": "ok1",
-            },
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "not-a-number",
-                "asset": "USDT",
-                "time": 1700000000000,
-                "tranId": "bad-amt",
-            },
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.02",
-                "asset": "USDT",
-                "time": "garbage",
-                "tranId": "bad-ts",
-            },
-            {
-                "symbol": "ETHUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "0.005",
-                "asset": "USDT",
-                "time": 1700003000000,
-                "tranId": "ok2",
-            },
+        # 2 valid + 2 dropped (bad amount, bad ts)
+        mock_exchange, _ = _binance_exchange([
+            _fund(DAY_MS, "ok1"),
+            _fund(DAY_MS, "bad-amt", income="not-a-number"),
+            {**_fund(DAY_MS, "bad-ts", income="-0.02"), "time": "garbage"},
+            _fund(DAY_MS + 3_000_000, "ok2", symbol="ETHUSDT", income="0.005"),
         ])
 
         caplog.set_level(logging.WARNING, logger="quantalyze.analytics.funding_fetch")
@@ -1776,67 +1803,66 @@ class TestFundingFetchCeilingExceeded:
     """
 
     @pytest.mark.asyncio
-    async def test_binance_raises_on_ceiling_with_full_final_page(
+    async def test_binance_raises_when_one_millisecond_window_is_still_a_full_page(
         self, monkeypatch
     ) -> None:
+        """CONTEXT settled [Pagination]. The old ``last_seen_ts + 1`` cursor could not tell a
+        full page of rows sharing one millisecond from a page boundary and dropped the rest.
+        Three FUNDING_FEE rows at one instant with limit 3 cannot be split any further, so the
+        walk raises the named ceiling error instead of returning a short read."""
+        import services.binance_income as bi
         from services import funding_fetch as ff
 
-        monkeypatch.setattr(ff, "MAX_PAGES", 2)
-        monkeypatch.setattr(ff, "BINANCE_PAGE_SIZE", 2)
-
-        full_page = [
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700000000000,
-                "tranId": f"b{i}",
-            }
-            for i in range(2)
-        ]
-        # Two full pages → loop exhausts MAX_PAGES with last_page_full=True.
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(
-            side_effect=[full_page, full_page]
+        monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+        mock_exchange, _ = _binance_exchange(
+            [_fund(DAY_MS, f"b{i}") for i in range(3)]
         )
 
         with pytest.raises(
-            ff.FundingFetchCeilingExceeded, match="MAX_PAGES=2"
-        ):
+            ff.FundingFetchCeilingExceeded, match="window walk could not read a window completely"
+        ) as ei:
             await ff.fetch_funding_binance(
                 mock_exchange, STRATEGY_ID, since_ms=None
             )
+        assert isinstance(ei.value.__cause__, bi.BinanceIncomeCeilingExceeded)
+        assert ei.value.__cause__.reason == "one_ms_window_full"
 
     @pytest.mark.asyncio
-    async def test_binance_clean_exit_on_short_final_page(
+    async def test_binance_raises_when_a_window_spends_its_request_cap(
         self, monkeypatch
     ) -> None:
-        """Counter-test: a short final page must NOT trigger the raise.
-        This locks in that ``last_page_full`` correctly tracks the final
-        response, not just the first one."""
+        """A window needing more requests than ``BINANCE_INCOME_WINDOW_REQUEST_CAP`` raises the
+        same named error: a spent cap is a short read the derive must refuse."""
+        import services.binance_income as bi
         from services import funding_fetch as ff
 
-        monkeypatch.setattr(ff, "MAX_PAGES", 2)
-        monkeypatch.setattr(ff, "BINANCE_PAGE_SIZE", 2)
+        monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+        monkeypatch.setattr(bi, "BINANCE_INCOME_WINDOW_REQUEST_CAP", 2)
+        mock_exchange, _ = _binance_exchange(
+            [_fund(1_000 * i, f"c{i}") for i in range(1, 11)]
+        )
 
-        full_page = [
-            {
-                "symbol": "BTCUSDT",
-                "incomeType": "FUNDING_FEE",
-                "income": "-0.01",
-                "asset": "USDT",
-                "time": 1700000000000 + i,
-                "tranId": f"b{i}",
-            }
-            for i in range(2)
-        ]
-        short_page: list[dict] = []
-        mock_exchange = AsyncMock()
-        mock_exchange.id = "binance"
-        mock_exchange.fapiPrivate_get_income = AsyncMock(
-            side_effect=[full_page, short_page]
+        with pytest.raises(
+            ff.FundingFetchCeilingExceeded, match="window walk could not read a window completely"
+        ) as ei:
+            await ff.fetch_funding_binance(
+                mock_exchange, STRATEGY_ID, since_ms=None
+            )
+        assert isinstance(ei.value.__cause__, bi.BinanceIncomeCeilingExceeded)
+        assert ei.value.__cause__.reason == "window_request_cap"
+
+    @pytest.mark.asyncio
+    async def test_binance_clean_exit_when_every_window_is_a_short_reply(
+        self, monkeypatch
+    ) -> None:
+        """Counter-test: a window with fewer rows than the limit completes and returns every
+        row, with no raise. Two rows at limit 3 are one short reply."""
+        import services.binance_income as bi
+        from services import funding_fetch as ff
+
+        monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+        mock_exchange, _ = _binance_exchange(
+            [_fund(DAY_MS + i, f"d{i}") for i in range(2)]
         )
         rows = await ff.fetch_funding_binance(
             mock_exchange, STRATEGY_ID, since_ms=None
@@ -2188,21 +2214,13 @@ class TestOnMalformedRaise:
     _ROW_ID = "secret-row-id-9"
 
     @staticmethod
-    def _binance(blank: bool) -> AsyncMock:
-        good = {
-            "symbol": "BTCUSDT", "incomeType": "FUNDING_FEE", "income": "-0.01",
-            "asset": "USDT", "time": 1700000000000, "tranId": "ok1",
-        }
-        bad = {
-            "symbol": "", "incomeType": "FUNDING_FEE",
-            "income": TestOnMalformedRaise._AMOUNT, "asset": "USDT",
-            "time": 1700000300000, "tranId": TestOnMalformedRaise._ROW_ID,
-        }
-        ex = AsyncMock()
-        ex.id = "binance"
-        ex.fapiPrivate_get_income = AsyncMock(
-            return_value=[good, bad] if blank else [good]
+    def _binance(blank: bool) -> MagicMock:
+        good = _fund(DAY_MS, "ok1")
+        bad = _fund(
+            DAY_MS + 300_000, TestOnMalformedRaise._ROW_ID,
+            symbol="", income=TestOnMalformedRaise._AMOUNT,
         )
+        ex, _ = _binance_exchange([good, bad] if blank else [good])
         return ex
 
     @staticmethod
