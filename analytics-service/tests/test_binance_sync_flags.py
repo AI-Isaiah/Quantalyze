@@ -12,6 +12,12 @@ adding it here fails this file instead of silently dropping the key at the first
 NEUTER (PROOF-01; recorded verbatim in the 253-04 SUMMARY):
   F5 remove `binance_deadline_symbol_count` from BINANCE_SYNC_FLAG_KEYS:
      test_the_allowlist_equals_the_set_of_binance_keys_the_producers_write goes RED.
+
+Phase 272 plan 03 (TODO-03) adds the OKX twin `okx_fills_reach_clamped` (OKX_SYNC_FLAG_KEYS, its
+own tuple, so the nine-Binance-key pins below stay as they were). Neuters (272-03-SUMMARY):
+  F-N1 make carry_binance_sync_flags iterate the Binance tuple only: test_okx_flag_is_carried_with_its_shape
+       (and the derive and CSV carry arms) go RED.
+  F-N2 make `_valid` accept any truthy OKX value: test_okx_flag_only_true_is_carried goes RED.
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ import pytest
 
 from services.binance_sync_flags import (
     BINANCE_SYNC_FLAG_KEYS,
+    OKX_SYNC_FLAG_KEYS,
     SYMBOL_LIST_COUNT_KEYS,
     carry_binance_sync_flags,
     clear_absent_binance_sync_flags,
@@ -143,6 +150,57 @@ def test_clear_reports_false_when_nothing_was_popped() -> None:
     existing = {"csv_source": True, "binance_stop_below_cursor": True}
     assert clear_absent_binance_sync_flags(existing, {"binance_stop_below_cursor": True}) is False
     assert existing == {"csv_source": True, "binance_stop_below_cursor": True}
+
+
+# --- Phase 272 plan 03 (TODO-03): the OKX key ---------------------------------------------------
+
+
+def test_okx_flag_is_carried_with_its_shape() -> None:
+    """The sync writes it, the derive prestamp and the CSV rebuild would erase it: only the carry
+    keeps the clamp signal alive for the operator. Nothing else on the row rides along."""
+    assert carry_binance_sync_flags(
+        {"okx_fills_reach_clamped": True, "csv_source": True}
+    ) == {"okx_fills_reach_clamped": True}
+
+
+@pytest.mark.parametrize("bad", [False, 1, "x", None, ["x"], {}])
+def test_okx_flag_only_true_is_carried(bad: object) -> None:
+    """A tampered or malformed value on the anon-readable column is dropped, never republished."""
+    assert carry_binance_sync_flags({"okx_fills_reach_clamped": bad}) == {}
+
+
+def test_the_binance_allowlist_is_still_nine_binance_keys() -> None:
+    """The OKX key lives in its own tuple: an OKX key inside the Binance one would be a misnomer
+    and would break the nine-key pins above."""
+    assert len(BINANCE_SYNC_FLAG_KEYS) == 9
+    assert all(k.startswith("binance_") for k in BINANCE_SYNC_FLAG_KEYS)
+    assert not set(BINANCE_SYNC_FLAG_KEYS) & set(OKX_SYNC_FLAG_KEYS)
+
+
+def test_the_okx_allowlist_names_a_key_the_okx_reader_produces() -> None:
+    """Tie the OKX allowlist to the producer in services/exchange.py, by exact name (never the
+    `okx_` prefix): `sync_truncated_okx` and `sync_truncated_okx_pages` are OKX producers too, but
+    they hold the cursor and must never be carried."""
+    produced = _first_arg_constants(ast.parse((_SERVICES / "exchange.py").read_text()), "_record_dq_flag")
+    assert produced, "the scan found no producer: it has gone blind"
+    assert set(OKX_SYNC_FLAG_KEYS) <= produced
+    for cursor_key in ("sync_truncated_okx", "sync_truncated_okx_pages"):
+        assert cursor_key in produced
+        assert cursor_key not in OKX_SYNC_FLAG_KEYS
+
+
+def test_the_guarded_read_carries_the_okx_flag() -> None:
+    """The failed stamps read the stored row through this guarded read, so it must carry the OKX
+    key too, or a failed derive erases it."""
+    client = _client({"data_quality_flags": {"csv_source": True, "okx_fills_reach_clamped": True}})
+    assert read_binance_sync_flags(client, "strat-1") == {"okx_fills_reach_clamped": True}
+
+
+def test_clear_with_okx_keys_pops_only_the_okx_key() -> None:
+    """The clear is venue-scoped through `keys`: an OKX read must never pop a Binance key."""
+    existing: dict[str, Any] = {**_VALID, "okx_fills_reach_clamped": True, "csv_source": True}
+    assert clear_absent_binance_sync_flags(existing, {}, keys=OKX_SYNC_FLAG_KEYS) is True
+    assert existing == {**_VALID, "csv_source": True}
 
 
 def _client(answer: object) -> MagicMock:

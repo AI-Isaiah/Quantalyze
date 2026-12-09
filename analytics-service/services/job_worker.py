@@ -170,6 +170,7 @@ from services.positions import (
 )
 from services.sfox_client import SfoxClient  # type annotations only
 from services.binance_sync_flags import (
+    OKX_SYNC_FLAG_KEYS,
     SYMBOL_LIST_COUNT_KEYS,
     carry_binance_sync_flags,
     clear_absent_binance_sync_flags,
@@ -2310,10 +2311,12 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
     # sets it) and drives the bound read, the provisional write, the epilogue write and the orphan
     # handling. `_binance_read` is true only for Binance and gates the Binance-only predicates (the
     # read-through bound, the stop and partial symbols, `binance_stop_below_cursor`, the binance
-    # flag clear). The epilogue reads these on every run, including every PROD sync while the
-    # switch is off, so each starts inert.
+    # flag clear). `_okx_read` (Phase 272 TODO-03) is true only for an OKX fills read and gates only
+    # the OKX sync-flag clear. The epilogue reads these on every run, including every PROD sync while
+    # the switch is off, so each starts inert.
     _bound_read = False
     _binance_read = False
+    _okx_read = False
     # Round-2: the provisional bound write failed or answered orphan, so the fills read is skipped.
     _fills_read_skipped = False
     # Phase 257 SEEDHOLD: a stored seed-hold mark is MALFORMED (a read ERROR fails the attempt as
@@ -2482,6 +2485,7 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
                     _reach_anchor_ms = (
                         _exchange._now_ms() - OKX_FILLS_REACH_DAYS * 86_400_000
                     )
+                    _okx_read = True
                 elif ctx.key_row.get("exchange") == "bybit":
                     # The first-sync lookback, never the 730-day history cap: a later run's seed
                     # minus the overlap would otherwise fall past the venue's history and refuse.
@@ -2750,6 +2754,7 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
                             phase1_read_refused = True
                             _bound_read = False
                             _binance_read = False
+                            _okx_read = False
 
             if phase1_verdict.reasons:
                 phase1_read_refused = True
@@ -3512,7 +3517,9 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
         # the span it covered, so every sync-time binance_* key it did not raise again is removed
         # (the keys survive the derive and the CSV rebuild until exactly here). A raised read, a
         # switched-off read (`_binance_read` is False), a non-Binance key and a failed flag load
-        # (the dict was never read, so there is nothing to pop) remove nothing.
+        # (the dict was never read, so there is nothing to pop) remove nothing. Phase 272 (TODO-03):
+        # a clean OKX read clears `okx_fills_reach_clamped` the same way, through its own allowlist,
+        # so an OKX read never clears a Binance key and a Binance read never clears the OKX key.
         binance_flags_cleared = False
         if (
             _binance_read
@@ -3522,6 +3529,16 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
         ):
             binance_flags_cleared = clear_absent_binance_sync_flags(
                 existing_flags, public_dq_flags
+            )
+        okx_flags_cleared = False
+        if (
+            _okx_read
+            and not phase2_failed
+            and not _fills_read_skipped
+            and not flag_load_failed
+        ):
+            okx_flags_cleared = clear_absent_binance_sync_flags(
+                existing_flags, public_dq_flags, keys=OKX_SYNC_FLAG_KEYS
             )
 
         # NEW-C12-02: emit DQ flag when Phase-1 (daily-PnL) RPC failed so
@@ -3578,9 +3595,9 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
                 # signal (e.g. binance_partial_symbols, sync_truncated_*).
                 # Persist so the admin health card can see it.
                 write_needed = True
-            elif binance_flags_cleared:
-                # Phase 253 (D-09): the clear above removed keys and nothing else changed;
-                # the row must still be written or the stale keys stay on it.
+            elif binance_flags_cleared or okx_flags_cleared:
+                # Phase 253 (D-09), Phase 272: the clear above removed keys and nothing else
+                # changed; the row must still be written or the stale keys stay on it.
                 write_needed = True
 
         # "Phase 2 ran" is `phase2_failed or phase2_success`, which equals
