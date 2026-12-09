@@ -1102,22 +1102,24 @@ def test_terminus_flag_lifts_to_complete_with_warnings() -> None:
 
 def test_per_venue_terminus_constants() -> None:
     """W2: per-venue deposit-history retention is NAMED explicitly. OKX ~90d,
-    Bybit ~365d (job_worker.py:1988 'Bybit last 365 days'), Binance None (no known
-    retention cap → never segments)."""
+    Bybit ~365d (job_worker.py:1988 'Bybit last 365 days'), Binance 85d (bounded by
+    its income reach, Phase 274 CONTEXT settled [Days before the reach])."""
     assert OKX_DEPOSIT_TERMINUS_DAYS == 90
     assert BYBIT_DEPOSIT_TERMINUS_DAYS == 365
-    assert BINANCE_DEPOSIT_TERMINUS_DAYS is None
+    # Phase 274: Binance flows are bounded by the income reach (a literal 85, never read back).
+    assert BINANCE_DEPOSIT_TERMINUS_DAYS == 85
     assert FLOW_TERMINUS_DAYS_BY_VENUE == {
         "okx": 90,
         "bybit": 365,
-        "binance": None,
+        "binance": 85,
     }
 
 
 def test_flow_coverage_terminus_day_per_venue() -> None:
     """``flow_coverage_terminus_day`` maps (venue, first_return_day, now) to the
     earliest trustworthy day, or None when the window is within retention or the
-    venue has no cap. A >365-day-old Bybit deposit SEGMENTS; Binance never does."""
+    venue has no cap. A >365-day-old Bybit deposit SEGMENTS; Binance does past its 85-day
+    income reach (Phase 274)."""
     now = pd.Timestamp("2026-07-06")
 
     # OKX: first return 200 days ago → older than the 90-day cap → terminus set.
@@ -1141,10 +1143,14 @@ def test_flow_coverage_terminus_day_per_venue() -> None:
         is None
     )
 
-    # Binance: no known retention cap → always None (never segments).
+    # Binance (Phase 274, CONTEXT settled [Days before the reach]): bounded by the 85-day income
+    # reach, so a first return day 1000 days back segments at the reach and 50 days back does not.
+    assert flow_coverage_terminus_day(
+        "binance", first_return_day=now - pd.Timedelta(days=1000), now_utc=now
+    ) == (now.normalize() - pd.Timedelta(days=85))
     assert (
         flow_coverage_terminus_day(
-            "binance", first_return_day=now - pd.Timedelta(days=1000), now_utc=now
+            "binance", first_return_day=now - pd.Timedelta(days=50), now_utc=now
         )
         is None
     )
@@ -2875,9 +2881,12 @@ _INCEPTION_NOW = pd.Timestamp("2026-07-06")
 @pytest.mark.parametrize(
     ("venue", "days_before_now", "expected"),
     [
-        # Binance has no known deposit-history cap: full history whatever the age.
+        # Binance (Phase 274, CONTEXT settled [Days before the reach]): the 85-day income-reach
+        # floor, both sides of the floor day itself.
         ("binance", 5, True),
-        ("binance", 1000, True),
+        ("binance", 85, True),
+        ("binance", 86, False),
+        ("binance", 1000, False),
         # OKX (90-day floor): inside, outside, and BOTH sides of the floor day itself.
         ("okx", 30, True),
         ("okx", 120, False),

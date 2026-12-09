@@ -52,6 +52,7 @@ import pandas as pd
 # fork a second date helper — a divergent midnight boundary would land a flow on
 # the wrong day and silently mis-attribute a return (Pitfall #11).
 from services.account_unit import USD_FLOORS, UnitFloors
+from services.binance_income import BINANCE_INCOME_REACH_DAYS
 from services.deribit_txn import _row_utc_day
 from services.tiny_base import is_tiny_base, window_peaks
 
@@ -127,11 +128,13 @@ UNREALIZED_MATERIALITY_RATIO = 0.05
 # per the trade-history precedent (the "Bybit last 365 days" fetch bound in
 # job_worker.run_derive_broker_dailies_job); named with that citation because the
 # exact deposit-history window is
-# LOW-confidence and 365d is the safe (over-segmenting) direction. Binance has no
-# known deposit-history cap → None → never segments.
+# LOW-confidence and 365d is the safe (over-segmenting) direction. Binance flows are
+# bounded by the Binance income reach (Phase 274): the derive can rebuild no Binance P&L
+# day before it, so a flow dated before it could only open invented flat days. One value,
+# defined once in ``services/binance_income.py`` (CONTEXT settled [Days before the reach]).
 OKX_DEPOSIT_TERMINUS_DAYS: int = 90
 BYBIT_DEPOSIT_TERMINUS_DAYS: int = 365
-BINANCE_DEPOSIT_TERMINUS_DAYS: int | None = None
+BINANCE_DEPOSIT_TERMINUS_DAYS: int = BINANCE_INCOME_REACH_DAYS
 FLOW_TERMINUS_DAYS_BY_VENUE: dict[str, int | None] = {
     "okx": OKX_DEPOSIT_TERMINUS_DAYS,
     "bybit": BYBIT_DEPOSIT_TERMINUS_DAYS,
@@ -1279,8 +1282,8 @@ def reconcile_flow_residual(
 
 def flow_retention_floor(venue: str, now_utc: Any) -> pd.Timestamp | None:
     """The SINGLE normalized retention boundary for ``venue`` —
-    ``midnight(now_utc) − retention_days`` — or ``None`` for a no-cap venue
-    (Binance). Both the DQ-02 coverage terminus (``flow_coverage_terminus_day``)
+    ``midnight(now_utc) − retention_days`` — or ``None`` for a venue with no
+    known cap (none in ``FLOW_TERMINUS_DAYS_BY_VENUE`` today). Both the DQ-02 coverage terminus (``flow_coverage_terminus_day``)
     AND the ccxt flow-fetch lower bound (job_worker's ``_flow_since_ms``) derive
     from THIS one helper so the two "retention" definitions can never drift by the
     ≤1-day wall-clock-vs-normalized-midnight gap (LOW-2) as the constants are tuned
@@ -1288,7 +1291,7 @@ def flow_retention_floor(venue: str, now_utc: Any) -> pd.Timestamp | None:
     calendar day, not a moving wall-clock instant."""
     retention_days = FLOW_TERMINUS_DAYS_BY_VENUE.get(venue.lower())
     if retention_days is None:
-        return None  # no known retention cap (Binance) → full coverage
+        return None  # no known retention cap → full coverage
     return pd.Timestamp(now_utc).normalize() - pd.Timedelta(days=retention_days)
 
 
@@ -1301,7 +1304,7 @@ def flow_coverage_terminus_day(
     """Derive the DQ-02 flow-coverage terminus day for ``venue`` — the earliest
     day whose flows are fetchable (and therefore whose reconstructed NAV is
     trustworthy) — or ``None`` when the whole return window is within retention or
-    the venue has no known deposit-history cap (Binance).
+    the venue has no known deposit-history cap (none today).
 
     Pure: the caller (76-04, I/O) supplies ``now_utc`` so this stays revert-proof
     and clock-free. ``first_return_day``/``now_utc`` accept any
@@ -1310,7 +1313,7 @@ def flow_coverage_terminus_day(
     SC-4 byte-identity preserved)."""
     terminus = flow_retention_floor(venue, now_utc)
     if terminus is None:
-        return None  # no known retention cap (Binance) → full coverage
+        return None  # no known retention cap → full coverage
     if pd.Timestamp(first_return_day) >= terminus:
         return None  # entire window within retention → no coverage gap
     return terminus
@@ -1325,7 +1328,7 @@ def ccxt_history_reaches_inception(
     coverage, so that its first day can be the inception day (D-01)?
 
     This is the existing DQ-02 coverage terminus read as a boolean, nothing more: ``True``
-    exactly when ``flow_coverage_terminus_day`` is ``None`` (a no-cap venue, or a first
+    exactly when ``flow_coverage_terminus_day`` is ``None`` (a venue with no known cap, or a first
     return day on or after ``flow_retention_floor``). There is no second retention
     definition. D-11 words it as "a capped venue whose first deposit is newer than the
     cap, through the existing flow_retention_floor".

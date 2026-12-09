@@ -598,9 +598,9 @@ class TestNaNSafeCsvDailyReturnsUpsert:
         """A >=2-day series in the exact shape the flow-aware core emits for an
         estimated_start<=0 account: a LEADING guarded day (NaN), an INTERIOR
         guarded day (NaN), and real returns on the rest."""
-        idx = pd.DatetimeIndex(
-            ["2024-05-01", "2024-05-02", "2024-05-03", "2024-05-04"]
-        )
+        # Phase 274: the days sit inside the Binance income reach (10..7 days back, relative to the
+        # live clock) because Phase 274 bounds Binance flows by it (CONTEXT settled [Days before the reach]).
+        idx = pd.DatetimeIndex([_utc_day(back) for back in (10, 9, 8, 7)])
         return pd.Series(
             [np.nan, 0.01, np.nan, -0.02], index=idx, dtype="float64"
         )
@@ -612,7 +612,7 @@ class TestNaNSafeCsvDailyReturnsUpsert:
             f"{payload!r}"
         )
         dates = sorted(row["date"] for row in payload)
-        assert dates == ["2024-05-02", "2024-05-04"], (
+        assert dates == [_utc_day(9), _utc_day(7)], (
             f"only the finite days may persist; got {dates!r}"
         )
         for row in payload:
@@ -963,10 +963,13 @@ class TestDerivePersistReconcilesAxis:
 
     @staticmethod
     def _refused_interior_returns() -> pd.Series:
-        """A 3-day dense series with a REFUSED interior day (D = 2024-05-02, NaN).
-        The fresh payload keeps 05-01 and 05-03; the derive REFUSES 05-02, so a
-        stale prior 05-02 row must be reconciled away (deleted, not survive)."""
-        idx = pd.DatetimeIndex(["2024-05-01", "2024-05-02", "2024-05-03"])
+        """A 3-day dense series with a REFUSED interior day (D = 9 days back, NaN).
+        The fresh payload keeps the 10-days-back and 8-days-back days; the derive REFUSES
+        the 9-days-back day, so a stale prior row there must be reconciled away (deleted,
+        not survive). Phase 274: the days sit inside the Binance income reach (relative to
+        the live clock) because Phase 274 bounds Binance flows by it (CONTEXT settled
+        [Days before the reach])."""
+        idx = pd.DatetimeIndex([_utc_day(back) for back in (10, 9, 8)])
         return pd.Series([0.01, np.nan, -0.02], index=idx, dtype="float64")
 
     @pytest.mark.asyncio
@@ -1005,18 +1008,18 @@ class TestDerivePersistReconcilesAxis:
         # Bounded to the dense reconstructed span [min, max].
         span_start = filters.get("gte:date")
         span_end = filters.get("lte:date")
-        assert span_start == "2024-05-01"
-        assert span_end == "2024-05-03"
+        assert span_start == _utc_day(10)
+        assert span_end == _utc_day(8)
         # The REFUSED day D falls INSIDE the span -> its stale row is reconciled
         # away: it is the ONLY day the delete names (the payload omits it).
-        assert span_start <= "2024-05-02" <= span_end
-        assert filters.get("in:date") == ["2024-05-02"], (
+        assert span_start <= _utc_day(9) <= span_end
+        assert filters.get("in:date") == [_utc_day(9)], (
             f"the delete must name exactly the refused day; got {filters!r}"
         )
 
         # Out-of-scope history (a day BEFORE span_start) is unreachable by the
         # ranged delete -> legitimate older rows from a wider-window derive survive.
-        assert "2024-04-30" < span_start
+        assert _utc_day(11) < span_start
 
         # The re-insert (upsert) restores ONLY the retained finite days; the
         # refused day D is honestly ABSENT (not bridged across a stale value).
@@ -1024,7 +1027,7 @@ class TestDerivePersistReconcilesAxis:
         assert len(csv_upserts) == 1
         _name, payload, _oc = csv_upserts[0]
         upsert_dates = sorted(row["date"] for row in payload)
-        assert upsert_dates == ["2024-05-01", "2024-05-03"], (
+        assert upsert_dates == [_utc_day(10), _utc_day(8)], (
             f"refused day D must not be re-inserted; got {upsert_dates!r}"
         )
 
@@ -1095,8 +1098,8 @@ class TestDerivePersistReconcilesAxis:
             f"key-mode span delete must scope on api_key_id; got {filters!r}"
         )
         assert "eq:strategy_id" not in filters
-        assert filters.get("gte:date") == "2024-05-01"
-        assert filters.get("lte:date") == "2024-05-03"
+        assert filters.get("gte:date") == _utc_day(10)
+        assert filters.get("lte:date") == _utc_day(8)
 
 
 # ── Phase 104 (BB-01): additive DARK cash_settlement SERIES persist at the seam ──
