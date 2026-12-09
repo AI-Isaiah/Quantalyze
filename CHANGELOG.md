@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.133.144.1] - 2026-12-09 — records: Phase 280 PROBER shipped (#1489); go-live and the SC-1 measurement wait on the founder token
+
+### Changed
+- `.planning/phases/280-prober-*`: CONTEXT (three founder rulings, ruling 3 replaced 2026-12-08 by the accepted residual `[280-PGNET-QUEUE-PUBLIC-READ]`), RESEARCH, PATTERNS, VALIDATION, seven plans, SUMMARYs 01–05, three review rounds and fix notes, VERIFICATION (`human_needed`: plans 06 go-live and 07 SC-1 measurement run after the founder stores the token) and SECURITY (SECURED, 0 open).
+- ROADMAP: Phase 280 rulings recorded, plans 01–05 ticked, progress row 5/7. REQUIREMENTS: OPSA-02 and OPSA-05 complete; OPSA-01 stays pending until the 48 h measurement. STATE: position and plan counts.
+
+### Fixed
+- `scripts/dump-sql-functions.ts`: the Phase 280 `NAME_SET_RATCHET` row for `prod_prober_dispatch` is deleted. The re-dump after the PROD apply (v0.133.143.1) put the function on both sides, so the gate reported it `ratchet-stale`; `schema:functions:check` now reads `baseline 149 name(s) vs migration-replay 149 name(s) — agree, with 0 ratcheted disagreement(s) carried`.
+
+### Notes
+- PROD read after the apply (marker query first): `public.prod_prober_dispatch()` is SECURITY DEFINER, `search_path=public, pg_catalog`, owned by `postgres`, 0 non-owner EXECUTE grants, ledger row present; no `prod_prober_dispatch` cron row and no Vault secret yet, as intended.
+
 ## [0.133.144.0] - 2026-12-09 — Phase 268 ALLOCBOOK: an allocator's book is composed from honest inputs, and pre-fix OKX cash days are withheld rather than shown as measured
 
 Phase 268 (v1.24 TIGHTEN) closes DEBT-01, DEBT-08, DEBT-09 and DEBT-13. 20 code commits on the phase branch, in five themes: the OKX withhold on the allocation chart and its reader census, the writer-basis empty-versus-absent split, the departed and stitch-source hole handling, the removal of the holdings writer's deploy-window fallback, and three review rounds of fixes. Founder ruling 2026-12-07 for DEBT-01: "Withhold".
