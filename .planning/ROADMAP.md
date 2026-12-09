@@ -340,7 +340,7 @@ Plans:
 
 ### Phase 272: OKXARCHIVE — OKX fills reads reach as far back as the account needs and stop when OKX says stop
 
-**Goal:** An OKX history longer than four archive quarters completes on its own, and an archive read that exhausts its retries on `link_expired` starts the chain's cooldown. The fills read's `begin` floor comes from a measured OKX answer, and `_okx_archive_floor_day`'s docstring names every reader. Keeping the manual `fills_apply` path instead of VROB-01, and running TODO-03's probe on a founder account, are founder rulings at plan time.
+**Goal:** An OKX history longer than four archive quarters completes on its own, and an archive read that exhausts its retries on `link_expired` starts the chain's cooldown. The fills read's `begin` floor comes from a measured OKX answer, and `_okx_archive_floor_day`'s docstring names every reader. Keeping the manual `fills_apply` path instead of VROB-01, and running TODO-03's probe on a founder account, are founder rulings at plan time. **Founder rulings 2026-12-09 (AskUserQuestion):** VROB-01 "Build it (Recommended)": build automatic quarter-walking inside OKX's apply budget shared with OKXHISTORY. TODO-03 "Run it, agent does the swap (Recommended)": the phase agent swaps the Railway backfill worker's start command, runs the reviewed read-only probe once (GETs only, no applies, no writes, labels, counts and booleans only), checks the deploy fingerprint before and confirms the restore after, and never reads Railway variables. Recorded in `272-CONTEXT.md`.
 **Requirements**: VROB-01, VROB-02, TODO-03, AUDT-01
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
