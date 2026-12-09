@@ -525,6 +525,35 @@ class TestQuarterPlan:
         )
 
     @pytest.mark.asyncio
+    async def test_W23_a_narrowed_read_reports_override_and_ignores_the_cursor(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why this matters (SFH-M1): a derived read narrowed with ``fill_strategy_ids`` computes its
+        ``over_cap_quarters`` from the narrowed targets' anchors only. If it read the cursor and
+        reported ``fresh`` / ``continued``, it would pose as a walk step; it is an operator's read
+        like a ``quarters`` override, so it reports ``override`` and never consults the cursor."""
+        world = _setup(
+            monkeypatch,
+            compute_jobs=[_cursor_row(["2026-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)],
+        )
+
+        outcome = await dispatch(
+            fk.job(
+                {"mode": "fills_calibrate", "fill_strategy_ids": [STRATEGY_ID]},
+                created_at_ms=fx.NOW_MS,
+            )
+        )
+
+        assert outcome.outcome == DispatchOutcome.DONE, outcome.error_message
+        result = world.last_result()
+        assert result["info"]["walk"] == "override"
+        assert [(q["year"], q["quarter"]) for q in result["quarters"]] == [
+            (2026, "Q2"), (2026, "Q3"),
+        ], "a narrowed read plans from its own anchors, not from the cursor's quarters"
+        assert world.supabase is not None
+        assert [r for r in world.supabase.reads if r[0] == "compute_jobs"] == []
+
+    @pytest.mark.asyncio
     async def test_W17_the_job_reads_the_cursor_past_an_override_read(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

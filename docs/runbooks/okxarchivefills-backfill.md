@@ -410,7 +410,8 @@ re-enqueue to get past it.
   older than the strategy's first daily return).
 - `info.over_cap_quarters`: the quarter tags left out by the 4-quarter cap (section 14).
 - `info.walk` (VROB-01): `fresh` (no cursor), `continued` (this read took the quarters a previous
-  read left), `finished` (a cursor and nothing left to read) or `override` (a `quarters` override).
+  read left), `finished` (a cursor and nothing left to read) or `override` (a `quarters` override or a
+  `fill_strategy_ids` narrowing, neither of which reads the cursor).
 
 ### The go/no-go rule (a checklist, not a judgment)
 
@@ -590,8 +591,9 @@ reaches them on its own:
   instead of re-reading the newest 4, since it reads the same cursor. It spends that step's applies
   that day, so the chain stands down for the rest of the UTC day.
 - **The manual `quarters` override still works exactly as before** and never ends a walk or moves its
-  cursor: an override read between two steps leaves the walk where it was. Use it to reach chosen
-  quarters, with the step 6 direct `fills_apply` form whose `p_metadata` also carries a `quarters`
+  cursor: an override read between two steps leaves the walk where it was, and so does a read
+  narrowed with `fill_strategy_ids` (it reports `info.walk` `override`). Use the override to reach
+  chosen quarters, with the step 6 direct `fills_apply` form whose `p_metadata` also carries a `quarters`
   list of up to 4 contiguous `{"year": ..., "quarter": ...}` entries (a quarter tag such as `2025-Q4`
   is year 2025, quarter `Q4`), and a NEW idempotency key per job:
 

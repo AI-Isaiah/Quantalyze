@@ -133,15 +133,19 @@ def _job_row(
     updated_at: str | None = None,
     progress: dict[str, Any] | None = None,
     quarters: list[dict[str, Any]] | None = None,
+    fill_strategy_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """A ``compute_jobs`` row. ``updated_at`` defaults to ``created_at`` (the spend guard reads it
-    and holds on a missing one), ``progress`` becomes ``metadata.member_progress`` and ``quarters``
-    becomes ``metadata.quarters`` (an operator's override read)."""
+    and holds on a missing one), ``progress`` becomes ``metadata.member_progress``, ``quarters``
+    becomes ``metadata.quarters`` (an operator's override read) and ``fill_strategy_ids`` becomes
+    ``metadata.fill_strategy_ids`` (an operator's narrowed read)."""
     metadata: dict[str, Any] = {"mode": mode}
     if progress is not None:
         metadata["member_progress"] = progress
     if quarters is not None:
         metadata["quarters"] = quarters
+    if fill_strategy_ids is not None:
+        metadata["fill_strategy_ids"] = fill_strategy_ids
     return {
         "kind": "okx_archive_rebuild",
         "api_key_id": api_key_id,
@@ -817,6 +821,22 @@ WALK_CASES: list[tuple[str, list[dict[str, Any]], str]] = [
                 "done",
                 progress=_applied([]),
                 quarters=[{"year": 2025, "quarter": "Q3"}],
+                created_at=CREATED_1_DAY,
+                updated_at=UPDATED_YESTERDAY,
+            ),
+        ],
+        "enqueued",
+    ),
+    (
+        # SFH-M1: a derived read narrowed with ``fill_strategy_ids`` computes ``over_cap_quarters``
+        # from ITS targets' anchors only, so it is never a cursor and never ends the account's walk.
+        "W22_a_narrowed_read_between_steps_keeps_the_walk",
+        [
+            _walk_step_row(),
+            _job_row(
+                "done",
+                progress=_applied([]),
+                fill_strategy_ids=["00000000-0000-4000-8000-000000000001"],
                 created_at=CREATED_1_DAY,
                 updated_at=UPDATED_YESTERDAY,
             ),

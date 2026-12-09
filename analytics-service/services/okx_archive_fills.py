@@ -62,7 +62,8 @@ so a history of any length completes, one step per account per UTC day. ``info.w
 ``fresh`` (no cursor), ``continued`` (a cursor and quarters left to read), ``finished`` (a cursor and
 nothing left, which takes the ``nothing_to_read`` exit below with no key decrypted) or ``override``
 (see ``WALK_STATES``). The manual ``quarters`` override still reads exactly the chosen quarters, never
-reads the cursor and never ends a walk. A quarter whose file OKX still serves with a live link costs
+reads the cursor and never ends a walk; a read narrowed with ``fill_strategy_ids`` reports ``override``
+too, never reads the cursor and is never one. A quarter whose file OKX still serves with a live link costs
 no apply; a quarter whose link has died (links live about 5.5 h and the chain usually arrives later)
 costs one counted apply to have the file generated again. The seam between two steps is not
 bal-chain-checked (each step chains only its own adjacent run of quarters).
@@ -207,7 +208,7 @@ FILLS_TRANSIENT_STOP_CLASSES: Final[frozenset[str]] = frozenset(
 MAX_FILLS_QUARTERS: Final[int] = 4
 #: ``info.walk``: ``fresh`` (derived read, no cursor), ``continued`` (a cursor and quarters left to
 #: read), ``finished`` (a cursor and nothing left, so nothing is read), ``override`` (an operator's
-#: ``quarters``; the cursor is not read). A closed vocabulary: the result block is size-bounded.
+#: ``quarters`` or ``fill_strategy_ids``; the cursor is not read). A closed vocabulary: the result block is size-bounded.
 WALK_STATES: Final[tuple[str, ...]] = ("fresh", "continued", "finished", "override")
 #: Read by plan 06: one quarter is applied for at most this many times, ever (OKX's own cap on a
 #: retry of a failed request; the persisted count is what makes the cap survive a restart).
@@ -1003,7 +1004,7 @@ async def _prepare(
     # chain's cooldown reads, so the chain and this job can never disagree about it. An override read
     # never consults the cursor.
     cursor: tuple[tuple[int, str], ...] | None = None
-    if inp.quarters is None and account_key_ids:
+    if inp.quarters is None and inp.strategy_ids is None and account_key_ids:
         cursor = walk_cursor(await recent_fills_apply_rows(supabase, account_key_ids, now_ms))
     plan = plan_fill_quarters(
         [a for a in anchors if a is not None],
@@ -1013,7 +1014,7 @@ async def _prepare(
         override=inp.quarters,
         remaining=None if cursor is None else frozenset(cursor),
     )
-    if inp.quarters is not None:
+    if inp.quarters is not None or inp.strategy_ids is not None:
         walk = "override"
     elif cursor is None:
         walk = "fresh"

@@ -47,7 +47,8 @@ verdict otherwise. Naming one key per account means concurrent syncs of sibling 
   next UTC day's chain enqueues the next read, which reads exactly those quarters. So a history of
   more than four archive quarters completes without an operator, one step per account per UTC day.
   No cursor (a fresh read, a malformed or non-applied result, a finished walk) holds the 14-day
-  cooldown. An operator's override read neither ends nor redirects the walk.
+  cooldown. An operator's override read (``quarters``) or narrowed read (``fill_strategy_ids``)
+  neither ends nor redirects the walk.
 
 THE SHAPE. This is a best-effort cross-target re-entry on the api_key, NOT a parented follow-on:
 ``JOB_CHAIN_FOLLOW_ON``, ``TIMEOUT_PER_KIND`` and the reaper ceiling are unchanged. The enqueue
@@ -204,8 +205,8 @@ def walk_remaining(row: Mapping[str, Any]) -> tuple[tuple[int, str], ...] | None
     """The quarters a finished read left for the walk, parsed from its stored result, or None.
 
     Fail-closed in the posture of ``_prior_applies``: None unless the row is ``done``, a derived-mode
-    ``fills_apply`` (``metadata.quarters`` absent or null: an operator's override read is not a walk
-    step), its ``member_progress.info`` is a mapping with ``outcome`` ``applied`` (a calibrate's
+    ``fills_apply`` (``metadata.quarters`` and ``metadata.fill_strategy_ids`` absent or null: an
+    operator's override or narrowed read is not a walk step), its ``member_progress.info`` is a mapping with ``outcome`` ``applied`` (a calibrate's
     ``read_complete`` and an empty read's ``nothing_to_read`` are never a cursor) and its
     ``over_cap_quarters`` is a non-empty list of ``YYYY-Qn`` tags. Any other shape means no cursor."""
     if row.get("status") != "done":
@@ -213,7 +214,11 @@ def walk_remaining(row: Mapping[str, Any]) -> tuple[tuple[int, str], ...] | None
     metadata = row.get("metadata")
     if not isinstance(metadata, Mapping):
         return None
-    if metadata.get("mode") != FILLS_APPLY_MODE or metadata.get("quarters") is not None:
+    if (
+        metadata.get("mode") != FILLS_APPLY_MODE
+        or metadata.get("quarters") is not None
+        or metadata.get("fill_strategy_ids") is not None
+    ):
         return None
     progress = metadata.get("member_progress")
     if not isinstance(progress, Mapping):
@@ -237,8 +242,9 @@ def walk_cursor(rows_: Sequence[Mapping[str, Any]]) -> tuple[tuple[int, str], ..
     """The quarters the next walk step reads: ``walk_remaining`` of the NEWEST ``done`` derived-mode
     ``fills_apply`` row by ``created_at``, or None (no cursor: a fresh read, or nothing left).
 
-    Override rows (``metadata.quarters`` set) are skipped, so an operator's manual read between two
-    steps neither ends nor redirects the walk. A candidate whose ``created_at`` cannot be parsed
+    Override rows (``metadata.quarters`` set) and narrowed rows (``metadata.fill_strategy_ids`` set:
+    their ``over_cap_quarters`` come from the narrowed targets' anchors alone) are skipped, so an
+    operator's manual read between two steps neither ends nor redirects the walk. A candidate whose ``created_at`` cannot be parsed
     gives None (fail closed). This is the ONE selector: the chain and the job both call it over the
     rows ``recent_fills_apply_rows`` returns, so the two can never disagree about the cursor."""
     candidates: list[tuple[int, Mapping[str, Any]]] = []
@@ -249,6 +255,7 @@ def walk_cursor(rows_: Sequence[Mapping[str, Any]]) -> tuple[tuple[int, str], ..
             or not isinstance(metadata, Mapping)
             or metadata.get("mode") != FILLS_APPLY_MODE
             or metadata.get("quarters") is not None
+            or metadata.get("fill_strategy_ids") is not None
         ):
             continue
         created = _instant_ms(row.get("created_at"))
