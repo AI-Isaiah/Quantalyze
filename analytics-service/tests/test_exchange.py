@@ -3888,10 +3888,12 @@ class TestFetchMarkPricesFailLoud:
         )
 
         _reset_mark_price_cache_for_tests()
-        mock_exchange = MagicMock()
+        # Specced on the real ccxt class: reading a method name ccxt lacks
+        # raises AttributeError instead of auto-creating it (Phase 274).
+        mock_exchange = MagicMock(spec=ccxt_async.binance)
         mock_exchange.id = "binance"
         # Mixed response: BTCUSDT is fine, ETHUSDT has a non-numeric markPrice.
-        mock_exchange.fapiPublic_get_premiumindex = AsyncMock(
+        mock_exchange.fapipublic_get_premiumindex = AsyncMock(
             return_value=[
                 {"symbol": "BTCUSDT", "markPrice": "60000.0"},
                 {"symbol": "ETHUSDT", "markPrice": "NaN-string"},
@@ -3920,6 +3922,7 @@ class TestFetchMarkPricesFailLoud:
         msgs = " | ".join(r.getMessage() for r in drops)
         assert "ETHUSDT" in msgs, "WARNING must name ETHUSDT drop"
         assert "SOLUSDT" in msgs, "WARNING must name SOLUSDT drop"
+        assert mock_exchange.fapipublic_get_premiumindex.await_count == 1
 
     @pytest.mark.asyncio
     async def test_bybit_drops_unparseable_mark_price_with_warning(self, caplog):
@@ -3930,9 +3933,10 @@ class TestFetchMarkPricesFailLoud:
         )
 
         _reset_mark_price_cache_for_tests()
-        mock_exchange = MagicMock()
+        # Specced on the real ccxt class (Phase 274): a name ccxt lacks raises.
+        mock_exchange = MagicMock(spec=ccxt_async.bybit)
         mock_exchange.id = "bybit"
-        mock_exchange.private_get_v5_market_tickers = AsyncMock(
+        mock_exchange.public_get_v5_market_tickers = AsyncMock(
             return_value={
                 "result": {
                     "list": [
@@ -3948,6 +3952,9 @@ class TestFetchMarkPricesFailLoud:
             )
         assert result.get("BTCUSDT") == 60000.0
         assert "ETHUSDT" not in result
+        mock_exchange.public_get_v5_market_tickers.assert_awaited_once_with(
+            {"category": "linear"}
+        )
         drops = [
             r for r in caplog.records
             if "fetch_mark_prices Bybit" in r.getMessage()
