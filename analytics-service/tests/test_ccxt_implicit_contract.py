@@ -70,7 +70,19 @@ WHAT THIS CENSUS CANNOT SEE
 
 PROOF-01 (each neutered ALONE from a byte backup, restored with ``cp``, ``cmp`` clean, GREEN)
 ---------------------------------------------------------------------------------------------
-Filled in at the end of Task 2; the verbatim transcripts are in ``274-07-SUMMARY.md``.
+* N0 -- the pre-phase tree (``git archive`` of the commit this phase forked from): the main test
+  RED, naming the four production names (the mixed-case Binance income call in
+  ``services/exchange.py`` and ``services/funding_fetch.py``, the mixed-case premiumIndex call
+  and the Bybit private-tickers call in ``services/exchange.py``) and 35 wrong-named mock sites in
+  ``tests/test_exchange_harness.py``, ``test_exchange.py``, ``test_funding_fetch.py``,
+  ``test_derivegaps_probe.py`` and ``test_job_worker_sync_funding.py``.
+* N1 -- the mixed-case income name put back at the realized income call site in
+  ``services/exchange.py``: the main test RED, naming that file and line.
+* N2 -- the same name put back in one mock in ``tests/test_exchange_harness.py``: RED.
+* N3 -- the verb group deleted from the shape, and separately the verb list emptied: the shape
+  self-test, the planted-name self-tests and the guard floor RED.
+* N13 -- ``requirements.txt`` pinned to another ccxt: the version-pin arm RED.
+Transcripts, byte backups and ``cmp`` results: ``274-07-SUMMARY.md``.
 """
 
 from __future__ import annotations
@@ -306,3 +318,160 @@ def test_every_implicit_name_exists_on_the_pinned_ccxt() -> None:
     unexplained, stale = diff_against_allowlist(bad, ALLOWLIST)
     assert not unexplained and not stale, _render(unexplained, stale)
     assert Counter((f.path, f.name) for f in bad) == ALLOWLIST
+
+
+# ---------------------------------------------------------------------------
+# The version pin: a stale local venv must not pass this silently.
+# ---------------------------------------------------------------------------
+
+
+def test_installed_ccxt_is_the_requirements_pin() -> None:
+    pinned = re.findall(
+        r"^ccxt==([0-9.]+)\s*$", (ROOT / "requirements.txt").read_text(encoding="utf-8"), re.M
+    )
+    assert len(pinned) == 1, f"requirements.txt must carry exactly one ccxt== line, got {pinned}"
+    assert ccxt_pkg.__version__ == pinned[0], (
+        f"installed ccxt {ccxt_pkg.__version__} != requirements.txt pin {pinned[0]}: "
+        "a name check against a different ccxt proves nothing"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Self-tests: the scan can fail. Wrong names are built from two halves and planted only inside
+# multi-token source snippets, so no wrong name is a whole-name constant in this file.
+# ---------------------------------------------------------------------------
+
+_OLD_INCOME = "fapiPrivate" + "_get_income"
+_OLD_PREMIUM = "fapiPublic" + "_get_premiumindex"
+_OLD_TICKERS = "private" + "_get_v5_market_tickers"
+
+_REAL_INCOME = "fapiprivate" + "_get_income"
+_REAL_PREMIUM = "fapipublic" + "_get_premiumindex"
+_REAL_TICKERS = "public" + "_get_v5_market_tickers"
+
+#: (snippet template with {n} for the name, node kind expected, which name pair it plants)
+_SNIPPETS: tuple[tuple[str, str, str], ...] = (
+    ("await exchange.{n}(params)\n", "attr", "income"),
+    ("async def {n}(self, params):\n    return []\n", "def", "premium"),
+    ('_METHOD = "{n}"\n', "str", "tickers"),
+    ("make_call({n}=1)\n", "kwarg", "tickers"),
+)
+_WRONG = {"income": _OLD_INCOME, "premium": _OLD_PREMIUM, "tickers": _OLD_TICKERS}
+_RIGHT = {"income": _REAL_INCOME, "premium": _REAL_PREMIUM, "tickers": _REAL_TICKERS}
+
+
+def test_a_planted_wrong_name_is_found_in_every_node_kind() -> None:
+    for template, kind, which in _SNIPPETS:
+        wrong = _WRONG[which]
+        found = unresolved(scan_source(template.format(n=wrong), "tests/planted.py"))
+        assert found == [Finding("tests/planted.py", 1, wrong, kind)], (kind, found)
+
+
+def test_the_real_names_in_every_node_kind_produce_no_finding() -> None:
+    for template, kind, which in _SNIPPETS:
+        right = _RIGHT[which]
+        scanned = scan_source(template.format(n=right), "tests/real.py")
+        assert scanned == [Finding("tests/real.py", 1, right, kind)], (kind, scanned)
+        assert unresolved(scanned) == [], (kind, right)
+
+
+def test_a_planted_file_under_a_tests_path_is_scanned_by_scan_tree(tmp_path: Path) -> None:
+    planted = tmp_path / "tests" / "test_planted.py"
+    planted.parent.mkdir()
+    planted.write_text(f"def test_x(ex):\n    ex.{_OLD_INCOME}()\n", encoding="utf-8")
+    found = unresolved(scan_tree(tmp_path))
+    assert found == [Finding("tests/test_planted.py", 2, _OLD_INCOME, "attr")]
+
+
+def test_the_shape_is_case_insensitive_on_root_and_verb_only() -> None:
+    assert SHAPE.match("public" + "_getter") is None  # a lower-case tail is not a verb boundary
+    assert SHAPE.match("private" + "_putative") is None
+    assert SHAPE.match("fapiprivate" + "_get_x") is not None
+    assert SHAPE.match("fapiPrivate" + "GetIncome") is not None
+    assert SHAPE.match("get_balance") is None
+
+
+class _OnlyBinance:
+    pass
+
+
+class _OtherVenue:
+    pass
+
+
+def test_binding_sends_fapi_names_to_binance_and_other_names_to_any_venue() -> None:
+    fapi_name = "fapiprivate" + "_get_stub"
+    plain_name = "private" + "_get_stub"
+    findings = [
+        Finding("x.py", 1, fapi_name, "attr"),
+        Finding("x.py", 2, plain_name, "attr"),
+    ]
+    venues = [_OnlyBinance, _OtherVenue]
+    setattr(_OtherVenue, fapi_name, 1)
+    setattr(_OtherVenue, plain_name, 1)
+    try:
+        # fapi* exists only on the non-Binance stub -> unresolved; the plain name exists on a venue.
+        assert unresolved(findings, binance=_OnlyBinance, venues=venues) == [findings[0]]
+        setattr(_OnlyBinance, fapi_name, 1)
+        assert unresolved(findings, binance=_OnlyBinance, venues=venues) == []
+    finally:
+        for cls in (_OnlyBinance, _OtherVenue):
+            for attr in (fapi_name, plain_name):
+                if attr in cls.__dict__:
+                    delattr(cls, attr)
+
+
+def test_the_allowlist_comparison_fails_on_an_unlisted_name_and_on_a_stale_entry() -> None:
+    listed = ("tests/x.py", "private" + "_post_buy")
+    allow: Counter[AllowKey] = Counter({listed: 1})
+    on_listed = Finding(listed[0], 3, listed[1], "attr")
+    unlisted = Finding("tests/x.py", 9, _OLD_INCOME, "attr")
+    # exactly the allowlist: clean
+    assert diff_against_allowlist([on_listed], allow) == ([], [])
+    # an unlisted wrong name is unexplained
+    assert diff_against_allowlist([on_listed, unlisted], allow)[0] == [unlisted]
+    # a listed name occurring more often than pinned is unexplained too
+    twice = Finding(listed[0], 4, listed[1], "attr")
+    assert diff_against_allowlist([on_listed, twice], allow)[0] == [on_listed, twice]
+    # an entry whose occurrence went away is stale
+    assert diff_against_allowlist([], allow) == ([], [(listed, 1, 0)])
+
+
+# ---------------------------------------------------------------------------
+# Guard the guard: a broken regex or a broken walk must not pass vacuously.
+# ---------------------------------------------------------------------------
+
+#: Measured 693 shaped findings across 708 scanned files on 2026-12-07 (ccxt 4.5.89); the floor is
+#: about 10 percent under that so a deletion does not trip it but a dead scanner does.
+MIN_TOTAL_FINDINGS = 620
+
+KNOWN_REAL_NAMES = (
+    "fapiprivate" + "_get_income",
+    "fapipublic" + "_get_premiumindex",
+    "public" + "_get_v5_market_tickers",
+    "private" + "_get_v5_position_closed_pnl",
+    "sapi" + "_get_account_apirestrictions",
+    "fapiPrivate" + "GetIncome",
+)
+
+
+def test_the_scan_is_not_vacuous() -> None:
+    findings = scan_tree(ROOT)
+    assert len(findings) >= MIN_TOTAL_FINDINGS, len(findings)
+    bad = {(f.path, f.lineno, f.name) for f in unresolved(findings)}
+    resolved_names = {f.name for f in findings if (f.path, f.lineno, f.name) not in bad}
+    missing = [n for n in KNOWN_REAL_NAMES if n not in resolved_names]
+    assert not missing, f"the scan no longer sees these real names: {missing}"
+    assert {"public", "private", "fapiprivate", "sapi"} <= set(ROOTS)
+
+
+def test_exactly_one_file_is_excluded() -> None:
+    scanned, excluded = source_files(ROOT)
+    assert [p.relative_to(ROOT).as_posix() for p in excluded] == [THIS_FILE_REL]
+    assert len(scanned) > 100
+
+
+def test_allowlist_and_reasons_have_the_same_keys() -> None:
+    assert set(ALLOWLIST) == set(ALLOWLIST_REASONS)
+    assert all(count >= 1 for count in ALLOWLIST.values())
+    assert all(reason.startswith("2026-12-07") for reason in ALLOWLIST_REASONS.values())
