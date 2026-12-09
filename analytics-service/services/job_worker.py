@@ -5285,8 +5285,9 @@ async def _clear_nav_mark_refusal(
 #: carried flat. The ``kind`` column has no CHECK, so this family needs no migration.
 READ_INCOMPLETE_KIND_PREFIX: Final[str] = "read_incomplete:"
 
-#: The closed set of reasons a key's read is refused by name: the five ``fetch_daily_pnl`` reasons
-#: (``services.exchange.daily_pnl_read_verdict``), the three funding reasons and the Bybit Unified
+#: The closed set of reasons a key's read is refused by name: the seven ``fetch_daily_pnl`` reasons
+#: (``services.exchange.daily_pnl_read_verdict``; Phase 274 adds ``daily_pnl_truncated_binance`` and
+#: ``daily_pnl_non_usd_binance``, both permanent), the three funding reasons and the Bybit Unified
 #: flow read (plan 186-10; the exception CLASS NAME rides beside it). Phase 264 D-02 adds the OKX
 #: transfer-bill pair: ``okx_transfer_bill_unreadable`` (the classifier refused a bill; its class
 #: name rides beside it) and ``okx_transfer_non_usd`` (a transfer in a non-stable currency on the
@@ -5298,6 +5299,8 @@ READ_INCOMPLETE_TOKENS: Final[frozenset[str]] = frozenset(
         "daily_pnl_truncated_okx",
         "daily_pnl_non_usd_okx",
         "daily_pnl_truncated_bybit",
+        "daily_pnl_truncated_binance",
+        "daily_pnl_non_usd_binance",
         "daily_pnl_binance_income_fallback",
         "read_deadline",
         "read_timeout",
@@ -5321,6 +5324,8 @@ _DAILY_PNL_REFUSAL_ORDER: Final[tuple[str, ...]] = (
     "daily_pnl_truncated_okx",
     "daily_pnl_non_usd_okx",
     "daily_pnl_truncated_bybit",
+    "daily_pnl_truncated_binance",
+    "daily_pnl_non_usd_binance",
     "daily_pnl_binance_income_fallback",
     "read_deadline",
 )

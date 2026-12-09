@@ -599,3 +599,99 @@ def test_daily_pnl_non_usd_binance_is_sync_owned() -> None:
     from services.job_worker import _is_sync_owned_daily_pnl_key
 
     assert _is_sync_owned_daily_pnl_key("daily_pnl_non_usd_binance") is True
+
+
+# --- plan 274-06 task 1: a ceiling returns the whole-window prefix, flags it, never reads spot ---
+#
+# WHY: a ceiling is a RuntimeError (``PaginationCeilingExceeded``), so before its own handler it
+# reached the generic ``except Exception`` and every truncated read fell to BTC/USDT spot trades
+# with the permanent income-fallback flag, a stored series that is neither the futures P&L nor
+# labelled as truncated. The OKX read returns the contiguous oldest prefix (VREAD-07); so does this.
+
+
+def _ceiling_rows() -> list[dict[str, Any]]:
+    """Window 1 one REALIZED_PNL, window 2 one COMMISSION, window 3 three same-millisecond
+    REALIZED_PNL rows (a full reply at limit 3 that no split can separate), window 5 one more."""
+    stuck = REACH_START_MS + 2 * WINDOW_MS + 5_000
+    return [
+        income_row("REALIZED_PNL", "10.0", "BTCUSDT", REACH_START_MS + 1_000, 9501),
+        income_row("COMMISSION", "-1.0", "BTCUSDT", REACH_START_MS + WINDOW_MS + 1_000, 9502),
+        income_row("REALIZED_PNL", "2.0", "BTCUSDT", stuck, 9503),
+        income_row("REALIZED_PNL", "3.0", "BTCUSDT", stuck, 9504),
+        income_row("REALIZED_PNL", "4.0", "BTCUSDT", stuck, 9505),
+        income_row("REALIZED_PNL", "5.0", "BTCUSDT", REACH_START_MS + 4 * WINDOW_MS + 1_000, 9506),
+    ]
+
+
+async def test_a_ceiling_returns_the_whole_window_prefix_flags_it_and_never_reads_spot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+    exchange = _binance_exchange(BinanceIncomeVenue(_ceiling_rows()), spot_fills=[dict(_SPOT_FILL)])
+    get_and_clear_last_dq_flags()
+
+    got = await fetch_daily_pnl(exchange)
+
+    flags = get_and_clear_last_dq_flags()
+    assert got == [
+        {
+            "exchange": "binance", "symbol": "BTCUSDT", "side": "buy", "price": 10.0,
+            "quantity": 1, "fee": 0, "fee_currency": "USDT",
+            "timestamp": "2026-08-27T00:00:01+00:00", "order_type": "daily_pnl",
+        },
+        {
+            "exchange": "binance", "symbol": "BTCUSDT", "side": "sell", "price": 1.0,
+            "quantity": 1, "fee": 0, "fee_currency": "USDT",
+            "timestamp": "2026-09-03T00:00:01+00:00", "order_type": "daily_pnl",
+        },
+    ]
+    assert flags.get("daily_pnl_truncated_binance") is True
+    assert "daily_pnl_binance_income_fallback" not in flags
+    assert "daily_pnl_non_usd_binance" not in flags
+    exchange.fetch_my_trades.assert_not_awaited()
+    assert "daily_pnl_truncated_binance" in ex.daily_pnl_read_verdict(flags).reasons
+
+
+async def test_a_spent_request_cap_returns_the_same_prefix_and_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+    monkeypatch.setattr(bi, "BINANCE_INCOME_WINDOW_REQUEST_CAP", 2)
+    rows = [income_row("REALIZED_PNL", "10.0", "BTCUSDT", REACH_START_MS + 1_000, 9601)] + [
+        income_row("REALIZED_PNL", "1.0", "BTCUSDT", REACH_START_MS + WINDOW_MS + i * 60_000, 9610 + i)
+        for i in range(1, 11)
+    ]
+    exchange = _binance_exchange(BinanceIncomeVenue(rows), spot_fills=[dict(_SPOT_FILL)])
+    get_and_clear_last_dq_flags()
+
+    got = await fetch_daily_pnl(exchange)
+
+    flags = get_and_clear_last_dq_flags()
+    assert [(r["side"], r["price"], r["timestamp"]) for r in got] == [
+        ("buy", 10.0, "2026-08-27T00:00:01+00:00")
+    ]
+    assert flags.get("daily_pnl_truncated_binance") is True
+    assert "daily_pnl_binance_income_fallback" not in flags
+    exchange.fetch_my_trades.assert_not_awaited()
+
+
+async def test_a_non_usd_row_in_the_prefix_refuses_the_read_with_an_empty_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The prefix goes through the same conversion as a full read: a BNB commission in a whole
+    earlier window refuses by name, and the truncation is still stamped beside it."""
+    monkeypatch.setattr(bi, "BINANCE_INCOME_LIMIT", 3)
+    rows = _ceiling_rows() + [
+        income_row("COMMISSION", "-0.002", "BTCUSDT", REACH_START_MS + 2_000, 9507, asset="BNB")
+    ]
+    exchange = _binance_exchange(BinanceIncomeVenue(rows), spot_fills=[dict(_SPOT_FILL)])
+    get_and_clear_last_dq_flags()
+
+    got = await fetch_daily_pnl(exchange)
+
+    flags = get_and_clear_last_dq_flags()
+    assert got == []
+    assert flags.get("daily_pnl_truncated_binance") is True
+    assert flags.get("daily_pnl_non_usd_binance") is True
+    assert "daily_pnl_binance_income_fallback" not in flags
+    exchange.fetch_my_trades.assert_not_awaited()
