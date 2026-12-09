@@ -66,14 +66,19 @@ Properties the rest of this file relies on:
 ## 2. What deploy activates
 
 The chain is live from the moment the analytics worker carrying Phase 259 is deployed. A clean OKX
-`sync_trades` chains one `fills_apply` job on the account's lowest-id connected OKX key (the syncing
-key only when no key of the account reads connected) when ALL of these hold
+`sync_trades` chains one `fills_apply` job on the account's lowest-id working OKX key (connected, and
+not last synced `error`, `sign_in_failed` or `revoked`; the syncing key only when no key of the account
+is working) when ALL of these hold
 (`chain_okx_archive_fills`, `analytics-service/services/okx_archive_fills_chain.py`, read the symbol
 at execution time). Naming one key per account (VROB-01) means concurrent syncs of sibling keys of
 one account send the same (api key, kind), so the in-flight unique index keeps one job and the
 account spends one job's applies that day. That covers chained enqueues only: an operator-enqueued
 `fills_apply` or OKXHISTORY job on another key is not deduped by it, so before enqueuing by hand,
-check that no archive job of the account is in flight or was updated today.
+check that no archive job of the account is in flight or was updated today. A key that gained trade
+permission at OKX stops the job with the named `perm_not_read_only`, which holds the account-wide
+14-day cooldown; because the job rides the lowest-id working key, that stop is now a deterministic
+function of the account's key rows rather than of which key synced first, so check the account's keys
+for one that OKX has since given trade permission.
 
 - the strategy's first daily return is earlier than the write bound (one day above the
   `fills-history` reach floor);

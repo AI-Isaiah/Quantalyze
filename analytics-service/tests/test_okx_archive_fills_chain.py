@@ -30,8 +30,8 @@ override read between two steps neither ends nor redirects the walk (W15).
 
 WHY CONCURRENT SIBLING SYNCS COLLAPSE INTO ONE JOB. The spend guard is read-then-enqueue, so two syncs
 of sibling keys of one account can both pass it. The in-flight dedupe is per (api_key, kind), so the
-chain enqueues on the account's lowest-id connected OKX key (the syncing key only when no account key
-reads connected): both syncs name the same key and the `compute_jobs_one_inflight_per_kind_api_key`
+chain enqueues on the account's lowest-id working OKX key (connected and not last synced `error`,
+`sign_in_failed` or `revoked`; the syncing key only when none is working): both syncs name the same key and the `compute_jobs_one_inflight_per_kind_api_key`
 unique index keeps one job, atomically in the database (W18, W19, W20 and the connected-rule binding).
 
 THE FAKES. `_FakeSupabase.table()` serves `csv_daily_returns`, `trades`, `api_keys`,
@@ -683,6 +683,44 @@ class TestConcurrentSiblingSyncs:
             fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)],
             key_columns={KEY_ID: {**CONNECTED, **state}, SIBLING_KEY_ID: CONNECTED},
         )
+        assert await _call(world, _key_row(id=SIBLING_KEY_ID)) == "enqueued"
+        assert [p["p_api_key_id"] for p in world.archive_enqueues()] == [SIBLING_KEY_ID]
+
+    @pytest.mark.parametrize(
+        ("status", "enqueued_on"),
+        [
+            pytest.param("error", SIBLING_KEY_ID, id="error"),
+            pytest.param("sign_in_failed", SIBLING_KEY_ID, id="sign_in_failed"),
+            # ``rate_limited`` is the repo's own "still working" (a pause, not a refusal): the lowest
+            # id stays the canonical key.
+            pytest.param("rate_limited", KEY_ID, id="rate_limited_still_works"),
+        ],
+    )
+    async def test_WR01_the_canonical_key_skips_a_key_whose_last_sync_failed(
+        self, clock: Any, status: str, enqueued_on: str
+    ) -> None:
+        """Why this matters: the chain used to name the account's lowest-id key that merely read
+        connected, so a lower-id sibling OKX was refusing (``error``, ``sign_in_failed``) carried the
+        job, which then failed before any apply and was never counted, and the account's archive
+        backfill stalled while the healthy syncing key went unused. ``working_holder_predicate``'s
+        ``NOT_WORKING_SYNC_STATUSES`` is the repo's notion of a key that is not working."""
+        world = _World(
+            fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)],
+            key_columns={KEY_ID: {**CONNECTED, "sync_status": status}, SIBLING_KEY_ID: CONNECTED},
+        )
+        assert await _call(world, _key_row(id=SIBLING_KEY_ID)) == "enqueued"
+        assert [p["p_api_key_id"] for p in world.archive_enqueues()] == [enqueued_on]
+
+    async def test_WR01_with_no_working_key_the_syncing_key_carries_the_job(
+        self, clock: Any
+    ) -> None:
+        # Every key of the account reads connected but none is working: the syncing key, which has
+        # just been read at the venue, is the fallback (as when no key reads connected).
+        columns = {
+            KEY_ID: {**CONNECTED, "sync_status": "error"},
+            SIBLING_KEY_ID: {**CONNECTED, "sync_status": "sign_in_failed"},
+        }
+        world = _World(fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)], key_columns=columns)
         assert await _call(world, _key_row(id=SIBLING_KEY_ID)) == "enqueued"
         assert [p["p_api_key_id"] for p in world.archive_enqueues()] == [SIBLING_KEY_ID]
 

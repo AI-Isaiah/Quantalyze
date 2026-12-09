@@ -7,8 +7,9 @@ Left to an operator that read is never run for a FUTURE strategy, so ``sync_trad
 itself, the way it already chains ``derive_broker_dailies`` (CONTEXT, "Trigger and scope").
 
 THE PREDICATE, in prose. ``chain_okx_archive_fills`` enqueues one ``fills_apply`` job on the
-account's lowest-id connected OKX key (the syncing key only when no account key reads connected, so
-the choice depends on the account's key rows alone) when ALL of these hold, and returns one named
+account's lowest-id WORKING OKX key (connected, and not last synced ``error``, ``sign_in_failed`` or
+``revoked``; the syncing key only when no account key is working, so the choice depends on the
+account's key rows alone) when ALL of these hold, and returns one named
 verdict otherwise. Naming one key per account means concurrent syncs of sibling keys send the same
 (api_key, kind), so the ``compute_jobs_one_inflight_per_kind_api_key`` unique index keeps one job:
 
@@ -79,6 +80,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Final
 
 from services import exchange as _exchange
+from services.allocator_equity_derive import NOT_WORKING_SYNC_STATUSES
 from services.db import db_execute, db_read_with_retry, rows
 from services.exchange import _okx_fills_begin_floor_ms
 
@@ -391,19 +393,25 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
         )
 
     key_ids = {key_id}
-    connected_ids: set[str] = set()
+    working_ids: set[str] = set()
     for krow in await db_read_with_retry(_read_account_keys):
         kid = krow.get("id")
         if isinstance(kid, str) and kid.strip():
             key_ids.add(kid)
-            if _key_reads_connected(krow):
-                connected_ids.add(kid)
-    # The job is account-scoped, so which connected key carries it does not change what it reads.
-    # Naming the account's lowest-id connected key (the syncing key only when none reads connected,
-    # never added to the connected set) makes concurrent syncs of sibling keys send the SAME
-    # (api_key, kind), which the compute_jobs_one_inflight_per_kind_api_key unique index collapses
-    # into one job, atomically in the database. The choice depends on the account's key rows alone.
-    enqueue_key_id = min(connected_ids) if connected_ids else key_id
+            if (
+                _key_reads_connected(krow)
+                and krow.get("sync_status") not in NOT_WORKING_SYNC_STATUSES
+            ):
+                working_ids.add(kid)
+    # The job is account-scoped, so which working key carries it does not change what it reads.
+    # Naming the account's lowest-id WORKING key (connected, and a last sync that is not ``error``,
+    # ``sign_in_failed`` or ``revoked``: the repo's NOT_WORKING_SYNC_STATUSES; the syncing key only
+    # when no key of the account is working, never added to the working set) makes concurrent syncs of
+    # sibling keys send the SAME (api_key, kind), which the compute_jobs_one_inflight_per_kind_api_key
+    # unique index collapses into one job, atomically in the database. The choice depends on the
+    # account's key rows alone. A lower-id sibling OKX is refusing must not carry the job: it would
+    # fail before any apply, never count toward the cooldown and stall the account's backfill.
+    enqueue_key_id = min(working_ids) if working_ids else key_id
 
     def _read_spend_guard_rows() -> list[dict[str, Any]]:
         return rows(
