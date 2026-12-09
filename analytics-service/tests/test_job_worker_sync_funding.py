@@ -616,7 +616,7 @@ class TestSyncFundingMalformedRowDecision:
         bad = {**good, "symbol": "", "tranId": "bad1"}
         ex = AsyncMock()
         ex.id = "binance"
-        ex.fapiPrivate_get_income = AsyncMock(
+        ex.fapiprivate_get_income = AsyncMock(
             return_value=[good, bad] if blank else [good]
         )
         ex.close = AsyncMock()
