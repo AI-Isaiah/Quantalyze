@@ -154,7 +154,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 282: ALLOCSURFACES — the allocator workspace says what is true, lays out cleanly at narrow widths, and its Add a Strategy entry does what the founder rules** - Blank-slate Scenario and Holdings empty states, the commit bars at 390, 500 and 735 px, row pluralisation, and the sidebar entry
 - [ ] **Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return** - The two panels dropped with the v2 route, and the BTC benchmark gap bridge
 - [ ] **Phase 284: SIGNOFF — the founder confirms or changes each accepted risk and default decision booked at the 200 verification** - Founder-only: T-200-06/09/10/13 and D-01..D-15, D-R1, D-06 first; every change booked or made
-- [ ] **Phase 285: UPKEEP — the held lint and rate-limit upgrades ship or stay held with a measured reason, and security.txt is renewed** - `eslint-config-next` 16.4.2+ with every flagged site fixed, `@upstash/ratelimit` read against the real service, and a fresh `Expires`
+- [x] **Phase 285: UPKEEP — the held lint and rate-limit upgrades ship or stay held with a measured reason, and security.txt is renewed** - `eslint-config-next` 16.4.2+ with every flagged site fixed, `@upstash/ratelimit` read against the real service, and a fresh `Expires` (completed 2026-12-09)
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -596,13 +596,28 @@ Plans:
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
 1. `eslint-config-next` is at 16.4.2 or later, with its `eslint-plugin-react-hooks` 7.1.x, and `npm run lint` exits 0 because the flagged sites in `src/` were fixed (64 errors at the 2026-10-30 reading). Every rule severity in `eslint.config.mjs` is unchanged; downgrading a rule to `warn` is not a close. (LINT-01)
-2. Whether PROD's Upstash accepts the `allow-key-locking` script flag is read against the real service. Then either the `frontend-seam-redis` lane moves to a Redis that accepts it and the new version ships with the `.github/dependabot.yml` ignore removed in the same PR, or the 2.0.8 pin stays with the measured reason. Shipping 2.2.0 because the lane was skipped or relaxed is not a close. (UPKP-03)
+2. Whether PROD's Upstash accepts the `allow-key-locking` script flag is read against the real service. Then either the `frontend-seam-redis` lane moves to a Redis that accepts it and the new version ships with the `.github/dependabot.yml` ignore removed in the same PR, or the 2.0.8 pin stays with the measured reason. Shipping 2.2.0 because the lane was skipped or relaxed is not a close. (UPKP-03) ⭐ **2026-12-07 (Phase 285 plan time, orchestrator reading; recorded in 285-CONTEXT.md):** read on 2026-12-07: a real Upstash instance accepted the flag (`{"result":1}` for the flagged and the control EVAL). It is the local env's instance; that it is PROD's exact instance is not independently confirmed. `@upstash/ratelimit` 2.2.4 sends the shebang only to `.upstash.io` / `.kv.vercel-storage.com` hosts, so the unchanged `frontend-seam-redis` lane never sends the flag, and real Redis refuses it, so no lane Redis can "accept" it. The close taken: ship 2.2.4 (with `@upstash/redis` ^1.41.1), remove the dependabot ignore in the same PR, pin the host-gated wire form in a new fetch-stubbed test, and record the lane's green as not exercising the flag. The lane is neither skipped nor relaxed.
 3. `public/.well-known/security.txt` carries an `Expires` less than a year ahead of the edit, and the same edit re-measures `Contact:`, `Canonical`, `Policy` and `Acknowledgments` against the live file. (UPKP-04)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 8/8 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 285-01-PLAN.md — security.txt `Expires` renewed to 2027-11-01 after a live re-measure of every field; the SECURITY-TXT-EXPIRES-01 entry re-booked for renewal by 2027-10-01; PROOF-01 neuters (UPKP-04)
+- [x] 285-02-PLAN.md — `@upstash/ratelimit` 2.2.4 and `@upstash/redis` ^1.41.1, a new fetch-stubbed wire-form pin of the host-gated `allow-key-locking` shebang, the redis lane run unchanged (UPKP-03)
+- [x] 285-04-PLAN.md — ScenarioComposer's 19 react-hooks 7.1 errors fixed at their root (LINT-01)
+- [x] 285-05-PLAN.md — eight async-loader components' 16 react-hooks 7.1 errors fixed at their root (LINT-01)
+- [x] 285-06-PLAN.md — nine wizard and drawer files' 10 react-hooks 7.1 errors fixed at their root (LINT-01)
+- [x] 285-07-PLAN.md — charts, the storage hook and three server pages' 24 react-hooks 7.1 errors fixed at their root, plus a discovery layout gate test (LINT-01)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 285-03-PLAN.md — the claims measured on 2.0.8 are re-read on 2.2.4, the npm dependabot ignore is removed, and UPSTASH-RATELIMIT-KEY-LOCKING-01 is deleted (UPKP-03)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 285-08-PLAN.md — `eslint-config-next` 16.5.0 exact pin, `npm run lint` exits 0, the suppression and severity gates pass, and DEPS-REACT-HOOKS-7.1-LINT is deleted (LINT-01)
+
+**Cross-cutting constraints:** <!-- gsd:generated -->
+- No lint-suppression directive is added, no existing one changes its rule, no rule severity changes, and no zero-delay timer is introduced (`suppress-gate.sh` green)
 
 ### Progress (TIGHTEN)
 
@@ -629,7 +644,7 @@ Plans:
 | 282. ALLOCSURFACES | 0/? | Not started | - |
 | 283. FACTSHEETPANELS | 0/? | Not started | - |
 | 284. SIGNOFF | 0/? | Not started | - |
-| 285. UPKEEP | 0/? | Not started | - |
+| 285. UPKEEP | 8/8 | Complete — shipped v0.133.146.0, v0.133.147.0, v0.133.149.0 (#1492, #1496, #1499) | 2026-12-09 |
 
 ---
 
