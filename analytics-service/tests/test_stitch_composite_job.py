@@ -2691,21 +2691,25 @@ async def test_ccxt_member_binance_day_zero_deposit_is_inception_like_the_single
 
     Neuter (drop the keyword at the member's combine call) and the zero-base guard comes
     back on day 0."""
-    from datetime import timezone
+    from datetime import timedelta, timezone
 
+    # Phase 274: the Binance member's days moved inside the Binance income reach (10, 9 and 8
+    # days back, relative to the live clock) because Phase 274 bounds Binance flows by it
+    # (CONTEXT settled [Days before the reach]); it was fixed 2026-06 days before.
+    day = lambda n: (datetime.now(timezone.utc) - timedelta(days=n)).date().isoformat()  # noqa: E731
     realized = [
-        _ccxt_realized("2026-06-01", 0.0),
-        _ccxt_realized("2026-06-02", 100.0),
-        _ccxt_realized("2026-06-03", 50.0),
+        _ccxt_realized(day(10), 0.0),
+        _ccxt_realized(day(9), 100.0),
+        _ccxt_realized(day(8), 50.0),
     ]
     deposit_row = {
         "id": "dep-day0", "type": "deposit", "currency": "USDT", "amount": 5000.0,
-        "timestamp": "2026-06-01T12:00:00+00:00", "internal": None, "info": {},
+        "timestamp": day(10) + "T12:00:00+00:00", "internal": None, "info": {},
     }
     fake = _FakeSupabase(
         members=[
             _member(1, "2026-05-01", "2026-05-10"),   # deribit
-            _member(2, "2026-06-01", None),           # binance — reconstructs
+            _member(2, day(10), None),                # binance — reconstructs
         ],
         # Geometric/calendar convention: the inception day's NaN is a chain-break, which
         # the geometric compute honours (the simple/arithmetic path refuses interior NaNs).
@@ -2732,7 +2736,7 @@ async def test_ccxt_member_binance_day_zero_deposit_is_inception_like_the_single
         "binance", realized, [], datetime.now(timezone.utc)
     )
     returns = seen["returns"]
-    assert returns.index[0] == pd.Timestamp("2026-06-01")
+    assert returns.index[0] == pd.Timestamp(day(10))
     assert pd.isna(returns.iloc[0])
     assert not (seen["meta"].get("dust_nav_guard") or seen["meta"].get("negative_nav_guard"))
     headline = _headline_row(fake)
