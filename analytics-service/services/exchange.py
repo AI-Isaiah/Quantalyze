@@ -831,6 +831,21 @@ def _okx_fills_begin_floor_ms(now_ms: int) -> int:
     return int(shifted.timestamp()) * 1000 + now_ms % 1000 + 86_400_000
 
 
+#: Phase 272 TODO-03: the first instant the OKX BILLS archive is documented to serve in full ("the
+#: last 3 months"). At this commit it equals `_okx_fills_begin_floor_ms` by arithmetic, but it is a
+#: SEPARATE rule and does not follow it: the probe of plan 06 measures `fills-history` only, and the
+#: five readers of `job_worker._okx_archive_floor_day` (the OKX write floor, the coin floor, the
+#: covered-from check, `okx_zero_lead` and the archive job's seam) must not move when it does. Its
+#: own copy of the arithmetic is deliberate (a shared helper would move both floors with one edit);
+#: tests/test_okx_archive_floor_readers.py pins it at hand-typed dates.
+def _okx_archive_floor_ms(now_ms: int) -> int:
+    base = datetime.fromtimestamp(now_ms // 1000, tz=timezone.utc)
+    year, month = (base.year, base.month - 3) if base.month > 3 else (base.year - 1, base.month + 9)
+    day = min(base.day, calendar.monthrange(year, month)[1])
+    shifted = base.replace(year=year, month=month, day=day)
+    return int(shifted.timestamp()) * 1000 + now_ms % 1000 + 86_400_000
+
+
 #: Pages per WINDOW (it was a local inside the per-symbol read, per symbol). 20 x 1000 =
 #: 20K fills per window. Raising it is NOT a way to close the page-cap survivor (Phase 232
 #: precedent): a capped window stops that symbol's walk and carries a read-through bound.

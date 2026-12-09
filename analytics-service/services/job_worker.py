@@ -6278,9 +6278,9 @@ def _okx_archive_floor_day(now_utc: datetime) -> str:
 
     The archive serves "the last 3 months", and the walk's 93-day reach is longer on purpose, so
     the 1-3 days between the two are days the venue no longer returns. The rule is
-    ``_okx_fills_begin_floor_ms``'s (now minus three calendar months plus one day, so the day is
+    ``_okx_archive_floor_ms``'s (now minus three calendar months plus one day, so the day is
     served from its first instant). Only ``okx_zero_lead`` reads it."""
-    floor_ms = exchange_module._okx_fills_begin_floor_ms(int(now_utc.timestamp() * 1000))
+    floor_ms = exchange_module._okx_archive_floor_ms(int(now_utc.timestamp() * 1000))
     return datetime.fromtimestamp(floor_ms // 1000, tz=timezone.utc).date().isoformat()
 
 
