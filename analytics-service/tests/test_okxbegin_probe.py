@@ -979,3 +979,344 @@ async def test_the_stored_band_is_paged_in_a_stable_order() -> None:
     values = await _measure(fills, edge_ms=_CALENDAR_EDGE_MS, older_begin="clip")
 
     assert values["stored_band_rows"] == 2500
+
+
+# ---------------------------------------------------------------------------
+# Task 3: the run loop, the summary, the exit codes, the fingerprint and the redaction gate.
+# ---------------------------------------------------------------------------
+
+
+class _Harness:
+    """Everything ``run()`` reaches for, patched in one place and recorded."""
+
+    def __init__(
+        self,
+        key_rows: list[dict[str, Any]],
+        clients: list[Any],
+        trades: list[dict[str, Any]] | None = None,
+    ) -> None:
+        tables = _tables(trades or [])
+        tables["api_keys"] = key_rows
+        tables["strategies"] = [{"id": "s1", "api_key_id": _KEY_ONE}]
+        self.supabase = _FakeSupabase(tables)
+        self.clients = list(clients)
+        self.decrypted: list[Any] = []
+        self.closed: list[Any] = []
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        async def _db_execute(fn: Any) -> Any:
+            return fn()
+
+        def _decrypt(row: dict[str, Any], _kek: bytes) -> tuple[str, str, None]:
+            self.decrypted.append(row.get("id"))
+            return ("fake-k", "fake-s", None)
+
+        def _make_client(_venue: str, *_a: Any) -> Any:
+            return self.clients[len(self.decrypted) - 1]
+
+        async def _aclose(exchange: Any) -> None:
+            self.closed.append(exchange)
+
+        monkeypatch.setattr(op, "_utc_now", lambda: _RUN_AT)
+        monkeypatch.setattr("services.db.get_supabase", lambda: self.supabase)
+        monkeypatch.setattr("services.db.db_execute", _db_execute)
+        monkeypatch.setattr("services.encryption.get_kek", lambda: b"fake-kek")
+        monkeypatch.setattr("services.encryption.decrypt_credentials", _decrypt)
+        monkeypatch.setattr("services.job_worker._make_exchange_client", _make_client)
+        monkeypatch.setattr("services.exchange.aclose_exchange", _aclose)
+
+
+def _lines(capsys: pytest.CaptureFixture[str]) -> tuple[list[dict[str, Any]], str]:
+    captured = capsys.readouterr()
+    return [json.loads(line) for line in captured.out.splitlines() if line.strip()], captured.err
+
+
+_DECIDED_AGES = [5.0, 40.0, 80.0, 89.5, 90.5, 91.5, 92.5]
+
+
+def _decided_client() -> tuple[Any, list[dict[str, Any]]]:
+    """A calendar-rule venue and the account's stored copy of what it holds: a decided verdict."""
+    fills = _fills_at(_DECIDED_AGES)
+    return _FakeOkx(fills, edge_ms=_CALENDAR_EDGE_MS, older_begin="clip"), _stored_from(fills)
+
+
+async def test_run_end_to_end_prints_one_key_line_per_key_and_a_summary_that_counts_them(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client, trades = _decided_client()
+    revoked = _key_row("fake-key-id-two", sync_status="revoked")
+    harness = _Harness([_key_row(), revoked], [client], trades)
+    harness.install(monkeypatch)
+
+    exit_code = await op.run()
+
+    records, err = _lines(capsys)
+    assert [r["record"] for r in records] == ["key", "key", "summary"]
+    key, skipped, summary = records
+    assert key["label"] == "k1" and key["measured"] is True and key["venue"] == "okx"
+    assert key["verdict"] == "edge_is_calendar_three_months"
+    assert skipped["label"] == "k2" and skipped["unmeasurable_reason"] == "key_not_eligible"
+    assert skipped["verdict"] == FIELD_ABSENT
+    # The printed key lines are counted by the summary: the orchestrator checks this equality.
+    assert summary == {
+        "record": "summary", "run_date": _RUN_DATE, "keys_total": 2, "keys_eligible": 1,
+        "keys_measured": 1, "keys_unmeasurable": 0, "shapes_incomplete": 0,
+        "verdict": "edge_is_calendar_three_months",
+    }
+    assert exit_code == op.EXIT_OK
+    # Decrypted once (the revoked key never), client closed, nothing written.
+    assert harness.decrypted == [_KEY_ONE]
+    assert harness.closed == [client]
+    assert harness.supabase.writes == []
+    assert set(harness.supabase.tables_touched) <= {"api_keys", "strategies", "trades"}
+    blob = json.dumps(records) + err
+    for needle in (_KEY_ONE, _USER_ONE, _CIPHER, "fake-k", "fake-s", _ACCOUNT):
+        assert needle not in blob
+
+
+async def test_run_a_key_that_fails_outside_the_shapes_prints_its_class_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness = _Harness([_key_row()], [object()])
+    harness.install(monkeypatch)
+
+    def _boom(*_a: Any) -> Any:
+        raise ccxt.AuthenticationError(_VENUE_MESSAGE)
+
+    monkeypatch.setattr("services.encryption.decrypt_credentials", _boom)
+
+    exit_code = await op.run()
+
+    records, err = _lines(capsys)
+    assert exit_code == op.EXIT_FAILED
+    assert records[0]["unmeasurable_reason"] == "failure" and records[0]["measured"] is False
+    assert records[-1]["keys_unmeasurable"] == 1
+    assert "k1 failed: AuthenticationError" in err
+    assert _VENUE_MESSAGE not in json.dumps(records) + err
+
+
+async def test_run_closes_the_client_when_the_measurement_itself_raises(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client, trades = _decided_client()
+    harness = _Harness([_key_row()], [client], trades)
+    harness.install(monkeypatch)
+
+    async def _boom(*_a: Any) -> dict[str, Any]:
+        raise RuntimeError(_VENUE_MESSAGE)
+
+    monkeypatch.setattr(op, "measure_key", _boom)
+
+    exit_code = await op.run()
+
+    records, err = _lines(capsys)
+    assert exit_code == op.EXIT_FAILED and harness.closed == [client]
+    assert "k1 failed: RuntimeError" in err and _VENUE_MESSAGE not in json.dumps(records) + err
+
+
+@pytest.mark.parametrize(
+    "key_rows",
+    [[], [_key_row(sync_status="revoked")]],
+    ids=["no-keys", "only-an-ineligible-key"],
+)
+async def test_run_that_measured_no_key_exits_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], key_rows: list[dict[str, Any]]
+) -> None:
+    # PROD holds one OKX account. If its key were revoked before the run, "every eligible key was
+    # measured" is vacuously true; an exit 0 with no measurement is a pass with no evidence.
+    harness = _Harness(key_rows, [])
+    harness.install(monkeypatch)
+
+    exit_code = await op.run()
+
+    records, err = _lines(capsys)
+    summary = records[-1]
+    assert summary["record"] == "summary" and summary["keys_measured"] == 0
+    assert summary["keys_unmeasurable"] == 0 and summary["verdict"] == "undecided"
+    assert exit_code == op.EXIT_FAILED
+    assert err.strip() == "refused: no eligible key was measured"
+    assert harness.decrypted == []
+
+
+async def test_run_a_quiet_key_exits_1_on_the_verdict_alone(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The key is eligible, measured, and every shape completed; the account simply holds nothing
+    # aged 88 days or more, so the verdict is undecided. A quiet account never reads as a pass.
+    fills = _fills_at([5, 40, 80])
+    client = _FakeOkx(fills, edge_ms=_CALENDAR_EDGE_MS, older_begin="clip")
+    _Harness([_key_row()], [client], _stored_from(fills)).install(monkeypatch)
+
+    exit_code = await op.run()
+
+    records, _err = _lines(capsys)
+    key, summary = records
+    assert key["measured"] is True and key["informative"] is False
+    assert key["a_state"] == key["b_state"] == key["c_state"] == "complete"
+    assert summary["keys_measured"] == 1 and summary["keys_unmeasurable"] == 0
+    assert summary["shapes_incomplete"] == 0 and summary["verdict"] == "undecided"
+    assert exit_code == op.EXIT_FAILED
+
+
+async def test_run_a_shape_that_did_not_finish_exits_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(op, "INST_PAGE_CAP", 1)  # 150 SWAP fills cannot be read in one page
+    fills = [_fill(i, 10 + i / 100) for i in range(150)]
+    client = _FakeOkx(fills, edge_ms=_CALENDAR_EDGE_MS, older_begin="clip")
+    _Harness([_key_row()], [client], _stored_from(fills)).install(monkeypatch)
+
+    exit_code = await op.run()
+
+    records, _err = _lines(capsys)
+    assert records[-1]["shapes_incomplete"] == 3
+    assert exit_code == op.EXIT_FAILED
+
+
+def _measured_record(verdict: str, **overrides: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "a_state": "complete", "b_state": "complete", "c_state": "complete", "verdict": verdict,
+    }
+    values.update(overrides)
+    return op._key_record("k1", _RUN_DATE, measured=True, **values)
+
+
+def test_the_summary_verdict_is_the_common_verdict_or_undecided() -> None:
+    same = op.summarize([_measured_record("edge_is_ninety_days"), _measured_record("edge_is_ninety_days")], _RUN_DATE)
+    split = op.summarize([_measured_record("edge_is_ninety_days"), _measured_record("edge_is_calendar_three_months")], _RUN_DATE)
+    none = op.summarize([op._unmeasured_record("k1", _RUN_DATE)], _RUN_DATE)
+
+    assert same["verdict"] == "edge_is_ninety_days"
+    assert split["verdict"] == "undecided"
+    assert none["verdict"] == "undecided" and none["keys_measured"] == 0
+    assert none["keys_eligible"] == 0  # an ineligible key is not counted against the run
+    for summary in (same, split, none):
+        op.emit_record(summary)  # every summary validates
+
+
+def test_the_summary_counts_unfinished_shapes_and_unmeasurable_eligible_keys() -> None:
+    records = [
+        _measured_record("undecided", b_state="incomplete", c_state="failed"),
+        op._unmeasured_record("k2", _RUN_DATE, RuntimeError(_VENUE_MESSAGE)),
+        op._unmeasured_record("k3", _RUN_DATE),
+    ]
+
+    summary = op.summarize(records, _RUN_DATE)
+
+    assert summary["keys_total"] == 3 and summary["keys_eligible"] == 2
+    assert summary["keys_measured"] == 1 and summary["keys_unmeasurable"] == 1
+    assert summary["shapes_incomplete"] == 2
+
+
+def _forbidden_needles(fills: list[dict[str, str]]) -> list[str]:
+    """Every identifier, amount and raw time a venue row carries: none may reach stdout."""
+    needles = [_PLANTED_AMOUNT, "98765"]
+    for fill in fills:
+        needles.extend([fill["tradeId"], fill["billId"], fill["ts"], fill["instId"]])
+    return needles
+
+
+async def test_a_planted_amount_never_reaches_stdout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # (1) Every fill of a full run carries the planted amount and a raw time; a second key's venue
+    # refuses every request with the planted venue message. Neither reaches stdout or stderr.
+    fills = _fills_at(_DECIDED_AGES)
+    good = _FakeOkx(fills, edge_ms=_CALENDAR_EDGE_MS, older_begin="clip")
+    refusing = _FakeOkx(fills, raise_on=lambda _n, _p: ccxt.BadRequest(_VENUE_MESSAGE))
+    second = _key_row("fake-key-id-two")
+    harness = _Harness([_key_row(), second], [good, refusing], _stored_from(fills))
+    harness.install(monkeypatch)
+
+    await op.run()
+
+    captured = capsys.readouterr()
+    blob = captured.out + captured.err
+    for needle in _forbidden_needles(fills):
+        assert needle not in blob
+    assert _VENUE_MESSAGE not in blob
+
+    # (2) A reading that carries the amount into a count key (the slip a future change could make)
+    # is refused by the emitter and reaches no output line.
+    leaky_client, trades = _decided_client()
+    _Harness([_key_row()], [leaky_client], trades).install(monkeypatch)
+
+    async def _leaky(*_a: Any) -> dict[str, Any]:
+        return {"a_rows": float(_PLANTED_AMOUNT)}
+
+    monkeypatch.setattr(op, "measure_key", _leaky)
+
+    with pytest.raises(ValueError) as caught:
+        await op.run()
+
+    leaked = capsys.readouterr()
+    assert "a_rows" in str(caught.value)
+    assert "98765" not in str(caught.value) + leaked.out + leaked.err
+
+
+async def test_stdout_carries_only_declared_records_and_no_raw_time(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The emitter is the only way out: every stdout line is a whole declared record, and no line
+    # holds a figure as fine as a raw millisecond time (13 digits) or an id-length digit run.
+    client, trades = _decided_client()
+    _Harness([_key_row()], [client], trades).install(monkeypatch)
+
+    await op.run()
+
+    out = capsys.readouterr().out
+    lines = [line for line in out.splitlines() if line.strip()]
+    assert len(lines) == 2
+    for line in lines:
+        assert line.startswith('{"')
+        assert re.search(r"[0-9]{6,}", line) is None
+        parsed = json.loads(line)
+        want = op.KEY_RECORD_KEYS if parsed["record"] == "key" else op.SUMMARY_RECORD_KEYS
+        assert set(parsed) == set(want)
+
+
+# --- The fingerprint and main ------------------------------------------------
+
+
+def test_deploy_fingerprint_is_one_line_and_moves_with_the_vocabulary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    line = op.deploy_fingerprint()
+
+    assert line.startswith("okxbegin ")
+    assert "\n" not in line
+    # The reviewed line itself: the orchestrator compares the worker's printed line with it, so a
+    # record-vocabulary change must move this literal in the same commit.
+    assert line == "okxbegin 0 1 45 8 8 4"
+    parts = line.split()
+    assert parts[3] == str(len(op.KEY_RECORD_KEYS)) and parts[4] == str(len(op.SUMMARY_RECORD_KEYS))
+    assert parts[5] == str(len(op.FLOOR_VERDICTS)) and parts[6] == str(len(op.SHAPE_STATES))
+    monkeypatch.setattr(op, "KEY_RECORD_KEYS", (*op.KEY_RECORD_KEYS, "a_new_key"))
+    assert op.deploy_fingerprint() != line
+
+
+def test_main_prints_the_exception_type_only_on_a_run_level_failure(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import logging
+
+    async def _boom() -> int:
+        raise RuntimeError(_VENUE_MESSAGE)
+
+    monkeypatch.setattr(op, "run", _boom)
+    try:
+        assert op.main([]) == op.EXIT_FAILED
+    finally:
+        logging.disable(logging.NOTSET)
+
+    captured = capsys.readouterr()
+    assert captured.err.strip() == "failed: RuntimeError"
+    assert _VENUE_MESSAGE not in captured.out + captured.err
+
+
+def test_main_takes_no_argument() -> None:
+    # No argument means no identifier is ever typed on the worker's start command.
+    with pytest.raises(SystemExit) as caught:
+        op.main(["k1"])
+
+    assert caught.value.code == 2

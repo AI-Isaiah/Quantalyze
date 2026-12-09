@@ -96,9 +96,13 @@ EXIT CODES
 
 from __future__ import annotations
 
+import argparse
+import asyncio
 import calendar
 import json
+import logging
 import re
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -111,6 +115,8 @@ from scripts.derivegaps_probe import (
     failure_token,
 )
 from scripts.deribit_ground_truth import assert_sanitized
+from scripts.walletoffset_probe import ReadOnlySupabase
+from services.allocator_equity_derive import eligible_key_predicate
 from services.exchange import _OKX_FILL_INST_TYPES, _okx_fills_begin_floor_ms
 
 EXIT_OK: Final[int] = 0
@@ -229,7 +235,16 @@ KEY_RECORD_KEYS: Final[tuple[str, ...]] = (
     *_RUN_LEVEL_KEYS,
 )
 
-SUMMARY_RECORD_KEYS: Final[tuple[str, ...]] = ("record", "run_date")
+SUMMARY_RECORD_KEYS: Final[tuple[str, ...]] = (
+    "record",
+    "run_date",
+    "keys_total",
+    "keys_eligible",
+    "keys_measured",
+    "keys_unmeasurable",
+    "shapes_incomplete",
+    "verdict",
+)
 
 
 def _is_bool(x: Any) -> bool:
@@ -305,6 +320,12 @@ _KEY_VALIDATORS: dict[str, Callable[[Any], bool]] = {
 _SUMMARY_VALIDATORS: dict[str, Callable[[Any], bool]] = {
     "record": _is_one_of(("summary",)),
     "run_date": _is_str_matching(_DATE_RE),
+    "keys_total": _is_count,
+    "keys_eligible": _is_count,
+    "keys_measured": _is_count,
+    "keys_unmeasurable": _is_count,
+    "shapes_incomplete": _is_count,
+    "verdict": _is_one_of(FLOOR_VERDICTS),
 }
 
 if set(_KEY_VALIDATORS) != set(KEY_RECORD_KEYS) or set(_SUMMARY_VALIDATORS) != set(
@@ -788,3 +809,155 @@ async def measure_key(
     values.update(compute_readings(walks, band, now_ms))
     values["verdict"] = floor_verdict(values)
     return values
+
+
+# ---------------------------------------------------------------------------
+# Run layer.
+# ---------------------------------------------------------------------------
+
+
+def _unmeasured_record(label: str, run_date: str, exc: BaseException | None = None) -> dict[str, Any]:
+    """The record of a key that was not measured: a closed reason, every reading ``field-absent``.
+    No exception means the key is not eligible."""
+    if exc is None:
+        return _key_record(label, run_date, unmeasurable_reason="key_not_eligible")
+    reason, _failure_class = failure_token(exc)
+    return _key_record(label, run_date, unmeasurable_reason=reason)
+
+
+async def _read_one_key(
+    key_row: Mapping[str, Any], kek: bytes, supabase: Any, now_ms: int
+) -> dict[str, Any]:
+    """Decrypt, build the client, measure and close the client in every case. Raises on any
+    failure; ``failure_token`` names it. The key is decrypted inside this process only."""
+    from services.encryption import decrypt_credentials
+    from services.exchange import aclose_exchange
+    from services.job_worker import _make_exchange_client
+
+    client: Any = None
+    try:
+        api_key, api_secret, passphrase = decrypt_credentials(dict(key_row), kek)
+        client = _make_exchange_client("okx", api_key, api_secret, passphrase)
+        return await measure_key(client, supabase, key_row, now_ms)
+    finally:
+        if client is not None:
+            await aclose_exchange(client)
+
+
+def summarize(records: Sequence[Mapping[str, Any]], run_date: str) -> dict[str, Any]:
+    """Counts and the common verdict, derived from the key records in code.
+
+    ``keys_total`` counts every record printed, ``keys_eligible`` the keys the backfill derives
+    (a key it does not derive is never counted against the run), ``keys_unmeasurable`` the
+    eligible keys the probe could not measure. ``shapes_incomplete`` counts, over the measured
+    keys, the shapes whose walk did not finish. The verdict is the measured keys' common verdict
+    when they all agree and ``undecided`` otherwise, including when no key was measured."""
+    measured = [r for r in records if r["measured"]]
+    not_eligible = [r for r in records if r["unmeasurable_reason"] == "key_not_eligible"]
+    verdicts = {r["verdict"] for r in measured}
+    common = next(iter(verdicts)) if len(verdicts) == 1 else "undecided"
+    return {
+        "record": "summary",
+        "run_date": run_date,
+        "keys_total": len(records),
+        "keys_eligible": len(records) - len(not_eligible),
+        "keys_measured": len(measured),
+        "keys_unmeasurable": len(records) - len(not_eligible) - len(measured),
+        "shapes_incomplete": sum(
+            1 for r in measured for shape in SHAPES if r[f"{shape}_state"] != "complete"
+        ),
+        "verdict": common if common in FLOOR_VERDICTS else "undecided",
+    }
+
+
+async def run() -> int:
+    """Select the OKX keys, measure each key the backfill derives, and print one JSON line per
+    key and a summary. Exit 0 only when at least one eligible key was measured, every eligible key
+    was measured, every shape completed and the summary verdict is not ``undecided``."""
+    from services.db import db_execute, get_supabase, rows
+    from services.encryption import get_kek
+
+    supabase = ReadOnlySupabase(get_supabase())
+
+    def _load_keys() -> Any:
+        return (
+            supabase.table("api_keys")
+            .select("*")
+            .in_("exchange", ["okx"])
+            .order("created_at")
+            .execute()
+        )
+
+    key_rows = rows(await db_execute(_load_keys))
+    if len(key_rows) > _MAX_KEYS:
+        print("refused: more keys than the label can carry", file=sys.stderr)
+        return EXIT_FAILED
+    run_at = _utc_now()
+    run_date = run_at.strftime("%Y-%m-%d")
+    now_ms = int(run_at.timestamp()) * 1000 + run_at.microsecond // 1000
+    kek: bytes | None = None
+    records: list[dict[str, Any]] = []
+    for index, key_row in enumerate(key_rows, start=1):
+        label = f"k{index}"
+        if not eligible_key_predicate(key_row):
+            record = _unmeasured_record(label, run_date)
+        else:
+            if kek is None:
+                kek = get_kek()
+            try:
+                values = await _read_one_key(key_row, kek, supabase, now_ms)
+                record = _key_record(label, run_date, measured=True, **values)
+            except Exception as exc:  # noqa: BLE001 - mapped to a closed token; the message is never read
+                print(f"{label} failed: {type(exc).__name__}", file=sys.stderr)
+                record = _unmeasured_record(label, run_date, exc)
+        records.append(record)
+        print(emit_record(record), flush=True)
+    summary = summarize(records, run_date)
+    print(emit_record(summary), flush=True)
+    if summary["keys_measured"] == 0:
+        # An empty key list, or only keys the backfill does not derive, measured nothing: that is
+        # no evidence, not a pass.
+        print("refused: no eligible key was measured", file=sys.stderr)
+        return EXIT_FAILED
+    return (
+        EXIT_OK
+        if summary["keys_unmeasurable"] == 0
+        and summary["shapes_incomplete"] == 0
+        and summary["verdict"] != "undecided"
+        else EXIT_FAILED
+    )
+
+
+def deploy_fingerprint() -> str:
+    """One line naming the shape of the deployed probe: the two exit codes and the sizes of the
+    key record, the summary record, the verdict vocabulary and the shape-state vocabulary. The
+    orchestrator prints it on the worker and compares it with the line computed at the reviewed
+    commit, so the worker is shown to run the reviewed code."""
+    return " ".join(
+        [
+            "okxbegin",
+            str(EXIT_OK),
+            str(EXIT_FAILED),
+            str(len(KEY_RECORD_KEYS)),
+            str(len(SUMMARY_RECORD_KEYS)),
+            str(len(FLOOR_VERDICTS)),
+            str(len(SHAPE_STATES)),
+        ]
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="OKXARCHIVE read-only OKX begin probe (takes no arguments)"
+    )
+    parser.parse_args(argv)
+    logging.disable(logging.CRITICAL)
+    try:
+        return asyncio.run(run())
+    except Exception as exc:  # noqa: BLE001 - the TYPE only; a message can carry an id
+        print(f"failed: {type(exc).__name__}", file=sys.stderr)
+        return EXIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main())
