@@ -147,7 +147,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 275: OPTIONREPLAY — a Deribit options book that cannot be replayed gets replayed values or a named refusal** - Follows the 189 spec; a read-only worker count first, and each worker run approved by the founder
 - [ ] **Phase 276: MT5SERVERLEARN — an MT5 broker server is learned on its first successful validation** - Builds on the 164.6.6.3.6 branch; the founder-run headless-resolution gate passes first
 - [ ] **Phase 277: PAGINATE — no read of a growing table silently stops at PostgREST's 1000-row cap** - The census itemised at HEAD, each site counted, paginated or explicitly limited, and a gate on new sites
-- [ ] **Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md** - The role-switch rule in the sql-gate-lint family, and the data-dependence ledger test pinned on its own invariant
+- [x] **Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md** - The role-switch rule in the sql-gate-lint family, and the data-dependence ledger test pinned on its own invariant (completed 2026-12-09)
 - [ ] **Phase 279: REDUMP — main stays green between a migration's merge and its baseline re-dump** - The six content-drift reds attributed and the window closed; the DML-only and push-landed `composeAndPush` arms
 - [ ] **Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues** - Delivered cadence measured, `cron-obs` defect lines scrubbed, `partial` with `failed > 0` raised
 - [x] **Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes** - The `process-key-client.ts` transport catch and the `seam-retry-registry.ts` teaser prose (completed 2026-12-07)
@@ -421,7 +421,7 @@ Plans:
 
 ### Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md
 
-**Goal:** A migration that switches role before a possibly refused call, or grants a role to the current user, is refused at author time. The data-dependence ledger's test pins its own invariant instead of reading `TODOS.md`, per V-4. Whether `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` is then deleted, or stays as open repair work for the 83 guards, is a founder ruling at plan time; repairing the guards is out of scope.
+**Goal:** A migration that switches role before a possibly refused call, or grants a role to the current user, is refused at author time. The data-dependence ledger's test pins its own invariant instead of reading `TODOS.md`, per V-4. Whether `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` is then deleted, or stays as open repair work for the 83 guards, is a founder ruling at plan time; repairing the guards is out of scope. ⭐ **Founder ruling 2026-12-07: "Delete it".** The ship PR deletes the entry, adds a dated CORRECTED note to CLAUDE.md, moves the entry's trigger signature into the ledger header, keeps the 83 tags as a class label only, and names the deletion in the CHANGELOG (recorded in `278-CONTEXT.md`).
 **Requirements**: DEBT-11, LEFT-01
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
@@ -429,10 +429,13 @@ Plans:
 2. The "every entry names … a booked destination" arm in `src/__tests__/lint-migration-data-dependence.test.ts` no longer reads `TODOS.md`. It is replaced by a pin on the invariant itself: the ledger shrinks only, and every entry names an existing migration and a declared rule. (LEFT-01)
 3. Neither the ledger header nor `scripts/lint-migration-data-dependence-baseline.txt` needs the `TODOS.md` entry any more, and the entry is deleted or kept as the founder rules. (LEFT-01)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 4/4 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 278-01-PLAN.md — The role-switch migration linter `scripts/lint-migration-role-switch.mjs`, rules R1-R4 with red and green fixtures and a self-test (DEBT-11)
+- [x] 278-02-PLAN.md — `ENTRY_CEILING` holds the data-dependence ledger; its test pins the invariant instead of reading TODOS.md; ledger header rewritten; the census entry deleted (LEFT-01)
+- [x] 278-03-PLAN.md — The role-switch steps in `sql-gate-lint` ahead of the drift steps, the executed assert-step describe and the contract test (DEBT-11)
+- [x] 278-04-PLAN.md — `[249-MIGRATION-ROLE-SWITCH-GUARD]` deleted, both CLAUDE.md CORRECTED notes, the phase gate (DEBT-11, LEFT-01)
 
 ### Phase 279: REDUMP — main stays green between a migration's merge and its baseline re-dump
 
@@ -562,7 +565,7 @@ Plans:
 | 275. OPTIONREPLAY | 0/? | Not started | - |
 | 276. MT5SERVERLEARN | 0/1 | Planned; the criterion-1 gate waits on the founder | - |
 | 277. PAGINATE | 0/? | Not started | - |
-| 278. MIGRATIONLINT | 0/? | Not started | - |
+| 278. MIGRATIONLINT | 4/4 | Complete    | 2026-12-09 |
 | 279. REDUMP | 0/? | Not started | - |
 | 280. PROBER | 0/? | Not started | - |
 | 281. SEAMS | 2/2 | Complete    | 2026-12-07 |

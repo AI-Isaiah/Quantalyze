@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.133.142.1] - 2026-12-09 — records: Phase 278 MIGRATIONLINT shipped (#1486) and closed (verification passed)
+
+This is a records PR. It changes no source, test, workflow or migration file.
+
+### Added
+- **Phase 278 artifacts** in `.planning/phases/278-migrationlint-…/`: CONTEXT (smart discuss, with the founder ruling of 2026-12-07 "Delete it" on `[164.9-DATA-DEPENDENT-GUARD-CENSUS]` and the post-research scope decisions), RESEARCH, PATTERNS, VALIDATION, four PLANs (plan-checked, passed first time), four SUMMARYs with the PROOF-01 transcripts, three REVIEW files (three code-review rounds and three silent-failure rounds, four fixer rounds), VERIFICATION (`passed`, 4/4 success criteria, `verified_at_sha` + `drift_subjects`) and SECURITY (`secured`, 18 of 19 threats closed, 0 blocking open).
+
+### Changed
+- **Phase 278 closed** with `phase.complete`: ROADMAP bullet, plan rows (replacing the `TBD` stub) and Progress row ticked; REQUIREMENTS DEBT-11 and LEFT-01 marked Complete; STATE progress re-derived (2 of 22 phases).
+- **ROADMAP Phase 278 goal** records the founder ruling "Delete it", which the ship PR carried out.
+- STATE's Current Position and frontmatter corrected by hand: the handler pointed them at Phase 155.2 in roadmap order, which is wrong while several v1.24 phases run in parallel.
+
+### Notes
+- **Open, non-blocking (SECURITY T-278-05, low):** a crafted migration with no semicolons drives the role-switch linter's GRANT scan super-linearly (about 81 s at 58 KB). Only the PR author's own `sql-gate-lint` job is slowed; real migrations are unaffected. LOW/INFO review survivors are recorded in the phase REVIEW files only (V-4(a)).
+- **Known exposure from the ship PR, recorded not fixed:** the data-dependence refusal steps still run after the baseline content-drift step in `sql-gate-lint`, so a drift-red PR skips that V-3 guard.
+- Deviations: executors ran in the phase worktree with isolation recorded as `none`; wave 1's two plans ran in parallel, plan 02 in a helper worktree that was cherry-picked back and removed. One executor's `pkill -f "vitest run"` during a PROOF harness may have stopped another session's vitest run; later briefs forbid it.
+
 ## [0.133.142.0] - 2026-12-08 — Phase 278 MIGRATIONLINT: migrations that switch role or grant a role to the current user are refused at author time, and the data-dependence ledger stops leaning on TODOS.md
 
 Phase 278 (v1.24 TIGHTEN) closes DEBT-11 and LEFT-01. 15 code commits on the phase branch, in five themes: the new role-switch refusal, its CI wiring and contract test, the data-dependence ledger pin, three review rounds of detector fixes, and the TODOS/CLAUDE.md bookkeeping.
