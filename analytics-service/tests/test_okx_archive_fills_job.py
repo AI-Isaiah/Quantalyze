@@ -481,9 +481,14 @@ class TestQuarterPlan:
         )
 
     @pytest.mark.asyncio
-    async def test_W10_finished_cursor_reads_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Why this matters: a cursor whose quarters are no longer derived (the history it named is
-        gone from the plan) must end the walk quietly, never decrypt a key or call OKX."""
+    async def test_W10_a_stale_cursor_stops_by_name_and_never_ends_the_walk(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why this matters (SFH-M2): a cursor whose quarters the plan no longer derives (the anchors
+        are unreadable or moved later) used to end ``done`` through ``nothing_to_read``. That row was
+        then the newest derived read with no ``applied`` outcome, so it erased the cursor: the unread
+        quarters were neither read nor named. The job now stops ``invalid_input`` before it decrypts a
+        key or calls OKX, so the cursor row stays the newest finished read."""
         world = _setup(
             monkeypatch,
             compute_jobs=[_cursor_row(["2025-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)],
@@ -491,10 +496,8 @@ class TestQuarterPlan:
 
         outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
 
-        assert outcome.outcome == DispatchOutcome.DONE
-        info = world.last_result()["info"]
-        assert info["outcome"] == "nothing_to_read"
-        assert info["walk"] == "finished"
+        assert outcome.outcome == DispatchOutcome.FAILED
+        assert outcome.error_message == "okx_archive_rebuild: invalid_input"
         assert world.all_calls == []
         assert world.decrypts == 0
 
@@ -604,7 +607,7 @@ class TestQuarterPlan:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A derived ``fills_calibrate`` previews the next step, so it reads the cursor and writes
-        ``fresh`` / ``continued`` / ``finished`` exactly as a ``fills_apply`` would; its own result
+        ``fresh`` / ``continued`` exactly as a ``fills_apply`` would (a stale cursor stops it); its own result
         (``read_complete``, mode ``fills_calibrate``) is never itself a cursor."""
         from services.okx_archive_fills_chain import walk_cursor
 
@@ -625,12 +628,13 @@ class TestQuarterPlan:
         await dispatch(fk.job({"mode": "fills_calibrate"}, created_at_ms=fx.NOW_MS))
         assert continued.last_result()["info"]["walk"] == "continued"
 
-        finished = _setup(
+        stale = _setup(
             monkeypatch,
             compute_jobs=[_cursor_row(["2025-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)],
         )
-        await dispatch(fk.job({"mode": "fills_calibrate"}, created_at_ms=fx.NOW_MS))
-        assert finished.last_result()["info"]["walk"] == "finished"
+        stopped = await dispatch(fk.job({"mode": "fills_calibrate"}, created_at_ms=fx.NOW_MS))
+        assert stopped.outcome == DispatchOutcome.FAILED
+        assert stale.all_calls == []
 
     @pytest.mark.asyncio
     async def test_W13_result_block_fits_the_metadata_bound(

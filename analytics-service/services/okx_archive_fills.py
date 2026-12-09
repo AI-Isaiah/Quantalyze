@@ -59,9 +59,10 @@ those: ``_prepare`` reads the cursor in-claim (``walk_cursor`` in the chain modu
 ``done`` derived-mode ``fills_apply`` read of the account within the 14-day window, parsed from its
 stored ``info.over_cap_quarters``) and ``plan_fill_quarters(remaining=)`` keeps only those quarters,
 so a history of any length completes, one step per account per UTC day. ``info.walk`` reports
-``fresh`` (no cursor), ``continued`` (a cursor and quarters left to read), ``finished`` (a cursor and
-nothing left, which takes the ``nothing_to_read`` exit below with no key decrypted) or ``override``
-(see ``WALK_STATES``). The manual ``quarters`` override still reads exactly the chosen quarters, never
+``fresh`` (no cursor), ``continued`` (a cursor and quarters left to read) or ``override`` (see
+``WALK_STATES``). A cursor whose quarters the plan no longer derives (``walk_cursor_stale``), or one
+that cannot be read (``walk_cursor_unreadable``), stops ``invalid_input`` before any key is decrypted: a
+``done`` row there would erase the cursor with the quarters neither read nor named. The manual ``quarters`` override still reads exactly the chosen quarters, never
 reads the cursor and never ends a walk; a read narrowed with ``fill_strategy_ids`` reports ``override``
 too, never reads the cursor and is never one. A quarter whose file OKX still serves with a live link costs
 no apply; a quarter whose link has died (links live about 5.5 h and the chain usually arrives later)
@@ -208,9 +209,10 @@ FILLS_TRANSIENT_STOP_CLASSES: Final[frozenset[str]] = frozenset(
 #: VROB-01). An operator's ``quarters`` override is bounded by the same cap.
 MAX_FILLS_QUARTERS: Final[int] = 4
 #: ``info.walk``: ``fresh`` (derived read, no cursor), ``continued`` (a cursor and quarters left to
-#: read), ``finished`` (a cursor and nothing left, so nothing is read), ``override`` (an operator's
-#: ``quarters`` or ``fill_strategy_ids``; the cursor is not read). A closed vocabulary: the result block is size-bounded.
-WALK_STATES: Final[tuple[str, ...]] = ("fresh", "continued", "finished", "override")
+#: read), ``override`` (an operator's ``quarters`` or ``fill_strategy_ids``; the cursor is not read).
+#: A cursor with nothing left to read is not a state: it stops ``invalid_input``. A closed
+#: vocabulary: the result block is size-bounded.
+WALK_STATES: Final[tuple[str, ...]] = ("fresh", "continued", "override")
 #: Read by plan 06: one quarter is applied for at most this many times, ever (OKX's own cap on a
 #: retry of a failed request; the persisted count is what makes the cap survive a restart).
 FILLS_MAX_APPLIES_PER_QUARTER: Final[int] = 2
@@ -1020,12 +1022,17 @@ async def _prepare(
         override=inp.quarters,
         remaining=None if cursor is None else frozenset(cursor),
     )
+    if cursor is not None and not plan.read:
+        # A cursor that names quarters this plan no longer derives (the anchors are unreadable or
+        # moved later). Finishing ``done`` here would be the newest derived row and erase the
+        # cursor with the quarters neither read nor named, so stop by name and leave it standing.
+        raise _invalid("walk_cursor_stale")
     if inp.quarters is not None or inp.strategy_ids is not None:
         walk = "override"
     elif cursor is None:
         walk = "fresh"
     else:
-        walk = "continued" if plan.read else "finished"
+        walk = "continued"
 
     strategies: list[dict[str, Any]] = []
     spans: list[dict[str, Any]] = [dict(s) for s in plan.unread_spans]

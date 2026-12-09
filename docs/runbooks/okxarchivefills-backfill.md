@@ -410,8 +410,9 @@ re-enqueue to get past it.
   older than the strategy's first daily return).
 - `info.over_cap_quarters`: the quarter tags left out by the 4-quarter cap (section 14).
 - `info.walk` (VROB-01): `fresh` (no cursor), `continued` (this read took the quarters a previous
-  read left), `finished` (a cursor and nothing left to read) or `override` (a `quarters` override or a
-  `fill_strategy_ids` narrowing, neither of which reads the cursor).
+  read left) or `override` (a `quarters` override or a `fill_strategy_ids` narrowing, neither of
+  which reads the cursor). A cursor the job cannot use does not get a token: see the two stops in
+  section 14.
 
 ### The go/no-go rule (a checklist, not a judgment)
 
@@ -607,6 +608,15 @@ reaches them on its own:
   one job at a time, each read through sections 11 and 12 before the next; each job can spend one
   apply POST per quarter of the 12-a-day budget; a quarter that has not ended is refused
   (`invalid_input`); the current quarter is never in the archive.
+
+A cursor the job cannot use stops it, loudly, instead of ending the walk quietly. If the newest
+finished derived read's stored result cannot be read, or names quarters the job's plan no longer
+derives (the anchors are unreadable or have moved later), the job fails `invalid_input` before it
+decrypts a key or calls OKX; the log carries `reason=walk_cursor_unreadable` or
+`reason=walk_cursor_stale`. The cursor row stays the newest finished read. For a stale cursor the
+chain tries again each UTC day, spending nothing, until that row leaves the 14-day window and a fresh
+read starts; for an unreadable one the chain itself holds. Read the stop's reason in the worker log
+and fix the cause (an unreadable result block, a missing `csv_daily_returns` row).
 
 Known limits, recorded rather than spent on:
 
