@@ -301,8 +301,10 @@ export const auditLogExportLimiter = makeLimiter(10, "3600 s");
 // digits (a window number). 2.0.8 deleted every match; the digit filter is new
 // in 2.2.4, and reserved identifiers are now refused and glob characters in the
 // identifier escaped. Its implementation delegates to the algorithm's
-// `resetTokens`, which issues the scan-and-delete (the wire form, including the
-// prefix filter, is pinned by `src/lib/upstash-ratelimit.pin.test.ts`). None of
+// `resetTokens`, which issues the scan-and-delete (`src/lib/upstash-ratelimit.pin.test.ts`
+// pins the scan pattern, the ARGV start prefix, the digit filter in the script
+// source, and the `<prefix>:<id>:<window number>` shape of the keys `limit()` writes
+// on slidingWindow; it does not run the script against a real Redis). None of
 // those methods decrements,
 // so a "refund" of one token through `resetUsedTokens` is a reset of the whole
 // window. (A one-token decrement DOES exist in the library, on both versions:

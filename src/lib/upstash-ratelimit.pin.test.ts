@@ -188,6 +188,17 @@ describe("@upstash/ratelimit wire form: host-gated key-locking flag", () => {
       String(first[1]).startsWith("#!lua"),
       "[localhost] the EVAL source carried a #!lua line, which a real Redis refuses",
     ).toBe(false);
+
+    // The keys `limit()` writes must stay `<prefix>:<identifier>:<window number>`: that is
+    // the only shape the reset's digit filter deletes (see the `[reset]` arm). A key with
+    // another part would turn the export route's refund into a silent no-op.
+    expect(first[2], "[localhost] sliding window no longer sends two keys").toBe(2);
+    for (const key of [first[3], first[4]]) {
+      expect(
+        String(key),
+        "[localhost] the limit key is not <prefix>:<identifier>:<window number>",
+      ).toMatch(/^pin:wire-id:\d+$/);
+    }
   });
 });
 
@@ -211,8 +222,9 @@ describe("@upstash/ratelimit wire form: host-gated key-locking flag", () => {
  *      `reason: "cacheBlock"`, with no request sent. The `breakerLimiter`
  *      docblock in `src/lib/resilient-fetch.ts` builds on that: nothing there
  *      may assume `recordSeamFailure` reaches Redis.
- *   3. RESET. `resetUsedTokens` is a wildcard delete of the identifier's WHOLE
- *      window, not a one-token refund. The never-refund clause in
+ *   3. RESET. `resetUsedTokens` deletes every window-number key of the
+ *      identifier (scan, then delete keys whose remainder is all digits), not a
+ *      one-token refund. The never-refund clause in
  *      `src/lib/ratelimit.ts` and the matching note in
  *      `src/app/api/portfolio-optimizer/route.ts` are the reason no route may
  *      call it to give a token back.
@@ -295,7 +307,7 @@ describe("@upstash/ratelimit behaviour answers the repo's limiter code relies on
     ).toBe(sentAfterFirst);
   });
 
-  it("[reset] resetUsedTokens sends a wildcard pattern covering the identifier's whole window", async () => {
+  it("[reset] resetUsedTokens scans the identifier's keys and deletes only window-number ones", async () => {
     const base = "http://localhost:8079";
     const recorded = stubFetch(() => ({ result: 0 }));
     await buildLimiter(base).resetUsedTokens("reset-id");
@@ -312,7 +324,9 @@ describe("@upstash/ratelimit behaviour answers the repo's limiter code relies on
     ).toBe("pin:reset-id:*");
     // 2.2.4 deletes a scanned key only when it is this prefix followed by all digits
     // (a window number). Without this filter, or with a changed one, the export
-    // route's refund could resolve without deleting anything.
+    // route's refund could resolve without deleting anything. Two assertions pin it:
+    // the ARGV start prefix below, and the digit filter in the script source. The
+    // shape of the keys `limit()` writes is pinned in the `[localhost]` wire arm.
     expect(
       command[2],
       "[reset] the key count was not the one wildcard pattern",
@@ -321,5 +335,9 @@ describe("@upstash/ratelimit behaviour answers the repo's limiter code relies on
       command[4],
       "[reset] the start-prefix filter that limits the delete to window-number keys changed",
     ).toBe("pin:reset-id:");
+    expect(
+      String(command[1]),
+      "[reset] the script no longer limits the delete to a number-only remainder",
+    ).toContain('string.match(string.sub(key, #start + 1), "^%d+$")');
   });
 });
