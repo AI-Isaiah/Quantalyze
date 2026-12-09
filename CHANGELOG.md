@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.133.147.0] - 2026-12-09 — Phase 285 UPKEEP (PR-B): @upstash/ratelimit 2.2.4 ships, held no longer
+
+This is the second of Phase 285's three PRs and covers UPKP-03. It carries 8 code commits in four themes: the bump, a new wire-form pin, a re-read of every comment and citation that rested on 2.0.8, and three review rounds. The `@upstash/ratelimit` hold (2.0.8, since Dependabot #951) ends.
+
+### Changed
+- **`@upstash/ratelimit` 2.0.8 → 2.2.4, `@upstash/redis` ^1.38.0 → ^1.41.1.** 2.2.4 declares `@upstash/redis ^1.41.1` as a peer. The lockfile change is the two packages only.
+- **`.github/dependabot.yml`:** the npm `ignore:` entry for `@upstash/ratelimit` is removed, so future ratelimit bumps arrive as ordinary Dependabot PRs. The pip `rpyc` ignore is unchanged.
+- **Comments and citations re-read against 2.2.4 and 1.41.1.** Every one now names the version it was read on:
+  - `src/lib/resilient-fetch.ts` (the out-of-repo `dist/index.mjs` coordinates and the `@upstash/redis` chunk name, now `chunk-HJPPKKDO.mjs`)
+  - `src/lib/ratelimit.ts`
+  - the portfolio-optimizer route and its test
+  - `tests/redis/seam-breaker.redis.test.ts` (comment-only)
+  - the seam-citations allowlist reason string
+- **The refund claim is corrected (comments only, no code change).** The old comments said the library has "no decrement primitive". That was already false on 2.0.8: `limit(key, { rate: -N })` decrements on both versions. The no-refund posture of the optimizer and the export route stays, now stated as a decision rather than a library limit. Whether to use a negative-rate refund is left open for whoever owns that posture. It is not booked.
+- **The reset wording is made accurate.** 2.2.4's `resetUsedTokens` scans `<prefix>:<identifier>:*` and deletes only keys whose remainder is a window number. 2.0.8 built the same scan pattern and deleted every match. 2.2.4 also refuses reserved identifiers on reset and escapes glob characters. No identifier the app passes (`export:<uuid>`) is reserved.
+
+### Why it is safe to ship
+- **2.2.4's only new wire behaviour is a script shebang.** On a NOSCRIPT fallback, 2.2.4 prefixes its Lua with `#!lua flags=allow-key-locking`, and only when the client's host ends in `.upstash.io` or `.kv.vercel-storage.com`. Any other host gets a plain `eval`.
+- **The founder's read against the real service, 2026-12-07.** A flagged keyless EVAL and a control EVAL both answered `{"result":1}`. A real Upstash instance (the local env's) accepts the flag; that it is PROD's exact instance is not independently confirmed.
+- **The `frontend-seam-redis` lane was run unchanged on 2.2.4 and passes 7/7, but it never sends the flag.** Its localhost URL fails the host gate. The lane was neither skipped nor relaxed. Its green says nothing about the flag, and the requirement's first branch ("the lane moves to a Redis that accepts it") cannot apply: real Redis refuses the flag, and 2.2.4 never sends it to a non-Upstash host. The accepted reading is recorded under ROADMAP SC-2 and REQUIREMENTS UPKP-03.
+- **No fail-open or fail-closed answer the app relies on changed.**
+  - The timeout sentinel (`reason: "timeout"`, default 5000 ms) is unchanged, and so is the in-memory `cacheBlock` denial.
+  - The production fail-closed catch in `checkLimit` (503 `ratelimit_misconfigured`) is untouched.
+
+### Added
+- **`src/lib/upstash-ratelimit.pin.test.ts`, 7 arms over the real `Ratelimit` and `Redis` with a stubbed `fetch`.** The oracle is hand-typed, not imported.
+  - An Upstash-host client sends EVALSHA, then the flagged EVAL after NOSCRIPT. A vercel-storage host behaves the same. A localhost client sends a plain EVAL with no shebang and no EVALSHA.
+  - The timeout sentinel, with the default 5000 ms measured by an arm that passes no `timeout`.
+  - The `cacheBlock` denial.
+  - The reset: scan pattern, start prefix, the digit filter in the script source, and the `<prefix>:<identifier>:<window>` key shape the filter relies on.
+  - Every arm went RED under a neuter of the installed library (host suffix, flag name, timeout reason and default, `cacheBlock` reason, reset wildcard, start-prefix argument, digit filter, key shape) and GREEN after a byte-backup restore.
+
+### Removed
+- `TODOS.md` `UPSTASH-RATELIMIT-KEY-LOCKING-01` is closed and deleted.
+
+### Notes
+- **Review.** Three review rounds ran. Round 1 found the pin overstated what it covered (the default timeout and the reset filter). Round 2 found the reset pin stayed green when the digit filter or key shape changed. Both were fixed with new arms that go RED. Round 3 was clean.
+- **Known limit.** The pin cannot run the Lua against a real Redis. A library change that kept the digit-filter fragment but stopped it gating the `DEL` would stay green, and the redis lane does not call `resetUsedTokens`.
+- **After deploy.** One rate-limited production route is to be read back, with no `[ratelimit] check failed` in Sentry. If PROD's instance refuses the flag, every rate-limited route answers 503 and the fix is to revert this merge.
+
 ## [0.133.146.0] - 2026-12-09 — Phase 285 UPKEEP (PR-A): security.txt carries a fresh Expires
 
 Phase 285 (v1.24 TIGHTEN) ships in three PRs. This one is UPKP-04, with one code commit. The `@upstash/ratelimit` upgrade (UPKP-03) and the react-hooks 7.1 lint upgrade (LINT-01) follow separately.
