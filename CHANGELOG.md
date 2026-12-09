@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.148.1] - 2026-12-09 — records: Phase 270 SWITCHEDKEYS shipped (#1490) and closed (verification passed)
+
+### Notes
+- **Phase 270 SWITCHEDKEYS (v1.24) closed.** Shipped as v0.133.145.0 (#1490, merge `03bcb210b`).
+  - VERIFICATION passed 4/4. SECURITY is SECURED, 16/16. The phase's planning artifacts are added under `.planning/phases/270-switchedkeys-*`.
+  - `phase complete 270` ticked the ROADMAP overview bullet and the Progress row. STATE's Current Position was hand-fixed, because v1.24 phases run in parallel and the handler had moved it to 155.2.
+- **Requirements:** DEBT-03 and VROB-06 are ticked and their traceability rows are `Complete`.
+- **Wording corrected, with dated notes:** ROADMAP Phase 270 and REQUIREMENTS VROB-06 said the -23.9% move was "in BTC units". It is the USD headline: keys A and B moved -23.93% and -23.83%, while their BTC segment moved -0.02%. VROB-06's verify-at-plan-time mark is resolved.
+- **Still owed:** the first post-deploy nightly read of the switched OKX keys. Use the marker query first. A deferral shows only in the analytics service log and in the job's `updated_at`, never in `attempts`.
+
 ## [0.133.148.0] - 2026-12-09 — Phase 277 PAGINATE: no read of a growing table silently stops at PostgREST's 1000-row cap, and two census gates keep it that way
 
 Phase 277 (v1.24 TIGHTEN) delivers DEBT-04. Hosted PostgREST caps every response at 1000 rows and still answers HTTP 200 with `error: null`, so an unbounded `.select()` on a growing table returned a partial body that callers took as the whole. The phase branch holds 59 code commits in six themes: the paging helpers and test doubles, the TypeScript and Python census gates, the TypeScript defect sites, the Python defect sites, the user-visible failure surfaces, and three review rounds of fixes.
@@ -120,6 +130,7 @@ This is the second of Phase 285's three PRs and covers UPKP-03. It carries 8 cod
 - **Known limit.** The pin cannot run the Lua against a real Redis. A library change that kept the digit-filter fragment but stopped it gating the `DEL` would stay green, and the redis lane does not call `resetUsedTokens`.
 - **After deploy.** One rate-limited production route is to be read back, with no `[ratelimit] check failed` in Sentry. If PROD's instance refuses the flag, every rate-limited route answers 503 and the fix is to revert this merge.
 
+
 ## [0.133.146.0] - 2026-12-09 — Phase 285 UPKEEP (PR-A): security.txt carries a fresh Expires
 
 Phase 285 (v1.24 TIGHTEN) ships in three PRs. This one is UPKP-04, with one code commit. The `@upstash/ratelimit` upgrade (UPKP-03) and the react-hooks 7.1 lint upgrade (LINT-01) follow separately.
@@ -139,6 +150,7 @@ Phase 285 (v1.24 TIGHTEN) ships in three PRs. This one is UPKP-04, with one code
   - an `Expires` already past
   - a `Contact` on another host
 
+
 ## [0.133.145.1] - 2026-12-09 — records: Phase 268 ALLOCBOOK shipped (#1488) and closed (verification passed)
 
 This is a records PR. It changes no source, test, workflow or migration file.
@@ -154,6 +166,7 @@ This is a records PR. It changes no source, test, workflow or migration file.
 ### Notes
 - The squash title of #1488 reads v0.133.143.0 because the PR title was not renamed after two version re-picks; the shipped `VERSION` and the CHANGELOG entry are v0.133.144.0.
 - The `snapshot-drift` check was red on #1488 for a reason outside the phase: the baseline re-dump after Phase 280's PROD apply left a stale `NAME_SET_RATCHET` entry for `prod_prober_dispatch`. It is not a required check.
+
 
 ## [0.133.145.0] - 2026-12-09 — Phase 270 SWITCHEDKEYS: a switched OKX key waits for a late BTC close instead of failing the night, and the 12-01..12-04 move is attributed to BTC's fall
 
