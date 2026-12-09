@@ -144,11 +144,13 @@ export async function POST(req: NextRequest) {
   // was implemented as `bridgeComputeLimiter.resetUsedTokens(rateLimitKey)`.
   //
   // MEASURED, because the whole decision turns on it: `@upstash/ratelimit`
-  // (read on 2.0.8, re-read on 2.2.4 in Phase 285, answers unchanged) offers
-  // `limit`, `blockUntilReady`, `getRemaining` and `resetUsedTokens` on a limiter
-  // (plus `setDynamicLimit` and `getDynamicLimit`) — and `resetUsedTokens` DELETES
-  // every store key matching `<prefix>:<identifier>:*` — it delegates to the
-  // algorithm's `resetTokens`, which issues that wildcard delete (pinned by
+  // (read on 2.0.8, re-read on 2.2.4 in Phase 285; the method set is unchanged)
+  // offers `limit`, `blockUntilReady`, `getRemaining` and `resetUsedTokens` on a
+  // limiter (plus `setDynamicLimit` and `getDynamicLimit`) — and
+  // `resetUsedTokens` SCANS `<prefix>:<identifier>:*` and DELETES every match
+  // whose remainder after `<prefix>:<identifier>:` is all digits (a window
+  // number; 2.0.8 deleted every match) — it delegates to the algorithm's
+  // `resetTokens`, which issues that scan-and-delete (wire form pinned by
   // `src/lib/upstash-ratelimit.pin.test.ts`). So "give this caller back the ONE
   // token their failed request spent" is not what `resetUsedTokens` does.
   // ⚠️ A one-token decrement DOES exist on both versions, as a negative `rate` on

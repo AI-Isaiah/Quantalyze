@@ -310,5 +310,16 @@ describe("@upstash/ratelimit behaviour answers the repo's limiter code relies on
       command[3],
       "[reset] the key argument was not the wildcard over the identifier's whole window",
     ).toBe("pin:reset-id:*");
+    // 2.2.4 deletes a scanned key only when it is this prefix followed by all digits
+    // (a window number). Without this filter, or with a changed one, the export
+    // route's refund could resolve without deleting anything.
+    expect(
+      command[2],
+      "[reset] the key count was not the one wildcard pattern",
+    ).toBe(1);
+    expect(
+      command[4],
+      "[reset] the start-prefix filter that limits the delete to window-number keys changed",
+    ).toBe("pin:reset-id:");
   });
 });

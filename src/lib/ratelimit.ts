@@ -293,13 +293,17 @@ export const auditLogExportLimiter = makeLimiter(10, "3600 s");
 // ⛔ (d) NEVER "REFUND" A TOKEN ON THIS BUCKET WITH `resetUsedTokens`. WR-03
 // (163 review) found exactly that on `/api/portfolio-optimizer`, where a 5xx
 // refund was implemented as `bridgeComputeLimiter.resetUsedTokens(key)`.
-// MEASURED: `@upstash/ratelimit` (read on 2.0.8, re-read on 2.2.4 in Phase 285,
-// answers unchanged) has the methods `limit`, `blockUntilReady`, `getRemaining`
-// and `resetUsedTokens` (plus `setDynamicLimit` and `getDynamicLimit`) — and
-// `resetUsedTokens` DELETES every store key matching
-// `<prefix>:<identifier>:*` — its implementation delegates to the algorithm's
-// `resetTokens`, which issues the wildcard delete (pinned by
-// `src/lib/upstash-ratelimit.pin.test.ts`). None of those methods decrements,
+// MEASURED: `@upstash/ratelimit` (read on 2.0.8, re-read on 2.2.4 in Phase 285;
+// the method set is unchanged) has the methods `limit`, `blockUntilReady`,
+// `getRemaining` and `resetUsedTokens` (plus `setDynamicLimit` and
+// `getDynamicLimit`) — and `resetUsedTokens` SCANS `<prefix>:<identifier>:*` and
+// DELETES every match whose remainder after `<prefix>:<identifier>:` is all
+// digits (a window number). 2.0.8 deleted every match; the digit filter is new
+// in 2.2.4, and reserved identifiers are now refused and glob characters in the
+// identifier escaped. Its implementation delegates to the algorithm's
+// `resetTokens`, which issues the scan-and-delete (the wire form, including the
+// prefix filter, is pinned by `src/lib/upstash-ratelimit.pin.test.ts`). None of
+// those methods decrements,
 // so a "refund" of one token through `resetUsedTokens` is a reset of the whole
 // window. (A one-token decrement DOES exist in the library, on both versions:
 // `limit(identifier, { rate: -1 })`. This module does not use it and the no-refund

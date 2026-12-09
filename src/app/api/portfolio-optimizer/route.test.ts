@@ -111,8 +111,9 @@ const STATE = vi.hoisted(() => ({
    * `reset()` sets it back to ZERO — because that is what
    * `@upstash/ratelimit` (2.0.8, re-read on 2.2.4 in Phase 285) actually does:
    * `resetUsedTokens` DELETES every store key matching
-   * `<prefix>:<identifier>:*` (it delegates to `resetTokens`; pinned by
-   * `src/lib/upstash-ratelimit.pin.test.ts`), and `resetUsedTokens` is not a
+   * `<prefix>:<identifier>:*` whose remainder is a window number, all digits
+   * (2.0.8 deleted every match; it delegates to `resetTokens`; wire form pinned
+   * by `src/lib/upstash-ratelimit.pin.test.ts`), and `resetUsedTokens` is not a
    * decrement. (The library does have a one-token decrement, a negative `rate`
    * on `limit`, which this route does not use: the no-refund posture is a
    * decision, not a limit of the library.) If the double
