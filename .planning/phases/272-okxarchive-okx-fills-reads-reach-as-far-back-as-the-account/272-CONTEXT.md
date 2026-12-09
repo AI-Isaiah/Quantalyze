@@ -41,6 +41,10 @@ Out of scope: any change to the rebuild modes' contract (`MODES`, `STOP_CLASSES`
 - [Proof] Q: "How is PROOF-01 recorded?" → Selected: "Every gate goes RED on pre-fix code or a neutered copy with its named arm, is restored from a byte backup (cp back, cmp) and goes GREEN; the neuter edit, command, RED line and GREEN line are recorded verbatim in each plan SUMMARY" — it is the roadmap's own success criterion 5 and the repo's testing rule.
 - [Probe] Q: "Where does the probe script live and how is its output redacted?" → Selected: "analytics-service/scripts/, modelled on bybitreads_probe.py and derivegaps_probe.py: no arguments, ReadOnlySupabase, a read-only recording exchange with a call ceiling, emit_record with a closed vocabulary, a deploy_fingerprint, and a test pinning read-only on the file's own text" — follows established probe precedent; a script is cheap to change before it runs.
 
+- [TODO-03] Q: "If the probe moves the fills floor, does the bills-archive floor (`_okx_archive_floor_day`) move with it?" → Selected: "No. The bills floor keeps its current rule in its own function; only the fills read's floor follows the probe" — keeps every bills reader's behaviour unchanged (AUDT-01 says no behaviour change), and the probe measures fills-history only (RESEARCH Open Question 1).
+- [VROB-01] Q: "Does the per-account per-UTC-day spend guard apply to every chained enqueue, including a first fresh read?" → Selected: "Yes. The chain holds with the existing `cooldown` verdict while any `okx_archive_rebuild` job on the account's keys is in flight or was updated on the current UTC day" — the founder ruling requires staying inside the shared apply budget; the cost is at most a one-day delay (RESEARCH Open Question 2).
+- [VROB-01] Q: "Does a done read persist the walk cursor?" → Selected: "Measured on PROD 2026-12-09 (read-only, marker query first): the two latest `done` `fills_apply` jobs carry `metadata.member_progress.info.over_cap_quarters` as a JSON array and `quarters` as an array; their metadata is about 4.9 KB of the 8192-octet CHECK" — closes RESEARCH assumption A4.
+
 ### Claude's Discretion
 - Plan split, wave layout and arm names.
 
