@@ -485,7 +485,7 @@ _MS_PER_UTC_DAY = 86_400_000
 # one, and `_fetch_degradation` is the one place this module reads it.
 _FETCH_ERROR_FLAG = "daily_pnl_fetch_error"
 #: PR-B round 3 (R2-ME-01): the Binance branch of `fetch_daily_pnl`, when
-#: `fapiPrivate_get_income` fails, stamps this flag and returns BTC/USDT SPOT
+#: the Binance income read (`fapiprivate_get_income`) fails, stamps this flag and returns BTC/USDT SPOT
 #: FILLS shaped as daily-P&L rows. It does NOT stamp `_FETCH_ERROR_FLAG`, so it
 #: needs its own name here. ⛔ Spot fills must never replace futures daily P&L:
 #: `sync_trades` deletes the payload's `[min, max]` span before inserting, so
@@ -499,6 +499,11 @@ _FETCH_INCOME_FALLBACK_FLAG = "daily_pnl_binance_income_fallback"
 #: list with this flag would read as an idle tick and advance the cursor past a
 #: history that was never read.
 _FETCH_NON_USD_FLAG = "daily_pnl_non_usd_okx"
+#: Phase 274: the Binance counterpart of VREAD-06. `fetch_daily_pnl` stamps this and returns `[]`
+#: when a Binance REALIZED_PNL or COMMISSION row with a nonzero income is in an asset that is not a
+#: stable coin (a BNB commission is the common case). Unnamed here, the empty list would read as an
+#: idle tick and advance the cursor past a history that was never read.
+_FETCH_NON_USD_BINANCE_FLAG = "daily_pnl_non_usd_binance"
 #: PR-B round 1 (SFH-H2 / ME-02): `fetch_daily_pnl` stamps
 #: `daily_pnl_truncated_<venue>` when a page cap ended a walk before the venue
 #: ran out of rows. Matched by PREFIX so a venue added to the fetcher is covered
@@ -547,6 +552,8 @@ def _fetch_degradation(flags: dict[str, Any]) -> tuple[list[str], str | None]:
         reasons.append(_FETCH_INCOME_FALLBACK_FLAG)
     if flags.get(_FETCH_NON_USD_FLAG):
         reasons.append(_FETCH_NON_USD_FLAG)
+    if flags.get(_FETCH_NON_USD_BINANCE_FLAG):
+        reasons.append(_FETCH_NON_USD_BINANCE_FLAG)
     # ⛔ A TRUNCATED WINDOW IS NOT A COMPLETE ONE. Venues page newest-first, so a
     # cap drops the OLDEST days of the window, which are the gap days a resumed
     # tick exists to recover; treating the surviving rows as the whole window
