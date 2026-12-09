@@ -5,7 +5,7 @@
   "jobCount": 1,
   "rows": [
     ["901003", "2026-09-05T11:30:00Z", "70003", "200", "f", "", "2026-09-05T11:30:04Z", "{\"status\":\"ok\",\"processed\":0,\"skipped\":6,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"],
-    ["901002", "2026-09-05T10:30:00Z", "70002", "200", "f", "", "2026-09-05T10:30:05Z", "{\"status\":\"partial\",\"processed\":2,\"skipped\":3,\"failed\":1,\"retention_deleted\":0,\"duration_s\":1.2}"],
+    ["901002", "2026-09-05T10:30:00Z", "70002", "200", "f", "", "2026-09-05T10:30:05Z", "{\"status\":\"partial\",\"processed\":2,\"skipped\":3,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"],
     ["901001", "2026-09-05T09:30:00Z", "70001", "200", "f", "", "2026-09-05T09:30:03Z", "{\"status\":\"ok\",\"processed\":0,\"skipped\":6,\"failed\":0,\"retention_deleted\":0,\"duration_s\":1.2}"]
   ]
 }

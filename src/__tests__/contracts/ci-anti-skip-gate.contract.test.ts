@@ -779,6 +779,17 @@ const LANE_ONLY_SITES: readonly { file: string; object: string; fixture: string;
       "version of this gate made to run there would issue genuine outbound HTTP from shared CI " +
       "infrastructure on every run: accommodation is unsafe, not merely inconvenient.",
   },
+  // ⭐ ADDED 2026-12-07 (Phase 280 PROBER, plan 04): the gate for public.prod_prober_dispatch (plan 03, migration 20261207120000).
+  {
+    file: "test_prod_prober_dispatch.sql",
+    object: "net._lane_posts",
+    fixture: "scripts/pg-lane/fixtures/34-fixture-pg-net-stand-in.sql",
+    why:
+      "Every arm asserts against fixture 34's net._lane_posts recorder, which that fixture's own " +
+      'header marks "NEVER APPLIED TO TEST OR PROD", while shared TEST carries the REAL pg_net. A ' +
+      "version of this gate made to run there would issue genuine outbound HTTP to the repository " +
+      "host's dispatch API from shared CI infrastructure on every run, carrying a credential.",
+  },
   {
     file: "test_sync_status_bridge_lock.sql",
     object: "dblink",

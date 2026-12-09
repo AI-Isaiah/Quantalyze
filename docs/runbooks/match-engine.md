@@ -99,6 +99,12 @@ performing its whole unit of work inside one gateway-bounded request.
   it cannot read. `disabled`, `no_allocators`, `ok` and `partial` are healthy by founder ruling.
   The cursor row below is still the instrument for a stalled slice; the body status is the
   instrument for a tick that answered 200 and failed.
+  ⛔ **CORRECTED 2026-12-07 (Phase 280 PROBER, OPSA-05):** the sentence "`disabled`,
+  `no_allocators`, `ok` and `partial` are healthy by founder ruling" is kept above as lineage
+  and is no longer true for `ok` and `partial`. By the founder's 2026-12-07 ruling an `ok` or
+  `partial` body with `failed > 0` pages `cron-body-allocator-failed`, and an `ok` or `partial`
+  body whose `failed` count cannot be read pages `cron-body-unreadable`. Only `ok` and
+  `partial` with `failed` 0, `disabled` and `no_allocators` stay green.
 - **The observable signal — the cursor ROW is the instrument.** Run this, and run it twice a
   tick apart, because one reading cannot distinguish a stalled pass from one that just ticked:
 
@@ -476,6 +482,13 @@ commit.
   the founder's ruling (an accepted limit): the arm logs the `failed` count and pages nothing.
   A change to the status vocabulary in `routers/match.py` must change that file in the same
   commit. `match_engine_recompute_total` still has no wired emitter.
+  ⛔ **CORRECTED 2026-12-07 (Phase 280 PROBER, OPSA-05):** the sentence "`partial` with
+  `failed > 0` is healthy by the founder's ruling (an accepted limit): the arm logs the `failed`
+  count and pages nothing" is kept above as lineage and is no longer true. By the founder's
+  2026-12-07 ruling the arm pages `cron-body-allocator-failed` on an `ok` or `partial` body
+  with `failed > 0`, and `cron-body-unreadable` on one whose `failed` count cannot be read.
+  The "should treat `partial` as a success" advice for a future dashboard no longer matches
+  the prober's rule.
 - `match_engine_candidates_generated_total` — should tick up each cron run
 - `match_engine_recompute_latency_seconds` — p95 < 30s
 - Eval dashboard hit rate — the single most important metric for v2 graduation

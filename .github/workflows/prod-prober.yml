@@ -86,6 +86,32 @@ on:
     # watchdog run too. It belongs on PROD's own pg_cron.
     #
     # Owner: Phase 164.1.1 PROBERCADENCE / TODOS [PROBER-CADENCE-UNDELIVERED-01].
+    #
+    # ⭐ 2026-12-07 (Phase 280 PROBER, OPSA-01): THE PRIMARY TRIGGER IS NOW PROD
+    # pg_cron, NOT THIS BLOCK. PROD job `prod_prober_dispatch` (its minute is in
+    # docs/runbooks/prod-prober-dispatch-go-live.md) calls
+    # `public.prod_prober_dispatch()` every hour, which posts a `workflow_dispatch`
+    # for this file with `trigger=pg_cron`. That is the primary trigger. The
+    # `schedule:` below stays as a BEST-EFFORT FALLBACK, kept on purpose: a
+    # second, independent way to start a run costs one serialised extra run at
+    # most (`concurrency: group: prod-prober`). If dispatch stops, nothing here
+    # notices by itself: the 10 h 25 m watchdog (`prod_prober_cadence_check`) is
+    # the alarm. The 2026-09-18 figures above describe GitHub's `schedule:`
+    # delivery, NOT the dispatch path, and they are kept as lineage.
+    # ⛔ CORRECTED 2026-12-08 (Phase 280 review SFH-M1): the two sentences above
+    # that call the 10 h 25 m watchdog the alarm for a dead dispatch are kept as
+    # lineage and are FALSE while `schedule:` delivers. The fallback keeps writing
+    # `prod_prober` contact rows, and the watchdog counts a contact from ANY
+    # trigger, so a dead dispatch reads green for as long as the fallback runs.
+    # The alarm for a dead dispatch is the cron-obs defect `prober-dispatch-silent`
+    # (`scripts/prod-prober/arms/cron-obs.mjs`): the contact row carries
+    # `metadata.trigger`, and once the committed manifest lists an active
+    # `prod_prober_dispatch` job the check fires when NO `trigger=pg_cron`
+    # contact completed in the last 3 h (a single missed or cancelled hourly
+    # dispatch does not fire it; review round 2 WR-01, matching the Phase 280
+    # CONTEXT decision). It is DISARMED until
+    # that job is in the manifest (the go-live runbook adds it), and the prober
+    # run that raises it files the incident issue like any other defect.
     - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
@@ -98,6 +124,10 @@ on:
         default: probe
       arm:
         description: "Narrowed DIAGNOSTIC run of ONE arm (pyapi06 | cron-obs | cron-drift | mt5 | freshness). Leave EMPTY for the real gate — a narrowed run exits 2 by design, so it can never be mistaken for a pass."
+        type: string
+        default: ""
+      trigger:
+        description: "Set to pg_cron ONLY by PROD's public.prod_prober_dispatch(); that run takes the unattended exit-0 posture (a red result files the issue but never a red check on main). Leave EMPTY on a human dispatch, which keeps the script's own exit status."
         type: string
         default: ""
 
@@ -266,6 +296,7 @@ jobs:
           RAILWAY_MT5_SERVICE: ${{ vars.RAILWAY_MT5_SERVICE }}
           RAILWAY_ENVIRONMENT: ${{ vars.RAILWAY_ENVIRONMENT }}
           ARM: ${{ inputs.arm }}
+          TRIGGER: ${{ inputs.trigger }}
           RUNNER_LOG: ${{ runner.temp }}/prod-prober.log
         run: |
           set -uo pipefail
@@ -320,6 +351,12 @@ jobs:
           # `failure` on its commit. This workflow's PRIMARY trigger is
           # `schedule:` (hourly), and scheduled runs execute against the DEFAULT
           # branch — so an hourly red prober lands a red check-run on main's HEAD.
+          # ⛔ CORRECTED 2026-12-07 (Phase 280 PROBER, OPSA-01): the sentence above
+          # is kept as lineage and is no longer the whole picture. Since Phase 280
+          # the primary trigger is PROD pg_cron's `workflow_dispatch` (input
+          # `trigger=pg_cron`), with `schedule:` kept as a best-effort fallback.
+          # BOTH are UNATTENDED triggers, both run against the default branch, and
+          # both land a check-run on main's HEAD, so the posture covers both.
           #
           # Railway's "wait for CI" reads the whole check-suite on that commit.
           # analytics-deploy-verify.yml:17-24 records what follows, from an
@@ -328,16 +365,22 @@ jobs:
           # check stayed red — a self-defeating deadlock. That probe runs 6-hourly
           # and exits 0 for exactly this reason. This one runs HOURLY.
           #
-          # A red prober must never block the deploy that fixes it. So on the
-          # SCHEDULED path the step exits 0 and the dedup'd P1 issue is the loud
+          # A red prober must never block the deploy that fixes it. So on an
+          # UNATTENDED path (`schedule`, or a dispatch carrying `trigger=pg_cron`)
+          # the step exits 0 and the dedup'd P1 issue is the loud
           # signal — the same trade analytics-deploy-verify already makes, and the
           # issue carries the run's own defect table verbatim, so nothing is lost.
           #
-          # ⛔ A MANUAL dispatch still exits with the script's status: it lands on
-          # no scheduled deploy path, and a human who asked for a reading deserves
-          # a truthful exit code. The SELF-TEST step above is untouched and still
-          # hard-fails — a BROKEN prober stays loud in CI; only a prober reporting
-          # a real PRODUCTION defect goes quiet at the check-suite level.
+          # ⛔ A MANUAL dispatch (empty `trigger`) still exits with the script's
+          # status: it lands on no unattended deploy path, and a human who asked
+          # for a reading deserves a truthful exit code. The SELF-TEST step above
+          # is untouched and still hard-fails — a BROKEN prober stays loud in CI;
+          # only a prober reporting a real PRODUCTION defect goes quiet at the
+          # check-suite level.
+          # ⚠️ ACCEPTED (RESEARCH Pitfall 6, T-280-17): a user with write access can
+          # dispatch with `trigger=pg_cron` by hand and so soften ONE run's exit
+          # code. It changes an exit code and nothing else: the incident step below
+          # is event-agnostic, so the issue is still filed or updated.
           # ⛔ THE DEFECT COUNT IS PUBLISHED AS A STEP OUTPUT, AND THAT — NOT THE
           # STEP'S EXIT CODE — IS WHAT GATES THE AUTO-ISSUE.
           # MEASURED 2026-09-12: the issue step used to read
@@ -357,7 +400,7 @@ jobs:
           # The exit code stays exactly as the POSTURE LINE decided; only the
           # ISSUE GUARD moves off it, so a red prober still never blocks a deploy.
           echo "status=$status" >> "$GITHUB_OUTPUT"
-          if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ]; then
+          if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] || [ "${TRIGGER:-}" = "pg_cron" ]; then
             if [ "$status" -ne 0 ]; then
               echo "::warning::prod-prober reported $status-status defect(s); the P1 issue is the signal. Exiting 0 so Railway's wait-for-CI does not skip the deploy (see the POSTURE LINE comment)."
             fi

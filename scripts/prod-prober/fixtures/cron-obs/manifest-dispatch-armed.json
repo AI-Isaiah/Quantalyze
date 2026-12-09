@@ -1,0 +1,13 @@
+{
+  "_comment": "A MINIMAL manifest for the cron-obs dispatch check (Phase 280 review SFH-M1): it lists an ACTIVE prod_prober_dispatch job, so the check is ARMED. cron-obs reads only jobs[].jobname and jobs[].active; this file is never compared against PROD. Every value here is synthetic.",
+  "schema_version": 1,
+  "jobs": [
+    {
+      "jobid": 9001,
+      "jobname": "prod_prober_dispatch",
+      "schedule": "5 * * * *",
+      "active": true,
+      "command": "SELECT public.prod_prober_dispatch();"
+    }
+  ]
+}

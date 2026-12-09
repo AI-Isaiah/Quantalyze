@@ -49,8 +49,9 @@
  * never invoked, so it cannot report a misleading verdict either), and the run
  * exits 1. There is no code path that returns 0 with a credential absent.
  *
- * ⛔ NEVER PRINTS A VALUE. Only env NAMES, status codes, machine codes, counts
- * and — beside a defect only — the first 200 chars of a response body. Every
+ * ⛔ NEVER PRINTS A VALUE. Only env NAMES, status codes, machine codes, counts,
+ * closed-set tags and lengths (Phase 280, OPSA-02: no response body, no pg_net
+ * error text and no unrecognised status token reaches a defect line). Every
  * string is additionally passed through a scrubber that replaces any non-empty
  * `requiredEnv` VALUE with `<redacted>` before it reaches the log or a defect
  * row. This repository and its Actions logs are public (threat T-164.1-01).
@@ -152,7 +153,7 @@ export const MANIFEST_PATH = CRON_DRIFT_MOD.MANIFEST_PATH;
 export const ARMS_FLOOR = 5;
 
 /** The counted `--self-test` scenario set. See the renumbering warning on `selfTest`. */
-export const SELF_TEST_SCENARIOS = 131;
+export const SELF_TEST_SCENARIOS = 142;
 
 /**
  * Every defect this prober can report. EXPORTED so the plan-05 wiring test can
@@ -207,6 +208,13 @@ export const DEFECT_KINDS = [
   // Phase 246 ALERTREADERS (ALRT-08): the match engine's 200 body status.
   "cron-body-failed",
   "cron-body-unreadable",
+  // Phase 280 PROBER (OPSA-05, founder ruling 2026-12-07): a healthy-status body
+  // (`ok`, `partial`, and since the review WR-02 also `disabled` and
+  // `no_allocators`) whose `failed` count is above 0. Reverses decision MATCH-ARM (Phase 246).
+  "cron-body-allocator-failed",
+  // Phase 280 PROBER review SFH-M1: the manifest lists an active prod_prober_dispatch
+  // job but no `trigger=pg_cron` contact completed in the last 3h.
+  "prober-dispatch-silent",
   // Phase 246 ALERTREADERS plan 06 (ALRT-05): the alarm's own observer rows.
   "cron-ops-staleness-absent",
   "cron-ops-staleness-delivery-failed",
@@ -345,28 +353,55 @@ export const PROD_PROBER_CRON_NAME = "prod_prober";
 
 /**
  * The single INSERT statement TEMPLATE the contact write issues. The literal
- * placeholder `{{STATUS}}` is the ONLY thing that varies between the two
- * shipped forms below (`CONTACT_INSERT_SQL_OK` / `CONTACT_INSERT_SQL_ERROR`),
- * both derived from this template in the SAME edit — never two hand-typed
- * statements — so a future column or table-name change cannot move one and
- * leave the other behind.
+ * placeholders `{{STATUS}}` and `{{TRIGGER}}` are the ONLY things that vary
+ * between the shipped forms (`contactInsertSql(status, trigger)`), all derived
+ * from this template — never hand-typed statements — so a future column or
+ * table-name change cannot move one form and leave another behind.
  *
  * ⛔ NO PARAMETER INTERPOLATION of anything that came from the environment:
- * this string (and both forms derived from it) is a compile-time constant.
+ * every shipped form is a compile-time constant (the trigger is CHOSEN from
+ * the closed `CONTACT_TRIGGER_TOKENS` list by `contactTrigger`, never built
+ * from the input).
  * Columns are named explicitly; `started_at` and `completed_at` are both
  * `now()`; `error` is always NULL (this row records that the prober RAN, not
  * the run's own defects — those live in this run's own report); `metadata`
- * carries only a name and an integer. `RETURNING 1` makes a zero-row INSERT
+ * carries only a name, an integer and one of the four trigger tokens. `RETURNING 1` makes a zero-row INSERT
  * distinguishable from a one-row INSERT via the returned row count — an
  * INSERT that silently lands zero rows is itself a defect to surface.
  */
 export const CONTACT_INSERT_SQL =
   `INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, error, metadata) ` +
-  `VALUES ('${PROD_PROBER_CRON_NAME}', now(), now(), '{{STATUS}}', NULL, jsonb_build_object('schema_version', 1)) ` +
+  `VALUES ('${PROD_PROBER_CRON_NAME}', now(), now(), '{{STATUS}}', NULL, jsonb_build_object('schema_version', 1, 'trigger', '{{TRIGGER}}')) ` +
   `RETURNING 1`;
 
-const CONTACT_INSERT_SQL_OK = CONTACT_INSERT_SQL.replace("{{STATUS}}", "ok");
-const CONTACT_INSERT_SQL_ERROR = CONTACT_INSERT_SQL.replace("{{STATUS}}", "error");
+/**
+ * The ONLY four values the contact row's `metadata.trigger` can take (Phase 280
+ * review SFH-M1). `pg_cron` is the PROD dispatch (the workflow passes
+ * `TRIGGER=pg_cron`); `schedule` and `workflow_dispatch` are GitHub's own event
+ * names; `other` is everything else (a local run, a `push`). The cron-obs
+ * dispatch check counts `trigger = 'pg_cron'` rows, so a dead dispatch can no
+ * longer hide behind the `schedule:` fallback's contacts.
+ */
+export const CONTACT_TRIGGER_TOKENS = ["pg_cron", "schedule", "workflow_dispatch", "other"];
+
+/**
+ * Pure. Map the run's environment onto ONE of `CONTACT_TRIGGER_TOKENS`.
+ * ⛔ The result is chosen FROM the closed list, never built from the input, so
+ * no environment text can reach the INSERT (the statement stays a compile-time
+ * constant per token, like the status literal).
+ */
+export function contactTrigger(env) {
+  const e = env || {};
+  if (e.TRIGGER === "pg_cron") return "pg_cron";
+  if (e.GITHUB_EVENT_NAME === "schedule") return "schedule";
+  if (e.GITHUB_EVENT_NAME === "workflow_dispatch") return "workflow_dispatch";
+  return "other";
+}
+
+/** The shipped statement for one status literal and one trigger token. */
+export function contactInsertSql(status, trigger) {
+  return CONTACT_INSERT_SQL.replace("{{STATUS}}", status).replace("{{TRIGGER}}", trigger);
+}
 
 /**
  * How many non-empty lines `psql -At -q … RETURNING 1` printed — its own row count.
@@ -403,12 +438,14 @@ export function countReturnedRows(stdout) {
  * @param {boolean} opts.hadDefects  whether this run had already produced a
  *        defect (arms + absurdity) BEFORE this call — decides the status
  *        literal ('ok' when false, 'error' when true).
+ * @param {Record<string,string|undefined>} [opts.env]  the run's environment;
+ *        only `TRIGGER` and `GITHUB_EVENT_NAME` are read, through `contactTrigger`.
  * @returns {Promise<boolean>} true iff the row was confirmed written
  */
-export async function recordProberContact({ seams, log, addDefect, hadDefects }) {
+export async function recordProberContact({ seams, log, addDefect, hadDefects, env }) {
   const out = typeof log === "function" ? log : () => {};
   const before = seams.tally.sql;
-  const sql = hadDefects ? CONTACT_INSERT_SQL_ERROR : CONTACT_INSERT_SQL_OK;
+  const sql = contactInsertSql(hadDefects ? "error" : "ok", contactTrigger(env));
   const result = await seams.sql("record-contact", sql);
   const madeCall = seams.tally.sql - before;
 
@@ -706,6 +743,7 @@ export async function runProber({
       log: out,
       addDefect,
       hadDefects: hadDefectsBeforeContact,
+      env,
     });
     contactLine = recorded ? "contact: recorded" : "contact: NOT RECORDED";
   }
@@ -834,6 +872,13 @@ const FIXTURE_DB_MARKER = "quantalyze-fixture-db";
  * self-test measures.
  */
 const SELFTEST_MANIFEST_PATH = join(FIXTURE_ROOT, "cron-drift", "manifest.json");
+
+/**
+ * A minimal manifest that lists an ACTIVE `prod_prober_dispatch` job, so the
+ * cron-obs dispatch check is ARMED (Phase 280 review SFH-M1). Only the cron-obs
+ * table entry and the dispatch hand scenario read it.
+ */
+const SELFTEST_ARMED_MANIFEST_PATH = join(FIXTURE_ROOT, "cron-obs", "manifest-dispatch-armed.json");
 
 /**
  * Load a fixture. A MISSING fixture is a SELF-TEST FAIL, never a skip
@@ -992,6 +1037,12 @@ const sqlOk = (stdout) => ({ status: 0, stdout, stderr: "", timedOut: false, mea
  *                                            rendered RAW (the unparsable case);
  *                                            {measureFail} is a psql that could
  *                                            not run.
+ * @param {number|string|{measureFail:string}} [data.dispatchContacts]
+ *                                            answer for DISPATCH_SQL (Phase 280
+ *                                            review SFH-M1): the count of
+ *                                            `trigger=pg_cron` contacts, default
+ *                                            3 (healthy); a string is rendered
+ *                                            RAW (the unparsable case).
  * @param {Array<object>} [data.cronJobRows]  answer for CRON_JOB_SQL
  * @param {string|null} [data.marker]         answer for DB_MARKER_SQL
  * @param {{scope:{derived:number,withInputs:number,withTerminal:number},
@@ -1071,6 +1122,20 @@ function fixtureSql(data) {
       }
       const v = { runs: 3, errored: 0, named: 0, stuck: 0, failureRows: 0, ...lf };
       return sqlOk(`${[v.runs, v.errored, v.named, v.stuck, v.failureRows].join(fieldSep)}\n`);
+    }
+
+    // cron-obs's dispatch-trigger count (Phase 280 review SFH-M1). It reads
+    // `public.cron_runs`, so it MUST sit before the contact-write branch below.
+    // Keyed on `->>'trigger'`, which only this SELECT contains (the contact
+    // INSERT names 'trigger' as a jsonb_build_object key, never behind `->>`).
+    // The default is a healthy 3 contacts, so every fixture stays green.
+    if (q.includes("->>'trigger'")) {
+      const dc = data.dispatchContacts === undefined ? 3 : data.dispatchContacts;
+      if (typeof dc === "string") return sqlOk(dc);
+      if (dc && dc.measureFail) {
+        return { status: null, stdout: "", stderr: "", timedOut: false, measureFail: dc.measureFail };
+      }
+      return sqlOk(`${dc}\n`);
     }
 
     // cron-obs's ops_staleness_check observer read (Phase 246 plan 06). It reads
@@ -1246,7 +1311,13 @@ const ARM_FIXTURE_TABLE = [
     // arm that stopped issuing it would silently stop honouring pg_net's
     // pruning. The third is the ledger fan-out's failed-run read (Phase 164.6).
     // The fourth is the ops_staleness_check observer-row read (Phase 246 plan 06).
-    greenSeamCalls: 4,
+    //
+    // Phase 280 review SFH-M1: a FIFTH read, DISPATCH_SQL, because this entry runs
+    // against the ARMED self-test manifest below (the committed manifest has no
+    // active prod_prober_dispatch job, so the check is disarmed there and a real
+    // run issues four).
+    greenSeamCalls: 5,
+    manifestPath: SELFTEST_ARMED_MANIFEST_PATH,
     kinds: [
       "cron-no-observation",
       "cron-non-2xx",
@@ -1257,12 +1328,20 @@ const ARM_FIXTURE_TABLE = [
       "cron-ledger-fanout-candidate-failed",
       "cron-body-failed",
       "cron-body-unreadable",
+      "cron-body-allocator-failed",
       "cron-ops-staleness-absent",
       "cron-ops-staleness-delivery-failed",
+      "prober-dispatch-silent",
     ],
     makeSeams: (data) =>
       createSeams({
-        sqlRunner: fixtureSql({ cronObs: data, ttl: data.ttl, ledgerFanout: data.ledgerFanout, opsStaleness: data.opsStaleness }),
+        sqlRunner: fixtureSql({
+          cronObs: data,
+          ttl: data.ttl,
+          ledgerFanout: data.ledgerFanout,
+          opsStaleness: data.opsStaleness,
+          dispatchContacts: data.dispatchContacts,
+        }),
         clock: () => new Date(data.now),
       }),
     red: {
@@ -1287,11 +1366,23 @@ const ARM_FIXTURE_TABLE = [
       // with a failing status, and with no readable status.
       "body-failed.json": "cron-body-failed",
       "body-unreadable.json": "cron-body-unreadable",
+      // Phase 280 (OPSA-05): the same window, the newest run answering 200 with
+      // `partial` and failed 2 (the founder's 2026-12-07 any-failure rule).
+      "body-allocator-failed-partial.json": "cron-body-allocator-failed",
+      // Two fixtures, one kind: the `ok` twin (precedent: no-response.json and
+      // no-runs.json both map to cron-no-observation).
+      "body-allocator-failed-ok.json": "cron-body-allocator-failed",
+      // Phase 280 review WR-02: the third twin, `disabled` with failed 1 (a
+      // mid-run kill-switch flip answers `disabled` with the live counters).
+      "body-allocator-failed-disabled.json": "cron-body-allocator-failed",
       // Phase 246 plan 06 (ALRT-05): the same green window, one fault each in
       // ops_staleness_check's own observer rows: too few rows in 3h, and one
       // row in the last 11h naming a failed delivery.
       "ops-staleness-absent.json": "cron-ops-staleness-absent",
       "ops-staleness-delivery-failed.json": "cron-ops-staleness-delivery-failed",
+      // Phase 280 review SFH-M1: the same green window against the ARMED manifest,
+      // with one pg_cron contact in 3h (the schedule fallback's do not count).
+      "dispatch-silent.json": "prober-dispatch-silent",
     },
   },
   {
@@ -1481,6 +1572,8 @@ export async function selfTest() {
     "cron-ledger-fanout-candidate-failed": (d) => d.kind === "cron-ledger-fanout-candidate-failed",
     "cron-body-failed": (d) => d.kind === "cron-body-failed",
     "cron-body-unreadable": (d) => d.kind === "cron-body-unreadable",
+    "cron-body-allocator-failed": (d) => d.kind === "cron-body-allocator-failed",
+    "prober-dispatch-silent": (d) => d.kind === "prober-dispatch-silent",
     "cron-ops-staleness-absent": (d) => d.kind === "cron-ops-staleness-absent",
     "cron-ops-staleness-delivery-failed": (d) => d.kind === "cron-ops-staleness-delivery-failed",
     "cron-drift": (d) => d.kind === "cron-drift",
@@ -1703,7 +1796,11 @@ export async function selfTest() {
         }),
         clock: () => new Date(data.now),
       });
-      return runProber({ arms: [CRON_OBS_MOD.ARM], env: { ...SELFTEST_ENV }, seams, armsFloor: 1, log: quiet });
+      // ⭐ Phase 280 review round 2 CR-01: an explicit FIXTURE manifest (no
+      // dispatch job), never the committed one. Go-live Step 2 commits an
+      // active prod_prober_dispatch row to the committed manifest, and a
+      // default here would arm the dispatch check and change the seam count.
+      return runProber({ arms: [CRON_OBS_MOD.ARM], env: { ...SELFTEST_ENV }, seams, armsFloor: 1, manifestPath: SELFTEST_MANIFEST_PATH, log: quiet });
     };
     const onlyLfMeasureFail = (r, label) =>
       expect(r.exitCode === 1, `${label}: exits 1 (got ${r.exitCode})`) &&
@@ -1873,6 +1970,128 @@ export async function selfTest() {
           pass;
       }
     }
+
+    // Phase 280 review SFH-M1. The dispatch-silent check: DISARMED on a
+    // manifest that lists no dispatch job, ARMED on one that lists an active
+    // prod_prober_dispatch job, and a boundary pair at the floor.
+    // ⭐ CR-01 (round 2): both manifests are FIXTURES. The committed manifest
+    // gains the dispatch row at go-live Step 2, so reading it here would turn
+    // the self-test red exactly when the founder commits that row.
+    scenario("cron-obs dispatch check: disarmed on a manifest with no dispatch job (no query, logged), armed it is green at 1 pg_cron contact and prober-dispatch-silent at 0, and an unreadable manifest or count is a measure-fail");
+    if (!okFx.ok) {
+      pass = expect(false, okFx.reason) && pass;
+    } else {
+      const DJOB = CRON_OBS_MOD.DISPATCH_JOB;
+      const runDispatch = async ({ manifestPath, dispatchContacts }) => {
+        const data = { ...clone(okFx.data), dispatchContacts };
+        const inner = fixtureSql({ cronObs: data, ttl: data.ttl, dispatchContacts });
+        const seen = [];
+        const seams = createSeams({
+          sqlRunner: (query, opts) => {
+            seen.push(String(query));
+            return inner(query, opts);
+          },
+          clock: () => new Date(data.now),
+        });
+        const lines = [];
+        const r = await runProber({
+          arms: [CRON_OBS_MOD.ARM],
+          env: { ...SELFTEST_ENV },
+          seams,
+          armsFloor: 1,
+          manifestPath,
+          log: (s) => lines.push(s),
+        });
+        return { r, lines, dispatchQueries: seen.filter((q) => q.includes("->>'trigger'")) };
+      };
+      const kindsIn = (r) => r.defects.map((x) => x.kind).join(", ") || "nothing";
+
+      // (a) DISARMED: a manifest with no dispatch job. Even a count that would
+      // be RED is never read, and the log says so.
+      const off = await runDispatch({ manifestPath: SELFTEST_MANIFEST_PATH, dispatchContacts: 0 });
+      pass =
+        expect(off.r.exitCode === 0 && off.r.defects.length === 0, `disarmed: green, no defect (got exit ${off.r.exitCode}, ${kindsIn(off.r)})`) &&
+        expect(off.dispatchQueries.length === 0, `disarmed: the count query is never issued (got ${off.dispatchQueries.length})`) &&
+        expect(off.lines.some((l) => l.includes(`${DJOB} check DISARMED`)), "disarmed: the run log says the check is disarmed") &&
+        pass;
+
+      // (b) ARMED, boundary pair, on LITERAL counts (WR-01, round 2): the recorded
+      // decision is "fires when NO trigger=pg_cron contact exists in the last 3 h",
+      // so exactly ONE contact is green (a single missed or cancelled hourly
+      // dispatch must not page) and ZERO is RED. The floor is pinned to 1 as
+      // well, so moving it cannot pass by moving both sides of a derived pair.
+      const at = await runDispatch({ manifestPath: SELFTEST_ARMED_MANIFEST_PATH, dispatchContacts: 1 });
+      const none = await runDispatch({ manifestPath: SELFTEST_ARMED_MANIFEST_PATH, dispatchContacts: 0 });
+      pass =
+        expect(CRON_OBS_MOD.DISPATCH_MIN_CONTACTS === 1, `the floor is exactly 1 pg_cron contact in 3 h (got ${CRON_OBS_MOD.DISPATCH_MIN_CONTACTS})`) &&
+        expect(at.r.exitCode === 0 && at.r.defects.length === 0, `armed with exactly one pg_cron contact: green (got ${kindsIn(at.r)})`) &&
+        expect(at.dispatchQueries.length === 1, `armed: exactly one count query (got ${at.dispatchQueries.length})`) &&
+        expect(at.lines.some((l) => l.includes(`${DJOB} check ARMED`)), "armed: the run log says the check is armed") &&
+        expect(
+          none.r.exitCode === 1 && none.r.defects.length === 1 && none.r.defects[0].kind === "prober-dispatch-silent",
+          `armed, zero pg_cron contacts: exactly prober-dispatch-silent (got ${kindsIn(none.r)})`,
+        ) &&
+        expect(
+          none.r.defects[0] && none.r.defects[0].detail.includes("0 prod_prober contact row(s) with trigger pg_cron") && !none.r.defects[0].detail.includes("{"),
+          `the detail names the count and the trigger token only (got ${none.r.defects[0] && none.r.defects[0].detail})`,
+        ) &&
+        pass;
+
+      // (c) Never zero for lack of evidence: a psql that could not run, an
+      // unparsable count and an unreadable manifest are each ONE measure-fail.
+      for (const [label, opts] of [
+        ["a psql that could not run", { manifestPath: SELFTEST_ARMED_MANIFEST_PATH, dispatchContacts: { measureFail: "psql exited 2" } }],
+        ["an unparsable count", { manifestPath: SELFTEST_ARMED_MANIFEST_PATH, dispatchContacts: "not-a-number\n" }],
+        ["an unreadable manifest", { manifestPath: join(FIXTURE_ROOT, "cron-obs", "no-such-manifest.json"), dispatchContacts: 3 }],
+      ]) {
+        const x = await runDispatch(opts);
+        pass =
+          expect(
+            x.r.exitCode === 1 && x.r.defects.length === 1 && x.r.defects[0].kind === "measure-fail" && x.r.defects[0].subject === DJOB,
+            `${label}: exactly one measure-fail naming ${DJOB}, never zero contacts and never disarmed (got ${kindsIn(x.r)})`,
+          ) && pass;
+      }
+    }
+
+    // Phase 280 review SFH-M1. The contact row's `metadata.trigger` is one of a
+    // closed list and never echoes input.
+    scenario("the contact row's metadata.trigger is chosen from a closed list: pg_cron from TRIGGER, schedule or workflow_dispatch from GITHUB_EVENT_NAME, everything else 'other', and no environment text reaches the INSERT");
+    {
+      const cases = [
+        [{ TRIGGER: "pg_cron", GITHUB_EVENT_NAME: "workflow_dispatch" }, "pg_cron"],
+        [{ TRIGGER: "", GITHUB_EVENT_NAME: "schedule" }, "schedule"],
+        [{ GITHUB_EVENT_NAME: "workflow_dispatch" }, "workflow_dispatch"],
+        [{ GITHUB_EVENT_NAME: "push" }, "other"],
+        [{}, "other"],
+        [{ TRIGGER: "pg_cron'); DROP TABLE x; --", GITHUB_EVENT_NAME: "schedule'; --" }, "other"],
+      ];
+      for (const [env, want] of cases) {
+        const got = contactTrigger(env);
+        pass =
+          expect(got === want, `contactTrigger(${JSON.stringify(env)}) is ${want} (got ${got})`) &&
+          expect(CONTACT_TRIGGER_TOKENS.includes(got), `${got} is one of the closed token list`) &&
+          pass;
+      }
+      const seen = [];
+      const spy = createSeams({
+        sqlRunner: (query, opts) => {
+          seen.push(String(query));
+          return fixtureSql({})(query, opts);
+        },
+      });
+      await recordProberContact({
+        seams: spy,
+        log: () => {},
+        addDefect: () => {},
+        hadDefects: false,
+        env: { TRIGGER: "pg_cron" },
+      });
+      pass =
+        expect(
+          seen.length === 1 && seen[0] === contactInsertSql("ok", "pg_cron") && seen[0].includes("'trigger', 'pg_cron'"),
+          `a TRIGGER=pg_cron run writes the contact row with trigger pg_cron, byte-identical to the shipped statement (got ${seen[0]})`,
+        ) && pass;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1907,12 +2126,15 @@ export async function selfTest() {
       `{"status":"${status}","processed":0,"skipped":6,"failed":0${extra},"retention_deleted":0,"duration_s":1.2}`;
     const kindsOf = (defects) => defects.map((d) => d.kind).join(", ") || "nothing";
 
-    scenario("cron-obs body status: ok (processed 0), partial (failed 2), disabled and no_allocators are healthy — zero defects");
+    scenario("cron-obs body status: ok (processed 0), partial (failed 0), disabled and no_allocators are healthy — zero defects");
     {
       const healthy = [
         ["ok", bodyOf("ok")],
-        ["partial with failed 2", '{"status":"partial","processed":3,"skipped":1,"failed":2,"retention_deleted":0,"duration_s":1.2}'],
-        ["disabled", '{"status":"disabled"}'],
+        ["partial with failed 0", '{"status":"partial","processed":3,"skipped":1,"failed":0,"retention_deleted":0,"duration_s":1.2}'],
+        // The real `_early_return("disabled", disabled=True)` shape carries the
+        // counters (Phase 280 review WR-02: `failed` is read for every healthy
+        // status, so a bare `{"status":"disabled"}` is no longer a healthy shape).
+        ["disabled", '{"status":"disabled","processed":0,"skipped":0,"failed":0,"retention_deleted":0,"duration_s":0.1,"disabled":true}'],
         ["no_allocators", '{"status":"no_allocators","processed":0,"skipped":0,"failed":0}'],
       ];
       for (const [label, head] of healthy) {
@@ -1964,12 +2186,12 @@ export async function selfTest() {
 
     scenario("cron-obs body status: a 200-character head cut mid-value still yields its status — degraded fires, ok stays green");
     {
-      const cut = (status) => {
-        const prefix = `{"status":"${status}","processed":0,"skipped":0,"failed":3,"note":"`;
+      const cut = (status, failed) => {
+        const prefix = `{"status":"${status}","processed":0,"skipped":0,"failed":${failed},"note":"`;
         return prefix + "x".repeat(200 - prefix.length);
       };
-      const bad = cut("degraded");
-      const good = cut("ok");
+      const bad = cut("degraded", 3);
+      const good = cut("ok", 0);
       pass =
         expect(bad.length === 200 && good.length === 200, "PRECONDITION: both heads are exactly 200 characters") &&
         expect(
@@ -1986,6 +2208,273 @@ export async function selfTest() {
         expect(kindsOf(judgeBody(bad)) === "cron-body-failed", `a cut degraded head raises cron-body-failed (got ${kindsOf(judgeBody(bad))})`) &&
         expect(judgeBody(good).length === 0, `a cut ok head is green (got ${kindsOf(judgeBody(good))})`) &&
         pass;
+    }
+
+    // Phase 280 plan 02 (OPSA-05, founder ruling 2026-12-07): any failure pages,
+    // `partial` and `ok` alike, and a count the head cannot carry is unreadable.
+    scenario("cron-obs body failed count: partial with failed 2, ok, disabled and no_allocators with failed 1 each raise exactly one cron-body-allocator-failed naming only the token and the integer");
+    {
+      const rows = [
+        ["partial", 2, '{"status":"partial","processed":3,"skipped":1,"failed":2,"retention_deleted":0,"duration_s":1.2}'],
+        ["ok", 1, '{"status":"ok","processed":3,"skipped":1,"failed":1,"retention_deleted":0,"duration_s":1.2}'],
+        // Phase 280 review WR-02: a mid-run kill-switch abort answers `disabled`
+        // with the live counters; `no_allocators` is judged the same way.
+        ["disabled", 1, '{"status":"disabled","processed":3,"skipped":1,"failed":1,"retention_deleted":0,"duration_s":1.2}'],
+        ["no_allocators", 1, '{"status":"no_allocators","processed":0,"skipped":0,"failed":1}'],
+      ];
+      for (const [status, failed, head] of rows) {
+        const d = judgeBody(head);
+        pass =
+          expect(
+            d.length === 1 && d[0].kind === "cron-body-allocator-failed",
+            `${status} with failed ${failed} raises exactly one cron-body-allocator-failed (got ${kindsOf(d)})`,
+          ) &&
+          expect(
+            d.length === 1 &&
+              d[0].detail.includes(`status is ${status} with failed=${failed}`) &&
+              !d[0].detail.includes("{"),
+            `${status}: the detail names the token and failed=${failed} and carries no body (got ${d[0] && d[0].detail})`,
+          ) &&
+          pass;
+      }
+      // An unreadable count on a healthy status is never green (WR-02): the
+      // other endpoint's `{"status":"disabled","disabled":true}` carries no
+      // `failed`, so it is cron-body-unreadable here.
+      for (const head of ['{"status":"disabled"}', '{"status":"no_allocators"}']) {
+        const d = judgeBody(head);
+        pass =
+          expect(
+            d.length === 1 && d[0].kind === "cron-body-unreadable",
+            `${head} with no failed count raises exactly one cron-body-unreadable (got ${kindsOf(d)})`,
+          ) && pass;
+      }
+    }
+
+    scenario("cron-obs body failed count: a cut head yields failed only when the key and a terminator survive; otherwise cron-body-unreadable");
+    {
+      // Pad with whitespace after the status so each head is exactly 200
+      // characters and ends at the chosen point; the tail is what the cap cut.
+      const headOf = (status, tail) => {
+        const lead = `{"status":"${status}",`;
+        return lead + " ".repeat(200 - lead.length - tail.length) + tail;
+      };
+      const cases = [
+        ["a partial head carrying failed 3 and a terminator", headOf("partial", '"processed":2,"skipped":3,"failed":3,"retention_dele'), "cron-body-allocator-failed"],
+        ["an ok head cut before the failed key", headOf("ok", '"processed":2,"skipped":3,"fai'), "cron-body-unreadable"],
+        ["an ok head cut inside the digits of failed", headOf("ok", '"processed":2,"skipped":3,"failed":1'), "cron-body-unreadable"],
+      ];
+      for (const [label, head, kind] of cases) {
+        const d = judgeBody(head);
+        pass =
+          expect(head.length === 200, `PRECONDITION: ${label} is exactly 200 characters (got ${head.length})`) &&
+          expect(
+            (() => {
+              try {
+                JSON.parse(head);
+                return false;
+              } catch {
+                return true;
+              }
+            })(),
+            `PRECONDITION: ${label} is NOT valid JSON, so only the regex fallback can read it`,
+          ) &&
+          expect(
+            d.length === 1 && d[0].kind === kind,
+            `${label} raises exactly one ${kind} (got ${kindsOf(d)})`,
+          ) &&
+          expect(d.length === 1 && !d[0].detail.includes("{"), `${label}: the detail carries no body text (got ${d[0] && d[0].detail})`) &&
+          pass;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 280 plan 01 (OPSA-02). No remote text reaches a cron-obs defect line.
+  // The defect table `runProber` prints is what `incident.mjs` `parseLog` copies
+  // into a PUBLIC issue, so each scenario here reads that printed text, never a
+  // return value alone. SCOPE: this proves no response BODY, `error_msg` or 2xx
+  // STATUS text reaches a cron-obs defect line. It does NOT prove "no remote text
+  // anywhere": a `measure-fail` detail still carries redacted psql stderr
+  // (`seams.mjs`), which is a deferred item of this phase, not covered here.
+  // The markers are synthetic, alphanumeric and not credential-shaped.
+  // -------------------------------------------------------------------------
+  {
+    const LEAK_OKFX = loadFixture("cron-obs", "ok.json");
+    const BODY_MARKER = "ZqLeakMarker280Body";
+
+    scenario("cron-obs remote text: a non-2xx body carrying a marker never reaches the printed defect table, and the line still names the code and the run");
+    if (!LEAK_OKFX.ok) {
+      pass = expect(false, LEAK_OKFX.reason) && pass;
+    } else {
+      const data = clone(LEAK_OKFX.data);
+      const replaced = data.rows[0];
+      // Same run id and response id; the answer is a 500 whose body carries the marker.
+      data.rows[0] = [
+        replaced[0],
+        replaced[1],
+        replaced[2],
+        "500",
+        "f",
+        "",
+        replaced[6],
+        `{"detail":"${BODY_MARKER}","trace":"boom"}`,
+      ];
+      const lines = [];
+      const seams = createSeams({
+        sqlRunner: fixtureSql({ cronObs: data, ttl: data.ttl }),
+        clock: () => new Date(data.now),
+      });
+      const r = await runProber({
+        arms: [CRON_OBS_MOD.ARM],
+        env: { ...SELFTEST_ENV },
+        seams,
+        armsFloor: 1,
+        log: (s) => lines.push(s),
+      });
+      const printed = lines.join("\n");
+      pass =
+        expect(
+          r.defects.length === 1 && r.defects[0].kind === "cron-non-2xx",
+          `the 500 raises exactly one cron-non-2xx (got ${r.defects.map((x) => x.kind).join(", ") || "nothing"})`,
+        ) &&
+        expect(
+          !printed.includes(BODY_MARKER),
+          `no printed line carries the body marker ${BODY_MARKER}, which the public issue would copy`,
+        ) &&
+        expect(
+          r.defects.length === 1 && !r.defects[0].detail.includes("{"),
+          `the defect detail carries no body text (got ${r.defects[0] && r.defects[0].detail})`,
+        ) &&
+        // POSITIVE CONTROL: the line still prints what it is allowed to, so this
+        // scenario cannot pass by printing nothing.
+        expect(
+          printed.includes("answered 500") && printed.includes(replaced[0]),
+          `POSITIVE CONTROL: the printed table still names "answered 500" and run ${replaced[0]}`,
+        ) &&
+        pass;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 280 plan 01 (OPSA-02), task 2. The pure judge, over the other two
+  // sites that printed remote text (`error_msg`, an unrecognised 2xx status)
+  // and the 502 body, plus the closed-set transport tag. `judgeCronObs` is
+  // pure, so each row is one synthetic call, in `judgeBody`'s shape.
+  // -------------------------------------------------------------------------
+  {
+    const LEAK_NOW = new Date("2026-09-05T12:00:00Z");
+    const MIXED_BODY = "ZqLeakMarker280Body";
+    const MIXED_ERR = "ZqLeakMarker280Err";
+    const LOWER_STATUS = "zqleakmarkerstatus";
+    const leakRow = (over) => ({
+      jobCount: 1,
+      runid: "901003",
+      startTime: "2026-09-05T11:30:00Z",
+      id: "70003",
+      statusCode: 200,
+      timedOut: false,
+      errorMsg: "",
+      created: "2026-09-05T11:30:04Z",
+      contentHead: "",
+      ...over,
+    });
+    const judgeLeakRow = (over) => CRON_OBS_MOD.judgeCronObs([leakRow(over)], LEAK_NOW, 6 * 60 * 60, quiet);
+    const kindsOf = (defects) => defects.map((d) => d.kind).join(", ") || "nothing";
+    const textOf = (d) => `${d.subject}\n${d.detail}`;
+    const carries = (d, token) => textOf(d).toLowerCase().includes(token.toLowerCase());
+
+    scenario("cron-obs remote text: body, error_msg and an unrecognised status carrying markers reach no defect line, and each line still names its run");
+    {
+      const cases = [
+        {
+          label: "a 502 with a marker body",
+          over: { statusCode: 502, contentHead: `<html>${MIXED_BODY}</html>` },
+          kind: "cron-non-2xx",
+          markers: [MIXED_BODY],
+          names: ["answered 502"],
+        },
+        {
+          label: "a transport error, not timed out, with a marker error_msg inside connection-like text",
+          over: { statusCode: null, timedOut: false, errorMsg: `Couldn't connect ${MIXED_ERR} to server` },
+          kind: "cron-transport-error",
+          markers: [MIXED_ERR],
+          names: ["tag="],
+        },
+        {
+          label: "a transport error, timed out, with a marker error_msg",
+          over: { statusCode: null, timedOut: true, errorMsg: `${MIXED_ERR} Timeout was reached` },
+          kind: "cron-transport-error",
+          markers: [MIXED_ERR],
+          names: ["tag="],
+        },
+        {
+          label: "a 200 whose body status is a long lowercase marker token",
+          over: { statusCode: 200, contentHead: `{"status":"${LOWER_STATUS}"}` },
+          kind: "cron-body-unreadable",
+          markers: [LOWER_STATUS],
+          names: [`(${LOWER_STATUS.length} characters)`],
+        },
+      ];
+      for (const c of cases) {
+        const d = judgeLeakRow(c.over);
+        pass =
+          expect(
+            d.length === 1 && d[0].kind === c.kind,
+            `${c.label}: exactly one ${c.kind} (got ${kindsOf(d)})`,
+          ) &&
+          expect(
+            d.length === 1 && c.markers.every((m) => !carries(d[0], m)),
+            `${c.label}: neither subject nor detail carries the marker (got ${d[0] && textOf(d[0])})`,
+          ) &&
+          expect(
+            d.length === 1 && !d[0].detail.includes("error_msg:"),
+            `${c.label}: the detail never prints an error_msg clause (got ${d[0] && d[0].detail})`,
+          ) &&
+          // POSITIVE CONTROLS: the line still names its run and its allowed facts.
+          expect(
+            d.length === 1 && d[0].detail.includes("run 901003") && c.names.every((n) => d[0].detail.includes(n)),
+            `${c.label}: POSITIVE CONTROL — the detail names run 901003 and ${c.names.join(", ")} (got ${d[0] && d[0].detail})`,
+          ) &&
+          pass;
+      }
+    }
+
+    scenario("cron-obs transportErrorTag: a closed, frozen set; timeout first, TLS before connection, default other");
+    {
+      const tagFn = CRON_OBS_MOD.transportErrorTag;
+      pass = expect(typeof tagFn === "function", "transportErrorTag is exported from the cron-obs arm") && pass;
+      if (typeof tagFn === "function") {
+        const tags = CRON_OBS_MOD.TRANSPORT_ERROR_TAGS;
+        const table = [
+          [{ timedOut: true, errorMsg: "" }, "timeout"],
+          [{ timedOut: false, errorMsg: "Timeout was reached" }, "timeout"],
+          [{ timedOut: false, errorMsg: "Operation timed out after 60001 milliseconds" }, "timeout"],
+          [{ timedOut: false, errorMsg: "Couldn't resolve host name" }, "dns"],
+          [{ timedOut: false, errorMsg: "SSL connect error" }, "tls"],
+          [{ timedOut: false, errorMsg: "Couldn't connect to server" }, "connection"],
+          [{ timedOut: false, errorMsg: `unexpected ${MIXED_ERR} text` }, "other"],
+        ];
+        for (const [input, want] of table) {
+          const got = tagFn(input);
+          pass =
+            expect(
+              got === want,
+              `transportErrorTag(${JSON.stringify(input)}) is ${want} (got ${got})`,
+            ) &&
+            expect(
+              Array.isArray(tags) && tags.includes(got),
+              `${JSON.stringify(got)} is a member of TRANSPORT_ERROR_TAGS`,
+            ) &&
+            pass;
+        }
+        pass =
+          expect(Object.isFrozen(tags), "TRANSPORT_ERROR_TAGS is frozen") &&
+          expect(
+            JSON.stringify(tags) === JSON.stringify(["timeout", "dns", "tls", "connection", "other"]),
+            `TRANSPORT_ERROR_TAGS is the frozen closed set (got ${JSON.stringify(tags)})`,
+          ) &&
+          pass;
+      }
     }
   }
 
@@ -2602,6 +3091,8 @@ export async function selfTest() {
       env: { ...SELFTEST_ENV },
       seams,
       armsFloor: 1,
+      // CR-01 (round 2): a fixture manifest with no dispatch job, never the committed one.
+      manifestPath: SELFTEST_MANIFEST_PATH,
       log: quiet,
     });
     const mf = r.defects.filter((x) => x.kind === "measure-fail");
@@ -6030,7 +6521,7 @@ export async function selfTest() {
           expect(r.defects.length === 0, `ZERO defects on the green run (got ${r.defects.length})`) &&
           expect(contactQueries.length === 1, `exactly ONE contact write was issued (got ${contactQueries.length})`) &&
           expect(
-            contactQueries[0] === CONTACT_INSERT_SQL.replace("{{STATUS}}", "ok"),
+            contactQueries[0] === contactInsertSql("ok", "other"),
             "and it carries the 'ok' status literal on a defect-free run — byte-identical to CONTACT_INSERT_SQL, the SAME string the prober ships",
           ) &&
           expect(lines.includes("contact: recorded"), "the report prints 'contact: recorded'") &&
@@ -6069,7 +6560,7 @@ export async function selfTest() {
           expect(r.exitCode === 1, `a run carrying a real arm defect still exits 1 (got ${r.exitCode})`) &&
           expect(contactQueries.length === 1, `the contact write STILL happened on a red run (got ${contactQueries.length})`) &&
           expect(
-            contactQueries[0] === CONTACT_INSERT_SQL.replace("{{STATUS}}", "error"),
+            contactQueries[0] === contactInsertSql("error", "other"),
             "and it carries the 'error' status literal — the row records that the prober RAN, not that production is healthy",
           ) &&
           expect(lines.includes("contact: recorded"), "the report still prints 'contact: recorded'") &&

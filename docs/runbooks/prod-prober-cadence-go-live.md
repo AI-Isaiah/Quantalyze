@@ -7,6 +7,10 @@ stays behind it. The cost is stated in
 [Blast radius](#blast-radius--read-this-before-the-pre-flight-not-after-it) — read it before the
 pre-flight, not after it.
 
+⭐ 2026-12-07 (Phase 280 PROBER): the prober's own trigger is now PROD pg_cron dispatch; see docs/runbooks/prod-prober-dispatch-go-live.md. This runbook's watchdog is unchanged and is the alarm when dispatch stops.
+
+⛔ **CORRECTED 2026-12-08 (Phase 280 review fixer round):** the last clause above is wrong while GitHub's `schedule:` delivers. The watchdog judges the newest `prod_prober` contact of ANY trigger, so fallback contacts keep it green through a dead dispatch. The signal for a dead dispatch is the prober defect for no `trigger=pg_cron` contact in 3 h, armed once `scripts/prod-prober/cron-manifest.json` lists an active `prod_prober_dispatch` job (see the dispatch runbook, founder step 2). This watchdog remains the backstop for the case where nothing contacts at all. The line above is kept as lineage.
+
 ## What this activates
 
 One hourly PROD `pg_cron` job named `prod_prober_cadence_check`, running

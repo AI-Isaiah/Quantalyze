@@ -443,8 +443,19 @@ export const SNAPSHOT_FILE = "supabase/schema/baseline.sql";
  * sweep body (INT-01), so the chain disagrees with the committed baseline.sql until the post-apply
  * re-dump, and NO allowlist row was added for it. (An earlier reading in this comment, MATCH 147,
  * DRIFT 3, omitted that fourth row and was wrong.)
+ *
+ * MOVED 2026-12-07 (Phase 280 PROBER, plan 04), 150 -> 151: one ADDITION, not a parser gain.
+ * `public.prod_prober_dispatch()` enters the chain via forward migration
+ * 20261207120000_prod_prober_dispatch.sql. MEASURED by `node scripts/baseline-content-drift-check.mjs`
+ * on this tree: `functions compared 151 - MATCH 147, DRIFT 3, SNAPSHOT_MISSING 1, SNAPSHOT_ONLY 0,
+ * UNCOMPARABLE 0`, `allowlisted rows 3`, `findings 1`. The one SNAPSHOT_MISSING finding is
+ * `prod_prober_dispatch/0`, whose migration is not on PROD yet (recorded as a dated `snapshot-only`
+ * row in NAME_SET_RATCHET in scripts/dump-sql-functions.ts, cleared by the re-dump taken after the
+ * apply). It is EXPECTED until that re-dump, and NO allowlist row was added for it; any other
+ * finding is a defect. Raising this floor records the function joining the corpus; it does NOT
+ * suppress any finding.
  */
-export const COMPARED_FLOOR = 150;
+export const COMPARED_FLOOR = 151;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /** Statuses that are a FINDING unless a row pins them exactly. */
