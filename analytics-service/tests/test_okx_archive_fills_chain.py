@@ -104,14 +104,26 @@ def _job_row(
     mode: str = "fills_apply",
     created_at: str = CREATED_3_DAYS,
     last_error: str | None = None,
+    updated_at: str | None = None,
+    progress: dict[str, Any] | None = None,
+    quarters: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    """A ``compute_jobs`` row. ``updated_at`` defaults to ``created_at`` (the spend guard reads it
+    and holds on a missing one), ``progress`` becomes ``metadata.member_progress`` and ``quarters``
+    becomes ``metadata.quarters`` (an operator's override read)."""
+    metadata: dict[str, Any] = {"mode": mode}
+    if progress is not None:
+        metadata["member_progress"] = progress
+    if quarters is not None:
+        metadata["quarters"] = quarters
     return {
         "kind": "okx_archive_rebuild",
         "api_key_id": api_key_id,
         "status": status,
         "last_error": last_error,
         "created_at": created_at,
-        "metadata": {"mode": mode},
+        "updated_at": created_at if updated_at is None else updated_at,
+        "metadata": metadata,
     }
 
 

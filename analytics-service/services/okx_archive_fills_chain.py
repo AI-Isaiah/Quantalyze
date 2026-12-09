@@ -49,7 +49,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Final
 
@@ -145,6 +145,114 @@ def _counts_toward_cooldown(row: Mapping[str, Any]) -> bool:
     return False
 
 
+_QUARTER_TAG_RE: Final = re.compile(r"^(\d{4})-(Q[1-4])$")
+
+
+def _cooldown_cutoff(now_ms: int) -> str:
+    return (
+        datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc) - timedelta(days=COOLDOWN_DAYS)
+    ).isoformat()
+
+
+async def recent_fills_apply_rows(
+    supabase: Any, key_ids: Sequence[str], now_ms: int
+) -> list[dict[str, Any]]:
+    """The ``fills_apply`` jobs of the account created inside the cooldown window (kind
+    ``CHAIN_KIND``, any of ``key_ids``, ``metadata->>mode`` equal to ``FILLS_APPLY_MODE``), with the
+    columns the cooldown and the walk read. The mode filter is in the QUERY, so a ``fills_calibrate``
+    never reaches either. The chain and the job's ``_prepare`` both read through this one query, so
+    the cooldown and the walk cursor are answered from the same rows."""
+    cutoff = _cooldown_cutoff(now_ms)
+
+    def _read() -> list[dict[str, Any]]:
+        return rows(
+            supabase.table("compute_jobs")
+            .select("status,last_error,created_at,metadata")
+            .eq("kind", CHAIN_KIND)
+            .in_("api_key_id", sorted(key_ids))
+            .eq("metadata->>mode", FILLS_APPLY_MODE)
+            .gt("created_at", cutoff)
+            .execute()
+        )
+
+    return await db_read_with_retry(_read)
+
+
+def walk_remaining(row: Mapping[str, Any]) -> tuple[tuple[int, str], ...] | None:
+    """The quarters a finished read left for the walk, parsed from its stored result, or None.
+
+    Fail-closed in the posture of ``_prior_applies``: None unless the row is ``done``, a derived-mode
+    ``fills_apply`` (``metadata.quarters`` absent or null: an operator's override read is not a walk
+    step), its ``member_progress.info`` is a mapping with ``outcome`` ``applied`` (a calibrate's
+    ``read_complete`` and an empty read's ``nothing_to_read`` are never a cursor) and its
+    ``over_cap_quarters`` is a non-empty list of ``YYYY-Qn`` tags. Any other shape means no cursor."""
+    if row.get("status") != "done":
+        return None
+    metadata = row.get("metadata")
+    if not isinstance(metadata, Mapping):
+        return None
+    if metadata.get("mode") != FILLS_APPLY_MODE or metadata.get("quarters") is not None:
+        return None
+    progress = metadata.get("member_progress")
+    if not isinstance(progress, Mapping):
+        return None
+    info = progress.get("info")
+    if not isinstance(info, Mapping) or info.get("outcome") != "applied":
+        return None
+    over_cap = info.get("over_cap_quarters")
+    if not isinstance(over_cap, list) or not over_cap:
+        return None
+    parsed: list[tuple[int, str]] = []
+    for tag in over_cap:
+        match = _QUARTER_TAG_RE.match(tag) if isinstance(tag, str) else None
+        if match is None:
+            return None
+        parsed.append((int(match.group(1)), match.group(2)))
+    return tuple(parsed)
+
+
+def walk_cursor(rows_: Sequence[Mapping[str, Any]]) -> tuple[tuple[int, str], ...] | None:
+    """The quarters the next walk step reads: ``walk_remaining`` of the NEWEST ``done`` derived-mode
+    ``fills_apply`` row by ``created_at``, or None (no cursor: a fresh read, or nothing left).
+
+    Override rows (``metadata.quarters`` set) are skipped, so an operator's manual read between two
+    steps neither ends nor redirects the walk. A candidate whose ``created_at`` cannot be parsed
+    gives None (fail closed). This is the ONE selector: the chain and the job both call it over the
+    rows ``recent_fills_apply_rows`` returns, so the two can never disagree about the cursor."""
+    candidates: list[tuple[int, Mapping[str, Any]]] = []
+    for row in rows_:
+        metadata = row.get("metadata")
+        if (
+            row.get("status") != "done"
+            or not isinstance(metadata, Mapping)
+            or metadata.get("mode") != FILLS_APPLY_MODE
+            or metadata.get("quarters") is not None
+        ):
+            continue
+        created = _instant_ms(row.get("created_at"))
+        if created is None:
+            return None
+        candidates.append((created, row))
+    if not candidates:
+        return None
+    return walk_remaining(max(candidates, key=lambda c: c[0])[1])
+
+
+def _spend_guard_holds(rows_: Sequence[Mapping[str, Any]], now_ms: int) -> bool:
+    """True when any archive job of the account is in flight or was last written on the current UTC
+    day. ``updated_at`` (not ``created_at``) is the clock: the ``compute_jobs_set_updated_at_trigger``
+    stamps every write, so a step created the day after the previous step's last write cannot share
+    its UTC day of apply POSTs. A missing or unparseable ``updated_at`` holds (fail closed)."""
+    day_start_ms = (now_ms // _DAY_MS) * _DAY_MS
+    for row in rows_:
+        if row.get("status") in _IN_FLIGHT_STATUSES:
+            return True
+        updated = _instant_ms(row.get("updated_at"))
+        if updated is None or updated >= day_start_ms:
+            return True
+    return False
+
+
 async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) -> str:
     if key_row.get("exchange") != "okx":
         return "not_okx"
@@ -215,23 +323,30 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
         if isinstance(kid, str) and kid.strip():
             key_ids.add(kid)
 
-    cutoff = (
-        datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc)
-        - timedelta(days=COOLDOWN_DAYS)
-    ).isoformat()
-
-    def _read_recent_jobs() -> list[dict[str, Any]]:
+    def _read_spend_guard_rows() -> list[dict[str, Any]]:
         return rows(
             supabase.table("compute_jobs")
-            .select("status,last_error")
+            .select("status,updated_at")
             .eq("kind", CHAIN_KIND)
             .in_("api_key_id", sorted(key_ids))
-            .eq("metadata->>mode", FILLS_APPLY_MODE)
-            .gt("created_at", cutoff)
+            .gt("created_at", _cooldown_cutoff(now_ms))
             .execute()
         )
 
-    if any(_counts_toward_cooldown(r) for r in await db_read_with_retry(_read_recent_jobs)):
+    # Spend guard (VROB-01): at most one chained archive read per account per UTC day, none while any
+    # archive job of the account (any mode) is in flight or was written today.
+    if _spend_guard_holds(await db_read_with_retry(_read_spend_guard_rows), now_ms):
+        logger.info("okx archive fills chain: strategy %s holds (spend_guard)", strategy_id)
+        return "cooldown"
+
+    recent = await recent_fills_apply_rows(supabase, sorted(key_ids), now_ms)
+    counting = [r for r in recent if _counts_toward_cooldown(r)]
+    # No counting row: a fresh read. Otherwise enqueue only a WALK STEP: every counting row is a
+    # finished (done) read and the newest derived-mode one left quarters to read.
+    if counting and (
+        any(r.get("status") != "done" for r in counting) or walk_cursor(recent) is None
+    ):
+        logger.info("okx archive fills chain: strategy %s holds (walk_not_due)", strategy_id)
         return "cooldown"
 
     payload: dict[str, Any] = {
