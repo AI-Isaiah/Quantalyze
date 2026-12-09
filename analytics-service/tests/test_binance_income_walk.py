@@ -263,6 +263,37 @@ async def test_identical_rows_without_a_tran_id_are_one_row_and_a_lone_one_is_ke
     assert [(r["symbol"], r["income"]) for r in got] == [("BTCUSDT", "-0.3"), ("ETHUSDT", "-0.4")]
 
 
+async def test_two_rows_sharing_a_tran_id_and_type_but_differing_in_payload_both_survive() -> None:
+    """SF-M3: the key is the whole row payload, so a real row is never collapsed into another
+    that merely shares its tranId and incomeType."""
+    at = REACH_START_MS + DAY_MS
+    rows = [
+        income_row("FUNDING_FEE", "-0.1", "BTCUSDT", at, 8101),
+        income_row("FUNDING_FEE", "-0.7", "ETHUSDT", at, 8101),
+    ]
+    venue = BinanceIncomeVenue(rows)
+
+    got = await _walk(venue)
+
+    assert sorted((r["symbol"], r["income"]) for r in got) == [
+        ("BTCUSDT", "-0.1"),
+        ("ETHUSDT", "-0.7"),
+    ]
+
+
+async def test_an_unparseable_time_row_served_in_every_window_is_kept_once() -> None:
+    """The one expected repeat: the venue is modelled as serving a row whose ``time`` does not
+    parse in every window. It is byte-identical each time, so it merges to one row."""
+    bad = income_row("FUNDING_FEE", "-0.2", "BTCUSDT", REACH_START_MS, 8102)
+    bad["time"] = "n/a"
+    venue = BinanceIncomeVenue([bad])
+
+    got = await _walk(venue)
+
+    assert len(venue.calls) > 1
+    assert [r["tranId"] for r in got] == [8102]
+
+
 # --- the deadline, window-major ----------------------------------------------------------------
 
 
