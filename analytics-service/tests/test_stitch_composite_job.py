@@ -431,6 +431,7 @@ def _ccxt_fetch_patches(
     price_index: dict[Any, float] | None = None,
     flows_raise: BaseException | None = None,
     fetch_raise: BaseException | None = None,
+    realized_dq_flags: dict[str, Any] | None = None,
 ) -> list:
     """Patch the ccxt member reconstruction FETCH layer (Plan 93-04, Plan-checker
     Note 2 — SOURCE-module sites). ``flows_raise`` makes the REAL-math seam
@@ -438,6 +439,15 @@ def _ccxt_fetch_patches(
     ``fetch_raise`` makes the equity fetch raise (e.g. a 429 / geo transient)."""
     _deposits = list(deposits or [])
     _withdrawals = list(withdrawals or [])
+
+    async def _realized_read(*_a: Any, **_k: Any) -> list[dict[str, Any]]:
+        # Phase 274 WR-03: stamp the realized read's DQ flags in the buffer the real
+        # ``fetch_all_trades`` fills, so the member's drain has something to read.
+        import services.exchange as _ex
+
+        for _key, _val in (realized_dq_flags or {}).items():
+            _ex._record_dq_flag(_key, _val)
+        return list(realized or [])
 
     async def _transfers(_exchange: Any, kind: str, _since: int, _now: int) -> list:
         return _deposits if kind == "deposits" else _withdrawals
@@ -453,7 +463,7 @@ def _ccxt_fetch_patches(
         ),
         patch(
             "services.job_worker.fetch_all_trades",
-            new=AsyncMock(return_value=list(realized or [])),
+            new=AsyncMock(side_effect=_realized_read),
         ),
         patch(
             "services.funding_fetch.fetch_funding_bybit",
@@ -3247,6 +3257,35 @@ async def test_ccxt_realized_empty_funding_present_degrades_not_fabricated() -> 
         for r in payload
     }
     assert not any(d.startswith("2026-06") for d in written_dates)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "flag",
+    ["daily_pnl_truncated_binance", "daily_pnl_non_usd_binance", "daily_pnl_binance_income_fallback"],
+)
+async def test_ccxt_member_degrades_on_a_refused_or_incomplete_realized_read(flag: str) -> None:
+    """Phase 274 WR-03 / SF-M1: the composite member drains the realized read's DQ flags like the
+    single-key derive does. A Binance ceiling prefix, a non-USD refusal or the spot fallback is NOT a
+    complete realized stream, so the member degrades with the named read refusal as its reason and
+    never joins the stitch (its funding must not be combined with a short or substituted stream).
+    RED before the fix: the flags were never read, so the member joined with no degrade."""
+    fake = _FakeSupabase(members=[
+        _member(1, "2026-05-01", "2026-05-10"),
+        _member(2, "2026-06-01", None),
+    ])
+    m1 = _returns([("2026-05-01", 0.02), ("2026-05-02", 0.01)])
+    realized = [_ccxt_realized("2026-06-01", 50.0), _ccxt_realized("2026-06-03", -20.0)]
+    funding = [_ccxt_funding("2026-06-01", -1.0), _ccxt_funding("2026-06-02", -2.0)]
+    with _apply(_deribit_patches(
+        fake,
+        combine_returns=[(m1, {})],
+        has_option_activity=True,
+        preflight_side_effect=[_ctx("deribit"), _ctx("binance")],
+    ) + _ccxt_fetch_patches(realized=realized, funding=funding, realized_dq_flags={flag: True})):
+        result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+    assert result.outcome == DispatchOutcome.DONE
+    assert _degraded_members(fake) == [{"seq": 2, "venue": "binance", "reason": flag}]
 
 
 @pytest.mark.asyncio

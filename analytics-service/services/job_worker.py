@@ -169,6 +169,7 @@ from services.positions import (
     persist_position_snapshots,
 )
 from services.sfox_client import SfoxClient  # type annotations only
+from services.binance_income import binance_income_walk_start_ms
 from services.binance_sync_flags import (
     SYMBOL_LIST_COUNT_KEYS,
     carry_binance_sync_flags,
@@ -6164,6 +6165,26 @@ def _okx_archive_floor_day(now_utc: datetime) -> str:
     served from its first instant). Only ``okx_zero_lead`` reads it."""
     floor_ms = exchange_module._okx_fills_begin_floor_ms(int(now_utc.timestamp() * 1000))
     return datetime.fromtimestamp(floor_ms // 1000, tz=timezone.utc).date().isoformat()
+
+
+def _binance_income_reach_day(now_utc: datetime) -> str:
+    """274 review CR-01: the first UTC day the Binance income walk serves, as an ISO day.
+
+    The same day ``binance_income_walk_start_ms`` starts the walk on (``since_ms`` None), read at
+    call time. It is Binance's counterpart of ``_okx_archive_floor_day``: no stored row older than
+    it is rewritten or deleted, because the venue no longer serves those days' income."""
+    start_ms = binance_income_walk_start_ms(int(now_utc.timestamp() * 1000), None)
+    return datetime.fromtimestamp(start_ms // 1000, tz=timezone.utc).date().isoformat()
+
+
+def _realized_reach_floor_day(venue: str, now_utc: datetime) -> str | None:
+    """The first UTC day the venue's realized-P&L input serves in full, or None for a venue whose
+    history is not bounded by one (the derive then writes and reconciles every day it judged)."""
+    if venue == "okx":
+        return _okx_archive_floor_day(now_utc)
+    if venue == "binance":
+        return _binance_income_reach_day(now_utc)
+    return None
 
 
 def _ccxt_full_history_verdict(
@@ -13301,7 +13322,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # 263 WR-01 / SC-3: the bound is the bills archive's floor, not the 93-day reach. Between the
         # two no day is served, so `okx_zero_lead` writes no lead there and a first mark in that
         # window has no base either; naming it would delete its stored row for good.
-        if venue == "okx" and _covered_from <= _okx_archive_floor_day(_utc_now()):
+        # 274 review CR-01: Binance's counterpart is the income walk's first day. Only this shift is
+        # needed there: a Binance read never produces a day before its walk start, so no other row
+        # older than it is written or named by the span.
+        _reach_floor = _realized_reach_floor_day(venue, _utc_now())
+        if _reach_floor is not None and _covered_from <= _reach_floor:
             _covered_from = min(
                 (date.fromisoformat(_covered_from) + timedelta(days=1)).isoformat(),
                 _applied_marks.terminal[0],
@@ -15703,6 +15728,19 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         )
         # since_ms=None ⇒ ENTIRE account history (mirrors the derive block).
         realized = await fetch_all_trades(ctx.exchange, since_ms=None)
+        # 274 review WR-03 / SF-M1: drain the realized read's DQ flags on the next statement, as the
+        # single-key derive does (a funding or flow crawl below resets the buffer). A ceiling prefix,
+        # a non-USD refusal, the spot fallback or a failed read is not a complete realized stream, so
+        # the member degrades with the closed read-refusal token instead of joining the stitch; a
+        # swallowed venue rate limit is re-raised for the stitch's own 429 arm.
+        _realized_verdict = daily_pnl_read_verdict(get_and_clear_last_dq_flags())
+        if _realized_verdict.rate_limited:
+            raise ccxt.RateLimitExceeded("stitch_composite: realized read was rate limited")
+        if _realized_verdict.reasons:
+            _refusal_tokens = [_realized_refusal_token(r) for r in _realized_verdict.reasons]
+            raise _CcxtMemberDegrade(
+                next((t for t in _DAILY_PNL_REFUSAL_ORDER if t in _refusal_tokens), _refusal_tokens[0])
+            )
         # Funding label is a log/match-key only (it never scopes the exchange call);
         # strategy_id is a stable label and the rows are consumed IN-MEMORY only
         # (fed straight to combine — NEVER upserted per-key here).

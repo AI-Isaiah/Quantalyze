@@ -326,7 +326,11 @@ EXPECTED_HTTPEXCEPTION_SUBCLASSES = 1
 #: shared the ``NETWORK_UNAVAILABLE`` raise with the login half. The value was READ OFF THIS
 #: CENSUS'S OWN FAILURE MESSAGE ("assert 29 == 28"), never counted. A 4xx, so blind spot (b)
 #: stays LATENT, and the status set stays {400, 424}.
-EXPECTED_SUBCLASS_CONSTRUCTION_SITES = 29
+#: 29 -> 31 (Phase 274 review SF-M1): ``fetch_trades`` and ``verify_strategy`` each answer a refused
+#: or incomplete realized read (a Binance non-USD refusal, a ceiling prefix, the spot fallback) with
+#: a ``VenueTransientHTTPException(424)`` whose code is the closed refusal token, where they used to
+#: read it as a complete read. A 4xx, so blind spot (b) stays LATENT, and the status set stays {400, 424}.
+EXPECTED_SUBCLASS_CONSTRUCTION_SITES = 31
 
 #: Vacuity fence. A scanner that matched nothing would report agreement with the
 #: quarantine forever, so the scan must prove it saw the tree. Loose floors on
