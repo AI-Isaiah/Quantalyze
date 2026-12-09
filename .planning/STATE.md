@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v1.24
 milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
 status: executing
-stopped_at: Phase 280 PROBER shipped v0.133.143.0 (#1489); verification human_needed (go-live waits on the founder token); other v1.24 phases run in parallel
-last_updated: "2026-12-09T16:08:55.768Z"
+stopped_at: Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
+last_updated: "2026-12-09T18:30:00.000Z"
 last_activity: 2026-12-09
-last_activity_desc: Phase 280 PROBER shipped (#1489); plans 06-07 wait on the founder
-state_head: 3791e8e6909aab0e3e6bc2a30d8f5cbdf5f09a3d
+last_activity_desc: Phase 268 ALLOCBOOK shipped (#1488) and closed
+state_head: 4b47f38a37982c9e43ff272307cf19fa8b691ec4
 progress:
   total_phases: 22
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 38
-  completed_plans: 29
-  percent: 9
+  completed_plans: 35
+  percent: 14
 ---
 
 ## ⭐ STATE lineage
@@ -414,11 +414,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 281 SEAMS and 278 MIGRATIONLINT complete; 280 PROBER shipped (go-live pending); other phases run in parallel
+Phase: v1.24 TIGHTEN in progress — 281 SEAMS, 278 MIGRATIONLINT and 268 ALLOCBOOK complete; 280 PROBER shipped (go-live pending); other phases run in parallel
 Plan: —
 Status: In progress
-Last activity: 2026-12-09 — Phase 280 PROBER shipped v0.133.143.0 (#1489); verification human_needed until the founder go-live and the 48 h SC-1 measurement
-Progress: [█░░░░░░░░░] 9%
+Last activity: 2026-12-09 — Phase 268 ALLOCBOOK shipped v0.133.144.0 (#1488) and closed (verification passed)
+Progress: [█░░░░░░░░░] 14%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2092,7 +2092,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-11-23T18:28:35.274Z
-**Stopped At:** Records PR: 278 MIGRATIONLINT (v1.24) shipped v0.133.142.0 (#1486) and closed (verification passed; SECURITY 18/19 closed, 0 blocking open)
+**Stopped At:** Records PR: 268 ALLOCBOOK (v1.24) shipped v0.133.144.0 (#1488) and closed (verification passed 5/5; SECURITY 15/15 closed)
 **Resume File:** None
 
 **Last Date:** 2026-11-14T07:30:26.000Z

@@ -137,7 +137,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 157: FOUNDER-CONFIRM — the observations only the founder can make are made** - Wizard resume, the amber recomputing block and the four 153.7 copy members seen in a real wizard; the spike password rotated after the live reads and gate 1 re-checked; same sitting as the 155.2 session
 - [ ] **Phase 228: KEYANSWERS — a reconnect with a changed password and an orphaned key each get an answer that names the key** - Sibling of 225 on seam S4, right after it: the rotated MT5 password reconnect and the KEY_ORPHANED copy for allocators
 - [ ] **Phase 267: PROVENANCE — every strategy_analytics row carries a true provenance and completeness stamp** - The DEF-142.2-15 (a)-(c) stamp fixes in `analytics_runner.py` and `broker_dailies.py`, then the NULL `series_completeness` rows re-produced through their own producers
-- [ ] **Phase 268: ALLOCBOOK — an allocator's book is composed from honest inputs, and its stored history never shows a double count as measured** - Stitched and departed keys in the equity compose, the OKX double count in `allocator_holdings` history, and the pre-D10 holdings fallback removed
+- [x] **Phase 268: ALLOCBOOK — an allocator's book is composed from honest inputs, and its stored history never shows a double count as measured** - Stitched and departed keys in the equity compose, the OKX double count in `allocator_holdings` history, and the pre-D10 holdings fallback removed (completed 2026-12-09)
 - [ ] **Phase 269: RECOMPUTE — a recompute that fails halfway or races a classification fill leaves the figures whole** - A hop-2 failure restores hop 1's writes; a CSV `asset_class` fill mid-recompute reaches the figures instead of a 409
 - [ ] **Phase 270: SWITCHEDKEYS — the switched OKX keys finish their derive on time, and their BTC-unit stretch is explained** - The late BTC close against the `switch_anchor_unpriced` retry budget, and the 12-01..12-04 stretch on keys A and B attributed day by day
 - [ ] **Phase 271: BALCHG — the OKX archive transfer amount unit is measured against a real transfer bill** - `ARCHIVE_BALCHG_IS_CCY_AMOUNT` checked on a live bill; kept apart because it waits for a transfer inside the 93-day reach
@@ -270,7 +270,7 @@ Plans:
 
 ### Phase 268: ALLOCBOOK — an allocator's book is composed from honest inputs, and its stored history never shows a double count as measured
 
-**Goal:** The allocator equity job treats departed and stitch-source keys exactly like counted keys, and tells a stitched account's empty writer basis apart from an absent one. The stored `allocator_holdings` history that still counts OKX open profit twice, and the scenario-commit audit sizes built on it, are corrected or withheld. The holdings writer drops its pre-D10 fallback once PROD shows the five-column index. Which DEBT-01 path to take is a founder ruling at plan time; the entry's own trigger is a founder request. Any migration follows V-3.
+**Goal:** The allocator equity job treats departed and stitch-source keys exactly like counted keys, and tells a stitched account's empty writer basis apart from an absent one. The stored `allocator_holdings` history that still counts OKX open profit twice, and the scenario-commit audit sizes built on it, are corrected or withheld. The holdings writer drops its pre-D10 fallback once PROD shows the five-column index. Which DEBT-01 path to take is a founder ruling at plan time; the entry's own trigger is a founder request. Any migration follows V-3. ⭐ **Founder ruling 2026-12-07 (DEBT-01): "Withhold (Recommended)".** Every stored row is kept, with no PROD write. Readers leave the pre-fix OKX cash rows out of venue weights and mark them as a named gap until they age out. A test proves that no reader shows them as measured. The audit half records the measured zero (PROD held 0 scenario-commit audit rows from OKX-holding allocators on 2026-12-07). Recorded in `268-CONTEXT.md`.
 **Requirements**: DEBT-01, DEBT-08, DEBT-09, DEBT-13
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
@@ -279,10 +279,20 @@ Plans:
 3. The allocator compose job splits departed and stitch-source BTC keys at their interior unpriced days exactly like counted keys, or refuses them with `key_inputs_mismatch` when they carry holes. A test fails first on today's code. (DEBT-09)
 4. A marker-first PROD read of `pg_indexes` on `allocator_holdings` shows the five-column unique index and not the four-column one, and only then does `persist_allocator_holdings` lose `HOLDINGS_CONFLICT_TARGET_PRE_D10`, its 42P10 retry branch and their tests. The same change makes the header of `supabase/migrations/down/20261011120000-rollback.sql` say that the writer must be rolled back first. (DEBT-13)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
-**Plans:** 0 plans
+**Plans:** 6/6 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 268-01-PLAN.md — DEBT-01 reader: `getAllocationSeries` withholds each pre-fix OKX cash day as a named gap; the widget never calls a withheld-only window zero notional
+- [x] 268-02-PLAN.md — DEBT-08: an all-empty stitched writer basis raises `writer_basis_absent_stitched`; a non-stitched empty basis is flagged; the partial case is unchanged
+- [x] 268-03-PLAN.md — DEBT-13: `persist_allocator_holdings` loses its pre-D10 42P10 fallback; the down header says roll the writer back first
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 268-04-PLAN.md — DEBT-09: departed BTC keys split at their holes like counted keys; a joined stitch source with an interior hole blocks as `key_inputs_mismatch`
+- [x] 268-05-PLAN.md — DEBT-01 standing proof: a reader census of `allocator_holdings` that fails on an unclassified reader
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 268-06-PLAN.md — V-4 closure (four TODOS entries, runbook pointer) and the whole phase gate
 
 ### Phase 269: RECOMPUTE — a recompute that fails halfway or races a classification fill leaves the figures whole
 
@@ -571,7 +581,7 @@ Plans:
 | 157. FOUNDER-CONFIRM | 1/3 | In progress | - |
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
 | 267. PROVENANCE | 0/? | Not started | - |
-| 268. ALLOCBOOK | 0/? | Not started | - |
+| 268. ALLOCBOOK | 6/6 | Complete    | 2026-12-09 |
 | 269. RECOMPUTE | 0/? | Not started | - |
 | 270. SWITCHEDKEYS | 0/? | Not started | - |
 | 271. BALCHG | 0/? | Not started | - |
