@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.150.1] - 2026-12-10 — records: Phase 279 REDUMP shipped (#1500) and closed (verification passed)
+
+### Notes
+- **Phase 279 REDUMP (v1.24) closed.** It shipped in one PR, v0.133.150.0 (#1500, merge `742865099`).
+  - **Planning artifacts added** under `.planning/phases/279-redump-*`:
+    - CONTEXT (with the six-run attribution table), DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION;
+    - 3 PLANs and SUMMARYs in two waves;
+    - REVIEW (round 2 clean) and REVIEW-FIX (WR-01 to WR-04);
+    - VERIFICATION, passed 4/4;
+    - SECURITY, 14/14 closed.
+  - **ROADMAP:** the Phase 279 overview bullet is ticked, the section lists its 3 plans in two waves plus a dated decision-override note (WR-04), and the Progress row reads 3/3 Complete. STATE was written by `phase complete`; Current Position and `stopped_at` were then hand-fixed, because several phases run in parallel and the handler had moved STATE to 155.2.
+- **Requirements:** LEFT-03, OPSA-03 and OPSA-04 are ticked, and their traceability rows read `Complete`.
+- **For anyone reading `main`'s CI from now on:** a red "Baseline content-drift gate" step is real drift, not the stale-baseline window. A migration the dump does not carry yet prints as a green `awaiting-redump` row. `sql-gate-subset.mjs` no longer tolerates a predecessor red with drift rows.
+- **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW file. `279-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
 ## [0.133.150.0] - 2026-12-10 — Phase 279 REDUMP: main stays green between a migration's merge and its baseline re-dump, a data-only merge leaves Supabase Migrate green, and a landed re-dump push is reported as pushed
 
 Phase 279 (v1.24 TIGHTEN) delivers LEFT-03, OPSA-03 and OPSA-04. The phase branch holds 13 code commits in five themes: the content-drift verdict, its consumer in the re-dump script, the marker-only re-dump, the landed-push report, and one review round of fixes.
