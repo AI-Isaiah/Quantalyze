@@ -153,9 +153,10 @@ describe("[164.6.8-03] text builders", () => {
 });
 
 describe("[164.6.8-03] workflow wiring", () => {
-  it("the scheduled path still exits 0 whatever the probe found (D-07: Railway's wait-for-CI)", () => {
-    // The POSTURE LINE: on a schedule the probe step exits 0 after warning.
-    expect(WORKFLOW_TEXT).toMatch(/if \[ "\$\{GITHUB_EVENT_NAME:-\}" = "schedule" \]; then[\s\S]{0,400}?exit 0\n\s+fi\n\s+exit \$status/);
+  it("the unattended paths (schedule, pg_cron dispatch) still exit 0 whatever the probe found (D-07: Railway's wait-for-CI)", () => {
+    // The POSTURE LINE: on a schedule, or a dispatch carrying trigger=pg_cron (Phase 280), the probe step
+    // exits 0 after warning; a human dispatch falls through to `exit $status`.
+    expect(WORKFLOW_TEXT).toMatch(/if \[ "\$\{GITHUB_EVENT_NAME:-\}" = "schedule" \] \|\| \[ "\$\{TRIGGER:-\}" = "pg_cron" \]; then[\s\S]{0,400}?exit 0\n\s+fi\n\s+exit \$status/);
   });
 
   it("the step runs on clean AND dirty full runs, and inputs reach the script through env only (T-164.6.8-13)", () => {

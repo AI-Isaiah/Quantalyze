@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.133.143.0] - 2026-12-09 — Phase 280 PROBER: PROD's pg_cron can start the prod-prober hourly, a match run with failed allocators pages, and cron-obs copies no remote text into public issues
+
+Phase 280 (v1.24 TIGHTEN) delivers OPSA-01, OPSA-02 and OPSA-05 in code. 20 code commits on the phase branch, in six themes: the remote-text scrub, the allocator-failure defect, the PROD dispatch callable and its gate, the census moves, the workflow trigger and go-live runbook, and three review rounds. OPSA-01 is not live yet: the founder stores the GitHub token and the cron row is scheduled by the runbook after this merge, and the 48 h delivered-cadence measurement follows.
+
+### Added
+- **`public.prod_prober_dispatch()` (migration `20261207120000_prod_prober_dispatch.sql`, OPSA-01, founder ruling "Trigger from PROD pg_cron").** An owner-only SECURITY DEFINER function that reads Vault secret `github_prober_dispatch_token` and posts one GitHub `workflow_dispatch` for `prod-prober.yml` (body `{"ref":"main","inputs":{"mode":"probe","trigger":"pg_cron"}}`) through pg_net.
+  - It refuses a missing, blank, line-broken or duplicate secret by name, never echoing it. The destination is an exact-equality allow-list holding only `https://api.github.com`. Nothing catches a failed post.
+  - EXECUTE is revoked from PUBLIC, anon, authenticated and service_role. The verify block reads the catalogue only, so it applies on schema-only TEST.
+  - The migration schedules nothing. The live `cron.schedule` (minute 5) and the cron-manifest re-capture follow `docs/runbooks/prod-prober-dispatch-go-live.md`.
+  - Down file `supabase/migrations/down/20261207120000-rollback.sql`; snapshot `supabase/schema/functions/prod_prober_dispatch.sql`.
+- **A `trigger` input on `prod-prober.yml`**, read through `env:` only. A run with `trigger=pg_cron` keeps the unattended exit-0 posture that `schedule` runs have, so a red prober files its issue but never puts a red check on main's head and never blocks a Railway deploy. A human dispatch keeps the script's own exit status. GitHub's `schedule:` stays as a best-effort fallback.
+- **Prober defect `cron-body-allocator-failed` (OPSA-05, founder ruling "Any failure, partial and ok").** A match-engine run answering `ok`, `partial`, `disabled` or `no_allocators` with `failed > 0` pages. A `failed` count that cannot be read from the 200-character head is `cron-body-unreadable`, never green. This reverses the Phase 246 MATCH-ARM accepted limit.
+- **Prober defect `prober-dispatch-silent`.** The `prod_prober` contact row now records `metadata.trigger` (`pg_cron`, `schedule`, `workflow_dispatch` or `other`, from a closed list). Once `scripts/prod-prober/cron-manifest.json` lists an active `prod_prober_dispatch` job, the cron-obs arm raises this defect when no `trigger=pg_cron` contact completed in the last 3 h. Before that it is disarmed and says so. An unreadable manifest or count is a measure-fail.
+- **`docs/runbooks/prod-prober-dispatch-go-live.md`**: the founder token and Vault steps (placeholders only), a blocking Data API pre-flight (F0), P0–P5 pre-flight, the schedule, the same-session manifest re-capture, the first-tick check, the SC-1 measurement, rotation and rollback.
+
+### Fixed
+- **No `cron-obs` defect line copies remote text into a public issue any more (OPSA-02).** `cron-non-2xx` prints a body character count instead of the first 200 characters. `cron-transport-error` prints `tag=timeout|dns|tls|connection|other` (`transportErrorTag`) instead of pg_net's `error_msg`. An unrecognised 2xx status prints its length instead of the token.
+
+### Changed
+- `cron-obs.mjs` and `docs/runbooks/match-engine.md` carry dated notes retiring the MATCH-ARM limit. The workflow header says PROD pg_cron dispatch is the primary trigger, and corrects the claim that the 10 h 25 m watchdog catches a dead dispatch while `schedule:` delivers (it judges contacts of any trigger; `prober-dispatch-silent` is the signal).
+- `docs/runbooks/prod-prober-cadence-go-live.md` points at the dispatch runbook and carries the same correction.
+- Census moves for the new gate and function, each read off a failing assertion or a full lane run: `FILES_FLOOR` 103 → 104, `ARMS_FLOOR` 1172 → 1180, parser and runner-floors pins, the lint scan count 131, the LANE-ONLY register, a dated `NAME_SET_RATCHET` row and `COMPARED_FLOOR` 150 → 151.
+
+### Security
+- **Accepted residual `[280-PGNET-QUEUE-PUBLIC-READ]` (founder ruling, 2026-12-08, replacing "Revoke before go-live").** Measured on PROD: `net.http_request_queue` and `net._http_response` are `supabase_admin`-owned pg_net tables granting ALL privileges to PUBLIC, which a `postgres`-run migration cannot revoke. The token is fine-grained, single-repo, Actions-only and expiring; its queue row lives for seconds; the analytics service key already carries the same exposure. The go-live runbook's blocking F0 step has the founder confirm `net` is not a Data API exposed schema before the token exists.
+
+### Tests
+- New LANE-ONLY gate `supabase/tests/test_prod_prober_dispatch.sql`: 8 arms (D1–D8), each RED under its own mutation twin.
+- New `src/__tests__/prod-prober-dispatch-wiring.test.ts` binds the function's dispatch body to the workflow inputs and the runbook schedule to the manifest. A `[280 CR-01]` pin runs the real self-test against a manifest that has the go-live dispatch row.
+- Prober self-test grows from 131 to 142 scenarios, with marker-leak scenarios, allocator-failure fixtures for `ok`, `partial` and `disabled`, and the armed, disarmed and silent dispatch cases.
+- `analytics-service/tests/test_match_router.py` pins `failed` as the fourth key of every `cron_recompute` return.
+- PROOF-01: every gate was shown RED on pre-fix code or a cp-backed neutered copy first, restored with `cp` and `cmp`, then GREEN. Transcripts are in the phase SUMMARYs and fix notes.
+
+### Notes
+- **Not live until the founder acts.** After merge and the PROD apply: the founder runs F0, creates the token and stores it as `github_prober_dispatch_token`; then the cron row and manifest PR follow the runbook. Merging that manifest PR arms `prober-dispatch-silent`, which can fire until the first pg_cron contact completes.
+- Pre-fix baseline, measured 2026-12-07: GitHub delivered 94 scheduled runs over 729 h (12.9 %), median gap 7.4 h, longest 26.2 h. SC-1 acceptance, stated before measuring: over at least 48 h after go-live, at least 90 % of clock hours have a `trigger=pg_cron` contact and no gap exceeds 2 h.
+- `baseline-content-drift` reports `SNAPSHOT_MISSING` for `prod_prober_dispatch` until the post-apply baseline re-dump.
+- Known limits, recorded not fixed: `measure-fail` details still carry redacted psql stderr (`seams.mjs`), and other arms (`pyapi06`, `mt5`) still print bounded remote excerpts; OPSA-02 is scoped to `cron-obs`. A hand dispatch with `trigger=pg_cron` counts as a dispatch contact.
+
 ## [0.133.142.1] - 2026-12-09 — records: Phase 278 MIGRATIONLINT shipped (#1486) and closed (verification passed)
 
 This is a records PR. It changes no source, test, workflow or migration file.

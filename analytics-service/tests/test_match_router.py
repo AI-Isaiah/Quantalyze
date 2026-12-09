@@ -54,6 +54,23 @@ def _async_engine_state(value: bool | str):
     return _f
 
 
+def _assert_failed_is_fourth_key(keys: Any) -> None:
+    """Pin the wire key order the PROD prober's `failed` extractor reads.
+
+    `bodyFailed` in `scripts/prod-prober/arms/cron-obs.mjs` reads `failed` out
+    of a 200-character head with a regex anchored on the first four keys, in
+    this order (Phase 280 OPSA-05). `_REQUIRED_KEYS` pins presence, not order,
+    so a reorder of any `cron_recompute` return dict would pass it while the
+    prober silently read a different number (or nothing).
+    """
+    first_four = list(keys)[:4]
+    assert first_four == ["status", "processed", "skipped", "failed"], (
+        f"cron_recompute's first four response keys are {first_four}; the "
+        "prober's bodyFailed (scripts/prod-prober/arms/cron-obs.mjs, Phase 280 "
+        "OPSA-05) reads `failed` as the fourth key after status, processed, skipped"
+    )
+
+
 @pytest.fixture(autouse=True)
 def _reset_limiter_buckets():
     """Ship-review fix 2026-08-18: ~23 claimless POSTs here share the
@@ -1215,6 +1232,7 @@ class TestCronResponseShape:
         r = client.post("/api/match/cron-recompute")
         body = r.json()
         assert self._REQUIRED_KEYS <= set(body)
+        _assert_failed_is_fourth_key(list(body))  # `_early_return`
         assert body["status"] == "disabled"
         assert isinstance(body["duration_s"], (int, float))
 
@@ -1330,6 +1348,7 @@ class TestCronResponseShape:
         assert body1["next_cursor"] == "a2"
         assert store["value"] == "a2"
         assert self._REQUIRED_KEYS <= set(body1)
+        _assert_failed_is_fourth_key(list(body1))  # the `partial` return
 
         # --- Call 2: resume strictly after a2 — only a3 remains ---
         body2 = await match_mod.cron_recompute()
@@ -1370,6 +1389,7 @@ class TestCronResponseShape:
         assert body["next_cursor"] is None
         assert store["value"] is None
         assert self._REQUIRED_KEYS <= set(body)
+        _assert_failed_is_fourth_key(list(body))  # the final return, `ok`
 
     @pytest.mark.asyncio
     async def test_cron_batch_budget_exhausted_returns_partial_after_one(
@@ -1634,6 +1654,7 @@ class TestCronResponseShape:
         assert write_calls == [], "a mid-run kill-switch flip must never write the cursor"
         assert store["value"] is None, "cursor must be untouched (still the initial None)"
         assert self._REQUIRED_KEYS <= set(body)
+        _assert_failed_is_fourth_key(list(body))  # the mid-run kill-switch return
 
     @pytest.mark.asyncio
     async def test_cron_query_excludes_demo_allocator_so_a_demo_first_page_handles_the_next_allocator(
@@ -1816,6 +1837,7 @@ class TestCronTotalFailureLogging:
         assert body["status"] == "total_failure", (
             f"Expected status='total_failure' when every allocator fails; got {body['status']}"
         )
+        _assert_failed_is_fourth_key(list(body))  # the final return, `total_failure`
         # Must emit a TOTAL FAILURE error log so Sentry alerts fire.
         assert any(
             "TOTAL FAILURE" in rec.getMessage() for rec in caplog.records
@@ -1861,6 +1883,7 @@ class TestCronTotalFailureLogging:
         assert body["status"] == "degraded", (
             f"Expected status='degraded' when failures outnumber successes; got {body['status']}"
         )
+        _assert_failed_is_fourth_key(list(body))  # the final return, `degraded`
 
 
 # ---------------------------------------------------------------------------

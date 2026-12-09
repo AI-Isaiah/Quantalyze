@@ -27,7 +27,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,6 +37,9 @@ import {
   ARMS_FLOOR,
   DEFECT_KINDS,
   SELF_TEST_SCENARIOS,
+  CONTACT_INSERT_SQL,
+  CONTACT_TRIGGER_TOKENS,
+  PROD_PROBER_CRON_NAME,
   countReturnedRows,
   main,
   selfTest,
@@ -66,6 +69,10 @@ import {
 import { ARM as MT5_ARM, classifyProbe } from "../../scripts/prod-prober/arms/mt5.mjs";
 import {
   CRON_OBS_SQL,
+  DISPATCH_CONTACT_CRON_NAME,
+  DISPATCH_JOB,
+  DISPATCH_SQL,
+  DISPATCH_TRIGGER,
   LEDGER_FANOUT_FAILURE_CRON_NAME,
   LEDGER_FANOUT_FAILURE_ERROR,
   LEDGER_FANOUT_FUNCTION,
@@ -447,7 +454,7 @@ describe("[164.1-05] mode identity", () => {
   it("the POSTURE LINE and the step summary are REACHABLE — every line after the live call still runs", () => {
     // ⛔ THE COMMENT WAS CAREFUL, CORRECT, AND HAD NEVER BEEN REACHED. This
     // asserts the ORDER that makes it reachable: the status capture, then the
-    // `cat`, then the `^❌` summary, then the schedule branch that exits 0.
+    // `cat`, then the `^❌` summary, then the unattended-trigger branch that exits 0.
     const job = probeJobText(WORKFLOW_TEXT);
     const idx = (needle: string) => job.indexOf(needle);
     const capture = idx(`${LIVE_COMMAND} ${STATUS_CAPTURE}`);
@@ -479,30 +486,32 @@ describe("[164.1-05] mode identity", () => {
 });
 
 describe("[164.1-05] nothing softens a failure", () => {
-  it("the ONLY softening is the measured schedule-path posture, and it is guarded", () => {
+  it("the ONLY softening is the measured unattended-path posture, and it is guarded", () => {
     // ⭐ POSTURE, measured by plan 164.1-06 on 2026-09-06 — not a relaxation.
     // Run 34018874984 put a check-run `probe: failure` on its commit. This
-    // workflow's primary trigger is `schedule:`, which runs against the DEFAULT
+    // workflow's unattended triggers (`schedule:`, and since Phase 280 PROD
+    // pg_cron's `workflow_dispatch` with `trigger=pg_cron`) run against the DEFAULT
     // branch, so an hourly red prober lands a red check on main's HEAD. Railway's
     // wait-for-CI reads the whole check-suite, and analytics-deploy-verify.yml
     // :17-24 records the resulting deadlock FROM AN INCIDENT (2026-06-21): the
     // red check made Railway skip the deploy, prod never converged, the check
     // stayed red. A red prober must never block the deploy that fixes it.
     //
-    // So exactly ONE `exit 0` is permitted, and only inside the schedule guard.
+    // So exactly ONE `exit 0` is permitted, and only inside the unattended-trigger
+    // guard (schedule OR pg_cron dispatch).
     // Everything else this pin ever forbade is still forbidden.
     const probe = probeJobText(WORKFLOW_TEXT);
     const offenders = softeningOffenders(probe);
     expect(
       offenders.filter((o) => o !== "exit 0" && o !== "::warning"),
-      "no softening shape other than the guarded schedule exit may appear",
+      "no softening shape other than the guarded unattended-trigger exit may appear",
     ).toEqual([]);
 
     // The guard must be present, and the exit-0 must sit INSIDE it.
-    expect(probe).toContain('if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ]; then');
-    const guardAt = probe.indexOf('= "schedule" ]; then');
+    expect(probe).toContain('if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] || [ "${TRIGGER:-}" = "pg_cron" ]; then');
+    const guardAt = probe.indexOf('= "pg_cron" ]; then');
     const exitZeroAt = probe.lastIndexOf("exit 0");
-    expect(exitZeroAt, "the exit 0 must come after the schedule guard opens").toBeGreaterThan(guardAt);
+    expect(exitZeroAt, "the exit 0 must come after the unattended-trigger guard opens").toBeGreaterThan(guardAt);
 
     // A MANUAL dispatch still reports the truth, and the self-test still hard-fails.
     expect(probe).toContain("exit $status");
@@ -517,11 +526,14 @@ describe("[164.1-05] nothing softens a failure", () => {
     // Proves the assertion above is not just 'exit 0 is fine now'. Removing the
     // guard while keeping the exit must be rejected.
     const mutant = WORKFLOW_TEXT.replace(
-      'if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ]; then',
+      'if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] || [ "${TRIGGER:-}" = "pg_cron" ]; then',
       "if true; then",
     );
     expect(mutant, "the mutation must change the text").not.toBe(WORKFLOW_TEXT);
-    expect(probeJobText(mutant)).not.toContain('= "schedule" ]; then');
+    expect(probeJobText(mutant)).not.toContain('= "pg_cron" ]; then');
+    expect(probeJobText(mutant)).not.toContain(
+      'if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] || [ "${TRIGGER:-}" = "pg_cron" ]; then',
+    );
   });
 
   it("CALIBRATION: splicing phase-19-stability's measured rc-2 block in names every offender", () => {
@@ -587,8 +599,9 @@ describe("[164.1-05] nothing softens a failure", () => {
     const mutant = WORKFLOW_TEXT.replace(SELF_TEST_RUN_LINE, `${SELF_TEST_RUN_LINE} || exit 0`);
     expect(mutant, "the softening must actually change the text").not.toBe(WORKFLOW_TEXT);
     expect(softeningOffenders(probeJobText(mutant))).toContain("|| exit 0");
-    // ⚠️ And it is NOT absorbed by the measured schedule-path posture. That exemption
-    // is for the ONE guarded `exit 0` inside the schedule branch; an `|| exit 0` on
+    // ⚠️ And it is NOT absorbed by the measured unattended-path posture. That exemption
+    // is for the ONE guarded `exit 0` inside the unattended-trigger branch (schedule,
+    // pg_cron dispatch); an `|| exit 0` on
     // the self-test line is a different site and must survive the same filter the
     // posture arm above applies.
     expect(
@@ -856,6 +869,8 @@ describe("[164.1-05] kinds and floors", () => {
   const EXPECTED_DEFECT_KINDS = [
     "absurdity",
     "credential-absent",
+    // Phase 280 (OPSA-05, 2026-12-07): an ok or partial body with failed > 0.
+    "cron-body-allocator-failed",
     "cron-body-failed",
     "cron-body-unreadable",
     "cron-drift",
@@ -880,6 +895,9 @@ describe("[164.1-05] kinds and floors", () => {
     "mt5-probe-timeout",
     "mt5-ssh-transport",
     "mt5-terminal-error",
+    // Phase 280 review SFH-M1: the manifest lists an active prod_prober_dispatch job
+    // and no trigger=pg_cron contact completed in 3h.
+    "prober-dispatch-silent",
     "pyapi06-absent-accepted",
     "pyapi06-absent-uncoded",
     "pyapi06-health-degraded",
@@ -1968,7 +1986,19 @@ describe("[164.1-05] kinds and floors", () => {
     // once, a covered key not suppressing, the counted-not-paged legs, all
     // strategies unjudged, zero strategy rows, a scope mismatch, and the step
     // running after a key-pass early return).
-    expect(SELF_TEST_SCENARIOS).toBe(131);
+    // ⭐ 131 -> 134 in Phase 280 plan 01 (OPSA-02): three marker-leak scenarios.
+    // ⭐ 134 -> 135 in Phase 280 plan 02 (OPSA-05): the red cron-obs fixture
+    // body-allocator-failed-partial.json, one isolation scenario.
+    // ⭐ 135 -> 138 in Phase 280 plan 02 (OPSA-05): the red twin
+    // body-allocator-failed-ok.json (one isolation scenario) and two hand
+    // scenarios, the any-failure pair and the cut-head extractor.
+    // ⭐ 138 -> 139 in the Phase 280 review fixer round (WR-02): the red twin
+    // body-allocator-failed-disabled.json, one isolation scenario.
+    // ⭐ 139 -> 142 in the Phase 280 review fixer round (SFH-M1): the red cron-obs
+    // fixture dispatch-silent.json (one isolation scenario), one hand scenario for
+    // the dispatch check (disarmed, armed boundary pair, measure-fails) and one
+    // for the contact row's closed trigger vocabulary.
+    expect(SELF_TEST_SCENARIOS).toBe(142);
     const { code, numbers, denominators } = await runSelfTestHeaders();
     expect(code, "the self-test must pass for its header count to mean anything").toBe(0);
     expect(numbers.length).toBe(SELF_TEST_SCENARIOS);
@@ -3368,6 +3398,24 @@ describe("[246 ALRT-05] cron-obs's ops_staleness_check observer step is bound to
     expect(WHOLE_METADATA_RE.test("SELECT c.metadata->>'delivery_cause' FROM public.cron_runs c")).toBe(false);
   });
 
+  // [280 SFH-M1] The dispatch-silent check reads the contact rows the runner
+  // writes. Each side's own fixtures pin only itself, so a rename of the cron
+  // name, the metadata key or the trigger token on either side would keep every
+  // gate green while the check counted 0 (or never armed) for ever.
+  it("DISPATCH_* is bound to the contact row the runner writes and to the job the runbook schedules", () => {
+    expect(DISPATCH_CONTACT_CRON_NAME).toBe(PROD_PROBER_CRON_NAME);
+    expect(CONTACT_TRIGGER_TOKENS).toContain(DISPATCH_TRIGGER);
+    expect(CONTACT_INSERT_SQL).toContain("'trigger', '{{TRIGGER}}'");
+    expect(DISPATCH_SQL).toContain(`cron_name = '${DISPATCH_CONTACT_CRON_NAME}'`);
+    expect(DISPATCH_SQL).toContain(`c.metadata->>'trigger' = '${DISPATCH_TRIGGER}'`);
+    expect(DISPATCH_SQL).not.toMatch(WHOLE_METADATA_RE);
+    expect(DISPATCH_SQL).not.toMatch(/\bstatus\b/);
+    const runbook = readFileSync(join(REPO_ROOT, "docs", "runbooks", "prod-prober-dispatch-go-live.md"), "utf8");
+    expect(runbook, `the go-live runbook must schedule the job under the name the check arms on`).toContain(
+      `cron.schedule('${DISPATCH_JOB}'`,
+    );
+  });
+
   // [246 SFH-M4] The SQL-to-prober vocabulary. The migration WRITES metadata.delivery_cause
   // and the prober's OPS_STALENESS_SQL READS it; each side's own fixtures pin only itself,
   // so a rename on either side would keep every gate green while the prober's delivery
@@ -3496,4 +3544,66 @@ describe("[233 FRESH-02] the freshness arm's SQL names are bound to the writers 
     expect(storedBy(JOB_WORKER, '"tiny_base_days"')).toBe(true);
     expect(storedBy(drifted, '"tiny_base_days"')).toBe(false);
   });
+});
+
+// ---------------------------------------------------------------------------
+// [280 review round 2 CR-01] Go-live Step 2 commits an ACTIVE
+// `prod_prober_dispatch` row to `scripts/prod-prober/cron-manifest.json`, which
+// arms the cron-obs dispatch check. The self-test gates the workflow's live
+// probe, so it must stay GREEN on that committed manifest: a self-test that
+// reads the committed manifest and assumes the dispatch job is absent would
+// turn the Step 2 PR red and, if merged, leave the prober dark.
+//
+// The runner resolves its manifest from its own location, so the pin runs the
+// REAL self-test in a scratch copy of `scripts/` and `supabase/schema/functions`
+// whose committed manifest carries that row (no repo file is modified).
+// ---------------------------------------------------------------------------
+describe("[280 CR-01] the self-test stays green once go-live commits the prod_prober_dispatch row", () => {
+  function selfTestInCopy(withDispatchRow: boolean): { code: number; out: string } {
+    const dir = mkdtempSync(join(tmpdir(), "p280-golive-"));
+    try {
+      cpSync(join(REPO_ROOT, "scripts"), join(dir, "scripts"), { recursive: true });
+      cpSync(join(REPO_ROOT, "supabase", "schema", "functions"), join(dir, "supabase", "schema", "functions"), { recursive: true });
+      const manifestPath = join(dir, "scripts", "prod-prober", "cron-manifest.json");
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+      if (withDispatchRow) {
+        manifest.jobs.push({
+          jobid: 9999,
+          jobname: "prod_prober_dispatch",
+          schedule: "5 * * * *",
+          active: true,
+          database: "postgres",
+          username: "postgres",
+          command: "SELECT public.prod_prober_dispatch();",
+        });
+      }
+      writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+      try {
+        const out = execFileSync(process.execPath, [join(dir, "scripts", "prod-prober", "run.mjs"), "--self-test"], {
+          cwd: dir,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        return { code: 0, out };
+      } catch (err) {
+        const e = err as { status?: number; stdout?: string; stderr?: string };
+        return { code: e.status ?? 1, out: `${e.stdout ?? ""}${e.stderr ?? ""}` };
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("is green on a copy of the committed manifest (control)", () => {
+    const r = selfTestInCopy(false);
+    expect(r.out).toContain("=== SELF-TEST PASSED");
+    expect(r.code).toBe(0);
+  }, 60_000);
+
+  it("is STILL green on a copy whose manifest lists an active prod_prober_dispatch job", () => {
+    const r = selfTestInCopy(true);
+    expect(r.out.split("\n").filter((l) => l.startsWith("SELF-TEST FAIL"))).toEqual([]);
+    expect(r.out).toContain("=== SELF-TEST PASSED");
+    expect(r.code).toBe(0);
+  }, 60_000);
 });
