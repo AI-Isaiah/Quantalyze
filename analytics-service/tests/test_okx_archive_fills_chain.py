@@ -884,6 +884,35 @@ class TestWalk:
         assert world.archive_enqueues() == ([ARCHIVE_ENQUEUE] if verdict == "enqueued" else [])
 
     @pytest.mark.parametrize(
+        ("jobs", "verdict"),
+        [
+            pytest.param([_walk_step_row()], "enqueued", id="a_due_walk_step_goes_ahead"),
+            pytest.param(
+                [_job_row("done", progress=_applied([]), updated_at=UPDATED_YESTERDAY)],
+                "fills_reach_anchor",
+                id="a_finished_walk_is_answered_by_the_fill",
+            ),
+            pytest.param([], "fills_reach_anchor", id="no_walk_is_answered_by_the_fill"),
+            pytest.param(
+                [_job_row("done", progress=_applied(["2025-Q3"]), updated_at=UPDATED_TODAY)],
+                "cooldown",
+                id="a_walk_step_held_by_the_spend_guard_still_holds",
+            ),
+        ],
+    )
+    async def test_WR03_a_due_walk_step_outranks_fills_reaching_the_anchor(
+        self, clock: Any, jobs: list[dict[str, Any]], verdict: str
+    ) -> None:
+        """Why this matters: an operator's ``quarters`` override that stores a fill within two days of
+        the anchor made every later sync of the strategy answer ``fills_reach_anchor`` BEFORE the
+        walk check, so the older quarters a walk still had to read were never chained again (the gap
+        was permanent for a one-strategy account). The walk is account-wide: a due step goes ahead
+        whatever the earliest fill says; with no walk pending the fill still answers."""
+        world = _World(fills=[_fill_row(FILL_1_DAY_AFTER_ANCHOR)], jobs=jobs)
+        assert await _call(world) == verdict
+        assert world.archive_enqueues() == ([ARCHIVE_ENQUEUE] if verdict == "enqueued" else [])
+
+    @pytest.mark.parametrize(
         "progress",
         [pytest.param(progress, id=f"W7_malformed_result_block_fails_closed[{name}]")
          for name, progress in MALFORMED_PROGRESS],

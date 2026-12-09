@@ -77,7 +77,8 @@ check that no archive job of the account is in flight or was updated today.
 
 - the strategy's first daily return is earlier than the write bound (one day above the
   `fills-history` reach floor);
-- its earliest stored OKX fill is absent or more than 2 days after that first daily return;
+- its earliest stored OKX fill is absent or more than 2 days after that first daily return (a due
+  walk step, section 14, goes ahead anyway: the walk is account-wide);
 - the spend guard (VROB-01) holds nothing back: no `okx_archive_rebuild` job of ANY mode on any OKX
   key of the account is in flight, and none was updated on the current UTC day. This keeps one
   account's chained spend at one job's worth of the shared apply budget (at most 4 quarters x 2
@@ -599,7 +600,7 @@ reaches them on its own:
 - **The manual `quarters` override still works exactly as before** and never ends a walk or moves its
   cursor: an override read between two steps leaves the walk where it was, and so does a read
   narrowed with `fill_strategy_ids` (it reports `info.walk` `override`). Use the override to reach
-  chosen quarters, with the step 6 direct `fills_apply` form whose `p_metadata` also carries a `quarters`
+  chosen quarters, newest first, with the step 6 direct `fills_apply` form whose `p_metadata` also carries a `quarters`
   list of up to 4 contiguous `{"year": ..., "quarter": ...}` entries (a quarter tag such as `2025-Q4`
   is year 2025, quarter `Q4`), and a NEW idempotency key per job:
 

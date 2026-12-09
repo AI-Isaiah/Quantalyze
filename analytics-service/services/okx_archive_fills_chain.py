@@ -19,7 +19,9 @@ verdict otherwise. Naming one key per account means concurrent syncs of sibling 
   has nothing the archive could add;
 * the strategy's earliest stored OKX fill is absent, or more than two days after the anchor
   (``REACH_SLACK_MS``): a stored fill within two days of the anchor means the reach already
-  covers the track record; an empty but clean read counts as answered by the cooldown below;
+  covers the track record, UNLESS a walk step (below) is due, which goes ahead regardless: the walk
+  is account-wide and a fill an operator's read stored near the anchor must not end it. An empty
+  but clean read counts as answered by the cooldown below;
 * the SPEND GUARD (Phase 272 VROB-01) holds nothing back: no archive job of ANY mode on any OKX key
   of the account is in flight, and none was last written (``updated_at``) on the current UTC day. An
   archive job lives at most 24 h, so a 14-day window sees every one. This keeps one account's chained
@@ -372,12 +374,12 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
         )
 
     fill_rows = await db_read_with_retry(_read_earliest_fill)
+    fills_reach_anchor = False
     if fill_rows:
         fill_ms = _instant_ms(fill_rows[0].get("timestamp"))
         if fill_ms is None:
             return "unreadable"
-        if fill_ms <= anchor_ms + REACH_SLACK_MS:
-            return "fills_reach_anchor"
+        fills_reach_anchor = fill_ms <= anchor_ms + REACH_SLACK_MS
 
     def _read_account_keys() -> list[dict[str, Any]]:
         return rows(
@@ -413,17 +415,24 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
             .execute()
         )
 
+    recent = await recent_fills_apply_rows(supabase, sorted(key_ids), now_ms)
+    counting = [r for r in recent if _counts_toward_cooldown(r)]
+    step_due = _walk_step_due(counting, recent)
+    # Fills that already reach the anchor answer THIS strategy, but the walk is account-wide: a due
+    # walk step still goes ahead, so an operator's read that stored a fill near the anchor cannot end
+    # a walk that has older quarters left (the earliest-fill heuristic never outranks the cursor).
+    if fills_reach_anchor and not step_due:
+        return "fills_reach_anchor"
+
     # Spend guard (VROB-01): at most one chained archive read per account per UTC day, none while any
     # archive job of the account (any mode) is in flight or was written today.
     if _spend_guard_holds(await db_read_with_retry(_read_spend_guard_rows), now_ms):
         logger.info("okx archive fills chain: strategy %s holds (spend_guard)", strategy_id)
         return "cooldown"
 
-    recent = await recent_fills_apply_rows(supabase, sorted(key_ids), now_ms)
-    counting = [r for r in recent if _counts_toward_cooldown(r)]
     # No counting row: a fresh read. Otherwise enqueue only a WALK STEP: every counting row is a
     # finished (done) read and the newest derived-mode one left quarters to read.
-    if counting and not _walk_step_due(counting, recent):
+    if counting and not step_due:
         logger.info("okx archive fills chain: strategy %s holds (walk_not_due)", strategy_id)
         return "cooldown"
 
