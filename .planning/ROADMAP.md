@@ -146,7 +146,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 274: BINANCEINCOME — Binance futures realized P&L, funding and marks reach the derive through methods ccxt really has** - Follows the 187 spec; changes published Binance numbers
 - [ ] **Phase 275: OPTIONREPLAY — a Deribit options book that cannot be replayed gets replayed values or a named refusal** - Follows the 189 spec; a read-only worker count first, and each worker run approved by the founder
 - [ ] **Phase 276: MT5SERVERLEARN — an MT5 broker server is learned on its first successful validation** - Builds on the 164.6.6.3.6 branch; the founder-run headless-resolution gate passes first
-- [ ] **Phase 277: PAGINATE — no read of a growing table silently stops at PostgREST's 1000-row cap** - The census itemised at HEAD, each site counted, paginated or explicitly limited, and a gate on new sites
+- [x] **Phase 277: PAGINATE — no read of a growing table silently stops at PostgREST's 1000-row cap** - The census itemised at HEAD, each site counted, paginated or explicitly limited, and a gate on new sites (completed 2026-12-09)
 - [x] **Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md** - The role-switch rule in the sql-gate-lint family, and the data-dependence ledger test pinned on its own invariant (completed 2026-12-09)
 - [ ] **Phase 279: REDUMP — main stays green between a migration's merge and its baseline re-dump** - The six content-drift reds attributed and the window closed; the DML-only and push-landed `composeAndPush` arms
 - [ ] **Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues** - Delivered cadence measured, `cron-obs` defect lines scrubbed, `partial` with `failed > 0` raised
@@ -429,10 +429,36 @@ Plans:
 2. Each itemised site uses a COUNT, `.range()` pagination, or an explicit `.limit()` that says so. (DEBT-04)
 3. A test or static gate fails on a new unbounded site. (DEBT-04)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 16/16 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 277-01-PLAN.md — TS census scanner and judge with red and green fixtures, every arm proven able to fail (DEBT-04)
+- [x] 277-02-PLAN.md — Python census gate, its ledger and transitional pending rows (DEBT-04)
+- [x] 277-03-PLAN.md — One shared TS pagination helper (`readAllPages`, `readAllRanges`) and a cap-honouring PostgREST test double (DEBT-04)
+- [x] 277-16-PLAN.md — The Python PostgREST fake extended with the filters, negation and exact count the fix plans test against at the 1000-row cap (DEBT-04)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 277-04-PLAN.md — The live TS census gate: every `src/` site itemised in the ledger or a fix plan's pending file (DEBT-04)
+- [x] 277-05-PLAN.md — Analytics fixes: match candidate universe, hit-rate decisions window, batch-size clamp (DEBT-04)
+- [x] 277-06-PLAN.md — Analytics fixes: reconcile DB fills, portfolio fan-out and alert reads, alert count, cached prices (DEBT-04)
+- [x] 277-07-PLAN.md — Analytics fixes: cron sync key sweep and fan-out, position reconstruction reads, rebalance drift, OKX archive cooldown (DEBT-04)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 277-08-PLAN.md — The sync-funding and reconcile-strategies sweeps, the marketing AUM sum, and the cleanup-ack-tokens deletion count (DEBT-04)
+- [x] 277-09-PLAN.md — The `queries.ts` percentile pair: public and owner percentile ranks over every published strategy (DEBT-04)
+- [x] 277-10-PLAN.md — The GDPR Art. 15 export reads and the audit-log CSV export page past the cap and flag truncation (DEBT-04)
+- [x] 277-11-PLAN.md — The admin match roster, the admin pending queues and partner import (DEBT-04)
+- [x] 277-12-PLAN.md — The strategies page intros read and the shared-account partner links (DEBT-04)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 277-15-PLAN.md — The rest of `queries.ts`: browse categories, the populated-category set and the allocation-events read (DEBT-04)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 277-13-PLAN.md — The TS gate made strict (pending reader removed) and every TS arm re-proven on the real tree (DEBT-04)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [x] 277-14-PLAN.md — The Python gate made strict, every Python arm re-proven, and the closing evidence with every CI suite (DEBT-04)
 
 ### Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md
 
@@ -595,7 +621,7 @@ Plans:
 | 274. BINANCEINCOME | 0/? | Not started | - |
 | 275. OPTIONREPLAY | 0/? | Not started | - |
 | 276. MT5SERVERLEARN | 0/1 | Planned; the criterion-1 gate waits on the founder | - |
-| 277. PAGINATE | 0/? | Not started | - |
+| 277. PAGINATE | 16/16 | Complete    | 2026-12-09 |
 | 278. MIGRATIONLINT | 4/4 | Complete    | 2026-12-09 |
 | 279. REDUMP | 0/? | Not started | - |
 | 280. PROBER | 5/7 | Shipped v0.133.143.0 (#1489); go-live and SC-1 measurement wait on the founder token | - |
