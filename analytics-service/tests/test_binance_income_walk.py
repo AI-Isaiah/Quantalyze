@@ -566,6 +566,58 @@ async def test_a_failed_walk_logs_no_signature_and_no_traceback(
         assert rec.exc_info is None
 
 
+# --- review SF-M5 / IN-02: a row with no usable ``income`` or ``time`` is malformed -----------
+
+
+def _convert(row: dict[str, Any]) -> tuple[list[dict[str, Any]] | None, dict[str, Any]]:
+    get_and_clear_last_dq_flags()
+    records = ex._binance_income_to_daily_pnl([row])
+    return records, get_and_clear_last_dq_flags()
+
+
+def _good_row(**over: Any) -> dict[str, Any]:
+    row = income_row("REALIZED_PNL", "5.0", "BTCUSDT", REACH_START_MS + DAY_MS, 9001)
+    row.update(over)
+    return row
+
+
+def test_a_row_with_no_income_key_is_malformed_not_a_zero_row() -> None:
+    row = _good_row()
+    del row["income"]
+
+    records, flags = _convert(row)
+
+    assert records == []
+    assert flags.get("daily_pnl_malformed_binance") is True
+
+
+@pytest.mark.parametrize(
+    "bad_time",
+    ["missing", 1_795_000_000.5, "2026-11-19T00:00:00Z", "n/a", "9" * 20],
+    ids=["missing", "float", "iso", "text", "out_of_range_numeric_text"],
+)
+def test_a_row_whose_time_does_not_parse_is_dropped_and_flagged(bad_time: Any) -> None:
+    """No raw timestamp survives and no ``fromtimestamp`` error reaches the generic spot fallback."""
+    row = _good_row()
+    if bad_time == "missing":
+        del row["time"]
+    else:
+        row["time"] = bad_time
+
+    records, flags = _convert(row)
+
+    assert records == []
+    assert flags.get("daily_pnl_malformed_binance") is True
+
+
+def test_a_row_with_a_valid_time_keeps_its_iso_timestamp_and_no_flag() -> None:
+    records, flags = _convert(_good_row(time=str(REACH_START_MS + DAY_MS)))
+
+    assert records is not None
+    assert [r["timestamp"] for r in records] == ["2026-08-28T00:00:00+00:00"]
+    assert "daily_pnl_malformed_binance" not in flags
+
+
 def _non_usd_rows(*, income: str = "-0.0021", asset: str = "BNB") -> list[dict[str, Any]]:
     return [
         income_row("REALIZED_PNL", "40.0", "BTCUSDT", REACH_START_MS + DAY_MS, 8201),

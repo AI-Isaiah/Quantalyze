@@ -22,6 +22,7 @@ from services.binance_income import (
     BINANCE_INCOME_REACH_DAYS,
     BinanceIncomeCeilingExceeded,
     BinanceIncomeDeadlineReached,
+    _parse_time_ms,
     binance_income_walk_start_ms,
     walk_binance_income,
 )
@@ -2100,8 +2101,8 @@ def _binance_income_to_daily_pnl(income: list[dict[str, Any]]) -> list[dict[str,
     returns go through, so a prefix has exactly the shape, the malformed-row handling and the
     non-USD refusal of a full read. Only REALIZED_PNL and COMMISSION rows count (Sprint 5.6
     cutover: FUNDING_FEE flows through ``services.funding_fetch`` into ``funding_fees``, migration
-    044). A non-finite income is dropped and stamps ``daily_pnl_malformed_binance`` (a data-quality
-    flag, D-12). A nonzero income in an ``asset`` that is not a stable coin (a BNB commission is
+    044). A non-finite or missing income, or a ``time`` that does not parse as a millisecond
+    instant, is dropped and stamps ``daily_pnl_malformed_binance`` (a data-quality flag, D-12). A nonzero income in an ``asset`` that is not a stable coin (a BNB commission is
     the common case; a blank or missing asset counts as not stable) is never valued 1:1 as USDT
     (CONTEXT settled [Non-USD income], the Binance counterpart of OKX VREAD-06): it stamps
     ``daily_pnl_non_usd_binance`` and the whole read is refused, returned as None. The flag value
@@ -2113,8 +2114,9 @@ def _binance_income_to_daily_pnl(income: list[dict[str, Any]]) -> list[dict[str,
     for item in income:
         if item.get("incomeType") not in ("REALIZED_PNL", "COMMISSION"):
             continue
-        # NEW-C13-09: guard against NaN/Inf strings
-        income_raw = _finite_float(item.get("income", 0), label="Binance income")
+        # NEW-C13-09: guard against NaN/Inf strings. A MISSING ``income`` key is malformed too
+        # (SF-M5): ``None`` fails the finite parse, so no invented zero row is made.
+        income_raw = _finite_float(item.get("income"), label="Binance income")
         if income_raw is None:
             logger.warning(
                 "Binance income item dropped: non-finite "
@@ -2134,6 +2136,24 @@ def _binance_income_to_daily_pnl(income: list[dict[str, Any]]) -> list[dict[str,
                 else ("blank" if not asset else "malformed")
             ] += 1
             continue
+        # SF-M5 / IN-02: a ``time`` that does not parse as a millisecond instant (missing, float,
+        # ISO text, or a value ``fromtimestamp`` rejects) is malformed like a non-finite income:
+        # dropped and flagged, so no raw timestamp survives to crash or vanish downstream.
+        time_ms = _parse_time_ms(item.get("time"))
+        timestamp: str | None = None
+        if time_ms is not None:
+            try:
+                timestamp = datetime.fromtimestamp(time_ms / 1000, tz=timezone.utc).isoformat()
+            except (ValueError, OverflowError, OSError):
+                timestamp = None
+        if timestamp is None:
+            logger.warning(
+                "Binance income item dropped: unparseable time (incomeType=%s, symbol=%s)",
+                item.get("incomeType"),
+                item.get("symbol"),
+            )
+            _record_dq_flag("daily_pnl_malformed_binance", True)
+            continue
         rows.append({
             "exchange": "binance",
             "symbol": item.get("symbol", "PORTFOLIO"),
@@ -2142,7 +2162,7 @@ def _binance_income_to_daily_pnl(income: list[dict[str, Any]]) -> list[dict[str,
             "quantity": 1,
             "fee": 0,
             "fee_currency": "USDT",
-            "timestamp": item.get("time", ""),
+            "timestamp": timestamp,
             "order_type": "daily_pnl",
         })
     if non_usd_census:
@@ -2155,10 +2175,6 @@ def _binance_income_to_daily_pnl(income: list[dict[str, Any]]) -> list[dict[str,
             dict(non_usd_census), sum(non_usd_census.values()),
         )
         return None
-    for entry in rows:
-        if entry["timestamp"] and str(entry["timestamp"]).isdigit():
-            ts = int(entry["timestamp"]) / 1000
-            entry["timestamp"] = datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
     return rows
 
 
