@@ -148,7 +148,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 276: MT5SERVERLEARN — an MT5 broker server is learned on its first successful validation** - Builds on the 164.6.6.3.6 branch; the founder-run headless-resolution gate passes first
 - [x] **Phase 277: PAGINATE — no read of a growing table silently stops at PostgREST's 1000-row cap** - The census itemised at HEAD, each site counted, paginated or explicitly limited, and a gate on new sites (completed 2026-12-09)
 - [x] **Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md** - The role-switch rule in the sql-gate-lint family, and the data-dependence ledger test pinned on its own invariant (completed 2026-12-09)
-- [ ] **Phase 279: REDUMP — main stays green between a migration's merge and its baseline re-dump** - The six content-drift reds attributed and the window closed; the DML-only and push-landed `composeAndPush` arms
+- [x] **Phase 279: REDUMP — main stays green between a migration's merge and its baseline re-dump** - The six content-drift reds attributed and the window closed; the DML-only and push-landed `composeAndPush` arms (completed 2026-12-10)
 - [ ] **Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues** - Delivered cadence measured, `cron-obs` defect lines scrubbed, `partial` with `failed > 0` raised
 - [x] **Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes** - The `process-key-client.ts` transport catch and the `seam-retry-registry.ts` teaser prose (completed 2026-12-07)
 - [ ] **Phase 282: ALLOCSURFACES — the allocator workspace says what is true, lays out cleanly at narrow widths, and its Add a Strategy entry does what the founder rules** - Blank-slate Scenario and Holdings empty states, the commit bars at 390, 500 and 735 px, row pluralisation, and the sidebar entry
@@ -488,10 +488,16 @@ Plans:
 2. When `baseline.sql` is byte-equal and only the carried-migrations marker moves, `composeAndPush` in `scripts/baseline-redump.mjs` composes a marker-only commit, or ends green with a named no-op verdict that says which. A `composeAndPush` arm with an unchanged `baseline.sql` proves it. (OPSA-03)
 3. Before its moved/unmoved check, `composeAndPush` treats a fetched tip equal to the run's own HEAD as pushed. A self-test arm whose push seam runs the real push and then returns status 1 is shown RED on today's code, and `EXPECTED_ASSERTIONS` grows by one. (OPSA-04)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Decision override (2026-12-09, review round 1 WR-04):** Phase 164.9.6.1's `tolerateBaselineDrift` opt-in is dropped at its call site in `scripts/sql-gate-subset.mjs`. After this phase, a stale-baseline window no longer produces a DRIFT/SNAPSHOT_MISSING error row, so the tolerance would accept only real drift. Recorded in 279-CONTEXT.md.
+**Plans:** 3/3 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 279-01-PLAN.md — The content-drift gate prints a migration the dump does not carry yet as `awaiting-redump` and exits 0, through the shared, sha-bound marker reader; carried drift and allowlisted functions stay red; the six red merge trees read green with the attributed function awaiting (wave 1) (LEFT-03)
+- [x] 279-02-PLAN.md — A landed push with a non-zero exit is reported as pushed (201 -> 202), then a DML-only merge composes a five-path marker-only commit that the real gates accept (-> 211) (wave 1) (OPSA-04, OPSA-03)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 279-03-PLAN.md — `judgeDriftLine` requires the awaiting-redump line, awaiting never offsets findings, and A's re-dump lands while B awaits; the gate-to-judge literal is pinned by the gate's real `report()` (-> 216) (wave 2) (LEFT-03)
 
 ### Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues
 
@@ -638,7 +644,7 @@ Plans:
 | 276. MT5SERVERLEARN | 0/1 | Planned; the criterion-1 gate waits on the founder | - |
 | 277. PAGINATE | 16/16 | Complete    | 2026-12-09 |
 | 278. MIGRATIONLINT | 4/4 | Complete    | 2026-12-09 |
-| 279. REDUMP | 0/? | Not started | - |
+| 279. REDUMP | 3/3 | Complete    | 2026-12-10 |
 | 280. PROBER | 5/7 | Shipped v0.133.143.0 (#1489); go-live and SC-1 measurement wait on the founder token | - |
 | 281. SEAMS | 2/2 | Complete    | 2026-12-07 |
 | 282. ALLOCSURFACES | 0/? | Not started | - |

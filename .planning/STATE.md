@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v1.24
 milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
 status: executing
-stopped_at: Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
-last_updated: "2026-12-09T22:30:00.000Z"
-last_activity: 2026-12-09
-last_activity_desc: Phase 285 UPKEEP shipped v0.133.146.0/147.0/149.0 (#1492, #1496, #1499) and closed
-state_head: 03bcb210ba6dd4b0b46cd32fa1664083f28c95b0
+stopped_at: Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
+last_updated: "2026-12-09T22:45:08.407Z"
+last_activity: 2026-12-10
+last_activity_desc: Phase 279 REDUMP shipped v0.133.150.0 (#1500) and closed
+state_head: 7428650999a0812007475dc1e7b74c1db9668486
 progress:
   total_phases: 22
-  completed_phases: 6
-  total_plans: 65
-  completed_plans: 62
-  percent: 27
+  completed_phases: 7
+  total_plans: 74
+  completed_plans: 65
+  percent: 32
 ---
 
 ## ⭐ STATE lineage
@@ -414,11 +414,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE and 285 UPKEEP complete; 280 PROBER shipped (go-live pending); other phases run in parallel
+Phase: v1.24 TIGHTEN in progress — 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP and 279 REDUMP complete; 280 PROBER shipped (go-live pending); other phases run in parallel
 Plan: —
 Status: In progress
-Last activity: 2026-12-09 — Phase 285 UPKEEP shipped v0.133.146.0 (#1492, security.txt), v0.133.147.0 (#1496, @upstash/ratelimit 2.2.4) and v0.133.149.0 (#1499, eslint-config-next 16.5.0) and closed (verification passed); post-deploy read-back of a rate-limited route returned 200 three times. Phase 277 PAGINATE shipped v0.133.148.0 (#1494) and closed (verification passed). Phase 270 SWITCHEDKEYS shipped v0.133.145.0 (#1490) and closed (verification passed); first post-deploy nightly read pending. Phase 268 ALLOCBOOK shipped v0.133.144.0 (#1488) and closed the same day
-Progress: [██░░░░░░░░] 18%
+Last activity: 2026-12-10 — Phase 279 REDUMP shipped v0.133.150.0 (#1500) and closed (verification passed; SECURITY 14/14 closed)
+Progress: [███░░░░░░░] 32%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2092,7 +2092,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-11-23T18:28:35.274Z
-**Stopped At:** Records PR: 270 SWITCHEDKEYS (v1.24) shipped v0.133.145.0 (#1490) and closed (verification passed; SECURITY 16/16 closed)
+**Stopped At:** Records PR: 279 REDUMP (v1.24) shipped v0.133.150.0 (#1500) and closed (verification passed; SECURITY 14/14 closed)
 **Resume File:** None
 
 **Last Date:** 2026-11-14T07:30:26.000Z
