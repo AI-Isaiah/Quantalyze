@@ -30,7 +30,7 @@ created: "2026-12-07"
 ## Sampling Rate
 
 - **After every task commit:** the quick command plus the touched test module.
-- **After every plan wave:** `tests/test_exchange_harness.py tests/test_exchange.py tests/test_funding_fetch.py tests/test_fetch_mark_prices.py tests/test_walletoffset_probe.py tests/test_derivegaps_probe.py tests/test_okx_reach_guard.py tests/test_job_worker_sync_funding.py tests/test_daily_pnl_read_verdict.py tests/test_derive_broker_dailies_dualmode.py tests/test_nav_twr.py tests/test_cron_router.py` at `-n 4`, plus mypy.
+- **After every plan wave:** `tests/test_exchange_harness.py tests/test_exchange.py tests/test_funding_fetch.py tests/test_fetch_mark_prices.py tests/test_walletoffset_probe.py tests/test_derivegaps_probe.py tests/test_okx_reach_guard.py tests/test_job_worker_sync_funding.py tests/test_daily_pnl_read_verdict.py tests/test_derive_broker_dailies_dualmode.py tests/test_nav_twr.py tests/test_cron_router.py tests/test_sync_trades_store_truth.py` at `-n 4`, plus mypy.
 - **Before verify:** full suite and mypy green; `npx vitest run src/lib/freshness.trade-fetch-venues.test.ts` green.
 - **Max feedback latency:** 120 seconds.
 
