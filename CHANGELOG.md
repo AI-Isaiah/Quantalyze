@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.133.145.1] - 2026-12-09 — records: Phase 268 ALLOCBOOK shipped (#1488) and closed (verification passed)
+
+This is a records PR. It changes no source, test, workflow or migration file.
+
+### Added
+- **Phase 268 artifacts** in `.planning/phases/268-allocbook-…/`: CONTEXT (with the founder ruling on DEBT-01, "Withhold", 2026-12-07), DISCUSSION-LOG, RESEARCH, PATTERNS, VALIDATION, six PLANs and SUMMARYs, REVIEW (three rounds, fixes applied), SECURITY (15/15 closed) and VERIFICATION (passed 5/5).
+
+### Changed
+- **ROADMAP:** Phase 268 is ticked complete with its six plans listed and ticked, and the founder ruling is recorded in its goal. Its Progress row reads 6/6, complete 2026-12-09.
+- **REQUIREMENTS:** DEBT-01, DEBT-08, DEBT-09 and DEBT-13 are ticked and their traceability rows read Complete.
+- **STATE:** the current position names 281, 278 and 268 as complete, with other v1.24 phases running in parallel; progress re-derived to 3 of 22 phases.
+
+### Notes
+- The squash title of #1488 reads v0.133.143.0 because the PR title was not renamed after two version re-picks; the shipped `VERSION` and the CHANGELOG entry are v0.133.144.0.
+- The `snapshot-drift` check was red on #1488 for a reason outside the phase: the baseline re-dump after Phase 280's PROD apply left a stale `NAME_SET_RATCHET` entry for `prod_prober_dispatch`. It is not a required check.
+
 ## [0.133.145.0] - 2026-12-09 — Phase 270 SWITCHEDKEYS: a switched OKX key waits for a late BTC close instead of failing the night, and the 12-01..12-04 move is attributed to BTC's fall
 
 Phase 270 (v1.24 TIGHTEN) delivers DEBT-03 and VROB-06. There are 6 code commits on the phase branch, in three themes: the derive-side fix, its late-close test arms and harness, and the boundary arms with the PROOF-01 record. VROB-06 is a recorded verdict with no code change.
