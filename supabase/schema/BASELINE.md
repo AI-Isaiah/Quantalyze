@@ -84,17 +84,37 @@ replay it, and boot green on a schema missing it. A full list cannot make that m
 
 | | |
 |---|---|
-| Taken | 2026-12-06 |
+| Taken | 2026-12-09 |
 | Source | production catalogue, read-only `supabase db dump --linked` |
-| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `47660733857`) |
-| sha256 | `49fe8ee1eab3403e2a4900484eef762dd2331c917e8a4d3b0b11e7deddb48f3f` |
-| Shape | 71 tables, 155 policies, 150 function statements (148 distinct names), **0 data statements** |
+| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `48358223850`) |
+| sha256 | `3a309e7c226ddcc8fe23fa8a967cf63a5e78d72b53c81976df337ec74f4db2de` |
+| Shape | 71 tables, 155 policies, 151 function statements (149 distinct names), **0 data statements** |
 
 Secret-scanned before commit with the exact pattern recorded in
 `scripts/local-stack/REPLAY-SPIKE.md`: no DSN, no `\connect`, no `ALTER DATABASE`, no JWT,
 no project ref. The only matches for the words `SECRET` / `PASSWORD` / `api_key` are inside
 documentation comments that already ship publicly in `supabase/migrations/**`, so this file
 discloses nothing that the migration history did not already.
+
+### Regenerated 2026-12-09 — automated re-dump after Supabase Migrate run 48358223850
+
+Taken read-only by the `redump-dump` job of Supabase Migrate run `48358223850`, after that run's `apply` job applied merge `17ed3485` to PRODUCTION, and composed and pushed straight to `main` by the `redump-push` job. Every value below is measured.
+
+**Which migrations the new dump now carries** — from the marker diff:
+
+- `20261207120000_prod_prober_dispatch.sql`
+
+**MEASURED:**
+
+| | |
+|---|---|
+| Taken | 2026-12-09 |
+| Supabase CLI | 2.98.2 |
+| Shape | tables 71 → 71, policies 155 → 155, function statements 150 → 151, distinct function names 148 → 149 |
+| Data statements | 0 → 0 |
+| sha256 | `49fe8ee1…` → `3a309e7c…` |
+| Currency gate | `baseline-currency: carried=359 replay=0 marker-sha=match defects=0` |
+| Body drift | `baseline-content-drift: functions compared 151 — MATCH 148, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`; `baseline-content-drift: findings 0` |
 
 ### Regenerated 2026-12-06 — automated re-dump after Supabase Migrate run 47660733857
 

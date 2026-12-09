@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.143.1] - 2026-12-09 — BASELINE: automated re-dump after the PROD apply of 17ed3485
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `48358223850`, after the PROD apply of merge `17ed3485`: sha256 `49fe8ee1…` → `3a309e7c…`.
+- Shape, old → new: tables 71 → 71, policies 155 → 155, function statements 150 → 151, distinct function names 148 → 149, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261207120000_prod_prober_dispatch.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-09` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.143.0 → 0.133.143.1.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=359 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 151 — MATCH 148, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `48358223850` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `48358223850` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.143.0] - 2026-12-09 — Phase 280 PROBER: PROD's pg_cron can start the prod-prober hourly, a match run with failed allocators pages, and cron-obs copies no remote text into public issues
 
 Phase 280 (v1.24 TIGHTEN) delivers OPSA-01, OPSA-02 and OPSA-05 in code. 20 code commits on the phase branch, in six themes: the remote-text scrub, the allocator-failure defect, the PROD dispatch callable and its gate, the census moves, the workflow trigger and go-live runbook, and three review rounds. OPSA-01 is not live yet: the founder stores the GitHub token and the cron row is scheduled by the runbook after this merge, and the 48 h delivered-cadence measurement follows.

@@ -10013,6 +10013,78 @@ $$;
 ALTER FUNCTION "public"."prod_prober_cadence_check"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."prod_prober_dispatch"() RETURNS bigint
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  v_tok TEXT;
+  -- DECLAREd because plpgsql compiles the body WHOLE: a missing DECLARE does not weaken the
+  -- statement that uses it, it raises 42601 and the function does not compile at all.
+  v_cnt INTEGER;
+  v_req BIGINT;
+  -- THE DESTINATION, three constants each on its own line. The origin and the path are
+  -- joined only at the post. The allow-list is one element, compared by EQUALITY and never
+  -- by pattern, so the guard below refuses the post if a later edit moves the origin.
+  c_origin CONSTANT TEXT := 'https://api.github.com';
+  c_path CONSTANT TEXT := '/repos/AI-Isaiah/Quantalyze/actions/workflows/prod-prober.yml/dispatches';
+  c_allowed_origins CONSTANT TEXT[] := ARRAY['https://api.github.com'];
+BEGIN
+  -- THE VAULT READ: ONE statement, count and value off the SAME scan. Not INTO STRICT:
+  -- STRICT raises NO_DATA_FOUND on zero rows, which would replace the by-name message the
+  -- gate asserts with a generic P0002. The count form refuses a duplicate BY NAME and leaves
+  -- the absent-secret message intact. count = 0 leaves v_tok NULL and the blank guard fires.
+  SELECT count(*), max(decrypted_secret) INTO v_cnt, v_tok
+    FROM vault.decrypted_secrets
+   WHERE name = 'github_prober_dispatch_token';
+  IF v_cnt > 1 THEN
+    RAISE EXCEPTION 'github_prober_dispatch_token is not unique in vault (% rows) — refusing to pick one', v_cnt;
+  END IF;
+  -- The trim names its character set: space, tab, carriage return and newline. btrim() with
+  -- no set trims spaces only, so a token of tabs or newlines would pass this guard and build
+  -- a useless Authorization header that GitHub answers 401 to behind a green tick.
+  IF v_tok IS NULL OR btrim(v_tok, E' \t\r\n') = '' THEN
+    RAISE EXCEPTION 'github_prober_dispatch_token missing or blank in vault — refusing to send a null or empty Authorization header';
+  END IF;
+  -- A token pasted into the dashboard commonly carries a trailing line break. Trim it, then
+  -- refuse a value that still holds a line break INSIDE it: a header built from that would
+  -- carry whatever follows the break as a header of its own.
+  v_tok := btrim(v_tok, E' \t\r\n');
+  IF v_tok ~ E'[\r\n]' THEN
+    RAISE EXCEPTION 'github_prober_dispatch_token carries a line break — refusing to build a header from it';
+  END IF;
+
+  -- THE DESTINATION MUST BE ONE THIS FILE ALLOWS. The message does not echo the destination
+  -- and never the token: RAISE text lands in cron.job_run_details, the Postgres log and
+  -- whatever ships those onward, and this repository is public.
+  IF NOT (c_origin = ANY (c_allowed_origins)) THEN
+    RAISE EXCEPTION 'prod_prober_dispatch destination is not an allowed destination — refusing to post the GitHub dispatch token. The offending value is deliberately NOT echoed here. Allowed: exactly %', array_to_string(c_allowed_origins, ' or ');
+  END IF;
+
+  -- NOTHING BELOW IS WRAPPED IN AN EXCEPTION HANDLER THAT SWALLOWS. net.http_post is ASYNC:
+  -- the BIGINT it returns is a REQUEST ID, not an HTTP status, so a request that ends in a
+  -- 401, a 422 or a timeout still returns an ordinary id. Do not add a success message here,
+  -- nothing at this point knows whether the dispatch landed.
+  SELECT net.http_post(
+           url := c_origin || c_path,
+           headers := jsonb_build_object(
+                        'Content-Type', 'application/json',
+                        'Accept', 'application/vnd.github+json',
+                        'X-GitHub-Api-Version', '2022-11-28',
+                        'User-Agent', 'quantalyze-prod-prober-dispatch',
+                        'Authorization', 'Bearer ' || v_tok
+                      ),
+           body := '{"ref":"main","inputs":{"mode":"probe","trigger":"pg_cron"}}'::jsonb,
+           timeout_milliseconds := 10000
+         ) INTO v_req;
+  RETURN v_req;
+END
+$$;
+
+
+ALTER FUNCTION "public"."prod_prober_dispatch"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."reclaim_stuck_compute_jobs"("p_older_than" interval DEFAULT '00:10:00'::interval) RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
@@ -20172,6 +20244,10 @@ GRANT ALL ON FUNCTION "public"."prevent_profile_role_change"() TO "service_role"
 
 
 REVOKE ALL ON FUNCTION "public"."prod_prober_cadence_check"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."prod_prober_dispatch"() FROM PUBLIC;
 
 
 
