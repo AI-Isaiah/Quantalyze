@@ -545,7 +545,7 @@ class TestWriteFailures:
         world = _install(monkeypatch, two_targets=False)
         clock = {"now": 1000.0}
         monkeypatch.setattr(okx_archive_job, "_monotonic", lambda: clock["now"])
-        real_reconcile = okx_archive_fills.reconcile_window
+        real_reconcile = okx_archive_fills_map.reconcile_window  # the object the fills module imported
 
         def _then_the_budget_runs_out(*args: Any, **kwargs: Any) -> Any:
             out = real_reconcile(*args, **kwargs)
@@ -746,7 +746,8 @@ class TestBindings:
         assert okx_archive_fills.FILLS_STOP_CLASSES.isdisjoint(okx_archive_job.STOP_CLASSES)
         assert okx_archive_fills_map.ARCHIVE_SOURCE == okx_archive_job._ARCHIVE_SOURCE
         assert (
-            okx_archive_fills.WRITE_BOUND_MARGIN_MS is okx_archive_fills_chain.WRITE_BOUND_MARGIN_MS
+            getattr(okx_archive_fills, "WRITE_BOUND_MARGIN_MS")
+            is okx_archive_fills_chain.WRITE_BOUND_MARGIN_MS
         )
         assert "WRITE_BOUND_MARGIN_MS =" not in inspect.getsource(okx_archive_fills)
 

@@ -583,8 +583,9 @@ reaches them on its own:
   nine-quarter one across three.
 - **How to watch it.** Read `info.over_cap_quarters` shrink and `info.walk` move from `fresh` to
   `continued` in each step's result block (section 7's query). A step that leaves nothing ends the
-  walk: the next chained read finds no cursor and the 14-day cooldown holds. After it, the 14-day
-  refresh re-reads the newest 4 quarters, idempotently.
+  walk: the next chained read finds no cursor and the 14-day cooldown holds. Once that window has
+  passed the chain starts a fresh read again unless the earliest stored fill is within 2 days of the
+  first daily return (limit 4).
 - **A manual `fills_apply` WITHOUT `quarters`** inside 14 days of a walkable step continues the walk
   instead of re-reading the newest 4, since it reads the same cursor. It spends that step's applies
   that day, so the chain stands down for the rest of the UTC day.
@@ -614,7 +615,14 @@ Known limits, recorded rather than spent on:
    cooldown ends.
 3. A strategy target that joins the account mid-walk is served by the next fresh read, not by the
    remaining steps.
-4. After a completed walk, the 14-day refresh re-reads the newest 4 quarters, not the whole history.
+4. The 14-day refresh is a fresh read, and it walks again. After a completed walk, once the 14-day
+   window has passed, the chain starts a fresh read (newest 4 quarters) whenever the strategy's
+   earliest stored fill is still more than 2 days after its first daily return (the chain's
+   `fills_reach_anchor` test); that read leaves the older quarters in `info.over_cap_quarters`
+   again, so the following days re-walk the whole older history, one idempotent step per UTC day,
+   every 14 days or so. It stops once stored fills reach the first daily return (typical for an
+   account with trades in its first days); a sparse account keeps cycling, and each cycle is
+   longer than before the walk existed (RESEARCH Open Question 4). Behaviour unchanged here.
 
 A quarter whose file OKX still serves with a live link costs no apply; a quarter whose link has died
 (links live about 5.5 h, so a chained read usually finds them dead) costs one counted apply POST per
