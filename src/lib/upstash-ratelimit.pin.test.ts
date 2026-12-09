@@ -61,15 +61,19 @@ interface Recorded {
 
 type Answer = { result?: unknown; error?: string };
 
+/** Answers still in flight when an arm ends; `afterEach` drains them before unstubbing. */
+const inflight: Promise<unknown>[] = [];
+
 /**
  * Stub `fetch` for one test. Every request is recorded and answered per
- * command by `answer`. Returns the live record so arms can assert on it.
+ * command by `answer`, after `delayMs` (default: immediately). Returns the
+ * live record so arms can assert on it.
  */
-function stubFetch(answer: (command: unknown[]) => Answer): Recorded[] {
+function stubFetch(answer: (command: unknown[]) => Answer, delayMs = 0): Recorded[] {
   const recorded: Recorded[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: unknown, init: RequestInit) => {
+    vi.fn((url: unknown, init: RequestInit) => {
       const commands = JSON.parse(String(init.body)) as unknown[][];
       const headers = init.headers as Record<string, string>;
       recorded.push({
@@ -78,10 +82,20 @@ function stubFetch(answer: (command: unknown[]) => Answer): Recorded[] {
         authorization: headers.authorization ?? headers.Authorization ?? "",
         commands,
       });
-      return new Response(JSON.stringify(commands.map(answer)), {
-        status: 200,
-        headers: { "content-type": "application/json" },
+      const response = new Promise<Response>((resolve) => {
+        setTimeout(
+          () =>
+            resolve(
+              new Response(JSON.stringify(commands.map(answer)), {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            ),
+          delayMs,
+        );
       });
+      inflight.push(response);
+      return response;
     }),
   );
   return recorded;
@@ -94,13 +108,16 @@ function noscriptThenAllow(command: unknown[]): Answer {
     : { result: [4, 5] };
 }
 
-function buildLimiter(url: string) {
+function buildLimiter(url: string, timeout?: number) {
   const redis = new Redis({ url, token: "pin-test-token", retry: false });
   return new Ratelimit({
     redis,
     limiter: Ratelimit.slidingWindow(5, "60 s"),
     analytics: false,
     prefix: "pin",
+    // `ephemeralCache` is deliberately left at its default, exactly as the
+    // seam breaker's limiter leaves it: the cacheBlock arm depends on it.
+    ...(timeout === undefined ? {} : { timeout }),
   });
 }
 
@@ -114,8 +131,10 @@ function expectTrafficToBase(recorded: Recorded[], base: string, arm: string): v
   }
 }
 
-afterEach(() => {
-  // Unconditional: a stub left behind by a failed arm must not leak.
+afterEach(async () => {
+  // Let a deliberately late answer land before the stub goes away, then clean
+  // up unconditionally: a stub left behind by a failed arm must not leak.
+  await Promise.allSettled(inflight.splice(0));
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -169,5 +188,96 @@ describe("@upstash/ratelimit wire form: host-gated key-locking flag", () => {
       String(first[1]).startsWith("#!lua"),
       "[localhost] the EVAL source carried a #!lua line, which a real Redis refuses",
     ).toBe(false);
+  });
+});
+
+/**
+ * BEHAVIOUR PINS — the 2.2.4 answers this repo's limiter code rests on.
+ *
+ * Dependabot no longer holds `@upstash/ratelimit`, so future minor bumps will
+ * arrive on their own. Three answers are security-relevant decisions in this
+ * repo, and each is pinned here against the real library:
+ *
+ *   1. TIMEOUT SENTINEL. When the store is slower than the limiter's own
+ *      `timeout`, `limit()` resolves `success: true` with `limit: 0`,
+ *      `remaining: 0`, `reset: 0` and `reason: "timeout"`: let the traffic
+ *      through, the counter was unreachable. `LIMITER_TIMEOUT_REASON` in
+ *      `src/lib/ratelimit.ts` and the twin branch in `recordSeamFailure`
+ *      (`src/lib/resilient-fetch.ts`) discriminate on `reason`, so a changed
+ *      reason would turn a fail-open into a spurious breaker trip or a
+ *      silently uncounted request.
+ *   2. CACHEBLOCK. With the default `ephemeralCache`, a denied identifier is
+ *      answered IN MEMORY on the next call, `success: false`,
+ *      `reason: "cacheBlock"`, with no request sent. The `breakerLimiter`
+ *      docblock in `src/lib/resilient-fetch.ts` builds on that: nothing there
+ *      may assume `recordSeamFailure` reaches Redis.
+ *   3. RESET. `resetUsedTokens` is a wildcard delete of the identifier's WHOLE
+ *      window, not a one-token refund. The never-refund clause in
+ *      `src/lib/ratelimit.ts` and the matching note in
+ *      `src/app/api/portfolio-optimizer/route.ts` are the reason no route may
+ *      call it to give a token back.
+ *
+ * These arms use the same stubbed-`fetch` seam as the wire-form pins above and
+ * the same hand-typed-literal oracle rule.
+ */
+describe("@upstash/ratelimit behaviour answers the repo's limiter code relies on", () => {
+  it("[timeout] a store slower than the limiter timeout answers the fail-open sentinel", async () => {
+    const base = "http://localhost:8079";
+    // The store answers a within-limit verdict, but 250 ms after a 50 ms timeout.
+    const recorded = stubFetch(() => ({ result: [4, 5] }), 250);
+    const result = await buildLimiter(base, 50).limit("timeout-id");
+
+    expect(recorded.length, "[timeout] the slow request was never sent").toBeGreaterThan(0);
+    expect(
+      result,
+      "[timeout] the limiter did not answer the hand-typed fail-open sentinel",
+    ).toMatchObject({ success: true, limit: 0, remaining: 0, reset: 0, reason: "timeout" });
+  });
+
+  it("[cacheBlock] a second call for an already-denied identifier is answered in memory", async () => {
+    const base = "https://pin-test.upstash.io";
+    // NOSCRIPT for EVALSHA, then an over-limit sliding-window answer for EVAL.
+    const recorded = stubFetch((command) =>
+      String(command[0]).toLowerCase() === "evalsha"
+        ? { error: "NOSCRIPT No matching script. Please use EVAL." }
+        : { result: [-1, 5] },
+    );
+    const limiter = buildLimiter(base);
+
+    const first = await limiter.limit("deny-id");
+    expect(first.success, "[cacheBlock] the over-limit answer did not deny").toBe(false);
+    expect(first.reason, "[cacheBlock] the first denial must reach the store, not the cache").toBeUndefined();
+    const sentAfterFirst = recorded.length;
+    expect(sentAfterFirst, "[cacheBlock] the first call sent no request").toBeGreaterThan(0);
+
+    const second = await limiter.limit("deny-id");
+    expect(second.success, "[cacheBlock] the second call was not denied").toBe(false);
+    expect(
+      second.reason,
+      "[cacheBlock] the second call was not answered from the in-memory block",
+    ).toBe("cacheBlock");
+    expect(second.limit, "[cacheBlock] the cached denial lost the real limit").toBe(5);
+    expect(second.remaining, "[cacheBlock] the cached denial reported tokens left").toBe(0);
+    expect(
+      recorded.length,
+      "[cacheBlock] the second call reached the store; it must be answered in memory",
+    ).toBe(sentAfterFirst);
+  });
+
+  it("[reset] resetUsedTokens sends a wildcard pattern covering the identifier's whole window", async () => {
+    const base = "http://localhost:8079";
+    const recorded = stubFetch(() => ({ result: 0 }));
+    await buildLimiter(base).resetUsedTokens("reset-id");
+
+    expectTrafficToBase(recorded, base, "reset");
+    const commands = recorded.flatMap((call) => call.commands);
+    expect(commands.length, "[reset] resetUsedTokens did not send exactly one scripted command").toBe(1);
+
+    const command = commands[0] ?? [];
+    expect(String(command[0]).toLowerCase(), "[reset] the reset was not a scripted EVAL").toBe("eval");
+    expect(
+      command[3],
+      "[reset] the key argument was not the wildcard over the identifier's whole window",
+    ).toBe("pin:reset-id:*");
   });
 });
