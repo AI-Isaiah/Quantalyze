@@ -1396,6 +1396,10 @@ class TestStrategyModeDroppedRowFlag:
 #      test_the_sync_time_keys_survive_the_prestamp goes RED.
 #   F6 drop the `read_binance_sync_flags` term from `_derive_failed_payload`:
 #      test_the_derive_failed_stamp_still_carries_the_sync_time_keys goes RED.
+# Phase 272 plan 03 (TODO-03) neuters (272-03-SUMMARY), on services/binance_sync_flags.py:
+#   F-N1 make carry_binance_sync_flags iterate the Binance tuple only:
+#      TestStrategyModeOkxSyncFlagCarry.test_the_okx_flag_survives_the_prestamp and
+#      test_the_derive_failed_stamp_still_carries_it go RED.
 _SYNC_KEYS: dict[str, object] = {
     "binance_stop_below_cursor": True,
     "binance_deadline_symbol_count": 1,
