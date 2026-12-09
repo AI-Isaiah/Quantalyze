@@ -124,10 +124,10 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 ### Ops and alerting — OPSA
 
 - [ ] **OPSA-01**: The prod-prober's delivered cadence matches what it declares, or what it declares is changed to match what it delivers. `prod-prober.yml` declares `cron: "0 * * * *"` (hourly), but GitHub delivered between 1 and 3 scheduled runs a day from 2026-11-30 to 2026-12-07. The delivered cadence is measured over a stated window and compared with the declared one. Moving the schedule off GitHub's best-effort cron, or re-declaring the cadence and its alert threshold to match, is a **(founder ruling at plan time)**. A gap above the chosen threshold is detected and alerted. (covers: no open TODOS id; earlier history in Phase 164.1.1 PROBERCADENCE) **(verify at plan time: no open TODOS entry; the delivered count above comes from `gh run list` on 2026-12-07)**
-- [ ] **OPSA-02**: No `scripts/prod-prober/arms/cron-obs.mjs` defect line copies remote text into a public issue. Today `cron-non-2xx` appends `Body (first 200 chars): …` and `cron-transport-error` appends `error_msg: …`. Both are replaced by tags, days and counts, as the Phase 246 body defects already are. A test fails if a remote body or error string reaches an issue line. (covers: `246-SECURITY.md` observation 1, "Pre-existing public-issue leak class"; no TODOS entry)
+- [x] **OPSA-02**: No `scripts/prod-prober/arms/cron-obs.mjs` defect line copies remote text into a public issue. Today `cron-non-2xx` appends `Body (first 200 chars): …` and `cron-transport-error` appends `error_msg: …`. Both are replaced by tags, days and counts, as the Phase 246 body defects already are. A test fails if a remote body or error string reaches an issue line. (covers: `246-SECURITY.md` observation 1, "Pre-existing public-issue leak class"; no TODOS entry)
 - [ ] **OPSA-03**: A merge whose only migration is DML leaves `Supabase Migrate` green on `main`. When `baseline.sql` is byte-equal and only the carried-migrations marker moves, `composeAndPush` in `scripts/baseline-redump.mjs` composes a marker-only commit, or ends green with a named no-op verdict that says which. A `composeAndPush` arm with an unchanged `baseline.sql` proves it. (covers: 259-REDUMP-DATA-ONLY-RED)
 - [ ] **OPSA-04**: A re-dump push that lands on `main` while `git push` exits non-zero is reported as pushed. Before its moved/unmoved check, `composeAndPush` treats a fetched tip equal to the run's own HEAD as pushed. A self-test arm whose push seam runs the real push and then returns status 1 is shown RED on the current code, and `EXPECTED_ASSERTIONS` grows by one. (covers: 258-PUSH-LANDED-MISREPORT)
-- [ ] **OPSA-05**: A match-engine run that answers `partial` with `failed > 0` is no longer counted healthy by the prober's `cron-obs` arm. It raises a named defect, or a named warning signal outside the cron. This reverses the accepted limit recorded under decision MATCH-ARM in Phase 246 (in the arm header and `MATCH_BODY_HEALTHY`). The threshold, whether any failed allocator or a share of them, is a **(founder ruling at plan time)**. A fixture with `partial` and `failed > 0` is shown RED on today's arm. (covers: the MATCH-ARM accepted limit, Phase 246; no TODOS entry)
+- [x] **OPSA-05**: A match-engine run that answers `partial` with `failed > 0` is no longer counted healthy by the prober's `cron-obs` arm. It raises a named defect, or a named warning signal outside the cron. This reverses the accepted limit recorded under decision MATCH-ARM in Phase 246 (in the arm header and `MATCH_BODY_HEALTHY`). The threshold, whether any failed allocator or a share of them, is a **(founder ruling at plan time)**. A fixture with `partial` and `failed > 0` is shown RED on today's arm. (covers: the MATCH-ARM accepted limit, Phase 246; no TODOS entry)
 - [x] **OPSA-06**: A credential carried in a `/process-key` request body cannot survive the transport-catch scrub into a seam-level console line in `src/lib/process-key-client.ts`. Either the derived secret set includes body values of known credential-shaped keys, or the seam asserts that no credential-shaped key appears in the body. A test with an upstream error echoing a body credential fails first. (covers: "`process-key-client.ts` transport catch: a TRAP-1-shaped error could inline BODY credentials into a seam-level CONSOLE line")
 
 ### Missing venue data — VDATA
@@ -224,10 +224,10 @@ The roadmapper fills the `TBD` Phase cells. Status cells stay a bare `Pending`, 
 | VROB-05 | Phase 271 (v1.24) | Pending |
 | VROB-06 | Phase 270 (v1.24) | Pending |
 | OPSA-01 | Phase 280 (v1.24) | Pending |
-| OPSA-02 | Phase 280 (v1.24) | Pending |
+| OPSA-02 | Phase 280 (v1.24) | Complete |
 | OPSA-03 | Phase 279 (v1.24) | Pending |
 | OPSA-04 | Phase 279 (v1.24) | Pending |
-| OPSA-05 | Phase 280 (v1.24) | Pending |
+| OPSA-05 | Phase 280 (v1.24) | Complete |
 | OPSA-06 | Phase 281 (v1.24) | Complete |
 | VDATA-01 | Phase 274 (v1.24) | Pending |
 | VDATA-02 | Phase 275 (v1.24) | Pending |

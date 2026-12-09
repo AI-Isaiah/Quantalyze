@@ -392,18 +392,10 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
-  // ⭐ 2026-12-07: the Phase 280 PROBER plan 04 row below is DELETED once the re-dump of
-  // supabase/schema/baseline.sql taken after 20261207120000_prod_prober_dispatch.sql applied to
-  // PROD turns it into `ratchet-stale`; the gate says so first, as it did for every earlier row.
-  {
-    name: "prod_prober_dispatch",
-    side: "snapshot-only",
-    capturedAt: "2026-12-07",
-    clearedBy:
-      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
-    reason:
-      "Phase 280 PROBER defines the owner-only prober dispatch callable in migration 20261207120000_prod_prober_dispatch.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
-  },
+  // ⭐ 2026-12-09: the Phase 280 PROBER plan 04 row (`prod_prober_dispatch`, `snapshot-only`,
+  // captured 2026-12-07) is DELETED: the re-dump taken after
+  // 20261207120000_prod_prober_dispatch.sql applied to PROD landed as v0.133.143.1, and the
+  // gate then reported it `ratchet-stale`.
   // ⭐ 2026-11-29: the two Phase 224 DEADLEFTOVERS rows (`backfill_api_keys_history_reconstructed_at`
   // and `get_admin_compute_jobs`, `baseline-only`, captured 2026-11-28) are DELETED: the re-dump
   // taken after 20261128210000_deadleftovers_drop.sql applied to PROD landed as v0.133.127.1.

@@ -455,6 +455,7 @@ Plans:
 ### Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues
 
 **Goal:** The prod-prober's delivered cadence matches what it declares, or the declaration changes to match. Its `cron-obs` arm stops counting a `partial` match-engine run with failures as healthy, and stops copying remote text into public issues. Moving the schedule off GitHub's best-effort cron or re-declaring the cadence, and the match-engine failure threshold, are founder rulings at plan time. OPSA-05 reverses the accepted limit recorded under decision MATCH-ARM in 246. OPSA-01 carries a verify-at-plan-time mark: it has no open `TODOS.md` entry, and its delivered count comes from `gh run list` on 2026-12-07.
+**Founder rulings (2026-12-07):** OPSA-01: PROD's hourly `pg_cron` starts `prod-prober.yml` through GitHub's `workflow_dispatch` API; the 10 h 25 m `c_contact_ceiling` is kept; the founder creates a fine-grained token (this repository, Actions write) and stores it in PROD Vault; `api.github.com` joins the allowed-destinations check; the cron row and manifest re-capture go through the migration/runbook path. OPSA-05: any `partial` or `ok` match-engine run with `failed > 0` raises a named prober defect. Third ruling (2026-12-07, "Revoke before go-live"): a migration revokes SELECT on `net.http_request_queue` and `net._http_response` from anon, authenticated (and service_role if unused), landed and verified on PROD before the token goes into Vault; measured infeasible as a `postgres`-run migration (the tables are `supabase_admin`-owned and granted to PUBLIC), so returned to the founder. ⛔ CORRECTED 2026-12-08: ruling 3 replaced by "Accept as named residual" — no revoke migration; residual `[280-PGNET-QUEUE-PUBLIC-READ]` (fine-grained single-repo Actions-only expiring token, queue row lives seconds, the analytics key already shares the exposure); the go-live runbook gains a founder pre-flight that `net` is not a Data API exposed schema. Recorded in `280-CONTEXT.md`.
 **Requirements**: OPSA-01, OPSA-02, OPSA-05
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
@@ -462,10 +463,25 @@ Plans:
 2. No `scripts/prod-prober/arms/cron-obs.mjs` defect line copies remote text into a public issue: `cron-non-2xx`'s body excerpt and `cron-transport-error`'s `error_msg` are replaced by tags, days and counts, and a test fails if a remote body or error string reaches an issue line. (OPSA-02)
 3. A match-engine run that answers `partial` with `failed > 0` raises a named defect, or a named warning signal outside the cron, at the founder-ruled threshold, and neither the arm header nor `MATCH_BODY_HEALTHY` counts it healthy. A fixture with `partial` and `failed > 0` is shown RED on today's arm. (OPSA-05)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 5/7 plans complete (06 go-live and 07 SC-1 measurement wait on the founder token; shipped v0.133.143.0, PR #1489)
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 280-01-PLAN.md — `cron-obs` defect lines copy no remote text into the public issue: the non-2xx body becomes a length, `error_msg` a closed-set tag, an unrecognised status a length; marker-leak scenarios through the printed table (OPSA-02)
+- [x] 280-03-PLAN.md — `public.prod_prober_dispatch()`: an owner-only SECURITY DEFINER function that posts the Vault token to GitHub's `workflow_dispatch` endpoint for `prod-prober.yml`, with a lane-only gate whose eight arms each red under their own twin (OPSA-01)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 280-02-PLAN.md — an `ok` or `partial` match-engine run with `failed > 0` pages `cron-body-allocator-failed`, an unreadable `failed` is never green, MATCH-ARM retired, and the key order pinned on the wire (OPSA-05)
+- [x] 280-04-PLAN.md — the mutation floors, corpus censuses, LANE-ONLY register and function snapshot count the new gate and function, each measured (OPSA-01)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 280-05-PLAN.md — `prod-prober.yml` declares the `trigger` input and gives a pg_cron dispatch the unattended exit-0 posture; the function-to-workflow binding; the founder go-live runbook (OPSA-01)
+
+**Wave 4** *(after the phase ships; founder-gated)*
+- [ ] 280-06-PLAN.md — go-live: the merge's apply verified, the founder stores the token in Vault, the `prod_prober_dispatch` cron job scheduled with a same-session manifest re-capture, and the first tick delivered (OPSA-01)
+
+**Wave 5** *(at least 48 h after go-live)*
+- [ ] 280-07-PLAN.md — SC-1 measurement: delivered cadence over at least 48 h against the acceptance stated in CONTEXT (OPSA-01)
 
 ### Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes
 
@@ -567,7 +583,7 @@ Plans:
 | 277. PAGINATE | 0/? | Not started | - |
 | 278. MIGRATIONLINT | 4/4 | Complete    | 2026-12-09 |
 | 279. REDUMP | 0/? | Not started | - |
-| 280. PROBER | 0/? | Not started | - |
+| 280. PROBER | 5/7 | Shipped v0.133.143.0 (#1489); go-live and SC-1 measurement wait on the founder token | - |
 | 281. SEAMS | 2/2 | Complete    | 2026-12-07 |
 | 282. ALLOCSURFACES | 0/? | Not started | - |
 | 283. FACTSHEETPANELS | 0/? | Not started | - |
