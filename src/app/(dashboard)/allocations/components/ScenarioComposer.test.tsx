@@ -6242,6 +6242,81 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
   });
 
   // -------------------------------------------------------------------------
+  // 285 review WR-03 — "never a stale real rank". The peer rank is stored WITH
+  // the request key it answers, and `scenarioPeer` is derived only while that
+  // key matches the current blend's. A new blend (a different metric triple,
+  // hence a different key) must therefore show NO rank at all until its own
+  // response lands, and never keep painting the PREVIOUS blend's real decile rank
+  // as the current blend's. Before this test, replacing the derivation with
+  // `peerResult?.peer ?? null` (ignoring the key) left every ScenarioComposer
+  // test green.
+  //
+  // The two responses are distinguishable (cohortSize 100 vs 200), the debounce is
+  // driven by fake timers, and the load-bearing assertion sits BEFORE the second
+  // blend's debounce and response land.
+  // -------------------------------------------------------------------------
+  it("285 WR-03: a new blend shows NO peer rank until its own response lands, never the previous blend's", async () => {
+    vi.useFakeTimers();
+    try {
+      const peerBodies: Array<{ sharpe: number }> = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          if (String(url).includes("/api/scenario/peer-rank")) {
+            peerBodies.push(JSON.parse(String(init?.body)));
+            return new Response(
+              JSON.stringify({
+                peer: {
+                  cohortSize: peerBodies.length * 100,
+                  sharpe: 50,
+                  sortino: 50,
+                  max_dd: 50,
+                },
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response(JSON.stringify(EMPTY_BTC_CLOSES), { status: 200 });
+        }),
+      );
+      const shownPeer = () =>
+        vi.mocked(ScenarioFactsheetChart).mock.calls.at(-1)?.[0].scenarioPeer;
+      const settle = () =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(500);
+        });
+
+      renderPerKey(makePerKeyPayload());
+      await settle();
+      expect(peerBodies).toHaveLength(1);
+      expect(shownPeer()?.cohortSize, "blend A's own rank did not arrive").toBe(100);
+
+      // Blend B: dropping key A (key B alone, which has downside days so every
+      // ranked metric stays finite) moves the metric triple, so the request key
+      // moves. Dropping key B instead leaves an all-positive series with no
+      // finite Sortino, which would suppress the request and prove nothing.
+      fireEvent.click(
+        screen.getByRole("switch", {
+          name: "Include Binance — Main desk in projection",
+        }),
+      );
+      expect(
+        shownPeer(),
+        "the composer kept showing blend A's real peer rank for blend B. The " +
+          "stored rank must be keyed to the request it answered.",
+      ).toBeUndefined();
+      expect(peerBodies, "blend B's request left before its debounce").toHaveLength(1);
+
+      await settle();
+      expect(peerBodies).toHaveLength(2);
+      expect(peerBodies[1]!.sharpe).not.toBe(peerBodies[0]!.sharpe);
+      expect(shownPeer()?.cohortSize, "blend B's own rank did not arrive").toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // -------------------------------------------------------------------------
   // 188 D-07 (plan 10) — the composer sits a key out of its tiny-base days.
   //
   // key-B's stored series LACKS 2026-02-07 and 2026-02-08 (the days the
