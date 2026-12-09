@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.133.144.0] - 2026-12-09 — Phase 268 ALLOCBOOK: an allocator's book is composed from honest inputs, and pre-fix OKX cash days are withheld rather than shown as measured
+
+Phase 268 (v1.24 TIGHTEN) closes DEBT-01, DEBT-08, DEBT-09 and DEBT-13. 20 code commits on the phase branch, in five themes: the OKX withhold on the allocation chart and its reader census, the writer-basis empty-versus-absent split, the departed and stitch-source hole handling, the removal of the holdings writer's deploy-window fallback, and three review rounds of fixes. Founder ruling 2026-12-07 for DEBT-01: "Withhold".
+
+### Added
+- **The Allocation over time chart withholds every day on which a counted OKX spot cash row is dated on or before 2026-10-28 (DEBT-01).** Before the MARKSOURCE poll fix (#1141), a stored OKX cash balance was OKX's `eq`, which already holds open profit, and the payload kept no `cashBal` to correct it from. Such a day is now a gap of the closed kind `withheld_okx_cash_open_profit`, never a weight. The band reads "Withheld", a window where every day is withheld says so instead of "~0 notional", and a caption under the chart names the withheld days and the cutoff whenever points are drawn. The cutoff is one constant in `src/lib/okx-cash-cutoff.ts`. No stored row is written or corrected. The Net exposure over time series is unchanged (it adds nothing for cash) and a test pins that.
+- **`src/__tests__/holdings-history-reader-census.test.ts`** classifies every reader of `allocator_holdings` across the TypeScript, Python and SQL-function corpora, with an exact per-file count, floors and planted-tree self-tests. A new reader fails it until it is reviewed and classified.
+- **`writer_basis_empty` (benign flag) and `writer_basis_empty_keys` (count) (DEBT-08).** A key on a writer-basis venue whose stored basis is present but empty now says it composes on the legacy roll, with one counts-only warning.
+
+### Changed
+- **An all-empty stitched account raises `writer_basis_absent_stitched` (DEBT-08).** Before, an empty basis counted as present, so the account fell back to the legacy roll with no flag. A stitched account with only some empty members keeps exactly its earlier blocking `writer_basis_mismatch` outcome, pinned per member.
+- **A departed BTC key is split at its interior unpriced days like a counted key (DEBT-09).** Before, it was replayed as one segment across a stored-close hole.
+- **A joined stitch-source BTC key with an interior hole inside the days it owns refuses the book as `key_inputs_mismatch` (DEBT-09),** counted as `stitch_source_hole_keys`. A hole on a day another member owns, or on an un-joined source, does not refuse.
+- **`persist_allocator_holdings` upserts once on the five-column per-key target (DEBT-13).** The four-column `HOLDINGS_CONFLICT_TARGET_PRE_D10`, its 42P10 retry and the import only it used are gone, so a 42P10 now propagates to the poll's error path. The trigger was read first (PROD, marker first, 2026-12-07): `pg_indexes` shows the five-column unique index and no four-column one. The header of `supabase/migrations/down/20261011120000-rollback.sql` now says the writer must be rolled back first. The applied migration is unchanged.
+
+### Removed
+- `TODOS.md` `167.2.1.1.1.1-OKX-DOUBLE-COUNT-BEYOND-REBUILD-WINDOW` (DEBT-01), `167.1.2.2.1-WRITER-BASIS-EMPTY-READS-LEGACY` (DEBT-08), `164.6.6.2.1-STITCH-DEPARTED-HOLE-SPLIT` (DEBT-09) and `170.4-HOLDINGS-UPSERT-FALLBACK` (DEBT-13), closed by this phase. The OKX history runbook carries a dated CORRECTED note for the first.
+
+### Fixed
+- Review round 1: the stitch-source refusal looked at the source's whole stored row and blocked books whose curve was unchanged; it now judges only the days the source owns (CR-01). A malformed native field on a departed or stitch-source row permanently refused the whole book; it now leaves a departed key out by name (`departed_history_unavailable`) and blocks only through a stitch source, reported and not permanent (WR-01). The withheld reason was only in an SVG title nobody could see; it is now a visible caption (WR-02).
+- Review round 2: the Exchanges card called such a departed key anchored while the book left it out; both now use the reason `native_fields_unreadable`, `departedAnchorOf` mirrors the Python reader's checks, and one shared fixture pins both sides (R2-WR-01). The two new catches log the exception class and message (names the field, no stored value), an unreadable departed key is counted in its own `departed_history_unavailable_unreadable_keys` bucket instead of as a failed balance read, and an unreadable stitch source is counted apart from a proven hole (`stitch_source_unreadable_keys`) with remediation text that matches the code.
+
+### Tests
+- New arms for every gate: the withhold boundary, venue case, scope, mixed runs and the unchanged net series; the band, empty state and caption; the writer-basis all-empty, partly-empty, absent-plus-empty and non-stitched cases; the departed hole split; the stitch-source owned-day refusal and its negatives; the unreadable-field arms and the shared departed fixture; the 42P10 single-call arm, the no-fallback pin and the down-header pin.
+- PROOF-01: every gate was shown RED on pre-fix code or a neutered copy with its named arm first, restored with `cp` and `cmp`, then GREEN. The lines are in the phase SUMMARYs and REVIEW.
+- Strict mypy at CI's pinned 2.4.0 with CI's command: no issues in 151 source files.
+
+### Notes
+- **Measured, not changed:** PROD holds 0 scenario-commit audit rows from OKX-holding allocators, so no audit size carries the double count (the audit half of DEBT-01). Every OKX key has polled after the cutoff, so no latest-per-key reader shows a pre-fix row today. The 3 switched OKX rows have their switch day on 2026-11-20, after the cutoff, so a pre-fix cash value cannot move it.
+- **The cutoff assumes** the #1141 deploy reached Railway before the next poll (2026-10-29, about 04:04Z). The 2026-10-28 rows were written at about 04:09Z, before the 09:00Z merge, so that whole day is withheld. The deploy instant itself is not measured. About 102 of the 301 withheld cash rows had no same-day OKX derivative and were probably not doubled; the whole-day withhold hides them too, as the ruling chose.
+- **Scope of DEBT-08:** an absent basis on a non-stitched key raises no flag; it is the legacy row D-06 kept composing as before.
+- LOW and INFO review survivors are recorded in the phase REVIEW only, among them an `OverflowError` on a corrupt huge integer level that the new catches do not cover.
+
 ## [0.133.143.1] - 2026-12-09 — BASELINE: automated re-dump after the PROD apply of 17ed3485
 
 ### Changed
