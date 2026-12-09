@@ -107,6 +107,9 @@ export default async function RecommendationsPage() {
   await requireRolePage(supabase, user, "allocator");
 
   // Fail-closed attestation gate: any error or missing row → render the gate.
+  // An error or a throw leaves `attestedAt` null and the single
+  // `if (!attestedAt)` return below renders the gate; no JSX is returned from
+  // inside the try/catch (react-hooks 7.1 `error-boundaries`).
   let attestedAt: string | null = null;
   try {
     const { data: attestation, error } = await supabase
@@ -116,12 +119,11 @@ export default async function RecommendationsPage() {
       .maybeSingle();
     if (error) {
       console.error("[recommendations] attestation lookup failed:", error.message);
-      return <AccreditedInvestorGate />;
+    } else {
+      attestedAt = attestation?.attested_at ?? null;
     }
-    attestedAt = attestation?.attested_at ?? null;
   } catch (err) {
     console.error("[recommendations] attestation lookup threw:", err);
-    return <AccreditedInvestorGate />;
   }
 
   if (!attestedAt) {

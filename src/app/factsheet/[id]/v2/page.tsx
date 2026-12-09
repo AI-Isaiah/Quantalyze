@@ -1154,6 +1154,10 @@ export default async function FactsheetV2Page({
   if (viewer.kind === "anon") {
     beforeFooterSlot = <SignUpLine />;
   } else if (lane === "public") {
+    // The try/catch computes plain data only; the card's JSX is built after it
+    // (react-hooks 7.1 `error-boundaries`: no JSX inside a try block). `null`
+    // is "no card": a failed or thrown read leaves it so.
+    let noteCard: { content: string; updatedAt: string | null } | null = null;
     try {
       const { data: noteRow, error: noteError } = await supabase
         .from("user_notes")
@@ -1168,19 +1172,25 @@ export default async function FactsheetV2Page({
           tags: { route: "factsheet/v2/page", stage: "user-note" },
         });
       } else {
-        beforeFooterSlot = (
-          <div className="factsheet-v2-no-print mt-12">
-            <StrategyNoteCard
-              strategyId={signature.id}
-              initialContent={(noteRow?.content as string | undefined) ?? ""}
-              initialLastSavedAt={noteRow?.updated_at ? new Date(noteRow.updated_at as string) : null}
-            />
-          </div>
-        );
+        noteCard = {
+          content: (noteRow?.content as string | undefined) ?? "",
+          updatedAt: noteRow?.updated_at ? (noteRow.updated_at as string) : null,
+        };
       }
     } catch (err) {
       console.error("[factsheet/v2/page] strategy note read threw:", err);
       captureToSentry(err, { tags: { route: "factsheet/v2/page", stage: "user-note" } });
+    }
+    if (noteCard) {
+      beforeFooterSlot = (
+        <div className="factsheet-v2-no-print mt-12">
+          <StrategyNoteCard
+            strategyId={signature.id}
+            initialContent={noteCard.content}
+            initialLastSavedAt={noteCard.updatedAt ? new Date(noteCard.updatedAt) : null}
+          />
+        </div>
+      );
     }
   }
 
