@@ -70,6 +70,7 @@ from services.mt5_client import (
     bump_mt5_terminal_epoch,
     end_mt5_lease_holder,
     end_mt5_lease_occupancy,
+    forget_mt5_terminal_holder_and_settled,
     mt5_terminal_holder,
 )
 from services.mt5_handover import record_mt5_terminal_handover
@@ -342,6 +343,16 @@ async def _mt5_bounded_restart(
 #   * the per-process holder and history-settled registries are still per process
 #     (230-RESEARCH, Runtime State Inventory): the lease serializes access but does not
 #     make those registries cross-process.
+#
+# ⭐ CORRECTED 2026-12-10 (Phase 273 SYNCFAULTS, VROB-04) — the last bullet above is kept as
+# lineage. The registries are still per process, but `mt5_terminal_lease` now drops the
+# holder record and the history-settled record after another process held the terminal,
+# which it reads from `acquired_at` on the kept lease row (`services.mt5_xlease`). The wait
+# is then due again, so a different account's cache is never called complete. Relaunch debt
+# and scrub owed are KEPT, by the founder ruling "Two only (Recommended)": a stale TRUE is
+# the safe direction for them. The named limit is the read-then-acquire window: another
+# process that acquires AND releases between this process's pre-read and its own acquire is
+# not seen, and closing that needs the acquire RPC to return the predecessor (a migration).
 _MT5_TERMINAL_LOCKS: dict[str, asyncio.Lock] = {}
 
 
@@ -551,6 +562,14 @@ async def mt5_terminal_lease(
         lock.release()
         raise
 
+    # Phase 273 (VROB-04): another process held the terminal since this process's last
+    # grant, so the per-process holder and settled records describe a terminal state that
+    # has moved. Drop those two (founder ruling "Two only (Recommended)": relaunch debt
+    # and scrub owed are kept) BEFORE `before` is read, so the history wait is taken and
+    # a login in the body records a handover against `HOLDER_UNKNOWN`.
+    if hold.foreign_since_record:
+        forget_mt5_terminal_holder_and_settled(terminal_key)
+
     # ONE call, reached only when the acquisition arms above ALL succeeded (the
     # bounded arms' expiry raises rather than falling through), so the stamp covers
     # both without a second, drift-prone copy of it.
@@ -560,6 +579,10 @@ async def mt5_terminal_lease(
 
     waited_s = time.monotonic() - queued_at
     try:
+        # Phase 273 (VROB-04): read this grant's `acquired_at` back from the row INSIDE
+        # the `try`, whose `finally` releases the hold. Run between the grant and the
+        # `try`, a cancellation here would leave a granted row held until its TTL.
+        await hold.note_own_grant(terminal_key)
         if waited_s >= _MT5_LEASE_WAIT_LOG_THRESHOLD_S:
             # Queueing is REAL work and must be observable, or a slow validate looks
             # like a slow broker. Plan 153.3-05 promotes this to the structured

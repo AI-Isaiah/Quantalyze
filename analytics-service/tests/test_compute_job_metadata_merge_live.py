@@ -60,7 +60,12 @@ except ImportError:  # pragma: no cover
     APIError = Exception  # type: ignore[assignment,misc]
 
 from services.ingestion.long_fetch import RETRACT_REFRESH_MARKER_RPC
-from services.job_worker import MARK_KEPT_FIGURES_RPC, READ_REFUSAL_KEPT_FIGURES_KEY
+from services.job_worker import (
+    CLEAR_SEED_HOLD_RPC,
+    MARK_KEPT_FIGURES_RPC,
+    READ_REFUSAL_KEPT_FIGURES_KEY,
+)
+from services.trade_resume import SEED_HOLD_KEY, load_strategy_seed_hold
 from tests.live_db_dsn import (  # Phase 215: one definition guards every writing module
     _LANE_DATABASE_COMMENT,
     _LOOPBACK_HOSTS,
@@ -461,4 +466,78 @@ def test_postgrest_answers_the_shapes_the_callers_rely_on() -> None:
         assert _metadata(admin, ids[2]) == _expected_after_both()
     finally:
         _cleanup(admin, *ids)
+        admin.close()
+
+
+def test_the_seed_hold_reader_and_clear_answer_on_postgrest() -> None:
+    """Phase 273 SYNCFAULTS plan 02: the reader's filter and the clear RPC on a REAL PostgREST.
+
+    The mock-transport pin in ``tests/test_seedhold_bound.py`` proves the query string the client
+    BUILDS; only a real PostgREST proves the server ACCEPTS ``metadata->seed_hold_ms=not.is.null``
+    (a rejected filter would fail every seeded bound-venue sync as transient, T-273-12) and that the
+    clear answers the Python ``int`` the worker's ``type(res.data) is int`` check requires. Own rows
+    only, deleted in ``finally``.
+
+    One strategy: a running ``sync_trades`` row holding token T and no mark, a ``done`` row marked
+    1778112000000, a ``failed_final`` row marked 1778000000000, a ``failed_retry`` row with no
+    mark, and a ``done`` row of ANOTHER kind that also carries the key."""
+    _need_supabase()
+    client = _lane_client()
+    admin = _connect(autocommit=True)
+    user_id, strategy_id, other_kind_job = _seed_job(admin)
+    running_id, token = uuid.uuid4(), uuid.uuid4()
+    synced: list[uuid.UUID] = []
+    try:
+        def add_sync_row(status: str, metadata: dict[str, Any], claim_token: uuid.UUID | None = None) -> uuid.UUID:
+            job_id = uuid.uuid4()
+            admin.execute(
+                "INSERT INTO public.compute_jobs (id, kind, strategy_id, status, metadata, claim_token) "
+                "VALUES (%s, 'sync_trades', %s, %s, %s, %s)",
+                (job_id, strategy_id, status, Jsonb(metadata), claim_token),
+            )
+            synced.append(job_id)
+            return job_id
+
+        # The other kind's row carries the key; neither the reader nor the clear may touch it.
+        admin.execute(
+            "UPDATE public.compute_jobs SET status = 'done', metadata = %s WHERE id = %s",
+            (Jsonb({SEED_HOLD_KEY: 1}), other_kind_job),
+        )
+        # Seed the failed and finished rows first, the running caller last (the in-flight unique
+        # index covers the running row only).
+        add_sync_row("done", {SEED_HOLD_KEY: 1778112000000})
+        add_sync_row("failed_final", {SEED_HOLD_KEY: 1778000000000})
+        add_sync_row("failed_retry", {})
+        admin.execute(
+            "INSERT INTO public.compute_jobs (id, kind, strategy_id, status, metadata, claim_token) "
+            "VALUES (%s, 'sync_trades', %s, 'running', %s, %s)",
+            (running_id, strategy_id, Jsonb({}), token),
+        )
+        synced.append(running_id)
+
+        # (1) the earliest mark over every status; the other kind's key (1) is ignored.
+        got = load_strategy_seed_hold(client, str(strategy_id))
+        assert got == (1778000000000, None, False), got
+
+        # (2) a JSON-null mark is present, so it reads as malformed (the `->` form keeps it).
+        add_sync_row("done", {SEED_HOLD_KEY: None})
+        got = load_strategy_seed_hold(client, str(strategy_id))
+        assert got[0] is None and got[2] is True and got[1] is not None, got
+
+        # (3) the clear: the answer is the Python int of rows changed (the two valid marks and the
+        # JSON-null one), and the other kind's row keeps its key.
+        cleared = _rpc(
+            client,
+            CLEAR_SEED_HOLD_RPC,
+            {"p_job_id": str(running_id), "p_claim_token": str(token), "p_recorded_ms": 0},
+        )
+        assert type(cleared.data) is int and cleared.data == 3, cleared.data
+        for job_id in synced:
+            assert SEED_HOLD_KEY not in _metadata(admin, job_id), job_id
+        assert _metadata(admin, other_kind_job).get(SEED_HOLD_KEY) == 1, "another kind's mark was cleared"
+        assert load_strategy_seed_hold(client, str(strategy_id)) == (None, None, False)
+    finally:
+        for job_id in synced:
+            admin.execute("DELETE FROM public.compute_jobs WHERE id = %s", (job_id,))
+        _cleanup(admin, user_id, strategy_id, other_kind_job)
         admin.close()
