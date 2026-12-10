@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v1.24
 milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
 status: executing
-stopped_at: Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
-last_updated: "2026-12-09T22:45:08.407Z"
+stopped_at: Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
+last_updated: "2026-12-10T19:30:00.000Z"
 last_activity: 2026-12-10
-last_activity_desc: Phase 267 PROVENANCE shipped v0.133.152.0 (#1506) and v0.133.153.1 (#1509) and closed
-state_head: 7428650999a0812007475dc1e7b74c1db9668486
+last_activity_desc: Phase 283 FACTSHEETPANELS shipped v0.133.153.0 (#1507) and closed
+state_head: 5b96bdc9b92e317de699ef70629796894a89b7d4
 progress:
-  total_phases: 22
-  completed_phases: 8
-  total_plans: 78
-  completed_plans: 69
-  percent: 36
+  total_phases: 23
+  completed_phases: 9
+  total_plans: 88
+  completed_plans: 79
+  percent: 39
 ---
 
 ## ⭐ STATE lineage
@@ -414,11 +414,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP and 267 PROVENANCE complete; 280 PROBER shipped (go-live pending); other phases run in parallel
+Phase: v1.24 TIGHTEN in progress — 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE and 283 FACTSHEETPANELS complete; 280 PROBER shipped (go-live pending); 286 WRITERS booked; other phases run in parallel
 Plan: —
 Status: In progress
-Last activity: 2026-12-10 — Phase 267 PROVENANCE shipped v0.133.152.0 (#1506) and v0.133.153.1 (#1509) and closed (verification passed 5/5; SECURITY threats_open 0); the close-time PROD read found 18 NULL series_completeness rows, all unproducible (no input), and no PROD write was made. Phase 279 REDUMP shipped v0.133.150.0 (#1500) and closed (verification passed; SECURITY 14/14 closed)
-Progress: [████░░░░░░] 36%
+Last activity: 2026-12-10 — Phase 283 FACTSHEETPANELS shipped v0.133.153.0 (#1507) and closed (verification passed; SECURITY threats_open 0)
+Progress: [████░░░░░░] 39%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -720,6 +720,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 - Phase 264 added (2026-12-01, /gsd-phase add, coordinator-confirmed): KEYBASE, the Feb..Jun 2026 key-mode base on two of the founder's OKX keys (about 1.95x the strategy rows), found by 263 OKXREACHEDGES's PROD read; second item 2026-12-01: the multi-venue book that does not move with its OKX key's rows; moved into v1.23 HARDEN by hand; the founder decides when it starts
 - Phase 265 added (2026-12-01, /gsd-phase add, founder "Book one v1.23 phase (Recommended)" at the v1.22 close): CARRIEDMEDIUMS, owning the six carried MEDIUMs [225-MT5-SERVER-MISMATCH-TRANSIENT-COPY], [225-VENUE-SERVER-NORMALISED-CHECK], [225-SWAP-LOCKSET-PIN], [251-FLAG-WRITE-FAILURE-LOG], [253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS] and [252-SINGLEKEY-OPTIONS-CASH]; placed in v1.23 HARDEN; not started
 - Phase 266 added (2026-12-06, /gsd-phase add, founder "Narrow the cap (Recommended)"): KEYAHEADCAP, the Phase 214 no-advance weekly cap releases when a strategy's key has a key-mode day newer than the strategy's last return date (fan-out migration + key-derive epilogue helper); from debug session mt5-strategy-series-stale; placed in v1.23 HARDEN
+- Phase 286 added (2026-12-09, /gsd-phase add, founder "Ship panels + book writers (Recommended)" on the 283 scope): WRITERS, the analytics service writes `trade_metrics` and the exposure and turnover series again, so the panels 283 revives carry live figures; PROD on 2026-12-09 held 0 of 42 `trade_metrics` rows and 3 stale exposure/turnover series; placed in v1.24 TIGHTEN; not started
 - v1.22 TRUTH closed and archived (2026-12-01, /gsd-complete-milestone v1.22); v1.23 HARDEN made current without /gsd-new-milestone, by coordinator instruction
 - Phase 262 added (2026-11-28, /gsd-phase add, founder "Urgent phase now (Recommended)"): OKXREACHGUARD, from the `okx-headline-drop` debug session; moved into v1.23 HARDEN by hand
 - Phase 263 added (2026-11-28, /gsd-phase add): OKXREACHEDGES, the four limits 262 routed (per-key rows by founder answer "Route to follow-up (Recommended)", the stitched OKX member, the sparse first mark, mark refusals on Deribit/sFOX/MT5); moved into v1.23 HARDEN by hand
@@ -2092,7 +2093,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-11-23T18:28:35.274Z
-**Stopped At:** Records PR: 279 REDUMP (v1.24) shipped v0.133.150.0 (#1500) and closed (verification passed; SECURITY 14/14 closed)
+**Stopped At:** Records PR: 283 FACTSHEETPANELS (v1.24) shipped v0.133.153.0 (#1507) and closed (verification passed; SECURITY threats_open 0)
 **Resume File:** None
 
 **Last Date:** 2026-11-14T07:30:26.000Z

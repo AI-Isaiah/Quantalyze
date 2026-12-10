@@ -152,9 +152,10 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues** - Delivered cadence measured, `cron-obs` defect lines scrubbed, `partial` with `failed > 0` raised
 - [x] **Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes** - The `process-key-client.ts` transport catch and the `seam-retry-registry.ts` teaser prose (completed 2026-12-07)
 - [ ] **Phase 282: ALLOCSURFACES — the allocator workspace says what is true, lays out cleanly at narrow widths, and its Add a Strategy entry does what the founder rules** - Blank-slate Scenario and Holdings empty states, the commit bars at 390, 500 and 735 px, row pluralisation, and the sidebar entry
-- [ ] **Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return** - The two panels dropped with the v2 route, and the BTC benchmark gap bridge
+- [x] **Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return** - The two panels dropped with the v2 route, and the BTC benchmark gap bridge (completed 2026-12-10)
 - [ ] **Phase 284: SIGNOFF — the founder confirms or changes each accepted risk and default decision booked at the 200 verification** - Founder-only: T-200-06/09/10/13 and D-01..D-15, D-R1, D-06 first; every change booked or made
 - [x] **Phase 285: UPKEEP — the held lint and rate-limit upgrades ship or stay held with a measured reason, and security.txt is renewed** - `eslint-config-next` 16.4.2+ with every flagged site fixed, `@upstash/ratelimit` read against the real service, and a fresh `Expires` (completed 2026-12-09)
+- [ ] **Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again** - The writer restoration booked by the 283 founder ruling of 2026-12-09, so the revived factsheet panels carry live figures
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -578,16 +579,36 @@ Plans:
 **Goal:** The Trades & positions panel and the Exposure & benchmark greeks panel, dropped with `/strategy/[id]/v2`, live again inside the factsheet's Advanced disclosure under the document layout. A BTC benchmark gap across a missing stored day is never stamped as one day's return. VROB-03 carries a verify-at-plan-time mark: its entry's destination was 169.4 ALLOCTRUTH and `btc-closes` test helpers now exist, so the overlay half may already be done, while `pricesToDailyReturns` still bridges at HEAD. Among the 196 entries only `196-V2-PANELS-REVIVAL-01` is in scope; `196-ORPHANS-01` is touched only where the panels use or remove its tokens.
 **Requirements**: UPKP-02, VROB-03
 **Depends on:** Nothing
+**Founder rulings (2026-12-09):** (1) UPKP-02 scope "Ship panels + book writers (Recommended)": both panels ship as specified, with honest reason lines where no data exists (PROD that day: 0 of 42 analytics rows carry `trade_metrics`; 3 stale exposure/turnover series), and the writer restoration is booked as Phase 286 WRITERS and named in the CHANGELOG. (2) Dollar figures "Allocators + own manager (Recommended)": gross volume, mean trade size, dollar turnover, expectancy and the USD exposure chart are an AUM proxy under 194 D-22, stripped by `withViewerAum` for any viewer who may not see AUM; how the LP-report PDF renders them is confirmed and recorded at plan time. **Recorded deviation (deviation policy):** the 196 UI-SPEC rule "an empty section is not rendered" governs whether a panel mounts (Trades & positions mounts for a record with observations that is API-sourced or has a position; Exposure & benchmark greeks mounts for any record with observations); inside a mounted panel every absent series carries a reason line (UPKP-02, the more recent rule).
 **Success Criteria** (what must be TRUE):
 1. The two panels sit inside the factsheet's Advanced disclosure, each with a say-why line for an absent series and behind the same figure gates as the rest of the page. Tests include the record-gate and unit arms. (UPKP-02)
 2. The 13 chart-token exports and three minimum-history constants left behind for the panels (`196-ORPHANS-01`) are each used or removed. (UPKP-02)
 3. Across a missing stored day, consumers build the cumulative BTC overlay from closes or levels and the inner-joined metrics from exactly-one-day returns, with a test for each. `pricesToDailyReturns` in `src/lib/factsheet/benchmark-source.ts` (used by `src/lib/factsheet/align.ts`) is the named bridge. (VROB-03)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 10/10 plans complete
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 283-01-PLAN.md — VROB-03: `pricesToDailyReturns` stamps `prevDate` and `alignCoveredReturns` refuses a bridged move at day one; overlay pinned across a missing day on both surfaces
+- [x] 283-02-PLAN.md — Phase tracer and interfaces: `trade_metrics` through an allowlist parser to the Trades & positions panel inside Advanced (founder deviation mount rule, Trade statistics, gated dollar state)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 283-03-PLAN.md — Exposure and turnover series read server-side for single-key API builds; a failed read degrades and renders uncached; payload cache key bumped
+- [x] 283-04-PLAN.md — `withViewerAum` strips the dollar figures and exposure points per viewer (anonymous, share, LP-report PDF) and keeps the absence verdict
+- [x] 283-05-PLAN.md — TypeScript rolling correlation with BTC on the BTC block, BTC-pinned chart config; 196-ORPHANS-01 R3/R4 tokens and constants used or deleted
+- [x] 283-06-PLAN.md — One selector for the benchmark greeks shared by the Detailed metrics rail and the KPI strip
+- [x] 283-07-PLAN.md — The Trade mix sub-figure of the Trades & positions panel (two or four fill buckets, approximation note, say-why line)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 283-08-PLAN.md — VROB-03, the benchmark's own per-day statistics for seven-day comparators: an additive one-day flag on the alignment, summary, rolling and `dailyReturns` from exactly-one-day returns, SPX unchanged, EoY figures kept on the close level
+- [x] 283-09-PLAN.md — The Exposure & benchmark greeks panel inside Advanced (static exposure and turnover charts, greeks pinned to rail and strip) and its census pins
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 283-10-PLAN.md — Rolling correlation (90d) with BTC figure in the Exposure & benchmark greeks panel, and the phase-wide gates
+
+**Cross-cutting constraints:** <!-- gsd:generated -->
+- PROOF-01: every gate this plan adds went RED first (pre-fix code or a neutered byte copy) with its named arm, was restored with cp and cmp, and went GREEN; the records are verbatim in the SUMMARY
 
 ### Phase 284: SIGNOFF — the founder confirms or changes each accepted risk and default decision booked at the 200 verification
 
@@ -633,6 +654,16 @@ Plans:
 **Cross-cutting constraints:** <!-- gsd:generated -->
 - No lint-suppression directive is added, no existing one changes its rule, no rule severity changes, and no zero-delay timer is introduced (`suppress-gate.sh` green)
 
+### Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again
+
+**Goal:** The analytics service writes `strategy_analytics.trade_metrics` and the `exposure_series` and `turnover_series` kinds of `strategy_analytics_series` again on every successful compute, so the factsheet's revived Trades & positions and Exposure & benchmark greeks panels carry live figures instead of their reason lines. Booked by the founder ruling of 2026-12-09 on the 283 scope ("Ship panels + book writers"). Measured on PROD that day: 0 of 42 analytics rows carried `trade_metrics`, and only 3 stale exposure and turnover series (2026-05-27 to 2026-06-01) existed; the legacy runner that wrote them was deleted in the 106 Stage B cutover and `compute_exposure_metrics` has no production caller.
+**Requirements**: TBD
+**Depends on:** Phase 283
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD — plans not listed yet
+
 ### Progress (TIGHTEN)
 
 | Phase | Plans Complete | Status | Completed |
@@ -656,9 +687,10 @@ Plans:
 | 280. PROBER | 5/7 | Shipped v0.133.143.0 (#1489); go-live and SC-1 measurement wait on the founder token | - |
 | 281. SEAMS | 2/2 | Complete    | 2026-12-07 |
 | 282. ALLOCSURFACES | 0/? | Not started | - |
-| 283. FACTSHEETPANELS | 0/? | Not started | - |
+| 283. FACTSHEETPANELS | 10/10 | Complete — shipped v0.133.153.0 (#1507); writers booked as Phase 286 | 2026-12-10 |
 | 284. SIGNOFF | 0/? | Not started | - |
 | 285. UPKEEP | 8/8 | Complete — shipped v0.133.146.0, v0.133.147.0, v0.133.149.0 (#1492, #1496, #1499) | 2026-12-09 |
+| 286. WRITERS | 0/? | Not started | - |
 
 ---
 
