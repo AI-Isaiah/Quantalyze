@@ -56,6 +56,9 @@ const STRATEGY_ID = "51a10001-0000-4000-8000-0000000000f4";
 const MANAGER_ID = "aaaaaaaa-0000-4000-8000-000000000001";
 const OTHER_ID = "bbbbbbbb-0000-4000-8000-000000000002";
 const AUM = 4_200_000;
+// Synthetic Phase 283 panel figures (UPKP-02): unmistakable in a JSON dump.
+const GROSS_VOLUME = 987_654_321.5;
+const EXPOSURE_GROSS = 3_141_592.5;
 
 function builtPayload(): FactsheetPayload {
   return {
@@ -67,6 +70,22 @@ function builtPayload(): FactsheetPayload {
     aum: AUM,
     maxCapacity: null,
     strategyMetrics: { cagr: 0.1 },
+    tradeStats: {
+      total_positions: 42,
+      win_rate: 0.55,
+      dollars: {
+        gross_volume_usd: GROSS_VOLUME,
+        mean_trade_size_usd: 123_456.25,
+        mean_daily_turnover_usd: 7_654_321.75,
+        mean_monthly_turnover_usd: 55_443_322.125,
+        expectancy: 4_321.0625,
+      },
+    },
+    panelSeries: {
+      exposure: { state: "present", points: [{ date: "2026-01-02", gross: EXPOSURE_GROSS, net: 2_718_281.25 }] },
+      turnover: { state: "present", points: [{ date: "2026-01-02", value: 0.031 }] },
+      turnoverApproximation: null,
+    },
   } as unknown as FactsheetPayload;
 }
 
@@ -109,18 +128,20 @@ async function request(user: { id: string } | null) {
   const jsx = await FactsheetV2Page({ params: Promise.resolve({ id: STRATEGY_ID }) });
   let showAum: unknown = "unset";
   let sentAum: unknown = "unset";
+  let sentPayload: { tradeStats?: { dollars?: unknown }; panelSeries?: { exposure?: unknown; turnover?: unknown } } = {};
   let ld: Record<string, unknown> | null = null;
   walk(jsx, (el) => {
     if (el.props && "showAum" in el.props) {
       showAum = el.props.showAum;
       sentAum = (el.props.payload as { aum?: unknown } | undefined)?.aum;
+      sentPayload = (el.props.payload ?? {}) as typeof sentPayload;
     }
     if (el.type === "script" && el.props?.type === "application/ld+json") {
       ld = JSON.parse(String(el.props.children));
     }
   });
   expect(ld, "the page did not emit JSON-LD").not.toBeNull();
-  return { showAum, sentAum, ld: ld as unknown as Record<string, unknown> };
+  return { showAum, sentAum, sentPayload, ld: ld as unknown as Record<string, unknown> };
 }
 
 const cachedPayload = builtPayload();
@@ -191,5 +212,86 @@ describe("D-22 — AUM on the public factsheet follows D-06", () => {
     expect(anonymous.sentAum).toBeNull();
     // Nothing stripped or added on the object the shared cache serves.
     expect(cachedPayload.aum).toBe(AUM);
+  });
+});
+
+describe("Phase 283 UPKP-02 - the dollar gate on the panel fields (founder ruling 2026-12-09, allocators and own manager)", () => {
+  // The LP-report PDF route launches a fresh headless browser, sets only a renderer user agent
+  // and loads /factsheet/<id> from the id alone (no cookie, header or session forwarded), so
+  // its request is the anonymous request below: showAum is false and the report is stripped.
+  it("an anonymous request (the LP-report PDF renderer's shape) gets 'gated' dollars and a gated exposure block", async () => {
+    const { sentPayload } = await request(null);
+    expect(sentPayload.tradeStats?.dollars).toBe("gated");
+    expect(sentPayload.panelSeries?.exposure).toEqual({ state: "gated" });
+    // Nothing of the figures rides the serialised page data.
+    const json = JSON.stringify(sentPayload);
+    expect(json).not.toContain(String(GROSS_VOLUME));
+    expect(json).not.toContain(String(EXPOSURE_GROSS));
+    // The percent-of-NAV turnover series is not an AUM proxy and is kept.
+    expect(sentPayload.panelSeries?.turnover).toEqual(cachedPayload.panelSeries?.turnover);
+  });
+
+  it("a signed-in non-allocator who does not own the strategy gets the stripped fields too", async () => {
+    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["quant_manager"] } as never);
+    const { sentPayload } = await request({ id: OTHER_ID });
+    expect(sentPayload.tradeStats?.dollars).toBe("gated");
+    expect(sentPayload.panelSeries?.exposure).toEqual({ state: "gated" });
+  });
+
+  it("an allocator gets the dollar figures and exposure points whole", async () => {
+    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["allocator"] } as never);
+    const { sentPayload } = await request({ id: OTHER_ID });
+    expect(sentPayload.tradeStats?.dollars).toEqual(cachedPayload.tradeStats?.dollars);
+    expect(sentPayload.panelSeries?.exposure).toEqual(cachedPayload.panelSeries?.exposure);
+  });
+
+  it("the strategy's own manager gets them whole", async () => {
+    const { sentPayload } = await request({ id: MANAGER_ID });
+    expect(sentPayload.tradeStats?.dollars).toEqual(cachedPayload.tradeStats?.dollars);
+    expect(sentPayload.panelSeries?.exposure).toEqual(cachedPayload.panelSeries?.exposure);
+  });
+
+  it("the shared cached object still carries its figures and points after every viewer", async () => {
+    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["allocator"] } as never);
+    await request({ id: OTHER_ID });
+    await request(null);
+    const dollars = cachedPayload.tradeStats?.dollars;
+    expect(dollars).not.toBe("gated");
+    expect((dollars as { gross_volume_usd: number }).gross_volume_usd).toBe(GROSS_VOLUME);
+    expect(cachedPayload.panelSeries?.exposure.state).toBe("present");
+  });
+});
+
+describe("Phase 283 CR-01 - the dollar gate does not depend on a stored AUM", () => {
+  // The right to see AUM-class figures is about WHO is looking, not whether this strategy
+  // happens to have an AUM figure. A strategy with `aum: null` still carries dollar trade
+  // stats and a present exposure series; an allocator and the owner must read them whole.
+  const noAum = { ...builtPayload(), aum: null } as FactsheetPayload;
+
+  beforeEach(() => {
+    vi.mocked(fetchAndBuildPayloadWithReason).mockResolvedValue({ payload: noAum, reason: null } as never);
+  });
+
+  it("an allocator on an aum:null payload keeps the whole dollars and exposure", async () => {
+    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["allocator"] } as never);
+    const { sentPayload, showAum } = await request({ id: OTHER_ID });
+    expect(sentPayload.tradeStats?.dollars).toEqual(noAum.tradeStats?.dollars);
+    expect(sentPayload.panelSeries?.exposure).toEqual(noAum.panelSeries?.exposure);
+    // The chip and JSON-LD behaviour is unchanged: nothing stored, nothing shown.
+    expect(showAum).toBe(false);
+  });
+
+  it("the strategy's owner on an aum:null payload keeps them whole, with no roles read", async () => {
+    const { sentPayload, showAum } = await request({ id: MANAGER_ID });
+    expect(sentPayload.tradeStats?.dollars).toEqual(noAum.tradeStats?.dollars);
+    expect(sentPayload.panelSeries?.exposure).toEqual(noAum.panelSeries?.exposure);
+    expect(showAum).toBe(false);
+    expect(getUserRolesResult).not.toHaveBeenCalled();
+  });
+
+  it("an anonymous viewer on an aum:null payload is still gated", async () => {
+    const { sentPayload } = await request(null);
+    expect(sentPayload.tradeStats?.dollars).toBe("gated");
+    expect(sentPayload.panelSeries?.exposure).toEqual({ state: "gated" });
   });
 });

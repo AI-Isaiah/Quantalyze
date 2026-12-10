@@ -128,6 +128,26 @@ describe("pairScenarioWithBtc (SC12, D-68): the engine's three pairing rules", (
     expect(out.b[1]).toBe(103 / 101.4 - 1);
   });
 
+  it("day one bridged across a missing BTC close is not paired (VROB-03)", () => {
+    // BTC has no close dated 2024-01-02, so the point dated the portfolio's first date,
+    // 2024-01-03, is the 2024-01-01 to 2024-01-03 move: two calendar days, never one
+    // day's return. Only the later exactly-one-day date pairs. Expected value is the
+    // price ratio.
+    const btc = closes({
+      "2024-01-01": 100,
+      "2024-01-03": 121,
+      "2024-01-04": 133.1,
+    });
+    const portfolio = [
+      { date: "2024-01-03", value: 0.01 },
+      { date: "2024-01-04", value: 0.02 },
+    ];
+    const out = pairScenarioWithBtc(portfolio, { prices: btc, dropped: [] });
+    expect(out.dates).toEqual(["2024-01-04"]);
+    expect(out.p).toEqual([0.02]);
+    expect(out.b[0]).toBeCloseTo(133.1 / 121 - 1, 12);
+  });
+
   it("a Friday-to-Monday portfolio interval pairs with BTC's compounded Friday-to-Monday move (166.4 D-A)", () => {
     // Ported from test_benchalign.py::test_benchalign_weekday_beta_is_the_friday_to_monday_regression:
     // a weekday-only strategy starting mid-week (Wednesday) against a 7-day

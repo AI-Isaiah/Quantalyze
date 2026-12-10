@@ -245,8 +245,17 @@ describe("169.5-01 D-54 / D-64: interval pairing by the engine's rule", () => {
     // 0.33742174194520497 (population sd, computed outside the project code); the sample sd is
     // that sd x sqrt(n / (n - 1)) exactly, n = 96, so the new literal is
     // 0.33742174194520497 x sqrt(96 / 95).
-    expect(block.summary!.win_rate).toBeCloseTo(0.4583333333333333, 12);
-    expect(block.summary!.ann_vol).toBeCloseTo(0.3391929968552185, 12);
+    //
+    // 283-08 (VROB-03, CONTEXT clarification 2026-12-09) MOVED THIS ARM BY DESIGN: BTC is a
+    // seven-day comparator and 03-05 is a move bridged across the missing 03-04 close, so the
+    // benchmark's OWN per-day statistics no longer count it as one day. The covered series
+    // keeps all 96 values (the level, asserted above through `a.returns`); win rate and
+    // ann_vol are over the 95 one-day returns (every date except 03-04 and 03-05), each a
+    // 1-day close ratio: win rate 44 / 95, sample-sd ann_vol on the 365 basis, computed
+    // outside the project code from the seeded closes (the same independent script
+    // reproduces the previous 96-value literals, 44 / 96 and 0.33919299685521848).
+    expect(block.summary!.win_rate).toBeCloseTo(0.4631578947368421, 12);
+    expect(block.summary!.ann_vol).toBeCloseTo(0.3405680748022713, 12);
     const strat = strategyRows(dates).map((r) => r.value);
     const pairedIdx = dates.map((_, i) => i).filter((i) => i !== k && i !== k + 1);
     const want = jointMetrics(pairedIdx.map((i) => strat[i]), pairedIdx.map((i) => a.returns[i] as number), 0, 365);

@@ -21,6 +21,7 @@ import { computeStyleDrift } from "./style-drift";
 import { annualizationPeriods } from "@/lib/closed-sets";
 import { CVAR_MIN_OBS } from "@/lib/figure-conventions";
 import { pearson } from "@/lib/return-stats";
+import { BENCHMARK_ROLLING_WINDOW_DAYS } from "@/lib/min-history";
 import { streakLengths, streakHistogram } from "./streak";
 import { calmarByYear } from "./calmar-by-year";
 import { bootstrapCI } from "./bootstrap";
@@ -236,7 +237,13 @@ export function fixtureBenchmarkPrices(axes: ReadonlyArray<readonly DailyReturn[
 
 /** The unavailable alignment: every return null, nothing paired. */
 function unavailableAlignment(n: number): CoveredAlignment {
-  return { returns: new Array(n).fill(null), paired: new Array(n).fill(false), through: null, coveredToEnd: false };
+  return {
+    returns: new Array(n).fill(null),
+    paired: new Array(n).fill(false),
+    oneDay: new Array(n).fill(false),
+    through: null,
+    coveredToEnd: false,
+  };
 }
 
 /**
@@ -527,6 +534,8 @@ export function deriveSeriesBundle(
   const stratAl: CoveredAlignment = {
     returns: stratRet,
     paired: stratRet.map(() => true),
+    // VROB-03: the strategy's own returns; `pairedCorr` does not read it, the type requires it.
+    oneDay: stratRet.map(() => true),
     through: null,
     coveredToEnd: false,
   };
@@ -632,7 +641,7 @@ export function deriveSeriesBundle(
     // a weekday comparator ~252 times a year, a weekday strategy sees 7-day BTC ~252
     // times a year); the joint metrics keep the strategy's basis (166.4 D-A).
     comparators: {
-      btc: al.btc === null ? unavailableComparatorBlock("BTC-USD", "BTC") : buildComparatorBlock("BTC-USD", "BTC", al.btc, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("crypto")), args.headlineCoversFrom, args.figureRecord, rolling1y.window?.calendarDays),
+      btc: al.btc === null ? unavailableComparatorBlock("BTC-USD", "BTC") : buildComparatorBlock("BTC-USD", "BTC", al.btc, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("crypto")), args.headlineCoversFrom, args.figureRecord, rolling1y.window?.calendarDays, BENCHMARK_ROLLING_WINDOW_DAYS),
       spx: buildComparatorBlock("S&P 500", "SPX", al.spx, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("traditional")), args.headlineCoversFrom, args.figureRecord, rolling1y.window?.calendarDays),
       none: noneComparatorBlock,
     },

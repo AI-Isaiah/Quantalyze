@@ -100,12 +100,15 @@ import {
   windowCoverageNote,
 } from "./MetricsColumn";
 import { StreakDistributionPanel } from "./AnalyticalPanels";
+import { TradesAndPositionsPanel } from "./TradesAndPositionsPanel";
+import { ExposureAndGreeksPanel } from "./ExposureAndGreeksPanel";
 import { EndOfYearBarsPanel, QuantileBoxPlotPanel, CorrelationStripPanel, CorrelationsMatrixPanel } from "./DistributionPanels";
 import { MasterBrush } from "./MasterBrush";
 import { StressWindowsPanel } from "./StressWindowsPanel";
 import { CollapsibleSection, COLLAPSIBLE_OPEN_ALL_EVENT } from "@/components/ui/CollapsibleSection";
 import { LazyMount } from "./LazyMount";
 import { AdvancedDisclosure } from "./AdvancedDisclosure";
+import { relativeFiguresShown } from "./benchmark-joint-state";
 import { CHART_HINT_ID, ChartHint, ChartHintContext } from "./chart-hint";
 import { buildTearsheetHref } from "@/lib/factsheet/origin";
 // IMPORTANT-1/FINDING-8 (b06-codereview/silentfailure): Import the single-source
@@ -690,6 +693,8 @@ function advancedSectionList(present: AdvancedPresence): { id: string; title: st
     { id: "factsheet-stress", title: "Stress Windows" },
     { id: "factsheet-signatures", title: "Returns Signatures" },
     { id: "factsheet-streak", title: "Streaks" },
+    { id: "factsheet-trades", title: "Trades & positions" },
+    { id: "factsheet-exposure", title: "Exposure & benchmark greeks" },
   ].filter((section) => present[section.id as AdvancedSectionId]);
 }
 
@@ -699,10 +704,17 @@ type AdvancedSectionId =
   | "factsheet-heatmaps"
   | "factsheet-stress"
   | "factsheet-signatures"
-  | "factsheet-streak";
+  | "factsheet-streak"
+  | "factsheet-trades"
+  | "factsheet-exposure";
 type AdvancedPresence = Record<AdvancedSectionId, boolean>;
 
-/** Every section present: the full layout, which never hides a section. */
+/**
+ * Every section present: the full layout, which never hides a section. The exception is the
+ * Phase 283 panels, "Trades & positions" and "Exposure & benchmark greeks": UPKP-02 places them in
+ * the document layout only, and a scenario blend has no trades or positions, so the full layout
+ * never mounts them (and so never names them).
+ */
 const ALL_SECTIONS_PRESENT: AdvancedPresence = {
   "factsheet-perf": true,
   "factsheet-dist": true,
@@ -710,6 +722,8 @@ const ALL_SECTIONS_PRESENT: AdvancedPresence = {
   "factsheet-stress": true,
   "factsheet-signatures": true,
   "factsheet-streak": true,
+  "factsheet-trades": false,
+  "factsheet-exposure": false,
 };
 
 /**
@@ -736,8 +750,28 @@ const ALL_SECTIONS_PRESENT: AdvancedPresence = {
  *   - Returns Signatures  `signaturesSectionRenders` (the section's own gate, unchanged)
  *   - Streaks          `streaks.totalWins + totalLosses` (an all-zero streak count draws two
  *                      empty histograms)
+ *   - Trades & positions  Phase 283 (UPKP-02), recorded founder deviation (CONTEXT and ROADMAP
+ *                      Phase 283, 2026-12-09): the document layout, not `scenarioMode` (a blend has
+ *                      no trades), a record with observations, and an API-sourced record OR one
+ *                      whose stored trade metrics show at least one position. An API record is
+ *                      built from trades, so their absence is a fact the section states in one
+ *                      line; a CSV record of daily returns never had trades, and mounting a
+ *                      one-line section for every one would be the frame around nothing this
+ *                      rule exists to remove. The observations clause keeps 196 D-04: a record
+ *                      with no observations has no section with content (the census arm that
+ *                      pins it), API or not.
+ *   - Exposure & benchmark greeks  Phase 283 plan 09 (UPKP-02), the same recorded founder deviation:
+ *                      the document layout, not `scenarioMode`, and a record with observations
+ *                      (`view.dates.length > 0`, the Detailed metrics rail's own condition). Every
+ *                      block inside it then has a figure or a stated cause (the greeks block always
+ *                      does: figures, the rail's reason, or its no-comparator line), so it is never
+ *                      a frame around nothing, API or CSV alike.
  */
-export function advancedSectionContent(view: FactsheetPayload, showSignatures: boolean): AdvancedPresence {
+export function advancedSectionContent(
+  view: FactsheetPayload,
+  showSignatures: boolean,
+  scenarioMode = false,
+): AdvancedPresence {
   const hasReturns = view.strategyReturns.some((v) => Number.isFinite(v));
   return {
     "factsheet-perf": view.dates.length > 0 && view.strategyReturns.length > 0,
@@ -750,6 +784,11 @@ export function advancedSectionContent(view: FactsheetPayload, showSignatures: b
     "factsheet-stress": view.stressWindows.windows.length > 0 || view.stressWindows.unreadable === true,
     "factsheet-signatures": showSignatures,
     "factsheet-streak": view.streaks.totalWins + view.streaks.totalLosses > 0,
+    "factsheet-trades":
+      !scenarioMode &&
+      view.dates.length > 0 &&
+      (view.ingestSource === "api" || (view.tradeStats?.total_positions ?? 0) >= 1),
+    "factsheet-exposure": !scenarioMode && view.dates.length > 0,
   };
 }
 
@@ -768,7 +807,7 @@ function DocumentAdvanced({
   scenarioMode: boolean;
 }) {
   const view = useBasisSeriesView(payload);
-  const present = advancedSectionContent(view, showSignatures);
+  const present = advancedSectionContent(view, showSignatures, scenarioMode);
   const sections = advancedSectionList(present);
   // The Detailed metrics rail derives every figure from the record: with no observations there
   // is no rail. (With any record it always carries its Extended Metrics and Terms rows.)
@@ -918,6 +957,32 @@ function FactsheetSections({
           onToggle={trackSectionToggle("factsheet-streak")}
         >
           <StreakDistributionPanel />
+        </CollapsibleSection>
+      )}
+      {/* Phase 283 (UPKP-02): no LazyMount. The data is in the payload and the contents mount on
+          Advanced's first open (UI-SPEC "Placement and Mounting"). */}
+      {present["factsheet-trades"] && (
+        <CollapsibleSection
+          id="factsheet-trades"
+          title="Trades & positions"
+          storageKey={`factsheet-collapse:${payload.strategyId}:trades`}
+          defaultOpen
+          onToggle={trackSectionToggle("factsheet-trades")}
+        >
+          <TradesAndPositionsPanel />
+        </CollapsibleSection>
+      )}
+      {/* Phase 283 plan 09 (UPKP-02): after Trades & positions, before the Detailed metrics rail.
+          No LazyMount, for the same reason as Trades. */}
+      {present["factsheet-exposure"] && (
+        <CollapsibleSection
+          id="factsheet-exposure"
+          title="Exposure & benchmark greeks"
+          storageKey={`factsheet-collapse:${payload.strategyId}:exposure`}
+          defaultOpen
+          onToggle={trackSectionToggle("factsheet-exposure")}
+        >
+          <ExposureAndGreeksPanel />
         </CollapsibleSection>
       )}
     </>
@@ -2181,7 +2246,7 @@ function KpiStrip({
   const view = useBasisSeriesView(payload);
   const { m: basisM } = useBasisMetrics(payload);
   const mtmBundlePresent = payload.seriesByBasis?.mark_to_market != null;
-  // Phase 133 (SMTM-01): the smoothed sibling — drives the smoothed suppressRelative
+  // Phase 133 (SMTM-01): the smoothed sibling — drives the smoothed arm of relativeFiguresShown
   // arm (an absent-bundle smoothed view must never show the cash joint relatives).
   const smoothedBundlePresent = payload.seriesByBasis?.smoothed_mtm != null;
   // WR-01 / IN-02 (Phase 107 review): read the DEFERRED applied leverage — the SAME
@@ -2276,11 +2341,6 @@ function KpiStrip({
     { label: "Ann. Vol", value: pct(gv(m.ann_vol), 1), bench: benchLines?.ann_vol, term: "volatility" },
   ];
   const items = rangeWithheld ? rawItems.map((it) => ({ ...it, value: "—", tone: undefined })) : rawItems;
-  // Hoisted from the α/IR block below: the flat-leg line under the strip is shown only
-  // when those cells show the joint, so it reads the same predicate.
-  const suppressRelative =
-    (basis === "mark_to_market" && !mtmBundlePresent) ||
-    (basis === "smoothed_mtm" && !smoothedBundlePresent);
   // Phase 164.6.6.3.3 plan 13 (D-15, review WR-04): on a Withheld row at full history the
   // note under the strip says the headline figures are withheld, and α and IR are the
   // whole-record joint, which compounds across the very break that note names, so they
@@ -2290,7 +2350,18 @@ function KpiStrip({
   // what-if (a chain-broken row is not leverage-eligible, so this mirrors `spanNote`).
   //
   // Phase 252 (W3): `rangeWithheld` adds the one cause withheld inside a range too.
-  const relativeWithheld = (!selected || rangeWithheld) && !leverageApplied && isHeadlineWithheld(payload.dataQuality, basis);
+  // Phase 283 (UPKP-02, C4): both predicates live in benchmark-joint-state.ts, which the Advanced
+  // greeks table reads too. The flat-leg line and the annualization line below are shown only
+  // when the α/IR cells show the joint, so they read the same answer.
+  const relativeShown = relativeFiguresShown({
+    basis,
+    mtmBundlePresent,
+    smoothedBundlePresent,
+    selected,
+    rangeWithheld,
+    leverageApplied,
+    headlineWithheld: isHeadlineWithheld(payload.dataQuality, basis),
+  });
   if ((j || jointWithheld || keepRelativeSlots) && cmpKey !== "none") {
     // F5 (phase 103) + Phase 107 (LEV-BB): α / β / IR FOLLOW the active basis AND
     // leverage via the view's joint (above), matching §IV. At L≠1 the view re-derives
@@ -2305,7 +2376,7 @@ function KpiStrip({
     // bundle is absent — a bundle-absent read yields the CASH joint, and showing it
     // under a non-cash story mislabels cash (the F4 rail-eyebrow discipline). Cash is
     // never suppressed. Each basis consults ITS OWN bundle-present flag.
-    const shown = suppressRelative || relativeWithheld ? null : j;
+    const shown = relativeShown ? j : null;
     items.push({
       label: `α vs ${cn}`,
       value: shown ? formatSignedPercent(shown.alpha, 1) : "—",
@@ -2352,10 +2423,10 @@ function KpiStrip({
   // only while the α/IR cells show the joint. Precedence, first match: the native-unit arm
   // (no comparator, so no α/IR cells), then the paired floor (the joint is null, so
   // `j` fails), then this. The floor line and this one therefore can never co-render.
-  // D-15: a Withheld full-history strip dashes those cells (`relativeWithheld`), so the line
+  // D-15: a Withheld full-history strip dashes those cells (`relativeShown` false), so the line
   // is silent there too and the Withheld note stays the one stated cause.
   const flatLegLine =
-    j != null && !suppressRelative && !relativeWithheld && items.length > 7 && cmpKey !== "none" && wv.comparators[cmpKey].flatLeg === true
+    j != null && relativeShown && items.length > 7 && cmpKey !== "none" && wv.comparators[cmpKey].flatLeg === true
       ? flatLegReason(selected ? "range" : "record")
       : null;
   // Phase 194 (D-13, D-15): the strip keeps ONE muted note. Its first sentence is the rail's
@@ -2370,7 +2441,7 @@ function KpiStrip({
         : null;
   const jointAnnualization = wv.comparators[cmpKey].jointAnnualization;
   const overlapNote =
-    jointAnnualization && j != null && !suppressRelative && !relativeWithheld && items.length > 7 && cmpKey !== "none"
+    jointAnnualization && j != null && relativeShown && items.length > 7 && cmpKey !== "none"
       ? jointAnnualization.state === "withheld"
         ? jointAnnualization.unreadable
           ? widenedWithheldReason("overlap", {

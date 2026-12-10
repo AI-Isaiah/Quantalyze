@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.133.153.0] - 2026-12-10 — Phase 283 FACTSHEETPANELS: the factsheet's Advanced disclosure carries the Trades & positions and Exposure & benchmark greeks panels again, and a BTC move across a missing stored day is never one day's return
+
+Phase 283 (v1.24 TIGHTEN) delivers UPKP-02 and VROB-03. The phase branch holds 35 code commits in six themes: the two revived panels and their server data path, the dollar gate, one shared source for the benchmark greeks, the rolling BTC correlation, the VROB-03 one-day return rule, and the 196-ORPHANS-01 R3/R4 cleanup, plus two review rounds.
+
+### Added
+- **Trades & positions panel inside Advanced (UPKP-02).** Trade statistics in four groups (trade counts, positions, risk-reward, dollar figures) read from `strategy_analytics.trade_metrics` through an allowlist parser (`src/lib/factsheet/trade-stats.ts`); per-trade P&L and per-bucket notionals never reach the payload. A Trade mix figure shows two or four fill buckets with share and count, its approximation note and a say-why line when no fills are counted. Trade figures are not annualized, so they take no record gate (CONTEXT clarification); win rate outside [0,1] reads null.
+- **Exposure & benchmark greeks panel inside Advanced (UPKP-02).** Net and gross exposure and Turnover draw as static, time-proportional SVG charts (`StaticSeriesChart.tsx`) from `strategy_analytics_series`, read server-side for single-key API builds (`readPanelSeries`, `src/lib/factsheet/panel-series.ts`, 10,000-point cap). Every absent series carries a reason line by cause (not stored, CSV upload, legacy turnover rows, too few points); a failed read says so and the degraded payload is never cached (`panel_series_read_failed`).
+- **Benchmark greeks table** (alpha, beta, correlation, information ratio, Treynor) reading the same values the Detailed metrics rail and the KPI strip show. Phase 196 D-13 allows the repeat inside Advanced; the census pins the five repeated labels.
+- **Rolling correlation (90d) with BTC**, computed in TypeScript over paired days only (`rollingCorrOverPaired`, fixed `BENCHMARK_ROLLING_WINDOW_DAYS` window, a floor of `MIN_PAIRED_OBSERVATIONS` paired days per window) and drawn through `TimeSeriesChart` with a BTC-pinned `ROLLING_CORR_CONFIG` kept out of `CHART_CONFIGS`. It states BTC unavailable, short history, native unit or not computed instead of drawing.
+
+### Changed
+- **Dollar figures follow the founder ruling "Allocators + own manager" (2026-12-09).** `withViewerAum` replaces present dollar trade figures with `"gated"` and a present USD exposure series with `{ state: "gated" }`, on the native payload and on `usdView.payload`, without mutating the cached object. Only a signed-in allocator or the strategy's own manager sees them; the LP-report PDF renders as an anonymous viewer (confirmed in the PDF route) and so carries the gated lines.
+- **One source for the benchmark greeks.** `benchmark-joint-state.ts` holds the rail's benchmark state and the strip's alpha/IR predicate; `MetricsColumn` and `KpiStrip` read it with no behaviour change.
+- **The BTC comparator's own per-day statistics use exactly-one-day returns (VROB-03, seven-day comparators only).** A new `CoveredAlignment.oneDay` flag drives the summary's volatility, Sharpe, Sortino, win rate and profit factor, the rolling series, the vol-match scale and `dailyReturns`; level figures, the overlay and end-of-year figures (`yearlyFromCumulative`) stay on closes. SPX, GLD and IEF are unchanged, because their calendar carries no holiday list.
+- The public factsheet payload cache key moves to `factsheet-v2-payload-v35`.
+
+### Fixed
+- **A BTC move bridged across a missing stored day is no longer paired as one day's return at day one (VROB-03).** `pricesToDailyReturns` stamps each return's `prevDate`, and `alignCoveredReturns` refuses a bridged day one on a seven-day calendar (`isOneDayMove`). `pairScenarioWithBtc` and the factsheet joint metrics inherit the rule. The overlay half was already on closes; tests now pin it on both surfaces.
+
+### Fixed in review (two rounds, `283-REVIEW.md`)
+- The dollar gate follows the viewer's right to AUM-class figures, not whether the strategy stores an AUM, so an allocator or the owner of a strategy with no stored AUM sees the dollar figures (CR-01). The AUM chip and JSON-LD are unchanged.
+- A Monday-to-Friday comparator whose first strategy date follows a market holiday keeps its day-one value and pairing (WR-01).
+- Expectancy reads null for a unit-switched record, whose P&L unit is unverified (WR-02).
+- A composite's missing exposure and turnover read "not stored", never the CSV-upload sentence (SFH M2).
+- The panels' figures take the section's 40px spacing, as every other Advanced section does (UI review, `283-UI-REVIEW.md`).
+
+### Removed
+- The 13 unread `chart-tokens.ts` exports and the unread `CORRELATION_90D_MIN_DAYS` and `WORST_DRAWDOWNS_MIN_DAYS` (`196-ORPHANS-01` R3/R4); `BENCHMARK_ROLLING_WINDOW_DAYS` is now read by the correlation figure.
+
+### Tests
+- PROOF-01: every gate went RED on pre-fix code or a neutered byte copy, was restored with `cp` and `cmp`, and went GREEN; the records are in the ten plan SUMMARYs and the review file. New suites: `trade-stats`, `panel-series`, `viewer-aum`, `benchmark-joint-state`, `comparator-block.one-day`, `comparator-block.rolling-corr`, `fetch-and-build-payload.panels`, `TimeSeriesChart.pin-comparator`, and the two panel suites. The SC-4 build-payload snapshots changed additively only (two new BTC-block keys).
+- Three `svg-chart-parity` goldens were re-baked by CI's `bake_svg_goldens` dispatch (`full-page-desktop`, `full-page-ultrawide-2560`, `bootstrap-ci-portrait-320`): the two new Advanced sections make the full page taller, and the 320px bootstrap capture moves by one pixel. No other golden changed.
+
+### Notes
+- **TODOS closed and deleted:** `196-V2-PANELS-REVIVAL-01` and `[169.2-BTC-GAP-RETURN-STAMP]`. `196-ORPHANS-01` keeps its other items; R3 and R4 are removed from it.
+- **Booked: Phase 286 WRITERS** (founder ruling 2026-12-09, "Ship panels + book writers"). No current writer fills `trade_metrics` or the exposure and turnover series: on 2026-12-10 PROD held 0 of 42 analytics rows with trade metrics and three stale exposure series. Until 286 lands, the Trades & positions panel and the exposure charts mostly show their reason lines.
+- **Known limit, recorded and routed:** the dollar figures are withheld at the page, not at the database. A pre-existing database grant path still lets the public role read the stored values; it is outside this phase's diff and is routed for a migration phase. Today the stored data is near empty (see above).
+- Recorded deviation (CONTEXT and ROADMAP): the 196 "an empty section is not rendered" rule decides whether a panel mounts; inside a mounted panel every absent series carries a reason line.
+- No migration. No dependency change.
+
 ## [0.133.152.0] - 2026-12-10 — Phase 267 PROVENANCE: a deleted key or a cleared composite marker no longer stamps a broker series as a human upload
 
 Phase 267 (v1.24 TIGHTEN) delivers DEBT-05, DEBT-06 and DEBT-07, and closes `DEF-142.2-15` (a), (b) and (c). DEBT-02, the NULL `series_completeness` rows, is closed after this deploys by a read-only PROD census on a later PR. The phase branch holds 7 code commits in four themes: the CSV-upload identity and its membership read, the review fix that moved that read ahead of the computation, the sFOX pins, and the TODOS closure.

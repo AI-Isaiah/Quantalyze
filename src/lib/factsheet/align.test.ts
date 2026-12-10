@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { alignCoveredReturns, CALENDAR_7D } from "./align";
+import { alignCoveredReturns, CALENDAR_7D, COMPARATOR_CALENDARS } from "./align";
 
 /**
  * The interval-pairing rule these cases pin is Phase 166.4 BENCHALIGN founder decision D-A
@@ -39,6 +39,57 @@ describe("alignCoveredReturns", () => {
     );
     expect(a.returns[0]).toBeCloseTo(0.25, 12);
     expect(a.paired).toEqual([true]);
+  });
+
+  it("day one whose previous close is missing: the bridged two-day move is not paired (VROB-03)", () => {
+    // 2023-12-31 has no stored close, so the point dated 2024-01-01 is the 2023-12-30 to
+    // 2024-01-01 move (two calendar days on a 7-day market): never one day's return.
+    // Expected values come from the price ratio, not from the function under test.
+    const a = alignCoveredReturns(
+      [
+        { date: "2023-12-30", close: 40 },
+        { date: "2024-01-01", close: 50 },
+        { date: "2024-01-02", close: 55 },
+      ],
+      [],
+      ["2024-01-01", "2024-01-02"],
+      CALENDAR_7D,
+    );
+    expect(a.paired[0]).toBe(false);
+    expect(a.returns[0]).toBeNull();
+    expect(a.paired[1]).toBe(true);
+    expect(a.returns[1]).toBeCloseTo(55 / 50 - 1, 12);
+  });
+
+  it("a weekday comparator's Friday-to-Monday move on a Monday first date is one day on its own calendar, still paired (VROB-03, RESEARCH Pitfall 8)", () => {
+    // 2024-01-05 is a Friday, 2024-01-08 a Monday: SPX has no Saturday or Sunday close.
+    const a = alignCoveredReturns(
+      [
+        { date: "2024-01-05", close: 4700 },
+        { date: "2024-01-08", close: 4750 },
+      ],
+      [],
+      ["2024-01-08"],
+      COMPARATOR_CALENDARS.spx,
+    );
+    expect(a.paired).toEqual([true]);
+    expect(a.returns[0]).toBeCloseTo(4750 / 4700 - 1, 12);
+  });
+
+  it("day one whose previous close was DROPPED (corrupt): no point at all, so unpaired and null; the one-day rule did not re-admit it (VROB-03)", () => {
+    // 2024-01-01 is stored corrupt (in `dropped`, not in `prices`): the bridge refuses a
+    // pair whose span holds a dropped date, so the first date carries no point.
+    const a = alignCoveredReturns(
+      [
+        { date: "2023-12-31", close: 40 },
+        { date: "2024-01-02", close: 55 },
+      ],
+      ["2024-01-01"],
+      ["2024-01-02"],
+      CALENDAR_7D,
+    );
+    expect(a.paired).toEqual([false]);
+    expect(a.returns).toEqual([null]);
   });
 
   it("the prior close unavailable: both indices null (D-09, D-54, D-64)", () => {
@@ -156,5 +207,95 @@ describe("startsAfterCoverage (194.2 D-05)", () => {
     expect(startsAfterCoverage(undefined, "2026-03-01", CALENDAR_7D)).toBe(false);
     expect(startsAfterCoverage("2026-03-01", "2026-03-05", CALENDAR_7D)).toBe(false);
     expect(startsAfterCoverage("2026-03-03", undefined, CALENDAR_7D)).toBe(false);
+  });
+});
+
+/**
+ * VROB-03 (Phase 283, plan 08): `oneDay[k]` says whether the value at index k may enter the
+ * benchmark's OWN per-day statistics. On a seven-day calendar a missing stored close is a
+ * missing close, so a move bridged across it is not one day. On a Monday-to-Friday calendar
+ * (no holiday list) a gap may be a real one-trading-day move, so every non-null value counts
+ * (CONTEXT, VROB-03 Q4 clarification 2026-12-09, its scope sentence).
+ */
+describe("oneDay: the benchmark's own per-day flag (VROB-03, 283)", () => {
+  const DAY = 86_400_000;
+  const addDays = (d: string, n: number) =>
+    new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+
+  it("seven-day calendar: a move bridged across a missing stored close is not one day, yet its value stays in returns", () => {
+    const dates = Array.from({ length: 40 }, (_, i) => addDays("2024-01-01", i)); // to 2024-02-09
+    const missing = "2024-01-10";
+    const stored = Array.from({ length: 41 }, (_, i) => addDays("2023-12-31", i))
+      .filter((d) => d !== missing)
+      .map((date, i) => ({ date, close: 100 + i * 1.3 + (i % 4 === 0 ? 2 : 0) }));
+    const a = alignCoveredReturns(stored, [], dates, CALENDAR_7D);
+
+    const iMissing = dates.indexOf("2024-01-10");
+    const iBridged = dates.indexOf("2024-01-11");
+    expect([iMissing, iBridged]).toEqual([9, 10]);
+    expect(a.oneDay).toHaveLength(dates.length);
+    expect(a.returns[iMissing]).toBeNull();
+    expect(a.oneDay[iMissing]).toBe(false);
+    // The bridged move stays in the series (the level), written from the closes.
+    const c = (d: string) => stored.find((p) => p.date === d)!.close;
+    expect(a.returns[iBridged]).toBeCloseTo(c("2024-01-11") / c("2024-01-09") - 1, 12);
+    expect(a.oneDay[iBridged]).toBe(false);
+    // Every other non-null value is a one-day move.
+    for (let k = 0; k < dates.length; k++) {
+      if (k === iMissing || k === iBridged) continue;
+      expect(a.returns[k], dates[k]).not.toBeNull();
+      expect(a.oneDay[k], dates[k]).toBe(true);
+    }
+    // The pairing rule is unchanged by the flag.
+    expect(a.paired.map((p, k) => (p ? -1 : k)).filter((k) => k >= 0)).toEqual([iMissing, iBridged]);
+  });
+
+  it("oneDay is never true where returns is null", () => {
+    const dates = ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"];
+    const stored = [
+      { date: "2024-01-01", close: 100 },
+      { date: "2024-01-03", close: 103 },
+    ];
+    const a = alignCoveredReturns(stored, [], dates, CALENDAR_7D);
+    expect(a.oneDay).toHaveLength(dates.length);
+    a.returns.forEach((r, k) => {
+      if (r == null) expect(a.oneDay[k], dates[k]).toBe(false);
+    });
+  });
+
+  it("Monday-to-Friday calendar: a move over a weekday without a close (a market holiday) is kept, so the comparator's own figures do not move", () => {
+    // Friday 2024-01-12 .. Tuesday 2024-01-16; Monday 2024-01-15 has no close.
+    const dates = ["2024-01-12", "2024-01-13", "2024-01-14", "2024-01-15", "2024-01-16"];
+    const stored = [
+      { date: "2024-01-11", close: 100 },
+      { date: "2024-01-12", close: 101 },
+      { date: "2024-01-16", close: 103 },
+    ];
+    const a = alignCoveredReturns(stored, [], dates, COMPARATOR_CALENDARS.spx);
+    expect(a.returns[0]).toBeCloseTo(101 / 100 - 1, 12);
+    expect(a.oneDay[0]).toBe(true);
+    expect(a.returns[4]).toBeCloseTo(103 / 101 - 1, 12);
+    expect(a.paired[4]).toBe(false); // unchanged pairing rule
+    expect(a.oneDay[4]).toBe(true); // no holiday list on a weekday calendar
+  });
+
+  it("Monday-to-Friday calendar: a first strategy date right after a market holiday keeps its day-one value, paired, as at the base commit (review WR-01)", () => {
+    // Fri 2024-01-12 close, Mon 2024-01-15 (MLK holiday) has no close, first strategy
+    // date Tue 2024-01-16. The Fri-to-Tue move is a real one-trading-day move; the
+    // comparator's own figures stay as at HEAD, so day one is neither nulled nor unpaired.
+    const a = alignCoveredReturns(
+      [
+        { date: "2024-01-12", close: 101 },
+        { date: "2024-01-16", close: 103 },
+        { date: "2024-01-17", close: 104 },
+      ],
+      [],
+      ["2024-01-16", "2024-01-17"],
+      COMPARATOR_CALENDARS.spx,
+    );
+    expect(a.returns[0]).toBeCloseTo(103 / 101 - 1, 12);
+    expect(a.paired[0]).toBe(true);
+    expect(a.oneDay[0]).toBe(true);
+    expect(a.returns[1]).toBeCloseTo(104 / 103 - 1, 12);
   });
 });

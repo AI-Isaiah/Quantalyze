@@ -53,8 +53,11 @@ import type { BenchmarkPricesOpt, DailyPrice } from "./types";
  *     `dropped` date yields no return, so a bad close at D gives no return at
  *     the next stored day (169.2 review WR-04 / MD-03). A consumer therefore
  *     MUST pass the reader's `dropped` through.
- * Known limit: a bridged multi-day move is stamped at the later date as if it
- * were one day, so daily-return metrics see it as one observation.
+ * A bridged multi-day move is stamped at the later date, and (VROB-03) every
+ * point now carries `prevDate`, the stored close it was measured from. The
+ * overlay may compound a bridged point; `alignCoveredReturns` refuses to pair it
+ * as one day's return at day one (and already leaves a bridged interval unpaired
+ * at k >= 1), so no paired, inner-joined figure treats it as one day.
  * The Python CACHE check (`_cache_miss_reason`) refuses to serve a gapped
  * cache, but Python's own `prices_to_returns` bridges any gap too; neither
  * side has a one-day rule.
@@ -198,6 +201,14 @@ export async function readBenchmarkPrices(
 export interface BenchmarkReturnPoint {
   date: string;
   value: number;
+  /**
+   * The date of the stored close this return was measured from (VROB-03). Equal to
+   * the previous calendar day for an ordinary day; earlier when a missing stored
+   * day was bridged. A consumer that needs exactly one day's return asks whether
+   * the days strictly between `prevDate` and `date` hold a date on the benchmark's
+   * own calendar (`isOneDayMove` in `align.ts`).
+   */
+  prevDate: string;
 }
 
 /**
@@ -208,8 +219,10 @@ export interface BenchmarkReturnPoint {
  *
  * A MISSING day is bridged: two adjacent closes give one return at the later
  * date whatever the calendar distance, so a compounded overlay keeps BTC's
- * real level. Known limit: that bridged multi-day move is stamped at the later
- * date as one observation. The same holds at a `mergeWithFixture` seam: when
+ * real level. The bridged point is stamped at the later date and names the
+ * close it was measured from in `prevDate` (VROB-03), so `alignCoveredReturns`
+ * can refuse to pair it as one day's return. The same holds at a
+ * `mergeWithFixture` seam: when
  * the fixture's last date and the DB's first date are not consecutive and no
  * `dropped` date lies between them, one return is bridged from a fixture close
  * to a DB close, stamped at the DB's first date.
@@ -239,7 +252,7 @@ export function pricesToDailyReturns(
     if (d < dropped.length && dropped[d] < cur.date) continue;
     const value = cur.close / prev.close - 1;
     if (!Number.isFinite(value)) continue;
-    out.push({ date: cur.date, value });
+    out.push({ date: cur.date, value, prevDate: prev.date });
   }
   return out;
 }

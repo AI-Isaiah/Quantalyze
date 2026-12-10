@@ -7,6 +7,21 @@ export type CoveredAlignment = {
   returns: Array<number | null>;
   /** Per strategy date: true when the interval is PAIRED (joint metrics, correlations). */
   paired: boolean[];
+  /**
+   * Phase 283 VROB-03 (CONTEXT clarification 2026-12-09 and its scope sentence): per strategy
+   * date, true when the value at that index may enter the benchmark's OWN per-day statistics
+   * (its daily-return summary, rolling volatility / Sharpe / Sortino, vol-match scale and
+   * `dailyReturns`). On a seven-day calendar (BTC, ETH), where a missing day is a missing
+   * close, it is true when `returns[k]` is non-null and every move compounded into index k is
+   * a one-day move, so a move bridged across a missing stored close is false while its value
+   * stays in `returns` (level figures keep building from closes). On a Monday-to-Friday
+   * calendar (SPX, GLD, IEF), which carries no holiday list, a gap may be a real
+   * one-trading-day move, so it is true for every non-null `returns[k]`: those comparators'
+   * own statistics stay as they were. Never true where `returns[k]` is null. Independent of
+   * `paired`: the pairing rule is unchanged. Required like `coveredToEnd`, so a hand-built
+   * alignment states it.
+   */
+  oneDay: boolean[];
   /** The benchmark's last close on or before the strategy's last date; null when none. */
   through: string | null;
   /**
@@ -102,6 +117,22 @@ export function startsAfterCoverage(
   return false;
 }
 
+/**
+ * VROB-03: true when a return point is exactly one day's move ON THE BENCHMARK'S OWN
+ * calendar: no date strictly between its previous close (`prevDate`) and its own
+ * date falls on a weekday of `calendar`. A bridged missing stored day (BTC with no
+ * close on the day between) is false. Never "the previous calendar day": SPX
+ * Friday to Monday is one trading day (the weekend is not on its calendar). The
+ * walk is {@link isPastCoverage}'s idiom.
+ */
+function isOneDayMove(point: { date: string; prevDate: string }, calendar: WeekdayCalendar): boolean {
+  const to = utcDay(point.date);
+  for (let day = utcDay(point.prevDate) + 1; day < to; day++) {
+    if (calendar[weekdayOfDay(day)]) return false;
+  }
+  return true;
+}
+
 /** Index of the last element of ascending `xs` that is <= `x`, or -1. */
 function lastAtOrBefore(xs: readonly string[], x: string): number {
   let lo = 0;
@@ -141,7 +172,11 @@ function lastAtOrBefore(xs: readonly string[], x: string): number {
  *
  * SERIES (the per-day value):
  *   - index 0 is the point dated exactly the first strategy date, the benchmark's
- *     own return for that date (166.4 D-05, D-64); null when there is none;
+ *     own return for that date (166.4 D-05, D-64). On a SEVEN-DAY calendar only when
+ *     that point is a one-day move ({@link isOneDayMove}, VROB-03: a return bridged
+ *     across a missing stored day is not one day's return), otherwise null, and
+ *     unpaired; on a Monday-to-Friday calendar always (a gap there may be a market
+ *     holiday, so the day-one value and pairing stay as at HEAD, review WR-01);
  *   - index k >= 1 is the compounded product of the points dated after strategy
  *     date k-1 and on or before strategy date k, minus one (one point is used
  *     verbatim, as the engine does). It is null, never 0, when strategy date k
@@ -153,7 +188,8 @@ function lastAtOrBefore(xs: readonly string[], x: string): number {
  *
  * PAIRING (joint metrics and correlations):
  *   - `paired[0]` is true exactly when the index-0 value is non-null (D-64: the
- *     series and the pairing agree at day one);
+ *     series and the pairing agree at day one, and VROB-03 keeps them agreeing by
+ *     nulling a bridged day one rather than leaving a value unpaired);
  *   - `paired[k]`, k >= 1, is true only when the series value is non-null AND the
  *     benchmark has a close dated exactly strategy date k-1 (166.4 D-A and D-04:
  *     both endpoints are closes, whichever leg is sparser) AND the number of
@@ -168,13 +204,26 @@ function lastAtOrBefore(xs: readonly string[], x: string): number {
  *     calendar and pair the very Fri-to-Mon interval the engine leaves unpaired
  *     (the engine infers `traded` from the FULL stored series).
  *
+ * ONE-DAY FLAG (`oneDay`, Phase 283 VROB-03, CONTEXT clarification 2026-12-09): whether a
+ * series value may enter the benchmark's OWN per-day statistics. Decided once, here, from
+ * the calendar handed in. On a seven-day calendar it is true when every point compounded
+ * into the value is a one-day move ({@link isOneDayMove}); a move bridged across a missing
+ * stored close is false, yet its value stays in `returns` so the level (cumulative curve,
+ * CAGR, drawdown, year returns) is still built from closes. On any other calendar it is
+ * true for every non-null value: a Monday-to-Friday calendar has no holiday list, so a gap
+ * there may be a market holiday and a real one-trading-day move, and dropping it would be
+ * a new wrong number (the bundled SPX series lacks about 31 weekdays, nearly all holidays).
+ * It never changes `returns`, `paired`, `through` or `coveredToEnd`.
+ *
  * Why the series and the pairing differ (the recorded deviation from reading
  * D-58 as "null after a gap too", and D-64's interior-gap half): nulling an
  * interval that follows or contains a missing close would drop a real move
  * between two real closes from the comparator's cumulative return (for SPX /
  * GLD / IEF against a 7-day strategy, every Friday-to-Monday move), a new wrong
  * number. So the series keeps the move since the last close, and only the
- * 166.4 D-A pairing excludes it.
+ * 166.4 D-A pairing excludes it. The series value at k >= 1 keeps that move
+ * because the series keeps the overlay on level (D-58 amendment); VROB-03 binds
+ * the PAIRED, inner-joined figures to the one-day rule.
  *
  * `through` is the last close on or before the strategy's last date.
  * `coveredToEnd` is {@link isPastCoverage}'s negation on the same calendar.
@@ -188,7 +237,10 @@ export function alignCoveredReturns(
   const n = dates.length;
   const returns: Array<number | null> = new Array(n).fill(null);
   const paired: boolean[] = new Array(n).fill(false);
-  if (n === 0) return { returns, paired, through: null, coveredToEnd: false };
+  const oneDay: boolean[] = new Array(n).fill(false);
+  if (n === 0) return { returns, paired, oneDay, through: null, coveredToEnd: false };
+  // VROB-03: only a seven-day calendar can tell a missing close from a market holiday.
+  const sevenDay = calendar.every(Boolean);
 
   const closeDates = prices.map((p) => p.date);
   const closeSet = new Set(closeDates);
@@ -201,9 +253,14 @@ export function alignCoveredReturns(
 
   // Index 0: the benchmark's own return dated the first strategy date.
   const p0 = lastAtOrBefore(pointDates, dates[0]);
-  if (p0 >= 0 && pointDates[p0] === dates[0]) {
+  // VROB-03: on a seven-day calendar a bridged move (a missing stored day between its
+  // two closes) is not one day's return, so it is neither valued nor paired at day one.
+  // A Monday-to-Friday calendar has no holiday list, so a post-holiday day one is a real
+  // one-trading-day move and keeps its value and pairing, as at HEAD (review WR-01).
+  if (p0 >= 0 && pointDates[p0] === dates[0] && (!sevenDay || isOneDayMove(points[p0], calendar))) {
     returns[0] = points[p0].value;
     paired[0] = true;
+    oneDay[0] = true;
   }
 
   for (let k = 1; k < n; k++) {
@@ -231,6 +288,16 @@ export function alignCoveredReturns(
       value = g - 1;
     }
     returns[k] = value;
+    let oneDayMove = true;
+    if (sevenDay) {
+      for (let i = lo; i <= hi; i++) {
+        if (!isOneDayMove(points[i], calendar)) {
+          oneDayMove = false;
+          break;
+        }
+      }
+    }
+    oneDay[k] = oneDayMove;
 
     if (!closeSet.has(prev)) continue;
     let expected = 0;
@@ -240,5 +307,5 @@ export function alignCoveredReturns(
     paired[k] = count === expected;
   }
 
-  return { returns, paired, through, coveredToEnd: !isPastCoverage(through, lastStrategyDate, calendar) };
+  return { returns, paired, oneDay, through, coveredToEnd: !isPastCoverage(through, lastStrategyDate, calendar) };
 }

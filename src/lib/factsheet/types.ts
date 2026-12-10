@@ -226,7 +226,12 @@ export type ComparatorBlock = {
   /**
    * Comparator's own daily returns aligned to strategy dates.
    * Phase 169.5-04 (SC3, D-09, D-21): null at an index the comparator has no
-   * return for, never 0, so no EoY figure or histogram overlay counts that day.
+   * return for, never 0, so no histogram overlay or Daily Returns bar counts that day.
+   * Phase 283 VROB-03: null as well at an index whose move bridges a missing stored
+   * close (`CoveredAlignment.oneDay`), so the per-day readers (the histogram overlay,
+   * the Daily Returns bars) never show a two-day move as one day's return. The EoY
+   * figures do not read it: a calendar-year return is a level, read from `cumulative`
+   * (`yearlyFromCumulative`), which still compounds the bridged move.
    */
   dailyReturns: Array<number | null> | null;
   /** Comparator's own rolling 6mo annualized vol. Nulls during warmup. */
@@ -249,6 +254,20 @@ export type ComparatorBlock = {
    * information", distinct from the unavailable form.
    */
   through?: string | null;
+  /**
+   * Phase 283 (UPKP-02, UI-SPEC Figure 5): the strategy's rolling Pearson correlation with this
+   * comparator's daily returns over `BENCHMARK_ROLLING_WINDOW_DAYS`, on the return calendar like
+   * {@link rollingBeta}. Set ONLY on the BTC block, by plan 283-05; absent on every other block
+   * and on a hand-built block (like {@link through}), so a payload without it stays
+   * byte-identical. Nulls during the warm-up and where a pair is missing.
+   */
+  rollingCorr?: Array<number | null>;
+  /**
+   * Phase 283 (UPKP-02): the count of paired days {@link rollingCorr} was built over, for the
+   * short-history say-why line ("it needs W + 1 days paired with BTC, and this record has {n}").
+   * Set with `rollingCorr`, by plan 283-05, and absent with it.
+   */
+  rollingCorrPaired?: number;
 };
 
 /** Counts at lengths 1..14+ of consecutive winning / losing day streaks. */
@@ -632,6 +651,107 @@ export type BasisSeriesBundle = {
 export type PeerRanks = {
   categorySlug: string | null;
   percentiles: PercentileMap[string];
+};
+
+/**
+ * Phase 283 (UPKP-02, T-283-04) - the five dollar figures of the Trade statistics figure. Gross
+ * volume, mean trade size, daily and monthly turnover in dollars and expectancy are an AUM proxy
+ * (194 D-22, founder ruling 2026-12-09), so a viewer who may not see AUM gets
+ * {@link TradeStats.dollars} `"gated"` instead (written only by `withViewerAum`).
+ *
+ * `expectancy` is realized P&L per trade in quote-currency dollars for a USD-returns record. It
+ * is null for a native-unit record: the producer's formula has no inverse-contract handling, so
+ * its unit is unverified there (plan 283-02 verification V-1, open for Phase 286 WRITERS).
+ */
+export type TradeDollarFigures = {
+  gross_volume_usd: number | null;
+  mean_trade_size_usd: number | null;
+  mean_daily_turnover_usd: number | null;
+  mean_monthly_turnover_usd: number | null;
+  expectancy: number | null;
+};
+
+/**
+ * Phase 283 (UPKP-02) - fill COUNTS by side and maker/taker, from the stored trade mix. A count
+ * only: the per-bucket notional is an AUM proxy and never enters the payload (T-283-03). Each
+ * key is present only when its bucket survived the allowlist parser.
+ */
+export type TradeMixCounts = {
+  long?: number;
+  short?: number;
+  long_maker?: number;
+  long_taker?: number;
+  short_maker?: number;
+  short_taker?: number;
+};
+
+/**
+ * Phase 283 (UPKP-02) - the trade statistics the "Trades & positions" panel prints, parsed from
+ * `strategy_analytics.trade_metrics` by the allowlist parser `parseTradeStats`
+ * (`src/lib/factsheet/trade-stats.ts`) and nothing else. Snake-case keys mirror the stored names
+ * so the UI-SPEC row table maps one to one. `win_rate` is a FRACTION in [0, 1] (V-1). A null
+ * field is uncomputable and renders as an em-dash.
+ */
+export type TradeStats = {
+  total_positions: number | null;
+  long_count: number | null;
+  short_count: number | null;
+  winners_count: number | null;
+  losers_count: number | null;
+  win_rate: number | null;
+  open_positions: number | null;
+  closed_positions: number | null;
+  avg_duration_days: number | null;
+  risk_reward_ratio: number | null;
+  weighted_risk_reward_ratio: number | null;
+  profit_factor: number | null;
+  payoff_ratio: number | null;
+  profit_factor_long: number | null;
+  profit_factor_short: number | null;
+  sqn: number | null;
+  /** The object form from the parser; `"gated"` is written only by the per-viewer strip (plan 283-04). */
+  dollars: TradeDollarFigures | "gated";
+  trade_mix: TradeMixCounts | null;
+  /** The stored `trade_mix_approximation` data-quality flag (each fill assigned by its side). */
+  trade_mix_approximation: boolean;
+};
+
+/** Phase 283 (UPKP-02) - one position-snapshot day of the net and gross exposure series (USD notional). */
+export type ExposurePoint = { date: string; gross: number; net: number };
+
+/** Phase 283 (UPKP-02) - one day of the turnover series, a percent of NAV as a decimal. */
+export type TurnoverPoint = { date: string; value: number };
+
+/**
+ * Phase 283 (UPKP-02) - why an exposure series is absent. The server never writes `"csv"`: the
+ * client resolves it from `ingestSource` when no series was read.
+ */
+export type ExposureAbsentCause = "too_few_points" | "csv" | "not_stored";
+
+/** Phase 283 (UPKP-02) - why a turnover series is absent. The server never writes `"csv"` either. */
+export type TurnoverAbsentCause = "legacy_rows" | "too_few_points" | "csv" | "not_stored";
+
+/**
+ * Phase 283 (UPKP-02) - one series block of {@link PanelSeries}: present with points, absent with
+ * a named cause, or `read_failed` (a failed read is never an absence, and is never stored in the
+ * shared payload cache as if the series were empty).
+ */
+export type PanelSeriesBlock<P, C extends string> =
+  | { state: "present"; points: P[] }
+  | { state: "absent"; cause: C }
+  | { state: "read_failed" };
+
+/**
+ * Phase 283 (UPKP-02) - the exposure and turnover series of the "Exposure & benchmark greeks"
+ * panel, read server-side with the page payload (CONTEXT "Data loading"). Only the exposure block
+ * can be `{ state: "gated" }` (USD notional, written only by `withViewerAum`); turnover is a
+ * percent of NAV and is never stripped, so its type has no gated state.
+ */
+export type PanelSeries = {
+  exposure: PanelSeriesBlock<ExposurePoint, ExposureAbsentCause> | { state: "gated" };
+  turnover: PanelSeriesBlock<TurnoverPoint, TurnoverAbsentCause>;
+  /** The data-quality flag that makes the turnover denominator approximate, if any. */
+  turnoverApproximation: "account_balance_unavailable" | "no_linked_api_key" | null;
 };
 
 /**
@@ -1167,6 +1287,18 @@ export type FactsheetCommon = {
    */
   cagrStart?: string | null;
   cagrEnd?: string | null;
+  /**
+   * Phase 283 (UPKP-02) - the stored trade statistics of the strategy, parsed by the allowlist
+   * parser at the server boundary. ABSENT (not null) when the row stores none, so a payload
+   * without trade metrics stays byte-identical. On the COMMON arm on purpose: a CSV record whose
+   * trade metrics show a position mounts the Trades & positions panel (founder deviation).
+   */
+  tradeStats?: TradeStats;
+  /**
+   * Phase 283 (UPKP-02) - the exposure and turnover series of the Exposure & benchmark greeks
+   * panel. Absent until plan 283-03 sets it; absent rather than null when there is nothing.
+   */
+  panelSeries?: PanelSeries;
 };
 
 /**
@@ -1179,6 +1311,12 @@ export type FactsheetCommon = {
  * render for a CSV strategy. Phase 210 (D-10): the seeded demo peer cohort and
  * the canned allocator blends were removed from this arm; they were invented
  * figures, and the absence is pinned at runtime in build-payload.test.ts.
+ *
+ * Phase 283 (UPKP-02): the two panel fields `tradeStats` and `panelSeries` sit on
+ * {@link FactsheetCommon}, NOT on this arm, on purpose. A CSV record with trade metrics
+ * that show at least one position mounts the Trades & positions panel (recorded founder
+ * deviation, 2026-12-09), so the fields cannot be api-only; the panel's mount predicate
+ * (`advancedSectionContent`) decides who sees them.
  */
 export type FactsheetApiPayload = FactsheetCommon & {
   ingestSource: "api";

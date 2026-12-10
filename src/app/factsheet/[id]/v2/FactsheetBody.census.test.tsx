@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, fireEvent, waitFor } from "@testing-library/react";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 import { countFactsheetCensus } from "../../../../../scripts/factsheet-census/count";
+import { parseTradeStats } from "@/lib/factsheet/trade-stats";
 import { FactsheetProvider } from "./factsheet-context";
 import { FactsheetBody, FactsheetView, advancedSectionContent } from "./FactsheetView";
 import { AdvancedDisclosure } from "./AdvancedDisclosure";
@@ -271,6 +272,8 @@ describe("empty sections are not rendered (D-04)", () => {
       "factsheet-stress": all["factsheet-stress"],
       "factsheet-signatures": true,
       "factsheet-streak": true,
+      "factsheet-trades": true,
+      "factsheet-exposure": true,
     });
     expect(advancedSectionContent(base, false)["factsheet-signatures"]).toBe(false);
     // Performance: no record, no charts.
@@ -291,6 +294,22 @@ describe("empty sections are not rendered (D-04)", () => {
     expect(advancedSectionContent(noHeat, true)["factsheet-heatmaps"]).toBe(false);
     expect(advancedSectionContent({ ...noHeat, monthlyReturns: base.monthlyReturns }, true)["factsheet-heatmaps"]).toBe(true);
     expect(advancedSectionContent({ ...noHeat, dailyHeatmap: base.dailyHeatmap }, true)["factsheet-heatmaps"]).toBe(true);
+    // Trades & positions (Phase 283, recorded founder deviation 2026-12-09): an API record with
+    // observations mounts it with or without stored trade metrics; a CSV record only with a
+    // position; a record with no observations never (196 D-04); scenario mode never.
+    expect(advancedSectionContent(base, true)["factsheet-trades"]).toBe(true);
+    const csv = censusPayloadC();
+    expect(advancedSectionContent(csv, false)["factsheet-trades"]).toBe(false);
+    const csvTradeStats = { ...csv, tradeStats: parseTradeStats({ total_positions: 1 }, null, null)! } as FactsheetPayload;
+    expect(advancedSectionContent(csvTradeStats, false)["factsheet-trades"]).toBe(true);
+    const apiTradeStats = { ...base, tradeStats: parseTradeStats({ total_positions: 12 }, null, null)! } as FactsheetPayload;
+    expect(advancedSectionContent({ ...apiTradeStats, dates: [] } as FactsheetPayload, true)["factsheet-trades"]).toBe(false);
+    expect(advancedSectionContent(apiTradeStats, true, true)["factsheet-trades"]).toBe(false);
+    // Exposure & benchmark greeks (Phase 283 plan 09, the rail's own condition): observations, not
+    // scenario mode, and nothing else, so a CSV record mounts it as an API one does.
+    expect(advancedSectionContent(csv, false)["factsheet-exposure"]).toBe(true);
+    expect(advancedSectionContent({ ...base, dates: [] } as FactsheetPayload, true)["factsheet-exposure"]).toBe(false);
+    expect(advancedSectionContent(base, true, true)["factsheet-exposure"]).toBe(false);
   });
 
   it("Advanced with no section and no rail is not rendered; with a rail alone it is", () => {
@@ -469,6 +488,21 @@ const ROLLING_REPEATS_OPEN_ITEM: Record<string, string[]> = {
   C: ["sharpe", "sortino"],
 };
 
+/**
+ * Phase 283 plan 09 (UPKP-02), under Phase 196 D-13 (founder, 2026-11-10: a repeat inside Advanced is
+ * not a defect, but the open arm pins its list exactly). The Benchmark greeks table repeats the five
+ * labels the page already shows once in the KPI strip (alpha, information ratio) and once in the
+ * Detailed metrics rail (beta, correlation, treynor), exactly as the counter normalises them. Only a
+ * fixture whose comparator is active carries the table's figures, so C (no comparator) adds none.
+ * Any OTHER new repeat still fails the arm: this is a list, not a relaxation.
+ */
+const GREEKS_TABLE_REPEATS = ["alpha", "beta", "correlation", "information ratio", "treynor"];
+const OPEN_REPEATS: Record<string, string[]> = {
+  A: [...ROLLING_REPEATS_OPEN_ITEM.A, ...GREEKS_TABLE_REPEATS].sort(),
+  B: [...ROLLING_REPEATS_OPEN_ITEM.B, ...GREEKS_TABLE_REPEATS].sort(),
+  C: ROLLING_REPEATS_OPEN_ITEM.C,
+};
+
 describe.each([
   ["A", censusPayloadA],
   ["B", censusPayloadB],
@@ -491,7 +525,7 @@ describe.each([
     expect(c.onRequestRows).toBe(0);
   });
 
-  it("open: no repeat beyond the pinned rolling-table open item, 1 hint, 0 on-request rows, at most 1 warning", async () => {
+  it("open: no repeat beyond the pinned rolling-table and greeks-table lists, 1 hint, 0 on-request rows, at most 1 warning", async () => {
     const { container } = mountView(make());
     await openAdvanced(container);
     const c = countFactsheetCensus(container);
@@ -504,7 +538,7 @@ describe.each([
     // with Advanced open, and the Rolling Metrics tables miss it. This arm goes RED the day the
     // rolling labels are relabelled, merged or exempted; then set the expectation to [] and
     // delete this note.
-    expect(c.repeatedMetrics).toEqual(ROLLING_REPEATS_OPEN_ITEM[name]);
+    expect(c.repeatedMetrics).toEqual(OPEN_REPEATS[name]);
   });
 });
 

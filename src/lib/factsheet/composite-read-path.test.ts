@@ -13,6 +13,7 @@ import {
   parseMtmSeriesPayload,
   parseSmoothedSeriesPayload,
   readMtmSeries,
+  readPanelSeries,
   readSmoothedSeries,
   readSingleKeyBasisOpts,
   CompositeSeriesReadError,
@@ -2139,5 +2140,60 @@ describe("190 recompute-over-stored-result — the single-key inner gates follow
     expect(reads).toEqual([]);
     expect(held.mtmGate).toBeUndefined();
     expect(held.smoothedGate).toBeUndefined();
+  });
+});
+
+describe("283 readPanelSeries: a failed series read is reported per kind and never throws", () => {
+  /** An admin double answering `strategy_analytics_series` by the kind passed to `.eq("kind", ...)`. */
+  function seriesAdmin(
+    byKind: Record<string, { data?: unknown; error?: { message: string; code?: string } | null; throws?: boolean }>,
+  ): SupabaseClient {
+    const from = () => {
+      let kind = "";
+      const chain: Record<string, unknown> = {};
+      chain.select = () => chain;
+      chain.eq = (col: string, val: string) => {
+        if (col === "kind") kind = val;
+        return chain;
+      };
+      chain.maybeSingle = async () => {
+        const answer = byKind[kind];
+        if (answer?.throws) throw new Error("synthetic client fault");
+        return { data: answer?.data ?? null, error: answer?.error ?? null };
+      };
+      return chain;
+    };
+    return { from } as unknown as SupabaseClient;
+  }
+  const POINTS = [{ date: "2026-01-01", gross: 1, net: 1 }];
+
+  it("a PostgREST error on turnover_series fails that kind only; exposure_series keeps its payload", async () => {
+    const out = await readPanelSeries(
+      seriesAdmin({
+        exposure_series: { data: { payload: POINTS } },
+        turnover_series: { error: { message: "synthetic statement timeout", code: "57014" } },
+      }),
+      "s1",
+    );
+    expect(out.exposure).toEqual({ ok: true, payload: POINTS });
+    expect(out.turnover).toEqual({ ok: false, code: "57014", message: "synthetic statement timeout" });
+  });
+
+  it("an error with no code carries the code \"none\"", async () => {
+    const out = await readPanelSeries(seriesAdmin({ exposure_series: { error: { message: "no code" } } }), "s1");
+    expect(out.exposure).toEqual({ ok: false, code: "none", message: "no code" });
+  });
+
+  it("a thrown client error is the same failed kind, not a rejection", async () => {
+    const out = await readPanelSeries(seriesAdmin({ turnover_series: { throws: true } }), "s1");
+    expect(out.turnover).toEqual({ ok: false, code: "threw", message: "synthetic client fault" });
+    expect(out.exposure).toEqual({ ok: true, payload: null });
+  });
+
+  it("CONTROL: a missing row is ok with a null payload, not a failure", async () => {
+    expect(await readPanelSeries(seriesAdmin({}), "s1")).toEqual({
+      exposure: { ok: true, payload: null },
+      turnover: { ok: true, payload: null },
+    });
   });
 });

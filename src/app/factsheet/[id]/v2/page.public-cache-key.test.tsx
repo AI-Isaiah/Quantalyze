@@ -155,13 +155,29 @@ function btcQuery() {
   return b;
 }
 
+/**
+ * Phase 283 plan 03: what the exposure and turnover `strategy_analytics_series` reads answer for the
+ * NEXT build. A set `error` fails every panel-kind read (an API single-key build issues two); a
+ * panel kind otherwise has no row, like every other series kind in this file.
+ */
+const panelSeriesFake = { error: null as unknown, reads: 0 };
+
 function mockAdmin(strategy: unknown, error: unknown = null): SupabaseClient {
   const from = (table: string) => {
     if (table === "benchmark_prices") return btcQuery();
+    let askedKind = "";
     const chain = {
       select: () => chain,
-      eq: () => chain,
+      eq: (col?: string, val?: unknown) => {
+        if (col === "kind") askedKind = String(val);
+        return chain;
+      },
       maybeSingle: () => {
+        // Phase 283 plan 03: the two panel series kinds.
+        if (table === "strategy_analytics_series" && (askedKind === "exposure_series" || askedKind === "turnover_series")) {
+          panelSeriesFake.reads += 1;
+          return Promise.resolve({ data: null, error: panelSeriesFake.error });
+        }
         // Phase 169.1 (D-83 (a)): a single-key BUILD also reads the cash_settlement
         // conventions echo from strategy_analytics_series. One build is one
         // strategies read, so only that read is counted; the echo has no row here.
@@ -245,6 +261,8 @@ beforeEach(() => {
   btcFake.rows = [];
   btcFake.error = null;
   btcFake.reads = 0;
+  panelSeriesFake.error = null;
+  panelSeriesFake.reads = 0;
   vi.mocked(readPublicVerificationSignals).mockResolvedValue(
     new Map([[STRATEGY_ID, { trust_tier: "api_verified", status: "verified" }]]) as never,
   );
@@ -327,7 +345,7 @@ describe("WR-02 — the public factsheet cache is keyed by the analytics run it 
     await request({ computed_at: T0, computation_status: "complete", daily_returns: CASH_DAILY });
     // No stamp and no provenance on the row: both members read the literal "none".
     // 166.3.1 D-05: the row's status is the last member.
-    expect(cacheKeys).toEqual([["factsheet-v2-payload-v34", STRATEGY_ID, T0, "none", "none", "complete"]]);
+    expect(cacheKeys).toEqual([["factsheet-v2-payload-v35", STRATEGY_ID, T0, "none", "none", "complete"]]);
   });
 });
 
@@ -397,7 +415,7 @@ describe("167.1.2.2.2 plan 10 - a tick or a provenance write that leaves compute
     expect(cacheKeys).toHaveLength(1);
     const [version, id, computed, stamp, fingerprint, status] = cacheKeys[0] as string[];
     expect([version, id, computed, stamp, status]).toEqual([
-      "factsheet-v2-payload-v34",
+      "factsheet-v2-payload-v35",
       STRATEGY_ID,
       T0,
       FETCH_1,
@@ -418,7 +436,7 @@ describe("166.3.1 D-05 - the key's last member is the row's computation_status",
       {},
       null,
     );
-    expect(cacheKeys).toEqual([["factsheet-v2-payload-v34", STRATEGY_ID, T0, "none", "none", "none"]]);
+    expect(cacheKeys).toEqual([["factsheet-v2-payload-v35", STRATEGY_ID, T0, "none", "none", "none"]]);
   });
 });
 
@@ -521,7 +539,7 @@ describe("237 CACHE-03 - a failed BTC price read is rendered, never stored", () 
     expect(second?.usdViewUnavailable).toBeUndefined();
     // Every request used the one shape-versioned key.
     expect(new Set(cacheKeys.map((k) => JSON.stringify(k))).size).toBe(1);
-    expect(cacheKeys[0][0]).toBe("factsheet-v2-payload-v34");
+    expect(cacheKeys[0][0]).toBe("factsheet-v2-payload-v35");
   });
 
   it("BOUNDARY: a no_priced_day build is a data fact and IS stored; request 2 is served from the store", async () => {
@@ -569,6 +587,63 @@ describe("237 CACHE-03 - a failed BTC price read is rendered, never stored", () 
     const figures = (v: FactsheetPayload["usdView"]) =>
       v && { ...v, payload: { ...v.payload, trustTier: null, peerRanks: null } };
     expect(figures(retried?.usdView)).toEqual(figures(direct.payload?.usdView));
+  });
+});
+
+/**
+ * Phase 283 plan 03 (decision C6, T-283-07). WHY THIS MATTERS (Rule 9): an API single-key build
+ * reads the exposure and turnover series rows. A failed read is a `read_failed` block, rendered as
+ * "could not be read", never as "no series is stored". `unstable_cache` stores whatever the
+ * callback returns, so one blip would print that line to every reader for the whole 3600 s TTL.
+ * The callback therefore throws a `FactsheetDegradedBuildError` for it, exactly as for a failed
+ * BTC price read above: the page renders the payload, nothing is stored, the next view rebuilds.
+ * An ABSENT series (no row) is a fact about the stored data and IS cached.
+ */
+describe("283-03 - a failed panel series read is rendered, never stored", () => {
+  /** An API single-key row: no `daily_returns`, a 40-point stored curve. */
+  const API_RUN = {
+    computed_at: T0,
+    computation_status: "complete",
+    daily_returns: null,
+    returns_series: (() => {
+      let w = 1;
+      return Array.from({ length: 40 }, (_, i) => {
+        w *= 1 + ((i % 7) - 3) / 1000;
+        return { date: new Date(Date.parse("2024-01-02T00:00:00Z") + i * 86_400_000).toISOString().slice(0, 10), value: w };
+      });
+    })(),
+  };
+  const READ_BLIP = { message: "synthetic outage", code: "57014" };
+
+  let errSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    errSpy.mockRestore();
+  });
+
+  it("GOOD-AFTER-BAD: request 1's failed read renders read_failed blocks and stores nothing; request 2 rebuilds and is stored", async () => {
+    panelSeriesFake.error = READ_BLIP;
+    const first = findPayload(await request(API_RUN));
+    expect(first, "the degraded payload must render, not the read-error placeholder").not.toBeNull();
+    expect(first?.panelSeries?.exposure).toEqual({ state: "read_failed" });
+    expect(first?.panelSeries?.turnover).toEqual({ state: "read_failed" });
+    expect(panelSeriesFake.reads, "the panel read was never reached, so the case proves nothing").toBeGreaterThan(0);
+    expect(cacheStore.size, "a failed series read was stored").toBe(0);
+
+    panelSeriesFake.error = null;
+    const second = findPayload(await request(API_RUN));
+    expect(adminReads, "the failed read was replayed from the cache instead of rebuilt").toBe(2);
+    expect(second?.panelSeries?.exposure).toEqual({ state: "absent", cause: "not_stored" });
+    expect(cacheStore.size, "the good read is stored once").toBe(1);
+  });
+
+  it("BOUNDARY: a series with no stored row is a data fact and IS stored; request 2 is served from the store", async () => {
+    const first = findPayload(await request(API_RUN));
+    expect(first?.panelSeries?.exposure).toEqual({ state: "absent", cause: "not_stored" });
+    findPayload(await request(API_RUN));
+    expect(adminReads, "an absent series was rebuilt instead of served from the store").toBe(1);
   });
 });
 

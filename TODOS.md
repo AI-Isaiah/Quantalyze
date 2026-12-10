@@ -297,21 +297,6 @@ founder can take.
 - **[166.3.1-SYNC-PANEL-UNSTAMPED-FAILURES]** (logged 2026-10-13, NAVBREACH secure-phase T-25; plan 03 was to book it and is deferred; owner: a future phase touching analytics failure writers). Eight failure paths write `strategy_analytics` `failed` with no `computation_error_job_id`, so a failed-to-failed Retry on the key-card Sync panel gets no evidence (c) and waits for the ~120 s cap: the sync-trades `_mark_analytics_failed`, the stuck-computing reaper, bridge-generic `failed_final`s, a stamped writer that is not the latest failure, the `upsert_or_drop_provenance` degrade, `_unrecoverable_reissue_payload`, `run_csv_strategy_analytics` with `job_id=None`, and the TS pre-enqueue writers. The list with reasons is in the plan 07 SUMMARY. UX cost only, not integrity. Done when each path either stamps an id or the panel has another evidence signal for it, with a fast-fail test per class.
 - **[CI-LIVE-DB-LANE-GATEWAY-502]** (logged 2026-10-15, main CI run 38711968694 on the #1042 merge; owner: the next phase touching `scripts/local-stack/run.sh` or the live-DB lane). `frontend-live-db-lane` failed once: the claim RPC call in `compute-jobs-audit-2026-05-07-g10b.test.ts` (arm "P12-harm: a parented child is not claimable before its parent is done") received "An invalid response was received from the upstream server" from the runner-private local stack's gateway, so the execution ledger flagged one NEW failing arm. The same arm passed on the PR's own run and on main's next push; the lane passed 22 of the last 23 executed runs. Not a fan-in logic failure. Done when a second occurrence is either absent over the next 50 lane runs (close), or, if it recurs, the gateway or PostgREST log for that window names the cause and it is fixed at the source (never a retry around the arm).
 
-### 196-V2-PANELS-REVIVAL-01 — revive the Trades & positions and Exposure & benchmark greeks panels dropped with /strategy/[id]/v2 (booked 2026-11-09, Phase 196 D-06, founder decision 2026-11-08)
-
-**Why it is open.** The two panels rendered only inside `StrategyV2Shell` on `/strategy/[id]/v2`, which Phase 196 retired (D-03). The founder chose "drop now, book a phase" (D-06), so they were deleted with the shell, their tests and their library helpers. The factsheet carries none of what they showed:
-
-- **Trades & positions** showed trade counts (total, long, short, wins, losses, win rate), position counts (open, closed, average duration), the risk-reward profile (R:R, weighted R:R, profit factor, payoff ratio, long and short profit factor, expectancy, SQN), volume metrics (gross volume, mean trade size, daily and monthly turnover) and a Trade mix sub-panel (long and short maker and taker buckets, entry counts).
-- **Exposure & benchmark greeks** showed the net and gross exposure chart, the turnover chart, the benchmark greeks table (alpha, beta, information ratio, Treynor) and the 90-day rolling correlation with BTC chart, each with a say-why line when its series was absent.
-
-Beta, alpha, information ratio and Treynor still appear on the factsheet through its own rail and Advanced Detailed metrics. What is gone is the trade and position counts, the risk-reward and volume figures, the exposure and turnover charts and the rolling correlation chart.
-
-**Owner:** unrouted, a follow-up phase to be booked (`/gsd-phase`).
-
-**Trigger.** A founder or an allocator asks for trades, positions, exposure or greeks on the factsheet.
-
-**What closing it means.** Both panels live inside the factsheet's Advanced disclosure under the document layout, each with a say-why line for an absent series, behind the same figure gates as the rest of the page, and with tests (including the record-gate and unit arms). The panel hooks, readers and charts were deleted in Phase 196 plan 14 and must be rebuilt or restored from history; the original files are in the git history before the plan 14 commits. The 13 chart-token exports and three minimum-history constants plan 14 left behind (see `196-ORPHANS-01`) are the ones those panels read.
-
 ### 196-STYLE-DRIFT-CENSUS-BLIND-01 — the census counter cannot see the Style Drift table, so "0 repeated metrics" does not cover its rows (booked 2026-11-09, Phase 196 plan 09, open item 3)
 
 **Why it is open.** Style Drift lists Sharpe, Sortino, Ann. Volatility, Skew, Kurtosis and Max Drawdown per half in a `text-fixed-11` table; `countFactsheetCensus` reads `table.text-fixed-12` rows only. They are first-half and second-half figures, arguably not repeats of the headline ones, but the counter cannot say either way. Two small-sample notes in `BatchDPanels.tsx` (`style-drift-figure-gate-note`, "One or both halves have < 126 obs") also read as small-sample statements and were outside plan 09's files.
@@ -359,13 +344,11 @@ Beta, alpha, information ratio and Treynor still appear on the factsheet through
 
 **What closing it means.** Either the row is gated on the document variant (`documentVariant &&`) with a test that the full layout renders no Benchmark row, or the full-layout row is accepted and pinned.
 
-### 196-ORPHANS-01 — orphans Phase 196 plan 14 left because their files were not declared, plus stale mentions (booked 2026-11-09, Phase 196 plan 21, residuals R2 to R5)
+### 196-ORPHANS-01 — orphans Phase 196 plan 14 left because their files were not declared, plus stale mentions (booked 2026-11-09, Phase 196 plan 21, residuals R2 to R5; R3 and R4 closed 2026-12-10 by Phase 283)
 
 **Why it is open.** Plan 14 deleted every orphan it had declared and recorded the rest, none deleted undeclared. The end-of-phase knip reading (`196-KNIP-BASELINE.txt`, `## end of phase`) has four entries the pre-phase reading lacks:
 
 - **R2** `TradeFetchUnavailableLine` and the `fixed-10` size variant in `src/app/factsheet/[id]/trade-fetch-lines.tsx`: orphaned by plans 13, 15 and 17. Only a comment in `FactsheetView.reconstructed-range.test.tsx` names the former.
-- **R3** the unused `chart-tokens.ts` exports `CHART_SURFACE`, `CHART_TRACK`, `CHART_NEUTRAL`, `CHART_POSITIVE_*` and `CHART_NEGATIVE_*` (100, 300, 700, 800) and `CHART_TEXT_ON_LIGHT_POSITIVE` and `CHART_TEXT_ON_LIGHT_NEGATIVE`. Their last readers were the deleted charts; token-drift tests pin them.
-- **R4** the unused `min-history.ts` constants `CORRELATION_90D_MIN_DAYS`, `BENCHMARK_ROLLING_WINDOW_DAYS` and `WORST_DRAWDOWNS_MIN_DAYS`.
 - **R5** `LazyMetricsPayload` in `types.ts` (type-only, pinned by `types-design-tests.test.ts`, no production user) and its `self-referential-oracle` allowlist entry.
 - `readRecordSpan` in `src/lib/record-span-read.ts` has no non-test importer after plan 13 (comments only); knip does not list it because its tests import it.
 - `src/lib/queries.stale-analytics-detail.test.ts` has two unused fixtures, `WARNED_ROW` and `COMPUTING_ROW`, left when plan 14 removed the test groups that used them; `npm run lint` reports them as two new warnings (0 errors).
@@ -373,9 +356,9 @@ Beta, alpha, information ratio and Treynor still appear on the factsheet through
 
 Stale mentions, comment-only or in generated maps: `.planning/codebase/STACK.md` and `INTEGRATIONS.md` still describe `BookIntroCall` and `NEXT_PUBLIC_SCHEDULING_URL`; `src/test-setup.ts`'s IntersectionObserver stub comment names `useLazyPanelMetrics`; comments in `FactsheetView.tsx` and `composite-read-path.ts` still mention the deleted discovery page or "three sites".
 
-**Owner:** unrouted. If `196-V2-PANELS-REVIVAL-01` is taken up, R3 and R4 are its to reuse or delete; otherwise the next dead-code pass.
+**Owner:** unrouted; the next dead-code pass. (R3, the unread chart tokens, and R4, the unread minimum-history constants, were closed by Phase 283 FACTSHEETPANELS, which read `BENCHMARK_ROLLING_WINDOW_DAYS` and deleted the rest.)
 
-**Trigger.** The next dead-code pass, or the `196-V2-PANELS-REVIVAL-01` phase (which would reuse the chart tokens and minimum-history constants).
+**Trigger.** The next dead-code pass.
 
 **What closing it means.** Each item is deleted with its test rows in the same commit, or kept with a reason in the file; `npx knip --include files,exports --reporter compact` shows no entry the `## pre-phase` section of `196-KNIP-BASELINE.txt` lacks; the generated maps are regenerated.
 
@@ -506,19 +489,6 @@ excluding tests.
         the 74 px gap, so measure the scroll container's own bottom padding before fixing.
       - Seen at 500 px and 735 px. Not caused by 169.1.
       - **Destination: Phase 170.1 COPY** (page-layout pass), or fix-or-drop if 170.1 declines it.
-
-- [ ] **`[169.2-BTC-GAP-RETURN-STAMP]` A BTC return across a missing stored day is stamped as one
-      day's move (booked 2026-09-27, Phase 169.2 D-47, review round 3 WR-01).**
-      `pricesToDailyReturns` (`src/lib/factsheet/benchmark-source.ts`) bridges two stored closes with
-      a missing day between them into ONE return at the later date. The cumulative BTC overlay
-      (`ScenarioComposer`, the scenario-share page) needs that bridge to stay on BTC's real level;
-      the inner-joined metrics would rather skip it. Phase 169.2 briefly skipped every gap (round-2
-      WR-03), which made the overlay drift, so it reverted to bridging and kept only the skip across a
-      dropped corrupt close. Pre-existing and latent: the daily refresh treats any calendar gap as a
-      cache miss and refetches, so a gap in `benchmark_prices` should not persist.
-      ✅ **Destination: Phase 169.4 ALLOCTRUTH**, whose plans read BTC through `readBenchmarkPrices`
-      and `mergeWithFixture`. **Closed when:** consumers build the overlay from closes (or levels)
-      and the metrics from exactly-one-day returns, with a test for each across a missing day.
 
 - [ ] **`[166.4.1-SERIES-CURVE-DATETIME]` The writers of the portfolio curve fields still emit ISO
       datetime strings; only one reader normalises them (booked 2026-10-09, Phase 166.4.1 plan 03).**

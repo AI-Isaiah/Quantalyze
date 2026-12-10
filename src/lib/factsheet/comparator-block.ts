@@ -5,6 +5,7 @@ import { gateFlatLeg, jointMetrics, MIN_PAIRED_OBSERVATIONS } from "./joint";
 import { rollingVol, rollingSharpe, rollingSortino, rollingBeta, rollingCalendarStats } from "./rolling";
 import { gateAnnualized, ONE_YEAR_DAYS, coveredDays } from "@/lib/figure-gate";
 import type { FigureRecord } from "@/lib/figure-gate";
+import { pearson } from "@/lib/return-stats";
 
 /**
  * Build one comparator block from aligned strategy + benchmark return series.
@@ -43,13 +44,27 @@ import type { FigureRecord } from "@/lib/figure-gate";
  *     is unpaired or the window holds fewer than 2 paired points. On a dense, fully
  *     paired series the compaction is a no-op.
  *
+ * Phase 283 VROB-03 (CONTEXT clarification 2026-12-09): the block splits the comparator's
+ * outputs into PER-DAY statistics and LEVEL figures. Per-day statistics (the summary's
+ * `ann_vol`, `sharpe`, `sortino`, `win_rate`, `profit_factor` and `summarySince`'s, the
+ * rolling volatility / Sharpe / Sortino, the 1y rolling series, the vol-match scale) are built
+ * from the values `aligned.oneDay` flags, so a move bridged across a missing stored close is
+ * never counted as one day. Level figures (`cumulative`, `cumVsBench`, `volMatched`, and the
+ * summary's cumulative return, CAGR, Calmar, drawdowns and windows) compound every covered
+ * value, so they stay on the close level. For a Monday-to-Friday comparator the two sets are
+ * the same values (`alignCoveredReturns` flags every non-null value), so its block is built
+ * from the same inputs as before.
+ *
  * Phase 169.5 plan 04 (SC3, D-09, D-21, D-64): `dailyReturns` is the helper's
  * SERIES as it stands, null wherever it has no return (never 0), so the EoY table,
  * the EoY bars and the histogram overlay never count an uncovered day as a 0%
  * comparator day. It is the series, not the pairing: day one is the comparator's
  * own return dated the first strategy date (null when there is none), and an
  * interval unpaired only because a benchmark date is missing inside it keeps its
- * series value.
+ * series value. Phase 283 VROB-03: it is now the ONE-DAY series, null as well at an index
+ * whose move bridges a missing stored close, because its readers (the histogram overlay,
+ * the Daily Returns bars) are per-day. The year figures read `cumulative` through
+ * {@link yearlyFromCumulative}, a level.
  */
 export function buildComparatorBlock(
   label: string,
@@ -78,6 +93,13 @@ export function buildComparatorBlock(
   // (`rollingWindow1y.calendarDays`). Set, the block ALSO carries the comparator's own
   // 365-day series beside its row series; absent, the three 1y keys are absent.
   rollCalendarDays?: number,
+  // Phase 283 (UPKP-02): the FIXED window, in strategy-calendar days, of the rolling correlation
+  // with this comparator. Set, the block ALSO carries `rollingCorr` (the series) and
+  // `rollingCorrPaired` (the count of paired indices in the alignment); absent, both keys are
+  // absent, so every existing call and hand-built block is unchanged. Only the BTC call sets it.
+  // Deliberately NOT `rollBetaWindowDays`: that one is the caller's `pickRollingWindow` choice
+  // (90 or a 30-day fallback), and a fallback would draw a 30-day line under a 90-day title.
+  rollCorrWindowDays?: number,
 ): ComparatorBlock {
   const aligned = toAlignment(bench, dates);
   const benchReturns = aligned.returns;
@@ -93,6 +115,19 @@ export function buildComparatorBlock(
   }
   // 194 D-16 (round 2 WR-01): the span the comparator's own summary covers, carried only when
   // under one year so the rail can give the benchmark column the muted under-1y note.
+  // Phase 283 VROB-03: the values the benchmark's OWN per-day statistics may take (one-day
+  // moves), as parallel arrays and as a full-axis series, null at every other index.
+  const oneDayReturns: number[] = [];
+  const oneDayDates: string[] = [];
+  const oneDaySeries: Array<number | null> = new Array(benchReturns.length).fill(null);
+  for (let i = 0; i < benchReturns.length; i++) {
+    const r = benchReturns[i];
+    if (r != null && aligned.oneDay[i]) {
+      oneDayReturns.push(r);
+      oneDayDates.push(dates[i]);
+      oneDaySeries[i] = r;
+    }
+  }
   const coveredSpan =
     coveredDates.length >= 2 ? coveredDays(coveredDates[0], coveredDates[coveredDates.length - 1]) : null;
   const coveredShortSpanDays = coveredSpan != null && coveredSpan < ONE_YEAR_DAYS ? coveredSpan : null;
@@ -100,8 +135,12 @@ export function buildComparatorBlock(
   // present but not a date. The benchmark's annualized cells then dash (NaN), never show with
   // the under-1y note silently dropped.
   const coveredSpanUnreadable = coveredSpan != null && !Number.isFinite(coveredSpan);
-  const benchSummary =
+  // `levelSummary` compounds every covered value (level figures); `daySummary` is over the
+  // one-day values only (per-day statistics). `compute` throws on an empty input.
+  const levelSummary =
     coveredReturns.length > 0 ? compute(coveredReturns, coveredDates, 0, benchPeriodsPerYear) : null;
+  const daySummary =
+    oneDayReturns.length > 0 ? compute(oneDayReturns, oneDayDates, 0, benchPeriodsPerYear) : null;
   // Phase 169.5 review WR-01: past coverage on the comparator's OWN calendar
   // (`isPastCoverage` in align.ts, the rule the picker caption also calls), never a
   // raw-date compare: a weekday comparator's Friday close covers a weekend last date.
@@ -110,13 +149,17 @@ export function buildComparatorBlock(
   // gate: the five annualized figures are NEVER withheld here for the length of the overlap or
   // of a zoomed slice. D-15's TOTAL-record gate (`gateAnnualized`, read by the rail) is the only
   // withhold, and a window under one year carries its one muted note. Applied to `summary` and
-  // `summarySince` alike; `benchSummary` itself (the vol-match scale reads its `ann_vol`) is untouched.
-  const summaryOf = (b: ComputeResult): ComparatorSummary => ({
+  // `summarySince` alike; the vol-match scale reads the un-gated per-day `ann_vol`.
+  // Phase 283 VROB-03: the five per-day fields (`ann_vol`, `sharpe`, `sortino`, `win_rate`,
+  // `profit_factor`) come from `day`, the one-day summary (NaN when `day` is null: an
+  // uncomputable figure reads as a dash, never an invented value); every other field comes
+  // from `b`, the level summary over every covered value.
+  const summaryOf = (b: ComputeResult, day: ComputeResult | null): ComparatorSummary => ({
     cum_ret: b.cum_ret,
     cagr: coveredSpanUnreadable ? NaN : b.cagr,
-    ann_vol: coveredSpanUnreadable ? NaN : b.ann_vol,
-    sharpe: coveredSpanUnreadable ? NaN : b.sharpe,
-    sortino: coveredSpanUnreadable ? NaN : b.sortino,
+    ann_vol: coveredSpanUnreadable || day == null ? NaN : day.ann_vol,
+    sharpe: coveredSpanUnreadable || day == null ? NaN : day.sharpe,
+    sortino: coveredSpanUnreadable || day == null ? NaN : day.sortino,
     calmar: coveredSpanUnreadable ? NaN : b.calmar,
     max_dd: b.max_dd,
     longest_dd: b.longest_dd,
@@ -125,8 +168,8 @@ export function buildComparatorBlock(
     p3m: pastThrough ? null : b.p3m,
     p6m: pastThrough ? null : b.p6m,
     p1y: pastThrough ? null : b.p1y,
-    win_rate: b.win_rate,
-    profit_factor: b.profit_factor,
+    win_rate: day == null ? NaN : day.win_rate,
+    profit_factor: day == null ? NaN : day.profit_factor,
   });
   // B19: the same summary over the covered returns dated on or after `spanStart` (dates
   // are ISO, so a string compare is a date compare), on the same comparator basis. The
@@ -136,7 +179,12 @@ export function buildComparatorBlock(
     const from = coveredDates.findIndex(d => d >= spanStart);
     if (from >= 0) {
       const sinceDates = coveredDates.slice(from);
-      summarySince = summaryOf(compute(coveredReturns.slice(from), sinceDates, 0, benchPeriodsPerYear));
+      const dayFrom = oneDayDates.findIndex(d => d >= spanStart);
+      const daySince =
+        dayFrom >= 0
+          ? compute(oneDayReturns.slice(dayFrom), oneDayDates.slice(dayFrom), 0, benchPeriodsPerYear)
+          : null;
+      summarySince = summaryOf(compute(coveredReturns.slice(from), sinceDates, 0, benchPeriodsPerYear), daySince);
     }
   }
 
@@ -193,7 +241,8 @@ export function buildComparatorBlock(
   });
   // Vol-match: scale bench returns so its annualized vol equals strategy's,
   // then compound. Lets users compare both curves on a single chart fairly.
-  // D-59: the scale inherits the comparator basis through benchSummary.ann_vol
+  // D-59: the scale inherits the comparator basis through daySummary.ann_vol (VROB-03: the
+  // one-day annualized vol, never one that counts a bridged move as a day)
   // (a switched input, no new ratio: D-36, the compute-once gate holds).
   // 169.1 review-fix D: a strategy vol that is not finite (an active-day basis
   // bundle with fewer than two non-zero days, MD-03) has nothing to match. The
@@ -203,9 +252,9 @@ export function buildComparatorBlock(
   // A missing summary, or a comparator vol that is not finite and > 0 (fewer
   // than two covered returns, or a flat comparator), has nothing to match
   // either. There is no `× 1.00` fallback: that factor was never measured.
-  const benchVol = benchSummary?.ann_vol;
+  const benchVol = daySummary?.ann_vol;
   // 194 R5 SFH-M2: an unreadable covered span dashes the benchmark's vol (NaN above), but the
-  // scale reads the UN-gated `benchSummary.ann_vol`, so it would still draw a vol-matched curve
+  // scale reads the UN-gated `daySummary.ann_vol`, so it would still draw a vol-matched curve
   // and a "BTC × 0.83" label from a figure the column shows as withheld. No curve, no label.
   const vmAvailable =
     !coveredSpanUnreadable &&
@@ -223,17 +272,18 @@ export function buildComparatorBlock(
   // so a cash comparator's 1y series can never survive onto a basis view.
   let rolling1y: Pick<ComparatorBlock, "rollingVol1y" | "rollingSharpe1y" | "rollingSortino1y"> | undefined;
   if (rollCalendarDays != null) {
-    const cal = rollingCalendarStats(coveredReturns, coveredDates, rollCalendarDays, benchPeriodsPerYear);
+    // Phase 283 VROB-03: per-day statistics, so over the one-day values, on `oneDaySeries`.
+    const cal = rollingCalendarStats(oneDayReturns, oneDayDates, rollCalendarDays, benchPeriodsPerYear);
     rolling1y = {
-      rollingVol1y: scatterCovered(benchReturns, cal.vol),
-      rollingSharpe1y: scatterCovered(benchReturns, cal.sharpe),
-      rollingSortino1y: scatterCovered(benchReturns, cal.sortino),
+      rollingVol1y: scatterCovered(oneDaySeries, cal.vol),
+      rollingSharpe1y: scatterCovered(oneDaySeries, cal.sharpe),
+      rollingSortino1y: scatterCovered(oneDaySeries, cal.sortino),
     };
   }
   return {
     name: label,
     shortName: short,
-    summary: benchSummary ? summaryOf(benchSummary) : null,
+    summary: levelSummary ? summaryOf(levelSummary, daySummary) : null,
     ...(spanStart != null ? { summarySince } : {}),
     joint,
     jointWithheld,
@@ -247,16 +297,61 @@ export function buildComparatorBlock(
     ...(flatLeg ? { flatLeg: true as const } : {}),
     cumulative,
     cumVsBench,
-    dailyReturns: benchReturns.slice(),
-    rollingVol: rollingOverCovered(benchReturns, rollWindowDays, w => rollingVol(w, w.length, benchPeriodsPerYear)),
-    rollingSharpe: rollingOverCovered(benchReturns, rollWindowDays, w => rollingSharpe(w, w.length, benchPeriodsPerYear)),
-    rollingSortino: rollingOverCovered(benchReturns, rollWindowDays, w => rollingSortino(w, w.length, benchPeriodsPerYear)),
+    dailyReturns: oneDaySeries,
+    rollingVol: rollingOverCovered(oneDaySeries, rollWindowDays, w => rollingVol(w, w.length, benchPeriodsPerYear)),
+    rollingSharpe: rollingOverCovered(oneDaySeries, rollWindowDays, w => rollingSharpe(w, w.length, benchPeriodsPerYear)),
+    rollingSortino: rollingOverCovered(oneDaySeries, rollWindowDays, w => rollingSortino(w, w.length, benchPeriodsPerYear)),
     ...rolling1y,
     volMatched,
     volMatchedLabel: vmAvailable ? `${short} × ${vmScale.toFixed(2)}` : null,
     rollingBeta: rollingBetaOverPaired(stratReturns, aligned, rollBetaWindowDays),
+    ...(rollCorrWindowDays != null
+      ? {
+          rollingCorr: rollingCorrOverPaired(stratReturns, aligned, rollCorrWindowDays),
+          rollingCorrPaired: pairedIdx.length,
+        }
+      : {}),
     through: aligned.through,
   };
+}
+
+/**
+ * Phase 283 VROB-03: the comparator's calendar-year returns, read from its `cumulative`
+ * level. For each calendar year (`date.slice(0, 4)`), the last finite `cumulative` value in
+ * that year divided by the last finite value before that year (1 when there is none), minus
+ * one; a year holding no finite value is absent. It equals compounding every covered series
+ * value of the year, so the EoY figures read the close level across a missing stored day
+ * (CONTEXT: level figures keep building from closes), where compounding the one-day
+ * `dailyReturns` would drop the bridged move.
+ */
+export function yearlyFromCumulative(
+  cumulative: ReadonlyArray<number | null>,
+  dates: readonly string[],
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  let lastBefore = 1;
+  let year: string | null = null;
+  let yearBase = 1;
+  let yearLast: number | null = null;
+  const close = () => {
+    if (year !== null && yearLast !== null) out[year] = yearLast / yearBase - 1;
+  };
+  const n = Math.min(cumulative.length, dates.length);
+  for (let i = 0; i < n; i++) {
+    const c = cumulative[i];
+    if (c == null || !Number.isFinite(c)) continue;
+    const y = dates[i].slice(0, 4);
+    if (y !== year) {
+      close();
+      year = y;
+      yearBase = lastBefore;
+      yearLast = null;
+    }
+    yearLast = c;
+    lastBefore = c;
+  }
+  close();
+  return out;
 }
 
 /**
@@ -333,6 +428,42 @@ function rollingBetaOverPaired(
   return out;
 }
 
+/**
+ * Phase 283 (UPKP-02) — rolling Pearson correlation over PAIRED intervals only, the
+ * `rollingBetaOverPaired` loop with two differences: the statistic is `pearson`, and an
+ * index is null when its window holds fewer than `MIN_PAIRED_OBSERVATIONS` paired pairs.
+ *
+ * That floor is the one the joint's correlation cell already applies, so a single rule
+ * governs every correlation figure on the sheet. It is the per-window rule the panel's
+ * draw decision (plan 283-10) relies on: a window of 2 to 9 paired days would otherwise
+ * print a figure that is near plus or minus 1 by arithmetic, not by relationship.
+ * `pearson` returns null for a flat leg and that null stays null, never 0.
+ * A bridged benchmark day is unpaired, so it never enters a window.
+ */
+function rollingCorrOverPaired(
+  stratReturns: readonly number[],
+  aligned: CoveredAlignment,
+  window: number,
+): Array<number | null> {
+  const n = Math.min(stratReturns.length, aligned.returns.length);
+  const out: Array<number | null> = new Array(n).fill(null);
+  for (let i = window - 1; i < n; i++) {
+    if (!aligned.paired[i] || aligned.returns[i] == null) continue;
+    const ws: number[] = [];
+    const wb: number[] = [];
+    for (let k = i - window + 1; k <= i; k++) {
+      const b = aligned.returns[k];
+      if (aligned.paired[k] && b != null) {
+        ws.push(stratReturns[k]);
+        wb.push(b);
+      }
+    }
+    if (ws.length < MIN_PAIRED_OBSERVATIONS) continue;
+    out[i] = pearson(ws, wb);
+  }
+  return out;
+}
+
 /** A plain array is its own coverage: null uncovered, non-null covered and paired. */
 function toAlignment(
   bench: CoveredAlignment | ReadonlyArray<number | null>,
@@ -344,7 +475,8 @@ function toAlignment(
   for (let i = 0; i < returns.length; i++) if (returns[i] != null) through = dates[i] ?? through;
   // A plain array has no calendar: covered to the end exactly when its last entry is.
   const coveredToEnd = returns.length > 0 && returns[returns.length - 1] != null;
-  return { returns, paired: returns.map(r => r != null), through, coveredToEnd };
+  // VROB-03: with no calendar every non-null value counts as one day.
+  return { returns, paired: returns.map(r => r != null), oneDay: returns.map(r => r != null), through, coveredToEnd };
 }
 
 /** The "no comparator selected" block — all series null, picker still works. */

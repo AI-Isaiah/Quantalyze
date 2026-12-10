@@ -9,9 +9,9 @@ import type { ComparatorBlock, ComparatorSummary, FactsheetPayload, JointMetrics
 import { formatCagrSpan, formatRecordLength } from "@/lib/factsheet/record-length";
 import { recordCoversWindow } from "@/lib/factsheet/compute";
 import { COMPARATOR_CALENDARS, isPastCoverage, startsAfterCoverage, type WeekdayCalendar } from "@/lib/factsheet/align";
-import { flatLegReason, pairedFloorReason } from "@/lib/factsheet/joint";
+import { yearlyFromCumulative } from "@/lib/factsheet/comparator-block";
 import { OPTIONS_CASH_WALLET_CAUSE, OPTIONS_CASH_WALLET_PHRASES, joinGuardPhrases } from "@/lib/factsheet/headline-basis";
-import { benchmarkWithheldReason, nativeUnitReason, withUnit } from "@/lib/factsheet/returns-unit";
+import { nativeUnitReason, withUnit } from "@/lib/factsheet/returns-unit";
 import { unitSwitchKpiNote } from "@/lib/factsheet/unit-segments";
 import { markGapKpiNote, markGapUnavailableNote } from "@/lib/factsheet/mark-gap-days";
 import { drawdownTone, signTone } from "@/lib/factsheet/display-sign";
@@ -33,6 +33,7 @@ import { CVAR_MIN_OBS } from "@/lib/figure-conventions";
 import { pct, pctSigned, ppDelta, ratio, signed } from "./format";
 import { usePayload, useActiveComparator, useXRange } from "./factsheet-context";
 import { useBasisOrCash, useBasisSeriesView, useWindowedView, useAppliedLeverage, leverageApplies, type Basis, type RangeScope, type WindowedView } from "./basis-context";
+import { benchmarkJointState, UNKNOWN_RECORD } from "./benchmark-joint-state";
 import { CalmarByYearPanel, BootstrapCIPanel, FULL_HISTORY_NOTE, ScopeNote } from "./AnalyticalPanels";
 import { StyleDriftPanel, PeerPercentilePanel, OwnBookDeltaPanel } from "./BatchDPanels";
 import { StrategyThesisPanel, TermsPanel, LeverageProfilePanel, ConstituentMandatePanel } from "./MandatePanels";
@@ -566,69 +567,32 @@ export function MetricsColumn({
   // Phase 201 (D-10): the Benchmark section is a name and its children, or null; the numeral is
   // assigned by `NumberedSections` from the section's place among those that render.
   const benchmarkSection = (variant: "full" | "document"): SectionSpec | null => {
-    if (payload.returnsUnit && cmpKey === "none") {
-      // Phase 164.6.6.2 (D-10, UI-SPEC A15): a strategy whose returns are in a native
-      // unit has no BTC benchmark (measured in BTC it is a flat line; the USD-priced
-      // one mixes units), so the section stays, every row reads "—", and one line says why
-      // ("show null with the reason"). With SPX active the arms below render as today.
-      return {
-        name: "Benchmark — vs BTC",
-        children: (
-          <BenchmarkMetricsBody
-            variant={variant}
-            joint={null}
-            withheldReason={
-              // Phase 164.6.6.2.1 (D-15): the USD view's returns were CONVERTED, so the
-              // native view's "flat line" sentence is false there; it says why in its own words.
-              payload.convertedFrom != null
-                ? `Not measurable: ${benchmarkWithheldReason(payload.returnsUnit, payload.convertedFrom)}, so they carry the ${payload.convertedFrom} price by construction.`
-                : `Not measurable: ${benchmarkWithheldReason(payload.returnsUnit)}. A BTC benchmark measured in ${payload.returnsUnit} is a flat line.`
-            }
-          />
-        ),
-      };
-    }
-    if (jointCmp.joint) {
-      return {
-        name: `Benchmark — vs ${bn}`,
-        // Phase 164.6.6.3.3 (D-04, UI-SPEC 2.2): a flat strategy leg's joint carries NaN for
-        // alpha, beta, IR and the captures ("—") and the block's `flatLeg` marker picks the
-        // one muted reason line. The marker, never the NaN values, selects it.
-        children: (
-          <BenchmarkMetricsBody
-            variant={variant}
-            joint={wholeRecordWithheld ? null : jointCmp.joint}
-            withheldReason={jointCmp.flatLeg && !wholeRecordWithheld ? flatLegReason(selected ? "range" : "record") : undefined}
-            reasonTestId="joint-flat-leg-reason"
-            annualizationNote={wholeRecordWithheld ? undefined : jointAnnualizationNote(jointCmp.jointAnnualization, figureRec)}
-          />
-        ),
-      };
-    }
-    if (jointCmp.jointWithheld && bn != null) {
-      // 169.4 review round 2 (SFH-R2 MEDIUM-2): below the paired floor the section
-      // stays, every joint figure reads "—" and one muted line names the
-      // cause in the Allocations widget's words. No figure is shown (D-69).
-      return {
-        name: `Benchmark — vs ${bn}`,
-        children: (
-          <BenchmarkMetricsBody
-            variant={variant}
-            joint={null}
-            withheldReason={pairedFloorReason(
-              bn,
-              jointCmp.jointWithheld.paired,
-              // D-85: inside a window the count is the slice's, named as the range's.
-              selected ? "range" : "record",
-              jointCmp.jointWithheld.floor,
-              // D-08 (170.6): dated only when the comparator's prices end before the strategy's.
-              benchThrough,
-            )}
-          />
-        ),
-      };
-    }
-    return null;
+    // Phase 283 (UPKP-02, C4): the four states and every sentence live in benchmark-joint-state.ts,
+    // which the Advanced greeks table reads too; this only maps the decision onto the body.
+    const state = benchmarkJointState({
+      returnsUnit: payload.returnsUnit,
+      convertedFrom: payload.convertedFrom,
+      cmpKey,
+      shortName: bn,
+      block: jointCmp,
+      wholeRecordWithheld,
+      selected,
+      figureRecord: figureRec,
+      benchThrough,
+    });
+    if (!state) return null;
+    return {
+      name: state.title,
+      children: (
+        <BenchmarkMetricsBody
+          variant={variant}
+          joint={state.joint}
+          withheldReason={state.reason}
+          reasonTestId={state.reasonTestId}
+          annualizationNote={state.annualizationNote}
+        />
+      ),
+    };
   };
 
   // Phase 256 OKXUNITSWITCH (SC-3, UI-SPEC C): a switched strategy's headline figures are
@@ -1018,24 +982,6 @@ function NumberedSections({ sections }: { sections: ReadonlyArray<SectionSpec | 
       ))}
     </>
   );
-}
-
-/**
- * Phase 194 (D-11 as superseded by D-15): the one muted line under section IV's joint figures.
- * Withheld only when the TOTAL record fails the gate (the wording names the record's own
- * bound and count, never the overlap); short when the overlap is under a year. Absent marker,
- * or a withheld verdict with no record to name, prints no line.
- */
-const UNKNOWN_RECORD: FigureRecord = { spanDays: null, observations: null, crypto: false };
-
-function jointAnnualizationNote(
-  marker: ComparatorBlock["jointAnnualization"],
-  record: FigureRecord | null,
-): string | undefined {
-  if (!marker) return undefined;
-  if (marker.unreadable) return widenedWithheldReason("overlap", { ...(record ?? UNKNOWN_RECORD), unreadable: true });
-  if (marker.state === "withheld") return record ? widenedWithheldReason("overlap", record) : undefined;
-  return widenedShortNote("overlap", marker.days);
 }
 
 function BenchmarkMetricsBody({
@@ -1843,7 +1789,7 @@ function EoyReturnsPanel({ scopeNote, withheldNote }: { scopeNote?: string; with
   // Phase 103 (MTM-04, root-cause flip): the EOY table follows the active basis to
   // match the rest of the rail (and the EOY bar chart in DistributionPanels). Both
   // the strategy per-year (`view.strategyMetrics.yearly`) and the comparator daily
-  // series (`cmp.dailyReturns` compounded on the VIEW's own date axis) come from the
+  // series (`cmp.cumulative` read as year ratios on the VIEW's own date axis) come from the
   // view, so strategy + benchmark sit on ONE coherent basis. Under cash the view
   // returns `payload` by reference (byte-identical).
   const payload = usePayload();
@@ -1851,15 +1797,14 @@ function EoyReturnsPanel({ scopeNote, withheldNote }: { scopeNote?: string; with
   const { key: cmpKey } = useActiveComparator();
   const cmp = view.comparators[cmpKey];
   const stratYearly = view.strategyMetrics.yearly;
-  const benchYearly: Record<string, number> = {};
-  if (cmpKey !== "none" && Array.isArray(cmp.dailyReturns)) {
-    for (let i = 0; i < view.dates.length; i++) {
-      const r = cmp.dailyReturns[i];
-      if (r == null || !Number.isFinite(r)) continue;
-      const yr = view.dates[i].slice(0, 4);
-      benchYearly[yr] = benchYearly[yr] == null ? r : (1 + benchYearly[yr]) * (1 + r) - 1;
-    }
-  }
+  // Phase 283 VROB-03: a calendar-year return is a level, so it is the year ratio of the
+  // comparator's `cumulative` (every covered value compounded, a move bridged across a missing
+  // stored close included), not a compounding of the one-day `dailyReturns`. `dailyReturns`
+  // presence still decides whether a comparator column exists at all.
+  const benchYearly: Record<string, number> =
+    cmpKey !== "none" && Array.isArray(cmp.dailyReturns) && Array.isArray(cmp.cumulative)
+      ? yearlyFromCumulative(cmp.cumulative, view.dates)
+      : {};
   const hasBench = cmpKey !== "none";
   const years = Array.from(new Set([...Object.keys(stratYearly), ...Object.keys(benchYearly)])).sort();
   // SFH-M-05 (keeps D-54): the year whose comparator cell covers part of it only.

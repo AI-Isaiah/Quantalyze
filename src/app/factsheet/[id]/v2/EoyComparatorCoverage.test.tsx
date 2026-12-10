@@ -26,6 +26,7 @@ import { buildFactsheetPayload } from "@/lib/factsheet/build-payload";
 import { buildComparatorBlock } from "@/lib/factsheet/comparator-block";
 import { alignCoveredReturns, CALENDAR_7D } from "@/lib/factsheet/align";
 import { cumEq } from "@/lib/factsheet/compute";
+import { SPX_DAILY } from "@/lib/factsheet/benchmarks";
 import type { DailyPrice, FactsheetPayload } from "@/lib/factsheet/types";
 
 vi.mock("@/hooks/useBreakpoint", () => ({
@@ -65,14 +66,14 @@ const STRATEGY = {
   ingestSource: "csv" as const,
 };
 
-function payloadWith(prices: DailyPrice[]): FactsheetPayload {
+function payloadWith(prices: DailyPrice[], comparator: "btc" | "spx" = "btc"): FactsheetPayload {
   const p = buildFactsheetPayload(
     STRATEGY,
     DATES.map((date, i) => ({ date, value: STRAT[i] })),
     { benchmarkPrices: { prices, through: prices[prices.length - 1]?.date ?? null, dropped: [] } },
   );
   if (!p) throw new Error("fixture must build");
-  return { ...p, activeComparator: "btc" };
+  return { ...p, activeComparator: comparator };
 }
 
 /** The EoY table's BTC cell for `year`. */
@@ -136,6 +137,22 @@ describe("169.5-04 comparator dailyReturns: null wherever the comparator has no 
     expect(typeof b.dailyReturns![i + 1]).toBe("number");
   });
 
+  it("VROB-03 (283): a move bridged across a missing stored close is null in dailyReturns while the series keeps it", () => {
+    // 2025-01-10 has no stored close: 2025-01-11 is the 123 / 121 - 1 move over two days.
+    const p = closes("2024-12-19", "2025-01-31").filter(q => q.date !== "2025-01-10");
+    const a = alignCoveredReturns(p, [], DATES, CALENDAR_7D);
+    const b = buildComparatorBlock("BTC-USD", "BTC", a, STRAT, cumEq(STRAT), DATES, 0.2, 5, 5, 365, 365);
+    const iMissing = DATES.indexOf("2025-01-10");
+    const iBridged = DATES.indexOf("2025-01-11");
+    expect(a.returns[iBridged]).toBeCloseTo(123 / 121 - 1, 12);
+    expect(b.dailyReturns![iBridged]).toBeNull();
+    expect(b.dailyReturns![iMissing]).toBeNull();
+    DATES.forEach((d, i) => {
+      if (i === iBridged) return;
+      expect(b.dailyReturns![i], d).toEqual(a.returns[i]);
+    });
+  });
+
   it("full coverage: no null anywhere", () => {
     const p = payloadWith(closes("2024-12-19", "2025-01-31"));
     expect(p.comparators.btc.dailyReturns!.every(r => typeof r === "number")).toBe(true);
@@ -177,5 +194,34 @@ describe("169.5-04 EoY figures compound covered days only, day one included (D-6
   it("the last year is over its covered days only: 2025 = close(01-20) / close(12-31) - 1 = 132 / 112 - 1", () => {
     expect(tableBtc(partial(), "2025")).toBe("+17.86%");
     expect(barsRow(partial(), "2025").labels[1]).toBe("+17.9%");
+  });
+});
+
+describe("VROB-03 (283): EoY figures stay on the close level across a missing stored close", () => {
+  // 2025-01-10 has no stored close. Compounding the one-day dailyReturns would drop the
+  // bridged 2025-01-11 move and print 121 / 112 x 132 / 123 - 1 = +15.94%; the year ratio of
+  // the cumulative level is close(01-20) / close(12-31) - 1 = 132 / 112 - 1.
+  const gap = () =>
+    payloadWith(closes("2024-12-19", "2025-01-20").filter(q => q.date !== "2025-01-10"));
+
+  it("the EoY table: 2025 = 132 / 112 - 1 and 2024 = 112 / 100 - 1, from the closes", () => {
+    expect(tableBtc(gap(), "2025")).toBe("+17.86%");
+    expect(tableBtc(gap(), "2024")).toBe("+12.00%");
+  });
+
+  it("the EoY bars: the same figures", () => {
+    expect(barsRow(gap(), "2025").labels[1]).toBe("+17.9%");
+    expect(barsRow(gap(), "2024").labels[1]).toBe("+12.0%");
+  });
+
+  it("SPX (Monday-to-Friday): the 2025 year figure is close(01-31) / close(12-31) - 1 from the bundled closes", () => {
+    const at = (d: string) => SPX_DAILY.find(q => q.date === d)!.close;
+    const want = at("2025-01-31") / at("2024-12-31") - 1;
+    const signed = `${want >= 0 ? "+" : "-"}${Math.abs(want * 100).toFixed(2)}%`;
+    // The window holds weekdays without a close (a market holiday), so this also proves the
+    // weekday comparator's year figure is the close ratio, not a count of one-day moves.
+    expect(SPX_DAILY.some(q => q.date === "2025-01-20")).toBe(false);
+    const payload = payloadWith(closes("2024-12-19", "2025-01-31"), "spx");
+    expect(tableBtc(payload, "2025")).toBe(signed);
   });
 });

@@ -1,6 +1,7 @@
 import { metricsBasisSeries } from "@/lib/factsheet/compute";
 import type { ComparatorBlock, FactsheetPayload } from "@/lib/factsheet/types";
 import { unitTag, withUnit } from "@/lib/factsheet/returns-unit";
+import { BENCHMARK_ROLLING_WINDOW_DAYS } from "@/lib/min-history";
 import type { UnitSegmentPoint, UnitSegmentsView, UnitSwitchView } from "@/lib/factsheet/unit-segments";
 import type { HeadlineNote } from "./MetricsColumn";
 
@@ -135,6 +136,11 @@ export type ChartConfig = {
    *  line (Phase 169.5 plan 02 relies on it breaking past `through`). Set on the
    *  `rollingSharpe` entry only. */
   bridgeBasisExcludedDays?: boolean;
+  /** Phase 283 (UPKP-02): a chart that always reads THIS comparator's block, whatever the picker
+   *  holds (the Rolling correlation with BTC chart names BTC in its title, so its line is BTC's
+   *  even while Performance's picker is on SPX or none). `TimeSeriesChart` resolves the comparator
+   *  key as `pinComparator ?? the active key`. Absent keeps today's behaviour exactly. */
+  pinComparator?: "btc";
 };
 
 /**
@@ -304,6 +310,31 @@ export const CHART_CONFIGS: ChartConfig[] = [
     fill: true,
   },
 ];
+
+/**
+ * Phase 283 (UPKP-02, UI-SPEC Figure 5): the rolling correlation of the strategy's daily returns
+ * with BTC, drawn in the Exposure & benchmark greeks panel (plan 283-10). Exported on its own and
+ * NOT a member of {@link CHART_CONFIGS}: `PerformanceCharts` maps that array, so listing it there
+ * would draw it a second time inside Performance. Pinned to the BTC block (`pinComparator`), whose
+ * `rollingCorr` is the fixed-window, paired-day series built beside Rolling β. The window is read
+ * from `BENCHMARK_ROLLING_WINDOW_DAYS`, never a literal, so the title and the series cannot drift.
+ */
+export const ROLLING_CORR_CONFIG: ChartConfig = {
+  key: "rollingCorr",
+  title: `Rolling correlation (${BENCHMARK_ROLLING_WINDOW_DAYS}d) with BTC`,
+  subtitle: `Pearson correlation of daily returns with BTC over a rolling ${BENCHMARK_ROLLING_WINDOW_DAYS}-day window · first ${BENCHMARK_ROLLING_WINDOW_DAYS}d are warmup`,
+  valueFormat: "ratio",
+  scalable: false,
+  defaultScale: "linear",
+  baseline: 0,
+  warmup: BENCHMARK_ROLLING_WINDOW_DAYS,
+  height: 200,
+  stratField: null,
+  comparatorField: "rollingCorr",
+  comparatorAsPrimary: true,
+  comparatorAsPrimaryPrefix: "Correlation with ",
+  pinComparator: "btc",
+};
 
 /** Resolve a chart config + payload to the actual array of series for rendering. */
 export type ResolvedSeries = {

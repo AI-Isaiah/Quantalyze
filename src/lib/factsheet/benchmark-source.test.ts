@@ -440,6 +440,39 @@ describe("pricesToDailyReturns", () => {
     expect(out[1].value).toBeCloseTo(0.1, 10); // 121/110 − 1, bridged
   });
 
+  it("every point names the stored close it was measured from (prevDate): a bridged point names the earlier close, a dropped pair gives none (VROB-03)", () => {
+    const bridged = pricesToDailyReturns(
+      [
+        { date: "2024-01-01", close: 100 },
+        { date: "2024-01-02", close: 110 },
+        { date: "2024-01-04", close: 121 }, // 2024-01-03 absent, not dropped
+        { date: "2024-01-05", close: 133.1 },
+      ],
+      [],
+    );
+    expect(bridged.map((r) => ({ date: r.date, prevDate: r.prevDate }))).toEqual([
+      { date: "2024-01-02", prevDate: "2024-01-01" },
+      { date: "2024-01-04", prevDate: "2024-01-02" },
+      { date: "2024-01-05", prevDate: "2024-01-04" },
+    ]);
+    expect(bridged[1].value).toBeCloseTo(121 / 110 - 1, 12);
+
+    const dropped = pricesToDailyReturns(
+      [
+        { date: "2024-01-01", close: 100 },
+        { date: "2024-01-02", close: 110 },
+        { date: "2024-01-04", close: 121 },
+        { date: "2024-01-05", close: 133.1 },
+      ],
+      ["2024-01-03"],
+    );
+    expect(dropped.map((r) => ({ date: r.date, prevDate: r.prevDate }))).toEqual([
+      { date: "2024-01-02", prevDate: "2024-01-01" },
+      { date: "2024-01-05", prevDate: "2024-01-04" },
+    ]);
+    expect(dropped.some((r) => r.prevDate === "2024-01-03")).toBe(false);
+  });
+
   it("does NOT bridge a DROPPED close: the pair whose span holds a dropped date yields no return (review WR-04 / MD-03)", () => {
     const prices = [
       { date: "2024-01-01", close: 100 },
