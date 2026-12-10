@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+from collections.abc import Awaitable, Callable
 from contextlib import ExitStack
 from datetime import datetime
 from types import SimpleNamespace
@@ -431,13 +432,28 @@ def _ccxt_fetch_patches(
     price_index: dict[Any, float] | None = None,
     flows_raise: BaseException | None = None,
     fetch_raise: BaseException | None = None,
+    realized_dq_flags: dict[str, Any] | None = None,
+    transfers: Callable[..., Awaitable[list[dict[str, Any]]]] | None = None,
 ) -> list:
     """Patch the ccxt member reconstruction FETCH layer (Plan 93-04, Plan-checker
     Note 2 — SOURCE-module sites). ``flows_raise`` makes the REAL-math seam
     (``ccxt_rows_to_dated_flows``) raise a structural error → the member degrades;
-    ``fetch_raise`` makes the equity fetch raise (e.g. a 429 / geo transient)."""
+    ``fetch_raise`` makes the equity fetch raise (e.g. a 429 / geo transient).
+
+    Phase 274 gap closure: ``transfers`` replaces the inner transfer fake with the given callable,
+    called as the real fetch is, ``(exchange, kind, since_ms, until_ms)``, so a test can give the
+    member a fake that honours ``since``. The default (None) leaves every existing patch unchanged."""
     _deposits = list(deposits or [])
     _withdrawals = list(withdrawals or [])
+
+    async def _realized_read(*_a: Any, **_k: Any) -> list[dict[str, Any]]:
+        # Phase 274 WR-03: stamp the realized read's DQ flags in the buffer the real
+        # ``fetch_all_trades`` fills, so the member's drain has something to read.
+        import services.exchange as _ex
+
+        for _key, _val in (realized_dq_flags or {}).items():
+            _ex._record_dq_flag(_key, _val)
+        return list(realized or [])
 
     async def _transfers(_exchange: Any, kind: str, _since: int, _now: int) -> list:
         return _deposits if kind == "deposits" else _withdrawals
@@ -453,7 +469,7 @@ def _ccxt_fetch_patches(
         ),
         patch(
             "services.job_worker.fetch_all_trades",
-            new=AsyncMock(return_value=list(realized or [])),
+            new=AsyncMock(side_effect=_realized_read),
         ),
         patch(
             "services.funding_fetch.fetch_funding_bybit",
@@ -469,7 +485,7 @@ def _ccxt_fetch_patches(
         ),
         patch(
             "services.ccxt_flow_fetch.fetch_ccxt_transfers",
-            new=AsyncMock(side_effect=_transfers),
+            new=AsyncMock(side_effect=transfers if transfers is not None else _transfers),
         ),
         patch(
             "services.job_worker._resolve_ccxt_flow_price_index",
@@ -2691,21 +2707,27 @@ async def test_ccxt_member_binance_day_zero_deposit_is_inception_like_the_single
 
     Neuter (drop the keyword at the member's combine call) and the zero-base guard comes
     back on day 0."""
-    from datetime import timezone
+    from datetime import timedelta, timezone
 
+    # Phase 274: the Binance member's days moved to 10, 9 and 8 days back (relative to the live
+    # clock); it was fixed 2026-06 days before.
+    # CORRECTED 2026-12-10 (274 gap closure): the plan-05 bound on Binance flows that this comment
+    # named as the reason was reversed (Binance flows are fetched from history again). The days stay
+    # re-dated, which is harmless after the gap closure.
+    day = lambda n: (datetime.now(timezone.utc) - timedelta(days=n)).date().isoformat()  # noqa: E731
     realized = [
-        _ccxt_realized("2026-06-01", 0.0),
-        _ccxt_realized("2026-06-02", 100.0),
-        _ccxt_realized("2026-06-03", 50.0),
+        _ccxt_realized(day(10), 0.0),
+        _ccxt_realized(day(9), 100.0),
+        _ccxt_realized(day(8), 50.0),
     ]
     deposit_row = {
         "id": "dep-day0", "type": "deposit", "currency": "USDT", "amount": 5000.0,
-        "timestamp": "2026-06-01T12:00:00+00:00", "internal": None, "info": {},
+        "timestamp": day(10) + "T12:00:00+00:00", "internal": None, "info": {},
     }
     fake = _FakeSupabase(
         members=[
             _member(1, "2026-05-01", "2026-05-10"),   # deribit
-            _member(2, "2026-06-01", None),           # binance — reconstructs
+            _member(2, day(10), None),                # binance — reconstructs
         ],
         # Geometric/calendar convention: the inception day's NaN is a chain-break, which
         # the geometric compute honours (the simple/arithmetic path refuses interior NaNs).
@@ -2732,7 +2754,7 @@ async def test_ccxt_member_binance_day_zero_deposit_is_inception_like_the_single
         "binance", realized, [], datetime.now(timezone.utc)
     )
     returns = seen["returns"]
-    assert returns.index[0] == pd.Timestamp("2026-06-01")
+    assert returns.index[0] == pd.Timestamp(day(10))
     assert pd.isna(returns.iloc[0])
     assert not (seen["meta"].get("dust_nav_guard") or seen["meta"].get("negative_nav_guard"))
     headline = _headline_row(fake)
@@ -2740,6 +2762,230 @@ async def test_ccxt_member_binance_day_zero_deposit_is_inception_like_the_single
     dq = headline["data_quality_flags"]
     assert "degraded_members" not in dq
     assert "dust_nav_guard" not in dq and "negative_nav_guard" not in dq
+
+
+def _marks_patch_for(key_id: str, marks: list[Any]) -> Any:
+    """Patch ``services.job_worker.read_key_marks`` to serve ``marks`` for ``key_id`` and nothing for
+    any other key (the harness gives every member's ctx its own key id)."""
+
+    def _read(_supabase: Any, api_key_id: str) -> list[Any]:
+        return list(marks) if api_key_id == key_id else []
+
+    return patch("services.job_worker.read_key_marks", new=MagicMock(side_effect=_read))
+
+
+def _stored_mark(day: str, nav: float) -> Any:
+    """A stored mark exactly as the table holds it: ``marked_at`` is 00:10Z of the NEXT day (the label
+    CHECK), open P&L zero. Built inline, because importing the marks-composite test module from here
+    would be circular."""
+    from datetime import timedelta, timezone
+
+    from services.nav_marks import StoredMark
+
+    d = datetime.fromisoformat(day)
+    at = datetime(d.year, d.month, d.day, 0, 10, tzinfo=timezone.utc) + timedelta(days=1)
+    return StoredMark(day, at.isoformat(), "binance", nav, 0.0, nav, "USD", 0.0)
+
+
+@pytest.mark.asyncio
+async def test_ccxt_member_binance_deposit_older_than_85_days_is_not_published_as_pnl() -> None:
+    """Phase 274 review round 3, R3-H2 (VERIFICATION gap 1, SECURITY W-2): a Binance composite member
+    with marks from 100 days back and a 5000 deposit 95 days back. The deposit is older than the
+    old 85-day flow bound but newer than the first mark, so the marks span it and it must be netted:
+    the published day-95 row is the NAV step net of the deposit (10 on a base of about 1040), never
+    the deposit as a return of about 4.8. The transfer fake honours ``since`` as the real fetch does.
+
+    RED on the plan-05 code: the member's deposit fetch started at the 85-day floor, the deposit was
+    never fetched, and the marks read it as P&L."""
+    from datetime import timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    day = lambda n: (now - timedelta(days=n)).date().isoformat()  # noqa: E731
+    realized = [
+        _ccxt_realized(day(back), pnl)
+        for back, pnl in ((85, 4.0), (70, -3.0), (50, 5.0), (30, 2.0), (2, 3.0))
+    ]
+    deposit_row = {
+        "id": "dep-95", "type": "deposit", "currency": "USDT", "amount": 5000.0,
+        "timestamp": day(95) + "T12:00:00+00:00", "internal": None, "info": {},
+    }
+    deposit_ms = int(datetime.fromisoformat(deposit_row["timestamp"]).timestamp() * 1000)
+    fetch_calls: list[tuple[str, int]] = []
+
+    async def _transfers(_exchange: Any, kind: str, since_ms: int, _until_ms: int) -> list:
+        fetch_calls.append((kind, since_ms))
+        if kind == "deposits" and deposit_ms >= since_ms:
+            return [dict(deposit_row)]
+        return []
+
+    # NAV 1000 on day 100, +10 a day, +5000 on day 95 (the deposit lands in the mark of its own day).
+    nav = {
+        back: 1000.0 + 10.0 * (100 - back) + (5000.0 if back <= 95 else 0.0)
+        for back in range(100, 1, -1)
+    }
+    marks = [_stored_mark(day(back), nav[back]) for back in range(100, 1, -1)]
+    fake = _FakeSupabase(
+        members=[
+            _member(1, "2026-05-01", "2026-05-10"),   # deribit
+            _member(2, day(110), None),               # binance, marks from 100 days back
+        ],
+        strategy_row={
+            "id": _STRATEGY_ID, "asset_class": "crypto",
+            "returns_denominator_config": None,
+        },
+    )
+    m1 = _returns([("2026-05-01", 0.02), ("2026-05-02", 0.01)])
+    binance_ctx = _ctx("binance")
+    binance_ctx.key_row = {**binance_ctx.key_row, "id": "key-2"}
+    with _apply(_deribit_patches(
+        fake,
+        combine_returns=[(m1, {})],
+        has_option_activity=True,
+        preflight_side_effect=[_ctx("deribit"), binance_ctx],
+    ) + _ccxt_fetch_patches(
+        equity=(nav[2], False, 0.0, False), realized=realized, transfers=_transfers,
+    ) + [_marks_patch_for("key-2", marks)]):
+        result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    published = {
+        r["date"]: r["daily_return"]
+        for table, payload, _ in fake.upserts
+        if table == "csv_daily_returns" and isinstance(payload, list)
+        for r in payload
+    }
+    row = published.get(day(95))
+    assert row is not None, sorted(published)[:5]
+    assert row == pytest.approx(10.0 / nav[96], rel=1e-3)
+    assert abs(row) < 0.05, row
+    # The member asks the venue for the whole history, so the deposit is fetched.
+    assert fetch_calls and all(since == 0 for _kind, since in fetch_calls), fetch_calls
+
+
+@pytest.mark.asyncio
+async def test_ccxt_member_binance_pre_history_deposit_opens_no_day() -> None:
+    """Phase 274 gap closure (CONTEXT [Gap closure, 2026-12-10], RESEARCH section 4, T-274-30): a
+    Binance member whose window opens 200 days back, with realized P&L from 80 days back and a 5000
+    deposit 200 days back. Binance flows are fetched from history, so the deposit is returned; the
+    member's own clip drops it (and its instant) BEFORE the combine, so the real combiner never sees
+    a flow older than the first income day and the member's series opens on day 80, not 120 days
+    earlier with invented flat 0.0 days.
+
+    RED with the composite call-site block removed: the combiner gets the deposit and the series
+    opens 200 days back."""
+    from datetime import timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    day = lambda n: (now - timedelta(days=n)).date().isoformat()  # noqa: E731
+    realized = [
+        _ccxt_realized(day(back), 50.0 if back % 40 else -30.0)
+        for back in (80, 60, 40, 20, 5, 2)
+    ]
+    deposit_row = {
+        "id": "dep-200", "type": "deposit", "currency": "USDT", "amount": 5000.0,
+        "timestamp": day(200) + "T12:00:00+00:00", "internal": None, "info": {},
+    }
+    fake = _FakeSupabase(
+        members=[
+            _member(1, "2026-05-01", "2026-05-10"),   # deribit
+            _member(2, day(200), None),               # binance, window opens 200 days back
+        ],
+        strategy_row={
+            "id": _STRATEGY_ID, "asset_class": "crypto",
+            "returns_denominator_config": None,
+        },
+    )
+    m1 = _returns([("2026-05-01", 0.02), ("2026-05-02", 0.01)])
+    seen: dict[str, Any] = {}
+    with _apply(_deribit_patches(
+        fake,
+        combine_returns=[(m1, {})],
+        has_option_activity=True,
+        preflight_side_effect=[_ctx("deribit"), _ctx("binance")],
+    ) + _ccxt_fetch_patches(
+        equity=(10_150.0, False, 0.0, False), realized=realized, deposits=[deposit_row],
+    ) + [_combine_spy(seen)]):
+        result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    flow_days = [str(f[0])[:10] for f in seen["external_flows"]]
+    assert all(d >= day(80) for d in flow_days), flow_days
+    assert seen["returns"].index[0] == pd.Timestamp(day(80))
+    published = sorted(
+        r["date"]
+        for table, payload, _ in fake.upserts
+        if table == "csv_daily_returns" and isinstance(payload, list)
+        for r in payload
+    )
+    assert not [d for d in published if day(200) <= d < day(80)], published
+
+
+async def _run_binance_member_with_unpriced_coin_deposit(deposit_back: int) -> tuple[Any, _FakeSupabase, AsyncMock]:
+    """A Binance composite member (empty price index) whose only transfer is a deposit of a
+    non-stable coin ``deposit_back`` days back. Its first realized day is 80 days back. Returns the
+    run result, the fake db and the price-index spy (the rows it was asked to price)."""
+    from datetime import timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    day = lambda n: (now - timedelta(days=n)).date().isoformat()  # noqa: E731
+    realized = [
+        _ccxt_realized(day(back), 50.0 if back % 40 else -30.0)
+        for back in (80, 60, 40, 20, 5, 2)
+    ]
+    deposit_row = {
+        "id": f"dep-{deposit_back}", "type": "deposit", "currency": "OBSCURECOIN", "amount": 12.0,
+        "timestamp": day(deposit_back) + "T12:00:00+00:00", "internal": None, "info": {},
+    }
+    fake = _FakeSupabase(
+        members=[
+            _member(1, "2026-05-01", "2026-05-10"),   # deribit
+            _member(2, day(200), None),               # binance, window opens 200 days back
+        ],
+        strategy_row={
+            "id": _STRATEGY_ID, "asset_class": "crypto",
+            "returns_denominator_config": None,
+        },
+    )
+    m1 = _returns([("2026-05-01", 0.02), ("2026-05-02", 0.01)])
+    price_spy = AsyncMock(return_value={})
+    with _apply(_deribit_patches(
+        fake,
+        combine_returns=[(m1, {})],
+        has_option_activity=True,
+        preflight_side_effect=[_ctx("deribit"), _ctx("binance")],
+    ) + _ccxt_fetch_patches(
+        equity=(10_150.0, False, 0.0, False), realized=realized, deposits=[deposit_row],
+    ) + [patch("services.job_worker._resolve_ccxt_flow_price_index", new=price_spy)]):
+        result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+    return result, fake, price_spy
+
+
+@pytest.mark.asyncio
+async def test_ccxt_member_binance_pre_series_unpriced_coin_deposit_does_not_degrade_the_member() -> None:
+    """SF-M1: the member's clip drops a Binance flow dated before its series, so a pre-series
+    non-stable deposit with no resolvable close must not degrade the member first (the converter
+    raises on it). The raw row is cut BEFORE pricing, so the resolver is never asked to price it.
+
+    RED before the fix: the member degraded with ``reconstruction_failed``."""
+    result, fake, price_spy = await _run_binance_member_with_unpriced_coin_deposit(deposit_back=200)
+
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    assert not _persisted_degrades(fake)
+    priced_rows = [row for call in price_spy.await_args_list for row in call.args[3]]
+    assert priced_rows == []
+
+
+@pytest.mark.asyncio
+async def test_ccxt_member_binance_in_series_unpriced_coin_deposit_still_degrades_the_member() -> None:
+    """SF-M1 control: a non-stable flow dated inside the member's series (day 40, after its first
+    realized day at 80) with no close is still a structural refusal that degrades the member."""
+    result, fake, price_spy = await _run_binance_member_with_unpriced_coin_deposit(deposit_back=40)
+
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    degraded = _degraded_members(fake)
+    assert degraded is not None and [d["reason"] for d in degraded] == ["reconstruction_failed"]
+    # One member read per pass (cash and mark-to-market): the in-series row is priced, never cut.
+    assert {row["id"] for call in price_spy.await_args_list for row in call.args[3]} == {"dep-40"}
 
 
 @pytest.mark.asyncio
@@ -3243,6 +3489,218 @@ async def test_ccxt_realized_empty_funding_present_degrades_not_fabricated() -> 
         for r in payload
     }
     assert not any(d.startswith("2026-06") for d in written_dates)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "flag",
+    ["daily_pnl_truncated_binance", "daily_pnl_non_usd_binance", "daily_pnl_binance_income_fallback"],
+)
+async def test_ccxt_member_degrades_on_a_refused_or_incomplete_realized_read(flag: str) -> None:
+    """Phase 274 WR-03 / SF-M1: the composite member drains the realized read's DQ flags like the
+    single-key derive does. A Binance ceiling prefix, a non-USD refusal or the spot fallback is NOT a
+    complete realized stream, so the member degrades with the named read refusal as its reason and
+    never joins the stitch (its funding must not be combined with a short or substituted stream).
+    RED before the fix: the flags were never read, so the member joined with no degrade."""
+    fake = _FakeSupabase(members=[
+        _member(1, "2026-05-01", "2026-05-10"),
+        _member(2, "2026-06-01", None),
+    ])
+    m1 = _returns([("2026-05-01", 0.02), ("2026-05-02", 0.01)])
+    realized = [_ccxt_realized("2026-06-01", 50.0), _ccxt_realized("2026-06-03", -20.0)]
+    funding = [_ccxt_funding("2026-06-01", -1.0), _ccxt_funding("2026-06-02", -2.0)]
+    with _apply(_deribit_patches(
+        fake,
+        combine_returns=[(m1, {})],
+        has_option_activity=True,
+        preflight_side_effect=[_ctx("deribit"), _ctx("binance")],
+    ) + _ccxt_fetch_patches(realized=realized, funding=funding, realized_dq_flags={flag: True})):
+        result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+    assert result.outcome == DispatchOutcome.DONE
+    assert _degraded_members(fake) == [{"seq": 2, "venue": "binance", "reason": flag}]
+
+
+def _persisted_degrades(fake: _FakeSupabase) -> list[Any]:
+    """Every degraded_members list any strategy_analytics write carried (none for a transient)."""
+    return [
+        payload["data_quality_flags"]["degraded_members"]
+        for table, payload, _ in fake.upserts
+        if table == "strategy_analytics"
+        and isinstance(payload, dict)
+        and isinstance(payload.get("data_quality_flags"), dict)
+        and payload["data_quality_flags"].get("degraded_members")
+    ]
+
+
+async def _run_ccxt_member_with_realized_flags(
+    venue: str, flags: dict[str, Any]
+) -> tuple[Any, _FakeSupabase]:
+    fake = _FakeSupabase(members=[
+        _member(1, "2026-05-01", "2026-05-10"),
+        _member(2, "2026-06-01", None),
+    ])
+    m1 = _returns([("2026-05-01", 0.02), ("2026-05-02", 0.01)])
+    realized = [_ccxt_realized("2026-06-01", 50.0), _ccxt_realized("2026-06-03", -20.0)]
+    funding = [_ccxt_funding("2026-06-01", -1.0), _ccxt_funding("2026-06-02", -2.0)]
+    stamp_429 = AsyncMock()
+    with _apply(_deribit_patches(
+        fake,
+        combine_returns=[(m1, {})],
+        has_option_activity=True,
+        preflight_side_effect=[_ctx("deribit"), _ctx(venue)],
+    ) + _ccxt_fetch_patches(realized=realized, funding=funding, realized_dq_flags=flags)
+        + [patch("services.job_worker._stamp_429", new=stamp_429)]):
+        try:
+            result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+        except Exception as exc:  # the generic arm re-raises; the dispatcher classifies it
+            result = exc
+    return result, fake
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["binance", "okx", "bybit"])
+@pytest.mark.parametrize(
+    "error_class",
+    # SF-M2: ccxt's retryable base is OperationFailed (NetworkError is one child). Binance's -1000,
+    # -1001 and -1006 codes map to OperationFailed itself; BadResponse and NullResponse subclass it
+    # beside NetworkError (ccxt 4.5.89).
+    ["RequestTimeout", "ExchangeNotAvailable", "InvalidNonce", "OperationFailed", "BadResponse", "NullResponse"],
+)
+async def test_ccxt_member_transient_realized_read_failure_retries_the_job(
+    venue: str, error_class: str
+) -> None:
+    """Phase 274 review round 2, R2-M1 / N1. A realized read that failed on a transient ccxt error
+    stamps ``daily_pnl_fetch_error`` (the single-key derive retries that token). The composite member
+    must end the WHOLE job as transient, never publish a composite with that leg removed. The same
+    error class raised one call later, from a funding read, reaches the generic arm and is transient;
+    the two reads must not disagree. RED before the fix: the member degraded with
+    ``daily_pnl_fetch_error`` and the job ended DONE."""
+    import ccxt
+    from services.job_worker import classify_exception
+
+    outcome, fake = await _run_ccxt_member_with_realized_flags(
+        venue, {"daily_pnl_fetch_error": True, "daily_pnl_fetch_error_class": error_class}
+    )
+
+    assert isinstance(outcome, ccxt.NetworkError), outcome
+    assert classify_exception(outcome)[0] == "transient"
+    assert not _persisted_degrades(fake)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["binance", "okx", "bybit"])
+async def test_ccxt_member_rate_limited_realized_read_is_the_stitch_429_arm(venue: str) -> None:
+    """Phase 274 review round 2, R2-M1: a swallowed venue rate limit on the realized read is
+    re-raised for the stitch's own 429 arm (whole-job transient, no degrade)."""
+    outcome, fake = await _run_ccxt_member_with_realized_flags(
+        venue, {"daily_pnl_fetch_error": True, "daily_pnl_fetch_error_class": "RateLimitExceeded"}
+    )
+
+    assert getattr(outcome, "outcome", None) == DispatchOutcome.FAILED, outcome
+    assert outcome.error_kind == "transient"
+    assert not _persisted_degrades(fake)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["binance", "okx", "bybit"])
+@pytest.mark.parametrize(
+    "flag",
+    ["daily_pnl_truncated_binance", "daily_pnl_non_usd_okx", "daily_pnl_truncated_okx", "daily_pnl_truncated_bybit"],
+)
+@pytest.mark.parametrize("with_transient", [False, True], ids=["alone", "beside-a-fetch-error"])
+async def test_ccxt_member_permanent_realized_refusals_still_degrade(
+    venue: str, flag: str, with_transient: bool
+) -> None:
+    """Phase 274 review round 2, R2-M1: only a verdict whose reasons are ALL transient retries the
+    job. A permanent token (the same history fails the same way) still degrades the member, and a
+    transient token beside a permanent one is a permanent verdict, as the derive's ordering names it."""
+    flags: dict[str, Any] = {flag: True}
+    if with_transient:
+        flags.update({"daily_pnl_fetch_error": True, "daily_pnl_fetch_error_class": "RequestTimeout"})
+    outcome, fake = await _run_ccxt_member_with_realized_flags(venue, flags)
+
+    assert getattr(outcome, "outcome", None) == DispatchOutcome.DONE, outcome
+    degraded = _degraded_members(fake)
+    assert degraded is not None and len(degraded) == 1
+    assert degraded[0]["seq"] == 2 and degraded[0]["reason"] == flag
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["binance", "okx", "bybit"])
+@pytest.mark.parametrize(
+    "error_class",
+    ["AuthenticationError", "PermissionDenied", "ExchangeError", "OperationRejected", "KeyError", None],
+    ids=["AuthenticationError", "PermissionDenied", "ExchangeError", "OperationRejected", "KeyError", "no-class"],
+)
+async def test_ccxt_member_non_network_realized_failure_degrades_only_that_member(
+    venue: str, error_class: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Phase 274 review round 3, F1 (CONTEXT [Gap closure, F1], founder standing rule: a dead key
+    affects only itself; T-274-33). A realized read that failed with ``daily_pnl_fetch_error`` whose
+    validated class is not a ccxt NetworkError subclass (a revoked or permission-less key, an
+    ExchangeError, a code-bug name such as KeyError, or no class at all) degrades ONLY that member,
+    with the closed reason ``daily_pnl_fetch_error``, and the composite completes with the deribit
+    leg. Only a network class (``test_ccxt_member_transient_realized_read_failure_retries_the_job``)
+    still fails the whole job as transient.
+
+    RED before the fix: every arm ended as a raised ``ccxt.NetworkError``.
+
+    SF-M2: the degrade is also logged at warning level with the venue and the validated class."""
+    import logging
+
+    flags: dict[str, Any] = {"daily_pnl_fetch_error": True}
+    if error_class is not None:
+        flags["daily_pnl_fetch_error_class"] = error_class
+
+    with caplog.at_level(logging.WARNING):
+        outcome, fake = await _run_ccxt_member_with_realized_flags(venue, flags)
+
+    degrade_logs = [
+        r for r in caplog.records
+        if r.levelno == logging.WARNING and "member realized read failed" in r.getMessage()
+    ]
+    # The member is reconstructed once per pass (cash and mark-to-market), so one log per pass.
+    assert degrade_logs, [r.getMessage() for r in caplog.records]
+    for rec in degrade_logs:
+        assert f"venue={venue}" in rec.getMessage()
+        assert f"error_class={error_class}" in rec.getMessage()
+
+    assert getattr(outcome, "outcome", None) == DispatchOutcome.DONE, repr(outcome)
+    assert _degraded_members(fake) == [
+        {"seq": 2, "venue": venue, "reason": "daily_pnl_fetch_error"}
+    ]
+    assert _headline_row(fake) is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["binance", "okx", "bybit"])
+async def test_ccxt_member_funding_rows_malformed_degrades_the_member(venue: str) -> None:
+    """Phase 274 review round 2, N2: the composite member reads funding in ``on_malformed="raise"``
+    mode like the single-key derive, so a funding row that cannot be read (a non-stable or blank asset
+    fee, for Binance) degrades the member with the derive's own token instead of vanishing from a
+    published composite return. RED before the fix: the member joined the stitch with the row dropped."""
+    from services.funding_fetch import FundingRowsMalformed
+
+    fake = _FakeSupabase(members=[
+        _member(1, "2026-05-01", "2026-05-10"),
+        _member(2, "2026-06-01", None),
+    ])
+    m1 = _returns([("2026-05-01", 0.02), ("2026-05-02", 0.01)])
+    realized = [_ccxt_realized("2026-06-01", 50.0), _ccxt_realized("2026-06-03", -20.0)]
+    funding_mock = AsyncMock(side_effect=FundingRowsMalformed(f"{venue} funding read dropped 1 malformed row(s)"))
+    with _apply(_deribit_patches(
+        fake,
+        combine_returns=[(m1, {})],
+        has_option_activity=True,
+        preflight_side_effect=[_ctx("deribit"), _ctx(venue)],
+    ) + _ccxt_fetch_patches(realized=realized, funding=[]) + [
+        patch(f"services.funding_fetch.fetch_funding_{venue}", new=funding_mock)
+    ]):
+        result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+
+    assert result.outcome == DispatchOutcome.DONE
+    assert _degraded_members(fake) == [{"seq": 2, "venue": venue, "reason": "funding_rows_malformed"}]
+    assert funding_mock.await_args.kwargs.get("on_malformed") == "raise"
 
 
 @pytest.mark.asyncio

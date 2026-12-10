@@ -25,8 +25,23 @@ What each class pins, and why it can fail
 day and the reach is byte-unchanged after a DONE derive, nothing before the reach is written, and the
 in-reach funding-only day still is (the guard drops by the fetch's reach, never by the first realized
 record). Fails if the non-switched call stops passing the reach, or passes a reach that is too late.
-``TestOtherVenuesPassNoReach`` (SC-2, T-262-04): Bybit and Binance still open on their old funding.
+``TestOtherVenuesPassNoReach`` (SC-2, T-262-04): Bybit still opens on its old funding.
 Fails if the reach is passed to a venue whose realized read reaches 365 days or inception.
+``TestBinanceFlowsAreClippedAtTheSeriesStart`` (Phase 274 gap closure, T-274-30): the Binance
+hazard is FLOWS, not funding. Binance deposits and withdrawals are fetched from the epoch again
+(``BINANCE_DEPOSIT_TERMINUS_DAYS`` is None), and ``job_worker._drop_binance_flows_before_the_series``
+drops every flow dated before the earlier of the first P&L day and the first applied mark day before
+the combine, so one 200-day-old deposit cannot open the series 120 days before the first income day
+with flat 0.0 days (RESEARCH section 4). These arms run the REAL transfer converter and the REAL
+combiner over a transfer fake that honours ``since``, as the real fetch does. CORRECTED 2026-12-10
+(274 gap closure): plan 274-05 bounded the fetch at the 85-day reach instead (the class was
+``TestBinanceFlowsAreBoundedByTheIncomeReach``); that bound is reversed.
+``TestBinanceMarksGapAcrossTheIncomeReach`` (review round 3, R3-H1, T-274-28): after a marks gap that
+straddles the 85-day line, the first mark nets a deposit made on a gap day older than the line.
+Fails if Binance flows are bounded at the reach again, or the clip drops the deposit.
+``TestDropBinanceFlowsBeforeTheSeries`` (plan check revision 1, W2): one direct case per arm of the
+pure clip helper (funding days count, a flow on the clip day is kept, no P&L day and no mark clips
+nothing, the instants list is filtered in place).
 ``TestSwitchedBuilderBoundsUsdFunding`` (T-262-02): the builder drops USD-side funding older than
 ``bills_from_day`` for both USD runs and for the history verdict, and keeps funding ON that day.
 ``TestSwitchedDeriveKeepsPreReachRows`` (T-262-02): the real switched derive issues no
@@ -46,13 +61,20 @@ PROOF-01 (each guard neutered ALONE from a byte backup, its own class goes RED, 
 | N1 | the non-switched ``realized_reach_start=`` kwarg | delete the kwarg line | TestNonSwitchedDeriveKeepsPreReachRows |
 | N2 | the builder's USD-side bound | delete the bound | TestSwitchedBuilderBoundsUsdFunding + TestSwitchedDeriveKeepsPreReachRows |
 | N4 | the OKX-only condition | pass the reach on every venue | TestOtherVenuesPassNoReach |
+| N10 | the Binance flow bound | ``BINANCE_DEPOSIT_TERMINUS_DAYS = None`` | RETIRED 2026-12-10 (274 gap closure): None is now the production value, and the 85-day bound it neutered is reversed |
+| N10c | Binance passes no realized reach | pass ``_okx_bills_reach_day`` on Binance too | test_binance_passes_no_realized_reach |
+| N32 to N34 | R3-H1, R3-H2 and the epoch premise, RED on the plan-05 code | none (RED on HEAD before the fix) | TestBinanceMarksGapAcrossTheIncomeReach, the epoch arm |
+| N35 | the derive clip | delete the derive call-site block | TestBinanceFlowsAreClippedAtTheSeriesStart (a deposit older than the first income day) |
+| N36 | the derive clip's mark half | pass ``first_mark_day=None`` at the derive call site | TestBinanceMarksGapAcrossTheIncomeReach (both arms) |
+| N37 | the write floor under flows from history | ``_binance_write_floor_day`` returns ``"1970-01-01"`` | TestBinanceMarksOwnedDayOlderThanTheFlowFloor (a deposit day older than the floor keeps its stored row) |
+| N41 to N44 | the pure helper's arms | one neuter each (funding term, boundary, empty case, in-place) | TestDropBinanceFlowsBeforeTheSeries, one case each |
 
 (N3, the stitched member, is out of plan 01 by decision D-05: the composite stitch owns its series
 wholesale, so the same kwarg there would delete rows instead of keeping them.)
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import ExitStack
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -90,6 +112,8 @@ from services.unit_switch import SplitPnl
 
 # The value of ``OKX_BILLS_REACH_DAYS``. Typed here, never read back from the code under test.
 REACH_DAYS = 93
+# The value of ``BINANCE_INCOME_REACH_DAYS``. Typed here, never read back from the code under test.
+INCOME_REACH_DAYS = 85
 
 
 def _day(today: date, back: int) -> str:
@@ -161,12 +185,20 @@ async def _derive_with_real_combine(
     now: datetime,
     equity: float = 100000.0,
     stored_marks: bool = False,
+    transfers: Callable[..., Awaitable[list[dict[str, Any]]]] | None = None,
+    real_flow_rows: bool = False,
 ) -> Any:
     """A private copy of ``derive_ccxt_strategy``'s patch list with three changes: the REAL
     ``combine_realized_and_funding`` runs (D-03); the realized and funding fetches return the given
     records (the funding patch of ``venue`` only, the other two return nothing); no stored mark is
     read (unless ``stored_marks``, which lets the derive read the marks seeded in ``db``) and the
-    derive's clock is ``now``."""
+    derive's clock is ``now``.
+
+    Phase 274 adds two optional keywords whose defaults keep every patch above exactly as it was:
+    ``transfers`` replaces the ``fetch_ccxt_transfers`` mock with the given callable (called as the
+    real fetch is: ``(exchange, kind, since_ms, until_ms)``), and ``real_flow_rows=True`` drops the
+    ``ccxt_rows_to_dated_flows`` patch so the REAL converter turns those rows into flows. Without
+    both, no deposit could ever reach the combiner."""
     ctx, _capture = _build_ctx(
         key_row={"id": KEY, "exchange": venue, "user_id": USER},
         strategy_row={"id": STRATEGY, "user_id": USER},
@@ -205,16 +237,22 @@ async def _derive_with_real_combine(
         patch("services.funding_fetch.fetch_funding_okx", new=_funding_for("okx")),
         patch("services.funding_fetch.fetch_funding_binance", new=_funding_for("binance")),
         patch("services.funding_fetch.fetch_funding_bybit", new=_funding_for("bybit")),
-        patch("services.ccxt_flow_fetch.fetch_ccxt_transfers", new=AsyncMock(return_value=[])),
+        patch(
+            "services.ccxt_flow_fetch.fetch_ccxt_transfers",
+            new=transfers if transfers is not None else AsyncMock(return_value=[]),
+        ),
         patch("services.job_worker.fetch_bybit_unified_flows", new=AsyncMock(return_value=([], []))),
         patch("services.job_worker._resolve_ccxt_flow_price_index", new=AsyncMock(return_value={})),
-        patch(
-            "services.ccxt_flows.ccxt_rows_to_dated_flows",
-            new=MagicMock(side_effect=lambda *_a, **_k: []),
-        ),
         patch("services.job_worker.db_execute", new=AsyncMock(side_effect=lambda fn: fn())),
         patch("services.job_worker._utc_now", new=MagicMock(return_value=now)),
     ]
+    if not real_flow_rows:
+        patches.append(
+            patch(
+                "services.ccxt_flows.ccxt_rows_to_dated_flows",
+                new=MagicMock(side_effect=lambda *_a, **_k: []),
+            )
+        )
     if not stored_marks:
         patches.append(patch("services.job_worker.read_key_marks", new=MagicMock(return_value=[])))
     with ExitStack() as stack:
@@ -289,7 +327,7 @@ class TestNonSwitchedDeriveKeepsPreReachRows:
 
 class TestOtherVenuesPassNoReach:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("venue", ["bybit", "binance"])
+    @pytest.mark.parametrize("venue", ["bybit"])
     async def test_old_funding_still_opens_the_series_off_okx(self, venue: str) -> None:
         now = datetime.now(timezone.utc)
         today = now.date()
@@ -301,9 +339,303 @@ class TestOtherVenuesPassNoReach:
         )
 
         assert result.outcome == DispatchOutcome.DONE, result.error_message
-        # These venues' realized reads reach 365 days or inception, so their old funding is a real
-        # day and still opens the series.
+        # Bybit's realized read reaches 365 days, so its old funding is a real day and still opens
+        # the series. (Binance moved to TestBinanceFlowsAreClippedAtTheSeriesStart, Phase 274.)
         assert _upserted_days(db)[0] == _day(today, 113)
+
+
+def _deposit_row(back: int, today: date) -> dict[str, Any]:
+    """A USDT deposit at noon UTC ``back`` days before ``today``, valued 1.0 (the
+    ``_stable_deposit`` row shape of the dualmode module)."""
+    return {
+        "id": f"dep-{back}",
+        "type": "deposit",
+        "currency": "USDT",
+        "amount": 5000.0,
+        "timestamp": _day(today, back) + "T12:00:00+00:00",
+        "internal": None,
+        "info": {},
+    }
+
+
+class TestBinanceFlowsAreClippedAtTheSeriesStart:
+    """Phase 274 gap closure (CONTEXT [Gap closure, 2026-12-10]): a Binance derive fetches deposits and
+    withdrawals from the beginning of history (``since`` 0) and drops every flow dated before the
+    earlier of its first P&L day and its first applied mark day, BEFORE the combine, so a 200-day-old
+    deposit cannot open the series with invented flat 0.0 days (RESEARCH section 4). The transfers fake
+    honours ``since`` as the real fetch does.
+
+    CORRECTED 2026-12-10 (274 gap closure): this class was
+    ``TestBinanceFlowsAreBoundedByTheIncomeReach`` (plan 274-05), which fetched flows from the 85-day
+    floor. That bound made a mark older than it read a pre-bound deposit as P&L (review R3-H1, R3-H2),
+    so it is reversed and the clip replaces it."""
+
+    _REALIZED_BACKS = (80, 60, 40, 20, 5, 2)
+
+    async def _run(
+        self, db: _BoundsDb, now: datetime, *, spy: Any = None
+    ) -> tuple[Any, list[tuple[str, int]]]:
+        today = now.date()
+        calls: list[tuple[str, int]] = []
+        old = _deposit_row(200, today)
+        old_instant_ms = int(datetime.fromisoformat(str(old["timestamp"])).timestamp() * 1000)
+
+        async def _transfers(
+            _exchange: Any, kind: str, since_ms: int, _until_ms: int
+        ) -> list[dict[str, Any]]:
+            calls.append((kind, since_ms))
+            if kind == "deposits" and old_instant_ms >= since_ms:
+                return [dict(old)]
+            return []
+
+        realized = [
+            _realized("binance", _day(today, back), 50.0 if back % 40 else -30.0)
+            for back in self._REALIZED_BACKS
+        ]
+        with ExitStack() as stack:
+            if spy is not None:
+                stack.enter_context(patch("services.broker_dailies.combine_realized_and_funding", new=spy))
+            result = await _derive_with_real_combine(
+                db,
+                venue="binance",
+                realized=realized,
+                funding=[],
+                now=now,
+                transfers=_transfers,
+                real_flow_rows=True,
+            )
+        return result, calls
+
+    @pytest.mark.asyncio
+    async def test_the_binance_flow_fetch_starts_at_the_epoch(self) -> None:
+        now = datetime.now(timezone.utc)
+        db = _BoundsDb()
+
+        result, calls = await self._run(db, now)
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        assert {kind for kind, _ in calls} == {"deposits", "withdrawals"}, calls
+        # Binance has no known flow cap: the derive asks for the whole history.
+        for kind, since_ms in calls:
+            assert since_ms == 0, (kind, since_ms)
+
+    @pytest.mark.asyncio
+    async def test_a_deposit_older_than_the_first_income_day_reaches_no_combine_and_opens_no_day(
+        self,
+    ) -> None:
+        import services.broker_dailies as broker_dailies
+
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        first_income_day = _day(today, 80)
+        real_combine = broker_dailies.combine_realized_and_funding
+        seen: list[tuple[dict[str, Any], pd.Series]] = []
+
+        def _spy(*args: Any, **kwargs: Any) -> Any:
+            out = real_combine(*args, **kwargs)
+            seen.append((kwargs, out[0]))
+            return out
+
+        db = _BoundsDb()
+
+        result, _calls = await self._run(db, now, spy=_spy)
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        assert len(seen) == 1
+        kwargs, combined = seen[0]
+        # The 200-day-old deposit never reaches the combiner (the clip day is the first income day,
+        # and no mark exists), so it cannot open the series.
+        flow_days = [str(f[0])[:10] for f in kwargs.get("external_flows") or []]
+        assert all(d >= first_income_day for d in flow_days), flow_days
+        assert combined.index[0].date().isoformat() == first_income_day
+        upserted = _upserted_days(db)
+        assert upserted, "the derive wrote no row"
+        assert upserted[0] == first_income_day
+
+    @staticmethod
+    async def _run_with_unpriced_coin_deposit(deposit_back: int) -> Any:
+        """A Binance derive (real converter, empty price index) whose only transfer is a deposit of a
+        non-stable coin ``deposit_back`` days back. The coin has no same-day close, so the converter
+        refuses it if it is ever asked to value the row. The first income day is 80 days back."""
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        row = {**_deposit_row(deposit_back, today), "currency": "OBSCURECOIN", "amount": 12.0}
+
+        async def _transfers(
+            _exchange: Any, kind: str, _since_ms: int, _until_ms: int
+        ) -> list[dict[str, Any]]:
+            return [dict(row)] if kind == "deposits" else []
+
+        realized = [
+            _realized("binance", _day(today, back), 50.0 if back % 40 else -30.0)
+            for back in TestBinanceFlowsAreClippedAtTheSeriesStart._REALIZED_BACKS
+        ]
+        return await _derive_with_real_combine(
+            _BoundsDb(),
+            venue="binance",
+            realized=realized,
+            funding=[],
+            now=now,
+            transfers=_transfers,
+            real_flow_rows=True,
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_pre_series_deposit_with_no_resolvable_price_does_not_refuse_the_derive(self) -> None:
+        """SF-M1: the clip drops a flow dated before the series, so a pre-series non-stable deposit
+        whose close cannot be resolved must not refuse the derive first (the converter raises
+        ``NavReconstructionError`` on it). RED before the fix: the derive ended FAILED, permanent."""
+        result = await self._run_with_unpriced_coin_deposit(deposit_back=200)
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+
+    @pytest.mark.asyncio
+    async def test_an_in_series_deposit_with_no_resolvable_price_still_refuses_the_derive(self) -> None:
+        """SF-M1 control: a non-stable flow dated INSIDE the series (day 40, after the first income day
+        at day 80) with no close is still refused by name; the pre-filter must not widen into a silent
+        drop of a flow the series needs."""
+        result = await self._run_with_unpriced_coin_deposit(deposit_back=40)
+
+        assert result.outcome == DispatchOutcome.FAILED
+        assert result.error_kind == "permanent"
+        assert "flow valuation failed structurally" in (result.error_message or "")
+
+    @pytest.mark.asyncio
+    async def test_a_stored_row_older_than_the_reach_survives_a_binance_derive(self) -> None:
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        stored_day = _day(today, 100)
+        db = _BoundsDb()
+        db.csv[(STRATEGY, stored_day)] = _STORED
+
+        result, _calls = await self._run(db, now)
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        assert db.csv.get((STRATEGY, stored_day)) == _STORED
+
+    @pytest.mark.asyncio
+    async def test_binance_passes_no_realized_reach(self) -> None:
+        """Both Binance streams share one start, so the OKX realized-reach trim is not reused: old
+        funding (a shape the shared walk start keeps a real Binance read from producing) still opens
+        the series. Fails if ``realized_reach_start`` is passed on Binance.
+
+        Phase 274 review round 2 (R2-H1): a Binance derive writes no day older than its 85-day write
+        floor, so the series the combiner returns is read through a spy on the real combiner, not
+        off the stored rows (the rows older than the floor are, by design, never written)."""
+        import services.broker_dailies as broker_dailies
+
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        realized, funding = _old_funding_inputs("binance", today)
+        db = _BoundsDb()
+        real_combine = broker_dailies.combine_realized_and_funding
+        seen: list[tuple[dict[str, Any], pd.Series]] = []
+
+        def _spy(*args: Any, **kwargs: Any) -> Any:
+            out = real_combine(*args, **kwargs)
+            seen.append((kwargs, out[0]))
+            return out
+
+        with patch("services.broker_dailies.combine_realized_and_funding", new=_spy):
+            result = await _derive_with_real_combine(
+                db, venue="binance", realized=realized, funding=funding, now=now
+            )
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        assert len(seen) == 1
+        kwargs, combined = seen[0]
+        assert kwargs.get("realized_reach_start") is None
+        assert combined.index[0].date().isoformat() == _day(today, 113)
+        assert all(d >= _day(today, INCOME_REACH_DAYS) for d in _upserted_days(db))
+
+
+class TestDropBinanceFlowsBeforeTheSeries:
+    """Phase 274 gap closure (plan check revision 1, W2): each arm of the pure clip helper
+    ``job_worker._drop_binance_flows_before_the_series`` has a direct case, on fixed ISO dates with no
+    clock, and every expected day is a literal. The derive and composite gates prove the helper is
+    WIRED; these prove each arm of it can fail on its own."""
+
+    @staticmethod
+    def _flow(day: str, amount: float = 5000.0) -> Any:
+        from services.external_flows import ExternalFlow
+
+        return ExternalFlow(day, amount)
+
+    @staticmethod
+    def _instant(day: str, amount: float = 5000.0) -> Any:
+        from services.external_flows import FlowInstant
+
+        return FlowInstant(int(datetime.fromisoformat(f"{day}T12:00:00+00:00").timestamp() * 1000), day, amount)
+
+    def test_a_funding_day_before_the_first_realized_day_opens_the_series(self) -> None:
+        from services.job_worker import _drop_binance_flows_before_the_series
+
+        flows = [self._flow("2026-09-03")]
+        instants = [self._instant("2026-09-03")]
+
+        kept = _drop_binance_flows_before_the_series(
+            flows,
+            instants,
+            realized=[_realized("binance", "2026-09-05", 10.0)],
+            funding=[_funding("2026-09-01", -1.0)],
+            first_mark_day=None,
+        )
+
+        # The clip day is 2026-09-01 (the funding-only day opens a Binance series), so the flow on
+        # 2026-09-03 and its instant stay.
+        assert [f.utc_day_iso for f in kept or []] == ["2026-09-03"]
+        assert [i.day for i in instants] == ["2026-09-03"]
+
+    def test_a_flow_on_the_clip_day_is_kept(self) -> None:
+        from services.job_worker import _drop_binance_flows_before_the_series
+
+        flows = [self._flow("2026-09-04"), self._flow("2026-09-05")]
+        instants = [self._instant("2026-09-04"), self._instant("2026-09-05")]
+
+        kept = _drop_binance_flows_before_the_series(
+            flows,
+            instants,
+            realized=[_realized("binance", "2026-09-05", 10.0)],
+            funding=[],
+            first_mark_day=None,
+        )
+
+        assert [f.utc_day_iso for f in kept or []] == ["2026-09-05"]
+        assert [i.day for i in instants] == ["2026-09-05"]
+
+    def test_no_pnl_day_and_no_mark_clips_nothing(self) -> None:
+        from services.job_worker import _drop_binance_flows_before_the_series
+
+        flows = [self._flow("2026-03-01"), self._flow("2026-09-01")]
+        instants = [self._instant("2026-03-01"), self._instant("2026-09-01")]
+
+        kept = _drop_binance_flows_before_the_series(
+            flows, instants, realized=[], funding=[], first_mark_day=None
+        )
+
+        assert kept == flows
+        assert [i.day for i in instants] == ["2026-03-01", "2026-09-01"]
+
+    def test_the_instants_list_is_filtered_in_place_and_stays_the_same_object(self) -> None:
+        from services.job_worker import _drop_binance_flows_before_the_series
+
+        flows = [self._flow("2026-09-01"), self._flow("2026-09-03"), self._flow("2026-09-06")]
+        instants = [self._instant("2026-09-01"), self._instant("2026-09-03"), self._instant("2026-09-06")]
+        caller_list = instants
+
+        kept = _drop_binance_flows_before_the_series(
+            flows,
+            instants,
+            realized=[_realized("binance", "2026-09-05", 10.0)],
+            funding=[],
+            first_mark_day="2026-09-02",
+        )
+
+        # The mark half: 2026-09-03 is before the first P&L day (2026-09-05) and is kept because the
+        # first mark (2026-09-02) is earlier. 2026-09-01 is before both and is dropped.
+        assert instants is caller_list
+        assert [i.day for i in caller_list] == ["2026-09-03", "2026-09-06"]
+        assert [f.utc_day_iso for f in kept or []] == ["2026-09-03", "2026-09-06"]
 
 
 # --------------------------------------------------------------------------------------
@@ -501,3 +833,180 @@ class TestNightlyFirstMarkRow:
         db, today = await _derive_nightly_marked(REACH_DAYS + 7, gap_after_first=3, stale_back=REACH_DAYS + 5)
         assert (STRATEGY, _day(today, REACH_DAYS + 5)) not in db.csv
         assert db.csv.get((STRATEGY, _day(today, REACH_DAYS + 7))) == _STORED
+
+
+class TestBinanceNightlyFirstMarkRow:
+    """Phase 274 review CR-01: the OKX first-mark guard (R2-01) is OKX-only, so a Binance key's
+    stored first-mark row was deleted the night the 85-day income reach passed it, and no later
+    night can restore it (the venue no longer serves that day's income). The write floor and the
+    span are bounded by the walk's first UTC day for Binance, exactly as OKX bounds them by the
+    archive floor. The reach is typed here as a literal 85, never read back from the code."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("first_back", [INCOME_REACH_DAYS + 7, INCOME_REACH_DAYS + 1, INCOME_REACH_DAYS])
+    async def test_the_first_mark_row_survives_the_income_reach_reaching_it(self, first_back: int) -> None:
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        realized = [
+            _realized("binance", _day(today, back), pnl)
+            for back, pnl in ((INCOME_REACH_DAYS, 120.0), (70, -60.0), (50, 90.0), (30, 40.0), (10, -20.0), (2, 30.0))
+        ]
+        funding = [_funding(_day(today, INCOME_REACH_DAYS), -0.5), _funding(_day(today, 60), -1.0)]
+        db = _BoundsDb()
+        first = _day(today, first_back)
+        db.csv[(STRATEGY, first)] = _STORED
+        nav = 100000.0
+        seed_mark(db, first, nav)
+        for back in range(first_back - 1, 0, -1):
+            nav += 10.0
+            seed_mark(db, _day(today, back), nav)
+
+        result = await _derive_with_real_combine(
+            db, venue="binance", realized=realized, funding=funding, now=now, stored_marks=True
+        )
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        assert db.csv.get((STRATEGY, first)) == _STORED
+        for record in db.csv_deletes:
+            assert first not in record["days"], record
+
+
+def _nav_by_back(first_mark_back: int, deposit_back: int) -> dict[int, float]:
+    """The NAV the fixture seeds for each marked day, keyed by days back: 100000 rising 10 a day from
+    ``first_mark_back``, stepping a further 5000 on ``deposit_back``. The expected rows below are
+    computed from this dict, never read back from the code under test."""
+    nav = 100000.0
+    out: dict[int, float] = {}
+    for back in range(first_mark_back, 0, -1):
+        nav += 10.0 + (5000.0 if back == deposit_back else 0.0)
+        out[back] = nav
+    return out
+
+
+class TestBinanceMarksOwnedDayOlderThanTheFlowFloor:
+    """Phase 274 review round 2, R2-H1 (lineage name: ``flow floor`` is no longer a flow bound).
+    A Binance derive never rewrites or names a marks-owned day older than the income walk's first
+    day (the 85-day reach), because the realized read cannot see a day older than it. The stored row
+    survives through the write floor (``_binance_write_floor_day``) alone.
+
+    CORRECTED 2026-12-10 (274 gap closure): flows are fetched from the beginning of history again, so
+    the deposit IS fetched and netted on the day it falls on; the row is protected by the write floor,
+    not by a missing flow. The class name is kept as lineage. A deposit inside the reach is still
+    netted out of the day's return. The reach is typed here as a literal 85, never read back from the
+    code."""
+
+    @staticmethod
+    async def _run(
+        deposit_back: int, first_mark_back: int, unmarked: Sequence[int] = ()
+    ) -> tuple[Any, _BoundsDb, str]:
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        deposit_day = _day(today, deposit_back)
+        deposit = _deposit_row(deposit_back, today)
+        deposit_instant_ms = int(datetime.fromisoformat(str(deposit["timestamp"])).timestamp() * 1000)
+
+        async def _transfers(
+            _exchange: Any, kind: str, since_ms: int, _until_ms: int
+        ) -> list[dict[str, Any]]:
+            # Honours ``since`` exactly as the real fetch does.
+            if kind == "deposits" and deposit_instant_ms >= since_ms:
+                return [dict(deposit)]
+            return []
+
+        realized = [
+            _realized("binance", _day(today, back), pnl)
+            for back, pnl in ((INCOME_REACH_DAYS, 120.0), (70, -60.0), (50, 90.0), (30, 40.0), (2, 30.0))
+        ]
+        db = _BoundsDb()
+        db.csv[(STRATEGY, deposit_day)] = _STORED
+        for back, nav in _nav_by_back(first_mark_back, deposit_back).items():
+            if back not in unmarked:
+                seed_mark(db, _day(today, back), nav, venue="binance")
+        result = await _derive_with_real_combine(
+            db,
+            venue="binance",
+            realized=realized,
+            funding=[],
+            now=now,
+            stored_marks=True,
+            transfers=_transfers,
+            real_flow_rows=True,
+        )
+        return result, db, deposit_day
+
+    @pytest.mark.asyncio
+    async def test_a_deposit_day_older_than_the_flow_floor_keeps_its_stored_row(self) -> None:
+        result, db, deposit_day = await self._run(deposit_back=88, first_mark_back=92)
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        # Without the write floor the derive rewrites this stored row (the realized read cannot see it).
+        assert db.csv.get((STRATEGY, deposit_day)) == _STORED
+        floor = _day(datetime.now(timezone.utc).date(), INCOME_REACH_DAYS)
+        assert all(d >= floor for d in _upserted_days(db)), _upserted_days(db)
+        for record in db.csv_deletes:
+            assert deposit_day not in record["days"], record
+
+    @pytest.mark.asyncio
+    async def test_a_deposit_day_inside_the_flow_floor_is_netted_out_of_the_return(self) -> None:
+        result, db, deposit_day = await self._run(deposit_back=70, first_mark_back=92)
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        stored = db.csv.get((STRATEGY, deposit_day))
+        assert stored is not None
+        # NAV rose by 10 on a base of about 1.0e5, the 5000 deposit is a flow: about 1e-4, not 5e-2.
+        assert abs(stored - 1.0e-4) < 5.0e-5, stored
+
+
+class TestBinanceMarksGapAcrossTheIncomeReach:
+    """Phase 274 review round 3, R3-H1 (VERIFICATION gap 1, SECURITY W-1). A Binance key whose marks
+    skip nights across the 85-day line: the first mark after the gap spans a deposit made on a gap day
+    older than the line. That deposit must be netted out of the row (the row is the NAV step net of
+    the deposit), never booked as P&L. Expected values come from the fixture's own NAV dict
+    (``_nav_by_back``), never from the code under test."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("gap", "deposit_back", "probe_back"),
+        [
+            pytest.param((88, 87, 86, 85, 84), 87, 83, id="five-night-gap"),
+            pytest.param((86,), 86, 85, id="one-missed-night"),
+        ],
+    )
+    async def test_the_first_mark_after_a_gap_does_not_book_a_gap_day_deposit_as_pnl(
+        self, gap: tuple[int, ...], deposit_back: int, probe_back: int
+    ) -> None:
+        first_mark_back = 92
+        result, db, _deposit_day = await TestBinanceMarksOwnedDayOlderThanTheFlowFloor._run(
+            deposit_back, first_mark_back, unmarked=gap
+        )
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        nav = _nav_by_back(first_mark_back, deposit_back)
+        base = max(gap) + 1  # the last mark before the gap
+        # nav_marks_apply rule 5: a flow on a gap day sits in the BASE (``base = level(p) + F_gap``)
+        # and ``r = (M_d - base - F_d) / base``, so the deposit nets out of the numerator and is
+        # added to the denominator.
+        expected = (nav[probe_back] - nav[base] - 5000.0) / (nav[base] + 5000.0)
+        row = db.csv.get((STRATEGY, _day(datetime.now(timezone.utc).date(), probe_back)))
+        assert row is not None, "the first mark after the gap wrote no row"
+        assert row == pytest.approx(expected, rel=1e-3)
+        assert abs(row) < 1e-3, row
+
+    @pytest.mark.asyncio
+    async def test_control_a_deposit_inside_the_reach_on_a_gap_day_is_netted(self) -> None:
+        """GREEN on HEAD by design: the deposit is on day 84, inside the old 85-day fetch bound, so
+        the harness nets a fetched flow. It shows the RED arms above are not vacuous."""
+        first_mark_back, deposit_back, probe_back = 92, 84, 83
+        gap = (88, 87, 86, 85, 84)
+        result, db, _deposit_day = await TestBinanceMarksOwnedDayOlderThanTheFlowFloor._run(
+            deposit_back, first_mark_back, unmarked=gap
+        )
+
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        nav = _nav_by_back(first_mark_back, deposit_back)
+        base = max(gap) + 1
+        expected = (nav[probe_back] - nav[base] - 5000.0) / (nav[base] + 5000.0)  # rule 5, as above
+        row = db.csv.get((STRATEGY, _day(datetime.now(timezone.utc).date(), probe_back)))
+        assert row is not None
+        assert row == pytest.approx(expected, rel=1e-3)
+        assert abs(row) < 1e-3, row

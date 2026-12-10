@@ -765,6 +765,8 @@ async def _run_ccxt_key_mode(
         # this book is dated in February 2026. Its premise is a venue that serves the whole book
         # (the patched realized read does), so the floor is lifted for the arms that replay it.
         patch("services.job_worker._okx_archive_floor_day", new=lambda _now: "1970-01-01"),
+        # Phase 274 review round 2 (R2-H1): the same lift for Binance's write floor (CORRECTED 2026-12-10 (274 gap closure): the income walk's first day).
+        patch("services.job_worker._binance_write_floor_day", new=lambda _now: "1970-01-01"),
         patch("services.job_worker.db_execute", new=AsyncMock(side_effect=lambda fn: fn())),
     ]
     if combine is not None:

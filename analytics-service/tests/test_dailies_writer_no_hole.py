@@ -34,6 +34,7 @@ stale), which the death test below pins.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 from unittest.mock import MagicMock
 
@@ -283,13 +284,20 @@ def _in_lists(store: _CsvStore) -> list[list[Any]]:
 # Item 1 — the dailies derive (strategy mode and key mode)
 # ---------------------------------------------------------------------------
 
+def _day(back: int) -> str:
+    """The UTC day ``back`` days before now. Phase 274 review round 2 (R2-H1): the Binance derive
+    writes and names no day older than its 85-day write floor, so the fixtures sit inside it,
+    relative to the live clock."""
+    return (datetime.now(timezone.utc) - timedelta(days=back)).date().isoformat()
+
+
 _OLD = 0.9  # every seeded in-span value; the fresh derive writes different ones
 
 
 def _derive_returns() -> pd.Series:
     """Dense 05-01..05-06 with 05-03 REFUSED (NaN) and 05-06 new."""
     idx = pd.DatetimeIndex(
-        ["2024-05-01", "2024-05-02", "2024-05-03", "2024-05-04", "2024-05-05", "2024-05-06"]
+        [_day(7), _day(6), _day(5), _day(4), _day(3), _day(2)]
     )
     return pd.Series([0.01, 0.02, np.nan, 0.04, 0.05, 0.06], index=idx, dtype="float64")
 
@@ -298,8 +306,8 @@ def _seed(scope: dict[str, Any], sibling: dict[str, Any]) -> list[dict[str, Any]
     rows: list[dict[str, Any]] = []
     for s in (scope, sibling):
         # Out-of-span history: older than the reconstructed window.
-        rows.append({**s, "date": "2024-04-28", "daily_return": 0.5})
-        for d in ("2024-05-01", "2024-05-02", "2024-05-03", "2024-05-04", "2024-05-05"):
+        rows.append({**s, "date": _day(10), "daily_return": 0.5})
+        for d in (_day(7), _day(6), _day(5), _day(4), _day(3)):
             rows.append({**s, "date": d, "daily_return": _OLD})
     return rows
 
@@ -369,19 +377,19 @@ async def test_h1_derive_never_opens_a_hole_and_keeps_the_end_state(
     after = _series(store.rows, col, val)
     # End state, exactly as the authoritative-span rule requires.
     assert after == {
-        "2024-04-28": 0.5,  # out-of-span history untouched
-        "2024-05-01": 0.01,
-        "2024-05-02": 0.02,
+        _day(10): 0.5,  # out-of-span history untouched
+        _day(7): 0.01,
+        _day(6): 0.02,
         # 2024-05-03 REFUSED by the new derive -> honestly ABSENT
-        "2024-05-04": 0.04,
-        "2024-05-05": 0.05,
-        "2024-05-06": 0.06,
+        _day(4): 0.04,
+        _day(3): 0.05,
+        _day(2): 0.06,
     }, f"end state drifted from the pre-reorder writer's; got {after!r}"
 
     # The reader's view between every pair of statements.
     _assert_no_hole(store, col, val, before, after)
     for i, snap in enumerate(store.snapshots):
-        assert _series(snap, col, val).get("2024-04-28") == 0.5, (
+        assert _series(snap, col, val).get(_day(10)) == 0.5, (
             f"out-of-span history touched at statement {i}"
         )
         assert _series(snap, sib_col, sib_val) == sibling_before, (
@@ -393,8 +401,8 @@ async def test_h1_derive_never_opens_a_hole_and_keeps_the_end_state(
     assert deletes, "a refused day must be reconciled away by a delete"
     for _op, filters, _p in deletes:
         assert ("eq", col, val) in filters, f"delete off-scope: {filters!r}"
-        assert ("gte", "date", "2024-05-01") in filters, filters
-        assert ("lte", "date", "2024-05-06") in filters, filters
+        assert ("gte", "date", _day(7)) in filters, filters
+        assert ("lte", "date", _day(2)) in filters, filters
 
 
 @pytest.mark.asyncio
@@ -404,13 +412,20 @@ async def test_h1_derive_batches_a_long_refused_span_into_bounded_in_lists(
     scope_key: tuple[str, str],
     scope: dict[str, Any],
     sibling: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A span thousands of days wide must not become one unbounded ``in.()``
-    URL. 500 dense days with only the first and last kept leaves 498 refused
-    days; each must end absent, through ``in`` lists no longer than the cap."""
+    """A long span must not become one unbounded ``in.()`` URL. 80 dense days with only the first
+    and last kept leaves 78 refused days; each must end absent, through ``in`` lists no longer than
+    the cap.
+
+    Phase 274 review round 2 (R2-H1): the Binance derive writes and names no day older than its
+    85-day write floor, so the span is at most 86 days, fewer than the production cap of 200. The
+    cap is lowered to 20 here so the batching is still driven across several lists, and the venue
+    stays Binance."""
+    monkeypatch.setattr(job_worker, "_RECONCILE_DELETE_IN_BATCH", 20)
     col, val = scope_key
-    days = pd.date_range("2022-01-01", periods=500, freq="D")
-    values = [np.nan] * 500
+    days = pd.date_range(_day(81), periods=80, freq="D")
+    values = [np.nan] * 80
     values[0] = 0.01
     values[-1] = 0.02
     returns = pd.Series(values, index=days, dtype="float64")
@@ -424,15 +439,15 @@ async def test_h1_derive_batches_a_long_refused_span_into_bounded_in_lists(
     assert result.outcome == DispatchOutcome.DONE
 
     after = _series(store.rows, col, val)
-    assert after == {"2022-01-01": 0.01, days[-1].date().isoformat(): 0.02}
+    assert after == {days[0].date().isoformat(): 0.01, days[-1].date().isoformat(): 0.02}
     _assert_no_hole(store, col, val, before, after)
     in_lists = _in_lists(store)
     cap = job_worker._RECONCILE_DELETE_IN_BATCH
-    assert len(in_lists) >= 2, f"498 refused days must span >1 batch; got {len(in_lists)}"
+    assert len(in_lists) >= 2, f"78 refused days must span >1 batch; got {len(in_lists)}"
     assert all(0 < len(lst) <= cap for lst in in_lists), [len(x) for x in in_lists]
-    assert sum(len(lst) for lst in in_lists) == 498
+    assert sum(len(lst) for lst in in_lists) == 78
     sib_col, sib_val = next(iter(sibling.items()))
-    assert len(_series(store.rows, sib_col, sib_val)) == 500, "sibling series touched"
+    assert len(_series(store.rows, sib_col, sib_val)) == 80, "sibling series touched"
 
 
 @pytest.mark.asyncio
@@ -450,12 +465,12 @@ async def test_h1_a_death_after_the_upsert_leaves_a_stale_day_not_a_hole() -> No
     after = _series(store.rows, "strategy_id", "strat-h")
     # Days present before the write AND carried by the new payload: a death at
     # any point must leave every one of them present.
-    for d in ("2024-04-28", "2024-05-01", "2024-05-02", "2024-05-04", "2024-05-05"):
+    for d in (_day(10), _day(7), _day(6), _day(4), _day(3)):
         assert d in after, f"{d} absent after a death between statements: a hole"
     # The upsert-first shape specifically: the payload landed whole (05-06 is
     # new), and the refused day is still its stale self until the retry.
-    assert after["2024-05-06"] == 0.06, "the upsert must be the first statement"
-    assert after["2024-05-03"] == _OLD, "the refused day is stale until the retry"
+    assert after[_day(2)] == 0.06, "the upsert must be the first statement"
+    assert after[_day(5)] == _OLD, "the refused day is stale until the retry"
 
 
 # ---------------------------------------------------------------------------

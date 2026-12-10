@@ -1777,10 +1777,12 @@ class TestDeriveBrokerDailies:
         """
         from services.job_worker import run_derive_broker_dailies_job
 
+        # Dated INSIDE the series (realized P&L starts 10 days back): since 274 SF-M1 a Binance
+        # transfer row dated before the series is cut before the converter reads it, so a drifted
+        # amount on such a row is never valued (the clip would drop its flow anyway).
+        _dt = __import__("datetime")
         day_ms = int(
-            __import__("datetime").datetime.fromisoformat(
-                "2026-06-01T12:00:00+00:00"
-            ).timestamp() * 1000
+            (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=5)).timestamp() * 1000
         )
         # A STABLECOIN deposit (no price lookup needed → the pure valuer, not the
         # I/O resolver, is the raise site) whose ``amount`` is schema-drifted to a
@@ -2226,6 +2228,12 @@ class TestDeriveBrokerDailies:
             # read does), and what it pins is the DQ-02 evidence gate, so the floor is lifted.
             stack.enter_context(
                 patch("services.job_worker._okx_archive_floor_day", new=lambda _now: "1970-01-01")
+            )
+            # Phase 274 review round 2 (R2-H1): Binance's write floor (CORRECTED 2026-12-10 (274 gap closure):
+            # the income walk's first day) is lifted for the same reason; a real Binance read starts at
+            # its 85-day reach.
+            stack.enter_context(
+                patch("services.job_worker._binance_write_floor_day", new=lambda _now: "1970-01-01")
             )
             result = await run_derive_broker_dailies_job(job)
 

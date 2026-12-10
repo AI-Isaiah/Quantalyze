@@ -757,6 +757,13 @@ class TestNaNReturnsDownstreamTolerance:
 # ---------------------------------------------------------------------------
 # Phase 74 Plan 04 — estimated_start<=0 account renders honest end-to-end
 # ---------------------------------------------------------------------------
+def _nan_account_day(days_before_now: int) -> str:
+    """The UTC calendar day ``days_before_now`` days before the live clock (ISO)."""
+    from datetime import datetime, timedelta, timezone
+
+    return (datetime.now(timezone.utc) - timedelta(days=days_before_now)).date().isoformat()
+
+
 class TestNaNAccountHonestEndToEnd:
     """The full honest chain for an estimated_start<=0 broker account:
 
@@ -788,10 +795,12 @@ class TestNaNAccountHonestEndToEnd:
         returns on the rest."""
         import numpy as np
 
-        idx = pd.DatetimeIndex(
-            ["2024-05-01", "2024-05-02", "2024-05-03",
-             "2024-05-04", "2024-05-05", "2024-05-06"]
-        )
+        # Phase 274: the days (12..7 days back, relative to the live clock) moved inside the Binance
+        # income reach; this key is a Binance key. CORRECTED 2026-12-10 (274 gap closure): the flow
+        # bound named here before was reversed. The days stay inside 85 days back because this runs the
+        # Binance derive, and the derive's write floor (``_binance_write_floor_day``, the income walk's
+        # first day) drops older days from its writes.
+        idx = pd.DatetimeIndex([_nan_account_day(back) for back in (12, 11, 10, 9, 8, 7)])
         return pd.Series(
             [np.nan, 0.012, np.nan, -0.008, 0.021, 0.004],
             index=idx, dtype="float64",
@@ -885,7 +894,7 @@ class TestNaNAccountHonestEndToEnd:
         # Stage 1 — broker path: guarded days ABSENT, only finite days persisted.
         rows = await self._run_broker_path()
         assert [r["date"] for r in rows] == [
-            "2024-05-02", "2024-05-04", "2024-05-05", "2024-05-06",
+            _nan_account_day(back) for back in (11, 9, 8, 7)
         ], f"guarded-day NaN rows must be absent from csv_daily_returns; got {rows!r}"
         for r in rows:
             assert np.isfinite(r["daily_return"])

@@ -19,6 +19,7 @@ days before the live span, and ``-k CLOBBER`` goes RED.
 """
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -32,6 +33,14 @@ from tests.test_derive_broker_dailies_dualmode import _build_ctx, _patches_with_
 
 _REBUILT = 0.123  # a distinctive stored value: a clobber or a rewrite cannot hide
 _STRATEGY = "strat-okx"
+
+
+def _recent(fixed_day: str) -> str:
+    """Phase 274 review round 2 (R2-H1): the fixture layout is the 2026-07/08 one (the last live
+    day 2026-08-10), moved so that its last day is two days before the live clock. A Binance derive
+    writes and names no day older than its 85-day write floor, so the days must sit inside it."""
+    last = date(2026, 8, 10)
+    return (datetime.now(timezone.utc).date() - timedelta(days=2) - (last - date.fromisoformat(fixed_day))).isoformat()
 
 
 def _days(first: str, last: str) -> list[str]:
@@ -147,40 +156,40 @@ class TestDeriveNeverReachesOlderRows:
         would vanish the next time a key re-derives, and the public line would claim a
         reconstruction the series no longer holds. A refused live day (2026-08-05) forces
         a real reconcile delete so the bound is exercised, not skipped."""
-        rebuilt = {d: _REBUILT for d in _days("2026-07-01", "2026-08-01")}
-        stale = {**rebuilt, "2026-08-05": 0.9}  # a prior derive wrote 08-05; this one refuses it
-        store = await _run_derive(_live_series("2026-08-02", "2026-08-10", refuse="2026-08-05"), stale)
+        rebuilt = {d: _REBUILT for d in _days(_recent("2026-07-01"), _recent("2026-08-01"))}
+        stale = {**rebuilt, _recent("2026-08-05"): 0.9}  # a prior derive wrote 08-05; this one refuses it
+        store = await _run_derive(_live_series(_recent("2026-08-02"), _recent("2026-08-10"), refuse=_recent("2026-08-05")), stale)
 
         # The rows survive, untouched.
-        for day in _days("2026-07-01", "2026-08-01"):
+        for day in _days(_recent("2026-07-01"), _recent("2026-08-01")):
             assert store.rows.get(day) == _REBUILT, day
         # The refused live day was reconciled away: the delete really ran inside the span.
-        assert "2026-08-05" not in store.rows
+        assert _recent("2026-08-05") not in store.rows
         assert store.deletes, "the reconcile delete must have run"
 
         # Nothing the derive named or bounded lies before its span start.
-        span_start = "2026-08-02"
+        span_start = _recent("2026-08-02")
         for payload in store.upserts:
             assert all(row["date"] >= span_start for row in payload)
         for rec in store.deletes:
             assert rec["gte:date"] >= span_start, rec
             assert all(d >= span_start for d in rec["in:date"]), rec
-        assert [d for rec in store.deletes for d in rec["in:date"]] == ["2026-08-05"]
+        assert [d for rec in store.deletes for d in rec["in:date"]] == [_recent("2026-08-05")]
 
     @pytest.mark.asyncio
     async def test_CLOBBER_1b_a_derive_starting_inside_the_range_overwrites_it_live_wins(self) -> None:
         """D-12 the other way: when the live span reaches back into a rebuilt range, the
         live-derived days win and the older rebuilt days are left alone. Without this the
         archive could outvote the live feed on a day both cover."""
-        rebuilt = {d: _REBUILT for d in _days("2026-07-01", "2026-08-01")}
-        live = _live_series("2026-07-20", "2026-08-05")
+        rebuilt = {d: _REBUILT for d in _days(_recent("2026-07-01"), _recent("2026-08-01"))}
+        live = _live_series(_recent("2026-07-20"), _recent("2026-08-05"))
         store = await _run_derive(live, rebuilt)
 
         for ts, val in live.items():
             assert store.rows[ts.date().isoformat()] == pytest.approx(val), ts
-        for day in _days("2026-07-01", "2026-07-19"):
+        for day in _days(_recent("2026-07-01"), _recent("2026-07-19")):
             assert store.rows[day] == _REBUILT, day
-        span_start = "2026-07-20"
+        span_start = _recent("2026-07-20")
         for payload in store.upserts:
             assert all(row["date"] >= span_start for row in payload)
         for rec in store.deletes:
