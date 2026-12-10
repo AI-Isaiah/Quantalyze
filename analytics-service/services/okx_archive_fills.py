@@ -200,10 +200,13 @@ FILLS_MODES: Final[tuple[str, ...]] = ("fills_calibrate", "fills_apply")
 #: The mapper's stops, plus the three the fills path owns: ``fills_write_failed`` (plan 07) and
 #: ``fills_count_not_persisted`` (the write-ahead apply count could not be stored, so no apply was
 #: POSTed) are transient, ``fills_legacy_mismatch`` is permanent and raised by ``fills_apply`` only.
+#: ``job_key_refused`` (permanent) is OKX refusing the job's own KEY at the account check: the chain
+#: leaves that key out of its canonical choice and never counts the row toward the account cooldown.
 FILLS_STOP_CLASSES: Final[frozenset[str]] = MAP_STOP_CLASSES | {
     "fills_write_failed",
     "fills_count_not_persisted",
     "fills_legacy_mismatch",
+    "job_key_refused",
 }
 FILLS_TRANSIENT_STOP_CLASSES: Final[frozenset[str]] = frozenset(
     {"fills_write_failed", "fills_count_not_persisted"}
@@ -1390,7 +1393,13 @@ async def _read_and_gate(
     only when every quarter is ready, the downloads and every gate. A list (the mapped archive
     fills, every gate passed) means the read completed; a ``_Waiting`` means nothing was downloaded
     and the job must be deferred."""
-    await _check_account(exchange, prepared.scope, result)
+    try:
+        await _check_account(exchange, prepared.scope, result)
+    except ccxt.AuthenticationError as exc:
+        # OKX refused the job's own key (deleted at the venue, bad credential, IP or permission
+        # refusal: ``PermissionDenied`` and ``AccountSuspended`` are subclasses). A named stop, so the
+        # chain can see which key it was; ``type(exc).__name__`` is a closed class name, never venue text.
+        raise _FillsStop("job_key_refused", type(exc).__name__) from None
     quarters: list[dict[str, Any]] = result["quarters"]
     pacer = _ApplyPacer()
     steps: list[_QuarterStep] = []

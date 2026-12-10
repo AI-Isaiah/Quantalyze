@@ -537,6 +537,16 @@ class TestCooldown:
                 "enqueued",
                 id="old_worker_invalid_input_rechains",
             ),
+            # OKX refused the job key (WR-R2-01): it answers nothing about the account, so it must
+            # not start the account-wide cooldown the healthy siblings would sit out.
+            pytest.param(
+                _job_row(
+                    "failed_final",
+                    last_error="okx_archive_rebuild: job_key_refused AuthenticationError",
+                ),
+                "enqueued",
+                id="a_refused_job_key_does_not_start_the_cooldown",
+            ),
             pytest.param(
                 _job_row(
                     "failed_final",
@@ -630,9 +640,13 @@ class TestCooldownClassBinding:
             okx_archive_job.TRANSIENT_STOP_CLASSES | okx_archive_fills.FILLS_TRANSIENT_STOP_CLASSES
         )
         assert chain_module._UNANSWERED_STOP_CLASSES == (transient - {"link_expired"}) | {
-            "invalid_input"
+            "invalid_input",
+            "job_key_refused",
         }
         assert "link_expired" in okx_archive_job.TRANSIENT_STOP_CLASSES
+        # ``job_key_refused`` is a stop the fills job really raises (a typo here would otherwise
+        # leave the chain waiting on a class no job ever writes).
+        assert "job_key_refused" in okx_archive_fills.FILLS_STOP_CLASSES
 
 
 CONNECTED: dict[str, Any] = {"is_active": True, "disconnected_at": None, "sync_status": "idle"}
@@ -721,6 +735,50 @@ class TestConcurrentSiblingSyncs:
             SIBLING_KEY_ID: {**CONNECTED, "sync_status": "sign_in_failed"},
         }
         world = _World(fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)], key_columns=columns)
+        assert await _call(world, _key_row(id=SIBLING_KEY_ID)) == "enqueued"
+        assert [p["p_api_key_id"] for p in world.archive_enqueues()] == [SIBLING_KEY_ID]
+
+    @pytest.mark.parametrize("syncing", [KEY_ID, SIBLING_KEY_ID])
+    async def test_WR_R2_01_the_canonical_key_skips_a_key_whose_job_okx_refused(
+        self, clock: Any, syncing: str
+    ) -> None:
+        """Why this matters: ``sync_status`` is written only by the allocator poll, so a lower-id key
+        that only strategies sync, and that OKX now refuses (the user deleted the API key at OKX),
+        still reads as working. Its archive job fails at the account check with ``job_key_refused``;
+        before this arm that row counted toward the account-wide cooldown, which held the healthy
+        sibling's backfill for 14 days, and the chain kept naming the dead key. One dead key must
+        affect only itself: the chain passes over it (whichever key syncs) and the sibling carries
+        the job."""
+        refused = _job_row(
+            "failed_final",
+            api_key_id=KEY_ID,
+            last_error="okx_archive_rebuild: job_key_refused AuthenticationError",
+        )
+        world = _World(
+            fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)],
+            jobs=[refused],
+            key_columns={KEY_ID: CONNECTED, SIBLING_KEY_ID: CONNECTED},
+        )
+        assert await _call(world, _key_row(id=syncing)) == "enqueued"
+        assert [p["p_api_key_id"] for p in world.archive_enqueues()] == [SIBLING_KEY_ID]
+
+    async def test_WR_R2_01_with_every_key_refused_the_syncing_key_carries_the_job(
+        self, clock: Any
+    ) -> None:
+        # No key of the account is usable: the syncing key is the fallback, as when none is working.
+        jobs = [
+            _job_row(
+                "failed_final",
+                api_key_id=key,
+                last_error="okx_archive_rebuild: job_key_refused PermissionDenied",
+            )
+            for key in (KEY_ID, SIBLING_KEY_ID)
+        ]
+        world = _World(
+            fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)],
+            jobs=jobs,
+            key_columns={KEY_ID: CONNECTED, SIBLING_KEY_ID: CONNECTED},
+        )
         assert await _call(world, _key_row(id=SIBLING_KEY_ID)) == "enqueued"
         assert [p["p_api_key_id"] for p in world.archive_enqueues()] == [SIBLING_KEY_ID]
 

@@ -922,6 +922,7 @@ class TestTargetReadings:
             "fills_write_failed",
             "fills_count_not_persisted",
             "fills_legacy_mismatch",
+            "job_key_refused",
         }
         assert not FILLS_STOP_CLASSES & okx_archive_job.STOP_CLASSES
         assert FILLS_TRANSIENT_STOP_CLASSES == {"fills_write_failed", "fills_count_not_persisted"}
@@ -1770,6 +1771,31 @@ class TestTargets:
         assert outcome.error_message == f"okx_archive_rebuild: {stop_class}"
         assert world.calls_of(STATUS) == 0 and world.calls_of(APPLY) == 0
         assert world.downloads == []
+
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("refusal", [ccxt.AuthenticationError, ccxt.PermissionDenied])
+    async def test_WR_R2_01_a_key_okx_refuses_stops_by_name_before_any_archive_call(
+        self, monkeypatch: pytest.MonkeyPatch, refusal: type[Exception]
+    ) -> None:
+        """Why this matters: OKX answers a deleted or refused API key at the first call (the account
+        check) with an authentication error. Left to propagate it became an unnamed failure, which the
+        chain neither counted nor could attribute to a key, so the account's backfill kept naming the
+        dead key every day. The named stop is what lets the chain pass over that key."""
+        world = _setup(monkeypatch)
+
+        def _refused(_inst: Any, _params: dict[str, str]) -> Any:
+            raise refusal('okx {"code":"50119","data":[],"msg":"API key doesn\'t exist"}')
+
+        world.answers[CONFIG] = _refused
+
+        outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
+
+        assert outcome.outcome == DispatchOutcome.FAILED
+        assert outcome.error_kind == "permanent"
+        assert outcome.error_message == f"okx_archive_rebuild: job_key_refused {refusal.__name__}"
+        assert world.result()["stop_class"] == "job_key_refused"
+        assert world.calls_of(STATUS) == 0 and world.calls_of(APPLY) == 0
 
 
 class TestInput:

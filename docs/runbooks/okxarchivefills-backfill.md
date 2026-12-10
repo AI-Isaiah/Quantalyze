@@ -78,7 +78,13 @@ check that no archive job of the account is in flight or was updated today. A ke
 permission at OKX stops the job with the named `perm_not_read_only`, which holds the account-wide
 14-day cooldown; because the job rides the lowest-id working key, that stop is now a deterministic
 function of the account's key rows rather than of which key synced first, so check the account's keys
-for one that OKX has since given trade permission.
+for one that OKX has since given trade permission. A key OKX refuses outright (the user deleted the
+API key at OKX without disconnecting it here) fails the job at its account check with the named
+`job_key_refused <ccxt class>`. `sync_status` cannot show that for a key only strategies sync, so the
+chain instead leaves out of its choice any key with a `job_key_refused` archive job in the 14-day
+window, and the next sync names the next working key (the syncing key when none is left). That row never
+starts the account-wide cooldown, so one dead key affects only itself. The key stays passed over until
+its row leaves the window, even after the user rotates its secret.
 
 - the strategy's first daily return is earlier than the write bound (one day above the
   `fills-history` reach floor);
@@ -91,7 +97,7 @@ for one that OKX has since given trade permission.
   unreadable `updated_at` holds;
 - no `fills_apply` job in the last 14 days on ANY OKX key of the same venue account is in flight,
   done, or failed with a PERMANENT named stop: `last_error` starts `okx_archive_rebuild: ` and its
-  class is neither `invalid_input` nor a transient class (`claim_budget_exceeded`,
+  class is neither `invalid_input`, `job_key_refused` nor a transient class (`claim_budget_exceeded`,
   `live_fetch_failed`, `fills_write_failed`, `fills_count_not_persisted`). A `fills_calibrate` never
   counts toward the 14-day cooldown, but any archive job of the account that is in flight or was
   updated today (an OKXHISTORY job or a calibrate included) holds the chain until the next UTC day.

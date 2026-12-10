@@ -7,9 +7,9 @@ Left to an operator that read is never run for a FUTURE strategy, so ``sync_trad
 itself, the way it already chains ``derive_broker_dailies`` (CONTEXT, "Trigger and scope").
 
 THE PREDICATE, in prose. ``chain_okx_archive_fills`` enqueues one ``fills_apply`` job on the
-account's lowest-id WORKING OKX key (connected, and not last synced ``error``, ``sign_in_failed`` or
-``revoked``; the syncing key only when no account key is working, so the choice depends on the
-account's key rows alone) when ALL of these hold, and returns one named
+account's lowest-id WORKING OKX key (connected, not last synced ``error``, ``sign_in_failed`` or
+``revoked``, and with no ``job_key_refused`` archive job in the 14-day window below; the syncing key
+only when no account key is usable, so the choice depends on the account's rows alone) when ALL of these hold, and returns one named
 verdict otherwise. Naming one key per account means concurrent syncs of sibling keys send the same
 (api_key, kind), so the ``compute_jobs_one_inflight_per_kind_api_key`` unique index keeps one job:
 
@@ -31,7 +31,9 @@ verdict otherwise. Naming one key per account means concurrent syncs of sibling 
   ``updated_at`` holds (fail closed);
 * no ``fills_apply`` job was created in the last 14 days on ANY OKX key of the same
   ``venue_account_id`` that is in flight, done, or failed with a PERMANENT named stop (``last_error``
-  starts ``okx_archive_rebuild: `` and its class is not ``invalid_input`` or a transient class).
+  starts ``okx_archive_rebuild: `` and its class is not ``invalid_input``, ``job_key_refused`` (OKX
+  refused the job KEY at its account check: one dead key never starts the account's cooldown, the
+  choice above passes over it instead) or a transient class).
   The read itself is scoped per OKX account and one job serves every strategy of the account, so
   the cooldown is account-scoped, not key-scoped. A ``fills_calibrate`` job
   never counts toward the cooldown (the mode filter is in the QUERY), so a dry run cannot suppress
@@ -105,12 +107,16 @@ _NAMED_ERROR_PREFIX: Final = "okx_archive_rebuild: "
 #: Stop classes that do NOT answer the read: ``invalid_input`` (what an old worker, mid-deploy, ends
 #: an unknown mode with) and the transient classes a retry resumes, which only reach ``failed_final``
 #: when the retries ran out, EXCEPT a dead link that ran its retries out, which is OKX's answer and
-#: therefore counts (Phase 272 VROB-02). This module cannot import the job modules (the fills job
-#: imports this one), so ``test_cooldown_unanswered_classes_bind_the_job_sets`` binds the transient
-#: part to ``TRANSIENT_STOP_CLASSES | FILLS_TRANSIENT_STOP_CLASSES``.
+#: therefore counts (Phase 272 VROB-02). ``job_key_refused`` (OKX refused the job KEY at its account
+#: check) answers nothing about the account either: it must not start the account-wide cooldown for
+#: the healthy sibling keys, and ``_chain`` leaves that key out of the canonical choice instead. This
+#: module cannot import the job modules (the fills job imports this one), so
+#: ``test_cooldown_unanswered_classes_bind_the_job_sets`` binds the transient part to
+#: ``TRANSIENT_STOP_CLASSES | FILLS_TRANSIENT_STOP_CLASSES`` and the rest to the fills job's classes.
 _UNANSWERED_STOP_CLASSES: Final = frozenset(
     {
         "invalid_input",
+        "job_key_refused",
         "live_fetch_failed",
         "claim_budget_exceeded",
         "fills_write_failed",
@@ -159,17 +165,26 @@ def _instant_ms(raw: Any) -> int | None:
     return int(parsed.timestamp() * 1000)
 
 
+def _named_stop_class(row: Mapping[str, Any]) -> str | None:
+    """The stop class a ``failed_final`` row names in ``last_error`` (``okx_archive_rebuild: <class>
+    ...``), or None for any other row or a ``last_error`` that is not the rebuild's."""
+    last_error = row.get("last_error")
+    if (
+        row.get("status") != "failed_final"
+        or not isinstance(last_error, str)
+        or not last_error.startswith(_NAMED_ERROR_PREFIX)
+    ):
+        return None
+    stop_class = last_error[len(_NAMED_ERROR_PREFIX):].split(None, 1)
+    return stop_class[0] if stop_class else None
+
+
 def _counts_toward_cooldown(row: Mapping[str, Any]) -> bool:
     status = row.get("status")
     if status in _IN_FLIGHT_STATUSES or status == "done":
         return True
-    if status == "failed_final":
-        last_error = row.get("last_error")
-        if not isinstance(last_error, str) or not last_error.startswith(_NAMED_ERROR_PREFIX):
-            return False
-        stop_class = last_error[len(_NAMED_ERROR_PREFIX):].split(None, 1)
-        return bool(stop_class) and stop_class[0] not in _UNANSWERED_STOP_CLASSES
-    return False
+    stop_class = _named_stop_class(row)
+    return stop_class is not None and stop_class not in _UNANSWERED_STOP_CLASSES
 
 
 _QUARTER_TAG_RE: Final = re.compile(r"^(\d{4})-(Q[1-4])$")
@@ -186,7 +201,7 @@ async def recent_fills_apply_rows(
 ) -> list[dict[str, Any]]:
     """The ``fills_apply`` jobs of the account created inside the cooldown window (kind
     ``CHAIN_KIND``, any of ``key_ids``, ``metadata->>mode`` equal to ``FILLS_APPLY_MODE``), with the
-    columns the cooldown and the walk read. The mode filter is in the QUERY, so a ``fills_calibrate``
+    columns the cooldown, the walk and the canonical-key choice read. The mode filter is in the QUERY, so a ``fills_calibrate``
     never reaches either. The chain and the job's ``_prepare`` both read through this one query, so
     the cooldown and the walk cursor are answered from the same rows."""
     cutoff = _cooldown_cutoff(now_ms)
@@ -194,7 +209,7 @@ async def recent_fills_apply_rows(
     def _read() -> list[dict[str, Any]]:
         return rows(
             supabase.table("compute_jobs")
-            .select("status,last_error,created_at,metadata")
+            .select("status,last_error,created_at,metadata,api_key_id")
             .eq("kind", CHAIN_KIND)
             .in_("api_key_id", sorted(key_ids))
             .eq("metadata->>mode", FILLS_APPLY_MODE)
@@ -403,16 +418,6 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
                 and krow.get("sync_status") not in NOT_WORKING_SYNC_STATUSES
             ):
                 working_ids.add(kid)
-    # The job is account-scoped, so which working key carries it does not change what it reads.
-    # Naming the account's lowest-id WORKING key (connected, and a last sync that is not ``error``,
-    # ``sign_in_failed`` or ``revoked``: the repo's NOT_WORKING_SYNC_STATUSES; the syncing key only
-    # when no key of the account is working, never added to the working set) makes concurrent syncs of
-    # sibling keys send the SAME (api_key, kind), which the compute_jobs_one_inflight_per_kind_api_key
-    # unique index collapses into one job, atomically in the database. The choice depends on the
-    # account's key rows alone. A lower-id sibling OKX is refusing must not carry the job: it would
-    # fail before any apply, never count toward the cooldown and stall the account's backfill.
-    enqueue_key_id = min(working_ids) if working_ids else key_id
-
     def _read_spend_guard_rows() -> list[dict[str, Any]]:
         return rows(
             supabase.table("compute_jobs")
@@ -424,7 +429,20 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
         )
 
     recent = await recent_fills_apply_rows(supabase, sorted(key_ids), now_ms)
-    counting = [r for r in recent if _counts_toward_cooldown(r)]
+    # The job is account-scoped, so which working key carries it does not change what it reads.
+    # Naming the account's lowest-id WORKING key (connected; a last sync that is not ``error``,
+    # ``sign_in_failed`` or ``revoked``, the repo's NOT_WORKING_SYNC_STATUSES; and no ``job_key_refused``
+    # archive job in the window just read; the syncing key only when no key of the account is usable,
+    # never added to the working set) makes concurrent syncs of sibling keys send the SAME (api_key,
+    # kind), which the compute_jobs_one_inflight_per_kind_api_key unique index collapses into one job,
+    # atomically in the database. The choice depends on the account's rows alone. A lower-id sibling
+    # OKX is refusing must not carry the job: it would fail before any apply and stall the account's
+    # backfill. ``sync_status`` shows a refusal only for a key the allocator poll also reads, so a key
+    # that only strategies sync is caught by the job's own ``job_key_refused`` row instead.
+    refused_ids = {r.get("api_key_id") for r in recent if _named_stop_class(r) == "job_key_refused"}
+    usable_ids = working_ids - refused_ids
+    enqueue_key_id = min(usable_ids) if usable_ids else key_id
+    counting =[r for r in recent if _counts_toward_cooldown(r)]
     step_due = _walk_step_due(counting, recent)
     # Fills that already reach the anchor answer THIS strategy, but the walk is account-wide: a due
     # walk step still goes ahead, so an operator's read that stored a fill near the anchor cannot end
