@@ -971,6 +971,21 @@ class TestOkxBeginStaysInsideTheDocumentedReach:
 
         assert datetime.fromisoformat(_OKX_BEGIN_FLOOR_ISO).timestamp() * 1000 == _OKX_BEGIN_FLOOR_MS
 
+    def test_the_floor_is_pinned_to_the_probed_edge(self) -> None:
+        """Phase 272 TODO-03: the begin probe ran once on 2026-12-10 (272-PROBE-RESULT.md) and read
+        `edge_unproven` on every informative key: OKX served a `begin` at now minus 94 days, the
+        oldest served fill was 92 whole days old, and no older stored fill went unserved. The
+        founder kept the floor ("Keep 90 days (Recommended)", 2026-12-10). This pins the floor at
+        the run date to the record's `floor_age_days` (90) and keeps it inside what OKX served
+        (`edge_after_days` 92), so a floor moved older than the measured edge, or one moved by a
+        day, goes RED here and the move has to cite a new measurement."""
+        run_ms = 1796904000000  # 2026-12-10T12:00:00Z, the run date at noon
+        floor_ms = 1789128000000  # 2026-09-11T12:00:00Z
+        assert ex._okx_fills_begin_floor_ms(run_ms) == floor_ms
+        floor_age_days = (run_ms - floor_ms) // _DAY_MS
+        assert floor_age_days == 90, "the record's floor_age_days on the run date"
+        assert floor_age_days <= 92, "the record's edge_after_days: the floor sits inside what OKX served"
+
     async def test_a_retry_seeded_from_a_93_day_bound_sends_the_clamped_begin(self) -> None:
         exchange = _begin_capturing_okx_exchange()
         # `fetch_raw_trades` subtracts the 1 h overlap: the seed is the failed first sync's bound,

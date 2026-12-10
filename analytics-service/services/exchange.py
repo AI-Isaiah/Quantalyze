@@ -823,6 +823,11 @@ OKX_FILLS_REACH_DAYS: int = 93
 #: the documented reach on every date and loses at most about one day of what the venue still
 #: serves; a flat 89 days lost up to three. The `OKX_FILLS_REACH_DAYS` anchor stays longer so the
 #: provisional bound is never later than the walk's real start; this is the clamp on what is SENT.
+#: Phase 272 TODO-03 measured it once (2026-12-10, `edge_unproven` on every informative key): OKX
+#: served a `begin` at now minus 94 days, including fills 90 to 92 whole days old that this floor
+#: (90 days on the run date) skips, and no older stored fill went unserved, so one run could not
+#: place the real edge on either rule. The founder kept this rule ("Keep 90 days (Recommended)");
+#: tests/test_nullanchor_bound.py `test_the_floor_is_pinned_to_the_probed_edge` pins it at the run date.
 def _okx_fills_begin_floor_ms(now_ms: int) -> int:
     base = datetime.fromtimestamp(now_ms // 1000, tz=timezone.utc)
     year, month = (base.year, base.month - 3) if base.month > 3 else (base.year - 1, base.month + 9)
