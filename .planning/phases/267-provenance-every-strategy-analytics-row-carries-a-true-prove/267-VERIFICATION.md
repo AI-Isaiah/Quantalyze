@@ -1,8 +1,8 @@
 ---
 phase: 267-provenance-every-strategy-analytics-row-carries-a-true-prove
 verified: 2026-12-10T16:00:00Z
-status: human_needed
-score: 4/5 must-haves verified
+status: passed
+score: 5/5 must-haves verified
 verified_at_sha: 0cd253ae1a6f165703292a66bbee2edeedd6c578
 drift_subjects:
   - analytics-service/services/analytics_runner.py
@@ -22,7 +22,7 @@ human_verification:
 
 **Phase Goal:** A strategy's `strategy_analytics` row says truthfully where its series came from and how complete it is. A deleted key never turns a broker-derived series into `user_supplied`, a composite is recognised by its structure rather than by a clearable marker, and an account whose NAV history starts late or ends early is not called gapped. The NULL `series_completeness` rows are then re-produced through their own producers, never a backfill `UPDATE`.
 **Verified:** 2026-12-10
-**Status:** human_needed (SC-4 pending the post-deploy read in plan 267-04; no gap found)
+**Status:** passed (SC-4 closed by the post-deploy read in plan 267-04, 2026-12-10; see the addendum)
 **Re-verification:** No, initial verification
 
 ## Goal Achievement
@@ -114,3 +114,8 @@ No gaps. Code and tests for DEBT-05, DEBT-06 and DEBT-07 exist at HEAD, are wire
 
 _Verified: 2026-12-10_
 _Verifier: Claude (gsd-verifier)_
+
+
+## Addendum 2026-12-10: SC-4 human verification done (plan 267-04)
+
+The post-deploy read was taken after Railway `/health` reported the merge commit `1dd9bf4b8`. It used the Supabase MCP, with the marker query first; the marker named PRODUCTION. Result: 42 rows, 18 NULL. All 18 are one class: csv, keyless, archived, failed, no dailies, no members. Each one's `compute_analytics_from_csv` job ended `failed_final` / `permanent`. That matches the expected outcome: every remaining NULL row is named by query with the reason its producer cannot run (no input). There was no backfill UPDATE and no PROD write. `TODOS DEF-142.2-09` leaves on PR #1509. SC-4 is VERIFIED, and the phase is 5/5.
