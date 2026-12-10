@@ -4034,6 +4034,9 @@ jobs:
           # Re-measured 2026-12-10 (Phase 269 RECOMPUTE, review CR-01 fix): test_refresh_snapshot_capture_restore.sql goes
           #   11 -> 12 for the SUPERSEDED arm (a restore after a newer success writes nothing). No file joined, so SENTINEL_FLOOR
           #   stays 42 and ARMS_FLOOR moves 654 -> 655, the table's own sum. The mutation runner's ARMS_FLOOR moved +1 in the same change.
+          # Re-measured 2026-12-10 (Phase 269 RECOMPUTE, round-2 review fix, restore fail-open and time-of-check race):
+          #   test_refresh_snapshot_capture_restore.sql goes 12 -> 14 for the SUPERSEDED-NEW-ROW and LOCK-BEFORE-WRITE arms. No file joined,
+          #   so SENTINEL_FLOOR stays 42 and ARMS_FLOOR moves 655 -> 657, the table's own sum. The mutation runner's ARMS_FLOOR moved +2 in the same change.
           # ⚠️ Re-measured 2026-09-17 (164.5.1, arm R): the fan-out file goes
           # 15 -> 18. Its own closing sentinel had been stuck at 15 and did not
           # list arms P or Q although both run, so this table AGREED WITH A STALE
@@ -4074,7 +4077,7 @@ jobs:
           #   test_orphan_reaped_attempt_record.sql            4
           #   test_prod_prober_cadence.sql                    9
           #   test_reconcile_readmit_exhaustions.sql           8
-          #   test_refresh_snapshot_capture_restore.sql       12
+          #   test_refresh_snapshot_capture_restore.sql       14
           #   test_reset_stalled_bridge_provenance.sql         6
           #   test_retention_crons_safe.sql                   4
           # Re-measured 2026-08-27 (164-06): test_strategy_shares_rls.sql goes
@@ -4488,7 +4491,7 @@ jobs:
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
           SENTINEL_FLOOR=42  # files declaring a sentinel
-          ARMS_FLOOR=655     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 12 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35
+          ARMS_FLOOR=657     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 14 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,

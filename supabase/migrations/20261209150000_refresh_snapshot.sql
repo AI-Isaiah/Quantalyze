@@ -45,9 +45,12 @@
 -- * Restore refuses unless the caller's chain id owns the snapshot ('no_snapshot'), so a
 --   deduped hop 2 cannot apply a snapshot it does not own, and a later chain's snapshot
 --   is never applied by an earlier chain. It then refuses ('superseded', writing nothing)
---   when the live strategy_analytics.computed_at differs from the value captured, because a
---   successful compute landed since and the snapshot would go back under a newer headline
---   (review CR-01). It answers 'restored' otherwise.
+--   when the live strategy_analytics.computed_at differs from the value captured, or when a
+--   row exists now that did not exist at capture, because a successful compute landed since
+--   and the snapshot would go back under a newer headline (review CR-01 and its round-2
+--   follow-ups). The live row is read FOR UPDATE and that locked read decides, before any
+--   write, so a compute cannot land between the check and the restore writes. It answers
+--   'restored' otherwise.
 -- * The restore UPDATE names ONLY the four snapshotted columns. The three BEFORE UPDATE
 --   triggers on strategy_analytics key on computation_error, computation_status and
 --   computing_started_at (read 2026-12-09: strategy_analytics_drop_stale_error_provenance,
@@ -277,7 +280,8 @@ COMMENT ON FUNCTION public.capture_refresh_snapshot(uuid, uuid) IS
 -- ==========================================================================
 -- Plain CREATE FUNCTION. Answers 'no_snapshot' before any write when the strategy has no
 -- snapshot or the caller's chain id does not own it, and 'superseded' before any write when
--- the live headline's computed_at is no longer the captured one. Otherwise it puts the four columns
+-- the live headline's computed_at is no longer the captured one or the headline row did not
+-- exist at capture and does now. Otherwise it puts the four columns
 -- back (only those four, so the three BEFORE UPDATE triggers stay inert), deletes the
 -- live rows of the three kinds, and re-inserts each kind that was present at capture
 -- with its snapshot payload and snapshot computed_at verbatim.
@@ -291,10 +295,12 @@ SECURITY DEFINER
 SET search_path = public, pg_catalog
 AS $$
 DECLARE
-  v_snap public.strategy_refresh_snapshots%ROWTYPE;
+  v_snap         public.strategy_refresh_snapshots%ROWTYPE;
+  v_live_present boolean;
+  v_live_at      timestamptz;
 BEGIN
   IF p_strategy_id IS NULL OR p_chain_job_id IS NULL THEN
-    RAISE EXCEPTION 'restore_refresh_snapshot: p_strategy_id and p_chain_job_id are both required'
+    RAISE EXCEPTION 'restore_refresh_snapshot:p_strategy_id and p_chain_job_id are both required'
       USING ERRCODE = 'invalid_parameter_value';
   END IF;
 
@@ -313,11 +319,19 @@ BEGIN
   -- success landed after the capture (a final-attempt timeout after the headline write, a fresh
   -- compute during the marked hop 2's retry gap, or a hop-1 retry that captured after a
   -- success). Restoring then would put pre-refresh figures under a NEWER headline, so write
-  -- nothing.
-  IF v_snap.analytics_row_present AND EXISTS (
-       SELECT 1 FROM public.strategy_analytics
-        WHERE strategy_id = p_strategy_id
-          AND computed_at IS DISTINCT FROM v_snap.analytics_computed_at) THEN
+  -- nothing. A row that did not exist at capture and exists now is the same case (a first
+  -- compute landed), so it answers superseded too. The live row is read FOR UPDATE and this
+  -- locked read decides, before any write to strategy_analytics or the series rows, so a
+  -- compute cannot land between the check and the writes below: it waits for this
+  -- transaction and then overwrites the restore, which is the right order. A row absent at
+  -- capture and absent now restores as before.
+  SELECT sa.computed_at INTO v_live_at
+    FROM public.strategy_analytics sa
+   WHERE sa.strategy_id = p_strategy_id
+     FOR UPDATE;
+  v_live_present := FOUND;
+
+  IF v_live_present AND (NOT v_snap.analytics_row_present OR v_live_at IS DISTINCT FROM v_snap.analytics_computed_at) THEN
     RETURN 'superseded';
   END IF;
 
@@ -352,7 +366,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.restore_refresh_snapshot(uuid, uuid) IS
-  'Phase 269 DEBT-10 (migration 20261209150000): put back what capture_refresh_snapshot recorded. Answers no_snapshot, writing nothing, when the strategy has no snapshot or p_chain_job_id does not own it. Answers superseded, writing nothing, when the strategy_analytics row existed at capture and its live computed_at differs from the captured one (a successful compute landed since, so a restore would put pre-refresh figures under a newer headline). Otherwise it restores the four strategy_analytics columns (naming only those four, so computation_status, computed_at, computing_started_at and computation_error do not move), then deletes the live rows of the three basis series kinds and re-inserts each kind present at capture with its snapshot payload and computed_at verbatim, so a kind absent at capture is absent afterwards. Answers restored. Does not delete the snapshot, so a repeat with the same chain id is idempotent. A NULL argument raises. No exception handler. Service-role only. The caller (the analytics worker) decides when: on a final hop-2 failure of a protected refresh.';
+  'Phase 269 DEBT-10 (migration 20261209150000): put back what capture_refresh_snapshot recorded. Answers no_snapshot, writing nothing, when the strategy has no snapshot or p_chain_job_id does not own it. Answers superseded, writing nothing, when the live strategy_analytics row exists and either its computed_at differs from the captured one or the row did not exist at capture (a successful compute landed since, so a restore would put pre-refresh figures under a newer headline); the live row is read FOR UPDATE and that locked read decides before any write, so a compute cannot land between the check and the restore writes. A row absent at capture and absent now restores. Otherwise it restores the four strategy_analytics columns (naming only those four, so computation_status, computed_at, computing_started_at and computation_error do not move), then deletes the live rows of the three basis series kinds and re-inserts each kind present at capture with its snapshot payload and computed_at verbatim, so a kind absent at capture is absent afterwards. Answers restored. Does not delete the snapshot, so a repeat with the same chain id is idempotent. A NULL argument raises. No exception handler. Service-role only. The caller (the analytics worker) decides when: on a final hop-2 failure of a protected refresh.';
 
 -- ==========================================================================
 -- STEP 4: ACL, restated for both signatures with every grantee named

@@ -37,6 +37,13 @@
 --           no snapshot, answers 'no_snapshot' and writes nothing.
 --   SUPERSEDED  a restore after a newer success landed (the live strategy_analytics.computed_at is
 --           no longer the captured one) answers 'superseded' and writes nothing (review CR-01).
+--   SUPERSEDED-NEW-ROW  a strategy captured with no strategy_analytics row whose headline then
+--           appears answers 'superseded' and writes nothing; a row absent at capture and now still
+--           restores (round-2 fail-open).
+--   LOCK-BEFORE-WRITE  the restore reads the live strategy_analytics row FOR UPDATE and answers
+--           superseded from that locked read before any write (round-2 time-of-check race). A
+--           single-session gate cannot interleave a second writer, so this arm pins the order
+--           structurally in the comment-stripped function body.
 --   ACL-CAPTURE  capture_refresh_snapshot is SECURITY DEFINER with a pinned search_path and EXECUTE
 --           for service_role only (not anon, authenticated or PUBLIC).
 --   ACL-RESTORE  the same for restore_refresh_snapshot.
@@ -122,6 +129,20 @@ LANGUAGE sql AS $f$
    WHERE strategy_id = p_strat AND kind = p_kind
 $f$;
 
+-- The character position of the single match of a regex in a comment-stripped function body, or
+-- -1 when the pattern matches zero times or more than once. Returns a value, never raises.
+CREATE FUNCTION pg_temp.rs_pos(p_code text, p_pat text) RETURNS integer
+LANGUAGE plpgsql AS $f$
+DECLARE
+  v_parts text[] := regexp_split_to_array(p_code, p_pat);
+BEGIN
+  IF array_length(v_parts, 1) <> 2 THEN
+    RETURN -1;
+  END IF;
+  RETURN length(v_parts[1]);
+END
+$f$;
+
 DO $$
 DECLARE
   v_strat      uuid;
@@ -140,6 +161,15 @@ DECLARE
   v_chain_c    uuid := gen_random_uuid();
   v_chain_d    uuid := gen_random_uuid();
   v_chain_e    uuid := gen_random_uuid();
+  v_chain_f    uuid := gen_random_uuid();
+  v_chain_g    uuid := gen_random_uuid();
+  v_strat_n    uuid;
+  v_strat_p    uuid;
+  v_code       text;
+  v_lock_pos   integer;
+  v_ret_pos    integer;
+  v_upd_pos    integer;
+  v_del_pos    integer;
   v_strat_s    uuid;
   v_strat_b    uuid;
   v_strat_d    uuid;
@@ -367,11 +397,11 @@ BEGIN
   -- timeout after the headline write, a fresh compute in the marked hop 2's retry gap, a hop-1 retry
   -- that captured after a success). The restore must answer 'superseded' and leave the newer
   -- figures, the newer series and the newer headline exactly as they are.
-  -- RED-UNDER: in the migration's restore, replace the compare-and-set conjunct `computed_at IS
+  -- RED-UNDER: in the migration's restore, replace the compare-and-set conjunct `v_live_at IS
   --            DISTINCT FROM v_snap.analytics_computed_at` with `false`. The restore then answers
   --            'restored' and puts the pre-refresh flags and cash series back under the newer
   --            headline; every arm above stays green, so this arm is the first failure.
-  -- RED-UNDER-M: {"arm":"SUPERSEDED","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"computed_at IS DISTINCT FROM v_snap.analytics_computed_at","replace":"false","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"SUPERSEDED","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"v_live_at IS DISTINCT FROM v_snap.analytics_computed_at","replace":"false","occurrences":1}]}
   v_strat_s := pg_temp.rs_strat();
   PERFORM pg_temp.rs_analytics(v_strat_s);
   PERFORM pg_temp.rs_series(v_strat_s, 'cash_settlement', v_cash_payload, v_cash_at);
@@ -401,6 +431,99 @@ BEGIN
   IF (SELECT payload FROM public.strategy_analytics_series
        WHERE strategy_id = v_strat_s AND kind = 'cash_settlement') IS DISTINCT FROM '[{"newer": "success"}]'::jsonb THEN
     RAISE EXCEPTION 'TEST FAILED (SUPERSEDED): a superseded restore still rewrote the newer cash_settlement series';
+  END IF;
+
+  -- ===== ARM SUPERSEDED-NEW-ROW - a headline that appeared after the capture supersedes ====
+  -- Round-2 review (fail-open). A strategy captured with NO strategy_analytics row whose first
+  -- compute then lands has a headline the snapshot knows nothing about. The restore must answer
+  -- 'superseded' and write nothing; the conjunct that skipped the check when the row was absent
+  -- at capture let it overwrite the series under the new headline. The positive control: a row
+  -- absent at capture AND now still restores (the series come back, no headline row is created).
+  -- RED-UNDER: in the migration's restore, replace the supersede condition `v_live_present AND
+  --            (NOT v_snap.analytics_row_present OR v_live_at IS DISTINCT FROM
+  --            v_snap.analytics_computed_at)` with the old fail-open form `v_snap.analytics_row_present
+  --            AND v_live_at IS DISTINCT FROM v_snap.analytics_computed_at`. A row absent at
+  --            capture skips the check, the restore answers 'restored' and deletes and re-writes the
+  --            series under the newer headline; every arm above stays green, so this arm is the
+  --            first failure.
+  -- RED-UNDER-M: {"arm":"SUPERSEDED-NEW-ROW","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"v_live_present AND (NOT v_snap.analytics_row_present OR v_live_at IS DISTINCT FROM v_snap.analytics_computed_at)","replace":"v_snap.analytics_row_present AND v_live_at IS DISTINCT FROM v_snap.analytics_computed_at","occurrences":1}]}
+  v_strat_n := pg_temp.rs_strat();
+  PERFORM pg_temp.rs_series(v_strat_n, 'cash_settlement', v_cash_payload, v_cash_at);
+  v_ans := public.capture_refresh_snapshot(v_strat_n, v_chain_f);
+  IF v_ans IS DISTINCT FROM 'captured' THEN
+    RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-NEW-ROW): the capture for chain F answered % (expected captured)', v_ans;
+  END IF;
+  IF (SELECT analytics_row_present FROM public.strategy_refresh_snapshots WHERE strategy_id = v_strat_n) THEN
+    RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-NEW-ROW): the capture recorded a headline row for a strategy that had none';
+  END IF;
+  PERFORM pg_temp.rs_analytics(v_strat_n);
+  UPDATE public.strategy_analytics_series
+     SET payload = '[{"newer": "success"}]'::jsonb, computed_at = '2026-02-10T00:00:00Z'
+   WHERE strategy_id = v_strat_n AND kind = 'cash_settlement';
+  v_ans := public.restore_refresh_snapshot(v_strat_n, v_chain_f);
+  IF v_ans IS DISTINCT FROM 'superseded' THEN
+    RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-NEW-ROW): a restore after a headline appeared answered % (expected superseded)', v_ans;
+  END IF;
+  IF (SELECT payload FROM public.strategy_analytics_series
+       WHERE strategy_id = v_strat_n AND kind = 'cash_settlement') IS DISTINCT FROM '[{"newer": "success"}]'::jsonb THEN
+    RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-NEW-ROW): a superseded restore still rewrote the newer cash_settlement series';
+  END IF;
+  IF (SELECT data_quality_flags FROM public.strategy_analytics WHERE strategy_id = v_strat_n)
+       IS DISTINCT FROM '{"seed": "before"}'::jsonb THEN
+    RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-NEW-ROW): a superseded restore still rewrote the new headline row';
+  END IF;
+  -- Positive control: absent at capture, absent now.
+  v_strat_p := pg_temp.rs_strat();
+  PERFORM pg_temp.rs_series(v_strat_p, 'cash_settlement', v_cash_payload, v_cash_at);
+  v_ans := public.capture_refresh_snapshot(v_strat_p, v_chain_g);
+  IF v_ans IS DISTINCT FROM 'captured' THEN
+    RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-NEW-ROW): the capture for chain G answered % (expected captured)', v_ans;
+  END IF;
+  UPDATE public.strategy_analytics_series
+     SET payload = '[{"hop": 2}]'::jsonb, computed_at = now()
+   WHERE strategy_id = v_strat_p AND kind = 'cash_settlement';
+  v_ans := public.restore_refresh_snapshot(v_strat_p, v_chain_g);
+  IF v_ans IS DISTINCT FROM 'restored' THEN
+    RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-NEW-ROW): a restore for a strategy with no headline at capture or now answered % (expected restored)', v_ans;
+  END IF;
+  IF (SELECT payload FROM public.strategy_analytics_series
+       WHERE strategy_id = v_strat_p AND kind = 'cash_settlement') IS DISTINCT FROM v_cash_payload THEN
+    RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-NEW-ROW): the headline-less restore did not put the captured cash_settlement series back';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.strategy_analytics WHERE strategy_id = v_strat_p) THEN
+    RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-NEW-ROW): the restore created a strategy_analytics row for a strategy that had none';
+  END IF;
+
+  -- ===== ARM LOCK-BEFORE-WRITE - the live headline is locked and judged before any write ===
+  -- Round-2 review (time-of-check race). A single session cannot interleave a second writer, so
+  -- this arm pins the structure instead: in the comment-stripped body of restore_refresh_snapshot
+  -- the FOR UPDATE read of the live strategy_analytics row exists and precedes the superseded
+  -- answer, which precedes the strategy_analytics UPDATE and the series DELETE. A compute landing
+  -- between a plain check and the writes is the race; the row lock closes it by making the compute
+  -- wait for the restore transaction. The behaviour of the answer itself is arms SUPERSEDED and
+  -- SUPERSEDED-NEW-ROW.
+  -- RED-UNDER: in the migration's restore, drop the `FOR UPDATE` from the strategy_analytics
+  --            read. The answers do not change in a single session, so every behavioural arm stays
+  --            green, but the compare is a plain read again and a compute can land between it and
+  --            the writes; this arm is the first failure.
+  -- RED-UNDER-M: {"arm":"LOCK-BEFORE-WRITE","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"   WHERE sa.strategy_id = p_strategy_id\n     FOR UPDATE;","replace":"   WHERE sa.strategy_id = p_strategy_id;","occurrences":1}]}
+  v_oid := to_regprocedure('public.restore_refresh_snapshot(uuid,uuid)');
+  IF v_oid IS NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (LOCK-BEFORE-WRITE): public.restore_refresh_snapshot(uuid, uuid) does not exist - this gate has nothing to test and must not skip';
+  END IF;
+  v_code := regexp_replace(regexp_replace(pg_get_functiondef(v_oid), '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g');
+  v_lock_pos := pg_temp.rs_pos(v_code, 'FROM\s+public\.strategy_analytics\s+sa\s+WHERE\s+sa\.strategy_id\s*=\s*p_strategy_id\s+FOR\s+UPDATE');
+  v_ret_pos  := pg_temp.rs_pos(v_code, 'RETURN\s+''superseded''');
+  v_upd_pos  := pg_temp.rs_pos(v_code, 'UPDATE\s+public\.strategy_analytics\s+SET');
+  v_del_pos  := pg_temp.rs_pos(v_code, 'DELETE\s+FROM\s+public\.strategy_analytics_series');
+  IF v_lock_pos < 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (LOCK-BEFORE-WRITE): restore_refresh_snapshot has no single FOR UPDATE read of the live strategy_analytics row, so the superseded compare is a plain read that a compute can race';
+  END IF;
+  IF v_ret_pos < 0 OR v_upd_pos < 0 OR v_del_pos < 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (LOCK-BEFORE-WRITE): the restore body no longer has exactly one superseded answer, one strategy_analytics UPDATE and one series DELETE to order (positions %, %, %)', v_ret_pos, v_upd_pos, v_del_pos;
+  END IF;
+  IF NOT (v_lock_pos < v_ret_pos AND v_ret_pos < v_upd_pos AND v_ret_pos < v_del_pos) THEN
+    RAISE EXCEPTION 'TEST FAILED (LOCK-BEFORE-WRITE): the order in the restore body is not lock (%) then superseded answer (%) then strategy_analytics UPDATE (%) and series DELETE (%)', v_lock_pos, v_ret_pos, v_upd_pos, v_del_pos;
   END IF;
 
   -- ===== ARM ACL-CAPTURE - capture is a hardened service-role-only definer ===============
@@ -524,7 +647,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (TABLE): service_role holds INSERT, UPDATE or DELETE on strategy_refresh_snapshots; the only writers are the SECURITY DEFINER functions';
   END IF;
 
-  RAISE NOTICE 'ALL 12 ARMS EXECUTED (RESTORE-ABSENT, RESTORE-PRESENT, RESTORE-COLUMNS, RESTORE-COMPUTED-AT, RESTORE-SCOPE, NEW-CHAIN, RETRY-KEEPS, NO-SNAPSHOT, SUPERSEDED, ACL-CAPTURE, ACL-RESTORE, TABLE): a restore puts the four columns and the three series kinds back to their capture-time state, a capture is kept for the same chain and replaced for a new one, a restore the chain does not own writes nothing, a restore after a newer success writes nothing, and the functions and the snapshot table are locked down to service_role.';
+  RAISE NOTICE 'ALL 14 ARMS EXECUTED (RESTORE-ABSENT, RESTORE-PRESENT, RESTORE-COLUMNS, RESTORE-COMPUTED-AT, RESTORE-SCOPE, NEW-CHAIN, RETRY-KEEPS, NO-SNAPSHOT, SUPERSEDED, SUPERSEDED-NEW-ROW, LOCK-BEFORE-WRITE, ACL-CAPTURE, ACL-RESTORE, TABLE): a restore puts the four columns and the three series kinds back to their capture-time state, a capture is kept for the same chain and replaced for a new one, a restore the chain does not own writes nothing, a restore after a newer success or after a headline first appeared writes nothing, that decision is a locked read made before any write, and the functions and the snapshot table are locked down to service_role.';
 END $$;
 
 ROLLBACK;
