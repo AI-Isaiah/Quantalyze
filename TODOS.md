@@ -1875,18 +1875,6 @@ None of these clears the founder blast-radius bar as blocking. Each names its so
     All six cleared the *stopping rule* bar (none user-facing, none data-integrity), which is why
     they were not fixed alongside the four that were. Recorded here so the deferral is a decision
     with a record, not an omission. Batch them with the next edit to each file:
-    - **(a) `analytics_runner.py:1564` — `_stamp_user_supplied` infers "not broker-sourced" from a
-      null `api_key_id`, which `ON DELETE SET NULL` also produces.** Delete an API key, and a later
-      recompute stamps `user_supplied` on a series that was actually broker-derived — overstating
-      how the numbers were obtained. Needs a structural check, not a null test.
-    - **(b) `broker_dailies.py:524` — `nav_gap_days` reindexes over the FULL span,** so leading and
-      trailing gaps count the same as interior holes. An sFOX account whose NAV history simply
-      starts later than the requested span is stamped `sampled_gapped` with no interior holes, and
-      is refused. Should count interior-only.
-    - **(c) `analytics_runner.py:1500` — the composite exclusion rests on the `existing_flags`
-      `'composite'` marker, not structural identity.** If that flag is ever cleared or rebuilt
-      without the key, a composite recompute stamps `user_supplied` and erases the
-      machine-stitched-vs-human-uploaded distinction.
     - **(e) `broker_dailies.py:91` — only ONE of the three producer paths validates its stamp
       against `SERIES_COMPLETENESS_VALUES`.** The other two can emit an unregistered string. Drift
       direction is fail-closed (an unrecognised verdict refuses), so this is a missing loud signal
