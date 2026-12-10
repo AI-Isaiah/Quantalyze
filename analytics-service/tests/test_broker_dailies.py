@@ -1173,6 +1173,36 @@ def test_sfox_interior_hole_stamps_sampled_gapped():
     assert meta["series_completeness"] == "sampled_gapped"
 
 
+def _sfox_flows(mapping: dict[str, float]) -> pd.Series:
+    """Signed USD flow-per-day Series ({'YYYY-MM-DD': usd_signed}), named ``flows``."""
+    if not mapping:
+        return pd.Series(dtype="float64", name="flows")
+    days = sorted(mapping)
+    idx = pd.DatetimeIndex([pd.Timestamp(d) for d in days]).as_unit("us")
+    return pd.Series([float(mapping[d]) for d in days], index=idx, name="flows")
+
+
+def test_sfox_late_start_with_a_flow_before_the_first_nav_day_stays_ledger_complete():
+    """Phase 267 DEBT-06: an sFOX account whose balance history STARTS LATER than
+    its first flow day is not ``sampled_gapped``. The gap count reindexes over the
+    OBSERVED NAV span (``span_idx``), and the out-of-span flow day is unioned only
+    into the chain-link index, so it falls away there and a leading gap is never
+    counted. Only an interior hole is a coverage gap."""
+    from services.broker_dailies import combine_sfox_balance_history
+
+    days = [f"2026-03-{d:02d}" for d in range(10, 21)]
+    nav = _sfox_nav([10_000.0 + 10.0 * i for i in range(len(days))], days)
+    flows = _sfox_flows({"2026-03-01": 500.0})
+
+    # Premise: the flow day really is before the first NAV day (else vacuous).
+    assert flows.index.min() < nav.index.min()
+
+    _returns, meta = combine_sfox_balance_history(nav, flows)
+
+    assert meta["series_completeness"] == "ledger_complete"
+    assert "nav_coverage_gap_days" not in meta
+
+
 def test_mt5_no_trading_deals_is_exempt_and_stays_inside_the_short_circuit():
     """The EXEMPTION case — combine_mt5_deal_ledger's no-trading-deals early
     return (a deposit-only account). It stamps NO verdict, deliberately: stamping
