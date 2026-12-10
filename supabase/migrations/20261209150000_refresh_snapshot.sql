@@ -90,6 +90,15 @@
 --     terminal, so the in-flight check in restore_refresh_snapshot cannot see it, and the
 --     restore then replaces its series with the pre-refresh ones.
 --
+-- OWNER AND ROW SECURITY. public.compute_jobs carries FORCE ROW LEVEL SECURITY with a
+-- deny-all policy, and FORCE is the one clause under which owning the table is not an
+-- exemption. restore_refresh_snapshot reads that table (the in-flight check) as its definer,
+-- so the definer must be exempt from row security (rolsuper or rolbypassrls). A non-exempt
+-- owner would see zero compute_jobs rows, the in-flight check would answer false, and the
+-- restore would FAIL OPEN: it would write the pre-refresh series while a compute is still in
+-- flight, which is exactly what that check exists to refuse. The verify block asserts the
+-- owner is exempt.
+--
 -- DEPLOY ORDER. Until this migration is on a database, the worker's capture call fails
 -- there, and a protected refresh's hop 1 fails TRANSIENT and retries. Merging
 -- supabase/migrations applies to TEST and then to PROD automatically, so the worker
@@ -195,7 +204,8 @@ COMMENT ON COLUMN public.strategy_refresh_snapshots.captured_at IS
 
 -- RLS: ENABLE, deliberately WITHOUT FORCE, and this is a DECISION. The only writers are
 -- SECURITY DEFINER functions running as the table owner. FORCE ROW LEVEL SECURITY would
--- subject that owner to the deny-all policy below, turning the capture INSERT into a
+-- subject that owner to the deny-all policy below unless the owner is itself exempt (rolsuper
+-- or rolbypassrls). For a non-exempt owner it would turn the capture INSERT into a
 -- policy refusal that fails EVERY protected refresh. This table has no other reader or
 -- writer for FORCE to protect, and a silent failure on PROD is the cost (the
 -- compute_job_dedup_events migration, 20261114130000, reasons the same way).
@@ -402,7 +412,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.restore_refresh_snapshot(uuid, uuid) IS
-  'Phase 269 DEBT-10 (migration 20261209150000): put back what capture_refresh_snapshot recorded. Answers no_snapshot, writing nothing, when the strategy has no snapshot or p_chain_job_id does not own it. Answers superseded, writing nothing, when the live strategy_analytics row exists and either its computed_at differs from the captured one or the row did not exist at capture (a successful compute landed since, so a restore would put pre-refresh figures under a newer headline); the live row is read FOR UPDATE and that locked read decides before any write, so a headline write cannot land between the check and the restore writes. Also answers superseded, writing nothing, while compute_jobs holds ANOTHER running or done_pending_children job for the strategy of a kind that writes the series or the headline (compute_analytics_from_csv, derive_broker_dailies, stitch_composite; the chain''s own hop-1 job is excluded), because a compute commits its series before its headline in separate transactions. Residual: an orphaned thread of a timed-out compute that commits its series before the restore and its headline after it is not seen. A row absent at capture and absent now restores. Otherwise it restores the four strategy_analytics columns (naming only those four, so computation_status, computed_at, computing_started_at and computation_error do not move), then deletes the live rows of the three basis series kinds and re-inserts each kind present at capture with its snapshot payload and computed_at verbatim, so a kind absent at capture is absent afterwards. Answers restored. Does not delete the snapshot, so a repeat with the same chain id is idempotent. A NULL argument raises. No exception handler. Service-role only. The caller (the analytics worker) decides when: on a final hop-2 failure of a protected refresh.';
+  'Phase 269 DEBT-10 (migration 20261209150000): put back what capture_refresh_snapshot recorded. Answers no_snapshot, writing nothing, when the strategy has no snapshot or p_chain_job_id does not own it. Answers superseded, writing nothing, when the live strategy_analytics row exists and either its computed_at differs from the captured one or the row did not exist at capture (a successful compute landed since, so a restore would put pre-refresh figures under a newer headline); the live row is read FOR UPDATE and that locked read decides before any write, so a headline write cannot land between the check and the restore writes. Also answers superseded, writing nothing, while compute_jobs holds ANOTHER running or done_pending_children job for the strategy of a kind that writes the series or the headline (compute_analytics_from_csv, derive_broker_dailies, stitch_composite; the chain''s own hop-1 job is excluded), because a compute commits its series before its headline in separate transactions. Residual: an orphaned thread of a timed-out compute that commits its series before the restore and its headline after it is not seen. That in-flight check reads compute_jobs, which carries FORCE ROW LEVEL SECURITY, as the function owner: the owner must be exempt from row security (rolsuper or rolbypassrls), or the check sees no rows and the restore fails open (the migration''s verify block asserts it). A row absent at capture and absent now restores. Otherwise it restores the four strategy_analytics columns (naming only those four, so computation_status, computed_at, computing_started_at and computation_error do not move), then deletes the live rows of the three basis series kinds and re-inserts each kind present at capture with its snapshot payload and computed_at verbatim, so a kind absent at capture is absent afterwards. Answers restored. Does not delete the snapshot, so a repeat with the same chain id is idempotent. A NULL argument raises. No exception handler. Service-role only. The caller (the analytics worker) decides when: on a final hop-2 failure of a protected refresh.';
 
 -- ==========================================================================
 -- STEP 4: ACL, restated for both signatures with every grantee named
@@ -431,6 +441,9 @@ DECLARE
   v_tbl_oid   OID := to_regclass('public.strategy_refresh_snapshots');
   v_role      TEXT;
   v_priv      TEXT;
+  v_defowner  TEXT;
+  v_bypass    BOOLEAN;
+  v_super     BOOLEAN;
 BEGIN
   -- ----- the two functions --------------------------------------------------
   FOREACH v_sig IN ARRAY v_sigs LOOP
@@ -465,6 +478,23 @@ BEGIN
       RAISE EXCEPTION 'Migration 20261209150000: PUBLIC still holds EXECUTE on %', v_sig;
     END IF;
   END LOOP;
+
+  -- ----- the definer is exempt from row security ----------------------------
+  -- rolsuper OR rolbypassrls, NEVER rolbypassrls alone. restore_refresh_snapshot reads
+  -- compute_jobs, which carries FORCE ROW LEVEL SECURITY, under which owning the table is
+  -- not an exemption, so a non-exempt owner would see no rows, the in-flight check would
+  -- answer false and the restore would fail open.
+  SELECT r.rolname, r.rolbypassrls, r.rolsuper
+    INTO v_defowner, v_bypass, v_super
+    FROM pg_proc p
+    JOIN pg_roles r ON r.oid = p.proowner
+   WHERE p.oid = to_regprocedure('public.restore_refresh_snapshot(uuid, uuid)');
+  IF v_defowner IS NULL THEN
+    RAISE EXCEPTION 'Migration 20261209150000: could not resolve the owner of public.restore_refresh_snapshot, pg_proc.proowner has no matching pg_roles row';
+  END IF;
+  IF NOT (COALESCE(v_bypass, FALSE) OR COALESCE(v_super, FALSE)) THEN
+    RAISE EXCEPTION 'Migration 20261209150000: public.restore_refresh_snapshot is owned by role "%" (rolsuper=%, rolbypassrls=%), exempt from row security by neither route; compute_jobs carries FORCE ROW LEVEL SECURITY, so the in-flight check would see no rows and the restore would fail open', v_defowner, v_super, v_bypass;
+  END IF;
 
   -- ----- the side table -----------------------------------------------------
   IF v_tbl_oid IS NULL THEN
@@ -501,7 +531,7 @@ BEGIN
     RAISE EXCEPTION 'Migration 20261209150000: service_role can INSERT into strategy_refresh_snapshots (the only writers are the SECURITY DEFINER functions)';
   END IF;
 
-  RAISE NOTICE 'Migration 20261209150000: strategy_refresh_snapshots, capture_refresh_snapshot and restore_refresh_snapshot installed (catalogue verified: SECDEF, pinned search_path, service_role-only EXECUTE, deny-all RLS without FORCE).';
+  RAISE NOTICE 'Migration 20261209150000: strategy_refresh_snapshots, capture_refresh_snapshot and restore_refresh_snapshot installed (catalogue verified: SECDEF, pinned search_path, service_role-only EXECUTE, definer exempt from row security, deny-all RLS without FORCE).';
 END $$;
 
 -- ==========================================================================

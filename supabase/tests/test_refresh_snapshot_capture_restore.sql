@@ -656,9 +656,10 @@ BEGIN
   END IF;
 
   -- ===== ARM INFLIGHT-CHAIN-EXCLUDED - the chain's own hop-1 job does not block its restore =====
-  -- The snapshot's chain id is the hop-1 job id. That job can still be done_pending_children
-  -- (a parent waiting on its hop-2 child) when hop 2 fails, and its writes are exactly what the
-  -- restore undoes, so it must not count as a competing writer.
+  -- The snapshot's chain id is the hop-1 job id. That job can still hold an in-flight status
+  -- (running, or done_pending_children, the status of a job parked until its own parent jobs
+  -- are done) when hop 2 fails, and its writes are exactly what the restore undoes, so it must
+  -- not count as a competing writer.
   -- RED-UNDER: in the migration's restore, delete the `AND cj.id <> p_chain_job_id` conjunct. The
   --            chain's own hop-1 job (running or done_pending_children) then matches, every
   --            protected refresh whose hop 1 is not yet marked done answers 'superseded', and
