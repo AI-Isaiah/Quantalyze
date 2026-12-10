@@ -37,7 +37,7 @@ import os
 import signal
 import socket
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final, TypedDict, cast
@@ -457,6 +457,21 @@ _CLAIM_RENEW_INTERVAL_S: Final[float] = _validate_claim_renew_interval(
 # mid-crawl, the failure FLIPRETRY-04 exists to prevent. Well under
 # STALE_THRESHOLD minus the heartbeat interval.
 _CLAIM_RENEW_TIMEOUT_S: Final[float] = 20.0
+# Phase 269 (review M3, MEDIUM-1): bound on ONE post-dispatch hook (`after_done`,
+# `after_final_failure`). Healthz is NOT what this bound protects: the heartbeat stays
+# alive through the whole job iteration, hooks included (its `finally` is at the end of
+# the `try` in `dispatch_tick`), so a slow hook cannot stale healthz. What the bound caps
+# is how long one stuck hook holds the batch. It must sit ABOVE the hook's own retry
+# budget, or `db_read_with_retry` never gets to retry the errors it names: a ReadTimeout
+# attempt lasts the 120 s client timeout (`services/db.py`) and a gateway 504 about 60 s.
+# `_post_done_asset_class_check` makes up to four such calls (three reads and the
+# enqueue), so surviving ONE ReadTimeout blip on each costs about 4 x (120 s + ~1.5 s
+# backoff) = ~490 s. 600 s covers that with slack; a hook still failing past it is a
+# database outage, reported through the hooks' own ERROR + Sentry arm.
+# ⚠️ A cutoff cancels the awaiting coroutine only. The `run_in_executor` thread keeps
+# running (`services/db.py`), so the call may still commit after the report: the
+# reports say the outcome is UNKNOWN, never that nothing happened.
+_POST_DISPATCH_HOOK_TIMEOUT_S: Final[float] = 600.0
 
 
 # ---------------------------------------------------------------------------
@@ -912,6 +927,31 @@ async def _record_attempt_error(
         )
 
 
+async def _run_after_final_failure(
+    job_id: str, hook: Callable[[], Awaitable[None]]
+) -> None:
+    """Run a FAILED result's restore hook under the post-dispatch bound. A restore that
+    fails is logged and captured and NEVER changes the job's own FAILED result, which is
+    already recorded. Deliberately `Exception`, not BaseException: a teardown must
+    propagate."""
+    try:
+        await asyncio.wait_for(hook(), timeout=_POST_DISPATCH_HOOK_TIMEOUT_S)
+    except Exception as restore_exc:  # noqa: BLE001
+        logger.error(
+            "Job %s: the post-failure restore of hop 1's writes "
+            "raised (%s: %s). The failure itself is recorded. If this is a "
+            "TimeoutError the restore's thread may still complete, so whether hop 1's "
+            "writes were restored is UNKNOWN; otherwise they stay in place.",
+            job_id,
+            type(restore_exc).__name__,
+            restore_exc,
+            exc_info=restore_exc,
+        )
+        with sentry_sdk.new_scope() as restore_scope:
+            restore_scope.set_tag("compute_job_id", str(job_id))
+            sentry_sdk.capture_exception(restore_exc)
+
+
 # ---------------------------------------------------------------------------
 # Tick functions (testable)
 # ---------------------------------------------------------------------------
@@ -1288,6 +1328,11 @@ async def dispatch_tick(worker_id: str) -> None:
                 extra={"event_type": "reconcile_sweep_alert_emit_failed"},
             )
 
+        # Phase 269 (review M2): set in the FAILED branch when the result carried
+        # `after_final_failure` (the hook itself), so the catch-all knows a restore was owed.
+        # Per job, never read off `result`: a dispatch crash leaves `result` unbound
+        # or holding the previous job's.
+        restore_hook: Callable[[], Awaitable[None]] | None = None
         try:
             # FLIPRETRY-04: keep healthz HONEST during ONE long-but-alive
             # dispatch. A single backfill crawl can legitimately exceed
@@ -1358,14 +1403,14 @@ async def dispatch_tick(worker_id: str) -> None:
             # / `job.get(...)` access in this module. Widening dispatch()'s
             # parameter to a Mapping is the symmetric cross-module follow-up
             # (services.job_worker is out of scope for H-0529).
-            try:
-                result = await dispatch(cast("dict[str, Any]", job))
-            finally:
-                _hb.cancel()
-                try:
-                    await _hb
-                except asyncio.CancelledError:
-                    pass
+            #
+            # Phase 269 (review MEDIUM-1): the heartbeat is NOT cancelled after
+            # `dispatch`. It keeps stamping healthz and renewing the waiting jobs'
+            # claims through the marks and the post-dispatch hooks, whose retried
+            # calls (a 120 s ReadTimeout attempt each) can outlast healthz's 90 s
+            # STALE_THRESHOLD. It is cancelled by the `finally` at the end of this
+            # `try`, still once per job.
+            result = await dispatch(cast("dict[str, Any]", job))
 
             if result.outcome == DispatchOutcome.DONE:
                 def _mark_done(jid: str = job["id"], tok: str | None = claim_token) -> None:
@@ -1374,7 +1419,7 @@ async def dispatch_tick(worker_id: str) -> None:
                         {"p_job_id": jid, "p_claim_token": tok},
                     ).execute()
 
-                await _safe_mark(
+                done_mark_preempted = await _safe_mark(
                     _mark_done,
                     job_id=job["id"],
                     claim_token=claim_token,
@@ -1382,8 +1427,37 @@ async def dispatch_tick(worker_id: str) -> None:
                     label="mark_done",
                 )
                 logger.info("Job %s done (trade_count=%s)", job["id"], result.trade_count)
+                if not done_mark_preempted and result.after_done is not None:
+                    # Phase 269 / DEBT-12: the post-done asset-class check runs only
+                    # after the done-mark LANDED. A swallowed 55006 means another
+                    # worker owns the job, so this worker neither re-checks nor
+                    # enqueues for it; the heartbeat is already cancelled above. An
+                    # exception from the hook is contained here: left to propagate it
+                    # would reach the catch-all below and re-mark a DONE job as
+                    # failed. Deliberately `Exception`, not BaseException: a teardown
+                    # must propagate.
+                    try:
+                        await asyncio.wait_for(
+                            result.after_done(), timeout=_POST_DISPATCH_HOOK_TIMEOUT_S
+                        )
+                    except Exception as done_hook_exc:  # noqa: BLE001
+                        logger.error(
+                            "Job %s: the post-done asset-class check raised (%s: %s). "
+                            "The job is done. If this is a TimeoutError the enqueue's "
+                            "thread may still complete, so whether a follow-on was "
+                            "enqueued is UNKNOWN; otherwise none was.",
+                            job["id"],
+                            type(done_hook_exc).__name__,
+                            done_hook_exc,
+                            exc_info=done_hook_exc,
+                        )
+                        with sentry_sdk.new_scope() as done_hook_scope:
+                            done_hook_scope.set_tag("compute_job_id", str(job["id"]))
+                            sentry_sdk.capture_exception(done_hook_exc)
 
             elif result.outcome == DispatchOutcome.FAILED:
+                restore_hook = result.after_final_failure
+
                 def _mark_failed(
                     jid: str = job["id"],
                     err: str | None = result.error_message,
@@ -1481,6 +1555,18 @@ async def dispatch_tick(worker_id: str) -> None:
                         await _record_attempt_error(
                             job["id"], claim_token, result.error_message, result.error_kind
                         )
+                    elif result.after_final_failure is not None:
+                        # Phase 269 / DEBT-10: a FINAL failure of a protected
+                        # refresh restores hop 1's writes, and only here: the
+                        # failed mark LANDED (`_safe_mark` answered False). A
+                        # swallowed 55006 (the branch above), a P0002 refusal or a
+                        # 55P03 rollback (the `except` arms) all leave the job to
+                        # run again, so nothing is restored there. A restore that
+                        # fails is logged and captured and NEVER changes the
+                        # job's own FAILED result, which is already recorded.
+                        await _run_after_final_failure(
+                            job["id"], result.after_final_failure
+                        )
 
             elif result.outcome == DispatchOutcome.DEFERRED:
                 logger.info("Job %s deferred (handler already called defer_compute_job)", job["id"])
@@ -1538,6 +1624,31 @@ async def dispatch_tick(worker_id: str) -> None:
                         exc,
                         exc_info=exc,
                     )
+                    if restore_hook is not None:
+                        # Phase 269 (review M2): the FAILED branch's own mark raised
+                        # outside 55006/P0002/55P03 and this fallback marked the job
+                        # failed with kind 'unknown'. The restore is deliberately NOT
+                        # run here: `after_final_failure` was judged final against the
+                        # ORIGINAL error kind (a permanent kind finalizes at any attempt
+                        # count), while this mark's 'unknown' kind finalizes only at
+                        # attempts >= max_attempts. Running it for a job the queue
+                        # re-queues would restore beneath a run that is about to happen,
+                        # the hazard the hook's placement exists to avoid. So say it.
+                        logger.error(
+                            "Job %s: the post-failure restore of hop 1's writes was "
+                            "NOT run: the failed mark raised and the job was re-marked "
+                            "by the catch-all fallback. If the job is now failed_final, "
+                            "hop 1's writes stay in place over the pre-refresh figures.",
+                            job["id"],
+                            extra={"event_type": "restore_not_run_after_fallback_mark"},
+                        )
+                        with sentry_sdk.new_scope() as restore_skip_scope:
+                            restore_skip_scope.set_tag("compute_job_id", str(job["id"]))
+                            sentry_sdk.capture_message(
+                                "post-failure restore NOT run: failed mark raised, "
+                                "catch-all fallback marked the job",
+                                level="error",
+                            )
                 # else: LATE_MARK_IGNORED fired with
                 # event_type="preempted_after_dispatch_error" and the
                 # outer exc context lives in that record's `extra`
@@ -1568,6 +1679,26 @@ async def dispatch_tick(worker_id: str) -> None:
                     job.get("id"),
                     mark_exc,
                 )
+                if restore_hook is not None and _is_not_running_refusal(mark_exc):
+                    # Phase 269 (review WR-02): the FAILED branch's own mark raised
+                    # (e.g. a ReadTimeout on a write, which may follow a commit) and
+                    # this fallback was refused with P0002: the row is no longer
+                    # running. The first mark most likely COMMITTED, so the job is
+                    # terminal under its ORIGINAL kind, the kind `after_final_failure`
+                    # was judged final against. The restore is owed and safe: the hook
+                    # re-reads the live marker and the SQL applies the CR-01
+                    # compare-and-set. Skipping it left hop 1's writes over the
+                    # pre-refresh figures behind two log lines that say the mark failed.
+                    # (P0002 alone cannot tell that from a watchdog reset of the row to
+                    # pending; that needs the claim to outlive the watchdog threshold, and the
+                    # compare-and-set still protects a newer success.)
+                    await _run_after_final_failure(job["id"], restore_hook)
+        finally:
+            _hb.cancel()
+            try:
+                await _hb
+            except asyncio.CancelledError:
+                pass
 
 
 async def watchdog_tick() -> None:

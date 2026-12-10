@@ -4774,3 +4774,575 @@ class TestFirstHopHealAlert:
             await dispatch_tick("worker-first-hop-2")
         assert len(spy.captures) == 1, "a re-claim of the same heal must not re-alert"
         assert dispatch.await_count == 2
+
+
+class TestPostFailureRestoreHook:
+    """Phase 269 / DEBT-10: a FAILED result may carry ``after_final_failure`` (set by
+    ``dispatch`` for a protected, FINAL hop-2 failure). ``dispatch_tick`` awaits it
+    ONLY after the failed mark LANDED. A swallowed 55006, a P0002 refusal and a 55P03
+    rollback each leave the job to run again, so a restore that had already run would
+    sit under that run's new headline.
+
+    Neuter to redden: run the hook when the mark was swallowed instead of when it
+    landed (N8), and remove the try/except around the hook (N9).
+    """
+
+    _ERROR = "400: Insufficient CSV history"
+
+    @classmethod
+    def _failed_with_hook(cls, hook: Any) -> DispatchResult:
+        return DispatchResult(
+            outcome=DispatchOutcome.FAILED,
+            error_message=cls._ERROR,
+            error_kind="permanent",
+            after_final_failure=hook,
+        )
+
+    @pytest.mark.asyncio
+    async def test_the_hook_runs_once_after_the_failed_mark_landed(self) -> None:
+        order: list[str] = []
+
+        def _mark_failed(_params: dict[str, Any]) -> Any:
+            order.append("mark_failed")
+
+        async def _hook() -> None:
+            order.append("hook")
+
+        mock_supabase = _ledger_supabase(
+            _tokened_jobs(1, kind="compute_analytics_from_csv"), mark_failed=_mark_failed
+        )
+        with patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=self._failed_with_hook(_hook))):
+            await dispatch_tick("worker-hook-order")
+
+        assert order == ["mark_failed", "hook"], (
+            "the restore must run exactly once and only after "
+            f"mark_compute_job_failed returned; saw {order!r}"
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sqlstate", ["55006", "P0002", "55P03"])
+    async def test_a_mark_that_did_not_land_leaves_the_hook_unrun(
+        self, sqlstate: str
+    ) -> None:
+        """55006 (swallowed preemption), P0002 (row no longer running) and 55P03
+        (lock-bound rollback) all leave the job to run again."""
+        hook = AsyncMock()
+
+        def _mark_failed(_params: dict[str, Any]) -> Any:
+            raise _make_worker_api_error(sqlstate)
+
+        mock_supabase = _ledger_supabase(
+            _tokened_jobs(1, kind="compute_analytics_from_csv"), mark_failed=_mark_failed
+        )
+        with patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=self._failed_with_hook(hook))):
+            await dispatch_tick(f"worker-hook-{sqlstate}")
+
+        hook.assert_not_awaited()
+        assert len(_calls_to(mock_supabase, "record_compute_job_attempt_error")) == 1, (
+            "this case would pass vacuously if the mark never reached the late-mark arms"
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_raising_hook_is_contained_and_never_masks_the_failure(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The hook raising must not reach the catch-all, which would RE-MARK the
+        job 'unknown' with the restore's error text (masking the real failure, and
+        re-opening a job the queue just finalized), and must not stop the batch."""
+        hook = AsyncMock(side_effect=RuntimeError("restore exploded"))
+        jobs = _tokened_jobs(2, kind="compute_analytics_from_csv")
+        mock_supabase = _ledger_supabase(jobs)
+
+        async def _dispatch(job: dict[str, Any]) -> DispatchResult:
+            if job["id"] == "job-1":
+                return self._failed_with_hook(hook)
+            return _DONE
+
+        with caplog.at_level(logging.ERROR, logger=_WORKER_LOGGER), \
+             patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=_dispatch), \
+             patch.object(main_worker.sentry_sdk, "capture_exception") as capture:
+            await dispatch_tick("worker-hook-raises")
+
+        hook.assert_awaited_once()
+        assert _calls_to(mock_supabase, "mark_compute_job_failed") == [
+            {
+                "p_job_id": "job-1",
+                "p_error": self._ERROR,
+                "p_error_kind": "permanent",
+                "p_claim_token": "tok-1",
+            }
+        ], (
+            "the failed job was marked more than once or with another cause: a "
+            "raising restore must never re-mark the job with its own error text"
+        )
+        assert _calls_to(mock_supabase, "mark_compute_job_done") == [
+            {"p_job_id": "job-2", "p_claim_token": "tok-2"}
+        ], "the other job in the batch was not marked after the hook raised"
+        errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+        assert any("restore" in r.getMessage() and "job-1" in r.getMessage() for r in errors), (
+            f"no ERROR line named the failed restore. records={[r.getMessage() for r in errors]!r}"
+        )
+        assert not any("could not mark job" in r.getMessage() for r in errors)
+        capture.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_a_teardown_inside_the_hook_is_not_swallowed(self) -> None:
+        """Only ``Exception`` is contained: a cancellation during the restore is a
+        shutdown and must propagate."""
+        hook = AsyncMock(side_effect=asyncio.CancelledError())
+        mock_supabase = _ledger_supabase(_tokened_jobs(1, kind="compute_analytics_from_csv"))
+        with patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=self._failed_with_hook(hook))):
+            with pytest.raises(asyncio.CancelledError):
+                await dispatch_tick("worker-hook-cancelled")
+
+    @pytest.mark.asyncio
+    async def test_a_failed_mark_that_raised_then_landed_via_the_fallback_says_the_restore_was_not_run(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Review M2: ``mark_compute_job_failed`` raises outside 55006/P0002/55P03, the
+        catch-all re-marks the job failed (kind 'unknown'), and the result's restore hook
+        is never reached. The hook is deliberately NOT run (its finality was judged
+        against the original kind; the fallback's 'unknown' finalizes only at
+        attempts >= max_attempts), but that must not be silent: ERROR + Sentry say so.
+
+        Neuter to redden: drop the restore-owed report from the catch-all.
+        """
+        hook = AsyncMock()
+        marks: list[dict[str, Any]] = []
+
+        def _mark_failed(params: dict[str, Any]) -> Any:
+            marks.append(params)
+            if len(marks) == 1:
+                raise RuntimeError("database went away mid-mark")
+
+        mock_supabase = _ledger_supabase(
+            _tokened_jobs(1, kind="compute_analytics_from_csv"), mark_failed=_mark_failed
+        )
+        with caplog.at_level(logging.ERROR, logger=_WORKER_LOGGER), \
+             patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=self._failed_with_hook(hook))), \
+             patch.object(main_worker.sentry_sdk, "capture_message") as capture_message:
+            await dispatch_tick("worker-hook-fallback-mark")
+
+        assert len(marks) == 2, (
+            "this case would pass vacuously unless the first mark raised and the "
+            f"catch-all fallback marked the job; saw {marks!r}"
+        )
+        assert marks[1]["p_error_kind"] == "unknown"
+        hook.assert_not_awaited()
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert any("NOT run" in m and "job-1" in m for m in errors), errors
+        capture_message.assert_called_once()
+        assert "NOT run" in capture_message.call_args.args[0]
+        assert capture_message.call_args.kwargs["level"] == "error"
+
+    @pytest.mark.asyncio
+    async def test_the_heartbeat_keeps_healthz_fresh_while_the_restore_hook_runs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review MEDIUM-1: same guarantee for the restore hook (its marker read retries a
+        120 s ReadTimeout, so it can outlast healthz's 90 s STALE_THRESHOLD).
+
+        Neuter to redden: cancel the heartbeat right after ``dispatch`` again.
+        """
+        import main_worker_healthz
+
+        monkeypatch.setattr(main_worker, "_HEARTBEAT_INTERVAL_S", 0.02)
+        seen: dict[str, float] = {}
+
+        async def _hook() -> None:
+            seen["at_start"] = main_worker_healthz.LAST_TICK_AT
+            deadline = time.monotonic() + 1.0
+            while (
+                main_worker_healthz.LAST_TICK_AT <= seen["at_start"]
+                and time.monotonic() < deadline
+            ):
+                await asyncio.sleep(0.005)
+            seen["at_end"] = main_worker_healthz.LAST_TICK_AT
+
+        mock_supabase = _ledger_supabase(_tokened_jobs(1, kind="compute_analytics_from_csv"))
+        _saved_tick = main_worker_healthz.LAST_TICK_AT
+        try:
+            with patch("main_worker.get_supabase", return_value=mock_supabase), \
+                 patch("main_worker.dispatch", new=AsyncMock(return_value=self._failed_with_hook(_hook))):
+                await dispatch_tick("worker-hook-heartbeat")
+        finally:
+            main_worker_healthz.LAST_TICK_AT = _saved_tick
+
+        assert seen["at_end"] > seen["at_start"], (
+            "healthz was not refreshed while the restore ran: a restore that outlives "
+            "STALE_THRESHOLD would get the worker restarted"
+        )
+
+    @staticmethod
+    def _lost_response_marks(marks: list[dict[str, Any]]) -> Any:
+        """The first mark COMMITTED but its response was lost (an httpx ReadTimeout on a
+        write may follow a commit, ``services/db.py``); the catch-all's fallback mark is
+        then refused with P0002 because the job is already terminal."""
+        import httpx
+
+        def _mark_failed(params: dict[str, Any]) -> Any:
+            marks.append(params)
+            if len(marks) == 1:
+                raise httpx.ReadTimeout("response lost after the server committed")
+            raise _make_worker_api_error("P0002")
+
+        return _mark_failed
+
+    @pytest.mark.asyncio
+    async def test_a_failed_mark_that_committed_but_lost_its_response_still_runs_the_restore(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Review WR-02: the first ``mark_compute_job_failed`` COMMITTED (the job is
+        ``failed_final`` under the ORIGINAL kind the hook's finality was judged on) and its
+        response was lost, so the fallback mark gets P0002. The restore is owed and safe
+        (the hook re-reads the live marker, the SQL applies the compare-and-set), so it
+        must run; before the fix it was skipped with only 'mark_failed also raised'.
+
+        Neuter to redden: drop the restore-hook branch from the catch-all's
+        ``except mark_exc`` arm.
+        """
+        hook = AsyncMock()
+        marks: list[dict[str, Any]] = []
+        mock_supabase = _ledger_supabase(
+            _tokened_jobs(1, kind="compute_analytics_from_csv"),
+            mark_failed=self._lost_response_marks(marks),
+        )
+        with caplog.at_level(logging.ERROR, logger=_WORKER_LOGGER), \
+             patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=self._failed_with_hook(hook))), \
+             patch.object(main_worker.sentry_sdk, "capture_message") as capture_message:
+            await dispatch_tick("worker-hook-lost-response")
+
+        assert len(marks) == 2, (
+            "this case would pass vacuously unless the first mark raised a ReadTimeout and "
+            f"the catch-all fallback was then refused; saw {marks!r}"
+        )
+        assert marks[1]["p_error_kind"] == "unknown"
+        hook.assert_awaited_once()
+        capture_message.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_raising_restore_after_a_lost_mark_response_is_contained_and_reported(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """WR-02: the restore run from the catch-all arm gets the same ERROR + Sentry
+        containment as the FAILED branch's, and the next job in the batch still runs."""
+        hook = AsyncMock(side_effect=RuntimeError("restore exploded"))
+        marks: list[dict[str, Any]] = []
+        mock_supabase = _ledger_supabase(
+            _tokened_jobs(2, kind="compute_analytics_from_csv"),
+            mark_failed=self._lost_response_marks(marks),
+        )
+
+        async def _dispatch(job: dict[str, Any]) -> DispatchResult:
+            if job["id"] == "job-1":
+                return self._failed_with_hook(hook)
+            return _DONE
+
+        with caplog.at_level(logging.ERROR, logger=_WORKER_LOGGER), \
+             patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=_dispatch), \
+             patch.object(main_worker.sentry_sdk, "capture_exception") as capture:
+            await dispatch_tick("worker-hook-lost-response-raises")
+
+        hook.assert_awaited_once()
+        capture.assert_called_once()
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert any("restore" in m and "job-1" in m and "RuntimeError" in m for m in errors), errors
+        assert _calls_to(mock_supabase, "mark_compute_job_done") == [
+            {"p_job_id": "job-2", "p_claim_token": "tok-2"}
+        ], "the next job in the batch was not marked after the restore raised"
+
+    @pytest.mark.asyncio
+    async def test_a_dispatch_crash_after_a_hooked_failure_does_not_report_a_restore_owed(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The 'restore NOT run' report is per job: a later job whose ``dispatch`` itself
+        crashes must not inherit the previous job's hook."""
+        hook = AsyncMock()
+        mock_supabase = _ledger_supabase(_tokened_jobs(2, kind="compute_analytics_from_csv"))
+
+        async def _dispatch(job: dict[str, Any]) -> DispatchResult:
+            if job["id"] == "job-1":
+                return self._failed_with_hook(hook)
+            raise RuntimeError("dispatch crashed")
+
+        with caplog.at_level(logging.ERROR, logger=_WORKER_LOGGER), \
+             patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=_dispatch), \
+             patch.object(main_worker.sentry_sdk, "capture_message") as capture_message:
+            await dispatch_tick("worker-hook-stale-state")
+
+        hook.assert_awaited_once()
+        capture_message.assert_not_called()
+        assert not any("NOT run" in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.asyncio
+    async def test_a_hook_that_outlives_its_bound_is_cut_off_and_reported(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Review M3: the hook runs after the heartbeat is cancelled, so an unbounded one
+        can hold healthz past STALE_THRESHOLD and get the worker restarted mid-restore.
+        The bound turns the overrun into the same contained ERROR + Sentry arm, and the
+        next job in the batch still runs.
+
+        Neuter to redden: await the hook without ``asyncio.wait_for``.
+        """
+        async def _slow_hook() -> None:
+            await asyncio.sleep(30)
+
+        mock_supabase = _ledger_supabase(_tokened_jobs(2, kind="compute_analytics_from_csv"))
+
+        async def _dispatch(job: dict[str, Any]) -> DispatchResult:
+            if job["id"] == "job-1":
+                return self._failed_with_hook(_slow_hook)
+            return _DONE
+
+        with caplog.at_level(logging.ERROR, logger=_WORKER_LOGGER), \
+             patch.object(main_worker, "_POST_DISPATCH_HOOK_TIMEOUT_S", 0.05), \
+             patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=_dispatch), \
+             patch.object(main_worker.sentry_sdk, "capture_exception") as capture:
+            await asyncio.wait_for(dispatch_tick("worker-hook-timeout"), timeout=5)
+
+        capture.assert_called_once()
+        assert isinstance(capture.call_args.args[0], TimeoutError)
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert any("restore" in m and "job-1" in m and "TimeoutError" in m for m in errors), errors
+        assert any("UNKNOWN" in m for m in errors), (
+            "a cancelled hook's database call may still commit, so the report must not say "
+            f"the restore did not happen: {errors!r}"
+        )
+        assert _calls_to(mock_supabase, "mark_compute_job_done") == [
+            {"p_job_id": "job-2", "p_claim_token": "tok-2"}
+        ], "the next job in the batch was not marked after the hook timed out"
+
+    @pytest.mark.asyncio
+    async def test_a_failed_result_without_a_hook_behaves_as_before(self) -> None:
+        mock_supabase = _ledger_supabase(_tokened_jobs(1, kind="sync_trades"))
+        result = DispatchResult(
+            outcome=DispatchOutcome.FAILED, error_message="no", error_kind="transient"
+        )
+        assert result.after_final_failure is None
+        with patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=result)):
+            await dispatch_tick("worker-no-hook")
+        assert len(_calls_to(mock_supabase, "mark_compute_job_failed")) == 1
+        assert _calls_to(mock_supabase, "record_compute_job_attempt_error") == []
+
+
+class TestPostDoneAssetClassHook:
+    """Phase 269 / DEBT-12: a DONE result may carry ``after_done`` (set by
+    ``run_compute_analytics_from_csv_job``). ``dispatch_tick`` awaits it ONLY after the
+    done-mark LANDED: a swallowed 55006 means another worker owns the job.
+
+    Neuter to redden: delete the hook call (N2), run the hook when the mark was
+    preempted instead of when it landed (N3), remove the try/except around it (N7).
+    """
+
+    @staticmethod
+    def _done_with_hook(hook: Any) -> DispatchResult:
+        return DispatchResult(outcome=DispatchOutcome.DONE, after_done=hook)
+
+    @pytest.mark.asyncio
+    async def test_the_hook_is_awaited_once_after_the_done_mark(self) -> None:
+        order: list[str] = []
+
+        def _mark_done(_params: dict[str, Any]) -> Any:
+            order.append("mark_done")
+
+        async def _hook() -> None:
+            order.append("after_done")
+
+        mock_supabase = _ledger_supabase(
+            _tokened_jobs(1, kind="compute_analytics_from_csv"), mark_done=_mark_done
+        )
+        with patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=self._done_with_hook(_hook))):
+            await dispatch_tick("worker-done-hook-order")
+
+        assert order == ["mark_done", "after_done"], (
+            "the post-done check must run exactly once and only after "
+            f"mark_compute_job_done returned; saw {order!r}"
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_preempted_done_mark_leaves_the_hook_unrun(self) -> None:
+        """55006 swallowed by ``_safe_mark``: another worker owns the job, so this worker
+        must not enqueue anything on its behalf."""
+        hook = AsyncMock()
+
+        def _mark_done(_params: dict[str, Any]) -> Any:
+            raise _make_worker_api_error("55006")
+
+        mock_supabase = _ledger_supabase(
+            _tokened_jobs(1, kind="compute_analytics_from_csv"), mark_done=_mark_done
+        )
+        with patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=self._done_with_hook(hook))):
+            await dispatch_tick("worker-done-hook-55006")
+
+        hook.assert_not_awaited()
+        assert len(_calls_to(mock_supabase, "mark_compute_job_done")) == 1, (
+            "this case would pass vacuously if the done-mark never ran"
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_raising_hook_is_contained_and_the_batch_continues(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The hook raising must not reach the catch-all, which would re-mark a DONE
+        job failed, and must not stop the other jobs in the batch."""
+        hook = AsyncMock(side_effect=RuntimeError("check exploded"))
+        jobs = _tokened_jobs(2, kind="compute_analytics_from_csv")
+        mock_supabase = _ledger_supabase(jobs)
+
+        async def _dispatch(job: dict[str, Any]) -> DispatchResult:
+            if job["id"] == "job-1":
+                return self._done_with_hook(hook)
+            return _DONE
+
+        with caplog.at_level(logging.ERROR, logger=_WORKER_LOGGER), \
+             patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=_dispatch), \
+             patch.object(main_worker.sentry_sdk, "capture_exception") as capture:
+            await dispatch_tick("worker-done-hook-raises")
+
+        hook.assert_awaited_once()
+        assert _calls_to(mock_supabase, "mark_compute_job_done") == [
+            {"p_job_id": "job-1", "p_claim_token": "tok-1"},
+            {"p_job_id": "job-2", "p_claim_token": "tok-2"},
+        ], "the other job in the batch was not marked after the hook raised"
+        assert _calls_to(mock_supabase, "mark_compute_job_failed") == [], (
+            "a raising post-done check must never re-mark a finished job as failed"
+        )
+        errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+        assert any(
+            "post-done asset-class check" in r.getMessage() and "job-1" in r.getMessage()
+            for r in errors
+        ), f"no ERROR line named the failed check. records={[r.getMessage() for r in errors]!r}"
+        capture.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_a_hook_that_outlives_its_bound_is_cut_off_and_reported(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Review M3: same bound on the post-done check, which runs after the heartbeat
+        is cancelled. The overrun goes through the contained ERROR + Sentry arm, the
+        DONE job is never re-marked failed, and the next job still runs.
+
+        Neuter to redden: await the hook without ``asyncio.wait_for``.
+        """
+        async def _slow_hook() -> None:
+            await asyncio.sleep(30)
+
+        mock_supabase = _ledger_supabase(_tokened_jobs(2, kind="compute_analytics_from_csv"))
+
+        async def _dispatch(job: dict[str, Any]) -> DispatchResult:
+            if job["id"] == "job-1":
+                return self._done_with_hook(_slow_hook)
+            return _DONE
+
+        with caplog.at_level(logging.ERROR, logger=_WORKER_LOGGER), \
+             patch.object(main_worker, "_POST_DISPATCH_HOOK_TIMEOUT_S", 0.05), \
+             patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=_dispatch), \
+             patch.object(main_worker.sentry_sdk, "capture_exception") as capture:
+            await asyncio.wait_for(dispatch_tick("worker-done-hook-timeout"), timeout=5)
+
+        capture.assert_called_once()
+        assert isinstance(capture.call_args.args[0], TimeoutError)
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert any(
+            "post-done asset-class check" in m and "job-1" in m and "TimeoutError" in m
+            for m in errors
+        ), errors
+        assert any("UNKNOWN" in m for m in errors), (
+            "a cancelled hook's enqueue may still commit, so the report must not say no "
+            f"follow-on was enqueued: {errors!r}"
+        )
+        assert _calls_to(mock_supabase, "mark_compute_job_failed") == []
+        assert len(_calls_to(mock_supabase, "mark_compute_job_done")) == 2
+
+    def test_the_hook_bound_leaves_room_for_the_retries_it_wraps(self) -> None:
+        """Review MEDIUM-1: the bound must sit above the post-done check's own retry budget,
+        or the WR-01 retry is unreachable for the errors it names (a ReadTimeout attempt
+        is the 120 s client timeout, ``services/db.py``). The check makes up to four
+        retried calls (three reads, the enqueue); surviving one ReadTimeout blip on each
+        costs four attempts plus one backoff each.
+
+        Neuter to redden: set ``_POST_DISPATCH_HOOK_TIMEOUT_S`` back to 30.
+        """
+        from services.db import DB_READ_BACKOFF_BASE_S, DB_READ_JITTER_MAX_S
+
+        one_blip_per_call = 4 * (120.0 + DB_READ_BACKOFF_BASE_S + DB_READ_JITTER_MAX_S)
+        assert main_worker._POST_DISPATCH_HOOK_TIMEOUT_S >= one_blip_per_call, (
+            f"the hook bound {main_worker._POST_DISPATCH_HOOK_TIMEOUT_S}s cancels the "
+            f"check before it can retry one ReadTimeout per call ({one_blip_per_call}s)"
+        )
+
+    @pytest.mark.asyncio
+    async def test_the_heartbeat_keeps_healthz_fresh_while_the_hook_runs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review MEDIUM-1: the hook's retried reads and enqueue can outlast healthz's 90 s
+        STALE_THRESHOLD (a ReadTimeout attempt alone is 120 s), so the heartbeat must stay
+        alive WHILE the hook runs, or the platform restarts the worker mid-check. The
+        old guarantee, 'heartbeat gap + hook bound < STALE_THRESHOLD', ignored the
+        unbounded done-mark before the hook and capped the hook below its own retries.
+
+        Neuter to redden: cancel the heartbeat right after ``dispatch`` again.
+        """
+        import main_worker_healthz
+
+        monkeypatch.setattr(main_worker, "_HEARTBEAT_INTERVAL_S", 0.02)
+        seen: dict[str, float] = {}
+
+        async def _hook() -> None:
+            seen["at_start"] = main_worker_healthz.LAST_TICK_AT
+            deadline = time.monotonic() + 1.0
+            while (
+                main_worker_healthz.LAST_TICK_AT <= seen["at_start"]
+                and time.monotonic() < deadline
+            ):
+                await asyncio.sleep(0.005)
+            seen["at_end"] = main_worker_healthz.LAST_TICK_AT
+
+        mock_supabase = _ledger_supabase(_tokened_jobs(1, kind="compute_analytics_from_csv"))
+        _saved_tick = main_worker_healthz.LAST_TICK_AT
+        try:
+            with patch("main_worker.get_supabase", return_value=mock_supabase), \
+                 patch("main_worker.dispatch", new=AsyncMock(return_value=self._done_with_hook(_hook))):
+                await dispatch_tick("worker-done-hook-heartbeat")
+        finally:
+            main_worker_healthz.LAST_TICK_AT = _saved_tick
+
+        assert seen["at_end"] > seen["at_start"], (
+            "healthz was not refreshed while the post-done check ran: a check that "
+            "outlives STALE_THRESHOLD would get the worker restarted"
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_teardown_inside_the_hook_is_not_swallowed(self) -> None:
+        """Only ``Exception`` is contained: a cancellation is a shutdown and propagates."""
+        hook = AsyncMock(side_effect=asyncio.CancelledError())
+        mock_supabase = _ledger_supabase(_tokened_jobs(1, kind="compute_analytics_from_csv"))
+        with patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=self._done_with_hook(hook))):
+            with pytest.raises(asyncio.CancelledError):
+                await dispatch_tick("worker-done-hook-cancelled")
+
+    @pytest.mark.asyncio
+    async def test_a_done_result_without_a_hook_behaves_as_before(self) -> None:
+        mock_supabase = _ledger_supabase(_tokened_jobs(1, kind="sync_trades"))
+        assert _DONE.after_done is None
+        with patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=_DONE)):
+            await dispatch_tick("worker-done-no-hook")
+        assert len(_calls_to(mock_supabase, "mark_compute_job_done")) == 1
+        assert _calls_to(mock_supabase, "mark_compute_job_failed") == []

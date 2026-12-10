@@ -163,8 +163,18 @@ def _build_ctx(*, key_row: dict, strategy_row: dict | None) -> tuple[MagicMock, 
         stub = MagicMock()
         # Phase 191 D-07: the refusal-marker function answers ``True`` when it changed a row; the
         # derive counts the marker as written only on exactly that answer.
+        # Phase 269 / DEBT-10: hop 1 of a marked refresh over a published row
+        # snapshots through ``capture_refresh_snapshot`` and proceeds only on
+        # 'captured' or 'kept'; without this answer every such derive would fail
+        # at the capture.
         stub.execute.return_value = MagicMock(
-            data=True if name == "mark_compute_job_kept_figures" else 1
+            data=(
+                True
+                if name == "mark_compute_job_kept_figures"
+                else "captured"
+                if name == "capture_refresh_snapshot"
+                else 1
+            )
         )
         return stub
 

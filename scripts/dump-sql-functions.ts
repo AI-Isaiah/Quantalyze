@@ -392,6 +392,27 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
+  // ⭐ 2026-12-09: the two Phase 269 RECOMPUTE plan 01 rows below are DELETED once the re-dump of
+  // supabase/schema/baseline.sql taken after 20261209150000_refresh_snapshot.sql applied to PROD
+  // turns each into `ratchet-stale`; the gate says so first, as it did for every earlier row.
+  {
+    name: "capture_refresh_snapshot",
+    side: "snapshot-only",
+    capturedAt: "2026-12-09",
+    clearedBy:
+      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
+    reason:
+      "Phase 269 RECOMPUTE defines the hop-1 snapshot capture function in migration 20261209150000_refresh_snapshot.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
+  },
+  {
+    name: "restore_refresh_snapshot",
+    side: "snapshot-only",
+    capturedAt: "2026-12-09",
+    clearedBy:
+      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
+    reason:
+      "Phase 269 RECOMPUTE defines the hop-1 snapshot restore function in migration 20261209150000_refresh_snapshot.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
+  },
   // ⭐ 2026-12-09: the Phase 280 PROBER plan 04 row (`prod_prober_dispatch`, `snapshot-only`,
   // captured 2026-12-07) is DELETED: the re-dump taken after
   // 20261207120000_prod_prober_dispatch.sql applied to PROD landed as v0.133.143.1, and the
