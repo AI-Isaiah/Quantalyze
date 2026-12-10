@@ -6,14 +6,14 @@ status: executing
 stopped_at: Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
 last_updated: "2026-12-10T19:30:00.000Z"
 last_activity: 2026-12-10
-last_activity_desc: Phase 283 FACTSHEETPANELS shipped v0.133.153.0 (#1507) and closed
-state_head: 5b96bdc9b92e317de699ef70629796894a89b7d4
+last_activity_desc: "Phase 283 FACTSHEETPANELS shipped v0.133.153.0 (#1507) and closed"
+state_head: 2e0ac9e98bf690cf8cf3403e75b7759c395a9143
 progress:
-  total_phases: 23
+  total_phases: 24
   completed_phases: 9
   total_plans: 88
   completed_plans: 79
-  percent: 39
+  percent: 38
 ---
 
 ## ⭐ STATE lineage
@@ -414,11 +414,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE and 283 FACTSHEETPANELS complete; 280 PROBER shipped (go-live pending); 286 WRITERS booked; other phases run in parallel
+Phase: v1.24 TIGHTEN in progress — 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE and 283 FACTSHEETPANELS complete; 280 PROBER shipped (go-live pending); 285.1 ANONGRANTS and 286 WRITERS booked; other phases run in parallel
 Plan: —
 Status: In progress
 Last activity: 2026-12-10 — Phase 283 FACTSHEETPANELS shipped v0.133.153.0 (#1507) and closed (verification passed; SECURITY threats_open 0)
-Progress: [████░░░░░░] 39%
+Progress: [████░░░░░░] 38%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -990,6 +990,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 - Phase 258 added (2026-11-27, /gsd-phase add, placed in v1.23 HARDEN by hand as 254-256 were; 257 is held by the open records PR #1399; founder ruling 2026-11-27 "Push to main directly"): REDUMPDIRECT, after a PROD migration apply the baseline re-dump commits straight to main with no PR and no approval. CI-only. Overrides 164.9.5 D-13 and D-23.
 - Phase 260 added (2026-11-27, /gsd-phase add, placed in v1.23 HARDEN by hand as 254 to 257 were; CI-only, so outside the in-flight cap; 258 and 259 are booked on their own phase branches, so `phase.add` minted 260): CIHEADROOM, `ci.yml` back under GitHub's workflow file size limit with headroom, plus a size gate outside `ci.yml`, from Phase 243's measurement that PR #1405 at 512,355 bytes got a zero-job CI run
 - Phase 228 KEYANSWERS and Phase 230 MT5NIGHTLY moved out of v1.22 TRUTH into v1.23 HARDEN: 2026-11-27, hand-edit of ROADMAP.md because /gsd-phase --edit preserves a phase's milestone; founder ruling in chat, "let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one". Their sections, Progress rows and 4 requirements (CONN-02, CONN-04, MT5D-02, MT5D-03) move to v1.23; v1.22 holds 21 phases (20 with verification passed, 252 open) and 67 requirements, v1.23 holds 49. Both keep their human items: 228's live reconnect with a changed investor password, 230's seven clean nights and the capture and replay. The close of v1.22 after 252 is not part of this move.
+- Phase 285.1 inserted after Phase 285: ANONGRANTS — anonymous viewers can no longer read dollar-valued analytics columns or the exposure arm of the lazy-metrics function (founder ruling 2026-12-10 'New phase before 286', from Phase 283 KL-283-01) (URGENT)
 
 ### Decisions
 

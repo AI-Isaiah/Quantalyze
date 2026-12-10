@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.154.2] - 2026-12-10 — records: Phase 283 FACTSHEETPANELS shipped (#1507) and closed (verification passed), and Phase 286 WRITERS is booked
+## [0.133.154.2] - 2026-12-10 — records: Phase 283 FACTSHEETPANELS shipped (#1507) and closed (verification passed), Phase 285.1 ANONGRANTS and Phase 286 WRITERS are booked
 
 ### Notes
 - **Phase 283 FACTSHEETPANELS (v1.24) closed.** It shipped in one PR, v0.133.153.0 (#1507, merge `5b96bdc9b`). ⚠️ That merge commit's subject says `v0.133.152.0`, because the PR title was not updated when a rebase onto Phase 267's v0.133.152.0 re-picked the version. The shipped `VERSION`, `package.json` and CHANGELOG entry all read `0.133.153.0`; trust those over the subject line.
@@ -12,6 +12,7 @@
     - SECURITY, threats_open 0, with KL-283-01 recorded at class level.
   - **ROADMAP:** the Phase 283 overview bullet is ticked, the section lists its 10 plans, the founder-rulings line and the recorded deviation (a panel mounts only when it has observations to show), and the Progress row reads 10/10 Complete. STATE was written by `phase complete`; Current Position, `stopped_at` and the Session line were then hand-fixed, because several phases run in parallel and the handler had moved STATE to 155.2.
 - **Phase 286 WRITERS booked** (founder ruling "Ship panels + book writers", 2026-12-09). PROD carried trade metrics on 0 of 42 analytics rows and only 3 stale exposure series, so the revived panels mostly show their reason lines until the analytics service writes these figures again. Phase 286 owns that restoration and depends on Phase 283.
+- **Phase 285.1 ANONGRANTS booked before 286** (founder ruling "New phase before 286", 2026-12-10), from Phase 283's known limit KL-283-01. Scope: revoke the anon column SELECT on `strategy_analytics.trade_metrics`, `volume_metrics` and `exposure_metrics` and on `strategies.aum` (the 194 D-22 class), and restrict or drop the anon `exposure` arm of `fetch_strategy_lazy_metrics`. Readers such as `src/lib/health-score.ts` are checked first, and migration-reviewer and rls-policy-auditor must be clean before merge. Phase 286 now depends on 285.1 too, so the restored writers never fill columns anon can still read.
 - **Requirements:** VROB-03 and UPKP-02 are ticked, and their traceability rows read `Complete`.
 - **Recorded, not fixed:** LOW and info review items stay in `283-REVIEW.md`. `283-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
 

@@ -155,6 +155,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [x] **Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return** - The two panels dropped with the v2 route, and the BTC benchmark gap bridge (completed 2026-12-10)
 - [ ] **Phase 284: SIGNOFF — the founder confirms or changes each accepted risk and default decision booked at the 200 verification** - Founder-only: T-200-06/09/10/13 and D-01..D-15, D-R1, D-06 first; every change booked or made
 - [x] **Phase 285: UPKEEP — the held lint and rate-limit upgrades ship or stay held with a measured reason, and security.txt is renewed** - `eslint-config-next` 16.4.2+ with every flagged site fixed, `@upstash/ratelimit` read against the real service, and a fresh `Expires` (completed 2026-12-09)
+- [ ] **Phase 285.1: ANONGRANTS — anonymous viewers can no longer read dollar-valued analytics columns or the exposure arm of the lazy-metrics function** - Revoke the anon column grants and the anon exposure arm (194 D-22 class) before 286 WRITERS restores the writers
 - [ ] **Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again** - The writer restoration booked by the 283 founder ruling of 2026-12-09, so the revived factsheet panels carry live figures
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
@@ -654,11 +655,27 @@ Plans:
 **Cross-cutting constraints:** <!-- gsd:generated -->
 - No lint-suppression directive is added, no existing one changes its rule, no rule severity changes, and no zero-delay timer is introduced (`suppress-gate.sh` green)
 
+### Phase 285.1: ANONGRANTS — anonymous viewers can no longer read dollar-valued analytics columns or the exposure arm of the lazy-metrics function (INSERTED)
+
+**Goal:** An anonymous viewer can no longer read dollar-valued or exposure analytics, which closes the same class as 194 D-22 at the database layer. The anon column SELECT grants on `strategy_analytics.trade_metrics`, `volume_metrics` and `exposure_metrics`, and on `strategies.aum`, are revoked. The `exposure` arm of `fetch_strategy_lazy_metrics` is restricted or dropped for anon. Booked by the founder ruling of 2026-12-10 ("New phase before 286"), from Phase 283's known limit KL-283-01, which records the gap at class level only. It sits before 286 WRITERS so the restored writers never fill columns anon can still read.
+**Requirements**: TBD
+**Depends on:** Phase 283
+**Plans:** 0 plans
+
+**Success Criteria** (what must be TRUE):
+1. Every reader of these columns and of the `exposure` arm is checked FIRST (for example `src/lib/health-score.ts`, and every anon or public page path), so a revoke breaks no public surface without a deliberate replacement.
+2. A migration revokes the anon column SELECT on the four columns, and restricts or drops the anon `exposure` arm, and a SQL gate proves anon is refused while the authorised roles still read.
+3. migration-reviewer and rls-policy-auditor are both clean before merge, because PROD migrations auto-apply once `apply-test` succeeds.
+4. Tracked text names the request shapes at class level only, never as a working exploit.
+
+Plans:
+- [ ] TBD — plans not listed yet
+
 ### Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again
 
 **Goal:** The analytics service writes `strategy_analytics.trade_metrics` and the `exposure_series` and `turnover_series` kinds of `strategy_analytics_series` again on every successful compute, so the factsheet's revived Trades & positions and Exposure & benchmark greeks panels carry live figures instead of their reason lines. Booked by the founder ruling of 2026-12-09 on the 283 scope ("Ship panels + book writers"). Measured on PROD that day: 0 of 42 analytics rows carried `trade_metrics`, and only 3 stale exposure and turnover series (2026-05-27 to 2026-06-01) existed; the legacy runner that wrote them was deleted in the 106 Stage B cutover and `compute_exposure_metrics` has no production caller.
 **Requirements**: TBD
-**Depends on:** Phase 283
+**Depends on:** Phase 283, Phase 285.1
 **Plans:** 0 plans
 
 Plans:
@@ -690,6 +707,7 @@ Plans:
 | 283. FACTSHEETPANELS | 10/10 | Complete — shipped v0.133.153.0 (#1507); writers booked as Phase 286 | 2026-12-10 |
 | 284. SIGNOFF | 0/? | Not started | - |
 | 285. UPKEEP | 8/8 | Complete — shipped v0.133.146.0, v0.133.147.0, v0.133.149.0 (#1492, #1496, #1499) | 2026-12-09 |
+| 285.1. ANONGRANTS | 0/? | Not started | - |
 | 286. WRITERS | 0/? | Not started | - |
 
 ---
