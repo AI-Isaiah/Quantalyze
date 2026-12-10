@@ -54,6 +54,7 @@ import random
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Final, Protocol
 
 from services.db import db_execute, get_supabase, is_missing_rpc
@@ -66,6 +67,7 @@ __all__ = [
     "XLeaseBackend",
     "XLeaseBoundExpired",
     "XLeaseHold",
+    "XLeaseRow",
     "XLeaseUnavailable",
     "acquire_terminal_xlease",
     "set_xlease_backend_for_tests",
@@ -205,8 +207,30 @@ def terminal_lease_digest(terminal_key: str) -> str:
 # --------------------------------------------------------------------------- #
 # The backend seam.
 # --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class XLeaseRow:
+    """One read of the kept ``mt5_terminal_leases`` row (Phase 273 VROB-04).
+
+    ``acquired_at`` is the identity of a GRANT: the acquire RPC stamps a fresh value for
+    every new owner token and keeps it for a same-token re-acquire, and a release keeps
+    it (with holder and site) while clearing the token. ``holder`` and ``site`` can be
+    equal for two different processes, so they are never the identity. ``owner_token``
+    is None while the terminal is free."""
+
+    owner_token: str | None
+    holder: str
+    site: str
+    acquired_at: str
+
+
 class XLeaseBackend(Protocol):
-    """The three lease RPCs. ``True`` means the database said yes."""
+    """The three lease RPCs plus the row read. ``True`` means the database said yes.
+
+    ``peek`` is NEVER optional: a backend that cannot read the row must raise, which the
+    caller treats as UNKNOWN (a foreign hold, the safe direction). A silently skipped
+    read is the defect class VROB-04 removes."""
+
+    async def peek(self, digest: str) -> XLeaseRow | None: ...
 
     async def acquire(
         self, digest: str, token: uuid.UUID, holder: str, site: str, ttl_s: int
@@ -243,6 +267,45 @@ class _PostgrestXLeaseBackend:
             # the visible backend-error path. The fixed text carries no answer value.
             raise TypeError("the lease RPC answered something other than a boolean")
         return data
+
+    async def peek(self, digest: str) -> XLeaseRow | None:
+        """SELECT the kept row. ``service_role`` already holds SELECT on the table
+        (``GRANT SELECT ... TO service_role`` in the lease migration), so no migration.
+        No row returns None; a row missing a field or carrying a non-string
+        ``acquired_at`` is a broken contract and raises ``TypeError`` with fixed text,
+        the rule ``_call`` applies to the RPCs' booleans."""
+        client = self._client if self._client is not None else get_supabase()
+
+        def _select() -> Any:
+            return (
+                client.table("mt5_terminal_leases")
+                .select("owner_token, holder, site, acquired_at")
+                .eq("terminal_digest", digest)
+                .limit(1)
+                .execute()
+            )
+
+        result = await db_execute(_select)
+        data = result.data
+        if not data:
+            return None
+        row = data[0] if isinstance(data, list) else data
+        if not isinstance(row, dict):
+            raise TypeError("the lease row read answered something other than a row")
+        owner = row.get("owner_token")
+        holder = row.get("holder")
+        site = row.get("site")
+        acquired_at = row.get("acquired_at")
+        if (
+            not isinstance(acquired_at, str)
+            or not isinstance(holder, str)
+            or not isinstance(site, str)
+            or not (owner is None or isinstance(owner, str))
+        ):
+            raise TypeError("the lease row read is missing a field or has a wrong type")
+        return XLeaseRow(
+            owner_token=owner, holder=holder, site=site, acquired_at=acquired_at
+        )
 
     async def acquire(
         self, digest: str, token: uuid.UUID, holder: str, site: str, ttl_s: int
@@ -384,6 +447,17 @@ _relog_clock: Callable[[], float] = time.monotonic
 #: ``_relog_clock()`` at the last "RPC missing" line, None before the first. One clock
 #: for acquire, renew and release: they share one fault and one line.
 _UNAVAILABLE_LAST_LOGGED: float | None = None
+#: Same clock, for the "the lease row could not be read" WARNING (VROB-04).
+_PEEK_UNKNOWN_LAST_LOGGED: float | None = None
+
+#: Phase 273 VROB-04 - this process's last grant on each terminal, as the ``acquired_at``
+#: its row carried right after the grant. Keyed by the RAW terminal key, NOT the digest:
+#: the digest lower-cases and strips, so two spellings of one terminal share ONE row,
+#: while the holder and settled registries this record vouches for are keyed by the raw
+#: spelling. Keyed by digest, spelling B would accept spelling A's grant as its own and
+#: keep a stale registry. A lock-free dict, like the registries it guards: every writer
+#: runs under the terminal lease and a store is atomic under the GIL.
+_XLEASE_OWN_GRANT: dict[str, str] = {}
 
 
 def _note_unavailable(rpc_name: str, site: str) -> None:
@@ -425,8 +499,107 @@ def _reset_xlease_state_for_tests() -> None:
         except RuntimeError:
             pass
     _CLEANUP_TASKS.clear()
-    global _UNAVAILABLE_LAST_LOGGED
+    global _UNAVAILABLE_LAST_LOGGED, _PEEK_UNKNOWN_LAST_LOGGED
     _UNAVAILABLE_LAST_LOGGED = None
+    _PEEK_UNKNOWN_LAST_LOGGED = None
+    _XLEASE_OWN_GRANT.clear()
+
+
+def _note_peek_unknown(exc_class: str, site: str) -> None:
+    """One WARNING per relog window: the lease row could not be read, so the terminal
+    is treated as held by another process (the safe direction: a re-wait).
+
+    Carries the exception CLASS and the site only (never the key, host, port, digest or
+    account, and never the exception text, which a PostgREST message can fill with a
+    URL). Without this line a broken ``peek`` would turn every lease into a foreign hold
+    silently (T-273-18). Never raises."""
+    global _PEEK_UNKNOWN_LAST_LOGGED
+    now = _relog_clock()
+    last = _PEEK_UNKNOWN_LAST_LOGGED
+    if last is not None and now - last < _MT5_XLEASE_UNAVAILABLE_RELOG_S:
+        return
+    _PEEK_UNKNOWN_LAST_LOGGED = now
+    logger.warning(
+        "mt5_xlease: the terminal lease row could not be read (exc_class=%s site=%s); "
+        "treating the terminal as held by another process",
+        exc_class,
+        site,
+        extra={
+            "event_type": "mt5_xlease_peek_unknown",
+            "site": site,
+            "exc_class": exc_class,
+        },
+    )
+
+
+async def _bounded_peek(
+    backend: XLeaseBackend, digest: str, site: str, timeout_s: float
+) -> tuple[XLeaseRow | None, bool]:
+    """Read the kept row within ``timeout_s``. Returns ``(row, unknown)``.
+
+    Any ``Exception`` (a backend failure, a broken row, the timeout) is UNKNOWN: one
+    rate-limited WARNING and ``(None, True)``. ``CancelledError`` passes through."""
+    try:
+        row = await asyncio.wait_for(backend.peek(digest), timeout_s)
+    except Exception as exc:  # noqa: BLE001 - unknown is the safe direction
+        _note_peek_unknown(type(exc).__name__, site)
+        return None, True
+    return row, False
+
+
+#: The closed reasons a hold can be foreign. Log fields, never free text.
+_FOREIGN_UNKNOWN: Final[str] = "unknown"
+_FOREIGN_REFUSED: Final[str] = "refused"
+_FOREIGN_NO_OWN_RECORD: Final[str] = "no_own_record"
+_FOREIGN_CHANGED: Final[str] = "changed"
+_FOREIGN_LOCAL_ONLY: Final[str] = "local_only"
+
+
+def _foreign_reason(
+    row: XLeaseRow | None, unknown: bool, refusals: int, own_acquired_at: str | None
+) -> str | None:
+    """Why another process may have held the terminal since this process's last grant,
+    or None when nothing says it did.
+
+    No row and no refusal is NOT foreign: nobody has ever held this terminal, so a
+    process that restarted onto an empty table has nothing cached to distrust.
+
+    NAMED LIMIT (founder, 273-CONTEXT). The read-then-acquire window is not closed:
+    another process that acquires AND releases between this process's pre-read and its
+    own acquire is not seen. The row this process read is then stale by the time it is
+    granted, and its own grant stamps a fresh ``acquired_at`` over the evidence.
+    Closing it atomically needs the acquire RPC to return the predecessor's
+    ``acquired_at``, which is a migration, and the founder left it as a named limit. A
+    later full fix is forced by a third consumer needing cross-process holder identity,
+    or by the window being observed in production (the ``mt5_xlease_waited`` nights are
+    where it would show)."""
+    if unknown:
+        return _FOREIGN_UNKNOWN
+    if refusals:
+        return _FOREIGN_REFUSED
+    if row is None:
+        return None
+    if own_acquired_at is None:
+        return _FOREIGN_NO_OWN_RECORD
+    if row.acquired_at != own_acquired_at:
+        return _FOREIGN_CHANGED
+    return None
+
+
+def _log_foreign_hold(site: str, reason: str) -> None:
+    """INFO, once per foreign verdict: the site and a closed reason only (never the
+    key, host, port, digest, holder or account)."""
+    logger.info(
+        "mt5_xlease: another process held the terminal since this process's last "
+        "grant (site=%s reason=%s)",
+        site,
+        reason,
+        extra={
+            "event_type": "mt5_xlease_foreign_hold",
+            "site": site,
+            "reason": reason,
+        },
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -446,6 +619,7 @@ class XLeaseHold:
         on_lost: Callable[[], None],
         cross_process: bool = True,
         granted_sent_at: float | None = None,
+        foreign_since_record: bool = True,
     ) -> None:
         self._backend = backend
         self._digest = digest
@@ -459,6 +633,11 @@ class XLeaseHold:
         #: False for the missing-RPC fallback (DEC-04-A): the caller holds the
         #: in-process lock only, so there is nothing to renew or release.
         self._cross_process = cross_process
+        #: True when another process may have held this terminal since this process's
+        #: last grant on it (VROB-04), so the per-process holder and settled records
+        #: no longer describe it. The default is the safe direction for any future
+        #: construction site that forgets to say.
+        self._foreign_since_record = foreign_since_record
         #: Monotonic time the GRANTING acquire was SENT. The database stamps the row's
         #: expiry when it executes that call, so this is the earliest the expiry can
         #: be measured from and the base of the first loss deadline (WR-01).
@@ -470,6 +649,33 @@ class XLeaseHold:
     def cross_process(self) -> bool:
         """True when a database lease row backs this hold; False for the fallback."""
         return self._cross_process
+
+    @property
+    def foreign_since_record(self) -> bool:
+        """True when the per-process holder and settled records must be dropped before
+        the body runs (see ``__init__``)."""
+        return self._foreign_since_record
+
+    async def note_own_grant(self, terminal_key: str) -> None:
+        """Record THIS grant's ``acquired_at`` as the process's own, keyed by the raw
+        ``terminal_key`` (the next lease's pre-read compares against it).
+
+        Read back from the row, and stored only when the row's owner is this hold's
+        token: anything else (no row, another owner, an unreadable row) drops the
+        record, so the next lease reads as foreign. A local-only hold has no row and
+        drops it too. Never raises ``Exception``; ``CancelledError`` passes through.
+        It is called INSIDE ``mt5_terminal_lease``'s ``try`` so a cancellation here
+        reaches the ``finally`` that releases the granted token (T-273-17)."""
+        if not self._cross_process:
+            _XLEASE_OWN_GRANT.pop(terminal_key, None)
+            return
+        row, unknown = await _bounded_peek(
+            self._backend, self._digest, self._site, _MT5_XLEASE_RPC_TIMEOUT_S
+        )
+        if not unknown and row is not None and row.owner_token == str(self._token):
+            _XLEASE_OWN_GRANT[terminal_key] = row.acquired_at
+        else:
+            _XLEASE_OWN_GRANT.pop(terminal_key, None)
 
     @property
     def lost(self) -> bool:
@@ -697,6 +903,15 @@ async def acquire_terminal_xlease(
     sent_at_of: dict[asyncio.Future[bool], float] = {}
     granted_sent_at = started
 
+    # VROB-04: read the kept row ONCE before anything is pending (a cancellation here
+    # leaks nothing). The verdict is computed after the grant, with no await between.
+    peek_bound = _MT5_XLEASE_RPC_TIMEOUT_S
+    if deadline is not None:
+        peek_bound = min(
+            peek_bound, max(deadline - time.monotonic(), _MT5_XLEASE_MIN_ATTEMPT_S)
+        )
+    pre_row, pre_unknown = await _bounded_peek(backend, digest, site_n, peek_bound)
+
     try:
         while True:
             remaining = None if deadline is None else deadline - time.monotonic()
@@ -755,6 +970,8 @@ async def acquire_terminal_xlease(
                 # release it as on any abandon.
                 _note_unavailable(XLEASE_ACQUIRE_RPC, site_n)
                 _release_late_grants(pending, backend, digest, token)
+                _XLEASE_OWN_GRANT.pop(terminal_key, None)
+                _log_foreign_hold(site_n, _FOREIGN_LOCAL_ONLY)
                 return XLeaseHold(
                     backend=backend,
                     digest=digest,
@@ -763,6 +980,7 @@ async def acquire_terminal_xlease(
                     pending=pending,
                     on_lost=on_lost,
                     cross_process=False,
+                    foreign_since_record=True,
                 )
             if not done:
                 # No call finished within its RPC bound: no answer, so it counts toward
@@ -831,6 +1049,13 @@ async def acquire_terminal_xlease(
                 "refusals": refusals,
             },
         )
+    # The verdict, with NO await since the grant (nothing can leak): see
+    # ``_foreign_reason`` for the rule and the founder's named limit.
+    foreign_reason = _foreign_reason(
+        pre_row, pre_unknown, refusals, _XLEASE_OWN_GRANT.get(terminal_key)
+    )
+    if foreign_reason is not None:
+        _log_foreign_hold(site_n, foreign_reason)
     hold = XLeaseHold(
         backend=backend,
         digest=digest,
@@ -839,6 +1064,7 @@ async def acquire_terminal_xlease(
         pending=pending,
         on_lost=on_lost,
         granted_sent_at=granted_sent_at,
+        foreign_since_record=foreign_reason is not None,
     )
     hold.start_renewing()
     return hold

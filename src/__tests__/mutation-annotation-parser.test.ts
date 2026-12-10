@@ -1150,7 +1150,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, round-2 review fix): 1192 -> 1194, +2 twinned arms (SUPERSEDED-NEW-ROW, LOCK-BEFORE-WRITE) in test_refresh_snapshot_capture_restore.sql. MEASURED off `--parse-only`'s `arms: 0/1194/0`.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review fix): 1194 -> 1199, +5 twinned arms (SUPERSEDED-INFLIGHT-WRITER, INFLIGHT-OTHER-STRATEGY, INFLIGHT-STATUS, INFLIGHT-KIND, INFLIGHT-CHAIN-EXCLUDED) in test_refresh_snapshot_capture_restore.sql. MEASURED off the failing assertion (`expected 1199 to be 1194`) and `--parse-only`'s `arms: 0/1199/0`.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review round G): 1199 -> 1200, +1 twinned arm (SUPERSEDED-QUEUED-WRITER) in test_refresh_snapshot_capture_restore.sql. MEASURED: `--parse-only` printed `arms: 0/1200/0`; the DIAGNOSTIC run of the file printed `arms: 20/20/0`, `biting: 20`.
-    expect(armsSeen).toBe(1200);
+    // ⭐ CURRENCY 2026-12-10 (Phase 273 SYNCFAULTS, plan 01, re-based onto Phase 269 RECOMPUTE): 1200 -> 1215, +15 twinned arms 1 to 15 in the NEW test_clear_compute_job_seed_hold.sql. MEASURED: `--parse-only` printed `arms: 0/1215/0`; the DIAGNOSTIC run of the file printed `arms: 15/15/0`, `biting: 15`.
+    expect(armsSeen).toBe(1215);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `armsSeen` 1100 -> 1109, the 9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) of the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `armsSeen` 1110 -> 1117, the 7 twinned arms of the NEW gate test_strategy_analytics_anon_grants.sql (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1). MEASURED: `--parse-only` printed `arms: 0/1117/0`.
     // ⭐ CURRENCY 2026-10-07 (founder D-09): `stepsSeen` 700 -> 702 (D9 and D10, one file step each). MEASURED: this file's run read `expected 702 to be 700`.
@@ -1236,7 +1237,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, round-2 review fix): 1325 -> 1327, +2 steps (one edit each for SUPERSEDED-NEW-ROW and LOCK-BEFORE-WRITE; the SUPERSEDED edit only changed its find text). MEASURED off the failing assertion.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review fix): 1327 -> 1332, +5 steps (one edit for each of the five new arms). MEASURED off the failing assertion (`expected 1332 to be 1327`).
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review round G): 1332 -> 1333, +1 step (one edit for the new arm SUPERSEDED-QUEUED-WRITER; INFLIGHT-STATUS keeps its one edit). MEASURED off the failing assertion (`expected 1333 to be 1332`).
-    expect(stepsSeen).toBe(1333);
+    // ⭐ CURRENCY 2026-12-10 (Phase 273 SYNCFAULTS, plan 01, re-based onto Phase 269 RECOMPUTE): 1333 -> 1346, +13 steps from test_clear_compute_job_seed_hold.sql (its 13 `edit` steps; arm 1's and arm 15's post-apply `sql` steps are not file steps). MEASURED off the failing assertion; the step count is the assertion's own reading, not derived from the arm count.
+    expect(stepsSeen).toBe(1346);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `stepsSeen` 1243 -> 1245, +2 file steps in the NEW gate test_strategy_analytics_unit_segments.sql (the two `edit` twins of arms 2 and 3; the other seven twins are `sql` steps). MEASURED: this file run read `expected 1245 to be 1243` on needles.length.
     // ⚠️ EXPLICIT TIMEOUT, ADDED 2026-09-11 (phase 164.8.6, plan 05) — and it is
     // the FIRST per-test timeout in this suite, so it is a deliberate new shape
@@ -2236,7 +2238,8 @@ describe("GRAMMAR rule 3c — an identity is READ only where the RUNNER's gate r
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, round-2 review fix): 1325 -> 1327, +2 steps (one edit each for SUPERSEDED-NEW-ROW and LOCK-BEFORE-WRITE; the SUPERSEDED edit only changed its find text). MEASURED off the failing assertion.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review fix): 1327 -> 1332, +5 steps (one edit for each of the five new arms). MEASURED off the failing assertion (`expected 1332 to be 1327`).
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review round G): 1332 -> 1333, +1 step (one edit for the new arm SUPERSEDED-QUEUED-WRITER; INFLIGHT-STATUS keeps its one edit). MEASURED off the failing assertion (`expected 1333 to be 1332`).
-    expect(needles.length).toBe(1333);
+    // ⭐ CURRENCY 2026-12-10 (Phase 273 SYNCFAULTS, plan 01, re-based onto Phase 269 RECOMPUTE): 1333 -> 1346, +13 needles: the 13 `edit` steps of test_clear_compute_job_seed_hold.sql (the post-apply `sql` steps carry no needle). MEASURED off the failing assertion.
+    expect(needles.length).toBe(1346);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `needles.length` 1243 -> 1245, the same +2 file steps as `stepsSeen`. MEASURED: this file run read `expected 1245 to be 1243`.
     expect(needles.filter((n) => /TEST\s+FAILED\s*\(/i.test(n))).toEqual([]);
   });
@@ -2864,7 +2867,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): `filesTotal` 129 -> 130, the NEW gate test_apply_test_ledger_class.sql. MEASURED: `node scripts/mutation-runner/run.mjs --parse-only` printed `coverage: files 103/130`.
     // ⭐ CURRENCY 2026-12-07 (Phase 280 PROBER, plan 04): `filesTotal` 130 -> 131, the NEW gate test_prod_prober_dispatch.sql. MEASURED off the failing assertion (`expected 131 to be 130`) and the full lane run's `coverage: files 104/131`.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, plan 06): `filesTotal` 131 -> 132, the NEW gate test_refresh_snapshot_capture_restore.sql. MEASURED off the failing assertion (`expected 132 to be 131`) and `--parse-only`'s `coverage: files 105/132`.
-    expect(corpus.filesTotal).toBe(132);
+    // ⭐ CURRENCY 2026-12-10 (Phase 273 SYNCFAULTS, plan 01, re-based onto Phase 269 RECOMPUTE): `filesTotal` 132 -> 133, the NEW gate test_clear_compute_job_seed_hold.sql. MEASURED: `--parse-only` printed `coverage: files 106/133`.
+    expect(corpus.filesTotal).toBe(133);
     // ⚠️ CURRENCY 2026-09-05 (plan 164.4.1-03, the SECOND file move): MEASURED
     // `files 42/71`, the other 29 still printed by name (`unreachable:` 27 +
     // `lane-blocked:` 2). The one added is
@@ -2973,7 +2977,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): `filesAnnotated` 102 -> 103, moving WITH `filesTotal`; the by-name list below gained test_apply_test_ledger_class.sql. MEASURED: `--parse-only` printed `coverage: files 103/130`.
     // ⭐ CURRENCY 2026-12-07 (Phase 280 PROBER, plan 04): `filesAnnotated` 103 -> 104, moving WITH `filesTotal`; the by-name list below gained test_prod_prober_dispatch.sql. MEASURED: the full lane run printed `coverage: files 104/131`.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, plan 06): `filesAnnotated` 104 -> 105, moving WITH `filesTotal`; the by-name list below gained test_refresh_snapshot_capture_restore.sql. MEASURED: `--parse-only` printed `coverage: files 105/132`.
-    expect(corpus.filesAnnotated).toBe(105);
+    // ⭐ CURRENCY 2026-12-10 (Phase 273 SYNCFAULTS, plan 01, re-based onto Phase 269 RECOMPUTE): `filesAnnotated` 105 -> 106, moving WITH `filesTotal`; the by-name list below gained test_clear_compute_job_seed_hold.sql. MEASURED: `--parse-only` printed `coverage: files 106/133`.
+    expect(corpus.filesAnnotated).toBe(106);
     expect(corpus.annotatedFiles).toEqual([
       "test_allocator_equity_derived_rls.sql",
       // ⭐ ADDED 2026-10-11 (Phase 170.4 ALLOCHOLDINGS, plan 09): the per-key unique-index gate (6 arms) for migration 20261011120000.
@@ -3023,6 +3028,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
       // annotated file: a due failed_retry job beside a pending twin of the same
       // (kind, partition) never makes a claim entry point raise 23505 (15 arms).
       "test_claim_compute_jobs_failed_retry_pending_pair.sql",
+      // ⭐ ADDED 2026-12-10 (Phase 273 SYNCFAULTS, plan 01): the fenced seed-hold clear RPC gate (14 twinned arms) for migration 20261210120000.
+      "test_clear_compute_job_seed_hold.sql",
       // ⭐ ADDED 2026-11-27 (Phase 243 DBBACKSTOP, plan 02): the client-role statement_timeout pin gate (6 twinned arms) for migration 20261127120000.
       "test_client_role_timeouts.sql",
       // ⭐ ADDED 2026-10-20 (Phase 167.1.2.1.2 HISTORYREADER plan 07): the fingerprint same-day-empty gate (5 arms) for migration 20261027120000, the D-02 rule that a same-day empty poll is dropped from the fingerprint.
@@ -3613,7 +3620,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): `filesTotal` 129 -> 130, the NEW gate test_apply_test_ledger_class.sql. MEASURED: `node scripts/mutation-runner/run.mjs --parse-only` printed `coverage: files 103/130`.
     // ⭐ CURRENCY 2026-12-07 (Phase 280 PROBER, plan 04): `filesTotal` 130 -> 131, the NEW gate test_prod_prober_dispatch.sql. MEASURED off the failing assertion (`expected 131 to be 130`) and the full lane run's `coverage: files 104/131`.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, plan 06): `filesTotal` 131 -> 132, the NEW gate test_refresh_snapshot_capture_restore.sql. MEASURED off the failing assertion (`expected 132 to be 131`) and `--parse-only`'s `coverage: files 105/132`.
-    expect(corpus.filesTotal).toBe(132);
+    // ⭐ CURRENCY 2026-12-10 (Phase 273 SYNCFAULTS, plan 01, re-based onto Phase 269 RECOMPUTE): `filesTotal` 132 -> 133, the NEW gate test_clear_compute_job_seed_hold.sql. MEASURED: `--parse-only` printed `coverage: files 106/133`.
+    expect(corpus.filesTotal).toBe(133);
     expect(corpus.laneBlockedFiles).toHaveLength(0);
     // ⛔ A LENGTH beside an AIM, not instead of one. `toHaveLength(0)` on a class
     // that stopped being computed is indistinguishable from `toHaveLength(0)` on
@@ -3678,7 +3686,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): 102 -> 103, the NEW test_apply_test_ledger_class.sql. MEASURED off the failing assertion (`expected [ …(103) ] to have a length of 102`).
     // ⭐ CURRENCY 2026-12-07 (Phase 280 PROBER, plan 04): 103 -> 104, the NEW test_prod_prober_dispatch.sql. MEASURED by the full lane run's `scope: FULL 104/104 annotated files`.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, plan 06): 104 -> 105, the NEW test_refresh_snapshot_capture_restore.sql. MEASURED by `--parse-only`'s `coverage: files 105/132`.
-    expect(corpus.annotatedFiles).toHaveLength(105);
+    // ⭐ CURRENCY 2026-12-10 (Phase 273 SYNCFAULTS, plan 01, re-based onto Phase 269 RECOMPUTE): 105 -> 106, the NEW test_clear_compute_job_seed_hold.sql. MEASURED by `--parse-only`'s `coverage: files 106/133`.
+    expect(corpus.annotatedFiles).toHaveLength(106);
   });
 
   it("the five classes PARTITION the corpus, checked against an INDEPENDENT derivation", () => {

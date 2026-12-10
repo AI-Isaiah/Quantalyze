@@ -23,7 +23,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Final
 
-from services.db import rows
+from services.db import paginated_select, rows
 
 logger = logging.getLogger("quantalyze.analytics")
 
@@ -185,7 +185,10 @@ def load_strategy_fills_reread_bound(
 #: migration 20261128120000 (`set_compute_job_seed_hold`): the RPC writes this key and
 #: `load_strategy_seed_hold` reads it. Pinned against the generated snapshot
 #: `supabase/schema/functions/set_compute_job_seed_hold.sql` by the parity test in
-#: `tests/test_seedhold_bound.py`.
+#: `tests/test_seedhold_bound.py`. Phase 273 SYNCFAULTS: `clear_compute_job_seed_hold` removes the
+#: same key (the fenced clear a run calls once it has recorded its bound), pinned against
+#: `supabase/schema/functions/clear_compute_job_seed_hold.sql` by the clear parity test in the same
+#: file. Both RPCs are named by function, never by migration timestamp.
 SEED_HOLD_KEY: Final[str] = "seed_hold_ms"
 
 
@@ -202,7 +205,7 @@ def parse_seed_hold(value: object) -> int | None:
 def load_strategy_seed_hold(
     supabase: Any, strategy_id: str
 ) -> tuple[int | None, str | None, bool]:
-    """The seed-hold mark on this strategy's latest finished `sync_trades` job. Returns `(mark, error, malformed)`.
+    """The earliest seed-hold mark on any `sync_trades` job of this strategy. Returns `(mark, error, malformed)`.
 
     Phase 257 SEEDHOLD, `[253-CRON-MOVES-SEED-WHILE-BOUND-RPC-DOWN]`. Founder ruling 2026-11-28
     (AskUserQuestion), verbatim choice: "Job's private record (Recommended)". A run whose
@@ -211,50 +214,63 @@ def load_strategy_seed_hold(
     lowers its seed to it, so a daily row another writer stored meanwhile cannot move the seed
     past the span the failed run never read.
 
-    Only a `done` row is read (research V3), never `failed_final`: a newer `failed_final` row that
-    died before its seed block carries no mark and would hide an earlier one. The mark clears by
-    recency (the next `done` row carries none) and by the 30-day `done` reaper.
+    INTENT CHANGE 2026-12-10 (Phase 273 SYNCFAULTS, the Phase 257 double-fault residual). Phase 257 read
+    only the newest `done` row ("Only a `done` row is read ... The mark clears by recency"), so a
+    newer mark-less `done` row hid an earlier mark and a mark on a `failed_final` row was never
+    read. Founder rulings 2026-12-10 (AskUserQuestion), verbatim choices: "Every status
+    (Recommended)" and "Durable hand-off (Recommended)". The reader now takes the MINIMUM over
+    every `sync_trades` row of the strategy that carries the key, whatever its status, and a mark
+    clears only through `clear_compute_job_seed_hold`, which a run calls once it has recorded its
+    bound. The 30-day `done` and 90-day failed-row reapers are the retention bound.
 
-    `(mark, None, False)` for a valid mark, `(None, None, False)` for no row or no key, and
-    `(None, "<strategy>: malformed seed_hold_ms (<type>)", True)` for a present but invalid value
-    (logged at ERROR). Any read error returns `(None, "<strategy>: <ExcClass>: <exc>", False)`.
+    `(mark, None, False)` for a valid mark (the smallest one), `(None, None, False)` for no row or
+    no key, and `(None, "<strategy>: malformed seed_hold_ms (<type>)", True)` when ANY row's value
+    is present but invalid (logged at ERROR): which mark was meant cannot be told, so the caller
+    floors its seed at the reach anchor. Any read error returns
+    `(None, "<strategy>: <ExcClass>: <exc>", False)`.
 
     NEVER RAISES, like its siblings, but the two error shapes are NOT alike (review WR-R2-01). A
     READ ERROR means an earlier mark may be hidden and a retry can still see it, so the caller fails
     its attempt as transient before it writes a bound or stores anything. A MALFORMED mark is
-    persistent (nothing newer supersedes it until a run ends `done`), so the caller lowers its seed
-    to the reach anchor: one over-fetching run, never a skipped span, and the clean `done` row that
-    run leaves replaces the bad one."""
+    persistent, so the caller lowers its seed to the reach anchor: one over-fetching run, never a
+    skipped span, and the clear that run makes removes the bad value."""
     try:
-        result = (
+        builder = (
             supabase.table("compute_jobs")
-            .select("metadata")
+            .select("id, metadata")
             .eq("strategy_id", strategy_id)
             .eq("kind", "sync_trades")
-            .eq("status", "done")
-            # Review WR-02: `claimed_at` (stamped on every claim, retries included) tracks
-            # which row ran last; `created_at` would let a newer row that finished mark-less
-            # hide the mark an older row's retry wrote.
-            .order("claimed_at", desc=True)
-            .limit(1)
-            .execute()
+            # `->` keeps a JSON-null mark visible (it reads as malformed); a missing key and a
+            # non-object metadata are excluded server-side, so the read ships only marked rows.
+            .not_.is_("metadata->seed_hold_ms", "null")
         )
-        found = rows(result)
-        if not found:
-            return None, None, False
-        metadata = found[0].get("metadata")
-        if not isinstance(metadata, dict) or SEED_HOLD_KEY not in metadata:
-            return None, None, False
-        raw = metadata[SEED_HOLD_KEY]
-        mark = parse_seed_hold(raw)
-        if mark is None:
+        # The minimum over EVERY marked row is the contract, so no row may be cut off: PostgREST
+        # answers 200 with a partial body past its 1000-row cap, and a missed row would be a
+        # skipped span. `compute_jobs` is a time-driven table, so the unbounded-select census
+        # (`tests/test_unbounded_select_census.py`) refuses a bare `.execute()` here and wants
+        # every page drained. In practice the filtered set is a handful of rows: marks clear
+        # as runs record their bounds and the 30-day and 90-day reapers bound the rest.
+        marks: list[int] = []
+        bad_type: str | None = None
+        for row in paginated_select(builder, order_by=(("id", False),)):
+            metadata = row.get("metadata")
+            if not isinstance(metadata, dict) or SEED_HOLD_KEY not in metadata:
+                continue
+            raw = metadata[SEED_HOLD_KEY]
+            mark = parse_seed_hold(raw)
+            if mark is None:
+                if bad_type is None:
+                    bad_type = type(raw).__name__
+            else:
+                marks.append(mark)
+        if bad_type is not None:
             logger.error(
-                "seed-hold mark on the latest done sync_trades job of strategy %s is malformed "
+                "seed-hold mark on a sync_trades job of strategy %s is malformed "
                 "(%s); ignoring it and treating this read as failed",
-                strategy_id, type(raw).__name__,
+                strategy_id, bad_type,
             )
-            return None, f"{strategy_id}: malformed {SEED_HOLD_KEY} ({type(raw).__name__})", True
-        return mark, None, False
+            return None, f"{strategy_id}: malformed {SEED_HOLD_KEY} ({bad_type})", True
+        return (min(marks) if marks else None), None, False
     except Exception as exc:
         logger.exception(
             "seed-hold read failed for strategy %s; the caller fails this attempt as transient "
