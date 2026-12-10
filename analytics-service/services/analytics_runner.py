@@ -39,6 +39,7 @@ from services.binance_sync_flags import (
 from services.db import (
     PaginatedSelectTruncated,
     db_execute,
+    db_read_with_retry,
     get_supabase,
     paginated_select,
 )
@@ -62,6 +63,7 @@ from services.job_failure import (  # noqa: F401 - WorkerJobFailure is re-export
     CsvComputationFailed,
     CsvInsufficientHistory,
     CsvMalformedDenominatorConfig,
+    CsvMembershipReadUnavailable,
     CsvStrategyNotFound,
     WorkerJobFailure,
 )
@@ -1622,7 +1624,7 @@ async def run_csv_strategy_analytics(
     # response is unused beyond the existence check.
     strategy_result = await db_execute(
         lambda: supabase.table("strategies")
-        .select("id, user_id, api_key_id, returns_denominator_config, asset_class")
+        .select("id, user_id, api_key_id, returns_denominator_config, asset_class, source")
         .eq("id", strategy_id)
         .single()
         .execute()
@@ -1644,6 +1646,52 @@ async def run_csv_strategy_analytics(
     _is_broker_sourced = bool(
         isinstance(_strategy_row, dict) and _strategy_row.get("api_key_id")
     )
+    # Phase 267 DEBT-05: the CSV-upload identity's source and keyless legs. The
+    # source column is written once at INSERT by the CSV finalize RPC, so a
+    # keyless row whose source is not 'csv' (a deleted-key broker strategy) is out.
+    _is_csv_upload: bool = bool(
+        isinstance(_strategy_row, dict)
+        and _strategy_row.get("source") == "csv"
+        and not _is_broker_sourced
+    )
+
+    # Phase 267 DEBT-07: the membership leg of the CSV-upload identity, read HERE,
+    # beside the existence probe and before `_mark_computing`, while nothing has been
+    # written or computed. A failed or non-list read raises a transient job failure
+    # that the queue retries; it never reaches the stamp as a swallowed NULL, which
+    # would complete a genuine upload that no one re-runs and the gate then refuses.
+    # Only a row inside the source and keyless legs can stamp, so only it reads.
+    _csv_upload_has_no_members: bool = False
+    if _is_csv_upload:
+
+        def _read_strategy_members() -> Any:
+            return (
+                supabase.table("strategy_keys")
+                .select("id")
+                .eq("strategy_id", strategy_id)
+                .limit(1)
+                .execute()
+            )
+
+        try:
+            _members_res = await db_read_with_retry(_read_strategy_members)
+        except Exception as exc:
+            logger.error(
+                "csv analytics: strategy_keys membership read failed for %s (%s)",
+                strategy_id,
+                type(exc).__name__,
+            )
+            raise CsvMembershipReadUnavailable() from exc
+        _members = getattr(_members_res, "data", None)
+        if not isinstance(_members, list):
+            logger.error(
+                "csv analytics: strategy_keys membership read for %s returned a "
+                "non-list payload (%s)",
+                strategy_id,
+                type(_members).__name__,
+            )
+            raise CsvMembershipReadUnavailable()
+        _csv_upload_has_no_members = not _members
 
     # ---- Phase 161.1 / CR-03 + F1: the D-15 guard for HOP 2 -----------------
     # ⛔ THE SNAPSHOT IS HANDED IN, AND IT CANNOT BE READ HERE. That is not a
@@ -2510,27 +2558,34 @@ async def run_csv_strategy_analytics(
             # ⛔ PROVENANCE, never current column state. Stamping because "the verdict
             # is currently NULL" would promote a KEYED funding-only perp — whose
             # combiner honestly declined to certify it — into the gate's allow-list,
-            # which is exactly the publication D-15 exists to refuse. The
-            # discriminator is `api_key_id IS NULL` (`_is_broker_sourced`, already
-            # read from the strategy row above): the wizard's CSV branch.
+            # which is exactly the publication D-15 exists to refuse.
             #
-            # Two exclusions, both deliberate:
+            # Phase 267 DEBT-05 / DEBT-07: the identity is POSITIVE, and it is three
+            # facts, all required: the strategies row says `source = 'csv'` (written
+            # once at INSERT by finalize_csv_strategy_with_returns, updated by no
+            # product path), it carries no `api_key_id` (`_is_csv_upload`, above),
+            # and the strategy_keys read made at the top of the run found zero members. Anything
+            # else stamps nothing, so the derive-stamped verdict survives by
+            # OMISSION. Why no single fact is enough:
+            #   * A deleted API key leaves a broker strategy keyless (ON DELETE SET
+            #     NULL) with source 'wizard', so keyless alone relabels it (DEBT-05).
+            #   * The `composite` marker is not an input any more: this very upsert
+            #     rebuilds data_quality_flags and the broker derive's prestamp
+            #     replaces them, so it can be gone while the series is still a stitch
+            #     (DEBT-07). `strategy_keys_api_key_id_fkey` cascades, so membership
+            #     alone cannot be the identity either (a former composite can have
+            #     zero members), and a rejected csv strategy can gain members, so
+            #     `source` alone cannot be.
             #   * KEYED — the column is ABSENT from this and every other payload in
             #     this file, so the derive-stamped verdict survives the analytics
             #     round trip by OMISSION (A1, executed against TEST in plan 142.2-04:
             #     a PostgREST upsert projects only the payload's keys).
-            #   * FORMER COMPOSITE — composites carry api_key_id NULL too
-            #     (admin/strategy-review/route.test.ts:1073), so keyless alone would
-            #     relabel a machine stitch as a human upload and erase the
-            #     `composite_stitched` run_stitch_composite_job wrote. A CURRENT
-            #     composite cannot reach here (stitch_composite is chain-terminal in
-            #     JOB_CHAIN_FOLLOW_ON), so this fires only during a composite→keyless
-            #     transition, where the prior `composite` flag is the last honest
-            #     statement about the series. It self-heals: this upsert rebuilds
-            #     data_quality_flags wholesale, so the NEXT run sees no `composite`
-            #     flag and stamps user_supplied. Both values are allow-listed, so the
-            #     one-run lag costs approvability nothing.
-            _stamp_user_supplied = not _is_broker_sourced and not _was_composite
+            # The membership leg was read at the TOP of the run, before any write: a
+            # failed or non-list read raised there (CsvMembershipReadUnavailable,
+            # transient, retried by the queue), so by here it is only a bool.
+            # `_was_composite` still feeds the mtm carries and
+            # `_clear_stale_by_basis`, not this decision.
+            _stamp_user_supplied: bool = _is_csv_upload and _csv_upload_has_no_members
 
             def _mark_complete() -> None:
                 payload: dict[str, Any] = {

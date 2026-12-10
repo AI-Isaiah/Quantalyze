@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.133.152.0] - 2026-12-10 — Phase 267 PROVENANCE: a deleted key or a cleared composite marker no longer stamps a broker series as a human upload
+
+Phase 267 (v1.24 TIGHTEN) delivers DEBT-05, DEBT-06 and DEBT-07, and closes `DEF-142.2-15` (a), (b) and (c). DEBT-02, the NULL `series_completeness` rows, is closed after this deploys by a read-only PROD census on a later PR. The phase branch holds 7 code commits in four themes: the CSV-upload identity and its membership read, the review fix that moved that read ahead of the computation, the sFOX pins, and the TODOS closure.
+
+### Fixed
+- **A recompute after an API key is deleted no longer stamps `series_completeness = 'user_supplied'` on a broker-derived series (DEBT-05, `DEF-142.2-15` (a)).** `compute_analytics_from_csv` (`run_csv_strategy_analytics`) used to stamp `user_supplied` whenever `strategies.api_key_id` was NULL. `ON DELETE SET NULL` also produces a NULL, so a broker strategy whose key was deleted was relabelled as a human upload. That applied even to a keyed fills-gapped perp, which Phase 142.2 decision 15 says must stay refused. The stamp now needs a positive identity: the strategies row says `source = 'csv'` (written once at INSERT by the CSV finalize fold), carries no key, and has zero `strategy_keys` members. Any other row is not stamped, so the derive-stamped verdict survives by omission.
+- **A composite whose `composite` flag was cleared is no longer stamped `user_supplied` (DEBT-07, `DEF-142.2-15` (c)).** The composite exclusion no longer reads the `data_quality_flags.composite` marker, which this very upsert and the broker derive's prestamp both rebuild. It now rests on `strategy_keys` membership read at run time, plus the `source` leg. That leg also covers a former composite whose members cascaded away with their keys. `_was_composite` still feeds the mtm carries and `_clear_stale_by_basis`, unchanged.
+
+### Added
+- **`CsvMembershipReadUnavailable`** (`services/job_failure.py`, a transient `WorkerJobFailure`). The membership read runs at the top of the run, next to the existence probe and before `_mark_computing`. A failed or non-list read logs one ERROR (strategy id and exception class only) and raises it, so the queue retries the job. On the final attempt the status bridge leaves the row `failed` with curated copy. A genuine upload can no longer complete with a NULL stamp that nothing re-runs.
+- **Pinning tests for the sFOX completeness verdict (DEBT-06, `DEF-142.2-15` (b)).** In `tests/test_broker_dailies.py`, a late-starting account and an early-ending account with flows outside the observed span stay `ledger_complete`. One interior hole with flows on both sides stays `sampled_gapped` with a gap count of 1.
+
+### Root cause
+- **`DEF-142.2-15` (b) was already satisfied; this phase pins it and changes no code (founder ruling 2026-12-10).** `combine_sfox_balance_history` builds `span_idx` from the observed balance-history days, and its parser rejects non-finite values. Flow days outside that span are removed before `nav_gap_days` is counted. So a leading or trailing gap was never counted, at HEAD or at the commit the finding cited. "A late-start test fails first on today's code" could not be met. The pins are proven by a neutered copy that widens the count to the flow union: 3 RED, restored from a byte backup, 3 GREEN.
+
+### Tests
+- New `test_analytics_runner.py` arms: the deleted-key arm (with the keyed `fill_derived_unproven` survival case), members present, the cascade case (marker cleared, zero members, `source='wizard'`), the outside-identity short-circuit, and both read failures raising before any write. Every new-behaviour arm went RED on the phase-base copy. Each guard was then proven by a neutered copy (`cp` back, `cmp`, GREEN). The SUMMARYs carry the verbatim lines.
+- Review round 1 (WR-02) added assertions that the strategies select names `source` and that the membership read is `strategy_keys` with `.eq("strategy_id", ...)` and `.limit(1)`. Each assertion was proven able to fail.
+
+### Fixed in review (two rounds)
+- WR-01: the membership read first sat after the computation and swallowed a failure, which left a genuine upload NULL and unapprovable. It now runs before any write and raises (see Added).
+- WR-02: the tests could not catch a dropped `source` column or a wrong membership filter; they now pin both.
+
+### Notes
+- **TODOS closed and deleted:** `DEF-142.2-15` sub-items (a), (b) and (c). (e) and (f) stay open.
+- **DEBT-02 measured, no PROD write:** PROD held 18 of 42 `strategy_analytics` rows with `series_completeness IS NULL`, re-read on 2026-12-10, not 19 of 45. All 18 are archived keyless CSV strategies with zero `csv_daily_returns` rows, and each already has a `compute_analytics_from_csv` job that ended `failed_final` / permanent. Their producer has no input, so it cannot produce a series. None is a composite. The post-deploy census confirms this, and `DEF-142.2-09` is deleted on that later PR.
+- **Recorded, not fixed:** the chained cause of `CsvMembershipReadUnavailable` reaches the operator-only `compute_jobs.last_error` as at most 180 characters of its repr. It was measured and found to carry no secret or row value beyond the strategy id, and it matches the existing `CsvMalformedDenominatorConfig` behaviour.
+- No migration.
+
 ## [0.133.151.0] - 2026-12-10 — Phase 272 OKXARCHIVE PR 1: OKX archive fills reads walk older quarters on their own, an exhausted dead link cools the chain down, the OKX clamp flag survives the derive, and a read-only begin probe is ready to run
 
 Phase 272 (v1.24 TIGHTEN) PR 1 of 2 delivers VROB-01, VROB-02 and AUDT-01, and the code half of TODO-03. The phase branch holds 25 code commits in six themes: the quarter walk, the link_expired cooldown, the OKX clamp flag, the bills floor and its docstring, the begin probe, and three review rounds of fixes. PR 2 runs the probe on the founder's OKX account (founder ruling 2026-12-09) and sets the fills floor from its answer.
