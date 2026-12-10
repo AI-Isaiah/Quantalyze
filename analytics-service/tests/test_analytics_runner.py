@@ -2974,7 +2974,8 @@ def _csv_supabase_mock(rows, *, existing_flags, strategy_row=None):
     DQ-02 pre-stamp channel). Records every upsert payload on ``.upserts``.
 
     ``strategy_row`` overrides the existence-probe row. The default carries NO
-    ``api_key_id``, i.e. a KEYLESS (user CSV upload) strategy — pass a row with
+    ``api_key_id`` and NO ``source``: keyless, but outside the CSV-upload identity
+    (Phase 267), so it stamps nothing. Pass ``source: "csv"`` for the identity, or
     ``api_key_id`` set to exercise the broker-sourced branch (MT5-12)."""
     sb = MagicMock()
     table_mock = MagicMock()
@@ -3022,6 +3023,58 @@ def _csv_supabase_mock(rows, *, existing_flags, strategy_row=None):
     table_mock.upsert.side_effect = _upsert
     sb.rpc.return_value = MagicMock(execute=MagicMock(return_value=MagicMock(data=[])))
     return sb
+
+
+_MEMBERS_UNSET = object()
+
+
+def _csv_supabase_mock_with_members(
+    rows, *, existing_flags, strategy_row, members_data=_MEMBERS_UNSET, members_error=None,
+):
+    """`_csv_supabase_mock` plus a by-name router for the Phase 267 DEBT-07
+    membership read: ``table("strategy_keys")`` returns ONE dedicated mock whose
+    ``select().eq().limit().execute()`` answers ``MagicMock(data=members_data)``
+    (default ``[]``, i.e. positively zero members), or raises ``members_error``
+    when given. Every other table name returns the default shared mock, so the
+    existing chains are untouched. ``sb.table.call_args_list`` records every table
+    name, which is how an arm asserts the read did, or did not, happen. Without an
+    explicit list the shared mock would answer the read with a MagicMock."""
+    sb = _csv_supabase_mock(rows, existing_flags=existing_flags, strategy_row=strategy_row)
+    default_table = sb.table.return_value
+    members_table = MagicMock()
+    members_exec = members_table.select.return_value.eq.return_value.limit.return_value.execute
+    if members_error is not None:
+        members_exec.side_effect = members_error
+    else:
+        members_exec.return_value = MagicMock(
+            data=[] if members_data is _MEMBERS_UNSET else members_data
+        )
+
+    def _table(name):
+        return members_table if name == "strategy_keys" else default_table
+
+    sb.table.side_effect = _table
+    sb.members_table = members_table
+    return sb
+
+
+def _table_names_called(sb):
+    return [c.args[0] for c in sb.table.call_args_list]
+
+
+def _assert_identity_queries(sb):
+    """Pin the two queries the CSV-upload identity rests on (review round 1, WR-02).
+    The mocks answer a call chain whatever its arguments, so without this a select
+    that drops `source`, or a membership filter on the wrong column, would leave every
+    arm green while PROD reads no `source` (every genuine upload stamps nothing and is
+    refused) or always reads zero members (a composite is stamped user_supplied)."""
+    select_calls = sb.table.return_value.select.call_args_list
+    assert any(
+        c.args and "source" in [col.strip() for col in c.args[0].split(",")]
+        for c in select_calls
+    ), "the strategies select must request the source column (DEBT-05 identity leg)"
+    sb.members_table.select.return_value.eq.assert_called_once_with("strategy_id", "s1")
+    sb.members_table.select.return_value.eq.return_value.limit.assert_called_once_with(1)
 
 
 def _clean_metrics_result():
@@ -3301,16 +3354,22 @@ def _assert_no_verdict_anywhere(sb, why: str):
 
 @pytest.mark.asyncio
 async def test_csv_keyless_run_stamps_user_supplied():
-    """MT5-12 producer 3: a KEYLESS strategy (api_key_id IS NULL, not a former
-    composite) is a user CSV upload by construction — the wizard's CSV branch is
-    the only route to this function without a key. Its completion upsert carries
+    """MT5-12 producer 3, re-aimed by Phase 267 DEBT-05 / DEBT-07: the stamp rests
+    on a POSITIVE identity — the strategies row says source = 'csv' (written once
+    at INSERT by the CSV finalize RPC), it carries no api_key_id, and a run-time
+    strategy_keys read proves zero members. Its completion upsert carries
     series_completeness='user_supplied' as a SIBLING key, never a member of
     data_quality_flags (that dict is rebuilt wholesale by this very upsert, and
     its guard keys auto-promote status to complete_with_warnings — a status the
     publish gate PASSES, so carrying the verdict there is the D-16 fail-open)."""
     from services.analytics_runner import run_csv_strategy_analytics
 
-    sb = _csv_supabase_mock(_CSV_ROWS_3D, existing_flags={"csv_source": True})
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "csv"},
+        members_data=[],
+    )
     with patch("services.analytics_runner.get_supabase", return_value=sb), \
          patch("services.analytics_runner.get_benchmark_returns",
                new=AsyncMock(return_value=([], False))), \
@@ -3326,10 +3385,16 @@ async def test_csv_keyless_run_stamps_user_supplied():
     assert "series_completeness" not in (final.get("data_quality_flags") or {}), (
         "the verdict must NOT ride data_quality_flags (D-16 fail-open channel)"
     )
+    assert "strategy_keys" in _table_names_called(sb), (
+        "the stamp rests on a run-time strategy_keys membership read (DEBT-07); "
+        "without it the short-circuit pin for non-identity rows would be vacuous"
+    )
+    _assert_identity_queries(sb)
 
 
 @pytest.mark.asyncio
-async def test_csv_keyed_run_omits_series_completeness_from_every_payload():
+@pytest.mark.parametrize("source", ["wizard", "csv"])
+async def test_csv_keyed_run_omits_series_completeness_from_every_payload(source):
     """SC-6 oracle. A KEYED strategy's verdict is stamped upstream by the derive
     combiner (producer 1). This function must not write the column AT ALL on that
     path — survival is by OMISSION (A1). Scans every captured payload, not just
@@ -3340,13 +3405,21 @@ async def test_csv_keyed_run_omits_series_completeness_from_every_payload():
     ⛔ Note what is NOT the discriminator: current column state. Stamping
     user_supplied because the verdict reads NULL would promote a keyed
     funding-only perp — whose combiner deliberately refused to certify it — into
-    the gate's allow-list, which is the publication D-15 exists to refuse."""
+    the gate's allow-list, which is the publication D-15 exists to refuse.
+
+    Phase 267 DEBT-05: parametrized over the row's `source`. The `wizard` case is
+    the ordinary keyed broker strategy; the `csv` case pins the keyless leg of
+    the identity (a csv row that gained a key through a direct owner write is
+    outside it)."""
     from services.analytics_runner import run_csv_strategy_analytics
 
-    sb = _csv_supabase_mock(
+    sb = _csv_supabase_mock_with_members(
         _CSV_ROWS_3D,
         existing_flags={"csv_source": True},
-        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": "key-1"},
+        strategy_row={
+            "id": "s1", "user_id": "u1", "api_key_id": "key-1", "source": source,
+        },
+        members_data=[],
     )
     with patch("services.analytics_runner.get_supabase", return_value=sb), \
          patch("services.analytics_runner.get_benchmark_returns",
@@ -3363,21 +3436,113 @@ async def test_csv_keyed_run_omits_series_completeness_from_every_payload():
 
 
 @pytest.mark.asyncio
+async def test_csv_deleted_key_broker_row_omits_series_completeness():
+    """Phase 267 DEBT-05. A keyed broker strategy whose API key was deleted has
+    api_key_id NULL (ON DELETE SET NULL) and source 'wizard'. A queued derive
+    follow-on claimed after the deletion, or the reconcile sweep, reaches this
+    function with that keyless row; its derive-stamped verdict (a fills-gapped
+    perp's fill_derived_unproven, Phase 142.2 D-15) must survive by OMISSION and
+    stay refused. Keyless alone is not a CSV upload: the stamp needs the
+    positive identity (source = 'csv')."""
+    from services.analytics_runner import run_csv_strategy_analytics
+
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "wizard"},
+        members_data=[],
+    )
+    with patch("services.analytics_runner.get_supabase", return_value=sb), \
+         patch("services.analytics_runner.get_benchmark_returns",
+               new=AsyncMock(return_value=([], False))), \
+         patch("services.analytics_runner.compute_all_metrics",
+               return_value=_clean_metrics_result()):
+        await run_csv_strategy_analytics("s1")
+
+    _completion_upsert(sb)  # the run really reached completion, not an early exit
+    _assert_no_verdict_anywhere(
+        sb, "a keyed strategy whose key was deleted keeps its derive-stamped "
+            "verdict by omission (DEBT-05)"
+    )
+
+
+async def _run_csv_analytics(sb):
+    """Drive run_csv_strategy_analytics over the member-aware mock with the
+    benchmark and metrics seams patched (the stamp block's shared idiom)."""
+    from services.analytics_runner import run_csv_strategy_analytics
+
+    with patch("services.analytics_runner.get_supabase", return_value=sb), \
+         patch("services.analytics_runner.get_benchmark_returns",
+               new=AsyncMock(return_value=([], False))), \
+         patch("services.analytics_runner.compute_all_metrics",
+               return_value=_clean_metrics_result()):
+        await run_csv_strategy_analytics("s1")
+
+
+@pytest.mark.asyncio
+async def test_csv_composite_members_present_omits_series_completeness():
+    """Phase 267 DEBT-07, the membership leg. Admin reject returns a csv strategy
+    to draft, and set_wizard_composite_members has no source predicate, so a
+    strategy whose source is still 'csv' can later gain strategy_keys members and
+    become a composite. Its composite marker is rebuilt by every upsert and
+    replaced by the broker derive's prestamp, so here the marker is ABSENT; the
+    run-time member read is what keeps the stitched series from being relabelled
+    a human upload. `source` alone is not the identity."""
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "csv"},
+        members_data=[{"id": "k1"}],
+    )
+    await _run_csv_analytics(sb)
+
+    _completion_upsert(sb)
+    _assert_no_verdict_anywhere(
+        sb, "a csv-source strategy that has strategy_keys members is a composite "
+            "and must keep composite_stitched (DEBT-07 membership leg)"
+    )
+    _assert_identity_queries(sb)
+
+
+@pytest.mark.asyncio
+async def test_csv_composite_cascade_marker_cleared_omits_series_completeness():
+    """Phase 267 DEBT-07, the source leg (marker cleared AND zero members).
+    strategy_keys_api_key_id_fkey is ON DELETE CASCADE and the broker derive's
+    prestamp replaces data_quality_flags, so a former composite can arrive with
+    no composite marker and no members at all. It must keep composite_stitched by
+    omission. It is the same input as the deleted-key arm under a different
+    story; the two are not independent legs."""
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "wizard"},
+        members_data=[],
+    )
+    await _run_csv_analytics(sb)
+
+    _completion_upsert(sb)
+    _assert_no_verdict_anywhere(
+        sb, "a keyless wizard row with zero members (cascade case) must keep "
+            "its stitched verdict (DEBT-07 source leg)"
+    )
+
+
+@pytest.mark.asyncio
 async def test_csv_former_composite_keyless_omits_series_completeness():
     """Composites carry api_key_id NULL too (admin/strategy-review/route.test.ts
     :1073), so `keyless` alone would relabel a machine stitch as a human upload
-    and erase the `composite_stitched` run_stitch_composite_job wrote. A CURRENT
-    composite cannot reach here (stitch_composite is chain-terminal in
-    JOB_CHAIN_FOLLOW_ON), so the prior `composite` flag is the last honest
-    statement about the series during a composite→keyless transition. Omit, and
-    let the next run — which sees the wholesale-rebuilt flags with no `composite`
-    — stamp user_supplied. Both values are allow-listed, so the one-run lag costs
-    approvability nothing, while the wrong stamp would be a permanent lie."""
+    and erase the `composite_stitched` run_stitch_composite_job wrote. Since
+    Phase 267 the composite marker no longer decides the stamp: `source` does
+    (a wizard row is outside the CSV-upload identity). The marker still drives
+    `_clear_stale_by_basis`, so the by-basis NULL below is the sanity pin that
+    this arm really exercises a former composite."""
     from services.analytics_runner import run_csv_strategy_analytics
 
-    sb = _csv_supabase_mock(
+    sb = _csv_supabase_mock_with_members(
         _CSV_ROWS_3D,
         existing_flags={"csv_source": True, "composite": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "wizard"},
+        members_data=[],
     )
     with patch("services.analytics_runner.get_supabase", return_value=sb), \
          patch("services.analytics_runner.get_benchmark_returns",
@@ -3395,6 +3560,113 @@ async def test_csv_former_composite_keyless_omits_series_completeness():
     _assert_no_verdict_anywhere(
         sb, "a former composite must keep the composite_stitched verdict, not be "
             "relabelled user_supplied"
+    )
+
+
+def _membership_error_records(caplog):
+    return [
+        r for r in caplog.records
+        if r.levelno == logging.ERROR
+        and r.name == "quantalyze.analytics.runner"
+        and "strategy_keys" in r.getMessage()
+    ]
+
+
+@pytest.mark.asyncio
+async def test_csv_members_read_fails_raises_transient_before_any_write(caplog):
+    """Phase 267 DEBT-07 fail-loud, moved to the top of the run by review round 1
+    (WR-01). A strategy_keys read that raises must NOT complete the run with a NULL
+    verdict (a genuine upload would then be refused at approval with nothing to
+    re-run it). It raises CsvMembershipReadUnavailable BEFORE `_mark_computing`, so
+    no strategy_analytics write has happened and the queue retries it (transient),
+    with the cause chained for the traceback. ONE ERROR names the strategy id and
+    the exception class; the exception text never reaches the log line (a PostgREST
+    error's text can echo row values), so a sentinel message is asserted absent."""
+    from services.job_failure import CsvMembershipReadUnavailable
+    from services.job_worker import classify_exception
+
+    boom = RuntimeError("row-echo-sentinel")
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "csv"},
+        members_error=boom,
+    )
+    with caplog.at_level(logging.ERROR, logger="quantalyze.analytics.runner"):
+        with pytest.raises(CsvMembershipReadUnavailable) as exc_info:
+            await _run_csv_analytics(sb)
+
+    assert exc_info.value.__cause__ is boom, "the cause must be chained for the traceback"
+    assert classify_exception(exc_info.value)[0] == "transient", (
+        "the queue must retry it; unknown/permanent would strand or burn the job"
+    )
+    assert sb.upserts == [], (
+        "the read sits before _mark_computing: no strategy_analytics write may precede the raise"
+    )
+    records = _membership_error_records(caplog)
+    assert len(records) == 1, f"expected exactly one ERROR, got {len(records)}"
+    message = records[0].getMessage()
+    assert "s1" in message and "RuntimeError" in message
+    assert "row-echo-sentinel" not in message, (
+        "the exception text must not reach the log line"
+    )
+
+
+@pytest.mark.asyncio
+async def test_csv_members_read_non_list_payload_raises_transient_before_any_write(caplog):
+    """Phase 267 DEBT-07 fail-loud (review round 1, WR-01). A strategy_keys response
+    whose data is not a list is malformed, not 'zero members'; reading it as empty
+    would stamp (fail-open), and swallowing it would complete NULL with no re-run.
+    It raises transient before any strategy_analytics write, with one ERROR naming
+    the payload class."""
+    from services.job_failure import CsvMembershipReadUnavailable
+    from services.job_worker import classify_exception
+
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "csv"},
+        members_data=None,
+    )
+    with caplog.at_level(logging.ERROR, logger="quantalyze.analytics.runner"):
+        with pytest.raises(CsvMembershipReadUnavailable) as exc_info:
+            await _run_csv_analytics(sb)
+
+    assert classify_exception(exc_info.value)[0] == "transient"
+    assert sb.upserts == [], (
+        "the read sits before _mark_computing: no strategy_analytics write may precede the raise"
+    )
+    records = _membership_error_records(caplog)
+    assert len(records) == 1, f"expected exactly one ERROR, got {len(records)}"
+    assert "non-list" in records[0].getMessage()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "api_key_id, source",
+    [(None, "wizard"), ("key-1", "wizard"), ("key-1", "csv")],
+    ids=["wizard-keyless", "wizard-keyed", "csv-keyed"],
+)
+async def test_csv_no_members_read_outside_the_csv_identity(api_key_id, source):
+    """Phase 267 short-circuit pin: a row outside the CSV-upload identity never
+    reads strategy_keys (it cannot stamp, so the read would be wasted I/O on
+    every recompute of every broker strategy) and stamps nothing. Each case
+    carries members_data=[] so a leaked read would, wrongly, look like zero
+    members and stamp."""
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={
+            "id": "s1", "user_id": "u1", "api_key_id": api_key_id, "source": source,
+        },
+        members_data=[],
+    )
+    await _run_csv_analytics(sb)
+
+    _completion_upsert(sb)
+    _assert_no_verdict_anywhere(sb, "a row outside the CSV-upload identity stamps nothing")
+    assert "strategy_keys" not in _table_names_called(sb), (
+        "a row outside the identity must never read strategy_keys"
     )
 
 

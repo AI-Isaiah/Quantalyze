@@ -89,3 +89,17 @@ class CsvComputationFailed(WorkerJobFailure):
 
     def __init__(self) -> None:
         super().__init__("unknown", "500: CSV analytics computation failed")
+
+
+class CsvMembershipReadUnavailable(WorkerJobFailure):
+    """The ``strategy_keys`` membership read that the CSV-upload provenance stamp rests
+    on (Phase 267 DEBT-07) failed or returned a non-list payload.
+
+    ``transient``, so the queue retries the whole job. Raised at the TOP of the run,
+    before ``_mark_computing``, where nothing has been written or computed: no
+    ``strategy_analytics`` row is touched, so there is no good computation to fail and
+    no NULL-stamped ``complete`` for the gate to refuse with nothing to re-run it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("transient", "strategy_keys membership read unavailable")
