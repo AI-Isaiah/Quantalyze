@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.133.155.2] - 2026-12-10 — records: Phase 272 OKXARCHIVE shipped (#1505, #1511) and closed (verification passed)
+
+### Notes
+- **Phase 272 OKXARCHIVE (v1.24) closed.** It shipped in two PRs: v0.133.151.0 (#1505, merge `0bbc3ddfc`) and v0.133.154.0 (#1511).
+  - **Planning artifacts added** under `.planning/phases/272-okxarchive-*`:
+    - CONTEXT (with the founder ruling "Keep 90 days (Recommended)"), DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION;
+    - 6 PLANs and SUMMARYs;
+    - PROBE-RESULT (redacted labels, counts and booleans only);
+    - REVIEW and REVIEW-FIX;
+    - VERIFICATION, passed 5/5;
+    - SECURITY, 24/24 closed.
+  - **ROADMAP:** the Phase 272 overview bullet is ticked, the section lists its 6 plans, and the Progress row reads 6/6 Complete. STATE was written by `phase complete`; Current Position and `stopped_at` were then hand-fixed, because several phases run in parallel and the handler had moved STATE to 155.2.
+- **Requirements:** VROB-01, VROB-02, TODO-03 and AUDT-01 are ticked, and their traceability rows read `Complete`.
+- **PROJECT.md:** a dated CORRECTED note records that `[255-OKX-BEGIN-REACH-PROBE]` is closed and deleted.
+- **Probe reading (2026-12-10):** OKX served 223 stored fills aged 90 to 92 days when asked for an older start, and the shipped 90-day floor skips them. OKX's real cut-off was not located, so the verdict is `edge_unproven` and the floor is kept by founder ruling.
+- **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW file. `272-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
 ## [0.133.155.1] - 2026-12-10 — records: Phase 283 FACTSHEETPANELS shipped (#1507) and closed (verification passed), Phase 285.1 ANONGRANTS and Phase 286 WRITERS are booked
 
 ### Notes
