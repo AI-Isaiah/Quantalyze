@@ -182,7 +182,7 @@ the isolated worktree on branch `gsd/phase-272-okxarchive`, from `analytics-serv
 `analytics-service/services/okx_archive_fills_chain.py`,
 `analytics-service/tests/test_okx_archive_fills_chain.py`,
 `analytics-service/tests/test_okx_archive_fills_job.py`, `docs/runbooks/okxarchivefills-backfill.md`
-**Commit:** db8e3d834
+**Commits:** db8e3d834, then ffc16ad9b (follow-up, below)
 **Applied fix:** the fills job wraps its account check (`_check_account`, the first venue call) and stops
 `job_key_refused <ccxt class>` (permanent, a closed class name as detail) on a `ccxt.AuthenticationError`
 (`PermissionDenied` and `AccountSuspended` are subclasses). The class is in `FILLS_STOP_CLASSES` only, so
@@ -202,9 +202,20 @@ refused lower-id key syncing, and its sibling syncing; both must enqueue on the 
 **RED:** `8 failed, 14 passed, 156 deselected` (the refused-key arms answer `cooldown` pre-fix; the job arms
 see an unnamed failure).
 **GREEN:** `22 passed, 156 deselected`.
-**Human check:** the fix assumes OKX answers a deleted or refused key with an authentication-class error at
-`account/config` (ccxt maps OKX 50111, 50113, 50119 and the permission and IP refusals to
-`AuthenticationError` or `PermissionDenied`). It was exercised with fakes, not against OKX.
+**Follow-up, commit ffc16ad9b.** Checking the installed ccxt (4.5.85) against OKX's codes showed that it
+maps 50111, 50113 and the permission and IP refusals to authentication classes but leaves 50119 ("API key
+doesn't exist", the reviewer's own deleted-key example) a plain `ExchangeError`, so the first commit
+missed the headline case. The account check now also stops `job_key_refused` when the error text carries
+`"code":"50119"`; any other `ExchangeError` still propagates (arm
+`test_WR_R2_01_any_other_venue_error_at_the_account_check_is_not_a_refused_key`). Arm
+`test_WR_R2_01_a_key_okx_refuses_stops_by_name_before_any_archive_call` gained the `key_does_not_exist`
+param.
+**RED (follow-up):** `1 failed, 3 passed, 91 deselected` (the 50119 param; the other refusals already
+passed on the first commit).
+**GREEN (follow-up):** `4 passed, 91 deselected`.
+**Human check:** the refusal classes were exercised with fakes shaped like ccxt's errors, not against OKX.
+Only 50119 is matched by code; if OKX answers a deleted key with another unmapped code, it propagates as
+before (an unnamed failure) and the stall returns for that key.
 
 ### WR-R2-02 (= SFH-R2-F2): the walk's `invalid_input` stops said nothing about which reason applied
 
@@ -245,7 +256,7 @@ token are logged and a marker planted in the stored row is not).
 
 - The six named test files plus `test_okx_archive_fills_map.py`, `_fills_parse.py`, `_apply.py`,
   `_download.py`, `_derive_survival.py`, `_parse.py`, `_rebuild.py`, `_reconcile.py`:
-  `1040 passed, 2 warnings`.
+  `1042 passed, 2 warnings`.
 - CI strict mypy (`--strict --follow-imports=silent`, the CI file list): `Success: no issues found in 151 source files`.
 
 ---
