@@ -277,6 +277,19 @@ async def _prepare(
     assert result.after_final_failure is not None, (
         "a permanent hop-2 failure on a protected refresh carried no restore hook"
     )
+    # main_worker runs the hook only after the failed mark LANDED, so land it here with the real
+    # RPC. A hop-2 row left 'running' is an in-flight series writer to the restore, which then
+    # (correctly) answers 'superseded'.
+    conn.execute(
+        "SELECT public.mark_compute_job_failed(%s, %s, 'permanent', %s)",
+        (job["id"], result.error_message or "phase-269 live test", job["claim_token"]),
+    )
+    status = conn.execute(
+        "SELECT status FROM public.compute_jobs WHERE id = %s", (job["id"],)
+    ).fetchone()
+    assert status is not None and status["status"] == "failed_final", (
+        f"the failed mark did not land as failed_final: {status!r}"
+    )
     return before, job, {"result": result, "pre_hook": _read_state(conn, sid)}
 
 
