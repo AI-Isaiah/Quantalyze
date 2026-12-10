@@ -268,10 +268,10 @@ Plans:
 Plans:
 **Wave 1**
 - [ ] 267-01-PLAN.md — `user_supplied` is stamped only on the positive CSV-upload identity (`source = 'csv'`, keyless, zero `strategy_keys` members read at run time); a deleted key or a cleared composite marker stamps nothing; a failed membership read is loud and stamps nothing (DEBT-05, DEBT-07)
-- [ ] 267-02-PLAN.md — the founder's DEBT-06 ruling first; on "pin and close", late-start and early-end sFOX accounts are pinned `ledger_complete` beside an interior-hole arm, proven on a neutered copy, with no production change (DEBT-06)
+- [ ] 267-02-PLAN.md — per the founder's DEBT-06 ruling (2026-12-10), late-start and early-end sFOX accounts are pinned `ledger_complete` beside an interior-hole arm, proven on a neutered copy, with no production change (DEBT-06)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 267-03-PLAN.md — the closed `DEF-142.2-15` sub-bullets leave `TODOS.md` in the ship PR ((b) only on the founder's ruling), and the merged phase passes its whole gate (DEBT-05, DEBT-06, DEBT-07)
+- [ ] 267-03-PLAN.md — the closed `DEF-142.2-15` sub-bullets (a), (b) and (c) leave `TODOS.md` in the ship PR, and the merged phase passes its whole gate (DEBT-05, DEBT-06, DEBT-07)
 
 **Wave 3** *(runs after the phase ships and the Railway analytics deploy of the merge is live)*
 - [ ] 267-04-PLAN.md — the close-time PROD read, marker first, names every NULL `series_completeness` row by query with its reason; any runnable row is re-produced only through `enqueue_compute_job` at a blocking checkpoint; `DEF-142.2-09` leaves `TODOS.md` on its own PR (DEBT-02)

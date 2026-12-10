@@ -16,7 +16,7 @@ Copied from `267-CONTEXT.md` `## Implementation Decisions`. Items headed "Select
 - No composite row is NULL. The ROADMAP's "whether a composite row is re-stitched is a founder ruling at plan time" has no row to apply to, so no ruling is needed. If the close-time read finds a NULL composite row, that ruling is asked then.
 - DEBT-06 premise does not hold at HEAD. `span_idx` is `pd.date_range(nav.index.min(), nav.index.max())` over the observed sFOX balance-history days, and `_sfox_rows_to_usd_value_series` emits no NaN values (it raises on a non-finite value). Out-of-span flow days are unioned only into `chain_idx` and are removed by `nav.reindex(span_idx)`. The function takes no requested span. So a leading or trailing gap is never counted today. [...] `combine_sfox_balance_history` is the only producer of `sampled_gapped`.
 
-**DEBT-06 (pending founder ruling, asked 2026-12-10)**
+**DEBT-06 (asked 2026-12-10; founder ruled the same day: "take your recommendation", see CONTEXT)**
 - SC-3 and DEBT-06 say a late-start test fails first, which cannot happen at HEAD. Closing a requirement with no code fix changes what the phase delivers, so the founder rules on it. Recommendation sent: no production change; a pinning test (late-start and early-end accounts with flows outside the observed span stay `ledger_complete` with no `nav_coverage_gap_days`, beside an interior-hole arm that stays `sampled_gapped`); PROOF-01 RED shown on a neutered copy (`span_idx` widened to the flow union, the shape the finding described), restored from a byte backup and GREEN; the finding closed as already satisfied, with the evidence above. Planning for DEBT-05/07 and DEBT-02 does not depend on the answer.
 
 **DEBT-02 outcome**
