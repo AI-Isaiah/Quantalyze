@@ -7552,7 +7552,7 @@ class TestADegradedFetchIsNeverOk:
             f"Got {written!r}"
         )
 
-    # R2-ME-01 (PR-B round 3). When `fapiPrivate_get_income` fails, the Binance
+    # R2-ME-01 (PR-B round 3). When the Binance income read (`fapiprivate_get_income`) fails, the Binance
     # branch stamps ONLY this flag and returns BTC/USDT SPOT FILLS shaped as
     # daily-P&L rows; it never stamps `daily_pnl_fetch_error`.
     INCOME_FALLBACK_FLAGS = {"daily_pnl_binance_income_fallback": True}
@@ -7720,6 +7720,9 @@ class TestATruncatedWindowIsNeverTreatedAsComplete:
         "daily_pnl_truncated_bybit",
         # Phase 232 VREAD-06: an empty list with this flag must not read as an idle tick.
         "daily_pnl_non_usd_okx",
+        # Phase 274; a truncated or non-USD Binance window is never stored as complete.
+        "daily_pnl_truncated_binance",
+        "daily_pnl_non_usd_binance",
     ]
 
     def test_each_truncation_flag_is_a_degradation_reason(self):

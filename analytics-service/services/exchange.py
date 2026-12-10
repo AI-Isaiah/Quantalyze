@@ -18,6 +18,14 @@ from typing import Any, Final, Literal, NamedTuple, TypedDict
 from supabase import Client
 
 from services.account_identity import VENUES_WITH_ACCOUNT_ID, venue_account_id_from
+from services.binance_income import (
+    BINANCE_INCOME_REACH_DAYS,
+    BinanceIncomeCeilingExceeded,
+    BinanceIncomeDeadlineReached,
+    _parse_time_ms,
+    binance_income_walk_start_ms,
+    walk_binance_income,
+)
 from services.closed_sets import is_trade_side
 from services.exchange_pagination import (
     PageRequest,
@@ -355,6 +363,11 @@ def daily_pnl_read_verdict(flags: Mapping[str, Any]) -> DailyPnlReadVerdict:
     drift from the trade sync's. The deliberate differences are ``daily_pnl_deadline_*`` (only the
     derive's opt-in ``read_deadline_s`` can set it), which the two older readers never name.
 
+    ``daily_pnl_non_usd_binance`` (Phase 274) is the Binance counterpart of OKX VREAD-06's
+    ``daily_pnl_non_usd_okx``. It is named here so the flag the Binance branch stamps is a reason
+    the queued sync owns (``services/job_worker.py::_is_sync_owned_daily_pnl_key`` asks this
+    function), at the boundary of the plan that stamps it.
+
     ``daily_pnl_malformed_*`` (a row the walk dropped because it could not be read) is NOT a
     reason, by founder decision D-12 (2026-11-04): a malformed row is stamped as a data-quality
     flag and the key keeps publishing, because refusing would remove a key from the book every day
@@ -371,6 +384,8 @@ def daily_pnl_read_verdict(flags: Mapping[str, Any]) -> DailyPnlReadVerdict:
         reasons.append("daily_pnl_binance_income_fallback")
     if flags.get("daily_pnl_non_usd_okx"):
         reasons.append("daily_pnl_non_usd_okx")
+    if flags.get("daily_pnl_non_usd_binance"):
+        reasons.append("daily_pnl_non_usd_binance")
     reasons.extend(
         key
         for key, value in flags.items()
@@ -2099,6 +2114,90 @@ async def _okx_book_switched_coin(
     return True
 
 
+def _binance_income_to_daily_pnl(income: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """Phase 274: Binance income rows -> ``daily_pnl`` records, or None when the read is refused.
+
+    The ONE conversion both the full walk and the whole-window prefix a ceiling or deadline
+    returns go through, so a prefix has exactly the shape, the malformed-row handling and the
+    non-USD refusal of a full read. Only REALIZED_PNL and COMMISSION rows count (Sprint 5.6
+    cutover: FUNDING_FEE flows through ``services.funding_fetch`` into ``funding_fees``, migration
+    044). A non-finite or missing income, or a ``time`` that does not parse as a millisecond
+    instant, is dropped and stamps ``daily_pnl_malformed_binance`` (a data-quality flag, D-12). A nonzero income in an ``asset`` that is not a stable coin (a BNB commission is
+    the common case; a blank or missing asset counts as not stable) is never valued 1:1 as USDT
+    (CONTEXT settled [Non-USD income], the Binance counterpart of OKX VREAD-06): it stamps
+    ``daily_pnl_non_usd_binance`` and the whole read is refused, returned as None. The flag value
+    is the boolean True; the venue's asset codes go to the log line only, by count, after the
+    code regex.
+    """
+    rows: list[dict[str, Any]] = []
+    non_usd_census: Counter[str] = Counter()
+    for item in income:
+        if item.get("incomeType") not in ("REALIZED_PNL", "COMMISSION"):
+            continue
+        # NEW-C13-09: guard against NaN/Inf strings. A MISSING ``income`` key is malformed too
+        # (SF-M5): ``None`` fails the finite parse, so no invented zero row is made.
+        income_raw = _finite_float(item.get("income"), label="Binance income")
+        if income_raw is None:
+            logger.warning(
+                "Binance income item dropped: non-finite "
+                "income=%r (incomeType=%s, symbol=%s)",
+                item.get("income"),
+                item.get("incomeType"),
+                item.get("symbol"),
+            )
+            _record_dq_flag("daily_pnl_malformed_binance", True)
+            continue
+        # The check sits after the finite parse on purpose: a non-finite income keeps the
+        # malformed path above, and a zero income contributes 0 at any rate.
+        asset = str(item.get("asset") or "")
+        if income_raw != 0.0 and not is_stable_value(asset):
+            non_usd_census[
+                asset if _OKX_CCY_CODE_RE.fullmatch(asset)
+                else ("blank" if not asset else "malformed")
+            ] += 1
+            continue
+        # SF-M5 / IN-02: a ``time`` that does not parse as a millisecond instant (missing, float,
+        # ISO text, or a value ``fromtimestamp`` rejects) is malformed like a non-finite income:
+        # dropped and flagged, so no raw timestamp survives to crash or vanish downstream.
+        time_ms = _parse_time_ms(item.get("time"))
+        timestamp: str | None = None
+        if time_ms is not None:
+            try:
+                timestamp = datetime.fromtimestamp(time_ms / 1000, tz=timezone.utc).isoformat()
+            except (ValueError, OverflowError, OSError):
+                timestamp = None
+        if timestamp is None:
+            logger.warning(
+                "Binance income item dropped: unparseable time (incomeType=%s, symbol=%s)",
+                item.get("incomeType"),
+                item.get("symbol"),
+            )
+            _record_dq_flag("daily_pnl_malformed_binance", True)
+            continue
+        rows.append({
+            "exchange": "binance",
+            "symbol": item.get("symbol", "PORTFOLIO"),
+            "side": "buy" if income_raw >= 0 else "sell",
+            "price": abs(income_raw),
+            "quantity": 1,
+            "fee": 0,
+            "fee_currency": "USDT",
+            "timestamp": timestamp,
+            "order_type": "daily_pnl",
+        })
+    if non_usd_census:
+        # One non-stable row refuses EVERY row of the read (the same history fails the same way
+        # on the next tick).
+        _record_dq_flag("daily_pnl_non_usd_binance", True)
+        logger.warning(
+            "Binance daily P&L refused: income in an asset that is not a stable "
+            "coin (census=%s, rows=%d)",
+            dict(non_usd_census), sum(non_usd_census.values()),
+        )
+        return None
+    return rows
+
+
 async def fetch_daily_pnl(
     exchange: ccxt.Exchange,
     since_ms: int | None = None,
@@ -2128,6 +2227,19 @@ async def fetch_daily_pnl(
     days of the windows read before it, a contiguous oldest prefix; a window past the page cap
     stamps ``daily_pnl_truncated_okx`` and the walk stops with the same kind of prefix. A caller
     re-reading from the newest returned day completes the range.
+
+    Binance (Phase 274 BINANCEINCOME): the walk reads UTC-day-aligned 7-day windows from the shared
+    reach start (``services.binance_income.binance_income_walk_start_ms``) through
+    ``walk_binance_income``, window-major over REALIZED_PNL then COMMISSION, every request carrying
+    both bounds and a limit. A ``ccxt.NetworkError`` (RequestTimeout, ExchangeNotAvailable,
+    RateLimitExceeded, DDoSProtection) is re-raised past the Binance handler (the outer handler
+    stamps ``daily_pnl_fetch_error`` and its class, a transient refusal); any other
+    failure keeps no income row and takes the BTC/USDT spot fallback with
+    ``daily_pnl_binance_income_fallback``. A window the walk cannot finish stops it: a ceiling
+    stamps ``daily_pnl_truncated_binance``, a passed deadline ``daily_pnl_deadline_binance``, and
+    either returns the contiguous oldest prefix of whole windows (every row through the same
+    conversion as a full read, so a non-USD row in the prefix still refuses with
+    ``daily_pnl_non_usd_binance``), never falling back to spot trades.
     """
     # Audit-2026-05-07 C-0319 (Bybit cutover) / maintainability — same
     # entry-seam reset as ``fetch_raw_trades``. The Bybit branch used to
@@ -2428,45 +2540,77 @@ async def fetch_daily_pnl(
         elif exchange.id == "binance":
             # Binance: fetch income history (futures P&L)
             try:
-                binance_params: dict[str, int] = {"limit": 1000}
-                if since_ms:
-                    binance_params["startTime"] = since_ms
-                income = await exchange.fapiPrivate_get_income(binance_params)
-                for item in income:
-                    # Sprint 5.6 cutover: FUNDING_FEE no longer routes into
-                    # daily_pnl. Funding is ingested separately via
-                    # services.funding_fetch → funding_fees table.
-                    # See migration 044 for the forward-only rationale.
-                    if item.get("incomeType") in ("REALIZED_PNL", "COMMISSION"):
-                        # NEW-C13-09: guard against NaN/Inf strings
-                        _income_raw = _finite_float(
-                            item.get("income", 0), label="Binance income"
-                        )
-                        if _income_raw is None:
-                            logger.warning(
-                                "Binance income item dropped: non-finite "
-                                "income=%r (incomeType=%s, symbol=%s)",
-                                item.get("income"),
-                                item.get("incomeType"),
-                                item.get("symbol"),
-                            )
-                            _record_dq_flag("daily_pnl_malformed_binance", True)
-                            continue
-                        daily_pnl.append({
-                            "exchange": "binance",
-                            "symbol": item.get("symbol", "PORTFOLIO"),
-                            "side": "buy" if _income_raw >= 0 else "sell",
-                            "price": abs(_income_raw),
-                            "quantity": 1,
-                            "fee": 0,
-                            "fee_currency": "USDT",
-                            "timestamp": item.get("time", ""),
-                            "order_type": "daily_pnl",
-                        })
-                for entry in daily_pnl:
-                    if entry["timestamp"] and str(entry["timestamp"]).isdigit():
-                        ts = int(entry["timestamp"]) / 1000
-                        entry["timestamp"] = datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+                # Phase 274 BINANCEINCOME: ``fapiprivate_get_income`` is the snake_case name
+                # ccxt 4.5.89 generates (the mixed-case spelling does not exist there, so the
+                # read used to fall to BTC/USDT spot trades on every key). With ``since_ms``
+                # None the venue would serve its last 7 days as one page, so the read is a
+                # window walk from the shared reach start; a caller ``since_ms`` older than the
+                # reach is clamped to it and a newer one is kept, aligned to its UTC day.
+                _binance_now_ms = _now_ms()
+                _binance_walk_start = binance_income_walk_start_ms(_binance_now_ms, since_ms)
+                if since_ms is not None and _binance_walk_start > since_ms:
+                    logger.info(
+                        "Binance: since_ms is %d days older than the %d-day income reach; "
+                        "the walk starts at the reach",
+                        (_binance_walk_start - since_ms) // 86_400_000, BINANCE_INCOME_REACH_DAYS,
+                    )
+                income = await walk_binance_income(
+                    exchange.fapiprivate_get_income,
+                    income_types=("REALIZED_PNL", "COMMISSION"),
+                    start_ms=_binance_walk_start,
+                    now_ms=_binance_now_ms,
+                    deadline=_read_deadline,
+                    monotonic=_monotonic,
+                )
+                # Rows join ``daily_pnl`` only from a walk that returned (T-274-08): a failure
+                # mid-walk must never leave income rows beside the spot-fallback rows. A non-USD
+                # row refuses the whole read; ``return []`` sits inside the branch's ``try``, so
+                # neither the generic handler nor the spot fallback runs.
+                _binance_records = _binance_income_to_daily_pnl(income)
+                if _binance_records is None:
+                    return []
+                daily_pnl.extend(_binance_records)
+            except BinanceIncomeCeilingExceeded as exc:
+                # Phase 274 (CONTEXT settled [Rate limits] and [Truncation token]): a ceiling is
+                # a RuntimeError, so it MUST be caught before the generic handler or every
+                # truncated read would fall to BTC/USDT spot trades. OKX parity (VREAD-07): the
+                # contiguous oldest prefix of whole completed windows is returned and the flag is
+                # the refusal; a caller re-reading from the newest returned day completes the range.
+                logger.warning(
+                    "Binance: income walk stopped at its ceiling (%s) - returning the %d rows of "
+                    "the earlier whole windows only; daily_pnl is truncated",
+                    exc.reason, len(exc.completed_rows),
+                )
+                _record_dq_flag("daily_pnl_truncated_binance", True)
+                _binance_records = _binance_income_to_daily_pnl(exc.completed_rows)
+                if _binance_records is None:
+                    return []
+                daily_pnl.extend(_binance_records)
+            except BinanceIncomeDeadlineReached as exc:
+                logger.warning(
+                    "Binance: read deadline (%.0fs) passed - returning the %d rows of the "
+                    "earlier whole windows only",
+                    read_deadline_s if read_deadline_s is not None else 0.0,
+                    len(exc.completed_rows),
+                )
+                _record_dq_flag("daily_pnl_deadline_binance", True)
+                _binance_records = _binance_income_to_daily_pnl(exc.completed_rows)
+                if _binance_records is None:
+                    return []
+                daily_pnl.extend(_binance_records)
+            except ccxt.OperationFailed:
+                # Phase 274 (CONTEXT settled [Rate limits]; review WR-02 / SF-M2): the walk
+                # multiplies the request count (26 to 266 requests), so a transient failure
+                # mid-walk must reach the OUTER handler as ``daily_pnl_fetch_error`` plus its
+                # class, which the derive defers as transient, as it does for OKX and Bybit.
+                # ``OperationFailed`` is ccxt's "retry this" base (ccxt 4.5.89): ``NetworkError``
+                # (RequestTimeout, ExchangeNotAvailable, RateLimitExceeded, DDoSProtection) is one
+                # child, and Binance's -1000, -1001 and -1006 "try again" codes map to
+                # ``OperationFailed`` itself, so a ``NetworkError`` re-raise would send those to the
+                # permanent income-fallback refusal. The permanent
+                # ``daily_pnl_binance_income_fallback`` refusal is reserved for the endpoint
+                # failing, and no spot fallback runs on a transient failure.
+                raise
             except Exception as exc:  # noqa: BLE001
                 # fail-soft fallback: keep the spot-trades fallback so the
                 # parent sync never aborts on Binance futures-income drift,
@@ -4490,9 +4634,9 @@ async def fetch_mark_prices(
     Per-exchange branches:
       * OKX:     ``public_get_public_mark_price({"instId": sym})`` →
                  ``data[0].markPx``.
-      * Binance: ``fapiPublic_get_premiumindex()`` (mark-price endpoint;
+      * Binance: ``fapipublic_get_premiumindex()`` (mark-price endpoint;
                  returns a list keyed by ``symbol`` + ``markPrice``).
-      * Bybit:   ``private_get_v5_market_tickers({"category": "linear"})``
+      * Bybit:   ``public_get_v5_market_tickers({"category": "linear"})``
                  → ``result.list[*].markPrice``.
 
     Failures are logged at warning level; the symbol simply does not appear
@@ -4544,7 +4688,7 @@ async def fetch_mark_prices(
             _MARK_PRICE_CACHE[sym] = (price, now + _MARK_PRICE_TTL_S)
     elif exchange.id == "binance":
         try:
-            resp = await exchange.fapiPublic_get_premiumindex()
+            resp = await exchange.fapipublic_get_premiumindex()
             rows = resp if isinstance(resp, list) else []
             wanted = set(to_fetch)
             for row in rows:
@@ -4574,7 +4718,7 @@ async def fetch_mark_prices(
             logger.warning("fetch_mark_prices Binance failed: %s", exc)
     elif exchange.id == "bybit":
         try:
-            resp = await exchange.private_get_v5_market_tickers(
+            resp = await exchange.public_get_v5_market_tickers(
                 {"category": "linear"}
             )
             tickers = (resp or {}).get("result", {}).get("list", []) or []

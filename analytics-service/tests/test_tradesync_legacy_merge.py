@@ -144,24 +144,37 @@ async def _run_strategy_derive(
 
 
 class TestReDeriveNeverShortensStoredSeries:
-    """D-08. The legacy rows (2026-04-01..2026-05-06) are carried into
+    """D-08. The legacy rows (36 days ending 100 days back) are carried into
     ``csv_daily_returns`` before the first tick. The tick's strategy-mode derive
-    spans only what the venue still serves (2026-07-09..2026-10-08). Its
+    spans only what the venue still serves (80 days back .. 1 day back). Its
     authoritative reconcile must stay inside THAT span, so a legacy row dated before
     it is neither named by a delete nor lost.
+
+    Phase 274 review round 2 (R2-H1): the key row is Binance, whose derive writes and names no day
+    older than its 85-day write floor, so the derived span is the last 80 days relative to the live
+    clock (it was 2026-07-09..2026-10-08, 92 days, which the floor cannot hold). The legacy rows
+    (2026-04-01..2026-05-06 before) are 100 days back and older, below the floor, the stretch whose
+    survival this class pins.
 
     Neuter (proved RED in the plan SUMMARY): widen the span-delete lower bound in
     ``run_derive_broker_dailies_job`` to the earliest stored date, and the delete
     names the legacy days.
     """
 
-    @staticmethod
-    def _derived_with_one_refused_day() -> tuple[pd.Series, date]:
+    _TODAY = datetime.now(timezone.utc).date()
+    _DERIVED_FIRST = _TODAY - timedelta(days=80)
+    _DERIVED_LAST = _TODAY - timedelta(days=1)
+    _DERIVED = _days(_DERIVED_FIRST, _DERIVED_LAST)
+    _LEGACY = _days(_TODAY - timedelta(days=135), _TODAY - timedelta(days=100))
+    _GAP = _days(_TODAY - timedelta(days=99), _TODAY - timedelta(days=81))
+
+    @classmethod
+    def _derived_with_one_refused_day(cls) -> tuple[pd.Series, date]:
         # One refused interior day makes the reconcile delete fire at all: with a
         # fully populated payload there is nothing to delete and the bound is
-        # untested. 2026-08-15 sits well inside the derived span.
-        refused = date(2026, 8, 15)
-        return _dense_series(DERIVED_DAYS, DERIVED_RETURN, refused={refused}), refused
+        # untested. The refused day sits well inside the derived span.
+        refused = cls._DERIVED_FIRST + timedelta(days=40)
+        return _dense_series(cls._DERIVED, DERIVED_RETURN, refused={refused}), refused
 
     @pytest.mark.asyncio
     async def test_reconcile_delete_never_names_a_day_before_the_span_start(self) -> None:
@@ -174,8 +187,8 @@ class TestReDeriveNeverShortensStoredSeries:
             "the refused interior day must produce a reconcile delete, otherwise "
             "this pin cannot observe the span bound"
         )
-        span_start = DERIVED_FIRST.isoformat()
-        legacy = set(_iso(LEGACY_DAYS))
+        span_start = self._DERIVED_FIRST.isoformat()
+        legacy = set(_iso(self._LEGACY))
         for rec in deletes:
             f = rec["filters"]
             # No lt/lte bound below the span and no gte bound below it either.
@@ -184,7 +197,7 @@ class TestReDeriveNeverShortensStoredSeries:
                 f"derived span start {span_start!r}: a carried-forward legacy row "
                 "could be erased"
             )
-            assert f["lte:date"] == DERIVED_LAST.isoformat()
+            assert f["lte:date"] == self._DERIVED_LAST.isoformat()
             named = set(f["in:date"])
             assert not (named & legacy), (
                 f"the delete names legacy days {sorted(named & legacy)[:3]!r}"
@@ -212,26 +225,29 @@ class TestReDeriveNeverShortensStoredSeries:
             ("delete", "csv_daily_returns")
         )
 
-        stored_before = set(_iso(LEGACY_DAYS))
+        stored_before = set(_iso(self._LEGACY))
         stored_after = _apply_writes_to_store(stored_before, capture, "strat-lm")
-        assert set(_iso(LEGACY_DAYS)) <= stored_after, (
+        assert set(_iso(self._LEGACY)) <= stored_after, (
             "every carried-forward legacy date must survive the re-derive; lost "
-            f"{sorted(set(_iso(LEGACY_DAYS)) - stored_after)[:3]!r}"
+            f"{sorted(set(_iso(self._LEGACY)) - stored_after)[:3]!r}"
         )
-        # 36 legacy days + 91 derived days (92 minus the one refused day).
-        assert len(stored_after) == 36 + 91
+        # 36 legacy days + 79 derived days (80 minus the one refused day).
+        assert len(self._LEGACY) == 36 and len(self._DERIVED) == 80
+        assert len(stored_after) == 36 + 79
         assert len(stored_after) >= len(stored_before), "the stored series was shortened"
         # The named hole stays a hole: the derive neither fills nor touches it.
-        assert not (stored_after & set(_iso(GAP_DAYS)))
+        assert not (stored_after & set(_iso(self._GAP)))
 
     @pytest.mark.asyncio
     async def test_a_legacy_date_inside_the_derived_span_is_overwritten_and_counted(self) -> None:
-        """An overlap is never silent. Legacy rows carried up to 2026-07-10 overlap
-        the derived span on exactly two dates (2026-07-09, 2026-07-10): the upsert
+        """An overlap is never silent. Legacy rows carried up to the derived span's second day
+        overlap it on exactly two dates (its first and second): the upsert
         overwrites them (trade-derived wins, D-04), the test names them, and no
         other legacy date is touched."""
-        overlap = {date(2026, 7, 9), date(2026, 7, 10)}
-        legacy_with_overlap = _days(date(2026, 6, 20), date(2026, 7, 10))
+        overlap = {self._DERIVED_FIRST, self._DERIVED_FIRST + timedelta(days=1)}
+        legacy_with_overlap = _days(
+            self._DERIVED_FIRST - timedelta(days=21 - 2), self._DERIVED_FIRST + timedelta(days=1)
+        )
         assert len(legacy_with_overlap) == 21
         returns, _ = self._derived_with_one_refused_day()
         result, capture = await _run_strategy_derive(returns=returns, strategy_id="strat-lm")
@@ -250,8 +266,8 @@ class TestReDeriveNeverShortensStoredSeries:
         stored_after = _apply_writes_to_store(
             set(_iso(legacy_with_overlap)), capture, "strat-lm"
         )
-        # The 19 pre-span legacy dates (2026-06-20..2026-07-08) survive untouched.
-        assert set(_iso(_days(date(2026, 6, 20), date(2026, 7, 8)))) <= stored_after
+        # The 19 pre-span legacy dates survive untouched.
+        assert set(_iso(_days(self._DERIVED_FIRST - timedelta(days=19), self._DERIVED_FIRST - timedelta(days=1)))) <= stored_after
 
 
 # ---------------------------------------------------------------------------

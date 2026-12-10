@@ -59,10 +59,13 @@ _LEDGER_VERDICT = "ledger_complete"
 
 
 def _two_day_returns() -> pd.Series:
-    """A >=2-day dense daily-return series (the upsert path requires >=2)."""
+    """A >=2-day dense daily-return series (the upsert path requires >=2).
+
+    Phase 274 review round 2 (R2-H1): the days sit inside the Binance write floor (3 and 2 days back,
+    relative to the live clock), because a Binance derive writes and names no day older than it."""
     return pd.Series(
         [0.01, -0.02],
-        index=pd.DatetimeIndex(["2024-05-01", "2024-05-02"]),
+        index=pd.DatetimeIndex([_utc_day(3), _utc_day(2)]),
         dtype="float64",
     )
 
@@ -600,9 +603,12 @@ class TestNaNSafeCsvDailyReturnsUpsert:
         """A >=2-day series in the exact shape the flow-aware core emits for an
         estimated_start<=0 account: a LEADING guarded day (NaN), an INTERIOR
         guarded day (NaN), and real returns on the rest."""
-        idx = pd.DatetimeIndex(
-            ["2024-05-01", "2024-05-02", "2024-05-03", "2024-05-04"]
-        )
+        # Phase 274: the days sit inside the Binance income reach (10..7 days back, relative to the
+        # live clock). CORRECTED 2026-12-10 (274 gap closure): the flow bound named here
+        # before was reversed. The days stay inside 85 days back because this runs the Binance derive,
+        # and the derive's write floor (``_binance_write_floor_day``, the income walk's first day) drops
+        # older days from its writes.
+        idx = pd.DatetimeIndex([_utc_day(back) for back in (10, 9, 8, 7)])
         return pd.Series(
             [np.nan, 0.01, np.nan, -0.02], index=idx, dtype="float64"
         )
@@ -614,7 +620,7 @@ class TestNaNSafeCsvDailyReturnsUpsert:
             f"{payload!r}"
         )
         dates = sorted(row["date"] for row in payload)
-        assert dates == ["2024-05-02", "2024-05-04"], (
+        assert dates == [_utc_day(9), _utc_day(7)], (
             f"only the finite days may persist; got {dates!r}"
         )
         for row in payload:
@@ -965,10 +971,15 @@ class TestDerivePersistReconcilesAxis:
 
     @staticmethod
     def _refused_interior_returns() -> pd.Series:
-        """A 3-day dense series with a REFUSED interior day (D = 2024-05-02, NaN).
-        The fresh payload keeps 05-01 and 05-03; the derive REFUSES 05-02, so a
-        stale prior 05-02 row must be reconciled away (deleted, not survive)."""
-        idx = pd.DatetimeIndex(["2024-05-01", "2024-05-02", "2024-05-03"])
+        """A 3-day dense series with a REFUSED interior day (D = 9 days back, NaN).
+        The fresh payload keeps the 10-days-back and 8-days-back days; the derive REFUSES
+        the 9-days-back day, so a stale prior row there must be reconciled away (deleted,
+        not survive). Phase 274: the days sit inside the Binance income reach (relative to
+        the live clock). CORRECTED 2026-12-10 (274 gap closure): the flow bound named here
+        before was reversed. The days stay inside 85 days back because this runs the Binance derive,
+        and the derive's write floor (``_binance_write_floor_day``, the income walk's first day)
+        drops older days from its writes."""
+        idx = pd.DatetimeIndex([_utc_day(back) for back in (10, 9, 8)])
         return pd.Series([0.01, np.nan, -0.02], index=idx, dtype="float64")
 
     @pytest.mark.asyncio
@@ -1007,18 +1018,18 @@ class TestDerivePersistReconcilesAxis:
         # Bounded to the dense reconstructed span [min, max].
         span_start = filters.get("gte:date")
         span_end = filters.get("lte:date")
-        assert span_start == "2024-05-01"
-        assert span_end == "2024-05-03"
+        assert span_start == _utc_day(10)
+        assert span_end == _utc_day(8)
         # The REFUSED day D falls INSIDE the span -> its stale row is reconciled
         # away: it is the ONLY day the delete names (the payload omits it).
-        assert span_start <= "2024-05-02" <= span_end
-        assert filters.get("in:date") == ["2024-05-02"], (
+        assert span_start <= _utc_day(9) <= span_end
+        assert filters.get("in:date") == [_utc_day(9)], (
             f"the delete must name exactly the refused day; got {filters!r}"
         )
 
         # Out-of-scope history (a day BEFORE span_start) is unreachable by the
         # ranged delete -> legitimate older rows from a wider-window derive survive.
-        assert "2024-04-30" < span_start
+        assert _utc_day(11) < span_start
 
         # The re-insert (upsert) restores ONLY the retained finite days; the
         # refused day D is honestly ABSENT (not bridged across a stale value).
@@ -1026,7 +1037,7 @@ class TestDerivePersistReconcilesAxis:
         assert len(csv_upserts) == 1
         _name, payload, _oc = csv_upserts[0]
         upsert_dates = sorted(row["date"] for row in payload)
-        assert upsert_dates == ["2024-05-01", "2024-05-03"], (
+        assert upsert_dates == [_utc_day(10), _utc_day(8)], (
             f"refused day D must not be re-inserted; got {upsert_dates!r}"
         )
 
@@ -1064,7 +1075,7 @@ class TestDerivePersistReconcilesAxis:
         # Both clean days are upserted -> retained history is preserved.
         csv_upserts = [u for u in capture["upserts"] if u[0] == "csv_daily_returns"]
         _name, payload, _oc = csv_upserts[0]
-        assert sorted(row["date"] for row in payload) == ["2024-05-01", "2024-05-02"]
+        assert sorted(row["date"] for row in payload) == [_utc_day(3), _utc_day(2)]
 
     @pytest.mark.asyncio
     async def test_key_mode_span_delete_scoped_to_api_key_axis(self) -> None:
@@ -1097,8 +1108,8 @@ class TestDerivePersistReconcilesAxis:
             f"key-mode span delete must scope on api_key_id; got {filters!r}"
         )
         assert "eq:strategy_id" not in filters
-        assert filters.get("gte:date") == "2024-05-01"
-        assert filters.get("lte:date") == "2024-05-03"
+        assert filters.get("gte:date") == _utc_day(10)
+        assert filters.get("lte:date") == _utc_day(8)
 
 
 # ── Phase 104 (BB-01): additive DARK cash_settlement SERIES persist at the seam ──
@@ -1133,10 +1144,11 @@ def _series_deletes_for_kind(capture: dict, kind: str) -> list[dict]:
 
 
 def _interior_nan_returns() -> pd.Series:
-    """A 4-day dense series with a single INTERIOR guard-day NaN (2024-05-02) —
-    finite days 05-01, 05-03, 05-04, so the sparse cash series carries a clean
-    interior gap_span at 05-02."""
-    idx = pd.DatetimeIndex(["2024-05-01", "2024-05-02", "2024-05-03", "2024-05-04"])
+    """A 4-day dense series with a single INTERIOR guard-day NaN (5 days back) —
+    finite days 6, 4 and 3 days back, so the sparse cash series carries a clean
+    interior gap_span at 5 days back. Phase 274 review round 2 (R2-H1): the days sit inside the
+    Binance write floor, relative to the live clock."""
+    idx = pd.DatetimeIndex([_utc_day(back) for back in (6, 5, 4, 3)])
     return pd.Series([0.01, np.nan, -0.02, 0.03], index=idx, dtype="float64")
 
 
@@ -1172,11 +1184,11 @@ class TestCashSettlementSeriesPersist:
         csv_rows = {r["date"]: r["daily_return"] for r in csv_payload}
         cash_rows = {r["date"]: r["return"] for r in cash["rows"]}
         assert cash_rows == csv_rows == {
-            "2024-05-01": 0.01, "2024-05-03": -0.02, "2024-05-04": 0.03,
+            _utc_day(6): 0.01, _utc_day(4): -0.02, _utc_day(3): 0.03,
         }
 
-        # gap_spans covers the interior guard-day (2024-05-02).
-        assert cash["gap_spans"] == [{"start": "2024-05-02", "end": "2024-05-02"}]
+        # gap_spans covers the interior guard-day (5 days back).
+        assert cash["gap_spans"] == [{"start": _utc_day(5), "end": _utc_day(5)}]
 
         # conventions echo: asset-class periods + geometric/calendar + UNCONDITIONAL
         # benchmark identity (no denominator override on a plain strategy → geometric).
@@ -1327,7 +1339,7 @@ class TestCashSettlementSeriesPersist:
         assert len(csv_upserts) == 1
         _n2, csv_payload, on_conflict = csv_upserts[0]
         assert on_conflict == "strategy_id,date"
-        assert sorted(r["date"] for r in csv_payload) == ["2024-05-01", "2024-05-02"]
+        assert sorted(r["date"] for r in csv_payload) == [_utc_day(3), _utc_day(2)]
 
 
 # ── Phase 115 (E2 / STITCH-01): deribit key-mode parity ─────────────────────
@@ -2454,6 +2466,32 @@ class TestRealizedReadRefusedByName:
         _assert_nothing_written_but_the_marker(seen)
 
     @pytest.mark.asyncio
+    async def test_binance_truncation_is_refused_permanently(self) -> None:
+        # Phase 274: a Binance realized walk that hit its ceiling returns a whole-window prefix, and
+        # the same history hits the ceiling again, so the refusal is permanent by its own token.
+        seen = await _refused_key_derive("binance", {"daily_pnl_truncated_binance": True})
+        result = seen["result"]
+        assert result.outcome == DispatchOutcome.FAILED  # type: ignore[attr-defined]
+        assert result.error_kind == "permanent"  # type: ignore[attr-defined]
+        markers = _read_incomplete_rows(seen["capture"])  # type: ignore[arg-type]
+        assert [m["payload"]["token"] for m in markers] == ["daily_pnl_truncated_binance"]
+        _assert_nothing_written_but_the_marker(seen)
+
+    @pytest.mark.asyncio
+    async def test_binance_non_usd_is_refused_permanently(self) -> None:
+        # Phase 274 (CONTEXT settled [Non-USD income], the Binance counterpart of VREAD-06): one
+        # non-stable income row fails the same way on every attempt, so the first attempt is
+        # already permanent (never in _TRANSIENT_REFUSAL_TOKENS) and the marker names it.
+        seen = await _refused_key_derive("binance", {"daily_pnl_non_usd_binance": True})
+        result = seen["result"]
+        assert result.outcome == DispatchOutcome.FAILED  # type: ignore[attr-defined]
+        assert result.error_kind == "permanent"  # type: ignore[attr-defined]
+        assert "daily_pnl_non_usd_binance" in result.error_message  # type: ignore[attr-defined]
+        markers = _read_incomplete_rows(seen["capture"])  # type: ignore[arg-type]
+        assert [m["payload"]["token"] for m in markers] == ["daily_pnl_non_usd_binance"]
+        _assert_nothing_written_but_the_marker(seen)
+
+    @pytest.mark.asyncio
     async def test_binance_income_fallback_is_refused_permanently(self) -> None:
         seen = await _refused_key_derive("binance", {"daily_pnl_binance_income_fallback": True})
         result = seen["result"]
@@ -2466,7 +2504,11 @@ class TestRealizedReadRefusedByName:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("venue", "flag"),
-        [("okx", "daily_pnl_deadline_okx"), ("bybit", "daily_pnl_deadline_bybit")],
+        [
+            ("okx", "daily_pnl_deadline_okx"),
+            ("bybit", "daily_pnl_deadline_bybit"),
+            ("binance", "daily_pnl_deadline_binance"),
+        ],
     )
     async def test_a_deadline_hit_is_refused_by_name_but_as_transient_so_it_is_retried(
         self, venue: str, flag: str
@@ -2891,6 +2933,8 @@ class TestReadIncompleteMarkerHelpers:
                 "daily_pnl_truncated_okx",
                 "daily_pnl_non_usd_okx",
                 "daily_pnl_truncated_bybit",
+                "daily_pnl_truncated_binance",
+                "daily_pnl_non_usd_binance",
                 "daily_pnl_binance_income_fallback",
                 "read_deadline",
                 "read_timeout",
