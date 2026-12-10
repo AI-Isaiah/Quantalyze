@@ -438,4 +438,6 @@ class TestOkxCooldownReadsEveryRecentJob:
         )
         assert db.rpc_calls == []
         job_reads = [r for r in db.read_log if r.table == "compute_jobs"]
-        assert [r.range for r in job_reads] == [(0, 999), (1000, 1999)]
+        # Phase 272: the chain reads compute_jobs twice (the cooldown/walk rows, then the
+        # per-UTC-day spend guard), and BOTH are paged past the 1000-row cap.
+        assert [r.range for r in job_reads] == [(0, 999), (1000, 1999), (0, 999), (1000, 1999)]

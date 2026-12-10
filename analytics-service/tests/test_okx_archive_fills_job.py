@@ -23,7 +23,7 @@ import asyncio
 import inspect
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from typing import Any
 
@@ -41,6 +41,7 @@ from services.okx_archive_fills import (
     FILLS_MODES,
     FILLS_STOP_CLASSES,
     FILLS_TRANSIENT_STOP_CLASSES,
+    WALK_STATES,
     plan_fill_quarters,
 )
 from services.okx_archive_fills_map import MAP_STOP_CLASSES
@@ -86,9 +87,11 @@ def _setup(
     trade_ids: tuple[str, ...] = (*fx.TRADE_IDS_RECONCILE_WINDOW, fx.TRADE_IDS_WRITE_WINDOW[0]),
     now_ms: int = fx.NOW_MS,
     today: date = TODAY_DATE,
+    compute_jobs: Sequence[dict[str, Any]] = (),
 ) -> World:
     """One connected OKX key (account U1), one strategy on it, its earliest daily return on
-    ``anchor_day`` and the stored fills of ``trade_ids``."""
+    ``anchor_day``, the stored fills of ``trade_ids`` and, optionally, earlier ``compute_jobs`` rows
+    (the walk cursor reads them)."""
     daily = (
         [{"strategy_id": STRATEGY_ID, "date": anchor_day}] if anchor_day is not None else []
     )
@@ -98,6 +101,7 @@ def _setup(
         strategies=[fk.strategy()],
         daily_returns=daily,
         trades=[fx.stored_row(t, strategy_id=STRATEGY_ID) for t in trade_ids],
+        compute_jobs=compute_jobs,
         now_ms=now_ms,
         today=today,
     )
@@ -282,6 +286,7 @@ def _plan(
     now_ms: int = fx.NOW_MS,
     today: date = TODAY_DATE,
     override: tuple[tuple[int, str], ...] | None = None,
+    remaining: frozenset[tuple[int, str]] | None = None,
 ) -> Any:
     floor_ms = exchange_module._okx_fills_begin_floor_ms(now_ms)
     return plan_fill_quarters(
@@ -290,6 +295,7 @@ def _plan(
         floor_ms=floor_ms,
         today=today,
         override=override,
+        remaining=remaining,
     )
 
 
@@ -338,6 +344,51 @@ class TestOkxNoRequestAnswer:
         assert world.calls_of(APPLY) == 0
 
 
+def _cursor_row(
+    over_cap: list[str],
+    *,
+    created_ms: int,
+    quarters: list[dict[str, Any]] | None = None,
+    mode: str = "fills_apply",
+    outcome: str = "applied",
+) -> dict[str, Any]:
+    """A finished read as ``compute_jobs`` holds it: ``done``, with the result block it stored in
+    ``metadata.member_progress``. ``quarters`` makes it an operator's override read."""
+    metadata: dict[str, Any] = {
+        "mode": mode,
+        "member_progress": {"info": {"outcome": outcome, "over_cap_quarters": over_cap}},
+    }
+    if quarters is not None:
+        metadata["quarters"] = quarters
+    return {
+        "id": f"prior-{created_ms}",
+        "kind": "okx_archive_rebuild",
+        "api_key_id": fk.KEY_ID,
+        "status": "done",
+        "last_error": None,
+        "created_at": fk.created_at(created_ms),
+        "updated_at": fk.created_at(created_ms + 5 * 60_000),
+        "metadata": metadata,
+    }
+
+
+DAY_MS = 86_400_000
+#: 2024-07-15T00:00:00Z: at the fixtures' clock the derived quarters are 2024-Q3 .. 2026-Q3, nine.
+ANCHOR_2024_07_15_MS = 1721001600000
+NINE = ((2024, "Q3"), (2024, "Q4"), (2025, "Q1"), (2025, "Q2"), (2025, "Q3"))
+#: The funding-only 2025Q4 and 2026Q1 files whose ``bal`` chains (the same files
+#: ``test_okx_archive_fills_apply.test_unread_spans_are_named_in_apply`` serves).
+_FILLS_HEADER = (
+    "instType,billId,subType,ts,balChg,posBalChg,bal,posBal,sz,px,ccy,pnl,fee,mgnMode,"
+    "instId,ordId,execType,interest,tag,fillTime,tradeId,clOrdId,fillIdxPx,fillMarkPx,"
+    "fillPxVol,fillPxUsd,fillMarkVol,fillFwdPx\n"
+)
+
+
+def _funding_bill(bill: str, ts: int, chg: str, bal: str) -> str:
+    return f"SWAP,{bill},173,{ts},{chg},0,{bal},0,,,USDT,{chg},0,cross,ETH-USDT-SWAP,,,,,,,,,,,,,\n"
+
+
 class TestQuarterPlan:
     """Why these matter: the quarter plan decides which span of an account's history is read, and a
     span it silently drops is a hole in a track record nobody is told about. Every choice is derived
@@ -365,8 +416,8 @@ class TestQuarterPlan:
 
     def test_plan_quarters_over_cap_keeps_newest_four(self) -> None:
         """Five or more ended quarters meet the window: the newest four are read and the older ones
-        are named by tag (the known gap ``259-ARCHIVE-QUARTER-CAP``), so an operator can copy them
-        into a manual job instead of discovering a hole."""
+        are named by tag (the four-quarter per-job cap, which the Phase 272 walk now reaches past
+        automatically; the manual ``quarters`` override remains), so nobody discovers a hole."""
         plan = _plan([1736899200000])  # 2025-01-15
         assert plan.read == ((2025, "Q4"), (2026, "Q1"), (2026, "Q2"), (2026, "Q3"))
         assert plan.over_cap == ((2025, "Q1"), (2025, "Q2"), (2025, "Q3"))
@@ -398,6 +449,278 @@ class TestQuarterPlan:
         assert [(q["year"], q["quarter"]) for q in world.last_result()["quarters"]] == [
             (2025, "Q4"), (2026, "Q1"), (2026, "Q2"), (2026, "Q3"),
         ]
+
+    def test_W9_plan_with_a_cursor_reads_the_next_older_quarters(self) -> None:
+        """Why this matters: the walk is only the plan with the cursor's quarters kept. Nine derived
+        quarters take three steps: the newest four, then the next four of what was left (a step that
+        itself leaves a third step, and takes no reconcile since the reconcile quarter is the
+        newest), then the last one."""
+        anchor = [ANCHOR_2024_07_15_MS]
+        fresh = _plan(anchor)
+        assert fresh.read == ((2025, "Q4"), (2026, "Q1"), (2026, "Q2"), (2026, "Q3"))
+        assert fresh.over_cap == NINE
+
+        second = _plan(anchor, remaining=frozenset(NINE))
+        assert second.read == ((2024, "Q4"), (2025, "Q1"), (2025, "Q2"), (2025, "Q3"))
+        assert second.over_cap == ((2024, "Q3"),)
+        assert second.reconcile is None
+
+        third = _plan(anchor, remaining=frozenset({(2024, "Q3")}))
+        assert third.read == ((2024, "Q3"),)
+        assert third.over_cap == ()
+        assert third.reconcile is None
+
+        # remaining=None is the plan every existing arm already pins.
+        assert _plan(anchor, remaining=None) == fresh
+
+    def test_a_cursor_never_widens_an_override_plan(self) -> None:
+        """Override mode reads exactly the operator's quarters; ``remaining`` has no say."""
+        override = ((2026, "Q2"),)
+        assert _plan([fx.ANCHOR_MS], override=override, remaining=frozenset({(2026, "Q3")})) == _plan(
+            [fx.ANCHOR_MS], override=override
+        )
+
+    @pytest.mark.asyncio
+    async def test_W10_a_stale_cursor_stops_by_name_and_never_ends_the_walk(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Why this matters (SFH-M2): a cursor whose quarters the plan no longer derives (the anchors
+        are unreadable or moved later) used to end ``done`` through ``nothing_to_read``. That row was
+        then the newest derived read with no ``applied`` outcome, so it erased the cursor: the unread
+        quarters were neither read nor named. The job now stops ``invalid_input`` before it decrypts a
+        key or calls OKX, so the cursor row stays the newest finished read.
+
+        WR-R2-02: the stop names its reason in ``last_error`` (the chain enqueues these jobs unattended
+        and the usual cause is harmless, a strategy archived or a key disconnected mid-walk, so a bare
+        ``invalid_input`` cannot be told from a malformed manual enqueue) and its log line names the
+        job."""
+        caplog.set_level(logging.WARNING)
+        world = _setup(
+            monkeypatch,
+            compute_jobs=[_cursor_row(["2025-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)],
+        )
+
+        outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
+
+        assert outcome.outcome == DispatchOutcome.FAILED
+        assert outcome.error_message == "okx_archive_rebuild: invalid_input walk_cursor_stale"
+        assert "reason=walk_cursor_stale job=job-1" in caplog.text
+        assert world.all_calls == []
+        assert world.decrypts == 0
+
+    @pytest.mark.asyncio
+    async def test_SFH_M3_an_unreadable_cursor_stops_by_name_and_never_reads_fresh(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why this matters: a cursor row whose stored result cannot be read may hide a pending walk.
+        Reading ``fresh`` there would re-read the newest four quarters and spend applies the walk's
+        per-day budget never allowed, so the job stops with ``invalid_input`` before it decrypts a key
+        or calls OKX."""
+        bad = _cursor_row(["2025-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)
+        bad["metadata"]["member_progress"] = {"info": {"outcome": "applied", "over_cap_quarters": "2025-Q3"}}
+        world = _setup(monkeypatch, compute_jobs=[bad])
+
+        outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
+
+        assert outcome.outcome == DispatchOutcome.FAILED
+        assert outcome.error_message == "okx_archive_rebuild: invalid_input walk_cursor_unreadable"
+        assert world.all_calls == []
+        assert world.decrypts == 0
+
+    @pytest.mark.asyncio
+    async def test_WR02_a_reclaim_takes_its_plan_from_its_own_stored_block(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why this matters: the cursor is read on a job's FIRST claim only. A re-claim whose stored
+        block says ``fresh`` stays fresh even though a cursor row now exists (an operator's derived
+        read finished in between), and one that says ``continued`` with a block it cannot read stops
+        by name instead of falling back to a cursor read."""
+        cursor = _cursor_row(["2026-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)
+        world = _setup(monkeypatch, compute_jobs=[cursor])
+        first = fk.job({"mode": "fills_calibrate"}, created_at_ms=fx.NOW_MS)
+        fresh_block = {"info": {"walk": "fresh", "over_cap_quarters": []}, "quarters": []}
+        reclaimed = {**first, "metadata": {**first["metadata"], "member_progress": fresh_block}}
+
+        outcome = await dispatch(reclaimed)
+
+        assert outcome.outcome == DispatchOutcome.DONE, outcome.error_message
+        assert world.last_result()["info"]["walk"] == "fresh"
+        assert world.supabase is not None
+        assert [r for r in world.supabase.reads if r[0] == "compute_jobs"] == []
+
+        broken = {"info": {"walk": "continued", "over_cap_quarters": "2026-Q3"}, "quarters": []}
+        world = _setup(monkeypatch, compute_jobs=[cursor])
+        outcome = await dispatch(
+            {**first, "metadata": {**first["metadata"], "member_progress": broken}}
+        )
+        assert outcome.outcome == DispatchOutcome.FAILED
+        assert outcome.error_message == "okx_archive_rebuild: invalid_input walk_pin_unreadable"
+        assert world.all_calls == []
+
+    @pytest.mark.asyncio
+    async def test_W11_override_ignores_the_cursor(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Why this matters: the manual ``quarters`` override reads exactly what the operator chose
+        and never touches the walk, so the cursor is not even read."""
+        world = _setup(
+            monkeypatch,
+            compute_jobs=[_cursor_row(["2026-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)],
+        )
+
+        outcome = await dispatch(
+            fk.job(
+                {"mode": "fills_calibrate", "quarters": [{"year": 2026, "quarter": "Q2"}]},
+                created_at_ms=fx.NOW_MS,
+            )
+        )
+
+        assert outcome.outcome == DispatchOutcome.DONE, outcome.error_message
+        result = world.last_result()
+        assert [(q["year"], q["quarter"]) for q in result["quarters"]] == [(2026, "Q2")]
+        assert result["info"]["over_cap_quarters"] == []
+        assert result["info"]["walk"] == "override"
+        assert world.supabase is not None
+        assert [r for r in world.supabase.reads if r[0] == "compute_jobs"] == [], (
+            "an override read must not consult the walk cursor"
+        )
+
+    @pytest.mark.asyncio
+    async def test_W23_a_narrowed_read_reports_override_and_ignores_the_cursor(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why this matters (SFH-M1): a derived read narrowed with ``fill_strategy_ids`` computes its
+        ``over_cap_quarters`` from the narrowed targets' anchors only. If it read the cursor and
+        reported ``fresh`` / ``continued``, it would pose as a walk step; it is an operator's read
+        like a ``quarters`` override, so it reports ``override`` and never consults the cursor."""
+        world = _setup(
+            monkeypatch,
+            compute_jobs=[_cursor_row(["2026-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)],
+        )
+
+        outcome = await dispatch(
+            fk.job(
+                {"mode": "fills_calibrate", "fill_strategy_ids": [STRATEGY_ID]},
+                created_at_ms=fx.NOW_MS,
+            )
+        )
+
+        assert outcome.outcome == DispatchOutcome.DONE, outcome.error_message
+        result = world.last_result()
+        assert result["info"]["walk"] == "override"
+        assert [(q["year"], q["quarter"]) for q in result["quarters"]] == [
+            (2026, "Q2"), (2026, "Q3"),
+        ], "a narrowed read plans from its own anchors, not from the cursor's quarters"
+        assert world.supabase is not None
+        assert [r for r in world.supabase.reads if r[0] == "compute_jobs"] == []
+
+    @pytest.mark.asyncio
+    async def test_W17_the_job_reads_the_cursor_past_an_override_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why this matters: an operator's override read between two steps must not redirect the
+        walk. The newer override row has an empty result; the older derived row's remainder is
+        still what the next derived read takes."""
+        world = _setup(
+            monkeypatch,
+            compute_jobs=[
+                _cursor_row(["2026-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS),
+                _cursor_row(
+                    [],
+                    created_ms=fx.NOW_MS - DAY_MS,
+                    quarters=[{"year": 2026, "quarter": "Q2"}],
+                ),
+            ],
+        )
+
+        outcome = await dispatch(fk.job({"mode": "fills_calibrate"}, created_at_ms=fx.NOW_MS))
+
+        assert outcome.outcome == DispatchOutcome.DONE, outcome.error_message
+        result = world.last_result()
+        assert [(q["year"], q["quarter"]) for q in result["quarters"]] == [(2026, "Q3")]
+        assert result["info"]["walk"] == "continued"
+        assert result["info"]["over_cap_quarters"] == []
+
+    @pytest.mark.asyncio
+    async def test_a_calibrate_writes_the_walk_token_and_is_never_a_cursor(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A derived ``fills_calibrate`` previews the next step, so it reads the cursor and writes
+        ``fresh`` / ``continued`` exactly as a ``fills_apply`` would (a stale cursor stops it); its own result
+        (``read_complete``, mode ``fills_calibrate``) is never itself a cursor."""
+        from services.okx_archive_fills_chain import walk_cursor
+
+        fresh = _setup(monkeypatch)
+        await dispatch(fk.job({"mode": "fills_calibrate"}, created_at_ms=fx.NOW_MS))
+        assert fresh.last_result()["info"]["walk"] == "fresh"
+        calibrate_row = {
+            "status": "done",
+            "created_at": fk.created_at(fx.NOW_MS),
+            "metadata": {"mode": "fills_calibrate", "member_progress": fresh.last_result()},
+        }
+        assert walk_cursor([calibrate_row]) is None
+
+        continued = _setup(
+            monkeypatch,
+            compute_jobs=[_cursor_row(["2026-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)],
+        )
+        await dispatch(fk.job({"mode": "fills_calibrate"}, created_at_ms=fx.NOW_MS))
+        assert continued.last_result()["info"]["walk"] == "continued"
+
+        stale = _setup(
+            monkeypatch,
+            compute_jobs=[_cursor_row(["2025-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)],
+        )
+        stopped = await dispatch(fk.job({"mode": "fills_calibrate"}, created_at_ms=fx.NOW_MS))
+        assert stopped.outcome == DispatchOutcome.FAILED
+        assert stale.all_calls == []
+
+    @pytest.mark.asyncio
+    async def test_W13_result_block_fits_the_metadata_bound(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why this matters: ``set_compute_job_progress`` refuses a block over the 8192-octet
+        ``compute_jobs.metadata`` bound, and a refused write is a job that cannot finish. ``info.walk``
+        is one of four short tokens, but the bound is a cliff, so it is measured on the largest
+        existing fixture (four quarters, two targets, over-cap and before-anchor spans) with at least
+        1024 octets of headroom."""
+        world = fk.install(
+            monkeypatch,
+            keys=[fk.key(), fk.key(fk.OTHER_KEY_ID)],
+            strategies=[fk.strategy(), fk.strategy(STRATEGY_2_ID, fk.OTHER_KEY_ID)],
+            daily_returns=[
+                {"strategy_id": STRATEGY_ID, "date": "2025-01-15"},
+                {"strategy_id": STRATEGY_2_ID, "date": fx.ANCHOR_DAY},
+            ],
+            trades=[
+                fx.stored_row(t, strategy_id=sid)
+                for sid, ids in (
+                    (STRATEGY_ID, (*fx.TRADE_IDS_RECONCILE_WINDOW, fx.TRADE_IDS_WRITE_WINDOW[0])),
+                    (STRATEGY_2_ID, fx.TRADE_IDS_RECONCILE_WINDOW),
+                )
+                for t in ids
+            ],
+            now_ms=fx.NOW_MS,
+            today=TODAY_DATE,
+        )
+        world.csv_by_quarter["2025Q4"] = (
+            _FILLS_HEADER
+            + _funding_bill("900000001", 1759622400000, "-1.00", "4000.00")
+            + _funding_bill("900000002", 1762300800000, "2.00", "4002.00")
+        ).encode()
+        world.csv_by_quarter["2026Q1"] = (
+            _FILLS_HEADER
+            + _funding_bill("900000011", 1767571200000, "-2.00", "4000.00")
+            + _funding_bill("900000012", 1770249600000, "1000.00", "5000.00")
+        ).encode()
+
+        outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
+
+        assert outcome.outcome == DispatchOutcome.DONE, outcome.error_message
+        result = world.last_result()
+        assert result["info"]["walk"] in WALK_STATES
+        assert result["info"]["over_cap_quarters"] == ["2025-Q1", "2025-Q2", "2025-Q3"]
+        assert any(s["reason"] == "before_anchor" for s in result["info"]["unread_spans"])
+        size = len(json.dumps(result).encode())
+        assert size <= 8192 - 1024, f"result block is {size} octets; the bound is 8192"
 
     def test_plan_quarters_pre_archive(self) -> None:
         """OKX's archive starts with 2021 Q1: an anchor before it leaves a span no source can
@@ -607,6 +930,7 @@ class TestTargetReadings:
             "fills_write_failed",
             "fills_count_not_persisted",
             "fills_legacy_mismatch",
+            "job_key_refused",
         }
         assert not FILLS_STOP_CLASSES & okx_archive_job.STOP_CLASSES
         assert FILLS_TRANSIENT_STOP_CLASSES == {"fills_write_failed", "fills_count_not_persisted"}
@@ -1455,6 +1779,56 @@ class TestTargets:
         assert outcome.error_message == f"okx_archive_rebuild: {stop_class}"
         assert world.calls_of(STATUS) == 0 and world.calls_of(APPLY) == 0
         assert world.downloads == []
+
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("refusal", "code"),
+        [
+            pytest.param(ccxt.AuthenticationError, "50111", id="invalid_key"),
+            pytest.param(ccxt.PermissionDenied, "50110", id="ip_not_allowed"),
+            # ccxt leaves 50119 ("API key doesn't exist", a key deleted at OKX) a plain ExchangeError.
+            pytest.param(ccxt.ExchangeError, "50119", id="key_does_not_exist"),
+        ],
+    )
+    async def test_WR_R2_01_a_key_okx_refuses_stops_by_name_before_any_archive_call(
+        self, monkeypatch: pytest.MonkeyPatch, refusal: type[Exception], code: str
+    ) -> None:
+        """Why this matters: OKX answers a deleted or refused API key at the first call (the account
+        check) with an authentication error. Left to propagate it became an unnamed failure, which the
+        chain neither counted nor could attribute to a key, so the account's backfill kept naming the
+        dead key every day. The named stop is what lets the chain pass over that key."""
+        world = _setup(monkeypatch)
+
+        def _refused(_inst: Any, _params: dict[str, str]) -> Any:
+            raise refusal(f'okx {{"code":"{code}","data":[],"msg":"refused"}}')
+
+        world.answers[CONFIG] = _refused
+
+        outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
+
+        assert outcome.outcome == DispatchOutcome.FAILED
+        assert outcome.error_kind == "permanent"
+        assert outcome.error_message == f"okx_archive_rebuild: job_key_refused {refusal.__name__}"
+        assert world.result()["stop_class"] == "job_key_refused"
+        assert world.calls_of(STATUS) == 0 and world.calls_of(APPLY) == 0
+
+    @pytest.mark.asyncio
+    async def test_WR_R2_01_any_other_venue_error_at_the_account_check_is_not_a_refused_key(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A venue fault is not the key's fault: only a refusal may make the chain pass over a key.
+        world = _setup(monkeypatch)
+
+        def _fault(_inst: Any, _params: dict[str, str]) -> Any:
+            raise ccxt.ExchangeError('okx {"code":"50013","data":[],"msg":"System busy"}')
+
+        world.answers[CONFIG] = _fault
+
+        outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
+
+        assert "job_key_refused" not in (outcome.error_message or "")
+        assert world.calls_of(APPLY) == 0
 
 
 class TestInput:

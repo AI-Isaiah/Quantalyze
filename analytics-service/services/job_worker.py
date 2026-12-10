@@ -170,6 +170,7 @@ from services.positions import (
 )
 from services.sfox_client import SfoxClient  # type annotations only
 from services.binance_sync_flags import (
+    OKX_SYNC_FLAG_KEYS,
     SYMBOL_LIST_COUNT_KEYS,
     carry_binance_sync_flags,
     clear_absent_binance_sync_flags,
@@ -2310,10 +2311,12 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
     # sets it) and drives the bound read, the provisional write, the epilogue write and the orphan
     # handling. `_binance_read` is true only for Binance and gates the Binance-only predicates (the
     # read-through bound, the stop and partial symbols, `binance_stop_below_cursor`, the binance
-    # flag clear). The epilogue reads these on every run, including every PROD sync while the
-    # switch is off, so each starts inert.
+    # flag clear). `_okx_read` (Phase 272 TODO-03) is true only for an OKX fills read and gates only
+    # the OKX sync-flag clear. The epilogue reads these on every run, including every PROD sync while
+    # the switch is off, so each starts inert.
     _bound_read = False
     _binance_read = False
+    _okx_read = False
     # Round-2: the provisional bound write failed or answered orphan, so the fills read is skipped.
     _fills_read_skipped = False
     # Phase 257 SEEDHOLD: a stored seed-hold mark is MALFORMED (a read ERROR fails the attempt as
@@ -2482,6 +2485,7 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
                     _reach_anchor_ms = (
                         _exchange._now_ms() - OKX_FILLS_REACH_DAYS * 86_400_000
                     )
+                    _okx_read = True
                 elif ctx.key_row.get("exchange") == "bybit":
                     # The first-sync lookback, never the 730-day history cap: a later run's seed
                     # minus the overlap would otherwise fall past the venue's history and refuse.
@@ -2750,6 +2754,7 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
                             phase1_read_refused = True
                             _bound_read = False
                             _binance_read = False
+                            _okx_read = False
 
             if phase1_verdict.reasons:
                 phase1_read_refused = True
@@ -3512,7 +3517,9 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
         # the span it covered, so every sync-time binance_* key it did not raise again is removed
         # (the keys survive the derive and the CSV rebuild until exactly here). A raised read, a
         # switched-off read (`_binance_read` is False), a non-Binance key and a failed flag load
-        # (the dict was never read, so there is nothing to pop) remove nothing.
+        # (the dict was never read, so there is nothing to pop) remove nothing. Phase 272 (TODO-03):
+        # a clean OKX read clears `okx_fills_reach_clamped` the same way, through its own allowlist,
+        # so an OKX read never clears a Binance key and a Binance read never clears the OKX key.
         binance_flags_cleared = False
         if (
             _binance_read
@@ -3522,6 +3529,16 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
         ):
             binance_flags_cleared = clear_absent_binance_sync_flags(
                 existing_flags, public_dq_flags
+            )
+        okx_flags_cleared = False
+        if (
+            _okx_read
+            and not phase2_failed
+            and not _fills_read_skipped
+            and not flag_load_failed
+        ):
+            okx_flags_cleared = clear_absent_binance_sync_flags(
+                existing_flags, public_dq_flags, keys=OKX_SYNC_FLAG_KEYS
             )
 
         # NEW-C12-02: emit DQ flag when Phase-1 (daily-PnL) RPC failed so
@@ -3578,9 +3595,9 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
                 # signal (e.g. binance_partial_symbols, sync_truncated_*).
                 # Persist so the admin health card can see it.
                 write_needed = True
-            elif binance_flags_cleared:
-                # Phase 253 (D-09): the clear above removed keys and nothing else changed;
-                # the row must still be written or the stale keys stay on it.
+            elif binance_flags_cleared or okx_flags_cleared:
+                # Phase 253 (D-09), Phase 272: the clear above removed keys and nothing else
+                # changed; the row must still be written or the stale keys stay on it.
                 write_needed = True
 
         # "Phase 2 ran" is `phase2_failed or phase2_success`, which equals
@@ -6260,10 +6277,23 @@ def _okx_archive_floor_day(now_utc: datetime) -> str:
     """263 WR-01: the first UTC day the OKX bills archive is documented to serve in full, as an ISO day.
 
     The archive serves "the last 3 months", and the walk's 93-day reach is longer on purpose, so
-    the 1-3 days between the two are days the venue no longer returns. The rule is
-    ``_okx_fills_begin_floor_ms``'s (now minus three calendar months plus one day, so the day is
-    served from its first instant). Only ``okx_zero_lead`` reads it."""
-    floor_ms = exchange_module._okx_fills_begin_floor_ms(int(now_utc.timestamp() * 1000))
+    the 1-3 days between the two are days the venue no longer returns. The day comes from
+    ``exchange._okx_archive_floor_ms`` (now minus three calendar months plus one day, so the day is
+    served from its first instant). That rule equals the fills floor
+    (``_okx_fills_begin_floor_ms``) at Phase 272 and does not follow it: a re-measured fills floor
+    leaves every reader below unmoved (272 TODO-03).
+
+    Readers (AUDT-01; ``test_every_reader_of_okx_archive_floor_day_is_named`` fails on one this
+    list does not name):
+
+    - ``okx_zero_lead``'s ``archive_floor_day``, which leads the series with flat days;
+    - the OKX write floor and the coin floor in ``run_derive_broker_dailies_job``
+      (``_okx_archive_floor``, then ``_okx_write_floor`` and ``coin_floor=``);
+    - the covered-from check in the same function;
+    - the archive job seam: ``okx_archive_job`` imports this name and ``_live_reference`` sets
+      ``flow_window_first_day`` from it. Patching ``services.job_worker._okx_archive_floor_day``
+      does not reach that binding."""
+    floor_ms = exchange_module._okx_archive_floor_ms(int(now_utc.timestamp() * 1000))
     return datetime.fromtimestamp(floor_ms // 1000, tz=timezone.utc).date().isoformat()
 
 

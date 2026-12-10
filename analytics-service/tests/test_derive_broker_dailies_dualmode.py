@@ -18,7 +18,9 @@ allocator_id).
 """
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Mapping
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -1394,6 +1396,10 @@ class TestStrategyModeDroppedRowFlag:
 #      test_the_sync_time_keys_survive_the_prestamp goes RED.
 #   F6 drop the `read_binance_sync_flags` term from `_derive_failed_payload`:
 #      test_the_derive_failed_stamp_still_carries_the_sync_time_keys goes RED.
+# Phase 272 plan 03 (TODO-03) neuters (272-03-SUMMARY), on services/binance_sync_flags.py:
+#   F-N1 make carry_binance_sync_flags iterate the Binance tuple only:
+#      TestStrategyModeOkxSyncFlagCarry.test_the_okx_flag_survives_the_prestamp and
+#      test_the_derive_failed_stamp_still_carries_it go RED.
 _SYNC_KEYS: dict[str, object] = {
     "binance_stop_below_cursor": True,
     "binance_deadline_symbol_count": 1,
@@ -1530,6 +1536,96 @@ class TestStrategyModeBinanceSyncFlagCarry:
             and "RuntimeError" in r.getMessage()
         ]
         assert len(named) == 1, f"expected one WARNING naming the strategy, got {named}"
+
+
+def _okx_derive_side_channels() -> contextlib.ExitStack:
+    """An OKX key row makes the derive read OKX funding and drain the OKX transfer-bill side
+    channel; neither is under test here, so both answer empty (the Binance driver above never
+    reaches them)."""
+    stack = contextlib.ExitStack()
+    stack.enter_context(
+        patch("services.funding_fetch.fetch_funding_okx", new=AsyncMock(return_value=[]))
+    )
+    stack.enter_context(
+        patch(
+            "services.job_worker.get_and_clear_last_okx_transfer_read",
+            new=MagicMock(return_value=()),
+        )
+    )
+    return stack
+
+
+class TestStrategyModeOkxSyncFlagCarry:
+    """Phase 272 TODO-03: ``okx_fills_reach_clamped`` is carried like the Binance sync keys."""
+
+    _SYNC_KEYS: dict[str, object] = {"okx_fills_reach_clamped": True}
+
+    @staticmethod
+    async def _derive(prior_row: object) -> tuple[object, dict[str, Any]]:
+        ctx, capture = _build_ctx(
+            key_row={"id": "key-o", "exchange": "okx", "user_id": "user-1"},
+            strategy_row={"id": "strat-o", "user_id": "user-1"},
+        )
+        _answer_the_prior_analytics_read(ctx, prior_row)
+        patches = _patches(ctx, key_mode=False, returns=_two_day_returns())
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], (
+            _okx_derive_side_channels()
+        ):
+            result = await run_derive_broker_dailies_job(
+                {"id": "j", "kind": "derive_broker_dailies", "strategy_id": "strat-o"}
+            )
+        return result, capture
+
+    @staticmethod
+    async def _derive_failed(prior: object) -> tuple[object, dict[str, Any]]:
+        ctx, capture = _build_ctx(
+            key_row={"id": "key-of", "exchange": "okx", "user_id": "user-1"},
+            strategy_row={"id": "strat-of", "user_id": "user-1"},
+        )
+        _answer_the_prior_analytics_read(ctx, prior)
+        combine = MagicMock(side_effect=NavReconstructionError("nav_twr non-finite pnl=42.0"))
+        patches = _patches_with_combine(ctx, key_mode=False, combine_mock=combine)
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], (
+            _okx_derive_side_channels()
+        ):
+            result = await run_derive_broker_dailies_job(
+                {"id": "j-of", "kind": "derive_broker_dailies", "strategy_id": "strat-of"}
+            )
+        return result, capture
+
+    @pytest.mark.asyncio
+    async def test_the_okx_flag_survives_the_prestamp(self) -> None:
+        """The sync writes the flag, the chained derive replaces the column wholesale seconds
+        later, and the CSV rebuild does it again. Without the carry the flag is gone within one
+        job chain (the rebuild half is pinned in test_csv_analytics_runner.py)."""
+        result, capture = await self._derive(
+            {"data_quality_flags": {"csv_source": True, **self._SYNC_KEYS}, "computed_at": None}
+        )
+        assert result.outcome == DispatchOutcome.DONE  # type: ignore[attr-defined]
+        (prestamp,) = [u[1] for u in capture["upserts"] if u[0] == "strategy_analytics"]
+        assert prestamp["data_quality_flags"]["okx_fills_reach_clamped"] is True
+
+    @pytest.mark.asyncio
+    async def test_the_derive_failed_stamp_still_carries_it(self) -> None:
+        """A failed derive builds its flags from scratch; a clamp that happened must still show
+        on a failed row, or the failure erases the one signal that explains a short history."""
+        result, capture = await self._derive_failed(
+            {"data_quality_flags": {"csv_source": True, **self._SYNC_KEYS}, "computed_at": None}
+        )
+        assert result.outcome == DispatchOutcome.FAILED  # type: ignore[attr-defined]
+        (stamp,) = [u[1] for u in capture["upserts"] if u[0] == "strategy_analytics"]
+        assert stamp["computation_status"] == "failed"
+        assert stamp["data_quality_flags"] == {"csv_source": True, **self._SYNC_KEYS}
+
+    def test_okx_key_is_not_a_guard_key(self) -> None:
+        """A flag, never a warning: carrying it must not promote computation_status to
+        complete_with_warnings or set computation_warned."""
+        from services.allocated_capital import ALLOCATED_CAPITAL_GUARD_KEYS
+        from services.binance_sync_flags import OKX_SYNC_FLAG_KEYS
+        from services.nav_twr import NAV_TWR_GUARD_KEYS
+
+        guards = set(NAV_TWR_GUARD_KEYS) | set(ALLOCATED_CAPITAL_GUARD_KEYS)
+        assert not guards & set(OKX_SYNC_FLAG_KEYS)
 
 
 class TestKeyModeDeribitParity:

@@ -47,8 +47,10 @@ Properties the rest of this file relies on:
   detail reads `inserted_before_failure=<n>`, or `unknown` when a written target's count could not
   be read (the answer was not a list, or the claim budget ran out around a batch); then the PROD
   after-count is the authority, as for `info.inserted_count_unreadable`.
-- **At most 4 quarters per job** (the named known gap `259-ARCHIVE-QUARTER-CAP`, section 14): the
-  newest 4 needed quarters are read; older ones are listed in `info.over_cap_quarters`.
+- **At most 4 quarters per job** (section 14): the newest 4 needed quarters are read; older ones
+  are listed in `info.over_cap_quarters`. Since Phase 272 (VROB-01) the following days' chained
+  reads walk those older quarters on their own, one job per account per UTC day, so an operator no
+  longer has to reach them by hand (section 14).
 - **The job waits for OKX without holding a worker.** OKX builds a file in about 2 h (up to 3 at
   peak); a link lives 5.5 h; the job polls every 15 min, gives up 8 h after OKX's request time, and
   stops waiting 24 h after its own `created_at`. The apply budget is small: one quarter is
@@ -64,21 +66,58 @@ Properties the rest of this file relies on:
 ## 2. What deploy activates
 
 The chain is live from the moment the analytics worker carrying Phase 259 is deployed. A clean OKX
-`sync_trades` chains one `fills_apply` job on the syncing key when ALL of these hold
+`sync_trades` chains one `fills_apply` job on the account's lowest-id working OKX key (connected, and
+not last synced `error`, `sign_in_failed` or `revoked`; the syncing key only when no key of the account
+is working) when ALL of these hold
 (`chain_okx_archive_fills`, `analytics-service/services/okx_archive_fills_chain.py`, read the symbol
-at execution time):
+at execution time). Naming one key per account (VROB-01) means concurrent syncs of sibling keys of
+one account send the same (api key, kind), so the in-flight unique index keeps one job and the
+account spends one job's applies that day. That covers chained enqueues only: an operator-enqueued
+`fills_apply` or OKXHISTORY job on another key is not deduped by it, so before enqueuing by hand,
+check that no archive job of the account is in flight or was updated today. A key that gained trade
+permission at OKX stops the job with the named `perm_not_read_only`, which holds the account-wide
+14-day cooldown; because the job rides the lowest-id working key, that stop is now a deterministic
+function of the account's key rows rather than of which key synced first, so check the account's keys
+for one that OKX has since given trade permission. A key OKX refuses outright (the user deleted the
+API key at OKX without disconnecting it here) fails the job at its account check with the named
+`job_key_refused <ccxt class>` (an authentication or permission refusal, or OKX code 50119, "API key
+doesn't exist"). `sync_status` cannot show that for a key only strategies sync, so the
+chain instead leaves out of its choice any key with a `job_key_refused` archive job in the 14-day
+window, and the next sync names the next working key (the syncing key when none is left). That row never
+starts the account-wide cooldown, so one dead key affects only itself. The key stays passed over until
+its row leaves the window, even after the user rotates its secret.
 
 - the strategy's first daily return is earlier than the write bound (one day above the
   `fills-history` reach floor);
-- its earliest stored OKX fill is absent or more than 2 days after that first daily return;
+- its earliest stored OKX fill is absent or more than 2 days after that first daily return (a due
+  walk step, section 14, goes ahead anyway: the walk is account-wide);
+- the spend guard (VROB-01) holds nothing back: no `okx_archive_rebuild` job of ANY mode on any OKX
+  key of the account is in flight, and none was updated on the current UTC day. This keeps one
+  account's chained spend at one job's worth of the shared apply budget (at most 4 quarters x 2
+  applies, `MAX_FILLS_QUARTERS` x `FILLS_MAX_APPLIES_PER_QUARTER`) per UTC day. A missing or
+  unreadable `updated_at` holds;
 - no `fills_apply` job in the last 14 days on ANY OKX key of the same venue account is in flight,
   done, or failed with a PERMANENT named stop: `last_error` starts `okx_archive_rebuild: ` and its
-  class is neither `invalid_input` nor a transient class (`claim_budget_exceeded`, `link_expired`,
+  class is neither `invalid_input`, `job_key_refused` nor a transient class (`claim_budget_exceeded`,
   `live_fetch_failed`, `fills_write_failed`, `fills_count_not_persisted`). A `fills_calibrate` never
-  counts, and neither does a failure without a named stop, with a `last_error` from anywhere else,
-  or one that ended on a transient class after its retries ran out: the next sync re-chains, and the
-  idempotent upsert completes a partial write (each target's batches are written newest first, so the
-  oldest fills are the ones a stopped write leaves for that re-chain).
+  counts toward the 14-day cooldown, but any archive job of the account that is in flight or was
+  updated today (an OKXHISTORY job or a calibrate included) holds the chain until the next UTC day.
+  A failure without a named stop, with a `last_error` from anywhere else,
+  or one that ended on one of those transient classes after its retries ran out: the next sync
+  re-chains, and the idempotent upsert completes a partial write (each target's batches are written
+  newest first, so the oldest fills are the ones a stopped write leaves for that re-chain). Since
+  Phase 272 (VROB-02) a `link_expired` that ran its retries out DOES start the account's 14-day
+  chain cooldown, because the job already re-applied and re-read within its retries and a fresh
+  chained read would only spend the shared apply budget again. The chain reads the class only,
+  never the `cause=` detail, so an exhausted `link_expired` whose detail is `cause=network` (a
+  download that failed on the network rather than a dead link, raised in `_download_quarter` in
+  `analytics-service/services/okx_archive_job.py`) also starts the 14-day cooldown; a manual
+  `fills_apply` enqueue is not gated by the cooldown.
+- The cooldown has one exception, the walk step (VROB-01): when every counting job is `done` and
+  the newest `done` derived read (no `quarters` override) stored `info.outcome` `applied` with a
+  non-empty `info.over_cap_quarters`, the chain enqueues the next read on the next UTC day, and that
+  read takes exactly those quarters (section 14). No cursor (a fresh read, a malformed result, a
+  finished walk) holds the 14-day cooldown.
 
 So the first daily trade-sync tick after deploy MAY start a `fills_apply` before any calibrate
 exists. That is safe in the sense that its gates are the calibrate's gates plus the
@@ -86,8 +125,9 @@ exists. That is safe in the sense that its gates are the calibrate's gates plus 
 lacks, or cannot be compared with), so it writes only when they pass. Two consequences:
 
 - A named permanent stop (`fills_legacy_mismatch` included) ends that job `failed_final` and starts
-  the account's 14-day chain cooldown. A transient class that ran its retries out ends `failed_final`
-  too but does NOT start it. A manual enqueue is never blocked by the cooldown.
+  the account's 14-day chain cooldown. Every transient class except `link_expired` that ran its
+  retries out ends `failed_final` too but does NOT start it; an exhausted `link_expired` does start
+  it (VROB-02). A manual enqueue is never blocked by the cooldown.
 - **The first step after the marker is to look for such a job and read it instead of calibrating**
   (section 7).
 
@@ -255,6 +295,8 @@ SELECT j.created_at, j.metadata ->> 'mode' AS mode, j.status, j.attempts, j.max_
   existing row.
 - **It ended `failed_final` with a named class:** that is a STOP (see the stop table in section 9).
   Read it, return to the founder. Its cooldown stays on the chain; a manual enqueue is unaffected.
+  An exhausted `link_expired` also holds the chain's cooldown (VROB-02); it is a retry class, so it
+  is not in the section 9 stop table, and a manual enqueue is still unaffected.
 - **None:** go to step 4.
 
 ## 8. Step 4 — calibrate
@@ -380,6 +422,10 @@ re-enqueue to get past it.
   `pre_archive`, `unreachable`, or per strategy `before_anchor` (carries `position`: fills read but
   older than the strategy's first daily return).
 - `info.over_cap_quarters`: the quarter tags left out by the 4-quarter cap (section 14).
+- `info.walk` (VROB-01): `fresh` (no cursor), `continued` (this read took the quarters a previous
+  read left) or `override` (a `quarters` override or a `fill_strategy_ids` narrowing, neither of
+  which reads the cursor). A cursor the job cannot use does not get a token: see the two stops in
+  section 14.
 
 ### The go/no-go rule (a checklist, not a judgment)
 
@@ -410,7 +456,9 @@ goes to the founder. Specific branches:
 - `ts_match` 0 while `fill_time_match` equals `pairs`: the archive's timestamp column must be
   switched in code (`ARCHIVE_TS_COLUMN` in `okx_archive_fills_map.py`). That is a founder decision
   and a code change, not a runbook step. STOP.
-- A non-empty `info.over_cap_quarters` is NOT a no-go: record it and handle it in section 14.
+- A non-empty `info.over_cap_quarters` is NOT a no-go: record it. Since Phase 272 (VROB-01) the chain
+  walks those quarters from the next UTC day (section 14); a calibrate inside 14 days of a walkable
+  step already previews the next step.
 - `before_anchor` or `not_requested` spans are not a no-go either: they are named gaps, recorded in
   the report (section 12).
 - A `fills_legacy_mismatch` stop (or a calibrate whose legacy reading is non-zero) means a stored
@@ -426,7 +474,8 @@ Stop classes a read can end with, each a STOP to return to the founder with the 
 for example `key_disconnected`, `download_refused`, `header_drift`, `duplicate_bill_conflict`).
 Transient (the job retries itself, wait): `link_expired`, `live_fetch_failed`,
 `claim_budget_exceeded`, `fills_write_failed`, `fills_count_not_persisted` (the apply count could not be
-stored, so no apply was POSTed; nothing was spent).
+stored, so no apply was POSTed; nothing was spent). Once its retries run out, `link_expired` starts
+the chain's cooldown (VROB-02).
 
 ## 10. Step 6 — backfill through the product path
 
@@ -535,15 +584,37 @@ the in-flight one). Read it as in section 11. Expected: `inserted` 0 for every `
 step 2's counts unchanged. A non-zero insert here means the unique index did not absorb a stored
 fill: STOP and return to the founder.
 
-## 14. Quarters beyond the cap (`259-ARCHIVE-QUARTER-CAP`)
+## 14. Quarters beyond the cap (the automatic walk, VROB-01)
 
-A job reads at most 4 quarters, the newest kept. When the calibrate or the apply lists quarter tags
-in `info.over_cap_quarters` (and the matching `over_cap` spans), those quarters were NOT read.
-Reach them, newest first, with manual `fills_apply` jobs:
+A job reads at most 4 quarters, the newest kept. The quarters it leaves out are listed in
+`info.over_cap_quarters` (and the matching `over_cap` spans). Since Phase 272 (VROB-01) the chain
+reaches them on its own:
 
-- the step 6 direct `fills_apply` form whose `p_metadata` also carries a `quarters` list of up to 4
-  contiguous `{"year": ..., "quarter": ...}` entries copied from `info.over_cap_quarters` (a quarter
-  tag such as `2025-Q4` is year 2025, quarter `Q4`), and a NEW idempotency key per job:
+- **How the walk proceeds.** A `done`, `applied`, derived-mode `fills_apply` read that left quarters
+  in `info.over_cap_quarters` makes the NEXT UTC day's chained read take exactly those quarters (the
+  cursor is `walk_cursor` in `okx_archive_fills_chain.py`, read in the job by the same function). One
+  step per account per UTC day, never while another archive job of the account is in flight or was
+  updated today (the spend guard, section 2). A five-quarter history completes across two reads; a
+  nine-quarter one across three.
+- **One job keeps one plan.** A job is claimed many times (it defers while OKX builds a file), but it
+  reads the cursor only on its FIRST claim; a later claim takes its quarters from the result block the
+  job itself stored (`info.walk`, `quarters`, `info.over_cap_quarters`). So a predecessor read ageing
+  out of the 14-day window, or an operator's derived read finishing, between two claims cannot switch
+  the job to another plan or make it spend past one job's applies.
+- **How to watch it.** Read `info.over_cap_quarters` shrink and `info.walk` move from `fresh` to
+  `continued` in each step's result block (section 7's query). A step that leaves nothing ends the
+  walk: the next chained read finds no cursor and the 14-day cooldown holds. Once that window has
+  passed the chain starts a fresh read again unless the earliest stored fill is within 2 days of the
+  first daily return (limit 4).
+- **A manual `fills_apply` WITHOUT `quarters`** inside 14 days of a walkable step continues the walk
+  instead of re-reading the newest 4, since it reads the same cursor. It spends that step's applies
+  that day, so the chain stands down for the rest of the UTC day.
+- **The manual `quarters` override still works exactly as before** and never ends a walk or moves its
+  cursor: an override read between two steps leaves the walk where it was, and so does a read
+  narrowed with `fill_strategy_ids` (it reports `info.walk` `override`). Use the override to reach
+  chosen quarters, newest first, with the step 6 direct `fills_apply` form whose `p_metadata` also carries a `quarters`
+  list of up to 4 contiguous `{"year": ..., "quarter": ...}` entries (a quarter tag such as `2025-Q4`
+  is year 2025, quarter `Q4`), and a NEW idempotency key per job:
 
   ```sql
   p_metadata := jsonb_build_object(
@@ -552,18 +623,48 @@ Reach them, newest first, with manual `fills_apply` jobs:
   ),
   ```
 
-- one job at a time, each read through sections 11 and 12 before the next;
-- each job can spend one apply POST per quarter of the 12-a-day budget;
-- a quarter that has not ended is refused (`invalid_input`); the current quarter is never in the
-  archive.
+  one job at a time, each read through sections 11 and 12 before the next; each job can spend one
+  apply POST per quarter of the 12-a-day budget; a quarter that has not ended is refused
+  (`invalid_input`); the current quarter is never in the archive.
 
-The automatic chain never reaches these quarters: after each 14-day cooldown it re-reads the same
-newest four, idempotently. A quarter whose file OKX still serves with a live link costs no apply; a
-quarter whose link has died (links live about 5.5 h, so a chained read usually finds them dead)
-costs one counted apply POST per read to have the file generated again, inside the per-quarter cap.
-Quarter-walking is not built. **Record
-every over-cap quarter left unread** in the report; a quarter reached by a manual job is reported
-like any other read.
+A cursor the job cannot use stops it, loudly, instead of ending the walk quietly. If the newest
+finished derived read's stored result cannot be read, or names quarters the job's plan no longer
+derives (the anchors are unreadable or have moved later), the job fails `invalid_input` before it
+decrypts a key or calls OKX. The reason is the word after the class in the job's `last_error`
+(`okx_archive_rebuild: invalid_input walk_cursor_stale`, `walk_cursor_unreadable` or
+`walk_pin_unreadable`), and the worker log line `invalid_input reason=... job=<id>` names the job. The
+cursor row stays the newest finished read. For a stale cursor the chain tries again each UTC day,
+spending nothing, until that row leaves the 14-day window and a fresh read starts; for an unreadable
+one the chain itself holds and logs a WARNING `strategy <id> holds (walk_cursor_unreadable)`, so the
+hold is not mistaken for the healthy `walk_not_due` cooldown. `walk_cursor_stale` is usually harmless and clears itself: a strategy was
+archived, or its key disconnected, while the walk still had quarters left that only that strategy
+needed, so nothing needs fixing and the daily rows (about 13 at most per account) stop when the cursor
+row leaves the window. Only when the strategy and its key are still live, look for the other causes (an
+unreadable result block, a missing or later-moved `csv_daily_returns` first day).
+
+Known limits, recorded rather than spent on:
+
+1. The seam between two steps is not bal-chain-checked: each step proves the bal chain over its own
+   adjacent quarters only.
+2. A permanent stop on an older quarter (a named stop that is not transient) holds the walk for the
+   14-day cooldown; the quarters behind it stay unread until a manual job reaches them or the
+   cooldown ends.
+3. A strategy target that joins the account mid-walk is served by the next fresh read, not by the
+   remaining steps.
+4. The 14-day refresh is a fresh read, and it walks again. After a completed walk, once the 14-day
+   window has passed, the chain starts a fresh read (newest 4 quarters) whenever the strategy's
+   earliest stored fill is still more than 2 days after its first daily return (the chain's
+   `fills_reach_anchor` test); that read leaves the older quarters in `info.over_cap_quarters`
+   again, so the following days re-walk the whole older history, one idempotent step per UTC day,
+   every 14 days or so. It stops once stored fills reach the first daily return (typical for an
+   account with trades in its first days); a sparse account keeps cycling, and each cycle is
+   longer than before the walk existed (RESEARCH Open Question 4). Behaviour unchanged here.
+
+A quarter whose file OKX still serves with a live link costs no apply; a quarter whose link has died
+(links live about 5.5 h, so a chained read usually finds them dead) costs one counted apply POST per
+read to have the file generated again, inside the per-quarter cap. **Record every over-cap quarter
+left unread** in the report, including those a walk that stopped did not reach; a quarter reached by
+a manual job or a walk step is reported like any other read.
 
 ## 15. Rollback (founder only)
 

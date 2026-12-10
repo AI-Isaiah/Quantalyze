@@ -2069,6 +2069,23 @@ async def test_binance_sync_flags_are_carried_through_the_rebuild_and_never_prom
 
 
 @pytest.mark.asyncio
+async def test_the_csv_rebuild_carries_the_okx_flag() -> None:
+    """Phase 272 TODO-03. The chained derive prestamp is followed seconds later by this rebuild,
+    and both replace ``data_quality_flags`` wholesale, so a prestamp-only test proves half. The
+    OKX clamp flag must survive this hop too, and as a flag, never a warning."""
+    payload, _spy, _bench = await _run_with_flags(
+        {"csv_source": True, "okx_fills_reach_clamped": True}
+    )
+    dq = payload["data_quality_flags"]
+    assert dq.get("okx_fills_reach_clamped") is True, (
+        "the OKX clamp flag must survive the wholesale rebuild, or the signal that an old seed "
+        f"was raised to the archive floor is wiped one hop after the sync wrote it; got {dq!r}"
+    )
+    assert payload["computation_status"] == "complete"
+    assert payload["computation_warned"] is False
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "key, bad",
     [
