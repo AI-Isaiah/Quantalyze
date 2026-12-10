@@ -352,3 +352,16 @@ _Depth: standard_
 
 - Round 2 code review: no MEDIUM or above. LOW and INFO survivors stay in this file and are not fixed (repo rule).
 - Silent-failure hunter round 2 raised one MEDIUM: the chained cause of `CsvMembershipReadUnavailable` reaches `compute_jobs.last_error` as `repr(cause)[:180]`. It is not user-facing: `get_user_compute_jobs` returns `last_error` as NULL, and the user sees the curated bridge copy. The round-2 code reviewer measured it (IN-07) against real PostgREST and httpx cause objects and found no secret or row value beyond the `strategy_id` already on the row. The same cause suffix already exists for `CsvMalformedDenominatorConfig`. Accepted as is, with no fixer round, per the review rule for non-user-facing MEDIUMs. The CONTEXT sentence that claimed a traceback was corrected.
+
+## Named limit: the read-to-stamp window (automated security review after merge, MEDIUM, 2026-12-10)
+
+**Finding.** The `strategy_keys` membership read runs at the top of `run_csv_strategy_analytics`. If a member is added to the strategy between that read and the completion upsert, the upsert still stamps `user_supplied`.
+
+**Decision: booked as a named limit, not fixed.**
+
+1. **The suggested re-read narrows the window but cannot close it.** A second read just before the upsert still leaves a gap between that read and the write, because nothing makes the read and the upsert atomic. Only a database-side conditional write closes it, for example an `UPDATE ... WHERE NOT EXISTS (SELECT 1 FROM strategy_keys ...)`. That would be a new RPC with a migration that auto-applies to PROD under V-3, not a minimal fix.
+2. **The re-read would bring back the defect review round 1 removed.** A re-read failure happens after the computation, so it has only two outcomes. Raising fails a good computation and heal-deletes the cash series. Swallowing completes the run with a NULL stamp that nothing re-runs, which is WR-01.
+3. **Reachability is very narrow.** The only product path that adds members is `set_wizard_composite_members` / `add_wizard_composite_key`, and they take only `status='draft'` strategies. A `source='csv'` strategy reaches `draft` only through an admin reject (RESEARCH Q1b). The owner would then have to add composite members while that strategy's CSV recompute is in flight.
+4. **The stale stamp corrects itself.** `set_wizard_composite_members` (migration `20260712120000`) moves a completed `strategy_analytics` row back to `pending` when the member set changes, so the wizard verify step re-stitches. The stitch writes `composite_stitched`, which replaces the stale `user_supplied`. Both values are on the gate's allow-list, so the stale stamp never makes a strategy approvable that would otherwise be refused.
+
+**Revisit if** a product path ever lets a published or pending `source='csv'` strategy gain members, or the stamp moves into a database-side write.
