@@ -294,7 +294,7 @@ New pins (DEBT-06, test-only pending the founder ruling): (1) late-start: NAV ob
 cd analytics-service && mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py
 pytest tests/test_analytics_runner.py tests/test_csv_analytics_runner.py tests/test_broker_dailies.py tests/test_sfox_reconstruct.py -p no:cacheprovider -q
 ```
-Run pytest only from `analytics-service/`; tests dir is not type-checked by CI; shared venv at `/Users/helios-mammut/claude-projects/quantalyze/analytics-service/.venv/bin/`. Census modules that scan `analytics_runner.py` and must be re-run: `test_computed_at_stamp_census.py`, `test_computation_error_provenance_census.py`, `test_computing_started_at_stamp.py`, `test_wealth_returns_census.py`, `test_dark_path_deleted.py`, `test_benchmark_since_census.py`, `test_failed_status_logged.py`.
+Run pytest only from `analytics-service/`; tests dir is not type-checked by CI; shared venv at `<main checkout>/analytics-service/.venv/bin/`. Census modules that scan `analytics_runner.py` and must be re-run: `test_computed_at_stamp_census.py`, `test_computation_error_provenance_census.py`, `test_computing_started_at_stamp.py`, `test_wealth_returns_census.py`, `test_dark_path_deleted.py`, `test_benchmark_since_census.py`, `test_failed_status_logged.py`.
 
 ## No Analog Found
 

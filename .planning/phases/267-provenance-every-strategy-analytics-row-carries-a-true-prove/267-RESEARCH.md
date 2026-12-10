@@ -77,7 +77,7 @@ No new library. Everything is existing code and the pinned toolchain.
 ### Core
 | Tool | Version | Purpose | Why Standard |
 |------|---------|---------|--------------|
-| pytest | 9.1.1 in the shared venv; CI installs `requirements-dev.txt` | Analytics-service tests | `[VERIFIED: /Users/helios-mammut/claude-projects/quantalyze/analytics-service/.venv/bin/pytest --version]` |
+| pytest | 9.1.1 in the shared venv; CI installs `requirements-dev.txt` | Analytics-service tests | `[VERIFIED: <main checkout>/analytics-service/.venv/bin/pytest --version]` |
 | mypy | `mypy==2.4.0` pinned; venv reports `mypy 2.4.0 (compiled: yes)` | CI strict type gate | `[VERIFIED: analytics-service/requirements-dev.txt:53]` and `[VERIFIED: .venv/bin/mypy --version]` |
 | Python | 3.12 (CI `python-version: "3.12"`; venv 3.12.13) | Runtime | `[VERIFIED: .github/workflows/ci.yml:4781]` |
 | `services.db` helpers | in repo | `db_execute`, `db_read_with_retry`, `rows`, `one` | The repo's own typed narrowing seam (`services/db.py:137`, `:252`, `:413`, `:425`) |
@@ -354,7 +354,7 @@ run with `defaults.run.working-directory: analytics-service` (`ci.yml:4809-4810`
 ```
 pytest -n auto --dist loadgroup --cov=services --cov=routers --cov=main_worker --cov-report=term-missing --cov-fail-under=80
 ```
-Local equivalents, from `analytics-service/` of the worktree using the shared venv at `/Users/helios-mammut/claude-projects/quantalyze/analytics-service/.venv/bin/`:
+Local equivalents, from `analytics-service/` of the worktree using the shared venv at `<main checkout>/analytics-service/.venv/bin/`:
 - quick: `pytest tests/test_analytics_runner.py -k "csv_keyless or csv_keyed or former_composite or omits_series" -p no:cacheprovider -q` -> measured `7 passed, 104 deselected in 5.68s` at HEAD (baseline).
 - mypy: `mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py`.
 - Never `importlib.reload` in tests; run pytest only from `analytics-service/`. The tests dir is not type-checked by CI.

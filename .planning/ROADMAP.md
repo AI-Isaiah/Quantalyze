@@ -263,10 +263,18 @@ Plans:
 3. `nav_gap_days` in `broker_dailies.py` counts interior holes only. An account whose NAV history starts later, or ends earlier, than the requested span is not stamped `sampled_gapped` for that leading or trailing gap, and a test with a late-starting account fails first. (DEBT-06)
 4. A read-only PROD count, marker query first, shows zero `strategy_analytics` rows whose `series_completeness` is NULL, or names each remaining row and why its producer cannot run. Each row was re-produced by its own producer (`derive_broker_dailies` for a keyed strategy, `compute_analytics_from_csv` for a keyless CSV one), and no backfill `UPDATE` was written. 19 of 45 was the 2026-11-14 reading and is re-measured. Whether a composite row is re-stitched is a founder ruling at plan time. (DEBT-02)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 4 plans
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [ ] 267-01-PLAN.md — `user_supplied` is stamped only on the positive CSV-upload identity (`source = 'csv'`, keyless, zero `strategy_keys` members read at run time); a deleted key or a cleared composite marker stamps nothing; a failed membership read is loud and stamps nothing (DEBT-05, DEBT-07)
+- [ ] 267-02-PLAN.md — the founder's DEBT-06 ruling first; on "pin and close", late-start and early-end sFOX accounts are pinned `ledger_complete` beside an interior-hole arm, proven on a neutered copy, with no production change (DEBT-06)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 267-03-PLAN.md — the closed `DEF-142.2-15` sub-bullets leave `TODOS.md` in the ship PR ((b) only on the founder's ruling), and the merged phase passes its whole gate (DEBT-05, DEBT-06, DEBT-07)
+
+**Wave 3** *(runs after the phase ships and the Railway analytics deploy of the merge is live)*
+- [ ] 267-04-PLAN.md — the close-time PROD read, marker first, names every NULL `series_completeness` row by query with its reason; any runnable row is re-produced only through `enqueue_compute_job` at a blocking checkpoint; `DEF-142.2-09` leaves `TODOS.md` on its own PR (DEBT-02)
 
 ### Phase 268: ALLOCBOOK — an allocator's book is composed from honest inputs, and its stored history never shows a double count as measured
 
