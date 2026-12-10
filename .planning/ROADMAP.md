@@ -136,7 +136,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%** - The founder's scripted session on MM2, MM3 and FX-AI_V, Gate A and Gate B per account, every surface the same, every gap fixed at its root or ruled on; after 155, session after the 155.1 deploy
 - [ ] **Phase 157: FOUNDER-CONFIRM — the observations only the founder can make are made** - Wizard resume, the amber recomputing block and the four 153.7 copy members seen in a real wizard; the spike password rotated after the live reads and gate 1 re-checked; same sitting as the 155.2 session
 - [ ] **Phase 228: KEYANSWERS — a reconnect with a changed password and an orphaned key each get an answer that names the key** - Sibling of 225 on seam S4, right after it: the rotated MT5 password reconnect and the KEY_ORPHANED copy for allocators
-- [ ] **Phase 267: PROVENANCE — every strategy_analytics row carries a true provenance and completeness stamp** - The DEF-142.2-15 (a)-(c) stamp fixes in `analytics_runner.py` and `broker_dailies.py`, then the NULL `series_completeness` rows re-produced through their own producers
+- [x] **Phase 267: PROVENANCE — every strategy_analytics row carries a true provenance and completeness stamp** - The DEF-142.2-15 (a)-(c) stamp fixes in `analytics_runner.py` and `broker_dailies.py`, then the NULL `series_completeness` rows re-produced through their own producers
 - [x] **Phase 268: ALLOCBOOK — an allocator's book is composed from honest inputs, and its stored history never shows a double count as measured** - Stitched and departed keys in the equity compose, the OKX double count in `allocator_holdings` history, and the pre-D10 holdings fallback removed (completed 2026-12-09)
 - [ ] **Phase 269: RECOMPUTE — a recompute that fails halfway or races a classification fill leaves the figures whole** - A hop-2 failure restores hop 1's writes; a CSV `asset_class` fill mid-recompute reaches the figures instead of a 409
 - [x] **Phase 270: SWITCHEDKEYS — the switched OKX keys finish their derive on time, and their BTC-unit stretch is explained** - The late BTC close against the `switch_anchor_unpriced` retry budget, and the 12-01..12-04 stretch on keys A and B attributed day by day (completed 2026-12-09)
@@ -260,13 +260,21 @@ Plans:
 **Success Criteria** (what must be TRUE):
 1. A recompute after an API key is deleted (`api_key_id` set NULL by `ON DELETE SET NULL`) never stamps `user_supplied` on a broker-derived series, because `_stamp_user_supplied` in `analytics_runner.py` uses a structural check, not a null test. A test with a deleted key fails first on today's code. (DEBT-05)
 2. A recompute of a row whose `existing_flags` `'composite'` marker was cleared does not stamp `user_supplied`, because the composite exclusion in `_stamp_user_supplied`'s caller rests on structural identity. A test fails first on today's code. (DEBT-07)
-3. `nav_gap_days` in `broker_dailies.py` counts interior holes only. An account whose NAV history starts later, or ends earlier, than the requested span is not stamped `sampled_gapped` for that leading or trailing gap, and a test with a late-starting account fails first. (DEBT-06)
+3. `nav_gap_days` in `broker_dailies.py` counts interior holes only. An account whose NAV history starts later, or ends earlier, than the requested span is not stamped `sampled_gapped` for that leading or trailing gap, and a test with a late-starting account fails first. (DEBT-06) ⛔ **CORRECTED 2026-12-10 (Phase 267 discuss, founder ruling the same day): "fails first on today's code" cannot be met, because the premise does not hold at HEAD.** `combine_sfox_balance_history` builds `span_idx` from the observed sFOX NAV days, its input never carries NaN, and out-of-span flow days are dropped before the count, so a leading or trailing gap is already not counted (measured, and identical at `8b327594f`, the commit the finding cited). The founder ruled: no production change; a pinning test (late-start and early-end stay `ledger_complete`, an interior hole stays `sampled_gapped`) proven by PROOF-01 RED on a neutered copy, restored from a byte backup and GREEN; `DEF-142.2-15` (b) closed as already satisfied. The original wording is kept as lineage.
 4. A read-only PROD count, marker query first, shows zero `strategy_analytics` rows whose `series_completeness` is NULL, or names each remaining row and why its producer cannot run. Each row was re-produced by its own producer (`derive_broker_dailies` for a keyed strategy, `compute_analytics_from_csv` for a keyless CSV one), and no backfill `UPDATE` was written. 19 of 45 was the 2026-11-14 reading and is re-measured. Whether a composite row is re-stitched is a founder ruling at plan time. (DEBT-02)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 4/4 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 267-01-PLAN.md — `user_supplied` is stamped only on the positive CSV-upload identity (`source = 'csv'`, keyless, zero `strategy_keys` members read at run time); a deleted key or a cleared composite marker stamps nothing; a failed membership read is loud and stamps nothing (DEBT-05, DEBT-07)
+- [x] 267-02-PLAN.md — per the founder's DEBT-06 ruling (2026-12-10), late-start and early-end sFOX accounts are pinned `ledger_complete` beside an interior-hole arm, proven on a neutered copy, with no production change (DEBT-06)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 267-03-PLAN.md — the closed `DEF-142.2-15` sub-bullets (a), (b) and (c) leave `TODOS.md` in the ship PR, and the merged phase passes its whole gate (DEBT-05, DEBT-06, DEBT-07)
+
+**Wave 3** *(runs after the phase ships and the Railway analytics deploy of the merge is live)*
+- [x] 267-04-PLAN.md — the close-time PROD read, marker first, names every NULL `series_completeness` row by query with its reason; any runnable row is re-produced only through `enqueue_compute_job` at a blocking checkpoint; `DEF-142.2-09` leaves `TODOS.md` on its own PR (DEBT-02)
 
 ### Phase 268: ALLOCBOOK — an allocator's book is composed from honest inputs, and its stored history never shows a double count as measured
 
@@ -632,7 +640,7 @@ Plans:
 | 155.2. LIVEPARITY | 13/17 | In progress | - |
 | 157. FOUNDER-CONFIRM | 1/3 | In progress | - |
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
-| 267. PROVENANCE | 0/? | Not started | - |
+| 267. PROVENANCE | 4/4 | Complete    | 2026-12-10 |
 | 268. ALLOCBOOK | 6/6 | Complete    | 2026-12-09 |
 | 269. RECOMPUTE | 0/? | Not started | - |
 | 270. SWITCHEDKEYS | 3/3 | Complete    | 2026-12-09 |
