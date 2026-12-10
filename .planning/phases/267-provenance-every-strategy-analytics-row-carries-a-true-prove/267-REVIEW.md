@@ -174,3 +174,47 @@ Then neuter each argument (drop `source` from the select string; change the `.eq
 _Reviewed: 2026-12-10_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
+
+## Fix round 1
+
+**Fixed:** 2026-12-10. **Scope:** MEDIUM findings WR-01 (user-facing) and WR-02 (data-integrity), plus silent-failure-hunter MEDIUM-1, which the WR-01 change resolves. LOW and INFO findings were not touched. IN-04 (retry budget after the computation) is resolved as a side effect of the move.
+
+**Commit:** `2b29cacac` (`analytics-service/services/analytics_runner.py`, `analytics-service/services/job_failure.py`, `analytics-service/tests/test_analytics_runner.py`).
+
+### WR-01 and SFH MEDIUM-1: fixed (requires human verification of the retry disposition)
+
+The ruling is the CONTEXT decision amended on 2026-12-10: the membership read moves to the top of the run.
+
+- `run_csv_strategy_analytics` reads `strategy_keys` (`.eq("strategy_id", ...)`, `.limit(1)`, through `db_read_with_retry`) directly after `_is_csv_upload` is computed, beside the strategies existence probe and before `_mark_computing`. It runs only when `_is_csv_upload` is true, so broker rows still never read it.
+- A failed read or a non-list payload logs one ERROR (strategy id and class only) and raises the new `CsvMembershipReadUnavailable`. It subclasses the existing `WorkerJobFailure` in `services/job_failure.py`, a leaf module, so there is no import cycle with `job_worker`. `classify_exception` maps `WorkerJobFailure` to its `error_kind`, here `transient`, so the queue retries the job. The read-failure raise is `from exc`, so Sentry keeps the traceback and the cause is chained. The broad `except Exception` around the stamp is gone, along with its "never raises" comment.
+- Nothing has been written or computed at that point, so no NULL-stamped `complete` and no `strategy_analytics` write can result.
+- The stamp site is now `_stamp_user_supplied = _is_csv_upload and _csv_upload_has_no_members`, and its comment points at the top-of-run read.
+- Tests: `test_csv_members_read_fails_logs_error_and_omits_series_completeness` is now `test_csv_members_read_fails_raises_transient_before_any_write`, and the non-list arm is now `test_csv_members_read_non_list_payload_raises_transient_before_any_write`. Each asserts the raise, the `transient` classification via `classify_exception`, `sb.upserts == []`, and exactly one ERROR log. The read-fails arm also asserts the chained cause and that the exception text is absent from the log line.
+
+### WR-02: fixed
+
+`_assert_identity_queries` (test helper) is called from the positive control `test_csv_keyless_run_stamps_user_supplied` and from `test_csv_composite_members_present_omits_series_completeness`. It asserts that the strategies select string names `source`, and that the members read is `table("strategy_keys").select(...).eq("strategy_id", "s1").limit(1)`. `_csv_supabase_mock_with_members` now exposes the dedicated mock as `sb.members_table`.
+
+### Neuter proofs (byte backup of `analytics_runner.py` in the scratchpad, restored with `cp`, checked with `cmp`)
+
+Command for every run: `pytest tests/test_analytics_runner.py -q -p no:cacheprovider -k csv_ --no-header`.
+
+| Neuter | RED | Restore | GREEN |
+|---|---|---|---|
+| N1: drop `, source` from the strategies select | `FAILED tests/test_analytics_runner.py::test_csv_keyless_run_stamps_user_supplied`, `FAILED tests/test_analytics_runner.py::test_csv_composite_members_present_omits_series_completeness`, `2 failed, 21 passed, 97 deselected in 5.85s` | `cmp` clean (`RESTORED-A`) | `23 passed, 97 deselected in 5.22s` |
+| N2: `.eq("strategy_id", ...)` becomes `.eq("id", ...)` on the members read | `FAILED tests/test_analytics_runner.py::test_csv_keyless_run_stamps_user_supplied`, `FAILED tests/test_analytics_runner.py::test_csv_composite_members_present_omits_series_completeness`, `2 failed, 21 passed, 97 deselected in 5.83s` | `cmp` clean (`RESTORED-B`) | as above |
+| N3: `_csv_upload_has_no_members = True` (membership leg ignored) | `FAILED tests/test_analytics_runner.py::test_csv_composite_members_present_omits_series_completeness`, `1 failed, 22 passed, 97 deselected in 5.29s` | `cmp` clean (`RESTORED-C`) | as above |
+| N4: both `raise CsvMembershipReadUnavailable` replaced by a swallow | `FAILED tests/test_analytics_runner.py::test_csv_members_read_fails_raises_transient_before_any_write`, `FAILED tests/test_analytics_runner.py::test_csv_members_read_non_list_payload_raises_transient_before_any_write`, `2 failed, 21 passed, 97 deselected in 5.38s` | `cmp` clean (`RESTORED-D`) | as above |
+
+### Re-proof of the moved read
+
+The deleted-key arm, the members-present arm, the cascade arm and the non-identity short-circuit arm stayed GREEN after the move. The positive control still stamps `user_supplied`.
+
+### Gates
+
+- `pytest` from `analytics-service/` on `test_analytics_runner`, `test_csv_analytics_runner`, `test_broker_dailies`, `test_job_failure`, `test_computed_at_stamp_census`, `test_computation_error_provenance_census`, `test_computing_started_at_stamp`, `test_wealth_returns_census`, `test_dark_path_deleted`, `test_benchmark_since_census` and `test_failed_status_logged`: `363 passed, 3 warnings in 20.04s`.
+- `mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py`: `Success: no issues found in 151 source files`.
+
+### Not fixed
+
+None of the MEDIUM findings was skipped. Residual note for the next review round: the `compute_jobs.last_error` text for the read-failure case now carries `repr(cause)[:180]` (the `classify_exception` cause suffix). It names the exception class and PostgREST message for a `select id from strategy_keys where strategy_id = ...` read, which echoes no row values. The ERROR log line itself still carries only the strategy id and the class name.
