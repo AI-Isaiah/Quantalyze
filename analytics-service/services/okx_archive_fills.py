@@ -618,6 +618,18 @@ def _prior_applies(
     return out
 
 
+def _walk_stop(reason: str, job: Mapping[str, Any]) -> _Stop:
+    """``_invalid`` for the three walk stops (``walk_cursor_stale``, ``walk_cursor_unreadable``,
+    ``walk_pin_unreadable``). The chain enqueues these jobs unattended, so the reason must be readable
+    where an operator looks: it is a module literal (never operator or venue text), so it rides in the
+    stop's detail and ``last_error`` reads ``okx_archive_rebuild: invalid_input <reason>`` (the chain's
+    cooldown reads the first token only), and the log line names the job."""
+    logger.warning(
+        "okx_archive_rebuild: invalid_input reason=%s job=%s", reason, job.get("id")
+    )
+    return _Stop("invalid_input", reason)
+
+
 def _pinned_walk(job: Mapping[str, Any]) -> tuple[bool, frozenset[tuple[int, str]] | None]:
     """The walk plan this job fixed on an earlier claim, read back from its own stored result block
     (``metadata.member_progress``, the block ``_prior_applies`` reads), as ``(pinned, remaining)``.
@@ -640,12 +652,12 @@ def _pinned_walk(job: Mapping[str, Any]) -> tuple[bool, frozenset[tuple[int, str
     left = parse_quarter_tags(info.get("over_cap_quarters"))
     entries = progress.get("quarters")
     if left is None or not isinstance(entries, list):
-        raise _invalid("walk_pin_unreadable")
+        raise _walk_stop("walk_pin_unreadable", job)
     read: list[tuple[int, str]] = []
     for entry in entries:
         year, label = (entry.get("year"), entry.get("quarter")) if isinstance(entry, Mapping) else (None, None)
         if isinstance(year, bool) or not isinstance(year, int) or not isinstance(label, str):
-            raise _invalid("walk_pin_unreadable")
+            raise _walk_stop("walk_pin_unreadable", job)
         read.append((year, label))
     return True, frozenset(read) | frozenset(left)
 
@@ -1057,7 +1069,7 @@ async def _prepare(
             except WalkCursorUnreadable:
                 # Not "no cursor": a walk may be pending behind it, and a fresh read would re-spend
                 # the applies on the newest four. Stop by name (no key decrypted, no apply).
-                raise _invalid("walk_cursor_unreadable") from None
+                raise _walk_stop("walk_cursor_unreadable", job) from None
             remaining = None if cursor is None else frozenset(cursor)
     plan = plan_fill_quarters(
         [a for a in anchors if a is not None],
@@ -1071,7 +1083,7 @@ async def _prepare(
         # A cursor that names quarters this plan no longer derives (the anchors are unreadable or
         # moved later). Finishing ``done`` here would be the newest derived row and erase the
         # cursor with the quarters neither read nor named, so stop by name and leave it standing.
-        raise _invalid("walk_cursor_stale")
+        raise _walk_stop("walk_cursor_stale", job)
     if inp.quarters is not None or inp.strategy_ids is not None:
         walk = "override"
     elif remaining is None:

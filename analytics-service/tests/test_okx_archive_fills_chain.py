@@ -537,6 +537,15 @@ class TestCooldown:
                 "enqueued",
                 id="old_worker_invalid_input_rechains",
             ),
+            # The walk stops carry their reason after the class (WR-R2-02): the cooldown reads the
+            # first token only, so a reason does not change what the row means.
+            pytest.param(
+                _job_row(
+                    "failed_final", last_error="okx_archive_rebuild: invalid_input walk_cursor_stale"
+                ),
+                "enqueued",
+                id="invalid_input_with_a_reason_rechains",
+            ),
             # OKX refused the job key (WR-R2-01): it answers nothing about the account, so it must
             # not start the account-wide cooldown the healthy siblings would sit out.
             pytest.param(

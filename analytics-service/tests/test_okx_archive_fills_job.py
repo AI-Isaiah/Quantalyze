@@ -482,13 +482,19 @@ class TestQuarterPlan:
 
     @pytest.mark.asyncio
     async def test_W10_a_stale_cursor_stops_by_name_and_never_ends_the_walk(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Why this matters (SFH-M2): a cursor whose quarters the plan no longer derives (the anchors
         are unreadable or moved later) used to end ``done`` through ``nothing_to_read``. That row was
         then the newest derived read with no ``applied`` outcome, so it erased the cursor: the unread
         quarters were neither read nor named. The job now stops ``invalid_input`` before it decrypts a
-        key or calls OKX, so the cursor row stays the newest finished read."""
+        key or calls OKX, so the cursor row stays the newest finished read.
+
+        WR-R2-02: the stop names its reason in ``last_error`` (the chain enqueues these jobs unattended
+        and the usual cause is harmless, a strategy archived or a key disconnected mid-walk, so a bare
+        ``invalid_input`` cannot be told from a malformed manual enqueue) and its log line names the
+        job."""
+        caplog.set_level(logging.WARNING)
         world = _setup(
             monkeypatch,
             compute_jobs=[_cursor_row(["2025-Q3"], created_ms=fx.NOW_MS - 3 * DAY_MS)],
@@ -497,7 +503,8 @@ class TestQuarterPlan:
         outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
 
         assert outcome.outcome == DispatchOutcome.FAILED
-        assert outcome.error_message == "okx_archive_rebuild: invalid_input"
+        assert outcome.error_message == "okx_archive_rebuild: invalid_input walk_cursor_stale"
+        assert "reason=walk_cursor_stale job=job-1" in caplog.text
         assert world.all_calls == []
         assert world.decrypts == 0
 
@@ -516,7 +523,7 @@ class TestQuarterPlan:
         outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
 
         assert outcome.outcome == DispatchOutcome.FAILED
-        assert outcome.error_message == "okx_archive_rebuild: invalid_input"
+        assert outcome.error_message == "okx_archive_rebuild: invalid_input walk_cursor_unreadable"
         assert world.all_calls == []
         assert world.decrypts == 0
 
@@ -547,6 +554,7 @@ class TestQuarterPlan:
             {**first, "metadata": {**first["metadata"], "member_progress": broken}}
         )
         assert outcome.outcome == DispatchOutcome.FAILED
+        assert outcome.error_message == "okx_archive_rebuild: invalid_input walk_pin_unreadable"
         assert world.all_calls == []
 
     @pytest.mark.asyncio

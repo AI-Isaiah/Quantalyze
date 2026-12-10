@@ -629,11 +629,16 @@ reaches them on its own:
 A cursor the job cannot use stops it, loudly, instead of ending the walk quietly. If the newest
 finished derived read's stored result cannot be read, or names quarters the job's plan no longer
 derives (the anchors are unreadable or have moved later), the job fails `invalid_input` before it
-decrypts a key or calls OKX; the log carries `reason=walk_cursor_unreadable` or
-`reason=walk_cursor_stale`. The cursor row stays the newest finished read. For a stale cursor the
-chain tries again each UTC day, spending nothing, until that row leaves the 14-day window and a fresh
-read starts; for an unreadable one the chain itself holds. Read the stop's reason in the worker log
-and fix the cause (an unreadable result block, a missing `csv_daily_returns` row).
+decrypts a key or calls OKX. The reason is the word after the class in the job's `last_error`
+(`okx_archive_rebuild: invalid_input walk_cursor_stale`, `walk_cursor_unreadable` or
+`walk_pin_unreadable`), and the worker log line `invalid_input reason=... job=<id>` names the job. The
+cursor row stays the newest finished read. For a stale cursor the chain tries again each UTC day,
+spending nothing, until that row leaves the 14-day window and a fresh read starts; for an unreadable
+one the chain itself holds. `walk_cursor_stale` is usually harmless and clears itself: a strategy was
+archived, or its key disconnected, while the walk still had quarters left that only that strategy
+needed, so nothing needs fixing and the daily rows (about 13 at most per account) stop when the cursor
+row leaves the window. Only when the strategy and its key are still live, look for the other causes (an
+unreadable result block, a missing or later-moved `csv_daily_returns` first day).
 
 Known limits, recorded rather than spent on:
 
