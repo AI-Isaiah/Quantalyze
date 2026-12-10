@@ -2715,40 +2715,6 @@ backs ~9 surfaces — the remedy for any of its flows is a NEW named limiter, ne
   the ledger and the workflow say the same thing — until now only the workflow did; and
   `.planning/milestones/v1.20-phases/164.6.3-cidocspath-a-docs-only-pr-stops-running-the-code-gates-and-a/164.6.3-02-SUMMARY.md`.
 
-## Phase 146.2 — recorded deferrals, SECOND PASS (logged 2026-08-20)
-
-*Why a second pass: the PR #694 body reported the Phase 146.2 code review as closing with
-"5 INFO (recorded)". That was false — not one of IN-01…IN-05 had ever been written into this
-file — and four further items the phase knowingly did not fix were also missing. A red team
-caught it on 2026-08-20; every entry below was re-measured against HEAD (`181eed3b`) before
-being written down, and route.ts line numbers are paired with symbol anchors because that
-file moves. The founder rule stands, with a sharpened edge: "recorded" is a claim about THIS
-FILE, so grep it before you type it.*
-
-- [ ] **FOLLOW-UP PHASE CANDIDATE — make the FILL arm's recompute actually guaranteed instead
-  of refusing when it cannot be.** Phase 146.2 closed the classification gap by REFUSING the
-  fill when a recompute is already in flight. That is honest, but it is a NARROWING, not a
-  repair: those users get a 409 instead of their classification. Root cause, measured at HEAD:
-  `_enqueue_compute_job_internal`
-  (`supabase/migrations/20260420073003_allocator_holdings.sql:330-402`) dedupes onto any job
-  for the same target + kind with `status IN ('pending','running','done_pending_children')`
-  (`:370-376`) and RETURNS the existing id (`:400-402`) — so a fill arriving mid-compute is
-  ABSORBED into the running job, and that job already snapshotted the OLD classification. The
-  worker reads `asset_class` once at job start
-  (`analytics-service/services/analytics_runner.py:1212-1219`, into `_strategy_row` at `:1231`)
-  and consumes it far later at `:1399-1401` via `periods_per_year_for_asset_class`, so the
-  annualization basis for the whole run is fixed before the fill's UPDATE lands. The route's
-  enqueue passes no idempotency key
-  (`src/app/api/strategies/csv-finalize/route.ts:1776-1780` sends `p_strategy_id`, `p_kind`,
-  `p_metadata` only), so it cannot opt out of the dedupe. ⚠️ **Residual sliver even WITH the
-  shipped refusal**: the snapshot at `:1212-1219` runs BEFORE the job marks
-  `computation_status='computing'` (`:1238-1242`), so a guard keyed on 'computing' closes the
-  dominant window but leaves a millisecond gap between the two. **Fix direction:** either force
-  a follow-on job rather than letting the enqueue be absorbed (a distinct idempotency key, or a
-  supersede arm), or have the worker RE-READ `asset_class` at write time and compare-and-set.
-  Both change the job/worker contract and the queue's dedupe invariant ⇒ **own phase, not a
-  point fix.**
-
 ## v1.19 milestone audit — integration findings (logged 2026-08-20, audit status: tech_debt; none blocking per the blast-radius bar)
 
 All four were found by the milestone-close integration check at HEAD `00e73aa5`, re-measured by
@@ -2969,7 +2935,7 @@ follows is what was deliberately left, with the reason.
   is a dated claim: re-check if any reader of that key from the ROW is ever added.
   Phase 211 SYNCJOBS closed D11 on 2026-11-14 WITHOUT a merge arm (founder option B: record the caller's metadata in a side table and retract the marker in SQL), so this window stays as described.
 
-161.1-DEC (founder decisions, 2026-08-25). Two are still not implemented.
+161.1-DEC (founder decisions, 2026-08-25). One is still not implemented.
 
   **DEC-1 — Retire frozen-spine gates 1 and 2, KEEP gate 3.** `src/__tests__/phase-29-frozen-spine-guards.test.ts`
   still carries gate 1. Retire gate 1 (no new scenarios/share migration) and gate 2 (`scenario.ts` frozen vs
@@ -2978,12 +2944,6 @@ follows is what was deliberately left, with the reason.
   it as a standing RLS invariant. It unblocks a real `scenario-share` fix (stale legs in a shared blend).
   **Acceptance:** gate 3 must still FAIL when those RLS tests are edited (neuter, observe RED, restore
   byte-identically).
-
-  **DEC-2 — D9: WIDEN THE GUARD to restore hop 1's writes.** The founder chose widening over making the
-  refresh atomic; it is not shown implemented. Hop 1 overwrites `data_quality_flags`, the by-basis scalars
-  and the persisted basis series before hop 2 runs, so widening needs (a) a snapshot at hop-1 entry of
-  everything hop 1 touches and (b) a restore of all of it on the hop-2 failure path. If the snapshot turns
-  out large or awkward, revisit atomicity before growing the failure path.
 
 - [ ] **[DRIFT-06] PROD runs an EARLIER revision of three function bodies than the migration chain renders** — ⭐ **SURFACED 2026-09-07 BY THE BASELINE REGENERATION ITSELF, and it is a finding the regeneration was expected to ERASE rather than expose.** All eight `CONTENT_DRIFT_ALLOWLIST` rows in `scripts/baseline-content-drift-check.mjs` were booked on 2026-09-07 with one shared diagnosis — *"the committed dump was taken from PROD on 2026-08-29; the chain has since been re-rendered from migrations that redefine this body"*, i.e. the dump is stale — and one shared `clearedBy`: *"A regeneration of supabase/schema/baseline.sql from PROD."* That regeneration has now been performed. **Five rows cleared and were deleted. Three did not clear, and their `snapshotHash` values did not move by a single bit** — meaning PROD's bodies were never stale, so the shared diagnosis was FALSE for them. The three are `check_fan_in_ready/1` (5 hunks), `reject_sentinel_writes/0` (9 hunks) and `retention_delete_guard/0` (2 hunks). ⚠️ **WHAT WAS MEASURED, per function.** `check_fan_in_ready` is defined by two migrations (`20260411144407`, then `20260510180226`) and PROD runs the EARLIER: the chain declares `v_row_found BOOLEAN` and `SELECT`s `true` into it to distinguish "no parent row" from "a parent row of NULLs"; PROD has neither, so this one is **executable, not cosmetic**. `reject_sentinel_writes` is likewise defined twice (`20260513073518`, then `20260515114310`) with PROD on the earlier: its three `RAISE EXCEPTION` messages carry the short 2026-05-13 wording rather than the 2026-05-15 wording that adds "by user-originated writes (sentinel reserved for sanitize_user)" and the "red-team Finding 4" citation — the guard LOGIC (which sentinel values are refused, on which three tables) is identical on both sides, so this one is message text only. `retention_delete_guard` is the cleanest specimen and the one that rules out the innocent explanation: **exactly ONE migration in this repository defines it** (`20260515113853_retention_crons_safe`), so there is no later revision for PROD to be behind — yet PROD's `RAISE` message omits the clause "This indicates an unbounded DELETE (missing WHERE) — aborting." that this single defining migration contains. A live catalogue cannot lag a migration it is the only definition of. ⛔ **THE TWO CANDIDATE CAUSES ARE NOT DISTINGUISHABLE FROM A READ-ONLY DUMP, and neither is assumed here:** either those migrations never reached PROD, or their FILES were retro-edited after being applied (the class `[⭐Re-base SQL fn before CREATE OR REPLACE]` and the "Drift = OLDER REVISION, not comment-stripped" memory both name). `retention_delete_guard` can only be the second. Settling it needs `pg_stat_statements`-independent evidence — the applied-migration ledger on PROD, or `git log -p` on each migration file looking for an edit dated after its apply. **NOT fixed here, deliberately:** every repair path writes to PROD or rewrites migration history, and this session was read-only by instruction. This is the DRIFT-04 family (production surface that no reviewed artifact describes), one step less severe: the functions ARE defined by migrations, just not by the revision PROD is running. Route any repair through the three-reviewer rule (`migration-reviewer` + `rls-policy-auditor` + `silent-failure-hunter`) before asking to apply. The three allowlist rows are RETAINED with corrected `reason`/`clearedBy` text naming this entry — ⛔ they must NOT be deleted to make the gate green, and a further regeneration will never clear them.
 

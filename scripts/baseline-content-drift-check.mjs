@@ -543,8 +543,19 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * apply). It is EXPECTED until that re-dump, and NO allowlist row was added for it; any other
  * finding is a defect. Raising this floor records the function joining the corpus; it does NOT
  * suppress any finding.
+ *
+ * MOVED 2026-12-09 (Phase 269 RECOMPUTE, plan 01), 151 -> 153: two ADDITIONS, not a parser gain.
+ * `public.capture_refresh_snapshot(uuid, uuid)` and `public.restore_refresh_snapshot(uuid, uuid)`
+ * enter the chain via forward migration 20261209150000_refresh_snapshot.sql. MEASURED by
+ * `node scripts/baseline-content-drift-check.mjs` on this tree: `functions compared 153 - MATCH 148,
+ * DRIFT 3, SNAPSHOT_MISSING 2, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `allowlisted rows 3`, `findings 2`. The
+ * two SNAPSHOT_MISSING findings are `capture_refresh_snapshot/2` and `restore_refresh_snapshot/2`,
+ * whose migration is not on PROD yet (recorded as two dated `snapshot-only` rows in NAME_SET_RATCHET
+ * in scripts/dump-sql-functions.ts, cleared by the re-dump taken after the apply). They are EXPECTED
+ * until that re-dump, and NO allowlist row was added for either; any other finding is a defect.
+ * Raising this floor records the functions joining the corpus; it does NOT suppress any finding.
  */
-export const COMPARED_FLOOR = 151;
+export const COMPARED_FLOOR = 153;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /**

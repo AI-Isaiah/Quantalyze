@@ -52,15 +52,19 @@ import logging
 import math
 import os
 import re
+import functools
 import time
+import uuid
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from dataclasses import replace as _dataclass_replace
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, TypeVar, cast
 
 import ccxt
+import httpx
 import sentry_sdk
 from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
@@ -112,9 +116,11 @@ from services.closed_sets import (  # B8b: single-sourced closed sets, re-export
 from services.deribit_txn import PNL_BASIS_SMOOTHED_MTM as _OPTIONS_BASIS_SMOOTHED
 from services.db import (
     PaginatedSelectTruncated,
+    _is_gateway_timeout,
     db_execute,
     db_read_with_retry,
     get_supabase,
+    Row,
     one,
     paginated_select,
     rows,
@@ -1103,6 +1109,22 @@ class DispatchResult:
     # the dataclass compact.
     error_kind: ErrorKind | None = None
     trade_count: int | None = None  # sync_trades success only
+    # Phase 269 / DEBT-10: set ONLY by ``dispatch``, for a protected, FINAL
+    # ``compute_analytics_from_csv`` failure (see ``_hop2_failure_is_final`` and
+    # ``_protected_refresh_chain_id``), and run by ``main_worker`` ONLY after the
+    # failed mark LANDED. Absent for every other result. Excluded from ``repr`` and
+    # ``==``: the closure carries the claimed job, and a result's identity is its
+    # outcome, never a callable.
+    after_final_failure: Callable[[], Awaitable[None]] | None = field(
+        default=None, repr=False, compare=False
+    )
+    # Phase 269 / DEBT-12: set ONLY by ``run_compute_analytics_from_csv_job`` and run by
+    # ``main_worker`` ONLY after the done-mark was CONFIRMED (``_safe_mark`` answered
+    # that the mark landed, not that a 55006 preemption was swallowed). Same exclusions
+    # from ``repr`` and ``==`` as ``after_final_failure``, for the same reason.
+    after_done: Callable[[], Awaitable[None]] | None = field(
+        default=None, repr=False, compare=False
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1157,7 +1179,10 @@ TIMEOUT_PER_KIND: dict[str, float] = {
 # main_worker.WATCHDOG_PER_KIND_OVERRIDES are NOT chain edges. Neither is the key-mode
 # linked-strategy re-entry (`_enqueue_linked_strategy_recompute`, G4-1 (b)): like the cron
 # re-entry it crosses targets (key to strategy) and is not a parented follow-on, so this map and
-# TestReaperThresholdInvariant stay unchanged.
+# TestReaperThresholdInvariant stay unchanged. Neither is the Phase 269 post-done asset-class
+# follow-on (`_post_done_asset_class_check`): a `compute_analytics_from_csv` job that finds its
+# strategy's class moved under it enqueues the SAME kind again for the SAME strategy, a re-entry
+# bounded by the persisted basis it compares, not a new edge of this map.
 JOB_CHAIN_FOLLOW_ON: Final[dict[str, tuple[str, ...]]] = {
     # Tuple order is LOAD-BEARING: (ledger-backed tail, trade-backed tail) —
     # read by services/ingestion/long_fetch.py tail selection.
@@ -1216,6 +1241,27 @@ STRATEGY_ANALYTICS_REAP_THRESHOLD: Final[str] = "16 hours"
 STRATEGY_ANALYTICS_TERMINAL_SUCCESS_STATUSES: Final[frozenset[str]] = frozenset(
     {"complete", "complete_with_warnings"}
 )
+
+# Phase 269 RECOMPUTE / DEBT-10 (founder ruling 2026-12-09, "Side table"): a refresh that
+# fails halfway must not leave a published strategy on a mixed generation of outputs.
+#
+# THE DESIGN. Hop 1 of a marked refresh over a PUBLISHED strategy snapshots the outputs it
+# is about to rewrite into a service-role side table, once per chain, keyed to the hop-1 job
+# id (``CAPTURE_REFRESH_SNAPSHOT_RPC``, taken immediately before hop 1's first write to the
+# snapshotted set). Hop 1 hands that id to hop 2 on the chain edge
+# (``REFRESH_SNAPSHOT_JOB_ID_KEY``). Hop 2 restores the snapshot only after a CONFIRMED
+# final failure (``RESTORE_REFRESH_SNAPSHOT_RPC``). The restore half is a later plan; the
+# three names are declared together so the whole contract sits under one comment and plan 06
+# pins both sides of it to the migration.
+#
+# ⚠️ TWO RESIDUALS OF THE RULING, as it words them, not closed here:
+#   (1) a hop-2 job that ends ``failed_final`` through reclaim exhaustion never runs its
+#       handler, so nothing restores it;
+#   (2) hop 1's key-level writes (``csv_daily_returns``, ``allocator_equity_derived``, the
+#       ``api_keys`` unit stamp, MT5 clock readings) are not snapshotted.
+CAPTURE_REFRESH_SNAPSHOT_RPC: Final[str] = "capture_refresh_snapshot"
+RESTORE_REFRESH_SNAPSHOT_RPC: Final[str] = "restore_refresh_snapshot"
+REFRESH_SNAPSHOT_JOB_ID_KEY: Final[str] = "refresh_snapshot_job_id"
 
 # Phase 190 FACTSHEETQUEUED plan 09 (D-02, SC-3, SC-6): the flags of the LAST SUCCESS, carried
 # across the derive hop's prestamp.
@@ -4091,7 +4137,174 @@ async def run_compute_analytics_from_csv_job(job: dict[str, Any]) -> DispatchRes
         refresh_publish_warned=bool(_publish_warned),
         job_id=job.get("id"),
     )
-    return DispatchResult(outcome=DispatchOutcome.DONE)
+    # Phase 269 / DEBT-12: the check must run AFTER the done-mark, which only
+    # main_worker can place, so it travels back on the result instead of running here.
+    return DispatchResult(
+        outcome=DispatchOutcome.DONE,
+        after_done=functools.partial(
+            _post_done_asset_class_check, str(strategy_id), job.get("id")
+        ),
+    )
+
+
+# Phase 269 / DEBT-12: the follow-on's ``metadata.source``. Deliberately NOT a refresh
+# marker: the status bridge and ``run_compute_analytics_from_csv_job`` read it as an
+# unmarked job, so a follow-on never inherits a hop-1 publish protection it was not given.
+ASSET_CLASS_FOLLOWON_SOURCE: Final[str] = "asset-class-followon"
+
+
+def _is_transient_enqueue_error(exc: BaseException) -> bool:
+    """A failure the post-done follow-on enqueue retries (review WR-01): a gateway 504,
+    an httpx transport error (``ReadTimeout`` included) or SQLSTATE 40001. Safe to
+    repeat: the enqueue dedupes onto any in-flight job, so a retry after a lost
+    response cannot double-enqueue."""
+    return (
+        _is_gateway_timeout(exc)
+        or isinstance(exc, httpx.TransportError)
+        or getattr(exc, "code", None) == "40001"
+    )
+
+
+async def _post_done_asset_class_check(strategy_id: str, job_id: str | None) -> None:
+    """Re-enqueue ``compute_analytics_from_csv`` when the strategy's asset class moved
+    after this job's probe, leaving the stored figures on the OLD annualization class.
+
+    Reads two facts and compares them: the strategy's CURRENT ``asset_class`` mapped
+    through ``periods_per_year_for_asset_class``, and the ``periods_per_year`` the job
+    persisted in the ``cash_settlement`` row's ``conventions`` echo. Those agree for
+    every run that probed the current class (``run_csv_strategy_analytics`` persists
+    the value it probed, before it marks complete, on every success path), so a
+    mismatch means the class moved AFTER the probe.
+
+    Why it runs AFTER the confirmed done-mark and not at the terminal write: a fill
+    between the terminal write and the done-mark (the tail sliver) is absorbed by the
+    still-running job, and a compare-and-set at the write cannot see it. After the mark
+    the job has left the queue's in-flight set, so the follow-on enqueue inserts a fresh
+    job, or joins one already in flight whose own check closes the same induction.
+
+    Why STATE and not a returned value: ``run_csv_strategy_analytics``'s return
+    contract (``{"status": "complete", "strategy_id": ...}``) is pinned by four tests,
+    and a returned value could not see a fill that landed after it was returned.
+
+    Why not gated on the job's source: a fill absorbed into a refresh-marked hop 2 is
+    exactly as stale as one absorbed into an unmarked job.
+
+    Loop termination: a follow-on's stored value is the class at ITS OWN probe, so it
+    finds a mismatch only if the class moved again after that probe. No path reaches
+    DONE without rewriting the stored value.
+
+    A missing strategy row, a missing cash series row or a stored value that is not an
+    int is "no observation": one ERROR, one Sentry message and no enqueue (the runner
+    persists the value on every success path, so right after a confirmed done-mark this
+    is an invariant violation, review M4). A mismatch is never invented from silence;
+    the cost of a gap is an under-heal, never a loop.
+
+    NAMED RESIDUAL (founder ruling 2026-12-09, DEBT-12, "Record as named residual"): the
+    worker dying between its done-mark and this check, while a fill lands, leaves the
+    figures on the old class with no follow-on. Recorded by name, not swept: the sweep
+    alternative was not built. Characterised by
+    ``test_residual_worker_death_between_done_mark_and_check`` in
+    ``tests/test_asset_class_fill_interleaving.py``.
+
+    The follow-on enqueue is retried on a transient error (a gateway 504, an httpx
+    transport error or SQLSTATE 40001) through ``db_read_with_retry``'s bounded backoff
+    (review WR-01), inside ``main_worker``'s ``_POST_DISPATCH_HOOK_TIMEOUT_S`` (sized for
+    one ReadTimeout blip per call). A repeat is safe: the enqueue dedupes onto any in-flight
+    job. What still fails propagates: ``main_worker`` contains it, a cutoff is UNKNOWN.
+    """
+    from services.basis_series import KIND_CASH_SETTLEMENT
+    from services.metrics import periods_per_year_for_asset_class
+
+    supabase = get_supabase()
+
+    def _read_asset_class() -> Row | None:
+        return one(
+            supabase.table("strategies")
+            .select("asset_class")
+            .eq("id", strategy_id)
+            .maybe_single()
+            .execute()
+        )
+
+    def _read_cash_series() -> Row | None:
+        return one(
+            supabase.table("strategy_analytics_series")
+            .select("payload")
+            .eq("strategy_id", strategy_id)
+            .eq("kind", KIND_CASH_SETTLEMENT)
+            .maybe_single()
+            .execute()
+        )
+
+    strategy_row = await db_read_with_retry(_read_asset_class)
+    asset_class = strategy_row.get("asset_class") if strategy_row is not None else None
+    if not isinstance(asset_class, str):
+        _unreadable_reason = (
+            "row missing" if strategy_row is None else "asset_class not a string"
+        )
+        logger.error(
+            "post-done asset-class check: strategy %s has no readable asset_class "
+            "(%s) right after a confirmed done-mark; no follow-on enqueued",
+            strategy_id,
+            _unreadable_reason,
+        )
+        with sentry_sdk.new_scope() as _unreadable_scope:
+            _unreadable_scope.set_tag("strategy_id", strategy_id)
+            sentry_sdk.capture_message(
+                "post-done asset-class check: no readable asset_class "
+                f"({_unreadable_reason}) for strategy {strategy_id}",
+                level="error",
+            )
+        return
+
+    series_row = await db_read_with_retry(_read_cash_series)
+    payload = series_row.get("payload") if series_row is not None else None
+    conventions = payload.get("conventions") if isinstance(payload, dict) else None
+    stored = conventions.get("periods_per_year") if isinstance(conventions, dict) else None
+    if isinstance(stored, bool) or not isinstance(stored, int):
+        _missing_reason = (
+            "no cash_settlement row" if series_row is None else "value absent or not an integer"
+        )
+        logger.error(
+            "post-done asset-class check: strategy %s has no stored periods_per_year "
+            "(%s) right after a confirmed done-mark; no follow-on enqueued",
+            strategy_id,
+            _missing_reason,
+        )
+        with sentry_sdk.new_scope() as _missing_scope:
+            _missing_scope.set_tag("strategy_id", strategy_id)
+            sentry_sdk.capture_message(
+                "post-done asset-class check: no stored periods_per_year "
+                f"({_missing_reason}) for strategy {strategy_id}",
+                level="error",
+            )
+        return
+
+    current = periods_per_year_for_asset_class(asset_class)
+    if current == stored:
+        return
+
+    enqueue_payload: dict[str, Any] = {
+        "p_strategy_id": strategy_id,
+        "p_kind": "compute_analytics_from_csv",
+        "p_metadata": {
+            "source": ASSET_CLASS_FOLLOWON_SOURCE,
+            "chained_from_job": job_id,
+        },
+    }
+    enqueued = await db_read_with_retry(
+        lambda: supabase.rpc("enqueue_compute_job", enqueue_payload).execute().data,
+        retry_on=_is_transient_enqueue_error,
+    )
+    logger.warning(
+        "post-done asset-class check: strategy %s stored periods_per_year=%s but its "
+        "asset_class now implies %s; enqueued a follow-on (source job %s, returned job %s)",
+        strategy_id,
+        stored,
+        current,
+        job_id,
+        enqueued,
+    )
 
 
 async def run_compute_portfolio_job(job: dict[str, Any]) -> DispatchResult:
@@ -4609,6 +4822,17 @@ class RefreshMarkerRereadUnavailable(HandlerIOUnavailable):
     publish-state read (round 2, SFH-R2-02) and the single-key chain edge before
     it enqueues hop 2 (round 2, WR-02). The two terminal stamp closures raise
     the sibling ``StampIOUnavailable`` instead (round 4)."""
+
+
+class RefreshSnapshotCaptureUnavailable(HandlerIOUnavailable):
+    """Hop 1 of a marked refresh over a published strategy could not CONFIRM its
+    pre-refresh snapshot (Phase 269 / DEBT-10): the capture call raised, answered
+    something other than 'captured' or 'kept', or the job carried no usable id to
+    key it by. Raised BEFORE any write to the snapshotted set, so nothing is
+    half-written. ``classify_exception`` maps it to TRANSIENT through the
+    ``HandlerIOUnavailable`` arm and the queue retries the whole job; continuing
+    without the snapshot would be a silent downgrade from a protected refresh to
+    an unprotected one."""
 
 
 class StampIOUnavailable(HandlerIOUnavailable):
@@ -14281,6 +14505,108 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         )
         return getattr(res, "data", None)
 
+    # ⛔ Phase 269 / DEBT-10 (founder ruling 2026-12-09, "Side table"): THE PRE-REFRESH
+    # SNAPSHOT, taken ONCE per chain, keyed to this hop-1 job id, before the first write to
+    # the snapshotted set (the three series persists and the prestamp upsert below).
+    #
+    # GATE. ``_refresh_publish_status`` is non-None only in strategy mode under the
+    # single-key marker (it is set inside ``if not is_key_mode:`` and the marker branch
+    # above; key mode returned before the prestamp), so this is the whole gate. An ordinary
+    # derive, a marked one over an unpublished row, and key mode pay nothing and are
+    # byte-unchanged.
+    #
+    # SITE. Immediately before the read below, not at the entry publish-state read: that sat
+    # a whole venue crawl earlier, and a restore would erase any sibling write made to the
+    # row during the crawl. No snapshotted write can precede a capturing attempt's capture:
+    # hop 1's only earlier writer to the set is ``_stamp_strategy_analytics_failed``, which on
+    # a row read as terminal-success takes the error-only branch (it does not heal-delete the
+    # series) and on any other row writes 'failed', so the next attempt's entry read is not
+    # terminal-success and that attempt never captures.
+    #
+    # RETRY. The id is the job id, identical on every attempt, and the SQL keeps the FIRST
+    # snapshot for a chain ('kept'), so a retried hop 1 never re-snapshots its own
+    # half-written state.
+    #
+    # FAILURE. An unconfirmed capture fails the job TRANSIENT before any snapshotted write:
+    # continuing would be a silent downgrade to an unprotected refresh. The crawl's
+    # ``finally`` has already closed ``ctx.exchange`` at this point, so nothing is left open.
+    _refresh_snapshot_chain_id: str | None = None
+    if _refresh_publish_status in STRATEGY_ANALYTICS_TERMINAL_SUCCESS_STATUSES:
+        _snapshot_job_id = job.get("id")
+        if not isinstance(_snapshot_job_id, str):
+            _no_id_exc = RefreshSnapshotCaptureUnavailable(
+                "derive_broker_dailies: a marked refresh over a published strategy "
+                "carried no usable job id to key its pre-refresh snapshot by, so the "
+                "job stopped before writing anything"
+            )
+            logger.error(
+                "derive_broker_dailies: marked refresh over published strategy %s "
+                "carried a non-string job id (%s); no pre-refresh snapshot can be "
+                "keyed. Nothing was written; failing the job TRANSIENT.",
+                strategy_id, type(_snapshot_job_id).__name__,
+            )
+            _capture_read_failure(_no_id_exc, job_id=_snapshot_job_id)
+            raise _no_id_exc
+
+        def _capture_refresh_snapshot(_chain_id: str = _snapshot_job_id) -> object:
+            return (
+                ctx.supabase.rpc(
+                    CAPTURE_REFRESH_SNAPSHOT_RPC,
+                    {"p_strategy_id": strategy_id, "p_chain_job_id": _chain_id},
+                )
+                .execute()
+                .data
+            )
+
+        try:
+            _snapshot_answer = await db_execute(_capture_refresh_snapshot)
+        except Exception as _capture_exc:  # noqa: BLE001 — logged, captured, re-raised
+            # A programming error is a bug in this call, not a database answer: it
+            # propagates as itself so ``classify_exception`` files it ``unknown`` under
+            # its own class (the rule of the entry publish-state read above), but it is
+            # reported first because ``dispatch`` does not log a handler's exception.
+            if isinstance(_capture_exc, _READ_PROGRAMMING_ERRORS):
+                logger.error(
+                    "derive_broker_dailies: the pre-refresh snapshot capture for "
+                    "strategy %s on marked compute_job %s raised a programming error "
+                    "(%s). Nothing was written; the error propagates unchanged.",
+                    strategy_id, _snapshot_job_id, _read_failure_text(_capture_exc),
+                )
+                _capture_read_failure(_capture_exc, job_id=_snapshot_job_id)
+                raise
+            logger.error(
+                "derive_broker_dailies: could not capture the pre-refresh snapshot for "
+                "strategy %s on marked compute_job %s (%s). Nothing was written; "
+                "failing the job TRANSIENT so the queue can retry it.",
+                strategy_id, _snapshot_job_id, _read_failure_text(_capture_exc),
+            )
+            _capture_read_failure(_capture_exc, job_id=_snapshot_job_id)
+            raise RefreshSnapshotCaptureUnavailable(
+                "derive_broker_dailies: the pre-refresh snapshot capture failed for a "
+                "marked refresh, so the job stopped before writing anything "
+                f"({_read_failure_text(_capture_exc)})"
+            ) from _capture_exc
+        if _snapshot_answer not in ("captured", "kept"):
+            _bad_answer_exc = RefreshSnapshotCaptureUnavailable(
+                "derive_broker_dailies: the pre-refresh snapshot capture answered "
+                f"{type(_snapshot_answer).__name__} {_snapshot_answer!r}, neither "
+                "'captured' nor 'kept', so the job stopped before writing anything"
+            )
+            logger.error(
+                "derive_broker_dailies: the pre-refresh snapshot capture for strategy "
+                "%s on marked compute_job %s answered %s %r, neither 'captured' nor "
+                "'kept'. Nothing was written; failing the job TRANSIENT.",
+                strategy_id, _snapshot_job_id,
+                type(_snapshot_answer).__name__, _snapshot_answer,
+            )
+            _capture_read_failure(_bad_answer_exc, job_id=_snapshot_job_id)
+            raise _bad_answer_exc
+        _refresh_snapshot_chain_id = _snapshot_job_id
+        logger.info(
+            "derive_broker_dailies: pre-refresh snapshot %s for strategy %s (chain %s)",
+            _snapshot_answer, strategy_id, _snapshot_job_id,
+        )
+
     try:
         _prior_analytics_row = await db_read_with_retry(_read_last_success_row)
         _last_success = _last_success_snapshot(_prior_analytics_row)
@@ -14601,6 +14927,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # Phase 190: in that state the factsheet reads the snapshot's flags (the prestamp's
     # ``last_success_snapshot``), so the row's figures and the flags shown beside them come
     # from one success.
+    # ⚠️ Phase 269 (2026-12-10): hop-1 EXHAUSTION is NOT covered by the snapshot restore.
+    # The restore runs from hop 2's confirmed final failure, and hop 2 is never enqueued
+    # when every retry fails at this edge, so the snapshot hop 1 took is left unused and the
+    # MIXED-GENERATION end state above stands. It is a hop-1 failure, routed to the founder.
     if _refresh_source_out == LEDGER_REFRESH_SINGLE_KEY_SOURCE:
         # SFH-R3-02: the sibling that also hands back the failed read's
         # ``ExceptionClass: message``, so ``last_error`` says what failed.
@@ -14669,6 +14999,14 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             if _refresh_publish_status in STRATEGY_ANALYTICS_TERMINAL_SUCCESS_STATUSES:
                 _metadata_out["publish_status"] = _refresh_publish_status
                 _metadata_out["publish_warned"] = _refresh_publish_warned
+                # Phase 269 / DEBT-10: the chain id of the snapshot hop 1 confirmed, so hop 2
+                # knows which snapshot it owns. It rides in this block, which runs only
+                # under a LIVE single-key marker (a retracted marker forwards neither it
+                # nor ``publish_status``). A deduped enqueue discards it exactly like
+                # ``publish_status``: protection LOST, not laundered, so hop 2 then
+                # restores nothing.
+                if _refresh_snapshot_chain_id is not None:
+                    _metadata_out[REFRESH_SNAPSHOT_JOB_ID_KEY] = _refresh_snapshot_chain_id
             _payload["p_metadata"] = _metadata_out
         return ctx.supabase.rpc("enqueue_compute_job", _payload).execute().data
 
@@ -22180,6 +22518,194 @@ async def run_retired_allocator_equity_job(job: dict[str, Any]) -> DispatchResul
     return DispatchResult(outcome=DispatchOutcome.DONE)
 
 
+def _protected_refresh_chain_id(job: dict[str, Any]) -> str | None:
+    """The hop-1 chain id a hop-2 job may restore from, or ``None`` (Phase 269).
+
+    Non-``None`` only when the job's claim-time metadata carries the SINGLE-KEY
+    marker, a terminal-success ``publish_status`` and a ``REFRESH_SNAPSHOT_JOB_ID_KEY``
+    that parses as a UUID. The first two are the same two facts
+    ``run_compute_analytics_from_csv_job`` forwards to the runner, so "protected"
+    here means the runner's ``_publish_snapshot`` is not ``None`` there, plus an
+    owned chain id: this function never answers "protected" for a job the runner
+    would not protect. A malformed id is no id (it is only ever passed on as a bound
+    RPC parameter, and the SQL side refuses a chain that does not own the snapshot).
+    A hop-2 enqueue absorbed by the dedup onto another job carries no id, so it
+    restores nothing: protection is never inherited across a collision (REUSE-01).
+    """
+    metadata = job.get("metadata")
+    if not isinstance(metadata, dict):
+        return None
+    if metadata.get("source") != LEDGER_REFRESH_SINGLE_KEY_SOURCE:
+        return None
+    publish_status = metadata.get("publish_status")
+    if (
+        not isinstance(publish_status, str)
+        or publish_status not in STRATEGY_ANALYTICS_TERMINAL_SUCCESS_STATUSES
+    ):
+        return None
+    chain_id = metadata.get(REFRESH_SNAPSHOT_JOB_ID_KEY)
+    if not isinstance(chain_id, str):
+        return None
+    try:
+        uuid.UUID(chain_id)
+    except ValueError:
+        return None
+    return chain_id
+
+
+def _hop2_failure_is_final(job: dict[str, Any], result: DispatchResult) -> bool:
+    """Whether the queue will FINALIZE this failed attempt (Phase 269).
+
+    ``mark_compute_job_failed`` finalizes on ``p_error_kind = 'permanent'`` OR
+    ``attempts >= max_attempts``; this is the same rule, read off what ``dispatch``
+    holds. ``attempts`` on the claimed job is the post-increment value (the claim does
+    ``attempts = attempts + 1 ... RETURNING *``), and the ``compute_intro_snapshot``
+    block in ``dispatch`` already uses this exact test. Reading the queue's rule beats
+    a hand-kept table of the runner's failure arms: measured, ``PaginatedSelectTruncated``
+    subclasses ``RuntimeError`` and lands on ``classify_exception``'s final ``unknown``
+    arm, so it is RETRIED, which a per-arm table written from its name would get wrong.
+
+    Fail-safe: an absent or non-integer count (``bool`` is rejected) is NOT final, so
+    nothing is restored on a job whose finality cannot be established.
+    """
+    if result.error_kind == "permanent":
+        return True
+    attempts = job.get("attempts")
+    max_attempts = job.get("max_attempts")
+    if isinstance(attempts, bool) or isinstance(max_attempts, bool):
+        return False
+    if not isinstance(attempts, int) or not isinstance(max_attempts, int):
+        return False
+    return attempts >= max_attempts
+
+
+async def _restore_hop1_writes(job: dict[str, Any]) -> None:
+    """Restore hop 1's writes from the refresh snapshot after a FINAL hop-2 failure
+    (Phase 269 / DEBT-10, founder ruling 2026-12-09).
+
+    Run by ``main_worker`` only AFTER ``mark_compute_job_failed`` LANDED for a result
+    ``dispatch`` marked final. Before it runs, the runner's own protected stamp (the
+    publish pair and the error text) and that mark have both landed, and the status
+    bridge inside the mark writes none of the restored columns, so the restore does
+    not fight either.
+
+    WHY AFTER THE LANDED MARK. A swallowed 55006 preemption, a P0002 not-running
+    refusal and a 55P03 lock-bound rollback each leave the job to RUN AGAIN. A restore
+    that had already run would sit under that run's new headline, a new inconsistency
+    created by the fix. A worker teardown (a cancel or a SystemExit-family exception
+    escaping ``dispatch``) never reaches the hook at all: the job stays ``running`` and
+    the watchdog re-pends it without touching ``attempts``.
+
+    WHY A LIVE MARKER RE-READ. A resync absorbed by the enqueue dedup retracts the
+    marker on the live job row after the claim. This is the only site that deletes
+    series rows on the marker's strength, so it reads the row again and restores only
+    on ``MarkerLiveState.PRESENT``; every other state, ``READ_ERROR`` included, is no
+    restore. REUSE-01: protection is never inherited across a dedup collision, and the
+    SQL side refuses a chain id that does not own the snapshot.
+
+    ⚠️ TWO RESIDUALS OF THE RULING, as it words them, not closed here:
+      (1) a hop-2 job that ends ``failed_final`` through reclaim exhaustion never runs
+          its handler, so nothing restores it;
+      (2) hop 1's key-level writes (``csv_daily_returns``, ``allocator_equity_derived``,
+          the ``api_keys`` unit stamp, MT5 clock readings) are not snapshotted.
+    ⚠️ A THIRD NAMED RESIDUAL (migration review, not the ruling's wording): an ORPHANED
+    executor thread from a FINAL-attempt timeout can still leave pre-refresh series under
+    a newer headline. The timeout cancels the awaiting task but not a blocking thread, so
+    that thread may commit its series BEFORE this restore and its headline AFTER it. Its
+    job is already terminal, so the in-flight check inside ``restore_refresh_snapshot``
+    (which answers superseded while another series- or headline-writing compute job is
+    pending, running, done_pending_children or failed_retry for the strategy) cannot see
+    it. A NON-final timeout is transient, so that job is failed_retry and does block.
+    ⚠️ PLUS THE WINDOW THIS PLACEMENT LEAVES: the worker dying between the landed failed
+    mark and this call leaves hop 1's writes in place. That is the pre-phase behaviour,
+    never a new inconsistency.
+
+    WHY A SUPERSEDED ANSWER IS NOT AN ERROR. The restore compares the live headline's
+    ``computed_at`` with the one captured and writes nothing when they differ (review
+    CR-01): a success landed since the capture, and the pre-refresh snapshot must not go
+    back under that newer headline. It also writes nothing while another compute job that
+    writes the series or the headline is in flight or queued for the strategy, in any
+    non-terminal status (a compute commits its series before its headline, in separate
+    transactions, and a queued or retrying one writes a newer headline when it later
+    succeeds). That is the correct outcome,
+    logged at WARNING.
+
+    A failure to restore never changes the job's own FAILED result: a refusal to restore
+    (no live marker, ``no_snapshot``) is logged at ERROR and captured here; an exception
+    from the RPC propagates to ``main_worker``, which contains it the same way.
+    """
+    job_id = job.get("id")
+    strategy_id = job.get("strategy_id")
+    chain_id = _protected_refresh_chain_id(job)
+
+    state, read_failure = await _refresh_marker_live_state(
+        get_supabase(),
+        job_id,
+        LEDGER_REFRESH_SINGLE_KEY_SOURCE,
+        raise_programming_errors=False,
+    )
+    if state is not MarkerLiveState.PRESENT or chain_id is None:
+        logger.error(
+            "ledger-refresh: NOT restoring hop 1's writes for strategy %s after the final "
+            "failure of compute_job %s: the refresh marker reads %s on the live job row%s "
+            "(owned chain id: %s), so this job may not own the pre-refresh snapshot. The "
+            "protected stamp stands.",
+            strategy_id, job_id, state.value,
+            f" ({read_failure})" if read_failure else "",
+            "present" if chain_id is not None else "absent",
+        )
+        with sentry_sdk.new_scope() as scope:
+            scope.set_tag("compute_job_id", str(job_id))
+            sentry_sdk.capture_message(
+                "ledger-refresh: restore skipped, marker not live on the job row",
+                level="error",
+            )
+        return
+
+    def _restore() -> object:
+        return (
+            get_supabase()
+            .rpc(
+                RESTORE_REFRESH_SNAPSHOT_RPC,
+                {"p_strategy_id": strategy_id, "p_chain_job_id": chain_id},
+            )
+            .execute()
+            .data
+        )
+
+    answer = await db_execute(_restore)
+    if answer == "restored":
+        logger.warning(
+            "ledger-refresh: restored hop 1's writes for strategy %s from the refresh "
+            "snapshot of chain %s after the final failure of compute_job %s",
+            strategy_id, chain_id, job_id,
+        )
+        return
+    if answer == "superseded":
+        # The headline's computed_at moved after the capture: a success landed (a timeout
+        # after the headline write, a fresh compute in the retry gap, a hop-1 retry that
+        # captured after a success). The SQL wrote nothing, which is the correct outcome:
+        # restoring would put pre-refresh figures under the newer headline.
+        logger.warning(
+            "ledger-refresh: NOT restoring hop 1's writes for strategy %s (chain %s, "
+            "compute_job %s): restore_refresh_snapshot answered 'superseded', a newer "
+            "successful compute landed after the snapshot, so its figures stay.",
+            strategy_id, chain_id, job_id,
+        )
+        return
+    logger.error(
+        "ledger-refresh: restore_refresh_snapshot answered %r for strategy %s (chain %s, "
+        "compute_job %s), not 'restored'. Hop 1's writes stay in place; the protected "
+        "stamp stands.",
+        answer, strategy_id, chain_id, job_id,
+    )
+    with sentry_sdk.new_scope() as scope:
+        scope.set_tag("compute_job_id", str(job_id))
+        sentry_sdk.capture_message(
+            "ledger-refresh: restore_refresh_snapshot did not restore", level="error"
+        )
+
+
 async def dispatch(job: dict[str, Any]) -> DispatchResult:
     """Route a claimed job to its per-kind handler, wrap in timeout, classify.
 
@@ -22295,6 +22821,19 @@ async def dispatch(job: dict[str, Any]) -> DispatchResult:
         )
         if is_final:
             await _mark_intro_snapshot_failed(job)
+
+    # Phase 269 / DEBT-10: a FINAL hop-2 failure on a protected refresh carries a hook
+    # that restores hop 1's writes. ``main_worker`` runs it only after the failed mark
+    # LANDED; see ``_restore_hop1_writes``. Every other result is returned unchanged.
+    if (
+        kind == "compute_analytics_from_csv"
+        and result.outcome == DispatchOutcome.FAILED
+        and _hop2_failure_is_final(job, result)
+        and _protected_refresh_chain_id(job) is not None
+    ):
+        result = _dataclass_replace(
+            result, after_final_failure=functools.partial(_restore_hop1_writes, job)
+        )
 
     # The capped-key Sentry hook that ran here for a terminal reconstruct attempt
     # was removed in Phase 224 (the kind is the retired no-op stub).

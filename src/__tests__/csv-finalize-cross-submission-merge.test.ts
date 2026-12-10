@@ -2441,18 +2441,26 @@ describe("[146.2-02 / BL-02] the series-bearing FILL measures the clock safety i
  *
  *   1. no row at all                          → FILL is safe
  *   2. any KPI column non-null                → REFUSE
- *   3. all KPIs null AND status 'computing'   → REFUSE  ← the TOCTOU
+ *   3. all KPIs null AND status 'computing'   → FILL (Phase 269, DEBT-12)
  *   4. all KPIs null AND any other status     → FILL is safe
  *
- * CASE 3 IS THE MONEY CASE. Mid-compute every KPI reads NULL, so a presence
- * test permits the fill — but the recompute the fill leans on is ABSORBED, not
- * scheduled: `_enqueue_compute_job_internal` dedupes onto the job already
- * running and returns its id, and this route's enqueue carries no idempotency
- * key. That job snapshotted `strategies.asset_class` BEFORE the fill and
- * annualizes on the snapshot, so it writes sqrt(252) numbers onto a row the
- * fill just relabelled 'crypto', marks it 'complete', and the Phase 143 sweep
- * excludes 'complete'. Sharpe understated by sqrt(365/252) ≈ 1.204x, forever,
- * on a row the same fill made discovery-visible and percentile-ranked.
+ * ⚖️ PHASE 269 (DEBT-12, founder ruling 2026-12-09) — CASE 3 USED TO REFUSE and
+ * the two cases below that pinned the refusal are now fill tests. The history,
+ * kept as lineage: mid-compute every KPI reads NULL, and the recompute a fill
+ * leans on can be ABSORBED, not scheduled — `_enqueue_compute_job_internal`
+ * dedupes onto the job already running and returns its id, and this route's
+ * enqueue carries no idempotency key. That job snapshotted
+ * `strategies.asset_class` BEFORE the fill, so it could write sqrt(252) numbers
+ * onto a row the fill just relabelled 'crypto' and mark it 'complete', which
+ * the Phase 143 sweep excludes (Sharpe understated by sqrt(365/252) ≈ 1.204x).
+ *
+ * What reconciles a case-3 fill now is two things, one per half of the race:
+ * the fill arm's enqueue is AWAITED after the classification UPDATE (a job that
+ * has already finished is re-run on the new clock, and a failure is a loud 503),
+ * and the worker's post-done class check (plan 05) reconciles a job still in
+ * flight whichever way the race falls. The one residual the ruling names — the
+ * worker dying between its done-mark and that check while a fill lands — is
+ * recorded, not swept.
  *
  * ⛔ CASE 4 IS THE COUNTERWEIGHT AND IT IS LOAD-BEARING.
  * `writeFailedStrategyAnalyticsPlaceholder` writes exactly that row — status,
@@ -2497,11 +2505,12 @@ function armNeverClassifiedRow() {
 }
 
 describe("[146.2-03 / G1] an all-null-KPI analytics row is TWO facts, and only one of them is fillable", () => {
-  it("🔴 CASE 3: the row is still 'computing' — the fill is REFUSED, because the recompute is absorbed rather than scheduled", async () => {
-    // The row exists, every ranked KPI is NULL, and the worker is mid-flight
-    // holding the PRE-FILL asset_class in a local. Filling here relabels the
-    // strategy 'crypto' and then lets that worker write sqrt(252) numbers onto
-    // it and mark it 'complete' — a state the Phase 143 sweep skips forever.
+  it("[269 / DEBT-12] CASE 3: a 'computing' all-null row FILLS, and the fill's enqueue is awaited after the UPDATE", async () => {
+    // The row exists, every ranked KPI is NULL, and the worker may be mid-flight
+    // holding the PRE-FILL asset_class. Phase 269 (DEBT-12, founder ruling
+    // 2026-12-09) removed the refusal: the fill lands, its enqueue is AWAITED
+    // (so it is observable before any after() callback runs), and the worker's
+    // post-done class check reconciles a job that absorbed the enqueue.
     armNeverClassifiedRow();
     armCommitted2024();
     analyticsProbe.row = analyticsRowAllNull("computing");
@@ -2510,40 +2519,40 @@ describe("[146.2-03 / G1] an all-null-KPI analytics row is TWO facts, and only o
       asset_class: "crypto",
       category_id: CATEGORY_ID,
     });
-    await flushAfter();
 
+    // Every assertion below runs BEFORE flushAfter(): the fill arm awaited its
+    // enqueue, so nothing here may depend on an after() callback.
     expect(
       analyticsProbe.reads,
       "the guard never read strategy_analytics at all",
     ).toEqual([EXISTING_ID]);
     expect(
       res.status,
-      "the clock moved to crypto (sqrt(365)) while a compute job that " +
-        "snapshotted 'traditional' was mid-flight — it will finish, write " +
-        "sqrt(252) numbers onto the relabelled row, mark it 'complete', and " +
-        "the Phase 143 sweep excludes 'complete', so nothing ever heals it. " +
-        "Sharpe understated ~1.204x on a discovery-visible, percentile-" +
-        "ranked row",
-    ).toBe(409);
-    const body = await res.json();
-    expect(body.ok).toBe(false);
-    expect(body.code).toBe("CSV_SESSION_REUSED");
+      "a classification fill arriving while a recompute is in flight was " +
+        "refused again (DEBT-12 acceptance (a): the fill is never refused)",
+    ).toBe(200);
     expect(
       updateCalls,
-      "a refusal that reports 'we changed nothing' still wrote the " +
-        "classification",
-    ).toEqual([]);
+      "the fill did not issue exactly one classification UPDATE",
+    ).toHaveLength(1);
     expect(
-      enqueuedRpcNames(),
-      "a refusal that writes nothing still scheduled a recompute",
-    ).toEqual([]);
-    // SEAMUX-04: this refusal is a WAIT, not a dead end — the stuck-'computing'
-    // reaper terminalizes a stranded row — so the copy must offer the
-    // non-destructive retry rather than sending the user to start over.
-    expect(typeof body.human_message).toBe("string");
-    expect(String(body.human_message).toLowerCase()).toContain(
-      "being computed right now",
-    );
+      updateCalls[0].payload,
+      "the UPDATE did not carry the requested classification",
+    ).toMatchObject({ asset_class: "crypto", category_id: CATEGORY_ID });
+    expect(
+      enqueueRpcMock,
+      "the fill arm's enqueue was not awaited: it is observable only after " +
+        "flushAfter(), so a dropped after() callback would be silent",
+    ).toHaveBeenCalledTimes(1);
+    expect(enqueueRpcMock.mock.calls[0][0]).toBe("enqueue_compute_job");
+    expect(enqueueRpcMock.mock.calls[0][1]).toMatchObject({
+      p_kind: "compute_analytics_from_csv",
+    });
+    await flushAfter();
+    expect(
+      enqueueRpcMock,
+      "the fill arm enqueued a SECOND time from an after() callback",
+    ).toHaveBeenCalledTimes(1);
   });
 
   it("⛔ CASE 4: the SAME all-null row marked 'failed' still FILLS — this is the primary R1 recovery population", async () => {
@@ -2598,9 +2607,11 @@ describe("[146.2-03 / G1] an all-null-KPI analytics row is TWO facts, and only o
     expect(updateCalls[0].payload).toMatchObject({ asset_class: "crypto" });
   });
 
-  it("🔴 CASE 3 on the EMPTY-SERIES arm too — one rule, both arms", async () => {
-    // Symmetry, in the direction BL-02 established: a fix applied to one arm
-    // only leaves the other creating the exact state the first refuses.
+  it("[269 / DEBT-12] CASE 3 on the EMPTY-SERIES arm too: it FILLS, and no enqueue is issued (there is no series to recompute)", async () => {
+    // Symmetry, in the direction BL-02 established: the series-bearing arm and
+    // the empty-series arm answer case 3 the same way. The empty-series arm has
+    // no dailies, so there is no enqueue to await or schedule; the worker's
+    // post-done class check is what reconciles a job already in flight.
     armNeverClassifiedRow();
     analyticsProbe.row = analyticsRowAllNull("computing");
 
@@ -2608,11 +2619,225 @@ describe("[146.2-03 / G1] an all-null-KPI analytics row is TWO facts, and only o
       asset_class: "crypto",
       category_id: CATEGORY_ID,
     });
+
+    expect(
+      res.status,
+      "a case-3 fill on the empty-series arm was refused (DEBT-12: the fill " +
+        "is never refused)",
+    ).toBe(200);
+    expect(updateCalls, "the fill did not issue its classification UPDATE").toHaveLength(1);
+    expect(updateCalls[0].payload).toMatchObject({
+      asset_class: "crypto",
+      category_id: CATEGORY_ID,
+    });
+    expect(analyticsProbe.reads).toEqual([EXISTING_ID]);
+    expect(
+      enqueuedRpcNames(),
+      "the empty-series fill enqueued a recompute before the response",
+    ).toEqual([]);
+    await flushAfter();
+    expect(
+      enqueuedRpcNames(),
+      "the empty-series fill scheduled a recompute from an after() callback",
+    ).toEqual([]);
+  });
+
+  /**
+   * Phase 269 — drive the admin client so a `strategy_analytics` placeholder
+   * upsert is OBSERVABLE (the default admin mock swallows it). The returned spy
+   * is what the no-placeholder assertions read.
+   */
+  function armPlaceholderSpy() {
+    const upsertSpy = vi.fn(async () => ({ error: null }));
+    adminFromMock.mockReturnValue({
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
+      }),
+      upsert: upsertSpy,
+    });
+    return upsertSpy;
+  }
+
+  async function post503Body(res: Response) {
+    const body = await res.json();
+    expect(body.ok, "the 503 envelope must carry ok:false").toBe(false);
+    expect(body.code).toBe("CSV_PERSIST_FAIL");
+    return body as { human_message: string; debug_context: { strategy_id: string } };
+  }
+
+  it("[269 / DEBT-12] a FILL whose awaited enqueue FAILS is a loud 503 that says the classification WAS applied, and writes no placeholder", async () => {
+    // The enqueue errors on every attempt. Before Phase 269 the fill answered
+    // 200 and the failure lived in an after() callback nobody observed.
+    armNeverClassifiedRow();
+    armCommitted2024();
+    analyticsProbe.row = analyticsRowAllNull("computing");
+    enqueueRpcMock.mockResolvedValue({
+      error: { code: "XX000", message: "enqueue boom" },
+    });
+    const upsertSpy = armPlaceholderSpy();
+
+    const res = await postWithMetadata(SERIES_2024, {
+      asset_class: "crypto",
+      category_id: CATEGORY_ID,
+    });
+    const body = await post503Body(res);
     await flushAfter();
 
-    expect(res.status).toBe(409);
+    expect(
+      res.status,
+      "a failed fill-arm enqueue was answered as a success: the dropped " +
+        "recompute is silent again",
+    ).toBe(503);
+    expect(
+      res.headers.get("cache-control"),
+      "the 503 must carry NO_STORE_HEADERS like every other envelope here",
+    ).toMatch(/no-store/);
+    expect(
+      updateCalls,
+      "the 503 copy says the classification was applied, so the UPDATE must " +
+        "have run",
+    ).toHaveLength(1);
+    expect(body.human_message.toLowerCase()).toContain("applied");
+    expect(
+      body.human_message.toLowerCase(),
+      "the copy must say the recalculation was NOT queued",
+    ).toContain("could not be queued");
+    expect(body.debug_context).toEqual({ strategy_id: EXISTING_ID });
+    expect(
+      upsertSpy,
+      "a 'failed' placeholder was written over a row a live job may be " +
+        "computing, and rebuilt its data_quality_flags wholesale",
+    ).not.toHaveBeenCalled();
+    expect(captureToSentry).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        tags: expect.objectContaining({ step: "csv-analytics-enqueue" }),
+      }),
+    );
+  });
+
+  it("[269 / DEBT-12] a 40001 that loses its single retry on the FILL arm is also a 503 with no placeholder", async () => {
+    armNeverClassifiedRow();
+    armCommitted2024();
+    analyticsProbe.row = analyticsRowAllNull("computing");
+    enqueueRpcMock.mockResolvedValue({
+      error: { code: "40001", message: "could not serialize access" },
+    });
+    const upsertSpy = armPlaceholderSpy();
+
+    const res = await postWithMetadata(SERIES_2024, {
+      asset_class: "crypto",
+      category_id: CATEGORY_ID,
+    });
+    await post503Body(res);
+    await flushAfter();
+
+    expect(res.status).toBe(503);
+    expect(
+      enqueueRpcMock,
+      "the 164.6 retry-once on a 40001 was lost in the extraction",
+    ).toHaveBeenCalledTimes(2);
+    expect(upsertSpy, "a placeholder was written on the fill arm").not.toHaveBeenCalled();
+  });
+
+  it("[269 / DEBT-12] the unmeasured-status corner (no computation_status came back) still REFUSES, and its copy does not claim a compute is running", async () => {
+    // Absence of a measurement never licenses moving the clock. The column is
+    // NOT NULL DEFAULT 'pending', so a measured reading is always a string.
+    armNeverClassifiedRow();
+    armCommitted2024();
+    const row = analyticsRowAllNull("computing");
+    delete row.computation_status;
+    analyticsProbe.row = row;
+
+    const res = await postWithMetadata(SERIES_2024, {
+      asset_class: "crypto",
+      category_id: CATEGORY_ID,
+    });
+    await flushAfter();
+
+    expect(
+      res.status,
+      "a fill landed on a row whose computation_status was never measured",
+    ).toBe(409);
+    const body = await res.json();
+    expect(body.code).toBe("CSV_SESSION_REUSED");
+    expect(updateCalls, "a refusal wrote the classification").toEqual([]);
+    expect(enqueuedRpcNames(), "a refusal scheduled a recompute").toEqual([]);
+    const copy = String(body.human_message).toLowerCase();
+    expect(copy).toContain("could not confirm");
+    expect(
+      copy,
+      "the old case-3 sentence claimed a compute is running; this corner " +
+        "measured no such thing",
+    ).not.toContain("being computed right now");
+  });
+
+  it("[269 / DEBT-12] CASE 2 is unchanged: a stored KPI on a 'computing' row still REFUSES", async () => {
+    armNeverClassifiedRow();
+    armCommitted2024();
+    analyticsProbe.row = { ...analyticsRowAllNull("computing"), sharpe: 1.1 };
+
+    const res = await postWithMetadata(SERIES_2024, {
+      asset_class: "crypto",
+      category_id: CATEGORY_ID,
+    });
+    await flushAfter();
+
+    expect(
+      res.status,
+      "removing the case-3 refusal also let a KPI-bearing row be relabelled",
+    ).toBe(409);
     expect(updateCalls).toEqual([]);
-    expect(analyticsProbe.reads).toEqual([EXISTING_ID]);
+    expect(enqueuedRpcNames()).toEqual([]);
+  });
+
+  it("[269 / DEBT-12] a FRESH create still enqueues ONLY through after(), and an enqueue failure there still writes the placeholder", async () => {
+    const upsertSpy = armPlaceholderSpy();
+    enqueueRpcMock.mockResolvedValue({
+      error: { code: "XX000", message: "enqueue boom" },
+    });
+
+    const res = await postWithMetadata(SERIES_2024, {
+      asset_class: "crypto",
+      category_id: CATEGORY_ID,
+    });
+
+    expect(res.status, "a fresh create must stay a 200 on an enqueue drop").toBe(200);
+    expect(
+      enqueueRpcMock,
+      "the fresh path awaited its enqueue: only the FILL arm may",
+    ).not.toHaveBeenCalled();
+    await flushAfter();
+    expect(enqueuedRpcNames()).toContain("enqueue_compute_job");
+    expect(
+      upsertSpy,
+      "the fresh path lost its failed-placeholder behaviour",
+    ).toHaveBeenCalledTimes(1);
+  });
+
+  it("[269 / DEBT-12] a plain ECHO (already classified, same choices) still enqueues ONLY through after()", async () => {
+    arm23505({
+      id: EXISTING_ID,
+      name: "Alpha",
+      status: "pending_review",
+      category_id: CATEGORY_ID,
+      asset_class: "crypto",
+    });
+    armCommitted2024();
+
+    const res = await postWithMetadata(SERIES_2024, {
+      asset_class: "crypto",
+      category_id: CATEGORY_ID,
+    });
+
+    expect(res.status).toBe(200);
+    expect(updateCalls, "an echo ran the metadata UPDATE").toEqual([]);
+    expect(
+      enqueueRpcMock,
+      "the echo path awaited its enqueue: only the FILL arm may",
+    ).not.toHaveBeenCalled();
+    await flushAfter();
+    expect(enqueuedRpcNames()).toContain("enqueue_compute_job");
   });
 });
 

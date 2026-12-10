@@ -1,0 +1,19 @@
+-- Phase 269 RECOMPUTE, plan 01: the pg-lane's strategy_analytics_series carries the payload
+-- column the refresh-snapshot gate reads and writes.
+--
+-- WHY THIS FIXTURE EXISTS. 03-fixture-compute-jobs.sql creates a fixture-sized
+-- strategy_analytics_series (strategy_id, kind, computed_at) and no payload column. The real
+-- series migration is CREATE TABLE IF NOT EXISTS, so it is a no-op after that stand-in and
+-- never adds the column. Migration 20261209150000 copies the payload of three kinds in and
+-- out of that table, so the lane needs the column to exist. On PROD the column is NOT NULL
+-- (supabase/schema/baseline.sql); here it stays nullable, which the gate does not depend on
+-- because it always inserts a payload.
+--
+-- No primary key on the stand-in on purpose. The gate's twins neuter the restore's DELETE, and
+-- on the lane a duplicate row must surface as a NAMED arm failure, never as a raw 23505 that
+-- aborts the file with no identity. The local-stack lane runs the same gate against the real
+-- table, which carries the (strategy_id, kind) primary key.
+--
+-- Idempotent and harmless to every other gate: it adds one nullable column and nothing reads a
+-- column it does not name.
+ALTER TABLE public.strategy_analytics_series ADD COLUMN IF NOT EXISTS payload JSONB;

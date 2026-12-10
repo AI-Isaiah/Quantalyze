@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.155.3] - 2026-12-10 — records: Phase 274 BINANCEINCOME shipped (#1504) and closed (verification passed)
+## [0.133.156.1] - 2026-12-10 — records: Phase 274 BINANCEINCOME shipped (#1504) and closed (verification passed)
 
 ### Notes
 - **Phase 274 BINANCEINCOME (v1.24) is closed.** It shipped in one PR, v0.133.155.0 (#1504, merge `f3fc91926`).
@@ -18,6 +18,46 @@
 - **STATE:** the `phase complete` edits were applied by hand (overview tick, Progress row, Current Position, progress block 11/24 phases, 93/102 plans).
 - **Requirements:** VDATA-01 is ticked, and its traceability row reads `Complete`.
 - **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW files. `274-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
+## [0.133.156.0] - 2026-12-10 — Phase 269 RECOMPUTE: a protected refresh that fails at hop 2 puts hop 1's writes back, and a classification fill while metrics compute reaches the figures instead of a 409
+
+Phase 269 (v1.24 TIGHTEN) delivers DEBT-10 and DEBT-12 under the founder rulings of 2026-12-09 ("Side table" for DEBT-10, "Record as named residual" for DEBT-12). The branch holds 27 code commits in six themes: the snapshot table and its gate, hop-1 capture, the hop-2 restore, the classification fill, the post-done asset-class check, and three review rounds of fixes plus four migration-review fixes and a live-test fix.
+
+### Added
+- **A server-side snapshot of what hop 1 overwrites (DEBT-10).** Migration `20261209150000_refresh_snapshot.sql` adds `public.strategy_refresh_snapshots` (RLS enabled, one deny-all policy, SELECT for `service_role` only) and two SECURITY DEFINER functions with a pinned `search_path` and EXECUTE for `service_role` only:
+  - `capture_refresh_snapshot(strategy, chain_job_id)` saves `data_quality_flags`, `metrics_json_by_basis`, `series_completeness`, `unit_segments`, the live `computed_at`, and the three basis series kinds with their own `computed_at`. It is keyed to the hop-1 job id, so a retried hop 1 answers `kept` and never re-snapshots its own half-written state.
+  - `restore_refresh_snapshot(strategy, chain_job_id)` writes the snapshot back and answers `restored`, refuses a chain that does not own the snapshot (`no_snapshot`), and writes nothing when a newer success landed after the capture (`superseded`), including a headline row that did not exist at capture. It decides from a `FOR UPDATE` read of the live headline row taken before any write, so a concurrent headline write waits behind the restore instead of landing between the check and the writes. It also answers `superseded` while another series- or headline-writing compute job (`compute_analytics_from_csv`, `derive_broker_dailies`, `stitch_composite`) is queued, running, waiting or retrying for the strategy (`pending`, `running`, `done_pending_children`, `failed_retry`), because those writers commit their series before their headline, and a queued or retrying one writes a newer headline over the restored series when it succeeds. That check reads `compute_jobs` (FORCE row security) as the function owner, so the migration's verify block refuses to apply unless the owner is `rolsuper` or `rolbypassrls`; a non-exempt owner would see no rows and the restore would fail open.
+  - The migration carries a manual rollback in `supabase/migrations/down/`.
+- **Hop 1 captures before its first snapshotted write.** On a marked ledger refresh over a published strategy, `run_derive_broker_dailies_job` calls the capture RPC and forwards the chain id on the hop-2 job's metadata. A capture that fails or answers anything other than `captured`/`kept` fails the job TRANSIENT before any write, logged at ERROR with a Sentry event.
+- **Hop 2 restores on a final failure.** `DispatchResult.after_final_failure` is attached only to a `compute_analytics_from_csv` failure the queue finalizes (permanent, or `attempts >= max_attempts`) on a protected refresh with a valid chain id. `main_worker` runs it only after the failed mark landed, and the restore re-reads the live marker first. When the first mark committed but its response was lost, the fallback arm's P0002 also runs the owed restore.
+
+### Changed
+- **A classification fill that arrives while metrics compute is applied, not refused (DEBT-12).** `csv-finalize` no longer answers 409 on truth-table case 3 (a never-classified row at `computing`), on both the series-bearing and the empty-series arm. A row whose `computation_status` cannot be measured still refuses, with copy that no longer claims a compute is running.
+- **The fill arm awaits its recompute enqueue.** `enqueueCsvAnalytics` is extracted from the `after()` body (the 40001 retry-once and both Sentry captures are unchanged). The fill arm awaits it after the classification UPDATE; a failed enqueue is a loud 503 `CSV_PERSIST_FAIL` and writes no placeholder over a row a live job may be computing. Fresh creates and plain echoes stay on `after()`.
+- **The per-job heartbeat now runs through the marks and both post-dispatch hooks**, and the hooks are bounded at 600 s, sized to the retry budget they wrap. A hook cut off by the bound is reported as outcome UNKNOWN, because its database call can still commit.
+
+### Fixed
+- **A fill that lands mid-compute ends on the new class.** After a confirmed done-mark, the worker's `after_done` hook compares the strategy's current `asset_class` with the persisted cash series `conventions.periods_per_year` and enqueues a follow-on `compute_analytics_from_csv` on a mismatch. The enqueue retries a gateway 504, a transport error or 40001 a bounded number of times. A missing or non-integer stored value is reported at ERROR with a Sentry event and enqueues nothing. `_enqueue_compute_job_internal` and `mark_compute_job_done` are untouched.
+- **A final hop-2 failure on a protected refresh no longer leaves hop 1's flags, by-basis columns and basis series beside the previous headline (DEBT-10).**
+- **Review rounds 1 to 3:** the restore refuses a superseded snapshot (CR-01); the follow-on enqueue retries (WR-01); capture stops loudly (M1); a restore skipped after a fallback mark is reported (M2) and, on a lost-response P0002, run (WR-02); the hook bound and the heartbeat no longer cut off the retries (M3, MEDIUM-1); unobservable asset-class state is an ERROR (M4). An automated security review then flagged the restore's row-absent fail-open and its check-then-act race; both are fixed, each shown RED first in a gate arm (SUPERSEDED-NEW-ROW, LOCK-BEFORE-WRITE); the migration reviewer then found the series-before-headline window, closed for in-flight jobs (SUPERSEDED-INFLIGHT-WRITER and four control arms). Both migration reviewers then asked for the owner row-security assertion above. A follow-up security review flagged that the `FOR UPDATE` locks nothing when no headline row exists; both reviewers judged it below threshold (that branch writes only the series, which the in-flight check guards) and it is booked as a named residual. The same review found that a `pending` or `failed_retry` sibling compute was missed; fixed and shown RED first (SUPERSEDED-QUEUED-WRITER). The live restore test now lands the hop-2 failed mark before the hook, as `main_worker` does.
+
+### Tests
+- New SQL gate `supabase/tests/test_refresh_snapshot_capture_restore.sql` with 20 arms, each with `RED-UNDER:` and `RED-UNDER-M:` twins and the migration in `RED-UNDER-SETUP`, plus pg-lane fixtures 46 and 47.
+- New pytest files: `test_refresh_snapshot_capture.py`, `test_refresh_snapshot_restore.py`, `test_refresh_snapshot_restore_live.py` (the restore end to end on the local-stack lane), `test_refresh_snapshot_contract.py` (the SQL return literals and the worker's accepted answers must agree), `test_asset_class_fill_interleaving.py` (a deterministic event-sequence model of the fill interleavings, not a concurrency proof), plus `main_worker`, runner and route cases.
+- Censuses moved to measured values: `FILES_FLOOR` 104 to 105 and `ARMS_FLOOR` 1180 to 1200 in `scripts/mutation-floors.mjs`; the sql-tests anti-skip table, `SENTINEL_FLOOR` 41 to 42 and `ARMS_FLOOR` 643 to 663 in `ci.yml` and `drift-check-scripts.test.ts`; the scoped-UPDATE map; the `computed_at` reader census; `COMPARED_FLOOR` 151 to 153 and two `snapshot-only` name-ratchet rows, which the post-apply re-dump clears.
+
+### Notes
+- **Named residuals (founder ruling 2026-12-09):**
+  - A hop-2 job that ends `failed_final` through reclaim exhaustion never runs its handler, so nothing restores it.
+  - Hop 1's key-level writes (`csv_daily_returns`, `allocator_equity_derived`, the `api_keys` unit stamp, MT5 clock readings) are not snapshotted.
+  - A worker that dies between its landed failed mark and the restore leaves hop 1's writes in place (the pre-phase behaviour).
+  - An orphaned executor thread from a compute that timed out on its final attempt, committing its series before the restore and its headline after it, can still leave pre-refresh series under a newer headline (a non-final timeout is `failed_retry` and blocks the restore).
+  - No serialising lock covers a strategy with no headline row; the restore writes only the series there, and a lock every writer takes would not span a compute's separate series and headline commits.
+  - DEBT-12: a worker that dies between its done-mark and the post-done check while a fill lands leaves the figures on the old class.
+- **Readings for the founder to confirm:** the "F3 abort arm" is read as a budget-timeout abort that the queue finalizes (a non-final timeout restores nothing, so a later successful retry is not paired with old by-basis figures); hop-1 exhaustion is not covered by the restore.
+- **Deploy order:** until the migration applies on PROD, a protected refresh's hop 1 fails TRANSIENT on the missing capture function and retries. The migration applies to TEST, then PROD, on merge.
+- **Closed in `TODOS.md` and deleted:** "FOLLOW-UP PHASE CANDIDATE — make the FILL arm's recompute actually guaranteed instead of refusing when it cannot be." (DEBT-12), and the 161.1-DEC DEC-2 paragraph "D9: WIDEN THE GUARD to restore hop 1's writes" (DEBT-10). DEC-1 stays. The runbook `ledger-refresh-go-live.md` gains a dated Phase 269 note.
+- `migration-reviewer` and `rls-policy-auditor` were clean on the final migration; LOW and INFO review items are recorded in the phase's review file only.
 
 ## [0.133.155.2] - 2026-12-10 — records: Phase 272 OKXARCHIVE shipped (#1505, #1511) and closed (verification passed)
 

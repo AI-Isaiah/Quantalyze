@@ -1525,6 +1525,14 @@ async function resolveExistingStrategyOrRefuse(
     // ABSENCE of KPIs a clock move would misrepresent — never the arm it
     // arrived on.
     //
+    // ⚖️ Phase 269 (DEBT-12, 2026-12-09) — CORRECTION to the paragraph below. The
+    // fill arm now AWAITS its enqueue, AFTER the classification UPDATE and before
+    // the response (see the call site), so "awaiting would enqueue BEFORE the
+    // UPDATE" is no longer true: the route order is UPDATE, then enqueue. A
+    // failed enqueue answers 503 instead of being dropped inside `after()`, and
+    // the worker's post-done class check (plan 05) reconciles a fill that an
+    // in-flight job absorbed. Lineage, kept as written:
+    //
     // ⛔ AND THE SYMMETRY IS UPWARD. Gating the series-bearing fill on the
     // enqueue having been ISSUED was rejected: the enqueue is scheduled to run
     // AFTER the response, so awaiting it would mean enqueueing BEFORE this
@@ -1589,26 +1597,34 @@ async function resolveExistingStrategyOrRefuse(
     //
     //   1. NO ROW AT ALL                          → FILL is safe
     //   2. any KPI column non-null                → REFUSE (the arm below)
-    //   3. all KPIs null AND status 'computing'   → REFUSE (the arm after it)
+    //   3. all KPIs null AND status 'computing'   → FILL (Phase 269, DEBT-12)
     //   4. all KPIs null AND any other status     → FILL is safe
     //
-    // WHY CASE 3 EXISTS — the TOCTOU. Mid-compute EVERY KPI column reads NULL,
-    // so case 2 does not fire and the fill lands. But the recompute the fill
-    // leans on is ABSORBED rather than scheduled: `_enqueue_compute_job_internal`
-    // (supabase/schema/functions/) DEDUPES onto any job whose status is in
-    // ('pending','running','done_pending_children') and RETURNS THE EXISTING
-    // id, and this route's enqueue passes only p_strategy_id / p_kind /
-    // p_metadata — no idempotency key — so it resolves onto the job already
-    // running. That job snapshotted `strategies.asset_class` into
+    // ⚖️ Phase 269 (DEBT-12, founder ruling 2026-12-09) — WHY CASE 3 IS NOW SAFE
+    // TO FILL. This case used to REFUSE (146.2-03 / G1), because mid-compute
+    // EVERY KPI column reads NULL, so case 2 does not fire and a fill lands while
+    // the recompute it leans on is ABSORBED rather than scheduled:
+    // `_enqueue_compute_job_internal` (supabase/schema/functions/) DEDUPES onto
+    // any job whose status is in ('pending','running','done_pending_children')
+    // and RETURNS THE EXISTING id, and this route's enqueue carries no
+    // idempotency key. That job snapshots `strategies.asset_class` into
     // `_strategy_row` in the strategy-existence probe that opens
-    // `run_csv_strategy_analytics` (analytics_runner.py) and reads the
-    // SNAPSHOT — never the row — when it calls
-    // `periods_per_year_for_asset_class` further down the same function. It
-    // therefore writes sqrt(252) numbers onto a row the fill just relabelled 'crypto',
-    // marks it 'complete', and the Phase 143 sweep excludes 'complete'
-    // (20260819150000:397-402) — so nothing ever heals it. Sharpe understated
-    // by sqrt(365/252) ≈ 1.204x, on a row the same fill made discovery-visible
-    // and percentile-ranked.
+    // `run_csv_strategy_analytics` (analytics_runner.py) and reads the SNAPSHOT,
+    // never the row, so it could write sqrt(252) numbers onto a row the fill had
+    // relabelled 'crypto' and mark it 'complete', which the Phase 143 sweep
+    // excludes (20260819150000:397-402). Sharpe understated by sqrt(365/252) ≈
+    // 1.204x on a row the same fill made discovery-visible and percentile-ranked.
+    //
+    // Two things reconcile it now, one per half of the race:
+    //   - a job that has ALREADY FINISHED is re-run on the new clock by the fill
+    //     arm's AWAITED enqueue (after the UPDATE, before the response; a failure
+    //     is a loud 503 — see the call site);
+    //   - a job STILL IN FLIGHT absorbs that enqueue, and the worker's post-done
+    //     class check (plan 05) re-reads `asset_class` once it has marked done and
+    //     re-runs on a mismatch, whichever way the race falls.
+    //
+    // Nor does case 3 strand the user: `reap_strategy_analytics_stuck_computing`
+    // (migration 20260802120000) terminalizes a stranded 'computing' row.
     //
     // ⛔ WHY CASE 4 MUST STAY A FILL — do NOT "simplify" this into "refuse
     // whenever a row exists". `writeFailedStrategyAnalyticsPlaceholder` below
@@ -1617,23 +1633,20 @@ async function resolveExistingStrategyOrRefuse(
     // exists for. A change that refuses case 4 destroys the repair this phase
     // ships.
     //
-    // ⚠️ THE WINDOW IS NARROWED, NOT CLOSED, and this says so because the code
-    // cannot. That `_strategy_row` snapshot happens BEFORE the same function
-    // awaits its `_mark_computing` upsert, so a fill landing between those two
-    // statements is still missed. What case 3 closes is the DOMINANT window —
-    // the whole compute, from the stamp to the terminal write. Closing the
-    // remaining sliver needs the worker to re-read `asset_class` after
-    // stamping, or an idempotency key on the enqueue; neither lives in this
-    // route.
+    // ⚠️ ONE RESIDUAL, NAMED BY THE FOUNDER RULING AND NOT SWEPT (Phase 269,
+    // DEBT-12). The worker's post-done class check runs after its done-mark. If
+    // the worker DIES between that done-mark and the check while a fill lands, the
+    // row stays 'complete' on the old clock and nothing re-runs it: the awaited
+    // enqueue was absorbed by the (then still in-flight) job, and the check that
+    // would have caught the mismatch never ran. Closing it needs the done-mark and
+    // the class check to be one atomic step, which neither the route nor this
+    // plan can supply. It is a recorded residual, not an open bug in the fill.
     //
     // 'computing' is the marker `_mark_computing` stamps on entry to
     // `run_csv_strategy_analytics` (analytics_runner.py), and that function's
     // own docstring states the contract ("Sets computation_status='computing'
     // on entry; 'complete' or 'failed' on exit"), so this read needs no
-    // migration and no analytics-service change. Nor does it strand the
-    // user: `reap_strategy_analytics_stuck_computing` (migration
-    // 20260802120000) terminalizes a stranded 'computing' row, so case 3 is a
-    // WAIT rather than a dead end — which is what its copy says.
+    // migration and no analytics-service change.
     //
     // `!== null` and not a truthiness test: a stored 0 (a real cagr of zero)
     // is a KPI. A column that came back `undefined` — schema drift — is an
@@ -1669,34 +1682,31 @@ async function resolveExistingStrategyOrRefuse(
           "want.",
       );
     }
-    // 146.2-03 / G1 — CASE 3. The KPI columns are all NULL because they have
-    // not been WRITTEN yet, not because nothing will write them. See the truth
-    // table above for why filling here is the TOCTOU that lands a permanently
-    // sqrt(252)-computed 'crypto' row.
+    // ⚖️ Phase 269 (DEBT-12) — CASE 3 IS A FILL NOW. An all-NULL-KPI row whose
+    // `computation_status` is 'computing' is no longer refused; it falls through
+    // to the fill setup below. See the truth table above for what reconciles it.
     //
-    // ⚠️ An ABSENT `computation_status` (`undefined` — the column did not come
-    // back) counts as in-flight, the same conservative direction the KPI test
-    // takes: absence of a measurement never licenses moving the clock. The
-    // column is `NOT NULL DEFAULT 'pending'` (20260405061911:74), so a
-    // MEASURED reading is always a string and case 4 is never reached by
-    // accident.
-    const computeInFlight =
-      storedKpis !== null &&
-      (typeof storedKpis.computation_status !== "string" ||
-        storedKpis.computation_status === "computing");
-    if (computeInFlight) {
+    // ⚠️ What STAYS a refusal is a status that was never MEASURED. The column is
+    // `NOT NULL DEFAULT 'pending'` (20260405061911:74), so a measured reading is
+    // always a string; one that did not come back as a string is schema drift or
+    // a projection fault, not case 3. Absence of a measurement never licenses
+    // moving the clock, so this corner refuses — and its copy says only that the
+    // current analytics state could not be confirmed, never that a compute is
+    // running.
+    const computationStatusUnmeasured =
+      storedKpis !== null && typeof storedKpis.computation_status !== "string";
+    if (computationStatusUnmeasured) {
       return refuse(
-        "clock-safety: a compute job is in flight on a never-classified row (computation_status is not a measured terminal value), and its worker already snapshotted the pre-fill asset_class",
+        "clock-safety: the stored analytics row returned no measured computation_status, so whether a compute is in flight could not be confirmed",
         "An earlier attempt in this wizard session had already saved this " +
-          "strategy, and its metrics are being computed right now. Applying " +
-          "your classification while that runs would leave the metrics on the " +
-          "old annualization convention, so we changed nothing. Submit the " +
-          "same file again in a few minutes — it will not create a second " +
-          "strategy.",
+          "strategy, but we could not confirm the current state of its " +
+          "analytics, so we changed nothing. Submit the same file again " +
+          "shortly — it will not create a second strategy.",
       );
     }
-    // The guard MEASURED no stored KPIs and no compute in flight, so there is
-    // nothing a moved clock could leave stale on either arm.
+    // The guard MEASURED no stored KPIs, so a fill cannot leave a metric on the
+    // old annualization clock that this request's enqueue (or, for a job still
+    // in flight, the worker's post-done class check) does not reconcile.
     //
     // ⚖️ 146.2-02 / BL-01 (2026-08-19) — A FILL THIS REQUEST CANNOT SUPPLY IS
     // NOT A FILL. `fillClassification` widens the metadata gate at the call
@@ -1823,8 +1833,10 @@ async function resolveExistingStrategyOrRefuse(
  * Phase 19.1 specialist-review revision 2026-05-22 / Maintainability W-2:
  * shared helper for the `compute_analytics_from_csv` enqueue side-effect.
  * Wraps the `after()` callback so the manager and contribution paths
- * schedule the same code. Non-blocking — a failure logs but does NOT
- * change the response envelope.
+ * schedule the same code. Non-blocking on every path but the classification
+ * FILL arm (Phase 269, DEBT-12: awaited through `enqueueCsvAnalytics`, a
+ * failure is a 503) — elsewhere a failure logs but does NOT change the
+ * response envelope.
  *
  * API W-2 (specialist review 2026-05-22): on enqueue failure we ALSO
  * write a `strategy_analytics` placeholder row with
@@ -2008,7 +2020,7 @@ async function writeFailedStrategyAnalyticsPlaceholder(
  * proposed "…and will retry automatically". Since Phase 164.6 (OPS-08-TS) this
  * route DOES retry a 40001 when PostgREST surfaces it (PostgREST 16 or later)
  * — exactly once, immediately, through `retryOnceOnSerializationFailure` in
- * `enqueueCsvAnalyticsAfter` — and this copy is written ONLY after that single
+ * `enqueueCsvAnalytics` — and this copy is written ONLY after that single
  * retry is exhausted. Before PostgREST 16.0 (measured on 14.5 and 14.7) the
  * gateway re-runs the call itself and this route sees the final result
  * (measured converging in Phase 164.9.3.2.1 plan 01), so this copy is
@@ -2027,89 +2039,119 @@ async function writeFailedStrategyAnalyticsPlaceholder(
 const ENQUEUE_LOST_RACE_USER_COPY =
   "Analytics could not complete for this strategy. Retry the sync, or use the contact form if this persists.";
 
+/**
+ * Phase 269 (DEBT-12) — what one attempt at the analytics enqueue came to.
+ * `lostRace` is the SQLSTATE 40001 verdict (WR-07), set only when the single
+ * 164.6 retry ALSO lost; `message` is the operator-shaped text, never user copy.
+ */
+type CsvAnalyticsEnqueueOutcome =
+  | { ok: true }
+  | { ok: false; lostRace: boolean; message: string };
+
+/**
+ * Phase 269 (DEBT-12) — the `compute_analytics_from_csv` enqueue itself, with
+ * the 40001 retry-once, the console.warn lines and both Sentry captures that
+ * used to live inside the `after()` callback, EXTRACTED so one caller can AWAIT
+ * it. It REPORTS a failure instead of writing the failed-analytics placeholder:
+ * whether a placeholder is the right answer depends on the caller.
+ *
+ *   - `enqueueCsvAnalyticsAfter` (fresh create, plain echo) schedules this
+ *     through `after()` and writes the placeholder on a failure, as before.
+ *   - The classification FILL arm awaits it after the classification UPDATE and
+ *     answers a loud 503 on a failure, with NO placeholder (see the call site).
+ *
+ * @audit-skip: see the helper-level audit-skip block above
+ * `writeFailedStrategyAnalyticsPlaceholder`. Internal compute-job enqueue —
+ * user intent was already audited by finalize_csv_strategy_with_returns.
+ */
+async function enqueueCsvAnalytics(
+  strategyId: string,
+  fmt: string,
+  opts: { logPrefix: string; correlationId: string },
+): Promise<CsvAnalyticsEnqueueOutcome> {
+  try {
+    const { createAdminClient } = await import("@/lib/supabase/admin");
+    const admin = createAdminClient();
+    // OPS-08-TS (Phase 164.6): a 40001 lost race is retried exactly once,
+    // immediately, when PostgREST surfaces it (PostgREST 16 or later);
+    // before PostgREST 16.0 (measured on 14.5 and 14.7) the gateway re-runs
+    // the call itself and this route sees the final result. The retried
+    // attempt is a console.warn, never Sentry — an expected MVCC outcome;
+    // only a failure that survives it is captured below.
+    // @audit-skip: see helper-level audit-skip block above. Internal
+    // compute-job enqueue — user intent was already audited by
+    // finalize_csv_strategy_with_returns earlier.
+    // LOW-2 (164.6 review fix): whether the single retry happened, so the
+    // final failure line says so.
+    let retried = false;
+    const { error: enqueueErr } = await retryOnceOnSerializationFailure(
+      () =>
+        admin.rpc("enqueue_compute_job", {
+          p_strategy_id: strategyId,
+          p_kind: "compute_analytics_from_csv",
+          p_metadata: { source: "csv-finalize", fmt, correlation_id: opts.correlationId },
+        }),
+      (first) => {
+        retried = true;
+        console.warn(
+          `${opts.logPrefix} enqueue_compute_analytics_from_csv lost a 40001 enqueue race, retrying once [correlation_id=${opts.correlationId}]: ${first.error?.message ?? "(no message)"}`,
+        );
+      },
+    );
+    if (enqueueErr) {
+      const message = enqueueErr.message ?? "(no message)";
+      console.warn(
+        `${opts.logPrefix} enqueue_compute_analytics_from_csv failed${retried ? " after 1 retry" : ""} (non-blocking) [correlation_id=${opts.correlationId}] (code=${enqueueErr.code ?? "none"}): ${message}`,
+      );
+      // D7 fail-loud (106-04): a silent enqueue failure means no compute job
+      // ever runs and the strategy is stuck — the caller's placeholder (or 503)
+      // breaks the poller, but the enqueue failure itself must alert (copies :620).
+      captureToSentry(enqueueErr, {
+        tags: { surface: "csv-finalize", step: "csv-analytics-enqueue" },
+        extra: { strategy_id: strategyId, correlation_id: opts.correlationId },
+      });
+      // WR-07: the SQLSTATE is the WHOLE signal for a lost enqueue race — the
+      // message riding with it is operator text, and mig 20260826150000 says so
+      // at the RAISE itself ("A caller that wants to retry branches on the code,
+      // never on this string"). This is that branch. History (the pre-164.6
+      // state): before it existed, `grep -rn "40001" src/` had ZERO non-test hits
+      // and every enqueue failure read identically to the user. Since Phase 164.6
+      // the enqueue above is retried once on a 40001 first, when PostgREST
+      // surfaces it (PostgREST 16 or later), so `lostRace` is set only when that
+      // single retry ALSO lost the race. Before PostgREST 16.0 (measured on 14.5
+      // and 14.7) the gateway re-runs the call itself and this route sees the
+      // final result, so no 40001 reaches this flag there.
+      return { ok: false, lostRace: enqueueErr.code === "40001", message };
+    }
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(
+      `${opts.logPrefix} enqueue side-effect threw (non-blocking) [correlation_id=${opts.correlationId}]: ${message}`,
+    );
+    // D7 fail-loud (106-04): the enqueue side-effect threw — surface it so
+    // the resulting stuck-computing strategy is alertable, not silent.
+    captureToSentry(err, {
+      tags: { surface: "csv-finalize", step: "csv-analytics-enqueue-throw" },
+      extra: { strategy_id: strategyId, correlation_id: opts.correlationId },
+    });
+    return { ok: false, lostRace: false, message };
+  }
+}
+
 function enqueueCsvAnalyticsAfter(
   strategyId: string,
   fmt: string,
   opts: { logPrefix: string; correlationId: string },
 ): void {
   after(async () => {
-    let enqueueFailed = false;
-    let enqueueErrMessage = "";
-    // WR-07: the SQLSTATE is the WHOLE signal for a lost enqueue race — the
-    // message riding with it is operator text, and mig 20260826150000 says so
-    // at the RAISE itself ("A caller that wants to retry branches on the code,
-    // never on this string"). This is that branch. History (the pre-164.6
-    // state): before it existed, `grep -rn "40001" src/` had ZERO non-test hits
-    // and every enqueue failure read identically to the user. Since Phase 164.6
-    // the enqueue below is retried once on a 40001 first, when PostgREST
-    // surfaces it (PostgREST 16 or later), so this flag is set only when that
-    // single retry ALSO lost the race. Before PostgREST 16.0 (measured on 14.5
-    // and 14.7) the gateway re-runs the call itself and this route sees the
-    // final result, so no 40001 reaches this flag there.
-    let enqueueLostRace = false;
-    try {
-      const { createAdminClient } = await import("@/lib/supabase/admin");
-      const admin = createAdminClient();
-      // OPS-08-TS (Phase 164.6): a 40001 lost race is retried exactly once,
-      // immediately, when PostgREST surfaces it (PostgREST 16 or later);
-      // before PostgREST 16.0 (measured on 14.5 and 14.7) the gateway re-runs
-      // the call itself and this route sees the final result. The retried
-      // attempt is a console.warn, never Sentry — an expected MVCC outcome;
-      // only a failure that survives it is captured below.
-      // @audit-skip: see helper-level audit-skip block above. Internal
-      // compute-job enqueue — user intent was already audited by
-      // finalize_csv_strategy_with_returns earlier.
-      // LOW-2 (164.6 review fix): whether the single retry happened, so the
-      // final failure line says so.
-      let retried = false;
-      const { error: enqueueErr } = await retryOnceOnSerializationFailure(
-        () =>
-          admin.rpc("enqueue_compute_job", {
-            p_strategy_id: strategyId,
-            p_kind: "compute_analytics_from_csv",
-            p_metadata: { source: "csv-finalize", fmt, correlation_id: opts.correlationId },
-          }),
-        (first) => {
-          retried = true;
-          console.warn(
-            `${opts.logPrefix} enqueue_compute_analytics_from_csv lost a 40001 enqueue race, retrying once [correlation_id=${opts.correlationId}]: ${first.error?.message ?? "(no message)"}`,
-          );
-        },
-      );
-      if (enqueueErr) {
-        enqueueFailed = true;
-        enqueueErrMessage = enqueueErr.message ?? "(no message)";
-        enqueueLostRace = enqueueErr.code === "40001";
-        console.warn(
-          `${opts.logPrefix} enqueue_compute_analytics_from_csv failed${retried ? " after 1 retry" : ""} (non-blocking) [correlation_id=${opts.correlationId}] (code=${enqueueErr.code ?? "none"}): ${enqueueErrMessage}`,
-        );
-        // D7 fail-loud (106-04): a silent enqueue failure means no compute job
-        // ever runs and the strategy is stuck — the placeholder below breaks
-        // the poller, but the enqueue failure itself must alert (copies :620).
-        captureToSentry(enqueueErr, {
-          tags: { surface: "csv-finalize", step: "csv-analytics-enqueue" },
-          extra: { strategy_id: strategyId, correlation_id: opts.correlationId },
-        });
-      }
-    } catch (err) {
-      enqueueFailed = true;
-      enqueueErrMessage = err instanceof Error ? err.message : String(err);
-      console.warn(
-        `${opts.logPrefix} enqueue side-effect threw (non-blocking) [correlation_id=${opts.correlationId}]: ${enqueueErrMessage}`,
-      );
-      // D7 fail-loud (106-04): the enqueue side-effect threw — surface it so
-      // the resulting stuck-computing strategy is alertable, not silent.
-      captureToSentry(err, {
-        tags: { surface: "csv-finalize", step: "csv-analytics-enqueue-throw" },
-        extra: { strategy_id: strategyId, correlation_id: opts.correlationId },
-      });
-    }
+    const result = await enqueueCsvAnalytics(strategyId, fmt, opts);
     // API W-2: enqueue failure → write strategy_analytics placeholder so
     // the wizard's SyncProgress poller breaks out with a meaningful
     // error surface instead of polling forever. API M-2 (red-team
     // 2026-05-22): guarded SELECT-then-UPSERT so we don't stomp a
     // `complete` status the worker may have written concurrently.
-    if (enqueueFailed) {
+    if (!result.ok) {
       // ⛔ WR-07 (Phase 163) — THIS ARGUMENT IS USER COPY, NOT A LOG LINE. It
       // lands in `strategy_analytics.computation_error`, which renders
       // VERBATIM to the strategy's OWNER in the wizard failure envelope. The
@@ -2125,13 +2167,13 @@ function enqueueCsvAnalyticsAfter(
       // would delete the only diagnostic this column carries for them.
       //
       // Nothing is lost on the operator side on this arm either — the raw
-      // message is on the console.warn above and the whole error object went
-      // to Sentry under the `csv-analytics-enqueue` step tag.
+      // message is on the console.warn in `enqueueCsvAnalytics` and the whole
+      // error object went to Sentry under the `csv-analytics-enqueue` step tag.
       await writeFailedStrategyAnalyticsPlaceholder(
         strategyId,
-        enqueueLostRace
+        result.lostRace
           ? ENQUEUE_LOST_RACE_USER_COPY
-          : `compute job enqueue failed: ${enqueueErrMessage}`,
+          : `compute job enqueue failed: ${result.message}`,
         { ...opts, subcontext: "enqueue-error" },
       );
     }
@@ -2888,14 +2930,58 @@ async function unifiedCsvFinalizeHandler(args: {
   }
 
   // Phase 19.1 / T-19.1-05 / PR #275 + Maintainability W-2: shared
-  // helper for the enqueue side-effect. Same non-blocking semantics —
-  // hop 5 (window D) is unchanged by the fold; Phase 143's sweep heals a
-  // dropped enqueue.
+  // helper for the enqueue side-effect.
+  //
+  // ⚖️ Phase 269 (DEBT-12, founder ruling 2026-12-09) — TWO BRANCHES.
+  //
+  // THE FILL ARM AWAITS. A fill is the one caller that has just moved the
+  // annualization clock, and an `after()` enqueue that drops leaves nothing to
+  // reconcile it: Phase 143's sweep excludes a terminal-success row and this
+  // route writes no KPIs. So the fill awaits `enqueueCsvAnalytics` here — still
+  // strictly AFTER the awaited classification UPDATE above (the ⛔ ORDER IS
+  // LOAD-BEARING note), and before the response — and a failure is a 503, not a
+  // log line.
+  //
+  // NO PLACEHOLDER on that failure path, on purpose. In truth-table case 3 the
+  // analytics row is 'computing' with a LIVE job; `writeFailedStrategyAnalyticsPlaceholder`
+  // skips only a terminal-success row, so it would stomp that row with 'failed'
+  // and rebuild `data_quality_flags` wholesale. The 503 already breaks the
+  // wizard out of its polling, which is all the placeholder was for.
+  //
+  // EVERY OTHER CALLER (fresh create, plain echo) keeps the non-blocking
+  // `after()` enqueue and the failed-placeholder behaviour, unchanged: hop 5
+  // (window D) is unchanged by the fold and Phase 143's sweep heals a drop.
   if (args.dailyReturnsSeries.length > 0) {
-    enqueueCsvAnalyticsAfter(outcome.strategyId, args.fmt, {
-      logPrefix: args.logPrefix,
-      correlationId: args.correlationId,
-    });
+    if (outcome.fillClassification) {
+      const enqueued = await enqueueCsvAnalytics(
+        outcome.strategyId,
+        args.fmt,
+        { logPrefix: args.logPrefix, correlationId: args.correlationId },
+      );
+      if (!enqueued.ok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: "CSV_PERSIST_FAIL",
+            human_message:
+              "An earlier attempt in this wizard session had already saved this " +
+              "strategy, and the category and asset class you entered were " +
+              "applied to it just now — but the recalculation of its metrics " +
+              "could not be queued, so they may still use the previous " +
+              "annualization convention. Submit the same file again shortly to " +
+              "queue it; it will not create a second strategy.",
+            debug_context: { strategy_id: outcome.strategyId },
+            correlation_id: args.correlationId,
+          },
+          { status: 503, headers: NO_STORE_HEADERS },
+        );
+      }
+    } else {
+      enqueueCsvAnalyticsAfter(outcome.strategyId, args.fmt, {
+        logPrefix: args.logPrefix,
+        correlationId: args.correlationId,
+      });
+    }
   }
   // API C-1: `ok: true` discriminator on the success envelope. `status` is
   // the terminal status the fold wrote on a fresh create ('pending_review'
