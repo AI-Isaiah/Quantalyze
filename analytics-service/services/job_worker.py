@@ -22608,6 +22608,13 @@ async def _restore_hop1_writes(job: dict[str, Any]) -> None:
           its handler, so nothing restores it;
       (2) hop 1's key-level writes (``csv_daily_returns``, ``allocator_equity_derived``,
           the ``api_keys`` unit stamp, MT5 clock readings) are not snapshotted.
+    ⚠️ A THIRD NAMED RESIDUAL (migration review, not the ruling's wording): an ORPHANED
+    executor thread from a timed-out compute can still leave pre-refresh series under a
+    newer headline. The timeout cancels the awaiting task but not a blocking thread, so
+    that thread may commit its series BEFORE this restore and its headline AFTER it. Its
+    job is already terminal, so the in-flight check inside ``restore_refresh_snapshot``
+    (which answers superseded while another series- or headline-writing compute job is
+    running or done_pending_children for the strategy) cannot see it.
     ⚠️ PLUS THE WINDOW THIS PLACEMENT LEAVES: the worker dying between the landed failed
     mark and this call leaves hop 1's writes in place. That is the pre-phase behaviour,
     never a new inconsistency.
@@ -22615,7 +22622,10 @@ async def _restore_hop1_writes(job: dict[str, Any]) -> None:
     WHY A SUPERSEDED ANSWER IS NOT AN ERROR. The restore compares the live headline's
     ``computed_at`` with the one captured and writes nothing when they differ (review
     CR-01): a success landed since the capture, and the pre-refresh snapshot must not go
-    back under that newer headline. That is the correct outcome, logged at WARNING.
+    back under that newer headline. It also writes nothing while another compute job that
+    writes the series or the headline is in flight for the strategy (a compute commits its
+    series before its headline, in separate transactions). That is the correct outcome,
+    logged at WARNING.
 
     A failure to restore never changes the job's own FAILED result: a refusal to restore
     (no live marker, ``no_snapshot``) is logged at ERROR and captured here; an exception

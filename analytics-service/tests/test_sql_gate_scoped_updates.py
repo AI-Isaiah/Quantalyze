@@ -192,7 +192,7 @@ _EXPECTED_MATCH_COUNTS: dict[str, int] = {
     "test_ledger_refresh_staleness.sql": 2,
     "test_metrics_by_basis_write.sql": 4,
     "test_okx_archive_rebuild.sql": 1,
-    "test_refresh_snapshot_capture_restore.sql": 4,  # Phase 269 plan 01 (DEBT-10): four overwrite simulations (three hop-1, one newer-success for the review CR-01 SUPERSEDED arm), each WHERE strategy_id = a block-local seeded id (v_strat, v_strat_b, v_strat_d, v_strat_s); census moved in plan 06 and again in the CR-01 fix
+    "test_refresh_snapshot_capture_restore.sql": 5,  # Phase 269 plan 01 (DEBT-10): four overwrite simulations (three hop-1, one newer-success for the review CR-01 SUPERSEDED arm), each WHERE strategy_id = a block-local seeded id (v_strat, v_strat_b, v_strat_d, v_strat_s), plus (migration-review fix) the one in the pg_temp.rs_prepared helper, WHERE strategy_id = its own seeded v_s, which the five in-flight arms share; census moved in plan 06, again in the CR-01 fix, and again in the migration-review fix (4 -> 5)
     "test_reset_stalled_bridge_provenance.sql": 2,
     "test_strategy_analytics_stuck_computing_reaper.sql": 3,
     "test_strategy_analytics_trade_fetch_provenance.sql": 11,

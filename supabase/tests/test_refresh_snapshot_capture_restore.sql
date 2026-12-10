@@ -40,6 +40,18 @@
 --   SUPERSEDED-NEW-ROW  a strategy captured with no strategy_analytics row whose headline then
 --           appears answers 'superseded' and writes nothing; a row absent at capture and now still
 --           restores (round-2 fail-open).
+--   SUPERSEDED-INFLIGHT-WRITER  a restore while another compute job that writes the series or the
+--           headline (compute_analytics_from_csv, derive_broker_dailies, stitch_composite) is running
+--           or done_pending_children for the strategy answers 'superseded' and writes nothing; once
+--           the job is gone the same restore answers 'restored'. A compute commits its series before
+--           its headline in separate transactions, so the computed_at compare alone cannot see it.
+--   INFLIGHT-OTHER-STRATEGY  an in-flight writer job of ANOTHER strategy does not block the restore.
+--   INFLIGHT-STATUS  a pending, failed_retry, failed_final or done writer job of this strategy does
+--           not block it (only running and done_pending_children are in flight).
+--   INFLIGHT-KIND  a running job of a kind that writes neither the series nor the headline
+--           (sync_trades, reconcile_strategy) does not block it.
+--   INFLIGHT-CHAIN-EXCLUDED  the chain's own hop-1 job (its id is the chain id), even running or
+--           done_pending_children, does not block it: its writes are the ones being undone.
 --   LOCK-BEFORE-WRITE  the restore reads the live strategy_analytics row FOR UPDATE and answers
 --           superseded from that locked read before any write (round-2 time-of-check race). A
 --           single-session gate cannot interleave a second writer, so this arm pins the order
@@ -74,10 +86,10 @@
 -- below is the strategy_analytics + series lane: fixtures 01, 02 and 03, the bootstrap default
 -- privileges (07, so the migration's REVOKE bites), the strategies RLS baseline (10) and the RLS
 -- policies migration that the unit_segments migration's own verify block demands, fixture 45 for
--- metrics_json_by_basis, fixture 46 for the series payload column, the two self-contained column
+-- metrics_json_by_basis, fixture 46 for the series payload column, fixture 47 for the compute_jobs stand-in the in-flight check reads, the two self-contained column
 -- migrations that add series_completeness and unit_segments (the latter on the same chain
 -- test_strategy_analytics_unit_segments.sql uses), then the migration under test.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/45-fixture-strategy-analytics-by-basis.sql","scripts/pg-lane/fixtures/46-fixture-strategy-analytics-series-payload.sql","supabase/migrations/20260803150000_strategy_analytics_series_completeness.sql","supabase/migrations/20261127200000_strategy_analytics_unit_segments.sql","supabase/migrations/20261209150000_refresh_snapshot.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/45-fixture-strategy-analytics-by-basis.sql","scripts/pg-lane/fixtures/46-fixture-strategy-analytics-series-payload.sql","scripts/pg-lane/fixtures/47-fixture-compute-jobs-inflight-writers.sql","supabase/migrations/20260803150000_strategy_analytics_series_completeness.sql","supabase/migrations/20261127200000_strategy_analytics_unit_segments.sql","supabase/migrations/20261209150000_refresh_snapshot.sql"]}
 
 BEGIN;
 
@@ -143,6 +155,55 @@ BEGIN
 END
 $f$;
 
+-- Seeds a strategy that looks like a protected refresh whose hop 2 just failed: a strategy_analytics
+-- row (flags {"seed": "before"}), a cash_settlement series row, a capture under p_chain, and then
+-- the simulated hop writes over both (flags {"seed": "hop"}, payload [{"hop": 2}]). Returns the id.
+CREATE FUNCTION pg_temp.rs_prepared(p_chain uuid) RETURNS uuid
+LANGUAGE plpgsql AS $f$
+DECLARE
+  v_s   uuid := pg_temp.rs_strat();
+  v_ans text;
+BEGIN
+  PERFORM pg_temp.rs_analytics(v_s);
+  PERFORM pg_temp.rs_series(v_s, 'cash_settlement', '[{"date": "2026-01-02", "value": 0.02}]'::jsonb, '2026-01-04T00:00:00Z');
+  v_ans := public.capture_refresh_snapshot(v_s, p_chain);
+  UPDATE public.strategy_analytics SET data_quality_flags = '{"seed": "hop"}'::jsonb WHERE strategy_id = v_s;
+  UPDATE public.strategy_analytics_series SET payload = '[{"hop": 2}]'::jsonb, computed_at = now()
+   WHERE strategy_id = v_s AND kind = 'cash_settlement';
+  RETURN v_s;
+END
+$f$;
+
+-- True when the strategy still shows the simulated hop writes (a restore wrote nothing).
+CREATE FUNCTION pg_temp.rs_untouched(p_strat uuid) RETURNS boolean
+LANGUAGE sql AS $f$
+  SELECT (SELECT data_quality_flags FROM public.strategy_analytics WHERE strategy_id = p_strat)
+           IS NOT DISTINCT FROM '{"seed": "hop"}'::jsonb
+     AND (SELECT payload FROM public.strategy_analytics_series
+           WHERE strategy_id = p_strat AND kind = 'cash_settlement')
+           IS NOT DISTINCT FROM '[{"hop": 2}]'::jsonb
+$f$;
+
+-- True when the strategy shows its captured, pre-refresh figures (a restore put them back).
+CREATE FUNCTION pg_temp.rs_put_back(p_strat uuid) RETURNS boolean
+LANGUAGE sql AS $f$
+  SELECT (SELECT data_quality_flags FROM public.strategy_analytics WHERE strategy_id = p_strat)
+           IS NOT DISTINCT FROM '{"seed": "before"}'::jsonb
+     AND (SELECT payload FROM public.strategy_analytics_series
+           WHERE strategy_id = p_strat AND kind = 'cash_settlement')
+           IS NOT DISTINCT FROM '[{"date": "2026-01-02", "value": 0.02}]'::jsonb
+$f$;
+
+-- Inserts one compute_jobs row for the strategy. The lane's stand-in table has exactly these four
+-- columns; the real table defaults the rest.
+CREATE FUNCTION pg_temp.rs_job(p_strat uuid, p_kind text, p_status text, p_id uuid) RETURNS void
+LANGUAGE plpgsql AS $f$
+BEGIN
+  INSERT INTO public.compute_jobs (id, strategy_id, kind, status)
+  VALUES (p_id, p_strat, p_kind, p_status);
+END
+$f$;
+
 DO $$
 DECLARE
   v_strat      uuid;
@@ -171,6 +232,12 @@ DECLARE
   v_upd_pos    integer;
   v_del_pos    integer;
   v_strat_s    uuid;
+  v_strat_i    uuid;
+  v_strat_o    uuid;
+  v_cj         uuid;
+  v_i          integer;
+  v_kind       text;
+  v_stat       text;
   v_strat_b    uuid;
   v_strat_d    uuid;
   v_strat_none uuid;
@@ -494,6 +561,117 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-NEW-ROW): the restore created a strategy_analytics row for a strategy that had none';
   END IF;
 
+  -- ===== ARM SUPERSEDED-INFLIGHT-WRITER - a restore under an in-flight compute writes nothing ===
+  -- Migration-review finding (MEDIUM, data integrity). The FOR UPDATE on the strategy_analytics
+  -- row closes the race only for a compute's HEADLINE write. A compute commits its basis series
+  -- row BEFORE its headline, in a separate transaction, so a restore landing between the two
+  -- commits passes the computed_at compare, replaces the compute's fresh series with the
+  -- pre-refresh ones, and the headline then lands on top of them. A same-kind successor can be
+  -- claimed once hop 2 is failed_final, so the window is reachable. The restore therefore answers
+  -- 'superseded', writing nothing, while another running or done_pending_children job of a kind
+  -- that writes the series or the headline exists for the strategy: compute_analytics_from_csv
+  -- (run_csv_strategy_analytics), derive_broker_dailies (strategy mode) and stitch_composite are
+  -- the callers of persist_basis_series and upsert_strategy_analytics_series_batch. Each kind is
+  -- exercised, with both in-flight statuses. The in-flight job's id is NOT the chain id.
+  -- RED-UNDER: in the migration's restore, replace the condition `IF v_inflight OR (` with
+  --            `IF false OR (`. The computed_at compare alone cannot see a compute whose series
+  --            is committed and whose headline is not, so the restore answers 'restored' and puts
+  --            the pre-refresh series back under the compute's coming headline; every arm above
+  --            stays green, so this arm is the first failure.
+  -- RED-UNDER-M: {"arm":"SUPERSEDED-INFLIGHT-WRITER","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"IF v_inflight OR (","replace":"IF false OR (","occurrences":1}]}
+  FOR v_i IN 1..3 LOOP
+    v_kind := (ARRAY['compute_analytics_from_csv', 'derive_broker_dailies', 'stitch_composite'])[v_i];
+    v_stat := (ARRAY['running', 'running', 'done_pending_children'])[v_i];
+    v_cj := gen_random_uuid();
+    v_strat_i := pg_temp.rs_prepared(v_cj);
+    PERFORM pg_temp.rs_job(v_strat_i, v_kind, v_stat, gen_random_uuid());
+    v_ans := public.restore_refresh_snapshot(v_strat_i, v_cj);
+    IF v_ans IS DISTINCT FROM 'superseded' THEN
+      RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-INFLIGHT-WRITER): a restore while a % job is % for the strategy answered % (expected superseded)', v_kind, v_stat, v_ans;
+    END IF;
+    IF NOT pg_temp.rs_untouched(v_strat_i) THEN
+      RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-INFLIGHT-WRITER): a superseded restore under a % job still rewrote the headline flags or the cash series', v_kind;
+    END IF;
+    -- Control: once the job is gone the same restore proceeds, so the refusal above was the job.
+    DELETE FROM public.compute_jobs WHERE strategy_id = v_strat_i;
+    v_ans := public.restore_refresh_snapshot(v_strat_i, v_cj);
+    IF v_ans IS DISTINCT FROM 'restored' OR NOT pg_temp.rs_put_back(v_strat_i) THEN
+      RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-INFLIGHT-WRITER): with the % job gone the restore answered % and did not put the captured figures back', v_kind, v_ans;
+    END IF;
+  END LOOP;
+
+  -- ===== ARM INFLIGHT-OTHER-STRATEGY - another strategy's in-flight compute does not block ====
+  -- The in-flight check is scoped to the strategy being restored. A running writer of a
+  -- DIFFERENT strategy must not turn this strategy's restore into 'superseded'.
+  -- RED-UNDER: in the migration's restore, replace `WHERE cj.strategy_id = p_strategy_id` with
+  --            `WHERE true`. Any running compute anywhere then blocks every restore, and a failed
+  --            refresh keeps hop 1's overwrite for as long as the fleet has a compute running.
+  -- RED-UNDER-M: {"arm":"INFLIGHT-OTHER-STRATEGY","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"WHERE cj.strategy_id = p_strategy_id","replace":"WHERE true","occurrences":1}]}
+  v_cj := gen_random_uuid();
+  v_strat_i := pg_temp.rs_prepared(v_cj);
+  v_strat_o := pg_temp.rs_strat();
+  PERFORM pg_temp.rs_job(v_strat_o, 'compute_analytics_from_csv', 'running', gen_random_uuid());
+  v_ans := public.restore_refresh_snapshot(v_strat_i, v_cj);
+  IF v_ans IS DISTINCT FROM 'restored' OR NOT pg_temp.rs_put_back(v_strat_i) THEN
+    RAISE EXCEPTION 'TEST FAILED (INFLIGHT-OTHER-STRATEGY): a running compute of another strategy made the restore answer % (expected restored with the captured figures back)', v_ans;
+  END IF;
+
+  -- ===== ARM INFLIGHT-STATUS - only running and done_pending_children are in flight ===========
+  -- A pending, failed_retry, failed_final or done writer job of this strategy is not mid-write.
+  -- (A pending job has not started; the hop-2 job itself is failed_final when the worker calls
+  -- the restore, and it must not block its own restore.) Distinct kinds keep the one in-flight
+  -- per (strategy, kind) unique index of the real table satisfied on the local stack.
+  -- RED-UNDER: in the migration's restore, replace `AND cj.status IN ('running',
+  --            'done_pending_children')` with `AND true`. The failed hop-2 job then matches
+  --            itself and every restore answers 'superseded', so a refresh that failed keeps
+  --            hop 1's overwrite forever.
+  -- RED-UNDER-M: {"arm":"INFLIGHT-STATUS","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"AND cj.status IN ('running', 'done_pending_children')","replace":"AND true","occurrences":1}]}
+  v_cj := gen_random_uuid();
+  v_strat_i := pg_temp.rs_prepared(v_cj);
+  PERFORM pg_temp.rs_job(v_strat_i, 'compute_analytics_from_csv', 'failed_final', gen_random_uuid());
+  PERFORM pg_temp.rs_job(v_strat_i, 'derive_broker_dailies', 'pending', gen_random_uuid());
+  PERFORM pg_temp.rs_job(v_strat_i, 'stitch_composite', 'failed_retry', gen_random_uuid());
+  PERFORM pg_temp.rs_job(v_strat_i, 'derive_broker_dailies', 'done', gen_random_uuid());
+  v_ans := public.restore_refresh_snapshot(v_strat_i, v_cj);
+  IF v_ans IS DISTINCT FROM 'restored' OR NOT pg_temp.rs_put_back(v_strat_i) THEN
+    RAISE EXCEPTION 'TEST FAILED (INFLIGHT-STATUS): failed_final, pending, failed_retry and done writer jobs made the restore answer % (expected restored with the captured figures back)', v_ans;
+  END IF;
+
+  -- ===== ARM INFLIGHT-KIND - a running job that writes neither series nor headline does not block ==
+  -- sync_trades and reconcile_strategy are not callers of persist_basis_series or
+  -- upsert_strategy_analytics_series_batch. (sync_trades does upsert the data_quality_flags
+  -- column's phase-2 keys, but not the series and not computed_at, so it cannot put a headline
+  -- over the wrong series; blocking on it would stall the restore on every periodic sync.)
+  -- RED-UNDER: in the migration's restore, replace `AND cj.kind IN ('compute_analytics_from_csv',
+  --            'derive_broker_dailies', 'stitch_composite')` with `AND true`. Any running job of the
+  --            strategy then blocks the restore, including the routine sync.
+  -- RED-UNDER-M: {"arm":"INFLIGHT-KIND","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"AND cj.kind IN ('compute_analytics_from_csv', 'derive_broker_dailies', 'stitch_composite')","replace":"AND true","occurrences":1}]}
+  v_cj := gen_random_uuid();
+  v_strat_i := pg_temp.rs_prepared(v_cj);
+  PERFORM pg_temp.rs_job(v_strat_i, 'sync_trades', 'running', gen_random_uuid());
+  PERFORM pg_temp.rs_job(v_strat_i, 'reconcile_strategy', 'running', gen_random_uuid());
+  v_ans := public.restore_refresh_snapshot(v_strat_i, v_cj);
+  IF v_ans IS DISTINCT FROM 'restored' OR NOT pg_temp.rs_put_back(v_strat_i) THEN
+    RAISE EXCEPTION 'TEST FAILED (INFLIGHT-KIND): a running sync_trades and reconcile_strategy made the restore answer % (expected restored with the captured figures back)', v_ans;
+  END IF;
+
+  -- ===== ARM INFLIGHT-CHAIN-EXCLUDED - the chain's own hop-1 job does not block its restore =====
+  -- The snapshot's chain id is the hop-1 job id. That job can still be done_pending_children
+  -- (a parent waiting on its hop-2 child) when hop 2 fails, and its writes are exactly what the
+  -- restore undoes, so it must not count as a competing writer.
+  -- RED-UNDER: in the migration's restore, delete the `AND cj.id <> p_chain_job_id` conjunct. The
+  --            chain's own hop-1 job (running or done_pending_children) then matches, every
+  --            protected refresh whose hop 1 is not yet marked done answers 'superseded', and
+  --            the restore never runs for the very chain it exists for.
+  -- RED-UNDER-M: {"arm":"INFLIGHT-CHAIN-EXCLUDED","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"\n       AND cj.id <> p_chain_job_id","replace":"","occurrences":1}]}
+  v_cj := gen_random_uuid();
+  v_strat_i := pg_temp.rs_prepared(v_cj);
+  PERFORM pg_temp.rs_job(v_strat_i, 'derive_broker_dailies', 'done_pending_children', v_cj);
+  v_ans := public.restore_refresh_snapshot(v_strat_i, v_cj);
+  IF v_ans IS DISTINCT FROM 'restored' OR NOT pg_temp.rs_put_back(v_strat_i) THEN
+    RAISE EXCEPTION 'TEST FAILED (INFLIGHT-CHAIN-EXCLUDED): the chain''s own done_pending_children hop-1 job made the restore answer % (expected restored with the captured figures back)', v_ans;
+  END IF;
+
   -- ===== ARM LOCK-BEFORE-WRITE - the live headline is locked and judged before any write ===
   -- Round-2 review (time-of-check race). A single session cannot interleave a second writer, so
   -- this arm pins the structure instead: in the comment-stripped body of restore_refresh_snapshot
@@ -647,7 +825,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (TABLE): service_role holds INSERT, UPDATE or DELETE on strategy_refresh_snapshots; the only writers are the SECURITY DEFINER functions';
   END IF;
 
-  RAISE NOTICE 'ALL 14 ARMS EXECUTED (RESTORE-ABSENT, RESTORE-PRESENT, RESTORE-COLUMNS, RESTORE-COMPUTED-AT, RESTORE-SCOPE, NEW-CHAIN, RETRY-KEEPS, NO-SNAPSHOT, SUPERSEDED, SUPERSEDED-NEW-ROW, LOCK-BEFORE-WRITE, ACL-CAPTURE, ACL-RESTORE, TABLE): a restore puts the four columns and the three series kinds back to their capture-time state, a capture is kept for the same chain and replaced for a new one, a restore the chain does not own writes nothing, a restore after a newer success or after a headline first appeared writes nothing, that decision is a locked read made before any write, and the functions and the snapshot table are locked down to service_role.';
+  RAISE NOTICE 'ALL 19 ARMS EXECUTED (RESTORE-ABSENT, RESTORE-PRESENT, RESTORE-COLUMNS, RESTORE-COMPUTED-AT, RESTORE-SCOPE, NEW-CHAIN, RETRY-KEEPS, NO-SNAPSHOT, SUPERSEDED, SUPERSEDED-NEW-ROW, SUPERSEDED-INFLIGHT-WRITER, INFLIGHT-OTHER-STRATEGY, INFLIGHT-STATUS, INFLIGHT-KIND, INFLIGHT-CHAIN-EXCLUDED, LOCK-BEFORE-WRITE, ACL-CAPTURE, ACL-RESTORE, TABLE): a restore puts the four columns and the three series kinds back to their capture-time state, a capture is kept for the same chain and replaced for a new one, a restore the chain does not own writes nothing, a restore after a newer success or after a headline first appeared writes nothing, a restore while another series- or headline-writing compute job is in flight for the strategy writes nothing while a job of another strategy, a job not in flight, a kind that writes neither or the chain''s own hop-1 job does not block it, that decision is a locked read made before any write, and the functions and the snapshot table are locked down to service_role.';
 END $$;
 
 ROLLBACK;

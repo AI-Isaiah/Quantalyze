@@ -1148,7 +1148,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, plan 06): 1180 -> 1191, +11 twinned arms in the NEW test_refresh_snapshot_capture_restore.sql. MEASURED off the failing assertion (`expected 1191 to be 1180`) and `--parse-only`'s `arms: 0/1191/0`.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, review CR-01 fix): 1191 -> 1192, +1 twinned arm (SUPERSEDED) in test_refresh_snapshot_capture_restore.sql. MEASURED off the failing assertion (`expected 1192 to be 1191`) and `--parse-only`'s `arms: 0/1192/0`.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, round-2 review fix): 1192 -> 1194, +2 twinned arms (SUPERSEDED-NEW-ROW, LOCK-BEFORE-WRITE) in test_refresh_snapshot_capture_restore.sql. MEASURED off `--parse-only`'s `arms: 0/1194/0`.
-    expect(armsSeen).toBe(1194);
+    // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review fix): 1194 -> 1199, +5 twinned arms (SUPERSEDED-INFLIGHT-WRITER, INFLIGHT-OTHER-STRATEGY, INFLIGHT-STATUS, INFLIGHT-KIND, INFLIGHT-CHAIN-EXCLUDED) in test_refresh_snapshot_capture_restore.sql. MEASURED off the failing assertion (`expected 1199 to be 1194`) and `--parse-only`'s `arms: 0/1199/0`.
+    expect(armsSeen).toBe(1199);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `armsSeen` 1100 -> 1109, the 9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) of the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `armsSeen` 1110 -> 1117, the 7 twinned arms of the NEW gate test_strategy_analytics_anon_grants.sql (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1). MEASURED: `--parse-only` printed `arms: 0/1117/0`.
     // ⭐ CURRENCY 2026-10-07 (founder D-09): `stepsSeen` 700 -> 702 (D9 and D10, one file step each). MEASURED: this file's run read `expected 702 to be 700`.
@@ -1232,7 +1233,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, plan 06): 1316 -> 1324, +8 steps from test_refresh_snapshot_capture_restore.sql (the step count is the assertion's own reading, not derived from the arm count). MEASURED off the failing assertion (`expected 1324 to be 1316`).
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, review CR-01 fix): 1324 -> 1325, +1 step (the SUPERSEDED arm's one edit). MEASURED off the failing assertion (`expected 1325 to be 1324`).
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, round-2 review fix): 1325 -> 1327, +2 steps (one edit each for SUPERSEDED-NEW-ROW and LOCK-BEFORE-WRITE; the SUPERSEDED edit only changed its find text). MEASURED off the failing assertion.
-    expect(stepsSeen).toBe(1327);
+    // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review fix): 1327 -> 1332, +5 steps (one edit for each of the five new arms). MEASURED off the failing assertion (`expected 1332 to be 1327`).
+    expect(stepsSeen).toBe(1332);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `stepsSeen` 1243 -> 1245, +2 file steps in the NEW gate test_strategy_analytics_unit_segments.sql (the two `edit` twins of arms 2 and 3; the other seven twins are `sql` steps). MEASURED: this file run read `expected 1245 to be 1243` on needles.length.
     // ⚠️ EXPLICIT TIMEOUT, ADDED 2026-09-11 (phase 164.8.6, plan 05) — and it is
     // the FIRST per-test timeout in this suite, so it is a deliberate new shape
@@ -2230,7 +2232,8 @@ describe("GRAMMAR rule 3c — an identity is READ only where the RUNNER's gate r
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, plan 06): 1316 -> 1324, +8 steps from test_refresh_snapshot_capture_restore.sql (the step count is the assertion's own reading, not derived from the arm count). MEASURED off the failing assertion (`expected 1324 to be 1316`).
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, review CR-01 fix): 1324 -> 1325, +1 step (the SUPERSEDED arm's one edit). MEASURED off the failing assertion (`expected 1325 to be 1324`).
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, round-2 review fix): 1325 -> 1327, +2 steps (one edit each for SUPERSEDED-NEW-ROW and LOCK-BEFORE-WRITE; the SUPERSEDED edit only changed its find text). MEASURED off the failing assertion.
-    expect(needles.length).toBe(1327);
+    // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review fix): 1327 -> 1332, +5 steps (one edit for each of the five new arms). MEASURED off the failing assertion (`expected 1332 to be 1327`).
+    expect(needles.length).toBe(1332);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `needles.length` 1243 -> 1245, the same +2 file steps as `stepsSeen`. MEASURED: this file run read `expected 1245 to be 1243`.
     expect(needles.filter((n) => /TEST\s+FAILED\s*\(/i.test(n))).toEqual([]);
   });

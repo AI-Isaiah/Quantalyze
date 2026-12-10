@@ -8,8 +8,9 @@
 -- ==========================================================================
 -- Plain CREATE FUNCTION. Answers 'no_snapshot' before any write when the strategy has no
 -- snapshot or the caller's chain id does not own it, and 'superseded' before any write when
--- the live headline's computed_at is no longer the captured one or the headline row did not
--- exist at capture and does now. Otherwise it puts the four columns
+-- the live headline's computed_at is no longer the captured one, the headline row did not
+-- exist at capture and does now, or another compute job that writes the series or the
+-- headline is in flight for the strategy. Otherwise it puts the four columns
 -- back (only those four, so the three BEFORE UPDATE triggers stay inert), deletes the
 -- live rows of the three kinds, and re-inserts each kind that was present at capture
 -- with its snapshot payload and snapshot computed_at verbatim.
@@ -26,9 +27,10 @@ DECLARE
   v_snap         public.strategy_refresh_snapshots%ROWTYPE;
   v_live_present boolean;
   v_live_at      timestamptz;
+  v_inflight     boolean;
 BEGIN
   IF p_strategy_id IS NULL OR p_chain_job_id IS NULL THEN
-    RAISE EXCEPTION 'restore_refresh_snapshot:p_strategy_id and p_chain_job_id are both required'
+    RAISE EXCEPTION 'restore_refresh_snapshot: p_strategy_id and p_chain_job_id are both required'
       USING ERRCODE = 'invalid_parameter_value';
   END IF;
 
@@ -50,16 +52,36 @@ BEGIN
   -- nothing. A row that did not exist at capture and exists now is the same case (a first
   -- compute landed), so it answers superseded too. The live row is read FOR UPDATE and this
   -- locked read decides, before any write to strategy_analytics or the series rows, so a
-  -- compute cannot land between the check and the writes below: it waits for this
+  -- headline write cannot land between the check and the writes below: it waits for this
   -- transaction and then overwrites the restore, which is the right order. A row absent at
   -- capture and absent now restores as before.
+  --
+  -- That lock covers the headline write only. A compute commits its series row in a separate
+  -- transaction BEFORE its headline, so it can be mid-flight with fresh series committed and
+  -- its headline still to come, which the computed_at compare cannot see. The restore
+  -- therefore also answers superseded, writing nothing, while compute_jobs holds another
+  -- running or done_pending_children job for this strategy of a kind that writes the series
+  -- or the headline. The kinds are the callers of persist_basis_series and
+  -- upsert_strategy_analytics_series_batch: compute_analytics_from_csv (run_csv_strategy_analytics),
+  -- derive_broker_dailies (strategy mode) and stitch_composite. The chain's own hop-1 job is
+  -- excluded (its writes are the ones being undone). The hop-2 job is failed_final when the
+  -- worker calls this, so it does not match itself.
   SELECT sa.computed_at INTO v_live_at
     FROM public.strategy_analytics sa
    WHERE sa.strategy_id = p_strategy_id
      FOR UPDATE;
   v_live_present := FOUND;
 
-  IF v_live_present AND (NOT v_snap.analytics_row_present OR v_live_at IS DISTINCT FROM v_snap.analytics_computed_at) THEN
+  v_inflight := EXISTS (
+    SELECT 1
+      FROM public.compute_jobs cj
+     WHERE cj.strategy_id = p_strategy_id
+       AND cj.id <> p_chain_job_id
+       AND cj.status IN ('running', 'done_pending_children')
+       AND cj.kind IN ('compute_analytics_from_csv', 'derive_broker_dailies', 'stitch_composite')
+  );
+
+  IF v_inflight OR (v_live_present AND (NOT v_snap.analytics_row_present OR v_live_at IS DISTINCT FROM v_snap.analytics_computed_at)) THEN
     RETURN 'superseded';
   END IF;
 
