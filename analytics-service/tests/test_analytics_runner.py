@@ -3054,11 +3054,27 @@ def _csv_supabase_mock_with_members(
         return members_table if name == "strategy_keys" else default_table
 
     sb.table.side_effect = _table
+    sb.members_table = members_table
     return sb
 
 
 def _table_names_called(sb):
     return [c.args[0] for c in sb.table.call_args_list]
+
+
+def _assert_identity_queries(sb):
+    """Pin the two queries the CSV-upload identity rests on (review round 1, WR-02).
+    The mocks answer a call chain whatever its arguments, so without this a select
+    that drops `source`, or a membership filter on the wrong column, would leave every
+    arm green while PROD reads no `source` (every genuine upload stamps nothing and is
+    refused) or always reads zero members (a composite is stamped user_supplied)."""
+    select_calls = sb.table.return_value.select.call_args_list
+    assert any(
+        c.args and "source" in [col.strip() for col in c.args[0].split(",")]
+        for c in select_calls
+    ), "the strategies select must request the source column (DEBT-05 identity leg)"
+    sb.members_table.select.return_value.eq.assert_called_once_with("strategy_id", "s1")
+    sb.members_table.select.return_value.eq.return_value.limit.assert_called_once_with(1)
 
 
 def _clean_metrics_result():
@@ -3373,6 +3389,7 @@ async def test_csv_keyless_run_stamps_user_supplied():
         "the stamp rests on a run-time strategy_keys membership read (DEBT-07); "
         "without it the short-circuit pin for non-identity rows would be vacuous"
     )
+    _assert_identity_queries(sb)
 
 
 @pytest.mark.asyncio
@@ -3484,6 +3501,7 @@ async def test_csv_composite_members_present_omits_series_completeness():
         sb, "a csv-source strategy that has strategy_keys members is a composite "
             "and must keep composite_stitched (DEBT-07 membership leg)"
     )
+    _assert_identity_queries(sb)
 
 
 @pytest.mark.asyncio
@@ -3555,40 +3573,55 @@ def _membership_error_records(caplog):
 
 
 @pytest.mark.asyncio
-async def test_csv_members_read_fails_logs_error_and_omits_series_completeness(caplog):
-    """Phase 267 DEBT-07 fail-loud. A strategy_keys read that raises must stamp
-    nothing (a guess would relabel a possible composite as a human upload), log
-    ONE ERROR naming the strategy id and the exception CLASS, and let the run
-    complete: raising would mark a good computation failed and heal-delete the
-    cash series. The exception text never reaches the log (a PostgREST error's
-    text can echo row values), so a sentinel message is asserted absent."""
+async def test_csv_members_read_fails_raises_transient_before_any_write(caplog):
+    """Phase 267 DEBT-07 fail-loud, moved to the top of the run by review round 1
+    (WR-01). A strategy_keys read that raises must NOT complete the run with a NULL
+    verdict (a genuine upload would then be refused at approval with nothing to
+    re-run it). It raises CsvMembershipReadUnavailable BEFORE `_mark_computing`, so
+    no strategy_analytics write has happened and the queue retries it (transient),
+    with the cause chained for the traceback. ONE ERROR names the strategy id and
+    the exception class; the exception text never reaches the log line (a PostgREST
+    error's text can echo row values), so a sentinel message is asserted absent."""
+    from services.job_failure import CsvMembershipReadUnavailable
+    from services.job_worker import classify_exception
+
+    boom = RuntimeError("row-echo-sentinel")
     sb = _csv_supabase_mock_with_members(
         _CSV_ROWS_3D,
         existing_flags={"csv_source": True},
         strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "csv"},
-        members_error=RuntimeError("row-echo-sentinel"),
+        members_error=boom,
     )
     with caplog.at_level(logging.ERROR, logger="quantalyze.analytics.runner"):
-        await _run_csv_analytics(sb)
+        with pytest.raises(CsvMembershipReadUnavailable) as exc_info:
+            await _run_csv_analytics(sb)
 
-    _completion_upsert(sb)  # the run completed, it did not fail
-    _assert_no_verdict_anywhere(
-        sb, "a failed membership read must stamp nothing (fail-closed)"
+    assert exc_info.value.__cause__ is boom, "the cause must be chained for the traceback"
+    assert classify_exception(exc_info.value)[0] == "transient", (
+        "the queue must retry it; unknown/permanent would strand or burn the job"
+    )
+    assert sb.upserts == [], (
+        "the read sits before _mark_computing: no strategy_analytics write may precede the raise"
     )
     records = _membership_error_records(caplog)
     assert len(records) == 1, f"expected exactly one ERROR, got {len(records)}"
     message = records[0].getMessage()
     assert "s1" in message and "RuntimeError" in message
-    assert "row-echo-sentinel" not in caplog.text, (
-        "the exception text (and any traceback) must not reach the log"
+    assert "row-echo-sentinel" not in message, (
+        "the exception text must not reach the log line"
     )
 
 
 @pytest.mark.asyncio
-async def test_csv_members_read_non_list_payload_omits_series_completeness(caplog):
-    """Phase 267 DEBT-07 fail-loud. A strategy_keys response whose data is not a
-    list is malformed, not 'zero members'; reading it as empty would stamp
-    (fail-open). One ERROR naming the payload class, nothing stamped, run completes."""
+async def test_csv_members_read_non_list_payload_raises_transient_before_any_write(caplog):
+    """Phase 267 DEBT-07 fail-loud (review round 1, WR-01). A strategy_keys response
+    whose data is not a list is malformed, not 'zero members'; reading it as empty
+    would stamp (fail-open), and swallowing it would complete NULL with no re-run.
+    It raises transient before any strategy_analytics write, with one ERROR naming
+    the payload class."""
+    from services.job_failure import CsvMembershipReadUnavailable
+    from services.job_worker import classify_exception
+
     sb = _csv_supabase_mock_with_members(
         _CSV_ROWS_3D,
         existing_flags={"csv_source": True},
@@ -3596,11 +3629,12 @@ async def test_csv_members_read_non_list_payload_omits_series_completeness(caplo
         members_data=None,
     )
     with caplog.at_level(logging.ERROR, logger="quantalyze.analytics.runner"):
-        await _run_csv_analytics(sb)
+        with pytest.raises(CsvMembershipReadUnavailable) as exc_info:
+            await _run_csv_analytics(sb)
 
-    _completion_upsert(sb)
-    _assert_no_verdict_anywhere(
-        sb, "a non-list membership payload must stamp nothing (fail-closed)"
+    assert classify_exception(exc_info.value)[0] == "transient"
+    assert sb.upserts == [], (
+        "the read sits before _mark_computing: no strategy_analytics write may precede the raise"
     )
     records = _membership_error_records(caplog)
     assert len(records) == 1, f"expected exactly one ERROR, got {len(records)}"
