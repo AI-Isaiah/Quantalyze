@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v1.24
 milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
 status: executing
-stopped_at: Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
+stopped_at: Phase 274 BINANCEINCOME, Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
 last_updated: "2026-12-10T20:30:00.000Z"
 last_activity: 2026-12-10
-last_activity_desc: "Phase 272 OKXARCHIVE shipped v0.133.151.0 (#1505) and v0.133.154.0 (#1511) and closed"
+last_activity_desc: "Phase 274 BINANCEINCOME shipped v0.133.155.0 (#1504) and closed"
 state_head: 2e0ac9e98bf690cf8cf3403e75b7759c395a9143
 progress:
   total_phases: 24
-  completed_phases: 10
-  total_plans: 94
-  completed_plans: 85
-  percent: 42
+  completed_phases: 11
+  total_plans: 102
+  completed_plans: 93
+  percent: 46
 ---
 
 ## ⭐ STATE lineage
@@ -414,11 +414,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS and 272 OKXARCHIVE complete; 280 PROBER shipped (go-live pending); 285.1 ANONGRANTS and 286 WRITERS booked; other phases run in parallel
+Phase: v1.24 TIGHTEN in progress — 274 BINANCEINCOME, 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS and 272 OKXARCHIVE complete; 280 PROBER shipped (go-live pending); 285.1 ANONGRANTS and 286 WRITERS booked; other phases run in parallel
 Plan: —
 Status: In progress
-Last activity: 2026-12-10 — Phase 272 OKXARCHIVE shipped v0.133.151.0 (#1505) and v0.133.154.0 (#1511) and closed (verification passed 5/5; SECURITY 24/24 closed)
-Progress: [████░░░░░░] 42%
+Last activity: 2026-12-10 — Phase 274 BINANCEINCOME shipped v0.133.155.0 (#1504) and closed (verification passed 8/8 with the post-deploy PROD reading: 0 Binance keys, strategies, strategy_keys and key_inputs rows; SECURITY 36/36 closed). Phase 272 OKXARCHIVE shipped v0.133.151.0 (#1505) and v0.133.154.0 (#1511) and closed (verification passed 5/5; SECURITY 24/24 closed)
+Progress: [████░░░░░░] 46%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 

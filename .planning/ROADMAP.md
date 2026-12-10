@@ -143,7 +143,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 271: BALCHG — the OKX archive transfer amount unit is measured against a real transfer bill** - `ARCHIVE_BALCHG_IS_CCY_AMOUNT` checked on a live bill; kept apart because it waits for a transfer inside the 93-day reach
 - [x] **Phase 272: OKXARCHIVE — OKX fills reads reach as far back as the account needs and stop when OKX says stop** - More than four archive quarters, the `link_expired` cooldown, the measured `begin` floor, and the `_okx_archive_floor_day` docstring (completed 2026-12-10)
 - [ ] **Phase 273: SYNCFAULTS — a lost seed-hold mark or a moved MT5 terminal never makes the next run skip data** - The seed-hold double fault (founder ruling on the mechanism) and the cross-process MT5 registry handover
-- [ ] **Phase 274: BINANCEINCOME — Binance futures realized P&L, funding and marks reach the derive through methods ccxt really has** - Follows the 187 spec; changes published Binance numbers
+- [x] **Phase 274: BINANCEINCOME — Binance futures realized P&L, funding and marks reach the derive through methods ccxt really has** - Follows the 187 spec; changes published Binance numbers
 - [ ] **Phase 275: OPTIONREPLAY — a Deribit options book that cannot be replayed gets replayed values or a named refusal** - Follows the 189 spec; a read-only worker count first, and each worker run approved by the founder
 - [ ] **Phase 276: MT5SERVERLEARN — an MT5 broker server is learned on its first successful validation** - Builds on the 164.6.6.3.6 branch; the founder-run headless-resolution gate passes first
 - [x] **Phase 277: PAGINATE — no read of a growing table silently stops at PostgREST's 1000-row cap** - The census itemised at HEAD, each site counted, paginated or explicitly limited, and a gate on new sites (completed 2026-12-09)
@@ -707,7 +707,7 @@ Plans:
 | 271. BALCHG | 0/? | Not started | - |
 | 272. OKXARCHIVE | 6/6 | Complete    | 2026-12-10 |
 | 273. SYNCFAULTS | 0/? | Not started | - |
-| 274. BINANCEINCOME | 0/? | Not started | - |
+| 274. BINANCEINCOME | 8/8 | Complete    | 2026-12-10 |
 | 275. OPTIONREPLAY | 0/? | Not started | - |
 | 276. MT5SERVERLEARN | 0/1 | Planned; the criterion-1 gate waits on the founder | - |
 | 277. PAGINATE | 16/16 | Complete    | 2026-12-09 |
