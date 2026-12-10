@@ -130,3 +130,9 @@ Otherwise the plan was executed as written. No auth gates, no stubs, no new thre
 - `analytics-service/services/analytics_runner.py`: FOUND (`_is_csv_upload`, `table("strategy_keys")`, `db_read_with_retry` present; the old stamp line and "It self-heals" absent; `_clear_stale_by_basis = _was_composite` and `_was_composite = bool(existing_flags.get("composite"))` still 1 each).
 - `analytics-service/tests/test_analytics_runner.py`: FOUND (`def _csv_supabase_mock_with_members` once).
 - Commits `da8ace387`, `5f39cfaff`, `1680f5f6b`: FOUND on `gsd/phase-267`.
+
+## Superseded by review round 1 (2026-12-10)
+
+Fix commit `2b29cacac` (WR-01, WR-02) changed part of this plan's design. The rows above are kept as the record of what this plan did.
+- The `strategy_keys` membership read moved to the top of `run_csv_strategy_analytics`, before `_mark_computing`. A failed or non-list read now raises `CsvMembershipReadUnavailable` (transient) instead of logging and completing. The "never raises" key decision above no longer holds.
+- The N5, N6 and N8 arms were renamed `..._raises_transient_before_any_write`. Their RED and GREEN proof for the moved read, and the new query-argument pins, is recorded verbatim in `267-REVIEW.md` under "Fix round 1".
