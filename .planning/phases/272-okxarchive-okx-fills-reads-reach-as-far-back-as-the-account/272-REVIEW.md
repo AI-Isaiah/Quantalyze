@@ -572,3 +572,174 @@ LOW (recorded here only): a derived calibrate stops on a stale or unreadable cur
 ## Round 2 routing (orchestrator, 2026-12-10)
 
 WR-R2-01 is a data-integrity MEDIUM, so a second fixer round runs and fixes ALL MEDIUM+: WR-R2-01, WR-R2-02 (= SFH-R2-F2), and SFH-R2-F1 (disputed as LOW by the reviewer; fixed anyway because the hunt rated it MEDIUM and the fix is one log line). The stale-cursor daily `invalid_input` behaviour is accepted: both reviewers found it spends nothing, is bounded at about 13 rows per account, and is invisible to users. LOW and INFO are not fixed.
+
+## Round 3 (code review)
+
+**Reviewed:** 2026-12-10T14:17:43Z at `410d5cccd`. Scope: the round-2 fixes, `7df8cb6b3..HEAD` over
+`analytics-service` and `docs`. That is 5 files: `okx_archive_fills.py`, `okx_archive_fills_chain.py`,
+their two test files and the runbook.
+**Depth:** deep. **Reviewer:** Claude (gsd-code-reviewer).
+
+**Gates I ran myself**, from `analytics-service/` with `.venv/bin/python`:
+- All 16 `tests/test_okx_archive*.py` files: `1042 passed, 2 warnings`.
+- The CI strict mypy list (`services/ routers/ models/ main.py main_worker.py main_worker_healthz.py
+  sentry_init.py`, `--strict --follow-imports=silent`): `Success: no issues found in 151 source files`.
+- I did not re-run the fixer's RED runs, because this review may not edit source. The arms do
+  discriminate when read: the every-key-refused arm expects the higher-id syncing key, so a
+  `min(working_ids)` fallback would fail it.
+
+### Verdicts on round 2
+
+| Finding | Verdict |
+|---|---|
+| WR-R2-01 | **CLOSED** (residual limits recorded as LOW below) |
+| WR-R2-02 (= SFH-R2-F2) | **CLOSED** |
+| SFH-R2-F1 | **CLOSED** |
+
+- **WR-R2-01, closed.**
+  - **The class.** `job_key_refused` is in `FILLS_STOP_CLASSES` and not in the rebuild's
+    `STOP_CLASSES`. `okx_archive_job.py` and its tests are untouched by the diff, and
+    `test_fills_stop_classes_closed` still asserts `not FILLS_STOP_CLASSES & STOP_CLASSES`. So
+    CONTEXT's out-of-scope line ("any change to the rebuild modes' contract (`MODES`, `STOP_CLASSES`
+    ...)") holds.
+  - **The cooldown.** `job_key_refused` is in `_UNANSWERED_STOP_CLASSES`, so a refused row never
+    starts the account-wide cooldown. The binding test now asserts the exact set,
+    `(TRANSIENT_STOP_CLASSES | FILLS_TRANSIENT_STOP_CLASSES) - {link_expired} | {invalid_input,
+    job_key_refused}`, plus `job_key_refused in FILLS_STOP_CLASSES`. Both are correct.
+  - **The refactor.** `_counts_toward_cooldown` through `_named_stop_class` gives the same result as
+    before for every status: in flight or `done` counts; `failed_final` counts only when it carries
+    a prefixed class outside the set; anything else does not count.
+  - **Where the refusal is caught.** `_okx_bills_fetch_with_backoff` re-raises anything that is not a
+    rate limit, so the ccxt exception reaches the new `except` unchanged. `_check_account`'s own
+    `_Stop`s (`account_mismatch`, `perm_not_read_only`) are not ccxt types and pass through.
+    `RateLimitExceeded`, `DDoSProtection` and `InvalidNonce` (50102) are `NetworkError`, not
+    `ExchangeError`, so they still reach the handler's own branch or propagate.
+  - **Nothing is lost by catching it.** I found no `api_keys` stamp on a dispatcher-level
+    `AuthenticationError` (`job_worker.py` ~21936 only runs `classify_exception`).
+  - **Two side benefits.** A 50119 used to classify `unknown` and retry. It also stored up to 500
+    characters of raw venue body in `last_error`. Now it is one permanent row carrying a closed class
+    name.
+- **The canonical choice.**
+  - `refused_ids` comes from the same `recent` rows, now selected with `api_key_id`, and is
+    subtracted from `working_ids`. When nothing usable is left, the fallback is the syncing key.
+  - The chain runs only after a clean fills read (`job_worker.py` ~3994: not `_fills_read_skipped`,
+    not `phase2_failed`, not `_fills_incomplete`), so the fallback key is one OKX accepted for a
+    private read moments earlier. **Every key excluded does not stall the account.**
+  - A single-key account whose key was refused once falls back to that same key and retries on the
+    next UTC day.
+  - A truly dead key cannot be the fallback, because its own sync fails and never chains.
+  - The one loop I found is a key whose sync passes but whose `account/config` is refused. That gives
+    one failed row per UTC day, one `account/config` call and zero applies, bounded by the spend
+    guard. I judge it acceptable (LOW R3-L2).
+- **The 50119 match.**
+  - **What it matches.** ccxt 4.5.85's OKX `handle_errors` raises `ExchangeError(self.id + ' ' +
+    body)` for an unmapped top-level `code`. So `str(exc)` holds OKX's raw body, and
+    `'"code":"50119"'` matches its top-level code.
+  - **Can it misfire?** I see no path:
+    - The `try` wraps one `account/config` call.
+    - The per-item field is `"sCode":"50119"`, which does not contain `"code"` (the character
+      before `Code` is `s`, not a quote).
+    - The response's `data` carries no `code`.
+    - Matching is case-sensitive.
+  - **Robustness.** It depends on OKX sending compact JSON (no space after the colon). If that ever
+    changes, the miss falls back to the pre-fix behaviour (an unnamed failure), not to a wrong stop
+    (INFO R3-I1).
+  - **A non-JSON 401.** It falls through to ccxt's HTTP-status mapping and arrives as an
+    `AuthenticationError`, so it is caught anyway.
+- **WR-R2-02, closed.**
+  - `_walk_stop` returns `_Stop("invalid_input", reason)`, and `_error_text` makes it
+    `okx_archive_rebuild: invalid_input <reason>`.
+  - `_named_stop_class` and `_counts_toward_cooldown` read `split(None, 1)[0]`, so the cooldown still
+    sees `invalid_input`. The new param `invalid_input_with_a_reason_rechains` pins that.
+  - The three walk reasons are module literals, and the log line carries the job id.
+  - No exact-match reader of the bare `okx_archive_rebuild: invalid_input` exists outside the
+    Python tests: none in `src/`, `scripts/` or `supabase/`. The remaining bare-string asserts are for
+    non-walk `_invalid` reasons, which are unchanged.
+- **SFH-R2-F1, closed.** On `WalkCursorUnreadable`, `_walk_step_due` logs `okx archive fills chain:
+  strategy %s holds (walk_cursor_unreadable)`. Its arguments are the strategy id (the same id every
+  other chain log line carries) and a constant token, with no row content. The arm plants a marker in
+  the stored row and asserts that the marker is absent from `caplog.text`.
+
+### New findings
+
+No MEDIUM, HIGH or CRITICAL finding. Everything below is recorded only (LOW/INFO, not booked, per the
+repo rule).
+
+- **R3-L1 (LOW; user-facing / data-integrity: no; apply budget only).** When every working key is
+  excluded, the fallback is "whichever key is syncing". Two sibling syncs then name different keys,
+  and the in-flight unique index no longer collapses them. Only the spend guard serialises them, and
+  that leaves the read-before-insert race open. It is the same class and the same window as round 2's
+  `sync_status` flap LOW. `min(working_ids)` would make it deterministic, but it would trade away
+  liveness: the syncing key is the one just proven live.
+- **R3-L2 (LOW; no).** A refusal that is account-level or worker-level, not key-level, still reads as
+  `job_key_refused` and marks each key in turn. ccxt maps the following at `account/config` to
+  `AuthenticationError`, `PermissionDenied` or `AccountSuspended`:
+  - account-level: 50007 account blocked, 50008 user does not exist, 50009 suspended during
+    liquidation, 51733 risk control;
+  - worker-level: 50110 IP.
+
+  With nothing usable left, the fallback is retried once per UTC day at one call and zero applies.
+  A transient one (50009) keeps a healthy key passed over for 14 days, and a sibling or the fallback
+  still carries the job. The `job_key_refused` label overstates these cases, which is cosmetic.
+- **R3-L3 (LOW; operator-facing).** Runbook drift.
+  - Section 4, about line 127, says "A named permanent stop ... ends that job `failed_final` and
+    starts the account's 14-day chain cooldown". `job_key_refused` is permanent and does not start it.
+    Neither does `invalid_input`, but that inaccuracy predates this round.
+  - The stop-class list (about lines 469-477) does not name `job_key_refused`. An operator who sees
+    it on the admin page and turns to that list will not find it; section 2 is the only place that
+    explains it.
+  - The predicate's lead sentence (about lines 69-71) still says "the syncing key only when no key of
+    the account is working", without the refusal clause.
+- **R3-I1 (INFO).** The 50119 match was tested only against a fake shaped like ccxt's message.
+  - The local venv runs ccxt 4.5.85, while `requirements.txt` pins `ccxt==4.5.89`. So the fixer's
+    statement that "ccxt leaves 50119 a plain `ExchangeError`" was measured on a version production
+    does not run.
+  - Either mapping still yields `job_key_refused`: the `isinstance` arm or the text arm catches it.
+    So this is a measurement-provenance note, not a defect.
+- **R3-I2 (INFO).** Timing the runbook glosses over.
+  - The refused row is `updated_at` today, so the spend guard holds the account for the rest of that
+    UTC day. The sibling takes over on the next UTC day, not on "the next sync".
+  - Nothing writes `sync_status` for a strategy-only key. So a dead key becomes canonical again each
+    time its row leaves the 14-day window: one more refused row and a one-day delay, about every 14
+    days.
+- **R3-I3 (INFO).** Docstrings now contradict the code.
+  - `_Stop` says its detail holds "dates and counts only", and `_FillsStop` says "counts and days
+    only". Both now carry a reason literal or a ccxt class name.
+  - `_invalid`'s comment ("logged, not stored") is now false for the walk reasons.
+  - `_walk_stop`'s docstring explains the exception, and the values are closed literals, so nothing
+    leaks.
+- **R3-I4 (INFO).** The SFH-R2-F1 WARNING fires before the `fills_reach_anchor` return. So a sync
+  whose verdict is `fills_reach_anchor` (not a hold) still logs "holds (walk_cursor_unreadable)", and a
+  `walk_not_due` hold logs two "holds" lines. This is cosmetic, and round 2 found no production path to
+  an unreadable cursor.
+- **R3-I5 (INFO; test quality).**
+  - `test_WR_R2_01_any_other_venue_error_at_the_account_check_is_not_a_refused_key` asserts only an
+    absence (no `job_key_refused`, no apply). It does not assert that the error still classifies as
+    before.
+  - No arm puts a refused row just outside the 14-day window. The window is the query's own
+    `created_at` filter, which the chain fakes stand in for.
+- **R3-I6 (INFO; style).** `counting =[r for r in recent ...]` in `_chain` is missing a space. No Python
+  linter runs in CI, so nothing fails.
+
+### Round 3 tally
+
+MEDIUM+: **none**. WR-R2-01, WR-R2-02 and SFH-R2-F1 are closed. I found no regression in behaviour:
+1042 tests and strict mypy are green. The rebuild's `STOP_CLASSES` and result contract are unchanged.
+The cooldown still reads the first token, and the new WARNING carries no row content. Recorded only:
+R3-L1, R3-L2 and R3-L3 (LOW), and R3-I1 to R3-I6 (INFO).
+
+_Reviewed: 2026-12-10T14:17:43Z · Reviewer: Claude (gsd-code-reviewer) · Depth: deep_
+
+## Round 3 (silent-failure hunt), MEDIUM+ only
+
+WR-R2-01, WR-R2-02 and SFH-R2-F1 are closed in the paths they named. A network-class error cannot read as refused (ccxt's network classes are not `ExchangeError`); the 50119 match can only hit the top-level code. OKX's own error table (docs-v5, fetched 2026-12-10) confirms 50119 = "API key doesn't exist".
+
+- **SFH-R3-M1 [MEDIUM, data-integrity, conditional]** `okx_archive_fills.py` `_read_and_gate` / `_KEY_DOES_NOT_EXIST`: only 50119 is matched by code. A key refusal OKX answers with another code ccxt maps to plain `ExchangeError` (50100 "API frozen") still fails unnamed, so the lowest-id working key keeps carrying a doomed job daily and the account's backfill stalls (the WR-R2-01 class, narrowed).
+- **SFH-R3-M2 [MEDIUM, operator-facing]** `okx_archive_fills_chain.py` `_chain`: when every working key is `job_key_refused`, the fallback to the syncing key is silent and returns `enqueued` like a healthy enqueue.
+- **SFH-R3-M3 [MEDIUM, conditional user-facing delay]** the 14-day pass-over of a refused key holds even after the user fixes it (an IP whitelist, a transient account suspension). It can steer the walk onto a sibling that stops `perm_not_read_only` and starts the account cooldown: a backfill delay of up to about 28 days, self-clearing.
+
+LOW/INFO (recorded here only): `AccountSuspended` and proxy 401/407 also read as a key refusal; the 50119 literal assumes compact JSON; the refusal detail drops the numeric code; a refused claim-2 job's sibling restarts the per-job apply count; concurrent sibling syncs race on `recent`; double warning per walk stop; stale `_Stop.detail` docstring.
+
+## Round 3 routing (orchestrator, 2026-12-10)
+
+Three rounds are spent. The code reviewer found no MEDIUM in round 3; the hunt's three MEDIUMs are survivors. By the repo rule only user-facing or data-integrity survivors of three rounds are routed to a phase: SFH-R3-M1 (data-integrity) and SFH-R3-M3 (user-facing delay) are booked together in `TODOS.md` as `[272-ARCHIVE-KEY-REFUSAL-RESIDUALS]` with SFH-R3-M2 (operator-facing) folded in, owner the next phase that touches `okx_archive_fills_chain.py` or `_read_and_gate`. Not fixed here. LOW and INFO are not booked.
