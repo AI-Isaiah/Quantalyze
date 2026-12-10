@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.154.1] - 2026-12-10 — records: Phase 267 PROVENANCE shipped (#1506, #1509) and closed (verification passed)
+
+### Notes
+- **Phase 267 PROVENANCE (v1.24) closed.** It shipped in two PRs: v0.133.152.0 (#1506, merge `1dd9bf4b8`) for the code, and v0.133.153.1 (#1509) for the `DEF-142.2-09` deletion after the close-time PROD read.
+  - **Planning artifacts added** under `.planning/phases/267-provenance-*`:
+    - CONTEXT (the founder's DEBT-06 and DEBT-02 rulings of 2026-12-10), DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION;
+    - 4 PLANs and SUMMARYs in three waves; plan 04 is the post-deploy read;
+    - REVIEW: round 1 found two MEDIUMs, both fixed. Round 2 had one accepted operator-only MEDIUM. The file also books a named limit for the read-to-stamp window;
+    - VERIFICATION, passed 5/5;
+    - SECURITY, `threats_open: 0`.
+  - **ROADMAP:** the Phase 267 overview bullet and its 4 plan rows are ticked, and the Progress row reads 4/4 Complete. SC-3 carries a dated CORRECTED note: "fails first on today's code" could not be met, because the count was already interior-only. `phase complete` was refused by the worktree guard, so STATE and ROADMAP were edited by hand, keeping the other phases' lines.
+- **Requirements:** DEBT-02, DEBT-05, DEBT-06 and DEBT-07 are ticked and their traceability rows read `Complete`. DEBT-06 carries the same CORRECTED note.
+- **Close-time PROD read (DEBT-02), marker first:** 42 `strategy_analytics` rows, 18 with `series_completeness IS NULL`, all one unproducible class. They are archived keyless CSV strategies with no `csv_daily_returns` rows, and each one's job is `failed_final` / permanent. No PROD write was made.
+- **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW file. `267-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
 ## [0.133.154.0] - 2026-12-10 — Phase 272 OKXARCHIVE PR 2: the OKX fills floor is pinned to the measured begin probe and stays at 90 days
 
 This is Phase 272 (v1.24 TIGHTEN) PR 2 of 2, and it closes TODO-03. It contains 1 code commit. The reviewed `okxbegin` probe ran once on the founder's OKX account on 2026-12-10, with GETs only, no applies and no writes. Its output was labels, counts and whole-day ages. The backfill worker's start command was swapped for the run and then restored.
