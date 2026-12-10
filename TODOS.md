@@ -1814,14 +1814,6 @@ None of these clears the founder blast-radius bar as blocking. Each names its so
    a venue property. The TypeScript mirror was the trust judgement, and that one is gone. Turning
    the ingestion set into a property on the adapter that already knows the answer would remove the
    last venue literal; it is cheap, and **not required by the MT5-12 invariant**.
-9. **`DEF-142.2-09` — the Pitfall-6 healing population. ⛔ NEVER a backfill `UPDATE`.** **Still open
-   (PROD read 2026-11-14, marker first):** 19 of 45 `strategy_analytics` rows still carry
-   `series_completeness IS NULL`, and the gate (wizard `SyncPreviewStep`, admin approve) is fail-closed on
-   NULL, so it refuses each such strategy's next preview or approval until its series is re-produced:
-   RE-DERIVE a keyed strategy (`derive_broker_dailies`), RE-RUN `compute_analytics_from_csv` for a keyless
-   CSV one (no derive or stitch ever runs for it), RE-STITCH a composite. A NULL cannot un-publish anything
-   already live. ⛔ A backfill `UPDATE` would fabricate a trust claim about series whose inputs were never
-   examined.
 11. **`DEF-142.2-11` — `EquityChart.tsx:1119` `react-hooks/exhaustive-deps` warning
     (`useMemo` missing dep `period`).** Pre-existing, untouched by 142.2, recorded by plans 02, 06
     and 07 as the sole output of `npm run lint` (0 errors, 1 warning). Batch it with the next edit to
