@@ -21,7 +21,7 @@
     {
       "number": "267",
       "name": "PROVENANCE",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "268",
@@ -31,7 +31,7 @@
     {
       "number": "269",
       "name": "RECOMPUTE",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "270",
@@ -56,7 +56,7 @@
     {
       "number": "274",
       "name": "BINANCEINCOME",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "275",
@@ -114,6 +114,11 @@
       "status": "complete"
     },
     {
+      "number": "285.1",
+      "name": "ANONGRANTS",
+      "status": "pending"
+    },
+    {
       "number": "286",
       "name": "WRITERS",
       "status": "pending"
@@ -122,7 +127,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 1 of 22 · 36% · executing"
+    "reason": "Phase 1 of 24 · 50% · executing"
   },
-  "updated_at": "2026-12-10T18:27:55.491Z"
+  "updated_at": "2026-12-10T21:12:29.488Z"
 }

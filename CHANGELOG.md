@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.156.3] - 2026-12-10 — records: Phase 269 RECOMPUTE shipped (#1508) and closed (verification passed)
+
+### Notes
+- **Phase 269 RECOMPUTE (v1.24) closed.** It shipped as v0.133.156.0 (#1508, merge `449795d05`). Its migration applied to TEST and then PROD in Supabase Migrate run `48641159904`, and the automated re-dump landed as v0.133.156.1.
+  - **Planning artifacts added** under `.planning/phases/269-recompute-*`:
+    - CONTEXT (with the founder rulings of 2026-12-09, "Side table" for DEBT-10 and "Record as named residual" for DEBT-12), DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION;
+    - 6 PLANs and SUMMARYs;
+    - REVIEW: three review rounds plus the post-PR migration-review rounds D to G, ending with migration-reviewer and rls-policy-auditor clean;
+    - VERIFICATION, passed 4/4;
+    - SECURITY, 42/42 closed.
+  - **ROADMAP:** the Phase 269 section carries the founder-rulings sentence and its 6 plans, all ticked; the overview bullet is ticked and the Progress row reads 6/6 Complete. STATE was written by `phase complete`; Current Position and `stopped_at` were then hand-fixed, because several phases run in parallel and the handler had moved STATE to Phase 155.2.
+- **Requirements:** DEBT-10 and DEBT-12 are ticked, and their traceability rows read `Complete`.
+- **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW file. `269-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
 ## [0.133.156.2] - 2026-12-10 — records: Phase 274 BINANCEINCOME shipped (#1504) and closed (verification passed)
 
 ### Notes
