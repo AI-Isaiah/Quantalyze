@@ -39,6 +39,7 @@ from services.binance_sync_flags import (
 from services.db import (
     PaginatedSelectTruncated,
     db_execute,
+    db_read_with_retry,
     get_supabase,
     paginated_select,
 )
@@ -2534,7 +2535,42 @@ async def run_csv_strategy_analytics(
             #     data_quality_flags wholesale, so the NEXT run sees no `composite`
             #     flag and stamps user_supplied. Both values are allow-listed, so the
             #     one-run lag costs approvability nothing.
-            _stamp_user_supplied = _is_csv_upload
+            _stamp_user_supplied: bool = False
+            if _is_csv_upload:
+                # Phase 267 DEBT-07: the membership leg. Stamp only on a list that
+                # is positively EMPTY; a failed or malformed read stamps nothing
+                # and never raises (raising would mark a good computation failed).
+                def _read_strategy_members() -> Any:
+                    return (
+                        supabase.table("strategy_keys")
+                        .select("id")
+                        .eq("strategy_id", strategy_id)
+                        .limit(1)
+                        .execute()
+                    )
+
+                try:
+                    _members_res = await db_read_with_retry(_read_strategy_members)
+                    _members = getattr(_members_res, "data", None)
+                    if isinstance(_members, list):
+                        _stamp_user_supplied = not _members
+                    else:
+                        logger.error(
+                            "csv analytics: strategy_keys membership read for %s "
+                            "returned a non-list payload (%s); series_completeness "
+                            "not stamped",
+                            strategy_id,
+                            type(_members).__name__,
+                        )
+                except Exception as exc:  # noqa: BLE001
+                    # Strategy id and class name only: a PostgREST error's text can
+                    # echo row values, so neither str(exc) nor exc_info is logged.
+                    logger.error(
+                        "csv analytics: strategy_keys membership read failed for "
+                        "%s (%s); series_completeness not stamped",
+                        strategy_id,
+                        type(exc).__name__,
+                    )
 
             def _mark_complete() -> None:
                 payload: dict[str, Any] = {

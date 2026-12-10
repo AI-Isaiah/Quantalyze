@@ -3024,6 +3024,42 @@ def _csv_supabase_mock(rows, *, existing_flags, strategy_row=None):
     return sb
 
 
+_MEMBERS_UNSET = object()
+
+
+def _csv_supabase_mock_with_members(
+    rows, *, existing_flags, strategy_row, members_data=_MEMBERS_UNSET, members_error=None,
+):
+    """`_csv_supabase_mock` plus a by-name router for the Phase 267 DEBT-07
+    membership read: ``table("strategy_keys")`` returns ONE dedicated mock whose
+    ``select().eq().limit().execute()`` answers ``MagicMock(data=members_data)``
+    (default ``[]``, i.e. positively zero members), or raises ``members_error``
+    when given. Every other table name returns the default shared mock, so the
+    existing chains are untouched. ``sb.table.call_args_list`` records every table
+    name, which is how an arm asserts the read did, or did not, happen. Without an
+    explicit list the shared mock would answer the read with a MagicMock."""
+    sb = _csv_supabase_mock(rows, existing_flags=existing_flags, strategy_row=strategy_row)
+    default_table = sb.table.return_value
+    members_table = MagicMock()
+    members_exec = members_table.select.return_value.eq.return_value.limit.return_value.execute
+    if members_error is not None:
+        members_exec.side_effect = members_error
+    else:
+        members_exec.return_value = MagicMock(
+            data=[] if members_data is _MEMBERS_UNSET else members_data
+        )
+
+    def _table(name):
+        return members_table if name == "strategy_keys" else default_table
+
+    sb.table.side_effect = _table
+    return sb
+
+
+def _table_names_called(sb):
+    return [c.args[0] for c in sb.table.call_args_list]
+
+
 def _clean_metrics_result():
     return MetricsResult(
         metrics_json={
@@ -3311,10 +3347,11 @@ async def test_csv_keyless_run_stamps_user_supplied():
     publish gate PASSES, so carrying the verdict there is the D-16 fail-open)."""
     from services.analytics_runner import run_csv_strategy_analytics
 
-    sb = _csv_supabase_mock(
+    sb = _csv_supabase_mock_with_members(
         _CSV_ROWS_3D,
         existing_flags={"csv_source": True},
         strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "csv"},
+        members_data=[],
     )
     with patch("services.analytics_runner.get_supabase", return_value=sb), \
          patch("services.analytics_runner.get_benchmark_returns",
@@ -3330,6 +3367,10 @@ async def test_csv_keyless_run_stamps_user_supplied():
     )
     assert "series_completeness" not in (final.get("data_quality_flags") or {}), (
         "the verdict must NOT ride data_quality_flags (D-16 fail-open channel)"
+    )
+    assert "strategy_keys" in _table_names_called(sb), (
+        "the stamp rests on a run-time strategy_keys membership read (DEBT-07); "
+        "without it the short-circuit pin for non-identity rows would be vacuous"
     )
 
 
@@ -3354,12 +3395,13 @@ async def test_csv_keyed_run_omits_series_completeness_from_every_payload(source
     outside it)."""
     from services.analytics_runner import run_csv_strategy_analytics
 
-    sb = _csv_supabase_mock(
+    sb = _csv_supabase_mock_with_members(
         _CSV_ROWS_3D,
         existing_flags={"csv_source": True},
         strategy_row={
             "id": "s1", "user_id": "u1", "api_key_id": "key-1", "source": source,
         },
+        members_data=[],
     )
     with patch("services.analytics_runner.get_supabase", return_value=sb), \
          patch("services.analytics_runner.get_benchmark_returns",
@@ -3386,10 +3428,11 @@ async def test_csv_deleted_key_broker_row_omits_series_completeness():
     positive identity (source = 'csv')."""
     from services.analytics_runner import run_csv_strategy_analytics
 
-    sb = _csv_supabase_mock(
+    sb = _csv_supabase_mock_with_members(
         _CSV_ROWS_3D,
         existing_flags={"csv_source": True},
         strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "wizard"},
+        members_data=[],
     )
     with patch("services.analytics_runner.get_supabase", return_value=sb), \
          patch("services.analytics_runner.get_benchmark_returns",
@@ -3405,22 +3448,82 @@ async def test_csv_deleted_key_broker_row_omits_series_completeness():
     )
 
 
+async def _run_csv_analytics(sb):
+    """Drive run_csv_strategy_analytics over the member-aware mock with the
+    benchmark and metrics seams patched (the stamp block's shared idiom)."""
+    from services.analytics_runner import run_csv_strategy_analytics
+
+    with patch("services.analytics_runner.get_supabase", return_value=sb), \
+         patch("services.analytics_runner.get_benchmark_returns",
+               new=AsyncMock(return_value=([], False))), \
+         patch("services.analytics_runner.compute_all_metrics",
+               return_value=_clean_metrics_result()):
+        await run_csv_strategy_analytics("s1")
+
+
+@pytest.mark.asyncio
+async def test_csv_composite_members_present_omits_series_completeness():
+    """Phase 267 DEBT-07, the membership leg. Admin reject returns a csv strategy
+    to draft, and set_wizard_composite_members has no source predicate, so a
+    strategy whose source is still 'csv' can later gain strategy_keys members and
+    become a composite. Its composite marker is rebuilt by every upsert and
+    replaced by the broker derive's prestamp, so here the marker is ABSENT; the
+    run-time member read is what keeps the stitched series from being relabelled
+    a human upload. `source` alone is not the identity."""
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "csv"},
+        members_data=[{"id": "k1"}],
+    )
+    await _run_csv_analytics(sb)
+
+    _completion_upsert(sb)
+    _assert_no_verdict_anywhere(
+        sb, "a csv-source strategy that has strategy_keys members is a composite "
+            "and must keep composite_stitched (DEBT-07 membership leg)"
+    )
+
+
+@pytest.mark.asyncio
+async def test_csv_composite_cascade_marker_cleared_omits_series_completeness():
+    """Phase 267 DEBT-07, the source leg (marker cleared AND zero members).
+    strategy_keys_api_key_id_fkey is ON DELETE CASCADE and the broker derive's
+    prestamp replaces data_quality_flags, so a former composite can arrive with
+    no composite marker and no members at all. It must keep composite_stitched by
+    omission. It is the same input as the deleted-key arm under a different
+    story; the two are not independent legs."""
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "wizard"},
+        members_data=[],
+    )
+    await _run_csv_analytics(sb)
+
+    _completion_upsert(sb)
+    _assert_no_verdict_anywhere(
+        sb, "a keyless wizard row with zero members (cascade case) must keep "
+            "its stitched verdict (DEBT-07 source leg)"
+    )
+
+
 @pytest.mark.asyncio
 async def test_csv_former_composite_keyless_omits_series_completeness():
     """Composites carry api_key_id NULL too (admin/strategy-review/route.test.ts
     :1073), so `keyless` alone would relabel a machine stitch as a human upload
-    and erase the `composite_stitched` run_stitch_composite_job wrote. A CURRENT
-    composite cannot reach here (stitch_composite is chain-terminal in
-    JOB_CHAIN_FOLLOW_ON), so the prior `composite` flag is the last honest
-    statement about the series during a composite→keyless transition. Omit, and
-    let the next run — which sees the wholesale-rebuilt flags with no `composite`
-    — stamp user_supplied. Both values are allow-listed, so the one-run lag costs
-    approvability nothing, while the wrong stamp would be a permanent lie."""
+    and erase the `composite_stitched` run_stitch_composite_job wrote. Since
+    Phase 267 the composite marker no longer decides the stamp: `source` does
+    (a wizard row is outside the CSV-upload identity). The marker still drives
+    `_clear_stale_by_basis`, so the by-basis NULL below is the sanity pin that
+    this arm really exercises a former composite."""
     from services.analytics_runner import run_csv_strategy_analytics
 
-    sb = _csv_supabase_mock(
+    sb = _csv_supabase_mock_with_members(
         _CSV_ROWS_3D,
         existing_flags={"csv_source": True, "composite": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "wizard"},
+        members_data=[],
     )
     with patch("services.analytics_runner.get_supabase", return_value=sb), \
          patch("services.analytics_runner.get_benchmark_returns",
