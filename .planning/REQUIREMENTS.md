@@ -132,7 +132,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### Missing venue data — VDATA
 
-- [ ] **VDATA-01**: Binance futures realized P&L and funding reach the derive, and Binance marks read real mark prices. Every implicit ccxt call uses a method the pinned ccxt actually has: today `fapiPrivate_get_income` (in `services/exchange.py` and `services/funding_fetch.py`) and `fapiPublic_get_premiumindex` do not exist. The mocks carry the real names, and a contract test fails on a method the pinned ccxt lacks. The six success criteria and the census of mixed-case implicit calls in the Phase 187 spec the entry names are met. This is data integrity: it changes published Binance numbers. (covers: 187-BINANCEINCOME-NEXT-MILESTONE)
+- [x] **VDATA-01**: Binance futures realized P&L and funding reach the derive, and Binance marks read real mark prices. Every implicit ccxt call uses a method the pinned ccxt actually has: today `fapiPrivate_get_income` (in `services/exchange.py` and `services/funding_fetch.py`) and `fapiPublic_get_premiumindex` do not exist. The mocks carry the real names, and a contract test fails on a method the pinned ccxt lacks. The six success criteria and the census of mixed-case implicit calls in the Phase 187 spec the entry names are met. This is data integrity: it changes published Binance numbers. (covers: 187-BINANCEINCOME-NEXT-MILESTONE)
 - [ ] **VDATA-02**: A Deribit key whose option-book replay raises `LedgerValuationError` (key C) gets replayed option values, or refuses by name, instead of the smoothed values and cash-basis days above +50% on the book's curve. The work follows the Phase 189 spec the entry names, including its three row shapes, and a read-only worker count comes first. Each worker run needs the founder's approval. (covers: 189-OPTIONREPLAY-NEXT-MILESTONE)
 - [ ] **VDATA-03**: An MT5 broker server is learned on its first successful validation, instead of being hand-listed in `MT5_KNOWN_SERVERS`. The work builds on branch `feat/164.6.6.3.6-mt5serverlearn` (CONTEXT, RESEARCH, plan 01 and gate protocol S0-S9). The criterion-1 gate, a founder-run headless-resolution measurement on the founder's MT5 accounts, passes first. (covers: 164.6.6.3.6-MT5SERVERLEARN-NEXT-MILESTONE)
 
@@ -229,7 +229,7 @@ The roadmapper fills the `TBD` Phase cells. Status cells stay a bare `Pending`, 
 | OPSA-04 | Phase 279 (v1.24) | Complete |
 | OPSA-05 | Phase 280 (v1.24) | Complete |
 | OPSA-06 | Phase 281 (v1.24) | Complete |
-| VDATA-01 | Phase 274 (v1.24) | Pending |
+| VDATA-01 | Phase 274 (v1.24) | Complete |
 | VDATA-02 | Phase 275 (v1.24) | Pending |
 | VDATA-03 | Phase 276 (v1.24) | Pending |
 | UPKP-01 | Phase 282 (v1.24) | Pending |
