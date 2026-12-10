@@ -6319,7 +6319,8 @@ def _okx_archive_floor_day(now_utc: datetime) -> str:
     - ``okx_zero_lead``'s ``archive_floor_day``, which leads the series with flat days;
     - the OKX write floor and the coin floor in ``run_derive_broker_dailies_job``
       (``_okx_archive_floor``, then ``_okx_write_floor`` and ``coin_floor=``);
-    - the covered-from check in the same function;
+    - the covered-from check in the same function, through ``_okx_write_floor`` (not a direct call
+      since Phase 274; ``min(floor, covered_from)`` gives the same verdict on OKX);
     - the archive job seam: ``okx_archive_job`` imports this name and ``_live_reference`` sets
       ``flow_window_first_day`` from it. Patching ``services.job_worker._okx_archive_floor_day``
       does not reach that binding."""

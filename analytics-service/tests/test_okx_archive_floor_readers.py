@@ -115,7 +115,10 @@ def test_okx_archive_floor_day_docstring_names_every_reader() -> None:
 # level import has no enclosing function and is counted under "<module>".
 _DOCUMENTED_CENSUS: Counter[tuple[str, str]] = Counter(
     {
-        ("services/job_worker.py", "run_derive_broker_dailies_job"): 3,
+        # 3 -> 2 (2026-12-10, Phase 274 review CR-01 / R2-H1): the covered-from check reads the
+        # floor through ``_okx_write_floor`` (``min(archive floor, covered_from)`` on OKX, the
+        # same verdict), so it is no longer a direct call.
+        ("services/job_worker.py", "run_derive_broker_dailies_job"): 2,
         ("services/okx_archive_job.py", "_live_reference"): 1,
         ("services/okx_archive_job.py", "<module>"): 1,
     }

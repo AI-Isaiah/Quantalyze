@@ -59,6 +59,7 @@ Phase 274 (v1.24 TIGHTEN) delivers VDATA-01. The phase branch holds 38 code comm
 - Binance harness, walker and funding tests run on a fake income endpoint that honours time windows, with a pinned clock.
 - New: `tests/test_binance_income_walk.py`, `tests/test_fetch_trades_read_refusal.py` and `tests/test_verify_strategy_read_refusal.py`.
 - `EXPECTED_SUBCLASS_CONSTRUCTION_SITES` went from 29 to 31.
+- `tests/test_okx_archive_floor_readers.py` (Phase 272's census): the derive's direct readers of `_okx_archive_floor_day` go from 3 to 2. The covered-from check now reads the floor through `_okx_write_floor`, which gives the same verdict on OKX. The function docstring says so.
 - `src/lib/seam-venue-vocabulary.invariant.test.ts`: the declared-blind-spot pin moves from 1 to 2 for `routers/exchange.py` and `routers/portfolio.py`. Each new 424 forwards a closed refusal token from `daily_pnl_read_verdict` and mints no new code.
 - `tests/test_okx_archive_floor_readers.py` (Phase 272's census): the derive's direct readers of `_okx_archive_floor_day` go from 3 to 2. The covered-from check now reads the floor through `_okx_write_floor`, which gives the same verdict on OKX. The function docstring says so.
 - Every review and gap fix carries PROOF-01 RED and GREEN transcripts.
