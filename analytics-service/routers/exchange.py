@@ -10,7 +10,7 @@ from typing import Any, Callable, Final
 import ccxt
 from fastapi import APIRouter, HTTPException, Request
 from models.schemas import ValidateKeyRequest, FetchTradesRequest
-from services.exchange import aclose_exchange, create_exchange, validate_key_permissions, fetch_all_trades, parse_since_ms, fetch_usdt_balance, AUTH_FAILED_DETAIL, RATE_LIMITED_DETAIL, NETWORK_ERROR_DETAIL, SIGN_IN_FAILED_DETAIL, PERMANENT_VALIDATION_ERROR_CODES
+from services.exchange import aclose_exchange, create_exchange, validate_key_permissions, fetch_all_trades, parse_since_ms, fetch_usdt_balance, daily_pnl_read_verdict, get_and_clear_last_dq_flags, AUTH_FAILED_DETAIL, RATE_LIMITED_DETAIL, NETWORK_ERROR_DETAIL, SIGN_IN_FAILED_DETAIL, PERMANENT_VALIDATION_ERROR_CODES
 from services.trade_resume import load_strategy_high_waters
 from services.encryption import encrypt_credentials, decrypt_credentials, get_kek, get_kek_version
 from services.sfox_client import SfoxApiError, SFOX_PROD_BASE_URL
@@ -2147,11 +2147,26 @@ async def fetch_trades(request: Request, req: FetchTradesRequest) -> dict[str, A
 
     try:
         trades = await fetch_all_trades(exchange, since_ms=since_ms)
+        # 274 review SF-M1: drain the realized read's DQ flags on the next statement (the balance
+        # call below must not reset them), exactly as the cron sync does.
+        _read_verdict = daily_pnl_read_verdict(get_and_clear_last_dq_flags())
         account_balance = await fetch_usdt_balance(exchange)
     except Exception:
         raise HTTPException(status_code=500, detail="Failed to fetch trades from exchange")
     finally:
         await aclose_exchange(exchange)
+
+    # A refused or incomplete realized read (a non-USD Binance account's `[]`, a ceiling prefix, the
+    # spot fallback, a failed read) is not a successful sync: store nothing and leave the cursor.
+    # The venue is the cause, so it is the CALLER'S EXCHANGE class (424), the shape this router's
+    # venue verdicts already use; the closed refusal token is the code and carries no exchange text.
+    if _read_verdict.reasons:
+        raise VenueTransientHTTPException(
+            status_code=424,
+            code=_read_verdict.reasons[0],
+            detail="Failed to fetch trades from exchange: " + ", ".join(_read_verdict.reasons),
+            recoverable=set(_read_verdict.reasons) == {"daily_pnl_fetch_error"},
+        )
 
     # Store trades atomically with advisory lock (prevents concurrent sync race).
     # Pass `trades` (list[dict]) directly — pre-serializing via json.dumps causes

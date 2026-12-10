@@ -1102,10 +1102,14 @@ def test_terminus_flag_lifts_to_complete_with_warnings() -> None:
 
 def test_per_venue_terminus_constants() -> None:
     """W2: per-venue deposit-history retention is NAMED explicitly. OKX ~90d,
-    Bybit ~365d (job_worker.py:1988 'Bybit last 365 days'), Binance None (no known
-    retention cap → never segments)."""
+    Bybit ~365d (job_worker.py:1988 'Bybit last 365 days'), Binance 85d (bounded by
+    its income reach, Phase 274 CONTEXT settled [Days before the reach]).
+
+    CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10]): Binance has no
+    known deposit-history cap again (None, never segments); plan 274-05's 85-day bound is reversed."""
     assert OKX_DEPOSIT_TERMINUS_DAYS == 90
     assert BYBIT_DEPOSIT_TERMINUS_DAYS == 365
+    # CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10]): Binance flows have no cap again; the 85-day pin plan 05 set is reversed.
     assert BINANCE_DEPOSIT_TERMINUS_DAYS is None
     assert FLOW_TERMINUS_DAYS_BY_VENUE == {
         "okx": 90,
@@ -1117,7 +1121,8 @@ def test_per_venue_terminus_constants() -> None:
 def test_flow_coverage_terminus_day_per_venue() -> None:
     """``flow_coverage_terminus_day`` maps (venue, first_return_day, now) to the
     earliest trustworthy day, or None when the window is within retention or the
-    venue has no cap. A >365-day-old Bybit deposit SEGMENTS; Binance never does."""
+    venue has no cap. A >365-day-old Bybit deposit SEGMENTS; Binance does past its 85-day
+    income reach (Phase 274)."""
     now = pd.Timestamp("2026-07-06")
 
     # OKX: first return 200 days ago → older than the 90-day cap → terminus set.
@@ -1141,10 +1146,17 @@ def test_flow_coverage_terminus_day_per_venue() -> None:
         is None
     )
 
-    # Binance: no known retention cap → always None (never segments).
+    # Binance: no known retention cap, so it never segments, at 1000 days back or at 50.
+    # CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10]): Binance flows have no cap again; the 85-day pin plan 05 set is reversed.
     assert (
         flow_coverage_terminus_day(
             "binance", first_return_day=now - pd.Timedelta(days=1000), now_utc=now
+        )
+        is None
+    )
+    assert (
+        flow_coverage_terminus_day(
+            "binance", first_return_day=now - pd.Timedelta(days=50), now_utc=now
         )
         is None
     )
@@ -2876,7 +2888,10 @@ _INCEPTION_NOW = pd.Timestamp("2026-07-06")
     ("venue", "days_before_now", "expected"),
     [
         # Binance has no known deposit-history cap: full history whatever the age.
+        # CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10]): Binance flows have no cap again; the 85-day pin plan 05 set is reversed.
         ("binance", 5, True),
+        ("binance", 85, True),
+        ("binance", 86, True),
         ("binance", 1000, True),
         # OKX (90-day floor): inside, outside, and BOTH sides of the floor day itself.
         ("okx", 30, True),

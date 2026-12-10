@@ -37,24 +37,31 @@ _CLASSES: tuple[str | None, ...] = (
 _FLAG_STATES: tuple[bool | None, ...] = (None, True)
 #: Flags beside the base ones, one at a time plus absent. The deadline flags are the only ones the
 #: derive's verdict names that the two older readers do not (review WR-06): only the derive's opt-in
-#: ``read_deadline_s`` can set them. The malformed-row flags (a row the walk had to drop) are in the
+#: ``read_deadline_s`` can set them (okx, bybit and, since Phase 274, binance). The malformed-row flags (a row the walk had to drop) are in the
 #: matrix to pin founder decision D-12 (2026-11-04): NO reader names them, the derive included, so
 #: they stay a data-quality flag and never a refusal. They were derive-only (review SFH-5) until D-12.
 _DERIVE_ONLY_FLAGS: tuple[str | None, ...] = (
     None,
     "daily_pnl_deadline_okx",
     "daily_pnl_deadline_bybit",
+    "daily_pnl_deadline_binance",
     "daily_pnl_malformed_okx",
     "daily_pnl_malformed_bybit",
+    "daily_pnl_malformed_binance",
 )
 
 
 def _combinations() -> list[dict[str, Any]]:
     """Every combination of the flag dimensions, absent keys left out of the dict."""
     out: list[dict[str, Any]] = []
-    for fetch_error, klass, trunc_okx, trunc_bybit, income, non_usd, derive_only in itertools.product(
+    for (
+        fetch_error, klass, trunc_okx, trunc_bybit, trunc_binance, income, non_usd, non_usd_binance,
+        derive_only,
+    ) in itertools.product(
         _FETCH_ERROR_ABSENT_OR_TRUE,
         _CLASSES,
+        _FLAG_STATES,
+        _FLAG_STATES,
         _FLAG_STATES,
         _FLAG_STATES,
         _FLAG_STATES,
@@ -70,10 +77,14 @@ def _combinations() -> list[dict[str, Any]]:
             flags["daily_pnl_truncated_okx"] = True
         if trunc_bybit:
             flags["daily_pnl_truncated_bybit"] = True
+        if trunc_binance:
+            flags["daily_pnl_truncated_binance"] = True
         if income:
             flags["daily_pnl_binance_income_fallback"] = True
         if non_usd:
             flags["daily_pnl_non_usd_okx"] = True
+        if non_usd_binance:
+            flags["daily_pnl_non_usd_binance"] = True
         if derive_only is not None:
             flags[derive_only] = True
         out.append(flags)
@@ -164,10 +175,10 @@ def test_the_rate_limit_class_set_is_the_two_ccxt_rate_limit_names() -> None:
 
 
 def test_the_parity_matrix_has_the_documented_size() -> None:
-    # 2 (fetch_error) x 6 (class) x 2 x 2 x 2 x 2 (truncated_okx, truncated_bybit, income fallback,
-    # non_usd_okx, Phase 232)
-    # x 5 (none, or one of the two deadline flags or the two malformed-row flags)
-    assert len(_combinations()) == 960
+    # 2 (fetch_error) x 6 (class) x 2^6 (truncated_okx, truncated_bybit, truncated_binance, income
+    # fallback, non_usd_okx (Phase 232), non_usd_binance (Phase 274))
+    # x 7 (none, or one of the three deadline flags or the three malformed-row flags)
+    assert len(_combinations()) == 5376
 
 
 @pytest.mark.parametrize("flags", _combinations(), ids=lambda f: ",".join(sorted(f)) or "empty")

@@ -169,6 +169,7 @@ from services.positions import (
     persist_position_snapshots,
 )
 from services.sfox_client import SfoxClient  # type annotations only
+from services.binance_income import binance_income_walk_start_ms
 from services.binance_sync_flags import (
     OKX_SYNC_FLAG_KEYS,
     SYMBOL_LIST_COUNT_KEYS,
@@ -5302,8 +5303,9 @@ async def _clear_nav_mark_refusal(
 #: carried flat. The ``kind`` column has no CHECK, so this family needs no migration.
 READ_INCOMPLETE_KIND_PREFIX: Final[str] = "read_incomplete:"
 
-#: The closed set of reasons a key's read is refused by name: the five ``fetch_daily_pnl`` reasons
-#: (``services.exchange.daily_pnl_read_verdict``), the three funding reasons and the Bybit Unified
+#: The closed set of reasons a key's read is refused by name: the seven ``fetch_daily_pnl`` reasons
+#: (``services.exchange.daily_pnl_read_verdict``; Phase 274 adds ``daily_pnl_truncated_binance`` and
+#: ``daily_pnl_non_usd_binance``, both permanent), the three funding reasons and the Bybit Unified
 #: flow read (plan 186-10; the exception CLASS NAME rides beside it). Phase 264 D-02 adds the OKX
 #: transfer-bill pair: ``okx_transfer_bill_unreadable`` (the classifier refused a bill; its class
 #: name rides beside it) and ``okx_transfer_non_usd`` (a transfer in a non-stable currency on the
@@ -5315,6 +5317,8 @@ READ_INCOMPLETE_TOKENS: Final[frozenset[str]] = frozenset(
         "daily_pnl_truncated_okx",
         "daily_pnl_non_usd_okx",
         "daily_pnl_truncated_bybit",
+        "daily_pnl_truncated_binance",
+        "daily_pnl_non_usd_binance",
         "daily_pnl_binance_income_fallback",
         "read_deadline",
         "read_timeout",
@@ -5338,6 +5342,8 @@ _DAILY_PNL_REFUSAL_ORDER: Final[tuple[str, ...]] = (
     "daily_pnl_truncated_okx",
     "daily_pnl_non_usd_okx",
     "daily_pnl_truncated_bybit",
+    "daily_pnl_truncated_binance",
+    "daily_pnl_non_usd_binance",
     "daily_pnl_binance_income_fallback",
     "read_deadline",
 )
@@ -5355,6 +5361,30 @@ def _realized_refusal_token(reason: str) -> str:
     if reason.startswith("daily_pnl_deadline_"):
         return "read_deadline"
     return reason
+
+
+def _is_ccxt_network_error_class(name: str | None) -> bool:
+    """274 gap closure, F1 / SF-M2 (CONTEXT [Gap closure, F1]): is ``name`` (the validated
+    ``type(exc).__name__`` of a realized-read failure) a ccxt ``OperationFailed`` subclass, ccxt's
+    own "retry this" family? True only when ``name`` is truthy, ``getattr(ccxt, name, None)`` is a
+    class, and that class subclasses ``ccxt.OperationFailed``. A missing name, a non-class attribute
+    or a name ccxt does not export is False. (The name keeps ``network`` for its callers; the family
+    is wider than ``ccxt.NetworkError``.)
+
+    Measured on ccxt 4.5.89: ``NetworkError`` is ONE child of ``OperationFailed``. RequestTimeout,
+    ExchangeNotAvailable, InvalidNonce, RateLimitExceeded, DDoSProtection, OnMaintenance and
+    ChecksumError are ``NetworkError`` subclasses; BadResponse and NullResponse are
+    ``OperationFailed`` subclasses outside ``NetworkError``, and Binance's -1000, -1001 and -1006
+    "try again" codes map to ``OperationFailed`` itself, so a ``NetworkError`` test would classify
+    them as a dead key. AuthenticationError, PermissionDenied, AccountSuspended, ExchangeError,
+    BadSymbol and OperationRejected are not ``OperationFailed``, and ``getattr(ccxt, "KeyError",
+    None)`` is None. A code-bug class such as KeyError is False on purpose: only the retryable
+    family is transient, so a dead key or a code bug degrades its own member instead of retrying
+    the whole composite forever."""
+    if not name:
+        return False
+    cls = getattr(ccxt, name, None)
+    return isinstance(cls, type) and issubclass(cls, ccxt.OperationFailed)
 
 #: Phase 256 OKXUNITSWITCH plan 06. The strategy derive's OKX unit-switch refusals keep today's named
 #: failure (``daily_pnl_non_usd_okx``, which is a member of ``READ_INCOMPLETE_TOKENS``) and add one
@@ -6289,12 +6319,150 @@ def _okx_archive_floor_day(now_utc: datetime) -> str:
     - ``okx_zero_lead``'s ``archive_floor_day``, which leads the series with flat days;
     - the OKX write floor and the coin floor in ``run_derive_broker_dailies_job``
       (``_okx_archive_floor``, then ``_okx_write_floor`` and ``coin_floor=``);
-    - the covered-from check in the same function;
+    - the covered-from check in the same function, through ``_okx_write_floor`` (not a direct call
+      since Phase 274; ``min(floor, covered_from)`` gives the same verdict on OKX);
     - the archive job seam: ``okx_archive_job`` imports this name and ``_live_reference`` sets
       ``flow_window_first_day`` from it. Patching ``services.job_worker._okx_archive_floor_day``
       does not reach that binding."""
     floor_ms = exchange_module._okx_archive_floor_ms(int(now_utc.timestamp() * 1000))
     return datetime.fromtimestamp(floor_ms // 1000, tz=timezone.utc).date().isoformat()
+
+
+def _binance_write_floor_day(now_utc: datetime) -> str:
+    """274 review CR-01 / R2-H1: the first UTC day a Binance derive may write or name, as an ISO day.
+
+    The income walk's first UTC day (``binance_income_walk_start_ms`` with ``since_ms`` None, read
+    at call time). It is Binance's counterpart of ``_okx_archive_floor_day``, with NO marks
+    carve-out. Its reason is the founder's rule that stored older rows survive: the realized read
+    cannot see a day older than the 85-day income reach, so the derive never rewrites or names a
+    stored row older than it, and a Binance key's older stored rows stay independent of whether
+    the venue serves deposit history that far back (unverified, no key can measure it).
+
+    CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10]): this docstring used to
+    say the later of the walk's first day and the Binance flow-floor date, because plan 274-05
+    bounded Binance flows at the reach. That bound is reversed (``BINANCE_DEPOSIT_TERMINUS_DAYS`` is
+    None, so ``flow_retention_floor`` returns None for Binance and the walk day is the floor). The
+    code is unchanged, so a future flow cap would still bound the floor."""
+    from services.nav_twr import flow_retention_floor
+
+    start_ms = binance_income_walk_start_ms(int(now_utc.timestamp() * 1000), None)
+    walk_day = datetime.fromtimestamp(start_ms // 1000, tz=timezone.utc).date().isoformat()
+    flow_floor = flow_retention_floor("binance", now_utc)
+    return walk_day if flow_floor is None else max(walk_day, flow_floor.date().isoformat())
+
+
+def _binance_series_clip_day(
+    *, realized: Any, funding: Any, first_mark_day: str | None
+) -> str | None:
+    """274 gap closure: the day a Binance series starts, as an ISO day, or None when it has none.
+
+    The ONE definition of the clip day, read by ``_drop_binance_flow_rows_before_the_series`` (the
+    raw transfer rows, before they are priced) and ``_drop_binance_flows_before_the_series`` (the
+    converted flows). The earlier of two days:
+
+    * the first P&L day, the first UTC day of ``realized`` plus the funding rows, keyed exactly as
+      ``_ccxt_full_history_verdict`` keys them. Funding counts because a funding-only day opens a
+      Binance combine series (Binance passes ``realized_reach_start=None``);
+    * ``first_mark_day``, the first applied mark day (a realized row dated on or after it is never
+      emitted, so a flow kept between it and the first P&L day only opens days the marks replace,
+      and it is the flow the marks need netted)."""
+    import pandas as pd
+
+    from services.broker_dailies import funding_rows_to_daily_pnl_records
+
+    candidate_days: list[str] = []
+    records = list(realized) + funding_rows_to_daily_pnl_records(funding)
+    if records:
+        stamps = pd.to_datetime(
+            pd.Series([r["timestamp"] for r in records]), format="ISO8601", utc=True
+        )
+        first = stamps.min()
+        if not pd.isna(first):
+            candidate_days.append(first.date().isoformat())
+    if first_mark_day is not None:
+        candidate_days.append(first_mark_day)
+    return min(candidate_days) if candidate_days else None
+
+
+def _drop_binance_flow_rows_before_the_series(
+    rows: list[dict[str, Any]], clip_day: str | None
+) -> list[dict[str, Any]]:
+    """274 gap closure, SF-M1: drop the raw Binance transfer rows dated before ``clip_day`` BEFORE
+    they are priced or converted.
+
+    Binance transfers are fetched from the epoch, and ``ccxt_rows_to_dated_flows`` refuses
+    (``NavReconstructionError``) a non-stable row with no same-UTC-day close. A years-old deposit of
+    an obscure coin would therefore refuse the derive, or degrade the member, over a flow the clip
+    (``_drop_binance_flows_before_the_series``) would drop anyway. Rows are keyed by the same
+    ``_row_utc_day`` the converter and the price resolver key them by, and kept on or after
+    ``clip_day``, so the clip's own comparison is the one applied. A row that is not a mapping or
+    cannot be dated is KEPT, so the converter fails loud on it as before. ``clip_day`` None keeps
+    every row. Logs the count and the ISO clip day only (no amounts, no ids)."""
+    from services.deribit_txn import _row_utc_day
+
+    if clip_day is None:
+        return rows
+    kept: list[dict[str, Any]] = []
+    for row in rows:
+        if isinstance(row, dict):
+            try:
+                row_day = _row_utc_day(row.get("timestamp"))
+            except (ValueError, TypeError, OverflowError):
+                row_day = None
+            if row_day is not None and row_day < clip_day:
+                continue
+        kept.append(row)
+    if len(kept) != len(rows):
+        logger.info(
+            "binance flow rows dated before the series dropped before pricing (rows=%d clip_day=%s)",
+            len(rows) - len(kept), clip_day,
+        )
+    return kept
+
+
+def _drop_binance_flows_before_the_series(
+    external_flows: list[ExternalFlow] | None,
+    instants: list[FlowInstant],
+    *,
+    realized: Any,
+    funding: Any,
+    first_mark_day: str | None,
+) -> list[ExternalFlow] | None:
+    """274 gap closure (CONTEXT [Gap closure, 2026-12-10]): drop every Binance flow dated before the
+    series starts, so a pre-history deposit cannot open the series with invented flat days
+    (RESEARCH section 4: a 200-day-old deposit opened 120 flat 0.0 days). Binance deposits and
+    withdrawals are fetched from the beginning of history again, so this is the guard that plan
+    274-05's 85-day flow bound used to be, minus the hazard it created (a mark older than the bound
+    read a pre-bound flow as P&L, review R3-H1 and R3-H2).
+
+    The clip day is ``_binance_series_clip_day`` (the earlier of the first P&L day and the first
+    applied mark day); if there is none nothing is clipped. SF-M1: the raw rows are already cut at
+    that day before pricing (``_drop_binance_flow_rows_before_the_series``); this is the second guard
+    on the converted flows and instants.
+
+    A flow is dropped only when its day is strictly before the clip day (a flow ON the clip day is
+    kept). ``external_flows`` is returned rebound to the kept flows (unchanged when the clip day is
+    None or ``external_flows`` is None), and ``instants`` is filtered IN PLACE by ``FlowInstant.day``
+    with the same rule, so the combine, the marks apply and the DQ-02 evidence all read the clipped
+    flows. Logs counts and the ISO clip day only (no amounts, no ids)."""
+    if external_flows is None:
+        return external_flows
+    clip_day = _binance_series_clip_day(
+        realized=realized, funding=funding, first_mark_day=first_mark_day
+    )
+    if clip_day is None:
+        return external_flows
+    kept_flows = [f for f in external_flows if str(f[0])[:10] >= clip_day]
+    kept_instants = [i for i in instants if str(i.day)[:10] >= clip_day]
+    dropped_flows = len(external_flows) - len(kept_flows)
+    dropped_instants = len(instants) - len(kept_instants)
+    instants[:] = kept_instants
+    if dropped_flows or dropped_instants:
+        logger.info(
+            "binance flows dated before the series start dropped (flows=%d instants=%d clip_day=%s)",
+            dropped_flows, dropped_instants, clip_day,
+        )
+    return kept_flows
 
 
 def _ccxt_full_history_verdict(
@@ -8106,6 +8274,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # branches below fill it where they already walk the rows; the apply places a flow made
         # on a mark's read day against that mark.
         _event_flow_instants: list[FlowInstant] = []
+        # 274 gap closure, SF-M1: the first stored mark day a Binance derive read to cut its raw flow
+        # rows before pricing; the second clip guard reuses it. None = no mark (or not Binance).
+        _binance_first_mark_day: str | None = None
         # NAVMTM review-3 F1: the day of each MT5 flow deal that has no trustworthy instant.
         _mt5_instantless_days: list[str] = []
         # 167.1.2.2.1 D-03: the numbers behind the §5 inception verdict (the rolled pre-history
@@ -11198,6 +11369,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # (no cap → None) fetches full history. This never spins empty
             # pre-inception windows AND the DQ-02 terminus (below) segments any
             # window the return series extends before that retention.
+            # CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10]): plan 274-05
+            # bounded Binance flows at the 85-day income reach; that bound is reversed, so Binance
+            # fetches full history again and ``_drop_binance_flows_before_the_series`` (below) drops
+            # a flow dated before the series starts.
             _now_utc = datetime.now(timezone.utc)
             now_ms = int(_now_utc.timestamp() * 1000)
             # LOW-2: derive the flow-fetch lower bound from the SAME normalized
@@ -11206,6 +11381,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # two "retention" definitions now share ONE source so they can never
             # drift by the ≤1-day midnight-vs-wall-clock gap as the constants are
             # tuned at P78. A no-cap venue (Binance) → None → since=0 (full history).
+            # CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10]):
+            # the plan-05 wording here named no venue; Binance is the no-cap venue again.
             _retention_floor = flow_retention_floor(venue, _now_utc)
             _flow_since_ms = (
                 0
@@ -11331,6 +11508,26 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         timeout=_BROKER_CRAWL_TIMEOUT_S,
                     )
                 _flow_rows = list(_deposits) + list(_withdrawals)
+                if venue == "binance" and _flow_rows:
+                    # 274 gap closure, SF-M1: Binance transfers come from the epoch, so cut the raw
+                    # rows at the clip day BEFORE they are priced or converted; a years-old non-stable
+                    # deposit with no resolvable close must not refuse a derive whose series starts
+                    # after it. The marks are read here for the first mark day only and kept for the
+                    # second guard below.
+                    _clip_marks = await db_execute(
+                        lambda: read_key_marks(ctx.supabase, ctx.key_row["id"])
+                    )
+                    _binance_first_mark_day = min(
+                        (_mk.mark_day for _mk in _clip_marks), default=None
+                    )
+                    _flow_rows = _drop_binance_flow_rows_before_the_series(
+                        _flow_rows,
+                        _binance_series_clip_day(
+                            realized=realized,
+                            funding=funding,
+                            first_mark_day=_binance_first_mark_day,
+                        ),
+                    )
                 # Resolve the same-UTC-day close for every NON-STABLE flow currency
                 # (I/O — reuses the existing OHLCV/CoinGecko/token_price_history
                 # source; NO new price fetcher). The pure valuer marks stablecoins at
@@ -11715,6 +11912,20 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 )
             return built
 
+        if venue == "binance" and external_flows:
+            # 274 gap closure (CONTEXT [Gap closure, 2026-12-10], recorded decision 3): Binance flows
+            # are fetched from history, so drop those dated before the series starts (the earlier of
+            # the first P&L day and the first stored mark day) before the combine. SF-M1: the raw rows
+            # were already cut at that day before pricing, so this is the second guard, run on the
+            # first mark day read there (the seam below reads the marks again for the apply).
+            external_flows = _drop_binance_flows_before_the_series(
+                external_flows,
+                _event_flow_instants,
+                realized=realized,
+                funding=funding,
+                first_mark_day=_binance_first_mark_day,
+            )
+
         try:
             if _unit_switch_read is not None and _unit_switch_read.switch is not None:
                 # Phase 256 (SC-1, SC-2): the bills carry a coin the resolver derived a switch for.
@@ -11849,7 +12060,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # DQ-02 (v1.8): apply the flow-coverage terminus gate POST-COMBINE. When the
     # return window extends BEFORE the venue's deposit-history retention (OKX 90d /
     # Bybit 365d — Binance has no cap → None), the earliest capital moves are
-    # UNFETCHABLE, so the pre-terminus reconstructed NAV cannot be trusted. The
+    # UNFETCHABLE, so the pre-terminus reconstructed NAV cannot be trusted. (CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10]):
+    # Binance is a no-cap venue again; plan 274-05's 85-day bound is reversed.) The
     # standalone pure helper (nav_twr, 76-03) NaNs the pre-terminus days (refusing
     # a fabricated return over the gap) and raises the flow_coverage_incomplete
     # flag. Applied on the returns Series here — NOT threaded through transforms.py
@@ -12534,6 +12746,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         _applied_marks.covered_from is not None
     ):
         _okx_write_floor = min(_okx_write_floor, _applied_marks.covered_from)
+    if venue == "binance":
+        # 274 review R2-H1: Binance's floor is the income walk's first day, and the marks carve-out
+        # above (OKX only) does NOT apply, so a marks-owned day older than it keeps its stored row.
+        # CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10]): the floor used to be
+        # the flow-floor date; flows are fetched from history again, so it is the walk's first day.
+        _okx_write_floor = _binance_write_floor_day(_utc_now())
     _segment_returns = (
         returns
         if _okx_write_floor is None
@@ -13461,7 +13679,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # 263 WR-01 / SC-3: the bound is the bills archive's floor, not the 93-day reach. Between the
         # two no day is served, so `okx_zero_lead` writes no lead there and a first mark in that
         # window has no base either; naming it would delete its stored row for good.
-        if venue == "okx" and _covered_from <= _okx_archive_floor_day(_utc_now()):
+        # 274 review CR-01 / R2-H1: Binance's bound is the same write floor (the income walk's first
+        # day, CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10])),
+        # and the span block below drops every day older than it, so a marks-owned day older than the
+        # floor keeps its stored row. This shift covers the first mark day ON the floor.
+        _reach_floor = _okx_write_floor
+        if _reach_floor is not None and _covered_from <= _reach_floor:
             _covered_from = min(
                 (date.fromisoformat(_covered_from) + timedelta(days=1)).isoformat(),
                 _applied_marks.terminal[0],
@@ -15848,6 +16071,7 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         from services.ccxt_flow_fetch import fetch_ccxt_transfers
         from services.ccxt_flows import ccxt_rows_to_dated_flows
         from services.funding_fetch import (
+            FundingRowsMalformed,
             fetch_funding_binance,
             fetch_funding_bybit,
             fetch_funding_okx,
@@ -15863,19 +16087,66 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         )
         # since_ms=None ⇒ ENTIRE account history (mirrors the derive block).
         realized = await fetch_all_trades(ctx.exchange, since_ms=None)
+        # 274 review WR-03 / SF-M1: drain the realized read's DQ flags on the next statement, as the
+        # single-key derive does (a funding or flow crawl below resets the buffer). A ceiling prefix,
+        # a non-USD refusal, the spot fallback or a failed read is not a complete realized stream, so
+        # the member degrades with the closed read-refusal token instead of joining the stitch; a
+        # swallowed venue rate limit is re-raised for the stitch's own 429 arm.
+        _realized_verdict = daily_pnl_read_verdict(get_and_clear_last_dq_flags())
+        if _realized_verdict.rate_limited:
+            raise ccxt.RateLimitExceeded("stitch_composite: realized read was rate limited")
+        if _realized_verdict.reasons:
+            _refusal_tokens = [_realized_refusal_token(r) for r in _realized_verdict.reasons]
+            # 274 review round 2, R2-M1: a verdict whose reasons are ALL transient (a mid-walk ccxt
+            # NetworkError is ``daily_pnl_fetch_error``) retries the whole job, as the single-key
+            # derive does; a retry may read the member in full, and a degrade would publish the
+            # composite without its leg. The generic arm classifies the error as transient.
+            # 274 gap closure, F1 (review round 3 R3-L1, CONTEXT [Gap closure, F1]): that retry holds
+            # only when the fetch error is a ccxt network class. A revoked or permission-less key (or a
+            # class outside NetworkError, or none) does not heal on retry, so it degrades its own leg.
+            _permanent_tokens = [t for t in _refusal_tokens if t not in _TRANSIENT_REFUSAL_TOKENS]
+            if not _permanent_tokens:
+                _is_network = _is_ccxt_network_error_class(_realized_verdict.error_class)
+                if "daily_pnl_fetch_error" in _refusal_tokens and not _is_network:
+                    # SF-M2: a degrade of one member is a named, loud event. ``error_class`` is the
+                    # validated class name (``daily_pnl_read_verdict``), never the message.
+                    logger.warning(
+                        "stitch_composite: member realized read failed with a non-retryable class; "
+                        "degrading the member (venue=%s, error_class=%s)",
+                        venue, _realized_verdict.error_class,
+                    )
+                    raise _CcxtMemberDegrade("daily_pnl_fetch_error")
+                raise ccxt.NetworkError(
+                    "stitch_composite: realized read failed transiently"
+                )
+            raise _CcxtMemberDegrade(
+                next((t for t in _DAILY_PNL_REFUSAL_ORDER if t in _permanent_tokens), _permanent_tokens[0])
+            )
         # Funding label is a log/match-key only (it never scopes the exchange call);
         # strategy_id is a stable label and the rows are consumed IN-MEMORY only
         # (fed straight to combine — NEVER upserted per-key here).
-        if venue == "binance":
-            funding = await fetch_funding_binance(ctx.exchange, strategy_id, None)
-        elif venue == "okx":
-            funding = await fetch_funding_okx(ctx.exchange, strategy_id, None)
-        elif venue == "bybit":
-            funding = await fetch_funding_bybit(ctx.exchange, strategy_id, None)
-        else:  # pragma: no cover — routing only ever passes the 3 ccxt venues
-            raise NavReconstructionError(
-                f"unsupported ccxt composite venue {venue!r}"
-            )
+        # 274 review round 2, N2: ``on_malformed="raise"`` like the single-key derive, so a funding row
+        # the read could not parse (a non-stable or blank-asset Binance fee) degrades the member by
+        # the derive's own token instead of silently leaving the composite return.
+        try:
+            if venue == "binance":
+                funding = await fetch_funding_binance(
+                    ctx.exchange, strategy_id, None, on_malformed="raise"
+                )
+            elif venue == "okx":
+                funding = await fetch_funding_okx(
+                    ctx.exchange, strategy_id, None, on_malformed="raise"
+                )
+            elif venue == "bybit":
+                funding = await fetch_funding_bybit(
+                    ctx.exchange, strategy_id, None, on_malformed="raise"
+                )
+            else:  # pragma: no cover — routing only ever passes the 3 ccxt venues
+                raise NavReconstructionError(
+                    f"unsupported ccxt composite venue {venue!r}"
+                )
+        except FundingRowsMalformed:
+            raise _CcxtMemberDegrade("funding_rows_malformed")
 
         # FIX B (Phase 93.1 red-team HIGH): realized-empty + funding-present is the
         # honest-reconstruction-impossible signal. `fetch_all_trades` fetches closed
@@ -15908,6 +16179,33 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
             ctx.exchange, "withdrawals", _flow_since_ms, now_ms
         )
         _flow_rows = list(_deposits) + list(_withdrawals)
+        _first_mark_day: str | None = None
+        if venue == "binance" and _flow_rows:
+            # 274 gap closure (CONTEXT [Gap closure, 2026-12-10], recorded decision 3), SF-M1: cut the
+            # raw Binance rows dated before this member's series starts (the earlier of its first P&L
+            # day and its first applied mark day) BEFORE they are priced or converted, so an old
+            # non-stable deposit with no resolvable close cannot degrade a member whose series starts
+            # after it. The first mark day is filtered like ``_apply_member_marks``' ``relevant``:
+            # marks before the window end.
+            if mark_seq is not None:
+                _clip_window_end = _window_by_seq[mark_seq][1]
+                _clip_marks = await db_execute(
+                    lambda: read_key_marks(ctx.supabase, ctx.key_row["id"])
+                )
+                _first_mark_day = min(
+                    (
+                        _mk.mark_day
+                        for _mk in _clip_marks
+                        if _clip_window_end is None or _mk.mark_day < _clip_window_end
+                    ),
+                    default=None,
+                )
+            _flow_rows = _drop_binance_flow_rows_before_the_series(
+                _flow_rows,
+                _binance_series_clip_day(
+                    realized=realized, funding=funding, first_mark_day=_first_mark_day
+                ),
+            )
         _price_index = await _resolve_ccxt_flow_price_index(
             ctx.exchange, venue, ctx.supabase, _flow_rows
         )
@@ -15923,6 +16221,17 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
             price_index=_price_index,
             instants=_flow_instants,
         )
+        if venue == "binance" and external_flows:
+            # The second guard, on the converted flows and instants (the same clip day, from the
+            # same helper). ``or []``: the converter returns a list here, never None (the helper's
+            # Optional is the derive's, where ``external_flows`` can be None).
+            external_flows = _drop_binance_flows_before_the_series(
+                external_flows,
+                _flow_instants,
+                realized=realized,
+                funding=funding,
+                first_mark_day=_first_mark_day,
+            ) or []
 
         # FLOW-04 noise guard (Pitfall 5 / T-77-08): the open-uPnL wedge is only
         # trustworthy relative to a trustworthy anchor. Force it to 0.0 on a

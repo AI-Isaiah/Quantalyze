@@ -129,6 +129,11 @@ UNREALIZED_MATERIALITY_RATIO = 0.05
 # exact deposit-history window is
 # LOW-confidence and 365d is the safe (over-segmenting) direction. Binance has no
 # known deposit-history cap → None → never segments.
+# CORRECTED 2026-12-10 (274 gap closure): plan 274-05 bounded Binance flows at the 85-day income
+# reach; that bound made marks older than it read pre-bound flows as P&L (review R3-H1, R3-H2),
+# so flows are fetched from history again and
+# ``job_worker._drop_binance_flows_before_the_series`` keeps a pre-history flow from opening
+# invented days.
 OKX_DEPOSIT_TERMINUS_DAYS: int = 90
 BYBIT_DEPOSIT_TERMINUS_DAYS: int = 365
 BINANCE_DEPOSIT_TERMINUS_DAYS: int | None = None
@@ -1279,8 +1284,8 @@ def reconcile_flow_residual(
 
 def flow_retention_floor(venue: str, now_utc: Any) -> pd.Timestamp | None:
     """The SINGLE normalized retention boundary for ``venue`` —
-    ``midnight(now_utc) − retention_days`` — or ``None`` for a no-cap venue
-    (Binance). Both the DQ-02 coverage terminus (``flow_coverage_terminus_day``)
+    ``midnight(now_utc) − retention_days`` — or ``None`` for a venue with no
+    known cap (Binance). Both the DQ-02 coverage terminus (``flow_coverage_terminus_day``)
     AND the ccxt flow-fetch lower bound (job_worker's ``_flow_since_ms``) derive
     from THIS one helper so the two "retention" definitions can never drift by the
     ≤1-day wall-clock-vs-normalized-midnight gap (LOW-2) as the constants are tuned
@@ -1325,7 +1330,7 @@ def ccxt_history_reaches_inception(
     coverage, so that its first day can be the inception day (D-01)?
 
     This is the existing DQ-02 coverage terminus read as a boolean, nothing more: ``True``
-    exactly when ``flow_coverage_terminus_day`` is ``None`` (a no-cap venue, or a first
+    exactly when ``flow_coverage_terminus_day`` is ``None`` (a no-cap venue (Binance), or a first
     return day on or after ``flow_retention_floor``). There is no second retention
     definition. D-11 words it as "a capped venue whose first deposit is newer than the
     cap, through the existing flow_retention_floor".

@@ -46,7 +46,9 @@ _NOW = datetime.now(timezone.utc)
 
 # The last day each venue's per-key series ends on in these drives: the binance double returns the
 # two days below, the mt5 double replays the canonical deal fixture (last NAV day 2025-06-05).
-_PER_KEY_END = {"binance": date(2024, 5, 2), "mt5": date(2025, 6, 5)}
+# Phase 274 review round 2 (R2-H1): the binance double's last day is relative to the live clock,
+# because a Binance derive writes and names no day older than its 85-day write floor.
+_PER_KEY_END = {"binance": _NOW.date() - timedelta(days=4), "mt5": date(2025, 6, 5)}
 # The venues the staleness view serves (its `lv.venues`, migration 20261114151700). The decision
 # cases below run only for a venue inside it; a venue outside it is pinned in its own test.
 _VIEW_VENUES = frozenset({"deribit", "sfox", "mt5"})
@@ -310,12 +312,17 @@ def _build_ctx(venue: str, db: _Db) -> tuple[MagicMock, dict[str, Any]]:
     return ctx, capture
 
 
+def _binance_day(offset: int) -> str:
+    """``offset`` days after the binance double's last per-key day (2024-05-02 before round 2)."""
+    return (_PER_KEY_END["binance"] + timedelta(days=offset)).isoformat()
+
+
 def _returns(venue: str, *, one_day: bool = False) -> pd.Series:
     """The binance double's combined series. (The mt5 double derives its own from the deals.)"""
     if one_day:
-        return pd.Series([0.01], index=pd.DatetimeIndex(["2024-05-01"]), dtype="float64")
+        return pd.Series([0.01], index=pd.DatetimeIndex([_binance_day(-1)]), dtype="float64")
     return pd.Series(
-        [0.01, -0.02], index=pd.DatetimeIndex(["2024-05-01", "2024-05-02"]), dtype="float64"
+        [0.01, -0.02], index=pd.DatetimeIndex([_binance_day(-1), _binance_day(0)]), dtype="float64"
     )
 
 
@@ -742,7 +749,7 @@ async def test_a_helper_that_raises_skips_neither_the_epilogue_nor_changes_the_o
     if one_day:
         assert helper.await_args.kwargs["per_key_last_day"] is None
     else:
-        assert helper.await_args.kwargs["per_key_last_day"] == "2024-05-02"
+        assert helper.await_args.kwargs["per_key_last_day"] == _binance_day(0)
     assert len(_compose_enqueues(capture)) == 1, "the compose epilogue must still run"
     assert any(
         r.exc_info is not None and _KEY in r.getMessage() for r in caplog.records
@@ -825,16 +832,17 @@ def _marked_one_day_patches(measured_day: str) -> list[Any]:
 
 @pytest.mark.asyncio
 async def test_the_under_two_day_exit_with_a_later_per_key_day_enqueues_through_the_same_helper() -> None:
-    # The strategy's analytics end 2024-04-28; this exit wrote a per-key row for 2024-05-04.
+    # The strategy's analytics end 6 days before the per-key row this exit wrote (2024-04-28 and 2024-05-04
+    # before round 2).
     # The binance double is only the convenient crawl for the under-2-day exit; the staleness view
     # serves only ledger venues, so the strategy is modelled as one it serves (view_exchange).
     db = _Db(
         strategies=[{"id": "strat-1", "status": "published"}],
-        analytics={"strat-1": "2024-04-28"},
+        analytics={"strat-1": _binance_day(2 - 6)},
         view_exchange="mt5",
     )
     result, capture = await _derive(
-        "binance", db, one_day=True, extra_patches=_marked_one_day_patches("2024-05-04")
+        "binance", db, one_day=True, extra_patches=_marked_one_day_patches(_binance_day(2))
     )
     assert result.outcome == DispatchOutcome.DONE
     # The exit really wrote its per-key row (otherwise this test would not be about this exit).
@@ -848,10 +856,10 @@ async def test_the_under_two_day_exit_with_a_later_per_key_day_enqueues_through_
     # The same exit with analytics that already reach that per-key day enqueues nothing.
     db = _Db(
         strategies=[{"id": "strat-1", "status": "published"}],
-        analytics={"strat-1": "2024-05-04"},
+        analytics={"strat-1": _binance_day(2)},
         view_exchange="mt5",
     )
     _result, capture = await _derive(
-        "binance", db, one_day=True, extra_patches=_marked_one_day_patches("2024-05-04")
+        "binance", db, one_day=True, extra_patches=_marked_one_day_patches(_binance_day(2))
     )
     assert _strategy_enqueues(capture) == []

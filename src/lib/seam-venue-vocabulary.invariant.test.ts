@@ -1228,10 +1228,16 @@ describe("[140.5-02 / SEAMPROSE-03] every EMITTED Python error_code has a TypeSc
     // dynamic ROUTER code would then shrink the population with nothing
     // reddening, which is the same silence that let MT5_GATEWAY_UNCONFIGURED
     // reach a user as UNKNOWN.
+    //
+    // exchange.py and portfolio.py 1 → 2 (2026-12-10, Phase 274 BINANCEINCOME). Each gains one more
+    // literal-less FORWARD, not a new minted code: `/fetch-trades` and `verify_strategy` refuse a
+    // refused or incomplete realized read with `VenueTransientHTTPException(code=_read_verdict.reasons[0])`.
+    // That value is a closed refusal token from `daily_pnl_read_verdict` (`READ_INCOMPLETE_TOKENS` or
+    // `daily_pnl_fetch_error`), computed in `services/`, never exchange text.
     ).toEqual({
       "analytics-service/routers/cron.py": 1,
-      "analytics-service/routers/exchange.py": 1,
-      "analytics-service/routers/portfolio.py": 1,
+      "analytics-service/routers/exchange.py": 2,
+      "analytics-service/routers/portfolio.py": 2,
       "analytics-service/routers/process_key.py": 1,
       "analytics-service/services/ingestion/binance.py": 1,
       "analytics-service/services/ingestion/bybit.py": 1,

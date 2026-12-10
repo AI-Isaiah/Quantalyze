@@ -1,5 +1,81 @@
 # Changelog
 
+## [0.133.155.0] - 2026-12-10 — Phase 274 BINANCEINCOME: Binance futures realized P&L, funding and marks reach the derive through ccxt methods that exist, with a paginated income walk and named refusals
+
+Phase 274 (v1.24 TIGHTEN) delivers VDATA-01. The phase branch holds 38 code commits in seven themes:
+- the ccxt method-name fixes and their contract scanner;
+- the income window walker;
+- realized P&L and funding on the walker;
+- named refusals and their consumers;
+- the Binance write floor and the flow history;
+- composite member error handling;
+- three review rounds plus a gap closure.
+
+### Root cause
+- **Binance futures realized P&L and funding never reached the derive.** The income call used `fapiPrivate_get_income`. That mixed-case form does not exist on the pinned ccxt 4.5.89, which exposes only `fapiprivate_get_income` and `fapiPrivateGetIncome`. Every Binance read therefore fell to the spot fallback.
+- The same scan found three more wrong names:
+  - the Binance marks call (premium index);
+  - the Bybit tickers call, which was `private_get_v5_market_tickers` and is now `public_get_v5_market_tickers`;
+  - the `derivegaps_probe` prefixes.
+- **The income endpoint was unpaginated.** `/fapi/v1/income` returns at most 1000 rows per call, and a request with no time range returns only the last 7 days. A capped window was invisible.
+
+### Added
+- **`services/binance_income.py`: a bisecting 7-day window walker over `/fapi/v1/income`** from an 85-day reach (`BINANCE_INCOME_REACH_DAYS`).
+  - It sizes the next window from the last window's row density and does not depend on the endpoint's result order.
+  - It raises on a one-millisecond window or a spent request cap.
+  - Dedupe drops only byte-identical rows.
+  - A stop returns whole-window prefixes only.
+- **`tests/test_ccxt_implicit_contract.py`:** a scanner over production code and tests that refuses any ccxt implicit method name the pinned ccxt does not export, with planted-name self-tests and a version pin.
+- **Named Binance refusals:**
+  - `daily_pnl_truncated_binance` (the realized ceiling) and `daily_pnl_non_usd_binance` (income in a non-stable asset) are permanent `READ_INCOMPLETE_TOKENS`;
+  - `daily_pnl_deadline_binance` maps to the transient `read_deadline`;
+  - the cron sync degrades on `daily_pnl_non_usd_binance`;
+  - the parity matrix covers the new flags.
+
+### Changed
+- **Binance realized P&L and funding run on the walker** through `fapiprivate_get_income`. Funding refuses a nonzero row in a blank or non-stable asset.
+- **A transient failure mid-walk stays transient.** `ccxt.OperationFailed`, ccxt's retryable family that includes `NetworkError`, `BadResponse`, `NullResponse` and Binance's -1000/-1001/-1006 codes, is re-raised as `daily_pnl_fetch_error`. It does not fall back to spot.
+- **`/fetch-trades` and `verify_strategy` refuse a read that was refused or incomplete** with a 424 (`VenueTransientHTTPException`). Before, they returned a partial series.
+- **The derive never rewrites, or names, a Binance marks-owned day older than the 85-day flow floor** (`_binance_write_floor_day`, reusing the `_okx_write_floor` plumbing).
+- **Binance deposits and withdrawals are fetched from the start of history again.** Flows dated before the series starts (the earlier of the first P&L day and the first mark day) are dropped in both the derive and the composite member. The raw transfer rows are cut before they are priced, so an old deposit of a coin with no price cannot refuse the derive.
+- **Composite ccxt members:**
+  - A realized read that was refused or incomplete degrades the member.
+  - A retryable failure (`OperationFailed`) retries the composite job.
+  - A non-retryable failure, such as a revoked key, a missing permission or a code bug, degrades only that member and is logged with its venue and error class.
+  - Funding is read in raise mode for all three venues, so a malformed funding row degrades the member instead of vanishing.
+
+### Fixed
+- Round 1 review: CR-01 (a Binance key's stored first-mark row is kept once the reach passes it), WR-01 (the last completed span carries into the next window), WR-02, WR-03 and SF-M1 to SF-M5.
+- Round 2 review: R2-H1, R2-M1, N2 and WR-01-R.
+- Gap closure:
+  - R3-H1 and R3-H2: a mark older than the old 85-day flow bound read a pre-bound deposit as P&L;
+  - F1: a dead member key failed the whole composite;
+  - SF-M1 and SF-M2 from the round 3 silent-failure hunter.
+
+### Removed
+- TODOS entries closed by this phase: **`[187-BINANCEINCOME-NEXT-MILESTONE]`** and **`[167.1.2.2.2-BINANCE-INCOME-PAGINATION]`**.
+
+### Tests
+- Binance harness, walker and funding tests run on a fake income endpoint that honours time windows, with a pinned clock.
+- New: `tests/test_binance_income_walk.py`, `tests/test_fetch_trades_read_refusal.py` and `tests/test_verify_strategy_read_refusal.py`.
+- `EXPECTED_SUBCLASS_CONSTRUCTION_SITES` went from 29 to 31.
+- `tests/test_okx_archive_floor_readers.py` (Phase 272's census): the derive's direct readers of `_okx_archive_floor_day` go from 3 to 2. The covered-from check now reads the floor through `_okx_write_floor`, which gives the same verdict on OKX. The function docstring says so.
+- `src/lib/seam-venue-vocabulary.invariant.test.ts`: the declared-blind-spot pin moves from 1 to 2 for `routers/exchange.py` and `routers/portfolio.py`. Each new 424 forwards a closed refusal token from `daily_pnl_read_verdict` and mints no new code.
+- Every review and gap fix carries PROOF-01 RED and GREEN transcripts.
+- Full analytics suite: 23377 passed. CI's strict mypy run is clean on 152 files.
+
+### Notes
+- **A Binance account that pays fees in BNB is refused every night** with `daily_pnl_non_usd_binance`. This is deliberate: a non-USD income row is not converted silently. It affects such accounts until non-USD conversion is built.
+- **`fetch_mark_prices` has no production caller.** Its renamed Binance and Bybit calls are fixed but unused. The live marks path is `read_marked_equity_usd`.
+- **Unmeasured until a real Binance key exists:** whether Binance accepts a 1970 `startTime` for deposits and withdrawals, and whether it serves transfer history older than 90 days. If either fails, the derive refuses by the fetch's error class; it does not mis-book.
+- **PROD on 2026-12-10:** 0 Binance keys and 0 Binance strategies, so no stored row moves on deploy.
+- **Booked in `TODOS.md`:**
+  - `[274-OKX-FLOW-FLOOR-TWIN]`, the OKX twin of R2-H1, reachable around 2027-01-24;
+  - `[274-COMPOSITE-BINANCE-FLOOR]`;
+  - `[274-EMPTY-COMBINE-MARKS-CRASH]`, which predates this phase;
+  - `[274-CLUSTERED-FILLS-DEADLINE]`, the R3-M1 named limit.
+- **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW files.
+
 ## [0.133.154.1] - 2026-12-10 — records: Phase 267 PROVENANCE shipped (#1506, #1509) and closed (verification passed)
 
 ### Notes

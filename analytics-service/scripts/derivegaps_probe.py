@@ -170,16 +170,19 @@ _DATE_RE = re.compile(r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}$")
 #: Plain attributes the derive's fetchers read off a client.
 _PLAIN_ATTRS: Final[tuple[str, ...]] = ("id", "markets", "has", "options", "rateLimit")
 
-#: ccxt's implicit GET methods, in the naming styles the fetchers use (snake_case, the Binance
-#: futures camel case, and the plain camel case ``fetch_ccxt_transfers`` reads Bybit's deposit and
-#: withdraw records with). A POST implicit method starts differently and never resolves.
+#: ccxt's implicit GET methods, in the naming styles the fetchers use: snake_case, including the
+#: Binance futures snake form (``fapiprivate_get_income``, ``fapipublic_get_premiumindex``, the
+#: names ccxt 4.5.89 really generates), and the camel forms (the Binance futures camel case and
+#: the plain camel case ``fetch_ccxt_transfers`` reads Bybit's deposit and withdraw records with).
+#: ccxt generates exactly one snake and one camel name per endpoint. A POST implicit method
+#: starts differently and never resolves.
 _GET_PREFIXES: Final[tuple[str, ...]] = (
     "private_get_",
     "public_get_",
     "privateGet",
     "publicGet",
-    "fapiPrivate_get_",
-    "fapiPublic_get_",
+    "fapiprivate_get_",
+    "fapipublic_get_",
     "fapiPrivateGet",
     "fapiPublicGet",
 )
