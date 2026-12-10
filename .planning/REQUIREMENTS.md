@@ -104,7 +104,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 - [ ] **TODO-01**: The founder confirms or changes each of the Phase 200 accepted risks (T-200-06, T-200-09, T-200-10, T-200-13) and orchestrator-default decisions (D-01..D-15, D-R1), starting with D-06 (the API keys tab for every role). Each answer is recorded with its date, and any change is booked or made. (covers: 200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS)
 - [ ] **TODO-02**: When a sync run's re-read bound RPC is down and its seed-hold mark is then lost, the next run does not seed past the unread span on a set column with no stored fill. That covers both a failed mark write and a run that wrote its mark and ended `failed_final`. The two strict arms marked `RESIDUAL_DOUBLE_FAULT` in `analytics-service/tests/test_seedhold_bound.py` (`[okx-set-C]`, `[bybit-set-C]`) turn GREEN with the marker removed. A new `failed_final`-with-mark arm is added. Each is shown RED first. Holding the daily writers while a mark is outstanding changes daily-P&L freshness, so the mechanism is a **(founder ruling at plan time)**. (covers: 257-SEEDHOLD-DOUBLE-FAULT)
-- [ ] **TODO-03**: The OKX fills read's `begin` floor is set from a measurement. A read-only probe on an OKX account with fills in the 88-to-93-day band compares a `begin` at now minus 94 days, a `begin` at the floor, and no `begin`, and records how OKX answers. The clamp branch logs at WARNING. The `okx_fills_reach_clamped` flag survives the chained `derive_broker_dailies` prestamp, carried or cleared like the Binance sync flags. A test is pinned to the probed edge, and a log assertion covers the clamp. Running the probe on a founder account is a **(founder ruling at plan time)**. (covers: 255-OKX-BEGIN-REACH-PROBE)
+- [x] **TODO-03**: The OKX fills read's `begin` floor is set from a measurement. A read-only probe on an OKX account with fills in the 88-to-93-day band compares a `begin` at now minus 94 days, a `begin` at the floor, and no `begin`, and records how OKX answers. The clamp branch logs at WARNING. The `okx_fills_reach_clamped` flag survives the chained `derive_broker_dailies` prestamp, carried or cleared like the Binance sync flags. A test is pinned to the probed edge, and a log assertion covers the clamp. Running the probe on a founder account is a **(founder ruling at plan time)**. (covers: 255-OKX-BEGIN-REACH-PROBE)
 
 ### Leftovers — LEFT
 
@@ -114,8 +114,8 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### OKX and MT5 robustness — VROB
 
-- [ ] **VROB-01**: An OKX strategy whose history needs more than `MAX_FILLS_QUARTERS = 4` archive quarters completes automatically. Successive chained reads walk older quarters, and a chain-plus-job arm shows a five-quarter history completing across two reads. Keeping the manual `fills_apply` path instead is a **(founder ruling at plan time)**, and if chosen it is recorded with the reason. (covers: 259-ARCHIVE-QUARTER-CAP)
-- [ ] **VROB-02**: An OKX archive fills read that runs out of retries on `link_expired` starts the chain's cooldown, so the next sync does not re-chain a fresh read that spends archive applies again. `link_expired` leaves `_UNANSWERED_STOP_CLASSES`, and `test_cooldown_unanswered_classes_bind_the_job_sets` is updated to match. A chain arm in which an exhausted `link_expired` job holds the cooldown is shown RED on the current set. A short cooldown for other unanswered failures is optional. (covers: 259-LINK-EXPIRED-NO-COOLDOWN)
+- [x] **VROB-01**: An OKX strategy whose history needs more than `MAX_FILLS_QUARTERS = 4` archive quarters completes automatically. Successive chained reads walk older quarters, and a chain-plus-job arm shows a five-quarter history completing across two reads. Keeping the manual `fills_apply` path instead is a **(founder ruling at plan time)**, and if chosen it is recorded with the reason. (covers: 259-ARCHIVE-QUARTER-CAP)
+- [x] **VROB-02**: An OKX archive fills read that runs out of retries on `link_expired` starts the chain's cooldown, so the next sync does not re-chain a fresh read that spends archive applies again. `link_expired` leaves `_UNANSWERED_STOP_CLASSES`, and `test_cooldown_unanswered_classes_bind_the_job_sets` is updated to match. A chain arm in which an exhausted `link_expired` job holds the cooldown is shown RED on the current set. A short cooldown for other unanswered failures is optional. (covers: 259-LINK-EXPIRED-NO-COOLDOWN)
 - [x] **VROB-03**: A BTC benchmark gap across a missing stored day is never stamped as one day's return in the metrics. Consumers build the cumulative overlay from closes or levels, and the inner-joined metrics from exactly-one-day returns, with a test for each across a missing day. `pricesToDailyReturns` in `src/lib/factsheet/benchmark-source.ts` (used by `src/lib/factsheet/align.ts`) is the named bridge. (covers: 169.2-BTC-GAP-RETURN-STAMP) **(verify at plan time: the entry's destination was Phase 169.4 ALLOCTRUTH, and `btc-closes` test helpers now exist, so the overlay half may already be done; `pricesToDailyReturns` still bridges at HEAD)**
 - [ ] **VROB-04**: A process whose MT5 terminal was moved by another process does not still treat a key as settled and skip the history wait (`mt5_history_wait_due`). The kept lease row (`holder`, `site`) is used to invalidate the per-process registries (`_MT5_TERMINAL_HOLDERS`, `_MT5_TERMINAL_HISTORY_SETTLED`, relaunch debt, scrub owed) after a cross-process handover. A two-process test shows the wait is taken after a handover. (covers: 230-MT5-REGISTRY-CROSS-PROCESS-STALE)
 - [ ] **VROB-05**: `ARCHIVE_BALCHG_IS_CCY_AMOUNT = True` (Phase 264, `analytics-service/services/okx_transfer_flows.py`) is measured against a live OKX bills-archive transfer bill. That means a funding-to-trading transfer inside the 93-day bills reach, read through a read-only path. The verdict is recorded with its date. If the assumption is false, the transfer amounts are corrected at their root with a test that fails first. A recorded "no transfer in reach yet" reading keeps the requirement open; it does not close it. (covers: v1.23 audit tech debt, Phase 264; no TODOS entry)
@@ -145,7 +145,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### v1.23 audit debt — AUDT
 
-- [ ] **AUDT-01**: The docstring of `_okx_archive_floor_day` in `analytics-service/services/job_worker.py` names every reader. It sets the OKX write floor, the coin floor, the covered-from check and the archive job seam, as well as `okx_zero_lead`, so it no longer says "Only `okx_zero_lead` reads it". No behaviour changes. (covers: v1.23 milestone audit tech debt, integration-check WARNING; no TODOS entry)
+- [x] **AUDT-01**: The docstring of `_okx_archive_floor_day` in `analytics-service/services/job_worker.py` names every reader. It sets the OKX write floor, the coin floor, the covered-from check and the archive job seam, as well as `okx_zero_lead`, so it no longer says "Only `okx_zero_lead` reads it". No behaviour changes. (covers: v1.23 milestone audit tech debt, integration-check WARNING; no TODOS entry)
 
 ## Future Requirements
 
@@ -213,12 +213,12 @@ The roadmapper fills the `TBD` Phase cells. Status cells stay a bare `Pending`, 
 | LINT-01 | Phase 285 (v1.24) | Complete |
 | TODO-01 | Phase 284 (v1.24) | Pending |
 | TODO-02 | Phase 273 (v1.24) | Pending |
-| TODO-03 | Phase 272 (v1.24) | Pending |
+| TODO-03 | Phase 272 (v1.24) | Complete |
 | LEFT-01 | Phase 278 (v1.24) | Complete |
 | LEFT-02 | Phase 281 (v1.24) | Complete |
 | LEFT-03 | Phase 279 (v1.24) | Complete |
-| VROB-01 | Phase 272 (v1.24) | Pending |
-| VROB-02 | Phase 272 (v1.24) | Pending |
+| VROB-01 | Phase 272 (v1.24) | Complete |
+| VROB-02 | Phase 272 (v1.24) | Complete |
 | VROB-03 | Phase 283 (v1.24) | Complete |
 | VROB-04 | Phase 273 (v1.24) | Pending |
 | VROB-05 | Phase 271 (v1.24) | Pending |
@@ -236,7 +236,7 @@ The roadmapper fills the `TBD` Phase cells. Status cells stay a bare `Pending`, 
 | UPKP-02 | Phase 283 (v1.24) | Complete |
 | UPKP-03 | Phase 285 (v1.24) | Complete |
 | UPKP-04 | Phase 285 (v1.24) | Complete |
-| AUDT-01 | Phase 272 (v1.24) | Pending |
+| AUDT-01 | Phase 272 (v1.24) | Complete |
 
 **Coverage:**
 - v1.24 requirements: 58 in all = 1 milestone-wide (PROOF-01) + 12 carried from v1.23 + 45 new.

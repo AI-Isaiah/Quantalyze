@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v1.24
 milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
 status: executing
-stopped_at: Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
-last_updated: "2026-12-10T19:30:00.000Z"
+stopped_at: Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
+last_updated: "2026-12-10T20:30:00.000Z"
 last_activity: 2026-12-10
-last_activity_desc: "Phase 283 FACTSHEETPANELS shipped v0.133.153.0 (#1507) and closed"
+last_activity_desc: "Phase 272 OKXARCHIVE shipped v0.133.151.0 (#1505) and v0.133.154.0 (#1511) and closed"
 state_head: 2e0ac9e98bf690cf8cf3403e75b7759c395a9143
 progress:
   total_phases: 24
-  completed_phases: 9
-  total_plans: 88
-  completed_plans: 79
-  percent: 38
+  completed_phases: 10
+  total_plans: 94
+  completed_plans: 85
+  percent: 42
 ---
 
 ## ⭐ STATE lineage
@@ -414,11 +414,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE and 283 FACTSHEETPANELS complete; 280 PROBER shipped (go-live pending); 285.1 ANONGRANTS and 286 WRITERS booked; other phases run in parallel
+Phase: v1.24 TIGHTEN in progress — 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS and 272 OKXARCHIVE complete; 280 PROBER shipped (go-live pending); 285.1 ANONGRANTS and 286 WRITERS booked; other phases run in parallel
 Plan: —
 Status: In progress
-Last activity: 2026-12-10 — Phase 283 FACTSHEETPANELS shipped v0.133.153.0 (#1507) and closed (verification passed; SECURITY threats_open 0)
-Progress: [████░░░░░░] 38%
+Last activity: 2026-12-10 — Phase 272 OKXARCHIVE shipped v0.133.151.0 (#1505) and v0.133.154.0 (#1511) and closed (verification passed 5/5; SECURITY 24/24 closed)
+Progress: [████░░░░░░] 42%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2094,7 +2094,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-11-23T18:28:35.274Z
-**Stopped At:** Records PR: 283 FACTSHEETPANELS (v1.24) shipped v0.133.153.0 (#1507) and closed (verification passed; SECURITY threats_open 0)
+**Stopped At:** Records PR: 272 OKXARCHIVE (v1.24) shipped v0.133.151.0 (#1505) and v0.133.154.0 (#1511) and closed (verification passed; SECURITY 24/24 closed)
 **Resume File:** None
 
 **Last Date:** 2026-11-14T07:30:26.000Z

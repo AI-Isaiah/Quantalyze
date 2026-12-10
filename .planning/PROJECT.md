@@ -93,7 +93,7 @@ The original v1.22 goal and target-feature text is archived in `milestones/v1.22
 
 **Scope (founder 2026-12-06):**
 - TODOS sweep-3 items 1–9, plus the FILL-arm recompute 409 and 170.4-HOLDINGS-UPSERT-FALLBACK.
-- `[200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS]`, `[257-SEEDHOLD-DOUBLE-FAULT]` and `[255-OKX-BEGIN-REACH-PROBE]`.
+- `[200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS]`, `[257-SEEDHOLD-DOUBLE-FAULT]` and `[255-OKX-BEGIN-REACH-PROBE]` (⛔ CORRECTED 2026-12-10: `[255-OKX-BEGIN-REACH-PROBE]` is closed and deleted from `TODOS.md`. Phase 272 ran the probe and kept the 90-day floor on the founder ruling "Keep 90 days (Recommended)", v0.133.154.0).
 - Leftovers.
 - OKX and MT5 robustness.
 - Ops and alerting.
