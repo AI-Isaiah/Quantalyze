@@ -1,26 +1,29 @@
 ---
 phase: 267-provenance-every-strategy-analytics-row-carries-a-true-prove
-reviewed: 2026-12-10T14:44:26Z
+reviewed: 2026-12-10T15:16:41Z
+review_round: 2
 depth: standard
 diff_base: 5c42ff0d3
-files_reviewed: 4
+fix_commit_reviewed: 2b29cacac
+files_reviewed: 5
 files_reviewed_list:
   - analytics-service/services/analytics_runner.py
+  - analytics-service/services/job_failure.py
   - analytics-service/tests/test_analytics_runner.py
   - analytics-service/tests/test_broker_dailies.py
   - TODOS.md
 findings:
   critical: 0
-  warning: 2
-  info: 5
-  total: 7
+  warning: 0
+  info: 9
+  total: 9
   necessity: 0
 severity_five_tier:
   critical: 0
   high: 0
-  medium: 2
-  low: 2
-  info: 3
+  medium: 0
+  low: 3
+  info: 6
 status: issues_found
 ---
 
@@ -218,3 +221,134 @@ The deleted-key arm, the members-present arm, the cascade arm and the non-identi
 ### Not fixed
 
 None of the MEDIUM findings was skipped. Residual note for the next review round: the `compute_jobs.last_error` text for the read-failure case now carries `repr(cause)[:180]` (the `classify_exception` cause suffix). It names the exception class and PostgREST message for a `select id from strategy_keys where strategy_id = ...` read, which echoes no row values. The ERROR log line itself still carries only the strategy id and the class name.
+
+## Round 2
+
+**Reviewed:** 2026-12-10T15:16:41Z. **Scope:** the whole phase diff, `git diff 5c42ff0d3 HEAD -- analytics-service/ TODOS.md`, with the focus on fix commit `2b29cacac`. That commit adds `analytics-service/services/job_failure.py` to the reviewed set. **Depth:** standard. I traced the failure path through `services/job_worker.py` (`dispatch`, `classify_exception`, `run_compute_analytics_from_csv_job`), `main_worker.py` (the FAILED-outcome arm), the latest `mark_compute_job_failed` (`20261124120000_jobledger_attempt_failures.sql`), the latest `sync_strategy_analytics_status` (`20261105120000_sync_status_protect_refused_derive.sql`), `computation_error_copy` (`20261125212222`), `get_user_compute_jobs` (`20260826140000`) and the reconcile sweep (`20260819150000`).
+
+Frontmatter counts now cover the findings that are **open after round 2**: IN-01, IN-02, IN-03 and IN-05 carried over from round 1, plus IN-06 to IN-10 below. WR-01, WR-02 and IN-04 are resolved. There is no MEDIUM or higher.
+
+### Verdict on the round-1 findings
+
+**WR-01: resolved, with no regression.** The membership read (`analytics_runner.py:1656-1692`) runs only when `_is_csv_upload` is true. It sits after the existence probe and before `_mark_computing` (`:1975`, awaited at `:2028` inside the outer `try`), and it is outside every `try` the runner owns. So the raise cannot reach the runner's catch-all, its terminal `failed` upsert or `_heal_delete_cash_series`. The CONTEXT rationale ("never fail a good computation, never heal-delete") therefore holds. I traced what the queue and the bridge do with the raise:
+
+1. `run_compute_analytics_from_csv_job` (`job_worker.py:4004-4076`) does not catch. `dispatch` catches at `:21932-21939` and calls `classify_exception`. Its `WorkerJobFailure` arm (`:1516-1521`) returns `("transient", "strategy_keys membership read unavailable (cause: <repr[:180]>)")`. `job_worker.py:4069` is the only production caller (grep over `services/ routers/ main*.py`).
+2. `main_worker.py:1386-1405` calls `mark_compute_job_failed` with that kind and text. No `max_attempts` is passed for this kind: `csv-finalize/route.ts:2067-2071` passes none to `enqueue_compute_job`, so the column default of 3 applies (`20260411144407_compute_jobs_queue.sql:122`, never altered since).
+3. On attempts 1 and 2 the job goes to `failed_retry` (30 s, then 2 min). The in-RPC bridge takes branch (a), because `failed_retry` is non-terminal, so the row stays at `computing`.
+4. On attempt 3 the job goes to `failed_final`. The job's metadata is `source: csv-finalize`, which is not a refresh marker, so the failure is unprotected. The bridge's `v_failed_count > 0` branch writes `computation_status='failed'` with `computation_error_copy('transient')`: "Analytics could not complete after several automatic retries. Retry the sync, or use the contact form if it keeps failing." The bridge touches only the status, error and `computing_started_at` columns. It deletes no series.
+5. The wizard's `onTerminal` maps `failed` to `GATE_ANALYTICS_FAILED` (`SyncPreviewStep.tsx:1443-1458`). The outcome is loud and terminal, never an infinite spinner. Recovery after exhaustion is IN-08.
+
+So the round-1 defect, a silent `complete` with a NULL verdict, is gone. The exhaustion outcome is a visible `failed`.
+
+**WR-02: resolved.** `_assert_identity_queries` (`test_analytics_runner.py:3065-3077`) bites. In `_csv_supabase_mock_with_members`, `default_table` *is* `sb.table.return_value`, so the select check reads the real strategies select. The members pins read the dedicated mock that `table("strategy_keys")` routes to. The fixer's N1 and N2 neuters went RED on both calling arms. One residual vacuity risk is IN-09 (a).
+
+**IN-04: resolved** as a side effect. The roughly 364 s `db_read_with_retry` worst case now runs before any computation, so a budget expiry discards nothing.
+
+**SFH MEDIUM-1: resolved** by the same change.
+
+### Regression checks
+
+- **Hop-2 snapshot guard: unaffected.** I argue this from disjointness, not from green tests. A marked refresh (`LEDGER_REFRESH_SINGLE_KEY_SOURCE`, `job_worker.py:1290`) is minted only by the derive hop. The derive hop requires `api_key_id` (`_load_strategy_and_key`, `job_worker.py:1615`: it returns "Strategy has no connected API key" when it is absent). The CSV-finalize RPC creates keyless rows. So a marked hop 2 has `_is_csv_upload` false and never reads. Even in the contrived case, where a key is deleted between hops on a `source='csv'` row that was somehow keyed, the raise happens before any write. The guard exists only to rewrite writes. The bridge's `is_protected` predicate would then protect a healthy published row at `failed_final`.
+- **Censuses: unaffected.** The fix adds no `strategy_analytics` write, so the AST censuses that walk those writes see nothing new. I ran the following with the shared venv at HEAD:
+  - `test_analytics_runner`, `test_csv_analytics_runner`, `test_job_failure`, `test_computing_started_at_stamp`, `test_computed_at_stamp_census`, `test_computation_error_provenance_census`, `test_okx_archive_derive_survival`, `test_pgrst204_recovery_fallback`, `test_nav_marks_runner`: **285 passed**.
+  - `test_failed_status_logged`, `test_wealth_returns_census`, `test_benchmark_since_census`, `test_dark_path_deleted`, `test_broker_dailies`, `test_stitch_composite_job`: **234 passed**.
+  - strict mypy on `services/analytics_runner.py` and `services/job_failure.py`: **no issues**.
+- **Other runner tests whose strategy rows sit outside the identity** (no `source='csv'`, or keyed) never reach the read, so their MagicMock-shaped `strategy_keys` answers cannot trip the non-list raise.
+
+### Info (round 2)
+
+#### IN-06: The "surfaces with its traceback" claim is false, and the read-fails arm's log assertion was weakened
+
+**Severity:** LOW
+**File:** `analytics-service/services/analytics_runner.py:1677-1682`; `analytics-service/services/job_worker.py:21932-21939`; `main_worker.py:1469-1474`; `analytics-service/tests/test_analytics_runner.py:3610`
+**Issue:** The amended CONTEXT decision says the raise "surfaces with its traceback". The fix-round record says "The read-failure raise is `from exc`, so Sentry keeps the traceback". The read-fails arm's docstring says the cause is "chained for the traceback". No traceback reaches any sink:
+
+- the runner's ERROR log has no `exc_info`;
+- `dispatch` catches the exception and only classifies it;
+- `main_worker` logs `"Job %s failed (%s): %s"` at WARNING with the classified text only.
+
+The chain survives only as `repr(cause)[:180]`, in `compute_jobs.last_error`, in `compute_job_attempt_failures.error_text` and in that WARNING line. The diagnosis is still recoverable (class plus a truncated message), which is why this is LOW. But the decision record and the code now disagree about what the operator gets.
+
+Separately, the arm's sentinel check changed from `"row-echo-sentinel" not in caplog.text` to `... not in message`. With the old check, a future `exc_info=True` on that ERROR line would have failed the arm, because the formatted traceback lands in `caplog.text`. With the new one it passes. That leaves the surviving CONTEXT clause ("no row values, no PostgREST message text" on the ERROR log) unpinned against `exc_info`. The old assertion would still pass at HEAD, because the raise is not logged by the runner.
+
+**Fix:** Restore `assert "row-echo-sentinel" not in caplog.text`. Correct the wording to match what happens, in CONTEXT, in the fix-round note and in the docstring: "the cause class and a truncated message are recorded in `last_error`; no traceback is emitted". Emitting a real traceback would put the PostgREST text into the log, which the same CONTEXT bullet forbids, so wording is the honest fix.
+
+#### IN-07: `last_error` carries the cause's message text. Measured, nothing sensitive leaks
+
+**Severity:** INFO
+**File:** `analytics-service/services/job_worker.py:1516-1521` (cause suffix); `analytics-service/services/analytics_runner.py:1682`
+**Issue:** The caller asked whether `repr(cause)` in `last_error` can leak anything. I ran `classify_exception` on a chained `CsvMembershipReadUnavailable` with real cause objects. The request carried a fake service key in its headers and a full PostgREST URL. The results:
+
+- PostgREST `APIError` built from an HTML 502 body (`generate_default_error_message`): `... (cause: Error 502:\nMessage: JSON could not be generated\nHint: ...\nDetails: b'<html><head><title>502 Bad Gateway</title></head><body>cloudflare Ray ID: abc 203)`. Up to about 60 bytes of the proxy body survive the 180-char cut.
+- `APIError` 22P02: `... (cause: Error 22P02:\nMessage: invalid input syntax for type uuid: "xyz")`. For this query the only echoable value is the `strategy_id` filter, which is already a column of the same `compute_jobs` row.
+- `httpx.ConnectError`, `ReadTimeout` and `RemoteProtocolError`: the class and the OS or httpcore message only.
+
+No URL, no header and no key appears in any of them. httpx and postgrest exceptions do not carry the request headers in their repr.
+
+Who can read the text:
+
+- `last_error` is operator-only. `get_user_compute_jobs` projects `NULL::TEXT AS last_error` (`20260826140000`), and `compute_jobs` is RLS deny-all for `authenticated`.
+- `compute_job_attempt_failures` is `service_role` SELECT only, with RLS on and no policy (`20261124120000:195-202`). Its strategy-keyed rows are not in the GDPR export (`gdpr-export-manifest.ts:700-711`).
+
+This is the same suffix every chained `WorkerJobFailure` already writes (for example `CsvComputationFailed`). So the PostgREST message text reaches an operator column and a WARNING line, not the runner's ERROR line, which is the one place the CONTEXT clause names. No change needed. Recorded so the next reader does not have to re-measure.
+
+#### IN-08: After the retries are exhausted, a genuine upload ends `failed` and nothing re-runs it
+
+**Severity:** INFO
+**File:** `analytics-service/services/job_failure.py:94-105` (docstring); `supabase/migrations/20260819150000_reconcile_sweep_readmit_attempt_ceiling.sql:366-417`
+**Issue:** The trace is in the WR-01 verdict above. After about 2.5 min of backoff across three attempts (each up to about 6 min on repeated `ReadTimeout`s), the row is `failed`. No automatic re-run follows:
+
+- The reconcile sweep requires no non-orphan compute job and no analytics row in `computing/complete/complete_with_warnings/failed`, so it excludes this strategy twice over.
+- `finalize-rerun.ts` serves the keyed wizard (`finalize-wizard/route.ts`), not csv-finalize.
+
+This is not a regression. The existence probe (`:1623`, `db_execute`, no retry, `unknown`) and the series load already end every CSV run this way on a DB outage, and they fail first in the same attempt. The marginal new exposure is a fault specific to `strategy_keys` while `strategies` reads fine, for example a grant or schema fault. Such a fault would fail every CSV upload loudly, which is the right direction.
+
+Two wording issues:
+
+- The new class docstring says "no `strategy_analytics` row is touched". That is true of the runner only: the bridge writes `computing` and then `failed` to that row.
+- The user copy says "Retry the sync", which has no obvious action for a CSV upload. That copy is pre-existing and shared by every transient kind.
+
+**Fix:** Optionally reword the docstring to "the runner writes no `strategy_analytics` row; the queue's status bridge marks it `failed` if the retries are exhausted". Nothing else is in scope.
+
+#### IN-09: Test vacuity notes on the new arms
+
+**Severity:** INFO
+**File:** `analytics-service/tests/test_analytics_runner.py:3065-3077`, `:3576-3641`; `analytics-service/tests/test_job_failure.py:131-136`
+**Issue:** Each assertion was checked for whether it can fail:
+
+- (a) The `source` check accepts a `source` column in **any** select on the shared default mock, not only the strategies select. That mock also serves the series load and the pre-stamp read. It bites today (N1 went RED), but it would go vacuous if another select on that mock ever requested a `source` column (`csv_daily_returns` has one, per RESEARCH Q1a).
+- (b) No neuter moved the read below `_mark_computing`. Statically, `sb.upserts == []` catches that move: `_mark_computing` is an `.upsert` (`analytics_runner.py:1976`), which `_csv_supabase_mock` records. Inside the outer `try`, the catch-all's failure upsert would be recorded too. So the arm is not vacuous.
+- (c) `test_job_failure.py`'s class enumeration (`:131-136`) and its byte pins omit `CsvMembershipReadUnavailable`. Its persisted text, `strategy_keys membership read unavailable`, is pinned nowhere. The `transient` kind is pinned by the two runner arms.
+- (d) No arm covers the read's `db_read_with_retry` path: a `ReadTimeout` followed by success. That path is the helper's own contract and is tested where it is defined.
+
+**Fix:** For (a), match the strategies select by its known leading columns, for example assert a call whose column list contains both `returns_denominator_config` and `source`. For (c), add the class to the enumeration and pin its `(kind, text)`. (b) and (d) need nothing.
+
+#### IN-10: The membership snapshot is now taken before the computation, which widens the read-to-stamp window
+
+**Severity:** INFO
+**File:** `analytics-service/services/analytics_runner.py:1663-1692` (read), `:2584` (stamp)
+**Issue:** The membership bool is read before the run and consumed at the stamp, so a membership change during the computation is not seen. A member added mid-run to a `source='csv'` strategy would still be stamped `user_supplied`. A member removed mid-run would stamp nothing, which is fail-closed.
+
+Round 1's read had the same race over a shorter window. Reaching it needs a `compute_analytics_from_csv` job in flight for a CSV strategy while an admin reject, a return to draft and `set_wizard_composite_members` all happen. RESEARCH Q2 found the first csv-finalize job to be the only enqueuer. This is judgment, not provable from the repo, hence INFO.
+
+**Fix:** None needed. If it ever matters, re-read membership inside the `_mark_complete` round trip or guard the stamp in SQL.
+
+### Carried over from round 1, unchanged
+
+- IN-01 (LOW): the `composite` marker no longer vetoes the stamp.
+- IN-02 (LOW): the `TODOS.md` header still says "six".
+- IN-03 (INFO): three arms feed identical inputs.
+- IN-05 (INFO): `strategies.source` is owner-mutable.
+
+The fix commit did not touch them.
+
+---
+
+_Round 2 reviewed: 2026-12-10T15:16:41Z_
+_Reviewer: Claude (gsd-code-reviewer)_
+_Depth: standard_
+
+## Disposition (orchestrator, 2026-12-10)
+
+- Round 2 code review: no MEDIUM or above. LOW and INFO survivors stay in this file and are not fixed (repo rule).
+- Silent-failure hunter round 2 raised one MEDIUM: the chained cause of `CsvMembershipReadUnavailable` reaches `compute_jobs.last_error` as `repr(cause)[:180]`. It is not user-facing: `get_user_compute_jobs` returns `last_error` as NULL, and the user sees the curated bridge copy. The round-2 code reviewer measured it (IN-07) against real PostgREST and httpx cause objects and found no secret or row value beyond the `strategy_id` already on the row. The same cause suffix already exists for `CsvMalformedDenominatorConfig`. Accepted as is, with no fixer round, per the review rule for non-user-facing MEDIUMs. The CONTEXT sentence that claimed a traceback was corrected.
