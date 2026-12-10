@@ -31,6 +31,7 @@ from services import exchange as exchange_module
 from services import job_worker, okx_archive_fills, okx_archive_fills_chain, okx_archive_fills_map
 from services import okx_archive_job
 from services.job_worker import DispatchOutcome, dispatch
+from services.okx_archive_fills import FILLS_MAX_APPLIES_PER_QUARTER, MAX_FILLS_QUARTERS
 from tests import _okx_archive_fills_fakes as fk
 from tests import _okx_archive_fills_fixtures as fx
 from tests._okx_archive_fills_fakes import STRATEGY_2_ID, STRATEGY_ID, World
@@ -441,7 +442,8 @@ class TestAllOrNothing:
     async def test_apply_with_quarters_override_writes_without_reconcile(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Why this matters: the manual remedy for ``259-ARCHIVE-QUARTER-CAP`` reads chosen quarters
+        """Why this matters: the manual override (the four-quarter per-job cap, which the Phase 272
+        walk now reaches past automatically, stays reachable by hand) reads chosen quarters
         only. With the reconcile quarter not requested the overlap is ``not_performed`` (recorded as such), the
         fills of the requested quarter are written, nothing of the unread quarter is, and the
         unread part of the window is named."""
@@ -543,7 +545,7 @@ class TestWriteFailures:
         world = _install(monkeypatch, two_targets=False)
         clock = {"now": 1000.0}
         monkeypatch.setattr(okx_archive_job, "_monotonic", lambda: clock["now"])
-        real_reconcile = okx_archive_fills.reconcile_window
+        real_reconcile = okx_archive_fills_map.reconcile_window  # the object the fills module imported
 
         def _then_the_budget_runs_out(*args: Any, **kwargs: Any) -> Any:
             out = real_reconcile(*args, **kwargs)
@@ -688,6 +690,37 @@ class TestWriteFailures:
         assert len(set(stored)) == WRITE_ROWS
 
 
+class TestStepApplyBudget:
+    @pytest.mark.asyncio
+    async def test_W12_a_step_spends_at_most_one_jobs_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Why this matters: OKX budgets the archive apply per user per day, and the walk runs one
+        job a day (the chain's spend guard). That bound is only real if one job can never exceed
+        ``MAX_FILLS_QUARTERS x FILLS_MAX_APPLIES_PER_QUARTER`` applies, however many claims it takes
+        and however long OKX keeps answering ``failed``: the count survives the claims and the third
+        claim stops by name without a POST."""
+        world = _install(monkeypatch, two_targets=False, anchors=("2025-01-15", fx.ANCHOR_DAY))
+        budget = MAX_FILLS_QUARTERS * FILLS_MAX_APPLIES_PER_QUARTER
+        world.answers[fk.APPLY] = fk.apply_answer("false", ts=fx.NOW_MS)
+        job = fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS)
+
+        world.answers[fk.STATUS] = fk.no_entry()
+        first = await dispatch(job)
+        assert first.outcome == DispatchOutcome.DEFERRED
+        assert world.calls_of(fk.APPLY) == MAX_FILLS_QUARTERS
+
+        world.answers[fk.STATUS] = fk.status("failed", ts=fx.NOW_MS)
+        second = await dispatch(world.reclaim(job))
+        assert second.outcome == DispatchOutcome.DEFERRED
+        assert world.calls_of(fk.APPLY) == budget
+
+        third = await dispatch(world.reclaim(job))
+        assert third.outcome == DispatchOutcome.FAILED
+        assert world.calls_of(fk.APPLY) <= budget
+        assert world.last_result()["stop_class"] == "archive_request_failed"
+
+
 class TestBindings:
     def test_write_literals_bind_the_live_upsert(self) -> None:
         """Why this matters: the archive write must stay byte-for-byte the live fills write (same
@@ -713,6 +746,15 @@ class TestBindings:
         assert okx_archive_fills.FILLS_STOP_CLASSES.isdisjoint(okx_archive_job.STOP_CLASSES)
         assert okx_archive_fills_map.ARCHIVE_SOURCE == okx_archive_job._ARCHIVE_SOURCE
         assert (
-            okx_archive_fills.WRITE_BOUND_MARGIN_MS is okx_archive_fills_chain.WRITE_BOUND_MARGIN_MS
+            getattr(okx_archive_fills, "WRITE_BOUND_MARGIN_MS")
+            is okx_archive_fills_chain.WRITE_BOUND_MARGIN_MS
         )
         assert "WRITE_BOUND_MARGIN_MS =" not in inspect.getsource(okx_archive_fills)
+
+    def test_W12_a_step_spends_at_most_one_jobs_budget_constant(self) -> None:
+        """Why this matters: the walk's per-day spend bound is this product. Eight is inside the
+        twelve applies a day OKX allows a user; a raised cap would silently spend the shared budget
+        the OKXHISTORY rebuild relies on."""
+        budget = MAX_FILLS_QUARTERS * FILLS_MAX_APPLIES_PER_QUARTER
+        assert budget == 8
+        assert budget <= 12

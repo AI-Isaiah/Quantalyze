@@ -1307,6 +1307,103 @@ class TestBinanceSyncFlagClearing:
         assert not [k for k in written if k.startswith("binance_")]
 
 
+_OKX_CLAMP: dict[str, Any] = {"okx_fills_reach_clamped": True}
+
+
+class TestOkxSyncFlagClearing:
+    """Phase 272 plan 03 (TODO-03): `okx_fills_reach_clamped` is cleared by the next OKX fills
+    read that ran, did not raise and did not raise it again, mirroring the Binance clear (D-09).
+    The clear is venue-scoped: an OKX read never clears a Binance key, a Binance read never
+    clears the OKX key.
+
+    NEUTER (PROOF-01; 272-03-SUMMARY): F-N3 delete the OKX clear block, F-N4 pass both tuples
+    in it, F-N5 pass both tuples in the Binance block, F-N6 drop `okx_flags_cleared` from the
+    write-needed arm."""
+
+    async def _run_one(self, shared: dict[str, Any]) -> None:
+        # Run 1 (OKX, the seed was raised to the floor) writes the flag onto the shared flags.
+        supabase, _rec = _make_supabase(trades_rows=DEFAULT_TRADES, flags=shared)
+        await _run_job(
+            supabase=supabase,
+            column=CURSOR_BEHIND_TS,
+            exchange="okx",
+            raw_fills=[_bfill("fill-okx", B_TS, "BTC-USDT-SWAP")],
+            fills_flags=dict(_OKX_CLAMP),
+        )
+        assert shared["okx_fills_reach_clamped"] is True
+
+    async def test_a_clean_okx_read_clears_the_flag(self) -> None:
+        """Without the clear a one-off clamp would read as current forever: the operator would
+        keep seeing a short history explained by a floor the account no longer hits."""
+        shared: dict[str, Any] = {}
+        await self._run_one(shared)
+        supabase, rec = _make_supabase(trades_rows=DEFAULT_TRADES, flags=shared)
+        await _run_job(
+            supabase=supabase,
+            column=CURSOR_BEHIND_TS,
+            exchange="okx",
+            raw_fills=[_bfill("fill-okx2", HEALTHY_NEWER_TS, "BTC-USDT-SWAP")],
+        )
+        assert "okx_fills_reach_clamped" not in shared
+        # Nothing else on the row changed, so only the clear can have caused this write.
+        assert len(rec.analytics_upserts) == 1
+
+    async def test_a_raised_okx_read_keeps_it(self) -> None:
+        """A raised read is not evidence the span was read."""
+        shared: dict[str, Any] = {}
+        await self._run_one(shared)
+        supabase, _rec = _make_supabase(trades_rows=DEFAULT_TRADES, flags=shared)
+        await _run_job(
+            supabase=supabase,
+            column=CURSOR_BEHIND_TS,
+            exchange="okx",
+            raw_error=RuntimeError("venue refused the fills read"),
+        )
+        assert shared["okx_fills_reach_clamped"] is True
+        assert shared["phase2_fill_ingestion_failed"] is True
+
+    async def test_a_recurring_clamp_keeps_the_flag(self) -> None:
+        """A read that clamps again is still clamped: the flag must stay True, not flap."""
+        shared: dict[str, Any] = {}
+        await self._run_one(shared)
+        supabase, _rec = _make_supabase(trades_rows=DEFAULT_TRADES, flags=shared)
+        await _run_job(
+            supabase=supabase,
+            column=CURSOR_BEHIND_TS,
+            exchange="okx",
+            raw_fills=[_bfill("fill-okx3", HEALTHY_NEWER_TS, "BTC-USDT-SWAP")],
+            fills_flags=dict(_OKX_CLAMP),
+        )
+        assert shared["okx_fills_reach_clamped"] is True
+
+    async def test_a_binance_key_never_clears_via_the_okx_gate(self) -> None:
+        """Venue scoping, OKX side: a clean OKX read clears its own key and every Binance key
+        stays (a shared flags column holds both venues' keys for a strategy that changed venue)."""
+        shared: dict[str, Any] = {**_ALL_NINE, **_OKX_CLAMP}
+        supabase, _rec = _make_supabase(trades_rows=DEFAULT_TRADES, flags=shared)
+        await _run_job(
+            supabase=supabase,
+            column=CURSOR_BEHIND_TS,
+            exchange="okx",
+            raw_fills=[_bfill("fill-okx", HEALTHY_NEWER_TS, "BTC-USDT-SWAP")],
+        )
+        assert "okx_fills_reach_clamped" not in shared
+        assert {k: shared[k] for k in _ALL_NINE} == _ALL_NINE
+
+    async def test_a_binance_sync_keeps_the_okx_flag(self) -> None:
+        """Venue scoping, Binance side: a clean Binance read clears the Binance keys only."""
+        shared: dict[str, Any] = {**_ALL_NINE, **_OKX_CLAMP}
+        supabase, _rec = _make_supabase(trades_rows=DEFAULT_TRADES, flags=shared)
+        await _run_job(
+            supabase=supabase,
+            column=CURSOR_BEHIND_TS,
+            exchange="binance",
+            raw_fills=[_bfill("fill-btc", B_TS, "BTCUSDT")],
+        )
+        assert shared["okx_fills_reach_clamped"] is True
+        assert not [k for k in shared if k.startswith("binance_")]
+
+
 # ---- Phase 253 round-1 fixes: CR-01 (a failed bound write), SFH-2 (a cancelled persist), SFH-1 ----
 #
 # ⚠️ ROUND 2 SUPERSEDED the post-read early write that R1-P1 to R1-P3 neutered: the bound is now
