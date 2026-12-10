@@ -1082,6 +1082,19 @@ here, but this precondition sits here because this is where a reader would go to
      previous hop 2's headline metrics. This is the same class as a protected hop-2 failure,
      which D-15 already accepts. The upserts make the retry safe; they do not make the terminal
      row consistent.
+     ⭐ **2026-12-10 (Phase 269 RECOMPUTE, DEBT-10) — the sentence "which D-15 already accepts"
+     no longer describes a FINAL protected hop-2 failure, which is now restored.**
+     The two sentences above are kept as lineage. A protected hop-2 failure that the queue
+     FINALIZES now restores hop 1's writes from a server-side snapshot (founder ruling
+     2026-12-09, side table): the four `strategy_analytics` columns (`data_quality_flags`,
+     `metrics_json_by_basis`, `series_completeness`, `unit_segments`) and the three basis series
+     kinds, `computed_at` included. This bullet's case, every chain-edge retry failing, is a
+     HOP-1 failure: hop 2 never runs, so nothing restores, and the mixed-generation end state
+     described above still holds. The restore has three named windows: a hop-2 job that ends
+     `failed_final` through reclaim exhaustion never runs its handler, so nothing restores it;
+     hop 1's key-level writes (`csv_daily_returns`, `allocator_equity_derived`, the `api_keys`
+     unit stamp, MT5 clock readings) are not snapshotted; and the worker dying between its
+     landed failed mark and the restore leaves hop 1's writes in place (the pre-phase behaviour).
    - **Extended (round 3, SFH-R3-01 / WR-03): D-09 now covers the composite stamp's own status
      read.** `_stamp_failed` reads `strategy_analytics` (`_read_existing_failed_row`) before it
      decides anything, for every composite terminal stamp, marked or not, a user's own stitch

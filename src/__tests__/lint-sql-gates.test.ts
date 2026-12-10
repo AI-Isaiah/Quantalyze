@@ -1191,7 +1191,8 @@ describe("lint-sql-gates: the CI invocation (mode identity)", () => {
     // ⭐ CURRENCY 2026-11-28 (Phase 224 DEADLEFTOVERS, review fix WR-01): 128 -> 129, the NEW test_log_audit_event_worker_only_deny.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `scanned 129 file(s)`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): 129 -> 130, the NEW test_apply_test_ledger_class.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `scanned 130 file(s); 0 finding(s)`.
     // ⭐ CURRENCY 2026-12-07 (Phase 280 PROBER, plan 04): 130 -> 131, the NEW test_prod_prober_dispatch.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `scanned 131 file(s); 0 finding(s)` and the failing assertion read `expected 'lint-sql-gates: scanned 131 file(s); …' to match /scanned 130 file/`.
-    expect(res.out).toMatch(/scanned 131 file/);
+    // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, plan 06): 131 -> 132, the NEW test_refresh_snapshot_capture_restore.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `scanned 132 file(s); 0 finding(s)` and the failing assertion read `expected 'lint-sql-gates: scanned 132 file(s); …' to match /scanned 131 file/`.
+    expect(res.out).toMatch(/scanned 132 file/);
     expect(res.status, res.out).toBe(0);
   });
 

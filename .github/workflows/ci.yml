@@ -4024,6 +4024,26 @@ jobs:
           # Re-measured 2026-12-01 (Phase 246 round-1 review fix, Fixer B): the same file GREW again, 35 -> 38 (D9, D10, E12), read off its own
           #   `ALL 38 ARMS EXECUTED` sentinel; SENTINEL_FLOOR stays 41 and ARMS_FLOOR moves 637 -> 640, the table's own sum (the contract
           #   test re-derives it). The mutation runner's ARMS_FLOOR moved 1147 -> 1150 in the same change, also +3.
+          # Re-measured 2026-12-09 (Phase 269 RECOMPUTE, plan 01, migration 20261209150000_refresh_snapshot.sql), ONE file joined:
+          #   test_refresh_snapshot_capture_restore.sql, NEW, 11 arms (RESTORE-ABSENT, RESTORE-PRESENT, RESTORE-COLUMNS,
+          #   RESTORE-COMPUTED-AT, RESTORE-SCOPE, NEW-CHAIN, RETRY-KEEPS, NO-SNAPSHOT, ACL-CAPTURE, ACL-RESTORE, TABLE): the
+          #   hop-1 snapshot side table and its capture and restore functions. Read off the file's own first `ALL N ARMS
+          #   EXECUTED` sentinel with `grep -a -o -m1 'ALL [0-9]* ARMS EXECUTED'` (`ALL 11 ARMS EXECUTED`). A new
+          #   sentinel-bearing file changes the FILE SET, so SENTINEL_FLOOR 41 -> 42 and ARMS_FLOOR 643 -> 654 (+11), the
+          #   table's own sum. The mutation runner's floors move in plan 06 of the same phase (scripts/mutation-floors.mjs).
+          # Re-measured 2026-12-10 (Phase 269 RECOMPUTE, review CR-01 fix): test_refresh_snapshot_capture_restore.sql goes
+          #   11 -> 12 for the SUPERSEDED arm (a restore after a newer success writes nothing). No file joined, so SENTINEL_FLOOR
+          #   stays 42 and ARMS_FLOOR moves 654 -> 655, the table's own sum. The mutation runner's ARMS_FLOOR moved +1 in the same change.
+          # Re-measured 2026-12-10 (Phase 269 RECOMPUTE, round-2 review fix, restore fail-open and time-of-check race):
+          #   test_refresh_snapshot_capture_restore.sql goes 12 -> 14 for the SUPERSEDED-NEW-ROW and LOCK-BEFORE-WRITE arms. No file joined,
+          #   so SENTINEL_FLOOR stays 42 and ARMS_FLOOR moves 655 -> 657, the table's own sum. The mutation runner's ARMS_FLOOR moved +2 in the same change.
+          # Re-measured 2026-12-10 (Phase 269 RECOMPUTE, migration-review fix, restore under an in-flight compute):
+          #   test_refresh_snapshot_capture_restore.sql goes 14 -> 19 for the SUPERSEDED-INFLIGHT-WRITER, INFLIGHT-OTHER-STRATEGY, INFLIGHT-STATUS,
+          #   INFLIGHT-KIND and INFLIGHT-CHAIN-EXCLUDED arms. No file joined, so SENTINEL_FLOOR stays 42 and ARMS_FLOOR moves 657 -> 662, the table's
+          #   own sum. The mutation runner's ARMS_FLOOR moved +5 in the same change.
+          # Re-measured 2026-12-10 (Phase 269 RECOMPUTE, migration-review round G, restore under a queued or retrying compute):
+          #   test_refresh_snapshot_capture_restore.sql goes 19 -> 20 for the SUPERSEDED-QUEUED-WRITER arm. No file joined, so SENTINEL_FLOOR
+          #   stays 42 and ARMS_FLOOR moves 662 -> 663, the table's own sum. The mutation runner's ARMS_FLOOR moved +1 in the same change.
           # ⚠️ Re-measured 2026-09-17 (164.5.1, arm R): the fan-out file goes
           # 15 -> 18. Its own closing sentinel had been stuck at 15 and did not
           # list arms P or Q although both run, so this table AGREED WITH A STALE
@@ -4064,6 +4084,7 @@ jobs:
           #   test_orphan_reaped_attempt_record.sql            4
           #   test_prod_prober_cadence.sql                    9
           #   test_reconcile_readmit_exhaustions.sql           8
+          #   test_refresh_snapshot_capture_restore.sql       20
           #   test_reset_stalled_bridge_provenance.sql         6
           #   test_retention_crons_safe.sql                   4
           # Re-measured 2026-08-27 (164-06): test_strategy_shares_rls.sql goes
@@ -4476,8 +4497,8 @@ jobs:
           #   (test_allocator_trade_reads.sql 8, test_ledger_refresh_fanout.sql 31), so SENTINEL_FLOOR is 25
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
-          SENTINEL_FLOOR=41  # files declaring a sentinel
-          ARMS_FLOOR=643     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35
+          SENTINEL_FLOOR=42  # files declaring a sentinel
+          ARMS_FLOOR=663     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,

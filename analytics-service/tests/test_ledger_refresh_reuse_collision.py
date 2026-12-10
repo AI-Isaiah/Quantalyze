@@ -276,6 +276,9 @@ def _queue_supabase(queue: _Queue, capture: dict[str, Any]) -> MagicMock:
             data = queue.enqueue(payload)
         elif name == "retract_ledger_refresh_marker":
             data = queue.retract(payload["p_job_id"], payload["p_correlation_id"])
+        elif name == "capture_refresh_snapshot":
+            # Phase 269 / DEBT-10: hop 1 proceeds only on 'captured' or 'kept'.
+            data = "captured"
         stub.execute.return_value = MagicMock(data=data)
         return stub
 

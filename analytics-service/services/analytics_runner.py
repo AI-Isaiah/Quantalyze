@@ -1779,6 +1779,11 @@ async def run_csv_strategy_analytics(
         No-op when unprotected — every existing caller and every existing test
         sees the byte-unchanged payload.
 
+        Phase 269 (DEBT-10, 2026-12-10): when the failure is final for the chain and
+        its failed mark lands, ``main_worker`` then restores hop 1's outputs from the
+        refresh snapshot (``services/job_worker.py``, ``_restore_hop1_writes``). This
+        function still restores ONLY the publish pair.
+
         ⛔ IN-PLACE, AND THAT IS NOT A STYLE CHOICE. `tests/
         test_computing_started_at_stamp.py` is a JOB-01 census that walks the AST
         of every `strategy_analytics` write and can only read a payload that is a
@@ -1814,6 +1819,12 @@ async def run_csv_strategy_analytics(
     async def _restore_publish_state_on_abort(reason: str) -> None:
         """F3 — put the publish state back when this run dies WITHOUT reaching
         any of the five terminal stamps.
+
+        Phase 269 (DEBT-10, 2026-12-10): when the abort is final for the chain (a
+        budget timeout at ``attempts >= max_attempts``) and its failed mark lands,
+        ``main_worker`` then restores hop 1's outputs from the refresh snapshot
+        (``services/job_worker.py``, ``_restore_hop1_writes``). This function still
+        restores ONLY the publish pair, and a worker teardown restores nothing.
 
         ⛔ THE HOLE THIS CLOSES, MEASURED. The worker's per-job budget is
         ``asyncio.wait_for(handler(job), timeout=...)`` (``services/

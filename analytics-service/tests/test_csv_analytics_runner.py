@@ -1250,6 +1250,69 @@ async def test_csv_runner_csv_crypto_is_365() -> None:
     assert spy.call_args.kwargs["periods_per_year"] == 365
 
 
+@pytest.mark.parametrize(
+    ("label", "api_key_id", "asset_class", "denominator_config"),
+    [
+        pytest.param("crypto-csv", None, "crypto", None, id="crypto-csv"),
+        pytest.param("traditional-csv", None, "traditional", None, id="traditional-csv"),
+        pytest.param(
+            "denominator-config", "key-1", "crypto", _ALLOC_CFG_SIMPLE_ACTIVE,
+            id="strategy-with-returns-denominator-config",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_csv_runner_269_persists_the_class_it_probed_as_periods_per_year(
+    label: str,
+    api_key_id: str | None,
+    asset_class: str,
+    denominator_config: dict | None,
+) -> None:
+    """Phase 269 / DEBT-12: the REAL runner persists, in the ``cash_settlement`` series
+    row's ``conventions.periods_per_year``, exactly ``periods_per_year_for_asset_class``
+    of the class it probed.
+
+    Why this is pinned: the post-done asset-class check compares THIS stored value with
+    the strategy's current class. It is the oracle, and it is the reason the follow-on
+    chain terminates (a run's stored value is its own probe's class, so a follow-on
+    finds a mismatch only when the class moved AGAIN). The interleaving model's fake
+    runner writes this value itself and cannot prove it; this test does, on the real
+    runner with the real ``derive_basis_series`` and ``persist_basis_series``.
+    Neuter ``derive_basis_series(periods_per_year=...)`` to a constant 252 and the
+    crypto rows redden.
+    """
+    from services.analytics_runner import run_csv_strategy_analytics
+    from services.metrics import periods_per_year_for_asset_class
+
+    sb = _make_broker_supabase_mock(
+        _daily_rows_15(), api_key_id=api_key_id, asset_class=asset_class,
+        returns_denominator_config=denominator_config,
+    )
+    with patch("services.analytics_runner.get_supabase", return_value=sb), \
+         patch("services.analytics_runner.get_benchmark_returns",
+               new=AsyncMock(return_value=(None, True))), \
+         patch("services.basis_series.compute_all_metrics",
+               return_value=_make_metrics_result()):
+        await run_csv_strategy_analytics("s")
+
+    cash_payloads = [
+        call.args[1]["p_kinds"]["cash_settlement"]
+        for call in sb.rpc.call_args_list
+        if call.args[0] == "upsert_strategy_analytics_series_batch"
+        and "cash_settlement" in call.args[1]["p_kinds"]
+    ]
+    assert len(cash_payloads) == 1, (
+        f"{label}: expected exactly one cash_settlement series upsert, saw "
+        f"{len(cash_payloads)}"
+    )
+    stored = cash_payloads[0]["conventions"]["periods_per_year"]
+    assert stored == periods_per_year_for_asset_class(asset_class), (
+        f"{label}: the runner persisted periods_per_year={stored!r} for asset_class "
+        f"{asset_class!r}; the post-done check would see a permanent mismatch"
+    )
+    assert type(stored) is int, f"{label}: the check requires an int, got {type(stored)!r}"
+
+
 @pytest.mark.asyncio
 async def test_csv_runner_malformed_config_is_permanent_not_transient() -> None:
     """S1: a malformed returns_denominator_config raises
