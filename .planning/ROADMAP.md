@@ -138,7 +138,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 228: KEYANSWERS — a reconnect with a changed password and an orphaned key each get an answer that names the key** - Sibling of 225 on seam S4, right after it: the rotated MT5 password reconnect and the KEY_ORPHANED copy for allocators
 - [x] **Phase 267: PROVENANCE — every strategy_analytics row carries a true provenance and completeness stamp** - The DEF-142.2-15 (a)-(c) stamp fixes in `analytics_runner.py` and `broker_dailies.py`, then the NULL `series_completeness` rows re-produced through their own producers
 - [x] **Phase 268: ALLOCBOOK — an allocator's book is composed from honest inputs, and its stored history never shows a double count as measured** - Stitched and departed keys in the equity compose, the OKX double count in `allocator_holdings` history, and the pre-D10 holdings fallback removed (completed 2026-12-09)
-- [ ] **Phase 269: RECOMPUTE — a recompute that fails halfway or races a classification fill leaves the figures whole** - A hop-2 failure restores hop 1's writes; a CSV `asset_class` fill mid-recompute reaches the figures instead of a 409
+- [x] **Phase 269: RECOMPUTE — a recompute that fails halfway or races a classification fill leaves the figures whole** - A hop-2 failure restores hop 1's writes; a CSV `asset_class` fill mid-recompute reaches the figures instead of a 409 (completed 2026-12-10)
 - [x] **Phase 270: SWITCHEDKEYS — the switched OKX keys finish their derive on time, and their BTC-unit stretch is explained** - The late BTC close against the `switch_anchor_unpriced` retry budget, and the 12-01..12-04 stretch on keys A and B attributed day by day (completed 2026-12-09)
 - [ ] **Phase 271: BALCHG — the OKX archive transfer amount unit is measured against a real transfer bill** - `ARCHIVE_BALCHG_IS_CCY_AMOUNT` checked on a live bill; kept apart because it waits for a transfer inside the 93-day reach
 - [x] **Phase 272: OKXARCHIVE — OKX fills reads reach as far back as the account needs and stop when OKX says stop** - More than four archive quarters, the `link_expired` cooldown, the measured `begin` floor, and the `_okx_archive_floor_day` docstring (completed 2026-12-10)
@@ -314,7 +314,7 @@ Plans:
 2. A CSV `asset_class` fill that arrives while a recompute is in flight is never refused. Either the fill forces a follow-on job that `_enqueue_compute_job_internal`'s dedupe does not absorb (a distinct idempotency key or a supersede arm), or the worker re-reads `asset_class` at write time and compares-and-sets. (DEBT-12)
 3. A test of a fill landing mid-compute shows that the final figures use the new class. (DEBT-12)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
-**Plans:** 6 plans
+**Plans:** 6/6 plans complete
 
 Plans:
 **Wave 1**
@@ -714,7 +714,7 @@ Plans:
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
 | 267. PROVENANCE | 4/4 | Complete    | 2026-12-10 |
 | 268. ALLOCBOOK | 6/6 | Complete    | 2026-12-09 |
-| 269. RECOMPUTE | 0/? | Not started | - |
+| 269. RECOMPUTE | 6/6 | Complete    | 2026-12-10 |
 | 270. SWITCHEDKEYS | 3/3 | Complete    | 2026-12-09 |
 | 271. BALCHG | 0/? | Not started | - |
 | 272. OKXARCHIVE | 6/6 | Complete    | 2026-12-10 |
