@@ -1855,6 +1855,72 @@ COMMENT ON FUNCTION "public"."bridge_outcomes_sync_holding_ref"() IS 'Phase 09 /
 
 
 
+CREATE OR REPLACE FUNCTION "public"."capture_refresh_snapshot"("p_strategy_id" "uuid", "p_chain_job_id" "uuid") RETURNS "text"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  v_rows integer;
+BEGIN
+  IF p_strategy_id IS NULL OR p_chain_job_id IS NULL THEN
+    RAISE EXCEPTION 'capture_refresh_snapshot: p_strategy_id and p_chain_job_id are both required'
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+
+  INSERT INTO public.strategy_refresh_snapshots (
+    strategy_id, chain_job_id, analytics_row_present, analytics_computed_at,
+    data_quality_flags, series_completeness, unit_segments, metrics_json_by_basis,
+    mtm_payload, mtm_computed_at,
+    cash_payload, cash_computed_at,
+    smoothed_payload, smoothed_computed_at
+  )
+  SELECT p_strategy_id, p_chain_job_id, sa.strategy_id IS NOT NULL, sa.computed_at,
+         sa.data_quality_flags, sa.series_completeness, sa.unit_segments, sa.metrics_json_by_basis,
+         mtm.payload, mtm.computed_at,
+         cash.payload, cash.computed_at,
+         smoothed.payload, smoothed.computed_at
+    FROM (SELECT 1) AS one
+    LEFT JOIN public.strategy_analytics sa
+           ON sa.strategy_id = p_strategy_id
+    LEFT JOIN public.strategy_analytics_series mtm
+           ON mtm.strategy_id = p_strategy_id AND mtm.kind = 'mtm_daily_returns'
+    LEFT JOIN public.strategy_analytics_series cash
+           ON cash.strategy_id = p_strategy_id AND cash.kind = 'cash_settlement'
+    LEFT JOIN public.strategy_analytics_series smoothed
+           ON smoothed.strategy_id = p_strategy_id AND smoothed.kind = 'smoothed_mtm_daily_returns'
+  ON CONFLICT (strategy_id) DO UPDATE SET
+    chain_job_id          = EXCLUDED.chain_job_id,
+    analytics_row_present = EXCLUDED.analytics_row_present,
+    analytics_computed_at = EXCLUDED.analytics_computed_at,
+    data_quality_flags    = EXCLUDED.data_quality_flags,
+    series_completeness   = EXCLUDED.series_completeness,
+    unit_segments         = EXCLUDED.unit_segments,
+    metrics_json_by_basis = EXCLUDED.metrics_json_by_basis,
+    mtm_payload           = EXCLUDED.mtm_payload,
+    mtm_computed_at       = EXCLUDED.mtm_computed_at,
+    cash_payload          = EXCLUDED.cash_payload,
+    cash_computed_at      = EXCLUDED.cash_computed_at,
+    smoothed_payload      = EXCLUDED.smoothed_payload,
+    smoothed_computed_at  = EXCLUDED.smoothed_computed_at,
+    captured_at           = EXCLUDED.captured_at
+  WHERE public.strategy_refresh_snapshots.chain_job_id IS DISTINCT FROM EXCLUDED.chain_job_id;
+
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows = 1 THEN
+    RETURN 'captured';
+  END IF;
+  RETURN 'kept';
+END;
+$$;
+
+
+ALTER FUNCTION "public"."capture_refresh_snapshot"("p_strategy_id" "uuid", "p_chain_job_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."capture_refresh_snapshot"("p_strategy_id" "uuid", "p_chain_job_id" "uuid") IS 'Phase 269 DEBT-10 (migration 20261209150000): snapshot, in ONE statement, the four strategy_analytics columns hop 1 of a marked ledger refresh overwrites (data_quality_flags, series_completeness, unit_segments, metrics_json_by_basis), whether the row existed, and the three basis series kinds (mtm_daily_returns, cash_settlement, smoothed_mtm_daily_returns) with their computed_at. Keyed to p_chain_job_id: a second call with the SAME chain id keeps the first snapshot (answers kept), a different chain id replaces it (answers captured). A NULL argument raises. No exception handler. Service-role only.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."check_fan_in_ready"("p_child_job_id" "uuid") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
@@ -10936,6 +11002,115 @@ COMMENT ON FUNCTION "public"."reset_stalled_portfolio_analytics"("p_stale_thresh
 
 
 
+CREATE OR REPLACE FUNCTION "public"."restore_refresh_snapshot"("p_strategy_id" "uuid", "p_chain_job_id" "uuid") RETURNS "text"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  v_snap         public.strategy_refresh_snapshots%ROWTYPE;
+  v_live_present boolean;
+  v_live_at      timestamptz;
+  v_inflight     boolean;
+BEGIN
+  IF p_strategy_id IS NULL OR p_chain_job_id IS NULL THEN
+    RAISE EXCEPTION 'restore_refresh_snapshot: p_strategy_id and p_chain_job_id are both required'
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+
+  SELECT * INTO v_snap
+    FROM public.strategy_refresh_snapshots
+   WHERE strategy_id = p_strategy_id
+     FOR UPDATE;
+
+  IF NOT FOUND
+     OR v_snap.chain_job_id IS DISTINCT FROM p_chain_job_id THEN
+    RETURN 'no_snapshot';
+  END IF;
+
+  -- Compare-and-set on the headline's generation stamp. strategy_analytics.computed_at moves
+  -- only on a successful compute, so a live value that differs from the captured one means a
+  -- success landed after the capture (a final-attempt timeout after the headline write, a fresh
+  -- compute during the marked hop 2's retry gap, or a hop-1 retry that captured after a
+  -- success). Restoring then would put pre-refresh figures under a NEWER headline, so write
+  -- nothing. A row that did not exist at capture and exists now is the same case (a first
+  -- compute landed), so it answers superseded too. The live row is read FOR UPDATE and this
+  -- locked read decides, before any write to strategy_analytics or the series rows, so a
+  -- headline write cannot land between the check and the writes below: it waits for this
+  -- transaction and then overwrites the restore, which is the right order. A row absent at
+  -- capture and absent now restores as before.
+  --
+  -- That lock covers the headline write only. A compute commits its series row in a separate
+  -- transaction BEFORE its headline, so it can be mid-flight with fresh series committed and
+  -- its headline still to come, which the computed_at compare cannot see. The restore
+  -- therefore also answers superseded, writing nothing, while compute_jobs holds another
+  -- non-terminal job (pending, running, done_pending_children or failed_retry) for this
+  -- strategy of a kind that writes the series or the headline. A queued or retrying job counts
+  -- too: an unmarked sibling chain (sync_trades -> derive_broker_dailies ->
+  -- compute_analytics_from_csv) whose derive is done and whose compute is failed_retry or
+  -- pending is not running, yet when that compute succeeds it writes a newer headline over the
+  -- restored series, because run_csv_strategy_analytics rewrites only the cash kind. Only
+  -- failed_final and done will not write again. The kinds are the callers of
+  -- persist_basis_series and upsert_strategy_analytics_series_batch: compute_analytics_from_csv
+  -- (run_csv_strategy_analytics), derive_broker_dailies (strategy mode) and stitch_composite.
+  -- The chain's own hop-1 job is excluded (its writes are the ones being undone). The hop-2 job
+  -- is failed_final when the worker calls this, so it does not match itself.
+  SELECT sa.computed_at INTO v_live_at
+    FROM public.strategy_analytics sa
+   WHERE sa.strategy_id = p_strategy_id
+     FOR UPDATE;
+  v_live_present := FOUND;
+
+  v_inflight := EXISTS (
+    SELECT 1
+      FROM public.compute_jobs cj
+     WHERE cj.strategy_id = p_strategy_id
+       AND cj.id <> p_chain_job_id
+       AND cj.status IN ('pending', 'running', 'done_pending_children', 'failed_retry')
+       AND cj.kind IN ('compute_analytics_from_csv', 'derive_broker_dailies', 'stitch_composite')
+  );
+
+  IF v_inflight OR (v_live_present AND (NOT v_snap.analytics_row_present OR v_live_at IS DISTINCT FROM v_snap.analytics_computed_at)) THEN
+    RETURN 'superseded';
+  END IF;
+
+  IF v_snap.analytics_row_present THEN
+    UPDATE public.strategy_analytics
+       SET data_quality_flags    = v_snap.data_quality_flags,
+           metrics_json_by_basis = v_snap.metrics_json_by_basis,
+           series_completeness   = v_snap.series_completeness,
+           unit_segments         = v_snap.unit_segments
+     WHERE strategy_id = p_strategy_id;
+  END IF;
+
+  DELETE FROM public.strategy_analytics_series
+   WHERE strategy_id = p_strategy_id
+     AND kind IN ('mtm_daily_returns', 'cash_settlement', 'smoothed_mtm_daily_returns');
+
+  IF v_snap.mtm_payload IS NOT NULL THEN
+    INSERT INTO public.strategy_analytics_series (strategy_id, kind, payload, computed_at)
+    VALUES (p_strategy_id, 'mtm_daily_returns', v_snap.mtm_payload, v_snap.mtm_computed_at);
+  END IF;
+  IF v_snap.cash_payload IS NOT NULL THEN
+    INSERT INTO public.strategy_analytics_series (strategy_id, kind, payload, computed_at)
+    VALUES (p_strategy_id, 'cash_settlement', v_snap.cash_payload, v_snap.cash_computed_at);
+  END IF;
+  IF v_snap.smoothed_payload IS NOT NULL THEN
+    INSERT INTO public.strategy_analytics_series (strategy_id, kind, payload, computed_at)
+    VALUES (p_strategy_id, 'smoothed_mtm_daily_returns', v_snap.smoothed_payload, v_snap.smoothed_computed_at);
+  END IF;
+
+  RETURN 'restored';
+END;
+$$;
+
+
+ALTER FUNCTION "public"."restore_refresh_snapshot"("p_strategy_id" "uuid", "p_chain_job_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."restore_refresh_snapshot"("p_strategy_id" "uuid", "p_chain_job_id" "uuid") IS 'Phase 269 DEBT-10 (migration 20261209150000): put back what capture_refresh_snapshot recorded. Answers no_snapshot, writing nothing, when the strategy has no snapshot or p_chain_job_id does not own it. Answers superseded, writing nothing, when the live strategy_analytics row exists and either its computed_at differs from the captured one or the row did not exist at capture (a successful compute landed since, so a restore would put pre-refresh figures under a newer headline); the live row is read FOR UPDATE and that locked read decides before any write, so a headline write cannot land between the check and the restore writes. Also answers superseded, writing nothing, while compute_jobs holds ANOTHER non-terminal job (pending, running, done_pending_children or failed_retry) for the strategy of a kind that writes the series or the headline (compute_analytics_from_csv, derive_broker_dailies, stitch_composite; the chain''s own hop-1 job is excluded), because a compute commits its series before its headline in separate transactions. Residual: an orphaned thread of a final-attempt timeout that commits its series before the restore and its headline after it is not seen. That in-flight check reads compute_jobs, which carries FORCE ROW LEVEL SECURITY, as the function owner: the owner must be exempt from row security (rolsuper or rolbypassrls), or the check sees no rows and the restore fails open (the migration''s verify block asserts it). A row absent at capture and absent now restores. Otherwise it restores the four strategy_analytics columns (naming only those four, so computation_status, computed_at, computing_started_at and computation_error do not move), then deletes the live rows of the three basis series kinds and re-inserts each kind present at capture with its snapshot payload and computed_at verbatim, so a kind absent at capture is absent afterwards. Answers restored. Does not delete the snapshot, so a repeat with the same chain id is idempotent. A NULL argument raises. No exception handler. Service-role only. The caller (the analytics worker) decides when: on a final hop-2 failure of a protected refresh.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."retention_delete_guard"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     AS $$
@@ -16339,6 +16514,95 @@ COMMENT ON COLUMN "public"."strategy_fills_reread_bounds"."updated_at" IS 'When 
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."strategy_refresh_snapshots" (
+    "strategy_id" "uuid" NOT NULL,
+    "chain_job_id" "uuid" NOT NULL,
+    "analytics_row_present" boolean NOT NULL,
+    "analytics_computed_at" timestamp with time zone,
+    "data_quality_flags" "jsonb",
+    "series_completeness" "text",
+    "unit_segments" "jsonb",
+    "metrics_json_by_basis" "jsonb",
+    "mtm_payload" "jsonb",
+    "mtm_computed_at" timestamp with time zone,
+    "cash_payload" "jsonb",
+    "cash_computed_at" timestamp with time zone,
+    "smoothed_payload" "jsonb",
+    "smoothed_computed_at" timestamp with time zone,
+    "captured_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "strategy_refresh_snapshots_cash_together_chk" CHECK ((("cash_payload" IS NULL) = ("cash_computed_at" IS NULL))),
+    CONSTRAINT "strategy_refresh_snapshots_mtm_together_chk" CHECK ((("mtm_payload" IS NULL) = ("mtm_computed_at" IS NULL))),
+    CONSTRAINT "strategy_refresh_snapshots_smoothed_together_chk" CHECK ((("smoothed_payload" IS NULL) = ("smoothed_computed_at" IS NULL)))
+);
+
+
+ALTER TABLE "public"."strategy_refresh_snapshots" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."strategy_refresh_snapshots" IS 'Phase 269 DEBT-10 (migration 20261209150000): at most one row per strategy, the state a marked ledger refresh''s first hop (derive_broker_dailies) is about to overwrite, so a final hop-2 failure can put it back. Keyed to the hop-1 job id (chain_job_id, no foreign key). Holds derived, re-capturable figures only and dies with its strategy through the FK. There is NO delete-guard trigger; if one is ever added it must exempt quantalyze.sanitize_in_progress = ''on''. No user_id column, so the GDPR export does not cover it. Reachable only through the SECURITY DEFINER functions capture_refresh_snapshot and restore_refresh_snapshot; service_role holds SELECT for operators.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."strategy_id" IS 'The strategy whose figures were captured. Primary key: one snapshot per strategy. ON DELETE CASCADE.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."chain_job_id" IS 'The hop-1 compute job id that owns this snapshot (the chain id). A second capture with the same id keeps the row; a different id replaces it. A restore with any other id is refused.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."analytics_row_present" IS 'Whether a strategy_analytics row existed at capture. False means the restore skips the UPDATE and still restores the series rows.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."analytics_computed_at" IS 'strategy_analytics.computed_at at capture, the generation stamp of the headline. It moves only on a successful compute. The restore compares it with the live value and refuses (answers superseded, writes nothing) when they differ, because a success has landed since and restoring would put pre-refresh figures under a newer headline.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."data_quality_flags" IS 'strategy_analytics.data_quality_flags at capture. SQL NULL stays SQL NULL.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."series_completeness" IS 'strategy_analytics.series_completeness at capture. Restored verbatim, never derived.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."unit_segments" IS 'strategy_analytics.unit_segments at capture. SQL NULL stays SQL NULL.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."metrics_json_by_basis" IS 'strategy_analytics.metrics_json_by_basis at capture. SQL NULL stays SQL NULL (it is SQL NULL on every key-backed PROD strategy).';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."mtm_payload" IS 'strategy_analytics_series.payload of kind mtm_daily_returns at capture; NULL means no such row existed.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."mtm_computed_at" IS 'The computed_at of that row; NULL exactly when mtm_payload is NULL.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."cash_payload" IS 'strategy_analytics_series.payload of kind cash_settlement at capture; NULL means no such row existed.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."cash_computed_at" IS 'The computed_at of that row; NULL exactly when cash_payload is NULL.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."smoothed_payload" IS 'strategy_analytics_series.payload of kind smoothed_mtm_daily_returns at capture; NULL means no such row existed.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."smoothed_computed_at" IS 'The computed_at of that row; NULL exactly when smoothed_payload is NULL.';
+
+
+
+COMMENT ON COLUMN "public"."strategy_refresh_snapshots"."captured_at" IS 'When the snapshot was taken.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."strategy_shares" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "strategy_id" "uuid" NOT NULL,
@@ -17086,6 +17350,11 @@ ALTER TABLE ONLY "public"."strategy_fills_reread_bounds"
 
 ALTER TABLE ONLY "public"."strategy_keys"
     ADD CONSTRAINT "strategy_keys_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."strategy_refresh_snapshots"
+    ADD CONSTRAINT "strategy_refresh_snapshots_pkey" PRIMARY KEY ("strategy_id");
 
 
 
@@ -18432,6 +18701,11 @@ ALTER TABLE ONLY "public"."strategy_keys"
 
 
 
+ALTER TABLE ONLY "public"."strategy_refresh_snapshots"
+    ADD CONSTRAINT "strategy_refresh_snapshots_strategy_id_fkey" FOREIGN KEY ("strategy_id") REFERENCES "public"."strategies"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."strategy_shares"
     ADD CONSTRAINT "strategy_shares_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."profiles"("id") ON DELETE CASCADE;
 
@@ -19310,6 +19584,17 @@ CREATE POLICY "strategy_keys_owner" ON "public"."strategy_keys" TO "authenticate
 
 
 
+ALTER TABLE "public"."strategy_refresh_snapshots" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "strategy_refresh_snapshots_deny_all" ON "public"."strategy_refresh_snapshots" USING (false) WITH CHECK (false);
+
+
+
+COMMENT ON POLICY "strategy_refresh_snapshots_deny_all" ON "public"."strategy_refresh_snapshots" IS 'Deny every row to every non-owner role. The only writers, public.capture_refresh_snapshot and public.restore_refresh_snapshot, run as the table owner, which bypasses RLS because the table is ENABLEd and not FORCEd.';
+
+
+
 ALTER TABLE "public"."strategy_shares" ENABLE ROW LEVEL SECURITY;
 
 
@@ -19792,6 +20077,11 @@ GRANT ALL ON FUNCTION "public"."bridge_outcomes_set_updated_at"() TO "service_ro
 GRANT ALL ON FUNCTION "public"."bridge_outcomes_sync_holding_ref"() TO "anon";
 GRANT ALL ON FUNCTION "public"."bridge_outcomes_sync_holding_ref"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."bridge_outcomes_sync_holding_ref"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."capture_refresh_snapshot"("p_strategy_id" "uuid", "p_chain_job_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."capture_refresh_snapshot"("p_strategy_id" "uuid", "p_chain_job_id" "uuid") TO "service_role";
 
 
 
@@ -20319,6 +20609,11 @@ GRANT ALL ON FUNCTION "public"."reset_stalled_compute_jobs"("p_stale_threshold" 
 
 REVOKE ALL ON FUNCTION "public"."reset_stalled_portfolio_analytics"("p_stale_threshold" interval) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."reset_stalled_portfolio_analytics"("p_stale_threshold" interval) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."restore_refresh_snapshot"("p_strategy_id" "uuid", "p_chain_job_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."restore_refresh_snapshot"("p_strategy_id" "uuid", "p_chain_job_id" "uuid") TO "service_role";
 
 
 
@@ -21335,6 +21630,10 @@ GRANT ALL ON TABLE "public"."scenarios" TO "service_role";
 
 
 GRANT ALL ON TABLE "public"."strategy_fills_reread_bounds" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "public"."strategy_refresh_snapshots" TO "service_role";
 
 
 

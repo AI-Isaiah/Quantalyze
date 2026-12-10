@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.156.1] - 2026-12-10 — BASELINE: automated re-dump after the PROD apply of 449795d0
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `48641159904`, after the PROD apply of merge `449795d0`: sha256 `3a309e7c…` → `e245bf8b…`.
+- Shape, old → new: tables 71 → 72, policies 155 → 156, function statements 151 → 153, distinct function names 149 → 151, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261209150000_refresh_snapshot.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-10` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.156.0 → 0.133.156.1.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=360 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 153 — MATCH 150, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `48641159904` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `48641159904` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.156.0] - 2026-12-10 — Phase 269 RECOMPUTE: a protected refresh that fails at hop 2 puts hop 1's writes back, and a classification fill while metrics compute reaches the figures instead of a 409
 
 Phase 269 (v1.24 TIGHTEN) delivers DEBT-10 and DEBT-12 under the founder rulings of 2026-12-09 ("Side table" for DEBT-10, "Record as named residual" for DEBT-12). The branch holds 27 code commits in six themes: the snapshot table and its gate, hop-1 capture, the hop-2 restore, the classification fill, the post-done asset-class check, and three review rounds of fixes plus four migration-review fixes and a live-test fix.
