@@ -306,7 +306,7 @@ Plans:
 
 ### Phase 269: RECOMPUTE — a recompute that fails halfway or races a classification fill leaves the figures whole
 
-**Goal:** A hop-2 failure restores everything hop 1 wrote, as the founder chose on 2026-08-25 (161.1-DEC D9, "widen the guard"). A CSV `asset_class` fill that lands while a recompute is in flight reaches the figures, instead of the current 409 refusal. DEBT-12 changes the job/worker contract and the queue's dedupe invariant, so its mechanism is chosen at plan time. DEBT-10 carries a verify-at-plan-time mark: its entry says it "is not shown implemented", and no code reading was taken on 2026-12-07. Any migration follows V-3.
+**Goal:** A hop-2 failure restores everything hop 1 wrote, as the founder chose on 2026-08-25 (161.1-DEC D9, "widen the guard"). A CSV `asset_class` fill that lands while a recompute is in flight reaches the figures, instead of the current 409 refusal. DEBT-12 changes the job/worker contract and the queue's dedupe invariant, so its mechanism is chosen at plan time. DEBT-10 carries a verify-at-plan-time mark: its entry says it "is not shown implemented", and no code reading was taken on 2026-12-07. Any migration follows V-3. ⭐ **Founder rulings 2026-12-09.** DEBT-10: "Side table (Recommended)" — a service-role snapshot table keyed to the hop-1 job id with SECDEF capture/restore functions in one migration; the restore runs on a final hop-2 failure or the abort arm; reclaim exhaustion and the unsnapshotted key-level writes are named residuals. DEBT-12: "Record as named residual (Recommended)" — the no-migration fix, with the worker-death window recorded by name. The research found the job-metadata transport impossible (8,192-byte cap against an 18 KB series). Recorded in `269-CONTEXT.md`.
 **Requirements**: DEBT-10, DEBT-12
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
@@ -314,10 +314,22 @@ Plans:
 2. A CSV `asset_class` fill that arrives while a recompute is in flight is never refused. Either the fill forces a follow-on job that `_enqueue_compute_job_internal`'s dedupe does not absorb (a distinct idempotency key or a supersede arm), or the worker re-reads `asset_class` at write time and compares-and-sets. (DEBT-12)
 3. A test of a fill landing mid-compute shows that the final figures use the new class. (DEBT-12)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
-**Plans:** 0 plans
+**Plans:** 6 plans
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 269-01-PLAN.md — One migration (`20261209150000_refresh_snapshot.sql`): the service-role-only `strategy_refresh_snapshots` table with typed columns, SECURITY DEFINER `capture_refresh_snapshot` (once per chain) and `restore_refresh_snapshot` (chain-owned, four columns plus three basis series, `computed_at` preserved); rollback, pg-lane fixture, an 11-arm SQL gate with twins, generated function snapshots and ratchet rows (DEBT-10)
+- [x] 269-02-PLAN.md — csv-finalize: the case-3 'computing' refusal removed so the fill lands; the fill arm's enqueue awaited after the classification UPDATE with a loud 503 and no placeholder; the unmeasured-status refusal re-worded; fresh path unchanged (DEBT-12)
+- [x] 269-03-PLAN.md — Worker hop 1: capture before the first snapshotted write on a protected refresh (once per chain, fail-safe on any unconfirmed answer) and forward `refresh_snapshot_job_id` on the chain edge; named residuals in code (DEBT-10)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 269-04-PLAN.md — Worker restore: `DispatchResult.after_final_failure` attached by `dispatch` on a protected hop-2 failure the queue finalizes (permanent, or attempts >= max_attempts) and run by main_worker only after the failed mark landed, with a live marker re-read; never on a teardown, never masking the failure (DEBT-10)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 269-05-PLAN.md — Worker: `DispatchResult.after_done` and a post-done asset-class check that enqueues a follow-on when the stored annualization basis no longer matches, run only on a confirmed done-mark; the interleaving model, a real-runner pin of the persisted basis, and the named worker-death residual (DEBT-12)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 269-06-PLAN.md — Closing: the end-to-end restore test on the local-stack lane, the SQL-to-worker contract pin, the SQL gate censuses moved to measured values, the two closed TODOS entries deleted (V-4), the ledger-refresh runbook corrected, and the phase gate (DEBT-10, DEBT-12)
 
 ### Phase 270: SWITCHEDKEYS — the switched OKX keys finish their derive on time, and their BTC-unit stretch is explained
 
