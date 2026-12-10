@@ -141,7 +141,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [ ] **Phase 269: RECOMPUTE — a recompute that fails halfway or races a classification fill leaves the figures whole** - A hop-2 failure restores hop 1's writes; a CSV `asset_class` fill mid-recompute reaches the figures instead of a 409
 - [x] **Phase 270: SWITCHEDKEYS — the switched OKX keys finish their derive on time, and their BTC-unit stretch is explained** - The late BTC close against the `switch_anchor_unpriced` retry budget, and the 12-01..12-04 stretch on keys A and B attributed day by day (completed 2026-12-09)
 - [ ] **Phase 271: BALCHG — the OKX archive transfer amount unit is measured against a real transfer bill** - `ARCHIVE_BALCHG_IS_CCY_AMOUNT` checked on a live bill; kept apart because it waits for a transfer inside the 93-day reach
-- [ ] **Phase 272: OKXARCHIVE — OKX fills reads reach as far back as the account needs and stop when OKX says stop** - More than four archive quarters, the `link_expired` cooldown, the measured `begin` floor, and the `_okx_archive_floor_day` docstring
+- [x] **Phase 272: OKXARCHIVE — OKX fills reads reach as far back as the account needs and stop when OKX says stop** - More than four archive quarters, the `link_expired` cooldown, the measured `begin` floor, and the `_okx_archive_floor_day` docstring (completed 2026-12-10)
 - [ ] **Phase 273: SYNCFAULTS — a lost seed-hold mark or a moved MT5 terminal never makes the next run skip data** - The seed-hold double fault (founder ruling on the mechanism) and the cross-process MT5 registry handover
 - [ ] **Phase 274: BINANCEINCOME — Binance futures realized P&L, funding and marks reach the derive through methods ccxt really has** - Follows the 187 spec; changes published Binance numbers
 - [ ] **Phase 275: OPTIONREPLAY — a Deribit options book that cannot be replayed gets replayed values or a named refusal** - Follows the 189 spec; a read-only worker count first, and each worker run approved by the founder
@@ -698,7 +698,7 @@ Plans:
 | 269. RECOMPUTE | 0/? | Not started | - |
 | 270. SWITCHEDKEYS | 3/3 | Complete    | 2026-12-09 |
 | 271. BALCHG | 0/? | Not started | - |
-| 272. OKXARCHIVE | 0/? | Not started | - |
+| 272. OKXARCHIVE | 6/6 | Complete    | 2026-12-10 |
 | 273. SYNCFAULTS | 0/? | Not started | - |
 | 274. BINANCEINCOME | 0/? | Not started | - |
 | 275. OPTIONREPLAY | 0/? | Not started | - |

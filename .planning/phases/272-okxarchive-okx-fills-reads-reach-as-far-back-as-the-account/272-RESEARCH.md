@@ -496,7 +496,7 @@ So one chained job (8) leaves 4 of 12 for anything else that day: an OKXHISTORY 
 
 | Dependency | Required By | Available | Version | Fallback |
 |------------|------------|-----------|---------|----------|
-| Python 3.12 venv with pytest, mypy | all tests, the CI gates | yes, in the MAIN checkout only: `/Users/helios-mammut/claude-projects/quantalyze/analytics-service/.venv/bin/python` (3.12.13, mypy 2.4.0); the worktree has no `.venv` | 3.12.13 | `make install` in the worktree; or call the main venv's python by absolute path from the worktree's `analytics-service/` |
+| Python 3.12 venv with pytest, mypy | all tests, the CI gates | yes, in the MAIN checkout only: `<main-checkout>/analytics-service/.venv/bin/python` (3.12.13, mypy 2.4.0); the worktree has no `.venv` | 3.12.13 | `make install` in the worktree; or call the main venv's python by absolute path from the worktree's `analytics-service/` |
 | System `python3` / `mypy` | — | 3.14.3 / mypy 2.0.0 (NOT the CI pin; the Makefile warns about 3.13/3.14 venvs) | — | Do not use for gates |
 | Docker | the CI local-stack lane only | present, NOT to be run (instruction) | — | Offline tests need no DB |
 | `uv` | `make lock` | present | — | not needed (no dependency change) |
@@ -517,7 +517,7 @@ So one chained job (8) leaves 4 of 12 for anything else that day: an OKXHISTORY 
 | Full suite command | CI runs `pytest -n auto --dist loadgroup --cov=services --cov=routers --cov=main_worker --cov-report=term-missing --cov-fail-under=80` against a private local stack; do not run it here (live-DB modules need the lane). Run the named files below instead |
 | Type gate | `$PY -m mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py` (cwd `analytics-service/`; `scripts/` and `tests/` are not in the gate) |
 
-`$PY` is `/Users/helios-mammut/claude-projects/quantalyze/analytics-service/.venv/bin/python`. Measured this session from the worktree's `analytics-service/`: the three OKX archive test files give `148 passed in 6.76s`; mypy gives `Success: no issues found in 151 source files` (8 s, warm cache). pytest runs only from `analytics-service/`; use `grep -a`; never `importlib.reload` in tests (memory rules).
+`$PY` is `<main-checkout>/analytics-service/.venv/bin/python`. Measured this session from the worktree's `analytics-service/`: the three OKX archive test files give `148 passed in 6.76s`; mypy gives `Success: no issues found in 151 source files` (8 s, warm cache). pytest runs only from `analytics-service/`; use `grep -a`; never `importlib.reload` in tests (memory rules).
 
 ### Phase Requirements to Test Map
 | Req ID | Behavior | Test Type | Automated Command | File Exists? |

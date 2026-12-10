@@ -560,7 +560,7 @@ Two arms: `test_okx_archive_floor_day_docstring_names_every_reader` (`jw._okx_ar
 **Apply to:** every gate in this phase. Recipe: `cp file $SCRATCH/file.bak`, apply the neuter, run the named arm and record the RED line, `cp $SCRATCH/file.bak file && cmp file $SCRATCH/file.bak`, run GREEN; never `git checkout/restore/stash`. Candidate neuters per gate are listed in RESEARCH "PROOF-01".
 
 ### Verification commands (cwd `analytics-service/`)
-Main checkout venv: `/Users/helios-mammut/claude-projects/quantalyze/analytics-service/.venv/bin/python`. Quick: `-m pytest tests/test_okx_archive_fills_chain.py tests/test_okx_archive_fills_job.py tests/test_okx_archive_fills_apply.py -q -p no:cacheprovider`. Type gate: `-m mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py`. Always `grep -a`; never `importlib.reload` in tests.
+Main checkout venv: `<main-checkout>/analytics-service/.venv/bin/python`. Quick: `-m pytest tests/test_okx_archive_fills_chain.py tests/test_okx_archive_fills_job.py tests/test_okx_archive_fills_apply.py -q -p no:cacheprovider`. Type gate: `-m mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py`. Always `grep -a`; never `importlib.reload` in tests.
 
 ## No Analog Found
 
