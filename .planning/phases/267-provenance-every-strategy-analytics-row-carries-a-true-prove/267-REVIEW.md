@@ -1,0 +1,176 @@
+---
+phase: 267-provenance-every-strategy-analytics-row-carries-a-true-prove
+reviewed: 2026-12-10T14:44:26Z
+depth: standard
+diff_base: 5c42ff0d3
+files_reviewed: 4
+files_reviewed_list:
+  - analytics-service/services/analytics_runner.py
+  - analytics-service/tests/test_analytics_runner.py
+  - analytics-service/tests/test_broker_dailies.py
+  - TODOS.md
+findings:
+  critical: 0
+  warning: 2
+  info: 5
+  total: 7
+  necessity: 0
+severity_five_tier:
+  critical: 0
+  high: 0
+  medium: 2
+  low: 2
+  info: 3
+status: issues_found
+---
+
+# Phase 267: Code Review Report
+
+**Reviewed:** 2026-12-10T14:44:26Z
+**Depth:** standard (with the call chain into `services/db.py`, `services/job_worker.py`, `services/broker_dailies.py` and `sentry_init.py` traced)
+**Files Reviewed:** 4
+**Status:** issues_found
+
+Severity mapping: CRITICAL/HIGH go under `CR-`, MEDIUM under `WR-`, LOW/INFO under `IN-`. Every finding also carries its five-tier label.
+
+## Summary
+
+The diff is `git diff 5c42ff0d3 HEAD -- analytics-service/ TODOS.md`. It changes one decision site in `run_csv_strategy_analytics`, adds 9 new or re-aimed test arms in `test_analytics_runner.py` and 3 sFOX pins in `test_broker_dailies.py`, and deletes `DEF-142.2-15` (a), (b) and (c) from `TODOS.md`.
+
+What I checked and found correct:
+
+- **The identity is right for every row class measured in PROD** (CONTEXT, 2026-12-10). The 9 `user_supplied` and 18 NULL rows are `source='csv'`, keyless and have no members, so they stay inside the identity. The 13 keyed `wizard` rows and the 2 keyless `wizard` composites fall outside it.
+- **No false negative for a genuine upload.** That nothing UPDATEs `source` is taken from RESEARCH Q1a and was not re-run. I spot-checked the producer side independently:
+  - The only surviving strategy-scoped `csv_daily_returns` writers are `finalize_csv_strategy_with_returns`, which writes `source='csv'`, and `apply_okx_archive_rebuild`, which is keyed OKX.
+  - The earlier `persist_csv_daily_returns` RPC survives only as a comment in `CsvSubmitStep.tsx:540`.
+  - `csv-finalize/route.ts` is the only `src/` file that enqueues the csv kind.
+- **The new read works against the real schema.** `strategy_keys.id` exists (migration `20260710120000_strategy_keys.sql:31`). The worker's service-role client already reads `strategy_keys` in `account_identity.py:423` and `job_worker.py:15092`. `job_worker.py:4069` is the only caller of `run_csv_strategy_analytics`.
+- **The deleted-key case.** A keyed `fill_derived_unproven` perp whose key is deleted now gets no verdict key in any payload, so it stays refused (Phase 142.2 D-15).
+- **Logging.** The read-failure ERROR log carries only the strategy id and the class name. `init_sentry()` is called at `main_worker.py:1834` (imported at `:112`), and `sentry_init.py` keeps the default integrations, so ERROR records reach Sentry as events.
+- **`broker_dailies.py` is unchanged**, as DEBT-06 requires. The new sFOX flows do reach the `chain_idx` union (`broker_dailies.py:632-635`), so the pins actually exercise the out-of-span drop.
+- **Tests and types.** These pass at HEAD: `pytest tests/test_analytics_runner.py tests/test_broker_dailies.py tests/test_csv_analytics_runner.py tests/test_failed_status_logged.py` (294 passed), the census and composite modules named in RESEARCH Q7 plus `test_sfox_reconstruct.py` and `test_stitch_composite_job.py` (252 passed), and strict mypy on `services/analytics_runner.py` (no issues).
+- **Commits.** Phase commits `da8ace387..c35b054ab` carry no attribution trailer and no CI-skip token.
+
+Main concerns:
+
+1. A genuine CSV upload can still finish permanently NULL, and so be refused at approval, when the new membership read fails (WR-01).
+2. The new tests cannot detect the two query arguments the fix depends on (WR-02).
+
+Not reviewed:
+
+- Plan 267-04 (DEBT-02 close-time PROD read). It has no SUMMARY and runs after deploy, so no DEBT-02 claim is verified here.
+- Plans 267-02 and 267-03 and their SUMMARYs were not read beyond the ROADMAP rows. The PROOF-01 claims for DEBT-06 are taken as written; the DEBT-06 test logic was checked against `broker_dailies.py` directly.
+- Of plan 267-01, I read the frontmatter, the objective and the SUMMARY's PROOF-01 table.
+
+Necessity was assessed using `necessity-review.md`. There are no necessity findings. The non-list guard on the PostgREST response sits on a network trust boundary, so it is not an impossible-state guard.
+
+## Warnings
+
+### WR-01: A failed membership read leaves a genuine CSV upload permanently NULL and refused at approval
+
+**Severity:** MEDIUM (user-facing)
+**File:** `analytics-service/services/analytics_runner.py:2545-2581` (decision), `:1621-1653` (where the read could live)
+**Issue:** A genuine upload (`source='csv'`, keyless) depends on one extra network read after the whole computation:
+
+- If the read raises any non-transient class on its first attempt, the error is swallowed. Only a gateway 504 or an `httpx.ReadTimeout` is retried; `ConnectError`, `RemoteProtocolError`, `PoolTimeout`, a PostgREST 5xx and so on are not.
+- The run still ends `complete` with `series_completeness` NULL.
+- The gate (`strategyGate.ts`, admin approve, wizard `SyncPreviewStep`) is fail-closed on NULL, so the strategy cannot be approved.
+- Nothing re-runs a completed CSV strategy. Plan 267-01 measured this itself: the only enqueuers for a `source='csv'` strategy are csv-finalize (once) and the reconcile sweep, which skips a row already at `complete`. The new code comment says the same: "Nothing re-runs a completed csv strategy automatically."
+
+Before this phase, a keyless run stamped with no extra I/O, so this failure mode is new. The ERROR log does reach Sentry, which is why this is MEDIUM and not HIGH. But nothing recovers the row.
+
+This follows from the locked CONTEXT bullet "It does not raise". That bullet's reason, quoted in plan 01 and RESEARCH A1, is that raising "would turn a good computation into failed and heal-delete the cash series". The reason holds only at the current read site, inside the inner try after the metrics are computed. It does not hold before `_mark_computing`. There the existence probe at `:1621` already raises unguarded, and the runner has neither written nor computed anything. Which retry class a raise there gets depends on `classify_exception`. A plain `httpx` or PostgREST error falls through to its `unknown` fallback, and I did not check how the queue retries `unknown`. Only a `HandlerIOUnavailable` is mapped to `transient` explicitly. I also did not check what the SQL job-failure status bridge writes to the analytics row on a failed job. I am raising this as a conflict with the locked decision, not averaging the two designs: whether to move the read is a ruling for the planner or founder.
+
+**Fix:** Do the membership read next to the existence probe, before the outer `try` at `:1988`, and only when `_is_csv_upload` is true. Raise on failure there, using the repo's existing curated-retry convention: a `HandlerIOUnavailable` subclass, which `classify_exception` in `job_worker.py` maps to `transient` ("the queue retries the whole job"). `HandlerIOUnavailable` is defined in `job_worker.py:4579`, and `job_worker` imports `analytics_runner` lazily, so importing it into the runner would create a cycle. Either move the base class to a leaf module, or raise a runner-local exception and translate it in `run_compute_analytics_from_csv_job`. Keep the non-list check. ⚠️ This inverts plan 01's must-have "the run still completes" and the expected outcome of the two arms `test_csv_members_read_fails_logs_error_and_omits_series_completeness` and `..._non_list_payload_...`: they would assert a raise and no completion upsert. So no fixer should apply it without the ruling. The stamp site then only reads a precomputed bool:
+
+```python
+# beside _is_csv_upload, before _mark_computing (no row written yet)
+_csv_upload_has_no_members = False
+if _is_csv_upload:
+    try:
+        _members = getattr(await db_read_with_retry(_read_strategy_members), "data", None)
+    except Exception as exc:
+        logger.error("csv analytics: strategy_keys membership read failed for %s (%s)",
+                     strategy_id, type(exc).__name__)
+        raise StrategyMembershipReadUnavailable(strategy_id) from None  # HandlerIOUnavailable subclass
+    if not isinstance(_members, list):
+        logger.error(...)
+        raise StrategyMembershipReadUnavailable(strategy_id)
+    _csv_upload_has_no_members = not _members
+...
+_stamp_user_supplied = _is_csv_upload and _csv_upload_has_no_members
+```
+
+This also resolves IN-04. If the ruling keeps "never raises", record in CONTEXT that a genuine upload can stay NULL with no recovery path, and give it a named remediation (an admin recompute path or a runbook line). Today a Sentry event is the only trace.
+
+### WR-02: The tests cannot detect the two query arguments the fix rests on
+
+**Severity:** MEDIUM (data-integrity / user-facing)
+**File:** `analytics-service/tests/test_analytics_runner.py:3031-3058` (`_csv_supabase_mock_with_members`), `:2971-3025` (`_csv_supabase_mock`); production `analytics-service/services/analytics_runner.py:1624`, `:2550-2557`
+**Issue:** Both mocks answer a call chain whatever its arguments, so the fix's two load-bearing arguments are never checked:
+
+1. **The `source` column in the select.** The mock hands back `strategy_row` whatever `.select(...)` asked for, so the row carries `source` even if the column list does not. If `, source` is dropped from the select string at `:1624`:
+   - every test still passes;
+   - in PROD the real row has no `source`, so `_is_csv_upload` is always false;
+   - every genuine CSV upload then completes NULL and is refused (see WR-01).
+2. **The membership filter.** The members mock answers `select().eq().limit().execute()` whatever column and value `.eq(...)` receives. A filter such as `.eq("id", strategy_id)` or `.eq("api_key_id", strategy_id)` always returns zero rows in PROD. A csv-source strategy with members (the contrived reject, draft, set-members path the membership leg exists for) would then be stamped `user_supplied`, and the members-present arm would still pass, because the mock answers `[{"id": "k1"}]` for any filter.
+
+None of the eight PROOF-01 neuters (N1-N8 in `267-01-SUMMARY.md`) touches either argument. The membership leg and the source leg are therefore proven only for the decision logic, not for the queries that feed it.
+
+**Fix:** Pin both arguments. In the positive control and the members-present arm, add:
+
+```python
+members_table = sb.table("strategy_keys")  # side_effect router returns the dedicated mock
+members_table.select.return_value.eq.assert_called_once_with("strategy_id", "s1")
+members_table.select.return_value.eq.return_value.limit.assert_called_once_with(1)
+default_table = sb.table("strategies")
+assert any(
+    c.args and "source" in [p.strip() for p in c.args[0].split(",")]
+    for c in default_table.select.call_args_list
+), "the strategies select must request the source column (DEBT-05 identity leg)"
+```
+
+Then neuter each argument (drop `source` from the select string; change the `.eq` column) and record the RED and GREEN lines, as PROOF-01 requires. Note: `sb.table("strategy_keys")` adds a table name to `call_args_list`, so make this check after the `_table_names_called` assertions, or read the mock from the helper's closure instead.
+
+## Info
+
+### IN-01: The `composite` marker no longer vetoes the stamp, even when it is still present
+
+**Severity:** LOW
+**File:** `analytics-service/services/analytics_runner.py:2545-2563`
+**Issue:** Before this phase, `not _was_composite` vetoed the stamp. It is now dropped from the decision entirely, not just demoted from "the deciding input". So consider a `source='csv'` strategy that was turned into a composite through the path the membership-leg test describes (admin reject, then `draft`, then `set_wizard_composite_members`), whose members later cascaded away when its keys were deleted. If it still carries `composite: true`, it is now stamped `user_supplied`, where the old code refused. Adding `and not _was_composite` would only make the decision more fail-closed, and genuine uploads never carry the marker. No test fails if the conjunct is added or removed. Reachability is contrived: the sequence also needs an enqueuer for a completed row, which RESEARCH Q2 did not find. Hence LOW.
+**Fix:** Optionally write `_stamp_user_supplied = not _members and not _was_composite`, and add a comment that the marker is a veto only, never the identity.
+
+### IN-02: The `TODOS.md` `DEF-142.2-15` header still says "six" findings but lists two
+
+**Severity:** LOW
+**File:** `TODOS.md:1874-1877`
+**Issue:** The header reads "the six code-review findings … All six cleared the *stopping rule* bar … Batch them with the next edit to each file". After this phase's deletion, only (e) and (f) remain. (d) was already absent at the phase base. `267-03-SUMMARY.md:40` notes the intro "still says 'the six'" and kept it byte-identical on purpose (surgical scope), so this was a choice, not an oversight. The text is still stale.
+**Fix:** Change the header to name the two open findings, or add a dated note that (a)-(d) are closed. Name the deletion in the ship CHANGELOG entry, per the `TODOS.md` rule (b) in CLAUDE.md.
+
+### IN-03: Three arms feed identical inputs
+
+**Severity:** INFO
+**File:** `analytics-service/tests/test_analytics_runner.py` (`test_csv_deleted_key_broker_row_omits_series_completeness`, `test_csv_composite_cascade_marker_cleared_omits_series_completeness`, `test_csv_no_members_read_outside_the_csv_identity[wizard-keyless]`)
+**Issue:** All three use `source='wizard'`, `api_key_id=None`, flags `{"csv_source": True}` and `members_data=[]`. The cascade arm's own docstring admits it is "the same input as the deleted-key arm". The arm count suggests three independent pieces of evidence, but there is one, plus a no-read assertion. The legs are still covered independently: the source leg by the cascade or deleted-key arm (N3), the membership leg by the members-present arm (N4), and the keyless leg by `keyed[csv]` (N2).
+**Fix:** Optionally fold the cascade story into the deleted-key arm's docstring, or parametrize the two stories over one arm.
+
+### IN-04: The retry budget runs after the computation, inside the job's 600 s budget
+
+**Severity:** INFO
+**File:** `analytics-service/services/analytics_runner.py:2559`; `analytics-service/services/db.py:252-300`; `analytics-service/services/job_worker.py:1116`
+**Issue:** `db_read_with_retry` can spend about 364 s on three `httpx.ReadTimeout` attempts (its own docstring). It runs after the metrics are computed, inside the `compute_analytics_from_csv` budget of 10 × 60 s. If the budget expires mid-read, the `CancelledError` arm (`:3010-3016`) discards the finished computation. The job-timeout class is `transient` (`classify_exception`: "Handler exceeded timeout"), so the job is retried. Nothing is lost, but the work is wasted. Moving the read up as in WR-01 removes this.
+**Fix:** Covered by WR-01.
+
+### IN-05: An owner can still make a broker series stampable by editing their own row
+
+**Severity:** INFO
+**File:** `analytics-service/services/analytics_runner.py:1649-1653`
+**Issue:** No database rule makes `strategies.source` immutable (RESEARCH Q1a, `strategies_update` RLS). An owner could PATCH their own broker strategy to `source='csv'` and clear `api_key_id`. If anything then ran `compute_analytics_from_csv` for it, the run would stamp `user_supplied` over a `fill_derived_unproven` verdict. This is narrower than before the phase, when clearing `api_key_id` alone was enough. It also grants nothing beyond what uploading the same returns as a CSV already grants, and RESEARCH found no enqueuer that would pick such a row up. Recorded, not actionable in this phase's scope.
+**Fix:** None in scope. If it ever matters, add a column guard on `source` (a migration under V-3).
+
+---
+
+_Reviewed: 2026-12-10_
+_Reviewer: Claude (gsd-code-reviewer)_
+_Depth: standard_
