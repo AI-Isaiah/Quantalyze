@@ -355,7 +355,7 @@ Plans:
 
 ### Phase 272: OKXARCHIVE — OKX fills reads reach as far back as the account needs and stop when OKX says stop
 
-**Goal:** An OKX history longer than four archive quarters completes on its own, and an archive read that exhausts its retries on `link_expired` starts the chain's cooldown. The fills read's `begin` floor comes from a measured OKX answer, and `_okx_archive_floor_day`'s docstring names every reader. Keeping the manual `fills_apply` path instead of VROB-01, and running TODO-03's probe on a founder account, are founder rulings at plan time.
+**Goal:** An OKX history longer than four archive quarters completes on its own, and an archive read that exhausts its retries on `link_expired` starts the chain's cooldown. The fills read's `begin` floor comes from a measured OKX answer, and `_okx_archive_floor_day`'s docstring names every reader. Keeping the manual `fills_apply` path instead of VROB-01, and running TODO-03's probe on a founder account, are founder rulings at plan time. **Founder rulings 2026-12-09 (AskUserQuestion):** VROB-01 "Build it (Recommended)": build automatic quarter-walking inside OKX's apply budget shared with OKXHISTORY. TODO-03 "Run it, agent does the swap (Recommended)": the phase agent swaps the Railway backfill worker's start command, runs the reviewed read-only probe once (GETs only, no applies, no writes, labels, counts and booleans only), checks the deploy fingerprint before and confirms the restore after, and never reads Railway variables. Recorded in `272-CONTEXT.md`. **Founder ruling 2026-12-10 on the probe result (AskUserQuestion): "Keep 90 days (Recommended)".** The probe (one run, 2026-12-10, `272-PROBE-RESULT.md`) measured that OKX served 223 fills aged 90 to 92 days that the shipped floor skips, and that OKX's real edge remains unproven. The fills floor stays at now minus three calendar months plus one day, pinned by a test.
 **Requirements**: VROB-01, VROB-02, TODO-03, AUDT-01
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
@@ -364,10 +364,15 @@ Plans:
 3. A read-only probe on an OKX account with fills in the 88-to-93-day band records how OKX answers a `begin` at now minus 94 days, a `begin` at the floor, and no `begin`, and the floor is set from it with a test pinned to the probed edge. The clamp branch logs at WARNING under a log assertion, and `okx_fills_reach_clamped` survives the chained `derive_broker_dailies` prestamp, carried or cleared like the Binance sync flags. (TODO-03)
 4. The docstring of `_okx_archive_floor_day` in `analytics-service/services/job_worker.py` names every reader (the OKX write floor, the coin floor, the covered-from check, the archive job seam and `okx_zero_lead`) and no longer says "Only `okx_zero_lead` reads it". No behaviour changes. (AUDT-01)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 6/6 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 272-01-PLAN.md — `link_expired` leaves `_UNANSWERED_STOP_CLASSES`, so an exhausted dead-link read holds the chain's 14-day cooldown (wave 1) (VROB-02)
+- [x] 272-02-PLAN.md — the archive quarter walk: chained reads walk older quarters behind a per-account per-UTC-day spend guard, and a five-quarter history completes across two reads (wave 2) (VROB-01)
+- [x] 272-03-PLAN.md — `okx_fills_reach_clamped` is carried and cleared through the derive prestamp like the Binance sync flags (wave 1) (TODO-03)
+- [x] 272-04-PLAN.md — the reviewed read-only, counts-only OKX begin probe (wave 1) (TODO-03)
+- [x] 272-05-PLAN.md — the clamp WARNING, the bills floor as its own rule, and the `_okx_archive_floor_day` docstring with a reader census (wave 2) (TODO-03, AUDT-01)
+- [x] 272-06-PLAN.md — the probe ran once on 2026-12-10, `edge_unproven`; founder ruling "Keep 90 days (Recommended)"; the floor pinned to the probed edge (wave 3) (TODO-03)
 
 ### Phase 273: SYNCFAULTS — a lost seed-hold mark or a moved MT5 terminal never makes the next run skip data
 
