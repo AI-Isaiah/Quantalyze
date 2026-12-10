@@ -101,7 +101,7 @@
     {
       "number": "283",
       "name": "FACTSHEETPANELS",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "284",
@@ -112,12 +112,17 @@
       "number": "285",
       "name": "UPKEEP",
       "status": "complete"
+    },
+    {
+      "number": "286",
+      "name": "WRITERS",
+      "status": "pending"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 1 of 22 · 32% · executing"
+    "reason": "35% · executing"
   },
-  "updated_at": "2026-12-09T22:45:08.453Z"
+  "updated_at": "2026-12-10T17:59:12.388Z"
 }
