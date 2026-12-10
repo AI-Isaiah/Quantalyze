@@ -342,3 +342,233 @@ LOW/INFO from the hunt (recorded here only): the spend-guard hold and the walk h
 ## Round 1 routing (orchestrator, 2026-12-10)
 
 Six MEDIUM findings, four tagged data-integrity (WR-01, WR-03, SFH-M1, SFH-M2). By the repo review rule a fixer round runs and fixes ALL MEDIUM+: WR-01, WR-02, WR-03, SFH-M1, SFH-M2, SFH-M3. LOW and INFO are not fixed.
+
+
+## Round 2 (code review)
+
+**Reviewed:** 2026-12-10T13:46:49Z at `09c40a28f` (round-1 fixes `f6a57262a..HEAD`; the full phase diff
+`556b64c3b..HEAD` re-checked). **Depth:** deep. **Reviewer:** Claude (gsd-code-reviewer).
+
+**Gates I ran myself.** All 11 phase test files from `analytics-service/` with `.venv/bin/python`:
+`866 passed`. The full mypy gate quoted in `272-REVIEW-FIX.md` (`services/ routers/ models/ main.py
+main_worker.py main_worker_healthz.py sentry_init.py`): `Success: no issues found in 151 source files`.
+Only `test_okx_archive_fills_chain.py` and `test_okx_archive_fills_job.py` read
+`okxarchivefills-backfill.md`, `WALK_STATES` or the key-choice wording. Both are in the run above.
+Nothing under `src/__tests__` or `scripts/` reads them. No doc or code still uses `finished` as a walk
+token. The `finished` hits that remain are OKX's own quarter state.
+
+### Verdicts on round 1
+
+| Finding | Verdict |
+|---|---|
+| WR-01 | **PARTIALLY CLOSED**: residual carried as WR-R2-01 below (MEDIUM, data-integrity: yes, conditional) |
+| WR-02 | CLOSED |
+| WR-03 | CLOSED |
+| SFH-M1 | CLOSED |
+| SFH-M2 | CLOSED for the empty-intersection case it described; a partial-overlap residual is recorded (LOW, below) |
+| SFH-M3 | CLOSED in the job; in the chain the unreadable cursor is still silent (that is F1, rated LOW below) |
+
+- **WR-01, partially closed.** The new predicate drops keys whose `sync_status` is in
+  `NOT_WORKING_SYNC_STATUSES`, and `_read_account_keys` does select `sync_status`, so the filter does
+  run in production. The trouble is what writes that column. Round 1 already noted that only the
+  allocator poll writes it, and I re-measured. In `analytics-service` the only writer of
+  `api_keys.sync_status` is `run_poll_allocator_positions_job` (`job_worker.py` ~18114-18357), which
+  maps a failure to `revoked`, `rate_limited`, `error` or `sign_in_failed` and clears it again on DONE.
+  On the frontend, `validate-and-encrypt` writes it at key creation and `rotate-secret` resets it to
+  `idle`. A strategy `sync_trades` that OKX refuses writes nothing there. So the fix covers keys that
+  are also polled as allocator keys and misses keys that are only strategy keys, which is the case
+  round 1 traced. Details are in WR-R2-01.
+- **WR-02, closed.** `_pinned_walk` takes the plan from the job's own `member_progress` on every
+  re-claim. Re-running `plan_fill_quarters` with `remaining = read ∪ over_cap` reproduces the same
+  `read`, because the newest four of that union are the quarters already read. Every apply POST is
+  preceded by a result write (`_counted_apply`), so no apply is ever spent before the pin is stored. A
+  first claim that the preflight breaker defers stores no block. Its next claim re-reads the cursor,
+  but nothing was spent. `test_WR02_a_reclaimed_step_keeps_the_plan_it_started_with` ages the
+  predecessor out between two claims and goes red without the fix.
+- **WR-03, closed.** `_chain` now works out `fills_reach_anchor` as a flag and returns it only when
+  `_walk_step_due` is False. The guard and the walk check are the same as before for strategies whose
+  fills do not reach the anchor. The 4-case arm includes the spend-guard control. One side effect:
+  every steady-state OKX sync now also does the `api_keys` and `compute_jobs` reads that the old early
+  return skipped. A failed read propagates to the caller, which logs it and keeps the sync's outcome,
+  so this is cost, not behaviour (INFO).
+- **SFH-M1, closed.** `walk_remaining` and `walk_cursor` skip `fill_strategy_ids is not None`, and
+  `_read_fills_input` sets `strategy_ids` under exactly that condition, so the two sides agree. An
+  empty list stops `fill_strategy_ids_empty` and never becomes a `done` row.
+- **SFH-M2, closed for the case raised.** An empty intersection now stops `walk_cursor_stale` instead
+  of ending `done`. **Residual, partial overlap (LOW, not user-facing; data-integrity: no, delay
+  only).** When the cursor and the current plan share some quarters but not all, the job reads the
+  shared ones and writes `over_cap_quarters` from `derived` alone. The cursor quarters that are no
+  longer derived appear nowhere in the result block, and an empty `over_cap` ends the walk.
+  Recovery: those quarters are by construction ones that no current target's anchor reaches. If the
+  departed target comes back (key reconnected, strategy unarchived), its earliest fill is not within 2
+  days of its anchor (a walk reads newest first, so the dropped quarters are its oldest), and the chain
+  starts a fresh read and re-walk once the 14-day window clears. So this is a delay, not a permanent
+  gap. Optional fix: add the cursor quarters that are not derived to `unread_spans` with a reason
+  `cursor_not_derived`, so they are at least named.
+- **SFH-M3, closed in the job.** `walk_cursor` raises `WalkCursorUnreadable` and `_prepare` stops
+  `walk_cursor_unreadable` before any decrypt. The "cursor ages out between chain and claim" case is
+  covered by the pin on re-claims only. A FIRST claim that runs after the cursor row has left the
+  window still reads fresh (the LOW confirmed below).
+
+### The silent-failure hunt's round-2 items
+
+- **F1, CONFIRMED in fact, DISPUTED to LOW** (not user-facing, not data-integrity).
+  `_walk_step_due` does catch `WalkCursorUnreadable` and return False without a log. The chain then
+  logs `holds (walk_not_due)`, or returns `fills_reach_anchor`, and there is no unreadable signal at
+  all. But I could find no production path that produces an unreadable cursor:
+  - Only this job writes `member_progress`, through `set_compute_job_progress`
+    (`baseline.sql:11482`), which stores `p_progress` verbatim.
+  - An oversized block fails `compute_jobs_metadata_size_bounded` (8192 bytes), so the RPC raises and
+    leaves the previous block in place. It never stores a truncated one.
+  - `info.over_cap_quarters` has been written on every result since Phase 259 (`5c0081f34`), so
+    pre-272 `applied` rows parse.
+  - A fenced no-op on the DONE write leaves the earlier `waiting` block, and that reads as no cursor
+    (`outcome != applied`), not as unreadable.
+  - PostgREST `created_at` values parse with `fromisoformat`.
+
+  The hold is also exactly the pre-fix behaviour, and once the row leaves the window a fresh read
+  re-walks. Worth one log line when the fixer is next in the file. No fix round is needed for it.
+- **F2, CONFIRMED in substance, one detail corrected; MEDIUM, operator-facing (user-facing: no;
+  data-integrity: no).** Carried as WR-R2-02 below.
+  - The two stops raised in `_prepare` (`walk_cursor_unreadable`, `walk_cursor_stale`) fire before
+    `result["info"]` is seeded, so the stored block has `stop_class: invalid_input` and `info: None`.
+  - `last_error` is the bare `okx_archive_rebuild: invalid_input`.
+  - The reason exists only in `_invalid`'s `logger.warning("okx_archive_rebuild: invalid_input
+    reason=%s")`, which carries no job or key id.
+  - **Correction:** `main_worker.main` runs one `dispatch_loop`, so within one replica the next line
+    is `Job <id> failed (permanent): okx_archive_rebuild: invalid_input`, and the job id can be
+    recovered from it. That rests on a single dispatch loop per replica. The replica count is set in
+    the Railway dashboard, not in `railway.toml`, so I could not measure it.
+  - The convention of logging the reason without storing it predates this phase (about 15 `_invalid`
+    reasons share it). What is new is that these two reasons fire on CHAIN-enqueued jobs, unattended
+    and repeatedly, and the runbook (section 14) tells the operator to read `reason=` from the log.
+- **LOW: calibrate stops on a stale cursor. CONFIRMED, LOW.** A derived `fills_calibrate` reads the
+  cursor (`_prepare` gates on `quarters`/`strategy_ids` only) and so stops `walk_cursor_stale`. A
+  calibrate is operator-run, and passing `quarters` gets past it.
+- **LOW: a first claim can read fresh if the cursor ages out before that claim. CONFIRMED, LOW.** The
+  chain can enqueue with `p_run_at` 01:50 the next day. If the cursor row crosses the 14-day cutoff
+  in that gap, the first claim reads fresh and the walk restarts from the newest four. It is still
+  one job and inside one job's budget, so this is wasted spend, not a breach.
+- **LOW: the healthy-key choice flaps with `sync_status`. CONFIRMED, LOW.** If a lower-id key's
+  status changes between two sibling syncs, the two name different keys and the unique index no
+  longer collapses them. The spend guard still serialises anything that is not truly concurrent.
+  The remaining window is two chains reading the guard before either inserts while the status flips
+  in between, which is narrower than the round-1 race.
+
+### Judgement: a stale cursor failing `invalid_input` every day
+
+**Acceptable, not a defect in itself. The operator-signal problem belongs to WR-R2-02.** What I measured:
+- **Spend:** zero. The stop comes before `_allocator_key_preflight`, so no key is decrypted and OKX
+  is not called.
+- **Bound:** `invalid_input` is in `_UNANSWERED_STOP_CLASSES`, so the failed rows never count toward
+  the cooldown. The cursor row stays the newest `done` derived read, so the chain enqueues again each
+  UTC day, and the spend guard holds the rest of that day. That gives at most about 13
+  `failed_final` rows per account, until the cursor row leaves the window and a fresh read starts.
+  The old behaviour (`done` + `nothing_to_read`) held about 14 days and then started the same fresh
+  read. The new one recovers on the next daily step if the cause was temporary, which the old one
+  never did.
+- **User exposure:** none. The chain enqueues with `p_strategy_id: None`, so
+  `get_user_compute_jobs` (joined on strategy and portfolio) never returns these rows. The factsheet
+  and sync surfaces also filter on `FACTSHEET_CHAIN_KINDS`, which does not include
+  `okx_archive_rebuild`.
+- **Health and admin surfaces:** nothing counts failed jobs by kind or raises an alert on them. I
+  found no `failed_final` counter in `routers/`, the worker, the prober or `src/app/api/admin`, and no
+  Sentry capture on a returned FAILED. The only surface is the admin compute-jobs table
+  (`src/app/(dashboard)/admin/compute-jobs/page.tsx`), which lists them in red, and they are deleted
+  after 90 days. A FAILED result does not touch `api_keys`.
+- **How often it fires, said plainly:** the common triggers are ordinary product actions. The usual
+  ones are archiving a strategy or disconnecting its key while the walk still has quarters left that
+  only that strategy needed (`_discover_targets` drops archived strategies and those on
+  disconnected keys). A changed anchor is rarer: `derive_broker_dailies` upserts before it deletes
+  stale days, so a first day can move later but does not disappear in between. In the departed case
+  there is nothing to fix. The stop is noise that clears itself.
+- **What is wrong** is the label and the runbook. These rows share `invalid_input` with a malformed
+  operator enqueue and carry no reason (WR-R2-02). Section 14 of the runbook says "fix the cause (an
+  unreadable result block, a missing `csv_daily_returns` row)" and never names the commonest, benign
+  cause, so an operator may chase a non-problem for up to 13 days. That gap is part of WR-R2-02's
+  fix.
+
+### New findings
+
+#### WR-R2-01: WR-01's working-key filter cannot see a strategy-only key OKX refuses, so the stall it targeted survives for those keys (MEDIUM, user-facing / data-integrity: yes, conditional; completeness of older fills, no corruption)
+
+**File:** `analytics-service/services/okx_archive_fills_chain.py:395-414`; writers at
+`analytics-service/services/job_worker.py:18114-18357` (`run_poll_allocator_positions_job`)
+**Issue:** `working_ids` excludes `error`, `sign_in_failed` and `revoked`. Only the allocator poll
+writes those statuses, and only for keys it polls. Take a lower-id OKX key of the account that is
+only a strategy key (not in an allocator book) and that OKX now refuses, for example because the
+user deleted the API key at OKX without disconnecting it here. That key keeps its creation-time
+`sync_status`, still reads as working and is still chosen. The rest of round 1's trace is unchanged
+code:
+- the job raises at the venue (`_check_account` → ccxt `AuthenticationError`);
+- `classify_exception` writes an unprefixed `last_error`;
+- `_counts_toward_cooldown` ignores that row;
+- the chain names the same key the next day.
+
+So the account's archive backfill never runs for every strategy on it, which goes against the
+founder rule that a dead key affects only itself. The new arms cover only `sync_status` values
+written by hand, so they cannot catch this.
+**Fix:** Make the refusal visible to the chain from rows it already reads. In the fills job, catch
+the venue auth or permission refusal on the job key and stop with a named class (for example
+`job_key_refused`, a prefixed `last_error`). In `_chain`, leave out of `working_ids` any key that has
+a `job_key_refused` archive row in the 14-day window it already reads (`recent_fills_apply_rows`
+plus `api_key_id` in the select). The choice still depends only on rows, so the dedupe holds, and
+the next sync falls through to the next working key or to the syncing key. Add an arm with a
+lower-id key whose last archive job ended `job_key_refused` and assert the enqueue moves to the
+sibling. If that is out of scope, record the limit in the runbook, section 2, and in the phase
+SUMMARY instead.
+
+#### WR-R2-02: the new `invalid_input` stops are unattributable on every stored surface, and the runbook misroutes their commonest cause (MEDIUM, user-facing / data-integrity: no; operator-facing). Same facts as the hunt's F2, kept under one id
+
+**File:** `analytics-service/services/okx_archive_fills.py:1050-1071`;
+`analytics-service/services/okx_archive_job.py:497-501` (`_invalid`);
+`docs/runbooks/okxarchivefills-backfill.md:623-630`
+**Issue:** See F2 above. Each stale-cursor episode gives up to about 13 rows reading
+`okx_archive_rebuild: invalid_input` with `info: None`. On the admin page they cannot be told apart
+from a malformed manual enqueue. The reason survives only in worker logs, which have their own
+retention, and the runbook sends the operator to "fix the cause" without naming the benign one.
+**Fix (minimal, no new state):**
+- Carry the fixed literal in the stop's detail, for example `raise _FillsStop("invalid_input",
+  "walk_cursor_stale")` or an `_invalid` variant that sets `detail`. Then `last_error` reads
+  `okx_archive_rebuild: invalid_input walk_cursor_stale`. The reason codes are module literals, so
+  the comment in `_invalid` about not storing them does not apply to them. `_counts_toward_cooldown`
+  splits on the first token, so the cooldown stays the same.
+- Add the job id to the `_invalid` warning.
+- In section 14, name "a strategy archived, or its key disconnected, mid-walk" as the usual and
+  self-clearing cause of `walk_cursor_stale`.
+
+### Recorded only (LOW / INFO, not booked)
+
+- **LOW:** SFH-M2's partial-overlap residual (above).
+- **LOW:** F1 (above).
+- **LOW:** a stale cursor makes `step_due` True, so for the whole stale period every OKX strategy sync
+  on the account skips `fills_reach_anchor` and calls the enqueue (deduped, then held by the guard).
+  This is noise only.
+- **INFO:** the docstring of `chain_okx_archive_fills` still says "on the syncing OKX key". The key
+  has been the account's canonical key since 272-02.
+- **INFO:** runbook line ~110 ("no `quarters` override") does not mention that a `fill_strategy_ids`
+  row is also skipped as a cursor. Section 14 and the module docstrings do.
+- **INFO:** after WR-03, steady-state syncs do two extra reads (above).
+
+### Round 2 tally
+
+MEDIUM+: **WR-R2-01** (data-integrity: yes, conditional) and **WR-R2-02** (operator-facing; user-facing
+and data-integrity: no). No HIGH or CRITICAL. Of the six round-1 MEDIUMs, five are closed and WR-01 is
+partially closed (its residual is WR-R2-01). The fixes introduced no regression in behaviour that I
+could find: the test suite and mypy are green, and each fix's arm goes red on the pre-fix code according
+to the fixer's protocol, which I did not re-run.
+
+_Reviewed: 2026-12-10T13:46:49Z · Reviewer: Claude (gsd-code-reviewer) · Depth: deep_
+
+## Round 2 (silent-failure hunt), MEDIUM+ only
+
+SFH-M1, M2 and M3 are closed in the paths they named. `WalkCursorUnreadable` cannot escape: the chain catches it in `_walk_step_due`, `_prepare` turns it into a named stop, and the sync seam wraps the chain in `logger.exception`.
+
+- **SFH-R2-F1 [MEDIUM per the hunt, data-integrity conditional; the reviewer rates it LOW]** `okx_archive_fills_chain.py` `_walk_step_due`: `except WalkCursorUnreadable: return False` logs nothing, so a hold on an unreadable cursor reads exactly like a healthy `walk_not_due` cooldown, and the runbook's "read the stop's reason in the worker log" has no line to read. Fix: a WARNING with the strategy id and a closed reason token, no row content.
+- **SFH-R2-F2 [MEDIUM, operator-facing, not user-facing]** = reviewer WR-R2-02. The new `invalid_input` stops carry no job or key id in the log line and no reason in the result block (`info: None`).
+
+LOW (recorded here only): a derived calibrate stops on a stale or unreadable cursor; the first claim still reads the cursor live, so a cursor ageing out before the first claim reads fresh; the healthy-key choice follows `sync_status`, which flaps; `_QUARTER_TAG_RE` with `$`; an extra read per `_chain` call.
+
+## Round 2 routing (orchestrator, 2026-12-10)
+
+WR-R2-01 is a data-integrity MEDIUM, so a second fixer round runs and fixes ALL MEDIUM+: WR-R2-01, WR-R2-02 (= SFH-R2-F2), and SFH-R2-F1 (disputed as LOW by the reviewer; fixed anyway because the hunt rated it MEDIUM and the fix is one log line). The stale-cursor daily `invalid_input` behaviour is accepted: both reviewers found it spends nothing, is bounded at about 13 rows per account, and is invisible to users. LOW and INFO are not fixed.
