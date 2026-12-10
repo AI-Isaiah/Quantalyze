@@ -2515,26 +2515,33 @@ async def run_csv_strategy_analytics(
             # ⛔ PROVENANCE, never current column state. Stamping because "the verdict
             # is currently NULL" would promote a KEYED funding-only perp — whose
             # combiner honestly declined to certify it — into the gate's allow-list,
-            # which is exactly the publication D-15 exists to refuse. The
-            # discriminator is `api_key_id IS NULL` (`_is_broker_sourced`, already
-            # read from the strategy row above): the wizard's CSV branch.
+            # which is exactly the publication D-15 exists to refuse.
             #
-            # Two exclusions, both deliberate:
+            # Phase 267 DEBT-05 / DEBT-07: the identity is POSITIVE, and it is three
+            # facts, all required: the strategies row says `source = 'csv'` (written
+            # once at INSERT by finalize_csv_strategy_with_returns, updated by no
+            # product path), it carries no `api_key_id` (`_is_csv_upload`, above),
+            # and a strategy_keys read made RIGHT HERE finds zero members. Anything
+            # else stamps nothing, so the derive-stamped verdict survives by
+            # OMISSION. Why no single fact is enough:
+            #   * A deleted API key leaves a broker strategy keyless (ON DELETE SET
+            #     NULL) with source 'wizard', so keyless alone relabels it (DEBT-05).
+            #   * The `composite` marker is not an input any more: this very upsert
+            #     rebuilds data_quality_flags and the broker derive's prestamp
+            #     replaces them, so it can be gone while the series is still a stitch
+            #     (DEBT-07). `strategy_keys_api_key_id_fkey` cascades, so membership
+            #     alone cannot be the identity either (a former composite can have
+            #     zero members), and a rejected csv strategy can gain members, so
+            #     `source` alone cannot be.
             #   * KEYED — the column is ABSENT from this and every other payload in
             #     this file, so the derive-stamped verdict survives the analytics
             #     round trip by OMISSION (A1, executed against TEST in plan 142.2-04:
             #     a PostgREST upsert projects only the payload's keys).
-            #   * FORMER COMPOSITE — composites carry api_key_id NULL too
-            #     (admin/strategy-review/route.test.ts:1073), so keyless alone would
-            #     relabel a machine stitch as a human upload and erase the
-            #     `composite_stitched` run_stitch_composite_job wrote. A CURRENT
-            #     composite cannot reach here (stitch_composite is chain-terminal in
-            #     JOB_CHAIN_FOLLOW_ON), so this fires only during a composite→keyless
-            #     transition, where the prior `composite` flag is the last honest
-            #     statement about the series. It self-heals: this upsert rebuilds
-            #     data_quality_flags wholesale, so the NEXT run sees no `composite`
-            #     flag and stamps user_supplied. Both values are allow-listed, so the
-            #     one-run lag costs approvability nothing.
+            # Fail loud: a membership read that fails or returns a non-list logs
+            # ERROR (strategy id and class only) and stamps nothing; it never
+            # raises. Nothing re-runs a completed csv strategy automatically, which
+            # is why the read retries the transient class. `_was_composite` still
+            # feeds the mtm carries and `_clear_stale_by_basis`, not this decision.
             _stamp_user_supplied: bool = False
             if _is_csv_upload:
                 # Phase 267 DEBT-07: the membership leg. Stamp only on a list that

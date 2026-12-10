@@ -2974,7 +2974,8 @@ def _csv_supabase_mock(rows, *, existing_flags, strategy_row=None):
     DQ-02 pre-stamp channel). Records every upsert payload on ``.upserts``.
 
     ``strategy_row`` overrides the existence-probe row. The default carries NO
-    ``api_key_id``, i.e. a KEYLESS (user CSV upload) strategy — pass a row with
+    ``api_key_id`` and NO ``source``: keyless, but outside the CSV-upload identity
+    (Phase 267), so it stamps nothing. Pass ``source: "csv"`` for the identity, or
     ``api_key_id`` set to exercise the broker-sourced branch (MT5-12)."""
     sb = MagicMock()
     table_mock = MagicMock()
@@ -3541,6 +3542,97 @@ async def test_csv_former_composite_keyless_omits_series_completeness():
     _assert_no_verdict_anywhere(
         sb, "a former composite must keep the composite_stitched verdict, not be "
             "relabelled user_supplied"
+    )
+
+
+def _membership_error_records(caplog):
+    return [
+        r for r in caplog.records
+        if r.levelno == logging.ERROR
+        and r.name == "quantalyze.analytics.runner"
+        and "strategy_keys" in r.getMessage()
+    ]
+
+
+@pytest.mark.asyncio
+async def test_csv_members_read_fails_logs_error_and_omits_series_completeness(caplog):
+    """Phase 267 DEBT-07 fail-loud. A strategy_keys read that raises must stamp
+    nothing (a guess would relabel a possible composite as a human upload), log
+    ONE ERROR naming the strategy id and the exception CLASS, and let the run
+    complete: raising would mark a good computation failed and heal-delete the
+    cash series. The exception text never reaches the log (a PostgREST error's
+    text can echo row values), so a sentinel message is asserted absent."""
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "csv"},
+        members_error=RuntimeError("row-echo-sentinel"),
+    )
+    with caplog.at_level(logging.ERROR, logger="quantalyze.analytics.runner"):
+        await _run_csv_analytics(sb)
+
+    _completion_upsert(sb)  # the run completed, it did not fail
+    _assert_no_verdict_anywhere(
+        sb, "a failed membership read must stamp nothing (fail-closed)"
+    )
+    records = _membership_error_records(caplog)
+    assert len(records) == 1, f"expected exactly one ERROR, got {len(records)}"
+    message = records[0].getMessage()
+    assert "s1" in message and "RuntimeError" in message
+    assert "row-echo-sentinel" not in caplog.text, (
+        "the exception text (and any traceback) must not reach the log"
+    )
+
+
+@pytest.mark.asyncio
+async def test_csv_members_read_non_list_payload_omits_series_completeness(caplog):
+    """Phase 267 DEBT-07 fail-loud. A strategy_keys response whose data is not a
+    list is malformed, not 'zero members'; reading it as empty would stamp
+    (fail-open). One ERROR naming the payload class, nothing stamped, run completes."""
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "csv"},
+        members_data=None,
+    )
+    with caplog.at_level(logging.ERROR, logger="quantalyze.analytics.runner"):
+        await _run_csv_analytics(sb)
+
+    _completion_upsert(sb)
+    _assert_no_verdict_anywhere(
+        sb, "a non-list membership payload must stamp nothing (fail-closed)"
+    )
+    records = _membership_error_records(caplog)
+    assert len(records) == 1, f"expected exactly one ERROR, got {len(records)}"
+    assert "non-list" in records[0].getMessage()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "api_key_id, source",
+    [(None, "wizard"), ("key-1", "wizard"), ("key-1", "csv")],
+    ids=["wizard-keyless", "wizard-keyed", "csv-keyed"],
+)
+async def test_csv_no_members_read_outside_the_csv_identity(api_key_id, source):
+    """Phase 267 short-circuit pin: a row outside the CSV-upload identity never
+    reads strategy_keys (it cannot stamp, so the read would be wasted I/O on
+    every recompute of every broker strategy) and stamps nothing. Each case
+    carries members_data=[] so a leaked read would, wrongly, look like zero
+    members and stamp."""
+    sb = _csv_supabase_mock_with_members(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={
+            "id": "s1", "user_id": "u1", "api_key_id": api_key_id, "source": source,
+        },
+        members_data=[],
+    )
+    await _run_csv_analytics(sb)
+
+    _completion_upsert(sb)
+    _assert_no_verdict_anywhere(sb, "a row outside the CSV-upload identity stamps nothing")
+    assert "strategy_keys" not in _table_names_called(sb), (
+        "a row outside the identity must never read strategy_keys"
     )
 
 
