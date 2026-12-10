@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.133.153.1] - 2026-12-10 — Phase 267 PROVENANCE: DEF-142.2-09 closed on the close-time PROD read
+
+### Notes
+- **`DEF-142.2-09` is deleted from `TODOS.md` (DEBT-02).** It closes on the close-time PROD read. The read was taken once v0.133.152.0 (#1506) was live on Railway (`/health` reported `1dd9bf4b8`), through the Supabase MCP, with the marker query first; the marker named PRODUCTION.
+- **The reading:** 42 `strategy_analytics` rows, 18 with `series_completeness IS NULL` (the 2026-11-14 entry said 19 of 45). All 18 are one class: `source = 'csv'`, keyless, `archived`, `computation_status = 'failed'`, zero `csv_daily_returns` rows, and no `strategy_keys` members. Each has exactly one `compute_analytics_from_csv` job, `failed_final` / `permanent`.
+- **Why their producer cannot run:** `compute_analytics_from_csv` has no input to compute and has already refused each one. They have no key, so `derive_broker_dailies` does not apply, and none is a composite. The rows are named by the selecting query, never by id.
+- **No PROD write:** no backfill `UPDATE` was written and no job was enqueued (founder ruling 2026-12-10).
+- **Named limit (Phase 267 `REVIEW.md`):** the membership read runs at the top of the CSV run, so a composite member added during a recompute would still get `user_supplied`. A re-read before the write would narrow that window but not close it. It would also bring back the post-computation failure branch that review round 1 removed. The window is only reachable when an admin-rejected CSV strategy gains composite members mid-run. Both stamps are on the gate's allow-list, so it cannot change whether a strategy is approvable.
+
 ## [0.133.153.0] - 2026-12-10 — Phase 283 FACTSHEETPANELS: the factsheet's Advanced disclosure carries the Trades & positions and Exposure & benchmark greeks panels again, and a BTC move across a missing stored day is never one day's return
 
 Phase 283 (v1.24 TIGHTEN) delivers UPKP-02 and VROB-03. The phase branch holds 35 code commits in six themes: the two revived panels and their server data path, the dollar gate, one shared source for the benchmark greeks, the rolling BTC correlation, the VROB-03 one-day return rule, and the 196-ORPHANS-01 R3/R4 cleanup, plus two review rounds.
