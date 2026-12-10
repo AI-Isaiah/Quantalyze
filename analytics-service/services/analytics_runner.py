@@ -1620,7 +1620,7 @@ async def run_csv_strategy_analytics(
     # response is unused beyond the existence check.
     strategy_result = await db_execute(
         lambda: supabase.table("strategies")
-        .select("id, user_id, api_key_id, returns_denominator_config, asset_class")
+        .select("id, user_id, api_key_id, returns_denominator_config, asset_class, source")
         .eq("id", strategy_id)
         .single()
         .execute()
@@ -1641,6 +1641,14 @@ async def run_csv_strategy_analytics(
     _strategy_row = strategy_result.data
     _is_broker_sourced = bool(
         isinstance(_strategy_row, dict) and _strategy_row.get("api_key_id")
+    )
+    # Phase 267 DEBT-05: the CSV-upload identity's source and keyless legs. The
+    # source column is written once at INSERT by the CSV finalize RPC, so a
+    # keyless row whose source is not 'csv' (a deleted-key broker strategy) is out.
+    _is_csv_upload: bool = bool(
+        isinstance(_strategy_row, dict)
+        and _strategy_row.get("source") == "csv"
+        and not _is_broker_sourced
     )
 
     # ---- Phase 161.1 / CR-03 + F1: the D-15 guard for HOP 2 -----------------
@@ -2526,7 +2534,7 @@ async def run_csv_strategy_analytics(
             #     data_quality_flags wholesale, so the NEXT run sees no `composite`
             #     flag and stamps user_supplied. Both values are allow-listed, so the
             #     one-run lag costs approvability nothing.
-            _stamp_user_supplied = not _is_broker_sourced and not _was_composite
+            _stamp_user_supplied = _is_csv_upload
 
             def _mark_complete() -> None:
                 payload: dict[str, Any] = {

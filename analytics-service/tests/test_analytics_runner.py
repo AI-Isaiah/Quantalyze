@@ -3301,16 +3301,21 @@ def _assert_no_verdict_anywhere(sb, why: str):
 
 @pytest.mark.asyncio
 async def test_csv_keyless_run_stamps_user_supplied():
-    """MT5-12 producer 3: a KEYLESS strategy (api_key_id IS NULL, not a former
-    composite) is a user CSV upload by construction — the wizard's CSV branch is
-    the only route to this function without a key. Its completion upsert carries
+    """MT5-12 producer 3, re-aimed by Phase 267 DEBT-05 / DEBT-07: the stamp rests
+    on a POSITIVE identity — the strategies row says source = 'csv' (written once
+    at INSERT by the CSV finalize RPC), it carries no api_key_id, and a run-time
+    strategy_keys read proves zero members. Its completion upsert carries
     series_completeness='user_supplied' as a SIBLING key, never a member of
     data_quality_flags (that dict is rebuilt wholesale by this very upsert, and
     its guard keys auto-promote status to complete_with_warnings — a status the
     publish gate PASSES, so carrying the verdict there is the D-16 fail-open)."""
     from services.analytics_runner import run_csv_strategy_analytics
 
-    sb = _csv_supabase_mock(_CSV_ROWS_3D, existing_flags={"csv_source": True})
+    sb = _csv_supabase_mock(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "csv"},
+    )
     with patch("services.analytics_runner.get_supabase", return_value=sb), \
          patch("services.analytics_runner.get_benchmark_returns",
                new=AsyncMock(return_value=([], False))), \
@@ -3329,7 +3334,8 @@ async def test_csv_keyless_run_stamps_user_supplied():
 
 
 @pytest.mark.asyncio
-async def test_csv_keyed_run_omits_series_completeness_from_every_payload():
+@pytest.mark.parametrize("source", ["wizard", "csv"])
+async def test_csv_keyed_run_omits_series_completeness_from_every_payload(source):
     """SC-6 oracle. A KEYED strategy's verdict is stamped upstream by the derive
     combiner (producer 1). This function must not write the column AT ALL on that
     path — survival is by OMISSION (A1). Scans every captured payload, not just
@@ -3340,13 +3346,20 @@ async def test_csv_keyed_run_omits_series_completeness_from_every_payload():
     ⛔ Note what is NOT the discriminator: current column state. Stamping
     user_supplied because the verdict reads NULL would promote a keyed
     funding-only perp — whose combiner deliberately refused to certify it — into
-    the gate's allow-list, which is the publication D-15 exists to refuse."""
+    the gate's allow-list, which is the publication D-15 exists to refuse.
+
+    Phase 267 DEBT-05: parametrized over the row's `source`. The `wizard` case is
+    the ordinary keyed broker strategy; the `csv` case pins the keyless leg of
+    the identity (a csv row that gained a key through a direct owner write is
+    outside it)."""
     from services.analytics_runner import run_csv_strategy_analytics
 
     sb = _csv_supabase_mock(
         _CSV_ROWS_3D,
         existing_flags={"csv_source": True},
-        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": "key-1"},
+        strategy_row={
+            "id": "s1", "user_id": "u1", "api_key_id": "key-1", "source": source,
+        },
     )
     with patch("services.analytics_runner.get_supabase", return_value=sb), \
          patch("services.analytics_runner.get_benchmark_returns",
@@ -3359,6 +3372,36 @@ async def test_csv_keyed_run_omits_series_completeness_from_every_payload():
     _completion_upsert(sb)  # the run really reached completion, not an early exit
     _assert_no_verdict_anywhere(
         sb, "a KEYED strategy's derive-stamped verdict survives by omission (A1)"
+    )
+
+
+@pytest.mark.asyncio
+async def test_csv_deleted_key_broker_row_omits_series_completeness():
+    """Phase 267 DEBT-05. A keyed broker strategy whose API key was deleted has
+    api_key_id NULL (ON DELETE SET NULL) and source 'wizard'. A queued derive
+    follow-on claimed after the deletion, or the reconcile sweep, reaches this
+    function with that keyless row; its derive-stamped verdict (a fills-gapped
+    perp's fill_derived_unproven, Phase 142.2 D-15) must survive by OMISSION and
+    stay refused. Keyless alone is not a CSV upload: the stamp needs the
+    positive identity (source = 'csv')."""
+    from services.analytics_runner import run_csv_strategy_analytics
+
+    sb = _csv_supabase_mock(
+        _CSV_ROWS_3D,
+        existing_flags={"csv_source": True},
+        strategy_row={"id": "s1", "user_id": "u1", "api_key_id": None, "source": "wizard"},
+    )
+    with patch("services.analytics_runner.get_supabase", return_value=sb), \
+         patch("services.analytics_runner.get_benchmark_returns",
+               new=AsyncMock(return_value=([], False))), \
+         patch("services.analytics_runner.compute_all_metrics",
+               return_value=_clean_metrics_result()):
+        await run_csv_strategy_analytics("s1")
+
+    _completion_upsert(sb)  # the run really reached completion, not an early exit
+    _assert_no_verdict_anywhere(
+        sb, "a keyed strategy whose key was deleted keeps its derive-stamped "
+            "verdict by omission (DEBT-05)"
     )
 
 
