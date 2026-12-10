@@ -7,6 +7,7 @@ import { ResponsiveChartFrame } from "@/components/ResponsiveChartFrame";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { comparatorPartialYear, headlineCoverageNote, isoToMonthDay, PanelWithheldNote } from "./MetricsColumn";
 import { COMPARATOR_CALENDARS } from "@/lib/factsheet/align";
+import { yearlyFromCumulative } from "@/lib/factsheet/comparator-block";
 import { benchmarkWithheldReason } from "@/lib/factsheet/returns-unit";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 import { pctSigned, ratio, signed } from "./format";
@@ -37,8 +38,8 @@ import { estLabelWidth, fitBaselineY, fitTickLabel } from "@/lib/chart-ticks";
 export function EndOfYearBarsPanel({ fullHistoryWithheld }: { fullHistoryWithheld: boolean }) {
   // Phase 103 (MTM-04, root-cause flip): EoY follows the active basis. Both the
   // strategy per-year (`view.strategyMetrics.yearly` — the bundle's compute() on
-  // the MTM series under mark_to_market) and the comparator daily-return series
-  // (`vcmp.dailyReturns`, aligned on the VIEW's own date axis) come from the view,
+  // the MTM series under mark_to_market) and the comparator level series
+  // (`vcmp.cumulative`, aligned on the VIEW's own date axis) come from the view,
   // so under MTM the bars ride the MTM strategy and the axis-matched benchmark.
   // Under cash the view returns `payload` by reference (byte-identical).
   const payload = usePayload();
@@ -54,19 +55,14 @@ export function EndOfYearBarsPanel({ fullHistoryWithheld }: { fullHistoryWithhel
 
   // Strategy per-year compounded — already pre-aggregated in the basis bundle.
   const stratByYear = view.strategyMetrics.yearly;
-  // Comparator per-year — compound the aligned daily-return series client-side on
-  // the view's own axis. Doing it here keeps the comparator picker reactive.
-  const benchByYear = useMemo(() => {
-    const out: Record<string, number> = {};
-    if (!hasBench || !vcmp.dailyReturns) return out;
-    for (let i = 0; i < view.dates.length; i++) {
-      const r = vcmp.dailyReturns[i];
-      if (r == null || !Number.isFinite(r)) continue;
-      const yr = view.dates[i].slice(0, 4);
-      out[yr] = out[yr] == null ? r : (1 + out[yr]) * (1 + r) - 1;
-    }
-    return out;
-  }, [hasBench, vcmp.dailyReturns, view.dates]);
+  // Comparator per-year — the year ratio of the comparator's `cumulative` level on the
+  // view's own axis (Phase 283 VROB-03: a calendar-year return is a level, so it compounds
+  // every covered value, a move bridged across a missing stored close included; the
+  // one-day `dailyReturns` would drop it). Doing it here keeps the comparator picker reactive.
+  const benchByYear = useMemo(
+    () => (hasBench && Array.isArray(vcmp.cumulative) ? yearlyFromCumulative(vcmp.cumulative, view.dates) : {}),
+    [hasBench, vcmp.cumulative, view.dates],
+  );
 
   // Phase 237 FACT-01 (CONTEXT "Follow-ons of the FACT-01 ruling", UI-SPEC 1.6): on a Withheld
   // full-history view the chart prints no per-year figure at all, because the year that holds the

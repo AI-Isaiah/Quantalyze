@@ -99,7 +99,9 @@ export function parseBtcCloses(body: unknown): BtcCloses | null {
  * is true and the value is non-null, the filter the factsheet comparator block
  * uses. The rule is the engine's, owned by Phase 166.4 BENCHALIGN (founder
  * decision D-A, with D-05) and applied in TypeScript by Phase 169.5 D-64:
- *   - day one pairs with BTC's own return dated the portfolio's first date;
+ *   - day one pairs with BTC's own return dated the portfolio's first date, only
+ *     when that return is a one-day move on BTC's calendar (VROB-03: a return
+ *     bridged across a missing stored day is not paired at day one either);
  *   - index k >= 1 pairs with BTC's move over the portfolio's own interval
  *     (date k-1, date k], compounded, only when BTC has a close dated both
  *     endpoints (so a Friday-to-Monday portfolio interval pairs with BTC's

@@ -119,6 +119,11 @@ const EXCLUDED: Record<string, string> = {
     "gated upstream: src/app/(dashboard)/allocations/components/ScenarioComposer.tsx",
   "src/app/factsheet/[id]/v2/TimeSeriesChart.tsx": "gated upstream: src/app/factsheet/[id]/v2/FactsheetView.tsx",
   "src/app/factsheet/[id]/v2/rolling-window-choice.tsx": "gated upstream: src/app/factsheet/[id]/v2/FactsheetView.tsx",
+  // Phase 283 plan 09: the Benchmark greeks table prints Alpha (ann), Information Ratio and Treynor
+  // through `benchmarkJointState` and `relativeFiguresShown`, the very selector and decision the rail
+  // and the strip use, and it reads no record verdict of its own. The only mount is inside the
+  // factsheet view, which imports the gate (the TimeSeriesChart precedent above).
+  "src/app/factsheet/[id]/v2/ExposureAndGreeksPanel.tsx": "gated upstream: src/app/factsheet/[id]/v2/FactsheetView.tsx",
 };
 
 /**

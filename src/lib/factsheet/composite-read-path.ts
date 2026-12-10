@@ -20,6 +20,7 @@ import { captureToSentry } from "@/lib/sentry-capture";
 import { attributionBasisFromConfig } from "@/lib/composite/compositeAttribution";
 import { isComputedAnalytics, isRankableAnalyticsRow } from "@/lib/closed-sets";
 import { readTinyBaseDays } from "@/lib/tiny-base-flag";
+import { EXPOSURE_SERIES_KIND, TURNOVER_SERIES_KIND } from "./panel-series";
 
 /** The parsed, defensively-coerced form of an `mtm_daily_returns` series row. */
 export type ParsedMtmSeries = {
@@ -1159,6 +1160,53 @@ export async function readSingleKeyBasisOpts(
     : opts;
   if (Object.keys(addedQuality).length === 0) return withHeadline;
   return { ...withHeadline, dataQuality: { ...singleKeyDataQuality(dqf), ...addedQuality } };
+}
+
+/**
+ * Phase 283 (UPKP-02) - one kind-scoped panel series read: the stored payload (untouched, the
+ * guards in `panel-series.ts` own its shape), or the failure of the read.
+ */
+export type PanelSeriesKindRead =
+  | { ok: true; payload: unknown }
+  | { ok: false; code: string; message: string };
+
+export type PanelSeriesRead = { exposure: PanelSeriesKindRead; turnover: PanelSeriesKindRead };
+
+async function readPanelSeriesKind(
+  admin: SupabaseClient,
+  strategyId: string,
+  kind: string,
+): Promise<PanelSeriesKindRead> {
+  try {
+    const { data, error } = await admin
+      .from("strategy_analytics_series")
+      .select("payload")
+      .eq("strategy_id", strategyId)
+      .eq("kind", kind)
+      .maybeSingle();
+    if (error) return { ok: false, code: error.code || "none", message: error.message };
+    return { ok: true, payload: (data as { payload?: unknown } | null)?.payload ?? null };
+  } catch (e) {
+    return { ok: false, code: "threw", message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Phase 283 (UPKP-02, decision C6) - the exposure and turnover series rows of one strategy, two
+ * kind-scoped reads in parallel on the caller's service-role handle (deny-all RLS, behind the
+ * caller's own visibility gate; this read widens nothing).
+ *
+ * It never throws, the {@link readCashConventions} precedent: a failed kind is reported as
+ * `{ ok: false }` and the builder marks that block `read_failed` on the payload, so a blip cannot
+ * blank a factsheet and cannot be mistaken for "no series stored". A missing row is
+ * `{ ok: true, payload: null }`.
+ */
+export async function readPanelSeries(admin: SupabaseClient, strategyId: string): Promise<PanelSeriesRead> {
+  const [exposure, turnover] = await Promise.all([
+    readPanelSeriesKind(admin, strategyId, EXPOSURE_SERIES_KIND),
+    readPanelSeriesKind(admin, strategyId, TURNOVER_SERIES_KIND),
+  ]);
+  return { exposure, turnover };
 }
 
 /**

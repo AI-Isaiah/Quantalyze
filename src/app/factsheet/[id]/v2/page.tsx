@@ -134,7 +134,7 @@ class FactsheetReadError extends Error {
  * must never be stored for the analytics run. Thrown from inside the
  * `unstable_cache` callback, exactly like `FactsheetReadError`. Unlike a
  * `read_error` it CARRIES the payload: a blip must not blank a factsheet
- * (D-30), so the page renders it, uncached. Two causes, named in the message:
+ * (D-30), so the page renders it, uncached. Three causes, named in the message:
  *   - `conventions_read_failed` (169.1 review round 1, SFH HIGH-1): the
  *     `cash_settlement` conventions read failed, so the payload was built on
  *     the config tier (D-30) and may draw its curve on a method the stored
@@ -144,19 +144,25 @@ class FactsheetReadError extends Error {
  *     failed, so a native-unit strategy's payload carries no USD view
  *     (`usdViewUnavailable`). Stored, that blip would disable the USD toggle
  *     for every reader for the TTL.
+ *   - `panel_series_read_failed` (Phase 283 C6): the exposure or turnover series
+ *     read failed, so that block of `payload.panelSeries` is `read_failed` and
+ *     renders "could not be read". Stored, that blip would print the line to
+ *     every reader for the TTL. The builder has already captured the read once.
  * Module-private.
  */
-type DegradedBuildReason = "conventions_read_failed" | "price_read_failed";
+type DegradedBuildReason = "conventions_read_failed" | "price_read_failed" | "panel_series_read_failed";
+
+const DEGRADED_BUILD_MESSAGES: Record<DegradedBuildReason, string> = {
+  conventions_read_failed: "public factsheet build: built on the config tier after a failed conventions read",
+  price_read_failed: "public factsheet build: the daily BTC closes read failed",
+  panel_series_read_failed: "public factsheet build: a panel series read failed",
+};
 
 class FactsheetDegradedBuildError extends Error {
   readonly payload: FactsheetPayload;
   readonly reason: DegradedBuildReason;
   constructor(payload: FactsheetPayload, reason: DegradedBuildReason) {
-    super(
-      reason === "price_read_failed"
-        ? "public factsheet build: the daily BTC closes read failed"
-        : "public factsheet build: built on the config tier after a failed conventions read",
-    );
+    super(DEGRADED_BUILD_MESSAGES[reason]);
     this.name = "FactsheetDegradedBuildError";
     this.payload = payload;
     this.reason = reason;
@@ -236,10 +242,11 @@ function buildFactsheetPayloadCached(
   // D-41): the composite reader throws on a failed `csv_daily_returns` read and
   // the resolve stage answers `read_error`, so the throw below covers it.
   //
-  // The callback throws for two further causes, each carrying its payload as a
+  // The callback throws for three further causes, each carrying its payload as a
   // `FactsheetDegradedBuildError` (rendered uncached, same store semantics as
-  // above): a failed `cash_settlement` conventions read, and, since Phase 237
-  // CACHE-03, a failed BTC price read (`usdViewUnavailable: "price_read_failed"`).
+  // above): a failed `cash_settlement` conventions read, since Phase 237
+  // CACHE-03 a failed BTC price read (`usdViewUnavailable: "price_read_failed"`), and,
+  // since Phase 283 C6, a failed exposure or turnover series read (a `read_failed` block).
   // Re-measured for CACHE-03 in the installed Next (16.x): a miss awaits the
   // callback before `cacheNewResult` (so the throw stores nothing), and a throwing
   // stale revalidation keeps the last good entry.
@@ -258,6 +265,17 @@ function buildFactsheetPayloadCached(
       // shorter TTL is not a close (TODOS 164.6.6.2.1-USDVIEW-READFAIL-CACHED).
       if (built.payload && built.payload.usdViewUnavailable === "price_read_failed") {
         throw new FactsheetDegradedBuildError(built.payload, "price_read_failed");
+      }
+      // Phase 283 C6: a failed exposure or turnover series read is the same kind of blip. The
+      // payload carries `read_failed` for that block ("could not be read"), which stored here
+      // would print to every reader for the TTL. ONLY `read_failed`: an absent series is a fact
+      // about the stored data and is cached like any other.
+      if (
+        built.payload &&
+        (built.payload.panelSeries?.exposure.state === "read_failed" ||
+          built.payload.panelSeries?.turnover.state === "read_failed")
+      ) {
+        throw new FactsheetDegradedBuildError(built.payload, "panel_series_read_failed");
       }
       return built.payload;
     },
@@ -350,7 +368,8 @@ function buildFactsheetPayloadCached(
     // Bumped v31→v32 (Phase 262 OKXREACHGUARD, 2026-11-28): the payload gains the optional `markGapDays` / `markGapDaysUnavailable`; a cached entry lacks them, so for the 1 h TTL drain a strategy with gap days would show no note.
     // Bumped v32→v33 (Phase 252 G252-SMOOTHED-SEGMENT, 2026-12-01): for the same inputs an unpromoted options composite (reason `unsmoothed_options_book`, a stored smoothed basis) now reads differently: its smoothed gate is closed with the reason `smoothed_basis_withheld`, and the smoothed object and its series bundle are gone from the payload; under v32 an entry built before the deploy would keep serving the enabled smoothed segment, with the failed series' figures, for the 1 h TTL drain.
     // Bumped v33→v34 (Phase 261 UNITSWITCHEDGES, 2026-12-01): the payload's unitSegments gains the required estimatedDays; a cached entry lacks it, so for the 1 h TTL drain the estimated-days line could not render and the field would be undefined where the view reads it.
-    ["factsheet-v2-payload-v34", id, computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus],
+    // Bumped v34→v35 (Phase 283 FACTSHEETPANELS, 2026-12-10, one bump for the phase): the payload gains the optional `tradeStats` (plan 02), `panelSeries` (plan 03) and, on each comparator, `rollingCorr` / `rollingCorrPaired` (plan 05). A v34 entry lacks them, so for the 1 h TTL drain the Advanced disclosure's Trades & positions and Exposure & benchmark greeks sections would read "not computed" and the correlation panel would have nothing to draw for a strategy that has the data. The ship step re-picks the number from `origin/main`.
+    ["factsheet-v2-payload-v35", id, computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus],
     {
       revalidate: 3600,
       tags: ["factsheet-v2", `factsheet-v2:${id}`],
@@ -1114,8 +1133,7 @@ export default async function FactsheetV2Page({
   // 194 D-22: AUM follows D-06 on the public factsheet. Only a signed-in allocator or the
   // strategy's own manager sees the AUM chip, and the JSON-LD (which a crawler reads
   // anonymously) carries it only for them. Decided per request here, never on the cached
-  // payload. The roles lookup is asked only when the strategy has an AUM at all, so the common
-  // no-AUM render pays nothing for it; it reuses this request's client and the one
+  // payload. The roles lookup reuses this request's client and the one
   // server-validated `getUser()` below, and fails closed. The owner lane is the owner by construction (`ownerUid`).
   //
   // Phase 196: the session is read ONCE per render and shared by the viewer
@@ -1128,14 +1146,13 @@ export default async function FactsheetV2Page({
     sessionUser,
     signature.user_id,
   );
-  let showAum = false;
-  if (payloadWithTrust.aum != null) {
-    if (lane === "owner") {
-      showAum = true;
-    } else {
-      showAum = await canViewAum(supabase, sessionUser?.id ?? null, signature.user_id, "[factsheet/v2/page]");
-    }
-  }
+  // Phase 283 CR-01: the viewer's right to AUM-class figures (dollar trade stats, USD exposure)
+  // is decided regardless of whether this strategy stores an AUM; only the chip and JSON-LD
+  // need a stored figure to show.
+  const canSeeAum =
+    lane === "owner" ||
+    (await canViewAum(supabase, sessionUser?.id ?? null, signature.user_id, "[factsheet/v2/page]"));
+  const showAum = payloadWithTrust.aum != null && canSeeAum;
 
   const payloadForView: FactsheetPayload =
     lane === "owner" ? payloadWithTrust : withPeerRanks(payloadWithTrust, await peerRanksRead);
@@ -1227,7 +1244,7 @@ export default async function FactsheetV2Page({
           no longer offers `Rename…`; the edit page is the one rename place.) */}
       <main>
       <FactsheetView
-        payload={withViewerAum(payloadForView, showAum)}
+        payload={withViewerAum(payloadForView, canSeeAum)}
         // 194 D-22 — a per-request render prop like the lane props below: the cached payload
         // carries `aum` for everyone, and this viewer decision is what shows the chip.
         showAum={showAum}

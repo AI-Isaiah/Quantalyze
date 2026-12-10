@@ -27,7 +27,8 @@
  * DISTINCT from — and deliberately NOT named `MIN_*` to avoid a grep collision
  * with (Pitfall 3):
  *   - the correlation engine's `< 10` overlapping-day bar (`scenario.ts`), and
- *   - `min-history.ts`'s 250/365 chart bars (`CORRELATION_90D_MIN_DAYS` etc).
+ *   - `min-history.ts`'s remaining chart bar (`ROLLING_SHARPE_MIN_DAYS`, 365 days) and its
+ *     rolling-correlation window (`BENCHMARK_ROLLING_WINDOW_DAYS`).
  *
  * 60 overlapping days ≈ a quarter of trading sessions — the smallest window
  * where a return distribution's tail/dispersion is worth estimating at all. Do

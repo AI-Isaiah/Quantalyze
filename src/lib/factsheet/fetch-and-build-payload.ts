@@ -53,19 +53,22 @@ import { buildUsdViewFacts } from "./usd-view";
 import { parseReturnsUnit } from "./returns-unit";
 import { parseUnitSegments, parseUnitSwitch } from "./unit-segments";
 import { markGapPayloadFields } from "./mark-gap-days";
+import { parseTradeStats } from "./trade-stats";
 import {
   CompositeSeriesReadError,
   readCompositeFactsheet,
   singleKeyDataQuality,
   readSingleKeyBasisOpts,
   readCashConventions,
+  readPanelSeries,
 } from "./composite-read-path";
+import { buildPanelSeries, EXPOSURE_SERIES_KIND, TURNOVER_SERIES_KIND } from "./panel-series";
 import { BY_BASIS_ALIASES, rebuildMetricsJsonByBasis } from "./by-basis-projection";
 import { resolveDailyReturnSeries } from "./allocator-portfolio-payload";
 import { STORED_CURVE_MAX_POINTS } from "./resolve-series";
 import { curveMethodFromFlags, curveRecordStart } from "./resolve-series";
 import { normalizeDailyReturns } from "@/lib/portfolio-math-utils";
-import type { FactsheetPayload, FactsheetUsdView, IngestSource } from "./types";
+import type { FactsheetPayload, FactsheetUsdView, IngestSource, PanelSeries, TradeStats } from "./types";
 import { NEVER_COMPUTED_STAMP } from "./never-computed-stamp";
 
 /**
@@ -325,7 +328,8 @@ async function resolveFactsheetInputs(
          cumulative_return, volatility, max_drawdown, cagr, sharpe, sortino, calmar, trades_fetched_at, series_provenance, unit_segments,
          six_month_return, figure_defs_version:metrics_json->figure_defs_version, three_month:metrics_json->three_month,
          var_1d_95:metrics_json->var_1d_95, cvar:metrics_json->cvar, record_observations:metrics_json->record_observations,
-         cagr_start:metrics_json->cagr_start, cagr_end:metrics_json->cagr_end )`,
+         cagr_start:metrics_json->cagr_start, cagr_end:metrics_json->cagr_end,
+         trade_metrics )`,
     )
     .eq("id", id);
   const { data: strategy, error } = await visibility(
@@ -757,7 +761,7 @@ async function resolveFactsheetInputs(
  * `${id}::${computedAt}` string that `buildFactsheetPayloadCached` (in
  * `src/app/factsheet/[id]/v2/page.tsx`) split, discarding everything after the
  * id, so the key was id-ONLY and a fresh `computed_at` did not bust it
- * (DEF-148-A). The keyParts are now ["factsheet-v2-payload-v34", id,
+ * (DEF-148-A). The keyParts are now ["factsheet-v2-payload-v35", id,
  * computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus]
  * (the middle two are 167.1.2.2.2 plan 10's trade-fact members, the last is
  * 166.3.1 D-05's), a `null` computedAt included and an absent status keyed on
@@ -1118,9 +1122,25 @@ async function buildFromResolved(
   // strategy's headline is whole-record USD, so it has no unit chip, toggle or USD view.
   const unitSwitch = isComposite ? null : parseUnitSwitch(dqf?.unit_switch);
   const unitSegments = unitSwitch ? parseUnitSegments(a?.unit_segments, unitSwitch) : null;
-  const nativePayload = unitSwitch
+  const nativeUnitSwitched = unitSwitch
     ? { ...nativeBase, unitSwitch, ...(unitSegments ? { unitSegments } : {}) }
     : nativeBase;
+  // Phase 283 (UPKP-02, T-283-03): the stored trade metrics, parsed ONCE at this boundary through
+  // the allowlist parser (per-trade P&L and per-bucket notional never cross it). By spread, only
+  // when the row stores any, so a payload without trade metrics stays byte-identical. The same
+  // object rides the USD view's payload below: the Units toggle swaps which payload the panels
+  // read, and the stored counts and ratios are fill-level facts that do not move with the unit.
+  // A unit-switched record never carries `native_unit`, but its post-switch P&L may be in the
+  // switch's coin, an unverified unit, so the parser is told so and nulls expectancy (V-1).
+  const tradeStats = parseTradeStats(a?.trade_metrics, dqf, unit ?? unitSwitch?.toUnit ?? null);
+  const nativeWithTrades = tradeStats ? { ...nativeUnitSwitched, tradeStats } : nativeUnitSwitched;
+  // Phase 283 (UPKP-02, decision C6): the exposure and turnover series, read here (a build, never
+  // the probe) for a single-key API-sourced strategy only. A CSV record's and a composite's fills
+  // are NULL by construction, so nothing is read and the client states the CSV or not-stored cause.
+  // The same object rides the USD view's payload, like `tradeStats` above.
+  const panelSeries =
+    !isComposite && ingestSource === "api" ? await resolvePanelSeries(supabase, id, dqf) : null;
+  const nativePayload = panelSeries ? { ...nativeWithTrades, panelSeries } : nativeWithTrades;
 
   // Phase 164.6.6.2.1 (D-01, D-03, D-15) — a native strategy ships its USD view
   // beside the native payload. By spread, so a USD payload (and a composite) has
@@ -1136,8 +1156,53 @@ async function buildFromResolved(
     recordObservations,
     recordSeriesStart,
     nativeUnreadable: nativePayload.figureRecord?.unreadable === true,
+    tradeStats,
+    panelSeries,
   });
   return { ...nativePayload, ...usd };
+}
+
+/**
+ * Phase 283 (UPKP-02, decision C6) - the stored exposure and turnover series of one API-sourced
+ * single-key strategy, as the payload's {@link PanelSeries}. A kind whose read FAILED is a
+ * `read_failed` block, never an absence (the reader must not be told "no series is stored" about
+ * a blip), and the build does not throw: a blip must not blank a factsheet. The public cache
+ * refuses a payload carrying such a block (`v2/page.tsx`).
+ */
+async function resolvePanelSeries(
+  supabase: ReturnType<typeof createAdminClient>,
+  id: string,
+  dqf: ResolvedFactsheetInputs["dqf"],
+): Promise<PanelSeries> {
+  const read = await readPanelSeries(supabase, id);
+  // One Sentry event per failed kind, here and nowhere else: this runs for a build only (the probe
+  // never reaches `buildFromResolved`). `captureToSentry` scrubs `extra` string values.
+  for (const [kind, kindRead] of [
+    [EXPOSURE_SERIES_KIND, read.exposure],
+    [TURNOVER_SERIES_KIND, read.turnover],
+  ] as const) {
+    if (kindRead.ok) continue;
+    captureToSentry(new Error(`factsheet build: ${kind} read failed (${kindRead.code})`), {
+      tags: {
+        stage: "factsheet-build",
+        reason: "panel_series_read_error",
+        code: kindRead.code,
+        strategy_id: id,
+        read: kind,
+      },
+      extra: { errorMessage: kindRead.message },
+    });
+  }
+  const built = buildPanelSeries(
+    read.exposure.ok ? read.exposure.payload : null,
+    read.turnover.ok ? read.turnover.payload : null,
+    dqf,
+  );
+  return {
+    ...built,
+    exposure: read.exposure.ok ? built.exposure : { state: "read_failed" },
+    turnover: read.turnover.ok ? built.turnover : { state: "read_failed" },
+  };
 }
 
 type UsdViewOutcome =
@@ -1176,8 +1241,12 @@ async function buildUsdView(args: {
   recordSeriesStart: string | null;
   /** 205 D-01: the native build's record verdict; the record is not its unit, so the USD view inherits it. */
   nativeUnreadable: boolean;
+  /** 283 (UPKP-02): the parsed trade statistics, spread onto the USD payload like the mark-gap fields. */
+  tradeStats: TradeStats | null;
+  /** 283 (UPKP-02): the panel series, spread onto the USD payload beside the trade statistics. */
+  panelSeries: PanelSeries | null;
 }): Promise<UsdViewOutcome> {
-  const { supabase, id, unit, analytics, dqf, strategyArg, recordObservations, recordSeriesStart, nativeUnreadable } = args;
+  const { supabase, id, unit, analytics, dqf, strategyArg, recordObservations, recordSeriesStart, nativeUnreadable, tradeStats, panelSeries } = args;
   const read = await readBenchmarkPrices(supabase, "BTC");
   if (!read.ok) {
     const err = read.error as { code?: unknown; message?: unknown } | null;
@@ -1245,7 +1314,13 @@ async function buildUsdView(args: {
   // Phase 262 OKXREACHGUARD (SC-4): the gap days are days of the RECORD, not of a unit, so the
   // note must survive the view toggle. The USD view is built apart from `nativeBase`, which does
   // not carry its extras, so the same parsed fields are spread here.
-  const payload: FactsheetPayload = { ...built, ...markGapPayloadFields(dqf?.mark_gap_days), convertedFrom: unit };
+  const payload: FactsheetPayload = {
+    ...built,
+    ...markGapPayloadFields(dqf?.mark_gap_days),
+    ...(tradeStats ? { tradeStats } : {}),
+    ...(panelSeries ? { panelSeries } : {}),
+    convertedFrom: unit,
+  };
   return {
     usdView: {
       payload,

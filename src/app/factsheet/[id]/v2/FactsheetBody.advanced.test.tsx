@@ -6,7 +6,7 @@ import { COLLAPSIBLE_OPEN_ALL_EVENT } from "@/components/ui/CollapsibleSection";
 import { FactsheetProvider } from "./factsheet-context";
 import { FactsheetBody, FactsheetView } from "./FactsheetView";
 import { AdvancedDisclosure } from "./AdvancedDisclosure";
-import { censusPayloadA } from "./test-fixtures/census-payloads";
+import { censusPayloadA, censusPayloadC } from "./test-fixtures/census-payloads";
 
 /**
  * Phase 196 plan 10 (D-04, LEAN-05) — the factsheet opens as a summary strip, ONE equity
@@ -55,6 +55,8 @@ const ADVANCED_SECTION_IDS = [
   "factsheet-heatmaps",
   "factsheet-stress",
   "factsheet-streak",
+  "factsheet-trades",
+  "factsheet-exposure",
 ];
 
 function mountView(payload: FactsheetPayload = censusPayloadA(), props: Record<string, unknown> = {}) {
@@ -136,6 +138,75 @@ describe("Advanced (D-04)", () => {
     ).map((d) => d.querySelector("summary h2")!.textContent!.trim());
     expect(line).toContain([...mounted, "Detailed metrics"].join(" · "));
     expect(line.startsWith("Advanced")).toBe(true);
+  });
+});
+
+describe("Trades & positions is named exactly when it is mounted (Phase 283, UPKP-02)", () => {
+  it("an API record with no trade metrics mounts the section and names it in the contents line", async () => {
+    const { container } = mountView();
+    expect(advanced(container).querySelector("summary")!.textContent).toContain("Trades & positions");
+    openAdvanced(container);
+    await waitFor(() => expect(container.querySelector("#factsheet-trades")).not.toBeNull());
+  });
+
+  it("a CSV record with no trade metrics mounts neither the section nor its name", async () => {
+    const { container } = mountView(censusPayloadC());
+    expect(advanced(container).querySelector("summary")!.textContent).not.toContain("Trades & positions");
+    openAdvanced(container);
+    await waitFor(() => expect(advanced(container).querySelector("[data-advanced-contents]")).not.toBeNull());
+    expect(container.querySelector("#factsheet-trades")).toBeNull();
+  });
+
+  it("the full layout never mounts it", () => {
+    const payload = censusPayloadA();
+    const { container } = render(
+      <FactsheetProvider payload={payload} persist={false}>
+        <FactsheetBody payload={payload} />
+      </FactsheetProvider>,
+    );
+    expect(container.querySelector("#factsheet-trades")).toBeNull();
+  });
+});
+
+describe("Exposure & benchmark greeks is named exactly when it is mounted (Phase 283, UPKP-02)", () => {
+  it("a document-layout record with observations mounts the section and names it after Trades & positions", async () => {
+    const { container } = mountView();
+    expect(advanced(container).querySelector("summary")!.textContent).toContain(
+      "Trades & positions · Exposure & benchmark greeks · Detailed metrics",
+    );
+    openAdvanced(container);
+    await waitFor(() => expect(container.querySelector("#factsheet-exposure")).not.toBeNull());
+  });
+
+  it("a CSV record with observations mounts it too: the greeks block always has a figure or a stated cause", async () => {
+    const { container } = mountView(censusPayloadC());
+    expect(advanced(container).querySelector("summary")!.textContent).toContain("Exposure & benchmark greeks");
+    openAdvanced(container);
+    await waitFor(() => expect(container.querySelector("#factsheet-exposure")).not.toBeNull());
+  });
+
+  it("scenario mode mounts Advanced and its other sections but neither mounts nor names this one", async () => {
+    const payload = censusPayloadA();
+    const { container } = render(
+      <FactsheetProvider payload={payload} persist={false}>
+        <FactsheetBody payload={payload} layout="document" scenarioMode />
+      </FactsheetProvider>,
+    );
+    expect(advanced(container).querySelector("summary")!.textContent).not.toContain("Exposure & benchmark greeks");
+    openAdvanced(container);
+    await waitFor(() => expect(container.querySelector("#factsheet-perf")).not.toBeNull());
+    expect(container.querySelector("#factsheet-exposure")).toBeNull();
+  });
+
+  it("the full layout never mounts it", () => {
+    const payload = censusPayloadA();
+    const { container } = render(
+      <FactsheetProvider payload={payload} persist={false}>
+        <FactsheetBody payload={payload} />
+      </FactsheetProvider>,
+    );
+    expect(container.querySelector("#factsheet-perf")).not.toBeNull();
+    expect(container.querySelector("#factsheet-exposure")).toBeNull();
   });
 });
 

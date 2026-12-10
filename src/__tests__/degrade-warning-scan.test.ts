@@ -256,6 +256,12 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
   // 199-18: the factsheet surface, re-measured on the tree rebased after Phase 196
   // (`src/app/factsheet/**` and `src/app/factsheet-share/**`, walked whole; every other file
   // under them has no hit and names no id).
+  [`${FS}/ExposureAndGreeksPanel.tsx`]: {
+    tripHits: 1,
+    ids: [],
+    reason:
+      "Phase 283 plan 09: the one amber line is the per-series read-failure notice for Net & gross exposure and Turnover ('could not be read. Reload the page to try again', UI-SPEC state precedence: a failed read is never an absence sentence). FLAGGED: it does say a figure is not shown, it is a transport failure of the viewer's own page load, names no key or day, and is not registered; every other state of the panel is a muted say-why line, not a warning",
+  },
   [`${FS}/FactsheetView.tsx`]: {
     tripHits: 7,
     ids: [

@@ -108,7 +108,10 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
   // The comparator KEY is picker state (frozen context); the comparator BLOCK
   // must come from the VIEW so the MTM axis and the comparator arrays share ONE
   // coherent date axis (Pitfall-1). Under cash view.comparators === cash top-level.
-  const { key: cmpKey } = useActiveComparator();
+  const { key: activeCmpKey } = useActiveComparator();
+  // Phase 283: a config that pins its comparator (Rolling correlation with BTC) reads that block
+  // whatever the picker holds; every later use of the key and the block follows the pin.
+  const cmpKey = config.pinComparator ?? activeCmpKey;
   const cmp = view.comparators[cmpKey];
 
   const height = config.height ?? 280;

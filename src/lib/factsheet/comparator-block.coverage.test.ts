@@ -167,3 +167,31 @@ describe("194.2 D-05: coveredFrom / coveredThrough", () => {
     expect(startsAfterCoverage(b.coveredFrom, dates[0], CALENDAR_WEEKDAY)).toBe(false);
   });
 });
+
+/**
+ * VROB-03 (CONTEXT BTC-gap decision): the cumulative overlay is built from CLOSES, so a
+ * missing stored day between two closes costs it nothing: the bridged move compounds and
+ * the last level equals close(last) / close(base). The inner-joined metrics use only
+ * exactly-one-day returns (align.test.ts, the day-one arm).
+ */
+describe("VROB-03 overlay: the cumulative BTC level across a missing stored day equals the close ratio", () => {
+  it("one stored day missing mid-span: cumulative at the last date is close(last) / close(base), written from the closes", () => {
+    const spanDates = days("2026-01-02", 39); // 2026-01-02 .. 2026-02-09
+    const strat = spanDates.map((_, i) => ((i % 7) - 3) / 200);
+    const missing = "2026-01-11";
+    // Base close is dated the day before the first strategy date, so index 0 is a one-day move.
+    const stored = days("2026-01-01", 40)
+      .filter((d) => d !== missing)
+      .map((date, i) => ({ date, close: 100 * (1 + 0.013 * i + (i % 4 === 0 ? 0.021 : -0.004)) }));
+    expect(stored.some((p) => p.date === missing)).toBe(false);
+
+    const a = alignCoveredReturns(stored, [], spanDates, CALENDAR_7D);
+    const b = buildComparatorBlock("BTC-USD", "BTC", a, strat, cumEq(strat), spanDates, 0.2, 30, 60, 365, 365);
+
+    const base = stored[0].close; // 2026-01-01
+    const last = stored[stored.length - 1].close; // 2026-02-09
+    const cum = b.cumulative;
+    expect(cum).not.toBeNull();
+    expect(cum![cum!.length - 1]).toBeCloseTo(last / base, 12);
+  });
+});

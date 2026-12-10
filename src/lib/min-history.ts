@@ -16,20 +16,14 @@
  * here — single synchronisation point across charts.
  */
 
-/** 90-day rolling correlation needs at least one full Sharpe-ratio year of aligned points. */
-export const CORRELATION_90D_MIN_DAYS = 250;
-
 /**
- * Window, in paired daily intervals, of the Python worker's rolling alpha/beta
- * and rolling-correlation series (analytics-service). The first point exists
- * only after this many paired intervals, and a line needs 2 points, so the
- * history needed to draw one is `BENCHMARK_ROLLING_WINDOW_DAYS + 1`. Distinct
- * from CORRELATION_90D_MIN_DAYS above (a different, stricter floor).
+ * The rolling-correlation window, in days, of the factsheet's "Rolling correlation (90d) with
+ * BTC" figure (Phase 283, the comparator block's `rollingCorr` series and the chart config's
+ * title). The first point exists only after this many days, and a line needs 2 points, so the
+ * history needed to draw one is `BENCHMARK_ROLLING_WINDOW_DAYS + 1`. Pinned equal to
+ * `ROLL_WINDOW_90D` by a test.
  */
 export const BENCHMARK_ROLLING_WINDOW_DAYS = 90;
-
-/** Top-N drawdown table needs a full year of history to produce meaningful peak-trough episodes. */
-export const WORST_DRAWDOWNS_MIN_DAYS = 365;
 
 /** Long-run Sharpe reference line needs a full year so the average isn't a 30-day artifact. */
 export const ROLLING_SHARPE_MIN_DAYS = 365;

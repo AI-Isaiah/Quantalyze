@@ -70,7 +70,12 @@ function withMetrics(over: Record<string, unknown>): FactsheetPayload {
   return { ...p, strategyMetrics: { ...p.strategyMetrics, ...over } as FactsheetPayload["strategyMetrics"] };
 }
 
-/** The base payload with every comparator daily return forced to 0 (so a bench year compounds to 0). */
+/**
+ * The base payload with every comparator daily return forced to 0 (so a bench year compounds to 0).
+ * 283-08 (VROB-03): the EoY table now reads year ratios of the comparator's `cumulative` level, so the
+ * hand-built flat block carries the matching flat level (1 throughout) beside its zero returns; before
+ * this the override left `cumulative` as the real builder wrote it and the two disagreed.
+ */
 function withFlatBench(yearly: Record<string, number>): FactsheetPayload {
   const p = withMetrics({ yearly });
   const btc = p.comparators.btc;
@@ -78,7 +83,7 @@ function withFlatBench(yearly: Record<string, number>): FactsheetPayload {
     ...p,
     comparators: {
       ...p.comparators,
-      btc: { ...btc, dailyReturns: DATES.map(() => 0) },
+      btc: { ...btc, dailyReturns: DATES.map(() => 0), cumulative: DATES.map(() => 1) },
     } as FactsheetPayload["comparators"],
   };
 }
