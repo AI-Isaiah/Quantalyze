@@ -56,7 +56,7 @@
     {
       "number": "274",
       "name": "BINANCEINCOME",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "275",
@@ -127,7 +127,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 1 of 24 · 46% · executing"
+    "reason": "Phase 1 of 24 · 50% · executing"
   },
-  "updated_at": "2026-12-10T20:52:31.334Z"
+  "updated_at": "2026-12-10T21:12:29.488Z"
 }
