@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.154.0] - 2026-12-10 — Phase 272 OKXARCHIVE PR 2: the OKX fills floor is pinned to the measured begin probe and stays at 90 days
+
+This is Phase 272 (v1.24 TIGHTEN) PR 2 of 2, and it closes TODO-03. It contains 1 code commit. The reviewed `okxbegin` probe ran once on the founder's OKX account on 2026-12-10, with GETs only, no applies and no writes. Its output was labels, counts and whole-day ages. The backfill worker's start command was swapped for the run and then restored.
+
+### Tests
+- `test_the_floor_is_pinned_to_the_probed_edge` (in `analytics-service/tests/test_nullanchor_bound.py`) pins `_okx_fills_begin_floor_ms` at the run date (2026-12-10, noon UTC) to a floor 90 whole days back. That is the record's `floor_age_days`. The test also asserts the floor is no older than the oldest fill OKX served (92 days). PROOF-01: shifting the floor by one day in a byte copy turned the test RED; after the restore, `cmp` was clean and the test was GREEN.
+
+### Changed
+- The comment block of `_okx_fills_begin_floor_ms` now records the measurement and the founder ruling. The function body is unchanged. The bills archive floor (`_okx_archive_floor_ms`) and its five readers are untouched.
+
+### Notes
+- **What was measured.** Every informative key read `edge_unproven`. OKX served a `begin` at now minus 94 days, including 223 fills aged 90 to 92 days that the shipped floor skips. No older stored fill went unserved, so OKX's real edge remains unproven. One of the five keys had no fills, so the summary verdict was `undecided`.
+- **Founder ruling, 2026-12-10: "Keep 90 days (Recommended)".** The floor stays at now minus three calendar months plus one day. The known cost is accepted: up to about two days of fills that OKX still serves are skipped at the far edge. The probe is not repeated.
+- **TODOS closed and deleted:** `[255-OKX-BEGIN-REACH-PROBE]`. Its probe ran, its WARNING log and its flag carry shipped in PR 1 (0.133.151.0), and this PR adds the pin to the probed edge.
+
 ## [0.133.153.1] - 2026-12-10 — Phase 267 PROVENANCE: DEF-142.2-09 closed on the close-time PROD read
 
 ### Notes
