@@ -399,10 +399,17 @@ Plans:
 2. A Binance futures key's realized P&L and funding reach the derive, and its marks read real mark prices. (VDATA-01)
 3. The six success criteria and the census of mixed-case implicit calls in the Phase 187 spec are each met, and the result is recorded. (VDATA-01)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 8 plans
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 274-01-PLAN.md — Binance income window walker, 85-day reach, shared start, fake (VDATA-01)
+- [x] 274-02-PLAN.md — fetch_mark_prices real names (premiumIndex, Bybit public tickers) (VDATA-01)
+- [x] 274-03-PLAN.md — realized P&L on the walker, rate-limit re-raise, probe view, mocks (VDATA-01)
+- [x] 274-04-PLAN.md — funding on the walker from the shared start, mocks (VDATA-01)
+- [x] 274-05-PLAN.md — Binance flows bounded by the income reach (VDATA-01); the bound was reversed by plan 08 (flows from history with a series clip)
+- [x] 274-06-PLAN.md — ceiling/deadline prefix flags, daily_pnl_truncated_binance and daily_pnl_non_usd_binance tokens, cron reader (VDATA-01)
+- [x] 274-07-PLAN.md — repo-wide ccxt implicit-name contract test (VDATA-01)
+- [x] 274-08-PLAN.md — gap closure: Binance flows from history with a series clip (R3-H1, R3-H2), composite dead-key degrade (F1), R3-M1 named limit (VDATA-01)
 
 ### Phase 275: OPTIONREPLAY — a Deribit options book that cannot be replayed gets replayed values or a named refusal
 
