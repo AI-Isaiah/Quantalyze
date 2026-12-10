@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.155.3] - 2026-12-10 — records: Phase 274 BINANCEINCOME shipped (#1504) and closed (verification passed)
+
+### Notes
+- **Phase 274 BINANCEINCOME (v1.24) is closed.** It shipped in one PR, v0.133.155.0 (#1504, merge `f3fc91926`).
+- **Planning artifacts added** under `.planning/phases/274-binanceincome-*`:
+  - CONTEXT (with the gap-closure decisions), DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION;
+  - 8 PLANs and their SUMMARYs (plan 08 is the gap closure);
+  - REVIEW, REVIEW-R2, REVIEW-R3 and REVIEW-R4, with dispositions and the fixer PROOF-01 transcripts;
+  - VERIFICATION, passed 8/8;
+  - SECURITY, 36/36 closed.
+- **Post-deploy PROD reading** (marker query first, through the Supabase MCP, at the deployed `f3fc91926`):
+  - `api_keys`: deribit 9, mt5 11, bybit 5, okx 5, binance 0;
+  - 0 Binance strategies, `strategy_keys` and `key_inputs` rows.
+  - No PROD number moved.
+- **ROADMAP:** the Phase 274 overview bullet is ticked, the section lists its 8 plans, and the Progress row reads 8/8 Complete.
+- **STATE:** the `phase complete` edits were applied by hand (overview tick, Progress row, Current Position, progress block 11/24 phases, 93/102 plans).
+- **Requirements:** VDATA-01 is ticked, and its traceability row reads `Complete`.
+- **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW files. `274-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
 ## [0.133.155.2] - 2026-12-10 — records: Phase 272 OKXARCHIVE shipped (#1505, #1511) and closed (verification passed)
 
 ### Notes
