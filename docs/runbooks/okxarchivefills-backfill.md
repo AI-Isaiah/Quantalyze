@@ -80,7 +80,8 @@ permission at OKX stops the job with the named `perm_not_read_only`, which holds
 function of the account's key rows rather than of which key synced first, so check the account's keys
 for one that OKX has since given trade permission. A key OKX refuses outright (the user deleted the
 API key at OKX without disconnecting it here) fails the job at its account check with the named
-`job_key_refused <ccxt class>`. `sync_status` cannot show that for a key only strategies sync, so the
+`job_key_refused <ccxt class>` (an authentication or permission refusal, or OKX code 50119, "API key
+doesn't exist"). `sync_status` cannot show that for a key only strategies sync, so the
 chain instead leaves out of its choice any key with a `job_key_refused` archive job in the 14-day
 window, and the next sync names the next working key (the syncing key when none is left). That row never
 starts the account-wide cooldown, so one dead key affects only itself. The key stays passed over until

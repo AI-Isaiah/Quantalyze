@@ -223,6 +223,10 @@ WALK_STATES: Final[tuple[str, ...]] = ("fresh", "continued", "override")
 #: Read by plan 06: one quarter is applied for at most this many times, ever (OKX's own cap on a
 #: retry of a failed request; the persisted count is what makes the cap survive a restart).
 FILLS_MAX_APPLIES_PER_QUARTER: Final[int] = 2
+#: OKX's answer to a request signed with an API key it no longer has ("API key doesn't exist"), as
+#: it appears in a ccxt error's text. ccxt maps 50111, 50113 and the permission codes to its
+#: authentication classes and not this one.
+_KEY_DOES_NOT_EXIST: Final[str] = '"code":"50119"'
 _ARCHIVE_FIRST_QUARTER: Final[tuple[int, str]] = (2021, "Q1")
 _QUARTER_LABELS: Final[tuple[str, ...]] = ("Q1", "Q2", "Q3", "Q4")
 _STORED_FILL_COLUMNS: Final[str] = (
@@ -1407,10 +1411,14 @@ async def _read_and_gate(
     and the job must be deferred."""
     try:
         await _check_account(exchange, prepared.scope, result)
-    except ccxt.AuthenticationError as exc:
-        # OKX refused the job's own key (deleted at the venue, bad credential, IP or permission
-        # refusal: ``PermissionDenied`` and ``AccountSuspended`` are subclasses). A named stop, so the
-        # chain can see which key it was; ``type(exc).__name__`` is a closed class name, never venue text.
+    except ccxt.ExchangeError as exc:
+        # OKX refused the job's own key (bad credential, IP or permission refusal: ``PermissionDenied``
+        # and ``AccountSuspended`` are subclasses of ``AuthenticationError``). OKX answers a key that
+        # no longer exists with 50119, which this ccxt leaves a plain ``ExchangeError``, so that code
+        # is matched in the message too. Anything else propagates unchanged. A named stop lets the
+        # chain see which key it was; ``type(exc).__name__`` is a closed class name, never venue text.
+        if not isinstance(exc, ccxt.AuthenticationError) and _KEY_DOES_NOT_EXIST not in str(exc):
+            raise
         raise _FillsStop("job_key_refused", type(exc).__name__) from None
     quarters: list[dict[str, Any]] = result["quarters"]
     pacer = _ApplyPacer()

@@ -1782,9 +1782,17 @@ class TestTargets:
 
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("refusal", [ccxt.AuthenticationError, ccxt.PermissionDenied])
+    @pytest.mark.parametrize(
+        ("refusal", "code"),
+        [
+            pytest.param(ccxt.AuthenticationError, "50111", id="invalid_key"),
+            pytest.param(ccxt.PermissionDenied, "50110", id="ip_not_allowed"),
+            # ccxt leaves 50119 ("API key doesn't exist", a key deleted at OKX) a plain ExchangeError.
+            pytest.param(ccxt.ExchangeError, "50119", id="key_does_not_exist"),
+        ],
+    )
     async def test_WR_R2_01_a_key_okx_refuses_stops_by_name_before_any_archive_call(
-        self, monkeypatch: pytest.MonkeyPatch, refusal: type[Exception]
+        self, monkeypatch: pytest.MonkeyPatch, refusal: type[Exception], code: str
     ) -> None:
         """Why this matters: OKX answers a deleted or refused API key at the first call (the account
         check) with an authentication error. Left to propagate it became an unnamed failure, which the
@@ -1793,7 +1801,7 @@ class TestTargets:
         world = _setup(monkeypatch)
 
         def _refused(_inst: Any, _params: dict[str, str]) -> Any:
-            raise refusal('okx {"code":"50119","data":[],"msg":"API key doesn\'t exist"}')
+            raise refusal(f'okx {{"code":"{code}","data":[],"msg":"refused"}}')
 
         world.answers[CONFIG] = _refused
 
@@ -1804,6 +1812,23 @@ class TestTargets:
         assert outcome.error_message == f"okx_archive_rebuild: job_key_refused {refusal.__name__}"
         assert world.result()["stop_class"] == "job_key_refused"
         assert world.calls_of(STATUS) == 0 and world.calls_of(APPLY) == 0
+
+    @pytest.mark.asyncio
+    async def test_WR_R2_01_any_other_venue_error_at_the_account_check_is_not_a_refused_key(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A venue fault is not the key's fault: only a refusal may make the chain pass over a key.
+        world = _setup(monkeypatch)
+
+        def _fault(_inst: Any, _params: dict[str, str]) -> Any:
+            raise ccxt.ExchangeError('okx {"code":"50013","data":[],"msg":"System busy"}')
+
+        world.answers[CONFIG] = _fault
+
+        outcome = await dispatch(fk.job({"mode": "fills_apply"}, created_at_ms=fx.NOW_MS))
+
+        assert "job_key_refused" not in (outcome.error_message or "")
+        assert world.calls_of(APPLY) == 0
 
 
 class TestInput:

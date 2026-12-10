@@ -158,3 +158,98 @@ None. LOW and INFO items (IN-01 to IN-10 and the hunt's LOW list) were not touch
 _Fixed: 2026-12-10_
 _Fixer: Claude (gsd-code-fixer)_
 _Iteration: 1_
+
+## Round 2
+
+**Fixed at:** 2026-12-10
+**Source review:** `272-REVIEW.md`, sections `Round 2 (code review)`, `Round 2 (silent-failure hunt)` and `Round 2 routing`
+**Iteration:** 2
+
+**Summary:**
+- Findings in scope: 3 (WR-R2-01, WR-R2-02 = SFH-R2-F2, SFH-R2-F1; no LOW or INFO item was touched)
+- Fixed: 3
+- Skipped: 0
+
+**Proof protocol.** For each finding the fixed source files were byte-backed up to the scratchpad, the
+committed pre-fix source was written over them (`git show HEAD:<path>` redirected into the file), the
+new arms were run (RED), the backup was `cp`'d back and `cmp` confirmed byte equality, and the arms
+were run again (GREEN). No `git checkout`, `restore`, `reset` or `stash` was used. Verification ran in
+the isolated worktree on branch `gsd/phase-272-okxarchive`, from `analytics-service/` with the repo venv.
+
+### WR-R2-01: a strategy-only key OKX refuses stayed the canonical enqueue key
+
+**Files modified:** `analytics-service/services/okx_archive_fills.py`,
+`analytics-service/services/okx_archive_fills_chain.py`,
+`analytics-service/tests/test_okx_archive_fills_chain.py`,
+`analytics-service/tests/test_okx_archive_fills_job.py`, `docs/runbooks/okxarchivefills-backfill.md`
+**Commit:** db8e3d834
+**Applied fix:** the fills job wraps its account check (`_check_account`, the first venue call) and stops
+`job_key_refused <ccxt class>` (permanent, a closed class name as detail) on a `ccxt.AuthenticationError`
+(`PermissionDenied` and `AccountSuspended` are subclasses). The class is in `FILLS_STOP_CLASSES` only, so
+the rebuild's pinned `STOP_CLASSES` is unchanged. The chain adds `api_key_id` to the `fills_apply` rows it
+already reads, drops from the canonical choice any key with a `job_key_refused` row in the 14-day window,
+and falls back to the next working key, then to the syncing key. Cooldown semantics, decided on purpose:
+`job_key_refused` is in `_UNANSWERED_STOP_CLASSES`, so a refused key's row never starts the account-wide
+cooldown the healthy siblings would sit out (the key is handled per key, by the choice). The key stays
+passed over until its row leaves the window, even after a secret rotation (runbook section 2 says so).
+`_counts_toward_cooldown` now reads its class through the new `_named_stop_class`, with unchanged results.
+**Arms:** chain `test_WR_R2_01_the_canonical_key_skips_a_key_whose_job_okx_refused` (2 params: the
+refused lower-id key syncing, and its sibling syncing; both must enqueue on the sibling),
+`test_WR_R2_01_with_every_key_refused_the_syncing_key_carries_the_job`, cooldown param
+`a_refused_job_key_does_not_start_the_cooldown`, the class binding in
+`test_cooldown_unanswered_classes_bind_the_job_sets`; job `test_WR_R2_01_a_key_okx_refuses_stops_by_name_before_any_archive_call`
+(2 params) and the pin in `test_fills_stop_classes_closed`.
+**RED:** `8 failed, 14 passed, 156 deselected` (the refused-key arms answer `cooldown` pre-fix; the job arms
+see an unnamed failure).
+**GREEN:** `22 passed, 156 deselected`.
+**Human check:** the fix assumes OKX answers a deleted or refused key with an authentication-class error at
+`account/config` (ccxt maps OKX 50111, 50113, 50119 and the permission and IP refusals to
+`AuthenticationError` or `PermissionDenied`). It was exercised with fakes, not against OKX.
+
+### WR-R2-02 (= SFH-R2-F2): the walk's `invalid_input` stops said nothing about which reason applied
+
+**Files modified:** `analytics-service/services/okx_archive_fills.py`,
+`analytics-service/tests/test_okx_archive_fills_chain.py`,
+`analytics-service/tests/test_okx_archive_fills_job.py`, `docs/runbooks/okxarchivefills-backfill.md`
+**Commit:** 2f9ca5071
+**Applied fix:** a new `_walk_stop(reason, job)` raises `invalid_input` with the reason literal as the
+stop's detail, so `last_error` reads `okx_archive_rebuild: invalid_input walk_cursor_stale` (likewise
+`walk_cursor_unreadable`, `walk_pin_unreadable`; the cooldown reads the first token, so it is unchanged),
+and its log line reads `invalid_input reason=<reason> job=<id>`. The shared `_invalid` is untouched.
+The result block's `info` was NOT changed: `stop.info` is the existing pattern for evidence a stop
+carries (`archive_incomplete`), not for a reason, and the reason now rides `last_error`, the surface the
+admin page lists. Runbook section 14 names the reason as the word after the class and calls
+`walk_cursor_stale` usually harmless and self-clearing (a strategy archived or a key disconnected
+mid-walk).
+**Arms:** `test_W10_a_stale_cursor_stops_by_name_and_never_ends_the_walk` (asserts the detail and the job
+id in the log), `test_SFH_M3_an_unreadable_cursor_stops_by_name_and_never_reads_fresh` and
+`test_WR02_a_reclaim_takes_its_plan_from_its_own_stored_block` (assert the detail), plus the control
+cooldown param `invalid_input_with_a_reason_rechains`.
+**RED:** `3 failed, 178 passed` across the chain, job and walk files (the three job arms).
+**GREEN:** `181 passed`.
+
+### SFH-R2-F1: `_walk_step_due` swallowed an unreadable cursor without a log
+
+**Files modified:** `analytics-service/services/okx_archive_fills_chain.py`,
+`analytics-service/tests/test_okx_archive_fills_chain.py`, `docs/runbooks/okxarchivefills-backfill.md`
+**Commit:** 8bcce49fc
+**Applied fix:** `_walk_step_due` takes the strategy id and logs a WARNING `strategy <id> holds
+(walk_cursor_unreadable)` when it catches `WalkCursorUnreadable`: a closed token, no row content. The
+return value is unchanged (still not due, the chain holds). Runbook section 14 names the line.
+**Arms:** `test_SFH_R2_F1_a_hold_on_an_unreadable_cursor_is_logged_by_reason` (asserts the strategy id and
+token are logged and a marker planted in the stored row is not).
+**RED:** `1 failed, 86 passed` (the chain file).
+**GREEN:** `87 passed`.
+
+### Gates (isolated worktree, not the main checkout)
+
+- The six named test files plus `test_okx_archive_fills_map.py`, `_fills_parse.py`, `_apply.py`,
+  `_download.py`, `_derive_survival.py`, `_parse.py`, `_rebuild.py`, `_reconcile.py`:
+  `1040 passed, 2 warnings`.
+- CI strict mypy (`--strict --follow-imports=silent`, the CI file list): `Success: no issues found in 151 source files`.
+
+---
+
+_Fixed: 2026-12-10_
+_Fixer: Claude (gsd-code-fixer)_
+_Iteration: 2_
