@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.133.151.0] - 2026-12-10 — Phase 272 OKXARCHIVE PR 1: OKX archive fills reads walk older quarters on their own, an exhausted dead link cools the chain down, the OKX clamp flag survives the derive, and a read-only begin probe is ready to run
+
+Phase 272 (v1.24 TIGHTEN) PR 1 of 2 delivers VROB-01, VROB-02 and AUDT-01, and the code half of TODO-03. The phase branch holds 25 code commits in six themes: the quarter walk, the link_expired cooldown, the OKX clamp flag, the bills floor and its docstring, the begin probe, and three review rounds of fixes. PR 2 runs the probe on the founder's OKX account (founder ruling 2026-12-09) and sets the fills floor from its answer.
+
+### Added
+- **OKX archive fills reads walk older quarters automatically (VROB-01, founder ruling 2026-12-09 "Build it").** A fills read still reads at most `MAX_FILLS_QUARTERS = 4` quarters. The chain now takes the next step from the previous done, applied, derived read's `info.over_cap_quarters` (`walk_cursor` / `walk_remaining` in `okx_archive_fills_chain.py`), and the job reads exactly those quarters (`plan_fill_quarters(remaining=)`), reporting `info.walk` as `fresh`, `continued` or `override`. A five-quarter history completes across two chained reads (`tests/test_okx_archive_fills_walk.py`, W14).
+- **A per-account, per-UTC-day spend guard.** The chain holds with `cooldown` while any `okx_archive_rebuild` job on the account's keys is in flight or was updated today, so chained reads spend at most one job's archive applies (4 quarters x 2) per account per UTC day, inside OKX's shared daily apply budget.
+- **One canonical enqueue key per account.** Every chained enqueue names the account's lowest-id working OKX key (connected, not `revoked`, `sign_in_failed` or `error`, and with no `job_key_refused` row in the last 14 days), falling back to the syncing key. Concurrent sibling syncs therefore collapse onto the existing one-in-flight-per-key index.
+- **`analytics-service/scripts/okxbegin_probe.py`**: a reviewed, read-only, counts-only probe of how OKX answers a fills-history `begin` at now minus 94 days, at the floor, and with no `begin`, against stored fills in the 85-to-94-day band. GET only through a recording view with a call ceiling, select only on the database, closed-vocabulary output (labels, counts, booleans), a total `floor_verdict`, and a deploy fingerprint. It has not been run; PR 2 runs it.
+
+### Fixed
+- **An exhausted `link_expired` archive fills read now starts the 14-day chain cooldown (VROB-02).** `link_expired` left `_UNANSWERED_STOP_CLASSES`, so the next sync no longer re-chains a read that spends archive applies again. The job itself still retries a dead link. An exhausted `link_expired` with `cause=network` counts the same way (runbook section 2).
+- **`okx_fills_reach_clamped` survives the chained `derive_broker_dailies` prestamp and the CSV rebuild (TODO-03).** A separate `OKX_SYNC_FLAG_KEYS` allowlist is carried by `carry_binance_sync_flags` through every wholesale writer of `data_quality_flags`, and the next clean OKX read clears it through `clear_absent_binance_sync_flags(keys=OKX_SYNC_FLAG_KEYS)`. The clear is venue-scoped: an OKX read never clears a Binance key and a Binance read never clears the OKX key.
+- **The OKX fills clamp logs one WARNING** (seed and floor, two integers) when it raises an old start to the floor.
+
+### Changed
+- **The OKX bills archive floor has its own rule (`exchange._okx_archive_floor_ms`).** It equals the fills floor today by arithmetic and does not follow it, so a re-measured fills floor cannot move the bills write floor, the coin floor, the covered-from check, `okx_zero_lead` or the archive job seam.
+- **AUDT-01:** the docstring of `_okx_archive_floor_day` names all five readers and no longer says "Only `okx_zero_lead` reads it". An AST census (`tests/test_okx_archive_floor_readers.py`) fails on an unnamed reader.
+- **Any `okx_archive_rebuild` job, including a calibrate, now holds the chain for its UTC day.**
+- **Merged with Phase 277 PAGINATE:** both chain reads of `compute_jobs` (the cooldown and walk rows, and the spend guard) are paged through `paginated_select`, and `tests/test_paginate_277_07.py` now pins both reads past the 1000-row cap.
+- **Runbook `docs/runbooks/okxarchivefills-backfill.md`** rewritten for the walk, the spend guard, the canonical key, the new stops, and the walk's known limits.
+
+### Fixed in review (three rounds, `272-REVIEW.md`)
+- A `fill_strategy_ids`-narrowed read is never a walk cursor and reports `override` (SFH-M1).
+- An unreadable or stale walk cursor stops the job by name (`okx_archive_rebuild: invalid_input walk_cursor_unreadable` / `walk_cursor_stale` / `walk_pin_unreadable`, job id in the log) instead of reading fresh or erasing the walk (SFH-M2, SFH-M3, WR-R2-02). The chain logs a WARNING when it holds on an unreadable cursor (SFH-R2-F1).
+- A job reads the walk cursor on its first claim only and keeps its stored plan on re-claims, so one job cannot switch plans and overspend (WR-02).
+- A due walk step goes ahead even when stored fills reach the anchor (WR-03).
+- A key OKX refuses (an authentication class, or code 50119 "API key doesn't exist", confirmed in OKX's error table) stops its job as `job_key_refused`, which does not start the account cooldown, and the chain passes that key over (WR-01, WR-R2-01).
+
+### Notes
+- **TODOS closed and deleted:** `[259-LINK-EXPIRED-NO-COOLDOWN]` and `[259-ARCHIVE-QUARTER-CAP]`. `[255-OKX-BEGIN-REACH-PROBE]` stays open until PR 2 runs the probe and sets the floor.
+- **Recorded, not fixed (routed after three review rounds):** `[272-ARCHIVE-KEY-REFUSAL-RESIDUALS]`. A key refusal with a code other than 50119 (for example 50100 "API frozen") still fails unnamed and can stall an account's backfill; a refused key stays passed over for 14 days after the user fixes it; the all-refused fallback is silent.
+- **Known limits:** a sparse account whose earliest stored fill stays more than two days after its anchor re-walks its older history every 14-day cycle, one job per UTC day. A stale cursor fails `invalid_input` once per UTC day (no key decrypted, no OKX call) until it leaves the 14-day window. No PROD OKX strategy is over the four-quarter cap today (three strategies, one account, 2026 Q1 to Q3).
+- No migration.
+
 ## [0.133.150.1] - 2026-12-10 — records: Phase 279 REDUMP shipped (#1500) and closed (verification passed)
 
 ### Notes
