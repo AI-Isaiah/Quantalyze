@@ -42,12 +42,17 @@
 --           restores (round-2 fail-open).
 --   SUPERSEDED-INFLIGHT-WRITER  a restore while another compute job that writes the series or the
 --           headline (compute_analytics_from_csv, derive_broker_dailies, stitch_composite) is running
---           or done_pending_children for the strategy answers 'superseded' and writes nothing; once
+--           or done_pending_children for the strategy (the in-flight statuses; see
+--           SUPERSEDED-QUEUED-WRITER for the queued ones) answers 'superseded' and writes nothing; once
 --           the job is gone the same restore answers 'restored'. A compute commits its series before
 --           its headline in separate transactions, so the computed_at compare alone cannot see it.
+--   SUPERSEDED-QUEUED-WRITER  the same for a writer job that is not running yet or again: a
+--           compute_analytics_from_csv in failed_retry or pending (an unmarked sibling chain whose
+--           derive is done) answers 'superseded' and writes nothing, because when it later succeeds
+--           it writes a newer headline over restored series. Every non-terminal status blocks.
 --   INFLIGHT-OTHER-STRATEGY  an in-flight writer job of ANOTHER strategy does not block the restore.
---   INFLIGHT-STATUS  a pending, failed_retry, failed_final or done writer job of this strategy does
---           not block it (only running and done_pending_children are in flight).
+--   INFLIGHT-STATUS  a failed_final or done writer job of this strategy does not block it (the two
+--           terminal statuses; the hop-2 job itself is failed_final when the restore runs).
 --   INFLIGHT-KIND  a running job of a kind that writes neither the series nor the headline
 --           (sync_trades, reconcile_strategy) does not block it.
 --   INFLIGHT-CHAIN-EXCLUDED  the chain's own hop-1 job (its id is the chain id), even running or
@@ -600,6 +605,45 @@ BEGIN
     END IF;
   END LOOP;
 
+  -- ===== ARM SUPERSEDED-QUEUED-WRITER - a queued or retrying writer blocks the restore too =====
+  -- Migration-review finding (MEDIUM, data integrity), round G. The in-flight check first counted
+  -- only running and done_pending_children. An unmarked sibling chain (sync_trades ->
+  -- derive_broker_dailies -> compute_analytics_from_csv) whose derive is done and whose compute is
+  -- failed_retry or pending is not running, yet it WILL write: the restore would put the
+  -- pre-refresh mtm and smoothed series and the four headline columns back, and when that compute
+  -- later succeeds it writes a newer headline (computed_at moves) over them, because
+  -- run_csv_strategy_analytics rewrites only the cash kind. So every non-terminal status
+  -- (pending, running, done_pending_children, failed_retry) blocks; failed_final and done do not
+  -- (arm INFLIGHT-STATUS). The queued job's id is NOT the chain id.
+  -- RED-UNDER: in the migration's restore, replace the in-flight status list `AND cj.status IN
+  --            ('pending', 'running', 'done_pending_children', 'failed_retry')` with the earlier
+  --            `AND cj.status IN ('running', 'done_pending_children')`. A compute_analytics_from_csv
+  --            job in failed_retry or pending is then invisible, the restore answers 'restored'
+  --            and puts the pre-refresh figures back under the headline that job writes next. The
+  --            arm SUPERSEDED-INFLIGHT-WRITER above stays green (its jobs are running), so this
+  --            arm is the first failure.
+  -- RED-UNDER-M: {"arm":"SUPERSEDED-QUEUED-WRITER","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"AND cj.status IN ('pending', 'running', 'done_pending_children', 'failed_retry')","replace":"AND cj.status IN ('running', 'done_pending_children')","occurrences":1}]}
+  FOR v_i IN 1..2 LOOP
+    v_stat := (ARRAY['failed_retry', 'pending'])[v_i];
+    v_cj := gen_random_uuid();
+    v_strat_i := pg_temp.rs_prepared(v_cj);
+    PERFORM pg_temp.rs_job(v_strat_i, 'derive_broker_dailies', 'done', gen_random_uuid());
+    PERFORM pg_temp.rs_job(v_strat_i, 'compute_analytics_from_csv', v_stat, gen_random_uuid());
+    v_ans := public.restore_refresh_snapshot(v_strat_i, v_cj);
+    IF v_ans IS DISTINCT FROM 'superseded' THEN
+      RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-QUEUED-WRITER): a restore while a compute_analytics_from_csv job is % for the strategy answered % (expected superseded)', v_stat, v_ans;
+    END IF;
+    IF NOT pg_temp.rs_untouched(v_strat_i) THEN
+      RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-QUEUED-WRITER): a superseded restore under a % compute job still rewrote the headline flags or the cash series', v_stat;
+    END IF;
+    -- Control: once the job is gone the same restore proceeds, so the refusal above was the job.
+    DELETE FROM public.compute_jobs WHERE strategy_id = v_strat_i;
+    v_ans := public.restore_refresh_snapshot(v_strat_i, v_cj);
+    IF v_ans IS DISTINCT FROM 'restored' OR NOT pg_temp.rs_put_back(v_strat_i) THEN
+      RAISE EXCEPTION 'TEST FAILED (SUPERSEDED-QUEUED-WRITER): with the % compute job gone the restore answered % and did not put the captured figures back', v_stat, v_ans;
+    END IF;
+  END LOOP;
+
   -- ===== ARM INFLIGHT-OTHER-STRATEGY - another strategy's in-flight compute does not block ====
   -- The in-flight check is scoped to the strategy being restored. A running writer of a
   -- DIFFERENT strategy must not turn this strategy's restore into 'superseded'.
@@ -616,25 +660,24 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (INFLIGHT-OTHER-STRATEGY): a running compute of another strategy made the restore answer % (expected restored with the captured figures back)', v_ans;
   END IF;
 
-  -- ===== ARM INFLIGHT-STATUS - only running and done_pending_children are in flight ===========
-  -- A pending, failed_retry, failed_final or done writer job of this strategy is not mid-write.
-  -- (A pending job has not started; the hop-2 job itself is failed_final when the worker calls
-  -- the restore, and it must not block its own restore.) Distinct kinds keep the one in-flight
-  -- per (strategy, kind) unique index of the real table satisfied on the local stack.
-  -- RED-UNDER: in the migration's restore, replace `AND cj.status IN ('running',
-  --            'done_pending_children')` with `AND true`. The failed hop-2 job then matches
-  --            itself and every restore answers 'superseded', so a refresh that failed keeps
-  --            hop 1's overwrite forever.
-  -- RED-UNDER-M: {"arm":"INFLIGHT-STATUS","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"AND cj.status IN ('running', 'done_pending_children')","replace":"AND true","occurrences":1}]}
+  -- ===== ARM INFLIGHT-STATUS - the two terminal statuses are not in flight ======================
+  -- A failed_final or done writer job of this strategy will not write again. (The hop-2 job itself
+  -- is failed_final when the worker calls the restore, and it must not block its own restore.)
+  -- The non-terminal statuses all block: arms SUPERSEDED-INFLIGHT-WRITER and
+  -- SUPERSEDED-QUEUED-WRITER. Distinct kinds keep the one in-flight per (strategy, kind) unique
+  -- index of the real table satisfied on the local stack.
+  -- RED-UNDER: in the migration's restore, replace `AND cj.status IN ('pending', 'running',
+  --            'done_pending_children', 'failed_retry')` with `AND true`. The failed hop-2 job then
+  --            matches itself and every restore answers 'superseded', so a refresh that failed
+  --            keeps hop 1's overwrite forever.
+  -- RED-UNDER-M: {"arm":"INFLIGHT-STATUS","apply":[{"kind":"edit","file":"supabase/migrations/20261209150000_refresh_snapshot.sql","find":"AND cj.status IN ('pending', 'running', 'done_pending_children', 'failed_retry')","replace":"AND true","occurrences":1}]}
   v_cj := gen_random_uuid();
   v_strat_i := pg_temp.rs_prepared(v_cj);
   PERFORM pg_temp.rs_job(v_strat_i, 'compute_analytics_from_csv', 'failed_final', gen_random_uuid());
-  PERFORM pg_temp.rs_job(v_strat_i, 'derive_broker_dailies', 'pending', gen_random_uuid());
-  PERFORM pg_temp.rs_job(v_strat_i, 'stitch_composite', 'failed_retry', gen_random_uuid());
   PERFORM pg_temp.rs_job(v_strat_i, 'derive_broker_dailies', 'done', gen_random_uuid());
   v_ans := public.restore_refresh_snapshot(v_strat_i, v_cj);
   IF v_ans IS DISTINCT FROM 'restored' OR NOT pg_temp.rs_put_back(v_strat_i) THEN
-    RAISE EXCEPTION 'TEST FAILED (INFLIGHT-STATUS): failed_final, pending, failed_retry and done writer jobs made the restore answer % (expected restored with the captured figures back)', v_ans;
+    RAISE EXCEPTION 'TEST FAILED (INFLIGHT-STATUS): failed_final and done writer jobs made the restore answer % (expected restored with the captured figures back)', v_ans;
   END IF;
 
   -- ===== ARM INFLIGHT-KIND - a running job that writes neither series nor headline does not block ==
@@ -826,7 +869,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (TABLE): service_role holds INSERT, UPDATE or DELETE on strategy_refresh_snapshots; the only writers are the SECURITY DEFINER functions';
   END IF;
 
-  RAISE NOTICE 'ALL 19 ARMS EXECUTED (RESTORE-ABSENT, RESTORE-PRESENT, RESTORE-COLUMNS, RESTORE-COMPUTED-AT, RESTORE-SCOPE, NEW-CHAIN, RETRY-KEEPS, NO-SNAPSHOT, SUPERSEDED, SUPERSEDED-NEW-ROW, SUPERSEDED-INFLIGHT-WRITER, INFLIGHT-OTHER-STRATEGY, INFLIGHT-STATUS, INFLIGHT-KIND, INFLIGHT-CHAIN-EXCLUDED, LOCK-BEFORE-WRITE, ACL-CAPTURE, ACL-RESTORE, TABLE): a restore puts the four columns and the three series kinds back to their capture-time state, a capture is kept for the same chain and replaced for a new one, a restore the chain does not own writes nothing, a restore after a newer success or after a headline first appeared writes nothing, a restore while another series- or headline-writing compute job is in flight for the strategy writes nothing while a job of another strategy, a job not in flight, a kind that writes neither or the chain''s own hop-1 job does not block it, that decision is a locked read made before any write, and the functions and the snapshot table are locked down to service_role.';
+  RAISE NOTICE 'ALL 20 ARMS EXECUTED (RESTORE-ABSENT, RESTORE-PRESENT, RESTORE-COLUMNS, RESTORE-COMPUTED-AT, RESTORE-SCOPE, NEW-CHAIN, RETRY-KEEPS, NO-SNAPSHOT, SUPERSEDED, SUPERSEDED-NEW-ROW, SUPERSEDED-INFLIGHT-WRITER, SUPERSEDED-QUEUED-WRITER, INFLIGHT-OTHER-STRATEGY, INFLIGHT-STATUS, INFLIGHT-KIND, INFLIGHT-CHAIN-EXCLUDED, LOCK-BEFORE-WRITE, ACL-CAPTURE, ACL-RESTORE, TABLE): a restore puts the four columns and the three series kinds back to their capture-time state, a capture is kept for the same chain and replaced for a new one, a restore the chain does not own writes nothing, a restore after a newer success or after a headline first appeared writes nothing, a restore while another series- or headline-writing compute job is in flight or queued (any non-terminal status) for the strategy writes nothing while a job of another strategy, a finished job, a kind that writes neither or the chain''s own hop-1 job does not block it, that decision is a locked read made before any write, and the functions and the snapshot table are locked down to service_role.';
 END $$;
 
 ROLLBACK;

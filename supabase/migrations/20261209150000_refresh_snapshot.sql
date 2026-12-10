@@ -55,10 +55,12 @@
 --   between the two commits would pass the computed_at check, replace the compute's fresh
 --   series with the pre-refresh ones, and the headline would then land on top. So the
 --   restore also answers 'superseded', writing nothing, when compute_jobs holds another
---   running or done_pending_children job for the strategy of a kind that writes the series
---   or the headline (compute_analytics_from_csv, derive_broker_dailies, stitch_composite;
---   the chain's own hop-1 job is excluded, and the hop-2 job is already failed_final when
---   the worker calls the restore). It answers 'restored' otherwise.
+--   non-terminal job (pending, running, done_pending_children or failed_retry) for the
+--   strategy of a kind that writes the series or the headline (compute_analytics_from_csv,
+--   derive_broker_dailies, stitch_composite; the chain's own hop-1 job is excluded, and the
+--   hop-2 job is already failed_final when the worker calls the restore). A queued or
+--   retrying job counts because when it succeeds it writes a newer headline over the
+--   restored series. It answers 'restored' otherwise.
 -- * The restore UPDATE names ONLY the four snapshotted columns. The three BEFORE UPDATE
 --   triggers on strategy_analytics key on computation_error, computation_status and
 --   computing_started_at (read 2026-12-09: strategy_analytics_drop_stale_error_provenance,
@@ -84,11 +86,27 @@
 -- (2) Hop 1's key-level writes (`csv_daily_returns`, `allocator_equity_derived`, the
 --     `api_keys` unit stamp, MT5 clock readings) are not snapshotted.
 -- (3) (this phase's review, not the ruling's wording) An ORPHANED executor thread from a
---     timed-out compute can still leave pre-refresh series under a newer headline. The
+--     FINAL-attempt timeout can still leave pre-refresh series under a newer headline. The
 --     timeout cancels the awaiting task but not a blocking thread, so such a thread may
 --     commit its series BEFORE the restore and its headline AFTER it. Its job is already
 --     terminal, so the in-flight check in restore_refresh_snapshot cannot see it, and the
---     restore then replaces its series with the pre-refresh ones.
+--     restore then replaces its series with the pre-refresh ones. A NON-final timeout is
+--     transient (the job is failed_retry), and that status blocks the restore, so only the
+--     final-attempt orphan remains.
+-- (4) (this phase's review, not the ruling's wording) No serialising lock covers a strategy
+--     with no headline row. When no row existed at capture, the FOR UPDATE on
+--     strategy_analytics locks nothing, but in that branch the restore never writes the
+--     headline; it only deletes and re-inserts the three basis series kinds, so a concurrent
+--     first-row insert loses nothing in the headline. The series are protected by the
+--     in-flight check in both branches; the row lock never covered them. Every writer of
+--     those kinds runs inside a compute_analytics_from_csv, derive_broker_dailies or
+--     stitch_composite job and must claim and load its inputs before its first series write,
+--     while the gap between the check and the DELETE is one UPDATE on a row this
+--     transaction already holds; a new-row insert racing the re-insert fails the restore
+--     loudly with 23505. A shared advisory or strategies-row lock would have to be taken by
+--     upsert_strategy_analytics_series_batch, the PostgREST series delete and every
+--     headline upsert, and still would not span a compute's separate series and headline
+--     commits, so it is not added.
 --
 -- OWNER AND ROW SECURITY. public.compute_jobs carries FORCE ROW LEVEL SECURITY with a
 -- deny-all policy, and FORCE is the one clause under which owning the table is not an
@@ -356,12 +374,17 @@ BEGIN
   -- transaction BEFORE its headline, so it can be mid-flight with fresh series committed and
   -- its headline still to come, which the computed_at compare cannot see. The restore
   -- therefore also answers superseded, writing nothing, while compute_jobs holds another
-  -- running or done_pending_children job for this strategy of a kind that writes the series
-  -- or the headline. The kinds are the callers of persist_basis_series and
-  -- upsert_strategy_analytics_series_batch: compute_analytics_from_csv (run_csv_strategy_analytics),
-  -- derive_broker_dailies (strategy mode) and stitch_composite. The chain's own hop-1 job is
-  -- excluded (its writes are the ones being undone). The hop-2 job is failed_final when the
-  -- worker calls this, so it does not match itself.
+  -- non-terminal job (pending, running, done_pending_children or failed_retry) for this
+  -- strategy of a kind that writes the series or the headline. A queued or retrying job counts
+  -- too: an unmarked sibling chain (sync_trades -> derive_broker_dailies ->
+  -- compute_analytics_from_csv) whose derive is done and whose compute is failed_retry or
+  -- pending is not running, yet when that compute succeeds it writes a newer headline over the
+  -- restored series, because run_csv_strategy_analytics rewrites only the cash kind. Only
+  -- failed_final and done will not write again. The kinds are the callers of
+  -- persist_basis_series and upsert_strategy_analytics_series_batch: compute_analytics_from_csv
+  -- (run_csv_strategy_analytics), derive_broker_dailies (strategy mode) and stitch_composite.
+  -- The chain's own hop-1 job is excluded (its writes are the ones being undone). The hop-2 job
+  -- is failed_final when the worker calls this, so it does not match itself.
   SELECT sa.computed_at INTO v_live_at
     FROM public.strategy_analytics sa
    WHERE sa.strategy_id = p_strategy_id
@@ -373,7 +396,7 @@ BEGIN
       FROM public.compute_jobs cj
      WHERE cj.strategy_id = p_strategy_id
        AND cj.id <> p_chain_job_id
-       AND cj.status IN ('running', 'done_pending_children')
+       AND cj.status IN ('pending', 'running', 'done_pending_children', 'failed_retry')
        AND cj.kind IN ('compute_analytics_from_csv', 'derive_broker_dailies', 'stitch_composite')
   );
 
@@ -412,7 +435,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.restore_refresh_snapshot(uuid, uuid) IS
-  'Phase 269 DEBT-10 (migration 20261209150000): put back what capture_refresh_snapshot recorded. Answers no_snapshot, writing nothing, when the strategy has no snapshot or p_chain_job_id does not own it. Answers superseded, writing nothing, when the live strategy_analytics row exists and either its computed_at differs from the captured one or the row did not exist at capture (a successful compute landed since, so a restore would put pre-refresh figures under a newer headline); the live row is read FOR UPDATE and that locked read decides before any write, so a headline write cannot land between the check and the restore writes. Also answers superseded, writing nothing, while compute_jobs holds ANOTHER running or done_pending_children job for the strategy of a kind that writes the series or the headline (compute_analytics_from_csv, derive_broker_dailies, stitch_composite; the chain''s own hop-1 job is excluded), because a compute commits its series before its headline in separate transactions. Residual: an orphaned thread of a timed-out compute that commits its series before the restore and its headline after it is not seen. That in-flight check reads compute_jobs, which carries FORCE ROW LEVEL SECURITY, as the function owner: the owner must be exempt from row security (rolsuper or rolbypassrls), or the check sees no rows and the restore fails open (the migration''s verify block asserts it). A row absent at capture and absent now restores. Otherwise it restores the four strategy_analytics columns (naming only those four, so computation_status, computed_at, computing_started_at and computation_error do not move), then deletes the live rows of the three basis series kinds and re-inserts each kind present at capture with its snapshot payload and computed_at verbatim, so a kind absent at capture is absent afterwards. Answers restored. Does not delete the snapshot, so a repeat with the same chain id is idempotent. A NULL argument raises. No exception handler. Service-role only. The caller (the analytics worker) decides when: on a final hop-2 failure of a protected refresh.';
+  'Phase 269 DEBT-10 (migration 20261209150000): put back what capture_refresh_snapshot recorded. Answers no_snapshot, writing nothing, when the strategy has no snapshot or p_chain_job_id does not own it. Answers superseded, writing nothing, when the live strategy_analytics row exists and either its computed_at differs from the captured one or the row did not exist at capture (a successful compute landed since, so a restore would put pre-refresh figures under a newer headline); the live row is read FOR UPDATE and that locked read decides before any write, so a headline write cannot land between the check and the restore writes. Also answers superseded, writing nothing, while compute_jobs holds ANOTHER non-terminal job (pending, running, done_pending_children or failed_retry) for the strategy of a kind that writes the series or the headline (compute_analytics_from_csv, derive_broker_dailies, stitch_composite; the chain''s own hop-1 job is excluded), because a compute commits its series before its headline in separate transactions. Residual: an orphaned thread of a final-attempt timeout that commits its series before the restore and its headline after it is not seen. That in-flight check reads compute_jobs, which carries FORCE ROW LEVEL SECURITY, as the function owner: the owner must be exempt from row security (rolsuper or rolbypassrls), or the check sees no rows and the restore fails open (the migration''s verify block asserts it). A row absent at capture and absent now restores. Otherwise it restores the four strategy_analytics columns (naming only those four, so computation_status, computed_at, computing_started_at and computation_error do not move), then deletes the live rows of the three basis series kinds and re-inserts each kind present at capture with its snapshot payload and computed_at verbatim, so a kind absent at capture is absent afterwards. Answers restored. Does not delete the snapshot, so a repeat with the same chain id is idempotent. A NULL argument raises. No exception handler. Service-role only. The caller (the analytics worker) decides when: on a final hop-2 failure of a protected refresh.';
 
 -- ==========================================================================
 -- STEP 4: ACL, restated for both signatures with every grantee named

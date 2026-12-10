@@ -22609,12 +22609,13 @@ async def _restore_hop1_writes(job: dict[str, Any]) -> None:
       (2) hop 1's key-level writes (``csv_daily_returns``, ``allocator_equity_derived``,
           the ``api_keys`` unit stamp, MT5 clock readings) are not snapshotted.
     ⚠️ A THIRD NAMED RESIDUAL (migration review, not the ruling's wording): an ORPHANED
-    executor thread from a timed-out compute can still leave pre-refresh series under a
-    newer headline. The timeout cancels the awaiting task but not a blocking thread, so
+    executor thread from a FINAL-attempt timeout can still leave pre-refresh series under
+    a newer headline. The timeout cancels the awaiting task but not a blocking thread, so
     that thread may commit its series BEFORE this restore and its headline AFTER it. Its
     job is already terminal, so the in-flight check inside ``restore_refresh_snapshot``
     (which answers superseded while another series- or headline-writing compute job is
-    running or done_pending_children for the strategy) cannot see it.
+    pending, running, done_pending_children or failed_retry for the strategy) cannot see
+    it. A NON-final timeout is transient, so that job is failed_retry and does block.
     ⚠️ PLUS THE WINDOW THIS PLACEMENT LEAVES: the worker dying between the landed failed
     mark and this call leaves hop 1's writes in place. That is the pre-phase behaviour,
     never a new inconsistency.
@@ -22623,8 +22624,10 @@ async def _restore_hop1_writes(job: dict[str, Any]) -> None:
     ``computed_at`` with the one captured and writes nothing when they differ (review
     CR-01): a success landed since the capture, and the pre-refresh snapshot must not go
     back under that newer headline. It also writes nothing while another compute job that
-    writes the series or the headline is in flight for the strategy (a compute commits its
-    series before its headline, in separate transactions). That is the correct outcome,
+    writes the series or the headline is in flight or queued for the strategy, in any
+    non-terminal status (a compute commits its series before its headline, in separate
+    transactions, and a queued or retrying one writes a newer headline when it later
+    succeeds). That is the correct outcome,
     logged at WARNING.
 
     A failure to restore never changes the job's own FAILED result: a refusal to restore

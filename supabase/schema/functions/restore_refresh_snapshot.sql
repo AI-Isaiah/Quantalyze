@@ -60,12 +60,17 @@ BEGIN
   -- transaction BEFORE its headline, so it can be mid-flight with fresh series committed and
   -- its headline still to come, which the computed_at compare cannot see. The restore
   -- therefore also answers superseded, writing nothing, while compute_jobs holds another
-  -- running or done_pending_children job for this strategy of a kind that writes the series
-  -- or the headline. The kinds are the callers of persist_basis_series and
-  -- upsert_strategy_analytics_series_batch: compute_analytics_from_csv (run_csv_strategy_analytics),
-  -- derive_broker_dailies (strategy mode) and stitch_composite. The chain's own hop-1 job is
-  -- excluded (its writes are the ones being undone). The hop-2 job is failed_final when the
-  -- worker calls this, so it does not match itself.
+  -- non-terminal job (pending, running, done_pending_children or failed_retry) for this
+  -- strategy of a kind that writes the series or the headline. A queued or retrying job counts
+  -- too: an unmarked sibling chain (sync_trades -> derive_broker_dailies ->
+  -- compute_analytics_from_csv) whose derive is done and whose compute is failed_retry or
+  -- pending is not running, yet when that compute succeeds it writes a newer headline over the
+  -- restored series, because run_csv_strategy_analytics rewrites only the cash kind. Only
+  -- failed_final and done will not write again. The kinds are the callers of
+  -- persist_basis_series and upsert_strategy_analytics_series_batch: compute_analytics_from_csv
+  -- (run_csv_strategy_analytics), derive_broker_dailies (strategy mode) and stitch_composite.
+  -- The chain's own hop-1 job is excluded (its writes are the ones being undone). The hop-2 job
+  -- is failed_final when the worker calls this, so it does not match itself.
   SELECT sa.computed_at INTO v_live_at
     FROM public.strategy_analytics sa
    WHERE sa.strategy_id = p_strategy_id
@@ -77,7 +82,7 @@ BEGIN
       FROM public.compute_jobs cj
      WHERE cj.strategy_id = p_strategy_id
        AND cj.id <> p_chain_job_id
-       AND cj.status IN ('running', 'done_pending_children')
+       AND cj.status IN ('pending', 'running', 'done_pending_children', 'failed_retry')
        AND cj.kind IN ('compute_analytics_from_csv', 'derive_broker_dailies', 'stitch_composite')
   );
 
