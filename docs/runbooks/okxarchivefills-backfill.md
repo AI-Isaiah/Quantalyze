@@ -634,7 +634,8 @@ decrypts a key or calls OKX. The reason is the word after the class in the job's
 `walk_pin_unreadable`), and the worker log line `invalid_input reason=... job=<id>` names the job. The
 cursor row stays the newest finished read. For a stale cursor the chain tries again each UTC day,
 spending nothing, until that row leaves the 14-day window and a fresh read starts; for an unreadable
-one the chain itself holds. `walk_cursor_stale` is usually harmless and clears itself: a strategy was
+one the chain itself holds and logs a WARNING `strategy <id> holds (walk_cursor_unreadable)`, so the
+hold is not mistaken for the healthy `walk_not_due` cooldown. `walk_cursor_stale` is usually harmless and clears itself: a strategy was
 archived, or its key disconnected, while the walk still had quarters left that only that strategy
 needed, so nothing needs fixing and the daily rows (about 13 at most per account) stop when the cursor
 row leaves the window. Only when the strategy and its key are still live, look for the other causes (an

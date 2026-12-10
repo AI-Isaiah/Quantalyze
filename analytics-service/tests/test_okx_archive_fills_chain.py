@@ -1032,6 +1032,26 @@ class TestWalk:
         assert await _call(world) == "cooldown"
         assert world.archive_enqueues() == []
 
+    async def test_SFH_R2_F1_a_hold_on_an_unreadable_cursor_is_logged_by_reason(
+        self, clock: Any, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Why this matters: the chain holds on a cursor it cannot read, exactly as it holds a healthy
+        ``walk_not_due`` cooldown, and logged nothing, so the runbook's "read the stop's reason in the
+        worker log" had no line to read. The warning carries the strategy id and a closed reason token
+        and nothing from the stored row."""
+        progress = {"info": {"outcome": "applied", "over_cap_quarters": "row-content-marker"}}
+        world = _World(
+            fills=[_fill_row(FILL_3_DAYS_AFTER_ANCHOR)],
+            jobs=[_job_row("done", progress=progress, updated_at=UPDATED_YESTERDAY)],
+        )
+        caplog.set_level(logging.WARNING)
+
+        assert await _call(world) == "cooldown"
+
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert any(STRATEGY_ID in m and "walk_cursor_unreadable" in m for m in warnings), warnings
+        assert "row-content-marker" not in caplog.text
+
     @pytest.mark.parametrize(
         ("name", "progress", "unreadable"),
         [

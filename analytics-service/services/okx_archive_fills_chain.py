@@ -305,14 +305,21 @@ def walk_cursor(rows_: Sequence[Mapping[str, Any]]) -> tuple[tuple[int, str], ..
     return walk_remaining(max(candidates, key=lambda c: c[0])[1])
 
 
-def _walk_step_due(counting: Sequence[Mapping[str, Any]], recent: Sequence[Mapping[str, Any]]) -> bool:
+def _walk_step_due(
+    counting: Sequence[Mapping[str, Any]], recent: Sequence[Mapping[str, Any]], strategy_id: str
+) -> bool:
     """True when a walk step is pending: there is a counting job, every one is ``done`` and the newest
-    derived read left a cursor. An unreadable cursor is not due (the chain holds, fail closed)."""
+    derived read left a cursor. An unreadable cursor is not due (the chain holds, fail closed) and is
+    logged, so a hold on it cannot pass for a healthy ``walk_not_due`` cooldown; the line carries the
+    strategy id and a closed reason token, never row content."""
     if not counting or any(r.get("status") != "done" for r in counting):
         return False
     try:
         return walk_cursor(recent) is not None
     except WalkCursorUnreadable:
+        logger.warning(
+            "okx archive fills chain: strategy %s holds (walk_cursor_unreadable)", strategy_id
+        )
         return False
 
 
@@ -443,7 +450,7 @@ async def _chain(supabase: Any, key_row: Mapping[str, Any], strategy_id: str) ->
     usable_ids = working_ids - refused_ids
     enqueue_key_id = min(usable_ids) if usable_ids else key_id
     counting =[r for r in recent if _counts_toward_cooldown(r)]
-    step_due = _walk_step_due(counting, recent)
+    step_due = _walk_step_due(counting, recent, strategy_id)
     # Fills that already reach the anchor answer THIS strategy, but the walk is account-wide: a due
     # walk step still goes ahead, so an operator's read that stored a fill near the anchor cannot end
     # a walk that has older quarters left (the earliest-fill heuristic never outranks the cursor).
