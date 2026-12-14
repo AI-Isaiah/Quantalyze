@@ -40,7 +40,14 @@ pyarrow==26.0.0
 # #1388 on xdist main, not in a release yet. Lift the cap only together with an
 # xdist release that carries #1388; tests/test_xdist_group_is_real.py goes red if
 # the group stops forming.
-pytest<9.2
+#
+# 2026-12-14: cap LIFTED. pytest-xdist 3.9.0 carries #1388: the worker no longer
+# writes `item._nodeid` and sends group names beside the nodeids instead, so groups
+# form on pytest 9.2 (measured: pytest 9.2.0 + xdist 3.9.0 puts the shared_test_db
+# tests on one worker, and mypy strict passes on it). The paragraph above is
+# kept as lineage. The cap's replacement is the pytest-xdist>=3.9
+# floor below.
+pytest
 pytest-cov
 pytest-asyncio
 pytest-mock
@@ -48,6 +55,13 @@ pytest-mock
 # (`pytest -n auto`). DB-touching tests are pinned to one worker via an
 # xdist_group in tests/conftest.py so they stay serialized. Needs >=2.5 for
 # `--dist loadgroup`; unpinned resolves to 3.x, matching the surrounding style.
-pytest-xdist
+#
+# 2026-12-14: floored at 3.9. Below it, pytest >= 9.2 silently drops every
+# xdist_group (#1386, the reason pytest was capped above). xdist 3.9.0 also stopped
+# appending `@group` to reported nodeids, and
+# tests/test_xdist_group_is_real.py now proves the group by worker set and order
+# alone. CI went red on that suffix when 3.9.0 was released and is green again
+# with this change.
+pytest-xdist>=3.9
 cryptography
 mypy==2.4.0
