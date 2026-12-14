@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.160.1] - 2026-12-14 — BASELINE: automated re-dump after the PROD apply of 79370abf
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `49382956260`, after the PROD apply of merge `79370abf`: sha256 `216e25eb…` → `c5791021…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 154 → 154, distinct function names 152 → 152, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261211120000_anon_dollar_columns_revoke.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-14` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.160.0 → 0.133.160.1.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=362 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 154 — MATCH 151, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `49382956260` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `49382956260` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.160.0] - 2026-12-14 — Phase 285.1 ANONGRANTS PR-B: anonymous viewers can no longer read dollar-valued analytics columns or the exposure arm of the lazy-metrics function
 
 PR-B of Phase 285.1 (v1.24 TIGHTEN), opened after PR-A (v0.133.158.0, #1520) was measured as the live production deploy on its merge SHA (decision D-01). This PR is the access-level change: the migration, its SQL gate, its rollback and the census moves. It is nine code commits in four themes: the migration, the gates, the rollback, and the census.

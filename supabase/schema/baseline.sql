@@ -6771,6 +6771,8 @@ DECLARE
   v_kinds   TEXT[];
   v_visible BOOLEAN;
 BEGIN
+  -- Visibility check: matches getStrategyDetail / getPublicStrategyDetail
+  -- — published strategies visible to all; private strategies to owner.
   SELECT EXISTS(
     SELECT 1 FROM strategies
      WHERE id = p_strategy_id
@@ -6778,9 +6780,14 @@ BEGIN
   ) INTO v_visible;
 
   IF NOT v_visible THEN
+    -- Empty object (NOT an error); never leaks private-strategy
+    -- existence by error-vs-empty signal.
     RETURN jsonb_build_object();
   END IF;
 
+  -- Panel-id → applicable sibling kinds (D-04 panel mapping).
+  -- 'overview', 'drawdown', 'trades' resolve to empty arrays — those
+  -- panels read scalars from metrics_json directly, no sibling rows.
   v_kinds := CASE p_panel_id
     WHEN 'overview'     THEN ARRAY[]::TEXT[]
     WHEN 'equity'       THEN ARRAY['log_returns_series']
@@ -6792,10 +6799,11 @@ BEGIN
       'rolling_alpha', 'rolling_beta'
     ]
     WHEN 'trades'       THEN ARRAY[]::TEXT[]
-    WHEN 'exposure'     THEN ARRAY['exposure_series', 'turnover_series']
     ELSE ARRAY[]::TEXT[]
   END;
 
+  -- Aggregate matching rows into {kind: payload}. COALESCE protects
+  -- against jsonb_object_agg returning NULL on zero matched rows.
   RETURN COALESCE((
     SELECT jsonb_object_agg(kind, payload)
       FROM strategy_analytics_series
@@ -21217,10 +21225,6 @@ GRANT SELECT("avg_daily_turnover") ON TABLE "public"."strategies" TO "anon";
 
 
 
-GRANT SELECT("aum") ON TABLE "public"."strategies" TO "anon";
-
-
-
 GRANT SELECT("max_capacity") ON TABLE "public"."strategies" TO "anon";
 
 
@@ -21485,19 +21489,7 @@ GRANT SELECT("return_quantiles") ON TABLE "public"."strategy_analytics" TO "anon
 
 
 
-GRANT SELECT("trade_metrics") ON TABLE "public"."strategy_analytics" TO "anon";
-
-
-
 GRANT SELECT("data_quality_flags") ON TABLE "public"."strategy_analytics" TO "anon";
-
-
-
-GRANT SELECT("volume_metrics") ON TABLE "public"."strategy_analytics" TO "anon";
-
-
-
-GRANT SELECT("exposure_metrics") ON TABLE "public"."strategy_analytics" TO "anon";
 
 
 

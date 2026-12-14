@@ -86,8 +86,8 @@ replay it, and boot green on a schema missing it. A full list cannot make that m
 |---|---|
 | Taken | 2026-12-14 |
 | Source | production catalogue, read-only `supabase db dump --linked` |
-| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `49294949916`) |
-| sha256 | `216e25ebe3df9b1c46c681692ec5e9b49d791c9cc3f260f530369ba350728ce0` |
+| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `49382956260`) |
+| sha256 | `c5791021d7cbffea7d73fa3565cc9926175b06ccc657da7453410e5b274359f6` |
 | Shape | 72 tables, 156 policies, 154 function statements (152 distinct names), **0 data statements** |
 
 Secret-scanned before commit with the exact pattern recorded in
@@ -95,6 +95,26 @@ Secret-scanned before commit with the exact pattern recorded in
 no project ref. The only matches for the words `SECRET` / `PASSWORD` / `api_key` are inside
 documentation comments that already ship publicly in `supabase/migrations/**`, so this file
 discloses nothing that the migration history did not already.
+
+### Regenerated 2026-12-14 — automated re-dump after Supabase Migrate run 49382956260
+
+Taken read-only by the `redump-dump` job of Supabase Migrate run `49382956260`, after that run's `apply` job applied merge `79370abf` to PRODUCTION, and composed and pushed straight to `main` by the `redump-push` job. Every value below is measured.
+
+**Which migrations the new dump now carries** — from the marker diff:
+
+- `20261211120000_anon_dollar_columns_revoke.sql`
+
+**MEASURED:**
+
+| | |
+|---|---|
+| Taken | 2026-12-14 |
+| Supabase CLI | 2.98.2 |
+| Shape | tables 72 → 72, policies 156 → 156, function statements 154 → 154, distinct function names 152 → 152 |
+| Data statements | 0 → 0 |
+| sha256 | `216e25eb…` → `c5791021…` |
+| Currency gate | `baseline-currency: carried=362 replay=0 marker-sha=match defects=0` |
+| Body drift | `baseline-content-drift: functions compared 154 — MATCH 151, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`; `baseline-content-drift: findings 0` |
 
 ### Regenerated 2026-12-14 — automated re-dump after Supabase Migrate run 49294949916
 
