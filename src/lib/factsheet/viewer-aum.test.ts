@@ -13,7 +13,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn(), shouldCaptureNow: vi.fn(() => true) }));
+
 import { canViewAum, withViewerAum } from "./viewer-aum";
+import { captureToSentry } from "@/lib/sentry-capture";
 import type { FactsheetPayload } from "./types";
 
 const GROSS_VOLUME = 987_654_321.5;
@@ -195,7 +198,10 @@ const row = (o: Partial<ProfileRow>): ProfileRow => ({
 });
 
 describe("canViewAum - approved allocator persona on profiles.role (founder rulings 2026-12-14)", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.mocked(captureToSentry).mockClear();
+  });
 
   it("PROD state: a verified allocator with no user_app_roles row sees AUM", async () => {
     const c = client({ data: row({}), error: null });
@@ -231,6 +237,10 @@ describe("canViewAum - approved allocator persona on profiles.role (founder ruli
     const c = client({ data: row({}), error: { code: "57014", message: "statement timeout" } });
     expect(await canViewAum(c.supabase, VIEWER, OWNER, "[t]")).toBe(false);
     expect(err).toHaveBeenCalledWith("[t] aum gate failed:", expect.objectContaining({ code: "57014" }));
+    expect(captureToSentry).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "57014" }),
+      expect.objectContaining({ tags: expect.objectContaining({ aum_gate_kind: "lookup_error", aum_gate_code: "57014" }) }),
+    );
   });
 
   it("a missing profile row fails closed and logs", async () => {
@@ -238,6 +248,16 @@ describe("canViewAum - approved allocator persona on profiles.role (founder ruli
     const c = client({ data: null, error: null });
     expect(await canViewAum(c.supabase, VIEWER, OWNER, "[t]")).toBe(false);
     expect(err).toHaveBeenCalled();
+    expect(captureToSentry).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tags: expect.objectContaining({ aum_gate_kind: "missing_profile" }), level: "warning" }),
+    );
+  });
+
+  it("an approved-check that simply says no (pending allocator) is NOT a failure: nothing is captured", async () => {
+    const c = client({ data: row({ allocator_status: "newbie" }), error: null });
+    expect(await canViewAum(c.supabase, VIEWER, OWNER)).toBe(false);
+    expect(captureToSentry).not.toHaveBeenCalled();
   });
 
   it("anonymous answers false without a read; the owner answers true without a read", async () => {

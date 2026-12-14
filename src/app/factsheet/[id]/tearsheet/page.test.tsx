@@ -41,7 +41,7 @@ vi.mock("next/navigation", () => ({
   // Only the real `FactsheetView` (the print arm) reads the router.
   useRouter: () => ({ refresh: vi.fn() }),
 }));
-vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn(), shouldCaptureNow: vi.fn(() => true) }));
 
 // next/link needs the App Router context; a plain anchor keeps the className and href.
 vi.mock("next/link", () => ({

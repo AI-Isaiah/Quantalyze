@@ -11,12 +11,14 @@ join-table pattern; full migration across all admin routes is Sprint 7).
 > only an admin grant writes one: signup, approval and role changes do not.
 > Measured on PROD 2026-12-14, no `allocator` rows exist at all. Phase 109
 > (2026-07-16) made `profiles.role` (`allocator` | `manager` | `both`) the
-> sole persona predicate. `requireRolePage`, `withAllocatorAuth`, the
-> dashboard layout and, since this amendment, `canViewAum` all read it,
-> together with the admin-set approval status (`isProfileApproved`). Phase 109
-> is the newer pattern and the tested one, so it wins. The join table stays
-> authoritative only for the `admin` role, alongside `profiles.is_admin`, and
-> for the `analyst` seat. Do not gate an allocator or manager surface on a
+> sole persona predicate. `requireRolePage` and `withAllocatorAuth` read
+> `profiles.role` alone. The dashboard layout, `resolveFactsheetViewer` and,
+> since this amendment, `canViewAum` also require the admin-set approval
+> status (`isProfileApproved`). Phase 109 is the newer pattern and the tested
+> one, so it wins. The join table stays authoritative only for the `admin`
+> role, alongside `profiles.is_admin`. It also stores the `analyst` seat,
+> which no gate reads yet. An admin grant of `allocator` or `quant_manager`
+> now gates nothing. Do not gate an allocator or manager surface on a
 > `user_app_roles` row. The "Route-layer and DB-layer gates agree on the
 > same source of truth (`user_app_roles`)" consequence below holds for
 > `admin` only.

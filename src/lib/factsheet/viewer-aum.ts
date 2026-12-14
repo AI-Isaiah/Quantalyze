@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isProfileApproved } from "@/lib/approval";
+import { captureToSentry, shouldCaptureNow } from "@/lib/sentry-capture";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 
 /**
@@ -23,6 +24,31 @@ import type { FactsheetPayload } from "@/lib/factsheet/types";
  * The answer is PER VIEWER, so callers must apply it at render time, never to a payload the
  * shared id-keyed cache serves.
  */
+/**
+ * A failed gate shuts the allocator lane with no visible error, which is how the
+ * `user_app_roles` defect went unnoticed. Each failure is also captured to Sentry, throttled per
+ * kind because the factsheet is a public, high-traffic page. The log line stays unconditional.
+ */
+function reportGateFailure(
+  kind: "lookup_error" | "missing_profile" | "threw",
+  err: unknown,
+  viewerId: string,
+  logTag: string,
+): void {
+  // Reporting must never turn a closed gate into a throw: the gate's answer is already false.
+  try {
+    if (!shouldCaptureNow(`aum-gate:${kind}`)) return;
+    const code = (err as { code?: unknown } | null)?.code;
+    void captureToSentry(err, {
+      tags: { aum_gate_failure: "true", aum_gate_kind: kind, aum_gate_code: typeof code === "string" ? code : "unknown" },
+      extra: { viewerId, logTag },
+      level: kind === "missing_profile" ? "warning" : "error",
+    });
+  } catch (reportErr) {
+    console.error(`${logTag} aum gate failure could not be reported:`, reportErr);
+  }
+}
+
 export async function canViewAum(
   supabase: SupabaseClient,
   viewerId: string | null,
@@ -39,16 +65,19 @@ export async function canViewAum(
       .maybeSingle();
     if (error) {
       console.error(`${logTag} aum gate failed:`, error);
+      reportGateFailure("lookup_error", error, viewerId, logTag);
       return false;
     }
     if (!profile) {
       console.error(`${logTag} aum gate failed: no profile row for viewer`, { viewerId });
+      reportGateFailure("missing_profile", new Error("Profile row missing for auth user"), viewerId, logTag);
       return false;
     }
     const isAllocator = profile.role === "allocator" || profile.role === "both";
     return isAllocator && isProfileApproved({ ...profile, is_admin: profile.is_admin === true });
   } catch (err) {
     console.error(`${logTag} aum gate failed:`, err);
+    reportGateFailure("threw", err, viewerId, logTag);
     return false;
   }
 }

@@ -25,7 +25,7 @@ import { AuthSessionMissingError } from "@supabase/supabase-js";
 import type { ReactElement, ReactNode } from "react";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn(), shouldCaptureNow: vi.fn(() => true) }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("notFound() called");
