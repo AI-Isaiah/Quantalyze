@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { render, screen, within, fireEvent } from "@testing-library/react";
@@ -41,51 +41,12 @@ import {
 // Mutable pathname so the DashboardChrome tests can exercise both the
 // standard layout and the full-bleed (/admin/match/[id]) branch.
 const navState = { pathname: "/allocations" };
-// Phase 110 CONTRIB-01 — DashboardChrome now hosts ContributionWizardOverlay
-// and calls router.refresh() on a successful contribution. hoisted so the mock
-// factory (which is hoisted above the imports) can reference the shared spy.
-const hoisted = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => navState.pathname,
-  useRouter: () => ({
-    refresh: hoisted.refresh,
-    push: vi.fn(),
-    replace: vi.fn(),
-    back: vi.fn(),
-    forward: vi.fn(),
-    prefetch: vi.fn(),
-  }),
-}));
-
-// Stub the wizard so the host tests drive DashboardChrome's own overlay wiring,
-// not the wizard internals (mirrors ContributionWizardOverlay.test.tsx).
-vi.mock("@/app/(dashboard)/strategies/new/wizard/WizardClient", () => ({
-  WizardClient: (props: {
-    onSuccess?: (id: string) => void;
-    onClose?: () => void;
-  }) => (
-    <div data-testid="mock-wizard">
-      <button
-        type="button"
-        data-testid="wizard-fire-success"
-        onClick={() => props.onSuccess?.("id-1")}
-      >
-        fire success
-      </button>
-      <button
-        type="button"
-        data-testid="wizard-fire-close"
-        onClick={() => props.onClose?.()}
-      >
-        fire close
-      </button>
-    </div>
-  ),
 }));
 
 beforeEach(() => {
   navState.pathname = "/allocations";
-  hoisted.refresh.mockClear();
 });
 
 describe("DashboardChrome — sidebar flagged-count badge (prop path)", () => {
@@ -290,6 +251,77 @@ describe("DashboardChrome — unprocessed-leads badge forwarding (D-17)", () => 
 });
 
 /**
+ * UPKP-01 (founder ruling 2026-12-14) — the allocator's nav "Add allocation"
+ * entry is a LINK to `/allocations?add=`. DashboardChrome no longer hosts the
+ * manager wizard overlay, so activating the entry opens nothing at the chrome
+ * level; the flow itself is opened by AllocationsTabs reading the param.
+ */
+describe("DashboardChrome — the nav 'Add allocation' entry is a link (UPKP-01)", () => {
+  it("the desktop rail's 'Add allocation' is a link to /allocations?add= and opens no 'Add a strategy' dialog", () => {
+    navState.pathname = "/allocations";
+    render(
+      <DashboardChrome isAllocator={true} populatedSlugs={[]}>
+        <div>page</div>
+      </DashboardChrome>,
+    );
+    const desktopNav = screen.getByRole("navigation", { name: "Primary" });
+    const link = within(desktopNav).getByRole("link", { name: "Add allocation" });
+    expect(link).toHaveAttribute("href", "/allocations?add=");
+    fireEvent.click(link);
+    expect(screen.queryByRole("dialog", { name: "Add a strategy" })).toBeNull();
+  });
+});
+
+/**
+ * UPKP-01, replaces MD-01 (Phase 110 review). The mobile drawer owns a
+ * window-level Tab focus trap that stays armed until it unmounts. A nav Link to
+ * the page the user is already on changes no pathname, so the drawer's
+ * route-change auto-close never fires; the drawer passes its `onClose` to the
+ * Sidebar as `onNavigate` so ANY link activation closes it (WCAG 2.1.2). The
+ * drawer's own test stubs ./Sidebar, so the wiring can only be proven here.
+ */
+describe("DashboardChrome — a drawer link closes the drawer (UPKP-01, replaces MD-01)", () => {
+  function openDrawer() {
+    navState.pathname = "/allocations";
+    render(
+      <DashboardChrome isAllocator={true} populatedSlugs={[]}>
+        <div>page</div>
+      </DashboardChrome>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    return screen.getByRole("dialog", { name: "Main navigation" });
+  }
+
+  it("closes the drawer when 'Add allocation' is activated while the pathname is already /allocations", () => {
+    const drawer = openDrawer();
+    fireEvent.click(within(drawer).getByRole("link", { name: "Add allocation" }));
+    expect(screen.queryByRole("dialog", { name: "Main navigation" })).toBeNull();
+  });
+
+  it("closes the drawer when another nav link ('Compare') is activated", () => {
+    const drawer = openDrawer();
+    fireEvent.click(within(drawer).getByRole("link", { name: "Compare" }));
+    expect(screen.queryByRole("dialog", { name: "Main navigation" })).toBeNull();
+  });
+
+  it("mounts no 'Add a strategy' dialog or wizard in the standard layout", () => {
+    openDrawer();
+    expect(screen.queryByRole("dialog", { name: "Add a strategy" })).toBeNull();
+  });
+
+  it("mounts no 'Add a strategy' dialog or wizard in the full-bleed layout either", () => {
+    navState.pathname = "/admin/match/abc-123";
+    render(
+      <DashboardChrome isAllocator={true} populatedSlugs={[]}>
+        <div>queue</div>
+      </DashboardChrome>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(screen.queryByRole("dialog", { name: "Add a strategy" })).toBeNull();
+  });
+});
+
+/**
  * Phase 52 (v1.4) — DashboardChrome wide fluid-fill variant.
  *
  * 52-02/03/04 raised the allocator-journey PAGE content to a page-level
@@ -308,112 +340,6 @@ describe("DashboardChrome — unprocessed-leads badge forwarding (D-17)", () => 
  * The content container is the direct child <div> of the labeled <main> that
  * holds the page children (the `mx-auto max-w-* px-4 …` wrapper).
  */
-/**
- * Phase 110 CONTRIB-01 — DashboardChrome hosts the ContributionWizardOverlay so
- * BOTH launch surfaces (the allocator nav action here, and the Browse "Add your
- * own" CTA in ScenarioComposer) mount the same reusable overlay. These pin the
- * chrome-level host contract: closed by default, opened by the nav action,
- * closed on the wizard's onClose, and closed + router.refresh()'d on onSuccess.
- */
-describe("DashboardChrome — ContributionWizardOverlay host (CONTRIB-01)", () => {
-  // 154-05 ripple. The overlay now DEFERS mounting WizardClient until its
-  // `/api/strategies/wizard-draft` read settles (WIZCONT-01's mount trap:
-  // WizardClient's useState initializers read `initialDraft` once at mount, so
-  // a late-arriving draft would be a silent no-op). DashboardChrome is the
-  // FIFTH overlay consumer and was missed by the plan, PATTERNS.md and
-  // RESEARCH.md alike — it surfaced only in the post-merge suite.
-  //
-  // Two consequences for this file, both real rather than cosmetic:
-  //   1. Without a fetch double the read rejects (jsdom cannot parse a relative
-  //      URL), and while the overlay degrades correctly to "start fresh", it
-  //      does so ASYNCHRONOUSLY — so a synchronous getByTestId ran too early.
-  //   2. The wizard mount is therefore await-able, not immediate.
-  //
-  // ⛔ vi.spyOn, never vi.stubGlobal — a leaked global stub is this repo's known
-  // CI-only (Node 22 vs local 25) failure class. The shape below mirrors the
-  // route's real contract (`{ draft, kind }`), not an invented one.
-  beforeEach(() => {
-    vi.spyOn(globalThis, "fetch").mockImplementation((async (
-      input: RequestInfo | URL,
-    ) => {
-      const url = typeof input === "string" ? input : String(input);
-      if (url.includes("/api/strategies/wizard-draft")) {
-        return new Response(JSON.stringify({ draft: null, kind: null }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      throw new Error(`unexpected fetch in DashboardChrome test: ${url}`);
-    }) as typeof fetch);
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  function renderChrome() {
-    navState.pathname = "/allocations";
-    render(
-      <DashboardChrome isAllocator={true} populatedSlugs={[]}>
-        <div>page</div>
-      </DashboardChrome>,
-    );
-    return screen.getByRole("navigation", { name: "Primary" });
-  }
-
-  it("mounts the overlay CLOSED by default (no wizard until the action fires)", () => {
-    renderChrome();
-    expect(screen.queryByTestId("mock-wizard")).toBeNull();
-  });
-
-  it("opens the overlay when the desktop 'Add a strategy' nav action fires", async () => {
-    const desktopNav = renderChrome();
-    fireEvent.click(within(desktopNav).getByText("Add a strategy"));
-    expect(await screen.findByTestId("mock-wizard")).toBeInTheDocument();
-  });
-
-  it("closes the overlay on the wizard onClose", async () => {
-    const desktopNav = renderChrome();
-    fireEvent.click(within(desktopNav).getByText("Add a strategy"));
-    fireEvent.click(await screen.findByTestId("wizard-fire-close"));
-    expect(screen.queryByTestId("mock-wizard")).toBeNull();
-  });
-
-  it("closes the overlay AND refreshes on the wizard onSuccess", async () => {
-    const desktopNav = renderChrome();
-    fireEvent.click(within(desktopNav).getByText("Add a strategy"));
-    fireEvent.click(await screen.findByTestId("wizard-fire-success"));
-    expect(screen.queryByTestId("mock-wizard")).toBeNull();
-    expect(hoisted.refresh).toHaveBeenCalled();
-  });
-
-  // MD-01 (Phase 110 review) — firing the contribute action from inside the
-  // OPEN mobile drawer must CLOSE the drawer as it opens the overlay. The drawer
-  // owns a window-level Tab focus trap that stays armed until it unmounts
-  // (`open=false`); the overlay portals to <body> outside the drawer-inert
-  // <main>, so a still-open drawer would hijack every Tab in the overlay — a
-  // keyboard trap (WCAG 2.1.2). Opening the overlay changes no route, so the
-  // drawer's route-change auto-close never fires; DashboardChrome must close it
-  // explicitly. This fails if openContribute stops calling setMenuOpen(false).
-  it("closes the mobile drawer (releasing its Tab trap) when contribute fires from inside it", async () => {
-    renderChrome();
-    // Open the drawer via the hamburger, then act from WITHIN the drawer dialog.
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    const drawer = screen.getByRole("dialog", { name: "Main navigation" });
-    fireEvent.click(within(drawer).getByText("Add a strategy"));
-    // Overlay opened AND the drawer unmounted (window Tab trap torn down).
-    // `findBy` because 154-05 made the wizard mount await the draft read; the
-    // drawer assertion below stays SYNCHRONOUS on purpose — the drawer must be
-    // gone the moment the action fires, not merely by the time the wizard
-    // finishes mounting. Awaiting it too would let a late teardown pass, and a
-    // still-open drawer hijacks every Tab in the overlay (WCAG 2.1.2).
-    expect(await screen.findByTestId("mock-wizard")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("dialog", { name: "Main navigation" }),
-    ).toBeNull();
-  });
-});
-
 describe("DashboardChrome — wide fluid-fill variant (Phase 52)", () => {
   function contentContainerFor(pathname: string) {
     navState.pathname = pathname;

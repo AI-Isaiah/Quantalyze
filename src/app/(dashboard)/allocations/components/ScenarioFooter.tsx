@@ -8,8 +8,14 @@
  * `hidden` attr). At least 56px tall; the box grows when the status line wraps.
  *
  * Phase 170 (2026-09-27, N-FOOT): the offset is classes, not an inline style.
- * Below `md` it sticks at `bottom-16` so it clears MobileNav; at `md` and up
- * it sits at the scroll-port bottom.
+ *
+ * Phase 282 (COPY-03): the offset is `bottom-0` at every width. Below `md` the
+ * scroll container (`main`) already reserves the 64px bottom nav with `pb-16`,
+ * and a sticky inset is taken from the scroll container's content box, so the
+ * bar already clears the nav. The old 64px bottom offset counted it a second
+ * time, 128px up in all, against a nav that was only 51.5px tall: a 76.5px gap
+ * the chart scrolled through (measured at 500, 735 and 390px, see the 282-05
+ * SUMMARY). MobileNav now keeps a 64px floor so the two reservations agree.
  *
  * Contract:
  *   - Left: live diff count chip — "{N} changes" / "1 change" / "No changes yet"
@@ -123,7 +129,7 @@ export function ScenarioFooter({
     <div
       role="region"
       aria-label="Scenario draft summary and actions"
-      className="sticky bottom-16 md:bottom-0 z-10 min-h-[56px] flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 bg-surface border-t border-border"
+      className="sticky bottom-0 z-10 min-h-[56px] flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 bg-surface border-t border-border"
     >
       {/* Phase 201.1 (D-06, U-10): a real basis. At `flex-1` alone (`flex: 1 1 0%`) the line-breaker
           counts this group as 0px, so the action group always shares line one and at 390px the

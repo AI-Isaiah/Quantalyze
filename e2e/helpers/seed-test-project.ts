@@ -951,6 +951,13 @@ export async function seedAllocatorBook(opts: {
    * specs call this.
    */
   dailyGrowth?: number;
+  /**
+   * Phase 282 COPY-04: also write the book's daily returns as the key's per-key series in
+   * `csv_daily_returns` (allocator_id, api_key_id, date, daily_return; strategy_id null), so the
+   * composer's live baseline exists and the Scenario footer can print deltas. Omitted =
+   * byte-identical to before: other specs call this.
+   */
+  perKeyDailies?: boolean;
 }): Promise<{ apiKeyId: string }> {
   const admin = getAdmin();
   const days = opts.days ?? 120;
@@ -1088,6 +1095,23 @@ export async function seedAllocatorBook(opts: {
     throw new Error(
       `seedAllocatorBook (derived equity) failed: ${dErr.message}`,
     );
+  }
+
+  // 5. Phase 282 COPY-04: the same derived returns as the key's per-key daily series, so the
+  // composer's live baseline exists. One row per derived return; a per-key row carries
+  // allocator_id + api_key_id and a null strategy_id (csv_daily_returns_source_xor).
+  if (opts.perKeyDailies) {
+    const { error: pErr } = await admin.from("csv_daily_returns").insert(
+      returns.map((point) => ({
+        allocator_id: opts.allocatorUserId,
+        api_key_id: keyId,
+        date: point.date,
+        daily_return: point.r,
+      })),
+    );
+    if (pErr) {
+      throw new Error(`seedAllocatorBook (per-key dailies) failed: ${pErr.message}`);
+    }
   }
 
   return { apiKeyId: keyId };

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import { usePathname } from "next/navigation";
-import { Sidebar, type NavAction } from "./Sidebar";
+import { Sidebar } from "./Sidebar";
 
 interface MobileSidebarDrawerProps {
   open: boolean;
@@ -21,9 +21,6 @@ interface MobileSidebarDrawerProps {
   /** D-17 — passed through to Sidebar so the drawer-mounted admin nav carries
    *  the same unprocessed-leads badge as the desktop rail. */
   unprocessedLeadsCount?: number | null;
-  /** Phase 110 CONTRIB-01 — forwarded to the drawer's Sidebar so the
-   *  "Add a Strategy" client action works from the mobile drawer too. */
-  onNavAction?: (action: NavAction) => void;
 }
 
 /**
@@ -32,11 +29,13 @@ interface MobileSidebarDrawerProps {
  * allocator workspace (My Allocation, Connections, Scenarios,
  * Recommendations) behind a hamburger button in the top bar.
  *
- * Close interactions: backdrop click, Escape key, route change. We
- * auto-close on pathname change because the Sidebar renders <Link>
- * tags — tapping a nav item triggers Next.js navigation, the pathname
- * updates, and the drawer folds away cleanly without intercepting
- * the click ourselves.
+ * Close interactions: backdrop click, Escape key, route change, and any nav
+ * link activation. The pathname-change close covers a Link to another page.
+ * A Link to the page the user is already on (`/allocations?add=` from
+ * /allocations) changes no pathname, so the Sidebar also gets `onNavigate`
+ * = onClose and closes the drawer on every link activation (UPKP-01); a
+ * drawer left open would keep its window-level Tab trap armed behind the
+ * flow the link opens (WCAG 2.1.2). The click is never prevented.
  *
  * Body scroll is locked while the drawer is open so backdrop swipes
  * don't scroll the dashboard underneath. The lock is restored on
@@ -53,7 +52,6 @@ export function MobileSidebarDrawer({
   triggerRef,
   flaggedCount,
   unprocessedLeadsCount,
-  onNavAction,
 }: MobileSidebarDrawerProps) {
   const pathname = usePathname();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -193,7 +191,7 @@ export function MobileSidebarDrawer({
           variant="drawer"
           flaggedCount={flaggedCount}
           unprocessedLeadsCount={unprocessedLeadsCount}
-          onNavAction={onNavAction}
+          onNavigate={onClose}
         />
       </div>
     </div>

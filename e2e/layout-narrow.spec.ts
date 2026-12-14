@@ -98,7 +98,10 @@ async function loginViaForm(page: Page, email: string, password: string) {
  * "0 …" fixture (sorts inside the 200-row browse cap), search by codename,
  * add by id, close the drawer, gate on the Scenario draft heading.
  */
-async function openComposedScenario(page: Page): Promise<void> {
+async function openComposedScenario(
+  page: Page,
+  role: "allocator" | "both" = "allocator",
+): Promise<void> {
   await cleanupStrategiesByNamePrefix(NAME_PREFIX);
   const fixtureName = `${NAME_PREFIX} ${Math.random().toString(36).slice(2, 8)}`;
   const fixtureId = await seedStrategyWithHistory({
@@ -107,7 +110,7 @@ async function openComposedScenario(page: Page): Promise<void> {
     codename: fixtureName,
     withDailyReturns: true,
   });
-  const allocator = await seedTestAllocator();
+  const allocator = await seedTestAllocator({ role });
   await loginViaForm(page, allocator.email, allocator.password);
 
   await page.goto("/allocations?tab=scenario");
@@ -297,6 +300,298 @@ test.describe("composed scenario — N-FOOT narrow", () => {
       }
     });
   }
+});
+
+// Phase 282 COPY-03 (TODOS [169.1-UAT-SCENARIO-COMMIT-BAR-GAP]). Below md the sticky bar must sit
+// flush on the fixed bottom nav, with no gap the chart scrolls through. The nav is measured at each
+// width, never hard-coded. "Flush" is |footer bottom - nav top| <= 1px (sub-pixel rounding only),
+// read while the bar is STUCK: near the end of the scroll range a sticky bar docks at its
+// container's end and proves nothing, so two scroll positions must agree before anything is read.
+//
+// 282 review WR-02: the nav is `min-h-16` (a floor) while <main> reserves a fixed `pb-16`, so a
+// label that wraps grows the nav past the reservation and the z-30 nav would cover the bar's
+// Reset and Commit. The V320 arms pin the narrowest width the app supports, for both nav
+// item sets. At 320 the pure allocator's "Add allocation" label wraps to two lines (measured
+// 2026-12-14), so that arm reads a WRAPPED nav, and it asserts the wrap itself so it cannot
+// pass vacuously on a one-line nav if the label or the width changes.
+const COPY03_VIEWPORTS: {
+  id: string;
+  width: number;
+  height: number;
+  role?: "allocator" | "both";
+  minLabelLines?: number;
+}[] = [
+  { id: "V500", width: 500, height: 900 },
+  { id: "V735", width: 735, height: 1000 },
+  { id: "V390", width: 390, height: 844 },
+  { id: "V320-allocator", width: 320, height: 844, role: "allocator", minLabelLines: 2 },
+  { id: "V320-both", width: 320, height: 844, role: "both" },
+];
+// Room to be stuck: the scroll range of #main-content must be at least this many px.
+const COPY03_MIN_SCROLL_RANGE_PX = 400;
+const FLUSH_TOLERANCE_PX = 1;
+
+type Copy03Reading = {
+  viewportHeight: number;
+  footerBottom: number;
+  navTop: number;
+  navHeight: number;
+  gap: number;
+  maxLabelLines: number;
+  mainPaddingBottom: string;
+  scrollRange: number;
+  scrollTop: number;
+  ancestorPaddingBottom: { tag: string; cls: string; pb: string }[];
+};
+
+test.describe("composed scenario — COPY-03 bar flush on the bottom nav", () => {
+  test.skip(
+    !HAS_SEED_ENV,
+    "layout-narrow: seed-helper env vars not wired — skipping prevents false-green (W-02).",
+  );
+
+  test.afterAll(async () => {
+    if (HAS_SEED_ENV) {
+      await cleanupStrategiesByNamePrefix(NAME_PREFIX);
+    }
+  });
+
+  for (const vp of COPY03_VIEWPORTS) {
+    test(`COPY-03 ${vp.id}: the stuck bar's bottom edge meets the bottom nav's top edge`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await openComposedScenario(page, vp.role);
+
+      const footer = page.locator(FOOTER);
+      await expect(footer, `${vp.id}: scenario footer region missing`).toBeVisible();
+      await expect(page.locator(NAV), `${vp.id}: bottom nav missing`).toBeVisible();
+
+      const main = page.locator("#main-content");
+      const range = await main.evaluate((el) => el.scrollHeight - el.clientHeight);
+      // Anti-vacuity: with no room to scroll the bar is never stuck over moving content.
+      expect(
+        range,
+        `${vp.id}: #main-content scroll range ${range}px is under ${COPY03_MIN_SCROLL_RANGE_PX}px, so the bar cannot be proven stuck`,
+      ).toBeGreaterThanOrEqual(COPY03_MIN_SCROLL_RANGE_PX);
+
+      async function readAt(fraction: number): Promise<Copy03Reading> {
+        await main.evaluate((el, f) => {
+          el.scrollTop = (el.scrollHeight - el.clientHeight) * f;
+        }, fraction);
+        // One frame for the sticky offset to settle after the scroll.
+        await page.evaluate(
+          () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+        );
+        return page.evaluate(
+          ({ footerSel, navSel }) => {
+            const footerEl = document.querySelector(footerSel) as HTMLElement;
+            const navEl = document.querySelector(navSel) as HTMLElement;
+            const mainEl = document.querySelector("#main-content") as HTMLElement;
+            const fr = footerEl.getBoundingClientRect();
+            const nr = navEl.getBoundingClientRect();
+            const ancestors: { tag: string; cls: string; pb: string }[] = [];
+            let el = footerEl.parentElement;
+            while (el && el !== mainEl) {
+              ancestors.push({
+                tag: el.tagName.toLowerCase(),
+                cls: el.getAttribute("class") ?? "",
+                pb: getComputedStyle(el).paddingBottom,
+              });
+              el = el.parentElement;
+            }
+            return {
+              viewportHeight: window.innerHeight,
+              footerBottom: Math.round(fr.bottom * 100) / 100,
+              navTop: Math.round(nr.top * 100) / 100,
+              navHeight: Math.round(nr.height * 100) / 100,
+              gap: Math.round((nr.top - fr.bottom) * 100) / 100,
+              maxLabelLines: Math.max(
+                ...Array.from(navEl.querySelectorAll("a span.text-center")).map((span) => {
+                  const lh = parseFloat(getComputedStyle(span).lineHeight);
+                  return Math.round(span.getBoundingClientRect().height / lh);
+                }),
+              ),
+              mainPaddingBottom: getComputedStyle(mainEl).paddingBottom,
+              scrollRange: mainEl.scrollHeight - mainEl.clientHeight,
+              scrollTop: Math.round(mainEl.scrollTop),
+              ancestorPaddingBottom: ancestors,
+            };
+          },
+          { footerSel: FOOTER, navSel: NAV },
+        );
+      }
+
+      const first = await readAt(0.25);
+      const second = await readAt(0.5);
+      // Stuck, not docked and not in flow: the bar's bottom edge does not move with the scroll.
+      expect(
+        Math.abs(first.footerBottom - second.footerBottom),
+        `${vp.id}: the bar moved between two scroll positions (${first.footerBottom} vs ${second.footerBottom}), so it is not stuck and the reading below proves nothing`,
+      ).toBeLessThanOrEqual(1);
+
+      const line = JSON.stringify({ viewport: vp.id, width: vp.width, ...second });
+      console.log(`COPY-03 reading ${line}`);
+      test.info().annotations.push({ type: "COPY-03 reading", description: line });
+
+      if (vp.minLabelLines !== undefined) {
+        expect(
+          second.maxLabelLines,
+          `${vp.id}: no nav label wraps to ${vp.minLabelLines} lines, so this arm no longer reads a wrapped nav: reading ${line}`,
+        ).toBeGreaterThanOrEqual(vp.minLabelLines);
+      }
+      expect(
+        Math.abs(second.footerBottom - second.navTop),
+        `${vp.id}: footer bottom ${second.footerBottom} vs nav top ${second.navTop} (gap ${second.gap}px, nav ${second.navHeight}px tall, main padding-bottom ${second.mainPaddingBottom}, viewport ${second.viewportHeight}px): reading ${line}`,
+      ).toBeLessThanOrEqual(FLUSH_TOLERANCE_PX);
+    });
+  }
+});
+
+/**
+ * Phase 282 COPY-04: the composer with a LIVE BOOK baseline and one added strategy at a non-zero
+ * weight, so the sticky bar can print its three-item summary ("+x Sharpe · -y Max DD · +z TWR").
+ * Never fakes the summary: it reaches the three items through the real seed and the real weight
+ * input. In book mode an added unit starts at weight 0 by design (F9 H-0133, the
+ * `mergeAddedIntoPerKeySet` doc in scenario-adapter.ts), so the blend equals the book and every
+ * delta is muted until the allocator gives the added row a weight.
+ */
+async function openComposedBookScenario(page: Page): Promise<void> {
+  await cleanupStrategiesByNamePrefix(NAME_PREFIX);
+  const fixtureName = `${NAME_PREFIX} book ${Math.random().toString(36).slice(2, 8)}`;
+  // The strategy's window ends the day BEFORE its anchor, so it is anchored one day after the
+  // book's: otherwise it ends before the book does and the composer auto-excludes it as outside
+  // the coverage window (the same pairing openNarrowComposer uses).
+  const bookAnchorMs = Date.now();
+  const fixtureId = await seedStrategyWithHistory({
+    days: 400,
+    name: fixtureName,
+    codename: fixtureName,
+    withDailyReturns: true,
+    anchorMs: bookAnchorMs + 86_400_000,
+  });
+  const allocator = await seedTestAllocator();
+  await seedAllocatorBook({
+    allocatorUserId: allocator.userId,
+    days: 400,
+    anchorMs: bookAnchorMs,
+    perKeyDailies: true,
+  });
+  await loginViaForm(page, allocator.email, allocator.password);
+
+  await page.goto("/allocations?tab=scenario");
+  // No networkidle wait here: a book-mode page keeps requesting, so the network never idles.
+  await expect(page.locator(FOOTER)).toBeVisible({ timeout: 20_000 });
+
+  await page.click('button:has-text("Browse strategies")');
+  await expect(
+    page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+  ).toBeVisible({ timeout: 5_000 });
+  await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
+  const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
+  await expect(fixtureAdd).toBeVisible({ timeout: 10_000 });
+  await fixtureAdd.click();
+  await page.click('[aria-label="Close drawer"]');
+
+  // The user gesture that gives the added unit a weight (the sr-only label "<row name> weight").
+  const weight = page.locator(`#weight-${fixtureId}`);
+  await expect(weight, "the added row's weight input is missing").toBeVisible({ timeout: 10_000 });
+  await weight.fill("0.5");
+  await weight.blur();
+}
+
+const COPY04_SUMMARY_MIN_ITEMS = 3;
+
+test.describe("composed book scenario — COPY-04 summary clear of Reset", () => {
+  test.skip(
+    !HAS_SEED_ENV,
+    "layout-narrow: seed-helper env vars not wired — skipping prevents false-green (W-02).",
+  );
+
+  test.afterAll(async () => {
+    if (HAS_SEED_ENV) {
+      await cleanupStrategiesByNamePrefix(NAME_PREFIX);
+    }
+  });
+
+  test("COPY-04 V390: a three-item change summary does not run under Reset and is not clipped", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openComposedBookScenario(page);
+
+    const footer = page.locator(FOOTER);
+    await expect(footer, "V390: scenario footer region missing").toBeVisible();
+    const summarySpan = footer.locator("span.font-mono");
+    const items = summarySpan.locator("span.whitespace-nowrap");
+    // Anti-vacuity: measure nothing until the three-item summary is really on the page. A footer
+    // that printed the one-sentence fallback would pass every geometry assertion below for free.
+    await expect
+      .poll(async () => items.count(), {
+        timeout: 15_000,
+        message: `V390: the footer never reached ${COPY04_SUMMARY_MIN_ITEMS} summary items; the three-item geometry is unmeasured`,
+      })
+      .toBeGreaterThanOrEqual(COPY04_SUMMARY_MIN_ITEMS);
+
+    const reset = page.locator('[data-testid="scenario-footer-reset"]');
+    const commit = page.locator(COMMIT);
+    const summaryGroup = summarySpan.locator("xpath=..");
+    const actionGroup = commit.locator("xpath=..");
+
+    const texts = await items.allTextContents();
+    const spanBox = await boxOf(summarySpan, "V390 summary span");
+    const groupBox = await boxOf(summaryGroup, "V390 summary group");
+    const resetBox = await boxOf(reset, "V390 Reset");
+    const actionBox = await boxOf(actionGroup, "V390 action group");
+    const spanScroll = await summarySpan.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    const groupScroll = await summaryGroup.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    const overlapX =
+      Math.min(spanBox.x + spanBox.width, resetBox.x + resetBox.width) -
+      Math.max(spanBox.x, resetBox.x);
+    const overlapY =
+      Math.min(spanBox.y + spanBox.height, resetBox.y + resetBox.height) -
+      Math.max(spanBox.y, resetBox.y);
+    const line = JSON.stringify({
+      items: texts,
+      summarySpan: spanBox,
+      summaryGroup: groupBox,
+      reset: resetBox,
+      actionGroup: actionBox,
+      spanScroll,
+      groupScroll,
+      overlapX,
+      overlapY,
+    });
+    console.log(`COPY-04 reading ${line}`);
+    test.info().annotations.push({ type: "COPY-04 reading", description: line });
+
+    // More than 1px of overlap in BOTH axes is an intersection; edges that touch are not.
+    expect(
+      overlapX > 1 && overlapY > 1,
+      `V390: the summary and Reset intersect (overlap ${overlapX}px x ${overlapY}px): ${line}`,
+    ).toBe(false);
+    expect(
+      spanScroll.scrollWidth,
+      `V390: the summary span is clipped (scrollWidth ${spanScroll.scrollWidth} > clientWidth ${spanScroll.clientWidth})`,
+    ).toBeLessThanOrEqual(spanScroll.clientWidth + 1);
+    expect(
+      groupScroll.scrollWidth,
+      `V390: the summary group is clipped (scrollWidth ${groupScroll.scrollWidth} > clientWidth ${groupScroll.clientWidth})`,
+    ).toBeLessThanOrEqual(groupScroll.clientWidth + 1);
+    // The Phase 201.1 second-row layout that keeps the actions apart from the summary.
+    expect(
+      actionBox.y,
+      `V390: action group top ${actionBox.y} is above summary group bottom ${groupBox.y + groupBox.height}`,
+    ).toBeGreaterThanOrEqual(groupBox.y + groupBox.height - 1);
+  });
 });
 
 test.describe("allocations tab strip — SC2-(a)", () => {

@@ -202,6 +202,17 @@ interface HoldingsTableCommonProps {
    */
   hasAnyStrategies?: boolean;
   /**
+   * Phase 282 / COPY-02 — does the viewer have a connected, eligible key?
+   *
+   * The shared server-side flag (`apiKeys.some(isPerKeyDailiesEligibleKey)` in
+   * `src/lib/queries.ts`, one answer per tab, Phase 170.4 D-07), threaded down
+   * and NEVER re-derived here from holdings. It splits the zero-strategies arm
+   * into "a key is connected but no strategy is linked yet" and the connect
+   * prompt. Defaults to `false`, so a harness that supplies nothing keeps the
+   * connect prompt (the same conservative default as `hasAnyStrategies`).
+   */
+  hasConnectedKeys?: boolean;
+  /**
    * Review WR-02 — did either strategies read FAIL (as opposed to returning an
    * empty account)? `getOwnCapitalStrategies` / `getMyStrategies` both return
    * `null` on a transient DB/RLS failure, and both `strategyRows` and
@@ -283,6 +294,7 @@ export function HoldingsTable(props: HoldingsTableProps) {
       <StrategyRowsTable
         rows={props.strategyRows}
         hasAnyStrategies={props.hasAnyStrategies ?? false}
+        hasConnectedKeys={props.hasConnectedKeys ?? false}
         strategiesReadFailed={props.strategiesReadFailed ?? false}
         onAllocate={props.onAllocate}
         onEditAllocation={props.onEditAllocation}
@@ -413,12 +425,14 @@ function strategyCashFigureCell(row: StrategyRow, value: number | null) {
 function StrategyRowsTable({
   rows,
   hasAnyStrategies,
+  hasConnectedKeys,
   strategiesReadFailed,
   onAllocate,
   onEditAllocation,
 }: {
   rows: StrategyRow[];
   hasAnyStrategies: boolean;
+  hasConnectedKeys: boolean;
   strategiesReadFailed: boolean;
   onAllocate?: (row: StrategyRow) => void;
   onEditAllocation?: (row: StrategyRow) => void;
@@ -454,7 +468,7 @@ function StrategyRowsTable({
         </h3>
       </div>
 
-      {/* D-15 — three arms, in the order they matter (the StrategyTable
+      {/* D-15 — five arms (COPY-02 added the fourth), in the order they matter (the StrategyTable
           :1067-1085 precedent: arm order is load-bearing, because a message
           about a subset must never fire while a member of that superset is
           visibly on screen):
@@ -465,8 +479,13 @@ function StrategyRowsTable({
                 dead end;
             (b) zero rows but the viewer HAS strategies → name the remedy and
                 link to where it lives;
-            (c) zero strategies at all → the account-level empty state, with no
-                fabricated promise about allocation. */}
+            (c) zero strategies at all but a connected key (COPY-02) → say that no
+                strategy is linked yet and point at the exchanges; never tell a
+                viewer who already connected a key to connect one;
+            (d) zero strategies at all, no key → the account-level empty state,
+                with no fabricated promise about allocation.
+          Full order, first match wins: read failed (the degraded notice), any
+          row (the table), hasAnyStrategies, hasConnectedKeys, connect prompt. */}
       {/* Review WR-02 — the DEGRADED arm, ahead of all three D-15 arms and of
           the list itself (the my-strategies/page.tsx:123-133 pattern: the
           notice renders ABOVE whatever did load). A failed read degrades to the
@@ -507,6 +526,24 @@ function StrategyRowsTable({
                     className="text-small font-medium text-accent underline"
                   >
                     Go to Strategies →
+                  </Link>
+                </p>
+              </>
+            ) : hasConnectedKeys ? (
+              <>
+                <p className="text-body font-medium text-text-primary">
+                  No strategies linked yet.
+                </p>
+                <p className="mt-2 text-small text-text-secondary">
+                  No strategy is linked to your connected accounts yet. Each
+                  key lists the strategies it feeds under your exchanges.
+                </p>
+                <p className="mt-4">
+                  <Link
+                    href="/profile?tab=exchanges"
+                    className="text-small font-medium text-accent underline"
+                  >
+                    Manage exchanges →
                   </Link>
                 </p>
               </>

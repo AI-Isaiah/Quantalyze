@@ -88,9 +88,17 @@ interface KpiStripProps {
    *     renders below in a direction-aware color token (positive/negative/
    *     muted-neutral per D-16). When `warmingUp` is also true, the
    *     warmup branch wins and delta pills are SUPPRESSED — preserves
-   *     KpiStrip.warmup.test.tsx Phase 07 D-09 invariants.
+   *     KpiStrip.warmup.test.tsx Phase 07 D-09 invariants. A `blankSlate`
+   *     scenario outranks both: every cell reads "—" with BLANK_SLATE_SUB.
    */
   mode?: "live" | "scenario";
+  /**
+   * Phase 282 COPY-01. Scenario mode only. True when the scenario holds no
+   * strategy (the composer passes engineSet.strategies.length === 0). Outranks
+   * stale and warm-up. Ignored in live mode. KpiStrip never derives it: the
+   * warm-up gate reads the LIVE book's drawn days, not the scenario's.
+   */
+  blankSlate?: boolean;
   /**
    * Phase 10 / 10-04. Required when mode="scenario": the projected
    * `ComputedMetrics` from `computeScenario()`. Null suppresses the
@@ -150,6 +158,10 @@ function warmupCopy(snapshotCount: number): string {
 }
 
 const STALE_SUB = "Last sync stale — awaiting next update";
+// Phase 282 COPY-01: the sibling panels' NO_SCENARIO_RETURNS_BODY voice
+// (MonteCarloSection), cut to tile length. A module constant, not an inline JSX
+// attribute, so the copy census sees no new literal (RESEARCH Pitfall 3).
+const BLANK_SLATE_SUB = "Add strategies to the scenario first.";
 const AVG_RHO_HONEST_NULL_SUB =
   "Requires per-holding correlation data (pending)";
 const AVG_RHO_LOADED_SUB = "average pairwise correlation across holdings";
@@ -334,7 +346,12 @@ export function KpiStrip({
   liveMetrics = null,
   variant,
   sharpeDeltaHeld = false,
+  blankSlate = false,
 }: KpiStripProps) {
+  // Phase 282 COPY-01: a scenario with no strategy in it. The first rung of every
+  // sub-line and the closer of the scenario gate: no live-book figure, no
+  // countdown and no tone may read as the scenario's.
+  const blankSlateActive = mode === "scenario" && blankSlate;
   // Phase 07 / 07-03 — the warm-up helper line renders for each null KPI
   // cell when the allocator is still backfilling AND not globally stale.
   // Stale suppresses the helper so the stale sub-copy can carry the
@@ -381,6 +398,7 @@ export function KpiStrip({
   // (zero behavior change for existing call sites that pass no `mode`).
   const scenarioActive =
     mode === "scenario" &&
+    !blankSlateActive &&
     !warmingUp &&
     !allKeysStale &&
     scenarioMetrics != null;
@@ -397,9 +415,10 @@ export function KpiStrip({
 
   /**
    * Resolve the sub-copy for a single cell with the documented precedence:
-   *   1. allKeysStale → STALE_SUB (every cell)
-   *   2. warmupHelper && raw == null → warmupHelper
-   *   3. cell-specific default
+   *   1. blankSlateActive → BLANK_SLATE_SUB (every cell, scenario mode only)
+   *   2. allKeysStale → STALE_SUB (every cell)
+   *   3. warmupHelper && raw == null → warmupHelper
+   *   4. cell-specific default
    *
    * Phase 64 / PRESENT-01: the AUM warm-up exemption param is gone — its
    * only subject was the AUM cell (a dollar figure, almost always present
@@ -410,6 +429,7 @@ export function KpiStrip({
     raw: number | null,
     defaultSub: string | null,
   ): string | null {
+    if (blankSlateActive) return BLANK_SLATE_SUB;
     if (allKeysStale) return STALE_SUB;
     if (warmupHelper && raw == null) return warmupHelper;
     return defaultSub;
@@ -418,12 +438,14 @@ export function KpiStrip({
   /**
    * Avg |ρ| has its own precedence because the "honest pending" copy is
    * what makes the null path safe per R4 / threat T-09.1-06-03:
-   *   1. allKeysStale → STALE_SUB
-   *   2. warmupHelper && null → warmupHelper  (warm-up beats pending)
-   *   3. raw == null → AVG_RHO_HONEST_NULL_SUB  (pending copy)
-   *   4. otherwise → AVG_RHO_LOADED_SUB
+   *   1. blankSlateActive → BLANK_SLATE_SUB  (scenario mode only)
+   *   2. allKeysStale → STALE_SUB
+   *   3. warmupHelper && null → warmupHelper  (warm-up beats pending)
+   *   4. raw == null → AVG_RHO_HONEST_NULL_SUB  (pending copy)
+   *   5. otherwise → AVG_RHO_LOADED_SUB
    */
   function resolveAvgRhoSub(raw: number | null): string | null {
+    if (blankSlateActive) return BLANK_SLATE_SUB;
     if (allKeysStale) return STALE_SUB;
     if (warmupHelper && raw == null) return warmupHelper;
     if (raw == null) return AVG_RHO_HONEST_NULL_SUB;
@@ -523,13 +545,16 @@ export function KpiStrip({
       const isDd = metricKey === "max_drawdown";
       const scenImpossible = isDd && showScenarioPrimary && isImpossibleDrawdown(scenVal);
       const liveImpossible = isDd && showScenarioPrimary && isImpossibleDrawdown(liveVal);
-      const liveCellImpossible = isDd && !showScenarioPrimary && isImpossibleDrawdown(raw);
+      const liveCellImpossible =
+        isDd && !showScenarioPrimary && !blankSlateActive && isImpossibleDrawdown(raw);
       if (scenImpossible) impossibleDrawdowns.push({ value: scenVal!, side: "scenario" });
       if (liveImpossible) impossibleDrawdowns.push({ value: liveVal!, side: "live" });
       if (liveCellImpossible) impossibleDrawdowns.push({ value: raw!, side: "live" });
       const drawdownImpossible = scenImpossible || liveCellImpossible;
       // An impossible drawdown is uncomputable: no figure, and (tone needs a finite value) no tone.
-      const primaryRaw = drawdownImpossible ? null : showScenarioPrimary ? scenVal : raw;
+      // A blank slate prints no figure at all, so it carries no tone either (COPY-01).
+      const primaryRaw =
+        drawdownImpossible || blankSlateActive ? null : showScenarioPrimary ? scenVal : raw;
 
       // Delta pill renders only when both scenario AND live values are
       // available — graceful degradation when liveMetrics is null.
@@ -561,7 +586,7 @@ export function KpiStrip({
         ) : (
           label
         ),
-        value: drawdownImpossible ? "—" : primaryFormatted,
+        value: drawdownImpossible || blankSlateActive ? "—" : primaryFormatted,
         valueClassName: valueColorClass(
           primaryRaw,
           metricKey === "sharpe" || metricKey === "avg_pairwise_correlation" ? 1 : 100,

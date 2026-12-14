@@ -694,6 +694,7 @@ export function HoldingsTabPanel(
       <HoldingsTable
         strategyRows={strategyRows}
         hasAnyStrategies={props.hasAnyStrategies ?? false}
+        hasConnectedKeys={props.hasConnectedKeys ?? false}
         strategiesReadFailed={props.strategiesReadFailed ?? false}
         onAllocate={handleAllocate}
         onEditAllocation={handleEditAllocation}

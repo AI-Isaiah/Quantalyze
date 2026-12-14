@@ -65,18 +65,12 @@ describe("buildPrimaryMobileNav — role branches (NAV-01)", () => {
     // Allocator must NOT get manager-only destinations.
     expect(hrefs).not.toContain("/strategies");
     expect(hrefs).not.toContain("/portfolios");
-    // Every item carries the NavItem shape. Phase 110 (CONTRIB-01): NavItem is
-    // now a union — link items carry a string `href`, while the "Add a strategy"
-    // action item carries a string `action` and NO href instead.
+    // Every item carries the NavItem shape: UPKP-01 retired the client-action
+    // item, so every cell is a link and carries a string `href`.
     for (const item of items) {
       expect(typeof item.label).toBe("string");
       expect(typeof item.icon).toBe("function");
-      if ("action" in item && item.action) {
-        expect(typeof item.action).toBe("string");
-        expect(item.href).toBeUndefined();
-      } else {
-        expect(typeof item.href).toBe("string");
-      }
+      expect(typeof item.href).toBe("string");
     }
   });
 
@@ -138,36 +132,36 @@ describe("buildPrimaryMobileNav — role branches (NAV-01)", () => {
   });
 
   /**
-   * Phase 110 CONTRIB-01 — the allocator "Add a strategy" client action is the
-   * LEADING discretionary filler, so it survives the single filler slot the
-   * <=5 cap grants a pure allocator (the SC#1 primary trio still leads). It is
-   * href-less (an action, not a route) and never surfaces for a non-allocator
-   * (role-leak T-110-16).
+   * UPKP-01 (founder ruling 2026-12-14) — the allocator "Add allocation" link is
+   * the LEADING discretionary filler, so it survives the single filler slot the
+   * <=5 cap grants a pure allocator (the SC#1 primary trio still leads). It links
+   * to `/allocations?add=` (an empty `add` opens the add-allocation flow at step
+   * 1) and never surfaces for a non-allocator (role-leak T-110-16).
    */
-  it("pure allocator: surfaces the href-less 'Add a strategy' action filler, trio still leads", () => {
+  it("pure allocator: surfaces the 'Add allocation' link filler, trio still leads", () => {
     const items = buildPrimaryMobileNav({ isAllocator: true });
-    const addItem = items.find((i) => i.label === "Add a strategy");
+    const addItem = items.find((i) => i.label === "Add allocation");
     expect(addItem).toBeDefined();
-    expect(addItem?.href).toBeUndefined();
-    expect(
-      addItem && "action" in addItem ? addItem.action : undefined,
-    ).toBe("add-strategy");
-    // The SC#1 trio still leads — the action is a filler, not a primary.
-    expect(items.slice(0, 3).map((i) => i.label)).toEqual([
+    expect(addItem?.href).toBe("/allocations?add=");
+    // The SC#1 trio still leads — the link is a filler, not a primary — and
+    // Profile survives the <=5 cap behind it.
+    expect(items.map((i) => i.label)).toEqual([
       "My allocation",
       "Risk",
       "Scenario",
+      "Add allocation",
+      "Profile",
     ]);
   });
 
-  it("manager-only: does NOT surface 'Add a strategy'", () => {
+  it("manager-only: does NOT surface 'Add allocation'", () => {
     const items = buildPrimaryMobileNav({ isManager: true });
-    expect(items.find((i) => i.label === "Add a strategy")).toBeUndefined();
+    expect(items.find((i) => i.label === "Add allocation")).toBeUndefined();
   });
 
-  it("bare is_admin: does NOT surface 'Add a strategy'", () => {
+  it("bare is_admin: does NOT surface 'Add allocation'", () => {
     const items = buildPrimaryMobileNav({ isAdmin: true });
-    expect(items.find((i) => i.label === "Add a strategy")).toBeUndefined();
+    expect(items.find((i) => i.label === "Add allocation")).toBeUndefined();
   });
 
   it("My allocation carries the flaggedCount badge when > 0", () => {
@@ -197,16 +191,22 @@ describe("MobileNav — role-aware rendering (NAV-01 / SC#4)", () => {
     expect(within(nav).getByText("Risk")).toBeInTheDocument();
   });
 
-  it("renders 'Add a strategy' as a <button> that fires onNavAction (CONTRIB-01)", () => {
+  it("renders 'Add allocation' as a link to /allocations?add= that is never the active page (UPKP-01)", () => {
     pathnameMock.mockReturnValue("/allocations");
-    const onNavAction = vi.fn();
-    render(<MobileNav isAllocator onNavAction={onNavAction} />);
+    render(<MobileNav isAllocator />);
     const nav = screen.getByRole("navigation", { name: "Primary mobile" });
-    const button = within(nav).getByText("Add a strategy").closest("button");
-    expect(button).not.toBeNull();
-    expect(button).toHaveAttribute("type", "button");
-    fireEvent.click(button!);
-    expect(onNavAction).toHaveBeenCalledWith("add-strategy");
+    const link = within(nav).getByRole("link", { name: "Add allocation" });
+    expect(link.tagName).toBe("A");
+    expect(link).toHaveAttribute("href", "/allocations?add=");
+    // Never active, even on /allocations where My allocation is.
+    expect(link).not.toHaveAttribute("aria-current");
+    expect(within(nav).getByText("My allocation").closest("a")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    // Label in name (WCAG 2.5.3): no aria-label diverges from the visible text.
+    expect(link).not.toHaveAttribute("aria-label");
+    expect(within(nav).queryByRole("button")).toBeNull();
   });
 
   it("does NOT render a hardcoded TABS list — manager sees only their set", () => {
@@ -260,24 +260,36 @@ describe("MobileNav — role-aware rendering (NAV-01 / SC#4)", () => {
 
   function navCells(): HTMLElement[] {
     const nav = screen.getByRole("navigation", { name: "Primary mobile" });
-    return [
-      ...within(nav).getAllByRole("link"),
-      within(nav).getByText("Add a strategy").closest("button") as HTMLElement,
-    ];
+    return within(nav).getAllByRole("link");
   }
 
-  it("D-08: every bottom-nav cell can shrink (link and button arms)", () => {
+  it("D-08: every bottom-nav cell can shrink, the 'Add allocation' cell included", () => {
     pathnameMock.mockReturnValue("/allocations");
     render(<MobileNav isAllocator />);
     const cells = navCells();
-    expect(cells.some((c) => c.tagName === "BUTTON")).toBe(true);
-    expect(cells.some((c) => c.tagName === "A")).toBe(true);
+    expect(cells.every((c) => c.tagName === "A")).toBe(true);
+    expect(cells.some((c) => c.textContent === "Add allocation")).toBe(true);
     for (const cell of cells) {
       const t = tokens(cell);
       expect(t, `${cell.textContent} cannot shrink`).toContain("min-w-0");
       expect(t).toContain("flex-1");
       expect(t).toContain("min-h-[44px]");
     }
+  });
+
+  it("D-08: the bar is never shorter than main's 64px reservation (COPY-03)", () => {
+    pathnameMock.mockReturnValue("/allocations");
+    render(<MobileNav isAllocator />);
+    const nav = screen.getByRole("navigation", { name: "Primary mobile" });
+    // `main` reserves 64px (pb-16) for this bar. A one-line nav measured 51.5px, so a sticky bar
+    // above it floated 12.5px clear of it. `min-h-16` (not a fixed height) so a third wrapped
+    // label line grows the bar instead of clipping. jsdom has no layout: the measured claim is the
+    // COPY-03 arm in e2e/layout-narrow.spec.ts.
+    expect(tokens(nav)).toContain("min-h-16");
+    expect(tokens(nav)).toContain("flex");
+    expect(tokens(nav).filter((t) => /^h-\d+$/.test(t))).toEqual([]);
+    // The cells' row fills the bar, so each cell stretches to the full height.
+    expect(tokens(nav.firstElementChild as Element)).toContain("flex-1");
   });
 
   it("D-08: the label wraps whole and centred", () => {
@@ -300,7 +312,7 @@ describe("MobileNav — role-aware rendering (NAV-01 / SC#4)", () => {
     for (const cell of navCells()) {
       expect(tokens(cell).filter(clipping), `${cell.textContent} clips`).toEqual([]);
     }
-    for (const label of within(nav).getAllByText(/^(My allocation|Risk|Scenario|Add a strategy|Profile)$/)) {
+    for (const label of within(nav).getAllByText(/^(My allocation|Risk|Scenario|Add allocation|Profile)$/)) {
       expect(tokens(label).filter(clipping), `${label.textContent} label clips`).toEqual([]);
     }
   });

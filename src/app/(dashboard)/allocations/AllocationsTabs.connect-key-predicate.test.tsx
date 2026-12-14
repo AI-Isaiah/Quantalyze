@@ -277,3 +277,48 @@ describe("the connect-a-key prompt follows the eligible-key flag on every tab (D
     });
   });
 });
+
+describe("the Holdings Strategies table follows the same flag (COPY-02)", () => {
+  const STRATEGIES_CONNECT_SENTENCE =
+    "Connect an exchange API key or upload a CSV to see your strategies here.";
+  const STRATEGIES_LINKED_HEADING = "No strategies linked yet.";
+
+  beforeEach(() => {
+    vi.mocked(useRouter).mockReturnValue({
+      replace: vi.fn(),
+      refresh: vi.fn(),
+      push: vi.fn(),
+      back: vi.fn(),
+      forward: vi.fn(),
+      prefetch: vi.fn(),
+    } as unknown as ReturnType<typeof useRouter>);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => [] })),
+    );
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("Arm A, an eligible key: says no strategy is linked yet, never the connect prompt", async () => {
+    const anchor = await renderTab("holdings", ARM_A);
+    await waitFor(anchor.rendered, { timeout: LAZY_PANEL_TIMEOUT_MS });
+    await waitFor(
+      () => expect(screen.getByText(STRATEGIES_LINKED_HEADING)).toBeTruthy(),
+      { timeout: LAZY_PANEL_TIMEOUT_MS },
+    );
+    expect(screen.queryByText(STRATEGIES_CONNECT_SENTENCE)).toBeNull();
+  });
+
+  it("Arm B, the only key disconnected: keeps the connect prompt, never the linked sentence", async () => {
+    const anchor = await renderTab("holdings", ARM_B);
+    await waitFor(anchor.rendered, { timeout: LAZY_PANEL_TIMEOUT_MS });
+    await waitFor(
+      () => expect(screen.getByText(STRATEGIES_CONNECT_SENTENCE)).toBeTruthy(),
+      { timeout: LAZY_PANEL_TIMEOUT_MS },
+    );
+    expect(screen.queryByText(STRATEGIES_LINKED_HEADING)).toBeNull();
+  });
+});
