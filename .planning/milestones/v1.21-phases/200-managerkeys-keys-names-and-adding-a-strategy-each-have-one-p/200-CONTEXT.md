@@ -140,3 +140,20 @@ Further facts found while grounding (all at `25d31622b`):
 ## Review-time decision (2026-11-11, review rounds 1–2; founder unavailable, default taken)
 
 - **D-R1 — an unchecked feeds read holds Delete, never Disconnect.** When the Profile API keys tab cannot check what a key feeds (the read failed or was rate-limited), `Delete key` stays disabled and the dialog offers Retry, because a delete is irreversible (SFH-2). `Disconnect` is reversible and keeps plan 07's "warn, never block" behaviour (R2-03). A failed holdings-count read is unknown, never zero, and also holds `Delete key` (SFH-1, SFH2-1). Recorded in 200-REVIEW.md.
+
+## Founder sign-off (Phase 284, 2026-12-14)
+
+The founder gave these answers on 2026-12-14 through AskUserQuestion in the main session, in the order below. They are recorded verbatim in Phase 284's `284-CONTEXT.md`, which is the record of truth.
+
+| Order | Decision(s) | Founder answer (verbatim) | Effect |
+|-------|-------------|---------------------------|--------|
+| 1 | D-06 | "Confirm D-06 (Recommended)" | Confirmed. No change. |
+| 2 | D-01, D-02, D-03 | "Confirm all three" | Confirmed. No change. |
+| 3 | D-04, D-05, D-07 | "Confirm all three" | Confirmed. No change. |
+| 4 | D-08, D-09, D-10 | "Confirm all three" | Confirmed. No change. |
+| 5 | D-11, D-12, D-13 | "Confirm all three" | Confirmed. D-13 confirmed as narrowed by Phase 282's UPKP-01 option A ruling (below). Nothing made or booked by Phase 284. |
+| 6 | D-14, D-15, D-R1 | "Confirm all three" | Confirmed. No change. |
+
+**D-13, narrowed and not changed here.** The founder's Phase 282 ruling of 2026-12-14 (UPKP-01 option A) points the allocator sidebar and mobile-nav entry at the add-allocation flow (`/allocations?add=`) and renames it "Add allocation". Allocators keep `ContributionWizardOverlay`, reachable from the Browse drawer ("Add your own track record"), and the nav entry is no longer an add-a-strategy control. Phase 282 makes that change, and Phase 284 makes and books nothing for it.
+
+**What this changes.** No answer changes a decision, so nothing is booked and nothing is made (Phase 284 SC-2). Each `(orchestrator default, founder may revisit)` tag above stays as written for lineage, and as of 2026-12-14 each of those decisions is founder-confirmed. The accepted risks are recorded in `200-SECURITY.md`'s Accepted Risks Log, and `TODOS.md` entry `[200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS]` is closed by Phase 284.

@@ -239,16 +239,6 @@ founder can take.
    {208.77.244.242, 152.55.184.240/.241} with Nautilus (7-day access, email all 3).
    **Founder decision:** sFOX-venue vs Nautilus-manager path; actual vs adjusted NAV.
 
-### Founder sign-offs pending (re-booked 2026-11-14)
-
-### [200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS] — founder sign-off pending on accepted risks T-200-06, T-200-09, T-200-10, T-200-13 and on the orchestrator-default decisions D-01..D-15 and D-R1 (booked 2026-11-11, Phase 200 verification; re-booked 2026-11-14 as a founder decision, not a LOW finding)
-
-**Reading.** Phase 200 ran with orchestrator defaults for decisions D-01 through D-15, and D-R1 (an unchecked feeds read holds Delete key, not Disconnect) was recorded at review time. The security audit accepted four risks (T-200-06, T-200-09, T-200-10, T-200-13). None of this has been signed off by the founder. D-06 (the API keys tab for every role) is the costly one to reverse.
-
-**Why it is back.** TODOS sweep 2 deleted it with the Phase 200 LOW section because its own tag read LOW. The founder chose to keep tracking it (2026-11-14).
-
-**Owner / Trigger:** founder. Closed when the founder confirms or changes each, starting with D-06.
-
 ---
 
 ## 🟡 FIX MID-TERM
@@ -989,12 +979,6 @@ and `[VAC08-LEDGER-32]`. ⛔ **Every entry below names a PHASE, not just a probl
   The work done so far is on branch `feat/164.6.6.3.6-mt5serverlearn` (pushed): CONTEXT, RESEARCH, PATTERNS, VALIDATION, BROKER-SERVERS, plan 01 (the criterion-1 gate, a founder-run headless-resolution measurement) and the gate protocol S0-S9.
   The ROADMAP section stays as the spec.
   **Owner / Trigger:** the next milestone's planning, if the founder takes it up. The gate needs the founder's MT5 accounts.
-
-- [ ] **[189-OPTIONREPLAY-NEXT-MILESTONE] — a Deribit key whose option-book replay refuses gets the smoothed option values (retired from v1.20 2026-11-03).**
-  The founder moved every open phase that is purely about Deribit or SFOX out of v1.20 on 2026-11-03: "put all open phases that are purely about deribit or sfox into todos and not do them in this milestone".
-  Phase 189 OPTIONREPLAY was not planned and nothing shipped. Key C's replay still raises `LedgerValuationError`, so the key stays on the cash basis with the amber caveat, and its three cash-basis days above +50% stay on the book's curve (185 D-10, read again by 185 plan 10 on 2026-11-03).
-  The ROADMAP `### Phase 189` section stays as the spec, including the three row shapes the code narrows it to and the read-only worker count that comes first.
-  **Owner / Trigger:** the next milestone's planning. The first step needs the founder's approval for each worker run.
 
 - **[192-ORPHANED-LANDING-VERIFY]** (logged 2026-11-07, Phase 192 PUBLICTRUTH; owner: unrouted, founder to assign). The landing verification section, form, results and progress components under `src/components/landing` are rendered nowhere after Phase 192 turned the home verify band into a sign-up link (no non-test importer outside that directory). `VerificationForm.tsx` still carries its false "never stored" line, and `/api/verify-strategy` stays in `PUBLIC_ROUTES` in `src/proxy.ts` with no caller. The public-truth census does not scan this directory for that reason. **Closed when:** the components are deleted together with their registry entries (`closed-sets.test.ts`, `complete-status-scan.test.ts`) and the public allowlist entry, or reused behind sign-in.
 

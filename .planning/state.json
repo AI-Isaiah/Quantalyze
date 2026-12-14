@@ -51,7 +51,7 @@
     {
       "number": "273",
       "name": "SYNCFAULTS",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "274",
@@ -61,7 +61,7 @@
     {
       "number": "275",
       "name": "OPTIONREPLAY",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "276",
@@ -106,7 +106,7 @@
     {
       "number": "284",
       "name": "SIGNOFF",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "285",
@@ -127,7 +127,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 1 of 24 · 50% · executing"
+    "reason": "Phase 1 of 24 · 63% · executing"
   },
-  "updated_at": "2026-12-10T21:12:29.488Z"
+  "updated_at": "2026-12-14T16:00:00.000Z"
 }
