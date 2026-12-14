@@ -155,7 +155,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [x] **Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return** - The two panels dropped with the v2 route, and the BTC benchmark gap bridge (completed 2026-12-10)
 - [x] **Phase 284: SIGNOFF — the founder confirms or changes each accepted risk and default decision booked at the 200 verification** - Founder-only: T-200-06/09/10/13 and D-01..D-15, D-R1, D-06 first; every change booked or made (completed 2026-12-14)
 - [x] **Phase 285: UPKEEP — the held lint and rate-limit upgrades ship or stay held with a measured reason, and security.txt is renewed** - `eslint-config-next` 16.4.2+ with every flagged site fixed, `@upstash/ratelimit` read against the real service, and a fresh `Expires` (completed 2026-12-09)
-- [ ] **Phase 285.1: ANONGRANTS — anonymous viewers can no longer read dollar-valued analytics columns or the exposure arm of the lazy-metrics function** - Revoke the anon column grants and the anon exposure arm (194 D-22 class) before 286 WRITERS restores the writers
+- [x] **Phase 285.1: ANONGRANTS — anonymous viewers can no longer read dollar-valued analytics columns or the exposure arm of the lazy-metrics function** - Revoke the anon column grants and the anon exposure arm (194 D-22 class) before 286 WRITERS restores the writers (completed 2026-12-14)
 - [ ] **Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again** - The writer restoration booked by the 283 founder ruling of 2026-12-09, so the revived factsheet panels carry live figures
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
@@ -702,7 +702,7 @@ Plans:
 **Goal:** An anonymous viewer can no longer read dollar-valued or exposure analytics, which closes the same class as 194 D-22 at the database layer. The anon column SELECT grants on `strategy_analytics.trade_metrics`, `volume_metrics` and `exposure_metrics`, and on `strategies.aum`, are revoked. The `exposure` arm of `fetch_strategy_lazy_metrics` is restricted or dropped for anon. Booked by the founder ruling of 2026-12-10 ("New phase before 286"), from Phase 283's known limit KL-283-01, which records the gap at class level only. It sits before 286 WRITERS so the restored writers never fill columns anon can still read.
 **Requirements**: TBD
 **Depends on:** Phase 283
-**Plans:** 0 plans
+**Plans:** 10/10 plans complete
 
 **Success Criteria** (what must be TRUE):
 1. Every reader of these columns and of the `exposure` arm is checked FIRST (for example `src/lib/health-score.ts`, and every anon or public page path), so a revoke breaks no public surface without a deliberate replacement.
@@ -711,7 +711,16 @@ Plans:
 4. Tracked text names the request shapes at class level only, never as a working exploit.
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 285.1-01-PLAN.md — anonymous strategies reads stop naming `aum`; signed-in Discovery keeps it through a lane (D-04)
+- [x] 285.1-02-PLAN.md — the public `/browse` list renders no AUM column, sort, filter or grid figure (D-05)
+- [x] 285.1-03-PLAN.md — the landing AUM headline is a server-only service-role sum (D-06)
+- [x] 285.1-04-PLAN.md — PR-A is sufficient for the revoke, at compile time and under a simulated revoke (SC-1)
+- [x] 285.1-05-PLAN.md — PR-A is what production serves before PR-B starts (D-01)
+- [x] 285.1-06-PLAN.md — the anon revoke migration and the exposure arm drop, proven on the local stack (SC-2)
+- [x] 285.1-07-PLAN.md — the regression gate and the rollback for the revoke (SC-2)
+- [x] 285.1-08-PLAN.md — the two existing anon-grant gates record the revoke as a decision
+- [x] 285.1-09-PLAN.md — every census agrees with a measured run of the tree PR-B ships (SC-3)
+- [x] 285.1-10-PLAN.md — the revoke is live on PROD and no public page broke (SC-1, SC-2)
 
 ### Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again
 
@@ -749,7 +758,7 @@ Plans:
 | 283. FACTSHEETPANELS | 10/10 | Complete — shipped v0.133.153.0 (#1507); writers booked as Phase 286 | 2026-12-10 |
 | 284. SIGNOFF | 1/1 | Complete    | 2026-12-14 |
 | 285. UPKEEP | 8/8 | Complete — shipped v0.133.146.0, v0.133.147.0, v0.133.149.0 (#1492, #1496, #1499) | 2026-12-09 |
-| 285.1. ANONGRANTS | 0/? | Not started | - |
+| 285.1. ANONGRANTS | 10/10 | Complete    | 2026-12-14 |
 | 286. WRITERS | 0/? | Not started | - |
 
 ---

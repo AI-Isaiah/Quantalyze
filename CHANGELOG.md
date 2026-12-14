@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.133.160.2] - 2026-12-14 — records: Phase 285.1 ANONGRANTS shipped (#1520, #1527) and closed (verification passed)
+
+A records PR. It changes no source, test, workflow or migration file.
+
+### Phase 285.1 ANONGRANTS
+- **Phase 285.1 ANONGRANTS (v1.24) is closed.** It shipped in two PRs, in the order decision D-01 requires:
+  - **PR-A**, v0.133.158.0 (#1520, merge `1ee95169e`): the anonymous readers stopped naming the columns. Its Vercel production deploy was measured READY on the merge SHA before PR-B was opened.
+  - **PR-B**, v0.133.160.0 (#1527, merge `79370abfc`): the migration, the gate and the rollback. Supabase Migrate run `49382956260` applied it to TEST and then PROD, and the automated re-dump landed as v0.133.160.1.
+  - The squash subject of `79370abfc` reads v0.133.159.0, because the PR title was not updated after the version was re-picked. The shipped `VERSION` is 0.133.160.0.
+- **PROD after the apply**, read through the MCP with the marker query first:
+  - anon is refused all four columns, and anon holds no table-level SELECT on either table;
+  - `max_capacity` and `avg_daily_turnover` stay anon-readable (D-02);
+  - `authenticated` and `service_role` still read the four columns;
+  - the function has one overload, is SECURITY DEFINER, and names no exposure kind;
+  - the ledger holds `20261211120000`.
+  - Cookie-less, `/`, `/browse` and the populated category all answer 200, with no AUM column on browse, and the landing page still shows its AUM figure.
+- **Founder rulings of 2026-12-14** are recorded verbatim in CONTEXT:
+  - D-06: "Keep the aggregate (Recommended)".
+  - D-02: "Keep them public (Recommended)".
+  - The authenticated known limit: "Book it for v1.25 (Recommended)".
+- **Planning artifacts added** under `.planning/phases/285.1-anongrants-*`:
+  - CONTEXT, DISCUSSION-LOG, RESEARCH and VALIDATION;
+  - 10 PLANs and SUMMARYs, including the PR-A READY reading (plan 05) and the post-apply PROD reading (plan 10);
+  - REVIEW: the PR-A pass found 1 MEDIUM, WR-01, booked as `[285.1-CENSUS-ALIAS-BLOB]`. The PR-B pass was clean, with 5 info items. migration-reviewer and rls-policy-auditor were clean on the migration alone and on the final diff;
+  - VERIFICATION, passed 4/4, carrying `verified_at_sha` and `drift_subjects`;
+  - SECURITY, 33 threats: 31 closed, 2 accepted, 0 open;
+  - `deferred-items.md`, which lists host-only test failures outside the phase.
+- **ROADMAP:** the Phase 285.1 section lists its 10 plans, all ticked. The overview bullet is ticked and the Progress row reads 10/10 Complete 2026-12-14.
+- **STATE:** progress re-derived to 17/24 phases and 121/130 plans (71%). I corrected `## Current Position`, `stopped_at` and the session line by hand, because `phase complete` moved them to Phase 155.2, which is wrong while phases run in parallel.
+- **TODOS:** nothing to delete. The phase closed no entry. It booked `[285.1-CENSUS-ALIAS-BLOB]` (with PR-A) and `[285.1-AUTHENTICATED-DOLLAR-READ]` (routed to v1.25, with PR-B).
+- **Open, non-blocking human item:** in the founder's signed-in browser, `/discovery/<slug>` should still show the AUM column, and an owner's tearsheet should still show its AUM chip. Unit pins and the PROD grant reading cover it in code.
+- **Recorded, not fixed:**
+  - The review's LOW and info items stay in `285.1-REVIEW.md`.
+  - Plan 10's Sentry 42501 check was not run, because the session had no Sentry access. The cookie-less PROD pass stands in for it, and SECURITY records it as a residual.
+  - `285.1-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
 ## [0.133.160.1] - 2026-12-14 — BASELINE: automated re-dump after the PROD apply of 79370abf
 
 ### Changed
