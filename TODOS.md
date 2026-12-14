@@ -985,12 +985,6 @@ and `[VAC08-LEDGER-32]`. ⛔ **Every entry below names a PHASE, not just a probl
   The ROADMAP section stays as the spec.
   **Owner / Trigger:** the next milestone's planning, if the founder takes it up. The gate needs the founder's MT5 accounts.
 
-- [ ] **[189-OPTIONREPLAY-NEXT-MILESTONE] — a Deribit key whose option-book replay refuses gets the smoothed option values (retired from v1.20 2026-11-03).**
-  The founder moved every open phase that is purely about Deribit or SFOX out of v1.20 on 2026-11-03: "put all open phases that are purely about deribit or sfox into todos and not do them in this milestone".
-  Phase 189 OPTIONREPLAY was not planned and nothing shipped. Key C's replay still raises `LedgerValuationError`, so the key stays on the cash basis with the amber caveat, and its three cash-basis days above +50% stay on the book's curve (185 D-10, read again by 185 plan 10 on 2026-11-03).
-  The ROADMAP `### Phase 189` section stays as the spec, including the three row shapes the code narrows it to and the read-only worker count that comes first.
-  **Owner / Trigger:** the next milestone's planning. The first step needs the founder's approval for each worker run.
-
 - **[192-ORPHANED-LANDING-VERIFY]** (logged 2026-11-07, Phase 192 PUBLICTRUTH; owner: unrouted, founder to assign). The landing verification section, form, results and progress components under `src/components/landing` are rendered nowhere after Phase 192 turned the home verify band into a sign-up link (no non-test importer outside that directory). `VerificationForm.tsx` still carries its false "never stored" line, and `/api/verify-strategy` stays in `PUBLIC_ROUTES` in `src/proxy.ts` with no caller. The public-truth census does not scan this directory for that reason. **Closed when:** the components are deleted together with their registry entries (`closed-sets.test.ts`, `complete-status-scan.test.ts`) and the public allowlist entry, or reused behind sign-in.
 
 - **[192-SFOX-FLAG-SPLIT]** (logged 2026-11-07, Phase 192 PUBLICTRUTH; owner: unrouted). `EXCHANGES` follows `NEXT_PUBLIC_SFOX_ENABLED` while /security's sFOX guide follows `SFOX_ENABLED` (server), and the static security packet's exchange list is pinned under default flags only, so flipping one flag leaves the three public lists disagreeing. **Closed when:** one flag drives all three, or flipping either regenerates the packet and its parity test.

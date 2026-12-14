@@ -144,7 +144,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [x] **Phase 272: OKXARCHIVE — OKX fills reads reach as far back as the account needs and stop when OKX says stop** - More than four archive quarters, the `link_expired` cooldown, the measured `begin` floor, and the `_okx_archive_floor_day` docstring (completed 2026-12-10)
 - [ ] **Phase 273: SYNCFAULTS — a lost seed-hold mark or a moved MT5 terminal never makes the next run skip data** - The seed-hold double fault (founder ruling on the mechanism) and the cross-process MT5 registry handover
 - [x] **Phase 274: BINANCEINCOME — Binance futures realized P&L, funding and marks reach the derive through methods ccxt really has** - Follows the 187 spec; changes published Binance numbers
-- [ ] **Phase 275: OPTIONREPLAY — a Deribit options book that cannot be replayed gets replayed values or a named refusal** - Follows the 189 spec; a read-only worker count first, and each worker run approved by the founder
+- [x] **Phase 275: OPTIONREPLAY — a Deribit options book that cannot be replayed gets replayed values or a named refusal** - Follows the 189 spec; a read-only worker count first, and each worker run approved by the founder (completed 2026-12-14)
 - [ ] **Phase 276: MT5SERVERLEARN — an MT5 broker server is learned on its first successful validation** - Builds on the 164.6.6.3.6 branch; the founder-run headless-resolution gate passes first
 - [x] **Phase 277: PAGINATE — no read of a growing table silently stops at PostgREST's 1000-row cap** - The census itemised at HEAD, each site counted, paginated or explicitly limited, and a gate on new sites (completed 2026-12-09)
 - [x] **Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md** - The role-switch rule in the sql-gate-lint family, and the data-dependence ledger test pinned on its own invariant (completed 2026-12-09)
@@ -429,14 +429,14 @@ Plans:
 **Requirements**: VDATA-02
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
-1. A read-only worker count is taken and recorded before any worker run. (VDATA-02)
-2. Key C's book curve carries replayed option values, or a refusal by name, and no smoothed value or cash-basis day above +50% from the failed replay. (VDATA-02)
-3. Each of the Phase 189 spec's three row shapes is handled as the spec states, with a test per shape, and every worker run carries the founder's recorded approval. (VDATA-02)
+1. A read-only worker count is taken and recorded before any worker run. (VDATA-02) ⛔ **CORRECTED 2026-12-14 (founder ruling D-01, `275-CONTEXT.md`):** the worker count is dropped and no worker run was taken. Re-measured at HEAD on PROD, key C's replay no longer refuses: its derive builds the smoothed basis (`options_basis=smoothed_mtm`, no cash flag), most likely since Phase 252 plan 08 (v0.133.107.0, #1400) admitted the measured `exercise` shape. A count would only record history. The criterion above is kept as lineage.
+2. Key C's book curve carries replayed option values, or a refusal by name, and no smoothed value or cash-basis day above +50% from the failed replay. (VDATA-02) ⭐ **2026-12-14 (founder ruling D-02):** the book curve's only days above +50% are key A's 2025-07-13 and 2025-08-05 (185 D-14). Key C's three per-key days above +50%, now on the smoothed basis (2026-02-28 +181%, 2026-03-02 +55%, 2026-03-03 +51%), are accepted as named, the way D-14 recorded key A's.
+3. Each of the Phase 189 spec's three row shapes is handled as the spec states, with a test per shape, and every worker run carries the founder's recorded approval. (VDATA-02) ⛔ **CORRECTED 2026-12-14 (founder ruling D-01):** the three shapes were already handled and tested at HEAD (D-09 of 2026-09-26, then Phase 252 plans 07 and 08): the measured `exercise` shape closes the position and every other exercise shape refuses by name; an `expiry` with a non-zero or non-numeric field refuses by name. This phase proved those gates can fail (PROOF-01, `275-01-SUMMARY.md`) and changed no code. There were no worker runs, so no approval was owed. The criterion above is kept as lineage.
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 1/1 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 275-01-PLAN.md — close as met by Phase 252 plan 08: PROD readings, PROOF-01 on the three shape gates, dated corrections (D-01, D-02) (VDATA-02)
 
 ### Phase 276: MT5SERVERLEARN — an MT5 broker server is learned on its first successful validation
 
@@ -720,7 +720,7 @@ Plans:
 | 272. OKXARCHIVE | 6/6 | Complete    | 2026-12-10 |
 | 273. SYNCFAULTS | 0/? | Not started | - |
 | 274. BINANCEINCOME | 8/8 | Complete    | 2026-12-10 |
-| 275. OPTIONREPLAY | 0/? | Not started | - |
+| 275. OPTIONREPLAY | 1/1 | Complete    | 2026-12-14 |
 | 276. MT5SERVERLEARN | 0/1 | Planned; the criterion-1 gate waits on the founder | - |
 | 277. PAGINATE | 16/16 | Complete    | 2026-12-09 |
 | 278. MIGRATIONLINT | 4/4 | Complete    | 2026-12-09 |

@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.157.2] - 2026-12-14 — records: Phase 275 OPTIONREPLAY closed as met by Phase 252 plan 08 (verification passed)
+
+This is a records PR. It has no source, test, workflow or migration change.
+
+### Notes
+- **Phase 275 OPTIONREPLAY (v1.24) is closed without a code change.** Re-measured on PROD before discuss (read-only, Supabase MCP, marker query first), key C's option replay no longer refuses:
+  - all 8 Deribit `key_inputs` rows read `options_basis=smoothed_mtm` with no `options_cash_basis`, key C's included, so its amber caveat is cleared;
+  - every daily `derive_broker_dailies` job for key C from 2026-11-20 to 2026-12-14 ended `done`;
+  - the founder's book curve has exactly two days above +50%, key A's 2025-07-13 and 2025-08-05, already accepted by 185 D-14.
+- The most likely cause is Phase 252 plan 08 (v0.133.107.0, #1400), which admitted the measured `exercise` shape (change zero, position zero). That is the 189 spec's shape (1). Key C is in the composite whose member m3 refused on that shape and then passed. That m3 is key C is inferred, not read from the probe.
+- **Founder rulings 2026-12-14 (AskUserQuestion via the coordinator), as relayed:**
+  - D-01: "close 275 as met by Phase 252 plan 08, exactly as you recommended (PROD readings in CONTEXT/VERIFICATION with key letters only, PROOF-01 on the existing three shape gates, dated corrections to SC-1/SC-3/VDATA-02 recording the dropped worker count, delete TODOS [189-OPTIONREPLAY-NEXT-MILESTONE], CHANGELOG + version bump). No worker run."
+  - D-02: "accept key C's three per-key days above +50% (2026-02-28 +181%, 03-02 +55%, 03-03 +51%) as named, recorded the way D-14 recorded key A's."
+- **PROOF-01** on the existing three shape gates in `analytics-service/tests/test_deribit_assignment.py`: five neuters of `services/deribit_txn.py` (exercise guard too wide, exercise guard too narrow, the expiry non-zero position refusal, the expiry non-numeric position refusal, the expiry non-numeric change refusal). Each went RED by name, was restored from a byte backup with `cmp` exit 0, and the gates went GREEN at 27 passed. The lines are verbatim in `275-01-SUMMARY.md`.
+- **Planning artifacts added** under `.planning/phases/275-optionreplay-*`: CONTEXT (PROD readings R-1 to R-5, the shape table, D-01 and D-02), plan 01 and its SUMMARY, and VERIFICATION, passed 4/4.
+- **ROADMAP:** Phase 275 is ticked, SC-1 and SC-3 carry dated D-01 corrections (the worker count is dropped, no worker run was taken), SC-2 carries the D-02 acceptance, the plan is listed, and the Progress row reads 1/1 Complete.
+- **REQUIREMENTS:** VDATA-02 is ticked with a dated correction, and its traceability row reads `Complete`. **STATE:** Current Position, last activity and the progress block (13/24 phases, 100/109 plans). **PROJECT.md:** the v1.20 decision row that said 189 is owned by `TODOS.md` gets a dated correction.
+- **`TODOS.md`:** `[189-OPTIONREPLAY-NEXT-MILESTONE]` is closed and deleted.
+- **Not done:** whether key C's three accepted days are economically real was not investigated (D-02). No SECURITY audit was run, because the phase changes no code.
+
 ## [0.133.157.1] - 2026-12-14 — BASELINE: automated re-dump after the PROD apply of 82a55345
 
 ### Changed

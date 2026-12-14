@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v1.24
 milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
 status: executing
-stopped_at: Phase 269 RECOMPUTE, Phase 274 BINANCEINCOME, Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
+stopped_at: Phase 275 OPTIONREPLAY, Phase 269 RECOMPUTE, Phase 274 BINANCEINCOME, Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
 last_updated: "2026-12-10T21:12:29.445Z"
-last_activity: 2026-12-10
-last_activity_desc: "Phase 269 RECOMPUTE shipped v0.133.156.0 (#1508) and closed"
+last_activity: 2026-12-14
+last_activity_desc: "Phase 275 OPTIONREPLAY closed as met by Phase 252 plan 08 (founder rulings D-01, D-02)"
 state_head: 2588d278c5cb52effe00ffef4a08a47a3eab79e2
 progress:
   total_phases: 24
-  completed_phases: 12
-  total_plans: 108
-  completed_plans: 99
-  percent: 50
+  completed_phases: 13
+  total_plans: 109
+  completed_plans: 100
+  percent: 54
 ---
 
 ## ⭐ STATE lineage
@@ -414,10 +414,10 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 274 BINANCEINCOME, 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS, 272 OKXARCHIVE and 269 RECOMPUTE complete; 280 PROBER shipped (go-live pending); 285.1 ANONGRANTS and 286 WRITERS booked; other phases run in parallel
+Phase: v1.24 TIGHTEN in progress — 274 BINANCEINCOME, 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS, 272 OKXARCHIVE, 269 RECOMPUTE and 275 OPTIONREPLAY complete; 280 PROBER shipped (go-live pending); 285.1 ANONGRANTS and 286 WRITERS booked; other phases run in parallel
 Plan: —
 Status: In progress
-Last activity: 2026-12-10 — Phase 269 RECOMPUTE shipped v0.133.156.0 (#1508) and closed (verification passed 4/4; SECURITY 42/42 closed)
+Last activity: 2026-12-14 — Phase 275 OPTIONREPLAY closed as met by Phase 252 plan 08 (verification passed 4/4; founder rulings D-01 and D-02; no code change)
 Progress: [█████░░░░░] 50%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
