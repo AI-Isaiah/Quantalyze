@@ -60,16 +60,40 @@ _BENCHMARK_PAGE_SIZE = 1000
 _BENCHMARK_MAX_PAGES = 20
 
 
+# The Binance hosts that serve the same public BTCUSDT daily klines, tried in
+# order before the CoinGecko fallback. `data-api.binance.vision` is the base
+# Binance's spot API docs direct public market-data-only callers to ("Market
+# Data Only URLs"); `api.binance.com` stays second. Both serve identical
+# candles, so falling from one to the other mixes no sources.
+#
+# Why (TODOS `[270-BENCHMARK-REFRESH-HALF-FAILS]`, Sentry QUANTALYZE-1M/-1N/
+# -2M/-2N/-3D): `api.binance.com` answers HTTP 418, its IP auto-ban, to the
+# Railway egress on about half the nights at the 00:05Z refresh, and CoinGecko
+# then answers 429 or lacks the newest day, so the run fails "no BTC series"
+# and the night's close is later written from CoinGecko, up to ~0.30% off
+# Binance's. Whether the market-data host escapes the same ban cannot be
+# measured before deploy; if it does not, the chain falls through exactly as
+# before.
+_BINANCE_KLINES_BASES: tuple[str, ...] = (
+    "https://data-api.binance.vision",
+    "https://api.binance.com",
+)
+
+
 async def fetch_btc_daily_prices(days: int = 1000) -> pd.Series:
-    """Fetch BTC daily closing prices. Try Binance first, fall back to CoinGecko."""
-    try:
-        return await _fetch_from_binance(days)
-    except Exception as e:
-        logger.warning("Binance fetch failed (may be geo-blocked): %s. Trying CoinGecko.", str(e))
-        return await _fetch_from_coingecko(days)
+    """Fetch BTC daily closing prices: each Binance host in turn, then CoinGecko."""
+    for base in _BINANCE_KLINES_BASES:
+        try:
+            return await _fetch_from_binance(days, base)
+        except Exception as e:
+            logger.warning("Binance fetch from %s failed: %s", base, str(e))
+    logger.warning("Every Binance host failed. Trying CoinGecko.")
+    return await _fetch_from_coingecko(days)
 
 
-async def _fetch_from_binance(days: int) -> pd.Series:
+async def _fetch_from_binance(
+    days: int, base: str = _BINANCE_KLINES_BASES[0]
+) -> pd.Series:
     """Fetch from Binance public klines API with pagination (1000 candles per request max)."""
     now = datetime.now(timezone.utc)
     end_ms = int(now.timestamp() * 1000)
@@ -83,7 +107,7 @@ async def _fetch_from_binance(days: int) -> pd.Series:
         while cursor_ms < end_ms and max_pages > 0:
             max_pages -= 1
             resp = await client.get(
-                "https://api.binance.com/api/v3/klines",
+                f"{base}/api/v3/klines",
                 params={
                     "symbol": "BTCUSDT",
                     "interval": "1d",

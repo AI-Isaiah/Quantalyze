@@ -905,3 +905,92 @@ def test_cold_cache_binance_down_is_served_stale(coingecko_only, table):
 
     assert stale is True
     assert returns is not None and len(returns) == 364
+
+
+# ---------------------------------------------------------------------------
+# [270-BENCHMARK-REFRESH-HALF-FAILS] / Sentry QUANTALYZE-1M: api.binance.com
+# answers 418 (its IP auto-ban) and CoinGecko 429 at the 00:05Z refresh.
+# ---------------------------------------------------------------------------
+
+
+def _binance_close(day: date) -> float:
+    """A deterministic Binance daily close, distinct from both the seeded
+    cache closes (50_000.x) and the CoinGecko quotes (70_000.x)."""
+    return 90_000.0 + (day - date(2019, 1, 1)).days
+
+
+class _Resp418:
+    def raise_for_status(self) -> None:
+        raise httpx.HTTPStatusError(
+            "418 I'm a teapot",
+            request=httpx.Request("GET", "https://api.binance.com/api/v3/klines"),
+            response=httpx.Response(418),
+        )
+
+    def json(self) -> Any:  # pragma: no cover - raise_for_status fires first
+        raise AssertionError("a 418 body must never be parsed")
+
+
+class _MainBinanceBannedMarketDataHostUp:
+    """The night shape Sentry recorded on 2026-12-14: ``api.binance.com``
+    answers 418 and CoinGecko 429. The market-data-only host
+    ``data-api.binance.vision`` serves the same klines: one daily candle per
+    day from ``today - 1000`` through today (today's is still forming)."""
+
+    urls: list[str] = []
+
+    def __init__(self, *_a: Any, **_k: Any) -> None:
+        pass
+
+    async def __aenter__(self) -> "_MainBinanceBannedMarketDataHostUp":
+        return self
+
+    async def __aexit__(self, *_a: Any) -> None:
+        return None
+
+    async def get(self, url: str, params: Any = None) -> Any:
+        type(self).urls.append(url)
+        if "api.binance.com" in url:
+            return _Resp418()
+        if "coingecko" in url:
+            raise httpx.HTTPStatusError(
+                "429 Too Many Requests",
+                request=httpx.Request("GET", url),
+                response=httpx.Response(429),
+            )
+        assert url == "https://data-api.binance.vision/api/v3/klines", url
+        # One page holds the whole window; a second request (the cursor moved
+        # past the pinned today, but not past the real clock) gets nothing.
+        if sum(u == url for u in type(self).urls) > 1:
+            return _Resp200([])
+        today = benchmark_mod._utc_now().date()
+        candles = []
+        for k in range(1000, -1, -1):
+            d = today - timedelta(days=k)
+            open_ms = _ms(d)
+            candles.append(
+                [open_ms, "0", "0", "0", str(_binance_close(d)), "0", open_ms + _DAY_MS - 1]
+            )
+        return _Resp200(candles)
+
+
+def test_main_binance_host_banned_close_still_comes_from_a_binance_candle(
+    client, table, monkeypatch
+):
+    """The TODOS gate: the first source answers 418 and the night's close is
+    still stored from an exchange daily candle, not from CoinGecko. On the old
+    code the 418 went straight to CoinGecko, whose 429 made the run answer 500
+    "no BTC series" (Sentry QUANTALYZE-1M, 2026-12-14 00:05Z)."""
+    stub = _MainBinanceBannedMarketDataHostUp
+    stub.urls = []
+    monkeypatch.setattr(benchmark_mod.httpx, "AsyncClient", stub)
+    table.store.clear()
+    table.seed_through(_yesterday() - timedelta(days=3), n=1000)
+
+    resp = client.post(ROUTE)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["through"] == _yesterday().isoformat()
+    assert resp.json()["stale"] is False
+    assert table.store[("BTC", _yesterday().isoformat())] == _binance_close(_yesterday())
+    assert not any("coingecko" in u for u in stub.urls), stub.urls
