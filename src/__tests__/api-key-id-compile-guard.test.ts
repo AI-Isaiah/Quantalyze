@@ -22,6 +22,11 @@
  * optional (for example the owner list page's local shape helper `shapeOf` in
  * `src/app/(dashboard)/strategies/page.tsx`) is invisible to both.
  *
+ * 2026-12-14 (Phase 285.1 D-04): ARM-5 and ARM-6 pin the same idea for `aum`. Anon will
+ * hold no SELECT on `strategies.aum`, so the tearsheet reader's row type omits it
+ * (a read of `.aum` off it is a compile error) and a category list row types it as
+ * possibly absent (`aum?: number | null`), so a reader cannot treat it as always present.
+ *
  * Type-only imports: vitest never loads `queries.ts` from this file.
  */
 
@@ -58,6 +63,12 @@ function _typeAssertions(): void {
   // @ts-expect-error - ARM-4: a category list row has no api_key_id
   const c: Strategy = row;
   void c;
+
+  // @ts-expect-error - ARM-5: the public tearsheet reader's row has no aum (anon holds no SELECT on it)
+  void factsheet.aum;
+  // @ts-expect-error - ARM-6: a category list row's aum may be absent, so it is not assignable to number | null
+  const d: number | null = row.aum;
+  void d;
 
   // ARM-OWNER: the owner type reads the key as string | null, no undefined arm.
   const k: string | null = owner.api_key_id;

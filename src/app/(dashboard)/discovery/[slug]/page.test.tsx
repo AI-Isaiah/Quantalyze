@@ -109,6 +109,14 @@ describe("/discovery/[slug] hands the table a server instant (CLAR-02)", () => {
     expect(tableProps!.percentiles).toBe(PERCENTILES);
   });
 
+  it("Phase 285.1 D-04: asks for the signed-in lane, so the Discovery AUM column keeps its data", async () => {
+    const { getStrategiesByCategory } = await import("@/lib/queries");
+    vi.mocked(getStrategiesByCategory).mockClear();
+    await renderPage("crypto-sma");
+    expect(getStrategiesByCategory).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(getStrategiesByCategory).mock.calls[0]).toEqual(["crypto-sma", "signed-in"]);
+  });
+
   it("opts the table into Compare selection (ROUTE-05, D-04)", async () => {
     await renderPage();
     expect(tableProps!.selectable).toBe(true);

@@ -14,7 +14,11 @@
  *      contains `STRATEGY_PUBLIC_COLUMNS`, is not a wildcard, and does not name `api_key_id`.
  *      A function, `.from("strategies")` or `.select(` that cannot be found FAILS (a missing
  *      extraction must never read as a pass).
- *   2. `STRATEGY_PUBLIC_COLUMNS_ARR` holds 31 unique entries and not `api_key_id`.
+ *   2. `STRATEGY_PUBLIC_COLUMNS_ARR` holds 30 unique entries and neither `api_key_id` nor `aum`.
+ *   2b. Phase 285.1 D-04 / D-07 (2026-12-14): an `anon-public-columns` reader whose select holds a
+ *      top-level item exactly `aum` is a violation, and the two anonymous analytics projections
+ *      (`CATEGORY_RANKING_ANALYTICS_COLUMNS`, `PUBLIC_ANALYTICS_COLUMNS`) plus both anonymous
+ *      readers' select text name none of the trade, volume or exposure blobs.
  *   3. The landing page's strategies count (`src/app/(marketing)/page.tsx`) selects `"id"`.
  *      A HEAD count expands a wildcard against the column grants too (measured on the simulated
  *      revoke: HTTP 401), so a `"*"` count is the same outage.
@@ -26,9 +30,11 @@
  *      through without a `PUBLIC_ROUTES` entry (`/` and `/auth/callback`), each pinned by its
  *      literal proxy text, and the anon-gate condition itself is pinned so a third pass-through
  *      fails by name. Any `from("strategies")` whose following `.select(` argument starts with
- *      `*`, has a top-level `*` item, or contains `api_key_id`, fails unless it matches one
+ *      `*`, has a top-level `*` item, contains `api_key_id`, or (Phase 285.1 SC-1, 2026-12-14) has a
+ *      top-level item exactly `aum`, fails unless it matches one
  *      ANON_ROUTE_EXEMPTIONS entry by file AND select text AND an auth literal above the select
  *      (no entry is keyed by a hit count, so a second wildcard beside an exempt read is caught).
+ *      The landing page's service-role AUM sum is the one reasoned `aum` exemption (D-06).
  *
  * HONEST SCOPE (orchestrator I2). This pin reads SOURCE TEXT. It cannot see a select whose
  * argument is built from a variable or a helper (a column list assembled elsewhere and passed in:
@@ -81,8 +87,8 @@ const ROUTE_EXCLUSIONS: Record<string, string> = {
 };
 
 /**
- * Census entries that name `api_key_id` or read `strategies` on an anonymous route but are NOT an
- * anonymous read. An entry matches a flagged select only when the file, the whitespace-normalised
+ * Census entries that name `api_key_id` or `aum`, or read `strategies` on an anonymous route, but are
+ * NOT an anonymous read. An entry matches a flagged select only when the file, the whitespace-normalised
  * select text AND `auth` all agree: `auth` is a literal that must appear ABOVE the select in the
  * same file. No entry is keyed by a hit count, so a second wildcard added beside an exempt read
  * is an unmatched flagged select and fails, and an entry whose select text changed is stale.
@@ -95,6 +101,13 @@ const ANON_ROUTE_EXEMPTIONS: Array<{ file: string; select: string; auth: string;
     auth: "if (!user) {",
     reason:
       "Lane B (own-draft probe) runs after auth.getUser() returned a user: the `if (!user)` branch calls notFound() first. It uses the authenticated session client, which keeps SELECT on api_key_id.",
+  },
+  {
+    file: "src/app/(marketing)/page.tsx",
+    select: "id, aum",
+    auth: "const admin = createAdminClient();",
+    reason:
+      "Phase 285.1 D-06: the landing AUM headline is a SERVICE-ROLE read (`readLandingAum`), not an anonymous one, so the revoke of anon's SELECT on aum does not touch it. withPublishedOnly is its only row control and only the integer sum leaves the server. `auth` is the admin construction line, so the exemption cannot be satisfied by a session-client read that merely sits below an import.",
   },
   {
     file: "src/app/api/keys/feeds/route.ts",
@@ -213,16 +226,15 @@ function stripComments(src: string): string {
   return out;
 }
 
-/** True when the argument is a wildcard: it starts with `*`, or has a top-level `*` item. */
-function isWildcard(arg: string): boolean {
-  const trimmed = arg.trim();
-  if (/^["'`]\s*\*/.test(trimmed)) return true;
-  if (trimmed === "") return true; // `.select()` returns every column
-  // top-level items of the first string/template argument, split on commas outside brackets
+/**
+ * The top-level items of a select argument, split on commas outside brackets. Items are returned
+ * raw (quotes and whitespace kept); `isWildcard` and the `aum` class rule both read them.
+ */
+function topLevelItems(arg: string): string[] {
   let depth = 0;
   let item = "";
   const items: string[] = [];
-  for (const c of trimmed) {
+  for (const c of arg.trim()) {
     if (c === "(" || c === "[" || c === "{") depth++;
     if (c === ")" || c === "]" || c === "}") depth--;
     if (c === "," && depth === 0) {
@@ -233,7 +245,20 @@ function isWildcard(arg: string): boolean {
     }
   }
   items.push(item);
-  return items.some((it) => it.replace(/["'`\s]/g, "") === "*");
+  return items;
+}
+
+/** An item with quotes, backticks and whitespace removed: how the item-exact checks compare. */
+function bareItem(item: string): string {
+  return item.replace(/["'`\s]/g, "");
+}
+
+/** True when the argument is a wildcard: it starts with `*`, or has a top-level `*` item. */
+function isWildcard(arg: string): boolean {
+  const trimmed = arg.trim();
+  if (/^["'`]\s*\*/.test(trimmed)) return true;
+  if (trimmed === "") return true; // `.select()` returns every column
+  return topLevelItems(trimmed).some((it) => bareItem(it) === "*");
 }
 
 /** The declaration of `name` to the next column-0 `export` (or EOF). Never "the first column-0 }". */
@@ -429,10 +454,12 @@ const READER_CLASSES: Record<string, { cls: ReaderClass; scope?: string; reason:
 };
 
 describe("ANONKEYID: STRATEGY_PUBLIC_COLUMNS_ARR", () => {
-  it("holds 31 unique entries and never api_key_id", () => {
-    expect(STRATEGY_PUBLIC_COLUMNS_ARR).toHaveLength(31);
+  it("holds 30 unique entries and never api_key_id or aum", () => {
+    expect(STRATEGY_PUBLIC_COLUMNS_ARR).toHaveLength(30);
     expect(new Set(STRATEGY_PUBLIC_COLUMNS_ARR).size).toBe(STRATEGY_PUBLIC_COLUMNS_ARR.length);
     expect(STRATEGY_PUBLIC_COLUMNS_ARR as readonly string[]).not.toContain("api_key_id");
+    // Phase 285.1 D-04: a dollar-valued column is not part of the anon-safe projection.
+    expect(STRATEGY_PUBLIC_COLUMNS_ARR as readonly string[]).not.toContain("aum");
   });
 });
 
@@ -453,6 +480,44 @@ describe("ANONKEYID: the anonymous readers in src/lib/queries.ts project a key-f
       }
     });
   }
+});
+
+describe("285.1 D-07: anonymous analytics projections carry no dollar-valued blob", () => {
+  const src = readFileSync(QUERIES_PATH, "utf8");
+  const BLOB = /\b(trade_metrics|volume_metrics|exposure_metrics)\b/;
+
+  /** The string literal assigned to a module constant of queries.ts; a failed extraction FAILS. */
+  function constantLiteral(name: string): string {
+    const m = new RegExp(`(?:export )?const ${name} =\\s*"([^"]*)"`).exec(src);
+    expect(m, `${name} was not found in src/lib/queries.ts as a plain string literal (a failed extraction must not pass)`).not.toBeNull();
+    return m![1];
+  }
+
+  it("CATEGORY_RANKING_ANALYTICS_COLUMNS and PUBLIC_ANALYTICS_COLUMNS name none of the three blobs", () => {
+    for (const name of ["CATEGORY_RANKING_ANALYTICS_COLUMNS", "PUBLIC_ANALYTICS_COLUMNS"]) {
+      const literal = constantLiteral(name);
+      expect(literal.length, `${name} extracted empty`).toBeGreaterThan(20);
+      expect(BLOB.test(literal), `${name} selects a trade, volume or exposure blob: anon will hold no SELECT on it. ${literal}`).toBe(false);
+    }
+  });
+
+  it("both anonymous readers' select text names none of the three blobs", () => {
+    for (const name of ANON_READERS) {
+      const body = functionBody(src, name);
+      expect(body, `${name} was not found (a missing extraction must not pass)`).not.toBeNull();
+      const selects = strategiesSelects(body!);
+      expect(selects.length, `${name} has no .from("strategies")`).toBeGreaterThan(0);
+      for (const { arg } of selects) {
+        expect(arg, `${name}: the select could not be extracted`).not.toBeNull();
+        expect(BLOB.test(arg!), `${name} selects a trade, volume or exposure blob. Select: ${arg}`).toBe(false);
+      }
+    }
+  });
+
+  it("the blob pattern bites: it matches each name and ignores a longer word", () => {
+    for (const w of ["trade_metrics", "volume_metrics", "exposure_metrics"]) expect(BLOB.test(`a, ${w}, b`)).toBe(true);
+    expect(BLOB.test("metrics_json, merged_trade_metrics_extra")).toBe(false);
+  });
 });
 
 describe("ANONKEYID: the landing page's strategies count", () => {
@@ -522,7 +587,7 @@ describe("ANONKEYID: anonymous route directories (derived from PUBLIC_ROUTES)", 
     expect(files.length).toBeGreaterThan(20);
   });
 
-  it("no unexempted from(\"strategies\") selects a wildcard or names api_key_id", () => {
+  it("no unexempted from(\"strategies\") selects a wildcard or names api_key_id or aum", () => {
     const offenders: string[] = [];
     const matched = new Map<number, number>();
     for (const file of files) {
@@ -530,7 +595,10 @@ describe("ANONKEYID: anonymous route directories (derived from PUBLIC_ROUTES)", 
       const src = readFileSync(file, "utf8");
       for (const { arg, index } of strategiesSelects(src)) {
         if (arg === null) continue; // an insert/update/delete chain, not a read
-        if (!(isWildcard(arg) || arg.includes("api_key_id"))) continue;
+        // Phase 285.1 SC-1: a top-level `aum` item is an outage-class anonymous read once anon's
+        // SELECT on it is revoked. Item-exact, so an embed or an alias holding the letters is not a hit.
+        const namesAum = topLevelItems(arg).some((it) => bareItem(it) === "aum");
+        if (!(isWildcard(arg) || arg.includes("api_key_id") || namesAum)) continue;
         const norm = normaliseSelect(arg);
         const hits = ANON_ROUTE_EXEMPTIONS.map((e, i) => ({ e, i })).filter(({ e }) => {
           if (e.file !== rel || normaliseSelect(e.select) !== norm) return false;
@@ -550,7 +618,7 @@ describe("ANONKEYID: anonymous route directories (derived from PUBLIC_ROUTES)", 
     const problems: string[] = [];
     if (offenders.length > 0) {
       problems.push(
-        `an anonymous-route file reads strategies with a wildcard or api_key_id. After the revoke that is a 42501 outage. Project STRATEGY_PUBLIC_COLUMNS, or add a reasoned { file, select, auth, reason } entry to ANON_ROUTE_EXEMPTIONS if the read is authenticated.\n  ${offenders.join("\n  ")}`,
+        `an anonymous-route file reads strategies with a wildcard, api_key_id or a top-level aum. After the revoke that is a 42501 outage. Project STRATEGY_PUBLIC_COLUMNS, or add a reasoned { file, select, auth, reason } entry to ANON_ROUTE_EXEMPTIONS if the read is authenticated or service-role.\n  ${offenders.join("\n  ")}`,
       );
     }
     ANON_ROUTE_EXEMPTIONS.forEach((e, i) => {
@@ -635,6 +703,14 @@ describe("ANONKEYID: every src/lib/queries.ts reader of strategies is classified
       }
       if (isWildcard(h.arg)) violations.push(`${h.name} (${k.cls}) projects a strategies wildcard. Select: ${h.arg}`);
       if (h.arg.includes("api_key_id")) violations.push(`${h.name} (${k.cls}) names api_key_id. Select: ${h.arg}`);
+      // Phase 285.1 D-04: an anonymous reader must not name a dollar-valued column. Anon will hold
+      // no SELECT on it once the revoke applies, and a select that names it answers 42501 on the
+      // whole read. Item-exact, so an embed or an alias containing the letters is not a hit.
+      if (k.cls === "anon-public-columns" && topLevelItems(h.arg).some((it) => bareItem(it) === "aum")) {
+        violations.push(
+          `${h.name} (anon-public-columns) selects a dollar-valued column (aum) at the top level: anon will hold no SELECT on it after the Phase 285.1 revoke, so this read would answer 42501. Select: ${h.arg}`,
+        );
+      }
       if (k.cls === "anon-public-columns" && !h.arg.includes("STRATEGY_PUBLIC_COLUMNS")) {
         violations.push(`${h.name} (anon-public-columns) must project STRATEGY_PUBLIC_COLUMNS. Select: ${h.arg}`);
       }

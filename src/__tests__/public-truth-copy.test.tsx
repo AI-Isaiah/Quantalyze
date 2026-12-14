@@ -56,7 +56,28 @@ vi.mock("@/lib/supabase/server", () => ({
       chain.select = () => chain;
       chain.eq = () => chain;
       chain.not = () => chain;
-      // The landing AUM read is keyset-paged (Phase 277), so it also chains gt/order/limit.
+      // Phase 285.1: no gt/order/limit here. The keyset-paged AUM read moved to the service
+      // role (the admin mock below), so an AUM read on this SESSION client would throw
+      // instead of passing silently.
+      chain.then = (
+        onFulfilled: (v: unknown) => unknown,
+        onRejected?: (e: unknown) => unknown,
+      ) => Promise.resolve({ count: 0, data: [], error: null }).then(onFulfilled, onRejected);
+      return chain;
+    },
+  }),
+}));
+// Phase 285.1 D-06 (2026-12-14): the landing AUM sum is a SERVICE-ROLE read now
+// (`readLandingAum`), and `@/lib/supabase/admin` imports `server-only`, which throws on
+// import under vitest. The admin double answers the keyset-paged AUM read with an empty
+// page, exactly as this file's session double did before.
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => {
+      const chain: Record<string, unknown> = {};
+      chain.select = () => chain;
+      chain.eq = () => chain;
+      chain.not = () => chain;
       chain.gt = () => chain;
       chain.order = () => chain;
       chain.limit = () => chain;

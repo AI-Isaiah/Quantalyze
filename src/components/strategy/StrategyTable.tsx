@@ -75,7 +75,9 @@ import type { PercentileMap } from "@/lib/queries";
 
 // Shared by the public category pages (key-free rows) and the owner /strategies list (key
 // present), so the key is optional here and only here; the owner type stays `Strategy`.
-type StrategyWithAnalytics = PublicStrategy & { api_key_id?: string | null } & {
+// Phase 285.1 D-04: `aum` is optional too. The anonymous lane of `getStrategiesByCategory` returns
+// no `aum` (anon holds no SELECT on it); the signed-in lane and the owner list still fill it.
+type StrategyWithAnalytics = Omit<PublicStrategy, "aum"> & { aum?: number | null; api_key_id?: string | null } & {
   analytics: StrategyAnalytics & {
     /**
      * Phase 159 (159-03 / RANK-02) — the 3M advanced filter's ONE value,
@@ -420,6 +422,15 @@ interface StrategyTableProps {
   categorySlug: string;
   basePath?: string;
   /**
+   * Phase 285.1 D-05 (194 D-22 applied at the page layer). DEFAULT `true`: the AUM column, its
+   * sort option, its advanced filter and the grid card's AUM figure render as they always have.
+   * `false` is passed ONLY by the public `/browse/[slug]` mount, where the anonymous rows carry
+   * no `aum`: the column, the sort option, the filter and the card figure are ABSENT. It is keyed
+   * on the mount, never on missing data, because a column of dashes would read as "the manager
+   * stated none". The Cap (max capacity) figure stays either way (D-02).
+   */
+  showAum?: boolean;
+  /**
    * Phase 196 / ROUTE-04 (D-01): where a row's factsheet link leads back to. The MOUNT states
    * it (a prop), the table never derives it from the URL. When absent it defaults from
    * `basePath` and `categorySlug`: `/browse` is "browse", anything else "discovery", with
@@ -703,6 +714,7 @@ export function StrategyTable({
   nowMs,
   selectable = false,
   sharedAccountPartners,
+  showAum = true,
 }: StrategyTableProps) {
   // The cast is safe by construction: `buildFactsheetHref` re-validates `cat` against
   // DISCOVERY_CATEGORIES and drops anything else (a mount on a non-category slug).
@@ -710,6 +722,9 @@ export function StrategyTable({
     key: basePath === "/browse" ? "browse" : "discovery",
     cat: categorySlug as FactsheetCategorySlug,
   };
+  // Phase 285.1 D-05: the header's columns. The AUM column is absent on the public /browse mount
+  // (`showAum` false); Strategy stays index 0 either way, so the pinned-first-column logic holds.
+  const visibleColumns = showAum ? COLUMNS : COLUMNS.filter((col) => col.key !== "aum");
   const reactId = useId();
   const tabIdBase = `watchlist${reactId}`;
   const panelId = `strategy-list${reactId}`;
@@ -1125,7 +1140,10 @@ export function StrategyTable({
       scale: number;
       value: (s: StrategyWithAnalytics) => number | null | undefined;
     }[] = [
-      { label: "AUM", range: advancedFilters.aum, scale: 1, value: (s) => s.aum },
+      // Phase 285.1 D-05: no AUM spec on the /browse mount, so no "Not shown: AUM" label either.
+      ...(showAum
+        ? [{ label: "AUM", range: advancedFilters.aum, scale: 1, value: (s: StrategyWithAnalytics) => s.aum }]
+        : []),
       { label: "Max capacity", range: advancedFilters.maxCapacity, scale: 1, value: (s) => s.max_capacity },
       { label: "Return %", range: advancedFilters.cumulativeReturn, scale: 100, value: (s) => s.analytics.cumulative_return },
       { label: "CAGR", range: advancedFilters.cagr, scale: 100, value: (s) => gatedMetric(s, "cagr") },
@@ -1240,7 +1258,7 @@ export function StrategyTable({
     // Deterministic label order (the filter order), not the order rows were visited.
     const notShownLabels = activeSpecs.map((spec) => spec.label).filter((l) => missingLabels.has(l));
     return { rows: result, missingExcluded, notShownLabels };
-  }, [strategies, visibility, search, showExamples, advancedFilters, sortKey, sortDir, tableSortKey, tableSortDir, effectiveViewMode, mountedAtMs, scope, watchedSet, isCurrentRow]);
+  }, [strategies, visibility, search, showExamples, advancedFilters, sortKey, sortDir, tableSortKey, tableSortDir, effectiveViewMode, mountedAtMs, scope, watchedSet, isCurrentRow, showAum]);
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
   const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -1347,7 +1365,9 @@ export function StrategyTable({
   // (12 -> 13, star 13 -> 14).
   const showStarColumn = userId !== undefined;
   // Phase 197 / ROUTE-05: +1 leading select column when `selectable`.
-  const emptyRowColSpan = (showStarColumn ? 14 : 13) + (managerRows ? 3 : 0) + (selectable ? 1 : 0);
+  // Phase 285.1 D-05: one fewer column when the AUM column is absent (`showAum` false).
+  const emptyRowColSpan =
+    (showStarColumn ? 14 : 13) + (managerRows ? 3 : 0) + (selectable ? 1 : 0) - (showAum ? 0 : 1);
 
   const showEmptyWatchlist = scope === "watchlist" && watchedSet.size === 0;
 
@@ -1427,6 +1447,7 @@ export function StrategyTable({
         // seeded-sort mount they would disagree with the table. The column
         // headers are the one sort control there.
         showSort={!initialSort}
+        showAum={showAum}
         advancedFilters={advancedFilters}
         onAdvancedFiltersChange={(f) => { setAdvancedFilters(f); setPage(0); }}
         leadingSlot={
@@ -1523,7 +1544,7 @@ export function StrategyTable({
                         <span className="sr-only">Watchlist</span>
                       </th>
                     )}
-                    {COLUMNS.map((col, i) => {
+                    {visibleColumns.map((col, i) => {
                       // The Strategy-name column (the first non-star column) is
                       // the sticky first column. When the star column is present
                       // it is the corner cell (z-30); otherwise the name header is
@@ -2168,9 +2189,11 @@ export function StrategyTable({
                         <td className={`px-4 py-3 text-right font-metric tabular-nums group-hover:bg-page/50 transition-colors ${signColor(s.analytics.six_month_return)}`}>
                           {sixMonthText}
                         </td>
-                        <td className="px-4 py-3 text-right font-metric tabular-nums text-text-secondary group-hover:bg-page/50 transition-colors">
-                          {aumText}
-                        </td>
+                        {showAum && (
+                          <td className="px-4 py-3 text-right font-metric tabular-nums text-text-secondary group-hover:bg-page/50 transition-colors">
+                            {aumText}
+                          </td>
+                        )}
                         <td className="px-4 py-3 group-hover:bg-page/50 transition-colors" data-testid="sparkline-cell-returns">
                           <Sparkline
                             data={s.analytics.sparkline_returns ?? []}
@@ -2477,6 +2500,7 @@ export function StrategyTable({
             onToggleSelected={selectable ? toggleSelected : undefined}
             selectionFull={selectedAtCap}
             sharedAccountPartners={sharedAccountPartners}
+            showAum={showAum}
           />
         )}
 

@@ -21,7 +21,15 @@ vi.mock("@/lib/queries", () => ({
   getStrategiesByCategory: vi.fn(),
   getPercentiles: vi.fn(),
 }));
-vi.mock("@/components/strategy/StrategyTable", () => ({ StrategyTable: () => null }));
+// Phase 285.1 D-05: a spy that records the props the page hands the table, so the mount's
+// `showAum={false}` is pinned (the table itself is exercised in StrategyTable.browse-no-aum.test.tsx).
+const tableProps = vi.hoisted(() => ({ calls: [] as Record<string, unknown>[] }));
+vi.mock("@/components/strategy/StrategyTable", () => ({
+  StrategyTable: (props: Record<string, unknown>) => {
+    tableProps.calls.push(props);
+    return null;
+  },
+}));
 vi.mock("@/components/layout/Breadcrumb", () => ({ Breadcrumb: () => null }));
 
 const getUser = vi.hoisted(() => vi.fn());
@@ -43,6 +51,8 @@ async function render(): Promise<string> {
 }
 
 beforeEach(() => {
+  tableProps.calls.length = 0;
+  vi.mocked(getStrategiesByCategory).mockClear();
   vi.mocked(getPopulatedCategorySlugs).mockResolvedValue(["crypto-sma", "cfd"]);
   vi.mocked(getStrategiesByCategory).mockResolvedValue([]);
   vi.mocked(getPercentiles).mockResolvedValue(null);
@@ -68,5 +78,22 @@ describe("/browse/<cat> sign-up box (ROUTE-02)", () => {
     getUser.mockRejectedValue(new Error("auth down"));
     const html = await render();
     expect(html).toContain("Sign up free");
+  });
+});
+
+describe("/browse/<cat> renders no AUM (Phase 285.1 D-05, 194 D-22)", () => {
+  it("mounts the table with showAum false", async () => {
+    getUser.mockResolvedValue({ data: { user: null }, error: null });
+    await render();
+    expect(tableProps.calls).toHaveLength(1);
+    expect(tableProps.calls[0].showAum).toBe(false);
+  });
+
+  it("reads the list through the anonymous lane: the slug alone, never a signed-in lane", async () => {
+    // A visitor and a signed-in reader both land here; the page never opts into the lane that
+    // selects aum, because the page renders none.
+    getUser.mockResolvedValue({ data: { user: { id: "u-1" } }, error: null });
+    await render();
+    expect(vi.mocked(getStrategiesByCategory).mock.calls).toEqual([["crypto-sma"]]);
   });
 });

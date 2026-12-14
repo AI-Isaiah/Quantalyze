@@ -50,7 +50,7 @@ export default async function DiscoveryPage({
   // undefined so the table renders no suffix (honest absence, never a
   // fabricated rank).
   const [strategies, portfolio, watchedSet, percentiles] = await Promise.all([
-    getStrategiesByCategory(slug),
+    getStrategiesByCategory(slug, "signed-in"),
     getRealPortfolio(user.id),
     getMyWatchlist(user.id),
     getPercentiles(slug),

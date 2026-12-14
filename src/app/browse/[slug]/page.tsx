@@ -77,6 +77,8 @@ export default async function PublicCategoryPage({
         strategies={strategies}
         categorySlug={slug}
         basePath="/browse"
+        // 194 D-22 / Phase 285.1 D-05: the public list renders no AUM (anonymous rows carry none).
+        showAum={false}
         percentiles={percentiles ?? undefined}
       />
 

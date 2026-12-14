@@ -232,6 +232,13 @@ export type ApiKeyUserColumn = (typeof API_KEY_USER_COLUMNS_ARR)[number];
  *
  * The authenticated owner/admin readers keep their table-level SELECT and do
  * not use this list.
+ *
+ * Phase 285.1 (D-04, 2026-12-14): `aum` is excluded too. Anon will hold no
+ * SELECT on it once that phase's PR-B applies, because a dollar-valued column
+ * must not be readable by a signed-out visitor, and a select that names it
+ * answers 42501 on the whole read. A signed-in caller that needs it projects it
+ * through the signed-in lane of `getStrategiesByCategory`, never through this
+ * list.
  */
 export const STRATEGY_PUBLIC_COLUMNS_ARR = [
   "id",
@@ -245,7 +252,6 @@ export const STRATEGY_PUBLIC_COLUMNS_ARR = [
   "supported_exchanges",
   "leverage_range",
   "avg_daily_turnover",
-  "aum",
   "max_capacity",
   "start_date",
   "status",

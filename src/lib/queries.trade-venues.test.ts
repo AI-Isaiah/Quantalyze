@@ -77,6 +77,25 @@ vi.mock("@/lib/sentry-capture", () => ({
 import { CATEGORY_RANKING_ANALYTICS_COLUMNS, getStrategiesByCategory, getMyStrategies } from "./queries";
 import { STRATEGY_PUBLIC_COLUMNS } from "./constants";
 
+/** The top-level items of a select string: comma-separated, ignoring commas inside parentheses. */
+function topLevelItems(select: string): string[] {
+  const items: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of select) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (ch === "," && depth === 0) {
+      items.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim() !== "") items.push(current.trim());
+  return items;
+}
+
 function venueCalls() {
   return rec.rpcCalls.filter(([n]) => n === "get_published_trade_venues");
 }
@@ -368,6 +387,8 @@ describe("getStrategiesByCategory - Phase 277: every published strategy past the
       expect(call.select).toBe(
         `${STRATEGY_PUBLIC_COLUMNS}, discovery_categories!inner(slug), strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
       );
+      // Phase 285.1 D-04: the anonymous lane names no `aum` item at the top level of the select.
+      expect(topLevelItems(call.select ?? "")).not.toContain("aum");
       expect(call.filters).toContainEqual(["eq", "discovery_categories.slug", "crypto-sma"]);
       expect(call.filters).toContainEqual(["eq", "status", "published"]);
       expect(call.order).toEqual([["id", true]]);
@@ -376,6 +397,23 @@ describe("getStrategiesByCategory - Phase 277: every published strategy past the
     expect(pages[0].filters.some(([op, col]) => op === "gt" && col === "id")).toBe(false);
     for (const call of pages.slice(1)) {
       expect(call.filters.filter(([op, col]) => op === "gt" && col === "id")).toHaveLength(1);
+    }
+  });
+
+  it("Phase 285.1 D-04: the signed-in lane appends aum to the same select and changes nothing else", async () => {
+    seed();
+    await getStrategiesByCategory("crypto-sma", "signed-in");
+
+    const pages = rec.pages.calls.filter((c) => c.table === "strategies");
+    expect(pages.length).toBeGreaterThanOrEqual(4);
+    for (const call of pages) {
+      expect(call.select).toBe(
+        `${STRATEGY_PUBLIC_COLUMNS}, aum, discovery_categories!inner(slug), strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
+      );
+      expect(topLevelItems(call.select ?? "")).toContain("aum");
+      expect(call.filters).toContainEqual(["eq", "discovery_categories.slug", "crypto-sma"]);
+      expect(call.filters).toContainEqual(["eq", "status", "published"]);
+      expect(call.order).toEqual([["id", true]]);
     }
   });
 

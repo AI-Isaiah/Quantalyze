@@ -109,6 +109,12 @@ interface StrategyFiltersProps {
    * (Created included) and are the one sort control there.
    */
   showSort?: boolean;
+  /**
+   * Phase 285.1 D-05: false drops the `aum` sort option and the `AUM ($)` range input. See
+   * `StrategyTableProps.showAum`. DEFAULT true. The stored `advancedFilters.aum` is left as it is
+   * (empty: /browse cannot set it).
+   */
+  showAum?: boolean;
 }
 
 // --- Sort options ---
@@ -315,6 +321,7 @@ export function StrategyFilters({
   onOpenCustomize,
   showViewToggle = true,
   showSort = true,
+  showAum = true,
 }: StrategyFiltersProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [draft, setDraft] = useState<AdvancedFilters>(advancedFilters);
@@ -415,7 +422,7 @@ export function StrategyFilters({
               aria-label="Sort by"
               className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-text-primary"
             >
-              {SORT_OPTIONS.map((o) => (
+              {SORT_OPTIONS.filter((o) => showAum || o.value !== "aum").map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>
@@ -569,11 +576,13 @@ export function StrategyFilters({
                   Capital Metrics
                 </p>
                 <div className="space-y-2.5">
-                  <RangeInput
-                    label="AUM ($)"
-                    range={draft.aum}
-                    onChange={(aum) => setDraft({ ...draft, aum })}
-                  />
+                  {showAum && (
+                    <RangeInput
+                      label="AUM ($)"
+                      range={draft.aum}
+                      onChange={(aum) => setDraft({ ...draft, aum })}
+                    />
+                  )}
                   <RangeInput
                     label="Max Capacity ($)"
                     range={draft.maxCapacity}
