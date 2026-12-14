@@ -91,6 +91,17 @@ Severity is taken from each plan's `<threat_model>` table; every threat carries 
 
 These four were accepted at plan time by the planner, not separately signed by the founder. A founder who wants them re-decided can reopen AR-200-02 and AR-200-04 together: both close with the same server-side migration.
 
+### Founder sign-off (Phase 284, 2026-12-14)
+
+| Risk ID | Threat Ref | Founder answer (verbatim) | Effect |
+|---------|------------|---------------------------|--------|
+| AR-200-01 | T-200-06 | "Confirm all three" | Kept accepted. No change. |
+| AR-200-02 | T-200-09 | "Confirm all three" | Kept accepted. No change. |
+| AR-200-03 | T-200-10 | "Confirm all three" | Kept accepted. No change. |
+| AR-200-04 | T-200-13 | "Keep accepting (Recommended)" | Kept accepted. No change. |
+
+T-200-06, T-200-09 and T-200-10 were asked together and answered once, and T-200-13 was asked alone. The answers were given on 2026-12-14 and are recorded verbatim in Phase 284's `284-CONTEXT.md`. This supersedes the sentence above saying the four were not separately signed by the founder; that sentence stays as lineage. The founder did not reopen AR-200-02 or AR-200-04, so no server-side migration is booked.
+
 ---
 
 ## Unregistered Flags

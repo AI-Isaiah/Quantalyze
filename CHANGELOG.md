@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.133.158.1] - 2026-12-14 — records: Phases 273 SYNCFAULTS, 275 OPTIONREPLAY and 284 SIGNOFF closed (verification passed)
+
+One records PR for three v1.24 phases. It has no source, test, workflow or migration change. It replaces the separate records PRs #1519 (273), #1521 (275) and #1523 (284).
+
+### Phase 273 SYNCFAULTS
+- **Phase 273 SYNCFAULTS (v1.24) closed.** It shipped as v0.133.157.0 (#1516, merge `82a553459`). Its migration applied to TEST and then PROD in Supabase Migrate run `49294949916`, and the automated re-dump landed as v0.133.157.1.
+  - **Planning artifacts added** under `.planning/phases/273-syncfaults-*`:
+    - CONTEXT (with the founder rulings of 2026-12-10, "Durable hand-off", "Every status" and "Two only"), DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION;
+    - 3 PLANs and SUMMARYs;
+    - REVIEW: the code review (LOW and info items only) and the silent-failure round, with the orchestrator measurement for WR-05;
+    - VERIFICATION, passed 4/4;
+    - SECURITY, 21 threats, 0 open (2 accepted: `[273-SEEDHOLD-TRIPLE-FAULT]` and the named lease-race limit).
+  - **ROADMAP:** the Phase 273 section carries the founder rulings and their corrections and its 3 plans, all ticked; the overview bullet is ticked and the Progress row reads 3/3 Complete. STATE and `state.json` mark 273 complete; Current Position and `stopped_at` were written by hand, because several phases run in parallel.
+- **Requirements:** TODO-02 and VROB-04 are ticked, and their traceability rows read `Complete`. VROB-04 carries the dated correction for the "Two only" ruling.
+- **TODOS:** nothing to delete here. The ship PR already deleted `[257-SEEDHOLD-DOUBLE-FAULT]` and `[230-MT5-REGISTRY-CROSS-PROCESS-STALE]`, and the two entries it booked stay open.
+- **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW file. `273-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
+### Phase 275 OPTIONREPLAY
+- **Phase 275 OPTIONREPLAY (v1.24) is closed without a code change.** Re-measured on PROD before discuss (read-only, Supabase MCP, marker query first), key C's option replay no longer refuses:
+  - all 8 Deribit `key_inputs` rows read `options_basis=smoothed_mtm` with no `options_cash_basis`, key C's included, so its amber caveat is cleared;
+  - every daily `derive_broker_dailies` job for key C from 2026-11-20 to 2026-12-14 ended `done`;
+  - the founder's book curve has exactly two days above +50%, key A's 2025-07-13 and 2025-08-05, already accepted by 185 D-14.
+- The most likely cause is Phase 252 plan 08 (v0.133.107.0, #1400), which admitted the measured `exercise` shape (change zero, position zero). That is the 189 spec's shape (1). Key C is in the composite whose member m3 refused on that shape and then passed. That m3 is key C is inferred, not read from the probe.
+- **Founder rulings 2026-12-14 (AskUserQuestion via the coordinator), as relayed:**
+  - D-01: "close 275 as met by Phase 252 plan 08, exactly as you recommended (PROD readings in CONTEXT/VERIFICATION with key letters only, PROOF-01 on the existing three shape gates, dated corrections to SC-1/SC-3/VDATA-02 recording the dropped worker count, delete TODOS [189-OPTIONREPLAY-NEXT-MILESTONE], CHANGELOG + version bump). No worker run."
+  - D-02: "accept key C's three per-key days above +50% (2026-02-28 +181%, 03-02 +55%, 03-03 +51%) as named, recorded the way D-14 recorded key A's."
+- **PROOF-01** on the existing three shape gates in `analytics-service/tests/test_deribit_assignment.py`: five neuters of `services/deribit_txn.py` (exercise guard too wide, exercise guard too narrow, the expiry non-zero position refusal, the expiry non-numeric position refusal, the expiry non-numeric change refusal). Each went RED by name, was restored from a byte backup with `cmp` exit 0, and the gates went GREEN at 27 passed. The lines are verbatim in `275-01-SUMMARY.md`.
+- **Planning artifacts added** under `.planning/phases/275-optionreplay-*`: CONTEXT (PROD readings R-1 to R-5, the shape table, D-01 and D-02), plan 01 and its SUMMARY, and VERIFICATION, passed 4/4.
+- **ROADMAP:** Phase 275 is ticked, SC-1 and SC-3 carry dated D-01 corrections (the worker count is dropped, no worker run was taken), SC-2 carries the D-02 acceptance, the plan is listed, and the Progress row reads 1/1 Complete.
+- **REQUIREMENTS:** VDATA-02 is ticked with a dated correction, and its traceability row reads `Complete`. **STATE:** see Shared records below. **PROJECT.md:** the v1.20 decision row that said 189 is owned by `TODOS.md` gets a dated correction.
+- **`TODOS.md`:** `[189-OPTIONREPLAY-NEXT-MILESTONE]` is closed and deleted.
+- **Not done:** whether key C's three accepted days are economically real was not investigated (D-02). No SECURITY audit was run, because the phase changes no code.
+
+### Phase 284 SIGNOFF
+- Phase 284 (v1.24 TIGHTEN) delivers TODO-01. It changes no code: the founder answered every open Phase 200 item on 2026-12-14, and every answer confirms, so nothing is booked and nothing is made.
+- **`TODOS.md` `[200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS]` is closed and deleted**, together with its now-empty "Founder sign-offs pending" sub-heading under FOUNDER OPS. The separator before FIX MID-TERM stays. No test, script, workflow or runbook reads the id; its only other occurrence outside the planning records is a historical CHANGELOG bullet, which stays.
+- Founder answers, 2026-12-14, verbatim and in the order asked: D-06 (one Profile "API keys" tab for every key-holding role) "Confirm D-06 (Recommended)"; D-01, D-02, D-03 "Confirm all three"; D-04, D-05, D-07 "Confirm all three"; D-08, D-09, D-10 "Confirm all three"; D-11, D-12, D-13 "Confirm all three"; D-14, D-15, D-R1 "Confirm all three"; accepted risks T-200-06, T-200-09, T-200-10 "Confirm all three" (kept accepted); T-200-13 "Keep accepting (Recommended)".
+- D-13 is confirmed as narrowed by the founder's Phase 282 ruling of the same day (UPKP-01 option A): the allocator sidebar and mobile-nav entry points at the add-allocation flow (`/allocations?add=`, renamed "Add allocation"), and the wizard overlay stays reachable from the Browse drawer. Phase 282 makes that change; this phase makes and books nothing for it.
+- The answers are recorded beside their sources in the Phase 200 CONTEXT and SECURITY records; those planning records reach `main` in this records PR. PROOF-01 does not apply: no change was made, and a founder answer is not itself a gate.
+- **Planning artifacts added** under `.planning/phases/284-signoff-*`: CONTEXT, DISCUSSION-LOG, plan 01 and its SUMMARY, and VERIFICATION, passed. The answers are appended as dated sign-off sections to the archived Phase 200 `200-CONTEXT.md` and `200-SECURITY.md`.
+- **ROADMAP:** Phase 284 is ticked, its plan is listed, and the Progress row reads 1/1 Complete. **REQUIREMENTS:** TODO-01 is ticked and its traceability row reads `Complete`.
+
+### Shared records
+- **STATE and `state.json`:** 273, 275 and 284 are complete. The progress block is re-derived from the ROADMAP Progress table: 15/24 phases, 104/113 plans, 63%. Current Position and `stopped_at` were written by hand, because several phases run in parallel.
+- **`TODOS.md`:** two entries deleted, each once: `[189-OPTIONREPLAY-NEXT-MILESTONE]` (275) and `[200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS]` (284).
+
 ## [0.133.158.0] - 2026-12-14 — Phase 285.1 ANONGRANTS PR-A: no anonymous page reads a strategy's AUM any more, so the coming column revoke takes no public page down
 
 Phase 285.1 (v1.24 TIGHTEN) ships in two PRs (decision D-01). This is PR-A: it changes the anonymous readers and carries no migration and no grant change. PR-B, the migration that revokes anon's column SELECT on `strategies.aum` and on the three dollar-valued `strategy_analytics` blobs and drops the `exposure` arm of `fetch_strategy_lazy_metrics`, is opened only after this PR's Vercel production deploy is READY. Eight code commits in four themes: the anonymous projection, the public list, the landing headline, and the type guards.
