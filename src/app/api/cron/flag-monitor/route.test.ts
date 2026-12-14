@@ -15,8 +15,8 @@ import type { NextRequest } from "next/server";
  *   (1) parseSentryCount handles both `data[0]["count()"]` and `data[0].count`.
  *   (3) 429 + x-sentry-rate-limit-remaining → reason "sentry_rate_limited".
  *   (4) zero-denominator streak alerts only AFTER ZERO_DENOMINATOR_ALERT_AFTER
- *       (streak going 2→silent vs 3→alert). This ZERO_DENOM_STREAK_KEY upsert
- *       is a DIFFERENT row from the retired kill-switch and STAYS.
+ *       (streak going 2→silent vs 3→alert). The streak is DERIVED from the
+ *       newest process_key audit row; the route writes NO feature_flags row.
  *   (6) WARN threshold sends an email but never touches the kill-switch.
  *   (6b) ALERT threshold sends an [ALERT] email (reworded: auto-rollback
  *       retired, investigate manually) and STILL never touches the kill-switch.
@@ -51,13 +51,17 @@ vi.mock("@/lib/sentry-capture", () => ({
 
 // ---------------------------------------------------------------------------
 // Supabase admin mock. The route hits two tables:
-//   feature_flags:
-//     - .select("value").eq("flag_key", ZERO_DENOM_STREAK_KEY).maybeSingle()
-//       → current zero-denominator streak (handleZeroDenominator)
-//     - .upsert({...}, {onConflict}) → streak reset / streak bump
 //   audit_log:
 //     - .select("id", { count: "exact", head: true }).eq(...).gte(...)
 //       → the denominator, as a SERVER-SIDE COUNT. No rows are materialised.
+//     - .select("created_at").eq(...).order(...).limit(1).maybeSingle()
+//       → the newest attempt, from which the H-2 streak is derived.
+//   feature_flags: the route must not touch it. The double still models the
+//     table FAITHFULLY, including its column CHECK (value IN ('on','off')):
+//     an upsert of any other value is rejected with 23514 and stores nothing,
+//     exactly as PROD did to the stored streak counter for every run until
+//     2026-12-14. The previous double accepted any value, which is how a
+//     counter that could never persist shipped green.
 //
 // ⚠️ THE audit_log DOUBLE IS SHAPE-DISTINGUISHING, ON PURPOSE.
 //
@@ -87,10 +91,9 @@ vi.mock("@/lib/sentry-capture", () => ({
 // `rec.auditError` drives the read-failure path: a failed read must be reported
 // DISTINCTLY from zero traffic, never collapsed into 0 (finding 12).
 //
-// Recorders capture every upsert payload so we can assert that the kill-switch
-// row (flag_key === KILL_SWITCH_KEY) is NEVER written — the auto-rollback was
-// retired in Phase 106 (Stage B). Only the ZERO_DENOM_STREAK_KEY row is ever
-// upserted, on the zero-denominator path.
+// Recorders capture every upsert payload so we can assert that no
+// feature_flags row is written: not the kill-switch (flag_key ===
+// KILL_SWITCH_KEY, auto-rollback retired in Phase 106) and not a streak.
 // ---------------------------------------------------------------------------
 
 /**
@@ -122,7 +125,13 @@ interface FlagMonitorRecorders {
    *  assert that NO row materialisation happened — the property a grep cannot
    *  check on a file whose docblock is required to name the removed construct. */
   auditSelects: Array<{ columns: string; head: boolean }>;
-  streakValue: string | null; // feature_flags zero-denom streak row value
+  /** Persisted feature_flags rows, keyed by flag_key. Only CHECK-valid
+   *  upserts land here. */
+  flags: Map<string, string>;
+  /** created_at of the newest process_key audit row; null → none on record. */
+  lastAttemptAt: string | null;
+  /** PostgREST error for the newest-attempt read. */
+  lastAttemptError: { message: string; code?: string } | null;
 }
 
 function makeFlagMonitorRecorders(): FlagMonitorRecorders {
@@ -132,15 +141,19 @@ function makeFlagMonitorRecorders(): FlagMonitorRecorders {
     auditError: null,
     auditRows: null,
     auditSelects: [],
-    streakValue: null,
+    flags: new Map(),
+    lastAttemptAt: null,
+    lastAttemptError: null,
   };
 }
 
 // The retired kill-switch row key. The monitor must NEVER upsert it now.
 const KILL_SWITCH_KEY = "process_key_unified_backbone";
-// The H-2 zero-denominator streak row. This one IS written — but only on a
-// genuinely empty window, never on a failed read.
-const ZERO_DENOM_STREAK_KEY = "flag_monitor_zero_denominator_streak";
+
+/** An ISO time `minutes` before now: the newest attempt row's created_at. */
+function minutesAgo(minutes: number): string {
+  return new Date(Date.now() - minutes * 60 * 1000).toISOString();
+}
 
 function createSupabaseMock(rec: FlagMonitorRecorders) {
   return {
@@ -158,6 +171,13 @@ function createSupabaseMock(rec: FlagMonitorRecorders) {
           return chain;
         };
         chain.eq = () => chain;
+        chain.order = () => chain;
+        chain.limit = () => chain;
+        chain.maybeSingle = async () => ({
+          data:
+            rec.lastAttemptAt === null ? null : { created_at: rec.lastAttemptAt },
+          error: rec.lastAttemptError,
+        });
         chain.gte = () =>
           Promise.resolve(
             head
@@ -185,15 +205,30 @@ function createSupabaseMock(rec: FlagMonitorRecorders) {
         return chain;
       }
 
-      // feature_flags
+      // feature_flags, with the PROD column CHECK (value IN ('on','off')).
+      let key: string | null = null;
       chain.select = () => chain;
-      chain.eq = () => chain;
-      chain.maybeSingle = async () => ({
-        data: rec.streakValue === null ? null : { value: rec.streakValue },
-        error: null,
-      });
+      chain.eq = (_col: string, value: string) => {
+        key = value;
+        return chain;
+      };
+      chain.maybeSingle = async () => {
+        const value = key === null ? undefined : rec.flags.get(key);
+        return { data: value === undefined ? null : { value }, error: null };
+      };
       chain.upsert = (payload: Record<string, unknown>) => {
         rec.upserts.push(payload);
+        if (payload.value !== "on" && payload.value !== "off") {
+          return Promise.resolve({
+            data: null,
+            error: {
+              code: "23514",
+              message:
+                'new row for relation "feature_flags" violates check constraint "feature_flags_value_check"',
+            },
+          });
+        }
+        rec.flags.set(String(payload.flag_key), String(payload.value));
         return Promise.resolve({ data: null, error: null });
       };
       return chain;
@@ -292,6 +327,21 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(body.total).toBe(1000);
     });
 
+    it("(1d) the numerator query names dataset=errors (Sentry answers 410 without it)", async () => {
+      // QUANTALYZE-38 / QUANTALYZE-3A: the dataset-less events/ form drew HTTP
+      // 410 from Sentry on 2026-12-04..08, which blinds this monitor.
+      rec.auditCount = 1000;
+      const fetchSpy = vi.fn(async (_url: string) =>
+        sentryResponse({ ok: true, json: { data: [{ "count()": 0 }] } }),
+      );
+      vi.stubGlobal("fetch", fetchSpy);
+      const handler = await getHandler();
+      await handler(authedReq());
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const url = new URL(String(fetchSpy.mock.calls[0][0]));
+      expect(url.searchParams.get("dataset")).toBe("errors");
+    });
+
     it("(1b) parses the alternate `count` shape into the numerator", async () => {
       rec.auditCount = 1000;
       vi.stubGlobal(
@@ -363,12 +413,9 @@ describe.each([["GET"], ["POST"]] as const)(
       });
       // The zero-traffic diagnosis must be unreachable from a read failure...
       expect(body.reason).not.toBe("zero_denominator");
-      // ...the H-2 streak must NOT advance (a failed read is not a zero
-      // window; advancing it would eventually page with the wrong story)...
-      const streakWrites = rec.upserts.filter(
-        (u) => u.flag_key === ZERO_DENOM_STREAK_KEY,
-      );
-      expect(streakWrites).toHaveLength(0);
+      // ...the H-2 streak path must not run (a failed read is not a zero
+      // window; treating it as one would eventually page with the wrong story)...
+      expect(rec.upserts).toHaveLength(0);
       // ...and no email fires for a fault we cannot yet diagnose.
       expect(sendEmailSpy).not.toHaveBeenCalled();
     });
@@ -399,9 +446,7 @@ describe.each([["GET"], ["POST"]] as const)(
       // cron history — otherwise the narrower path stays silently green.
       expect(res.status).toBe(503);
       expect(captureToSentrySpy).toHaveBeenCalledTimes(1);
-      expect(
-        rec.upserts.filter((u) => u.flag_key === ZERO_DENOM_STREAK_KEY),
-      ).toHaveLength(0);
+      expect(rec.upserts).toHaveLength(0);
       expect(sendEmailSpy).not.toHaveBeenCalled();
     });
 
@@ -447,7 +492,7 @@ describe.each([["GET"], ["POST"]] as const)(
       // failed would satisfy (D1) alone while destroying the H-2 guard.
       rec.auditCount = 0;
       rec.auditError = null;
-      rec.streakValue = "0";
+      rec.lastAttemptAt = minutesAgo(16); // one empty window since the last attempt
       vi.stubGlobal(
         "fetch",
         vi.fn(async () =>
@@ -460,10 +505,8 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(body.reason).toBe("zero_denominator");
       expect(body.reason).not.toBe("denominator_read_failed");
       expect(body.streak).toBe(1);
-      const streakWrites = rec.upserts.filter(
-        (u) => u.flag_key === ZERO_DENOM_STREAK_KEY,
-      );
-      expect(streakWrites).toHaveLength(1);
+      // Derived, not stored: nothing is written to feature_flags.
+      expect(rec.upserts).toHaveLength(0);
       // OPS-07: and this arm does NOT page. The paging fix must not be bought
       // by turning every quiet window red — the streak machinery owns the
       // zero-traffic escalation and reaches its own conclusion over 3 windows.
@@ -641,10 +684,10 @@ describe.each([["GET"], ["POST"]] as const)(
 
     // --- (4) zero-denominator streak boundary ------------------------------
 
-    it("(4a) zero denominator with streak=2 bumps to 3 and DOES alert (boundary)", async () => {
-      // ZERO_DENOMINATOR_ALERT_AFTER = 2 → alert when newStreak > 2 (i.e. 3).
+    it("(4a) zero denominator, last attempt 46 min ago → streak 3 and DOES alert (boundary)", async () => {
+      // ZERO_DENOMINATOR_ALERT_AFTER = 2 → alert when the streak > 2 (i.e. 3).
       rec.auditCount = 0;
-      rec.streakValue = "2"; // current streak; route bumps to 3.
+      rec.lastAttemptAt = minutesAgo(46); // three whole empty windows
       vi.stubGlobal(
         "fetch",
         vi.fn(async () =>
@@ -661,9 +704,9 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(String(sendEmailSpy.mock.calls[0][0].subject)).toContain("H-2 SEV-2");
     });
 
-    it("(4b) zero denominator with streak=1 bumps to 2 and STAYS SILENT (boundary)", async () => {
+    it("(4b) zero denominator, last attempt 31 min ago → streak 2 and STAYS SILENT (boundary)", async () => {
       rec.auditCount = 0;
-      rec.streakValue = "1"; // bumps to 2 — not yet > 2, no alert.
+      rec.lastAttemptAt = minutesAgo(31); // two whole empty windows, not yet > 2
       vi.stubGlobal(
         "fetch",
         vi.fn(async () =>
@@ -677,6 +720,61 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(body.streak).toBe(2);
       // Below the boundary → no email.
       expect(sendEmailSpy).not.toHaveBeenCalled();
+    });
+
+    it("(4c) no process_key attempt on record at all → alerts, streak null", async () => {
+      // An empty audit trail is past any threshold, never "no streak yet".
+      rec.auditCount = 0;
+      rec.lastAttemptAt = null;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          sentryResponse({ ok: true, json: { data: [{ "count()": 0 }] } }),
+        ),
+      );
+      const handler = await getHandler();
+      const res = await handler(authedReq());
+      const body = await res.json();
+      expect(body.reason).toBe("zero_denominator");
+      expect(body.streak).toBeNull();
+      expect(sendEmailSpy).toHaveBeenCalledTimes(1);
+      expect(String(sendEmailSpy.mock.calls[0][0].subject)).toContain("H-2 SEV-2");
+    });
+
+    it("(4d) a failed newest-attempt read is a failed read (503), not a streak", async () => {
+      rec.auditCount = 0;
+      rec.lastAttemptError = { message: "PGRST301: JWT expired", code: "PGRST301" };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          sentryResponse({ ok: true, json: { data: [{ "count()": 0 }] } }),
+        ),
+      );
+      const handler = await getHandler();
+      const res = await handler(authedReq());
+      const body = await res.json();
+      expect(res.status).toBe(503);
+      expect(body.reason).toBe("denominator_read_failed");
+      expect(captureToSentrySpy).toHaveBeenCalledTimes(1);
+      expect(sendEmailSpy).not.toHaveBeenCalled();
+    });
+
+    it("(4e) the zero-traffic path writes NO feature_flags row: the column CHECK admits only on/off", async () => {
+      // Regression for the dead H-2 guard: the stored counter was upserted as
+      // String(n), PROD rejected every write with 23514, and the unchecked
+      // result hid it. This double enforces that CHECK, so any write of a
+      // counter here is recorded and rejected.
+      rec.auditCount = 0;
+      rec.lastAttemptAt = minutesAgo(46);
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          sentryResponse({ ok: true, json: { data: [{ "count()": 0 }] } }),
+        ),
+      );
+      const handler = await getHandler();
+      await handler(authedReq());
+      expect(rec.upserts).toHaveLength(0);
     });
 
     // --- (6) WARN threshold: email, never touches the kill-switch ----------
@@ -740,17 +838,17 @@ describe.each([["GET"], ["POST"]] as const)(
     // --- D-12: the alert sender is RESEND_ALERT_FROM, else none -------------
 
     describe("D-12 alert sender", () => {
-      const sites: Array<{ name: string; auditCount: number; count: number; streak?: string }> = [
+      const sites: Array<{ name: string; auditCount: number; count: number; lastAttemptMin?: number }> = [
         { name: "WARN", auditCount: 1000, count: 4 },
         { name: "ALERT", auditCount: 1000, count: 10 },
-        { name: "zero-denominator SEV-2", auditCount: 0, count: 0, streak: "2" },
+        { name: "zero-denominator SEV-2", auditCount: 0, count: 0, lastAttemptMin: 46 },
       ];
 
       it.each(sites)(
         "$name site uses RESEND_ALERT_FROM as the from",
-        async ({ auditCount, count, streak }) => {
+        async ({ auditCount, count, lastAttemptMin }) => {
           rec.auditCount = auditCount;
-          if (streak) rec.streakValue = streak;
+          if (lastAttemptMin) rec.lastAttemptAt = minutesAgo(lastAttemptMin);
           vi.stubGlobal(
             "fetch",
             vi.fn(async () =>
@@ -766,11 +864,11 @@ describe.each([["GET"], ["POST"]] as const)(
 
       it.each(sites)(
         "$name site with RESEND_ALERT_FROM unset sends nothing and warns, even with PLATFORM_EMAIL set",
-        async ({ auditCount, count, streak }) => {
+        async ({ auditCount, count, lastAttemptMin }) => {
           delete process.env.RESEND_ALERT_FROM;
           process.env.PLATFORM_EMAIL = "platform@example.com";
           rec.auditCount = auditCount;
-          if (streak) rec.streakValue = streak;
+          if (lastAttemptMin) rec.lastAttemptAt = minutesAgo(lastAttemptMin);
           vi.stubGlobal(
             "fetch",
             vi.fn(async () =>
