@@ -720,7 +720,11 @@ export interface TradeMixBuckets {
  *
  * Read paths differ by kind:
  *   - The 12 lazy-metrics kinds are read via the
- *     `fetch_strategy_lazy_metrics(strategy_id, panel_id)` RPC (panel map).
+ *     `fetch_strategy_lazy_metrics(strategy_id, panel_id)` RPC (panel map),
+ *     EXCEPT `exposure_series` and `turnover_series`: since Phase 285.1 (D-03,
+ *     2026-12-14) the RPC's panel map no longer serves them, so its exposure
+ *     panel answers `{}` for every caller, and they are read only by the
+ *     service-role factsheet payload.
  *   - `mtm_daily_returns` (Phase 103, MTM-04) is read DIRECTLY via the
  *     service-role admin client (`.eq("kind","mtm_daily_returns")`, no RPC panel
  *     entry) — the same direct-read pattern `composite-read-path.ts` uses for

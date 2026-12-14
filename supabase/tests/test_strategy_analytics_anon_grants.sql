@@ -43,7 +43,13 @@
 -- migration grants it SELECT to anon. GRANT 3 goes RED on such a column. Its author has
 -- two remedies: grant the column to anon in the migration that added it, or add it to
 -- the HIDDEN_COLUMN_EXEMPTIONS array below with a reason beside it, which records "anon
--- must NOT see this" as a decision instead of an accident. The list is EMPTY today.
+-- must NOT see this" as a decision instead of an accident. The list was EMPTY until
+-- Phase 285.1 ANONGRANTS (2026-12-14), which added three entries: trade_metrics,
+-- volume_metrics and exposure_metrics. Migration 20261211120000 takes anon's column
+-- SELECT on them (D-04), so GRANT 3 would go RED on the lane that replays it (the
+-- local stack carries every column) without the entries. This gate has no arm checking
+-- that an entry names a real column, and its pg-lane setup does not carry the three
+-- columns, so there the entries exempt nothing and GRANT 3 only skips them.
 --
 -- ⛔ FIXTURES. The sql-mutation pg-lane builds strategy_analytics from fixtures, and
 -- which fixture grants what decides whether this gate reproduces today's PROD grants.
@@ -77,9 +83,20 @@ DO $$
 DECLARE
   v_rel         regclass := 'public.strategy_analytics'::regclass;
   -- HIDDEN_COLUMN_EXEMPTIONS: strategy_analytics columns deliberately hidden from anon
-  -- besides metrics_json_by_basis. EMPTY today. Each entry must carry a reason beside it,
-  -- as a comment on its own line (for example: 'internal_notes', -- reason: staff-only).
-  v_hidden_column_exemptions TEXT[] := ARRAY[]::TEXT[];
+  -- besides metrics_json_by_basis. Three entries since Phase 285.1 (2026-12-14); it was
+  -- EMPTY before. Each entry must carry a reason beside it, as a comment on its own line
+  -- (for example: 'internal_notes', -- reason: staff-only).
+  v_hidden_column_exemptions TEXT[] := ARRAY[
+    -- reason (Phase 285.1 D-04): dollar-valued analytics blob; anon holds no SELECT on
+    -- it since migration 20261211120000; the factsheet reads it through the service role.
+    'trade_metrics',
+    -- reason (Phase 285.1 D-04): dollar-valued analytics blob; anon holds no SELECT on
+    -- it since migration 20261211120000; the factsheet reads it through the service role.
+    'volume_metrics',
+    -- reason (Phase 285.1 D-04): dollar-valued analytics blob; anon holds no SELECT on
+    -- it since migration 20261211120000; the factsheet reads it through the service role.
+    'exposure_metrics'
+  ]::TEXT[];
   v_ungranted   TEXT;
   v_total       INTEGER;
   v_write_tbl   TEXT;
