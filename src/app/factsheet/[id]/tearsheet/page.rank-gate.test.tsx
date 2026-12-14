@@ -58,7 +58,6 @@ vi.mock("@/lib/queries", () => ({
 }));
 vi.mock("@/lib/factsheet/fetch-and-build-payload", () => ({ fetchAndBuildPayloadWithReason: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-vi.mock("@/lib/auth", () => ({ getUserRolesResult: vi.fn() }));
 
 import TearSheetPage from "./page";
 import { createClient } from "@/lib/supabase/server";

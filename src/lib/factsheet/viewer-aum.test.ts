@@ -10,13 +10,10 @@
  *
  * All figures are synthetic and chosen to be unmistakable in a JSON dump.
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-// viewer-aum imports `@/lib/auth` (server-only) for `canViewAum`; the strip under test is pure.
-vi.mock("server-only", () => ({}));
-vi.mock("@/lib/auth", () => ({ getUserRolesResult: vi.fn() }));
-
-import { withViewerAum } from "./viewer-aum";
+import { canViewAum, withViewerAum } from "./viewer-aum";
 import type { FactsheetPayload } from "./types";
 
 const GROSS_VOLUME = 987_654_321.5;
@@ -154,5 +151,100 @@ describe("withViewerAum - the dollar gate (founder ruling 2026-12-09, allocators
     for (const v of [...DOLLAR_VALUES, ...EXPOSURE_VALUES]) {
       expect(json, `the value ${v} leaked`).not.toContain(String(v));
     }
+  });
+});
+
+/**
+ * The AUM gate itself, modelled on PROD as measured 2026-12-14: 13 `role='allocator'` profiles
+ * (11 verified, 2 newbie), 4 `role='both'` admins, and ZERO `user_app_roles` 'allocator' rows.
+ * The previous gate read that join table, so every arm below that expects `true` was `false`
+ * on PROD for every allocator. The fake client serves ONLY `profiles`; any other table read
+ * throws, so a regression back to `user_app_roles` fails the "verified allocator" arm.
+ */
+type ProfileRow = { role: string; allocator_status: string; manager_status: string; is_admin: boolean };
+const VIEWER = "51a10001-0000-4000-8000-0000000000a1";
+const OWNER = "51a10001-0000-4000-8000-0000000000b2";
+
+function client(read: { data: ProfileRow | null; error: unknown }) {
+  const tables: string[] = [];
+  const ids: unknown[] = [];
+  const chain = {
+    select: () => chain,
+    eq: (_col: string, v: unknown) => {
+      ids.push(v);
+      return chain;
+    },
+    maybeSingle: () => Promise.resolve(read),
+  };
+  const supabase = {
+    from: (table: string) => {
+      tables.push(table);
+      if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+      return chain;
+    },
+  } as unknown as SupabaseClient;
+  return { supabase, tables, ids };
+}
+
+const row = (o: Partial<ProfileRow>): ProfileRow => ({
+  role: "allocator",
+  allocator_status: "verified",
+  manager_status: "newbie",
+  is_admin: false,
+  ...o,
+});
+
+describe("canViewAum - approved allocator persona on profiles.role (founder rulings 2026-12-14)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("PROD state: a verified allocator with no user_app_roles row sees AUM", async () => {
+    const c = client({ data: row({}), error: null });
+    expect(await canViewAum(c.supabase, VIEWER, OWNER)).toBe(true);
+    expect(c.tables).toEqual(["profiles"]);
+    expect(c.ids).toEqual([VIEWER]);
+  });
+
+  it("a newbie (unapproved) allocator does not: role is self-declared at signup", async () => {
+    const c = client({ data: row({ allocator_status: "newbie" }), error: null });
+    expect(await canViewAum(c.supabase, VIEWER, OWNER)).toBe(false);
+  });
+
+  it("a verified manager who is not the owner does not, even with a verified allocator_status", async () => {
+    const c = client({ data: row({ role: "manager", allocator_status: "verified", manager_status: "verified" }), error: null });
+    expect(await canViewAum(c.supabase, VIEWER, OWNER)).toBe(false);
+  });
+
+  it("an is_admin user at role='both' sees AUM even with both statuses newbie (admin counts as approved)", async () => {
+    const c = client({ data: row({ role: "both", allocator_status: "newbie", is_admin: true }), error: null });
+    expect(await canViewAum(c.supabase, VIEWER, OWNER)).toBe(true);
+  });
+
+  it("a non-admin role='both' needs BOTH statuses verified (isProfileApproved)", async () => {
+    const half = client({ data: row({ role: "both", manager_status: "newbie" }), error: null });
+    expect(await canViewAum(half.supabase, VIEWER, OWNER)).toBe(false);
+    const full = client({ data: row({ role: "both", manager_status: "verified" }), error: null });
+    expect(await canViewAum(full.supabase, VIEWER, OWNER)).toBe(true);
+  });
+
+  it("a profile read error fails closed and logs", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const c = client({ data: row({}), error: { code: "57014", message: "statement timeout" } });
+    expect(await canViewAum(c.supabase, VIEWER, OWNER, "[t]")).toBe(false);
+    expect(err).toHaveBeenCalledWith("[t] aum gate failed:", expect.objectContaining({ code: "57014" }));
+  });
+
+  it("a missing profile row fails closed and logs", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const c = client({ data: null, error: null });
+    expect(await canViewAum(c.supabase, VIEWER, OWNER, "[t]")).toBe(false);
+    expect(err).toHaveBeenCalled();
+  });
+
+  it("anonymous answers false without a read; the owner answers true without a read", async () => {
+    const anon = client({ data: row({}), error: null });
+    expect(await canViewAum(anon.supabase, null, OWNER)).toBe(false);
+    const own = client({ data: row({ role: "manager" }), error: null });
+    expect(await canViewAum(own.supabase, OWNER, OWNER)).toBe(true);
+    expect([...anon.tables, ...own.tables]).toEqual([]);
   });
 });

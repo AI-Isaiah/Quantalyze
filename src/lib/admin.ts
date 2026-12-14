@@ -46,10 +46,14 @@
  * sets `profiles.is_admin = TRUE` on the locked-out user.
  *
  * `withRole('admin')` (src/lib/auth.ts) DELEGATES to `isAdminUser` for
- * the admin role specifically. Non-admin roles still resolve through
- * `user_app_roles` alone — there is no profile flag for `allocator` /
- * `quant_manager` / `analyst`, so `user_app_roles` is authoritative for
- * those.
+ * the admin role specifically. Non-admin roles passed to `withRole` /
+ * `requireRole` resolve through `user_app_roles` alone, but that join table
+ * is NOT the source of the allocator or manager PERSONA: since Phase 109 that
+ * is `profiles.role` (`allocator` | `manager` | `both`), read by
+ * `requireRolePage`, `withAllocatorAuth`, the dashboard layout and
+ * `canViewAum`. Nothing writes `allocator` / `quant_manager` rows after the
+ * one-shot 2026-04-18 backfill except an admin grant, so on PROD
+ * (2026-12-14) no allocator holds one. Do not gate a persona on them.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";

@@ -25,9 +25,6 @@ import { censusPayloadA, censusPayloadC } from "./test-fixtures/census-payloads"
  */
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
-// viewer-aum imports `@/lib/auth` (server-only) for `canViewAum`; the strip the dollar-gate arm runs is pure.
-vi.mock("server-only", () => ({}));
-vi.mock("@/lib/auth", () => ({ getUserRolesResult: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));

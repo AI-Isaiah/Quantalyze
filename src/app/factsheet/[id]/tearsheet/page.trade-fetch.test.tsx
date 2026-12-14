@@ -65,7 +65,6 @@ vi.mock("@/lib/queries", () => ({
 }));
 vi.mock("@/lib/factsheet/fetch-and-build-payload", () => ({ fetchAndBuildPayloadWithReason: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-vi.mock("@/lib/auth", () => ({ getUserRolesResult: vi.fn() }));
 // The page must not reach the service-role client any more: this mock fails loudly if it does.
 const adminCalls = vi.hoisted(() => ({ count: 0 }));
 vi.mock("@/lib/supabase/admin", () => ({

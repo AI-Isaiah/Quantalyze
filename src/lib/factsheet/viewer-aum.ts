@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getUserRolesResult } from "@/lib/auth";
+import { isProfileApproved } from "@/lib/approval";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 
 /**
@@ -7,10 +7,18 @@ import type { FactsheetPayload } from "@/lib/factsheet/types";
  * manager. This is the one rule behind the tearsheet's AUM row, the v2 factsheet's AUM chip
  * and the factsheet JSON-LD `feesAndCommissionsSpecification`.
  *
+ * "Allocator" is the marketplace persona on `profiles.role` (`allocator` or `both`), the same
+ * predicate Phase 109 made the sole persona source for every page guard and API. It is NOT the
+ * `user_app_roles` 'allocator' row: nothing has written that row since its one-shot backfill on
+ * 2026-04-18, so PROD holds none and reading it shut this lane for every allocator. Founder
+ * rulings 2026-12-14: the persona must also be APPROVED (`isProfileApproved`), because
+ * `profiles.role` is self-declared at signup while the status columns are set by an admin;
+ * `is_admin` counts as approved, so an admin at `role='both'` sees AUM.
+ *
  * `viewerId` is the server-validated id from `supabase.auth.getUser()` (never `getSession()`,
  * never client input); null for an anonymous viewer. `strategyOwnerId` is the id on the
- * server-read strategy row. Fail closed: an anonymous viewer, a failed roles read and any
- * throw all answer false.
+ * server-read strategy row. Fail closed: an anonymous viewer, a failed profile read, a missing
+ * profile row and any throw all answer false.
  *
  * The answer is PER VIEWER, so callers must apply it at render time, never to a payload the
  * shared id-keyed cache serves.
@@ -24,10 +32,21 @@ export async function canViewAum(
   if (viewerId == null) return false;
   try {
     if (strategyOwnerId != null && viewerId === strategyOwnerId) return true;
-    const roles = await getUserRolesResult(supabase, viewerId);
-    if (roles.ok) return roles.roles.includes("allocator");
-    console.error(`${logTag} aum gate failed:`, roles.error);
-    return false;
+    const { data: profile, error } = await supabase
+      .from("profiles")
+      .select("role, allocator_status, manager_status, is_admin")
+      .eq("id", viewerId)
+      .maybeSingle();
+    if (error) {
+      console.error(`${logTag} aum gate failed:`, error);
+      return false;
+    }
+    if (!profile) {
+      console.error(`${logTag} aum gate failed: no profile row for viewer`, { viewerId });
+      return false;
+    }
+    const isAllocator = profile.role === "allocator" || profile.role === "both";
+    return isAllocator && isProfileApproved({ ...profile, is_admin: profile.is_admin === true });
   } catch (err) {
     console.error(`${logTag} aum gate failed:`, err);
     return false;

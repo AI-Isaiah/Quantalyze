@@ -4,6 +4,23 @@
 Superseded-in-progress (Sprint 6 closeout Task 7.2 introduces the
 join-table pattern; full migration across all admin routes is Sprint 7).
 
+> **Amended 2026-12-14: the persona source is `profiles.role`, not this
+> join table.** This ADR planned `user_app_roles` as the single source for
+> `allocator` and `quant_manager` too, but nothing keeps those rows in sync.
+> Migration `20260417031851` backfilled them once (2026-04-18). After that
+> only an admin grant writes one: signup, approval and role changes do not.
+> Measured on PROD 2026-12-14, no `allocator` rows exist at all. Phase 109
+> (2026-07-16) made `profiles.role` (`allocator` | `manager` | `both`) the
+> sole persona predicate. `requireRolePage`, `withAllocatorAuth`, the
+> dashboard layout and, since this amendment, `canViewAum` all read it,
+> together with the admin-set approval status (`isProfileApproved`). Phase 109
+> is the newer pattern and the tested one, so it wins. The join table stays
+> authoritative only for the `admin` role, alongside `profiles.is_admin`, and
+> for the `analyst` seat. Do not gate an allocator or manager surface on a
+> `user_app_roles` row. The "Route-layer and DB-layer gates agree on the
+> same source of truth (`user_app_roles`)" consequence below holds for
+> `admin` only.
+
 ## Context
 Admin authorization originally had THREE coexisting implementations,
 each with different trust properties and adoption patterns. During
