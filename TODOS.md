@@ -239,16 +239,6 @@ founder can take.
    {208.77.244.242, 152.55.184.240/.241} with Nautilus (7-day access, email all 3).
    **Founder decision:** sFOX-venue vs Nautilus-manager path; actual vs adjusted NAV.
 
-### Founder sign-offs pending (re-booked 2026-11-14)
-
-### [200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS] — founder sign-off pending on accepted risks T-200-06, T-200-09, T-200-10, T-200-13 and on the orchestrator-default decisions D-01..D-15 and D-R1 (booked 2026-11-11, Phase 200 verification; re-booked 2026-11-14 as a founder decision, not a LOW finding)
-
-**Reading.** Phase 200 ran with orchestrator defaults for decisions D-01 through D-15, and D-R1 (an unchecked feeds read holds Delete key, not Disconnect) was recorded at review time. The security audit accepted four risks (T-200-06, T-200-09, T-200-10, T-200-13). None of this has been signed off by the founder. D-06 (the API keys tab for every role) is the costly one to reverse.
-
-**Why it is back.** TODOS sweep 2 deleted it with the Phase 200 LOW section because its own tag read LOW. The founder chose to keep tracking it (2026-11-14).
-
-**Owner / Trigger:** founder. Closed when the founder confirms or changes each, starting with D-06.
-
 ---
 
 ## 🟡 FIX MID-TERM

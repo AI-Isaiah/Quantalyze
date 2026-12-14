@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.133.157.2] - 2026-12-14 — Phase 284 SIGNOFF: the founder confirms every Phase 200 default decision and accepted risk
+
+Phase 284 (v1.24 TIGHTEN) delivers TODO-01. It changes no code: the founder answered every open Phase 200 item on 2026-12-14, and every answer confirms, so nothing is booked and nothing is made.
+
+### Removed
+- **`TODOS.md` `[200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS]` is closed and deleted**, together with its now-empty "Founder sign-offs pending" sub-heading under FOUNDER OPS. The separator before FIX MID-TERM stays. No test, script, workflow or runbook reads the id; its only other occurrence outside the planning records is a historical CHANGELOG bullet, which stays.
+
+### Notes
+- Founder answers, 2026-12-14, verbatim and in the order asked: D-06 (one Profile "API keys" tab for every key-holding role) "Confirm D-06 (Recommended)"; D-01, D-02, D-03 "Confirm all three"; D-04, D-05, D-07 "Confirm all three"; D-08, D-09, D-10 "Confirm all three"; D-11, D-12, D-13 "Confirm all three"; D-14, D-15, D-R1 "Confirm all three"; accepted risks T-200-06, T-200-09, T-200-10 "Confirm all three" (kept accepted); T-200-13 "Keep accepting (Recommended)".
+- D-13 is confirmed as narrowed by the founder's Phase 282 ruling of the same day (UPKP-01 option A): the allocator sidebar and mobile-nav entry points at the add-allocation flow (`/allocations?add=`, renamed "Add allocation"), and the wizard overlay stays reachable from the Browse drawer. Phase 282 makes that change; this phase makes and books nothing for it.
+- The answers are recorded beside their sources in the Phase 200 CONTEXT and SECURITY records; those planning records reach `main` in a separate records PR. PROOF-01 does not apply: no change was made, and a founder answer is not itself a gate.
+
 ## [0.133.157.1] - 2026-12-14 — BASELINE: automated re-dump after the PROD apply of 82a55345
 
 ### Changed
