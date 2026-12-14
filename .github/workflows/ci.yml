@@ -5849,8 +5849,13 @@ jobs:
               e2e/role-home.spec.ts \
               e2e/discovery-watchlist.spec.ts \
               e2e/manager-keys.spec.ts \
+              e2e/wizard-key-answers.spec.ts \
               --timeout 60000
           fi
+          # Phase 228 KEYANSWERS (2026-12-15): e2e/wizard-key-answers.spec.ts is in this list
+          # and has NO HAS_SEED_ENV self-skip, like manager-keys. It closes 228's human-UAT
+          # items 1-2 (the reconnect answer at a true 320 px viewport, and axe with the
+          # notice and the refusal both rendered), so a missing seed env must fail it.
           # Phase 244 DBACC-06 (2026-11-27): e2e/discovery-watchlist.spec.ts is in this list
           # (place 1); its HAS_SEED_ENV skip is place 2. It holds the only e2e proof that
           # user-B cannot read user-A's user_favorites, and its anonymous-PUT arm asserts
