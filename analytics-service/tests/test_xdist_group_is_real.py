@@ -19,6 +19,16 @@ loadgroup`` child session and reads what a CI reader would read.
 
 The child selection is three OFFLINE tests from a module the conftest sentinels
 pin (the partition-column tests of the fence module), so no database is needed.
+
+2026-12-14 (pytest-xdist 3.9.0): the ``@shared_test_db`` nodeid suffix is no
+longer evidence and this test no longer reads it. xdist 3.9.0 ships
+pytest-dev/pytest-xdist#1388: the worker sends each item's group name beside its
+nodeid, and only the controller's ``LoadGroupScheduling`` appends ``@group`` to
+its own scheduling keys. A result line therefore never carries the suffix, even
+when the group forms. Measured on xdist 3.9.0: with the conftest marker all three
+tests ran on one worker; with the marker removed they split 2/1 across both. The
+proof is now the worker set and the order. The paragraph above that names the
+suffix is kept as lineage.
 """
 
 from __future__ import annotations
@@ -32,17 +42,15 @@ SERVICE_ROOT = Path(__file__).resolve().parents[1]
 
 _CHILD_MODULE = "tests/test_compute_jobs_fencing.py"
 _CHILD_SELECTION = "partition_columns"
-_GROUP_SUFFIX = "@shared_test_db"
 
 
 def _nodeid_of(result_line: str) -> str:
-    """The ``tests/...`` token of a verbose result line, group suffix stripped."""
-    token = next(t for t in result_line.split() if t.startswith("tests/"))
-    return token.removesuffix(_GROUP_SUFFIX)
+    """The ``tests/...`` token of a verbose result line."""
+    return next(t for t in result_line.split() if t.startswith("tests/"))
 
 
-def test_shared_db_group_runs_on_one_worker_with_the_group_suffix() -> None:
-    """Grouped modules carry the suffix, share ONE worker and keep serial order.
+def test_shared_db_group_runs_on_one_worker_in_serial_order() -> None:
+    """Grouped modules share ONE worker and keep serial collection order.
 
     Without the group, the live fence tests (which seed ``compute_jobs`` rows and
     claim through global RPCs) interleave across workers and one test's claim
@@ -81,16 +89,12 @@ def test_shared_db_group_runs_on_one_worker_with_the_group_suffix() -> None:
     # AIM: the run produced results. An empty list would pass every `all(...)`.
     assert len(result_lines) >= 3, distributed.stdout
 
-    ungrouped = [line for line in result_lines if _GROUP_SUFFIX not in line]
-    assert not ungrouped, (
-        f"{len(ungrouped)} result line(s) lack the {_GROUP_SUFFIX} suffix, so the "
-        f"group never formed under xdist:\n{distributed.stdout}"
-    )
-
+    # The discriminating check. Ungrouped, `--dist loadgroup` makes each test its
+    # own work unit and spreads three of them over both workers (measured 2/1).
     workers = {line.split()[0] for line in result_lines}
     assert len(workers) == 1, (
-        f"grouped tests ran on {sorted(workers)}, expected exactly one worker:\n"
-        f"{distributed.stdout}"
+        f"grouped tests ran on {sorted(workers)}, expected exactly one worker, so "
+        f"the shared_test_db group never formed under xdist:\n{distributed.stdout}"
     )
 
     serial = run_child(
