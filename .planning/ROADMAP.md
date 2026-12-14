@@ -644,10 +644,10 @@ Plans:
 1. Each of T-200-06, T-200-09, T-200-10, T-200-13, D-01..D-15 and D-R1 has the founder's answer recorded with its date, D-06 first. (TODO-01)
 2. Every answer that changes a risk or a decision is booked or made, and the booking or the change is named beside the answer. (TODO-01)
 3. PROOF-01 (V-2): a change made in this phase, rather than booked, carries a gate that goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. A founder answer is recorded verbatim with its date, and is not itself a gate.
-**Plans:** 1 plan
+**Plans:** 1/1 plans complete
 
 Plans:
-- [ ] 284-01-PLAN.md — The founder's 2026-12-14 answers recorded beside D-01..D-15, D-R1 and AR-200-01..04 in the 200 records (D-06 first), the closed TODOS.md entry deleted in a TODOS-only commit, TODO-01 ticked; SC-3 not applicable (no change made)
+- [x] 284-01-PLAN.md — The founder's 2026-12-14 answers recorded beside D-01..D-15, D-R1 and AR-200-01..04 in the 200 records (D-06 first), the closed TODOS.md entry deleted in a TODOS-only commit, TODO-01 ticked; SC-3 not applicable (no change made)
 
 ### Phase 285: UPKEEP — the held lint and rate-limit upgrades ship or stay held with a measured reason, and security.txt is renewed
 
