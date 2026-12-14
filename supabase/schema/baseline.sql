@@ -2755,6 +2755,60 @@ COMMENT ON FUNCTION "public"."cleanup_abandoned_wizard_drafts"() IS 'CLEAN-01 + 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."clear_compute_job_seed_hold"("p_job_id" "uuid", "p_claim_token" "uuid", "p_recorded_ms" bigint) RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    SET "lock_timeout" TO '3s'
+    AS $_$
+DECLARE
+  v_cleared integer;
+BEGIN
+  IF p_recorded_ms IS NULL OR p_recorded_ms < 0 THEN
+    RAISE EXCEPTION 'clear_compute_job_seed_hold: p_recorded_ms must be a non-negative epoch-millisecond value (got %)', p_recorded_ms
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+
+  WITH me AS (
+    SELECT m.strategy_id
+      FROM public.compute_jobs m
+     WHERE m.id = p_job_id
+       AND m.kind = 'sync_trades'
+       AND m.status = 'running'
+       AND m.claim_token IS NOT NULL
+       AND m.claim_token IS NOT DISTINCT FROM p_claim_token
+  ), tgt AS (
+    SELECT j.id
+      FROM public.compute_jobs j
+      JOIN me ON j.strategy_id = me.strategy_id
+     WHERE j.kind = 'sync_trades'
+       AND jsonb_typeof(j.metadata) = 'object'
+       AND j.metadata ? 'seed_hold_ms'
+       AND CASE WHEN jsonb_typeof(j.metadata -> 'seed_hold_ms') = 'number'
+                     AND (j.metadata ->> 'seed_hold_ms') ~ '^[0-9]+$'
+                THEN (j.metadata ->> 'seed_hold_ms')::numeric >= p_recorded_ms
+                ELSE TRUE
+           END
+     ORDER BY j.id
+       FOR UPDATE OF j
+  )
+  UPDATE public.compute_jobs c
+     SET metadata = c.metadata - 'seed_hold_ms'
+    FROM tgt
+   WHERE c.id = tgt.id;
+
+  GET DIAGNOSTICS v_cleared = ROW_COUNT;
+  RETURN v_cleared;
+END;
+$_$;
+
+
+ALTER FUNCTION "public"."clear_compute_job_seed_hold"("p_job_id" "uuid", "p_claim_token" "uuid", "p_recorded_ms" bigint) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."clear_compute_job_seed_hold"("p_job_id" "uuid", "p_claim_token" "uuid", "p_recorded_ms" bigint) IS 'Phase 273 SYNCFAULTS, migration 20261210120000 (founder rulings 2026-12-10, "Durable hand-off" and "Every status"): removes the key seed_hold_ms, in ONE UPDATE, from every sync_trades compute_jobs row of the CALLER''s strategy, whatever its status, whose mark is a non-negative integer at or above p_recorded_ms or is malformed (the Python reader''s rule: only a JSON integer >= 0 is valid). Keeps every other metadata key and returns the number of rows changed. Fenced like set_compute_job_progress: acts only when the row with id p_job_id is a running sync_trades row whose claim token equals p_claim_token and is not NULL, otherwise returns 0 and changes nothing. A NULL or negative p_recorded_ms raises 22023; 0 is accepted. Marks below the floor, other strategies, other kinds and non-object metadata are left alone. Service-role only; sole caller is the analytics worker run_sync_trades_job, after its provisional re-read bound write returned owned.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."commit_scenario_batch"("p_allocator_id" "uuid", "p_diffs" "jsonb", "p_idempotency_key" "text" DEFAULT NULL::"text", "p_request_hash" "text" DEFAULT NULL::"text", "p_portfolio_fingerprint" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
@@ -20116,6 +20170,11 @@ GRANT ALL ON FUNCTION "public"."claim_compute_jobs_with_priority"("p_batch_size"
 
 REVOKE ALL ON FUNCTION "public"."cleanup_abandoned_wizard_drafts"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."cleanup_abandoned_wizard_drafts"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."clear_compute_job_seed_hold"("p_job_id" "uuid", "p_claim_token" "uuid", "p_recorded_ms" bigint) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."clear_compute_job_seed_hold"("p_job_id" "uuid", "p_claim_token" "uuid", "p_recorded_ms" bigint) TO "service_role";
 
 
 

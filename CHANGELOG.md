@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.157.1] - 2026-12-14 — BASELINE: automated re-dump after the PROD apply of 82a55345
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `49294949916`, after the PROD apply of merge `82a55345`: sha256 `e245bf8b…` → `216e25eb…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 153 → 154, distinct function names 151 → 152, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261210120000_clear_compute_job_seed_hold.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-14` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.157.0 → 0.133.157.1.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=361 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 154 — MATCH 151, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `49294949916` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `49294949916` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.157.0] - 2026-12-10 — Phase 273 SYNCFAULTS: a lost seed-hold mark or a moved MT5 terminal never makes the next run skip data
 
 Phase 273 (v1.24 TIGHTEN) delivers TODO-02 and VROB-04. It is 11 code commits in three themes: the clear RPC, the seed-hold reader, and the MT5 lease. Founder rulings of 2026-12-10: "Durable hand-off (Recommended)", "Every status (Recommended)" and "Two only (Recommended)".
