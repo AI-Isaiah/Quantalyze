@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.157.2] - 2026-12-14 — records: Phase 273 SYNCFAULTS shipped (#1516) and closed (verification passed)
+
+### Notes
+- **Phase 273 SYNCFAULTS (v1.24) closed.** It shipped as v0.133.157.0 (#1516, merge `82a553459`). Its migration applied to TEST and then PROD in Supabase Migrate run `49294949916`, and the automated re-dump landed as v0.133.157.1.
+  - **Planning artifacts added** under `.planning/phases/273-syncfaults-*`:
+    - CONTEXT (with the founder rulings of 2026-12-10, "Durable hand-off", "Every status" and "Two only"), DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION;
+    - 3 PLANs and SUMMARYs;
+    - REVIEW: the code review (LOW and info items only) and the silent-failure round, with the orchestrator measurement for WR-05;
+    - VERIFICATION, passed 4/4;
+    - SECURITY, 21 threats, 0 open (2 accepted: `[273-SEEDHOLD-TRIPLE-FAULT]` and the named lease-race limit).
+  - **ROADMAP:** the Phase 273 section carries the founder rulings and their corrections and its 3 plans, all ticked; the overview bullet is ticked and the Progress row reads 3/3 Complete. STATE and `state.json` mark 273 complete; Current Position and `stopped_at` were written by hand, because several phases run in parallel.
+- **Requirements:** TODO-02 and VROB-04 are ticked, and their traceability rows read `Complete`. VROB-04 carries the dated correction for the "Two only" ruling.
+- **TODOS:** nothing to delete here. The ship PR already deleted `[257-SEEDHOLD-DOUBLE-FAULT]` and `[230-MT5-REGISTRY-CROSS-PROCESS-STALE]`, and the two entries it booked stay open.
+- **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW file. `273-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
 ## [0.133.157.1] - 2026-12-14 — BASELINE: automated re-dump after the PROD apply of 82a55345
 
 ### Changed

@@ -142,7 +142,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [x] **Phase 270: SWITCHEDKEYS — the switched OKX keys finish their derive on time, and their BTC-unit stretch is explained** - The late BTC close against the `switch_anchor_unpriced` retry budget, and the 12-01..12-04 stretch on keys A and B attributed day by day (completed 2026-12-09)
 - [ ] **Phase 271: BALCHG — the OKX archive transfer amount unit is measured against a real transfer bill** - `ARCHIVE_BALCHG_IS_CCY_AMOUNT` checked on a live bill; kept apart because it waits for a transfer inside the 93-day reach
 - [x] **Phase 272: OKXARCHIVE — OKX fills reads reach as far back as the account needs and stop when OKX says stop** - More than four archive quarters, the `link_expired` cooldown, the measured `begin` floor, and the `_okx_archive_floor_day` docstring (completed 2026-12-10)
-- [ ] **Phase 273: SYNCFAULTS — a lost seed-hold mark or a moved MT5 terminal never makes the next run skip data** - The seed-hold double fault (founder ruling on the mechanism) and the cross-process MT5 registry handover
+- [x] **Phase 273: SYNCFAULTS — a lost seed-hold mark or a moved MT5 terminal never makes the next run skip data** - The seed-hold double fault (founder ruling on the mechanism) and the cross-process MT5 registry handover (completed 2026-12-14)
 - [x] **Phase 274: BINANCEINCOME — Binance futures realized P&L, funding and marks reach the derive through methods ccxt really has** - Follows the 187 spec; changes published Binance numbers
 - [ ] **Phase 275: OPTIONREPLAY — a Deribit options book that cannot be replayed gets replayed values or a named refusal** - Follows the 189 spec; a read-only worker count first, and each worker run approved by the founder
 - [ ] **Phase 276: MT5SERVERLEARN — an MT5 broker server is learned on its first successful validation** - Builds on the 164.6.6.3.6 branch; the founder-run headless-resolution gate passes first
@@ -388,18 +388,23 @@ Plans:
 
 ### Phase 273: SYNCFAULTS — a lost seed-hold mark or a moved MT5 terminal never makes the next run skip data
 
-**Goal:** Two faults that leave stale state behind stop making the next read skip what was never read: a sync run whose re-read bound RPC is down and whose seed-hold mark is then lost, and a process whose MT5 terminal was moved by another process. Holding the daily writers while a mark is outstanding changes daily-P&L freshness, so TODO-02's mechanism is a founder ruling at plan time.
+**Goal:** Two faults that leave stale state behind stop making the next read skip what was never read: a sync run whose re-read bound RPC is down and whose seed-hold mark is then lost, and a process whose MT5 terminal was moved by another process. Holding the daily writers while a mark is outstanding changes daily-P&L freshness, so TODO-02's mechanism is a founder ruling at plan time. Founder ruling 2026-12-10 (AskUserQuestion), verbatim choice: "Durable hand-off (Recommended)": the reader takes the newest row carrying a mark across `done` and `failed_final`, a mark clears only once a later run records its bound, and the daily writers are not held. A single run that loses both writes with no earlier mark is closed through the job's own failure record if research shows it holds, else booked as a named residual. ⛔ CORRECTED 2026-12-10 (founder rulings "Every status (Recommended)" and the triple-fault booking): the reader takes the earliest mark on any `sync_trades` job row of the strategy, whatever its status, cleared through `clear_compute_job_seed_hold` once a run has recorded its bound; the single-run case is booked as `[273-SEEDHOLD-TRIPLE-FAULT]` because research measured that the job's failure record cannot close it.
 **Requirements**: TODO-02, VROB-04
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
 1. When a sync run's re-read bound RPC is down and its seed-hold mark is then lost, through a failed mark write or a run that wrote its mark and ended `failed_final`, the next run does not seed past the unread span on a set column with no stored fill. (TODO-02)
 2. The two strict arms marked `RESIDUAL_DOUBLE_FAULT` in `analytics-service/tests/test_seedhold_bound.py` (`[okx-set-C]`, `[bybit-set-C]`) turn GREEN with the marker removed, and a new `failed_final`-with-mark arm is added. Each is shown RED first. (TODO-02)
-3. After another process moves the MT5 terminal, a process no longer treats a key as settled and skips the history wait (`mt5_history_wait_due`). The kept lease row (`holder`, `site`) invalidates `_MT5_TERMINAL_HOLDERS`, `_MT5_TERMINAL_HISTORY_SETTLED`, relaunch debt and scrub owed after the handover, and a two-process test shows the wait is taken. (VROB-04)
+3. After another process moves the MT5 terminal, a process no longer treats a key as settled and skips the history wait (`mt5_history_wait_due`). The kept lease row (`holder`, `site`) invalidates `_MT5_TERMINAL_HOLDERS`, `_MT5_TERMINAL_HISTORY_SETTLED`, relaunch debt and scrub owed after the handover, and a two-process test shows the wait is taken. (VROB-04) ⛔ CORRECTED 2026-12-10 (founder ruling "Two only (Recommended)"): only the holder record and the settled record are invalidated; relaunch debt and scrub owed are kept, and a test pins that both survive a handover. ⛔ CORRECTED 2026-12-10 (planning): the foreign-hold proof is the kept row's `acquired_at`, since the same `holder` and `site` can recur.
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 3/3 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 273-01-PLAN.md — The fenced `clear_compute_job_seed_hold` RPC (one migration, re-picked timestamp at ship), its SQL gate with mutation twins, rollback, generated snapshot and censuses (TODO-02)
+- [x] 273-03-PLAN.md — The kept lease row's `acquired_at` invalidates the holder and settled records after another process held the MT5 terminal; relaunch debt and scrub owed survive; a two-process test (VROB-04)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 273-02-PLAN.md — The every-status seed-hold reader and the clear call after the provisional bound lands; set-C arms unmarked, `failed_final` and `failed_retry` arms, `[273-SEEDHOLD-TRIPLE-FAULT]` strict arms, clear arms (TODO-02)
 
 ### Phase 274: BINANCEINCOME — Binance futures realized P&L, funding and marks reach the derive through methods ccxt really has
 
@@ -718,7 +723,7 @@ Plans:
 | 270. SWITCHEDKEYS | 3/3 | Complete    | 2026-12-09 |
 | 271. BALCHG | 0/? | Not started | - |
 | 272. OKXARCHIVE | 6/6 | Complete    | 2026-12-10 |
-| 273. SYNCFAULTS | 0/? | Not started | - |
+| 273. SYNCFAULTS | 3/3 | Complete    | 2026-12-14 |
 | 274. BINANCEINCOME | 8/8 | Complete    | 2026-12-10 |
 | 275. OPTIONREPLAY | 0/? | Not started | - |
 | 276. MT5SERVERLEARN | 0/1 | Planned; the criterion-1 gate waits on the founder | - |
