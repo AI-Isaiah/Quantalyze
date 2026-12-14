@@ -41,7 +41,11 @@
 -- anon is gone. GRANT 3 goes RED on such a column. Its author has two remedies:
 -- grant the column to anon in the migration that added it, or add it to the
 -- HIDDEN_COLUMN_EXEMPTIONS array below with a reason beside it, which records "anon
--- must NOT see this" as a decision instead of an accident. The list is EMPTY today.
+-- must NOT see this" as a decision instead of an accident. The list was EMPTY until
+-- Phase 285.1 ANONGRANTS (2026-12-14), which added one entry: aum. Migration
+-- 20261211120000 takes anon's column SELECT on it (D-04), so GRANT 3 would go RED on it
+-- without the entry. max_capacity and avg_daily_turnover are NOT exempted: they stay
+-- anon-readable by decision (D-02), so GRANT 3 still requires them.
 --
 -- ⛔ FIXTURES (W3). The sql-mutation pg-lane builds strategies from fixtures, and
 -- which fixture grants what decides whether this gate reproduces today's PROD grants.
@@ -60,6 +64,12 @@
 -- phase moves, so neither affects an arm. The gate reads "every non-dropped column
 -- other than api_key_id", never a typed column list, so it reads the same on the
 -- pg-lane, the local-stack lane and any other catalogue.
+-- 2026-12-14 (Phase 285.1): 48-fixture-anon-dollar-columns.sql adds the aum column the
+-- lane's strategies stand-in lacks, and sits BEFORE migration 20261022120000 in the setup
+-- list. That migration derives anon's column SELECT list from pg_attribute at apply time,
+-- so aum is granted to anon by it, and "RED without migration 20261211120000" is real:
+-- GRANT 5b needs anon to hold the column until that migration takes it. Applied after
+-- 20261022120000 the column would carry no anon grant and GRANT 5b would be vacuous.
 --
 -- ⛔ NO SKIP-WHEN-UNAPPLIED BRANCH. If migration 20261022120000 is absent anon still
 -- holds the table SELECT and GRANT 1 fails. That is the right reading: a gate that
@@ -71,13 +81,15 @@
 --
 -- ⭐ MACHINE-EXECUTABLE TWINS. Each prose RED-UNDER below carries an adjacent
 -- RED-UNDER-M object that scripts/mutation-runner executes (schema in
--- scripts/mutation-runner/GRAMMAR.md). Every twin is a `sql` step: a grant change on
--- the live lane after the setup list, so no file is edited. The setup list is what the
--- lane applies before this gate, in order: 01 core fixture, 02 sanitize tables, 03
--- compute-jobs fixture (api_key_id), 10 strategies RLS baseline (today's grants), then
--- the migration LAST, so scripts/sql-gate-subset.mjs selects this gate on a push that
--- changes the migration.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql"]}
+-- scripts/mutation-runner/GRAMMAR.md). Every twin is a `sql` step (a grant change on
+-- the live lane after the setup list) except the GRANT 5a and 5b twins, which are `edit`
+-- steps adding a second entry to this file's own exemption array. The setup list is what
+-- the lane applies before this gate, in order: 01 core fixture, 02 sanitize tables, 03
+-- compute-jobs fixture (api_key_id), 10 strategies RLS baseline (today's grants), 48 the
+-- aum column (before 20261022120000, see FIXTURES above), migration 20261022120000, then
+-- migration 20261211120000 (anon loses aum) LAST, so scripts/sql-gate-subset.mjs selects
+-- this gate on a push that changes either migration.
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261211120000_anon_dollar_columns_revoke.sql"]}
 --
 -- Usage:
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_strategies_anon_grants.sql
@@ -87,10 +99,16 @@ BEGIN;
 DO $$
 DECLARE
   v_rel         regclass := 'public.strategies'::regclass;
-  -- HIDDEN_COLUMN_EXEMPTIONS: strategies columns deliberately hidden from anon. EMPTY
-  -- today. Each entry must carry a reason beside it, as a comment on its own line
-  -- (for example: 'internal_notes', -- reason: staff-only, never shown to a visitor).
-  v_hidden_column_exemptions TEXT[] := ARRAY[]::TEXT[];
+  -- HIDDEN_COLUMN_EXEMPTIONS: strategies columns deliberately hidden from anon. One
+  -- entry since Phase 285.1 (2026-12-14); it was EMPTY before. Each entry must carry a
+  -- reason beside it, as a comment on its own line (for example: 'internal_notes', --
+  -- reason: staff-only, never shown to a visitor). max_capacity and avg_daily_turnover
+  -- are deliberately NOT listed: they stay anon-readable (285.1 D-02).
+  v_hidden_column_exemptions TEXT[] := ARRAY[
+    -- reason (Phase 285.1 D-04): anon holds no SELECT on aum since migration
+    -- 20261211120000; 194 D-22, only the owner or an allocator sees AUM.
+    'aum'
+  ]::TEXT[];
   v_ungranted   TEXT;
   v_total       INTEGER;
   v_state_key   TEXT;
@@ -185,15 +203,16 @@ BEGIN
   END IF;
 
   -- ===== ARM GRANT 5a — every hidden-column exemption names a real column ==
-  -- Phase 248 SQLGATES2 (SQLG-02): the array is empty today, so both 5a and 5b are
-  -- vacuously green until an entry lands; the twins put one in.
+  -- Phase 248 SQLGATES2 (SQLG-02): the array was empty until Phase 285.1, when aum
+  -- landed; the twins add a second entry that breaks the rule each arm checks.
   SELECT string_agg(e.col, ', ' ORDER BY e.col) INTO v_hidden_missing
     FROM unnest(v_hidden_column_exemptions) AS e(col)
    WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a
                       WHERE a.attrelid = v_rel AND a.attname = e.col
                         AND a.attnum > 0 AND NOT a.attisdropped);
-  -- RED-UNDER: name a column that does not exist in the exemption array.
-  -- RED-UNDER-M: {"arm":"GRANT 5a","apply":[{"kind":"edit","file":"supabase/tests/test_strategies_anon_grants.sql","find":"ARRAY[]::TEXT[];\n  v_ungranted","replace":"ARRAY['no_such_column']::TEXT[];\n  v_ungranted","occurrences":1}]}
+  -- RED-UNDER: add a second entry, a column that does not exist, to the exemption array
+  --            next to aum.
+  -- RED-UNDER-M: {"arm":"GRANT 5a","apply":[{"kind":"edit","file":"supabase/tests/test_strategies_anon_grants.sql","find":"'aum'\n  ]::TEXT[];\n  v_ungranted","replace":"'aum', 'no_such_column'\n  ]::TEXT[];\n  v_ungranted","occurrences":1}]}
   IF v_hidden_missing IS NOT NULL THEN
     RAISE EXCEPTION 'TEST FAILED (GRANT 5a): HIDDEN_COLUMN_EXEMPTIONS names column(s) that do not exist on public.strategies: %. An exemption for a missing or dropped column exempts nothing and hides a typo; fix the name or remove the entry.', v_hidden_missing;
   END IF;
@@ -206,8 +225,9 @@ BEGIN
          JOIN pg_attribute a ON a.attrelid = v_rel AND a.attname = e.col
                             AND a.attnum > 0 AND NOT a.attisdropped
    WHERE has_column_privilege('anon', v_rel, a.attnum, 'SELECT');
-  -- RED-UNDER: add an anon-readable column (name) to the exemption array.
-  -- RED-UNDER-M: {"arm":"GRANT 5b","apply":[{"kind":"edit","file":"supabase/tests/test_strategies_anon_grants.sql","find":"ARRAY[]::TEXT[];\n  v_ungranted","replace":"ARRAY['name']::TEXT[];\n  v_ungranted","occurrences":1}]}
+  -- RED-UNDER: add a second entry, an anon-readable column (name), to the exemption
+  --            array next to aum.
+  -- RED-UNDER-M: {"arm":"GRANT 5b","apply":[{"kind":"edit","file":"supabase/tests/test_strategies_anon_grants.sql","find":"'aum'\n  ]::TEXT[];\n  v_ungranted","replace":"'aum', 'name'\n  ]::TEXT[];\n  v_ungranted","occurrences":1}]}
   IF v_hidden_readable IS NOT NULL THEN
     RAISE EXCEPTION 'TEST FAILED (GRANT 5b): HIDDEN_COLUMN_EXEMPTIONS lists column(s) anon CAN SELECT: %. An exemption records that anon must not see the column, so either revoke anon''s SELECT on it or remove the entry.', v_hidden_readable;
   END IF;

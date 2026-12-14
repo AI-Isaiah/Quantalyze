@@ -31,6 +31,9 @@
  * ABSENCE only: the two anonymous readers carry no own `aum` key. The primary
  * seeded strategy now holds a non-null `aum` and non-null trade, volume and
  * exposure blobs, so a later refusal arm cannot pass on an empty read.
+ * Phase 285.1 PR-B (2026-12-14): the arms (w) to (z) added below are that phase's
+ * refusal arms, run against the lane with the revoke migration replayed (D-F). They
+ * were seen RED before the migration existed and green after (D-08).
  *
  * Gate: the sec-005 shape, `HAS_LIVE_DB` plus the anon key. It references
  * `HAS_LIVE_DB`, so `scripts/live-db-lane-corpus.mjs` derives it into the
@@ -549,6 +552,78 @@ describe("anon strategies live probe - the real public readers as a signed-out v
         Object.prototype.hasOwnProperty.call(result!.strategy, "aum"),
         "the tearsheet row must not carry aum",
       ).toBe(false);
+    },
+  );
+
+  // ---- Phase 285.1 PR-B: the dollar-valued columns and the exposure panel -------
+  // The seeded primary strategy carries a non-null value in all four columns (beforeAll),
+  // so a refusal cannot pass for an empty read. Each arm tells the GRANT refusal from
+  // the RLS one by message: the anon policy filters rows, it never names a column.
+
+  const REVOKED_ANON_COLUMNS: Array<[table: "strategies" | "strategy_analytics", column: string, key: string]> = [
+    ["strategies", "aum", "id"],
+    ["strategy_analytics", "trade_metrics", "strategy_id"],
+    ["strategy_analytics", "volume_metrics", "strategy_id"],
+    ["strategy_analytics", "exposure_metrics", "strategy_id"],
+  ];
+
+  it.skipIf(!HAS_ANON_PROBE).each(REVOKED_ANON_COLUMNS)(
+    "(w) anon selecting %s.%s is refused by the GRANT layer (42501, naming the table)",
+    async (table, column, key) => {
+      const { data, error } = await anonClient()
+        .from(table)
+        .select(column)
+        .eq(key, seeded.strategyId!);
+      expect(error, `anon must be refused ${table}.${column} outright; data was returned`).not.toBeNull();
+      expect(error!.code).toBe("42501");
+      expect(error!.message).toMatch(new RegExp(`permission denied for table ${table}`));
+      expect(data).toBeNull();
+    },
+  );
+
+  it.skipIf(!HAS_ANON_PROBE)(
+    "(x) the lazy-metrics function answers a signed-out caller an empty object for the exposure panel, with series seeded",
+    async () => {
+      const admin = createLiveAdminClient();
+      const { error: seedErr } = await admin.rpc("upsert_strategy_analytics_series_batch", {
+        p_strategy_id: seeded.strategyId!,
+        p_kinds: {
+          exposure_series: [{ date: "2026-01-02", value: 1 }],
+          turnover_series: [{ date: "2026-01-02", value: 2 }],
+          log_returns_series: [{ date: "2026-01-02", value: 0.01 }],
+        },
+      });
+      expect(seedErr, `series seed errored: ${seedErr?.message}`).toBeNull();
+      const { data, error } = await anonClient().rpc("fetch_strategy_lazy_metrics", {
+        p_strategy_id: seeded.strategyId!,
+        p_panel_id: "exposure",
+      });
+      expect(error, `the exposure call errored: ${error?.code} ${error?.message}`).toBeNull();
+      expect(data, "the exposure panel must answer an empty object for every caller").toEqual({});
+    },
+  );
+
+  it.skipIf(!HAS_ANON_PROBE)(
+    "(y) the same function still answers the equity panel for the seeded published strategy (the non-vacuity control for (x))",
+    async () => {
+      const { data, error } = await anonClient().rpc("fetch_strategy_lazy_metrics", {
+        p_strategy_id: seeded.strategyId!,
+        p_panel_id: "equity",
+      });
+      expect(error, `the equity call errored: ${error?.code} ${error?.message}`).toBeNull();
+      expect(Object.keys(data as Record<string, unknown>)).toEqual(["log_returns_series"]);
+    },
+  );
+
+  it.skipIf(!HAS_ANON_PROBE)(
+    "(z) anon still reads the neighbour columns, max_capacity and avg_daily_turnover included (D-02)",
+    async () => {
+      const strat = await anonClient()
+        .from("strategies")
+        .select("id, name, max_capacity, avg_daily_turnover")
+        .eq("id", seeded.strategyId!);
+      expect(strat.error, `anon read of the kept strategies columns errored: ${strat.error?.code} ${strat.error?.message}`).toBeNull();
+      expect(strat.data).toHaveLength(1);
     },
   );
 

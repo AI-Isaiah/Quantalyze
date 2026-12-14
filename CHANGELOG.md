@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.133.160.0] - 2026-12-14 — Phase 285.1 ANONGRANTS PR-B: anonymous viewers can no longer read dollar-valued analytics columns or the exposure arm of the lazy-metrics function
+
+PR-B of Phase 285.1 (v1.24 TIGHTEN), opened after PR-A (v0.133.158.0, #1520) was measured as the live production deploy on its merge SHA (decision D-01). This PR is the access-level change: the migration, its SQL gate, its rollback and the census moves. It is nine code commits in four themes: the migration, the gates, the rollback, and the census.
+
+### Security
+- **Migration `20261211120000_anon_dollar_columns_revoke.sql`.**
+  - **Column revokes.** It revokes `anon`'s column SELECT on `strategies.aum` and on `strategy_analytics.trade_metrics`, `volume_metrics` and `exposure_metrics`. Anon holds no table-level SELECT on either table, so the column revoke bites.
+  - **Exposure arm dropped.** `fetch_strategy_lazy_metrics` is replaced with only its `'exposure'` WHEN arm removed (D-03). That panel now returns `{}` for every caller, like any unknown panel. The visibility check, `SECURITY DEFINER`, `search_path`, `STABLE`, signature and grants are unchanged.
+  - **Re-base.** The function body is re-based on its only earlier definition, `20260428120919`. The migration carries a VAC-04 `prod-body-ack` measured on the committed snapshot before it was regenerated.
+  - **Catalogue-only self-checks.** No table rows are read, so schema-only TEST behaves like PROD. The checks refuse if anon holds table-level SELECT. They also refuse if any revoked column stays readable through PUBLIC or inheritance, or if any other privilege of `anon`, `authenticated` or `service_role` moved. Each refusal was seen in a rolled-back transaction.
+  - **Unchanged by founder ruling:**
+    - `authenticated` grants are untouched.
+    - `strategies.max_capacity` and `avg_daily_turnover` keep their anon grant (D-02, "Keep them public (Recommended)").
+
+### Added
+- **SQL gate `supabase/tests/test_anon_dollar_columns_revoke.sql`, 10 arms, each with a biting mutation twin.**
+  - C1-C4: anon holds no SELECT on each column.
+  - B1-B2: a real anon read of a revoked column answers 42501 naming its table, while a neighbour column still reads.
+  - K1: `authenticated` and `service_role` still read all four.
+  - F3: the function's posture and EXECUTE grants.
+  - F1: the exposure panel returns `{}` for every role over seeded series rows.
+  - F2: the equity panel still answers.
+  - Without the migration the gate fails at C1.
+- **Rollback `supabase/migrations/down/20261211120000-rollback.sql`.** It restores exactly the four anon column grants and the pre-migration function body, and verifies both in one transaction. On the local stack the gate failed at C1 after it ran and went green again after a re-apply.
+- **Supporting files:**
+  - pg-lane fixture `48-fixture-anon-dollar-columns.sql`. It must apply before `20261022120000` and `20261127220000` in every apply list that loads them.
+  - The regenerated `fetch_strategy_lazy_metrics` snapshot.
+  - A dated note in `src/lib/types.ts`.
+
+### Changed
+- `test_strategies_anon_grants.sql` and `test_strategy_analytics_anon_grants.sql` list the four revoked columns in `HIDDEN_COLUMN_EXEMPTIONS`, each with a reason. Their GRANT 3 still fails on any other anon column drift. The strategies gate's GRANT 5a and 5b twins were rewritten for the non-empty list and still bite.
+- Census moves, each measured on the merged tree and seen RED at its old value. The full mutation run read `coverage: files 107/134`, `arms: 1225/1225/0`, `biting: 1225`, exit 0.
+  - `scripts/mutation-floors.mjs`: `FILES_FLOOR` 106 -> 107, `ARMS_FLOOR` 1215 -> 1225. `WAIVED_CEILING` stays 0.
+  - `ci.yml` sql-tests: `SENTINEL_FLOOR` 42 -> 43 and `ARMS_FLOOR` 663 -> 673, with a new derivation row.
+  - The parser, floors, lint-scanned (134), gate-family and drift-check pins, plus a dated paragraph in `docs/sql-gate-lineage.md`.
+- `scripts/dump-sql-functions.ts`: the stale `clear_compute_job_seed_hold` row is deleted from `NAME_SET_RATCHET`. The v0.133.157.1 re-dump carries that function, `schema:functions:check` reported the row `ratchet-stale`, and it was red on main.
+
+### Tests
+- The anonymous live probe gains refusal arms (w) to (z): one per revoked column, the exposure panel returning `{}`, and the equity panel still answering. With the migration replayed the probe passed 27 of 27, so no PR-A reader broke.
+
+### Notes
+- **TODOS booked:** `[285.1-AUTHENTICATED-DOLLAR-READ]` (MEDIUM, routed to v1.25 by founder ruling 2026-12-14, "Book it for v1.25 (Recommended)"). `authenticated` keeps table-level SELECT on both tables and EXECUTE on the function, and `/signup` is public. A signed-in non-allocator can therefore still read `aum` and the three blobs for a published strategy.
+- **Still open:** `[285.1-CENSUS-ALIAS-BLOB]` (booked with PR-A) matters more once this applies: an aliased or cast `aum` read on a public route would now answer 42501 on the whole select.
+- **The migration auto-applies to TEST, then PROD, on merge, with no human stop.** VAC-04 on this PR must print the acked hash for PROD's live body, or the ack is not earned.
+- **Review:**
+  - migration-reviewer and rls-policy-auditor: clean, on both the migration alone and the final full diff.
+  - gsd-code-reviewer: clean, with five LOW/info items kept in the phase REVIEW file.
+- PROD ledger tip `20261210120000` at the time of the PR.
+
 ## [0.133.159.1] - 2026-12-14 — records: Phase 282 ALLOCSURFACES shipped (#1525) and closed (verification passed)
 
 A records PR. It changes no source, test, workflow or migration file.

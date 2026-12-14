@@ -755,3 +755,32 @@ own CASE copy. MEASURED: `--parse-only` printed `coverage: files 103/130` and `a
 pin in `src/__tests__/supabase-migrate-test-first.test.ts` asserts the gate's CASE and the workflow's are the same
 text after whitespace normalisation. This entry is history, not a live constant: read `FILES_FLOOR`,
 `ARMS_FLOOR` and `WAIVED_CEILING` by SYMBOL from `scripts/mutation-floors.mjs`.
+
+## 2026-12-14 - Phase 285.1 ANONGRANTS, plan 09: the anon dollar-column revoke gate
+
+New gate `supabase/tests/test_anon_dollar_columns_revoke.sql` pins migration
+`20261211120000_anon_dollar_columns_revoke.sql`: anon holds no SELECT on `strategies.aum` or on
+`strategy_analytics.trade_metrics`, `volume_metrics` and `exposure_metrics` (arms C1 to C4), a real
+anon read of a revoked column is refused 42501 naming its table while a neighbour column still reads
+(B1, B2), authenticated and service_role keep all four (K1), the lazy-metrics function keeps its
+posture (F3), its exposure panel answers an empty object for anon, authenticated and service_role with
+series rows seeded (F1), and the equity panel still answers (F2). Ten arms, each with a prose
+`RED-UNDER` and a `RED-UNDER-M` twin, and one `RED-UNDER-SETUP`. The two existing anon-grant gates,
+`test_strategies_anon_grants.sql` and `test_strategy_analytics_anon_grants.sql`, gained
+`HIDDEN_COLUMN_EXEMPTIONS` entries with a reason each (plan 08) and add no arm.
+
+A DATED reading, taken on the merged tree (origin/main `4ca9b6d56`): the exit-0 full
+`node scripts/mutation-runner/run.mjs` run on the committed tree (an earlier full run printed the same counts but exited 1 on its
+`dirty-checkout` guard, because the floors were being edited while it ran; the lane-time mean is load-dependent) printed `scope: FULL 107/107 annotated files`,
+`coverage: files 107/134`, `lane-blocked: 0 file(s)`, `arms: 1225/1225/0`, `biting: 1225`,
+`lane-invocations: 1225` (the two independent tallies agree) and `per-arm lane time: mean 4.3s over 1225
+arm run(s)`; the new file's row read `sections 10 / judged 10 / annotated 10 / waived 0 / biting 10`.
+`FILES_FLOOR` 106 -> 107, `ARMS_FLOOR` 1215 -> 1225 (`WAIVED_CEILING` stays 0). The `sql-tests` anti-skip
+floors in `.github/workflows/ci.yml` moved with the file set, `SENTINEL_FLOOR` 42 -> 43 and `ARMS_FLOOR`
+663 -> 673, read off the file's own `ALL 10 ARMS EXECUTED` sentinel and re-derived by
+`ci-anti-skip-gate.contract.test.ts`. The parser pins in `mutation-annotation-parser.test.ts`
+(`armsSeen` 1225, `filesTotal` 134, `filesAnnotated` 107, one more `edit` needle), the `scanned 134 file`
+pin in `lint-sql-gates.test.ts` and the two `KNOWN_THRESHOLD_SITES` keys in `gate-family-meta.test.ts`
+moved in the same plan, each seen RED at its old value first. This entry is history, not a live
+constant: read `FILES_FLOOR`, `ARMS_FLOOR` and `WAIVED_CEILING` by SYMBOL from
+`scripts/mutation-floors.mjs`, and the `sql-tests` floors by `grep -n 'SENTINEL_FLOOR=' .github/workflows/ci.yml`.

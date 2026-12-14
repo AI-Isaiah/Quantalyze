@@ -2,23 +2,11 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20260428120919_strategy_analytics_series.sql
+-- source migration: 20261211120000_anon_dollar_columns_revoke.sql
 -- --------------------------------------------------------------------------
--- STEP 4: fetch_strategy_lazy_metrics RPC (D-04)
+-- STEP 2: the lazy-metrics function, re-created without its exposure panel
 -- --------------------------------------------------------------------------
--- Returns {kind: payload} JSONB object for the requested panel. Visibility
--- check matches getStrategyDetail / getPublicStrategyDetail semantics:
--- published strategies are visible to all; private strategies are visible
--- to the owner. On a failed visibility check, returns an empty JSONB
--- object (jsonb_build_object()) — never reveals whether a private
--- strategy exists by varying the error vs. empty response.
---
--- H-D: 'equity' panel maps to ARRAY['log_returns_series'] only.
--- equity_series_1y stays in metrics_json (D-01); Phase 14b path-extracts
--- it directly via `metrics_json -> 'equity_series_1y'`.
---
--- H-B: SECURITY DEFINER + SET search_path = public, pg_temp.
-CREATE OR REPLACE FUNCTION fetch_strategy_lazy_metrics(
+CREATE OR REPLACE FUNCTION public.fetch_strategy_lazy_metrics(
   p_strategy_id UUID,
   p_panel_id    TEXT
 )
@@ -60,7 +48,6 @@ BEGIN
       'rolling_alpha', 'rolling_beta'
     ]
     WHEN 'trades'       THEN ARRAY[]::TEXT[]
-    WHEN 'exposure'     THEN ARRAY['exposure_series', 'turnover_series']
     ELSE ARRAY[]::TEXT[]
   END;
 

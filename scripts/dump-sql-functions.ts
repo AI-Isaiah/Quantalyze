@@ -392,19 +392,11 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
-  // ⭐ 2026-12-10: the Phase 273 SYNCFAULTS plan 01 row below is DELETED once the re-dump of
-  // supabase/schema/baseline.sql taken after 20261210120000_clear_compute_job_seed_hold.sql
-  // applied to PROD turns it into `ratchet-stale`; the gate says so first, as it did for every
-  // earlier row.
-  {
-    name: "clear_compute_job_seed_hold",
-    side: "snapshot-only",
-    capturedAt: "2026-12-10",
-    clearedBy:
-      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
-    reason:
-      "Phase 273 SYNCFAULTS defines the fenced seed-hold clear RPC in migration 20261210120000_clear_compute_job_seed_hold.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
-  },
+  // ⭐ 2026-12-14: the Phase 273 SYNCFAULTS plan 01 row (`clear_compute_job_seed_hold`,
+  // `snapshot-only`, captured 2026-12-10) is DELETED: the re-dump taken after
+  // 20261210120000_clear_compute_job_seed_hold.sql applied to PROD landed as v0.133.157.1, and the
+  // gate then reported it `ratchet-stale` (deleted in the Phase 285.1 PR-B branch, the first change
+  // after that re-dump).
   // ⭐ 2026-12-10: the two Phase 269 RECOMPUTE plan 01 rows (`capture_refresh_snapshot` and
   // `restore_refresh_snapshot`, `snapshot-only`, captured 2026-12-09) are DELETED: the re-dump taken
   // after 20261209150000_refresh_snapshot.sql applied to PROD landed as v0.133.156.1, and the gate
