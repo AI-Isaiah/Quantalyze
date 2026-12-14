@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.133.160.7] - 2026-12-15 — Phase 228 KEYANSWERS: the reconnect answer is tested at a true 320 px viewport, with axe
+
+A test-only PR. It changes no product source and no migration.
+
+### Tests
+- **New `e2e/wizard-key-answers.spec.ts`. It closes Phase 228's human-UAT items 1 and 2 by test**, as the founder authorized on 2026-12-14 ("Build the harness"). It covers two cases:
+  - a changed password on a key that backs a strategy (`VENUE_ALREADY_CONNECTED`);
+  - a changed password on an orphaned key (`KEY_ORPHANED` with the key holder).
+- **How it runs.** Each case seeds its own allocator on the e2e-seeded local-stack lane and signs in through the form. The browser answers the `create-with-key` POST with the route's own 409 body, `key_secret: {outcome: "updated", name}` included, so nothing reaches the server or a validator. Each case then asserts:
+  - `window.innerWidth` is 320. The viewport is set through context options, and this is the first thing measured. An earlier manual attempt rendered at 480 when it asked for 320.
+  - The notice names the key in the builder's exact sentence and sits above the refusal envelope. The orphan case also names the key in the fix line and on the "Finish setup" control, and the strategy case names the strategy in the holder link.
+  - The polite live region carries the same sentence, and the notice itself carries no role.
+  - The page does not overflow (`assertNoReflow`). Inside the notice, the envelope and the finish control, no descendant spills past its box horizontally, and no clipping descendant (`truncate`, a fixed height with overflow hidden) hides part of its content. The envelope's own height is not measured against the scroll area, because at 320 px it is taller than the screen.
+  - axe (`buildAxe`) finds zero violations with the notice and the envelope both rendered.
+  - Fail-closed: the fake secret went out once, only to the fulfilled route.
+- **Every assertion was shown to bite** on the local lane. Eleven neuters each went RED, and each file was restored from a byte backup and checked with `cmp`, then GREEN. The neuters were a 480 viewport, a dropped key name, a nulled live region, `whitespace-nowrap` with and without `overflow-hidden`, `truncate` on the envelope title, a low-contrast notice, the notice moved below the envelope, a blank orphan holder name, a de-named finish control, a different strategy holder name, and a second request carrying the secret.
+- **Wired into CI.** The spec is in the e2e-seeded `Run seed-gated specs` list, and `SEEDED_SPEC_COUNT` in `e2e-seeded-hydration-guard.test.ts` moves from 27 to 28. Like `manager-keys.spec.ts`, it has no seed-env self-skip, so a run without the seed env fails instead of passing as a skip.
+
+### Notes
+- **Known limits, recorded and not fixed:**
+  - **The CI run drives the Binance card.** The MT5 card is behind the build-time `NEXT_PUBLIC_MT5_ENABLED` flag, which the e2e-seeded build does not set. The notice path is venue-agnostic. One extra LOCAL run, with the flag on and the MT5 form filled (login, investor password, broker server), also passed both cases. That MT5 run is not in CI.
+  - **What is not covered:** real screen-reader audio (only the live region's DOM content is asserted), and item 3, the live-broker round trip.
+
 ## [0.133.160.6] - 2026-12-15 — Phase 280 PROBER go-live: PROD pg_cron dispatches the prod-prober hourly, and the cron-drift oracle carries the job
 
 ### Changed
