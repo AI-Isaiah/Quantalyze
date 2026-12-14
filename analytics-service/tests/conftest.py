@@ -45,6 +45,11 @@ from pathlib import Path
 # `make test` until this phase, and since Phase 164.9.4 the python job reaches a
 # local-stack lane private to its runner, not the shared remote project and not a
 # repo-wide concurrency group.
+#
+# 2026-12-14: since pytest-xdist 3.9.0 (pytest-dev/pytest-xdist#1388) no nodeid
+# carries the `@shared_test_db` suffix even when the group forms. The worker sends
+# group names separately and only the controller's scheduler appends them, so the
+# suffix sentence above describes xdist 3.8.0 and is kept as lineage.
 _DB_MODULE_SENTINELS = (
     "SUPABASE_TEST_URL",
     "SUPABASE_TEST_SERVICE_KEY",

@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.133.157.2] - 2026-12-14 — XDIST39: the python job is green again on pytest-xdist 3.9.0, and the pytest 9.2 cap is lifted
+
+### Root cause
+- pytest-xdist 3.9.0 was released and CI picked it up, because `requirements-dev.txt` left it unpinned. The last green `main` (`e97b2ecba`) ran 3.8.0, and the red runs (`82a553459`, PR #1519) ran 3.9.0, both on pytest 9.1.1.
+- 3.9.0 carries pytest-dev/pytest-xdist#1388, the fix for #1386. The worker no longer rewrites `item._nodeid` to `<nodeid>@<group>`. It sends each item's group name beside its nodeid, and only the controller's `LoadGroupScheduling.add_node_collection` appends `@group` to its own scheduling keys. Result lines therefore never carry the `@shared_test_db` suffix any more, even when the group forms.
+- `tests/test_xdist_group_is_real.py` asserted that suffix, so it went red over a group that still formed. Measured on pytest 9.1.1 + xdist 3.9.0: with the conftest marker, all three child tests ran on `gw0`. With the marker removed, they split 2/1 across `gw0` and `gw1`, in each of 3 runs.
+
+### Fixed
+- **`tests/test_xdist_group_is_real.py` proves the group by worker set and serial order, not by the suffix.** It no longer reads the `@shared_test_db` suffix. The test is renamed `test_shared_db_group_runs_on_one_worker_in_serial_order`. The one-worker assertion is now the discriminating check, and its message names the group. The docstring keeps the suffix paragraph as lineage under a dated note.
+
+### Changed
+- **`analytics-service/requirements-dev.txt`: the `pytest<9.2` cap is lifted, and `pytest-xdist` is floored at `>=3.9`.** The cap's own lift condition, an xdist release carrying #1388, is met by 3.9.0. The floor replaces it: below 3.9, pytest 9.2 silently drops every `xdist_group`. The old comment stays as lineage beside a dated note.
+- `tests/conftest.py`: a dated note marks the "no nodeid carried the suffix" paragraph as a description of xdist 3.8.0.
+
+### Tests
+- Measured locally from `analytics-service/` in Python 3.12 venvs:
+  - pytest 9.1.1 + xdist 3.9.0, gate as on `main`: RED, "3 result line(s) lack the @shared_test_db suffix".
+  - Same pair, rewritten gate: GREEN.
+  - pytest 9.2.0 + xdist 3.9.0, rewritten gate: GREEN.
+  - Same pair, conftest marker neutered from a byte backup: RED, "grouped tests ran on ['[gw0]', '[gw1]']". GREEN again after the byte restore.
+  - pytest 9.2.0 + xdist 3.8.0 (the #1386 hazard the floor excludes): RED on the same assertion.
+- On pytest 9.2.0 + xdist 3.9.0, `mypy --strict` over the CI surface reports no issues in 152 source files.
+- On the same pair, the CI pytest command (`-n auto --dist loadgroup`, coverage 95.36% against the 80 floor) ran 23782 passed, 108 skipped, 7 xfailed and 1 failed. The failure is `test_mt5_xlease.py::test_cr2_01_the_renew_deadline_is_seeded_by_the_granting_calls_own_send_time`, a wall-clock window assertion (fence between 0.78 s and 0.9 s) under a 12-minute full-load run. Its module passes 79/79 on its own under pytest 9.2.0, and nothing in it depends on the pytest or xdist version.
+
+### Notes
+- pytest 9.2.0 prints one `PytestRemovedIn10Warning` from anyio's pytest plugin (`CallSpec2` renamed to `CallSpec`). It is third-party and does not fail any run.
+
 ## [0.133.157.1] - 2026-12-14 — BASELINE: automated re-dump after the PROD apply of 82a55345
 
 ### Changed
