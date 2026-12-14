@@ -49,7 +49,7 @@ SENTRY_API_BASE="${SENTRY_API_BASE:-https://sentry.io/api/0/organizations}"
 URL="${SENTRY_API_BASE}/${SENTRY_ORG_SLUG}/events/"
 # Probe an intentionally generic query (no path filter) so the probe still
 # returns a response shape even when /api/process-key has zero events.
-QUERY='statsPeriod=15m&query=level%3Aerror+environment%3Aproduction&field=count%28%29'
+QUERY='dataset=errors&statsPeriod=15m&query=level%3Aerror+environment%3Aproduction&field=count%28%29'
 
 echo "Probing: $URL?$QUERY"
 HTTP_STATUS=$(curl -sS -o /tmp/sentry-probe-resp.json -w "%{http_code}" \

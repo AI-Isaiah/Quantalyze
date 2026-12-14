@@ -26,9 +26,10 @@
  * tests/integration/sentry-environment.test.ts (H-6).
  *
  * H-2: when audit_log denominator is 0 for >2 consecutive 15-min windows,
- * the cron is a silent no-op. Streak counter in feature_flags row
- * `flag_monitor_zero_denominator_streak` (a DIFFERENT row from the retired
- * kill-switch) triggers a SEV-2 alert email on the 3rd zero window.
+ * the cron is a silent no-op, so a SEV-2 alert email fires from the 3rd zero
+ * window on. The streak is DERIVED from the newest `process_key` audit row (see
+ * `handleZeroDenominator`), not stored: the stored counter it replaces could
+ * never persist (see there).
  */
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -55,7 +56,7 @@ const WARN_THRESHOLD = 0.0025; // 0.25%
 const MIN_SAMPLE = 20;
 const ZERO_DENOMINATOR_ALERT_AFTER = 2; // alert when streak exceeds this (i.e. >=3)
 
-const ZERO_DENOM_STREAK_KEY = "flag_monitor_zero_denominator_streak";
+const WINDOW_MS = 15 * 60 * 1000;
 
 // M-7: alert From: header, read at call time from RESEND_ALERT_FROM. D-12
 // (DOMAINONE, founder): there is NO sender fallback. A default naming a domain
@@ -243,7 +244,14 @@ async function getNumerator(args: {
   // process-key event is booked forward in TODOS.md. Do NOT "fix" this by
   // dropping the scoping term: 682/694 current production errors are
   // cron-recompute and would swamp the process-key ratio into false alerts.
+  //
+  // `dataset=errors` is REQUIRED by Sentry's org `events/` endpoint (its API
+  // reference lists the parameter as required). Without it Sentry answered
+  // HTTP 410 on 2026-12-04, 12-05 and continuously 12-06 to 12-08 (Sentry
+  // issues QUANTALYZE-38 / QUANTALYZE-3A): a staged brownout of the dataset-less
+  // legacy form, which leaves this monitor blind once it becomes permanent.
   const params = new URLSearchParams({
+    dataset: "errors",
     statsPeriod: "15m",
     query:
       "level:error transaction:/process-key correlation_id:* environment:production",
@@ -483,35 +491,63 @@ async function getDenominator(args: {
   return { kind: "ok", total: count as number };
 }
 
+/**
+ * H-2 streak, DERIVED: the number of whole 15-minute windows since the newest
+ * `process_key` audit row (one row per /process-key attempt, see
+ * `getDenominator`). The current window is empty when this runs, so the value
+ * is at least 1. `null` means no attempt row is on record at all, which is
+ * past any threshold.
+ *
+ * ⛔ Do NOT go back to a stored counter in `feature_flags`. Until 2026-12-14
+ * the streak was upserted as `String(n)` into `feature_flags.value`, whose
+ * column CHECK admits only 'on' and 'off', so every write failed with 23514
+ * (measured on PROD: 96 a day, every run) while the unchecked upsert result
+ * hid it. The row was never created, the read always returned 0, the streak
+ * was always 1, and the SEV-2 alert below could never fire. Deriving the value
+ * from the audit trail needs no write at all, and also counts windows in which
+ * the cron itself did not run.
+ */
 async function handleZeroDenominator(args: {
   admin: ReturnType<typeof createAdminClient>;
   now: Date;
   resend: Resend | null;
   founderEmail: string | undefined;
 }): Promise<NextResponse> {
-  const { data: flagRow } = await args.admin
-    .from("feature_flags")
-    .select("value")
-    .eq("flag_key", ZERO_DENOM_STREAK_KEY)
+  const { data: lastAttempt, error } = await args.admin
+    .from("audit_log")
+    .select("created_at")
+    .eq("entity_type", "process_key")
+    .order("created_at", { ascending: false })
+    .limit(1)
     .maybeSingle();
-  const currentStreak = parseInt(flagRow?.value ?? "0", 10) || 0;
-  const newStreak = currentStreak + 1;
-  // @audit-skip: founder exemption 2026-11-26 (Phase 244 DBACC-05) - internal cron counter
-  // (the ZERO_DENOM_STREAK_KEY streak increment, written every 15 minutes; no user action to audit).
-  await args.admin.from("feature_flags").upsert(
-    {
-      flag_key: ZERO_DENOM_STREAK_KEY,
-      value: String(newStreak),
-      updated_at: args.now.toISOString(),
-      updated_by: "cron/flag-monitor",
-    },
-    { onConflict: "flag_key" },
-  );
+  const lastAttemptAt =
+    lastAttempt == null ? null : Date.parse(String(lastAttempt.created_at));
+  // Fail loud: a failed or unparseable read is not "no attempt on record".
+  if (error || (lastAttemptAt !== null && !Number.isFinite(lastAttemptAt))) {
+    console.warn("[cron/flag-monitor] last-attempt read failed:", error);
+    const terminal = await monitorReadFailed({
+      term: "denominator",
+      reason: DENOMINATOR_READ_FAILED,
+      detail: error ? "last-attempt postgrest error" : "unusable last-attempt time",
+      extra: {
+        error_message: error ? (error.message ?? String(error)) : null,
+        error_code: error ? (error.code ?? null) : null,
+        created_at: lastAttempt == null ? null : String(lastAttempt.created_at),
+      },
+    });
+    return terminal.res;
+  }
+  const newStreak =
+    lastAttemptAt === null
+      ? null
+      : Math.floor((args.now.getTime() - lastAttemptAt) / WINDOW_MS);
   if (
-    newStreak > ZERO_DENOMINATOR_ALERT_AFTER &&
+    (newStreak === null || newStreak > ZERO_DENOMINATOR_ALERT_AFTER) &&
     args.resend &&
     args.founderEmail
   ) {
+    const windows =
+      newStreak === null ? "all recorded" : String(newStreak);
     const from = getAlertFrom();
     if (!from) {
       warnNoAlertSender("zero-denominator");
@@ -519,8 +555,8 @@ async function handleZeroDenominator(args: {
       await args.resend.emails.send({
         from,
         to: args.founderEmail,
-        subject: `[H-2 SEV-2] Phase 19 flag-monitor denominator stuck at 0 for ${newStreak} windows`,
-        html: `<p>The /process-key audit_log denominator has been 0 for ${newStreak} consecutive 15-min windows. Either no traffic is reaching /process-key OR the audit-write at /process-key entry is failing. Auto-rollback cannot trip in this state — investigate before traffic resumes.</p><p>Manual rollback runbook: <code>.planning/phase-19/rollback-runbook.md</code>.</p>`,
+        subject: `[H-2 SEV-2] Phase 19 flag-monitor denominator stuck at 0 for ${windows} windows`,
+        html: `<p>The /process-key audit_log denominator has been 0 for ${windows} consecutive 15-min windows. Either no traffic is reaching /process-key OR the audit-write at /process-key entry is failing. Auto-rollback cannot trip in this state — investigate before traffic resumes.</p><p>Manual rollback runbook: <code>.planning/phase-19/rollback-runbook.md</code>.</p>`,
       });
     }
   }
@@ -634,20 +670,6 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (total === 0) {
     return await handleZeroDenominator({ admin, now, resend, founderEmail });
   }
-
-  // Reset streak on the first non-zero window. Best-effort — if the upsert
-  // fails we don't escalate; the next zero window starts the count again.
-  // @audit-skip: founder exemption 2026-11-26 (Phase 244 DBACC-05) - internal cron counter
-  // (the ZERO_DENOM_STREAK_KEY streak reset, written every 15 minutes; no user action to audit).
-  await admin.from("feature_flags").upsert(
-    {
-      flag_key: ZERO_DENOM_STREAK_KEY,
-      value: "0",
-      updated_at: now.toISOString(),
-      updated_by: "cron/flag-monitor",
-    },
-    { onConflict: "flag_key" },
-  );
 
   const errorRate = errorCount / total;
 

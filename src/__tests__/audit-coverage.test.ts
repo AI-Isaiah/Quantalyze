@@ -1666,7 +1666,9 @@ describe("audit-coverage scan performance — H-0003 (S9b) import-resolution rea
  *     `@audit-skip` pragma points at the `admin.partner_import` roll-up row
  *     that `emitAsUser` writes after the import completes.
  *   - sites 2-3, flag-monitor's two ZERO_DENOM_STREAK_KEY upserts: founder
- *     exemption 2026-11-26, internal cron counter.
+ *     exemption 2026-11-26, internal cron counter. Both upserts were REMOVED
+ *     on 2026-12-14: the column CHECK rejected every write, and the streak is
+ *     now derived from the newest process_key audit row.
  *   - sites 4-6, keys/sync stampCompositeFailedUnlessComplete and the two
  *     finalize-wizard strategy_analytics upserts: founder exemption
  *     2026-11-26, derived strategy_analytics compute state.
