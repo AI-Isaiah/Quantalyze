@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.133.160.3] - 2026-12-14 — Sentry triage: the flag-monitor names its Sentry dataset and its H-2 streak can fire again; the BTC refresh tries Binance's market-data host
+
+Two fixes from a triage of the production Sentry issues of the last 14 days.
+
+### Fixed
+- **`/api/cron/flag-monitor` sends `dataset=errors` to Sentry's org `events/` endpoint.** Sentry's API reference lists `dataset` as required. Without it Sentry answered HTTP 410 at noon on 2026-12-04 and 12-05 and then on every run from 12-06 to 12-08 (QUANTALYZE-38, QUANTALYZE-3A, 18 events). That pattern looks like a staged brownout of the old form, and once it is permanent the error-rate monitor cannot read its numerator. `scripts/probe-sentry-events-api.sh` sends the same parameter.
+- **The H-2 zero-denominator alert can fire again.** The streak counter was upserted as `String(n)` into `feature_flags.value`, whose column CHECK admits only `'on'` and `'off'`. PROD rejected every write with 23514, 96 a day, one per run. The upsert result was never checked, so nothing reached Sentry, the row was never created, the streak was always 1, and the SEV-2 email could never fire. The streak is now derived from the newest `process_key` audit row as whole 15-minute windows since that attempt, so the route writes no `feature_flags` row. When no attempt is on record, the streak is `null` and the alert fires. A failed newest-attempt read answers 503 `denominator_read_failed` with a Sentry capture, the same as the other failed-read arms.
+
+### Changed
+- **The BTC benchmark refresh tries `data-api.binance.vision` first, then `api.binance.com`, then CoinGecko.** On about half the nights at 00:05Z, `api.binance.com` answered 418 (its IP auto-ban) to the Railway egress and CoinGecko answered 429, so the run failed with "no BTC series" (QUANTALYZE-1M, -1N, -2M, -2N and -3D). Binance's spot API docs direct public market-data callers to the market-data-only host, which serves the same klines, so falling from one Binance host to the other mixes no sources.
+
+### Tests
+- The flag-monitor unit and integration doubles now model the `feature_flags` CHECK: an upsert of any value other than `on` or `off` is rejected with 23514 and stores nothing. The old doubles accepted any value, which is how a counter that could never persist shipped green. New cases cover the `dataset=errors` parameter (1d), no attempt on record (4c), a failed newest-attempt read (4d) and no `feature_flags` write on the zero-traffic path (4e). The 4a and 4b boundaries now use the age of the newest attempt (46 minutes alerts, 31 minutes stays silent).
+- RED/GREEN, recorded. With the pre-fix `route.ts` restored from `HEAD` and the new tests in place, 18 of 60 unit cases and 3 of 33 integration cases fail. With the fix restored (verified byte-identical with `cmp`), all of them pass.
+- `test_main_binance_host_banned_close_still_comes_from_a_binance_candle` reproduces the 2026-12-14 night: `api.binance.com` 418, CoinGecko 429, and the market-data host up. On the pre-fix `benchmark.py` it answers 500 and logs the same two warnings as PROD. With the fix it answers 200 through yesterday, stores yesterday's close from the Binance candle, and never calls CoinGecko. mypy strict is clean on 152 files.
+
+### Notes
+- **Not a Sentry issue, but found by this triage:** the 23514s were in the PROD Postgres log and nowhere in Sentry.
+- **Phase 285.1 follow-up check:** since `20261211120000_anon_dollar_columns_revoke` applied on PROD (2026-12-14 20:19Z), Sentry has no `permission denied` or 42501 event. The PROD Postgres log for the past 24 hours has no 42501, and the edge log shows no 4xx on `strategies`, `strategy_analytics` or `rpc/fetch_strategy_lazy_metrics`. In the hour after the apply, `strategies` answered 200 213 times.
+- **`[270-BENCHMARK-REFRESH-HALF-FAILS]` stays open.** Whether the market-data host escapes the Railway-egress ban can be measured only on nights after the deploy, and the CoinGecko tolerance re-measure is not done. The entry carries a dated note.
+- **Once a sender is configured, the H-2 email repeats every 15 minutes while `/process-key` gets no traffic.** That was the original design, which the broken counter had masked.
+
 ## [0.133.160.2] - 2026-12-14 — records: Phase 285.1 ANONGRANTS shipped (#1520, #1527) and closed (verification passed)
 
 A records PR. It changes no source, test, workflow or migration file.
