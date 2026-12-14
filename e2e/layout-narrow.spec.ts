@@ -302,7 +302,7 @@ test.describe("composed scenario — N-FOOT narrow", () => {
   }
 });
 
-// Phase 282 COPY-03 (TODOS [169.1-UAT-SCENARIO-COMMIT-BAR-GAP]). Below md the sticky bar must sit
+// Phase 282 COPY-03 (closed former TODOS [169.1-UAT-SCENARIO-COMMIT-BAR-GAP]). Below md the sticky bar must sit
 // flush on the fixed bottom nav, with no gap the chart scrolls through. The nav is measured at each
 // width, never hard-coded. "Flush" is |footer bottom - nav top| <= 1px (sub-pixel rounding only),
 // read while the bar is STUCK: near the end of the scroll range a sticky bar docks at its
