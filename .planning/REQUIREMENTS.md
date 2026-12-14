@@ -102,7 +102,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### Carried TODOS entries — TODO
 
-- [ ] **TODO-01**: The founder confirms or changes each of the Phase 200 accepted risks (T-200-06, T-200-09, T-200-10, T-200-13) and orchestrator-default decisions (D-01..D-15, D-R1), starting with D-06 (the API keys tab for every role). Each answer is recorded with its date, and any change is booked or made. (covers: 200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS)
+- [x] **TODO-01**: The founder confirms or changes each of the Phase 200 accepted risks (T-200-06, T-200-09, T-200-10, T-200-13) and orchestrator-default decisions (D-01..D-15, D-R1), starting with D-06 (the API keys tab for every role). Each answer is recorded with its date, and any change is booked or made. (covers: 200-FOUNDER-SIGNOFF-ACCEPTED-RISKS-AND-DEFAULTS)
 - [ ] **TODO-02**: When a sync run's re-read bound RPC is down and its seed-hold mark is then lost, the next run does not seed past the unread span on a set column with no stored fill. That covers both a failed mark write and a run that wrote its mark and ended `failed_final`. The two strict arms marked `RESIDUAL_DOUBLE_FAULT` in `analytics-service/tests/test_seedhold_bound.py` (`[okx-set-C]`, `[bybit-set-C]`) turn GREEN with the marker removed. A new `failed_final`-with-mark arm is added. Each is shown RED first. Holding the daily writers while a mark is outstanding changes daily-P&L freshness, so the mechanism is a **(founder ruling at plan time)**. (covers: 257-SEEDHOLD-DOUBLE-FAULT)
 - [x] **TODO-03**: The OKX fills read's `begin` floor is set from a measurement. A read-only probe on an OKX account with fills in the 88-to-93-day band compares a `begin` at now minus 94 days, a `begin` at the floor, and no `begin`, and records how OKX answers. The clamp branch logs at WARNING. The `okx_fills_reach_clamped` flag survives the chained `derive_broker_dailies` prestamp, carried or cleared like the Binance sync flags. A test is pinned to the probed edge, and a log assertion covers the clamp. Running the probe on a founder account is a **(founder ruling at plan time)**. (covers: 255-OKX-BEGIN-REACH-PROBE)
 
@@ -211,7 +211,7 @@ The roadmapper fills the `TBD` Phase cells. Status cells stay a bare `Pending`, 
 | COPY-04 | Phase 282 (v1.24) | Pending |
 | COPY-05 | Phase 282 (v1.24) | Pending |
 | LINT-01 | Phase 285 (v1.24) | Complete |
-| TODO-01 | Phase 284 (v1.24) | Pending |
+| TODO-01 | Phase 284 (v1.24) | Complete |
 | TODO-02 | Phase 273 (v1.24) | Pending |
 | TODO-03 | Phase 272 (v1.24) | Complete |
 | LEFT-01 | Phase 278 (v1.24) | Complete |
