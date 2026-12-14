@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { Sidebar } from "./Sidebar";
 
 /**
@@ -317,7 +317,7 @@ describe("Sidebar workspace — one Strategies entry per role (Phase 199 D-01)",
     ).toEqual([]);
   });
 
-  it("allocator order: Strategies sits after Compare and directly above the Add a strategy CTA", () => {
+  it("allocator order: Strategies sits after Compare and directly above the Add allocation link", () => {
     const { container } = render(
       <Sidebar populatedSlugs={[]} isAllocator={true} />,
     );
@@ -325,13 +325,13 @@ describe("Sidebar workspace — one Strategies entry per role (Phase 199 D-01)",
     const compare = container.querySelector('a[href="/compare"]');
     expect(entry).not.toBeNull();
     expect(compare).not.toBeNull();
-    const addStrategy = screen.getByRole("button", { name: "Add a strategy" });
+    const addAllocation = screen.getByRole("link", { name: "Add allocation" });
     expect(
       compare!.compareDocumentPosition(entry!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      entry!.compareDocumentPosition(addStrategy) &
+      entry!.compareDocumentPosition(addAllocation) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
@@ -373,7 +373,7 @@ describe("Sidebar workspace — Decks hidden, no portfolios link (Phase 195 D-04
     });
   }
 
-  it("lists the allocator workspace as My allocation, Recommendations, Compare, Strategies, Add a strategy", () => {
+  it("lists the allocator workspace as My allocation, Recommendations, Compare, Strategies, Add allocation", () => {
     render(<Sidebar populatedSlugs={[]} isAllocator={true} />);
     const nav = screen.getByRole("navigation", { name: /primary|main|sidebar/i });
     const labels = within(nav)
@@ -384,6 +384,7 @@ describe("Sidebar workspace — Decks hidden, no portfolios link (Phase 195 D-04
       "Recommendations",
       "Compare",
       "Strategies",
+      "Add allocation",
     ];
     const indexes = workspace.map((l) => labels.findIndex((t) => t.includes(l)));
     expect(indexes.every((i) => i >= 0)).toBe(true);
@@ -748,59 +749,69 @@ describe("Sidebar role OR-logic pin — T-45-01 (GREEN, must not regress)", () =
 });
 
 /**
- * Phase 110 CONTRIB-01 (ROLE-02 scoped exception) — the allocator-scoped
- * "Add a strategy" client-action nav entry. It opens the
- * ContributionWizardOverlay via `onNavAction` — NO href, NO navigation (the
- * wizard route lives under the Phase-109 manager-guarded /strategies subtree, so
- * routing an allocator there would redirect-bounce them). These pin:
+ * UPKP-01 (founder ruling 2026-12-14, Q1 = A and Q2) — the allocator-scoped
+ * "Add allocation" nav entry. It is a LINK to `/allocations?add=` (the empty
+ * `add` value opens the allocator's own add-allocation flow at step 1 with no
+ * deep link; AllocationsTabs strips the param). It replaces the Phase 110
+ * CONTRIB-01 client action that opened the manager wizard. These pin:
  *   - allocator-only visibility (role-leak T-110-16 — never for a manager or a
  *     bare is_admin without the allocator role),
- *   - the button (NOT link) affordance by construction,
- *   - the dispatch payload,
+ *   - the link (NOT button) affordance and its exact href,
+ *   - that it is never the active page, even on /allocations,
  *   - and that the existing href nav items are untouched.
  */
-describe("Sidebar 'Add a strategy' action entry (CONTRIB-01)", () => {
-  it("renders 'Add a strategy' as a <button> (no href) in the allocator workspace", () => {
+describe("Sidebar 'Add allocation' link entry (UPKP-01)", () => {
+  it("renders 'Add allocation' as a link to /allocations?add= in the allocator workspace", () => {
     render(<Sidebar populatedSlugs={[]} isAllocator={true} />);
-    const el = screen.getByText("Add a strategy");
-    const button = el.closest("button");
-    expect(button).not.toBeNull();
-    expect(button).toHaveAttribute("type", "button");
-    // A client action — never a route. No anchor wraps it.
-    expect(el.closest("a")).toBeNull();
+    const link = screen.getByRole("link", { name: "Add allocation" });
+    expect(link).toHaveAttribute("href", "/allocations?add=");
+    // No button survives from the retired client action.
+    expect(screen.queryByRole("button", { name: "Add allocation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a strategy" })).toBeNull();
+    expect(screen.queryByText("Add a strategy")).toBeNull();
   });
 
-  it("fires onNavAction('add-strategy') when clicked", () => {
-    const onNavAction = vi.fn();
-    render(
-      <Sidebar
-        populatedSlugs={[]}
-        isAllocator={true}
-        onNavAction={onNavAction}
-      />,
+  it("never carries aria-current, even on /allocations where 'My allocation' does", () => {
+    render(<Sidebar populatedSlugs={[]} isAllocator={true} />);
+    // usePathname() === "/allocations" (module mock).
+    expect(screen.getByRole("link", { name: "Add allocation" })).not.toHaveAttribute(
+      "aria-current",
     );
-    fireEvent.click(screen.getByText("Add a strategy"));
-    expect(onNavAction).toHaveBeenCalledTimes(1);
-    expect(onNavAction).toHaveBeenCalledWith("add-strategy");
+    expect(screen.getByText("My allocation").closest("a")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("has an accessible name equal to its visible text (label in name)", () => {
+    render(<Sidebar populatedSlugs={[]} isAllocator={true} />);
+    const link = screen.getByRole("link", { name: "Add allocation" });
+    expect(link).not.toHaveAttribute("aria-label");
+    expect(link.textContent?.trim()).toBe("Add allocation");
   });
 
   it("is ABSENT for a manager-only user (role-leak pin T-110-16)", () => {
     render(
       <Sidebar populatedSlugs={[]} isAllocator={false} isManager={true} />,
     );
-    expect(screen.queryByText("Add a strategy")).toBeNull();
+    expect(screen.queryByText("Add allocation")).toBeNull();
   });
 
   it("is ABSENT for a bare is_admin user (ops-overlay, no allocator role)", () => {
     render(<Sidebar populatedSlugs={[]} isAdmin={true} />);
-    expect(screen.queryByText("Add a strategy")).toBeNull();
+    expect(screen.queryByText("Add allocation")).toBeNull();
   });
 
-  it("is PRESENT for a role='both' user (isAllocator && isManager)", () => {
+  it("is ABSENT for an account with no role flags", () => {
+    render(<Sidebar populatedSlugs={[]} />);
+    expect(screen.queryByText("Add allocation")).toBeNull();
+  });
+
+  it("is PRESENT exactly once for a role='both' user (isAllocator && isManager)", () => {
     render(
       <Sidebar populatedSlugs={[]} isAllocator={true} isManager={true} />,
     );
-    expect(screen.getByText("Add a strategy")).toBeInTheDocument();
+    expect(screen.getAllByText("Add allocation")).toHaveLength(1);
   });
 
   it("does NOT break the href items — 'My allocation' is still a link", () => {

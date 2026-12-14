@@ -1119,7 +1119,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
   // T_C2 — Normal path renders KpiStrip / charts / composition / footer
   // -------------------------------------------------------------------------
   it("T_C2 holdingsSummary present → KpiStrip + EquityChart + DrawdownChart + composition list + Browse CTA + ScenarioFooter", () => {
-    const payload = makePayload();
+    const payload = makePayload(oneKeyBook());
     render(
       <ScenarioComposer
         payload={payload}
@@ -1184,6 +1184,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
   // -------------------------------------------------------------------------
   it("T_C3b Blank slate gates the live equity baseline out of the scenario chart", () => {
     const payload = makePayload({
+      ...oneKeyBook(),
       lastSyncAt: "2026-06-24T00:00:00.000Z",
       allKeysStale: true,
       // Phase 167.1.2 / D-02: moved to "ready" explicitly. While "rebuilding"
@@ -1203,8 +1204,16 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     const bookProps = vi.mocked(ScenarioFactsheetChart).mock.calls[0][0];
     expect(bookProps.equityDailyPoints).toHaveLength(2);
 
-    // Switch to Blank slate — the live baseline must be gated out.
+    // Switch to Blank slate — the live baseline must be gated out. A blank slate
+    // with nothing in it does not mount the chart (COPY-01), so one added strategy
+    // puts the chart back and the gate is read on a chart that is actually there.
     fireEvent.click(screen.getByRole("radio", { name: /blank slate/i }));
+    addStrategy({
+      id: "t-c3b-added",
+      name: "T C3b Added",
+      markets: ["binance"],
+      strategy_types: ["momentum"],
+    });
 
     const calls = vi.mocked(ScenarioFactsheetChart).mock.calls;
     const blankProps = calls[calls.length - 1][0];
@@ -1228,7 +1237,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
   // T_C4 — ScenarioFactsheetChart receives scenarioSeries
   // -------------------------------------------------------------------------
   it("T_C4 ScenarioFactsheetChart receives scenarioSeries (DailyPoint[])", () => {
-    const payload = makePayload();
+    const payload = makePayload(oneKeyBook());
     render(
       <ScenarioComposer
         payload={payload}
@@ -1256,7 +1265,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
   // -------------------------------------------------------------------------
   it("ScenarioFactsheetChart receives NO sync-stamp props — the Scenario-tab stamp lie is structurally gone (B14/H-1226)", () => {
     const lastSync = "2026-02-01T00:00:00.000Z";
-    const payload = makePayload({ allKeysStale: true, lastSyncAt: lastSync });
+    const payload = makePayload({ ...oneKeyBook(), allKeysStale: true, lastSyncAt: lastSync });
     render(
       <ScenarioComposer
         payload={payload}
@@ -1282,7 +1291,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
   // the adapter, so the scenario wealth IS the chart's source of truth.
   // -------------------------------------------------------------------------
   it("T_C5 ScenarioFactsheetChart receives the scenario wealth series", () => {
-    const payload = makePayload();
+    const payload = makePayload(oneKeyBook());
     render(
       <ScenarioComposer
         payload={payload}
@@ -3399,7 +3408,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     // composer passes and assert: every passed scenarioSeries point has
     // value >= 0.95 (no negative cumulative-RETURN form leaked through —
     // wealth form starts at ~1.0).
-    const payload = makePayload();
+    const payload = makePayload(oneKeyBook());
     render(
       <ScenarioComposer
         payload={payload}
@@ -5572,7 +5581,16 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     vi.stubGlobal("fetch", fetchStub);
 
     try {
-      const payload = makePayload();
+      // The overlay is anchored at the scenario's first date (169.4 WR-01), so the
+      // book's series starts on the base close's day: all four closes stay in.
+      const payload = makePayload(
+        winUnits([
+          {
+            id: "repair-key-a",
+            dates: ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"],
+          },
+        ]),
+      );
       render(
         <ScenarioComposer
           payload={payload}
@@ -5628,7 +5646,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
       try {
         const view = render(
           <ScenarioComposer
-            payload={makePayload()}
+            payload={makePayload(oneKeyBook())}
             allocatorId={ALLOCATOR_A}
             allocatorMandate={null}
           />,
@@ -5678,7 +5696,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     try {
       render(
         <ScenarioComposer
-          payload={makePayload()}
+          payload={makePayload(oneKeyBook())}
           allocatorId={ALLOCATOR_A}
           allocatorMandate={null}
         />,
@@ -8266,14 +8284,29 @@ describe("ScenarioComposer — Phase 43 GUARD-01 static guard + assembled degene
     expect(source.match(/FactsheetBody/g)?.length ?? 0).toBe(0);
   });
 
-  it("assembled folded surface — own-book degenerate blend (0 constituents): Diversification honest-empty, blend panels honest banners, Data-sources fold absent, and the chart-bound Peer/Mandate/OwnBookDelta props degrade honestly — ALL co-exist, no NaN/Inf, no fabricated values", () => {
+  it("assembled folded surface — own-book degenerate blend (one constituent too short to blend; the zero-constituent Scenario is the COPY-01 empty card): Diversification honest-empty, blend panels honest banners, Data-sources fold absent, and the chart-bound Peer/Mandate/OwnBookDelta props degrade honestly — ALL co-exist, no NaN/Inf, no fabricated values", () => {
     // A connected book allocator (hasLiveBook → composed branch, NOT the
     // empty-state) but ZERO blend constituents. ENGINE-01: gate=false +
     // eligibleApiKeyIds=[] → blank/added-only with NO engine units and the
     // Data-sources fold honestly DISAPPEARS. This single render exercises the
     // degenerate axes 0-constituent / n<10 / n<252 / no-mandate simultaneously on
     // the assembled folded surface.
-    const payload = makePayload({ perKeyDailiesGateSatisfied: false });
+    //
+    // Phase 282 (COPY-01): a Scenario with NO constituent no longer mounts the
+    // factsheet chart at all (it shows the empty card; pinned by the COPY-01 arms),
+    // so the chart-bound props below can only be read once one constituent exists.
+    // The constituent is one added strategy whose catalogue series is three days
+    // long: still a degenerate blend (below the n<10 and n<252 floors, no peer rank).
+    const payload = makePayload({
+      perKeyDailiesGateSatisfied: false,
+      strategies: [
+        catalogStrategy("strat-degenerate", "strat-degenerate", [
+          { date: "2026-01-01", value: 0.01 },
+          { date: "2026-01-02", value: -0.005 },
+          { date: "2026-01-03", value: 0.004 },
+        ]),
+      ],
+    });
     render(
       <ScenarioComposer
         payload={payload}
@@ -8281,6 +8314,12 @@ describe("ScenarioComposer — Phase 43 GUARD-01 static guard + assembled degene
         allocatorMandate={null}
       />,
     );
+    addStrategy({
+      id: "strat-degenerate",
+      name: "strat-degenerate",
+      markets: [],
+      strategy_types: [],
+    });
 
     // (A) Diversification section: the honest 0/1-constituent empty state, never
     // a 1×1 grid (CORR-03). This is the visible proof the folded surface
@@ -8326,7 +8365,16 @@ describe("ScenarioComposer — Phase 43 GUARD-01 static guard + assembled degene
     // None is a fabricated zero/NaN — they are the honest absence.
     const props = lastChartProps();
     expect(props.scenarioPeer ?? null).toBeNull();
-    expect(props.scenarioMandate ?? null).toBeNull();
+    // The one assertion that could not stay verbatim: "no constituents -> no mandate
+    // panel" has no observable left (the chart is not mounted at zero constituents;
+    // pinned by the COPY-01 arms). With one constituent the panel's input is its
+    // honest metadata, with no fabricated aggregate: its own name, no types, no
+    // markets, unit leverage.
+    expect(props.scenarioMandate).toEqual({
+      constituents: [
+        { name: "strat-degenerate", strategy_types: [], markets: [], leverage: 1 },
+      ],
+    });
     expect(props.scenarioOwnBookDelta ?? null).toBeNull();
 
     // (E) HONESTY across the whole surface: every numeric the composer threaded
@@ -8559,6 +8607,15 @@ function winUnits(
       returns: mkWinStrat(u.id, u.dates).daily_returns,
     })),
   );
+}
+
+/** Phase 282 (COPY-01): the factsheet slot is withheld while a Scenario holds no
+ *  strategy, so a test that reads the factsheet chart's props needs a Scenario with
+ *  at least one constituent. `makePayload`'s own default (book mode, gate on, zero
+ *  per-key units) is a state production cannot reach; this is the smallest real
+ *  book: one per-key unit with a full-window series. */
+function oneKeyBook(): Partial<MyAllocationDashboardPayload> {
+  return winUnits([{ id: "repair-key-a", dates: WIN_DATES }]);
 }
 
 /** A minimal connected-key record so a per-key unit renders its data-source
@@ -18909,6 +18966,7 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
     // Returns are present too, so an absent delta is the gate and not a
     // missing input (plan 11 moved the delta onto them).
     const payload = makePayload({
+      ...oneKeyBook(),
       equityDailyPoints: THREE_POINT_CURVE,
       equityDailyReturns: THREE_POINT_RETURNS,
       equityHistoryState: "rebuilding",
@@ -18946,6 +19004,7 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
     ["an unrecognised state", "partial", false],
   ])("equityHistoryState %s → the own-book series is withheld and disclosed (fail-closed)", (_label, value, deleteField) => {
     const payload = makePayload({
+      ...oneKeyBook(),
       equityDailyPoints: THREE_POINT_CURVE,
       equityHistoryState: value as never,
     });
@@ -19040,6 +19099,7 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
     "rebuilding + %s: the disclosure renders exactly once, and the live-book KPIs stay (D-15)",
     (_label, snapshotCount, equityCurveSource) => {
       const payload = producerRebuildingPayload({
+        ...oneKeyBook(),
         snapshotCount,
         equityCurveSource,
       });
@@ -19426,6 +19486,7 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
   it("ready + a 2-point book (one derivable return): the series reaches the chart but no own-book delta is built", () => {
     const TWO_POINT_CURVE = THREE_POINT_CURVE.slice(0, 2);
     const payload = makePayload({
+      ...oneKeyBook(),
       equityDailyPoints: TWO_POINT_CURVE,
       equityDailyReturns: THREE_POINT_RETURNS.slice(0, 1),
       equityHistoryState: "ready",
@@ -19453,6 +19514,7 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
     render(
       <ScenarioComposer
         payload={makePayload({
+          ...oneKeyBook(),
           equityDailyPoints: THREE_POINT_CURVE,
           equityDailyReturns: [
             { date: "2026-01-02", value: 0.01 },
@@ -19473,6 +19535,7 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
 
   it("ready (regression guard): the own-book series and delta flow as before and no disclosure renders", () => {
     const payload = makePayload({
+      ...oneKeyBook(),
       equityDailyPoints: THREE_POINT_CURVE,
       equityDailyReturns: THREE_POINT_RETURNS,
       equityHistoryState: "ready",
@@ -19512,6 +19575,7 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
     render(
       <ScenarioComposer
         payload={makePayload({
+          ...oneKeyBook(),
           equityDailyPoints: DEPOSIT_CURVE,
           equityDailyReturns: FLOW_NEUTRAL_RETURNS,
           equityHistoryState: "ready",
@@ -20432,5 +20496,156 @@ describe("ScenarioComposer — Phase 237 FACT-02 S8 the Updating line on a drawe
     expect(within(p).getByTestId(`scenario-detail-cagr-${UPD_ID}`).textContent).toBe("+23.4%");
     expect(within(p).queryByTestId(lineId)).toBeNull();
     expect(document.body.textContent).not.toContain(ANALYTICS_UPDATING_LINE);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 282 COPY-01 — the composer hands the blend strip ONE explicit answer to
+// "does this Scenario hold any strategy". KpiStrip is mocked in this file, so the
+// observable is the `blankSlate` prop of its last call. The predicate is
+// `engineSet.strategies.length === 0`, never the live book's day count.
+// ---------------------------------------------------------------------------
+describe("ScenarioComposer — blank slate (COPY-01)", () => {
+  const BS_DATES = Array.from({ length: 14 }, (_, i) =>
+    `2026-03-${String(i + 1).padStart(2, "0")}`,
+  );
+  const BS_SERIES = BS_DATES.map((date, i) => ({
+    date,
+    value: [0.002, 0.0015, 0.0025, 0.001][i % 4],
+  }));
+
+  beforeEach(() => {
+    lsStore.clear();
+    vi.clearAllMocks();
+    browseOnAdd = null;
+    vi.mocked(StrategyBrowseDrawer).mockImplementation(((props: {
+      isOpen: boolean;
+      onAdd: (s: unknown) => void;
+    }) => {
+      browseOnAdd = props.onAdd;
+      return props.isOpen ? <div data-testid="browse-drawer-mock" /> : null;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    }) as any);
+    cleanup();
+  });
+
+  function renderBlankSlateComposer(payload: MyAllocationDashboardPayload): void {
+    render(
+      <ScenarioComposer
+        payload={payload}
+        allocatorId={ALLOCATOR_A}
+        allocatorMandate={null}
+      />,
+    );
+  }
+
+  function lastBlankSlateProp(): boolean | undefined {
+    return vi.mocked(KpiStrip).mock.calls.at(-1)?.[0]?.blankSlate;
+  }
+
+  it("COPY-01 blank slate: forced blank with nothing added passes blankSlate true", () => {
+    // A book holder whose gate is unsatisfied is forced blank; nothing is added.
+    renderBlankSlateComposer(makePayload({ perKeyDailiesGateSatisfied: false }));
+    expect(KpiStrip).toHaveBeenCalled();
+    expect(lastBlankSlateProp()).toBe(true);
+  });
+
+  it("COPY-01 one added strategy passes blankSlate false", () => {
+    renderBlankSlateComposer(makePayload({ perKeyDailiesGateSatisfied: false }));
+    expect(lastBlankSlateProp()).toBe(true);
+    addStrategy({
+      id: "copy01-added",
+      name: "Copy01 Added",
+      markets: ["binance"],
+      strategy_types: ["momentum"],
+    });
+    // One constituent is enough, even while its returns load.
+    expect(lastBlankSlateProp()).toBe(false);
+  });
+
+  it("COPY-01 a book holder who chooses blank with nothing added gets blankSlate true", () => {
+    renderBlankSlateComposer(
+      makePayload(perKeyBook([{ id: "copy01-key", returns: BS_SERIES }])),
+    );
+    // The book is the entry mode and contributes a unit.
+    expect(lastBlankSlateProp()).toBe(false);
+    fireEvent.click(screen.getByTestId("scenario-entry-mode-blank"));
+    expect(lastBlankSlateProp()).toBe(true);
+  });
+
+  it("COPY-01 a per-key book gets blankSlate false (the day count is not the predicate)", () => {
+    // snapshotCount 5 would warm up the live strip; the scenario still holds a unit.
+    renderBlankSlateComposer(
+      makePayload({
+        ...perKeyBook([{ id: "copy01-key", returns: BS_SERIES }]),
+        snapshotCount: 5,
+      }),
+    );
+    expect(lastBlankSlateProp()).toBe(false);
+  });
+
+  it("COPY-01 every source excluded still has constituents: blankSlate false and the 'Select at least one source' card renders", () => {
+    renderBlankSlateComposer(
+      makePayload({
+        ...perKeyBook([{ id: "copy01-key", returns: BS_SERIES }]),
+        apiKeys: [
+          {
+            id: "copy01-key",
+            exchange: "binance",
+            label: "Main desk",
+            is_active: true,
+            sync_status: null,
+            last_sync_at: null,
+            account_balance_usdt: null,
+            created_at: "2026-01-01T00:00:00Z",
+            sync_error: null,
+            last_429_at: null,
+            disconnected_at: null,
+          },
+        ],
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Include Binance — Main desk in projection" }),
+    );
+    expect(screen.getByTestId("scenario-constituent-empty")).toBeInTheDocument();
+    expect(screen.getByText("Select at least one source")).toBeInTheDocument();
+    expect(lastBlankSlateProp()).toBe(false);
+  });
+
+  // COPY-01 factsheet half — the slot reads the SAME isBlankSlate the tiles read. A
+  // scenario with nothing in it must not mount the factsheet (it would print "0
+  // observations" and a generic thesis) nor offer a benchmark overlay with no curve.
+  it("COPY-01 blank slate: the factsheet slot is the empty card, with no chart and no BTC toggle", () => {
+    renderBlankSlateComposer(makePayload({ perKeyDailiesGateSatisfied: false }));
+    expect(screen.getByText("Scenario factsheet unavailable")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This scenario has no projected return history yet, so there's no factsheet to show. Add strategies with enough history to the scenario first.",
+      ),
+    ).toBeInTheDocument();
+    expect(ScenarioFactsheetChart).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("scenario-factsheet-chart-mock")).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /BTC Benchmark/ })).toBeNull();
+    // The "Illustrative shape only" note describes a curve; none is drawn here (AUM is 0 by
+    // construction in blank mode, so only the blank-slate predicate keeps it away).
+    expect(screen.queryByText(/Illustrative shape only/)).toBeNull();
+  });
+
+  it("COPY-01 one added strategy mounts the factsheet and the BTC toggle", () => {
+    renderBlankSlateComposer(makePayload({ perKeyDailiesGateSatisfied: false }));
+    expect(screen.getByText("Scenario factsheet unavailable")).toBeInTheDocument();
+    expect(screen.queryByText(/Illustrative shape only/)).toBeNull();
+    addStrategy({
+      id: "copy01-factsheet-added",
+      name: "Copy01 Factsheet Added",
+      markets: ["binance"],
+      strategy_types: ["momentum"],
+    });
+    expect(ScenarioFactsheetChart).toHaveBeenCalled();
+    expect(screen.queryByText("Scenario factsheet unavailable")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /BTC Benchmark/ })).toBeInTheDocument();
+    // AUM is still 0 here, so the note returns: the gate reads the blank-slate predicate, not AUM alone.
+    expect(screen.getByText(/Illustrative shape only/)).toBeInTheDocument();
   });
 });

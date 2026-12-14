@@ -13,17 +13,11 @@
  * (StrategyTable) is a FILTER message and is the wrong claim for a genuinely
  * empty account, so the page swaps the whole table out for this panel.
  *
- * The CTA is a client ACTION, never an href. Quoting the Sidebar comment that
- * establishes why (Sidebar.tsx:129-136):
- *
- *   Phase 110 CONTRIB-01 (ROLE-02 scoped exception) — the allocator brings a
- *   strategy to track/compose. A CLIENT ACTION (opens the
- *   ContributionWizardOverlay hosted at the DashboardChrome level), NOT an
- *   href: the wizard route sits under the Phase-109 manager-guarded
- *   /strategies subtree, so a Link would redirect-bounce the allocator.
- *
- * That chrome-level host is unreachable from `{children}`, so this panel mounts
- * its OWN overlay with local state — the AllocationsTabs:1010-1018 precedent.
+ * The CTA is a client ACTION, never an href: the manager wizard route lives
+ * under the manager-guarded /strategies subtree, so a Link would redirect-bounce
+ * an allocator-only viewer. No shared overlay host exists (the chrome no longer
+ * mounts one), so this panel mounts its OWN overlay with local state — the
+ * AllocationsTabs:1010-1018 precedent.
  *
  * No icon, no illustration: DESIGN.md bans icon-first cheerful empty states.
  */

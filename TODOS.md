@@ -272,10 +272,6 @@ founder can take.
 
 - [ ] **`[273-SEEDHOLD-CLEAR-FAILURE-CODE]`** (logged 2026-12-10, Phase 273 SYNCFAULTS silent-failure review SFH-M1 in `273-REVIEW.md`; MEDIUM, observability, not user-facing; owner: the next phase that touches the seed-hold clear in `run_sync_trades_job`). The clear-failure ERROR line for `clear_compute_job_seed_hold` in `analytics-service/services/job_worker.py` carries only the exception class, so every PostgREST failure reads `APIError`: a transient 55P03 lock timeout reads the same as a missing function, a permission error or a 22023. The every-status reader keeps a mark until a clear lands, so a clear that fails on every run makes each later run re-read from the oldest mark (or the reach anchor) until the 30/90-day reaper, with no log line that says why. **Fix direction:** log the PostgREST error code (`getattr(exc, "code", None)`, never message text) and branch on the missing-RPC shape. **Gate:** a caplog arm per code class, shown RED on the current line.
 
-- [ ] **[198-FD3-SIDEBAR-ADD-A-STRATEGY]** (logged 2026-11-09, Phase 198 MYBOOK, founder decision FD-3 2026-11-08; owner: unassigned, book a phase when taken up). On the allocator workspace, the sidebar and mobile-nav "Add a Strategy" still open the manager `WizardClient`. Phase 198 took the wizard off the My allocation header only; the header now opens the allocator's own add-allocation flow. The founder chose to leave the sidebar entry alone in that phase and book this follow-up. Decide what "Add a Strategy" means for an allocator (the add-allocation flow, a manager-only entry, or hidden), and update `e2e/wizard-resume.spec.ts`, which now reaches the wizard through the sidebar.
-
-- **[170.1-SC5-SCENARIO-NARROW-DEFECTS]** (logged 2026-10-20, Phase 170.1 COPY SC-5 measurement on the local stack; owner: Phase 170 LAYOUT or the next phase touching the scenario composer). **Still open:** (1) at 390 px the sticky commit bar's change summary ("+0.67 Sharpe · −6.5% Max DD · +4.5% TWR") runs underneath the "Reset" button, overlapping text (user-facing); (4) copy: the CSV envelope summary reads "(1 rows)". Item (2), the clipped chart axis labels, shipped in Phase 170.1.3 NARROWCHARTS. **Closed when:** each is fixed or ruled acceptable, with a 390 px measurement.
-
 - **[170.1-CSV-OFFSET-DATE-SHIFT-PROD]** (logged 2026-10-16, Phase 170.1 COPY, review finding D14-M3, founder decision "Measure now"; owner: the CSV timezone phase if the founder's split is booked, otherwise the founder). Before Phase 170.1's D-14 round, a CSV upload whose `date` column carried a single UTC offset with a time (for example `T00:00:00+02:00`, or `T20:00:00-05:00`) validated, and the `daily_returns_series` the wizard then finalized could sit one calendar day off the dates the user wrote, while the validator's `date_range` showed the written dates. 170.1 fixes it for new uploads (`daily_returns` and `daily_nav` keep the wall-clock date). **What cannot be measured:** the original upload is not kept anywhere; the validate envelope (`preview`, `date_range`) goes back to the browser and is never persisted, so only the parsed dates in `csv_daily_returns.date` exist, and a uniform one-day shift is invisible in them. **PROD reading 2026-10-16 (read-only, counts only, marker first):** 27 strategies with `source = 'csv'`, 0 published; 18 have no daily rows; 9 have a daily series. Weekday signature of those 9: 2 are Mon–Fri only (a shift would have made them Sun–Thu or Tue–Sat, so those 2 are unshifted); 7 carry every weekday, where a shift cannot be seen; 0 show a Sun–Thu or Tue–Sat signature. The 35 per-key series in `csv_daily_returns` (`api_key_id` set) are all seven-day, so equally undetectable. **Exposure today:** nothing published; at most 7 unpublished CSV strategies could carry a shifted series, unprovable either way. **Closed when:** the founder accepts the reading, or the owners of those strategies re-upload (a re-upload of the same file now stores the written dates). Trigger: any of the 7 being submitted for publication, or a user report of dates one day off.
 
 - **[166.5-PDF-MIXED-VINTAGE-WINDOW]** (logged 2026-10-15, Phase 166.5 COMPUTEDATSTAMP plan 07, Pitfall 6; owner: a FOUNDER decision; trigger: a factsheet PDF that disagrees with its own lazy panels). The analytics runner now stamps `computed_at` in the same upsert as the metrics, and writes the sibling series (the rolling, drawdown, grid and log-return kinds the lazy panels read) AFTER it through `upsert_strategy_analytics_series_batch`. The factsheet payload cache (`unstable_cache`, keyed on `computed_at`) is NOT exposed: it builds only from the metrics row and the cash, MTM and smoothed-MTM series, all written BEFORE the stamp. The PDF route (`src/app/api/factsheet/[id]/pdf/route.ts`) IS exposed: it renders the page with puppeteer `networkidle0`, so the lazy panels fetch the sibling series, and a render that lands between the stamp and the sibling write shows NEW scalars beside the PREVIOUS run's lazy panels. That PDF carries ETag `id:computed_at` under the NEW date, `Cache-Control: public, s-maxage=3600, stale-while-revalidate=86400`, and answers `If-None-Match` with 304, so the CDN can serve it for up to 3600 s (stale up to 86400 s more) and a revalidating client keeps it 304-valid until the next real recompute moves `computed_at`. Before this phase the bridge stamped AFTER the siblings, so such a render carried the OLD date and was replaced on revalidation. **Window width, measured 2026-10-15 on the local stack:** one `upsert_strategy_analytics_series_batch` round trip through PostgREST as the service role, 12 kinds, 560 034 bytes (real `compute_all_metrics` output over 1 100 daily points plus two synthetic kinds), 5 calls: median 24.1 ms, max 41.6 ms. A LOWER BOUND for PROD (no network hop). Only a PDF requested inside that interval is affected, and the sibling write is skipped entirely for a strategy with no sibling kinds. **Closing option:** write the sibling series BEFORE the success write, as the cash series already is (`_persist_cash_series` before `_mark_complete`), folding a sibling failure into that write's flags (`sibling_kinds_failed`) instead of the current after-the-fact flag upsert. That moves the stamp to be the last write of a good compute again. **Closed when:** a test proves a sibling-series write never lands after the date moves (the order of the two writes is asserted in both the CSV runner and the composite stitch), or the founder accepts the window and this entry is struck with the width above recorded.
@@ -471,15 +467,6 @@ excluding tests.
         164.9.3.2.1; RESEARCH assumed 14.5 from a link cache), OR a PostgREST image bump on the
         local-stack lane to ≥16, OR a production enqueue failure carrying `40001`.
       ⏳ **Destination: AWAITS ROUTING via /gsd-phase (founder freeze 2026-09-27).**
-
-- [ ] **`[169.1-UAT-SCENARIO-COMMIT-BAR-GAP]` On the /allocations Scenario tab at narrow widths, the
-      sticky `No changes yet / Commit scenario` bar floats about 74 px above the bottom nav, and the
-      chart scrolls visibly through the gap (seen in the 169.1 browser pass, 2026-10-01).**
-      - **Measured.** At a 735 px viewport the bar's bottom edge sat at 629 px and the nav's top at
-        703 px. The bar carries `sticky bottom-16 md:bottom-0`; the 64 px offset alone does not explain
-        the 74 px gap, so measure the scroll container's own bottom padding before fixing.
-      - Seen at 500 px and 735 px. Not caused by 169.1.
-      - **Destination: Phase 170.1 COPY** (page-layout pass), or fix-or-drop if 170.1 declines it.
 
 - [ ] **`[166.4.1-SERIES-CURVE-DATETIME]` The writers of the portfolio curve fields still emit ISO
       datetime strings; only one reader normalises them (booked 2026-10-09, Phase 166.4.1 plan 03).**
@@ -1979,8 +1966,6 @@ EXECUTED, §str/None follow-through, §Discovery observation).
 
 ## Phase 167.1.2.2 (DERIVECRON) — routed items (logged 2026-10-07)
 
-- **[167.1.2.2-SCENARIO-BLANK-SLATE-COPY]** (logged 2026-10-11, DERIVECRON plan 09 browser re-run; owner: 170.6 DISPLAYPOLISH or the next Scenario copy pass). On a blank-slate Scenario with 0 overlapping days, every blend tile reads "Warming up — need 30 more days of synced data" although no strategy is in the scenario (the BTC and Stress panels correctly say to add strategies), and the embedded factsheet renders "0 observations" with the generic thesis "Scenario is a systematic strategy". Done when a blank slate says to add strategies in the tiles and the embedded factsheet shows an honest empty state instead of a thesis.
-
 ### 167.1.2.2-MT5-CROSS-SERVICE-TERMINAL — the MT5 terminal lease serializes one process, and the backfill service is a second (booked 2026-10-07, Phase 167.1.2.2 research OQ-5, accepted)
 
 **Why it is open.** The MT5 terminal lease in `analytics-service/services/mt5_concurrency.py`
@@ -2154,19 +2139,6 @@ stops at its deadline without failing, and it treats a missing region as stable.
 today, because the default `overflowOf` matches and the region is asserted visible first.
 **Fix.** Throw in both cases.
 **Owner / Trigger:** as 170.7-E2E-HEADER-PROBE-COVERAGE.
-
-## Phase 170.4 (ALLOCHOLDINGS) — routed review items (logged 2026-10-11)
-
-### 170.4-STRATEGIES-TABLE-CONNECT-COPY — the Holdings tab's Strategies table still says "Connect an exchange API key or upload a CSV" (verification warning 4, booked 2026-10-11)
-
-**Why it is open.** The Strategies table's empty state in `HoldingsTable.tsx` reads "No strategies yet.
-Connect an exchange API key or upload a CSV to see your strategies here." It is keyed on
-`hasAnyStrategies`, not on the shared `hasConnectedKeys` predicate (D-07), so an allocator with an
-eligible key but no strategies is still told to connect one. 170.4's goal and SC 6 were narrowed to
-allocator-book prompts, so this copy is outside them.
-**Fix.** Branch the copy on `hasConnectedKeys`: with a key, say no strategy is linked to the connected
-accounts yet; without one, keep the connect prompt.
-**Owner / Trigger:** the next /allocations copy pass (e.g. 170.6 DISPLAYPOLISH).
 
 ## Phase 164.6.8 (OUTAGEALERT) — routed review items (logged 2026-10-14)
 

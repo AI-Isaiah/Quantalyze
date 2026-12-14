@@ -9,9 +9,11 @@
  *   - Reset (ghost; hover-destructive) — onResetRequested
  *   - Commit scenario (accent; disabled when diff_count = 0) — onCommitRequested
  *   - role="region" aria-label="Scenario draft summary and actions" landmark
- *   - Phase 170 (2026-09-27, N-FOOT): sticky via classes, not an inline style —
- *     bottom-16 below md (clears MobileNav), md:bottom-0 above. The empty state
- *     "No changes yet" prints once, in the change-count chip.
+ *   - Phase 170 (2026-09-27, N-FOOT): sticky via classes, not an inline style.
+ *     Phase 282 (COPY-03): `bottom-0` at every width. `main`'s `pb-16` already
+ *     reserves the bottom nav, so a second `bottom-16` left a gap the chart
+ *     scrolled through. The empty state "No changes yet" prints once, in the
+ *     change-count chip.
  *   - Geist Mono / font-mono on the delta-summary span
  */
 import { describe, it, expect, vi } from "vitest";
@@ -240,8 +242,15 @@ describe("ScenarioFooter", () => {
     // inline FOOTER_STYLE object to classes so it can clear MobileNav below md.
     // HEAD asserted region.style.position === "sticky" and bottom === "0px".
     expect(region.className).toContain("sticky");
-    expect(region.className).toContain("bottom-16");
-    expect(region.className).toContain("md:bottom-0");
+    // Phase 282 (COPY-03): class tokens, not substrings ("md:bottom-0" contains "bottom-0").
+    // jsdom has no layout, so this pins the class contract only. The real geometry claim, the
+    // bar's bottom edge meeting the bottom nav's top edge at 500, 735 and 390 px, is the COPY-03
+    // arm in e2e/layout-narrow.spec.ts.
+    const tokens = region.className.split(/\s+/);
+    expect(tokens, "the sticky offset is bottom-0: main's pb-16 already reserves the nav").toContain(
+      "bottom-0",
+    );
+    expect(tokens, "bottom-16 double-counts main's pb-16 (COPY-03)").not.toContain("bottom-16");
     expect(region.className).toContain("z-10");
     expect(region.className).toContain("min-h-[56px]");
     expect(region.className).toContain("flex-wrap");

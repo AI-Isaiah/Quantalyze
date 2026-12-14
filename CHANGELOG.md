@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.159.0] - 2026-12-14 — Phase 285.1 ANONGRANTS PR-B: anonymous viewers can no longer read dollar-valued analytics columns or the exposure arm of the lazy-metrics function
+## [0.133.160.0] - 2026-12-14 — Phase 285.1 ANONGRANTS PR-B: anonymous viewers can no longer read dollar-valued analytics columns or the exposure arm of the lazy-metrics function
 
 PR-B of Phase 285.1 (v1.24 TIGHTEN), opened after PR-A (v0.133.158.0, #1520) was measured as the live production deploy on its merge SHA (decision D-01). This PR is the access-level change: the migration, its SQL gate, its rollback and the census moves. It is nine code commits in four themes: the migration, the gates, the rollback, and the census.
 
@@ -48,6 +48,39 @@ PR-B of Phase 285.1 (v1.24 TIGHTEN), opened after PR-A (v0.133.158.0, #1520) was
   - migration-reviewer and rls-policy-auditor: clean, on both the migration alone and the final full diff.
   - gsd-code-reviewer: clean, with five LOW/info items kept in the phase REVIEW file.
 - PROD ledger tip `20261210120000` at the time of the PR.
+
+## [0.133.159.0] - 2026-12-14 — Phase 282 ALLOCSURFACES: the allocator workspace says what is true and lays out cleanly at narrow widths
+
+Phase 282 (v1.24) fixes the allocator's Scenario and Holdings surfaces where they printed something untrue, fixes the Scenario commit bar at narrow widths, and settles what the allocator's nav "add" entry does (founder ruling UPKP-01 option A, 2026-12-14). Requirements COPY-01 to COPY-05 and UPKP-01. No migration, no API change and no dependency change.
+
+### Changed
+- **UPKP-01, the allocator's nav entry.** The sidebar, mobile drawer and bottom-nav entry is now an "Add allocation" link to `/allocations?add=`. It opens the allocator's own add-allocation flow at step 1 and is emitted only inside the allocator branches of `buildNavSections` and `buildPrimaryMobileNav`, so a manager, bare admin or no-role session never sees it. It no longer opens the manager `WizardClient`.
+- The dead client-action nav path (`NavAction`, `onNavAction`, the button arms) and the chrome-level `ContributionWizardOverlay` host in `DashboardChrome` are removed. The Scenario composer still hosts its own overlay, so Browse's "Add your own track record" is unaffected. `MobileSidebarDrawer` passes `onNavigate={onClose}`, so the drawer closes when a link is activated even when the pathname does not change.
+- Two comments in `StrategiesEmptyState.tsx` and `StrategiesSection.tsx` no longer claim a chrome-level overlay host.
+
+### Fixed
+- **COPY-01, blank-slate Scenario.** A Scenario with no strategy in it reads a dash and "Add strategies to the scenario first." on all four blend tiles (YTD TWR, Sharpe, Max DD 12m, Avg |rho|), instead of "Warming up — need 30 more days". The factsheet slot shows the empty card "Scenario factsheet unavailable" instead of a "0 observations" chart with a generic thesis, and the BTC Benchmark toggle and the "Illustrative shape only" note are hidden. One predicate drives all of it: `isBlankSlate = engineSet.strategies.length === 0` in `ScenarioComposer`, passed to `KpiStrip` as an explicit `blankSlate` prop. Adding one strategy brings the chart, toggle and note back.
+- **COPY-02, Holdings.** An allocator with a connected key and no linked strategy reads "No strategies linked yet." with a "Manage exchanges" link on the Holdings Strategies table, instead of being told to connect a key. The arm reads the shared server-side `hasConnectedKeys` flag, with no second derivation.
+- **COPY-03, Scenario commit bar.** Below md the sticky commit bar sits flush on the bottom nav. Root cause: the bar's `bottom-16` offset counted the nav a second time on top of `<main>`'s `pb-16`, and the one-line nav was only 51.5 px tall. The bar is now `bottom-0` and `MobileNav` has a `min-h-16` floor.
+- **COPY-04.** The 390 px three-item change summary was measured clear of Reset on the existing layout; the phase adds the gate that pins it, with no CSS change.
+- **COPY-05.** The CSV validation envelope's per-rule summary reads "(1 row)" for one real row, and no count for pseudo-rows.
+
+### Tests
+- New Playwright arms on a production build: UPKP-01 desktop, reopen, drawer (focus lands inside the flow) and bottom-nav arms, and the OQ-1 draft arm in `e2e/allocations-add.spec.ts`; COPY-03 and COPY-04 geometry arms in `e2e/layout-narrow.spec.ts`, including two 320 px arms (review WR-02) for the pure-allocator and role=both nav sets. The pure-allocator arm also asserts that a nav label wraps to two lines, so it cannot pass on a one-line nav. `e2e/wizard-resume.spec.ts` now reaches the wizard through Scenario, Browse strategies, "Add your own track record", since the nav no longer opens it.
+- `seedAllocatorBook` in `e2e/helpers/seed-test-project.ts` takes an opt-in `perKeyDailies` flag that writes the book's returns as the key's per-key series, so the COPY-04 arm reaches a live-book baseline and the real three-item summary. Callers that omit it are unchanged.
+- New unit coverage: `KpiStrip.blank-slate.test.tsx`, the COPY-01 composer arms, the connected-key arms in `HoldingsTable.strategy-rows` and `AllocationsTabs.connect-key-predicate`, the nav role-leak pins, and the drawer-close arms. 21 composer tests that sat on an unreachable zero-unit book fixture were repaired with a reachable constituent.
+- Every new gate was neutered, seen RED and restored from a byte backup (recorded in the phase SUMMARYs). The WR-02 arm went RED only at 320 px for the allocator (gap -5 px, nav 69 px) when the label's `leading-tight` was changed to `leading-normal`.
+
+### Removed
+- `TODOS.md` entries closed by this phase and deleted: `[198-FD3-SIDEBAR-ADD-A-STRATEGY]` (UPKP-01), `[170.1-SC5-SCENARIO-NARROW-DEFECTS]` (item 1 by COPY-04, item 4 by COPY-05), `[169.1-UAT-SCENARIO-COMMIT-BAR-GAP]` (COPY-03), `[167.1.2.2-SCENARIO-BLANK-SLATE-COPY]` (COPY-01; its section heading stays for the entry still under it), and `170.4-STRATEGIES-TABLE-CONNECT-COPY` with its `## Phase 170.4` heading (COPY-02). The one code comment that cited the COPY-03 entry now calls it a closed former entry.
+
+### Notes
+- **COPY-03 readings** (`footerBottom` vs `navTop` while the bar is stuck, production build on the local-stack lane). Before: gap 76.5 px at 500, 735 and 390 px (nav 51.5 px, `<main>` padding-bottom 64 px). After: gap 0 at all three widths (nav 64 px), and gap 0 at 320 px for both nav sets.
+- **COPY-04 readings** at 390 px with the real summary "−0.30 Sharpe · −11.1% Max DD · +6.3% TWR": the summary span ends 8 px above Reset (`overlapY` -8) before and after, no clip (`scrollWidth` 278 = `clientWidth` 278).
+- **OQ-1 reading:** the nav link carries no tab, so the add flow opens over Overview, and an unsaved Scenario draft is still there after "Close without adding" and returning to Scenario (the click was made inside the 150 ms persist debounce).
+- **WR-02 (review):** the nav's `min-h-16` floor against `<main>`'s fixed `pb-16` could let a taller nav cover the bar. Measured at 320, 360 and 390 px for both nav sets: at most 2 label lines, nav 64 px, overlap 0; at a 200% root font the nav is 128 px and the overlap is still 0, because both values are rem-based. A third line was never reached, so no new mechanism was added; the 320 px arms pin the invariant.
+- **Recorded, not fixed:** the review's Info items stay in the phase REVIEW file, per repo rule.
+- An earlier local run of the unfiltered `layout-narrow` spec failed four arms (MYSTRATTABLE focus return, N-MATCH) with "Origin not allowed". That run's server lacked `NEXT_PUBLIC_ALLOWED_ORIGINS=http://localhost:3000`, which CI's `e2e-seeded` sets. With it set, all 91 arms of the four touched specs passed.
 
 ## [0.133.158.1] - 2026-12-14 — records: Phases 273 SYNCFAULTS, 275 OPTIONREPLAY and 284 SIGNOFF closed (verification passed)
 

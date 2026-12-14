@@ -929,6 +929,17 @@ const OWN_BOOK_LINE_ID = {
   shared_account_history_truncated: "allocation.book.shared-account-history-truncated",
 } as const satisfies Record<EquityHistoryRebuildReason, DegradeId>;
 
+/**
+ * COPY-01 (Phase 282) — the factsheet slot of a Scenario that holds no strategy.
+ * Same "<surface> unavailable" family as MonteCarloSection, StressVarSection and
+ * ScenarioBenchmarkSection (NO_SCENARIO_RETURNS_HEADING). Module constants, never
+ * inline JSX attributes: copy-census rule B fires on an inline attribute carrying
+ * the glossary word "Scenario" and the pinned exception count must not move.
+ */
+const BLANK_FACTSHEET_HEADING = "Scenario factsheet unavailable";
+const BLANK_FACTSHEET_BODY =
+  "This scenario has no projected return history yet, so there's no factsheet to show. Add strategies with enough history to the scenario first.";
+
 /** A rebuilding book with no known reason: the registry's sentence, never a guessed cause. */
 const OWN_BOOK_UNKNOWN_REASON_ID = "allocation.book.unknown-reason" as const satisfies DegradeId;
 
@@ -3438,6 +3449,14 @@ export function ScenarioComposer({
     () => ({ strategies: activeAdapterOutput.strategies, state: projectionState }),
     [activeAdapterOutput.strategies, projectionState],
   );
+
+  // COPY-01 (Phase 282) — a Scenario with no strategy in it. Zero engine units means
+  // blank or forced-blank mode with nothing added: book mode has at least one
+  // contributing key by its gate, an added strategy is a unit even while its returns
+  // load, and an all-excluded book still has units. It is the ONE answer the blend
+  // tiles (and the factsheet slot) read; never branch on `isBlankMode` or on the
+  // live book's `snapshotCount` for this.
+  const isBlankSlate = engineSet.strategies.length === 0;
 
   // WEIGHTS-01 (Phase 112) — the effective BLEND SHARE per engine unit: each
   // SELECTED unit's projection weight over the selected-weight mass. This is the
@@ -6180,6 +6199,7 @@ export function ScenarioComposer({
           analytics={{}}
           snapshotCount={snapshotCount}
           allKeysStale={allKeysStale}
+          blankSlate={isBlankSlate}
         />
         {/* Phase 213 decision (d), UI-SPEC 4.3: the caption's verdict reads
             `blendRecord`, built at `blendBasis`, so while any leg's probe is open its
@@ -6245,28 +6265,37 @@ export function ScenarioComposer({
             (the close-level form via `btcWealth`, D-66). `btcWealth` is undefined
             when the toggle is off or the benchmark is unavailable, which hides
             the overlay. */}
-        <ScenarioFactsheetChart
-          equityDailyPoints={baselineEquityDailyPoints}
-          scenarioSeries={scenarioWealthSeries}
-          benchmark={btcWealth}
-          portfolioDaily={scenarioMetrics.portfolio_daily_returns ?? []}
-          // BLEND-01 — the factsheet-preview KPIs ride the same derived blend
-          // basis (√365 if any selected leg is crypto, else 252).
-          periodsPerYear={blendBasis}
-          // Phase 213 decision (d): while a leg's asset-class probe is open the basis
-          // is interim, so the preview's annualized-risk slots are held silently
-          // (a dash, no basis caption) and render once on the final basis.
-          basisPending={legsPending}
-          // PEER-01: the live peer rank (or null below the sample floor / min-N)
-          // flows onto the synth csv payload's scenarioPeer carve-out.
-          scenarioPeer={scenarioPeer ?? undefined}
-          // PEER-04: per-constituent mandate chips (strategy_types / markets /
-          // leverage); undefined when the blend has no constituents.
-          scenarioMandate={scenarioMandate}
-          // PEER-05: blend-vs-live-book sample/252 delta; undefined (silently
-          // absent) when there is no live book series.
-          scenarioOwnBookDelta={scenarioOwnBookDelta}
-        />
+        {/* COPY-01 (Phase 282): a Scenario with no strategy has no projected curve, so
+            the factsheet (which would print "0 observations" and a generic
+            thesis) is not mounted. The slot reads the same isBlankSlate the blend
+            tiles read. Adding the first strategy mounts the chart on the next
+            render. */}
+        {isBlankSlate ? (
+          <EmptyStateCard heading={BLANK_FACTSHEET_HEADING} body={BLANK_FACTSHEET_BODY} />
+        ) : (
+          <ScenarioFactsheetChart
+            equityDailyPoints={baselineEquityDailyPoints}
+            scenarioSeries={scenarioWealthSeries}
+            benchmark={btcWealth}
+            portfolioDaily={scenarioMetrics.portfolio_daily_returns ?? []}
+            // BLEND-01 — the factsheet-preview KPIs ride the same derived blend
+            // basis (√365 if any selected leg is crypto, else 252).
+            periodsPerYear={blendBasis}
+            // Phase 213 decision (d): while a leg's asset-class probe is open the basis
+            // is interim, so the preview's annualized-risk slots are held silently
+            // (a dash, no basis caption) and render once on the final basis.
+            basisPending={legsPending}
+            // PEER-01: the live peer rank (or null below the sample floor / min-N)
+            // flows onto the synth csv payload's scenarioPeer carve-out.
+            scenarioPeer={scenarioPeer ?? undefined}
+            // PEER-04: per-constituent mandate chips (strategy_types / markets /
+            // leverage); undefined when the blend has no constituents.
+            scenarioMandate={scenarioMandate}
+            // PEER-05: blend-vs-live-book sample/252 delta; undefined (silently
+            // absent) when there is no live book series.
+            scenarioOwnBookDelta={scenarioOwnBookDelta}
+          />
+        )}
         {/* Phase 167.1.2 / D-02: the own-book comparison is withheld while the
             equity history is rebuilt; say so rather than leave a silent gap.
             Not in blank mode, where there is no own book to compare with.
@@ -6296,27 +6325,31 @@ export function ScenarioComposer({
             / §Color). Disabled when the
             benchmark series is unavailable so the control can't promise an
             overlay there is no data for. Composer-owned chrome — NOT pushed
-            into the factsheet engine. */}
-        <label className="mt-2 flex items-center gap-1.5 text-xs text-text-muted">
-          <input
-            type="checkbox"
-            checked={showBenchmark}
-            disabled={!btcAvailable}
-            onChange={(e) => setShowBenchmark(e.target.checked)}
-          />
-          <span
-            aria-hidden="true"
-            className="inline-block h-0.5 w-4"
-            style={{ backgroundColor: "var(--color-chart-benchmark)" }}
-          />
-          BTC Benchmark
-        </label>
+            into the factsheet engine. Not rendered on a blank slate (COPY-01,
+            UI-SPEC): there is no curve to overlay. */}
+        {!isBlankSlate && (
+          <label className="mt-2 flex items-center gap-1.5 text-xs text-text-muted">
+            <input
+              type="checkbox"
+              checked={showBenchmark}
+              disabled={!btcAvailable}
+              onChange={(e) => setShowBenchmark(e.target.checked)}
+            />
+            <span
+              aria-hidden="true"
+              className="inline-block h-0.5 w-4"
+              style={{ backgroundColor: "var(--color-chart-benchmark)" }}
+            />
+            BTC Benchmark
+          </label>
+        )}
         {/* NEW-C18-14: the factsheet-backed chart renders the projected SHAPE
             from the normalized scenario wealth (no live capital scaling). When
             scenarioAum=0 there is no real book behind the curve, so disclose
             that it is illustrative — allocators must not mistake the shape for
-            one backed by real capital. */}
-        {scenarioAum <= 0 && (
+            one backed by real capital. A blank slate draws no curve at all
+            (COPY-01 empty card above), so there is nothing to disclose. */}
+        {!isBlankSlate && scenarioAum <= 0 && (
           <div
             aria-live="polite"
             className="mt-2 text-center text-fixed-11 text-text-muted"
