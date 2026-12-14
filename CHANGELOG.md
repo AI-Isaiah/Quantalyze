@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.160.4] - 2026-12-14 — records: Phase 155.2 LIVEPARITY moves to human_needed; plan 13 founder ruling
+
+A records PR. It changes no source, test, workflow or migration file.
+
+### Phase 155.2 LIVEPARITY
+- **The verification moves from `gaps_found` to `human_needed`.** Founder ruling, 2026-12-14 (AskUserQuestion): "Yes, human_needed (Recommended)".
+  - Gaps G5-1..G5-3 were re-measured by symbol at origin/main `18f88223c`. All three are closed by plan 17 (v0.133.61.0, #1306):
+    - G5-1: `oracle_account_mismatch`;
+    - G5-2: the census counts the `account_shared_with_api_key_id` link in both directions;
+    - G5-3: Sharpe is compared at `toFixed(3)` precision through `_stored_sharpe`.
+  - Main CI run `49389739302` at that head concluded `success`.
+  - `155.2-VERIFICATION.md` now carries `verified_at_sha` and `drift_subjects` (no `covered_*` fields). It lists the four remaining founder items as `human_verification`: plan 11 (statements), plan 12 (recapture and verdict), plan 13 (surface reading) and plan 14 (rulings and MT5-GOAL-01). The 2026-11-23 gap text is kept as lineage.
+- **Plan 13 founder ruling.** Founder ruling, 2026-12-14 (AskUserQuestion): "Agents may drive it". An agent may drive the founder's already-signed-in Chrome for plan 13, and never types credentials.
+  - `155.2-13-PLAN.md` carries this as dated ⛔ CORRECTED notes in four places: the prohibition, the objective, Task 2 and T-155.2-32.
+  - The original sentences stay as lineage.
+- **ROADMAP:** the 155.2 Progress row names the new status, the four founder items and the plan 13 ruling. The plan count stays 13/17.
+- **STATE:** unchanged. 155.2 is still open, so the progress counts do not move.
+- **TODOS:** nothing to delete. The phase closed no entry.
+- ⛔ MT5 stays unadvertised until 155.2 passes. This change does not lift that ban.
+
 ## [0.133.160.3] - 2026-12-14 — Sentry triage: the flag-monitor names its Sentry dataset and its H-2 streak can fire again; the BTC refresh tries Binance's market-data host
 
 Two fixes from a triage of the production Sentry issues of the last 14 days.
