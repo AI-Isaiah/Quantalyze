@@ -140,3 +140,11 @@ Further facts found while grounding (all at `25d31622b`):
 ## Review-time decision (2026-11-11, review rounds 1–2; founder unavailable, default taken)
 
 - **D-R1 — an unchecked feeds read holds Delete, never Disconnect.** When the Profile API keys tab cannot check what a key feeds (the read failed or was rate-limited), `Delete key` stays disabled and the dialog offers Retry, because a delete is irreversible (SFH-2). `Disconnect` is reversible and keeps plan 07's "warn, never block" behaviour (R2-03). A failed holdings-count read is unknown, never zero, and also holds `Delete key` (SFH-1, SFH2-1). Recorded in 200-REVIEW.md.
+
+## Founder sign-off (Phase 284, 2026-12-14)
+
+The founder gave these answers on 2026-12-14 through AskUserQuestion in the main session, in the order below. They are recorded verbatim in Phase 284's `284-CONTEXT.md`, which is the record of truth.
+
+| Order | Decision(s) | Founder answer (verbatim) | Effect |
+|-------|-------------|---------------------------|--------|
+| 1 | D-06 | "Confirm D-06 (Recommended)" | Confirmed. No change. |
