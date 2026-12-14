@@ -159,6 +159,18 @@
  * (the \u00a0 escape in source), and `innerHTML` serializes it as an entity, so each of those 9
  * dates now reads `Jan&nbsp;1,&nbsp;2024` in the fixture, edited BY HAND. The fixture was NOT
  * regenerated and the comparison below is untouched.
+ *
+ * NEXT SURGICAL EDIT 2026-12-14 (Phase 285.1 plan 02, D-05): three classes of hunk in the BROWSE
+ * string only, and nothing else moved. /browse renders no AUM now (194 D-22 at the page layer): the
+ * test's browse mount passes `showAum={false}`, exactly what `src/app/browse/[slug]/page.tsx`
+ * mounts. The browse render was diffed against the committed string at tag granularity, every hunk
+ * was classified, and the three classes were removed BY HAND, each count asserted against the
+ * measured diff before it was written: (1) the AUM sort option, `<option value="aum">AUM</option>`,
+ * 1; (2) the AUM header cell, the whole `<th>` named "AUM, stated by manager", 1; (3) the AUM data
+ * cell of each row, `$1.0M`, 3. The discovery and strategiesOwner strings did not move (byte-equal
+ * to the fork point) and the default mount keeps its AUM column. The fixture was NOT regenerated and
+ * the test still has no write or update path: the passing run is the proof that the hand edit equals
+ * the real render.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -354,7 +366,8 @@ describe("StrategyTable default mounts — byte identity with the post-170.2 hea
   it("Browse (no userId) is unchanged", () => {
     checkMount(
       "browse",
-      <StrategyTable strategies={PUBLISHED_ROWS} categorySlug="dm-browse" basePath="/browse" />,
+      // Phase 285.1 D-05: exactly what src/app/browse/[slug]/page.tsx mounts (showAum={false}).
+      <StrategyTable strategies={PUBLISHED_ROWS} categorySlug="dm-browse" basePath="/browse" showAum={false} />,
     );
   });
 

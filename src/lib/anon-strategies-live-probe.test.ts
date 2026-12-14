@@ -26,6 +26,12 @@
  * `api_key_id`, anon holds no write privilege) once the migration exists. This
  * plan adds no migration and changes no grant.
  *
+ * Phase 285.1 (2026-12-14): the revoke of the dollar-valued columns is that
+ * phase's PR-B, not this file's PR-A. The arms (u) and (v) added here assert
+ * ABSENCE only: the two anonymous readers carry no own `aum` key. The primary
+ * seeded strategy now holds a non-null `aum` and non-null trade, volume and
+ * exposure blobs, so a later refusal arm cannot pass on an empty read.
+ *
  * Gate: the sec-005 shape, `HAS_LIVE_DB` plus the anon key. It references
  * `HAS_LIVE_DB`, so `scripts/live-db-lane-corpus.mjs` derives it into the
  * live-DB lane corpus. Skips in the unit shards (no credentials there).
@@ -179,6 +185,9 @@ describe("anon strategies live probe - the real public readers as a signed-out v
         api_key_id: seeded.apiKeyId,
         name: strategyName,
         status: "published",
+        // Phase 285.1: a NON-NULL dollar value, so an absence arm cannot pass on a NULL
+        // and PR-B's refusal arms cannot pass on an empty read.
+        aum: 12_345_678,
       })
       .select("id")
       .single();
@@ -218,7 +227,14 @@ describe("anon strategies live probe - the real public readers as a signed-out v
       // Phase 243 plan 09: the primary row carries a NON-NULL metrics_json_by_basis, so an
       // anon refusal of the column cannot pass for an empty read. (Peers keep it null.)
       ...(i === 0
-        ? { metrics_json_by_basis: { cash_settlement: { sharpe: 1.5, cumulative_return: 0.31 } } }
+        ? {
+            metrics_json_by_basis: { cash_settlement: { sharpe: 1.5, cumulative_return: 0.31 } },
+            // Phase 285.1: the primary row carries NON-NULL trade, volume and exposure
+            // blobs too, for the same reason: a later refusal arm must not pass on NULL.
+            trade_metrics: { trade_count: 42 },
+            volume_metrics: { total_volume: 1_000_000 },
+            exposure_metrics: { avg_gross_exposure: 1.2 },
+          }
         : {}),
     }));
     const { error: analyticsErr } = await admin.from("strategy_analytics").insert(analyticsRows);
@@ -504,6 +520,35 @@ describe("anon strategies live probe - the real public readers as a signed-out v
       expect(data).toHaveLength(1);
       expect(data![0].strategy_id).toBe(seeded.strategyId);
       expect(data![0].sharpe).toBe(1);
+    },
+  );
+
+  // ---- Phase 285.1 PR-A: absence arms (the revoke itself is PR-B's) -----------
+
+  it.skipIf(!HAS_ANON_PROBE)(
+    "(u) getStrategiesByCategory (anonymous lane) returns the seeded row with no own aum key",
+    async () => {
+      const { getStrategiesByCategory } = await import("@/lib/queries");
+      const rows = await getStrategiesByCategory(slug);
+      const row = rows.find((r) => r.id === seeded.strategyId);
+      expect(row, "the ranked list must contain the seeded published strategy").toBeTruthy();
+      expect(
+        Object.prototype.hasOwnProperty.call(row, "aum"),
+        "the anonymous ranked-list row must not carry aum: anon holds no SELECT on it after PR-B",
+      ).toBe(false);
+    },
+  );
+
+  it.skipIf(!HAS_ANON_PROBE)(
+    "(v) getFactsheetDetail returns the seeded row with no own aum key",
+    async () => {
+      const { getFactsheetDetail } = await import("@/lib/queries");
+      const result = await getFactsheetDetail(seeded.strategyId!);
+      expect(result, "the tearsheet reader must return the published, computed row").not.toBeNull();
+      expect(
+        Object.prototype.hasOwnProperty.call(result!.strategy, "aum"),
+        "the tearsheet row must not carry aum",
+      ).toBe(false);
     },
   );
 

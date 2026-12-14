@@ -36,7 +36,9 @@ const CAGR_FOOTER_LABEL = footerLabel("cagr");
 
 // Shared by the public category pages (key-free rows) and the owner /strategies list (key
 // present), so the key is optional here and only here; the owner type stays `Strategy`.
-type StrategyWithAnalytics = PublicStrategy & { api_key_id?: string | null } & {
+// Phase 285.1 D-04: `aum` is optional too. The anonymous lane of `getStrategiesByCategory` returns
+// no `aum` (anon holds no SELECT on it); the signed-in lane and the owner list still fill it.
+type StrategyWithAnalytics = Omit<PublicStrategy, "aum"> & { aum?: number | null; api_key_id?: string | null } & {
   analytics: StrategyAnalytics;
   /**
    * Phase 170.6.1 / DISCOVERYPHONE (SC-2, D-04) — set by
@@ -84,6 +86,8 @@ interface StrategyGridProps {
   selectedIds?: readonly string[];
   onToggleSelected?: (strategyId: string) => void;
   selectionFull?: boolean;
+  /** Phase 285.1 D-05: false drops the card's AUM figure (Cap stays). See `StrategyTableProps.showAum`. DEFAULT true. */
+  showAum?: boolean;
   /**
    * Phase 197 / CLAR-05 (D-01, D-02) - the admin-only partner names, passed down from the table so
    * the card prints the same line as the row. ABSENT renders the grid exactly as before.
@@ -102,6 +106,7 @@ export function StrategyGrid({
   selectedIds,
   onToggleSelected,
   selectionFull = false,
+  showAum = true,
   sharedAccountPartners,
 }: StrategyGridProps) {
   const showSelect = selectable && onToggleSelected !== undefined;
@@ -243,18 +248,20 @@ export function StrategyGrid({
 
               {/* AUM / Max Capacity */}
               <div className="flex items-center gap-4 text-xs text-text-muted mb-3 max-[375px]:mb-2 max-[375px]:gap-2">
-                <span>
-                  {/* Phase 201 plan 16 (D-01, D-19): this label sits inside the card's factsheet
-                      <Link>, so a Form A `Term` (a tab stop) would nest a focusable in a link.
-                      Hover shows the registry definition; the AUM column header in the table is
-                      the keyboard-reachable term. */}
-                  <Tooltip content={termDefinition("aum", "discovery")} className="inline">
-                    AUM
-                  </Tooltip>{" "}
-                  <span className="text-text-secondary font-medium">
-                    {formatCurrency(s.aum)}
+                {showAum && (
+                  <span>
+                    {/* Phase 201 plan 16 (D-01, D-19): this label sits inside the card's factsheet
+                        <Link>, so a Form A `Term` (a tab stop) would nest a focusable in a link.
+                        Hover shows the registry definition; the AUM column header in the table is
+                        the keyboard-reachable term. */}
+                    <Tooltip content={termDefinition("aum", "discovery")} className="inline">
+                      AUM
+                    </Tooltip>{" "}
+                    <span className="text-text-secondary font-medium">
+                      {formatCurrency(s.aum)}
+                    </span>
                   </span>
-                </span>
+                )}
                 <span>
                   Cap{" "}
                   <span className="text-text-secondary font-medium">

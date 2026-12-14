@@ -2,9 +2,10 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 import { withPublishedOnly } from "@/lib/visibility";
-import { readAllPages } from "@/lib/read-all-pages";
+import { readAllPages, type ReadAllResult } from "@/lib/read-all-pages";
 import { EXCHANGES } from "@/lib/constants";
 import { captureToSentry, shouldCaptureNow } from "@/lib/sentry-capture";
 import {
@@ -65,6 +66,44 @@ function holdSocialProofCapture(capture: Promise<void>): void {
 const SOCIAL_PROOF_CAPTURE_KEY = "marketing:social-proof";
 
 /**
+ * Phase 285.1 D-06. The landing AUM read, summed by the service role. Module-private:
+ * a page module exports only the page, and nothing else may widen this read.
+ *
+ * It has its OWN `try`. `createAdminClient()` THROWS when the service key is
+ * missing, and inside the shared `try` of `getSocialProofStats` that throw would
+ * null all three stats. Here it becomes a `{ data: null, error }` value, the same
+ * shape `readAllPages` returns, so only the AUM stat dashes and the strategies and
+ * introductions stats keep their values. `cause` carries the thrown error (it has no
+ * `code`, so the held Sentry event tags code `none`).
+ */
+async function readLandingAum(): Promise<ReadAllResult<{ id: string; aum: number | null }>> {
+  try {
+    const admin = createAdminClient();
+    // Phase 277 PAGINATE (DEBT-04): PostgREST caps a response at `max_rows` (1000)
+    // with a 200 and a PARTIAL body, so the read is keyset-paged on `id`, every page
+    // a fresh chain, stopping on an empty page. One request per 1000 published
+    // strategies per anonymous view is accepted (OQ7); a failed page is an error, so
+    // the headline renders the dash, never a partial sum.
+    return await readAllPages<{ id: string; aum: number | null }>({
+      label: "marketing aum",
+      keyOf: (row) => row.id,
+      fetchPage: (after, pageSize) => {
+        let query = withPublishedOnly(
+          admin.from("strategies").select("id, aum"),
+        ).not("aum", "is", null);
+        if (after !== null) query = query.gt("id", after);
+        return query.order("id", { ascending: true }).limit(pageSize);
+      },
+    });
+  } catch (err) {
+    return {
+      data: null,
+      error: { message: err instanceof Error ? err.message : String(err), cause: err },
+    };
+  }
+}
+
+/**
  * Anonymous visitors read these three stats, so a column-grant failure here
  * (42501 after Phase 170.6.1.1's revoke) is an expected failure class. Each
  * errored stat is logged on its own line, unconditionally, and comes back `null`,
@@ -77,6 +116,17 @@ const SOCIAL_PROOF_CAPTURE_KEY = "marketing:social-proof";
  * failed stat per view. At most one such event is sent per 60 s window per
  * server instance (`shouldCaptureNow`'s in-memory default), and the first event
  * of a window is always sent.
+ *
+ * Phase 285.1 ANONGRANTS (D-06, 2026-12-14). Anon loses column SELECT on
+ * `strategies.aum` in PR-B, so the AUM headline is no longer summed as anon: a
+ * session-client `select("id, aum")` would answer 42501 and the headline would
+ * render the dash for good. `readLandingAum` sums it through the SERVICE ROLE
+ * instead and only the integer leaves the server (the row array is dropped at
+ * the sum). The service role bypasses RLS, so `withPublishedOnly` is the ONLY
+ * row control on that read; it reproduces anon's visible set exactly (for anon,
+ * both strategies SELECT policies reduce to status = 'published'). The strategies
+ * and introductions counts stay on the session client. A missing service key
+ * dashes the AUM stat alone, and its failure is reported as stat `aum`.
  */
 async function getSocialProofStats(): Promise<SocialProofStats> {
   try {
@@ -84,24 +134,8 @@ async function getSocialProofStats(): Promise<SocialProofStats> {
     const [strategyRes, introRes, aumRes] = await Promise.all([
       withPublishedOnly(supabase.from("strategies").select("id", { count: "exact", head: true })),
       supabase.from("contact_requests").select("*", { count: "exact", head: true }),
-      // Phase 277 PAGINATE (DEBT-04): PostgREST caps a response at `max_rows`
-      // (1000) with a 200 and a PARTIAL body, so the single read this was summed
-      // at most 1000 strategies' `aum` and showed it as the whole headline.
-      // Keyset on `id` (anon holds column SELECT on both `id` and `aum`), every
-      // page a fresh chain, stop on an empty page. One request per 1000
-      // published strategies per anonymous view is accepted (OQ7); a failed page
-      // is an error, so the headline renders the dash, never a partial sum.
-      readAllPages<{ id: string; aum: number | null }>({
-        label: "marketing aum",
-        keyOf: (row) => row.id,
-        fetchPage: (after, pageSize) => {
-          let query = withPublishedOnly(
-            supabase.from("strategies").select("id, aum"),
-          ).not("aum", "is", null);
-          if (after !== null) query = query.gt("id", after);
-          return query.order("id", { ascending: true }).limit(pageSize);
-        },
-      }),
+      // Phase 285.1 D-06: summed by the service role (see `readLandingAum`), never as anon.
+      readLandingAum(),
     ]);
     const failed: Array<{ stat: string; error: { code?: string; message?: string } }> = [];
     const reported = (stat: string, error: { code?: string; message?: string } | null) => {

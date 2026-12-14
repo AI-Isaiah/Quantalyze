@@ -205,8 +205,14 @@ export type RankedStrategyRow = StrategyWithAnalytics & {
  * `getStrategiesByCategory` (anon holds no SELECT on `api_key_id`); the owner
  * reader `getMyStrategies` keeps `RankedStrategyRow` with the key required
  * (Phase 244 DBACC-04).
+ *
+ * Phase 285.1 D-04: `aum` is OPTIONAL here. The signed-in lane of
+ * `getStrategiesByCategory` fills it; the anonymous lane (the default) omits it,
+ * because anon holds no SELECT on `aum` after the 285.1 revoke.
  */
-export type PublicRankedStrategyRow = Omit<RankedStrategyRow, "api_key_id">;
+export type PublicRankedStrategyRow = Omit<RankedStrategyRow, "api_key_id" | "aum"> & {
+  aum?: number | null;
+};
 
 // Phase 149 (149-02): PERCENTILE_METRICS / LOWER_IS_BETTER / PercentileMap and
 // the scoring formula itself now live in ./percentile-core — the ONE core both
@@ -751,9 +757,20 @@ function scheduleAnonReadCapture(op: string, capture: Promise<void>): void {
  * /browse/[slug], so the strategies half of the select is `STRATEGY_PUBLIC_COLUMNS`:
  * anon will hold no SELECT on `api_key_id` (Phase 170.6.1.1), so this projection must
  * never become a wildcard again.
+ *
+ * Phase 285.1 (D-04): the `lane` decides whether the select names `aum`. The anonymous
+ * lane (the default) must never name it, because anon will hold no SELECT on that
+ * dollar-valued column once PR-B applies, and a select naming it answers 42501 on the
+ * whole read. Only `/discovery/[slug]`, a signed-in surface where `authenticated` holds
+ * table-level SELECT, passes `"signed-in"`. The lane is a closed union chosen by server
+ * code, never derived from the request.
  */
-export async function getStrategiesByCategory(categorySlug: string): Promise<PublicRankedStrategyRow[]> {
+export async function getStrategiesByCategory(
+  categorySlug: string,
+  lane: "anon" | "signed-in" = "anon",
+): Promise<PublicRankedStrategyRow[]> {
   const supabase = await createClient();
+  const signedInColumns = lane === "signed-in" ? ", aum" : "";
 
   // Single query: join strategies with category filter + analytics +
   // strategy_verifications (Phase 15 / CSV-03). The verifications join is
@@ -782,7 +799,7 @@ export async function getStrategiesByCategory(categorySlug: string): Promise<Pub
         supabase
           .from("strategies")
           .select(
-            `${STRATEGY_PUBLIC_COLUMNS}, discovery_categories!inner(slug), strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
+            `${STRATEGY_PUBLIC_COLUMNS}${signedInColumns}, discovery_categories!inner(slug), strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
           )
           .eq("discovery_categories.slug", categorySlug),
       );
@@ -2010,9 +2027,13 @@ async function readPublishedTradeVenues(
  * Anonymous visitors reach this through /factsheet/[id]/tearsheet, so the strategies half
  * of the select is `STRATEGY_PUBLIC_COLUMNS`: anon will hold no SELECT on `api_key_id`
  * (Phase 170.6.1.1), so this projection must never become a wildcard again.
+ *
+ * 2026-12-14 (Phase 285.1 D-04): the row is read with `STRATEGY_PUBLIC_COLUMNS`, which no
+ * longer carries `aum` (anon will hold no SELECT on it), so the row type omits it too:
+ * reading `aum` off this row is a compile error (ARM-5 in `api-key-id-compile-guard.test.ts`).
  */
 export async function getFactsheetDetail(strategyId: string): Promise<{
-  strategy: PublicStrategy & { discovery_categories?: { slug: string } | null };
+  strategy: Omit<PublicStrategy, "aum"> & { discovery_categories?: { slug: string } | null };
   analytics: StrategyAnalytics;
   manager: ManagerIdentity | null;
   disclosureTier: DisclosureTier;
@@ -2030,7 +2051,7 @@ export async function getFactsheetDetail(strategyId: string): Promise<{
       )
       .eq("id", strategyId),
   )
-    .single<PublicStrategy & { discovery_categories: { slug: string } | null; strategy_analytics: { daily_returns?: unknown; computed_at: string | null; computation_status: string | null; monthly_returns?: unknown; metrics_json?: unknown } | null }>();
+    .single<Omit<PublicStrategy, "aum"> & { discovery_categories: { slug: string } | null; strategy_analytics: { daily_returns?: unknown; computed_at: string | null; computation_status: string | null; monthly_returns?: unknown; metrics_json?: unknown } | null }>();
 
   // PGRST116 = .single() found no published row: the legitimate not-found.
   // Anything else (42501 after the ANONKEYID grants, timeout, 5xx) is an outage.

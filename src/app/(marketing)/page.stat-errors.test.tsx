@@ -17,6 +17,14 @@
  * `@/lib/sentry-capture` mock is an importActual partial that overrides only
  * `captureToSentry`): a stubbed throttle cannot fail, so every window gate
  * below would be vacuous. The throttle state is reset in `beforeEach`.
+ *
+ * Phase 285.1 ANONGRANTS (D-06, 2026-12-14). The AUM sum is read through the SERVICE
+ * ROLE now (`readLandingAum` in page.tsx), because anon loses column SELECT on
+ * `aum` in PR-B. The cap-honouring AUM double therefore sits behind the
+ * `@/lib/supabase/admin` mock; the session mock keeps the two head counts and
+ * RECORDS every other strategies select so a session-client select naming `aum`
+ * is a test failure. `adminThrows` stages the missing-service-key throw, which
+ * must dash the AUM stat alone.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -38,6 +46,10 @@ const seeded = vi.hoisted(() => ({
   capture: Promise.resolve() as Promise<void>,
   afterCallbacks: [] as Array<() => unknown>,
   afterThrows: false,
+  // Phase 285.1 D-06: the admin client throws when the service key is missing.
+  adminThrows: false,
+  // Every non-head strategies select the SESSION client received (its columns).
+  sessionStrategySelects: [] as string[],
 }));
 
 vi.mock("@/lib/sentry-capture", async (importActual) => ({
@@ -77,44 +89,62 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-// withPublishedOnly is applied to a thenable; the mock builder is its own thenable.
-// The two COUNT reads (head: true) answer from the canned results; the AUM read
-// (no head) is a real double builder, so its `eq status` / `not aum is null` /
-// `gt id` / `order` / `limit` are applied or recorded and `max_rows` is honoured.
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => {
-    const { createPostgrestPages } = await import("@/test/helpers/postgrest-pages");
-    const pages = createPostgrestPages({
-      maxRows: seeded.maxRows,
-      tables: {
-        strategies: {
-          rows: seeded.aumRows,
-          error: () => seeded.aumError,
-          ...(seeded.aumErrorOnCall ? { errorOnCall: seeded.aumErrorOnCall } : {}),
+// Phase 285.1 D-06: the AUM read goes through the service role, so its cap-honouring
+// double (`createPostgrestPages`) sits behind the admin mock. `createAdminClient` throws
+// the module's own missing-key error when `adminThrows` is set.
+vi.mock("@/lib/supabase/admin", async () => {
+  const { createPostgrestPages } = await import("@/test/helpers/postgrest-pages");
+  return {
+    createAdminClient: () => {
+      if (seeded.adminThrows) throw new Error("Missing SUPABASE_SERVICE_ROLE_KEY for admin operations");
+      const pages = createPostgrestPages({
+        maxRows: seeded.maxRows,
+        tables: {
+          strategies: {
+            rows: seeded.aumRows,
+            error: () => seeded.aumError,
+            ...(seeded.aumErrorOnCall ? { errorOnCall: seeded.aumErrorOnCall } : {}),
+          },
         },
-      },
-    });
-    seeded.pages = pages;
-    return {
-      auth: { getUser: async () => ({ data: { user: null } }) },
-      from: (table: string) => {
-        let kind: "strategiesCount" | "contactCount" = "contactCount";
-        const chain: Record<string, unknown> = {};
-        chain.select = (cols: string, opts?: { count?: string; head?: boolean }) => {
-          if (table === "strategies" && !opts?.head) {
-            return pages.client.from("strategies").select(cols);
-          }
-          kind = table === "contact_requests" ? "contactCount" : "strategiesCount";
+      });
+      seeded.pages = pages;
+      return pages.client;
+    },
+  };
+});
+
+// withPublishedOnly is applied to a thenable; the mock builder is its own thenable.
+// The two COUNT reads (head: true) answer from the canned results. Any OTHER strategies
+// select on the session client is RECORDED (its column list) and answers an empty set:
+// since Phase 285.1 the anonymous session client must never ask for `aum`.
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    auth: { getUser: async () => ({ data: { user: null } }) },
+    from: (table: string) => {
+      let kind: "strategiesCount" | "contactCount" = "contactCount";
+      let recorded = false;
+      const chain: Record<string, unknown> = {};
+      chain.select = (cols: string, opts?: { count?: string; head?: boolean }) => {
+        if (table === "strategies" && !opts?.head) {
+          seeded.sessionStrategySelects.push(cols);
+          recorded = true;
           return chain;
-        };
-        chain.eq = () => chain;
-        chain.not = () => chain;
-        chain.then = (onFulfilled: (v: Result) => unknown, onRejected?: (e: unknown) => unknown) =>
-          Promise.resolve(seeded[kind] as Result).then(onFulfilled, onRejected);
+        }
+        kind = table === "contact_requests" ? "contactCount" : "strategiesCount";
         return chain;
-      },
-    };
-  },
+      };
+      chain.eq = () => chain;
+      chain.not = () => chain;
+      chain.gt = () => chain;
+      chain.order = () => chain;
+      chain.limit = () => chain;
+      chain.then = (onFulfilled: (v: Result) => unknown, onRejected?: (e: unknown) => unknown) =>
+        Promise.resolve(
+          (recorded ? { count: null, data: [], error: null } : seeded[kind]) as Result,
+        ).then(onFulfilled, onRejected);
+      return chain;
+    },
+  }),
 }));
 
 import Home from "./page";
@@ -150,6 +180,8 @@ beforeEach(async () => {
   seeded.aumErrorOnCall = undefined;
   seeded.maxRows = 1000;
   seeded.pages = null;
+  seeded.adminThrows = false;
+  seeded.sessionStrategySelects = [];
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -160,6 +192,32 @@ describe("landing social-proof stats", () => {
     expect(statValue("AUM tracked")).toBe("$4.0M");
     expect(statValue("Introductions made")).toBe("3+");
     expect(seeded.sentry).toHaveLength(0);
+  });
+
+  // Phase 285.1 D-06 (SC-1). Anon loses column SELECT on `aum` in PR-B, so the
+  // anonymous session client must never name it: the sum is the service role's.
+  it("285.1: the anonymous session client never names aum on the landing page", async () => {
+    await renderHome();
+    expect(statValue("AUM tracked")).toBe("$4.0M");
+    expect(seeded.sessionStrategySelects.filter((c) => /\baum\b/.test(c))).toEqual([]);
+    // the sum really came from the service-role read, not from nowhere
+    expect(seeded.pages?.calls.length ?? 0).toBeGreaterThan(0);
+  });
+
+  // Phase 285.1 D-06 (T-285.1-07). `createAdminClient()` throws on a missing service
+  // key. That must cost the AUM stat alone, not null all three stats.
+  it("285.1: a missing service key dashes the AUM stat alone and names stat aum in one held event", async () => {
+    seeded.adminThrows = true;
+    await renderHome();
+    expect(statValue("AUM tracked")).toBe("—");
+    expect(statValue("Verified strategies")).toBe("7+");
+    expect(statValue("Introductions made")).toBe("3+");
+    expect(seeded.sentry).toHaveLength(1);
+    expect(seeded.sentry[0].opts).toEqual({
+      tags: { op: "getSocialProofStats", stat: "aum", code: "none" },
+      level: "error",
+    });
+    expect(seeded.afterCallbacks).toHaveLength(1);
   });
 
   // Phase 277 PAGINATE (DEBT-04). PostgREST answers an unbounded read with the

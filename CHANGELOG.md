@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.133.158.0] - 2026-12-14 — Phase 285.1 ANONGRANTS PR-A: no anonymous page reads a strategy's AUM any more, so the coming column revoke takes no public page down
+
+Phase 285.1 (v1.24 TIGHTEN) ships in two PRs (decision D-01). This is PR-A: it changes the anonymous readers and carries no migration and no grant change. PR-B, the migration that revokes anon's column SELECT on `strategies.aum` and on the three dollar-valued `strategy_analytics` blobs and drops the `exposure` arm of `fetch_strategy_lazy_metrics`, is opened only after this PR's Vercel production deploy is READY. Eight code commits in four themes: the anonymous projection, the public list, the landing headline, and the type guards.
+
+### Changed
+- **The anonymous `strategies` projection no longer names `aum` (D-04).** `STRATEGY_PUBLIC_COLUMNS_ARR` (`src/lib/constants.ts`) drops it and now holds 30 columns. Its readers are `getStrategiesByCategory` and `getFactsheetDetail`.
+  - `getStrategiesByCategory(categorySlug, lane = "anon")` takes a closed `"anon" | "signed-in"` lane, chosen by server code. The anonymous select is byte-identical to the previously pinned string. Only `/discovery/[slug]`, a signed-in allocator surface, passes `"signed-in"`, which adds `aum` back, so signed-in Discovery keeps its AUM column.
+- **`/browse/[slug]` shows no AUM at all (D-05, the 194 D-22 rule).** It mounts `StrategyTable` with `showAum={false}`, so the AUM column and cell, the `aum` sort option, the `AUM ($)` advanced filter and the grid card's AUM figure are all gone together. It never renders a column of dashes, which would read as "the manager stated none". `showAum` defaults to `true` on `StrategyTable`, `StrategyFilters` and `StrategyGrid`, so Discovery and the owner list render as before. `aum` is optional on the list row types.
+- **The landing page's "AUM" headline is summed by a server-only service-role read (D-06).** A new module-private `readLandingAum` in `src/app/(marketing)/page.tsx` runs the same published-only, keyset-paged sum with its own `createAdminClient()` inside its own `try`. Only the total leaves the server. The session client now makes only the two head counts. A missing service key dashes only the AUM stat and sends one Sentry event tagged `stat=aum`, never `$0` and never a dash on the other stats.
+- **`getFactsheetDetail`'s strategy row is typed `Omit<PublicStrategy, "aum">`,** so a future anonymous read of `aum` off that row fails to compile. The factsheet keeps reading its AUM through the service-role payload, unchanged.
+
+### Tests
+- The anonymous live probe (`src/lib/anon-strategies-live-probe.test.ts`) seeds a non-null `aum` and the three blobs, and gains arms (u) and (v): the anonymous category row and the factsheet row carry no `aum` key. Both were RED before the change.
+- `src/lib/anon-strategies-projection.test.ts` pins the 30-column list, flags a top-level `aum` item on any anonymous route (one named exemption: the landing page's service-role read), and pins that the anonymous analytics projections name none of the three blobs (D-07).
+- New `StrategyTable.browse-no-aum.test.tsx` and lane, Discovery-caller and stat-error cases; the four `Home` importers mock the admin client; ARM-5 and ARM-6 in `api-key-id-compile-guard.test.ts`. The pinned `/browse` render in `strategy-table-default-mounts.json` was hand-edited for the browse mount only and the test confirms it equals the real render.
+- Every new assertion was neutered, seen RED and restored from a byte backup.
+- **Simulated revoke (plan 04), local-stack lane only:** with anon's column SELECT revoked on all four columns, the live probe passed 20 of 20 and the live-DB ledger run reported `OK — the failing set is EXACTLY the ledger (0/0)`. No anonymous reader failed.
+
+### Notes
+- **TODOS booked:** `[285.1-CENSUS-ALIAS-BLOB]` (MEDIUM, test-gate coverage, not user-facing), from review WR-01: the public-route census matches only an item that is exactly `aum`, so an aliased or cast form, or a blob inside an embedded analytics select, would pass it.
+- **Known limit (recorded, not decided here):** `authenticated` keeps table-level SELECT on both tables, and `/signup` is public, so a signed-in non-allocator can still read `aum` and the blobs for a published strategy. The phase is anon-scoped by the ROADMAP.
+- **Founder rulings 2026-12-14:** D-06 "Keep the aggregate (Recommended)", so the landing AUM headline stays on its server-only read; D-02 "Keep them public (Recommended)", so `strategies.max_capacity` and `avg_daily_turnover` keep their anon grant; the authenticated known limit above is "Book it for v1.25 (Recommended)" and is booked with PR-B.
+- Review: gsd-code-reviewer 1 MEDIUM (booked above), silent-failure-hunter none at MEDIUM or above. LOW and info items stay in the phase REVIEW file.
+
 ## [0.133.157.2] - 2026-12-14 — XDIST39: the python job is green again on pytest-xdist 3.9.0, and the pytest 9.2 cap is lifted
 
 ### Root cause
