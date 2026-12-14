@@ -736,7 +736,7 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 155.2. LIVEPARITY | 13/17 | In progress | - |
+| 155.2. LIVEPARITY | 13/17 | In progress; verification human_needed since 2026-12-14 (founder ruling "Yes, human_needed (Recommended)"): G5-1..G5-3 closed on main, and the verdict waits on the founder items, plans 11, 12, 13 and 14. Plan 13 may be driven by an agent in the founder's already-signed-in Chrome, never typing credentials (founder ruling 2026-12-14, "Agents may drive it") | - |
 | 157. FOUNDER-CONFIRM | 1/3 | In progress | - |
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
 | 267. PROVENANCE | 4/4 | Complete    | 2026-12-10 |
