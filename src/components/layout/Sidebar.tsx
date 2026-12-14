@@ -8,11 +8,6 @@ import type { TermKey } from "@/lib/glossary";
 
 export type IconComponent = ({ className }: { className?: string }) => React.JSX.Element;
 
-/** Phase 110 CONTRIB-01 — the set of client-action nav affordances. Kept a
- *  string-literal union (currently one member) so a new action is a compile-time
- *  addition, not a stringly-typed free-for-all. */
-export type NavAction = "add-strategy";
-
 interface NavItemBase {
   label: string;
   icon: IconComponent;
@@ -30,23 +25,11 @@ interface NavItemBase {
    *  control), never a nested `Term`. Typed `TermKey`, so an unregistered key is a type error. */
   term?: TermKey;
 }
-/** The default nav item: an href-based <Link>. Every pre-Phase-110 item. */
-export interface NavLinkItem extends NavItemBase {
+/** A nav item: an href-based <Link>. Every entry is a link; UPKP-01 retired the
+ *  one client-action item, so there is no second item type. */
+export interface NavItem extends NavItemBase {
   href: string;
-  action?: never;
 }
-/**
- * Phase 110 CONTRIB-01 — a CLIENT-ACTION nav entry that dispatches
- * `onNavAction(action)` instead of navigating. The allocator "Add a Strategy"
- * affordance uses this: the onboarding wizard route lives under the Phase-109
- * manager-guarded /strategies subtree, so an href would redirect-bounce an
- * allocator. Rendered as a `<button type="button">`, never a <Link>.
- */
-export interface NavActionItem extends NavItemBase {
-  action: NavAction;
-  href?: never;
-}
-export type NavItem = NavLinkItem | NavActionItem;
 interface NavSubGroup { label: string; items: NavItem[] }
 /** `icon` is the single section-level glyph. Light-rail redesign: Discovery
  *  carries ONE search icon on its heading instead of repeating the magnifier on
@@ -148,8 +131,8 @@ function buildNavSections(
     // Phase 199 LEAN-01 / D-01 — the ONE Strategies entry. Phase 149 gave the
     // allocator a separate "My Strategies" entry for the read half of the
     // workspace; Phase 199 folded that page into /strategies, so the allocator
-    // now points at the one list too. It sits directly ABOVE "Add a Strategy" so
-    // read-your-strategies reads beside the write CTA. The manager branch below
+    // now points at the one list too. It sits directly ABOVE "Add allocation" so
+    // read-your-strategies reads beside the add link. The manager branch below
     // pushes the same entry only when this workspace is not shown, so a
     // role='both' account sees exactly one.
     workspaceItems.push({
@@ -157,18 +140,17 @@ function buildNavSections(
       href: "/strategies",
       icon: BarChartIcon,
     });
-    // Phase 110 CONTRIB-01 (ROLE-02 scoped exception) — the allocator brings a
-    // strategy to track/compose. A CLIENT ACTION (opens the
-    // ContributionWizardOverlay hosted at the DashboardChrome level), NOT an
-    // href: the wizard route sits under the Phase-109 manager-guarded
-    // /strategies subtree, so a Link would redirect-bounce the allocator. It
-    // lives INSIDE showsAllocatorWorkspace so it never leaks to a manager
-    // (T-110-16 info-disclosure). Allocator-framed copy — never the manager
-    // "publish to investors" voice.
+    // UPKP-01 (founder ruling 2026-12-14, Q1 = A and Q2) — the allocator adds an
+    // allocation. A LINK to /allocations?add=, not an action: an empty `add` value
+    // opens the allocator's own add-allocation flow at step 1 with no deep link
+    // and nothing written, and AllocationsTabs strips the param. It lives INSIDE
+    // showsAllocatorWorkspace so it never leaks to a manager (T-110-16
+    // info-disclosure). It never reads as the active page: the href carries a
+    // query, which the stripped pathname never equals.
     workspaceItems.push({
-      label: "Add a strategy",
+      label: "Add allocation",
+      href: "/allocations?add=",
       icon: PlusIcon,
-      action: "add-strategy",
     });
   }
   // FLOW-03 (Phase 32): the standalone "Strategy Sandbox" nav item (which
@@ -299,15 +281,16 @@ export function buildPrimaryMobileNav(p: {
       { label: "Risk", href: "/allocations?tab=risk", icon: ShieldIcon },
       { label: "Scenario", term: "scenario", href: "/allocations?tab=scenario", icon: BridgeIcon },
     );
-    // Phase 110 CONTRIB-01 — the allocator "Add a Strategy" client action as the
-    // LEADING discretionary filler. The SC#1 primary trio still leads (fillers
+    // UPKP-01 (founder ruling 2026-12-14) — the allocator "Add allocation" link as
+    // the LEADING discretionary filler. The SC#1 primary trio still leads (fillers
     // only fill the budget AFTER primaries); placing it ahead of Discovery lets
     // it survive the single filler slot a pure allocator's <=5 cap grants
     // (Discovery overflows to the hamburger drawer, where the full nav —
-    // buildNavSections — still carries it). Href-less: it dispatches
-    // onNavAction, never navigates (see NavActionItem). Never emitted outside
-    // this allocator branch → T-110-16 role-leak pin.
-    fillers.push({ label: "Add a strategy", icon: PlusIcon, action: "add-strategy" });
+    // buildNavSections — still carries it). It links to /allocations?add=; an
+    // empty `add` opens the add-allocation flow with no deep link and
+    // AllocationsTabs strips the param. Never emitted outside this allocator
+    // branch → T-110-16 role-leak pin.
+    fillers.push({ label: "Add allocation", href: "/allocations?add=", icon: PlusIcon });
     // Discovery is a discretionary filler (allocator browse surface) — trimmed
     // first when the cap binds (admin keeps the SC trio + a manager destination).
     // Href is the canonical landing slug `/discovery/crypto-sma` (the same target
@@ -343,7 +326,7 @@ export function Sidebar({
   variant = "desktop",
   flaggedCount,
   unprocessedLeadsCount,
-  onNavAction,
+  onNavigate,
 }: {
   populatedSlugs?: string[];
   isAdmin?: boolean;
@@ -370,11 +353,12 @@ export function Sidebar({
    *  never coerced to a count. The badge also needs `isAdmin`, because the entry
    *  itself lives in the ADMIN section. */
   unprocessedLeadsCount?: number | null;
-  /** Phase 110 CONTRIB-01 — dispatched when a client-action nav item (e.g.
-   *  "Add a Strategy") is activated. DashboardChrome wires this to open the
-   *  ContributionWizardOverlay. Undefined on surfaces that carry no action
-   *  items (the action entry only appears in the allocator workspace). */
-  onNavAction?: (action: NavAction) => void;
+  /** Called when a nav link is activated. The mobile drawer passes its onClose
+   *  so a navigation that leaves the pathname unchanged (a Link to
+   *  `/allocations?add=` while already on /allocations) still closes the drawer
+   *  and releases its window-level Tab trap (WCAG 2.1.2). A `Link` gives no
+   *  pathname change there, so the drawer's route-change close never fires. */
+  onNavigate?: () => void;
 } = {}) {
   const pathname = usePathname();
   const sections = useMemo(
@@ -430,10 +414,10 @@ export function Sidebar({
               <ul className="space-y-0.5">
                 {section.items.map((item) => (
                   <NavItemLink
-                    key={item.href ?? item.action}
+                    key={item.href}
                     item={item}
                     pathname={pathname}
-                    onNavAction={onNavAction}
+                    onNavigate={onNavigate}
                   />
                 ))}
               </ul>
@@ -456,6 +440,7 @@ export function Sidebar({
                       key={item.href}
                       item={item}
                       pathname={pathname}
+                      onNavigate={onNavigate}
                       hideIcon
                     />
                   ))}
@@ -473,12 +458,13 @@ export function Sidebar({
 function NavItemLink({
   item,
   pathname,
-  onNavAction,
+  onNavigate,
   hideIcon,
 }: {
   item: NavItem;
   pathname: string;
-  onNavAction?: (action: NavAction) => void;
+  /** Called when the link is activated; never prevents the navigation. */
+  onNavigate?: () => void;
   /** Light-rail Discovery dedupe: sub-group category rows render label-only
    *  (the single search glyph lives on the DISCOVERY heading). */
   hideIcon?: boolean;
@@ -488,32 +474,12 @@ function NavItemLink({
   // D-17 round 2: `null` = an unmeasured count, drawn as a muted "?" pill.
   const showUnmeasuredBadge = badge === null;
 
-  // Phase 110 CONTRIB-01 — client-action item: a <button> that dispatches
-  // onNavAction, never a route. Same visual language as a sibling nav link
-  // (icon + label, hover/focus treatment) minus the active-route state, since
-  // it navigates nowhere. w-full + text-left so the button fills the row like
-  // the <Link> rows do. The transparent 2px left border reserves the active
-  // accent-bar gutter so a link becoming active never shifts the label.
-  if (item.action) {
-    return (
-      <li>
-        <button
-          type="button"
-          onClick={() => onNavAction?.(item.action)}
-          className="flex w-full items-center gap-3 rounded-sm border-l-2 border-transparent px-3 py-2 text-left text-sm text-text-secondary transition-colors hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-        >
-          {!hideIcon && <item.icon className="h-4 w-4 shrink-0" />}
-          <span>{item.label}</span>
-        </button>
-      </li>
-    );
-  }
-
   const active = pathname === item.href || pathname.startsWith(item.href + "/");
   return (
     <li>
       <Link
         href={item.href}
+        onClick={onNavigate}
         // Phase 51 NAV-02 — expose the active item to AT (aria-current) and a
         // keyboard-only focus ring. Light-rail (founder decision): the ring is the
         // ACCENT token #1B6B5A, which measures 6.36:1 on bg-surface #FFFFFF —
@@ -559,7 +525,7 @@ function NavItemLink({
   );
 }
 
-// Phase 110 CONTRIB-01 — the "Add a Strategy" action glyph. House style:
+// Phase 110 CONTRIB-01 — the "Add allocation" glyph (UPKP-01 renamed the entry). House style:
 // 16x16 viewBox, stroke-1.5, currentColor, no icon dependency — a plain plus
 // that reads as "add", distinct from the search/portfolio/bar glyphs.
 function PlusIcon({ className }: { className?: string }) {

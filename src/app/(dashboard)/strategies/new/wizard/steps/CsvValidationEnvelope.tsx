@@ -319,12 +319,15 @@ export function CsvValidationEnvelope({
           {action}
         </div>
       )}
-      {Object.entries(byRule).map(([rule, list]) => (
+      {Object.entries(byRule).map(([rule, list]) => {
+        const n = list.filter(isRealRow).length;
+        return (
         <details key={rule} className="mt-2 text-caption">
           <summary className="cursor-pointer text-text-secondary">
             {bespokeRuleMessage(rule, list) ?? csvRuleLabel(rule)}
-            {/* 166.1 WR-01: a row count only when this rule failed on real rows. */}
-            {list.some(isRealRow) ? ` (${list.filter(isRealRow).length} rows)` : ""}
+            {/* 166.1 WR-01: a row count only when this rule failed on real rows.
+                282 COPY-05: "(1 row)" for one, "(N rows)" otherwise. */}
+            {n > 0 ? ` (${n} ${n === 1 ? "row" : "rows"})` : ""}
           </summary>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-text-muted">
             {/*
@@ -375,8 +378,8 @@ export function CsvValidationEnvelope({
             ))}
           </ul>
         </details>
-      ))}
-      {/* Phase 16 / OBSERV-06 carrier marker — DOM shape stable. */}
+        );
+      })}
       <p className="mt-2 text-micro text-text-muted">
         correlation_id: {envelope.correlation_id ?? "—"}
       </p>

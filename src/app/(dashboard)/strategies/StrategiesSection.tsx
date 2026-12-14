@@ -20,9 +20,9 @@
  * exchange-label formatting — stays on the server.
  *
  * Local `useState` for the overlay is the AllocationsTabs:1010-1018 precedent.
- * The chrome-level overlay (`contributeOpen` inside DashboardChrome) is
- * unreachable from `{children}`, so a page that needs the wizard mounts its
- * own; the overlay renders `null` while closed and portals to document.body.
+ * No shared overlay host exists (the chrome mounts none), so a page that needs
+ * the wizard mounts its own; the overlay renders `null` while closed and
+ * portals to document.body.
  */
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";

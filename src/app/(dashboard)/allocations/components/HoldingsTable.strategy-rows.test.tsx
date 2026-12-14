@@ -177,6 +177,7 @@ function renderRows(args: {
   strategies?: OwnCapitalStrategy[];
   positions?: PayloadStrategy[];
   hasAnyStrategies?: boolean;
+  hasConnectedKeys?: boolean;
   onAllocate?: (row: { id: string }) => void;
   onEditAllocation?: (row: { id: string }) => void;
 }) {
@@ -188,6 +189,7 @@ function renderRows(args: {
         now: NOW,
       })}
       hasAnyStrategies={args.hasAnyStrategies ?? false}
+      hasConnectedKeys={args.hasConnectedKeys}
       onAllocate={args.onAllocate}
       onEditAllocation={args.onEditAllocation}
     />,
@@ -595,13 +597,17 @@ describe("HoldingsTable — D-12-A union row states", () => {
   });
 });
 
-describe("HoldingsTable — D-15 three empty-state arms, in priority order", () => {
+describe("HoldingsTable — D-15 empty-state arms (five with COPY-02), in priority order", () => {
   const ARM_2_HEADING = "No strategies marked as own capital.";
   const ARM_2_BODY = "Set the mark from Strategies, or when you connect a new key.";
   const ARM_2_LINK = "Go to Strategies →";
   const ARM_3_HEADING = "No strategies yet.";
   const ARM_3_BODY =
     "Connect an exchange API key or upload a CSV to see your strategies here.";
+  const ARM_4_HEADING = "No strategies linked yet.";
+  const ARM_4_BODY =
+    "No strategy is linked to your connected accounts yet. Each key lists the strategies it feeds under your exchanges.";
+  const ARM_4_LINK = "Manage exchanges →";
 
   it("ARM 1 — one or more union rows: the LIST renders and NO empty copy appears", () => {
     // The dead end is dead: the not-allocated row IS the honest state.
@@ -647,6 +653,34 @@ describe("HoldingsTable — D-15 three empty-state arms, in priority order", () 
     expect(screen.getByText(ARM_3_HEADING)).toBeInTheDocument();
     expect(screen.getByText(ARM_3_BODY)).toBeInTheDocument();
     expect(screen.queryByText(ARM_2_HEADING)).not.toBeInTheDocument();
+  });
+
+  it("ARM 4 — no strategies, a connected key: says none is linked yet (COPY-02)", () => {
+    // An allocator who already connected a key must not be told to connect one.
+    renderRows({ hasAnyStrategies: false, hasConnectedKeys: true });
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByText(ARM_4_HEADING)).toBeInTheDocument();
+    expect(screen.getByText(ARM_4_BODY)).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: ARM_4_LINK });
+    expect(link).toHaveAttribute("href", "/profile?tab=exchanges");
+    expect(screen.queryByText(ARM_3_HEADING)).not.toBeInTheDocument();
+    expect(screen.queryByText(ARM_3_BODY)).not.toBeInTheDocument();
+  });
+
+  it("ARM 2 beats ARM 4: a viewer with strategies keeps the own-capital remedy", () => {
+    renderRows({ hasAnyStrategies: true, hasConnectedKeys: true });
+    expect(screen.getByText(ARM_2_HEADING)).toBeInTheDocument();
+    expect(screen.queryByText(ARM_4_HEADING)).not.toBeInTheDocument();
+  });
+
+  it("ARM 5 — the connect prompt is byte-identical without a key (flag false or omitted)", () => {
+    for (const hasConnectedKeys of [false, undefined]) {
+      const { unmount } = renderRows({ hasAnyStrategies: false, hasConnectedKeys });
+      expect(screen.getByText(ARM_3_HEADING)).toBeInTheDocument();
+      expect(screen.getByText(ARM_3_BODY)).toBeInTheDocument();
+      expect(screen.queryByText(ARM_4_HEADING)).not.toBeInTheDocument();
+      unmount();
+    }
   });
 });
 

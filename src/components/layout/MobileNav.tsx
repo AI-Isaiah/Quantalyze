@@ -5,11 +5,7 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { termDefinition } from "@/lib/glossary";
-import {
-  buildPrimaryMobileNav,
-  formatBadgeCount,
-  type NavAction,
-} from "./Sidebar";
+import { buildPrimaryMobileNav, formatBadgeCount } from "./Sidebar";
 
 /**
  * Phase 45 Plan 01 (NAV-01) — role-aware mobile bottom nav.
@@ -39,16 +35,11 @@ export function MobileNav({
   isAdmin,
   flaggedCount,
   inert,
-  onNavAction,
 }: {
   isAllocator?: boolean;
   isManager?: boolean;
   isAdmin?: boolean;
   flaggedCount?: number;
-  /** Phase 110 CONTRIB-01 — dispatched when a client-action cell (e.g.
-   *  "Add a Strategy") is tapped. DashboardChrome wires it to open the
-   *  ContributionWizardOverlay. */
-  onNavAction?: (action: NavAction) => void;
   /**
    * NAV-03: when the mobile drawer is open, DashboardChrome passes
    * `inert={true}` so the bottom nav (a SIBLING of the inert `<main>`, not
@@ -66,9 +57,9 @@ export function MobileNav({
     <nav
       aria-label="Primary mobile"
       inert={inert}
-      className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-surface md:hidden"
+      className="fixed bottom-0 left-0 right-0 z-30 flex min-h-16 border-t border-border bg-surface md:hidden"
     >
-      <div className="flex">
+      <div className="flex flex-1">
         {items.map((item) => {
           const badge = item.badge;
           const showBadge = typeof badge === "number" && badge > 0;
@@ -88,29 +79,15 @@ export function MobileNav({
               </span>
               {/* D-08: wraps whole on up to two centred lines. leading-tight
                   (1.25) keeps two 10px lines inside the 64px bar reservation;
-                  no truncate, line-clamp or overflow-hidden. */}
+                  no truncate, line-clamp or overflow-hidden.
+                  COPY-03: the bar is never shorter than the 64px `main`
+                  reserves with `pb-16` (`min-h-16` on the nav, its row fills
+                  it). A one-line nav measured 51.5px, which left a 12.5px
+                  hole under anything sticky above it; a third wrapped line
+                  still grows the bar rather than clipping a label. */}
               <span className="text-center leading-tight">{item.label}</span>
             </>
           );
-
-          // Phase 110 CONTRIB-01 — a client-action cell renders a <button> that
-          // dispatches onNavAction (no navigation), so it is never "active".
-          // Same 44px WCAG floor + focus ring as the link cells.
-          if (item.action) {
-            return (
-              <button
-                key={item.action}
-                type="button"
-                onClick={() => onNavAction?.(item.action)}
-                className={cn(
-                  "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 min-h-[44px] py-2 text-fixed-10 font-medium text-text-muted transition-colors",
-                  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
-                )}
-              >
-                {iconAndLabel}
-              </button>
-            );
-          }
 
           // KEEP the existing pathname-prefix active rule (see header note).
           const active = pathname === item.href || pathname.startsWith(item.href + "/");

@@ -149,3 +149,235 @@ test.describe("Phase 198 — /allocations?add= deep link (ROUTE-06, D-07)", () =
     expect(page.url()).not.toContain("add=");
   });
 });
+
+/**
+ * Phase 282 UPKP-01 (founder ruling 2026-12-14) — the nav's "Add allocation"
+ * entry is a LINK to `/allocations?add=`; an empty `add` opens the allocator's
+ * add-allocation flow at step 1 with no deep link (never the manager's "Add a
+ * strategy" wizard). Plan 282-01 proved the unit layer; these arms prove it on a
+ * real page, from another route, on a second activation while already on
+ * /allocations, from the mobile drawer, and from the bottom nav.
+ *
+ * Every arm drives the real entry by role and accessible name, scoped to its
+ * landmark, and none of them presses the flow's own `Add allocation` submit:
+ * opening from the nav only opens (ROUTE-06).
+ */
+test.describe("UPKP-01 — the nav 'Add allocation' entry opens the add-allocation flow", () => {
+  test.skip(
+    !HAS_SEED_ENV,
+    "allocations-add: seed-helper env vars not wired " +
+      "(set TEST_SUPABASE_URL / TEST_SUPABASE_SERVICE_ROLE_KEY) — " +
+      "skipping prevents a false green on an empty or login page.",
+  );
+
+  test("UPKP-01 desktop: from another route the sidebar link opens the flow at step 1", async ({
+    page,
+  }) => {
+    test.skip(!HAS_SEED_ENV, "requires seed env");
+
+    const allocator = await seedTestAllocator();
+    await loginViaForm(page, allocator.email, allocator.password);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    await page.goto("/strategies");
+    await page
+      .getByRole("navigation", { name: "Primary", exact: true })
+      .getByRole("link", { name: "Add allocation", exact: true })
+      .click();
+    await page.waitForURL(/\/allocations(\?|$)/, { timeout: 15_000 });
+
+    const dialog = page.getByRole("dialog", { name: "Add allocation" });
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText("Step 1 of 2 · Strategy")).toBeVisible({
+      timeout: 15_000,
+    });
+    // The founder ruling: the allocator's flow, never the manager wizard.
+    await expect(page.getByRole("dialog", { name: "Add a strategy" })).toHaveCount(0);
+    expect(page.url()).not.toContain("add=");
+  });
+
+  test("UPKP-01 reopen: a second activation on /allocations reopens the flow", async ({
+    page,
+  }) => {
+    test.skip(!HAS_SEED_ENV, "requires seed env");
+
+    const allocator = await seedTestAllocator();
+    await loginViaForm(page, allocator.email, allocator.password);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    await page.goto("/strategies");
+    const navLink = page
+      .getByRole("navigation", { name: "Primary", exact: true })
+      .getByRole("link", { name: "Add allocation", exact: true });
+    await navLink.click();
+    await page.waitForURL(/\/allocations(\?|$)/, { timeout: 15_000 });
+
+    const dialog = page.getByRole("dialog", { name: "Add allocation" });
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText("Step 1 of 2 · Strategy")).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(page.url()).not.toContain("add=");
+
+    await dialog.getByRole("button", { name: "Close without adding" }).click();
+    await expect(dialog).toBeHidden();
+
+    // Same pathname, `add` already stripped: the second click is a new URL.
+    await navLink.click();
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText("Step 1 of 2 · Strategy")).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(page.url()).not.toContain("add=");
+  });
+
+  test("UPKP-01 drawer: at 390 px on /allocations the drawer closes and focus lands in the flow", async ({
+    page,
+  }) => {
+    test.skip(!HAS_SEED_ENV, "requires seed env");
+
+    const allocator = await seedTestAllocator();
+    await loginViaForm(page, allocator.email, allocator.password);
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await page.goto("/allocations");
+    await page.getByRole("button", { name: "Open menu" }).click();
+    const drawer = page.getByRole("dialog", { name: "Main navigation" });
+    await expect(drawer).toBeVisible({ timeout: 10_000 });
+
+    // The link targets the page the user is already on: no pathname change, so
+    // only the drawer's own onNavigate close can dismiss it.
+    await drawer.getByRole("link", { name: "Add allocation", exact: true }).click();
+
+    await expect(drawer).toBeHidden({ timeout: 10_000 });
+    const flow = page.getByRole("dialog", { name: "Add allocation" });
+    await expect(flow).toBeVisible({ timeout: 15_000 });
+    await expect(flow.getByText("Step 1 of 2 · Strategy")).toBeVisible({
+      timeout: 15_000,
+    });
+
+    const focusInFlow = () =>
+      flow.evaluate((el) => el.contains(document.activeElement));
+    await expect
+      .poll(focusInFlow, {
+        timeout: 10_000,
+        message: "focus lands inside the add-allocation flow, not on the page behind it",
+      })
+      .toBe(true);
+
+    // No drawer trap left armed: four Tab presses keep focus inside the flow.
+    for (let i = 1; i <= 4; i += 1) {
+      await page.keyboard.press("Tab");
+      expect(await focusInFlow(), `after Tab press ${i} focus is still in the flow`).toBe(
+        true,
+      );
+    }
+    expect(page.url()).not.toContain("add=");
+  });
+
+  test("UPKP-01 bottom nav: at 390 px the bottom nav's link opens the flow from another route", async ({
+    page,
+  }) => {
+    test.skip(!HAS_SEED_ENV, "requires seed env");
+
+    const allocator = await seedTestAllocator();
+    await loginViaForm(page, allocator.email, allocator.password);
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await page.goto("/strategies");
+    await page
+      .locator('nav[aria-label="Primary mobile"]')
+      .getByRole("link", { name: "Add allocation", exact: true })
+      .click();
+    await page.waitForURL(/\/allocations(\?|$)/, { timeout: 15_000 });
+
+    const dialog = page.getByRole("dialog", { name: "Add allocation" });
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText("Step 1 of 2 · Strategy")).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(page.url()).not.toContain("add=");
+  });
+
+  test("UPKP-01 OQ-1 draft: a Scenario draft survives the nav entry's tab change", async ({
+    page,
+  }) => {
+    test.skip(!HAS_SEED_ENV, "requires seed env");
+
+    // UI-SPEC OQ-1: the nav link's locked href carries no tab, so activating it
+    // from the Scenario tab opens the flow over Overview. The Scenario composer
+    // unmounts on that change, and `useCrossTabStorage` flushes its pending write on
+    // unmount. This arm reads the consequence on a real page: the unsaved draft is
+    // still there after the allocator closes the flow and returns to the tab.
+    await cleanupStrategiesByNamePrefix(NAME_PREFIX);
+    const fixtureName = `${NAME_PREFIX}${Math.random().toString(36).slice(2, 8)}`;
+    const fixtureId = await seedStrategyWithHistory({
+      days: 400,
+      name: fixtureName,
+      codename: fixtureName,
+      withDailyReturns: true,
+    });
+    const allocator = await seedTestAllocator();
+    await loginViaForm(page, allocator.email, allocator.password);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    await page.goto("/allocations?tab=scenario");
+    await expect(page.locator("h2", { hasText: "Start a scenario" })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // Add the fixture through the Browse drawer (the idiom of layout-narrow's
+    // `openComposedScenario`): search by codename, add by test id, close.
+    await page.getByRole("button", { name: "Browse strategies" }).click();
+    await expect(
+      page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    ).toBeVisible({ timeout: 10_000 });
+    await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
+    const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
+    await expect(fixtureAdd).toBeVisible({ timeout: 10_000 });
+    await fixtureAdd.click();
+    await page.click('[aria-label="Close drawer"]');
+
+    const draftHeading = page.locator("h2", { hasText: "Scenario draft" }).first();
+    await expect(draftHeading).toBeVisible({ timeout: 10_000 });
+    // Anti-vacuity: the draft really holds the fixture before the tab changes.
+    await expect(page.getByText(fixtureName).first()).toBeVisible({ timeout: 10_000 });
+
+    // Immediately, with no wait for the 150 ms persist debounce: the unmount flush
+    // is what has to carry the draft.
+    await page
+      .getByRole("navigation", { name: "Primary", exact: true })
+      .getByRole("link", { name: "Add allocation", exact: true })
+      .click();
+
+    const dialog = page.getByRole("dialog", { name: "Add allocation" });
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText("Step 1 of 2 · Strategy")).toBeVisible({
+      timeout: 15_000,
+    });
+    // CSS locator: the open modal hides the page behind it from the accessibility tree.
+    const selectedTab = page.locator(
+      '[role="tablist"][aria-label="Allocation surfaces"] [role="tab"][aria-selected="true"]',
+    );
+    const tabUnderFlow = ((await selectedTab.first().textContent()) ?? "").trim();
+    expect(
+      tabUnderFlow,
+      "the locked href carries no tab, so the flow opens over Overview",
+    ).toMatch(/^Overview/);
+
+    await dialog.getByRole("button", { name: "Close without adding" }).click();
+    await expect(dialog).toBeHidden();
+
+    await page.getByRole("tab", { name: "Scenario" }).click();
+    await expect(draftHeading).toBeVisible({ timeout: 10_000 });
+    await expect(
+      page.getByText(fixtureName).first(),
+      "the unsaved Scenario draft still lists the strategy after the tab change",
+    ).toBeVisible({ timeout: 10_000 });
+    const draftPresent = await page.getByText(fixtureName).first().isVisible();
+
+    console.log(
+      `OQ-1 reading: tab under the flow = ${tabUnderFlow}; draft present after returning = ${draftPresent}`,
+    );
+  });
+});

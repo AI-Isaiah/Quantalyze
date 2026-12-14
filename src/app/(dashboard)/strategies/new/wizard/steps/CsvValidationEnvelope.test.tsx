@@ -544,7 +544,7 @@ describe("[166.1 WR-01] CsvValidationEnvelope — a file-level rule names no row
     expect(text).toContain("Daily returns never change");
     expect(text).toContain(CONSTANT.message);
     expect(text, "a row count for a rule that names no row").not.toMatch(/\d+ rows? failed validation/);
-    expect(text).not.toMatch(/\(\d+ rows\)/);
+    expect(text, "a rule that failed only on pseudo-rows carries no count").not.toMatch(/\(\d+ rows?\)/);
     expect(text, "the Sharpe label claims a comparison that was never made").not.toContain(
       "Daily Sharpe > 10",
     );
@@ -560,7 +560,8 @@ describe("[166.1 WR-01] CsvValidationEnvelope — a file-level rule names no row
     const text = screen.getByTestId("wizard-csv-error").textContent ?? "";
     expect(text).toContain("1 row failed validation");
     expect(text).toContain("row-level breakdown");
-    expect(text).toContain("(1 rows)");
+    expect(text).toContain("(1 row)");
+    expect(text, "singular for one real row (COPY-05)").not.toContain("(1 rows)");
   });
 
   it("a mixed payload counts only the real rows", () => {
@@ -763,7 +764,8 @@ describe("[170.1-02 R-3] CsvValidationEnvelope — other-rule lines from labels"
     });
     expect(lines()).toEqual(["Row 2, column date: A value is not a valid date or number."]);
     const text = panelText();
-    expect(text).toContain("A value is not a valid date or number (1 rows)");
+    expect(text).toContain("A value is not a valid date or number (1 row)");
+    expect(text).not.toContain("(1 rows)");
     expect(text).not.toContain("coerce_dtype");
     expect(text).not.toContain("datetime64");
   });
@@ -873,8 +875,9 @@ describe("[170.1 round-1 WR-01/WR-02] CsvValidationEnvelope — bespoke producer
       "Rule violated: This value does not pass a format check. Expand below for the row-level breakdown.",
     );
     expect(panel.querySelector("summary")?.textContent).toBe(
-      "This value does not pass a format check (1 rows)",
+      "This value does not pass a format check (1 row)",
     );
+    expect(panel.textContent).not.toContain("(1 rows)");
   });
 
   it("🔴 two unlabelled pandera rules are named once in the multi-rule line, never 'X, X'", () => {
@@ -899,8 +902,9 @@ describe("[170.1 round-1 WR-01/WR-02] CsvValidationEnvelope — bespoke producer
     expect(panel.textContent).not.toContain(UNKNOWN_PANDERA_RULE_FALLBACK);
     expect([...panel.querySelectorAll("summary")].map((s) => s.textContent)).toEqual([
       DATE_FORMAT_AMBIGUOUS.message,
-      "Dates must be strictly increasing (1 rows)",
+      "Dates must be strictly increasing (1 row)",
     ]);
+    expect(panel.textContent).not.toContain("(1 rows)");
   });
 
   it("an empty upload and a parse failure each read their own sentence", () => {

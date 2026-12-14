@@ -11,9 +11,12 @@
  *
  * Phase 198 D-03 / FD-3: the My allocation header "+ Allocation" no longer opens
  * this wizard; it opens the allocator's own add-allocation flow
- * (e2e/allocations-add.spec.ts). The manager wizard overlay stays reachable from
- * the sidebar's "Add a Strategy" action (DashboardChrome hosts it), which is the
- * entry this spec now drives.
+ * (e2e/allocations-add.spec.ts). Phase 282 UPKP-01 (founder ruling 2026-12-14) then
+ * made the sidebar entry the allocator's add-allocation link too, so the sidebar
+ * no longer reaches this wizard for an allocator. This spec now reaches the wizard
+ * OVERLAY through the Scenario composer's Browse drawer ("Add your own track
+ * record"), one of the overlay's real renderers. The /strategies/new/wizard route
+ * stays off limits, for the reason in the paragraph above.
  *
  * ── Oracles ─────────────────────────────────────────────────────────────────
  * 1. A route SPY (not a stub) on `/api/strategies/wizard-draft`: the overlay
@@ -115,16 +118,21 @@ test.describe("Phase 154 — wizard continuity (WIZCONT-01)", () => {
     });
 
     await loginViaForm(page, allocator.email, allocator.password);
-    await page.goto("/allocations");
-
-    // The sidebar's "Add a Strategy" action (Phase 110 CONTRIB-01): the
-    // chrome-level overlay mount, one of the real overlay renderers. Scoped to the
-    // desktop sidebar's landmark (the bottom nav is "Primary mobile") so it cannot
-    // match another button of the same name.
-    await page
-      .getByRole("navigation", { name: "Primary", exact: true })
-      .getByRole("button", { name: "Add a Strategy" })
-      .click({ timeout: 15_000 });
+    // Phase 282 UPKP-01: the sidebar entry is the allocator's add-allocation link
+    // now, so the wizard overlay is reached through the Scenario composer's Browse
+    // drawer: "Browse strategies" -> "Add your own track record" (the
+    // `browse-connect-own` CTA fires the composer's own ContributionWizardOverlay
+    // mount, one of the overlay's real renderers). The seeded `role: "both"`
+    // allocator has no book, so the Scenario tab opens on its blank slate.
+    await page.goto("/allocations?tab=scenario");
+    await expect(
+      page.locator("h2", { hasText: "Start a scenario" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Browse strategies" }).click();
+    await expect(
+      page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    ).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId("browse-connect-own").click({ timeout: 15_000 });
 
     const dialog = page.getByRole("dialog", { name: "Add a strategy" });
     await expect(dialog).toBeVisible({ timeout: 15_000 });
