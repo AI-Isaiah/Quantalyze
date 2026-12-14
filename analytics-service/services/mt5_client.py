@@ -813,6 +813,28 @@ def mt5_terminal_holder(terminal_key: str) -> str | None:
     return _MT5_TERMINAL_HOLDERS.get(terminal_key)
 
 
+def forget_mt5_terminal_holder_and_settled(terminal_key: str) -> None:
+    """Drop the holder record and the history-settled record for ``terminal_key``, and
+    NOTHING else (Phase 273 SYNCFAULTS, VROB-04).
+
+    Called by ``mt5_terminal_lease`` when another process held the terminal since this
+    process's last grant: both records are module globals per process, so they vouch for
+    a terminal state the other process has since changed. Left in place,
+    ``mt5_history_wait_due`` would call a different account's cache complete and skip
+    the history wait (a partial read, 164.6.6.3 D-15). Dropped, the key reads as fresh
+    (``None``, the state of a process that just started) and the wait is taken.
+
+    ⛔ Founder ruling 2026-12-10, "Two only (Recommended)": relaunch debt and scrub owed
+    are NOT cleared here, by design. They are obligations whose stale TRUE is the safe
+    direction (the wizard scrub gate in ``routers/exchange.py`` and the relaunch-debt
+    page in ``services/mt5_outage_alert.py``); clearing one on a guess skips a scrub of
+    a client's saved account data. Dropping the two records below is the safe direction
+    for the same reason ``_note_terminal_holder`` drops a settled claim: a re-wait. No
+    lock is needed beyond the GIL (see the ``_MT5_TERMINAL_HOLDERS`` note)."""
+    _MT5_TERMINAL_HOLDERS.pop(terminal_key, None)
+    _MT5_TERMINAL_HISTORY_SETTLED.pop(terminal_key, None)
+
+
 # --------------------------------------------------------------------------- #
 # ⭐ Phase 164.6.6.1 (MT5SCRUB) — RELAUNCH DEBT: this terminal was ENDED by this
 # process and nobody has yet proven it came back on the house account.

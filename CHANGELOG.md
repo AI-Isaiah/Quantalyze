@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.133.157.0] - 2026-12-10 — Phase 273 SYNCFAULTS: a lost seed-hold mark or a moved MT5 terminal never makes the next run skip data
+
+Phase 273 (v1.24 TIGHTEN) delivers TODO-02 and VROB-04. It is 11 code commits in three themes: the clear RPC, the seed-hold reader, and the MT5 lease. Founder rulings of 2026-12-10: "Durable hand-off (Recommended)", "Every status (Recommended)" and "Two only (Recommended)".
+
+### Added
+- **Migration `20261210120000_clear_compute_job_seed_hold.sql`.** It adds the new `SECURITY DEFINER` function `public.clear_compute_job_seed_hold(p_job_id, p_claim_token, p_recorded_ms)`. Only `service_role` can call it.
+  - It is fenced on the caller's own running `sync_trades` row and claim token.
+  - In one `UPDATE`, it removes `seed_hold_ms` from every `sync_trades` row of the caller's strategy, whatever its status, where the mark is at or above the floor the run just recorded, or is malformed.
+  - Rows are locked in id order. `lock_timeout = 3s` is pinned as a function attribute, after a migration-reviewer MEDIUM.
+  - The verify block reads the catalogue only. The migration ships with a rollback file, a generated function snapshot, and a 15-arm SQL gate (`supabase/tests/test_clear_compute_job_seed_hold.sql`) with mutation twins.
+  - migration-reviewer and rls-policy-auditor report no MEDIUM or higher finding.
+- **A two-process MT5 test** (`analytics-service/tests/test_mt5_two_process.py`). A real child OS process holds the terminal through a shared lease table, and the test shows that the history wait is then due.
+
+### Fixed
+- **A lost seed-hold mark no longer lets the next sync start past trades it never read (TODO-02).**
+  - `load_strategy_seed_hold` takes the earliest mark on any `sync_trades` job of the strategy, whatever its status, and reads every page.
+  - Before, it read only the newest `done` row. A newer `done` row without a mark could hide an earlier mark, and a mark on a `failed_final` or `failed_retry` row was never read.
+  - `run_sync_trades_job` calls the clear once its provisional re-read bound has landed, with floor `max(0, seed)`. A failed clear, including a 55P03 timeout, is logged at ERROR and the run finishes. The next run then re-reads the span again; it never skips it.
+  - The two strict arms `[okx-set-C]` and `[bybit-set-C]` now pass with their marker removed. New arms cover `failed_final` and `failed_retry` rows that carry a mark, and the clear itself.
+  - PROD carried 0 marked rows when this was measured, so no old mark wakes up at deploy.
+- **A process whose MT5 terminal was used by another process no longer skips the history wait (VROB-04).**
+  - The lease reads the kept `mt5_terminal_leases` row. The proof of a foreign hold is the row's `acquired_at`, because the same `holder` and `site` can recur.
+  - After a foreign hold, an unreadable row or a refused acquire, `mt5_terminal_lease` drops only the holder and settled records before the body runs, so `mt5_history_wait_due` answers True.
+  - Relaunch debt and scrub owed are kept, and a test pins that both survive a handover.
+  - The pre-read is bounded by the caller's own bound.
+
+### Changed
+- After a foreign hold, a login in the lease body now writes a handover row whose previous holder is `HOLDER_UNKNOWN`.
+- An alternating worker and API pair now pays the 30 s history wait on most leases. That is the cost of not reading a partial history.
+- Census moves, re-measured on the tree rebased onto Phase 269 RECOMPUTE and the v0.133.156.1 re-dump, each read from its gate's own output: `COMPARED_FLOOR` 153 -> 154 in `scripts/baseline-content-drift-check.mjs` (`functions compared 154`, `findings 0`, `awaiting-redump 1`), `FILES_FLOOR` 105 -> 106 (`coverage: files 106/133`) and `ARMS_FLOOR` 1200 -> 1215 (`arms: 0/1215/0`) in `scripts/mutation-floors.mjs`, one `snapshot-only` row in `scripts/dump-sql-functions.ts`, `lint-sql-gates` scanned 133 files, and the matching `src/__tests__` pins.
+- The two Phase 269 `snapshot-only` rows (`capture_refresh_snapshot`, `restore_refresh_snapshot`) in `NAME_SET_RATCHET` are deleted: the re-dump v0.133.156.1 carries both functions and `dump-sql-functions.ts --check` reported each `ratchet-stale`.
+
+### Notes
+- **TODOS closed and deleted:** `[257-SEEDHOLD-DOUBLE-FAULT]` and `[230-MT5-REGISTRY-CROSS-PROCESS-STALE]`.
+- **TODOS booked:**
+  - `[273-SEEDHOLD-TRIPLE-FAULT]` (MEDIUM, data-integrity). It needs one run in which the provisional bound write, the mark write and the epilogue bound write all fail, with no earlier mark. Research measured that the job's own failure record cannot close it. It is held visible by the strict `RESIDUAL_TRIPLE_FAULT` arms.
+  - `[273-SEEDHOLD-CLEAR-FAILURE-CODE]` (MEDIUM, observability, from the silent-failure review). The clear-failure log names only the exception class.
+- **Named limit (founder):** another process that acquires and releases the lease between this process's read and its acquire is not seen. Closing that needs the acquire RPC to return the predecessor.
+- **Recorded, not fixed:** LOW and info review items stay in the phase REVIEW file. Verification passed 4/4. Security: 21 threats, 0 open (2 accepted: the triple fault and the named limit).
+
 ## [0.133.156.3] - 2026-12-10 — records: Phase 269 RECOMPUTE shipped (#1508) and closed (verification passed)
 
 ### Notes

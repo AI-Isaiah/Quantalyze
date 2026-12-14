@@ -554,8 +554,20 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * in scripts/dump-sql-functions.ts, cleared by the re-dump taken after the apply). They are EXPECTED
  * until that re-dump, and NO allowlist row was added for either; any other finding is a defect.
  * Raising this floor records the functions joining the corpus; it does NOT suppress any finding.
+ *
+ * MOVED 2026-12-10 (Phase 273 SYNCFAULTS, plan 01), 153 -> 154 (re-based onto Phase 269 RECOMPUTE's 153): one ADDITION, not a parser gain.
+ * `public.clear_compute_job_seed_hold(uuid, uuid, bigint)` enters the chain via forward migration
+ * 20261210120000_clear_compute_job_seed_hold.sql. MEASURED by `node scripts/baseline-content-drift-check.mjs`
+ * on this tree: `functions compared 154 - MATCH 150, DRIFT 3, SNAPSHOT_MISSING 1, SNAPSHOT_ONLY 0,
+ * UNCOMPARABLE 0`, `findings 0`, `awaiting-redump 1`. The one awaiting row is
+ * `clear_compute_job_seed_hold/3`, whose migration the dump does not carry yet (Phase 279: a
+ * migration the dump does not carry is not drift; also recorded as a dated `snapshot-only` row in
+ * NAME_SET_RATCHET in scripts/dump-sql-functions.ts, cleared by the re-dump taken after the
+ * apply). NO allowlist row was added for it. The two Phase 269 functions above are carried by the
+ * re-dump v0.133.156.1 and now read MATCH (their two NAME_SET_RATCHET rows are deleted). Raising
+ * this floor records the function joining the corpus; it does NOT suppress any finding.
  */
-export const COMPARED_FLOOR = 153;
+export const COMPARED_FLOOR = 154;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /**

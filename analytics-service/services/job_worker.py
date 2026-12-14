@@ -461,6 +461,17 @@ WORKER_FENCE_V2: Final[bool] = (
 #: by `tests/test_seedhold_bound.py`.
 SEED_HOLD_RPC: Final[str] = "set_compute_job_seed_hold"
 
+#: Phase 273 SYNCFAULTS: the RPC that removes the seed-hold mark once a later run has recorded its
+#: bound (plan 01's migration, named by function: its timestamp is re-picked at ship and never
+#: appears in analytics code). Service-role only, fenced on the running row's `claim_token`, ONE
+#: statement that strips the key from every `sync_trades` row of the caller's strategy whose mark
+#: is at or above `p_recorded_ms` or is malformed (marks below the floor stay, they name a span the
+#: run's bound does not cover). Returns the number of rows changed. Cross-language contract: the
+#: name, the metadata key (`SEED_HOLD_KEY`) and the three parameters (`p_job_id`,
+#: `p_claim_token`, `p_recorded_ms`) are pinned against the generated snapshot
+#: `supabase/schema/functions/clear_compute_job_seed_hold.sql` by `tests/test_seedhold_bound.py`.
+CLEAR_SEED_HOLD_RPC: Final[str] = "clear_compute_job_seed_hold"
+
 # C2 (P70 review): a Deribit account holding more than this USD equity but
 # producing ZERO return-bearing ledger rows is treated as a silently-empty ledger
 # (fail loud), not "insufficient history". Above dust, below any real balance.
@@ -2370,6 +2381,9 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
     # transient instead, review WR-R2-01). The run's seed, and so its bound row and its seed-hold
     # write, then drops to the reach anchor, never stays at the seed.
     _hold_read_failed = False
+    # Phase 273 SYNCFAULTS: this run read a live or malformed seed-hold mark, so the bound it
+    # records covers the marks it read and it clears them (`CLEAR_SEED_HOLD_RPC`).
+    _hold_seen = False
     # Phase 257 SEEDHOLD (`[255-BYBIT-DEADLINE-NO-PROGRESS]`): a Bybit read that stopped on its
     # deadline hands back the windows it completed. `_bybit_read_through_ms` is the end of the last
     # one (None: none completed). `_fills_persist_failed` is the persist arm's own marker, because
@@ -2653,6 +2667,11 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
                         _hold_terms = [
                             t for t in (_hold_ms, _own_hold_ms) if t is not None
                         ]
+                        _hold_seen = (
+                            _hold_ms is not None
+                            or _own_hold_ms is not None
+                            or _hold_read_failed
+                        )
                         if _hold_read_failed and _reach_anchor_ms is not None:
                             # Review WR-01: an earlier mark may be hidden (a malformed mark;
                             # a read error returned above), and a clean epilogue would then
@@ -2802,6 +2821,55 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
                             _bound_read = False
                             _binance_read = False
                             _okx_read = False
+                        elif _hold_seen:
+                            # Phase 273 SYNCFAULTS (the Phase 257 double-fault residual). Founder
+                            # rulings 2026-12-10 (AskUserQuestion), verbatim choices: "Durable
+                            # hand-off (Recommended)" (a mark clears only once a later run
+                            # records its bound; the daily writers are not held) and "Every
+                            # status (Recommended)" (the reader takes the earliest mark on any
+                            # row). The provisional bound has just landed owned, so the span
+                            # every mark this run read names is recorded in the bound table and
+                            # the marks may go. There is no worker-side reach clamp, so the
+                            # provisional value IS the seed, at or below every mark read; the
+                            # floor sent is that value, and the SQL keeps a mark below it.
+                            # `max(0, ...)`: a Deribit seed can be -1 after a reach-0 epilogue
+                            # and the RPC raises 22023 on a negative floor. A run that read no
+                            # mark makes no call (its seed was the reach or the column); a
+                            # `None` seed reads no marks, so a live mark waits for the next run
+                            # that has one, which over-fetches once and clears it.
+                            # Best-effort: a raise (a 55P03 lock timeout from the function's own
+                            # `lock_timeout`, a blip, a missing function while the migration is
+                            # not applied) leaves the marks on their rows, the run finishes, and
+                            # the next run reads them again and over-fetches once more. The
+                            # claim token goes unconditionally, as the mark write's does.
+
+                            def _clear_seed_hold() -> int:
+                                res = ctx.supabase.rpc(
+                                    CLEAR_SEED_HOLD_RPC,
+                                    {
+                                        "p_job_id": job["id"],
+                                        "p_claim_token": job.get("claim_token"),
+                                        "p_recorded_ms": max(0, _provisional_unread_ms),
+                                    },
+                                ).execute()
+                                return res.data if type(res.data) is int else 0
+
+                            try:
+                                _cleared = await db_execute(_clear_seed_hold)
+                            except Exception as clear_exc:  # noqa: BLE001
+                                logger.error(
+                                    "sync_trades: could not clear the seed-hold mark for "
+                                    "strategy %s (%s) after recording the re-read bound; the "
+                                    "next run reads the mark again and over-fetches once more",
+                                    strategy_id, type(clear_exc).__name__,
+                                )
+                            else:
+                                if _cleared > 0:
+                                    logger.info(
+                                        "sync_trades: cleared %d seed-hold mark(s) for strategy "
+                                        "%s after recording the re-read bound",
+                                        _cleared, strategy_id,
+                                    )
 
             if phase1_verdict.reasons:
                 phase1_read_refused = True

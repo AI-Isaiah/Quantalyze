@@ -645,6 +645,11 @@ class _ScriptedBackend:
         self.calls: list[str] = []
         self.tokens: list[uuid.UUID] = []
 
+    async def peek(self, digest):
+        # Phase 273 VROB-04: "no row" (not foreign). Deliberately NOT recorded in
+        # `calls`, so every existing assertion on the RPC sequence is unchanged.
+        return None
+
     async def acquire(self, digest, token, holder, site, ttl_s) -> bool:
         self.calls.append("acquire")
         self.tokens.append(token)
@@ -1514,3 +1519,295 @@ async def test_wr2_01_a_grant_that_lands_late_gets_a_renew_before_any_fence(
     assert fenced == [], f"a late grant was fenced at {fenced} without being given a renew"
     assert fake.count("renew") >= 1
     await hold.release()
+
+
+# --------------------------------------------------------------------------- #
+# Phase 273 VROB-04 - the foreign-hold verdict: "did another process hold this terminal
+# since MY last grant?", read from the kept row's `acquired_at`.
+# --------------------------------------------------------------------------- #
+_K1 = "11111111-1111-4111-8111-111111111111"
+
+
+@pytest.fixture
+def vkey() -> str:
+    """A terminal key unique to the test (the registries are process-wide)."""
+    return f"verdict-{uuid.uuid4().hex}.example:443"
+
+
+async def _take(key: str, *, record: bool = True, bound_s: float | None = None) -> bool:
+    """One lease the way ``mt5_terminal_lease`` takes it, minus the body: acquire, read
+    the verdict, record the own grant, release. Returns ``foreign_since_record``."""
+    hold = await mt5_xlease.acquire_terminal_xlease(
+        key, holder=None, site=SITE_DERIVE, bound_s=bound_s, on_lost=lambda: None
+    )
+    foreign = hold.foreign_since_record
+    try:
+        if record:
+            await hold.note_own_grant(key)
+    finally:
+        hold.stop_renewing()
+        await hold.release()
+    return foreign
+
+
+async def _another_process_held_and_released(fake: FakeXLeaseBackend, key: str) -> None:
+    """The row as another process leaves it: granted to its own token, then released."""
+    foreign = uuid.uuid4()
+    assert await fake.acquire(_digest(key), foreign, "house", SITE_DERIVE, 3600)
+    assert await fake.release(_digest(key), foreign)
+    fake.calls.clear()
+
+
+class TestForeignHoldVerdict:
+    async def test_no_row_and_no_refusal_is_not_foreign(self, vkey) -> None:
+        _install(FakeXLeaseBackend())
+        assert await _take(vkey) is False
+
+    async def test_a_row_with_no_own_record_is_foreign(self, vkey) -> None:
+        fake = FakeXLeaseBackend()
+        _install(fake)
+        await _another_process_held_and_released(fake, vkey)
+        assert await _take(vkey) is True
+
+    async def test_an_own_record_equal_to_the_row_is_not_foreign(self, vkey) -> None:
+        _install(FakeXLeaseBackend())
+        assert await _take(vkey) is False  # no row yet; records the own grant
+        assert await _take(vkey) is False, (
+            "the row still carries this process's own grant, so nothing says another "
+            "process held the terminal"
+        )
+
+    async def test_another_token_granted_and_released_since_is_foreign(self, vkey) -> None:
+        fake = FakeXLeaseBackend()
+        _install(fake)
+        assert await _take(vkey) is False
+        await _another_process_held_and_released(fake, vkey)
+        assert await _take(vkey) is True
+
+    async def test_a_refused_acquire_is_foreign_whatever_the_pre_read_said(
+        self, vkey, fast_poll
+    ) -> None:
+        """The pre-read saw no row, yet another token held the terminal when this
+        process asked: the refusal alone is the evidence."""
+        backend = _ScriptedBackend([_answers(False), _answers(True)])
+        mt5_xlease.set_xlease_backend_for_tests(backend)
+        assert await _take(vkey, record=False) is True
+        assert backend.calls.count("acquire") == 2
+
+    async def test_an_unreadable_row_is_foreign_and_warns_once_per_window(
+        self, vkey, caplog
+    ) -> None:
+        fake = FakeXLeaseBackend()
+        fake.raises["peek"] = RuntimeError(f"connection to {vkey} refused")
+        _install(fake)
+        caplog.set_level(logging.INFO, logger=_XLEASE_LOGGER)
+
+        assert await _take(vkey) is True
+        warned = _events(caplog, "mt5_xlease_peek_unknown")
+        assert len(warned) == 1, f"expected exactly one WARNING, got {len(warned)}"
+        assert warned[0].levelno == logging.WARNING
+        assert warned[0].exc_class == "RuntimeError"
+        assert warned[0].site == SITE_DERIVE
+        assert vkey not in caplog.text and _digest(vkey) not in caplog.text
+
+        assert await _take(vkey) is True
+        assert len(_events(caplog, "mt5_xlease_peek_unknown")) == 1, (
+            "a second failure inside the relog window must log nothing more"
+        )
+
+    async def test_a_peek_that_never_answers_is_foreign(self, vkey, monkeypatch) -> None:
+        fake = FakeXLeaseBackend()
+        fake.before["peek"] = sleep_forever
+        _install(fake)
+        monkeypatch.setattr(mt5_xlease, "_MT5_XLEASE_RPC_TIMEOUT_S", 0.05)
+        assert await asyncio.wait_for(_take(vkey), timeout=5.0) is True
+
+    async def test_a_hung_pre_read_never_holds_a_bounded_caller_past_its_own_bound(
+        self, vkey
+    ) -> None:
+        """The pre-read is bounded by the caller's remaining bound (floored at the
+        minimum attempt), not by the 15 s RPC timeout: an interactive caller with a 0.6 s
+        bound must not wait 15 s on a SELECT that never answers. `record=False` skips
+        the post-grant read, which is not under test here."""
+        fake = FakeXLeaseBackend()
+        fake.before["peek"] = sleep_forever
+        _install(fake)
+        started = time.monotonic()
+        foreign = await asyncio.wait_for(_take(vkey, record=False, bound_s=0.6), timeout=5.0)
+        elapsed = time.monotonic() - started
+
+        assert foreign is True, "an unreadable row must read as foreign"
+        assert elapsed < 3.0, (
+            f"the pre-read held a 0.6 s-bounded caller for {elapsed:.1f}s; it must not "
+            "outlast the caller's bound by the 15 s RPC timeout"
+        )
+
+    async def test_the_missing_rpc_local_only_hold_is_foreign(self, vkey) -> None:
+        fake = FakeXLeaseBackend()
+        fake.raises["acquire"] = _missing_rpc_error()
+        _install(fake)
+        hold = await mt5_xlease.acquire_terminal_xlease(
+            vkey, holder=None, site=SITE_DERIVE, bound_s=None, on_lost=lambda: None
+        )
+        assert hold.cross_process is False
+        assert hold.foreign_since_record is True
+
+    async def test_an_own_record_meeting_a_fresh_backend_with_no_row_is_not_foreign(
+        self, vkey
+    ) -> None:
+        _install(FakeXLeaseBackend())
+        assert await _take(vkey) is False
+        _install(FakeXLeaseBackend())  # the table was emptied: no row, no refusal
+        assert await _take(vkey) is False
+
+    async def test_two_spellings_of_one_terminal_never_share_an_own_record(self) -> None:
+        """The digest lower-cases and strips, so both spellings share ONE row, while the
+        registries are keyed by the raw spelling. Each lease after the OTHER
+        spelling's is foreign (an own record keyed by digest would say it was not)."""
+        _install(FakeXLeaseBackend())
+        suffix = uuid.uuid4().hex
+        mixed, lower = f"Host-{suffix}.Example:443", f"host-{suffix}.example:443"
+        assert _digest(mixed) == _digest(lower)
+
+        assert await _take(mixed) is False  # no row yet
+        assert await _take(lower) is True
+        assert await _take(mixed) is True
+        assert await _take(lower) is True
+
+
+class TestOwnGrantRecord:
+    async def test_the_own_record_is_stored_only_when_the_row_is_owned_by_the_token(
+        self, vkey
+    ) -> None:
+        fake = FakeXLeaseBackend()
+        _install(fake)
+        hold = await mt5_xlease.acquire_terminal_xlease(
+            vkey, holder=None, site=SITE_DERIVE, bound_s=None, on_lost=lambda: None
+        )
+        hold.stop_renewing()
+        await hold.note_own_grant(vkey)
+        assert mt5_xlease._XLEASE_OWN_GRANT[vkey] == fake.rows[_digest(vkey)].acquired_at
+
+        fake.rows[_digest(vkey)].owner_token = uuid.uuid4()  # someone else owns it now
+        await hold.note_own_grant(vkey)
+        assert vkey not in mt5_xlease._XLEASE_OWN_GRANT, (
+            "an own record was stored for a row another token owns"
+        )
+
+    async def test_a_failing_post_grant_read_drops_the_record_so_the_next_lease_is_foreign(
+        self, vkey
+    ) -> None:
+        fake = FakeXLeaseBackend()
+        _install(fake)
+        assert await _take(vkey) is False
+        assert vkey in mt5_xlease._XLEASE_OWN_GRANT
+
+        hold = await mt5_xlease.acquire_terminal_xlease(
+            vkey, holder=None, site=SITE_DERIVE, bound_s=None, on_lost=lambda: None
+        )
+        fake.raises["peek"] = RuntimeError("peek down")
+        await hold.note_own_grant(vkey)  # never raises
+        hold.stop_renewing()
+        await hold.release()
+        del fake.raises["peek"]
+
+        assert vkey not in mt5_xlease._XLEASE_OWN_GRANT
+        assert await _take(vkey) is True
+
+    async def test_a_cancellation_during_the_post_grant_read_releases_the_granted_token(
+        self, vkey
+    ) -> None:
+        """T-273-17. The read runs inside `mt5_terminal_lease`'s `try`, so the `finally`
+        releases the row; run between the grant and the `try`, the cancellation would
+        leave the terminal held for a full TTL."""
+        fake = FakeXLeaseBackend()
+        gate: list[int] = []
+
+        async def _block_the_second_peek() -> None:
+            gate.append(1)
+            if len(gate) >= 2:
+                await sleep_forever()
+
+        fake.before["peek"] = _block_the_second_peek
+        _install(fake)
+        entered: list[int] = []
+
+        async def _lease() -> None:
+            async with mt5_concurrency.mt5_terminal_lease(vkey, site=SITE_DERIVE):
+                entered.append(1)
+
+        task = asyncio.create_task(_lease())
+        while len(fake.peeks) < 2:  # the pre-read, then the blocked post-grant read
+            await asyncio.sleep(0.01)
+        assert fake.holds(_digest(vkey)), "premise: the row is granted while the read hangs"
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert entered == [], "the body must not run when the post-grant read was cancelled"
+        assert not fake.holds(_digest(vkey)), "a cancelled lease left its row held"
+        assert fake.count("release") == 1
+        assert not mt5_concurrency._mt5_terminal_lock_for(vkey).locked()
+
+
+class TestForeignHoldThroughTheLease:
+    async def test_a_foreign_hold_drops_holder_and_settled_and_keeps_the_obligations(
+        self, vkey
+    ) -> None:
+        fake = FakeXLeaseBackend()
+        _install(fake)
+        await _another_process_held_and_released(fake, vkey)
+        mt5_client._MT5_TERMINAL_HOLDERS[vkey] = _K1
+        mt5_client._MT5_TERMINAL_HISTORY_SETTLED[vkey] = _K1
+        mt5_client.note_mt5_relaunch_debt(vkey)
+        mt5_client.note_mt5_scrub_owed(vkey)
+
+        async with mt5_concurrency.mt5_terminal_lease(vkey, holder=_K1, site=SITE_DERIVE):
+            assert mt5_terminal_holder(vkey) is None
+            assert vkey not in mt5_client._MT5_TERMINAL_HISTORY_SETTLED
+            assert mt5_client.mt5_history_wait_due(vkey, _K1) is True
+            assert mt5_client.mt5_relaunch_debt(vkey) is True
+            assert mt5_client.mt5_scrub_owed(vkey) is True
+
+    async def test_the_handover_row_after_a_foreign_hold_names_an_unknown_predecessor(
+        self, vkey, monkeypatch
+    ) -> None:
+        """Before this change a stale `before == after` wrote NO handover row here. Now
+        the record was dropped, so a login in the body is a change from nothing and the
+        row says the predecessor is unknown."""
+        fake = FakeXLeaseBackend()
+        _install(fake)
+        mt5_client._MT5_TERMINAL_HOLDERS[vkey] = _K1
+        await _another_process_held_and_released(fake, vkey)
+        recorded: list[dict] = []
+
+        async def _record(**kwargs) -> None:
+            recorded.append(kwargs)
+
+        monkeypatch.setattr(mt5_concurrency, "record_mt5_terminal_handover", _record)
+
+        async with mt5_concurrency.mt5_terminal_lease(vkey, holder=_K1, site=SITE_DERIVE):
+            mt5_client._note_terminal_holder(vkey, _K1)
+
+        assert len(recorded) == 1
+        assert recorded[0]["previous_holder"] == mt5_client.HOLDER_UNKNOWN
+        assert recorded[0]["incoming_holder"] == _K1
+
+    async def test_the_new_log_lines_never_name_the_key_or_the_digest(
+        self, vkey, caplog
+    ) -> None:
+        fake = FakeXLeaseBackend()
+        _install(fake)
+        caplog.set_level(logging.INFO, logger=_XLEASE_LOGGER)
+        await _another_process_held_and_released(fake, vkey)
+        async with mt5_concurrency.mt5_terminal_lease(vkey, site=SITE_DERIVE):
+            pass
+        fake.raises["peek"] = RuntimeError(f"connection to {vkey} refused")
+        async with mt5_concurrency.mt5_terminal_lease(vkey, site=SITE_DERIVE):
+            pass
+
+        assert _events(caplog, "mt5_xlease_foreign_hold"), "the INFO line never appeared"
+        assert _events(caplog, "mt5_xlease_peek_unknown"), "the WARNING never appeared"
+        for record in caplog.records:
+            assert vkey not in record.getMessage()
+            assert _digest(vkey) not in record.getMessage()

@@ -283,3 +283,46 @@ async def test_the_production_client_holds_a_row_during_the_body(lane_backend: A
         uuid.UUID(str(inside))  # an actual token, not a placeholder
 
     assert _owner_token(lane_backend, digest) is None, "the lease row was not freed after the body"
+
+
+async def test_peek_reads_the_kept_row_and_a_new_grant_moves_acquired_at(
+    lane_backend: Any,
+) -> None:
+    """Phase 273 VROB-04. The production ``peek`` is a table SELECT under service_role's
+    existing grant, and the foreign-hold verdict rests on ``acquired_at`` moving with
+    every NEW token. Both were read from the SQL only; this runs them on real SQL.
+
+    1. After an acquire, ``peek`` shows the token, the holder and the site.
+    2. After the release it shows owner None, with holder, site and ``acquired_at``
+       unchanged (the row is kept).
+    3. After an acquire by a second token, ``acquired_at`` differs.
+    """
+    backend = mt5_xlease._PostgrestXLeaseBackend(client=lane_backend)
+    digest = _digest()
+    first, second = uuid.uuid4(), uuid.uuid4()
+    assert await backend.peek(digest) is None, "a fresh digest must have no row"
+
+    assert await backend.acquire(digest, first, "unattributed", "live_test", _TTL_S) is True
+    held = await backend.peek(digest)
+    assert held is not None
+    assert held.owner_token == str(first)
+    assert (held.holder, held.site) == ("unattributed", "live_test")
+
+    assert await backend.release(digest, first) is True
+    kept = await backend.peek(digest)
+    assert kept is not None
+    assert kept.owner_token is None
+    assert (kept.holder, kept.site, kept.acquired_at) == (
+        held.holder,
+        held.site,
+        held.acquired_at,
+    ), "a release must keep holder, site and acquired_at"
+
+    assert await backend.acquire(digest, second, "unattributed", "live_test", _TTL_S) is True
+    regranted = await backend.peek(digest)
+    assert regranted is not None
+    assert regranted.owner_token == str(second)
+    assert regranted.acquired_at != held.acquired_at, (
+        "a new token's grant must carry a fresh acquired_at: it is the grant's identity"
+    )
+    assert await backend.release(digest, second) is True
