@@ -93,11 +93,11 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### Carried debt: copy defects and lint (TODOS sweep-3 item 9) — COPY, LINT
 
-- [ ] **COPY-01**: A blank-slate Scenario (no strategy, 0 overlapping days) says to add strategies in every blend tile, not "Warming up — need 30 more days of synced data". Its embedded factsheet shows an honest empty state, not "0 observations" with the generic thesis "Scenario is a systematic strategy". (covers: 167.1.2.2-SCENARIO-BLANK-SLATE-COPY)
-- [ ] **COPY-02**: The Holdings tab's Strategies table empty state in `HoldingsTable.tsx` branches on the shared `hasConnectedKeys` predicate. With a connected key, it says no strategy is linked to the connected accounts yet. Without one, it keeps the connect prompt. (covers: 170.4-STRATEGIES-TABLE-CONNECT-COPY)
-- [ ] **COPY-03**: On the /allocations Scenario tab at narrow widths (measured at 500 px and 735 px), the sticky "No changes yet / Commit scenario" bar sits flush on the bottom nav, with no gap the chart scrolls through. The scroll container's own bottom padding is measured before the fix. (covers: 169.1-UAT-SCENARIO-COMMIT-BAR-GAP)
-- [ ] **COPY-04**: At 390 px the scenario composer's sticky commit bar change summary (for example "+0.67 Sharpe · −6.5% Max DD · +4.5% TWR") does not run underneath the Reset button, measured at 390 px. (covers: 170.1-SC5-SCENARIO-NARROW-DEFECTS item (1))
-- [ ] **COPY-05**: The CSV envelope summary pluralises correctly ("1 row", not "(1 rows)"). Once COPY-04 and COPY-05 both close, the entry is deleted. (covers: 170.1-SC5-SCENARIO-NARROW-DEFECTS item (4))
+- [x] **COPY-01**: A blank-slate Scenario (no strategy, 0 overlapping days) says to add strategies in every blend tile, not "Warming up — need 30 more days of synced data". Its embedded factsheet shows an honest empty state, not "0 observations" with the generic thesis "Scenario is a systematic strategy". (covers: 167.1.2.2-SCENARIO-BLANK-SLATE-COPY)
+- [x] **COPY-02**: The Holdings tab's Strategies table empty state in `HoldingsTable.tsx` branches on the shared `hasConnectedKeys` predicate. With a connected key, it says no strategy is linked to the connected accounts yet. Without one, it keeps the connect prompt. (covers: 170.4-STRATEGIES-TABLE-CONNECT-COPY)
+- [x] **COPY-03**: On the /allocations Scenario tab at narrow widths (measured at 500 px and 735 px), the sticky "No changes yet / Commit scenario" bar sits flush on the bottom nav, with no gap the chart scrolls through. The scroll container's own bottom padding is measured before the fix. (covers: 169.1-UAT-SCENARIO-COMMIT-BAR-GAP)
+- [x] **COPY-04**: At 390 px the scenario composer's sticky commit bar change summary (for example "+0.67 Sharpe · −6.5% Max DD · +4.5% TWR") does not run underneath the Reset button, measured at 390 px. (covers: 170.1-SC5-SCENARIO-NARROW-DEFECTS item (1))
+- [x] **COPY-05**: The CSV envelope summary pluralises correctly ("1 row", not "(1 rows)"). Once COPY-04 and COPY-05 both close, the entry is deleted. (covers: 170.1-SC5-SCENARIO-NARROW-DEFECTS item (4))
 - [x] **LINT-01**: `eslint-config-next` is at 16.4.2 or later, with its `eslint-plugin-react-hooks` 7.1.x. `npm run lint` exits 0 because the flagged sites in `src/` were fixed (64 errors across `set-state-in-effect`, `refs`, `purity`, `immutability`, `preserve-manual-memoization` and `error-boundaries` at the 2026-10-30 reading). Every rule severity in `eslint.config.mjs` is unchanged; downgrading a rule to `warn` is not a close. (covers: DEPS-REACT-HOOKS-7.1-LINT)
 
 ### Carried TODOS entries — TODO
@@ -138,7 +138,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### Product and upkeep — UPKP
 
-- [ ] **UPKP-01**: On the allocator workspace, the sidebar and mobile-nav "Add a Strategy" entry does what the founder rules it should: open the allocator's add-allocation flow, become a manager-only entry, or be hidden **(founder ruling at plan time)**. It no longer opens the manager `WizardClient` for an allocator by default. `e2e/wizard-resume.spec.ts` is updated so it still reaches the wizard. (covers: 198-FD3-SIDEBAR-ADD-A-STRATEGY)
+- [x] **UPKP-01**: On the allocator workspace, the sidebar and mobile-nav "Add a Strategy" entry does what the founder rules it should: open the allocator's add-allocation flow, become a manager-only entry, or be hidden **(founder ruling at plan time)**. It no longer opens the manager `WizardClient` for an allocator by default. `e2e/wizard-resume.spec.ts` is updated so it still reaches the wizard. (covers: 198-FD3-SIDEBAR-ADD-A-STRATEGY)
 - [x] **UPKP-02**: The Trades & positions panel and the Exposure & benchmark greeks panel, dropped with `/strategy/[id]/v2`, live inside the factsheet's Advanced disclosure under the document layout. Each has a say-why line for an absent series and sits behind the same figure gates as the rest of the page. Tests include the record-gate and unit arms. The 13 chart-token exports and three minimum-history constants left behind for them (`196-ORPHANS-01`) are used or removed. (covers: 196-V2-PANELS-REVIVAL-01)
 - [x] **UPKP-03**: `@upstash/ratelimit` is unpinned from 2.0.8, or the pin is kept with a measured reason. Whether PROD's Upstash accepts the `allow-key-locking` script flag is read against the real service. Then either the `frontend-seam-redis` lane moves to a Redis that accepts it and the new version ships with the `.github/dependabot.yml` ignore removed in the same PR, or the hold stays with the measured reason. Shipping 2.2.0 because the lane was skipped or relaxed is not a close. (covers: UPSTASH-RATELIMIT-KEY-LOCKING-01) ⭐ **2026-12-07 (Phase 285 plan time, orchestrator reading; recorded in 285-CONTEXT.md):** read on 2026-12-07: a real Upstash instance accepted the flag (`{"result":1}` for the flagged and the control EVAL). It is the local env's instance; that it is PROD's exact instance is not independently confirmed. `@upstash/ratelimit` 2.2.4 sends the shebang only to `.upstash.io` / `.kv.vercel-storage.com` hosts, so the unchanged `frontend-seam-redis` lane never sends the flag, and real Redis refuses it, so no lane Redis can "accept" it. The close taken: ship 2.2.4 (with `@upstash/redis` ^1.41.1), remove the dependabot ignore in the same PR, pin the host-gated wire form in a new fetch-stubbed test, and record the lane's green as not exercising the flag. The lane is neither skipped nor relaxed.
 - [x] **UPKP-04**: `public/.well-known/security.txt` carries an `Expires` less than a year ahead of the edit (today `2027-04-10T00:00:00.000Z`; renew by 2027-03-10). The same edit re-measures `Contact:`, `Canonical`, `Policy` and `Acknowledgments` against the live file. Because the entry is re-booked for the next renewal, this requirement closes the current instance only. (covers: SECURITY-TXT-EXPIRES-01)
@@ -205,11 +205,11 @@ The roadmapper fills the `TBD` Phase cells. Status cells stay a bare `Pending`, 
 | DEBT-11 | Phase 278 (v1.24) | Complete |
 | DEBT-12 | Phase 269 (v1.24) | Complete |
 | DEBT-13 | Phase 268 (v1.24) | Complete |
-| COPY-01 | Phase 282 (v1.24) | Pending |
-| COPY-02 | Phase 282 (v1.24) | Pending |
-| COPY-03 | Phase 282 (v1.24) | Pending |
-| COPY-04 | Phase 282 (v1.24) | Pending |
-| COPY-05 | Phase 282 (v1.24) | Pending |
+| COPY-01 | Phase 282 (v1.24) | Complete |
+| COPY-02 | Phase 282 (v1.24) | Complete |
+| COPY-03 | Phase 282 (v1.24) | Complete |
+| COPY-04 | Phase 282 (v1.24) | Complete |
+| COPY-05 | Phase 282 (v1.24) | Complete |
 | LINT-01 | Phase 285 (v1.24) | Complete |
 | TODO-01 | Phase 284 (v1.24) | Complete |
 | TODO-02 | Phase 273 (v1.24) | Complete |
@@ -232,7 +232,7 @@ The roadmapper fills the `TBD` Phase cells. Status cells stay a bare `Pending`, 
 | VDATA-01 | Phase 274 (v1.24) | Complete |
 | VDATA-02 | Phase 275 (v1.24) | Complete |
 | VDATA-03 | Phase 276 (v1.24) | Pending |
-| UPKP-01 | Phase 282 (v1.24) | Pending |
+| UPKP-01 | Phase 282 (v1.24) | Complete |
 | UPKP-02 | Phase 283 (v1.24) | Complete |
 | UPKP-03 | Phase 285 (v1.24) | Complete |
 | UPKP-04 | Phase 285 (v1.24) | Complete |

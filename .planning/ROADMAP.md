@@ -151,7 +151,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [x] **Phase 279: REDUMP — main stays green between a migration's merge and its baseline re-dump** - The six content-drift reds attributed and the window closed; the DML-only and push-landed `composeAndPush` arms (completed 2026-12-10)
 - [ ] **Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues** - Delivered cadence measured, `cron-obs` defect lines scrubbed, `partial` with `failed > 0` raised
 - [x] **Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes** - The `process-key-client.ts` transport catch and the `seam-retry-registry.ts` teaser prose (completed 2026-12-07)
-- [ ] **Phase 282: ALLOCSURFACES — the allocator workspace says what is true, lays out cleanly at narrow widths, and its Add a Strategy entry does what the founder rules** - Blank-slate Scenario and Holdings empty states, the commit bars at 390, 500 and 735 px, row pluralisation, and the sidebar entry
+- [x] **Phase 282: ALLOCSURFACES — the allocator workspace says what is true, lays out cleanly at narrow widths, and its Add a Strategy entry does what the founder rules** - Blank-slate Scenario and Holdings empty states, the commit bars at 390, 500 and 735 px, row pluralisation, and the sidebar entry (completed 2026-12-14)
 - [x] **Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return** - The two panels dropped with the v2 route, and the BTC benchmark gap bridge (completed 2026-12-10)
 - [x] **Phase 284: SIGNOFF — the founder confirms or changes each accepted risk and default decision booked at the 200 verification** - Founder-only: T-200-06/09/10/13 and D-01..D-15, D-R1, D-06 first; every change booked or made (completed 2026-12-14)
 - [x] **Phase 285: UPKEEP — the held lint and rate-limit upgrades ship or stay held with a measured reason, and security.txt is renewed** - `eslint-config-next` 16.4.2+ with every flagged site fixed, `@upstash/ratelimit` read against the real service, and a fresh `Expires` (completed 2026-12-09)
@@ -598,11 +598,24 @@ Plans:
 3. At 390 px the scenario composer's sticky commit bar change summary does not run underneath the Reset button, and the CSV envelope summary reads "1 row", not "(1 rows)". (COPY-04, COPY-05)
 4. On the allocator workspace, the sidebar and mobile-nav "Add a Strategy" entry opens the allocator's add-allocation flow, becomes a manager-only entry, or is hidden, as the founder rules. It no longer opens the manager `WizardClient` for an allocator by default, and `e2e/wizard-resume.spec.ts` still reaches the wizard. (UPKP-01)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 7/7 plans complete
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 282-01-PLAN.md — UPKP-01 unit layer: "Add allocation" is a link to `/allocations?add=` in both nav builders (allocator-only), a drawer link closes the drawer, the dead client-action path and the chrome overlay host are removed
+- [x] 282-02-PLAN.md — COPY-01 tiles: zero engine units reach `KpiStrip` as `blankSlate`, and every blend tile says to add strategies instead of the warm-up line
+- [x] 282-04-PLAN.md — COPY-02 and COPY-05: the Holdings Strategies table branches on the shared `hasConnectedKeys`; the CSV envelope summary reads "(1 row)"
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 282-03-PLAN.md — COPY-01 factsheet: a blank slate shows the empty factsheet card and no BTC toggle; composer fixtures on the unreachable zero-unit state get real constituents
+- [x] 282-05-PLAN.md — COPY-03 and COPY-04 on the local-stack lane: before readings at 500/735/390 px, the fix the reading selects, flush and clear after
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 282-06-PLAN.md — UPKP-01 in a browser: the nav link opens the flow from another route, reopens it on /allocations (OQ-1, a failure returns a checkpoint), the drawer closes with focus in the flow
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 282-07-PLAN.md — UPKP-01: `e2e/wizard-resume.spec.ts` reaches the wizard through the Browse drawer, the Scenario draft survives the tab change, and the phase's browser gates run green on one build
 
 ### Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return
 
@@ -732,7 +745,7 @@ Plans:
 | 279. REDUMP | 3/3 | Complete    | 2026-12-10 |
 | 280. PROBER | 5/7 | Shipped v0.133.143.0 (#1489); go-live and SC-1 measurement wait on the founder token | - |
 | 281. SEAMS | 2/2 | Complete    | 2026-12-07 |
-| 282. ALLOCSURFACES | 0/? | Not started | - |
+| 282. ALLOCSURFACES | 7/7 | Complete    | 2026-12-14 |
 | 283. FACTSHEETPANELS | 10/10 | Complete — shipped v0.133.153.0 (#1507); writers booked as Phase 286 | 2026-12-10 |
 | 284. SIGNOFF | 1/1 | Complete    | 2026-12-14 |
 | 285. UPKEEP | 8/8 | Complete — shipped v0.133.146.0, v0.133.147.0, v0.133.149.0 (#1492, #1496, #1499) | 2026-12-09 |

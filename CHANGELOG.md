@@ -49,6 +49,25 @@ PR-B of Phase 285.1 (v1.24 TIGHTEN), opened after PR-A (v0.133.158.0, #1520) was
   - gsd-code-reviewer: clean, with five LOW/info items kept in the phase REVIEW file.
 - PROD ledger tip `20261210120000` at the time of the PR.
 
+## [0.133.159.1] - 2026-12-14 — records: Phase 282 ALLOCSURFACES shipped (#1525) and closed (verification passed)
+
+A records PR. It changes no source, test, workflow or migration file.
+
+### Phase 282 ALLOCSURFACES
+- **Phase 282 ALLOCSURFACES (v1.24) is closed.** It shipped as v0.133.159.0 (#1525, merge `3a4eca40c`). The PR's 30 checks were green on head `8d478aa5d` before the merge.
+- **Planning artifacts added** under `.planning/phases/282-allocsurfaces-*`:
+  - CONTEXT (with the founder's UPKP-01 ruling, option A), DISCUSSION-LOG, RESEARCH, PATTERNS, UI-SPEC, VALIDATION and COVERAGE;
+  - 7 PLANs and SUMMARYs, with the PROOF-01 neuter records and the COPY-03, COPY-04 and OQ-1 readings;
+  - REVIEW round 1 (2 WARNING: WR-01 fixed; WR-02 measured as not reachable and pinned by the 320 px arms), REVIEW-FIX, and REVIEW-R2 (clean; the silent-failure round 2 found nothing at MEDIUM or above);
+  - VERIFICATION, passed 6/6, carrying `verified_at_sha` and `drift_subjects`;
+  - SECURITY, 16 threats, 0 open;
+  - `deferred-items.md`, which lists host-only test failures outside the phase.
+- **ROADMAP:** the Phase 282 section lists its 7 plans, all ticked. The overview bullet is ticked and the Progress row reads 7/7 Complete 2026-12-14.
+- **REQUIREMENTS:** COPY-01 to COPY-05 and UPKP-01 are ticked, and their traceability rows read `Complete`.
+- **STATE:** progress re-derived to 16/24 phases and 111/120 plans (67%). `## Current Position` was corrected by hand, because `phase complete` moved it to Phase 155.2, which is wrong while phases run in parallel.
+- **TODOS:** nothing to delete here. The ship PR already deleted the five entries the phase closed.
+- **Recorded, not fixed:** the review's Info items IN-01 to IN-06 stay in `282-REVIEW.md`. `282-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
 ## [0.133.159.0] - 2026-12-14 — Phase 282 ALLOCSURFACES: the allocator workspace says what is true and lays out cleanly at narrow widths
 
 Phase 282 (v1.24) fixes the allocator's Scenario and Holdings surfaces where they printed something untrue, fixes the Scenario commit bar at narrow widths, and settles what the allocator's nav "add" entry does (founder ruling UPKP-01 option A, 2026-12-14). Requirements COPY-01 to COPY-05 and UPKP-01. No migration, no API change and no dependency change.
