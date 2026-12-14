@@ -153,7 +153,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [x] **Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes** - The `process-key-client.ts` transport catch and the `seam-retry-registry.ts` teaser prose (completed 2026-12-07)
 - [ ] **Phase 282: ALLOCSURFACES — the allocator workspace says what is true, lays out cleanly at narrow widths, and its Add a Strategy entry does what the founder rules** - Blank-slate Scenario and Holdings empty states, the commit bars at 390, 500 and 735 px, row pluralisation, and the sidebar entry
 - [x] **Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return** - The two panels dropped with the v2 route, and the BTC benchmark gap bridge (completed 2026-12-10)
-- [ ] **Phase 284: SIGNOFF — the founder confirms or changes each accepted risk and default decision booked at the 200 verification** - Founder-only: T-200-06/09/10/13 and D-01..D-15, D-R1, D-06 first; every change booked or made
+- [x] **Phase 284: SIGNOFF — the founder confirms or changes each accepted risk and default decision booked at the 200 verification** - Founder-only: T-200-06/09/10/13 and D-01..D-15, D-R1, D-06 first; every change booked or made (completed 2026-12-14)
 - [x] **Phase 285: UPKEEP — the held lint and rate-limit upgrades ship or stay held with a measured reason, and security.txt is renewed** - `eslint-config-next` 16.4.2+ with every flagged site fixed, `@upstash/ratelimit` read against the real service, and a fresh `Expires` (completed 2026-12-09)
 - [ ] **Phase 285.1: ANONGRANTS — anonymous viewers can no longer read dollar-valued analytics columns or the exposure arm of the lazy-metrics function** - Revoke the anon column grants and the anon exposure arm (194 D-22 class) before 286 WRITERS restores the writers
 - [ ] **Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again** - The writer restoration booked by the 283 founder ruling of 2026-12-09, so the revived factsheet panels carry live figures
@@ -729,7 +729,7 @@ Plans:
 | 281. SEAMS | 2/2 | Complete    | 2026-12-07 |
 | 282. ALLOCSURFACES | 0/? | Not started | - |
 | 283. FACTSHEETPANELS | 10/10 | Complete — shipped v0.133.153.0 (#1507); writers booked as Phase 286 | 2026-12-10 |
-| 284. SIGNOFF | 0/? | Not started | - |
+| 284. SIGNOFF | 1/1 | Complete    | 2026-12-14 |
 | 285. UPKEEP | 8/8 | Complete — shipped v0.133.146.0, v0.133.147.0, v0.133.149.0 (#1492, #1496, #1499) | 2026-12-09 |
 | 285.1. ANONGRANTS | 0/? | Not started | - |
 | 286. WRITERS | 0/? | Not started | - |
