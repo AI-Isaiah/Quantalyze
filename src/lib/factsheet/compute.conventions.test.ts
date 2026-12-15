@@ -62,8 +62,12 @@ const GAP_SKIP = new Set([4, 9, 10, 17, 22, 23]);
 const GAP_RETS = Array.from({ length: 30 }, (_, i) => baseReturn(i + 3));
 const GAP_DATES = isoDays(30, GAP_SKIP);
 
-// Bake these snapshots under the `.nvmrc` Node (22, as CI runs): `skew` in B and
-// C differs by one ULP between Node 22 and Node 25 (measured 2026-10-01).
+// These snapshots hold on every Node. `skew` and `kurt` used to go through
+// `Math.pow`, whose last bit changed between Node 22 and Node 24 and differs
+// between macOS and Linux, so `skew` in B and C moved by one ULP across hosts.
+// compute() now cubes and squares by multiplication, which is correctly rounded
+// everywhere. Re-baking the three `skew` values moved them by 2, 1 and 8 ULP
+// (2026-12-15, the CI move to Node 24).
 describe("compute() with no conventions argument is byte-identical to the pre-change compute() (D-36, W1, FROZEN)", () => {
   it("fixture A: a trending series", () => {
     expect(compute(TREND_RETS, TREND_DATES, 0, P)).toMatchInlineSnapshot(`
@@ -161,7 +165,7 @@ describe("compute() with no conventions argument is byte-identical to the pre-ch
         "profit_factor": 1.4697962598990828,
         "recovery_factor": 1.3167499861849872,
         "sharpe": 3.1369637377129056,
-        "skew": -0.1731354262707745,
+        "skew": -0.17313542627077444,
         "sortino": 5.019977944237869,
         "start": "2024-01-01",
         "tail_ratio": 1.0438569351483447,
@@ -278,7 +282,7 @@ describe("compute() with no conventions argument is byte-identical to the pre-ch
         "profit_factor": 1.374269049232962,
         "recovery_factor": 1.0329235074131304,
         "sharpe": 2.332271981600751,
-        "skew": -0.11360716852722537,
+        "skew": -0.11360716852722538,
         "sortino": 3.645527545583594,
         "start": "2024-01-01",
         "tail_ratio": 0.9332956884971672,
@@ -395,7 +399,7 @@ describe("compute() with no conventions argument is byte-identical to the pre-ch
         "profit_factor": 1.3289587370435494,
         "recovery_factor": 0.9695392592187879,
         "sharpe": 2.2677712842892355,
-        "skew": 0.036844507138639,
+        "skew": 0.036844507138638946,
         "sortino": 3.6720722932906,
         "start": "2024-01-01",
         "tail_ratio": 1.0457856903578668,

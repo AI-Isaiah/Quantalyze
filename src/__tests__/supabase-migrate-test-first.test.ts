@@ -684,7 +684,7 @@ describe("164.8-05 — supabase-migrate.yml applies TEST first and gates PROD on
       );
     });
 
-    it("node 22 is set up by the SHA-pinned action BEFORE the push step", () => {
+    it("node 24 is set up by the SHA-pinned action BEFORE the push step", () => {
       const ok = (t: string): boolean => {
         const block = jobBlock(t, TEST_JOB);
         const lines = block.split("\n");
@@ -695,22 +695,22 @@ describe("164.8-05 — supabase-migrate.yml applies TEST first and gates PROD on
         const push = stepIndex(block, TEST_PUSH_STEP);
         return (
           lines[i + 1]?.trim() === "with:" &&
-          lines[i + 2]?.trim() === "node-version: 22" &&
+          lines[i + 2]?.trim() === "node-version: 24" &&
           push > i
         );
       };
       expect(
         ok(WF),
-        "apply-test lost its SHA-pinned setup-node (node-version 22) ahead of the push step; " +
+        "apply-test lost its SHA-pinned setup-node (node-version 24) ahead of the push step; " +
           "scripts/pushed-migration-files.mjs could not run and every push would refuse.",
       ).toBe(true);
       calibrate(
-        "apply-test sets up node 22 before the push step",
+        "apply-test sets up node 24 before the push step",
         (t) =>
           mutateInJob(
             t,
             TEST_JOB,
-            `      ${SETUP_NODE_PIN}\n        with:\n          node-version: 22\n`,
+            `      ${SETUP_NODE_PIN}\n        with:\n          node-version: 24\n`,
             "",
           ),
         ok,

@@ -213,8 +213,13 @@ export function compute(
   // skew and no kurtosis. NaN renders "—", never a measured-looking "+0.00"
   // (founder decision D7; review round 3 WR3-01, superseding CONTEXT T13's
   // "keep the s > 0 gate" answer of 0).
-  const skew = s > 0 ? rets.reduce((a, x) => a + Math.pow((x - m) / s, 3), 0) / n : NaN;
-  const kurt = s > 0 ? rets.reduce((a, x) => a + Math.pow((x - m) / s, 4), 0) / n - 3 : NaN;
+  // The cube and fourth power are plain multiplications, never `Math.pow`:
+  // IEEE multiplication is correctly rounded on every engine, while `Math.pow`
+  // is not. Its last bit moved between Node 22 and Node 24 (a V8 change) and
+  // differs between macOS and Linux on the same Node, which moved the printed
+  // skew of a frozen fixture by one ULP (CI Node 24 move, 2026-12-15).
+  const skew = s > 0 ? rets.reduce((a, x) => { const z = (x - m) / s; return a + z * z * z; }, 0) / n : NaN;
+  const kurt = s > 0 ? rets.reduce((a, x) => { const z = (x - m) / s; const z2 = z * z; return a + z2 * z2; }, 0) / n - 3 : NaN;
 
   let longestDd = 0;
   let curRun = 0;
