@@ -87,7 +87,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       # ── Baseline CO-EDIT gate (Phase 164.5 crit 2) ────────────────────────
       # Placed BEFORE `npm ci` on purpose: `check-baseline-staleness.mjs` has
@@ -120,7 +120,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |

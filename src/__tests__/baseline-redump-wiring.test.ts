@@ -125,7 +125,7 @@ function liveCommandIndex(block: string, cmd: string): number {
 /**
  * Replace `from` with `to` INSIDE one job's block only. A bare `text.replace(...)`
  * rewrites the FIRST occurrence in the file, and `persist-credentials: false` and
- * `node-version: 22` sit in both redump jobs, so a mutant could land in the wrong one.
+ * `node-version: 24` sit in both redump jobs, so a mutant could land in the wrong one.
  */
 function mutateInJob(
   text: string,

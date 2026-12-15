@@ -64,14 +64,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Restore node_modules
         id: node_modules_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -90,7 +90,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
 
   changed-paths:
     # Rationale: docs/ci-yml-notes.md#changed-paths-1
@@ -112,7 +112,7 @@ jobs:
           fetch-depth: 0   # the classifier diffs against the base branch
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
       # The red path first: a gate whose failure modes have never been observed
       # is the defect Phase 164.3 exists to remove. Here it is stronger than
       # convention — this classifier is the filter's single point of trust, and
@@ -189,7 +189,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       # CI speed audit F1: restore the shared node_modules cache (keyed on the
       # lockfile) so most runs skip the ~40-60s install. The `deps-cache` job
@@ -202,7 +202,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -256,7 +256,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       # CI speed audit F1: restore the shared node_modules cache (keyed on the
       # lockfile) so most runs skip the ~40-60s install. The `deps-cache` job
@@ -269,7 +269,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -333,7 +333,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       # CI speed audit F1: restore the shared node_modules cache (keyed on the
       # lockfile) so most runs skip the ~40-60s install. The `deps-cache` job
@@ -346,7 +346,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -445,14 +445,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Restore node_modules
         id: node_modules_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -551,14 +551,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Restore node_modules
         id: node_modules_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -644,7 +644,7 @@ jobs:
           # no git history, which is what keeps a shallow clone safe here.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Baseline currency - name the migrations the lane replays on top of the dump
         # The same `check_baseline_currency` call `run.sh up` makes inside
@@ -668,7 +668,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -877,14 +877,14 @@ jobs:
           # another job to learn what schema its 49 specs ran against.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Restore node_modules
         id: node_modules_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -1054,7 +1054,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       # CI speed audit F1: restore the shared node_modules cache (keyed on the
       # lockfile) so most runs skip the ~40-60s install. The `deps-cache` job
@@ -1067,7 +1067,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -1153,14 +1153,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Restore node_modules
         id: node_modules_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -1225,7 +1225,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       # CI speed audit F1: restore the shared node_modules cache (keyed on the
       # lockfile) so most runs skip the ~40-60s install. The `deps-cache` job
@@ -1238,7 +1238,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -1320,7 +1320,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Rule self-test - every rule fires on its red fixture
         # Runs BEFORE the corpus scan on purpose. A corpus scan that reports
@@ -1709,7 +1709,7 @@ jobs:
           # no `npm ci` and no `npx`, so a restored `~/.npm` is a cache nothing
           # reads, saved on every miss, inside the wall-clock budget this gate
           # is measured against.
-          node-version: 22
+          node-version: 24
 
       # ── D-09 SCOPE STEP (2026-10-03, Phase 164.9.6) ──────────────────────────
       # FOUNDER OVERRIDE, push-to-main only. When `changed-paths` derives
@@ -2631,7 +2631,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Self-test - both measured failure shapes still fire
@@ -3215,7 +3215,7 @@ jobs:
           # The default shallow clone is enough; full history was dropped.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           # ⚠️ NO `cache: npm`, and NO node_modules restore / `npm ci`, unlike the
           # `frontend-local-stack` preamble this job otherwise copies. That job runs
           # vitest; this one runs only node scripts whose imports are `node:`
@@ -4675,7 +4675,7 @@ jobs:
           fetch-depth: 0   # the gate diffs against the base branch
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
       # The red path first: a gate whose failure modes have never been observed
       # is the defect Phase 164.3 exists to remove.
       - run: node scripts/check-version-bump.mjs --self-test
@@ -4842,7 +4842,7 @@ jobs:
       # analytics-service exits 127. `uses:` steps take none.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           # ⚠️ NO `cache: npm`, and NO node_modules restore / `npm ci`, the same
           # as `sql-tests`. This job runs no vitest: the only node it runs is the
           # lane's own scripts (the currency gate, the reference-data extractor
@@ -5074,7 +5074,7 @@ jobs:
       # were present. That check would itself have been a vacuous control.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
       - name: VAC-08 - repo-vs-TEST ledger and function body drift
         env:
           TEST_SUPABASE_DB_URL: ${{ secrets.TEST_SUPABASE_DB_URL }}
@@ -5134,7 +5134,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       # CI speed audit F1: restore the shared node_modules cache (keyed on the
       # lockfile) so most runs skip the ~40-60s install. The `deps-cache` job
@@ -5147,7 +5147,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -5436,14 +5436,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Restore node_modules
         id: node_modules_cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |
@@ -6039,7 +6039,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       # Restore the shared node_modules cache (populated by deps-cache) — same
       # restore-only pattern as the other frontend-* jobs. @lhci/cli is a pinned
@@ -6049,7 +6049,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
       - name: npm ci (cache miss; retry transient network failures)
         if: steps.node_modules_cache.outputs.cache-hit != 'true'
         run: |

@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.160.8] - 2026-12-15 — CI runs on Node 24, and the factsheet skew no longer depends on the Node version
+
+### Changed
+- **Every `actions/setup-node` step in `.github/workflows/` installs Node 24** (33 `node-version` lines across 10 workflow files; founder ruling 2026-12-15, "Do it now in v1.24"). `.nvmrc` is `24`, and `engines.node` is `>=24` in `package.json` and in the root entry of `package-lock.json`.
+- **The `node_modules` cache keys say `node24`.** All 17 restore and save keys in `ci.yml`, `contracts.yml` and `sql-function-snapshot.yml` still read `node20`, a label left over from the move to Node 22. They are renamed so a Node 24 job never restores a tree that `npm ci` installed under an older Node. The first run on each lockfile hash is a cache miss.
+- `supabase-migrate-test-first.test.ts` pins `node-version: 24` ahead of the TEST push step, and its titles, message and calibration say Node 24. The `baseline-redump-wiring.test.ts` comment that quotes the line is updated too.
+
+### Root cause
+- **`compute()` in `src/lib/factsheet/compute.ts` took its skew and kurtosis terms through `Math.pow(z, 3)` and `Math.pow(z, 4)`, and `Math.pow` is not correctly rounded.** V8 changed its implementation between Node 22 and Node 24. On 200,000 seeded inputs, about 9% of cubes and fourth powers differ in the last bit between official Node 22.24.0 and 24.24.0. Node 24 is nearer the exact value in about 85% of those cases. The result also differs between macOS and Linux on the same Node. Exponent 2, `Math.sqrt`, `Math.exp` and `Math.log` agree across the two Node versions. That is why the frozen D-36 fixtures B and C in `compute.conventions.test.ts` failed on Node 24 by one ULP in `skew` only. The cause is the V8 version, not this Mac: an official Node 24 tarball and Homebrew's Node 24 give identical results.
+
+### Fixed
+- **The cube and fourth power are now plain multiplications** (`z * z * z`, and `z2 * z2` with `z2 = z * z`). IEEE multiplication is correctly rounded on every engine and host, so the figure is the same on Node 22 and Node 24. The three `skew` values in fixtures A, B and C were edited by hand, not with `vitest -u`. They move by 2, 1 and 8 ULP; C has the larger move because its sum of cubes is close to zero. No `kurt` value and no other key changed. The file passes on Node 22.24.0 and on 24.24.0 against the same text.
+
+### Notes
+- **Founder step: set Vercel → Project → Settings → General → Node.js Version → 24.x.**
+- **Residual, not fixed:** a `Math.pow` with a fractional exponent, such as the geometric CAGR's `Math.pow(eq, 1 / years)`, also differs in the last bit across Node versions and hosts (about 3% of seeded cases). There is no exact replacement with basic operations. No frozen fixture moved, and a last-bit difference is far below any printed precision.
+- On Node 24 locally, every other failing test was a host issue, not a Node issue. `upstash-ratelimit.pin` failed because a symlinked `node_modules` held @upstash/ratelimit 2.0.8 while the lock holds 2.2.4. `ci-apt-bounded` R4 and a `mutation-annotation-parser` corpus test failed on spawn timeouts at load average 138. All three pass on Node 24 with a fresh `npm ci`.
+- The analytics-service Python setup is unchanged.
+
 ## [0.133.160.7] - 2026-12-15 — Phase 228 KEYANSWERS: the reconnect answer is tested at a true 320 px viewport, with axe
 
 A test-only PR. It changes no product source and no migration.
