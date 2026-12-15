@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.133.160.9] - 2026-12-15 — Vercel builds on Node 24: `engines` pins the major instead of a floor
+
+### Fixed
+- **Production was building on Node 26, not 24.** The Vercel build log warns that an open-ended `engines.node` (`>=22`, then `>=24`) overrides the project's Node.js Version setting ("24.x"), so Vercel picks its newest major, 26.x, and moves again on every new major. `engines.node` is now `24.x` in `package.json` and in `package-lock.json`'s root entry. The build then follows the founder's Vercel setting, matching CI's `node-version: 24` and `.nvmrc`.
+
+### Notes
+- Measured with `vercel inspect --logs` on the production deploy of 2026-12-15 11:21Z: "the Node.js Version defined in your Project Settings ("24.x") will not apply, Node.js Version "26.x" will be used instead".
+- `24.x` refuses Node 25 and later in local `npm` installs that enforce engines. Moving to a later major is now a one-line, deliberate change.
+
 ## [0.133.160.8] - 2026-12-15 — CI runs on Node 24, and the factsheet skew no longer depends on the Node version
 
 ### Changed
