@@ -408,6 +408,24 @@ live, and nothing renews it automatically.
 re-measures `Contact:`, `Canonical`, `Policy` and `Acknowledgments` against the live
 `https://quantalyze.xyz/.well-known/security.txt`, and this entry is re-booked for the next renewal.
 
+### PROBER-DISPATCH-TOKEN-EXPIRES-01 — the prober dispatch token lapses on 2027-03-14 and nothing renews it (booked 2026-12-14, Phase 280 go-live)
+
+**Why it is open.** PROD `pg_cron` job `prod_prober_dispatch` (scheduled 2026-12-14, `5 * * * *`)
+starts `prod-prober.yml` with the fine-grained GitHub token held in PROD Vault as
+`github_prober_dispatch_token`. The token expires on **2027-03-14** (90 days, this repository only,
+Actions read and write). Nothing alarms on the dispatch response itself (Phase 280 decision
+"Option A"): once the token lapses every dispatch gets a 401, and the only signal is the prober's
+`prober-dispatch-silent` defect (no `trigger=pg_cron` contact in 3 h) on the incident issue.
+
+**Owner: the founder** (only the founder creates and stores the token; no agent handles its value).
+
+**Trigger.** Rotate by 2027-02-14: follow `docs/runbooks/prod-prober-dispatch-go-live.md`,
+"Rotation" (new token with the same scopes, update the Vault secret through the dashboard, re-run F0,
+read the next first tick, then revoke the old token).
+
+**What closing it means.** A new token is in Vault, the next minute-5 tick's `net._http_response` row
+is a 2xx, a `trigger=pg_cron` contact follows it, and this entry is re-booked with the new expiry.
+
 ### SENTRY-UNSCOPED-TAG-01 — five pre-existing `sentry_sdk.set_tag` calls label every later event the process sends (booked 2026-10-06)
 
 **Why it is open.** Phase 164.6.6.3 review WR-03 found that an unscoped `sentry_sdk.set_tag` on the
