@@ -46,7 +46,6 @@ vi.mock("@/lib/queries", () => ({
   readPublicVerificationSignals: vi.fn(),
   getPercentiles: vi.fn(),
 }));
-vi.mock("@/lib/auth", () => ({ getUserRolesResult: vi.fn() }));
 vi.mock("@/lib/factsheet/fetch-and-build-payload", async () => {
   const actual = await vi.importActual<typeof import("@/lib/factsheet/fetch-and-build-payload")>(
     "@/lib/factsheet/fetch-and-build-payload",
@@ -59,7 +58,6 @@ import { FactsheetView } from "./FactsheetView";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getPercentiles, readPublicVerificationSignals } from "@/lib/queries";
-import { getUserRolesResult } from "@/lib/auth";
 import { fetchAndBuildPayloadWithReason } from "@/lib/factsheet/fetch-and-build-payload";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 import { censusPayloadA } from "./test-fixtures/census-payloads";
@@ -135,7 +133,6 @@ beforeEach(() => {
   storedByCache.length = 0;
   vi.mocked(createAdminClient).mockReturnValue({} as unknown as SupabaseClient);
   vi.mocked(readPublicVerificationSignals).mockResolvedValue(new Map() as never);
-  vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: [] } as never);
   vi.mocked(getPercentiles).mockReset();
   vi.mocked(getPercentiles).mockResolvedValue({ [STRATEGY_ID]: ENTRY } as never);
   vi.mocked(fetchAndBuildPayloadWithReason).mockResolvedValue({

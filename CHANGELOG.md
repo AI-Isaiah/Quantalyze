@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.133.160.5] - 2026-12-15 — the signed-in allocator AUM lane reads the approved allocator persona, not an app-role row nothing writes
+
+### Fixed
+- **Allocators can see AUM again.** `canViewAum` (`src/lib/factsheet/viewer-aum.ts`) decides whether a signed-in viewer sees the tearsheet AUM row, the v2 AUM chip and JSON-LD AUM, `maxCapacity`, the five trade dollar figures and the exposure series. It allowed the strategy's owner, or a viewer holding a `user_app_roles` 'allocator' row. Measured on PROD on 2026-12-14 (MCP, marker query first), no such row exists, so the lane was shut for all 13 allocators and all 4 `role='both'` admins. The live symptom was "Exposure in dollars is shown to allocators…" and `aum: null` in the founder's own session.
+- The gate now reads the viewer's own `profiles` row with the request client. It allows `role` in (`allocator`, `both`) when `isProfileApproved` holds. Founder rulings 2026-12-14: approved allocators only, and `is_admin` counts as approved, so an admin at `role='both'` sees AUM. The owner shortcut is unchanged. A read error, a missing row and a throw all answer false.
+
+### Root cause
+- Migration `20260417031851` backfilled `user_app_roles` once, at 2026-04-18 07:09. Its applied SQL in the PROD ledger does contain the allocator insert. It matched no rows because every allocator profile was created after that time. Since then, only an admin grant writes these rows: signup, approval and role changes do not. On PROD the split is exact. Every profile created before the backfill has rows, and none created after has any, apart from one admin row added by the 2026-05-30 `admin_role_mutate` reconcile. No row was deleted.
+- Phase 109 had already made `profiles.role` the only persona predicate (`requireRolePage`, `withAllocatorAuth`, the dashboard layout). Phase 194 built `canViewAum` on the join table, following ADR-0005. All its tests mocked `@/lib/auth`, so none modelled PROD's state.
+
+### Changed
+- **Gate failures reach Sentry.** A failed profiles read, a missing row or a throw in the gate is captured with `aum_gate_kind` and `aum_gate_code` tags, throttled per kind with `shouldCaptureNow`. The log line stays unconditional, and reporting never throws. A pending allocator answering false is not a failure and is not captured.
+- **Docs and labels:**
+  - ADR-0005 carries a dated amendment: Phase 109's `profiles.role` is the persona source, and it says which guards also require approval.
+  - The persona comments in `src/lib/admin.ts` and `src/lib/factsheet/viewer.ts` are corrected.
+  - The admin Roles panel's descriptions for the `allocator` and `quant_manager` app roles now say the grant gates nothing.
+
+### Tests
+- `viewer-aum.test.ts` has new `canViewAum` arms on a fake client that serves only `profiles`, so a regression back to `user_app_roles` goes RED:
+  - a verified allocator with no app-role row (the PROD shape) sees AUM;
+  - an unapproved allocator does not;
+  - a verified manager does not;
+  - an admin at `role='both'` with both statuses `newbie` does;
+  - a non-admin `role='both'` needs both statuses verified;
+  - a read error and a missing row each fail closed and capture;
+  - a pending allocator captures nothing;
+  - anonymous and owner viewers answer without a read.
+- **PROOF-01:** each arm set was neutered, seen RED and restored from a byte backup:
+  - dropping the approval check: 2 arms RED;
+  - dropping the persona check: 3 arms RED;
+  - `return false` (the defect's answer on PROD): 3 arms RED, including the PROD-shape arm.
+- The tearsheet and v2 AUM page tests now drive the profile read instead of mocking `getUserRolesResult`. Five other factsheet tests lose their dead `@/lib/auth` mocks.
+
+### Notes
+- **Not fixed here, routed by the founder:** 2 of the 4 `is_admin` admins have no `admin` app-role row on PROD. Every RLS policy built on `current_user_has_app_role(ARRAY['admin'])` is false under their own login. `isAdminUser` still passes them through `profiles.is_admin`.
+- 8 managers lack a `quant_manager` row. No reader gates on it.
+- No migration and no data write.
 ## [0.133.160.4] - 2026-12-14 — records: Phase 155.2 LIVEPARITY moves to human_needed; plan 13 founder ruling
 
 A records PR. It changes no source, test, workflow or migration file.

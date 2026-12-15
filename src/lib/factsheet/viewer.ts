@@ -13,9 +13,10 @@
  * would be published to everyone (T-150-27, T-196-10). The page calls this
  * AFTER the lane decision and hands the result to the chrome only.
  *
- * Two role systems exist and are not merged here: this reads `profiles.role`
- * plus `isProfileApproved` (the predicate `/api/intro` and `requireRolePage`
- * enforce), while `canViewAum` keeps reading `user_app_roles` (194 D-22).
+ * This and `canViewAum` (viewer-aum.ts) apply the same allocator predicate:
+ * `profiles.role` in (`allocator`, `both`) plus `isProfileApproved`. Keep them
+ * in step. (Until 2026-12-14 `canViewAum` read `user_app_roles`, which holds
+ * no allocator rows on PROD.)
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isProfileApproved } from "@/lib/approval";

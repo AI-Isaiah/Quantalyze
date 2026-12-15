@@ -25,7 +25,7 @@ import { AuthSessionMissingError } from "@supabase/supabase-js";
 import type { ReactElement, ReactNode } from "react";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn(), shouldCaptureNow: vi.fn(() => true) }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("notFound() called");
@@ -41,7 +41,6 @@ vi.mock("@/lib/visibility", async () => {
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/queries", () => ({ readPublicVerificationSignals: vi.fn() }));
-vi.mock("@/lib/auth", () => ({ getUserRolesResult: vi.fn() }));
 vi.mock("@/lib/factsheet/fetch-and-build-payload", async () => {
   const actual = await vi.importActual<typeof import("@/lib/factsheet/fetch-and-build-payload")>(
     "@/lib/factsheet/fetch-and-build-payload",
@@ -78,7 +77,6 @@ import { captureToSentry } from "@/lib/sentry-capture";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readPublicVerificationSignals } from "@/lib/queries";
-import { getUserRolesResult } from "@/lib/auth";
 import { fetchAndBuildPayloadWithReason } from "@/lib/factsheet/fetch-and-build-payload";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 
@@ -204,7 +202,6 @@ beforeEach(() => {
   vi.mocked(createClient).mockImplementation(async () => requestClient() as never);
   vi.mocked(createAdminClient).mockReturnValue({} as never);
   vi.mocked(readPublicVerificationSignals).mockResolvedValue(new Map() as never);
-  vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: [] } as never);
   vi.mocked(fetchAndBuildPayloadWithReason).mockImplementation((async () =>
     S.buildPayload
       ? { payload: builtPayload, reason: null }

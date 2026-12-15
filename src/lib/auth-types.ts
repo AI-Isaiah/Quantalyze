@@ -64,12 +64,12 @@ export const ROLE_META = {
   allocator: {
     label: "Allocator",
     description:
-      "LP-side user. Can request intros, keep an allocation, and see factsheets.",
+      "Legacy app-role row. Grants nothing: the allocator persona is profiles.role plus allocator approval.",
   },
   quant_manager: {
     label: "Quant manager",
     description:
-      "Publishes strategies. Manages their own API keys and analytics.",
+      "Legacy app-role row. Grants nothing: the manager persona is profiles.role plus manager approval.",
   },
   analyst: {
     label: "Analyst",

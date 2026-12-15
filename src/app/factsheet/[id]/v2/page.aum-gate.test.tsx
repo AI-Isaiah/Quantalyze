@@ -36,7 +36,6 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/queries", () => ({
   readPublicVerificationSignals: vi.fn(),
 }));
-vi.mock("@/lib/auth", () => ({ getUserRolesResult: vi.fn() }));
 vi.mock("@/lib/factsheet/fetch-and-build-payload", async () => {
   const actual = await vi.importActual<typeof import("@/lib/factsheet/fetch-and-build-payload")>(
     "@/lib/factsheet/fetch-and-build-payload",
@@ -48,7 +47,6 @@ import FactsheetV2Page from "./page";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readPublicVerificationSignals } from "@/lib/queries";
-import { getUserRolesResult } from "@/lib/auth";
 import { fetchAndBuildPayloadWithReason } from "@/lib/factsheet/fetch-and-build-payload";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 
@@ -89,7 +87,27 @@ function builtPayload(): FactsheetPayload {
   } as unknown as FactsheetPayload;
 }
 
+/**
+ * Founder rulings 2026-12-14: the AUM gate reads the viewer's own `profiles` row (role plus
+ * approval), never `user_app_roles`. `viewerProfile` answers that read; an `Error` rejects it.
+ */
+type ProfileRead = { data: Record<string, unknown> | null; error: unknown } | Error;
+const profileOf = (role: string): ProfileRead => ({
+  data: { role, allocator_status: "verified", manager_status: "verified", is_admin: false },
+  error: null,
+});
+let viewerProfile: ProfileRead = profileOf("manager");
+let profileReads = 0;
+
 function mockRequestClient(user: { id: string } | null) {
+  const profileChain = {
+    select: () => profileChain,
+    eq: () => profileChain,
+    maybeSingle: () => {
+      profileReads += 1;
+      return viewerProfile instanceof Error ? Promise.reject(viewerProfile) : Promise.resolve(viewerProfile);
+    },
+  };
   const chain = {
     select: () => chain,
     eq: () => chain,
@@ -106,7 +124,10 @@ function mockRequestClient(user: { id: string } | null) {
         error: null,
       }),
   };
-  return { from: () => chain, auth: { getUser: () => Promise.resolve({ data: { user }, error: null }) } };
+  return {
+    from: (table: string) => (table === "profiles" ? profileChain : chain),
+    auth: { getUser: () => Promise.resolve({ data: { user }, error: null }) },
+  };
 }
 
 type El = { type?: unknown; props?: { children?: unknown; [k: string]: unknown } };
@@ -149,8 +170,8 @@ const cachedPayload = builtPayload();
 beforeEach(() => {
   vi.mocked(createAdminClient).mockReturnValue({} as unknown as SupabaseClient);
   vi.mocked(readPublicVerificationSignals).mockResolvedValue(new Map() as never);
-  vi.mocked(getUserRolesResult).mockReset();
-  vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: [] } as never);
+  viewerProfile = profileOf("manager");
+  profileReads = 0;
   vi.mocked(fetchAndBuildPayloadWithReason).mockResolvedValue({
     payload: cachedPayload,
     reason: null,
@@ -163,45 +184,45 @@ describe("D-22 — AUM on the public factsheet follows D-06", () => {
     expect(showAum).toBe(false);
     expect(ld.feesAndCommissionsSpecification).toBeUndefined();
     expect(JSON.stringify(ld)).not.toContain(String(AUM));
-    expect(getUserRolesResult).not.toHaveBeenCalled();
+    expect(profileReads).toBe(0);
   });
 
   it("a signed-in non-allocator sees none", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["quant_manager"] } as never);
+    viewerProfile = profileOf("manager");
     const { showAum, ld } = await request({ id: OTHER_ID });
     expect(showAum).toBe(false);
     expect(ld.feesAndCommissionsSpecification).toBeUndefined();
   });
 
   it("a signed-in allocator sees the chip and the JSON-LD AUM", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["allocator"] } as never);
+    viewerProfile = profileOf("allocator");
     const { showAum, ld } = await request({ id: OTHER_ID });
     expect(showAum).toBe(true);
     expect(ld.feesAndCommissionsSpecification).toBe(`AUM ${AUM}`);
   });
 
-  it("the strategy's own manager sees both, with no roles read", async () => {
+  it("the strategy's own manager sees both, with no profile read", async () => {
     const { showAum, ld } = await request({ id: MANAGER_ID });
     expect(showAum).toBe(true);
     expect(ld.feesAndCommissionsSpecification).toBe(`AUM ${AUM}`);
-    expect(getUserRolesResult).not.toHaveBeenCalled();
+    expect(profileReads).toBe(0);
   });
 
-  it("a failed roles read fails closed: no AUM (a blip must hide, never leak)", async () => {
+  it("a failed profile read fails closed: no AUM (a blip must hide, never leak)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: false, error: new Error("blip") } as never);
+    viewerProfile = { data: null, error: { code: "57014", message: "blip" } };
     const failed = await request({ id: OTHER_ID });
     expect(failed.showAum).toBe(false);
     expect(failed.ld.feesAndCommissionsSpecification).toBeUndefined();
 
-    vi.mocked(getUserRolesResult).mockRejectedValue(new Error("roles exploded"));
+    viewerProfile = new Error("profile read exploded");
     const thrown = await request({ id: OTHER_ID });
     expect(thrown.showAum).toBe(false);
     expect(thrown.ld.feesAndCommissionsSpecification).toBeUndefined();
   });
 
   it("the decision is per request: one cached payload, two viewers, two answers, payload untouched", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["allocator"] } as never);
+    viewerProfile = profileOf("allocator");
     const allocator = await request({ id: OTHER_ID });
     const anonymous = await request(null);
     expect(allocator.showAum).toBe(true);
@@ -232,14 +253,14 @@ describe("Phase 283 UPKP-02 - the dollar gate on the panel fields (founder rulin
   });
 
   it("a signed-in non-allocator who does not own the strategy gets the stripped fields too", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["quant_manager"] } as never);
+    viewerProfile = profileOf("manager");
     const { sentPayload } = await request({ id: OTHER_ID });
     expect(sentPayload.tradeStats?.dollars).toBe("gated");
     expect(sentPayload.panelSeries?.exposure).toEqual({ state: "gated" });
   });
 
   it("an allocator gets the dollar figures and exposure points whole", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["allocator"] } as never);
+    viewerProfile = profileOf("allocator");
     const { sentPayload } = await request({ id: OTHER_ID });
     expect(sentPayload.tradeStats?.dollars).toEqual(cachedPayload.tradeStats?.dollars);
     expect(sentPayload.panelSeries?.exposure).toEqual(cachedPayload.panelSeries?.exposure);
@@ -252,7 +273,7 @@ describe("Phase 283 UPKP-02 - the dollar gate on the panel fields (founder rulin
   });
 
   it("the shared cached object still carries its figures and points after every viewer", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["allocator"] } as never);
+    viewerProfile = profileOf("allocator");
     await request({ id: OTHER_ID });
     await request(null);
     const dollars = cachedPayload.tradeStats?.dollars;
@@ -273,7 +294,7 @@ describe("Phase 283 CR-01 - the dollar gate does not depend on a stored AUM", ()
   });
 
   it("an allocator on an aum:null payload keeps the whole dollars and exposure", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValue({ ok: true, roles: ["allocator"] } as never);
+    viewerProfile = profileOf("allocator");
     const { sentPayload, showAum } = await request({ id: OTHER_ID });
     expect(sentPayload.tradeStats?.dollars).toEqual(noAum.tradeStats?.dollars);
     expect(sentPayload.panelSeries?.exposure).toEqual(noAum.panelSeries?.exposure);
@@ -281,12 +302,12 @@ describe("Phase 283 CR-01 - the dollar gate does not depend on a stored AUM", ()
     expect(showAum).toBe(false);
   });
 
-  it("the strategy's owner on an aum:null payload keeps them whole, with no roles read", async () => {
+  it("the strategy's owner on an aum:null payload keeps them whole, with no profile read", async () => {
     const { sentPayload, showAum } = await request({ id: MANAGER_ID });
     expect(sentPayload.tradeStats?.dollars).toEqual(noAum.tradeStats?.dollars);
     expect(sentPayload.panelSeries?.exposure).toEqual(noAum.panelSeries?.exposure);
     expect(showAum).toBe(false);
-    expect(getUserRolesResult).not.toHaveBeenCalled();
+    expect(profileReads).toBe(0);
   });
 
   it("an anonymous viewer on an aum:null payload is still gated", async () => {

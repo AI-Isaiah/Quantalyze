@@ -41,7 +41,7 @@ vi.mock("next/navigation", () => ({
   // Only the real `FactsheetView` (the print arm) reads the router.
   useRouter: () => ({ refresh: vi.fn() }),
 }));
-vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn(), shouldCaptureNow: vi.fn(() => true) }));
 
 // next/link needs the App Router context; a plain anchor keeps the className and href.
 vi.mock("next/link", () => ({
@@ -76,15 +76,12 @@ vi.mock("@/lib/queries", () => ({
 }));
 vi.mock("@/lib/factsheet/fetch-and-build-payload", () => ({ fetchAndBuildPayloadWithReason: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-// 194 D-06: the AUM gate asks `getUserRolesResult` whether the viewer is an allocator.
-vi.mock("@/lib/auth", () => ({ getUserRolesResult: vi.fn() }));
 
 import TearSheetPage, { generateMetadata } from "./page";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getFactsheetDetail, getPercentiles, readPublicVerificationSignals } from "@/lib/queries";
 import { fetchAndBuildPayloadWithReason } from "@/lib/factsheet/fetch-and-build-payload";
-import { getUserRolesResult } from "@/lib/auth";
 import { withPublishedOnly } from "@/lib/visibility";
 import { KCS10_PUBLIC_SENTENCE } from "@/lib/status-surface-copy";
 import { figureRecord } from "@/lib/figure-gate";
@@ -148,15 +145,36 @@ const user = (id: string): GetUserResult => ({ data: { user: { id } }, error: nu
 const ATTESTED: AttestationResult = { data: { attested_at: "2026-04-08T12:00:00Z" }, error: null };
 
 /**
+ * 194 D-06 / founder rulings 2026-12-14: the AUM gate reads the viewer's own `profiles` row
+ * (role plus approval). `viewerProfile` answers that read; it defaults to a verified manager, a
+ * signed-in viewer who is NOT an allocator. An `Error` makes the read reject.
+ */
+type ProfileRead = { data: Record<string, unknown> | null; error: unknown } | Error;
+const profileOf = (role: string, extra: Record<string, unknown> = {}): ProfileRead => ({
+  data: { role, allocator_status: "verified", manager_status: "verified", is_admin: false, ...extra },
+  error: null,
+});
+let viewerProfile: ProfileRead = profileOf("manager");
+let profileReads = 0;
+
+/**
  * Stub the request client. `getUserResult` answers auth.getUser(); `attestationResult`
  * answers `.from("investor_attestations").select().eq().maybeSingle()` and defaults to
- * "no row", the safest sentinel for a fail-closed gate.
+ * "no row", the safest sentinel for a fail-closed gate. `.from("profiles")` answers
+ * `viewerProfile` (the AUM gate's read).
  */
 function stubAuth(
   getUserResult: GetUserResult,
   attestationResult: AttestationResult = { data: null, error: null },
 ) {
   const from = vi.fn((table: string) => {
+    if (table === "profiles") {
+      profileReads += 1;
+      const read = viewerProfile;
+      const maybeSingle = vi.fn(() => (read instanceof Error ? Promise.reject(read) : Promise.resolve(read)));
+      const eq = vi.fn().mockReturnValue({ maybeSingle });
+      return { select: vi.fn().mockReturnValue({ eq }) };
+    }
     if (table !== "investor_attestations") throw new Error(`unexpected table ${table}`);
     const maybeSingle = vi.fn().mockResolvedValue(attestationResult);
     const eq = vi.fn().mockReturnValue({ maybeSingle });
@@ -184,7 +202,8 @@ beforeEach(() => {
   vi.mocked(readPublicVerificationSignals).mockReset().mockResolvedValue(new Map());
   vi.mocked(fetchAndBuildPayloadWithReason).mockReset().mockResolvedValue({ payload: payloadFixture(), reason: null });
   vi.mocked(createClient).mockReset();
-  vi.mocked(getUserRolesResult).mockReset();
+  viewerProfile = profileOf("manager");
+  profileReads = 0;
 });
 
 afterEach(cleanup);
@@ -394,17 +413,17 @@ describe("TearSheet page - AUM follows 194 D-06 / D-22 (the payload handed down 
   const aumOf = () => (lastView().payload as { aum: number | null }).aum;
   const capacityOf = () => (lastView().payload as { maxCapacity: number | null }).maxCapacity;
 
-  it("anonymous viewer: showAum false, the payload carries no AUM or capacity, no roles lookup", async () => {
+  it("anonymous viewer: showAum false, the payload carries no AUM or capacity, no profile lookup", async () => {
     stubAuth(ANON);
     await renderPage();
     expect(lastView().showAum).toBe(false);
     expect(aumOf()).toBeNull();
     expect(capacityOf()).toBeNull();
-    expect(getUserRolesResult).not.toHaveBeenCalled();
+    expect(profileReads).toBe(0);
   });
 
-  it("attested viewer without the allocator role (analyst): no AUM", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValueOnce({ ok: true, roles: ["analyst"] });
+  it("attested viewer whose persona is not allocator (an unapproved manager): no AUM", async () => {
+    viewerProfile = profileOf("manager", { manager_status: "newbie" });
     stubAuth(user("u-9"), ATTESTED);
     await renderPage();
     expect(lastView().showAum).toBe(false);
@@ -412,45 +431,42 @@ describe("TearSheet page - AUM follows 194 D-06 / D-22 (the payload handed down 
   });
 
   it("a different manager (quant_manager, not the owner): no AUM", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValueOnce({ ok: true, roles: ["quant_manager"] });
+    viewerProfile = profileOf("manager");
     stubAuth(user("u-2"));
     await renderPage();
     expect(lastView().showAum).toBe(false);
     expect(aumOf()).toBeNull();
   });
 
-  it("an admin who is neither an allocator nor the owner: no AUM (D-12)", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValueOnce({ ok: true, roles: ["admin"] });
+  it("an admin at role=manager (not an allocator persona) and not the owner: no AUM (D-12)", async () => {
+    viewerProfile = profileOf("manager", { is_admin: true });
     stubAuth(user("u-3"));
     await renderPage();
     expect(lastView().showAum).toBe(false);
     expect(aumOf()).toBeNull();
   });
 
-  it("the strategy's own manager: AUM and capacity ride the payload, no roles lookup", async () => {
+  it("the strategy's own manager: AUM and capacity ride the payload, no profile lookup", async () => {
     stubAuth(user("u-1"));
     await renderPage();
     expect(lastView().showAum).toBe(true);
     expect(aumOf()).toBe(100_000);
     expect(capacityOf()).toBe(500_000);
-    expect(getUserRolesResult).not.toHaveBeenCalled();
+    expect(profileReads).toBe(0);
   });
 
-  it("an allocator: AUM rides the payload", async () => {
-    vi.mocked(getUserRolesResult).mockResolvedValueOnce({ ok: true, roles: ["allocator"] });
+  it("an approved allocator (no user_app_roles row, the PROD shape): AUM rides the payload", async () => {
+    viewerProfile = profileOf("allocator", { manager_status: "newbie" });
     stubAuth(user("u-4"));
     await renderPage();
     expect(lastView().showAum).toBe(true);
     expect(aumOf()).toBe(100_000);
   });
 
-  it("a roles lookup that returns ok: false removes AUM and logs [tearsheet]", async () => {
+  it("a profile lookup that returns an error removes AUM and logs [tearsheet]", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      vi.mocked(getUserRolesResult).mockResolvedValueOnce({
-        ok: false,
-        error: { code: "XX000", message: "boom" },
-      });
+      viewerProfile = { data: null, error: { code: "XX000", message: "boom" } };
       stubAuth(user("u-4"));
       await renderPage();
       expect(lastView().showAum).toBe(false);
@@ -461,10 +477,10 @@ describe("TearSheet page - AUM follows 194 D-06 / D-22 (the payload handed down 
     }
   });
 
-  it("a roles lookup that throws removes AUM and logs [tearsheet]", async () => {
+  it("a profile lookup that throws removes AUM and logs [tearsheet]", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      vi.mocked(getUserRolesResult).mockRejectedValueOnce(new Error("roles exploded"));
+      viewerProfile = new Error("profile read exploded");
       stubAuth(user("u-4"));
       await renderPage();
       expect(lastView().showAum).toBe(false);
