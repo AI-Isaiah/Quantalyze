@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.160.6] - 2026-12-15 — Phase 280 PROBER go-live: PROD pg_cron dispatches the prod-prober hourly, and the cron-drift oracle carries the job
+
+### Changed
+- **`scripts/prod-prober/cron-manifest.json` carries the live `prod_prober_dispatch` job** (jobid 46, `5 * * * *`, active, `SELECT public.prod_prober_dispatch();`). The job was scheduled on PROD on 2026-12-14 at 22:05:40Z through `docs/runbooks/prod-prober-dispatch-go-live.md` Step 1, after F0 and pre-flight P0 to P5. P4 (`--preflight-repoint`) was run as its equivalent through the workflow, because the PROD database password was not in this session's environment: a `capture-manifest` capture diffed against the committed file (below). The manifest was re-captured in the same session through the workflow's `capture-manifest` mode (run `49404587269`), and its diff against the committed file is that one row plus `captured_at`, nothing else. A capture taken just before the schedule (run `49404379089`) differed from the committed file only in `captured_at`, so no other job had drifted.
+- **Merging this arms `prober-dispatch-silent`.** The cron-obs arm fires it when no `trigger=pg_cron` contact completed in the last 3 h, and only while the manifest lists an active `prod_prober_dispatch` job.
+
+### Fixed
+- **The dispatch-wiring vitest's "a disagreeing manifest row fails" calibration could not fail once the manifest carried the job.** It appended a disagreeing `prod_prober_dispatch` row after the committed one, and `manifestDispatchRowProblems` reads the first match, so it judged the committed, agreeing row and the calibration went red on this PR. The test now drops the committed row before adding the disagreeing copy. Only the test changed.
+
+### Notes
+- **The dispatch token expires on 2027-03-14.** It is booked as `TODOS.md` `PROBER-DISPATCH-TOKEN-EXPIRES-01` (rotate by 2027-02-14, by the runbook's "Rotation" section).
+- **F0 was measured, not only read.** PROD's Data API answers `PGRST106` for the `net` schema, with the hint "Only the following schemas are exposed: public, graphql_public", so `net.http_request_queue` is not served over the Data API.
+- **Phase 280 plan 07 (the SC-1 measurement, at least 48 h after the first dispatched contact) is still to run.** Phase 280 stays `human_needed` until then.
+
 ## [0.133.160.5] - 2026-12-15 — the signed-in allocator AUM lane reads the approved allocator persona, not an app-role row nothing writes
 
 ### Fixed

@@ -435,7 +435,9 @@ describe("[280-05] the go-live runbook's schedule is bound to the committed cron
   it("CALIBRATION: a manifest copy whose prod_prober_dispatch row disagrees with the runbook fails", () => {
     const stmt = theDispatchStatement(readRunbook());
     const row = (over: Partial<ManifestJob>): Manifest => ({
-      jobs: [...manifest.jobs, { jobname: DISPATCH_JOB, schedule: stmt.expr, command: stmt.command, active: true, ...over }],
+      // Drop the committed dispatch row first: `find` returns the first match, so an appended copy
+      // would be shadowed by the committed row once the manifest carries the live job.
+      jobs: [...manifest.jobs.filter((j) => j.jobname !== DISPATCH_JOB), { jobname: DISPATCH_JOB, schedule: stmt.expr, command: stmt.command, active: true, ...over }],
     });
     expect(manifestDispatchRowProblems(row({}), stmt), "control: an agreeing row is clean").toEqual([]);
     expect(manifestDispatchRowProblems(row({ schedule: "6 * * * *" }), stmt)).not.toEqual([]);

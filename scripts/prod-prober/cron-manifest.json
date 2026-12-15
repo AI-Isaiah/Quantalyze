@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "normalization": "ws-collapse-v2",
-  "captured_at": "2026-11-24T16:07:16.209Z",
+  "captured_at": "2026-12-14T22:06:16.977Z",
   "database_marker": "⛔ PRODUCTION — real customer data. No seeds, no fixtures, no DELETE without a scoped id.",
   "jobs": [
     {
@@ -123,6 +123,16 @@
       "username": "postgres",
       "command_sha256": "fd2e08214929d2fefc3d153215d6d3c0c31a4bb832cdd4e59a33772318159349",
       "command": "SELECT public.prod_prober_cadence_check();"
+    },
+    {
+      "jobid": 46,
+      "jobname": "prod_prober_dispatch",
+      "schedule": "5 * * * *",
+      "active": true,
+      "database": "postgres",
+      "username": "postgres",
+      "command_sha256": "76b8c26998136ebefc4b6e45202e0fcb5cb2e70fecef6b3020864c7967214ae3",
+      "command": "SELECT public.prod_prober_dispatch();"
     },
     {
       "jobid": 30,
