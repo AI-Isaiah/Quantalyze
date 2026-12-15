@@ -371,7 +371,6 @@ const TURNOVER_POINTS = [
 const SERIES: PanelSeries = {
   exposure: { state: "present", points: EXPOSURE_POINTS },
   turnover: { state: "present", points: TURNOVER_POINTS },
-  turnoverApproximation: null,
 };
 
 function withSeries(base: FactsheetPayload, panelSeries: PanelSeries | undefined): FactsheetPayload {
@@ -451,43 +450,61 @@ describe("Net & gross exposure: a static, time-proportional chart", () => {
 });
 
 describe("Turnover: a static chart from zero", () => {
-  it("draws from 0.0% with a caption of the latest value, and the approximation note while it draws", async () => {
-    const approx: PanelSeries = { ...SERIES, turnoverApproximation: "no_linked_api_key" };
-    const { container } = mountView(withSeries(censusPayloadA(), approx));
+  it("draws from 0.0% with a subtitle, a caption and a note that all name peak gross exposure, whatever the flags say", async () => {
+    const { container } = mountView(withSeries(censusPayloadA(), SERIES));
     await openAdvanced(container);
     const fig = figure(container, "turnover-figure");
     expect(fig.querySelector("h3")?.textContent).toBe("Turnover");
+    expect(fig.querySelector("header p")?.textContent).toBe("Daily turnover as a percent of peak gross exposure.");
     expect(fig.querySelectorAll("polyline")).toHaveLength(1);
     expect(Array.from(fig.querySelectorAll("svg text")).map((t) => t.textContent)).toContain("0.0%");
     expect(fig.querySelector('[data-testid="turnover-caption"]')?.textContent).toBe(
-      "Latest Mar 12, 2026: 12.5% of NAV.",
+      "Latest Mar 12, 2026: 12.5% of peak gross exposure.",
     );
+    // The note no longer depends on any data-quality flag: nothing in the payload carries one.
     expect(fig.textContent).toContain(
-      "Approximate: turnover is measured against gross exposure because no exchange key is linked to this strategy.",
+      "Approximate: turnover is measured against peak gross exposure, not against the account balance.",
     );
     expect(fig.querySelector('[data-testid="static-series-chart"]')?.getAttribute("aria-label")).toMatch(/^Turnover, /);
-  });
-
-  it("the account-balance approximation reads its own sentence", async () => {
-    const approx: PanelSeries = { ...SERIES, turnoverApproximation: "account_balance_unavailable" };
-    const { container } = mountView(withSeries(censusPayloadA(), approx));
-    await openAdvanced(container);
-    expect(figure(container, "turnover-figure").textContent).toContain(
-      "Approximate: turnover is measured against gross exposure because the account balance was unavailable.",
-    );
   });
 
   it("an absent turnover series shows its cause and no approximation note", async () => {
     const absent: PanelSeries = {
       exposure: SERIES.exposure,
       turnover: { state: "absent", cause: "not_stored" },
-      turnoverApproximation: "no_linked_api_key",
     };
     const { container } = mountView(withSeries(censusPayloadA(), absent));
     await openAdvanced(container);
     const fig = figure(container, "turnover-figure");
     expect(fig.textContent).not.toContain("Approximate:");
     expect(fig.querySelector('[data-testid="static-series-chart"]')).toBeNull();
+  });
+
+  it("a series with too few points shows its own line and no approximation note", async () => {
+    const few: PanelSeries = {
+      exposure: SERIES.exposure,
+      turnover: { state: "present", points: [{ date: "2026-03-01", value: 0.05 }] },
+    };
+    const { container } = mountView(withSeries(censusPayloadA(), few));
+    await openAdvanced(container);
+    const fig = figure(container, "turnover-figure");
+    expect(fig.querySelector('[data-testid="turnover-say-why"]')?.textContent).toBe(TURNOVER_WHY.too_few_points);
+    expect(fig.textContent).not.toContain("Approximate:");
+    expect(fig.querySelector('[data-testid="static-series-chart"]')).toBeNull();
+  });
+
+  it("a failed read shows its own line and no approximation note", async () => {
+    const failed: PanelSeries = {
+      exposure: SERIES.exposure,
+      turnover: { state: "read_failed" },
+    };
+    const { container } = mountView(withSeries(censusPayloadA(), failed));
+    await openAdvanced(container);
+    const fig = figure(container, "turnover-figure");
+    expect(fig.querySelector('[data-testid="series-read-error"]')?.textContent).toBe(
+      "Turnover could not be read. Reload the page to try again.",
+    );
+    expect(fig.textContent).not.toContain("Approximate:");
   });
 });
 
@@ -532,11 +549,108 @@ describe("Exposure and Turnover: every absent series says why, by cause", () => 
     );
   });
 
+  // Phase 286 SFH-M5: a failed writer is not "never stored".
+  const writerFailed = (base: FactsheetPayload): FactsheetPayload =>
+    ({ ...base, dataQuality: { composite: false, positionMetricsFailed: true } }) as FactsheetPayload;
+
+  it("a record whose writer failed on the last run says so for each figure, in the muted say-why style", async () => {
+    const { container } = mountView(writerFailed(censusPayloadA()));
+    await openAdvanced(container);
+    const ex = figure(container, "exposure-figure").querySelector('[data-testid="exposure-say-why"]');
+    const tu = figure(container, "turnover-figure").querySelector('[data-testid="turnover-say-why"]');
+    expect(ex?.textContent).toBe("Net and gross exposure could not be computed on the last run.");
+    expect(tu?.textContent).toBe("Turnover could not be computed on the last run.");
+    expect(ex?.className).toContain("text-text-muted");
+    expect(tu?.className).not.toContain("text-warning");
+    expect(figure(container, "exposure-figure").querySelector('[data-testid="series-read-error"]')).toBeNull();
+  });
+
+  it("the writer-failed sentence replaces only the not-stored cause: a CSV record and a short series keep theirs", async () => {
+    const csv = mountView(writerFailed(censusPayloadC()));
+    await openAdvanced(csv.container);
+    expect(figure(csv.container, "exposure-figure").querySelector('[data-testid="exposure-say-why"]')?.textContent).toBe(
+      EXPOSURE_WHY.csv,
+    );
+    expect(figure(csv.container, "turnover-figure").querySelector('[data-testid="turnover-say-why"]')?.textContent).toBe(
+      TURNOVER_WHY.csv,
+    );
+    csv.unmount();
+    const ps: PanelSeries = {
+      exposure: { state: "absent", cause: "too_few_points" },
+      turnover: { state: "absent", cause: "legacy_rows" },
+    };
+    const short = mountView(withSeries(writerFailed(censusPayloadA()), ps));
+    await openAdvanced(short.container);
+    expect(figure(short.container, "exposure-figure").querySelector('[data-testid="exposure-say-why"]')?.textContent).toBe(
+      EXPOSURE_WHY.too_few_points,
+    );
+    expect(figure(short.container, "turnover-figure").querySelector('[data-testid="turnover-say-why"]')?.textContent).toBe(
+      TURNOVER_WHY.legacy_rows,
+    );
+  });
+
+  // Phase 286 SFH2-F1: a refusal (an unverifiable contract value) is not a failure and not "never stored".
+  const refused = (base: FactsheetPayload): FactsheetPayload =>
+    ({ ...base, dataQuality: { composite: false, panelInverseLegUnsupported: true } }) as FactsheetPayload;
+
+  it("a record whose writer refused the panels says why for each figure, in the muted say-why style", async () => {
+    const { container } = mountView(refused(censusPayloadA()));
+    await openAdvanced(container);
+    const ex = figure(container, "exposure-figure").querySelector('[data-testid="exposure-say-why"]');
+    const tu = figure(container, "turnover-figure").querySelector('[data-testid="turnover-say-why"]');
+    expect(ex?.textContent).toBe(
+      "Net and gross exposure isn\u2019t computed for this strategy: it holds contracts whose US-dollar value can\u2019t be verified.",
+    );
+    expect(tu?.textContent).toBe(
+      "Turnover isn\u2019t computed for this strategy: it holds contracts whose US-dollar value can\u2019t be verified.",
+    );
+    expect(ex?.className).toContain("text-text-muted");
+    expect(tu?.className).not.toContain("text-warning");
+  });
+
+  it("the refusal sentence replaces only the not-stored cause: a CSV record and a short series keep theirs", async () => {
+    const csv = mountView(refused(censusPayloadC()));
+    await openAdvanced(csv.container);
+    expect(figure(csv.container, "exposure-figure").querySelector('[data-testid="exposure-say-why"]')?.textContent).toBe(
+      EXPOSURE_WHY.csv,
+    );
+    expect(figure(csv.container, "turnover-figure").querySelector('[data-testid="turnover-say-why"]')?.textContent).toBe(
+      TURNOVER_WHY.csv,
+    );
+    csv.unmount();
+    const ps: PanelSeries = {
+      exposure: { state: "absent", cause: "too_few_points" },
+      turnover: { state: "absent", cause: "legacy_rows" },
+    };
+    const short = mountView(withSeries(refused(censusPayloadA()), ps));
+    await openAdvanced(short.container);
+    expect(figure(short.container, "exposure-figure").querySelector('[data-testid="exposure-say-why"]')?.textContent).toBe(
+      EXPOSURE_WHY.too_few_points,
+    );
+    expect(figure(short.container, "turnover-figure").querySelector('[data-testid="turnover-say-why"]')?.textContent).toBe(
+      TURNOVER_WHY.legacy_rows,
+    );
+  });
+
+  it("if both flags were ever set, the write-failed sentence wins", async () => {
+    const both = {
+      ...censusPayloadA(),
+      dataQuality: { composite: false, positionMetricsFailed: true, panelInverseLegUnsupported: true },
+    } as FactsheetPayload;
+    const { container } = mountView(both);
+    await openAdvanced(container);
+    expect(figure(container, "exposure-figure").querySelector('[data-testid="exposure-say-why"]')?.textContent).toBe(
+      "Net and gross exposure could not be computed on the last run.",
+    );
+    expect(figure(container, "turnover-figure").querySelector('[data-testid="turnover-say-why"]')?.textContent).toBe(
+      "Turnover could not be computed on the last run.",
+    );
+  });
+
   it("too few points, and legacy turnover rows, each name their own cause", async () => {
     const ps: PanelSeries = {
       exposure: { state: "absent", cause: "too_few_points" },
       turnover: { state: "absent", cause: "legacy_rows" },
-      turnoverApproximation: null,
     };
     const { container } = mountView(withSeries(censusPayloadA(), ps));
     await openAdvanced(container);
@@ -552,7 +666,6 @@ describe("Exposure and Turnover: every absent series says why, by cause", () => 
     const ps: PanelSeries = {
       exposure: { state: "present", points: [{ date: "not-a-day", gross: 1, net: 1 }, { date: "2026-03-01", gross: 2, net: 2 }] },
       turnover: { state: "present", points: [{ date: "x", value: 0.1 }, { date: "y", value: 0.2 }] },
-      turnoverApproximation: null,
     };
     const { container } = mountView(withSeries(censusPayloadA(), ps));
     await openAdvanced(container);
@@ -567,7 +680,7 @@ describe("Exposure and Turnover: every absent series says why, by cause", () => 
 
 describe("Exposure and Turnover: a failed read is not an absence (UI-SPEC state precedence, T-283-17)", () => {
   it("read_failed prints the amber could-not-be-read line, never a not-stored sentence", async () => {
-    const ps: PanelSeries = { exposure: { state: "read_failed" }, turnover: { state: "read_failed" }, turnoverApproximation: null };
+    const ps: PanelSeries = { exposure: { state: "read_failed" }, turnover: { state: "read_failed" } };
     const { container } = mountView(withSeries(censusPayloadA(), ps));
     await openAdvanced(container);
     const ex = figure(container, "exposure-figure").querySelector('[data-testid="series-read-error"]')!;
@@ -611,7 +724,7 @@ describe("Exposure: the dollar gate (194 D-22, founder ruling 2026-12-09), end t
   });
 
   it("absent is decided before gated: a stripped record with no stored series is told so, never that the figure is shown to allocators", async () => {
-    const ps: PanelSeries = { exposure: { state: "absent", cause: "not_stored" }, turnover: SERIES.turnover, turnoverApproximation: null };
+    const ps: PanelSeries = { exposure: { state: "absent", cause: "not_stored" }, turnover: SERIES.turnover };
     const stripped = withViewerAum(withSeries(censusPayloadA(), ps), false);
     const { container } = mountView(stripped);
     await openAdvanced(container);

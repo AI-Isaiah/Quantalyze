@@ -699,6 +699,8 @@ export function singleKeyDataQuality(
         flow_timing_day_level?: unknown;
         flow_timing_day_level_large?: unknown;
         tiny_base_days?: unknown;
+        position_metrics_failed?: unknown;
+        panel_inverse_leg_unsupported?: unknown;
       }
     | null
     | undefined,
@@ -741,6 +743,12 @@ export function singleKeyDataQuality(
     // Phase 188 (D-02, D-06): the days left out because the account was nearly empty, named by
     // a muted note. Present only when non-empty, so a clean row's opt is unchanged.
     ...(tinyBaseDays.length > 0 ? { tinyBaseDays } : {}),
+    // Phase 286 (SFH-M5): the trade-panel writer failed on the last compute. Present only when
+    // true, under the same strict coercion, so a clean row's opt is unchanged.
+    ...(dqf?.position_metrics_failed === true ? { positionMetricsFailed: true } : {}),
+    // Phase 286 (SFH2-F1): the writer refused the exposure and turnover panels because a held leg's
+    // US-dollar value cannot be verified. Present only when true, under the same strict coercion.
+    ...(dqf?.panel_inverse_leg_unsupported === true ? { panelInverseLegUnsupported: true } : {}),
   };
 }
 

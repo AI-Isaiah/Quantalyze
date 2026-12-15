@@ -59,7 +59,6 @@ function build(o: Overrides = {}): FactsheetPayload {
     panelSeries: {
       exposure,
       turnover: { state: "present", points: [{ date: "2026-01-02", value: 0.031 }] },
-      turnoverApproximation: "no_linked_api_key",
     },
   };
   const payload = o.usdView ? { ...structuredClone(base), usdView: { payload: structuredClone(base) } } : base;
@@ -115,11 +114,10 @@ describe("withViewerAum - the dollar gate (founder ruling 2026-12-09, allocators
     expect(withViewerAum(build({ exposure: failed }), false).panelSeries?.exposure).toEqual(failed);
   });
 
-  it("turnover (a percent of NAV, a ratio) and its approximation flag are never touched", () => {
+  it("turnover (a fraction of peak gross exposure, a ratio) is never touched", () => {
     const p = build();
     const out = withViewerAum(p, false);
     expect(out.panelSeries?.turnover).toEqual(p.panelSeries?.turnover);
-    expect(out.panelSeries?.turnoverApproximation).toBe("no_linked_api_key");
   });
 
   it("counts and ratios in tradeStats survive", () => {

@@ -9,9 +9,9 @@
  *   - Exposure: a point is kept when `date` is a string and `gross` and `net` are finite numbers.
  *     Producer shape: `ExposurePoint` in `analytics-service/services/position_reconstruction.py`
  *     (USD notional).
- *   - Turnover: a point is kept when `date` is a string and `value` is a finite number (percent of
- *     NAV as a decimal). Legacy rows are `{date, turnover}` with price-scaled values; they are
- *     never mapped to `value` and never charted.
+ *   - Turnover: a point is kept when `date` is a string and `value` is a finite number (a fraction
+ *     of peak gross exposure, a decimal). Legacy rows are price-scaled `{date, turnover}` rows; they
+ *     are never mapped to `value` and never charted.
  *
  * "Absent or empty" means: not an array, or an array of length 0.
  */
@@ -98,13 +98,6 @@ function capPoints<P extends { date: string }>(points: P[], series: string): P[]
     .slice(-PANEL_SERIES_POINT_CAP);
 }
 
-function turnoverApproximationOf(flags: unknown): PanelSeries["turnoverApproximation"] {
-  if (!isRecord(flags)) return null;
-  if (flags.account_balance_unavailable === true) return "account_balance_unavailable";
-  if (flags.no_linked_api_key === true) return "no_linked_api_key";
-  return null;
-}
-
 function exposureBlock(raw: unknown): PanelSeriesBlock<ExposurePoint, ExposureAbsentCause> {
   const kept = keepExposurePoints(raw);
   if (kept.length >= 2) return { state: "present", points: capPoints(kept, EXPOSURE_SERIES_KIND) };
@@ -124,15 +117,14 @@ function turnoverBlock(raw: unknown): PanelSeriesBlock<TurnoverPoint, TurnoverAb
 }
 
 /**
- * The verdict of each series, from the two stored payloads and the strategy's data-quality flags.
- * A series with 2 or more kept points is present; otherwise it is absent with a cause (the
- * restored first-match ladders of the deleted panel).
+ * The verdict of each series, from the two stored payloads. A series with 2 or more kept points is
+ * present; otherwise it is absent with a cause (the restored first-match ladders of the deleted
+ * panel).
  */
-export function buildPanelSeries(exposureRaw: unknown, turnoverRaw: unknown, flags: unknown): PanelSeries {
+export function buildPanelSeries(exposureRaw: unknown, turnoverRaw: unknown): PanelSeries {
   return {
     exposure: exposureBlock(exposureRaw),
     turnover: turnoverBlock(turnoverRaw),
-    turnoverApproximation: turnoverApproximationOf(flags),
   };
 }
 
@@ -140,6 +132,16 @@ export function buildPanelSeries(exposureRaw: unknown, turnoverRaw: unknown, fla
  * The deleted panel's sentences, verbatim (apostrophes are U+2019), one per cause. Held here, not
  * in the component, so the panel and its tests read the one map.
  */
+/** Phase 286 (SFH-M5): the not-stored sentences of a record whose trade-panel writer failed on its last run. */
+export const EXPOSURE_WRITE_FAILED_WHY = "Net and gross exposure could not be computed on the last run.";
+export const TURNOVER_WRITE_FAILED_WHY = "Turnover could not be computed on the last run.";
+
+/** Phase 286 (SFH2-F1): the not-stored sentences of a record whose writer refused the panels (an unverifiable contract value). */
+export const EXPOSURE_UNVERIFIABLE_VALUE_WHY =
+  "Net and gross exposure isn’t computed for this strategy: it holds contracts whose US-dollar value can’t be verified.";
+export const TURNOVER_UNVERIFIABLE_VALUE_WHY =
+  "Turnover isn’t computed for this strategy: it holds contracts whose US-dollar value can’t be verified.";
+
 export const EXPOSURE_WHY: Record<ExposureAbsentCause, string> = {
   too_few_points:
     "Net and gross exposure isn’t available for this strategy: the stored series has fewer than 2 valid points.",
@@ -150,7 +152,7 @@ export const EXPOSURE_WHY: Record<ExposureAbsentCause, string> = {
 
 export const TURNOVER_WHY: Record<TurnoverAbsentCause, string> = {
   legacy_rows:
-    "Turnover isn’t available for this strategy: the stored turnover figures are not on a percent-of-NAV scale, so they are not shown.",
+    "Turnover isn’t available for this strategy: the stored turnover figures are not a percent of peak gross exposure, so they are not shown.",
   too_few_points: "Turnover isn’t available for this strategy: the stored series has fewer than 2 valid points.",
   csv: "Turnover isn’t available for this strategy: it was uploaded as a CSV file, and no position-level series is stored for it.",
   not_stored: "Turnover isn’t available for this strategy: no turnover series is computed for it.",

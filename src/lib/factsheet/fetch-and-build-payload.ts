@@ -1139,7 +1139,7 @@ async function buildFromResolved(
   // are NULL by construction, so nothing is read and the client states the CSV or not-stored cause.
   // The same object rides the USD view's payload, like `tradeStats` above.
   const panelSeries =
-    !isComposite && ingestSource === "api" ? await resolvePanelSeries(supabase, id, dqf) : null;
+    !isComposite && ingestSource === "api" ? await resolvePanelSeries(supabase, id) : null;
   const nativePayload = panelSeries ? { ...nativeWithTrades, panelSeries } : nativeWithTrades;
 
   // Phase 164.6.6.2.1 (D-01, D-03, D-15) — a native strategy ships its USD view
@@ -1172,7 +1172,6 @@ async function buildFromResolved(
 async function resolvePanelSeries(
   supabase: ReturnType<typeof createAdminClient>,
   id: string,
-  dqf: ResolvedFactsheetInputs["dqf"],
 ): Promise<PanelSeries> {
   const read = await readPanelSeries(supabase, id);
   // One Sentry event per failed kind, here and nowhere else: this runs for a build only (the probe
@@ -1196,7 +1195,6 @@ async function resolvePanelSeries(
   const built = buildPanelSeries(
     read.exposure.ok ? read.exposure.payload : null,
     read.turnover.ok ? read.turnover.payload : null,
-    dqf,
   );
   return {
     ...built,

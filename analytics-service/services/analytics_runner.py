@@ -16,12 +16,19 @@ The private helpers below (volume / trade-mix / derived-trade metrics,
 position time-series loading, flag merging) are retained: they are the
 computation units the metrics-parity and golden-fixture suites validate
 directly, independent of any runner.
+
+Phase 286 restores one SIDE OUTPUT of those units on the success path of
+``run_csv_strategy_analytics`` for a strategy that carries an ``api_key_id``:
+the trade, volume and exposure panels (``_compute_trade_panels``). It reuses the
+retained helpers, never feeds the scalar metrics, and never writes
+``metrics_json``. The retired trades-based runner does not come back.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import math
+import os
 import re
 from collections import defaultdict
 from collections.abc import Mapping
@@ -368,6 +375,12 @@ class DataQualityFlags(TypedDict, total=False):
     exposure_series_skipped_shared_api_key: bool
     exposure_metrics_apikey_lookup_failed: bool
     exposure_metrics_no_snapshots: bool
+    # Phase 286 WRITERS: a native-unit or unit-switched record has no verified unit for its realized
+    # P&L or its `trades.cost`, so the dollar keys of `trade_metrics` and `volume_metrics` (and each
+    # trade_mix bucket's total_notional) are written null. This BOOL says so. An annotation, never a
+    # warning: it is in neither NAV_TWR_GUARD_KEYS nor ALLOCATED_CAPITAL_GUARD_KEYS, so it never
+    # promotes `computation_status`.
+    trade_pnl_unit_unverified: bool
     # --- cardinality-cap truncation siblings (realized_pnl + exposure) ---
     realized_pnl_per_trade_truncated: bool
     realized_pnl_per_trade_truncated_kept: int
@@ -382,6 +395,13 @@ class DataQualityFlags(TypedDict, total=False):
     turnover_series_dropped_dates: list[str]
     turnover_missing_price_dates: list[str]
     turnover_timestamp_coverage: float
+    # Phase 286 WRITERS (SFH-M4): the number of snapshot days the panel writer left out of the turnover
+    # grid because a held symbol had no usable mark. A COUNT only (anon-readable column).
+    turnover_days_dropped_no_mark: int
+    # Phase 286 WRITERS (WR-02): a held leg is not provably a linear USD-stablecoin contract, so its
+    # stored size_usd is not a USD amount the writer can read as a quantity. The writer then stores no
+    # exposure column, no exposure series and no turnover series. A BOOL only (anon-readable column).
+    panel_inverse_leg_unsupported: bool
     # `_emit_capped_flag_list` emits `{name}_truncated{,_kept,_total}` for
     # each of the five turnover lists above when they exceed the cap.
     turnover_gap_dates_truncated: bool
@@ -467,6 +487,8 @@ def _merge_into_top_level_flags(
 async def _load_position_time_series(
     strategy_id: str,
     supabase: Client,
+    *,
+    by_leg: bool = False,
 ) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]], dict[str, float]]:
     """H-A1: derive (positions_by_date, prices_by_date, nav_by_date) from
     `position_snapshots`.
@@ -485,6 +507,11 @@ async def _load_position_time_series(
     Args:
         strategy_id: UUID string of the strategy.
         supabase: PostgREST client (service-role).
+        by_leg: key both grids by ``"{symbol}|{side}"`` (one entry per stored leg) instead of by
+            symbol. ``position_snapshots`` is unique on (strategy, day, symbol, side), so an OKX
+            hedge-mode book stores a long and a short row per symbol, and a symbol key lets the
+            later row overwrite the earlier one. The panel writer sets it (286 WR-01); the default
+            keeps every other caller byte-unchanged.
 
     The tenant's `api_keys.account_balance_usdt` is deliberately NOT a
     parameter of this function — see audit-2026-05-07 C-0221 below. Removing
@@ -607,12 +634,13 @@ async def _load_position_time_series(
         if side == "flat" or abs(size_usd) < POSITION_SIZE_ZERO_TOLERANCE_USD:
             continue
         signed = size_usd if side == "long" else -size_usd
-        positions_by_date.setdefault(d, {})[sym] = signed
+        grid_key = f"{sym}|{side}" if by_leg else sym
+        positions_by_date.setdefault(d, {})[grid_key] = signed
         if mark_raw is not None:
             try:
                 mark_val = float(mark_raw)
                 if math.isfinite(mark_val):
-                    prices_by_date.setdefault(d, {})[sym] = mark_val
+                    prices_by_date.setdefault(d, {})[grid_key] = mark_val
                 else:
                     # Don't poison prices_by_date with NaN/Inf marks, but
                     # count the drop (M-0654) so it isn't silent.
@@ -1546,6 +1574,542 @@ def _read_navmtm_flags(existing_flags: Mapping[str, Any], strategy_id: str) -> _
     )
 
 
+# ---------------------------------------------------------------------------
+# Phase 286 WRITERS: the trade, volume and exposure panels of a keyed strategy.
+# ---------------------------------------------------------------------------
+
+# The two kinds of `strategy_analytics_series` this side output owns. Whenever the writer runs, the
+# kinds it upserts and the kinds it deletes are together exactly this pair.
+_PANEL_SERIES_KINDS: tuple[str, ...] = ("exposure_series", "turnover_series")
+
+# The 31 keys the factsheet's trade panel may read from `strategy_analytics.trade_metrics`. The TS
+# twin is FROZEN_TRADE_METRICS_KEYS in src/lib/metrics-parity-helper.ts;
+# tests/test_trade_panels_writer.py parses that list and asserts the two sets are equal. A producer
+# key that is not on the list (capital_weighted_roi, the nested data_quality_flags,
+# turnover_timestamp_coverage, the per-trade P&L list) never reaches the column.
+TRADE_METRICS_ALLOWLIST: frozenset[str] = frozenset({
+    "total_positions", "open_positions", "closed_positions", "win_rate", "avg_roi",
+    "avg_duration_days", "long_count", "short_count", "best_trade_roi", "worst_trade_roi",
+    "expectancy", "risk_reward_ratio", "weighted_risk_reward_ratio", "sqn",
+    "profit_factor_long", "profit_factor_short",
+    "avg_winning_trade", "avg_losing_trade", "winners_count", "losers_count",
+    "trade_mix",
+    "buy_volume_pct", "sell_volume_pct", "long_volume_pct", "short_volume_pct",
+    "total_fills", "total_volume_usd",
+    "gross_volume_usd", "mean_trade_size_usd", "mean_daily_turnover_usd",
+    "mean_monthly_turnover_usd",
+})
+
+
+class TradePanelsResult(NamedTuple):
+    """What the panel side output of one compute decided to store.
+
+    ``series_upserts`` holds only the kinds that have points; ``series_deletes`` names the kinds
+    that have none, so a stored row from an older compute never stands beside fresh scalars. A
+    computed result names both panel kinds across the two fields. ``flags`` carry booleans, counts,
+    dates and fractions only: ``data_quality_flags`` is anon-readable.
+    """
+
+    trade_metrics: dict[str, Any] | None
+    volume_metrics: dict[str, Any] | None
+    exposure_metrics: dict[str, Any] | None
+    series_upserts: dict[str, list[dict[str, Any]]]
+    series_deletes: tuple[str, ...]
+    flags: dict[str, Any]
+
+
+# The writer did not run: all three columns stay NULL and no series call is made. Shared, so it is
+# NEVER mutated.
+_TRADE_PANELS_NOT_RUN = TradePanelsResult(
+    trade_metrics=None,
+    volume_metrics=None,
+    exposure_metrics=None,
+    series_upserts={},
+    series_deletes=(),
+    flags={},
+)
+
+# A broker strategy whose key was deleted (keyless, and neither a CSV upload nor a composite): the
+# writer does not run and reads nothing, the three columns stay NULL, and BOTH panel kinds are
+# deleted. Series rows are authoritative, so a strategy that lost its key keeps no old chart beside
+# its NULL columns (SFH-M1). A CSV upload or a composite never held panel rows and uses
+# `_TRADE_PANELS_NOT_RUN`. Shared, so it is NEVER mutated.
+_TRADE_PANELS_KEYLESS = TradePanelsResult(
+    trade_metrics=None,
+    volume_metrics=None,
+    exposure_metrics=None,
+    series_upserts={},
+    series_deletes=_PANEL_SERIES_KINDS,
+    flags={},
+)
+
+
+# The `trade_metrics` keys that are a sum or a mean of `trades.cost` or of realized P&L. On a
+# native-unit or unit-switched record that cost has no verified unit, so each is written null
+# (uncomputable is null, never a guessed unit). The trade_mix buckets' `total_notional` is a sum of
+# the same `trades.cost`, so the same rule nulls it with its `count` kept; the TS reader parses the
+# counts only.
+_UNIT_UNVERIFIED_DOLLAR_KEYS: frozenset[str] = frozenset({
+    "expectancy", "avg_winning_trade", "avg_losing_trade",
+    "total_volume_usd", "gross_volume_usd", "mean_trade_size_usd",
+    "mean_daily_turnover_usd", "mean_monthly_turnover_usd",
+})
+
+# The ratios built from realized P&L (SFH-M6): unit-free in form, but their inputs are the same
+# unverified P&L, so a native-unit or unit-switched record writes them null as well. Counts and the
+# win rate stay: they read no amount.
+_UNIT_UNVERIFIED_PNL_RATIO_KEYS: frozenset[str] = frozenset({
+    "risk_reward_ratio", "weighted_risk_reward_ratio", "sqn",
+    "profit_factor_long", "profit_factor_short",
+    "avg_roi", "best_trade_roi", "worst_trade_roi",
+})
+
+
+def _project_trade_metrics(merged: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep only the allowlisted keys of the merged trade-metrics dict (TRADE_METRICS_ALLOWLIST)."""
+    return {k: v for k, v in merged.items() if k in TRADE_METRICS_ALLOWLIST}
+
+
+def _usd_grid_to_quantity_grid(
+    positions_usd: Mapping[str, Mapping[str, float]],
+    prices: Mapping[str, Mapping[str, float]],
+) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]], int]:
+    """Convert the loader's signed USD grid to the base-quantity grid the turnover helper expects.
+
+    ``_load_position_time_series`` returns signed ``size_usd`` per grid key (a ``symbol|side`` leg
+    for the writer, so both legs of a hedge-mode symbol count) and day, while
+    ``compute_turnover_series_with_flags`` multiplies a position DELTA by that day's mark. Fed the
+    USD grid the product is price squared, which stored values like 15025.0 for a "fraction".
+    Dividing each USD size by its own mark gives base quantity, so the helper's numerator is
+    ``|delta quantity| x mark`` and the stored value is a fraction of peak gross exposure.
+
+    Two rules, both decided at plan time (286-01) because they decide published figures:
+
+    * A day on which any held symbol has no positive finite mark is dropped from the grid as a
+      whole. Dropping only that symbol would read the holding as closed that day and reopened the
+      next, which invents turnover. The helper sees the surrounding days as neighbours and flags
+      the span in ``turnover_gap_dates``.
+    * A symbol that LEAVES the book has no snapshot row (so no mark) on the day it is gone, and
+      the helper would price that exit at 0.0 and flag it, so an exit would never count. The
+      returned price grid therefore prices a leaving symbol at its mark on the previous kept day:
+      its contribution is ``|previous quantity| x last mark``, exactly its last stored USD size.
+
+    Returns ``(quantity_grid, price_grid, dropped_days)``. One warning per call names the count of
+    dropped days; the caller stores that count.
+    """
+    quantity_grid: dict[str, dict[str, float]] = {}
+    price_grid: dict[str, dict[str, float]] = {}
+    dropped = 0
+    previous_kept: str | None = None
+    for day in sorted(positions_usd):
+        held = positions_usd[day]
+        marks = prices.get(day, {})
+        if any(
+            not (isinstance(marks.get(sym), (int, float)) and math.isfinite(marks[sym]) and marks[sym] > 0)
+            for sym in held
+        ):
+            dropped += 1
+            continue
+        quantity_grid[day] = {sym: usd / marks[sym] for sym, usd in held.items()}
+        day_prices = {sym: marks[sym] for sym in held}
+        if previous_kept is not None:
+            for sym, last_mark in price_grid[previous_kept].items():
+                if sym not in held:
+                    day_prices[sym] = last_mark
+        price_grid[day] = day_prices
+        previous_kept = day
+    if dropped:
+        logger.warning(
+            "trade panels: %d snapshot day(s) held a symbol with no usable mark and were left out "
+            "of the turnover grid",
+            dropped,
+        )
+    return quantity_grid, price_grid, dropped
+
+
+_LINEAR_USD_SYMBOL = re.compile(r"(USDT|USDC)$")
+
+
+def _is_linear_usd_symbol(symbol: str) -> bool:
+    """True when ``symbol`` is quoted in a USD stablecoin (``BTCUSDT``, ``BTCUSDC``), the one form
+    whose stored ``size_usd`` is a USD amount and whose ``size_usd / mark`` is the held quantity.
+
+    An inverse (coin-margined) leg holds a fixed USD face, so its quantity moves with the mark, and
+    on some venues its stored ``size_usd`` is a coin count. The snapshot carries no market type, so
+    anything not provably linear is refused (fail closed): the inverse forms (``BTCUSD``,
+    ``BTCUSD:BTC``, ``BTC-PERPETUAL``) and also a dated linear future (``BTCUSDT-241227``) or a USDC
+    symbol the positions normalizer mangled (``BTCUSDCC``)."""
+    return _LINEAR_USD_SYMBOL.search(re.sub(r"[^A-Z0-9]", "", symbol.upper())) is not None
+
+
+class _PanelStage(NamedTuple):
+    """One stage of the panel writer: the fixed code a failure there stores in
+    ``position_metrics_error``, and the stage's own declared ``(bool, error)`` flag pair if it has one.
+    Fixed strings only: ``data_quality_flags`` is anon-readable, so no exception text reaches it."""
+
+    code: str
+    pair: tuple[str, str] | None
+
+
+_STAGE_PROBE = _PanelStage("KEY_SHARING_PROBE_FAILED", None)
+_STAGE_FILLS = _PanelStage("FILLS_FETCH_FAILED", ("fills_fetch_failed", "fills_fetch_error"))
+_STAGE_SNAPSHOTS = _PanelStage(
+    "SNAPSHOTS_LOAD_FAILED", ("position_snapshots_unavailable", "position_snapshots_error")
+)
+_STAGE_RECONSTRUCTION = _PanelStage(
+    "RECONSTRUCTION_FAILED", ("position_reconstruction_failed", "position_reconstruction_error")
+)
+_STAGE_SIDE_VOLUME = _PanelStage(
+    "POSITION_SIDE_VOLUME_FAILED", ("position_side_volume_failed", "position_side_volume_error")
+)
+_STAGE_TRANSFORM = _PanelStage("TRADE_PANELS_COMPUTE_FAILED", None)
+_STAGE_UPSERT = _PanelStage(
+    "SIBLING_BATCH_UPSERT_FAILED", ("sibling_kinds_failed", "sibling_kinds_error")
+)
+
+
+def _trade_panels_failed(code: str, pair: tuple[str, str] | None) -> TradePanelsResult:
+    """The panel result of a writer failure (founder ruling Q2, "Store nothing").
+
+    All three columns are NULL, no series is upserted and BOTH panel kinds are deleted, so no figure
+    from an earlier compute stands beside the fresh scalars. ``position_metrics_failed`` and
+    ``position_metrics_error`` name the stage by its fixed ``code`` (the admin compute-jobs page counts
+    the former), plus the stage's own declared pair when it has one. The compute still completes: this
+    result never sets ``_warned`` or ``csv_status``. Built fresh so a caller can never mutate it.
+    """
+    flags: dict[str, Any] = {"position_metrics_failed": True, "position_metrics_error": code}
+    if pair is not None:
+        flags[pair[0]] = True
+        flags[pair[1]] = code
+    return TradePanelsResult(
+        trade_metrics=None,
+        volume_metrics=None,
+        exposure_metrics=None,
+        series_upserts={},
+        series_deletes=_PANEL_SERIES_KINDS,
+        flags=flags,
+    )
+
+
+# The exception classes a programming error raises. A failure of this shape, or any failure in the
+# transform stage (our own code, no external dependency), is a bug and logs at ERROR so Sentry sees
+# it; a failed read or write of an unreliable dependency stays a WARNING (SFH-M3).
+_BUG_SHAPED_EXCEPTIONS: tuple[type[BaseException], ...] = (
+    TypeError, KeyError, AttributeError, ValueError, ZeroDivisionError,
+)
+
+
+def _panels_stage_failed(strategy_id: str, stage: _PanelStage, exc: BaseException) -> TradePanelsResult:
+    """Log one record (strategy, code, exception class; the traceback to the operator log only)
+    and return the store-nothing result for ``stage``. The result is the same whatever the level."""
+    log = (
+        logger.exception
+        if stage is _STAGE_TRANSFORM or isinstance(exc, _BUG_SHAPED_EXCEPTIONS)
+        else logger.warning
+    )
+    log(
+        "trade panels: %s for strategy %s (%s); storing nothing",
+        stage.code, strategy_id, type(exc).__name__, exc_info=exc,
+    )
+    return _trade_panels_failed(stage.code, stage.pair)
+
+
+def _shared_key_panels_result() -> TradePanelsResult:
+    """The panel result of a strategy whose ``api_key_id`` another strategy also holds.
+
+    ``position_snapshots`` and the exchange fills are scoped to the ACCOUNT, so a shared key would
+    publish both strategies' positions under each. Nothing is stored (all three columns NULL), both
+    panel kinds are deleted so no earlier series stands beside the NULL columns, and the two
+    declared skip flags say why. Built fresh so a caller can never mutate a shared value.
+    """
+    return TradePanelsResult(
+        trade_metrics=None,
+        volume_metrics=None,
+        exposure_metrics=None,
+        series_upserts={},
+        series_deletes=_PANEL_SERIES_KINDS,
+        flags={
+            "exposure_metrics_skipped_shared_api_key": True,
+            "exposure_series_skipped_shared_api_key": True,
+        },
+    )
+
+
+async def _compute_trade_panels(
+    strategy_id: str, supabase: Client, *, api_key_id: str, pnl_unit_unverified: bool
+) -> TradePanelsResult:
+    """Compute the trade, volume and exposure panels and both panel series of one strategy.
+
+    The first stage is the unshared-key probe, before any read of fills or snapshots: a key
+    another strategy also holds returns the shared result and nothing else runs, so no account-scoped
+    row is read and ``reconstruct_positions`` never rewrites ``positions``. The probe fails CLOSED: a
+    read that raises or returns a non-list is a writer failure (``KEY_SHARING_PROBE_FAILED``), never
+    "assume unshared" (the exposure helper's own check logs and publishes anyway, the opposite).
+
+    Every read happens before the one write this makes (``reconstruct_positions`` rewrites the
+    ``positions`` table), so a typed pagination truncation aborts with nothing new written; it is
+    re-raised and keeps the runner's typed ``failed`` arm. Any other failure stores nothing (founder
+    ruling Q2): ``_trade_panels_failed`` names the stage by a fixed code and the compute still
+    completes. Q2's "nothing" covers the three columns and the two panel kinds; a failure after
+    ``reconstruct_positions`` leaves the rebuilt owner-only ``positions`` rows behind.
+    The panels never feed the scalar metrics and never enter ``metrics_json``.
+
+    ``pnl_unit_unverified`` (a native-unit or unit-switched record) writes the dollar keys of both
+    metric columns, the P&L-derived ratios and every trade_mix notional as null and stamps ``trade_pnl_unit_unverified``.
+
+    A leg that is not provably a linear USD-stablecoin contract (an inverse or coin-margined leg;
+    ``_is_linear_usd_symbol``) refuses the exposure and turnover panels (WR-02): no exposure column,
+    no exposure series, no turnover series, and ``panel_inverse_leg_unsupported``. The fill-derived
+    columns are still written.
+    """
+    # Function-local, the file's cycle-avoiding idiom.
+    from services.position_reconstruction import (
+        compute_exposure_metrics,
+        compute_turnover_series_with_flags,
+        reconstruct_positions,
+    )
+
+    # Every stage below sets `stage` before it runs, so the one handler at the bottom names the stage
+    # that failed. A typed pagination truncation is re-raised first, ahead of the broad handler: it
+    # keeps the runner's typed `failed` arm (CONTEXT: a truncation stays fail-loud).
+    stage = _STAGE_PROBE
+    try:
+        # Two holders is enough to answer "shared", so the probe reads at most two rows.
+        def _read_key_holders() -> Any:
+            return (
+                supabase.table("strategies")
+                .select("id")
+                .eq("api_key_id", api_key_id)
+                .limit(2)
+                .execute()
+            )
+
+        holders = getattr(await db_read_with_retry(_read_key_holders), "data", None)
+        if not isinstance(holders, list):
+            raise RuntimeError(
+                f"trade panels: the unshared-key probe for {strategy_id} returned a "
+                f"{type(holders).__name__} payload, not a list"
+            )
+        if len(holders) > 1:
+            logger.warning(
+                "trade panels: api_key_id is shared by %d or more strategies; storing nothing for %s",
+                len(holders), strategy_id,
+            )
+            return _shared_key_panels_result()
+
+        # The trades table stores side / cost / is_maker / timestamp; the volume helpers read
+        # `notional_usd` and `filled_at`, so project those two. Total order (timestamp, id): exchange
+        # timestamps collide, and the uuid breaks the tie so no row repeats or skips at a page edge.
+        stage = _STAGE_FILLS
+        raw_fills = await db_execute(
+            lambda: paginated_select(
+                supabase.table("trades")
+                .select("side, cost, is_maker, timestamp")
+                .eq("strategy_id", strategy_id)
+                .eq("is_fill", True),
+                order_by=(("timestamp", False), ("id", False)),
+                truncation_hint=f"trades fills strategy_id={strategy_id}",
+            )
+        )
+        # A malformed or non-finite cost is coerced to 0 and counted, the idiom the helpers below
+        # use: a bad value on one fill must not abort the panel as a failed fills fetch.
+        fills: list[dict[str, Any]] = []
+        malformed_costs = 0
+        for row in raw_fills:
+            try:
+                notional = abs(float(row.get("cost") or 0.0))
+            except (TypeError, ValueError):
+                notional = math.nan
+            if not math.isfinite(notional):
+                notional = 0.0
+                malformed_costs += 1
+            fills.append({**row, "notional_usd": notional, "filled_at": row.get("timestamp")})
+        if malformed_costs:
+            logger.warning(
+                "trade panels: %d fill(s) had a non-numeric or non-finite cost (coerced to 0) for "
+                "strategy %s; volume may be understated",
+                malformed_costs, strategy_id,
+            )
+
+        stage = _STAGE_SNAPSHOTS
+        positions_usd, prices, nav = await _load_position_time_series(
+            strategy_id, supabase, by_leg=True
+        )
+        exposure: dict[str, Any] = dict(await compute_exposure_metrics(strategy_id, supabase) or {})
+        # The key gained a second holder between the probe and that read: the same outcome, and it
+        # must come before `reconstruct_positions` below, which is the one write.
+        if (exposure.get("data_quality_flags") or {}).get("exposure_metrics_skipped_shared_api_key"):
+            return _shared_key_panels_result()
+
+        # The write: it rebuilds `positions` from the fills (and returns {} without writing when the
+        # strategy has none).
+        stage = _STAGE_RECONSTRUCTION
+        position_metrics = dict(await reconstruct_positions(strategy_id, supabase) or {})
+
+        stage = _STAGE_SIDE_VOLUME
+        positions_list: list[dict[str, Any]] = []
+        side_pcts: dict[str, Any] = {}
+        if fills:
+            positions_list = await db_execute(
+                lambda: paginated_select(
+                    supabase.table("positions")
+                    .select("side, opened_at, closed_at")
+                    .eq("strategy_id", strategy_id),
+                    order_by=(("opened_at", False), ("id", False)),
+                    truncation_hint=f"positions strategy_id={strategy_id}",
+                )
+            )
+            side_pcts = dict(_compute_position_side_volume_pcts(fills, positions_list))
+
+        stage = _STAGE_TRANSFORM
+        flags: dict[str, Any] = {}
+
+        trade_metrics: dict[str, Any] | None = None
+        volume_metrics: dict[str, Any] | None = None
+        if fills:
+            fill_volume = _compute_volume_metrics(fills)
+            volume_aggregator = _compute_volume_aggregator(fills)
+            derived = _compute_derived_trade_metrics(fill_volume, position_metrics)
+            # KPI-17: the four-bucket Trade Mix needs the global env switch AND maker/taker coverage
+            # on this strategy's own fills.
+            has_maker_taker = (
+                os.getenv("TRADE_MIX_HAS_MAKER_TAKER", "false").lower() == "true"
+                and _has_maker_taker_coverage(fills)
+            )
+            merged: dict[str, Any] = {
+                **position_metrics,
+                **fill_volume,
+                **side_pcts,
+                **volume_aggregator,
+                **derived,
+                "trade_mix": _compute_trade_mix(fills, has_maker_taker=has_maker_taker),
+            }
+            # H-0737: per-trade P&L is read above (R-multiples, SQN) and never persisted.
+            merged.pop("realized_pnl_per_trade", None)
+            _merge_into_top_level_flags(flags, merged.pop("data_quality_flags", None))
+            trade_metrics = _project_trade_metrics(merged)
+            volume_metrics = dict(volume_aggregator)
+            if pnl_unit_unverified:
+                for key in (_UNIT_UNVERIFIED_DOLLAR_KEYS | _UNIT_UNVERIFIED_PNL_RATIO_KEYS) & trade_metrics.keys():
+                    trade_metrics[key] = None
+                for bucket in trade_metrics.get("trade_mix", {}).values():
+                    bucket["total_notional"] = None
+                for key in _UNIT_UNVERIFIED_DOLLAR_KEYS & volume_metrics.keys():
+                    volume_metrics[key] = None
+                flags["trade_pnl_unit_unverified"] = True
+            coverage = volume_aggregator.get("turnover_timestamp_coverage")
+            if coverage is not None:
+                flags["turnover_timestamp_coverage"] = coverage
+            if _is_trade_mix_approximate(positions_list):
+                flags["trade_mix_approximation"] = True
+            missing_is_maker = sum(1 for f in fills if f.get("is_maker") is None)
+            if missing_is_maker:
+                flags["fills_missing_is_maker_pct"] = round(missing_is_maker / len(fills), 4)
+
+        # The exposure column holds the six aggregates. The series goes to its own table; the nested
+        # flags are lifted (truncation) or logged (informational), never stored beside the aggregates.
+        exposure_points: list[dict[str, Any]] = list(exposure.pop("exposure_series", None) or [])
+        exposure_flags = exposure.pop("data_quality_flags", None) or {}
+        # WR-02: one leg that is not provably a linear USD contract refuses the whole book. The
+        # grid key is "{symbol}|{side}" (the loader's by_leg mode).
+        inverse_leg = any(
+            not _is_linear_usd_symbol(key.rsplit("|", 1)[0])
+            for held in positions_usd.values()
+            for key in held
+        )
+        if inverse_leg:
+            logger.warning(
+                "trade panels: panel_inverse_leg_unsupported for strategy %s; "
+                "a held leg's US-dollar value cannot be verified, so no exposure or turnover is stored",
+                strategy_id,
+            )
+            flags["panel_inverse_leg_unsupported"] = True
+            exposure_points, exposure, exposure_flags = [], {}, {}
+        for key in ("exposure_series_truncated", "exposure_series_truncated_kept",
+                    "exposure_series_truncated_total"):
+            if key in exposure_flags:
+                flags[key] = exposure_flags[key]
+        for key in ("exposure_metrics_no_snapshots", "exposure_metrics_apikey_lookup_failed"):
+            if exposure_flags.get(key):
+                logger.info("trade panels: %s for strategy %s", key, strategy_id)
+        exposure_metrics: dict[str, Any] | None = exposure or None
+        # A NaN or infinite aggregate cannot be stored as JSON and would fail the whole flip, so it is
+        # a writer failure here (the transform stage), which stores nothing and still completes.
+        if exposure_metrics is not None and not all(
+            math.isfinite(v) for v in exposure_metrics.values()
+        ):
+            raise ValueError(f"an exposure aggregate is not finite for strategy {strategy_id}")
+
+        quantity_grid, price_grid, days_dropped_no_mark = _usd_grid_to_quantity_grid(
+            {} if inverse_leg else positions_usd, prices
+        )
+        if days_dropped_no_mark:
+            flags["turnover_days_dropped_no_mark"] = days_dropped_no_mark
+        turnover_rows, turnover_flags = compute_turnover_series_with_flags(
+            quantity_grid, price_grid, nav
+        )
+        _merge_into_top_level_flags(flags, turnover_flags)
+        turnover_points: list[dict[str, Any]] = [
+            {"date": row["date"], "value": row["turnover"]}
+            for row in turnover_rows
+            if isinstance(row.get("turnover"), (int, float))
+        ]
+
+        upserts: dict[str, list[dict[str, Any]]] = {}
+        deletes: list[str] = []
+        for kind, points in (("exposure_series", exposure_points), ("turnover_series", turnover_points)):
+            if points:
+                upserts[kind] = points
+            else:
+                deletes.append(kind)
+        return TradePanelsResult(
+            trade_metrics=trade_metrics,
+            volume_metrics=volume_metrics,
+            exposure_metrics=exposure_metrics,
+            series_upserts=upserts,
+            series_deletes=tuple(deletes),
+            flags=flags,
+        )
+    except PaginatedSelectTruncated:
+        raise
+    except Exception as exc:  # noqa: BLE001 - Q2: any other writer failure stores nothing
+        return _panels_stage_failed(strategy_id, stage, exc)
+
+
+def _write_panel_series(
+    supabase: Client, strategy_id: str, result: TradePanelsResult
+) -> TradePanelsResult:
+    """Make both panel kinds authoritative: one RPC upserts the kinds that have points, one delete
+    per kind that has none. Sync (run through ``db_execute``). Returns the result that was actually
+    STORED, so the caller's payload and flags describe it.
+
+    A failed upsert (anything but a typed truncation) is a writer failure, not a failed compute: it is
+    converted to the store-nothing result with ``SIBLING_BATCH_UPSERT_FAILED`` and both kinds are
+    deleted. The deletes are never wrapped: a failed delete propagates to the runner's catch-all, so
+    the job retries rather than leaving an older series beside fresh scalars. A result that names no
+    kind (the writer did not run) issues no call."""
+    stored = result
+    if result.series_upserts:
+        try:
+            supabase.rpc(
+                "upsert_strategy_analytics_series_batch",
+                {"p_strategy_id": strategy_id, "p_kinds": result.series_upserts},
+            ).execute()
+        except PaginatedSelectTruncated:
+            raise
+        except Exception as exc:  # noqa: BLE001 - Q2: store nothing, flag, complete
+            stored = _panels_stage_failed(strategy_id, _STAGE_UPSERT, exc)
+    for kind in stored.series_deletes:
+        (
+            supabase.table("strategy_analytics_series")
+            .delete()
+            .eq("strategy_id", strategy_id)
+            .eq("kind", kind)
+            .execute()
+        )
+    return stored
+
+
 async def run_csv_strategy_analytics(
     strategy_id: str,
     *,
@@ -1595,7 +2159,10 @@ async def run_csv_strategy_analytics(
     directly — bypasses the 700-line trades-to-returns chain used by the
     exchange-backed path. CSV uploads have no fills, no positions, no
     trade_mix, no volume metrics; those panels stay null on the
-    strategy_analytics row.
+    strategy_analytics row. A strategy that carries an ``api_key_id`` also gets
+    the trade-panel side output (Phase 286): ``trade_metrics`` /
+    ``volume_metrics`` / ``exposure_metrics`` in the one success payload and the
+    ``exposure_series`` / ``turnover_series`` rows written just before it.
 
     Skips the exchange-specific branches entirely (the deleted trades path).
     Sets computation_status='computing' on entry; 'complete' or 'failed' on
@@ -2539,6 +3106,28 @@ async def run_csv_strategy_analytics(
             if metrics_result.headline_since is not None:
                 data_quality_flags["headline_since"] = metrics_result.headline_since
 
+            # Phase 286 WRITERS: the trade, volume and exposure panels of a KEYED strategy. Computed
+            # here because the success-path flags are final and `_warned` / `csv_status` are
+            # decided: the panels never touch either, so a flagged panel stays exact-string
+            # "complete". A keyless strategy makes no extra read and keeps writing NULL; a deleted-key
+            # broker strategy also deletes both panel kinds, a CSV upload or a composite makes no panel call.
+            _key_raw = _strategy_row.get("api_key_id") if isinstance(_strategy_row, dict) else None
+            _panels = (
+                await _compute_trade_panels(
+                    strategy_id,
+                    supabase,
+                    api_key_id=str(_key_raw) if _key_raw else "",
+                    pnl_unit_unverified=_native_unit is not None or _unit_switch is not None,
+                )
+                if _is_broker_sourced
+                # SFH-M1 revision: only a deleted-key broker strategy can hold stale panel rows. A CSV
+                # upload or a composite never wrote any, so it makes no panel call (a transient DELETE
+                # failure must not fail it).
+                else _TRADE_PANELS_NOT_RUN
+                if _is_csv_upload or _was_composite
+                else _TRADE_PANELS_KEYLESS
+            )
+
             # Finding 5 (non-composite direction): a strategy that STOPS being a
             # composite (members removed → single-key path) — or ANY non-composite CSV
             # recompute — is re-derived HERE with a fresh single-basis headline. The
@@ -2636,9 +3225,10 @@ async def run_csv_strategy_analytics(
                     "computation_error_source": None,
                     "computation_error_job_id": None,
                     "data_quality_flags": data_quality_flags,
-                    "trade_metrics": None,    # CSV has no fills
-                    "volume_metrics": None,
-                    "exposure_metrics": None,
+                    # Phase 286: NULL unless the panel writer ran for this keyed strategy.
+                    "trade_metrics": _panels.trade_metrics,
+                    "volume_metrics": _panels.volume_metrics,
+                    "exposure_metrics": _panels.exposure_metrics,
                 }
                 if _clear_stale_by_basis:
                     # SQL NULL (never JSON null) — Phase 85 CHECK allows NULL or a jsonb
@@ -2676,6 +3266,13 @@ async def run_csv_strategy_analytics(
                     supabase, strategy_id, basis="cash_settlement", result=metrics_result,
                 )
             await db_execute(_persist_cash_series)
+
+            # Phase 286 WRITERS: the panel series land BEFORE the flip too, so
+            # `strategy_analytics.computed_at` (the factsheet payload's cache key) and the series'
+            # own `computed_at` move together. A failure here is not caught: it propagates to the
+            # catch-all, which stamps failed (plan 286-04 narrows it).
+            _panels = await db_execute(lambda: _write_panel_series(supabase, strategy_id, _panels))
+            _merge_into_top_level_flags(data_quality_flags, _panels.flags)  # type: ignore[arg-type]
 
             await db_execute(_mark_complete)
 

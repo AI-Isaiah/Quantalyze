@@ -568,6 +568,42 @@ describe("188 singleKeyDataQuality - tinyBaseDays", () => {
   });
 });
 
+describe("286 SFH-M5 singleKeyDataQuality - positionMetricsFailed", () => {
+  it("lifts a stored position_metrics_failed === true", () => {
+    expect(singleKeyDataQuality({ position_metrics_failed: true }).positionMetricsFailed).toBe(true);
+  });
+
+  it.each([
+    ["absent", undefined],
+    ["false", false],
+    ["the string true", "true"],
+    ["1", 1],
+    ["null", null],
+  ])("%s leaves the key OUT of the object (strict === true coercion)", (_name, value) => {
+    const out = singleKeyDataQuality({ position_metrics_failed: value });
+    expect("positionMetricsFailed" in out).toBe(false);
+    expect(out).toEqual({ composite: false, insufficientWindow: false });
+  });
+});
+
+describe("286 SFH2-F1 singleKeyDataQuality - panelInverseLegUnsupported", () => {
+  it("lifts a stored panel_inverse_leg_unsupported === true", () => {
+    expect(singleKeyDataQuality({ panel_inverse_leg_unsupported: true }).panelInverseLegUnsupported).toBe(true);
+  });
+
+  it.each([
+    ["absent", undefined],
+    ["false", false],
+    ["the string true", "true"],
+    ["1", 1],
+    ["null", null],
+  ])("%s leaves the key OUT of the object (strict === true coercion)", (_name, value) => {
+    const out = singleKeyDataQuality({ panel_inverse_leg_unsupported: value });
+    expect("panelInverseLegUnsupported" in out).toBe(false);
+    expect(out).toEqual({ composite: false, insufficientWindow: false });
+  });
+});
+
 describe("188 round 1 (MEDIUM-5, SFH-3) - a rejected tiny_base_days list is reported, never silent", () => {
   it.each([
     ["a bare string", "2026-10-27"],

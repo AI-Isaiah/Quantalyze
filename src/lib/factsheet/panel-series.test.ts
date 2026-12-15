@@ -23,7 +23,7 @@ const EXPOSURE_CSV =
 const EXPOSURE_ABSENT =
   "Net and gross exposure isn’t available for this strategy: no position-snapshot exposure series is stored for it.";
 const TURNOVER_LEGACY =
-  "Turnover isn’t available for this strategy: the stored turnover figures are not on a percent-of-NAV scale, so they are not shown.";
+  "Turnover isn’t available for this strategy: the stored turnover figures are not a percent of peak gross exposure, so they are not shown.";
 const TURNOVER_FEW =
   "Turnover isn’t available for this strategy: the stored series has fewer than 2 valid points.";
 const TURNOVER_CSV =
@@ -106,38 +106,38 @@ describe("buildPanelSeries: exposure ladder (present, then data shape, then abse
   ];
 
   it("2 or more valid points -> present with the kept points", () => {
-    expect(buildPanelSeries([...TWO, { date: 1, gross: 1, net: 1 }], [], null).exposure).toEqual({
+    expect(buildPanelSeries([...TWO, { date: 1, gross: 1, net: 1 }], []).exposure).toEqual({
       state: "present",
       points: TWO,
     });
   });
 
   it("entries but fewer than 2 valid -> too_few_points", () => {
-    expect(buildPanelSeries([{ date: "2026-05-27", gross: 1, net: 1 }], [], null).exposure).toEqual({
+    expect(buildPanelSeries([{ date: "2026-05-27", gross: 1, net: 1 }], []).exposure).toEqual({
       state: "absent",
       cause: "too_few_points",
     });
   });
 
   it("a non-array row payload is absent, not too few: the row holds no series", () => {
-    expect(buildPanelSeries({}, [], null).exposure).toEqual({ state: "absent", cause: "not_stored" });
+    expect(buildPanelSeries({}, []).exposure).toEqual({ state: "absent", cause: "not_stored" });
   });
 
   it("no row, null and [] -> not_stored", () => {
-    expect(buildPanelSeries(null, null, null).exposure).toEqual({ state: "absent", cause: "not_stored" });
-    expect(buildPanelSeries(undefined, null, null).exposure).toEqual({ state: "absent", cause: "not_stored" });
-    expect(buildPanelSeries([], null, null).exposure).toEqual({ state: "absent", cause: "not_stored" });
+    expect(buildPanelSeries(null, null).exposure).toEqual({ state: "absent", cause: "not_stored" });
+    expect(buildPanelSeries(undefined, null).exposure).toEqual({ state: "absent", cause: "not_stored" });
+    expect(buildPanelSeries([], null).exposure).toEqual({ state: "absent", cause: "not_stored" });
   });
 
-  it("the server never writes the csv cause, whatever the flags say", () => {
-    expect(buildPanelSeries([], [], { csv_source: true }).exposure).toEqual({ state: "absent", cause: "not_stored" });
+  it("the server never writes the csv cause", () => {
+    expect(buildPanelSeries([], []).exposure).toEqual({ state: "absent", cause: "not_stored" });
   });
 });
 
 describe("buildPanelSeries: turnover ladder (legacy, few, absent)", () => {
   it("2 or more valid points -> present", () => {
     expect(
-      buildPanelSeries(null, [{ date: "a", value: 0.2 }, { date: "b", value: 0.1 }], null).turnover,
+      buildPanelSeries(null, [{ date: "a", value: 0.2 }, { date: "b", value: 0.1 }]).turnover,
     ).toEqual({
       state: "present",
       points: [
@@ -148,11 +148,11 @@ describe("buildPanelSeries: turnover ladder (legacy, few, absent)", () => {
   });
 
   it("legacy rows alone -> legacy_rows", () => {
-    expect(buildPanelSeries(null, [LEGACY_ROW], null).turnover).toEqual({ state: "absent", cause: "legacy_rows" });
+    expect(buildPanelSeries(null, [LEGACY_ROW]).turnover).toEqual({ state: "absent", cause: "legacy_rows" });
   });
 
   it("one legacy row plus one valid row -> still legacy_rows (rung 1, before the point count)", () => {
-    expect(buildPanelSeries(null, [LEGACY_ROW, { date: "2026-05-28", value: 0.2 }], null).turnover).toEqual({
+    expect(buildPanelSeries(null, [LEGACY_ROW, { date: "2026-05-28", value: 0.2 }]).turnover).toEqual({
       state: "absent",
       cause: "legacy_rows",
     });
@@ -162,21 +162,20 @@ describe("buildPanelSeries: turnover ladder (legacy, few, absent)", () => {
     const out = buildPanelSeries(
       null,
       [LEGACY_ROW, { date: "a", value: 0.2 }, { date: "b", value: 0.1 }],
-      null,
     ).turnover;
     expect(out.state).toBe("present");
     expect(JSON.stringify(out)).not.toContain("4210.44");
   });
 
   it("one {date, value} point -> too_few_points", () => {
-    expect(buildPanelSeries(null, [{ date: "2026-05-27", value: 0.2 }], null).turnover).toEqual({
+    expect(buildPanelSeries(null, [{ date: "2026-05-27", value: 0.2 }]).turnover).toEqual({
       state: "absent",
       cause: "too_few_points",
     });
   });
 
   it("a malformed non-legacy array -> too_few_points", () => {
-    expect(buildPanelSeries(null, [{ date: 1, value: "x" }, null], null).turnover).toEqual({
+    expect(buildPanelSeries(null, [{ date: 1, value: "x" }, null]).turnover).toEqual({
       state: "absent",
       cause: "too_few_points",
     });
@@ -184,21 +183,15 @@ describe("buildPanelSeries: turnover ladder (legacy, few, absent)", () => {
 
   it("no row, [] and a non-array (string or object) -> not_stored", () => {
     for (const raw of [null, undefined, [], "x", {}]) {
-      expect(buildPanelSeries(null, raw, null).turnover).toEqual({ state: "absent", cause: "not_stored" });
+      expect(buildPanelSeries(null, raw).turnover).toEqual({ state: "absent", cause: "not_stored" });
     }
   });
 });
 
-describe("buildPanelSeries: turnoverApproximation reads the two data-quality flags, account balance first", () => {
-  it("is null with no flags and with a malformed flag value", () => {
-    expect(buildPanelSeries(null, null, null).turnoverApproximation).toBeNull();
-    expect(buildPanelSeries(null, null, { account_balance_unavailable: "yes" }).turnoverApproximation).toBeNull();
-  });
-  it("names account_balance_unavailable ahead of no_linked_api_key", () => {
-    expect(
-      buildPanelSeries(null, null, { account_balance_unavailable: true, no_linked_api_key: true }).turnoverApproximation,
-    ).toBe("account_balance_unavailable");
-    expect(buildPanelSeries(null, null, { no_linked_api_key: true }).turnoverApproximation).toBe("no_linked_api_key");
+describe("buildPanelSeries: the two stored payloads are the only inputs", () => {
+  it("takes two arguments and returns exposure and turnover, no data-quality-flag field", () => {
+    expect(buildPanelSeries.length).toBe(2);
+    expect(Object.keys(buildPanelSeries(null, null)).sort()).toEqual(["exposure", "turnover"]);
   });
 });
 
@@ -210,7 +203,7 @@ describe("the point cap (T-283-08, writer-side cap mirrored)", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     // Shuffled input proves the cut is by date, not by array position.
     const raw = Array.from({ length: PANEL_SERIES_POINT_CAP + 5 }, (_, i) => ({ date: day(i), gross: i, net: i })).reverse();
-    const out = buildPanelSeries(raw, null, null).exposure;
+    const out = buildPanelSeries(raw, null).exposure;
     expect(out.state).toBe("present");
     if (out.state !== "present") throw new Error("unreachable");
     expect(out.points).toHaveLength(PANEL_SERIES_POINT_CAP);
@@ -222,7 +215,7 @@ describe("the point cap (T-283-08, writer-side cap mirrored)", () => {
   it("a series at the cap is untouched and warns nothing", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const raw = Array.from({ length: PANEL_SERIES_POINT_CAP }, (_, i) => ({ date: day(i), value: 0.1 }));
-    const out = buildPanelSeries(null, raw, null).turnover;
+    const out = buildPanelSeries(null, raw).turnover;
     expect(out.state === "present" && out.points.length).toBe(PANEL_SERIES_POINT_CAP);
     expect(warn).not.toHaveBeenCalled();
   });

@@ -7,7 +7,14 @@ import type { TermKey } from "@/lib/glossary";
 import { COMPARATOR_CALENDARS } from "@/lib/factsheet/align";
 import { BENCHMARK_ROLLING_WINDOW_DAYS } from "@/lib/min-history";
 import { formatRatio, formatSignedPercent } from "@/lib/factsheet/display-sign";
-import { EXPOSURE_WHY, TURNOVER_WHY } from "@/lib/factsheet/panel-series";
+import {
+  EXPOSURE_UNVERIFIABLE_VALUE_WHY,
+  EXPOSURE_WHY,
+  EXPOSURE_WRITE_FAILED_WHY,
+  TURNOVER_UNVERIFIABLE_VALUE_WHY,
+  TURNOVER_WHY,
+  TURNOVER_WRITE_FAILED_WHY,
+} from "@/lib/factsheet/panel-series";
 import { benchmarkWithheldReason, formatCloseDay, parseIsoDay } from "@/lib/factsheet/returns-unit";
 import type {
   ExposureAbsentCause,
@@ -209,12 +216,12 @@ function GreeksFigure() {
 const EXPOSURE_GATE_LINE = "Exposure in dollars is shown to allocators and to the strategy's manager.";
 const EXPOSURE_READ_ERROR = "Net and gross exposure could not be read. Reload the page to try again.";
 const TURNOVER_READ_ERROR = "Turnover could not be read. Reload the page to try again.";
-const TURNOVER_APPROXIMATION: Record<"account_balance_unavailable" | "no_linked_api_key", string> = {
-  account_balance_unavailable:
-    "Approximate: turnover is measured against gross exposure because the account balance was unavailable.",
-  no_linked_api_key:
-    "Approximate: turnover is measured against gross exposure because no exchange key is linked to this strategy.",
-};
+/**
+ * Shown whenever the turnover chart is drawn: the denominator is a per-strategy constant, the peak
+ * gross exposure in the position snapshots, never the account balance (audit C-0221 / H-0636).
+ */
+const TURNOVER_DENOMINATOR_NOTE =
+  "Approximate: turnover is measured against peak gross exposure, not against the account balance.";
 
 /** The points whose date is a real calendar day, in date order: the only ones a time axis can place. */
 function onRealDays<P extends { date: string }>(points: P[]): P[] {
@@ -290,6 +297,8 @@ function LegendSwatch({ label, dashed, stroke }: { label: string; dashed?: boole
 function ExposureFigure() {
   const payload = usePayload();
   const selected = useWindowedView(payload).scope.kind === "selected";
+  const writerFailed = payload.dataQuality?.positionMetricsFailed === true;
+  const refused = payload.dataQuality?.panelInverseLegUnsupported === true;
   const block: PanelSeriesBlock<ExposurePoint, ExposureAbsentCause> | { state: "gated" } =
     payload.panelSeries?.exposure ?? { state: "absent", cause: missingCause(payload) };
   // Fewer than 2 points on real days cannot be drawn on a time axis: the same absence as the
@@ -313,7 +322,13 @@ function ExposureFigure() {
       {block.state === "read_failed" ? (
         <ReadError>{EXPOSURE_READ_ERROR}</ReadError>
       ) : block.state === "absent" ? (
-        <SayWhy testId="exposure-say-why">{EXPOSURE_WHY[block.cause]}</SayWhy>
+        <SayWhy testId="exposure-say-why">
+          {block.cause === "not_stored" && writerFailed
+            ? EXPOSURE_WRITE_FAILED_WHY
+            : block.cause === "not_stored" && refused
+              ? EXPOSURE_UNVERIFIABLE_VALUE_WHY
+              : EXPOSURE_WHY[block.cause]}
+        </SayWhy>
       ) : block.state === "gated" ? (
         <SayWhy testId="dollar-gate-line">{EXPOSURE_GATE_LINE}</SayWhy>
       ) : !last ? (
@@ -341,24 +356,29 @@ function ExposureFigure() {
 function TurnoverFigure() {
   const payload = usePayload();
   const selected = useWindowedView(payload).scope.kind === "selected";
+  const writerFailed = payload.dataQuality?.positionMetricsFailed === true;
+  const refused = payload.dataQuality?.panelInverseLegUnsupported === true;
   const block: PanelSeriesBlock<TurnoverPoint, TurnoverAbsentCause> =
     payload.panelSeries?.turnover ?? { state: "absent", cause: missingCause(payload) };
   const points = block.state === "present" ? onRealDays(block.points) : [];
   const last = points.length >= 2 ? points[points.length - 1] : null;
-  const approximation = payload.panelSeries?.turnoverApproximation ?? null;
-  const caption = last ? `Latest ${formatCloseDay(last.date)}: ${pct(last.value, 1)} of NAV.` : "";
+  const caption = last ? `Latest ${formatCloseDay(last.date)}: ${pct(last.value, 1)} of peak gross exposure.` : "";
   const title = "Turnover";
   return (
     <figure data-testid="turnover-figure" className="flex flex-col gap-2">
-      <FigureHeader title={title} subtitle="Daily turnover as a percent of NAV." selected={selected}>
-        {last && approximation ? (
-          <p className="text-micro italic text-text-muted">{TURNOVER_APPROXIMATION[approximation]}</p>
-        ) : null}
+      <FigureHeader title={title} subtitle="Daily turnover as a percent of peak gross exposure." selected={selected}>
+        {last ? <p className="text-micro italic text-text-muted">{TURNOVER_DENOMINATOR_NOTE}</p> : null}
       </FigureHeader>
       {block.state === "read_failed" ? (
         <ReadError>{TURNOVER_READ_ERROR}</ReadError>
       ) : block.state === "absent" ? (
-        <SayWhy testId="turnover-say-why">{TURNOVER_WHY[block.cause]}</SayWhy>
+        <SayWhy testId="turnover-say-why">
+          {block.cause === "not_stored" && writerFailed
+            ? TURNOVER_WRITE_FAILED_WHY
+            : block.cause === "not_stored" && refused
+              ? TURNOVER_UNVERIFIABLE_VALUE_WHY
+              : TURNOVER_WHY[block.cause]}
+        </SayWhy>
       ) : !last ? (
         <SayWhy testId="turnover-say-why">{TURNOVER_WHY.too_few_points}</SayWhy>
       ) : (
