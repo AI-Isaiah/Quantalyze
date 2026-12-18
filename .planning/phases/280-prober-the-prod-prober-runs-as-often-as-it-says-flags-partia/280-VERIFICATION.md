@@ -1,7 +1,7 @@
 ---
 phase: 280-prober-the-prod-prober-runs-as-often-as-it-says-flags-partia
 verified: 2026-12-09T19:00:00Z
-status: human_needed
+status: gaps_found
 score: 3/4 must-haves verified
 verified_at_sha: ae44479b89bf1536916a7c90cb420932ed893c7f
 drift_subjects:
@@ -29,7 +29,7 @@ human_verification:
 
 **Phase Goal:** The prod-prober's delivered cadence matches what it declares, or the declaration changes to match. Its `cron-obs` arm stops counting a `partial` match-engine run with failures as healthy, and stops copying remote text into public issues.
 **Verified:** 2026-12-09, HEAD `ae44479b8`, branch `phase-280-prober`
-**Status:** human_needed
+**Status:** gaps_found (re-read 2026-12-18 after plans 06 and 07; see "SC-1 measured, 2026-12-18" below)
 **Re-verification:** No, initial verification
 
 Code and gates for all four success criteria are in place and were re-run here. SC-1's remaining half is a post-merge live operation (plans 06 and 07) and is reported as two human-verification items, not as a failure. SC-2, SC-3 and SC-4 are VERIFIED.
@@ -40,7 +40,7 @@ Code and gates for all four success criteria are in place and were re-run here. 
 
 | # | Truth | Status | Evidence |
 |---|-------|--------|----------|
-| SC-1 | Delivered cadence is measured over a stated window and compared with hourly; either it then matches or the declaration changes; a gap above the threshold is detected and alerted (OPSA-01) | HUMAN NEEDED (code half verified; delivery half unobservable until go-live) | Pre-fix measurement is recorded in CONTEXT, and I corroborated it today with `gh run list --event schedule`: 1 to 5 scheduled runs a day from 2026-11-06 to 2026-12-09, hourly never delivered. The mechanism is built and tested: `public.prod_prober_dispatch()` (migration `20261207120000`), the `trigger` input and unattended exit-0 posture in `prod-prober.yml`, the binding test, the go-live runbook, and detection (the kept 10 h 25 m `c_contact_ceiling` watchdog, plus `prober-dispatch-silent`, armed only once the manifest lists the job). `cron-manifest.json` carries no `prod_prober_dispatch` row, so nothing is live. Delivery is not observable pre-merge. See human items 1 and 2. |
+| SC-1 | Delivered cadence is measured over a stated window and compared with hourly; either it then matches or the declaration changes; a gap above the threshold is detected and alerted (OPSA-01) | FAILED by 6.7 s on the gap bar (2026-12-18; was HUMAN NEEDED) | Pre-fix measurement is recorded in CONTEXT, and I corroborated it today with `gh run list --event schedule`: 1 to 5 scheduled runs a day from 2026-11-06 to 2026-12-09, hourly never delivered. The mechanism is built and tested: `public.prod_prober_dispatch()` (migration `20261207120000`), the `trigger` input and unattended exit-0 posture in `prod-prober.yml`, the binding test, the go-live runbook, and detection (the kept 10 h 25 m `c_contact_ceiling` watchdog, plus `prober-dispatch-silent`, armed only once the manifest lists the job). `cron-manifest.json` carries no `prod_prober_dispatch` row, so nothing is live. Delivery is not observable pre-merge. See human items 1 and 2. |
 | SC-2 | No `cron-obs` defect line copies remote text into a public issue; a test fails if a remote body or error string reaches an issue line (OPSA-02) | VERIFIED | `cron-obs.mjs`: `cron-non-2xx` prints `${String(r.contentHead).length} body characters read, never printed` (`:772`); `cron-transport-error` prints `timed_out=` and `tag=${transportErrorTag(...)}` from the frozen closed set `timeout\|dns\|tls\|connection\|other` (`:623`, `:761`); the unrecognised status prints its length only (`:796`). `grep` finds no `${r.errorMsg` or `Body (first` interpolation. Marker-leak scenarios run through the printed table in the self-test, which `prod-prober-wiring.test.ts` runs through `selfTest()` in vitest, and `prod-prober.yml` runs as a CI step. I put the pre-plan-01 arm (`f9190bede`) into a scratch copy: the self-test went RED on four marker lines (non-2xx body, 502 with marker body, two transport `error_msg` markers, long status token); restoring the fixed arm went GREEN 142/142. |
 | SC-3 | A `partial` run with `failed > 0` raises a named defect; neither the arm header nor `MATCH_BODY_HEALTHY` counts it healthy; a fixture is RED on today's arm (OPSA-05) | VERIFIED | `bodyFailed` (anchored extractor, mandatory `,` or `}` terminator) and `judgeCronObs` raise `cron-body-allocator-failed` for `failed > 0` and `cron-body-unreadable` for an unreadable count, on all four healthy statuses (ok, partial, disabled, no_allocators; WR-02 fix). The header and `MATCH_BODY_HEALTHY` doc now state the 2026-12-07 rule and the MATCH-ARM reversal; no "accepted limit" text survives. Fixtures `body-allocator-failed-partial/ok/disabled.json` exist and are registered in every roster. I put the pre-plan-02 arm (`54d8c793e`) into a scratch copy: RED with `body-allocator-failed-partial.json exits 1 (got 0)`, `partial with failed 2 raises exactly one cron-body-allocator-failed (got nothing)` and the `ok`, `disabled` and `no_allocators` siblings. `analytics-service/tests/test_match_router.py` pins `failed` as the fourth key at every `cron_recompute` return site. |
 | SC-4 | PROOF-01: each gate goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup and goes GREEN; neuter, command, RED and GREEN lines recorded verbatim in the plan SUMMARY | VERIFIED | SUMMARY 01 (three neuters plus the pre-fix RED), 02 (pre-fix RED, two extractor neuters, two `match.py` key-swap neuters), 03 (runner output, arms D1 to D8 each RED under their own twin), 04 (RED-before-edit census assertions and one full lane run), 05 (three workflow neuters, the runbook neuter) each carry the neuter edit, the command, RED lines and GREEN lines, with `cmp` exit 0 on restore. FIX-A and FIX-2 carry the review-round neuters in the same form. I independently reproduced the SC-2 and SC-3 REDs from pre-fix arms (above) and the D1 to D8 twins (below). |
@@ -144,7 +144,30 @@ No orphaned requirements: REQUIREMENTS.md maps only OPSA-01, OPSA-02, OPSA-05 to
 
 ### Gaps Summary
 
+⛔ Superseded 2026-12-18 by "SC-1 measured, 2026-12-18" below: one gap is open. The 2026-12-09 text follows as lineage.
+
 No gaps. SC-2, SC-3 and SC-4 are verified against the code and by independent re-runs of the self-test, the three vitest files, the dispatch gate's eight twins and pre-fix RED reproductions. SC-1's mechanism is built and tested, but its goal (delivered cadence matches the declaration) is only observable after go-live, so the phase stays `human_needed` until plans 06 and 07 are carried out.
+
+### SC-1 measured, 2026-12-18 (plans 06 and 07)
+
+Both human items have now been carried out. Item 1, the go-live, holds: see `280-06-SUMMARY.md`. The
+function is SECDEF with `search_path=public, pg_catalog` and 0 non-owner grants. The ledger row is
+present, and the Vault count is 1. Job 46 `prod_prober_dispatch` runs at `5 * * * *` and is active, and
+the manifest carries it (#1532). The first `pg_cron` contact completed 2026-12-14 23:05:46Z. That tick's
+own `net._http_response` row is past TTL, so substitute evidence is recorded in its place.
+
+Item 2, the measurement, **fails** the bar stated before measuring: see `280-07-SUMMARY.md`. The runbook
+query over `[2026-12-15 00:00Z, 2026-12-18 23:00Z)` returned `coverage_pct` 98.9 (it passes) and
+`max_gap` `02:00:06.719221` (it fails, 6.7 s over 2 h). The one gap runs from 2026-12-15 13:05:35Z to
+15:05:42Z. The 14:05Z dispatch tick succeeded and GitHub accepted it as run `49558399316`. That run then
+failed at "Link Supabase" during Supabase's scheduled maintenance, so the prober wrote no contact. The
+pre-fix baseline was 12.9 % delivery with a 26.15 h maximum gap.
+
+**Gap (open, founder ruling):** SC-1's "delivered cadence matches the declaration" misses its own
+2 h bar once, by 6.7 s, during a provider maintenance window. Under plan 07 the next step belongs to the
+founder: accept it as a named exception, re-measure over a new window, or book the "Link Supabase"
+maintenance fragility as a phase. The bar and the window are not moved, and the phase is not closed until
+the founder rules.
 
 ---
 
