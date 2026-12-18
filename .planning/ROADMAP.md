@@ -549,7 +549,7 @@ Plans:
 2. No `scripts/prod-prober/arms/cron-obs.mjs` defect line copies remote text into a public issue: `cron-non-2xx`'s body excerpt and `cron-transport-error`'s `error_msg` are replaced by tags, days and counts, and a test fails if a remote body or error string reaches an issue line. (OPSA-02)
 3. A match-engine run that answers `partial` with `failed > 0` raises a named defect, or a named warning signal outside the cron, at the founder-ruled threshold, and neither the arm header nor `MATCH_BODY_HEALTHY` counts it healthy. A fixture with `partial` and `failed > 0` is shown RED on today's arm. (OPSA-05)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 5/7 plans complete (06 go-live and 07 SC-1 measurement wait on the founder token; shipped v0.133.143.0, PR #1489)
+**Plans:** 7/7 plans complete (06 go-live done 2026-12-14, PR #1532; 07 measured 2026-12-18, and SC-1 failed the 2 h gap bar by 6.7 s, founder ruling pending; shipped v0.133.143.0, PR #1489)
 
 Plans:
 **Wave 1**
@@ -564,10 +564,10 @@ Plans:
 - [x] 280-05-PLAN.md — `prod-prober.yml` declares the `trigger` input and gives a pg_cron dispatch the unattended exit-0 posture; the function-to-workflow binding; the founder go-live runbook (OPSA-01)
 
 **Wave 4** *(after the phase ships; founder-gated)*
-- [ ] 280-06-PLAN.md — go-live: the merge's apply verified, the founder stores the token in Vault, the `prod_prober_dispatch` cron job scheduled with a same-session manifest re-capture, and the first tick delivered (OPSA-01)
+- [x] 280-06-PLAN.md — go-live: the merge's apply verified, the founder stores the token in Vault, the `prod_prober_dispatch` cron job scheduled with a same-session manifest re-capture, and the first tick delivered (OPSA-01)
 
 **Wave 5** *(at least 48 h after go-live)*
-- [ ] 280-07-PLAN.md — SC-1 measurement: delivered cadence over at least 48 h against the acceptance stated in CONTEXT (OPSA-01)
+- [x] 280-07-PLAN.md — SC-1 measurement: delivered cadence over at least 48 h against the acceptance stated in CONTEXT (OPSA-01)
 
 ### Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes
 
@@ -752,7 +752,7 @@ Plans:
 | 277. PAGINATE | 16/16 | Complete    | 2026-12-09 |
 | 278. MIGRATIONLINT | 4/4 | Complete    | 2026-12-09 |
 | 279. REDUMP | 3/3 | Complete    | 2026-12-10 |
-| 280. PROBER | 5/7 | Shipped v0.133.143.0 (#1489); go-live and SC-1 measurement wait on the founder token | - |
+| 280. PROBER | 7/7 | Shipped v0.133.143.0 (#1489); live since 2026-12-14 (#1532); SC-1 measured 2026-12-18: 98.9 % coverage, max gap 2 h 00 m 06.7 s (fails the 2 h bar by 6.7 s, Supabase maintenance); founder ruling pending | - |
 | 281. SEAMS | 2/2 | Complete    | 2026-12-07 |
 | 282. ALLOCSURFACES | 7/7 | Complete    | 2026-12-14 |
 | 283. FACTSHEETPANELS | 10/10 | Complete — shipped v0.133.153.0 (#1507); writers booked as Phase 286 | 2026-12-10 |

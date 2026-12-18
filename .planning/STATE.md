@@ -3,7 +3,7 @@ gsd_state_version: "1.0"
 milestone: v1.24
 milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
 status: executing
-stopped_at: Phase 285.1 ANONGRANTS, Phase 282 ALLOCSURFACES, Phase 284 SIGNOFF, Phase 275 OPTIONREPLAY, Phase 273 SYNCFAULTS, Phase 269 RECOMPUTE, Phase 274 BINANCEINCOME, Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER shipped (go-live pending); other v1.24 phases run in parallel
+stopped_at: Phase 285.1 ANONGRANTS, Phase 282 ALLOCSURFACES, Phase 284 SIGNOFF, Phase 275 OPTIONREPLAY, Phase 273 SYNCFAULTS, Phase 269 RECOMPUTE, Phase 274 BINANCEINCOME, Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER live since 2026-12-14, SC-1 measured FAIL by 6.7 s on the 2 h gap bar (founder ruling pending); other v1.24 phases run in parallel
 last_updated: "2026-12-14T20:27:51.602Z"
 last_activity: 2026-12-14
 last_activity_desc: "Phase 285.1 ANONGRANTS shipped (#1520, #1527) and closed"
@@ -12,7 +12,7 @@ progress:
   total_phases: 24
   completed_phases: 17
   total_plans: 130
-  completed_plans: 121
+  completed_plans: 123
   percent: 71
 ---
 
@@ -414,7 +414,7 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 285.1 ANONGRANTS, 282 ALLOCSURFACES, 284 SIGNOFF, 275 OPTIONREPLAY, 273 SYNCFAULTS, 274 BINANCEINCOME, 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS, 272 OKXARCHIVE and 269 RECOMPUTE complete; 280 PROBER shipped (go-live pending); 286 WRITERS booked; other phases run in parallel
+Phase: v1.24 TIGHTEN in progress — 285.1 ANONGRANTS, 282 ALLOCSURFACES, 284 SIGNOFF, 275 OPTIONREPLAY, 273 SYNCFAULTS, 274 BINANCEINCOME, 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS, 272 OKXARCHIVE and 269 RECOMPUTE complete; 280 PROBER live since 2026-12-14, SC-1 measured FAIL by 6.7 s on the 2 h gap bar (founder ruling pending); 286 WRITERS booked; other phases run in parallel
 Plan: —
 Status: In progress
 Last activity: 2026-12-14 — Phase 285.1 ANONGRANTS shipped v0.133.158.0 (#1520, PR-A) and v0.133.160.0 (#1527, PR-B, migration applied to PROD) and closed (verification passed 4/4; SECURITY 33 threats, 0 open)
