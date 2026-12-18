@@ -100,6 +100,33 @@ describe("the Trades & positions section mounts inside Advanced (283-02 tracer)"
     expect(line?.textContent).toBe("Trade metrics are not computed for this strategy.");
   });
 
+  // Phase 286 SFH-M5: a failed writer is not "never computed".
+  it("a record whose writer failed on the last run says so, not that trade metrics are not computed", async () => {
+    const failed = {
+      ...censusPayloadA(),
+      dataQuality: { composite: false, positionMetricsFailed: true },
+    } as FactsheetPayload;
+    expect(failed.tradeStats).toBeUndefined();
+    const { container } = mountView(failed);
+    await openAdvanced(container);
+    const line = container.querySelector('#factsheet-trades [data-testid="trades-say-why"]');
+    expect(line?.textContent).toBe("Trade metrics could not be computed on the last run.");
+    // The muted say-why style, never the amber read-error line.
+    expect(line?.className).toContain("text-text-muted");
+    expect(line?.className).not.toContain("text-warning");
+  });
+
+  it("a record that carries stored trade metrics ignores the flag: the figures stand", async () => {
+    const payload = {
+      ...withTrades(censusPayloadA(), { total_positions: 12 }),
+      dataQuality: { composite: false, positionMetricsFailed: true },
+    } as FactsheetPayload;
+    const { container } = mountView(payload);
+    await openAdvanced(container);
+    expect(cell(container, "Total trades")).toBe("12");
+    expect(container.querySelector('[data-testid="trades-say-why"]')).toBeNull();
+  });
+
   it("an API record with zero positions says no trades are recorded", async () => {
     const { container } = mountView(withTrades(censusPayloadA(), { total_positions: 0 }));
     await openAdvanced(container);

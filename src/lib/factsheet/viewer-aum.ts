@@ -96,7 +96,7 @@ export async function canViewAum(
  * The ABSENCE verdict is deliberately kept: an all-null dollar group and an absent or
  * read_failed exposure block pass through untouched, so a viewer is told the series is not
  * stored or could not be read, never that it is shown to allocators. Counts, ratios and the
- * turnover series (a percent of NAV) are not an AUM proxy and are not stripped.
+ * turnover series (a fraction of peak gross exposure) are not an AUM proxy and are not stripped.
  *
  * The LP-report PDF renders as an anonymous viewer (a fresh headless browser that loads
  * `/factsheet/<id>` from the id alone, forwarding no cookie, header or session), so

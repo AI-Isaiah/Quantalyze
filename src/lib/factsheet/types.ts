@@ -719,7 +719,7 @@ export type TradeStats = {
 /** Phase 283 (UPKP-02) - one position-snapshot day of the net and gross exposure series (USD notional). */
 export type ExposurePoint = { date: string; gross: number; net: number };
 
-/** Phase 283 (UPKP-02) - one day of the turnover series, a percent of NAV as a decimal. */
+/** Phase 283 (UPKP-02) - one day of the turnover series, a fraction of peak gross exposure as a decimal. */
 export type TurnoverPoint = { date: string; value: number };
 
 /**
@@ -745,13 +745,11 @@ export type PanelSeriesBlock<P, C extends string> =
  * Phase 283 (UPKP-02) - the exposure and turnover series of the "Exposure & benchmark greeks"
  * panel, read server-side with the page payload (CONTEXT "Data loading"). Only the exposure block
  * can be `{ state: "gated" }` (USD notional, written only by `withViewerAum`); turnover is a
- * percent of NAV and is never stripped, so its type has no gated state.
+ * fraction of peak gross exposure (a ratio) and is never stripped, so its type has no gated state.
  */
 export type PanelSeries = {
   exposure: PanelSeriesBlock<ExposurePoint, ExposureAbsentCause> | { state: "gated" };
   turnover: PanelSeriesBlock<TurnoverPoint, TurnoverAbsentCause>;
-  /** The data-quality flag that makes the turnover denominator approximate, if any. */
-  turnoverApproximation: "account_balance_unavailable" | "no_linked_api_key" | null;
 };
 
 /**
@@ -1156,6 +1154,22 @@ export type FactsheetCommon = {
      * amber caveat as `smallBaseMeasured`.
      */
     optionsCashBasis?: boolean;
+    /**
+     * Phase 286 (SFH-M5) - single-key only, present only when true:
+     * `data_quality_flags.position_metrics_failed`. The trade-panel writer failed on the last
+     * compute, so it stored no trade statistics and no exposure or turnover series. The Trades &
+     * positions and Exposure panels say "could not be computed on the last run" instead of
+     * "not computed for this strategy". The flag only; `position_metrics_error` never travels.
+     */
+    positionMetricsFailed?: boolean;
+    /**
+     * Phase 286 (SFH2-F1) - single-key only, present only when true:
+     * `data_quality_flags.panel_inverse_leg_unsupported`. The trade-panel writer refused the exposure
+     * and turnover panels because the book holds a contract whose US-dollar value cannot be verified
+     * (an inverse or coin-margined contract, a dated future, a non-stablecoin quote). Optional, so
+     * the payload cache key is unchanged.
+     */
+    panelInverseLegUnsupported?: boolean;
   };
   /** Phase 90.5 (LEV-01/D2): #597 annualization basis (365 crypto / 252 traditional) — enables the client leverage recompute. Optional: absent (stale v4 cache drain) => leverage control hidden, fail-closed. */
   periodsPerYear?: number;

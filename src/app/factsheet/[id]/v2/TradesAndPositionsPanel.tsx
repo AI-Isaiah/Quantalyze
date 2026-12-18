@@ -171,7 +171,9 @@ function TradeStatisticsFigure() {
   const stats = payload.tradeStats;
   const sayWhy =
     stats === undefined
-      ? "Trade metrics are not computed for this strategy."
+      ? payload.dataQuality?.positionMetricsFailed === true
+        ? "Trade metrics could not be computed on the last run."
+        : "Trade metrics are not computed for this strategy."
       : stats.total_positions === 0
         ? "No trades are recorded for this strategy."
         : null;

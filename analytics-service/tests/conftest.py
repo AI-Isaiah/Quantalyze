@@ -203,6 +203,25 @@ def _xlease_backend_defaults_to_granting(
     mt5_xlease.set_xlease_backend_for_tests(previous)
 
 
+# Phase 286 WRITERS: a keyed strategy's CSV analytics run now computes the trade, volume and
+# exposure panels (`_compute_trade_panels`) before it flips. The ~30 suites that drive the CSV
+# analytics runner mock tables that cannot serve the writer's reads (a bare MagicMock `trades`,
+# `position_snapshots` and `positions`), and their subject is not the writer. The default here is
+# the writer as if it had not run: all three columns stay NULL and no series call is made, which
+# is exactly what a keyless strategy writes. `tests/test_trade_panels_writer.py` re-binds the
+# real function in its own autouse function-scoped fixture, which runs after this one, so its
+# binding wins and is undone back to this default. The signature is deliberately agnostic
+# (`*_args, **_kwargs`): later plans add keyword arguments at the call site.
+@pytest.fixture(autouse=True)
+def _trade_panels_writer_defaults_to_not_run(monkeypatch):
+    from services import analytics_runner
+
+    async def _not_run(*_args, **_kwargs):
+        return analytics_runner._TRADE_PANELS_NOT_RUN
+
+    monkeypatch.setattr(analytics_runner, "_compute_trade_panels", _not_run)
+
+
 # Phase 167.2.1.1.1 NAVMTM plan 06 (2026-10-26): every derive of an OKX, Deribit, MT5 or sFOX
 # key now stores that key's marked NAV through `nav_marks.write_nav_mark`, which INSERTS and
 # then RE-SELECTS the stored row. The ~35 suites that drive `run_derive_broker_dailies_job`

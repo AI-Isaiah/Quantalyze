@@ -82,7 +82,6 @@ function builtPayload(): FactsheetPayload {
     panelSeries: {
       exposure: { state: "present", points: [{ date: "2026-01-02", gross: EXPOSURE_GROSS, net: 2_718_281.25 }] },
       turnover: { state: "present", points: [{ date: "2026-01-02", value: 0.031 }] },
-      turnoverApproximation: null,
     },
   } as unknown as FactsheetPayload;
 }
@@ -248,7 +247,7 @@ describe("Phase 283 UPKP-02 - the dollar gate on the panel fields (founder rulin
     const json = JSON.stringify(sentPayload);
     expect(json).not.toContain(String(GROSS_VOLUME));
     expect(json).not.toContain(String(EXPOSURE_GROSS));
-    // The percent-of-NAV turnover series is not an AUM proxy and is kept.
+    // The turnover series (a fraction of peak gross exposure) is not an AUM proxy and is kept.
     expect(sentPayload.panelSeries?.turnover).toEqual(cachedPayload.panelSeries?.turnover);
   });
 

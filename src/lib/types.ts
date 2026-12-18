@@ -534,9 +534,11 @@ export interface AnalyticsDataQualityFlags {
    * Phase 19.1 — present (and true) when the strategy_analytics row was
    * produced by `run_csv_strategy_analytics`, i.e. the CSV → analytics
    * pipeline. CSV-sourced runs route directly through `compute_all_metrics`
-   * from a `csv_daily_returns` series and DO NOT touch trades / fills /
-   * positions; trade_metrics / volume_metrics / exposure_metrics are NULL
-   * by design. Distinct from the exchange-backed path; surfacing this lets
+   * from a `csv_daily_returns` series. A keyless CSV upload DOES NOT touch
+   * trades / fills / positions, so its trade_metrics / volume_metrics /
+   * exposure_metrics are NULL by design; a keyed strategy computed through
+   * the same pipeline carries the Phase 286 trade-panel columns. Distinct
+   * from the exchange-backed path; surfacing this lets
    * the UI render an appropriate provenance pill instead of falsely
    * implying "missing data". Absent when written by the legacy exchange
    * runner.

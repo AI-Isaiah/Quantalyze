@@ -211,6 +211,39 @@ describe("283-02 tracer: strategy_analytics.trade_metrics reaches payload.tradeS
     const payload = await fetchAndBuildPayload(STRATEGY_ID, publicVisibility);
     expect((payload!.tradeStats?.dollars as { expectancy: number | null }).expectancy).toBe(12.5);
   });
+
+  // Phase 286 SFH-M5: a writer failure stores no trade_metrics and stamps `position_metrics_failed`;
+  // the page must be able to tell that apart from a strategy the writer never ran for.
+  it("a writer-failed row (no trade_metrics, position_metrics_failed) says so on dataQuality, with the error code kept off the wire", async () => {
+    seed({ trade_metrics: null, flags: { position_metrics_failed: true, position_metrics_error: "trade_metrics_compute" } });
+    const payload = await fetchAndBuildPayload(STRATEGY_ID, publicVisibility);
+    expect(payload).not.toBeNull();
+    expect("tradeStats" in payload!).toBe(false);
+    expect(payload!.dataQuality?.positionMetricsFailed).toBe(true);
+    expect(JSON.stringify(payload)).not.toContain("trade_metrics_compute");
+  });
+
+  it("a row without the flag carries no positionMetricsFailed key (the control)", async () => {
+    seed({ trade_metrics: null });
+    const payload = await fetchAndBuildPayload(STRATEGY_ID, publicVisibility);
+    expect(payload!.dataQuality !== undefined && "positionMetricsFailed" in payload!.dataQuality).toBe(false);
+  });
+
+  // Phase 286 SFH2-F1: a refusal (a held leg whose US-dollar value cannot be verified) is not a
+  // failure and not "never computed"; the page needs the flag to say so.
+  it("a refused row (panel_inverse_leg_unsupported) says so on dataQuality, and it is not a writer failure", async () => {
+    seed({ trade_metrics: null, flags: { panel_inverse_leg_unsupported: true } });
+    const payload = await fetchAndBuildPayload(STRATEGY_ID, publicVisibility);
+    expect(payload).not.toBeNull();
+    expect(payload!.dataQuality?.panelInverseLegUnsupported).toBe(true);
+    expect(payload!.dataQuality !== undefined && "positionMetricsFailed" in payload!.dataQuality).toBe(false);
+  });
+
+  it("a row without the refusal flag carries no panelInverseLegUnsupported key (the control)", async () => {
+    seed({ trade_metrics: null });
+    const payload = await fetchAndBuildPayload(STRATEGY_ID, publicVisibility);
+    expect(payload!.dataQuality !== undefined && "panelInverseLegUnsupported" in payload!.dataQuality).toBe(false);
+  });
 });
 
 const EXPOSURE_KIND = "exposure_series";
@@ -231,7 +264,7 @@ describe("283-03: stored exposure and turnover series reach payload.panelSeries 
     expect(payload).not.toBeNull();
     expect(payload!.panelSeries?.exposure).toEqual({ state: "present", points: EXPOSURE_POINTS });
     expect(payload!.panelSeries?.turnover).toEqual({ state: "absent", cause: "not_stored" });
-    expect(payload!.panelSeries?.turnoverApproximation).toBeNull();
+    expect(Object.keys(payload!.panelSeries!).sort()).toEqual(["exposure", "turnover"]);
     expect(fake.seriesAsked.filter((k) => PANEL_KINDS.includes(k)).sort()).toEqual([EXPOSURE_KIND, TURNOVER_KIND]);
   });
 

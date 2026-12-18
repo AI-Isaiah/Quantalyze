@@ -597,11 +597,16 @@ class TestSyncFundingMalformedRowDecision:
     well-formed row and logs the fetcher's WARNING.
 
     Why a drop and not a refusal: no published number reads ``funding_fees``
-    (readers at HEAD on 2026-11-24: ``reconstruct_positions`` with no non-test
-    caller, the GDPR export, ``sanitize_user``, ``scripts/bybit_reconcile.py``),
-    and a refusal would starve the table, because a refused walk stores nothing,
-    the cursor never moves and the job would refuse daily. Revisit when a
-    published reader of ``funding_fees`` appears.
+    (readers: ``reconstruct_positions``, the GDPR export, ``sanitize_user``,
+    ``scripts/bybit_reconcile.py``), and a refusal would starve the table,
+    because a refused walk stores nothing, the cursor never moves and the job
+    would refuse daily. ``reconstruct_positions`` had no production caller on
+    2026-11-24; since Phase 286 the trade-panel writer in
+    ``services/analytics_runner.py`` calls it. That does not change the premise:
+    no key the writer stores carries a funding figure (``TRADE_METRICS_ALLOWLIST``
+    holds no funding key, and funding stays in the owner-only
+    ``positions.funding_pnl``). Revisit when a published reader of
+    ``funding_fees`` appears.
 
     The real fetchers run against a fake venue endpoint; only the upsert is
     patched, so the test fails if the caller starts raising or stops dropping.
