@@ -4,15 +4,15 @@ milestone: v1.24
 milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
 status: executing
 stopped_at: Phase 285.1 ANONGRANTS, Phase 282 ALLOCSURFACES, Phase 284 SIGNOFF, Phase 275 OPTIONREPLAY, Phase 273 SYNCFAULTS, Phase 269 RECOMPUTE, Phase 274 BINANCEINCOME, Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER live since 2026-12-14, SC-1 measured FAIL by 6.7 s on the 2 h gap bar (founder ruling pending); other v1.24 phases run in parallel
-last_updated: "2026-12-14T20:27:51.602Z"
-last_activity: 2026-12-14
-last_activity_desc: "Phase 285.1 ANONGRANTS shipped (#1520, #1527) and closed"
+last_updated: "2026-12-19T00:00:00.000Z"
+last_activity: 2026-12-19
+last_activity_desc: "Phase 286 WRITERS shipped (#1536); deploy and backfill pending"
 state_head: 569a11210211c2dfd01791083170a3583134c043
 progress:
   total_phases: 24
   completed_phases: 17
-  total_plans: 130
-  completed_plans: 123
+  total_plans: 134
+  completed_plans: 127
   percent: 71
 ---
 
@@ -142,6 +142,7 @@ silently absorbed by a later phase.
 
 | Phase | Status | Blocked on | Resume with |
 |-------|--------|-----------|-------------|
+| 286 | 🟡 **SHIPPED v0.133.161.0 (#1536, merge `78b05e4ba`), verification human_needed** | Railway has not deployed the merge (analytics `/health` still on `6c1329242` on 2026-12-18; no deployment record after 2026-12-14 22:22Z). After the founder redeploys: the PROD backfill of the four strategies with fills (a PROD write, founder go needed), the PROD re-measure, and one signed-in factsheet look. Readings in `286-VERIFICATION.md` § Post-ship readings. | `/gsd-verify-work 286` |
 | ~~160~~ | 🟡 **PARTIAL 2026-08-25 21:38Z — arm PROVEN, 1 of 3 surfaces smoked** | **PROD persist smoke (Part A) PASSED.** Founder connected a real OKX read-only key through `ApiKeyManager` at `/strategies/<id>/edit` on production. BOTH confirmations hold: `api_keys` census 32 → 33 with the new row's `attested_venue` EQUAL to its `exchange` (`okx`/`okx` — the 160-02/RANK-03 invariant), and prod request logs show `/api/keys/validate-and-encrypt`, so the write went through the persist arm and not the Phase-156 RPC path. ⚠️ The gate was not merely untested — the arm was DEAD: Vercel's `ANALYTICS_SERVICE_KEY` did not match Railway's `SERVICE_KEY`, so every guarded analytics route refused and key-connect was impossible in production (TODOS 0.05, resolved; detection gap 0.04 → Phase 164.1). Evidence in `160-UAT.md`. ⚠️ NOT 32/32: the prescribed test names THREE converted surfaces; only `ApiKeyManager` was smoked. `StrategyForm` is un-smoked (own fetch at `StrategyForm.tsx:161`) and `AllocatorExchangeManager` is un-smoked. ⚠️ CORRECTED 2026-08-26: an earlier note here said it is UNREACHABLE and that no page mounts it. That is FALSE — `profile/page.tsx` populates `exchanges` for allocators, `ProfileTabs` renders `ExchangesTabContent`, and that renders `AllocatorExchangeManager`. The whole branch is `isAllocator`-gated and the 160 QA ran on a MANAGER account, which is almost certainly why it looked unmounted. It is a live surface and 160 can be closed by smoking it with an ALLOCATOR login — it does NOT need mounting, and the component must NOT be deleted. The shared arm is proven, which retires the large risk; per-surface payload risk remains unmeasured. NO LONGER SKIPPED on autonomous re-entry. | `/gsd-verify-work 160` for the remaining surfaces |
 | 252 | 🟡 **Probe PASSES, verification `human_needed`** — gap G252-PROBE-M3 closed. Gap plan 07 (v0.133.101.0, #1390) named the refusal; gap plan 08 (v0.133.107.0, #1400), on founder decision 2026-11-27 (partial reversal of D-09), accepts the measured exercise shape. PROD probe 2026-11-27 18:36Z: verdict pass, 3/3 members. | The MTM promotion plan (the 2026-11-25 ruling: switch the headline to market-price valuation once the measurement passes), plus the other `252-VERIFICATION.md` human items. | `/gsd-plan-phase 252 --gaps` (promotion) |
 | 230 | 🟡 **SHIPPED v0.133.91.0 (#1358), verification `human_needed`**. Code verified 7/10. The cross-process MT5 terminal lease is deployed 2026-11-26, and migration `20261126140000` was applied to TEST and PROD in `supabase-migrate.yml` run 45807605366 | Items from `230-VERIFICATION.md`: (1) SC-2 / MT5D-02, seven consecutive clean nights, counted from the first 00:40Z derive after BOTH the backfill worker and the API service carry the lease (plan 09, runbook `docs/runbooks/mt5-terminal-lease.md` section 6); (2) plan 09's lane proof of the nightly query; (3) SC-3 / MT5D-03, the coordinator's read-only capture and the clock replay (plan 10, `docs/runbooks/mt5-clock-replay.md` section 10); (4) the post-deploy checks (a) to (d) of the lease runbook section 5. The CI readings at the PR head (run 45804955452) are recorded in the ship record of `230-VERIFICATION.md`; the items stay open for the verifier. | `/gsd-verify-work 230` |
@@ -414,10 +415,10 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 285.1 ANONGRANTS, 282 ALLOCSURFACES, 284 SIGNOFF, 275 OPTIONREPLAY, 273 SYNCFAULTS, 274 BINANCEINCOME, 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS, 272 OKXARCHIVE and 269 RECOMPUTE complete; 280 PROBER live since 2026-12-14, SC-1 measured FAIL by 6.7 s on the 2 h gap bar (founder ruling pending); 286 WRITERS booked; other phases run in parallel
+Phase: v1.24 TIGHTEN in progress — 285.1 ANONGRANTS, 282 ALLOCSURFACES, 284 SIGNOFF, 275 OPTIONREPLAY, 273 SYNCFAULTS, 274 BINANCEINCOME, 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS, 272 OKXARCHIVE and 269 RECOMPUTE complete; 280 PROBER live since 2026-12-14, SC-1 measured FAIL by 6.7 s on the 2 h gap bar (founder ruling pending); 286 WRITERS shipped (deploy and backfill pending); other phases run in parallel
 Plan: —
 Status: In progress
-Last activity: 2026-12-14 — Phase 285.1 ANONGRANTS shipped v0.133.158.0 (#1520, PR-A) and v0.133.160.0 (#1527, PR-B, migration applied to PROD) and closed (verification passed 4/4; SECURITY 33 threats, 0 open)
+Last activity: 2026-12-19 — Phase 286 WRITERS shipped v0.133.161.0 (#1536); verification human_needed until Railway deploys the merge and PROD is backfilled and re-measured
 Progress: [███████░░░] 71%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.

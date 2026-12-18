@@ -727,10 +727,18 @@ Plans:
 **Goal:** The analytics service writes `strategy_analytics.trade_metrics` and the `exposure_series` and `turnover_series` kinds of `strategy_analytics_series` again on every successful compute, so the factsheet's revived Trades & positions and Exposure & benchmark greeks panels carry live figures instead of their reason lines. Booked by the founder ruling of 2026-12-09 on the 283 scope ("Ship panels + book writers"). Measured on PROD that day: 0 of 42 analytics rows carried `trade_metrics`, and only 3 stale exposure and turnover series (2026-05-27 to 2026-06-01) existed; the legacy runner that wrote them was deleted in the 106 Stage B cutover and `compute_exposure_metrics` has no production caller.
 **Requirements**: TBD
 **Depends on:** Phase 283, Phase 285.1
-**Plans:** 0 plans
+**Plans:** 4/4 plans complete
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 286-01-PLAN.md — Tracer and success path: the writer in `run_csv_strategy_analytics` stores trade, volume and exposure metrics and both panel series before the scalar flip; turnover on a base-quantity grid over peak gross exposure; allowlisted trade metrics
+- [x] 286-02-PLAN.md — Turnover copy names peak gross exposure (founder Q1); the account-balance approximation plumbing removed end to end
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 286-03-PLAN.md — Eligibility and units: fail-closed unshared-key probe, native-unit and unit-switch nulling with `trade_pnl_unit_unverified`, no dollars in public columns
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 286-04-PLAN.md — Store nothing on writer failure (founder Q2), delete failures propagate, scale arm, phase gate and known limits
 
 ### Progress (TIGHTEN)
 
@@ -759,7 +767,7 @@ Plans:
 | 284. SIGNOFF | 1/1 | Complete    | 2026-12-14 |
 | 285. UPKEEP | 8/8 | Complete — shipped v0.133.146.0, v0.133.147.0, v0.133.149.0 (#1492, #1496, #1499) | 2026-12-09 |
 | 285.1. ANONGRANTS | 10/10 | Complete    | 2026-12-14 |
-| 286. WRITERS | 0/? | Not started | - |
+| 286. WRITERS | 4/4 | Shipped v0.133.161.0 (#1536); Railway deploy, PROD backfill and re-measure pending (verification human_needed) | - |
 
 ---
 
