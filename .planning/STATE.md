@@ -1,19 +1,16 @@
 ---
 gsd_state_version: "1.0"
-milestone: v1.24
-milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
-status: completed
-stopped_at: v1.24 archived; next milestone v1.25 not started (/gsd-new-milestone); 155.2, 157, 228, 271, 276 and 286 carried into it
-last_updated: "2026-12-19T17:23:20.072Z"
+milestone: v1.25
+milestone_name: PORTFOLIO
+status: planning
+last_updated: "2026-12-19T17:58:03.863Z"
 last_activity: 2026-12-19
-last_activity_desc: Milestone v1.24 completed and archived
-state_head: 0d59ecebc03e068362fddd721ed40d112831c7b0
 progress:
-  total_phases: 24
-  completed_phases: 18
-  total_plans: 134
-  completed_plans: 127
-  percent: 75
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 ## ⭐ STATE lineage
@@ -424,11 +421,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: Milestone v1.24 complete; 155.2, 157, 228, 271, 276 and 286 carried into v1.25
+Phase: Not started (defining requirements)
 Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-12-19 — Milestone v1.24 completed and archived; six phases carried into v1.25
-Progress: [████████░░] 75%
+Status: Defining requirements
+Last activity: 2026-12-19 — Milestone v1.25 PORTFOLIO started; 155.2, 157, 228, 271, 276 and 286 carried in from v1.24
+Progress: [░░░░░░░░░░] 0%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 

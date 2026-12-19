@@ -1,7 +1,7 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v1.24 — TIGHTEN — carried debt, venue robustness, ops and upkeep",
+  "milestone": "v1.25",
   "phases": [
     {
       "number": "155.2",
@@ -19,104 +19,14 @@
       "status": "pending"
     },
     {
-      "number": "267",
-      "name": "PROVENANCE",
-      "status": "complete"
-    },
-    {
-      "number": "268",
-      "name": "ALLOCBOOK",
-      "status": "complete"
-    },
-    {
-      "number": "269",
-      "name": "RECOMPUTE",
-      "status": "complete"
-    },
-    {
-      "number": "270",
-      "name": "SWITCHEDKEYS",
-      "status": "complete"
-    },
-    {
       "number": "271",
       "name": "BALCHG",
       "status": "pending"
     },
     {
-      "number": "272",
-      "name": "OKXARCHIVE",
-      "status": "complete"
-    },
-    {
-      "number": "273",
-      "name": "SYNCFAULTS",
-      "status": "complete"
-    },
-    {
-      "number": "274",
-      "name": "BINANCEINCOME",
-      "status": "complete"
-    },
-    {
-      "number": "275",
-      "name": "OPTIONREPLAY",
-      "status": "complete"
-    },
-    {
       "number": "276",
       "name": "MT5SERVERLEARN",
       "status": "in_progress"
-    },
-    {
-      "number": "277",
-      "name": "PAGINATE",
-      "status": "complete"
-    },
-    {
-      "number": "278",
-      "name": "MIGRATIONLINT",
-      "status": "complete"
-    },
-    {
-      "number": "279",
-      "name": "REDUMP",
-      "status": "complete"
-    },
-    {
-      "number": "280",
-      "name": "PROBER",
-      "status": "complete"
-    },
-    {
-      "number": "281",
-      "name": "SEAMS",
-      "status": "complete"
-    },
-    {
-      "number": "282",
-      "name": "ALLOCSURFACES",
-      "status": "complete"
-    },
-    {
-      "number": "283",
-      "name": "FACTSHEETPANELS",
-      "status": "complete"
-    },
-    {
-      "number": "284",
-      "name": "SIGNOFF",
-      "status": "complete"
-    },
-    {
-      "number": "285",
-      "name": "UPKEEP",
-      "status": "complete"
-    },
-    {
-      "number": "285.1",
-      "name": "ANONGRANTS",
-      "status": "complete"
     },
     {
       "number": "286",
@@ -125,9 +35,9 @@
     }
   ],
   "next": {
-    "command": "/gsd-new-milestone",
-    "label": "Start the next milestone",
-    "reason": "v1.24 archived; v1.25 holds the carried Phases 155.2, 157, 228, 271, 276 and 286"
+    "command": "/gsd-discuss-phase",
+    "label": "Discuss the first phase",
+    "reason": "Project initialized — plan your first phase"
   },
-  "updated_at": "2026-12-19T17:23:20.106Z"
+  "updated_at": "2026-12-19T17:58:03.873Z"
 }
