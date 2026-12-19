@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.133.161.2] - 2026-12-19 — records: Phase 286 WRITERS shipped (#1536); verification human_needed until Railway deploys it
+
+A records PR. It changes no source, test, workflow or migration file.
+
+### Phase 286 WRITERS
+- **Phase 286 WRITERS (v1.24) is shipped, not closed.** It shipped as v0.133.161.0 (#1536, merge `78b05e4ba`). Main CI run `50407694015` on the merge is green after one `lighthouse-mobile` failed-job rerun (the performance `minScore` flake): 28 check runs succeeded, 2 were skipped (`version-gate`, `plan-anchor-verify`), and the Vercel status succeeded.
+- **Railway has not deployed the merge.** On 2026-12-18 the analytics `/health` still answered `git_sha` `6c1329242` (v0.133.160.4). Neither Railway service has a deployment record of any status after 2026-12-14 22:22Z, so the writer is not live. Redeploying production is the founder's step.
+- **Verification stays `human_needed`.** A new `## Post-ship readings` section in `286-VERIFICATION.md` records each of the five items:
+  - (1) the 285.1 PR-B ship gate is done. The main session measured it on 2026-12-19 over the Supabase MCP, marker query first. The ledger holds `20261211120000`, and anon has no column SELECT on `strategies.aum`, `trade_metrics`, `volume_metrics` or `exposure_metrics`;
+  - (2) the backfill, (3) the PROD re-measure and (4) the signed-in factsheet look wait on the deploy. The backfill is a PROD write and needs the founder's go;
+  - the pre-deploy PROD baseline: 0 of 42 analytics rows carry `trade_metrics` or `exposure_metrics`, and the 3 + 3 exposure and turnover series rows are the legacy ones from 2026-06-01;
+  - (5) the post-ship bookkeeping is done in this PR.
+- **`283-UI-SPEC.md` copy rows now match the shipped strings** (bookkeeping item 5): the turnover subtitle and caption name peak gross exposure, one fixed approximation sentence replaces the two retired flag-keyed ones, and the legacy-rows sentence is reworded. Each row is dated to Phase 286.
+- **Planning artifacts added** under `.planning/phases/286-writers-*`:
+  - CONTEXT (founder rulings Q1 "Proxy + fix wording" and Q2 "Store nothing" of 2026-12-14), DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION;
+  - 4 PLANs and 4 SUMMARYs;
+  - REVIEW, three rounds, ending `clean`. Every MEDIUM was fixed (WR-01, WR-02, SFH-M1..M6, SFH2-F1), and the LOW and info items stay in the file;
+  - SECURITY: 22 threats, 22 closed, 0 open;
+  - VERIFICATION: 16/16 must-haves verified, carrying `verified_at_sha` and `drift_subjects`.
+- **ROADMAP:** the Phase 286 section lists its 4 plans, all ticked. The overview bullet stays `[ ]`, and the Progress row reads 4/4, shipped, deploy and backfill pending.
+- **STATE:** plans move to 127 of 134; phases stay 17 of 24 (71%). `## Deferred Verification` gains a 286 row that resumes with `/gsd-verify-work 286`. `## Current Position` and the last-activity fields name the ship.
+- **TODOS:** nothing deleted. The phase closed no `TODOS.md` entry.
+- **Recorded, not fixed:** `286-VALIDATION.md` stays `draft`, because the Nyquist audit was not run.
+
 ## [0.133.161.1] - 2026-12-18 — records: Phase 280 PROBER go-live verified, and the SC-1 cadence measurement misses its 2 h gap bar by 6.7 s
 
 ### Notes

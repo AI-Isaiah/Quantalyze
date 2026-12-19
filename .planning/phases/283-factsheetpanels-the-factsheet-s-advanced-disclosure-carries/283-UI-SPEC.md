@@ -249,11 +249,11 @@ they cannot ride that chart's axis (283-RESEARCH.md reaches the same conclusion)
 
 ### Figure 4 — "Turnover"
 
-- Subtitle: **Daily turnover as a percent of NAV.** Y axis from 0, `pct(v, 1)`.
-- Caption: **Latest {day}: {pct} of NAV.**
-- Approximation notes (muted italic, under the subtitle, only while the chart draws): `account_balance_unavailable` or `no_linked_api_key` (Copywriting).
+- Subtitle: **Daily turnover as a percent of peak gross exposure.** Y axis from 0, `pct(v, 1)`. *(Updated 2026-12-19 by Phase 286 WRITERS, founder ruling Q1.)*
+- Caption: **Latest {day}: {pct} of peak gross exposure.**
+- Approximation note (muted italic, under the subtitle, only while the chart draws): one fixed sentence naming the denominator (Copywriting). The two flag-keyed notes (`account_balance_unavailable`, `no_linked_api_key`) are retired with the `turnoverApproximation` field.
 - `BaseLeverageNote` **Turnover shown at base 1× leverage**, only while levered (a levered book trades more per unit of NAV).
-- ⚠ The stored turnover rows are price-scaled legacy rows with no current writer (deleted `panel7-series.ts` note), so the say-why line is the **common** state; the chart is drawn only for a series of `{date, value}` points on the percent-of-NAV scale.
+- ⚠ The stored turnover rows are price-scaled legacy rows with no current writer (deleted `panel7-series.ts` note), so the say-why line is the **common** state; the chart is drawn only for a series of `{date, value}` points on the percent-of-NAV scale. *(Superseded 2026-12-19: Phase 286 WRITERS writes `{date, value}` rows, a fraction of peak gross exposure, on every successful compute of a keyed strategy, and deletes the legacy rows.)*
 
 ### Figure 5 — "Rolling correlation with BTC"
 
@@ -316,15 +316,14 @@ copy, kept verbatim (CONTEXT: reuse history where it still fits).
 | Trade mix subtitle | "Share of fills by side." / "Share of fills by side, maker and taker." |
 | Trade mix count | "({count} fills)" / "(1 fill)" |
 | Exposure subtitle / legend | "USD notional, from position snapshots." · **Gross** · **Net** |
-| Turnover subtitle | "Daily turnover as a percent of NAV." |
+| Turnover subtitle | "Daily turnover as a percent of peak gross exposure." (Phase 286, 2026-12-19) |
 | Correlation subtitle | "Pearson correlation of daily returns with BTC over a rolling {W}-day window · first {W}d are warmup" |
-| Chart captions (static charts) | "Latest {day}: gross {usd} · net {usd}." · "Latest {day}: {pct} of NAV." |
+| Chart captions (static charts) | "Latest {day}: gross {usd} · net {usd}." · "Latest {day}: {pct} of peak gross exposure." (Phase 286, 2026-12-19) |
 | Chart `aria-label` (static charts) | "{Figure title}, {first day} to {last day}. Latest {day}: {the caption's values}." The correlation chart keeps `TimeSeriesChart`'s own labelling and the shared hint. |
 | Full history note | **Full history** (`FULL_HISTORY_NOTE`) |
 | Leverage notes | "Trade figures shown at base 1× leverage" · "Exposure shown at base 1× leverage" · "Turnover shown at base 1× leverage" |
 | Approximation, Trade mix | "Approximate: each fill is assigned to long or short by its side, so a buy that closes a short counts as a long entry." |
-| Approximation, turnover (`account_balance_unavailable`) | "Approximate: turnover is measured against gross exposure because the account balance was unavailable." |
-| Approximation, turnover (`no_linked_api_key`) | "Approximate: turnover is measured against gross exposure because no exchange key is linked to this strategy." (replaces the deleted "Demo —" chip; the factsheet carries no demo wording, `FactsheetBody.no-demo-content.test.tsx`) |
+| Approximation, turnover (shown while the chart draws) | "Approximate: turnover is measured against peak gross exposure, not against the account balance." (Phase 286, 2026-12-19: replaces the two retired flag-keyed sentences for `account_balance_unavailable` and `no_linked_api_key`) |
 | Empty: Trades, no metrics (API record) | "Trade metrics are not computed for this strategy." |
 | Empty: Trades, zero positions | "No trades are recorded for this strategy." (replaces "This strategy hasn't logged any trades yet.") |
 | Empty: a group with every cell null | "{Group} figures are not computed for this strategy." e.g. "Risk-reward figures are not computed for this strategy." |
@@ -332,7 +331,7 @@ copy, kept verbatim (CONTEXT: reuse history where it still fits).
 | Empty: exposure, fewer than 2 valid points | "Net and gross exposure isn't available for this strategy: the stored series has fewer than 2 valid points." |
 | Empty: exposure, CSV with no series | "Net and gross exposure isn't available for this strategy: it was uploaded as a CSV file, and no position-level series is stored for it." |
 | Empty: exposure, no series | "Net and gross exposure isn't available for this strategy: no position-snapshot exposure series is stored for it." |
-| Empty: turnover, legacy rows | "Turnover isn't available for this strategy: the stored turnover figures are not on a percent-of-NAV scale, so they are not shown." |
+| Empty: turnover, legacy rows | "Turnover isn't available for this strategy: the stored turnover figures are not a percent of peak gross exposure, so they are not shown." (Phase 286, 2026-12-19) |
 | Empty: turnover, fewer than 2 valid points | "Turnover isn't available for this strategy: the stored series has fewer than 2 valid points." |
 | Empty: turnover, CSV with no series | "Turnover isn't available for this strategy: it was uploaded as a CSV file, and no position-level series is stored for it." |
 | Empty: turnover, none | "Turnover isn't available for this strategy: no turnover series is computed for it." |
