@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.133.161.3] - 2026-12-19 — records: Phase 280 PROBER closed; SC-1 accepted on 98.9 % delivery with one provider-maintenance exception
+
+### Notes
+- **Founder ruling 2026-12-19 (AskUserQuestion): "Accept as exception (Recommended)".** On 2026-12-15 one contact gap ran 2 h 00 m 06.7 s, from 13:05:35Z to 15:05:42Z. It is now a named provider-maintenance exception. Supabase scheduled maintenance failed the 14:05Z prober run at "Link Supabase" after the dispatch itself fired. SC-1 closes on the measured 98.9 % clock-hour delivery, recorded in v0.133.161.1. The bar is not changed: any later gap over 2 h is a miss.
+- The ruling is recorded verbatim in `280-VERIFICATION.md` (now `passed`, 4/4), `280-CONTEXT.md` (beside the SC-1 acceptance) and the ROADMAP phase section.
+- `phase complete 280`: ROADMAP ticks the phase and gives its Progress row Status and date. REQUIREMENTS marks OPSA-01 Complete. STATE's `completed_phases` goes from 17 to 18, at 75 %. The handler moved STATE's Current Position to Phase 155.2 and overwrote its prose, which is wrong while phases run in parallel. Both were corrected by hand, as CLAUDE.md describes.
+
 ## [0.133.161.2] - 2026-12-19 — records: Phase 286 WRITERS shipped (#1536); verification human_needed until Railway deploys it
 
 A records PR. It changes no source, test, workflow or migration file.

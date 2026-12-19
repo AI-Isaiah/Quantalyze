@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v1.24
 milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
 status: executing
-stopped_at: Phase 285.1 ANONGRANTS, Phase 282 ALLOCSURFACES, Phase 284 SIGNOFF, Phase 275 OPTIONREPLAY, Phase 273 SYNCFAULTS, Phase 269 RECOMPUTE, Phase 274 BINANCEINCOME, Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER live since 2026-12-14, SC-1 measured FAIL by 6.7 s on the 2 h gap bar (founder ruling pending); other v1.24 phases run in parallel
+stopped_at: Phase 285.1 ANONGRANTS, Phase 282 ALLOCSURFACES, Phase 284 SIGNOFF, Phase 275 OPTIONREPLAY, Phase 273 SYNCFAULTS, Phase 269 RECOMPUTE, Phase 274 BINANCEINCOME, Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER complete (SC-1 closed on 98.9 % delivery; the one 6.7 s overage accepted as a provider-maintenance exception, founder 2026-12-19); other v1.24 phases run in parallel
 last_updated: "2026-12-19T00:00:00.000Z"
 last_activity: 2026-12-19
-last_activity_desc: "Phase 286 WRITERS shipped (#1536); deploy and backfill pending"
+last_activity_desc: "Phase 280 PROBER closed (founder SC-1 exception); Phase 286 WRITERS shipped (#1536), deploy and backfill pending"
 state_head: 569a11210211c2dfd01791083170a3583134c043
 progress:
   total_phases: 24
-  completed_phases: 17
+  completed_phases: 18
   total_plans: 134
   completed_plans: 127
-  percent: 71
+  percent: 75
 ---
 
 ## ⭐ STATE lineage
@@ -415,11 +415,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 285.1 ANONGRANTS, 282 ALLOCSURFACES, 284 SIGNOFF, 275 OPTIONREPLAY, 273 SYNCFAULTS, 274 BINANCEINCOME, 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS, 272 OKXARCHIVE and 269 RECOMPUTE complete; 280 PROBER live since 2026-12-14, SC-1 measured FAIL by 6.7 s on the 2 h gap bar (founder ruling pending); 286 WRITERS shipped (deploy and backfill pending); other phases run in parallel
+Phase: v1.24 TIGHTEN in progress — 285.1 ANONGRANTS, 282 ALLOCSURFACES, 284 SIGNOFF, 275 OPTIONREPLAY, 273 SYNCFAULTS, 274 BINANCEINCOME, 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS, 272 OKXARCHIVE and 269 RECOMPUTE complete; 280 PROBER complete (SC-1 closed on 98.9 % delivery; the one 6.7 s overage accepted as a provider-maintenance exception, founder 2026-12-19); 286 WRITERS shipped (deploy and backfill pending); other phases run in parallel
 Plan: —
 Status: In progress
-Last activity: 2026-12-19 — Phase 286 WRITERS shipped v0.133.161.0 (#1536); verification human_needed until Railway deploys the merge and PROD is backfilled and re-measured
-Progress: [███████░░░] 71%
+Last activity: 2026-12-19 — Phase 280 PROBER closed (SC-1 98.9 % delivery, its one 6.7 s overage on the 2 h gap bar accepted as a provider-maintenance exception by the founder; verification passed 4/4). Phase 286 WRITERS shipped v0.133.161.0 (#1536); verification human_needed until Railway deploys the merge and PROD is backfilled and re-measured
+Progress: [████████░░] 75%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2095,7 +2095,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-11-23T18:28:35.274Z
-**Stopped At:** Records PR: 285.1 ANONGRANTS (shipped v0.133.158.0 #1520 and v0.133.160.0 #1527) closed (verification passed)
+**Stopped At:** Records PR: 280 PROBER closed (verification passed after the founder SC-1 exception)
 **Resume File:** None
 
 **Last Date:** 2026-11-14T07:30:26.000Z

@@ -149,7 +149,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [x] **Phase 277: PAGINATE — no read of a growing table silently stops at PostgREST's 1000-row cap** - The census itemised at HEAD, each site counted, paginated or explicitly limited, and a gate on new sites (completed 2026-12-09)
 - [x] **Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md** - The role-switch rule in the sql-gate-lint family, and the data-dependence ledger test pinned on its own invariant (completed 2026-12-09)
 - [x] **Phase 279: REDUMP — main stays green between a migration's merge and its baseline re-dump** - The six content-drift reds attributed and the window closed; the DML-only and push-landed `composeAndPush` arms (completed 2026-12-10)
-- [ ] **Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues** - Delivered cadence measured, `cron-obs` defect lines scrubbed, `partial` with `failed > 0` raised
+- [x] **Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues** - Delivered cadence measured, `cron-obs` defect lines scrubbed, `partial` with `failed > 0` raised (completed 2026-12-19)
 - [x] **Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes** - The `process-key-client.ts` transport catch and the `seam-retry-registry.ts` teaser prose (completed 2026-12-07)
 - [x] **Phase 282: ALLOCSURFACES — the allocator workspace says what is true, lays out cleanly at narrow widths, and its Add a Strategy entry does what the founder rules** - Blank-slate Scenario and Holdings empty states, the commit bars at 390, 500 and 735 px, row pluralisation, and the sidebar entry (completed 2026-12-14)
 - [x] **Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return** - The two panels dropped with the v2 route, and the BTC benchmark gap bridge (completed 2026-12-10)
@@ -542,6 +542,7 @@ Plans:
 
 **Goal:** The prod-prober's delivered cadence matches what it declares, or the declaration changes to match. Its `cron-obs` arm stops counting a `partial` match-engine run with failures as healthy, and stops copying remote text into public issues. Moving the schedule off GitHub's best-effort cron or re-declaring the cadence, and the match-engine failure threshold, are founder rulings at plan time. OPSA-05 reverses the accepted limit recorded under decision MATCH-ARM in 246. OPSA-01 carries a verify-at-plan-time mark: it has no open `TODOS.md` entry, and its delivered count comes from `gh run list` on 2026-12-07.
 **Founder rulings (2026-12-07):** OPSA-01: PROD's hourly `pg_cron` starts `prod-prober.yml` through GitHub's `workflow_dispatch` API; the 10 h 25 m `c_contact_ceiling` is kept; the founder creates a fine-grained token (this repository, Actions write) and stores it in PROD Vault; `api.github.com` joins the allowed-destinations check; the cron row and manifest re-capture go through the migration/runbook path. OPSA-05: any `partial` or `ok` match-engine run with `failed > 0` raises a named prober defect. Third ruling (2026-12-07, "Revoke before go-live"): a migration revokes SELECT on `net.http_request_queue` and `net._http_response` from anon, authenticated (and service_role if unused), landed and verified on PROD before the token goes into Vault; measured infeasible as a `postgres`-run migration (the tables are `supabase_admin`-owned and granted to PUBLIC), so returned to the founder. ⛔ CORRECTED 2026-12-08: ruling 3 replaced by "Accept as named residual" — no revoke migration; residual `[280-PGNET-QUEUE-PUBLIC-READ]` (fine-grained single-repo Actions-only expiring token, queue row lives seconds, the analytics key already shares the exposure); the go-live runbook gains a founder pre-flight that `net` is not a Data API exposed schema. Recorded in `280-CONTEXT.md`.
+**Founder ruling (2026-12-19), SC-1:** "Accept as exception (Recommended)". The 2 h 00 m 06.7 s gap on 2026-12-15 from 13:05:35Z to 15:05:42Z is a named provider-maintenance exception. Supabase scheduled maintenance failed the 14:05Z run at "Link Supabase", and the dispatch itself fired. SC-1 closes on 98.9 % delivery. The bar is not changed: any later gap over 2 h is a miss. Recorded in `280-CONTEXT.md` and `280-VERIFICATION.md`.
 **Requirements**: OPSA-01, OPSA-02, OPSA-05
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
@@ -549,7 +550,7 @@ Plans:
 2. No `scripts/prod-prober/arms/cron-obs.mjs` defect line copies remote text into a public issue: `cron-non-2xx`'s body excerpt and `cron-transport-error`'s `error_msg` are replaced by tags, days and counts, and a test fails if a remote body or error string reaches an issue line. (OPSA-02)
 3. A match-engine run that answers `partial` with `failed > 0` raises a named defect, or a named warning signal outside the cron, at the founder-ruled threshold, and neither the arm header nor `MATCH_BODY_HEALTHY` counts it healthy. A fixture with `partial` and `failed > 0` is shown RED on today's arm. (OPSA-05)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 7/7 plans complete (06 go-live done 2026-12-14, PR #1532; 07 measured 2026-12-18, and SC-1 failed the 2 h gap bar by 6.7 s, founder ruling pending; shipped v0.133.143.0, PR #1489)
+**Plans:** 7/7 plans complete (06 go-live done 2026-12-14, PR #1532; 07 measured 2026-12-18: 98.9 % coverage and a 6.7 s overage on the 2 h gap bar, accepted 2026-12-19 as a provider-maintenance exception; shipped v0.133.143.0, PR #1489)
 
 Plans:
 **Wave 1**
@@ -760,7 +761,7 @@ Plans:
 | 277. PAGINATE | 16/16 | Complete    | 2026-12-09 |
 | 278. MIGRATIONLINT | 4/4 | Complete    | 2026-12-09 |
 | 279. REDUMP | 3/3 | Complete    | 2026-12-10 |
-| 280. PROBER | 7/7 | Shipped v0.133.143.0 (#1489); live since 2026-12-14 (#1532); SC-1 measured 2026-12-18: 98.9 % coverage, max gap 2 h 00 m 06.7 s (fails the 2 h bar by 6.7 s, Supabase maintenance); founder ruling pending | - |
+| 280. PROBER | 7/7 | Complete — Shipped v0.133.143.0 (#1489); live since 2026-12-14 (#1532); SC-1 measured 2026-12-18: 98.9 % coverage, max gap 2 h 00 m 06.7 s (6.7 s over the 2 h bar during Supabase maintenance, accepted as an exception, founder 2026-12-19) | 2026-12-19 | | 2026-12-19 |
 | 281. SEAMS | 2/2 | Complete    | 2026-12-07 |
 | 282. ALLOCSURFACES | 7/7 | Complete    | 2026-12-14 |
 | 283. FACTSHEETPANELS | 10/10 | Complete — shipped v0.133.153.0 (#1507); writers booked as Phase 286 | 2026-12-10 |
