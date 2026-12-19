@@ -1,5 +1,65 @@
 # Milestones
 
+## v1.24 — TIGHTEN: carried debt, venue robustness, ops and upkeep (CLOSED 2026-12-19, v0.133.140.3 → v0.133.161.x)
+
+**18 phases closed here (267–270, 272–275, 277–285, 285.1), 105 plans, PRs #1483–#1539, 2026-12-07 → 2026-12-19.** v1.24 was roadmapped at the v1.23 close on 2026-12-07, and its phases ran in parallel.
+
+Six phases are carried, unchanged, into the next milestone v1.25: 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS. They are carried, not done and not failed. Founder ruling 2026-12-19, relayed by the coordinator: v1.24 closes now, and the six open phases move into v1.25 with their requirements.
+
+Audit `tech_debt`: 44/44 requirements (43 phase-mapped plus PROOF-01), 18/18 phases verified, 6/8 integration seams traced and wired, 3/4 flows. The audit was taken at `0d59ecebc`.
+
+Archive: `.planning/milestones/v1.24-ROADMAP.md`, `v1.24-REQUIREMENTS.md`, `v1.24-MILESTONE-AUDIT.md`, phases in `v1.24-phases/`.
+
+### Key Accomplishments
+1. **Stored analytics say where they came from and survive a failed recompute (267, 269).**
+   - A deleted key never turns a broker series into `user_supplied`, a composite is recognised by its structure, and the NULL `series_completeness` rows were read and named on PROD.
+   - A recompute that fails at hop 2 restores hop 1's writes from a snapshot, and a classification fill that lands mid-recompute reaches the figures instead of a 409.
+2. **An allocator's book is composed from honest inputs (268, 270).**
+   - The pre-fix OKX cash days are withheld as a named gap, never shown as measured.
+   - An empty writer basis is told apart from an absent one, departed BTC keys split at their holes, and the pre-D10 holdings fallback is gone.
+   - A switched OKX derive whose BTC close lands late defers and still ends `done` that night.
+3. **Venue reads reach as far as they should and stop when the venue says stop (272, 273, 274, 275).**
+   - OKX fills walk older archive quarters behind a daily spend guard, a dead link holds its cooldown, and the 90-day floor is pinned to a probed edge.
+   - A lost seed-hold mark is cleared by a fenced RPC, and a moved MT5 terminal invalidates the old holder.
+   - Binance realized P&L, funding and marks read through methods the pinned ccxt really has, with a repo-wide contract test.
+4. **No read of a growing table stops silently at 1000 rows (277).** TS and Python census gates, a shared pagination helper, and every itemised site paged or bounded.
+5. **CI, ops and alerting report truthfully (278, 279, 280, 281).**
+   - Migration linters refuse role switches.
+   - Main stays green between a migration's merge and its baseline re-dump.
+   - The prod-prober runs hourly from PROD's own clock, pages a partial match run with failures, and copies no remote text into public issues.
+   - The key-processing seam logs no credential.
+6. **Product surfaces and upkeep (282, 283, 284, 285, 285.1).**
+   - The allocator workspace tells a blank slate the truth, lays out cleanly at narrow widths, and "Add allocation" opens the flow.
+   - The factsheet carries the Trades & positions and Exposure & benchmark greeks panels, and a missing BTC day is never one day's return.
+   - The founder answered every Phase 200 accepted risk and default.
+   - `eslint-config-next` 16.5.0, `@upstash/ratelimit` 2.2.4 and a renewed `security.txt` shipped.
+   - Anonymous viewers can no longer read the dollar-valued analytics columns.
+
+### Known Gaps
+Carried into v1.25 with their phases, not shipped and not dropped (closeout type `override_closeout`):
+- **155.2 LIVEPARITY:** MT5-07, MT5-08, MT5-09, MT5-10, MT5-15, MT5-GOAL-01. 13/17 plans; plans 11–14 wait on the founder.
+- **157 FOUNDER-CONFIRM:** FCONF-01..04. 1/3 plans; plans 02–03 are founder checkpoints.
+- **228 KEYANSWERS:** CONN-02, CONN-04. Shipped; verification human_needed.
+- **271 BALCHG:** VROB-05. Not started; waits for a transfer bill inside the 93-day reach (the founder's OKX BTC transfer).
+- **276 MT5SERVERLEARN:** VDATA-03. The criterion-1 gate is founder-run.
+- **286 WRITERS:** no requirement ids. Shipped v0.133.161.0 (#1536). Railway was paid on 2026-12-19, and the analytics service serves v0.133.161.3. Verification stays human_needed until the next daily recompute is re-measured on PROD and the founder looks at a signed-in factsheet.
+
+Their text, with V-1..V-4, D-A..D-E and the Out of Scope table, is in `v1.24-REQUIREMENTS.md` under "Carried to the next milestone". ⛔ MT5 stays unadvertised until 155.2 passes.
+
+### Close notes
+- **Open items.** `audit-open` listed 90 items: 2 verification gaps (155.2 and 286, both carried phases) and 88 deferred items.
+  - The acknowledge writer took the two verification gaps and the two new deferred items (282 and 285.1, local-host test noise). It refused the same 86 archived table rows it refused at the v1.22 and v1.23 closes ("cannot anchor a safe write"). As at those closes, the refusals did not halt the close; they stay disclosed in STATE.md `## Deferred Items`.
+  - Known verification overrides: 4 newly acknowledged, 206 carried forward from a prior close (see STATE.md Deferred Items).
+  - The writer stamped an `audit_acknowledged` block into the frontmatter of `155.2-VERIFICATION.md` and `286-VERIFICATION.md`. Their `status:` fields and bodies are unchanged.
+- **Deviations from the close workflow.** `milestone complete` ran with `--force`, because Phase 271 is unstarted, and with `--no-archive-phases`. The 18 closing phase directories were moved by hand to `v1.24-phases/`, and the six carried phases stay in `.planning/phases/`. The tool-extracted MILESTONES entry, which counted 23 phases and included carried work, was replaced by this one.
+- **Known deferred items at close:**
+  - the integration WARNINGs W-1 (the seed-hold clear on the chained derive path) and W-2 (the snapshot leaves out `series_provenance`);
+  - one untraced seam (274 dead-key degrade against 268) and one untraced flow (the OKX allocator book end to end);
+  - the Nyquist backlog: 1 compliant, 14 not validated, 3 missing;
+  - `reset-password-no-session`, carried again as a check.
+
+---
+
 ## v1.23 — HARDEN: security, alerting, tooling (CLOSED 2026-12-07, v0.133.132.2 → v0.133.140.x)
 
 **24 phases closed here (221, 224, 230, 242–249, 254–266), 2026-12-01 → 2026-12-07.** v1.23 was planned on 2026-11-23 and became current at the v1.22 close on 2026-12-01. Its phases shared `main` with v1.22 work from 2026-11-25.

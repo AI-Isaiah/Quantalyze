@@ -125,9 +125,9 @@
     }
   ],
   "next": {
-    "command": "/gsd-progress --next",
-    "label": "Advance to the next step",
-    "reason": "Phase 1 of 24 · 75% · executing"
+    "command": "/gsd-new-milestone",
+    "label": "Start the next milestone",
+    "reason": "v1.24 archived; v1.25 holds the carried Phases 155.2, 157, 228, 271, 276 and 286"
   },
-  "updated_at": "2026-12-19T09:12:42.700Z"
+  "updated_at": "2026-12-19T17:23:20.106Z"
 }

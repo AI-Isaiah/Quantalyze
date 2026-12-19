@@ -35,6 +35,10 @@ human_verification:
   - test: "Post-ship bookkeeping on main: update the 283-UI-SPEC copy rows (turnover subtitle, caption, the two retired approximation sentences); check the CHANGELOG entry names the numerator repair and the store-nothing arm; check the ship branch changes nothing under .planning"
     expected: "Copy rows match the shipped strings; CHANGELOG cross-checked against the commit list. The branch currently carries a .planning/ROADMAP.md and phase-dir diff, so the -pr filter must run before the PR."
     why_human: "Planning-file edits belong on main after ship; the branch-planning guard is a ship-time check."
+audit_acknowledged:
+  milestone: v1.24
+  at: 2026-12-19
+  status: human_needed
 ---
 
 # Phase 286: WRITERS Verification Report

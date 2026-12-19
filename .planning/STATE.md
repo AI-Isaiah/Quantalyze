@@ -2,12 +2,12 @@
 gsd_state_version: "1.0"
 milestone: v1.24
 milestone_name: TIGHTEN — carried debt, venue robustness, ops and upkeep
-status: executing
-stopped_at: Phase 285.1 ANONGRANTS, Phase 282 ALLOCSURFACES, Phase 284 SIGNOFF, Phase 275 OPTIONREPLAY, Phase 273 SYNCFAULTS, Phase 269 RECOMPUTE, Phase 274 BINANCEINCOME, Phase 272 OKXARCHIVE, Phase 283 FACTSHEETPANELS, Phase 267 PROVENANCE, Phase 279 REDUMP, Phase 285 UPKEEP, Phase 277 PAGINATE, Phase 270 SWITCHEDKEYS and Phase 268 ALLOCBOOK complete (verification passed); 280 PROBER complete (SC-1 closed on 98.9 % delivery; the one 6.7 s overage accepted as a provider-maintenance exception, founder 2026-12-19); other v1.24 phases run in parallel
-last_updated: "2026-12-19T00:00:00.000Z"
+status: completed
+stopped_at: v1.24 archived; next milestone v1.25 not started (/gsd-new-milestone); 155.2, 157, 228, 271, 276 and 286 carried into it
+last_updated: "2026-12-19T17:23:20.072Z"
 last_activity: 2026-12-19
-last_activity_desc: "Phase 280 PROBER closed (founder SC-1 exception); Phase 286 WRITERS shipped (#1536), deploy and backfill pending"
-state_head: 569a11210211c2dfd01791083170a3583134c043
+last_activity_desc: Milestone v1.24 completed and archived
+state_head: 0d59ecebc03e068362fddd721ed40d112831c7b0
 progress:
   total_phases: 24
   completed_phases: 18
@@ -28,9 +28,9 @@ STATE-Handler zerstört `#`-Zeilen, auch unterhalb des Frontmatters (gemessen 20
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-23)
+See: .planning/PROJECT.md (updated 2026-12-19)
 
-**Current focus:** v1.23 HARDEN — security, alerting, tooling (current since v1.22 TRUTH closed 2026-12-01); 25 phases, 14 complete; phases run in parallel; Phase 265 CARRIEDMEDIUMS booked, not started
+**Current focus:** Planning next milestone v1.25 (v1.24 TIGHTEN closed 2026-12-19); it already holds the carried Phases 155.2, 157, 228, 271, 276 and 286
 
 **Core value:** Allocators act on Bridge recommendations and see whether those suggestions actually worked — and can model the impact of composition changes before they make them.
 
@@ -142,7 +142,7 @@ silently absorbed by a later phase.
 
 | Phase | Status | Blocked on | Resume with |
 |-------|--------|-----------|-------------|
-| 286 | 🟡 **SHIPPED v0.133.161.0 (#1536, merge `78b05e4ba`), verification human_needed** | Railway has not deployed the merge (analytics `/health` still on `6c1329242` on 2026-12-18; no deployment record after 2026-12-14 22:22Z). After the founder redeploys: the PROD backfill of the four strategies with fills (a PROD write, founder go needed), the PROD re-measure, and one signed-in factsheet look. Readings in `286-VERIFICATION.md` § Post-ship readings. | `/gsd-verify-work 286` |
+| 286 | 🟡 **SHIPPED v0.133.161.0 (#1536, merge `78b05e4ba`), verification human_needed; carried into v1.25** | ⭐ 2026-12-19: the founder paid Railway, and the analytics service serves `0d59ecebc` (v0.133.161.3) on `/health`, so Railway no longer blocks this phase. What remains: the next daily recompute, the PROD re-measure after it, and one signed-in factsheet look. (Until 2026-12-18 the blocker was the undeployed merge: analytics `/health` still on `6c1329242`, no deployment record after 2026-12-14 22:22Z.) Readings in `286-VERIFICATION.md` § Post-ship readings. | `/gsd-verify-work 286` |
 | ~~160~~ | 🟡 **PARTIAL 2026-08-25 21:38Z — arm PROVEN, 1 of 3 surfaces smoked** | **PROD persist smoke (Part A) PASSED.** Founder connected a real OKX read-only key through `ApiKeyManager` at `/strategies/<id>/edit` on production. BOTH confirmations hold: `api_keys` census 32 → 33 with the new row's `attested_venue` EQUAL to its `exchange` (`okx`/`okx` — the 160-02/RANK-03 invariant), and prod request logs show `/api/keys/validate-and-encrypt`, so the write went through the persist arm and not the Phase-156 RPC path. ⚠️ The gate was not merely untested — the arm was DEAD: Vercel's `ANALYTICS_SERVICE_KEY` did not match Railway's `SERVICE_KEY`, so every guarded analytics route refused and key-connect was impossible in production (TODOS 0.05, resolved; detection gap 0.04 → Phase 164.1). Evidence in `160-UAT.md`. ⚠️ NOT 32/32: the prescribed test names THREE converted surfaces; only `ApiKeyManager` was smoked. `StrategyForm` is un-smoked (own fetch at `StrategyForm.tsx:161`) and `AllocatorExchangeManager` is un-smoked. ⚠️ CORRECTED 2026-08-26: an earlier note here said it is UNREACHABLE and that no page mounts it. That is FALSE — `profile/page.tsx` populates `exchanges` for allocators, `ProfileTabs` renders `ExchangesTabContent`, and that renders `AllocatorExchangeManager`. The whole branch is `isAllocator`-gated and the 160 QA ran on a MANAGER account, which is almost certainly why it looked unmounted. It is a live surface and 160 can be closed by smoking it with an ALLOCATOR login — it does NOT need mounting, and the component must NOT be deleted. The shared arm is proven, which retires the large risk; per-surface payload risk remains unmeasured. NO LONGER SKIPPED on autonomous re-entry. | `/gsd-verify-work 160` for the remaining surfaces |
 | 252 | 🟡 **Probe PASSES, verification `human_needed`** — gap G252-PROBE-M3 closed. Gap plan 07 (v0.133.101.0, #1390) named the refusal; gap plan 08 (v0.133.107.0, #1400), on founder decision 2026-11-27 (partial reversal of D-09), accepts the measured exercise shape. PROD probe 2026-11-27 18:36Z: verdict pass, 3/3 members. | The MTM promotion plan (the 2026-11-25 ruling: switch the headline to market-price valuation once the measurement passes), plus the other `252-VERIFICATION.md` human items. | `/gsd-plan-phase 252 --gaps` (promotion) |
 | 230 | 🟡 **SHIPPED v0.133.91.0 (#1358), verification `human_needed`**. Code verified 7/10. The cross-process MT5 terminal lease is deployed 2026-11-26, and migration `20261126140000` was applied to TEST and PROD in `supabase-migrate.yml` run 45807605366 | Items from `230-VERIFICATION.md`: (1) SC-2 / MT5D-02, seven consecutive clean nights, counted from the first 00:40Z derive after BOTH the backfill worker and the API service carry the lease (plan 09, runbook `docs/runbooks/mt5-terminal-lease.md` section 6); (2) plan 09's lane proof of the nightly query; (3) SC-3 / MT5D-03, the coordinator's read-only capture and the clock replay (plan 10, `docs/runbooks/mt5-clock-replay.md` section 10); (4) the post-deploy checks (a) to (d) of the lease runbook section 5. The CI readings at the PR head (run 45804955452) are recorded in the ship record of `230-VERIFICATION.md`; the items stay open for the verifier. | `/gsd-verify-work 230` |
@@ -180,6 +180,15 @@ zero unclassified) and `161-VALIDATION.md` (Nyquist strategy, 4 Wave-0 gaps, ant
 ## Deferred Items
 
 Items acknowledged and deferred at milestone close, most recent first.
+
+**v1.24 close, 2026-12-19.** Founder ruling, relayed by the coordinator: acknowledge and proceed, recording the six open phases (155.2, 157, 228, 271, 276, 286) and their requirements as carried into v1.25. The four rows below went through the `audit-open acknowledge` writer. ⚠️ The same 86 archived table-row deferred items listed under the v1.22 close below were refused again ("cannot anchor a safe write") and stay open in `audit-open`; the files were not rewritten. Known verification overrides: 4 newly acknowledged, 206 carried forward.
+
+| Category | Item | Status | Deferred At | Milestone |
+|----------|------|--------|-------------|-----------|
+| verification_gaps | 155.2/155.2-VERIFICATION.md (carried into v1.25) | human_needed | 2026-12-19 | v1.24 |
+| verification_gaps | 286/286-VERIFICATION.md (carried into v1.25) | human_needed | 2026-12-19 | v1.24 |
+| deferred_items | v1.24/282/deferred-items.md: compute.conventions.test.ts fixtures B and C differ in the last float digit on the local arm64 host; load-sensitive 5 s timeouts pass alone | acknowledged | 2026-12-19 | v1.24 |
+| deferred_items | v1.24/285.1/deferred-items.md: compute.conventions.test.ts fixtures B and C and four upstash-ratelimit pin assertions fail identically before plan 01 on the local host; one load flake | acknowledged | 2026-12-19 | v1.24 |
 
 **v1.22 close, 2026-12-01.** Founder decision, verbatim: "Acknowledge, resolve 2 debug (Recommended)". "Acknowledge the archived history and the v1.23 carry-overs. Mark the debug sessions okx-headline-drop and deribit-implausible-returns resolved. Carry reset-password-no-session as a v1.23 check." Two debug sessions were marked resolved and are not listed. The 209 rows below went through the `audit-open acknowledge` writer. `reset-password-no-session` is carried as a v1.23 check: it awaits one signed-out password reset on PROD, after the fixes shipped in #1373 and #1375. On 2026-12-07, Phase 281 (LEFT-02) resolved the 141.1 teaser-prose item at its source and removed its row, so 208 rows remain below.
 
@@ -415,15 +424,17 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: v1.24 TIGHTEN in progress — 285.1 ANONGRANTS, 282 ALLOCSURFACES, 284 SIGNOFF, 275 OPTIONREPLAY, 273 SYNCFAULTS, 274 BINANCEINCOME, 281 SEAMS, 278 MIGRATIONLINT, 268 ALLOCBOOK, 270 SWITCHEDKEYS, 277 PAGINATE, 285 UPKEEP, 279 REDUMP, 267 PROVENANCE, 283 FACTSHEETPANELS, 272 OKXARCHIVE and 269 RECOMPUTE complete; 280 PROBER complete (SC-1 closed on 98.9 % delivery; the one 6.7 s overage accepted as a provider-maintenance exception, founder 2026-12-19); 286 WRITERS shipped (deploy and backfill pending); other phases run in parallel
+Phase: Milestone v1.24 complete; 155.2, 157, 228, 271, 276 and 286 carried into v1.25
 Plan: —
-Status: In progress
-Last activity: 2026-12-19 — Phase 280 PROBER closed (SC-1 98.9 % delivery, its one 6.7 s overage on the 2 h gap bar accepted as a provider-maintenance exception by the founder; verification passed 4/4). Phase 286 WRITERS shipped v0.133.161.0 (#1536); verification human_needed until Railway deploys the merge and PROD is backfilled and re-measured
+Status: Awaiting next milestone
+Last activity: 2026-12-19 — Milestone v1.24 completed and archived; six phases carried into v1.25
 Progress: [████████░░] 75%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
 ## Current Focus
+
+**Next: `/gsd-new-milestone` (v1.25).** v1.24 TIGHTEN closed 2026-12-19 (audit `tech_debt`, 44/44 requirements, 18/18 phases); archive in `.planning/milestones/v1.24-*`. v1.25 already holds the six phases carried, unchanged, by founder ruling on 2026-12-19: 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS (ROADMAP § Next milestone). They carry MT5-07..10, MT5-15, MT5-GOAL-01, FCONF-01..04, CONN-02, CONN-04, VROB-05 and VDATA-03 with V-1..V-4 and D-A..D-E; their text is in `milestones/v1.24-REQUIREMENTS.md` under "Carried to the next milestone". The founder session of Monday 2026-12-21, the OKX BTC transfer for 271 and the 286 re-measure after the next daily recompute stay scheduled. ⛔ MT5 stays unadvertised until 155.2 passes.
 
 **⛔ SUPERSEDED 2026-12-01: v1.22 closed; v1.23 HARDEN is current, and its phases run in parallel (ROADMAP Progress (HARDEN)). The paragraph below is lineage.** **Next: Phase 226 MT5SOAK, wave 0 (`/gsd-autonomous --only 226`), with the read-only Deribit diagnosis beside it as a `/gsd-debug` session.** v1.22 TRUTH — data you can trust was roadmapped on 2026-11-23: 21 phases, 81/81 requirements mapped. Goal: every number, label and alert we show is correct, or it fails loudly. Order (founder F-1): data integrity first, 227 JOBLEDGER → 225 ONEACCOUNTONCE → 228 KEYANSWERS → 229 MT5DERIVE2 → 230 MT5NIGHTLY → 231 BYBITREADS ‖ 232 OKXTRADES ‖ 223 FLOWKINDS → 233 DERIBITTRUTH → 234 NOCAPITAL ‖ 235 HOLDINGSTRUTH → 236 FIGUREMATH. User-facing next: 237 FACTSHEETHONEST → 238 NEVERCOMPUTED ‖ 239 SURFACECACHE ‖ 240 CONNECTTRUTH ‖ 222 ALERTTRUTH. 241 DEMOCREDS is the founder's security exception. 155.2 and 157 run outside the order. Number-moving phases (225, 229, 234, 236, and 230 or 233 if their fix moves MT5 numbers) merge before 155.2 plan 12's recapture or after plan 14, never in between. No composite work (F-2). The order, seam owners and milestone-wide rules are in ROADMAP's v1.22 section. By founder ruling F-10 ("Yes, split into two milestones") the security, alerting and tooling work, Phases 221 and 224 included, is a later milestone and not tracked here. ⭐ 2026-11-25: 155.2 and 157 moved to v1.23 HARDEN as well (founder ruling in chat: "We will Move 157 and 155.2 into the next milestone"). The freeze rule above still binds v1.22's number-moving phases until 155.2 plan 12's recapture actually runs. ⭐ 2026-11-27: 228 KEYANSWERS and 230 MT5NIGHTLY moved to v1.23 HARDEN as well (founder ruling in chat: "let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one"). v1.22 now holds 21 phases, 20 with verification `passed`; 252 DERIBITOPTIONS is the one still open. Closing v1.22 and starting v1.23 waits on 252.
 
@@ -2095,7 +2106,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-11-23T18:28:35.274Z
-**Stopped At:** Records PR: 280 PROBER closed (verification passed after the founder SC-1 exception)
+**Stopped At:** v1.24 archived; next milestone v1.25 not started (/gsd-new-milestone); six phases carried into it
 **Resume File:** None
 
 **Last Date:** 2026-11-14T07:30:26.000Z
@@ -2374,5 +2385,5 @@ and by name if the `VAC04-ZERO-PATH-FAILS-CLOSED` marker is deleted.
 
 ## Operator Next Steps
 
-- Start the next milestone with /gsd-new-milestone; 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM and 228 KEYANSWERS move into it
+- Start the next milestone v1.25 with /gsd-new-milestone; 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS are carried into it
 - Carried check: `reset-password-no-session` needs one signed-out password reset on PROD, then close the debug session
