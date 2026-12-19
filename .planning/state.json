@@ -86,7 +86,7 @@
     {
       "number": "280",
       "name": "PROBER",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "281",
@@ -127,7 +127,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 1 of 24 · 71% · executing"
+    "reason": "Phase 1 of 24 · 75% · executing"
   },
-  "updated_at": "2026-12-14T20:27:51.665Z"
+  "updated_at": "2026-12-19T09:12:42.700Z"
 }

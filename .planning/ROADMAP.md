@@ -149,7 +149,7 @@ Started 2026-12-07 at the v1.23 close. Scope: the founder-approved list of 2026-
 - [x] **Phase 277: PAGINATE — no read of a growing table silently stops at PostgREST's 1000-row cap** - The census itemised at HEAD, each site counted, paginated or explicitly limited, and a gate on new sites (completed 2026-12-09)
 - [x] **Phase 278: MIGRATIONLINT — migration linters refuse role switches and stop leaning on TODOS.md** - The role-switch rule in the sql-gate-lint family, and the data-dependence ledger test pinned on its own invariant (completed 2026-12-09)
 - [x] **Phase 279: REDUMP — main stays green between a migration's merge and its baseline re-dump** - The six content-drift reds attributed and the window closed; the DML-only and push-landed `composeAndPush` arms (completed 2026-12-10)
-- [ ] **Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues** - Delivered cadence measured, `cron-obs` defect lines scrubbed, `partial` with `failed > 0` raised
+- [x] **Phase 280: PROBER — the prod-prober runs as often as it says, flags partial match runs, and copies no remote text into public issues** - Delivered cadence measured, `cron-obs` defect lines scrubbed, `partial` with `failed > 0` raised (completed 2026-12-19)
 - [x] **Phase 281: SEAMS — the key-processing seam logs no credential, and the retry registry claims only the writes it makes** - The `process-key-client.ts` transport catch and the `seam-retry-registry.ts` teaser prose (completed 2026-12-07)
 - [x] **Phase 282: ALLOCSURFACES — the allocator workspace says what is true, lays out cleanly at narrow widths, and its Add a Strategy entry does what the founder rules** - Blank-slate Scenario and Holdings empty states, the commit bars at 390, 500 and 735 px, row pluralisation, and the sidebar entry (completed 2026-12-14)
 - [x] **Phase 283: FACTSHEETPANELS — the factsheet's Advanced disclosure carries the trades and greeks panels, and a missing BTC day is never one day's return** - The two panels dropped with the v2 route, and the BTC benchmark gap bridge (completed 2026-12-10)
@@ -761,7 +761,7 @@ Plans:
 | 277. PAGINATE | 16/16 | Complete    | 2026-12-09 |
 | 278. MIGRATIONLINT | 4/4 | Complete    | 2026-12-09 |
 | 279. REDUMP | 3/3 | Complete    | 2026-12-10 |
-| 280. PROBER | 7/7 | Shipped v0.133.143.0 (#1489); live since 2026-12-14 (#1532); SC-1 measured 2026-12-18: 98.9 % coverage, max gap 2 h 00 m 06.7 s (6.7 s over the 2 h bar during Supabase maintenance, accepted as an exception, founder 2026-12-19) | - |
+| 280. PROBER | 7/7 | Complete — Shipped v0.133.143.0 (#1489); live since 2026-12-14 (#1532); SC-1 measured 2026-12-18: 98.9 % coverage, max gap 2 h 00 m 06.7 s (6.7 s over the 2 h bar during Supabase maintenance, accepted as an exception, founder 2026-12-19) | 2026-12-19 | | 2026-12-19 |
 | 281. SEAMS | 2/2 | Complete    | 2026-12-07 |
 | 282. ALLOCSURFACES | 7/7 | Complete    | 2026-12-14 |
 | 283. FACTSHEETPANELS | 10/10 | Complete — shipped v0.133.153.0 (#1507); writers booked as Phase 286 | 2026-12-10 |
