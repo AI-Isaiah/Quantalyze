@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.133.161.4] - 2026-12-19 — records: v1.24 TIGHTEN closed; 6 phases carried into v1.25
+
+Records PR. It closes milestone v1.24 "TIGHTEN — carried debt, venue robustness, ops and upkeep" and changes no source, test, script, workflow or migration file. Two commits on `records/v1.24-close`: the milestone audit, then the close itself with this entry. The v1.24 audit reads `tech_debt`: 44/44 requirements (43 phase-mapped plus PROOF-01), 18/18 phases verified `passed` (267–270, 272–275, 277–285, 285.1), 6/8 integration seams traced and wired, 3/4 flows.
+
+### Added
+- **The v1.24 milestone audit** (`.planning/milestones/v1.24-MILESTONE-AUDIT.md`), taken at `0d59ecebc`. It cross-references each requirement against the traceability table, the phase VERIFICATION and the SUMMARYs. The SUMMARY frontmatter extract was partial for several phases, so those IDs were confirmed by hand from the SUMMARY bodies. The gsd-integration-checker found no blocker, two WARNINGs and two INFOs:
+  - W-1: the 273 seed-hold clear has one caller, and the check did not show that the 272 chained derive reaches it;
+  - W-2: the 269 refresh snapshot leaves out `series_provenance`, which is correct only if hop 1 never writes it;
+  - I-1: anonymous factsheet viewers still get trade statistics and the exposure and turnover series through the service-role builder, by the 285.1 decision D-03;
+  - I-2: the Python pagination census was not checked against 268's readers.
+  One seam (274 against 268) and one flow (the OKX allocator book end to end) were not traced.
+- **Carried requirements, kept in the archive.** `.planning/milestones/v1.24-REQUIREMENTS.md` opens with a "Carried to the next milestone" section. It names the 14 carried requirements with their phases: MT5-07..10, MT5-15, MT5-GOAL-01 (155.2), FCONF-01..04 (157), CONN-02, CONN-04 (228), VROB-05 (271) and VDATA-03 (276); 286 has none. It also marks V-1..V-4, D-A..D-E, PROOF-01 and the Out of Scope table as carried. Until `/gsd-new-milestone` writes v1.25's requirements, that file is their only copy.
+
+### Changed
+- **v1.24 is archived.** `.planning/milestones/v1.24-ROADMAP.md` and `v1.24-REQUIREMENTS.md` are written, and the 18 closing phase directories moved to `.planning/milestones/v1.24-phases/`. `.planning/REQUIREMENTS.md` is removed for the next milestone.
+- **Six phases are carried, unchanged, into v1.25** by founder ruling on 2026-12-19, relayed by the coordinator: 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS. They are carried, not done and not failed. Their directories stay in `.planning/phases/` with their plans, numbers and verification files, and their ROADMAP sections and Progress rows moved unchanged under a new `## 📋 Next milestone (v1.25, not yet started)` section. One row changed: 286's Progress row and its STATE `## Deferred Verification` row no longer name Railway as the blocker. The founder paid Railway on 2026-12-19, and the analytics service serves `0d59ecebc` (v0.133.161.3) on `/health`. What remains for 286 is the next daily recompute, its PROD re-measure and a signed-in factsheet look.
+- **ROADMAP** is collapsed to the milestone index with a v1.24 summary block, and v1.25 is listed as next. **MILESTONES.md** has a curated v1.24 entry, with a Known Gaps list of the six carried phases. It replaces the tool-extracted entry, which counted 23 phases and carried 155.2 and 286 bullets. **PROJECT.md** got its evolution review: a v1.24 Shipped section, a v1.25 "Next Milestone" note in place of the Current Milestone section, TIGHTEN under Validated, the carried requirements under Active, and three Key Decisions (the close and carry, the 280 SC-1 exception, and the v1.24 scope row resolved). **RETROSPECTIVE.md** has a v1.24 section and a trend line. **STATE.md** reads "Milestone v1.24 complete", with `/gsd-new-milestone` as the next step, and `state.json`'s next command matches.
+- The 280 Progress row's stray empty cells are removed, before the ROADMAP was archived.
+
+### Notes
+- **Pre-close artifact check.** `audit-open` listed 90 items: 2 verification gaps (155.2 and 286, both carried) and 88 deferred items. The acknowledge writer took 4: the two verification gaps, and the 282 and 285.1 deferred notes on local-host test noise. It refused the same 86 archived table rows it refused at the v1.22 and v1.23 closes ("cannot anchor a safe write"). As at those closes, the refusals did not halt the close, and they stay disclosed in STATE.md. Known verification overrides: 4 newly acknowledged, 206 carried forward. Closeout type `override_closeout`.
+- **The writer stamped `audit_acknowledged` frontmatter** into `155.2-VERIFICATION.md` and `286-VERIFICATION.md`. Their `status:` fields and bodies are unchanged. This is the only edit inside a carried phase's directory.
+- **Deviations from the generic close workflow.** `milestone complete` ran with `--force`, because Phase 271 is unstarted, and with `--no-archive-phases`, so the carried phases keep their directories. The closing phases were moved by hand, as at the v1.23 close. The handler's STATE collateral was restored by hand: the Current Position note line it moved into Accumulated Context, the `Progress:` line and the `reset-password-no-session` check. The next milestone is not started in this PR.
+- **No `TODOS.md` entry closes here.** No test, script or workflow names a moved phase path or `.planning/REQUIREMENTS.md`, so nothing outside `.planning` was repointed. `verify-plan-anchors --pending` is clean (7 pending plans, 35 claims), and so are `check-planning-hygiene` and the vitest files that read `.planning`.
+- ⛔ **MT5 stays unadvertised until 155.2 passes,** in whatever milestone that is.
+- **Recorded rather than fixed, from the audit:** W-1, W-2, the untraced seam and flow, and the Nyquist backlog (1 compliant, 14 not validated, 3 missing).
+
 ## [0.133.161.3] - 2026-12-19 — records: Phase 280 PROBER closed; SC-1 accepted on 98.9 % delivery with one provider-maintenance exception
 
 ### Notes

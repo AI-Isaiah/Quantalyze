@@ -8,3 +8,4 @@ Both fail identically at `8c45bf65e` (before plan 01's commits) in a detached th
 - `src/lib/upstash-ratelimit.pin.test.ts`: 4 wire-form assertions fail (EVALSHA versus EVAL on the NOSCRIPT fallback and the reset script).
 
 A third file failed once in the first broad run and was green in the second, so it was a load flake.
+  status: acknowledged

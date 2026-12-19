@@ -313,6 +313,42 @@
 
 ---
 
+## Milestone: v1.24 — TIGHTEN: carried debt, venue robustness, ops and upkeep
+
+**Shipped:** 2026-12-19 (v0.133.140.3 → v0.133.161.x; roadmapped at the v1.23 close on 2026-12-07)
+**Phases:** 18 closed (267–270, 272–275, 277–285, 285.1); 155.2, 157, 228, 271, 276 and 286 carried into v1.25 | **Plans:** 105 | **Timeline:** 2026-12-07 → 2026-12-19
+
+### What Was Built
+- **Stored analytics with true provenance that survive a failed recompute (267, 269).**
+- **Allocator books composed from honest inputs, and switched OKX keys that finish their derive on time (268, 270).**
+- **Venue reads that reach as far as they should and stop when the venue says stop (272, 273, 274, 275).**
+- **No silent 1000-row truncation, with census gates on both code bases (277).**
+- **Truthful CI, ops and alerting (278, 279, 280, 281), and honest product surfaces with the held upgrades shipped (282, 283, 284, 285, 285.1).**
+
+### What Worked
+- **One phase per topic, no phase depending on another.** 19 phases were roadmapped as independent PRs and ran in parallel; 17 of them closed inside the milestone.
+- **Founder and event waits sat in their own phases** (271, 276, 284), so a wait held no agent work, and 284 closed in one sitting once the founder answered.
+- **A finding routed mid-milestone became an inserted phase ahead of its dependant** (285.1 before 286), so the restored writers never filled columns anon could still read.
+
+### What Was Inefficient
+- **Six phases could not close in the milestone.** Four wait on the founder or on an outside event, and two (228, 286) shipped but wait on a live observation. The milestone closed with them carried rather than finished.
+- **A deploy gap held a shipped phase.** 286 waited on the Railway plan after its merge, until the founder paid it on 2026-12-19.
+- **The close tooling still needed hand work:** `--force` for an unstarted phase, a hand move of the closing phase directories, and 86 archived deferred rows the acknowledge writer cannot touch.
+
+### Patterns Established
+- A milestone can close with shipped-but-unobserved phases carried, as long as each carried phase keeps its directory, plans and verification unchanged and the carry is written into ROADMAP, MILESTONES, PROJECT and STATE together.
+- An inserted security phase can sit between a UI phase and the writer that would feed it, so data never lands before its access control.
+
+### Key Lessons
+- Check the hosting plan, not just the deploy log, when a merge does not reach a service.
+- A phase whose success criterion is a live reading should name the reading's earliest date in its plan, so a close knows whether to wait for it.
+
+### Cost Observations
+- Model mix: the orchestrator and code review on the large model; executors, fixers, verifiers and auditors on the mid model.
+- Notable: 18 phases in about 12 days, run in parallel.
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -324,3 +360,4 @@
 - v1.18: an agent-built harness proved it could fail before the founder's single scripted session, and founder-gated work moved to the next milestone instead of holding the close. The milestone's own goal (live parity) carried over with its phase.
 - v1.22: two milestones ran on one `main`: v1.23 phases shipped beside v1.22, and v1.23 became current at the v1.22 close without a new-milestone run. PROOF-01 on every phase let the audit close 67/67 with no unsatisfied row. The close now acknowledges archived open items through the CLI writer, but table-row deferred items stay outside its reach.
 - v1.23: routed findings became small phases booked mid-milestone, guarded PROD repairs gained a planned durability read, and founder-blocked phases moved out at the close. A planned post-deploy measurement can run early through the product enqueue path.
+- v1.24: a backlog milestone split into independent topic phases ran in parallel; waits on the founder or on events sat in their own phases. Six phases, four waiting and two shipped but unobserved, were carried into the next milestone unchanged.
