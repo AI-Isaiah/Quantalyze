@@ -175,7 +175,7 @@ def _tier_reply(spec: dict[str, Any]) -> dict[str, Any]:
             "collateralRatioList": [{"minQty": "0", "maxQty": "", "collateralRatio": "0.5"}],
         },
     ]
-    if spec["eth"]:
+    if spec["eth"] and not spec.get("eth_no_tier"):
         rows.append(
             {
                 "currency": "ETH",
@@ -617,6 +617,18 @@ async def test_an_unreadable_wallet_total_is_not_a_zero_wallet() -> None:
     assert comps["gate_mismatch"] == FIELD_ABSENT
     assert comps["coin_codes_join"] == FIELD_ABSENT
     assert comps["gate_outcome"] == "balance_error"
+
+
+async def test_an_off_priced_coin_with_no_tier_row_does_not_lose_the_key_readout() -> None:
+    # R2-SF-M1. The exclusion venue: ETH is off, priced (ticker 3,000), and Bybit lists no tier row
+    # for it. usd_value_tracks_tier indexed that missing band list and raised KeyError out of
+    # components_from_snapshot, losing the whole readout on the collateral-switch case.
+    view = up.UtaReadView(_UtaVenue(_spec("exclusion_and_haircut", eth_no_tier=True)), 30)
+
+    comps = up.components_from_snapshot(await up.take_snapshot(view))
+
+    assert comps["usd_value_tracks_tier"] == FIELD_ABSENT
+    assert comps["twb_vs_ours_all"] == -0.18  # the rest of the readout is intact
 
 
 async def test_a_pricing_disagreement_with_the_gate_reads_false() -> None:

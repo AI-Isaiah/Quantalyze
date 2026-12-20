@@ -875,6 +875,8 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
         and snap.tier_read == "ok"
         and all(c.code in bands for c in non_stable if not c.off)  # an off coin has no tier row
     )
+    # An off coin may have no tier row: the readings over ALL non-stable coins then are unread.
+    bands_all = all(c.code in bands for c in non_stable)
     tier_all = excl_tier = None
     if usd_known and tiers_known:
         tier_all = sum(w for w in (_tier_weight(c, bands) for c in coins or []) if w is not None)
@@ -911,7 +913,7 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
 
     # A6: does the per-coin usdValue itself already carry the tier ratio?
     tracks: bool | str = FIELD_ABSENT
-    if usd_known and non_stable and tiers_known:
+    if usd_known and non_stable and tiers_known and bands_all:
         priced = [snap.lasts.get(c.code) for c in non_stable]
         if all(p is not None for p in priced):
             expected = sum(
