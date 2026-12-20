@@ -247,6 +247,28 @@ function getContractHeaders(ctx) {
   return set;
 }
 
+/** The census-class table of protocol section 4: the name-binding rule's field list. */
+function getCensusTable(ctx) {
+  const want = ['Stem', 'Applies to', 'Census-class fields', 'Exempt fields'];
+  const t = parseTables(readProtocol(ctx)).find((x) => x.header.length === 4 && want.every((h, i) => x.header[i] === h));
+  const tick = (c) => c.split(',').map((x) => x.trim().replace(/^`|`$/g, '')).filter(Boolean);
+  const rows = t ? t.rows.map((r) => ({ stem: tick(r.cells[0])[0], applies: tick(r.cells[1])[0], fields: tick(r.cells[2]), exempt: tick(r.cells[3]).filter((x) => x !== 'none') })) : [];
+  if (rows.length < 4 || rows.some((r) => !r.stem || !r.applies || r.fields.length === 0)) throw new ContractError('census-class table not found');
+  return rows;
+}
+
+/** The field names no raw file may carry (protocol section 7). */
+function getForbiddenFields(ctx) {
+  const line = readProtocol(ctx)
+    .split(/\r?\n/)
+    .find((l) => l.startsWith('No final projection selects any of these fields:'));
+  if (!line) throw new ContractError('forbidden-field list not found');
+  const tail = line.slice(line.indexOf(':') + 1).replace(/\([^)]*\)/g, '');
+  const out = [...tail.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  if (out.length < 15) throw new ContractError('forbidden-field list not found');
+  return out;
+}
+
 function requireColumns(ctx, names) {
   const have = getContractHeaders(ctx);
   for (const n of names) {
@@ -538,7 +560,14 @@ function check4(ctx) {
   return result(4, fails, `books ${books}`);
 }
 
-const CHECKS = { 1: check1, 2: check2, 3: check3, 4: check4 };
+// ───────────────────────────── checks 5 to 7 (stubs, RED) ─────────────────────────────
+
+const stub = (n) => ({ n, status: 'PASS', summary: `check ${n}: PASS (stub)`, details: [] });
+const check5 = (ctx) => stub(5);
+const check6 = (ctx) => stub(6);
+const check7 = (ctx) => stub(7);
+
+const CHECKS = { 1: check1, 2: check2, 3: check3, 4: check4, 5: check5, 6: check6, 7: check7 };
 
 function runCheck(n, ctx) {
   const fn = CHECKS[n];
@@ -1012,7 +1041,213 @@ function defineTask1Arms() {
   });
 }
 
-let defineExtraArms = () => {};
+function defineExtraArms() {
+  const FINDINGS = '287-FINDINGS.md';
+  const SL = String.fromCharCode(47);
+  const fieldNameStem = (stem) => ({ returns: 'min_date', 'broker-credit': 'verdict' })[stem] || 'x_field';
+  // planted strings are built at runtime, so this source matches none of the hard classes
+  const planted = {
+    uuid: ['aaaaaaaa', 'bbbb', 'cccc', 'dddd', 'eeeeeeeeeeee'].join('-'),
+    accountSymbol: 'ACCOUNT' + '-' + 'deadbeef',
+    home: SL + 'Users' + SL + 'someone',
+    homeMangled: '-' + 'Users' + '-' + 'someone',
+    linuxHome: SL + 'home' + SL + 'someone',
+    priv: SL + 'private' + SL + 'x',
+    folders: SL + 'var' + SL + 'folders' + SL + 'x',
+    tmp: SL + 'tmp' + SL + 'x',
+    scratch: 'scratchpad' + SL + 'x',
+    claude: SL + 'claude-' + '501' + SL + 'x',
+    email: 'someone' + String.fromCharCode(64) + 'example.test',
+    parity: ['M', 'M', '2'].join(''),
+  };
+  const plant = (text, ctx, opts) =>
+    scenario({
+      pre: (fx) => {
+        fx.docs[FINDINGS] += `\n${text}\n`;
+      },
+      ctx,
+      opts,
+    });
+  const check7With = (text, ctx, opts) => runCheck(7, plant(text, ctx, opts).ctx);
+  const failClass = (name, text, slug, ctx) => arm(name, () => expectFail(check7With(text, ctx), slug));
+  const passText = (name, text, ctx) => arm(name, () => expectPass(check7With(text, ctx)));
+
+  // ── checks 5 to 7 on the clean fixture
+  for (const n of [5, 6, 7]) arm(`clean-check-${n}`, () => expectPass(runCheck(n, scenario().ctx)));
+
+  // ── check 5: bracket
+  const moveAfter = (key, field) => (fx) => {
+    const row = fx.cap.raw['bind-after'].find((r) => r.key === key);
+    row[field] = row[field] + '9';
+  };
+  arm('c5-screen-book-moved', () => expectFail(runCheck(5, scenario({ pre: moveAfter('b1-OKX-1', 'holdings_max_updated_at') }).ctx), 'screen-book-moved'));
+  arm('c5-screen-book-row-count', () => expectFail(runCheck(5, scenario({ pre: (fx) => { fx.cap.raw['bind-after'] = fx.cap.raw['bind-after'].filter((r) => r.key !== 'b1-MT5-1'); } }).ctx), 'screen-book-moved'));
+  arm('c5-other-book-moved-unexplained', () => expectFail(runCheck(5, scenario({ pre: moveAfter('b2-OKX-1', 'returns_max_updated_at') }).ctx), 'other-book-moved'));
+  arm('c5-other-book-moved-explained-passes', () => expectPass(runCheck(5, scenario({ pre: moveAfter('b2-OKX-1', 'returns_max_updated_at'), opts: { movedBooks: ['id-02'] } }).ctx)));
+  arm('c5-explained-for-another-book-still-fails', () => expectFail(runCheck(5, scenario({ pre: moveAfter('b2-OKX-1', 'returns_max_updated_at'), opts: { movedBooks: ['id-0'] } }).ctx), 'other-book-moved'));
+  arm('c5-screen-book-never-excused', () => expectFail(runCheck(5, scenario({ pre: moveAfter('b1-OKX-1', 'marks_max_created_at'), opts: { movedBooks: ['id-0'] } }).ctx), 'screen-book-moved'));
+
+  // ── check 6: seal
+  const flip = (file) => (env) => {
+    const f = path.join(env.paths.cap, file);
+    const t = fs.readFileSync(f, 'utf8');
+    if (!t.includes('1')) throw new Error('arm setup: nothing to flip');
+    fs.writeFileSync(f, t.replace('1', '2'));
+  };
+  arm('c6-one-byte-changed', () => expectFail(runCheck(6, scenario({ post: flip(path.join('raw', 'holdings.json')) }).ctx), 'seal-mismatch'));
+  arm('c6-labels-byte-changed', () => expectFail(runCheck(6, scenario({ post: flip('labels.json') }).ctx), 'seal-mismatch'));
+  arm('c6-raw-file-unlisted', () => expectFail(runCheck(6, scenario({ opts: { omit: ['census'] } }).ctx), 'unlisted-file'));
+  arm('c6-extra-manifest-entry', () => expectFail(runCheck(6, scenario({ opts: { extra: ['ghost'] } }).ctx), 'extra-entry'));
+  arm('c6-rows-wrong-raw', () => expectFail(runCheck(6, scenario({ opts: { rows: { holdings: 99 } } }).ctx), 'rows-mismatch'));
+  arm('c6-rows-wrong-labels', () => expectFail(runCheck(6, scenario({ opts: { rows: { labels: 99 } } }).ctx), 'rows-mismatch'));
+  arm('c6-rows-wrong-names', () => expectFail(runCheck(6, scenario({ opts: { rows: { names: 99 } } }).ctx), 'rows-mismatch'));
+  arm('c6-forbidden-field-in-sql-file', () => expectFail(runCheck(6, scenario({ pre: (fx) => { fx.cap.raw.holdings[0].user_id = 'x'; } }).ctx), 'forbidden-field'));
+  arm('c6-forbidden-field-in-screen-file', () =>
+    expectFail(
+      runCheck(6, scenario({ pre: (fx) => { const r = fx.cap.raw['scr-holdings'][1]; r.symbol = r.instrument; delete r.instrument; } }).ctx),
+      'forbidden-field',
+    ));
+  arm('c6-forbidden-field-nested', () => expectFail(runCheck(6, scenario({ pre: (fx) => { fx.cap.raw.holdings[0].coins = [{ asset: 'BTC', id: 'x' }]; } }).ctx), 'forbidden-field'));
+  arm('c6-uuid-shaped-value', () => expectFail(runCheck(6, scenario({ pre: (fx) => { fx.cap.raw.holdings[0].coins = planted.uuid; } }).ctx), 'uuid-value'));
+  arm('c6-marker-answer-missing', () => expectFail(runCheck(6, scenario({ opts: { markerAnswer: 'something else' } }).ctx), 'marker-answer'));
+  arm('c6-marker-not-production', () =>
+    expectFail(runCheck(6, scenario({ pre: (fx) => { fx.cap.raw.marker[0].which_database = 'TEST (synthetic fixture)'; } }).ctx), 'marker-not-prod'));
+  arm('c6-forbidden-list-parse', () => {
+    const f = getForbiddenFields({ protocolPath: DEFAULT_PROTOCOL });
+    return f.length >= 15 && f.includes('user_id') && f.includes('venue_account_id') && !f.includes('names') ? null : `forbidden list parsed ${f.length} names`;
+  });
+
+  // ── check 7: hard classes (every file of the phase directory)
+  failClass('c7-uuid', `see ${planted.uuid}`, 'leak-uuid');
+  failClass('c7-account-symbol', `see ${planted.accountSymbol}`, 'leak-account-symbol');
+  failClass('c7-home-prefix', `see ${planted.home}`, 'leak-home-path');
+  failClass('c7-home-prefix-mangled', `see ${planted.homeMangled}`, 'leak-home-path-mangled');
+  failClass('c7-linux-home', `see ${planted.linuxHome}`, 'leak-linux-home');
+  failClass('c7-private-prefix', `see ${planted.priv}`, 'leak-private-path');
+  failClass('c7-temp-folder', `see ${planted.folders}`, 'leak-temp-folder');
+  failClass('c7-tmp-prefix', `see ${planted.tmp}`, 'leak-tmp-path');
+  failClass('c7-scratch-dir', `see ${planted.scratch}`, 'leak-scratch-dir');
+  failClass('c7-claude-temp-segment', `see ${planted.claude}`, 'leak-claude-temp');
+  failClass('c7-email', `write to ${planted.email}`, 'leak-email');
+  failClass('c7-local-username', 'run by zzfixtureuser today', 'leak-local-user', { userName: 'zzfixtureuser' });
+  arm('c7-short-username-skipped', () => {
+    const r = check7With('run by abc today', { userName: 'abc' });
+    return r.status === 'PASS' && r.details.some((d) => d.includes('local-user scan: skipped')) ? null : `expected a skip detail, got ${r.status}`;
+  });
+  arm('c7-capture-path-in-tracked-file', () => expectFail(check7With(`kept in fxrepo${SL}fxcap for now`), 'leak-capture-path'));
+  arm('c7-hard-class-in-non-md-file', () =>
+    expectFail(runCheck(7, scenario({ pre: (fx) => { fx.docs['287-extra.txt'] = `see ${planted.uuid}\n`; } }).ctx), 'leak-uuid'));
+
+  // ── check 7: deliverable classes
+  failClass('c7-parity-name', `Account ${planted.parity} holds a key`, 'parity-name');
+  failClass('c7-bare-five-digit-run', 'The balance is 48213 in the file', 'digit-run');
+  failClass('c7-unlabelled-all-digit-seven-sha', 'The commit was 1234567 on main', 'digit-run');
+  failClass('c7-whole-token-name', 'Key Quartzfield was read', 'names-scan');
+  arm('c7-name-hit-does-not-print-the-name', () => {
+    const r = check7With('Key Quartzfield was read');
+    return r.details.some((d) => d.includes('Quartzfield')) ? 'the name appeared in the output' : null;
+  });
+  passText('c7-name-inside-longer-word-passes', 'Quartzfields and xQuartzfieldx are other words');
+  passText('c7-collision-name-passes', 'Main is a plain word here');
+  passText('c7-forty-hex-sha-passes', `commit ${'1234567890'.repeat(4)} landed`);
+  passText('c7-abbreviated-sha-with-a-letter-passes', 'commit 12345a7 landed');
+  passText('c7-labelled-all-digit-sha-passes', 'commit head 1234567 landed');
+  arm('c7-review-only-on-non-deliverable-files', () => {
+    // a deliverable class does not apply to a non-deliverable file: RESEARCH-like notes are REVIEW only
+    const env = scenario({ pre: (fx) => { fx.docs['287-RESEARCH.md'] = 'migration 20261201 and 48213 are benign\n'; } });
+    const r = runCheck(7, env.ctx);
+    return r.status === 'PASS' && r.details.some((d) => d.startsWith('  - REVIEW ') && d.includes('digit-run')) ? null : `expected PASS with a REVIEW line, got ${r.status}`;
+  });
+  arm('c7-escaped-spellings-stay-quiet', () => {
+    const esc1 = ['\\', SL, 'Users', '\\', SL].join('');
+    return expectPass(check7With(`the escaped form ${esc1} is how prose spells it`));
+  });
+
+  // ── check 7: the name-binding rule, built from the table parsed out of the real protocol
+  let census = [];
+  try {
+    census = getCensusTable({ protocolPath: DEFAULT_PROTOCOL });
+  } catch (e) {
+    census = [];
+  }
+  arm('census-table', () => (census.length >= 4 ? null : `the census-class table parsed ${census.length} rows`));
+  const keyLabel = (applies) => (applies === 'MT5 key' ? 'id-0-MT5-1' : 'id-0-OKX-1');
+  for (const row of census) {
+    const fields = row.fields.includes('*') ? [fieldNameStem(row.stem)] : row.fields;
+    for (const field of fields) {
+      failClass(`c7-census-${row.stem}-${field}`, `see ${cite(row.stem, keyLabel(row.applies), field)}`, 'name-binding');
+    }
+  }
+  failClass('c7-d-single-mt5-key-label', `computed [d:sum ${cite('mt5-credit', 'id-0-MT5-1', 'open_pnl_zero_marks')} ${cite('mt5-credit', 'all-mt5', 'open_pnl_zero_marks')}]`, 'name-binding');
+  passText('c7-d-two-key-labels-passes', `computed [d:sum ${cite('returns', 'id-0-OKX-1', 'min_date')} ${cite('returns', 'id-0-MT5-1', 'min_date')}]`);
+  passText('c7-mt5-credit-uncovered-fields-pass', `see ${cite('mt5-credit', 'id-0-MT5-1', 'equal_days')} and ${cite('mt5-credit', 'id-0-MT5-1', 'latest_equal_day')}`);
+  passText('c7-all-mt5-row-any-field-passes', `see ${cite('mt5-credit', 'all-mt5', 'open_pnl_zero_marks')} and ${cite('mt5-credit', 'all-mt5', 'keys_with_equal_day')}`);
+  passText('c7-marks-latest-marked-at-passes', `see ${cite('marks', 'id-0-MT5-1', 'latest_marked_at')}`);
+  passText('c7-returns-max-updated-at-passes', `see ${cite('returns', 'id-0-OKX-1', 'max_updated_at')} and ${cite('returns', 'id-0-MT5-1', 'max_updated_at')}`);
+  passText('c7-marks-census-field-on-non-mt5-key-passes', `see ${cite('marks', 'id-0-OKX-1', 'open_pnl_zero_marks')}`);
+  passText('c7-d-single-key-uncovered-input-passes', `computed [d:sum ${cite('mt5-credit', 'id-0-MT5-1', 'equal_days')} ${cite('mt5-credit', 'all-mt5', 'open_pnl_zero_marks')}]`);
+
+  // ── check 7: NOT RUNNABLE without a capture, and the exits
+  arm('c7-names-scan-not-runnable-without-capture', () => {
+    const r = runCheck(7, scenario({ opts: { noCap: true } }).ctx);
+    return r.status === 'PASS' && r.details.some((d) => d.includes('names scan: NOT RUNNABLE')) && r.details.some((d) => d.includes('capture-path scan: NOT RUNNABLE')) ? null : `got ${r.status}`;
+  });
+  arm('c7-require-capture-fails-without-capture', () => {
+    const env = scenario({ opts: { noCap: true } });
+    return expectFail(runCheck(7, { ...env.ctx, requireCapture: true }), 'names-scan-absent');
+  });
+  arm('c5-c6-not-runnable-without-capture', () => {
+    const env = scenario({ opts: { noCap: true } });
+    const a = runCheck(5, env.ctx);
+    const b = runCheck(6, env.ctx);
+    return a.status === 'NOT RUNNABLE' && b.status === 'NOT RUNNABLE' ? null : `got ${a.status} and ${b.status}`;
+  });
+  arm('c5-c6-require-capture-fail', () => {
+    const env = scenario({ opts: { noCap: true } });
+    const a = runCheck(5, { ...env.ctx, requireCapture: true });
+    const b = runCheck(6, { ...env.ctx, requireCapture: true });
+    return a.status === 'FAIL' && b.status === 'FAIL' ? null : `got ${a.status} and ${b.status}`;
+  });
+  arm('exit-3-checks-5-6-7-without-capture', () => {
+    const env = scenario();
+    const r = runChild(['--files', path.join(env.paths.phase, FINDINGS), '5', '6', '7']);
+    return r.status === 3 && /^check 5: NOT RUNNABLE/m.test(r.out) && /^check 6: NOT RUNNABLE/m.test(r.out) && /names scan: NOT RUNNABLE/.test(r.out) && /^check 7: PASS/m.test(r.out)
+      ? null
+      : `expected exit 3, got ${r.status}`;
+  });
+  arm('exit-1-checks-5-6-7-require-capture', () => {
+    const env = scenario();
+    const r = runChild(['--require-capture', '--files', path.join(env.paths.phase, FINDINGS), '5', '6', '7']);
+    return r.status === 1 && /^check 7: FAIL/m.test(r.out) ? null : `expected exit 1 with check 7 FAIL, got ${r.status}`;
+  });
+  arm('c7-census-table-missing-exits-2', () => {
+    const text = fs.readFileSync(DEFAULT_PROTOCOL, 'utf8');
+    const lines = text.split(/\r?\n/);
+    const i = lines.findIndex((l) => l.trim() === '| Stem | Applies to | Census-class fields | Exempt fields |');
+    if (i < 0) return 'arm setup: the census header row is absent from the real protocol';
+    let j = i;
+    while (j < lines.length && lines[j].trim().startsWith('|')) j++;
+    lines.splice(i, j - i);
+    const copy = path.join(BASE, 'protocol-without-census.md');
+    fs.writeFileSync(copy, lines.join('\n'));
+    const env = scenario();
+    const r = runChild(['--protocol', copy, '--files', path.join(env.paths.phase, FINDINGS), '7']);
+    return r.status === 2 && r.out.includes('census-class table not found') ? null : `expected exit 2 with the census message, got ${r.status}`;
+  });
+  arm('c2-failure-names-raw-file-as-capture-dir-inside-repo-root', () => {
+    const env = scenario({ pre: (fx) => sub(fx, '287-BASELINE.md', '$1,000 [c:roster#id-0-OKX-1.account_balance_usdt]', '$1,001 [c:roster#id-0-OKX-1.account_balance_usdt]') });
+    const r = runCheck(2, env.ctx);
+    const line = r.details.find((d) => d.includes('value-mismatch:')) || '';
+    return line.includes('<capture-dir>/raw/roster.json') && !line.includes('fxcap') && !line.includes('fxrepo') ? null : `raw file not shown as the capture directory: ${line.slice(0, 120)}`;
+  });
+  arm('output-never-carries-the-capture-path-or-a-sha', () => {
+    const env = scenario({ post: flip(path.join('raw', 'holdings.json')) });
+    const r = runCheck(6, env.ctx);
+    const out = r.summary + '\n' + r.details.join('\n');
+    return out.includes('fxcap') || out.includes('fxrepo') || /[0-9a-f]{64}/.test(out) ? 'the output carried a path or a sha' : null;
+  });
+}
+
 
 function selfTest() {
   BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'b287-checks-'));
