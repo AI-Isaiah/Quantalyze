@@ -39,12 +39,24 @@ export type HistoryGate =
 export type HistoryGateInput = Partial<
   Pick<
     MyAllocationDashboardPayload,
-    "equityHistoryState" | "hasConnectedKeys" | "holdingsSummary" | "hasSyncing"
+    | "equityHistoryState"
+    | "hasConnectedKeys"
+    | "holdingsSummary"
+    | "departedHoldings"
+    | "hasSyncing"
   >
 >;
 
 export function historyGate(payload: HistoryGateInput): HistoryGate {
-  const bookEmpty = (payload.holdingsSummary ?? []).length === 0;
+  // Phase 292 EXPO-04: `holdingsSummary` holds live keys' rows only, and the
+  // departed keys' rows travel in `departedHoldings`. The book is both, which
+  // keeps this gate byte-identical in behaviour to the shipped one (CONTEXT
+  // "After phase research"): an allocator whose every key is departed still
+  // has a ready history, not the connect-a-key card.
+  const bookEmpty =
+    (payload.holdingsSummary ?? []).length +
+      (payload.departedHoldings ?? []).length ===
+    0;
   const empty = bookEmpty && !(payload.hasSyncing ?? false);
   if (empty && payload.hasConnectedKeys !== true) return "no_eligible_key";
   if (payload.equityHistoryState !== "ready") return "rebuilding";
