@@ -3,6 +3,11 @@
 **Gathered:** 2026-12-20
 **Status:** Ready for the UI design contract (smart discuss, autonomous; the founder answers the open questions at the approval gate)
 
+⛔ **CORRECTED 2026-12-20 (after the UI research, measured at `cb1825722`); the text below is kept as lineage.**
+- The `equity_curve` payload does NOT carry per-key anchors or exclusion reasons. Each key's `anchor_usd`, `anchor_null_reason` and `anchor_asof` live in separate `allocator_equity_derived` rows of kind `key_inputs:<api_key_id>`; the per-key AUM terminals in the compose payload are added by Phase 289 (288-UI-SPEC R1).
+- `widgets/performance/EquityChart.tsx` is NOT a frozen chart island: it left `FROZEN_ISLANDS` in Phase 115.1 (`src/__tests__/phase-52-frozen-spine-guards.test.ts`); `TouchTooltip.tsx` and `useTapPin.ts` stay frozen. DESIGN.md's lint-scope paragraph that still calls it frozen is stale (288-UI-SPEC R4).
+- The open founder questions are FQ-1..FQ-14, not FQ-1..FQ-9: the UI-SPEC added FQ-10..FQ-14 (its "Founder questions" section is the full list).
+
 <domain>
 ## Phase Boundary
 

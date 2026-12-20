@@ -16,7 +16,7 @@ created: "2026-12-20"
 >
 > **Precedence.** P-15 as amended on 2026-12-20 governs the EUR view: money amounts convert at the P-4 rate, and returns and risk are recomputed on the EUR-valued series. The Phase 288 ROADMAP sentence "P-15 and FX-08 do not say which" is stale text and is not followed.
 >
-> **Researched at** worktree HEAD `1d1ea7835` (branch `phase-288-bookdesign`) on 2026-12-20. Every field name below was found by grep at that sha. Cite code by symbol when you edit, because line numbers drift.
+> **Researched at** `origin/main` `cb1825722` (the branch base; the phase branch adds only planning files, so `src/` and `analytics-service/` are identical) on 2026-12-20. Every field name below was found by grep at that sha. Cite code by symbol when you edit, because line numbers drift.
 >
 > **Provisional answers.** Where `288-CONTEXT.md` leaves a question open for the founder (FQ-1..FQ-9), and for the further questions this spec found (FQ-10..FQ-14), the spec draws one answer and labels it **provisional — founder answers FQ-n at the approval gate**. All of them are listed in § Founder questions. None of them is settled until the founder rules.
 
@@ -45,7 +45,7 @@ In the EUR view every money amount on S1–S7 is in euros, and each panel carrie
 
 ## Corrections measured at HEAD
 
-These change what the planner reads in CONTEXT, DESIGN.md or the research. Each one was measured at `1d1ea7835`.
+These change what the planner reads in CONTEXT, DESIGN.md or the research. Each one was measured at `cb1825722`.
 
 | # | Premise | Measured | Consequence for this spec |
 |---|---|---|---|
@@ -76,7 +76,7 @@ These change what the planner reads in CONTEXT, DESIGN.md or the research. Each 
 
 ## Component Inventory
 
-Enumerated by `ls src/components/ui/*.tsx | grep -v '\.test\.tsx$' | wc -l` — 25 components — src/components/ui@1d1ea7835 (project-authored directory, not an installed package; the version slot is the HEAD it was read at) — 2026-12-20.
+Enumerated by `ls src/components/ui/*.tsx | grep -v '\.test\.tsx$' | wc -l` — 25 components — src/components/ui@cb1825722 (project-authored directory, not an installed package; the version slot is the HEAD it was read at) — 2026-12-20.
 
 The tool lookup is not applicable (Tool: none), so the filesystem count is the only source. The 25 files: Badge, Button, Card, CardShell, CollapsibleSection, Disclaimer, EmptyStateCard, Field, InfoBanner, Input, LiveRegion, Modal, NowrapWords, PrintButton, ScopedBanner, Select, Skeleton, Table, Tabs, Term, Textarea, TimeframeSelector, Tooltip, VerifiedBadge, WarningBanner.
 
@@ -895,14 +895,14 @@ Voice: declarative, sentence case, active voice, a number wherever one exists, e
 
 ## UI Considerations
 
-Written by the step 9.5 UI-consideration probe after the checker verified the spec (`ui-consideration-probe.cjs` over 13 elements, S0–S9). The probe proposed 64 applicable categories and left S1, S4, S7 and S8.4 unclassified. Under the `--auto` convention (the founder cannot be asked from the phase agent) their kinds were authored by hand as data displays (empty, loading, error, populated, partial; S8.4 as a status message: populated, error). Every row below is resolved. An `explicit` row states a truth a test can check. A `backstop` row needs a held-out or visual check, and the verifier routes each one with no wired evidence to `human_needed`. Copy for empty and error states lives in the Copywriting Contract, and these rows point at it.
+Written by the step 9.5 UI-consideration probe after the checker verified the spec (`ui-consideration-probe.cjs` over 13 elements, S0–S9). The probe proposed 64 applicable categories and left S1, S4, S7 and S8.4 unclassified. Under the `--auto` convention (the founder cannot be asked from the phase agent) their kinds were authored by hand in this table as data displays (empty, loading, error, populated, partial; S8.4 as a status message: populated, error); the engine was not re-run with an `elements` override for them. Every row below is resolved. An `explicit` row states a truth a test can check. A `backstop` row needs a held-out or visual check, and the verifier routes each one with no wired evidence to `human_needed`. Copy for empty and error states lives in the Copywriting Contract, and these rows point at it.
 
 | Element | Category | Status | Verification | Resolution / reason |
 |---|---|---|---|---|
 | S0 toggle | loading | resolved | explicit | Both currencies arrive in the server payload, so switching makes no request and has no loading state. |
 | S0 toggle | error | resolved | explicit | A stale or missing fixing never disables the toggle; EUR figures print `—` with `allocation.eur.fixing-stale` or `allocation.eur.no-fixing`. |
-| S0 toggle | overflow | dismissed | — | Two fixed three-letter labels in a fixed-width control; nothing can overflow. |
-| S0 toggle | long-text | dismissed | — | The labels are the fixed strings `USD` and `EUR`. |
+| S0 toggle | overflow | resolved | explicit | The control holds exactly two fixed three-letter labels and never grows; a test pins the two labels. |
+| S0 toggle | long-text | resolved | explicit | The labels are the fixed strings `USD` and `EUR`; no user or payload text enters the control. |
 | S1 AUM headline | empty | resolved | explicit | No eligible key: the shipped `EmptyState` replaces the glance and no AUM row renders. |
 | S1 AUM headline | loading | resolved | explicit | Server-rendered from the payload; the route's shipped `loading.tsx` skeleton covers navigation. No client loading state. |
 | S1 AUM headline | error | resolved | explicit | A rebuilding or untrustworthy curve prints `—` and `AUM appears with your allocation's history. See the note below.`; never the holdings sum. |
@@ -962,7 +962,7 @@ Written by the step 9.5 UI-consideration probe after the checker verified the sp
 | S7 Risk | error | resolved | explicit | Each widget keeps its shipped boundary and threshold message (VaR/ES 10 returns, CVaR 60, Regime 200 days, Alpha/Beta 10 pairs). |
 | S7 Risk | populated | resolved | explicit | Six widgets for several strategies; decomposition weights are capital shares (EXPO-03). |
 | S7 Risk | partial | resolved | explicit | One strategy: four widgets plus the two-strategies line. A no-capital CSV: in the correlation, out of the decomposition, with `allocation.risk.no-capital-excluded` (FQ-5). |
-| S8 Removal dialog | empty | dismissed | — | The dialog always has a key to act on; it opens only from a key row. |
+| S8 Removal dialog | empty | resolved | explicit | The dialog opens only from a key row, so it always names a key; a test pins that it cannot open without one. |
 | S8 Removal dialog | loading | resolved | explicit | While the feeds and holdings checks run, `Delete key` is held; while a removal is in flight its button reads `Deleting…` and Esc does not close. |
 | S8 Removal dialog | error | resolved | explicit | A failed feeds read holds `Delete key` and offers `Retry check`; a server refusal shows the S8.3 sentence as `role="alert"`, amber. |
 | S8 Removal dialog | partial | resolved | explicit | Unknown identity: the line and the inline include switch, default OFF. A strategy-linked key: `Delete key` not rendered, `Disconnect key` kept. |
