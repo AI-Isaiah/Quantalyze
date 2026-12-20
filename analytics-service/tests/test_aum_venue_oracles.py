@@ -1,4 +1,58 @@
-"""Phase 289 BOOKAUM plan 03 - the per-venue AUM rule and the two BAUM-02 oracles (placeholder docstring, rewritten in Task 3).
+"""Phase 289 BOOKAUM plan 03 - the per-venue AUM rule (P-3) and the two BAUM-02 oracles.
+
+P-3: a key's AUM is its capital, the venue's own equity field used as it is, counted once, never a
+derivative's size. This file states that rule per venue and proves it through the REAL venue read:
+``services.exchange.fetch_account_equity_and_upnl_usd`` is never patched here (``derive_key_ccxt``
+patches it and hands the derive a ready-made equity, so an oracle built on it never sees a size).
+The fake exchange answers the calls the real code makes, the real key-mode derive persists
+``key_inputs``, and the real compose job writes ``key_terminals``; every expected number is a hand
+literal typed beside the fixture it comes from.
+
+The per-venue rule (fetched 2026-12-20, see the 289-03 SUMMARY for the quoted rows):
+
+* OKX reads ``totalEq`` (``fetch_okx_total_equity_and_upl_usd``). It is "Total account assets
+  denominated in USD" (OKX v5 Get balance, https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-balance).
+  The page does NOT say in words that ``totalEq`` already contains the open profit ``upl`` ("Unrealized
+  PnL across all open cross-margin positions at the account level, in USD"); the repo relies on it
+  (RESEARCH A6), so the oracles assert the field is used as it is and ``upl`` only derives the
+  realized terminal ``totalEq - upl``. Size fields planted: account level ``notionalUsd`` and
+  ``notionalUsdForSwap`` ("Gross notional value of all open derivative positions converted to
+  USD"), and the swap position's own ``notionalUsd`` on the positions call. None is read by the anchor.
+* Bybit reads ``totalEquity`` (``_read_bybit_uta_mark``): "Account total equity (USD): ∑Asset
+  Equity By USD value of each asset", beside ``totalWalletBalance`` ("∑Asset Wallet Balance By USD value of each asset")
+  and ``totalPerpUPL``; Bybit's own definition makes equity the wallet plus open profit, so it
+  already contains it, and the stored open profit is ``totalEquity - totalWalletBalance``. Size field
+  planted: the position's ``positionValue`` on a positions answer the mark path never calls.
+  Scope: these oracles run the stored-mark arm (the mark the derive writes from that read). The
+  live arm with no stored mark reads the stable-coin wallet (``fetch_bybit_stable_wallet_with_status``)
+  and is Phase 301's to change; it is not pinned here.
+* MT5 reads ``account_info()["equity"]`` (``ACCOUNT_EQUITY``, "Account equity in the deposit
+  currency"); ``ACCOUNT_BALANCE`` is the balance, ``ACCOUNT_PROFIT`` "Current profit of an account"
+  and the Python ``account_info`` sample shows ``equity = balance + profit`` (credit 0.0). Equity
+  already contains the floating profit; the realized terminal is ``equity - profit``. Credit is
+  stored by 289-04 and used nowhere (F-9). Size fields planted: ``margin`` 9000 at ``leverage`` 500
+  and an open position worth 1,000,000 on ``positions_get``, which the derive never calls.
+* P-13: Deribit and Binance are not oracled here. A Deribit or Binance key already in a book keeps
+  its current anchor path and is counted under P-3 as today; nothing in this file makes it worse.
+
+The arms (each parametrized over OKX, Bybit and MT5 unless noted):
+
+* ``test_oracle_leveraged_perp_aum_equals_equity`` - oracle A: a position a hundred times the
+  equity, and a 1,000,000 derivative holding for the key, leave the anchor, the terminal and the
+  curve's last point at 10000.0.
+* ``test_oracle_no_double_count`` - oracle B: open profit inside the equity field and again as a
+  separate field is counted once: 10000.0, never 10500.0; the realized terminal is 9500.0.
+* ``test_an_account_with_no_open_position_counts_its_balance`` - equity equal to balance composes
+  that one figure.
+* ``test_holdings_never_reach_the_composed_book`` - the payload is the same with and without
+  ``allocator_holdings`` rows (EXPO-02).
+* ``test_key_order_does_not_change_the_terminals`` (one test, three keys) - keys in either order
+  write identical ``key_terminals``.
+
+Why each can fail: the neuters recorded in the 289-03 SUMMARY (N3-A the size field read as
+equity, N3-B open profit added to the anchor, N3-C a holdings sum fed into the anchor, N3-D a
+Bybit position value read as the NAV, N3-E MT5 margin x leverage read as equity) each turn named
+arms of this file RED on a byte copy of the production code.
 """
 from __future__ import annotations
 
