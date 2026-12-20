@@ -13,7 +13,8 @@ The rule (founder 2026-10-27, "UTC-day close, gaps named"):
   uses the venue ticker ``last``.
 * DERIVATIVES keep the venue mark and the venue-reported open profit; ``None`` stays
   ``None``. Deribit inverse keeps the index (``index_price``), and falls back to the
-  mark only for a non-option.
+  mark only for a non-option. OKX inverse (coin-margined) takes the venue's USD notional
+  (``notionalUsd``) and converts its coin open profit at the row's mark.
 * Stable-value assets (``STABLECOINS`` plus ``STABLECOIN_SPLIT_SUFFIXES``) are 1.0.
 * A missing or unusable price (not a finite number, or <= 0, or a bool) is a NAMED GAP,
   never $0: ``usable_price`` answers ``None`` and the caller names the gap.
