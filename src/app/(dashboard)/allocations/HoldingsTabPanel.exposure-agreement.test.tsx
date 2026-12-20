@@ -927,6 +927,24 @@ describe("167.1.1 SC-1: two keys, one venue and asset, in the AUM, Open Position
     expect(exposureGross()?.value).toBe(140000);
   });
 
+  it("with the toggle on, the departed swap renders and the footer is the live key's P&L", async () => {
+    const book = await readBook(world());
+    renderPanel(book);
+
+    const departed = departedBodyRows(section("Open Positions"));
+    expect(departed).toHaveLength(1);
+    expect(within(departed[0]).getByText(/BTC-USDT-SWAP/)).toBeTruthy();
+    expect(within(departed[0]).getByTestId("holding-key-label").textContent).toBe(
+      "Binance — Beta",
+    );
+    // Live notional 100000 (the departed 50000 is in no total), and the footer
+    // is key-a's +1200, not +900 (1200 plus the departed -300).
+    expect(openPositionsNotional()).toBe(100000);
+    const footer = section("Open Positions").querySelector("tfoot")?.textContent ?? "";
+    expect(footer).toContain("+$1,200.00");
+    expect(footer).not.toContain("+$900.00");
+  });
+
   it("the 167.1 marker, degrade branch: one row under each ref, a total of 41200, and an empty untrusted part", async () => {
     const book = await readBook(world());
     const byRef = holdingsByRef(book.phase07.holdingsSummary);

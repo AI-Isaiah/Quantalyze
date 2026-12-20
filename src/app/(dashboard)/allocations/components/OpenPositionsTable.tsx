@@ -32,9 +32,13 @@ import { nativeAmount, parseReturnsUnit } from "@/lib/factsheet/returns-unit";
 // local equality on `sync_status` here.
 import {
   UNKNOWN_KEY_STATUS_ROW_LABEL,
+  UNTRUSTED_KEY_SET_NOUN,
   keyNeedsAttention,
   keyAttentionChipLabel,
 } from "@/lib/closed-sets";
+// Phase 292-06 (EXPO-04, D-16): the ONE rule for which rows the show-revoked
+// toggle hides. The Holdings table's filter and counter read it too.
+import { rowIsHiddenByToggle } from "../lib/key-toggle";
 // Phase 167.1 review round 2 WR-05 — the footer qualifier's wording comes from
 // the ONE clause builder the composer's AUM marker uses, so both surfaces name
 // the same parts with the same nouns.
@@ -99,10 +103,28 @@ export interface OpenPositionRow {
    *  builder that omits the field is a type error instead of silently reading a
    *  soft-disconnected key as connected. */
   source_key_disconnected_at: string | null;
+  /** Phase 292-06 (EXPO-04). True for a row of a DEPARTED key: its last read,
+   *  shown while the show-revoked toggle is on and in no total. Rows passed in
+   *  `departedRows` are departed whether or not this is set. */
+  departed?: boolean;
 }
 
 interface OpenPositionsTableProps {
   rows: OpenPositionRow[];
+  /**
+   * Phase 292-06 (EXPO-04). The departed keys' derivative rows. Listed after the
+   * live rows while `showRevoked` is on, hidden and counted when it is off, and
+   * NEVER part of the footer total or its notes: the footer reads `rows` alone.
+   */
+  departedRows?: OpenPositionRow[];
+  /**
+   * Phase 292-06. The panel's show-revoked toggle state (default on, as shipped).
+   * Off hides departed and attention rows from the body, as the Holdings table
+   * does, and counts them in the hidden-count line. The footer still counts every
+   * live row, so the toggle never moves a figure.
+   */
+  showRevoked?: boolean;
+  onShowRevokedChange?: (next: boolean) => void;
   /**
    * Phase 198 D-04. Ids of rows to leave out of the body because they are dust.
    * The footer total and notes still iterate EVERY row in `rows`, so hiding dust
@@ -148,7 +170,14 @@ function pnlColor(pnl: number | null): string | undefined {
   return undefined;
 }
 
-export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPositionsTableProps) {
+export function OpenPositionsTable({
+  rows,
+  departedRows,
+  showRevoked = true,
+  onShowRevokedChange,
+  hiddenRowIds,
+  flagged,
+}: OpenPositionsTableProps) {
   // Phase 167.1 AUMTRUST / D-16 — the footer total and its untrusted part.
   // They MUST come from this ONE pass: a total and a disclosed subset summed by
   // two loops with two filters can drift, and then the footer states a part
@@ -205,9 +234,35 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
   }
   const pnlUnavailable = rows.length - reported;
   const footerTotal = reported === 0 ? null : totalUnrealized;
-  // Phase 198 D-04: the body skips dust ids; the pass above does not.
-  const shownRows = hiddenRowIds ? rows.filter((r) => !hiddenRowIds.has(r.id)) : rows;
-  const dustHiddenCount = rows.length - shownRows.length;
+  // Phase 292-06 (EXPO-04): the loop above iterates `rows` ONLY. A departed
+  // key's row is listed below under the toggle and enters no figure here: not
+  // the total, not the key-trust parts, not the P&L-unavailable count.
+  //
+  // The toggle (D-16): `rowIsHiddenByToggle` filters the body AND counts the
+  // hidden rows, so a row never leaves the table without the line saying so. It
+  // removes rows from the body only; the pass above still counts every live row.
+  const departedAll = (departedRows ?? []).map((r) =>
+    r.departed === true ? r : { ...r, departed: true },
+  );
+  const hiddenByToggle = (r: OpenPositionRow) =>
+    rowIsHiddenByToggle({
+      sync_status: r.source_key_sync_status,
+      disconnected_at: r.source_key_disconnected_at,
+      departed: r.departed,
+    });
+  const toggleHiddenCount = showRevoked
+    ? 0
+    : rows.filter(hiddenByToggle).length + departedAll.filter(hiddenByToggle).length;
+  const liveToggled = showRevoked ? rows : rows.filter((r) => !hiddenByToggle(r));
+  const departedShown = showRevoked ? departedAll : [];
+  // Phase 198 D-04: the body skips dust ids; the pass above does not. Dust rows
+  // sit on trusted keys, so this never overlaps the toggle's rows. A departed
+  // row is never dust.
+  const liveShown = hiddenRowIds
+    ? liveToggled.filter((r) => !hiddenRowIds.has(r.id))
+    : liveToggled;
+  const shownRows = [...liveShown, ...departedShown];
+  const dustHiddenCount = liveToggled.length - liveShown.length;
 
   return (
     <section className="mt-6 rounded-sm border border-border bg-surface">
@@ -220,7 +275,7 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
         </span>
       </div>
 
-      {rows.length === 0 ? (
+      {rows.length === 0 && departedShown.length === 0 ? (
         <p className="px-4 py-6 text-sm text-text-muted">
           No open derivative positions.
         </p>
@@ -243,7 +298,7 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
             </tr>
           </thead>
           <tbody>
-            {shownRows.length === 0 ? (
+            {shownRows.length === 0 && dustHiddenCount > 0 ? (
               // Phase 198 D-04: every row is dust. The line stands in for the
               // rows INSIDE the table, so the footer total and its notes, which
               // count every row, stay on screen and never move with the toggle.
@@ -271,6 +326,8 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                 <Fragment key={r.id}>
                 <tr
                   data-position-row={r.id}
+                  // Phase 292-06: a departed key's row. Never in a total.
+                  data-departed={r.departed === true ? "true" : undefined}
                   className="border-b border-border transition-colors last:border-b-0 hover:bg-page/50"
                   style={{ minHeight: 44 }}
                 >
@@ -425,6 +482,23 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
         </table>
         </ResponsiveTable>
       )}
+
+      {!showRevoked && toggleHiddenCount > 0 && onShowRevokedChange ? (
+        // Phase 292-06 (COPY-Q3): the Holdings table's shipped hidden-count line,
+        // verbatim (same element, same classes), for the rows this table hides
+        // under the same toggle.
+        <p className="px-4 py-2 text-xs text-text-muted">
+          {toggleHiddenCount} {toggleHiddenCount === 1 ? "holding" : "holdings"} hidden from{" "}
+          {UNTRUSTED_KEY_SET_NOUN} ·{" "}
+          <button
+            type="button"
+            onClick={() => onShowRevokedChange(true)}
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            Show all
+          </button>
+        </p>
+      ) : null}
     </section>
   );
 }

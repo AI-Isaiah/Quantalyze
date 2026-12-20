@@ -332,6 +332,35 @@ function toSpotHoldingRow(h: HoldingsSummaryRow, ctx: RowContext, departed: bool
   };
 }
 
+/** The Open Positions twin of `toSpotHoldingRow`, for a derivative `holdingsSummary` row. */
+function toOpenPositionRow(h: HoldingsSummaryRow, ctx: RowContext, departed: boolean): OpenPositionRow {
+  const ref = buildHoldingRef({
+    venue: h.venue,
+    symbol: h.symbol,
+    holding_type: h.holding_type,
+  });
+  const status = h.api_key_id ? ctx.keyStatusById.get(h.api_key_id) ?? "unknown" : "unknown";
+  return {
+    // Phase 170.4 D-08: one row per key, as for the spot rows above.
+    id: `${ref}#${h.api_key_id}`,
+    key_label: ctx.keyLabels.get(h.api_key_id) ?? null,
+    venue: h.venue,
+    symbol: h.symbol,
+    side: h.side ?? "flat",
+    quantity: h.quantity,
+    quantity_unit: h.quantity_unit ?? null,
+    notional_usd: h.value_usd,
+    entry_price: h.entry_price ?? null,
+    mark_price: h.mark_price_usd,
+    unrealized_pnl_usd: h.unrealized_pnl_usd ?? null,
+    api_key_id: h.api_key_id,
+    source_key_sync_status: status,
+    source_key_missing: !ctx.keyStatusById.has(h.api_key_id),
+    source_key_disconnected_at: ctx.disconnectedAtByKeyId.get(h.api_key_id) ?? null,
+    ...(departed ? { departed: true } : {}),
+  };
+}
+
 const EMPTY_OPTIMIZER: OptimizerPrefetch = {
   portfolios: [],
   defaultPortfolioId: null,
@@ -523,37 +552,17 @@ export function HoldingsTabPanel(
   );
 
   const openPositionRows = useMemo<OpenPositionRow[]>(
+    () => derivativeHoldings.map((h) => toOpenPositionRow(h, rowContext, false)),
+    [derivativeHoldings, rowContext],
+  );
+  // 292-06: the departed keys' derivative rows, by the same mapper. They are
+  // listed under the toggle and enter no footer total.
+  const departedOpenPositionRows = useMemo<OpenPositionRow[]>(
     () =>
-      derivativeHoldings.map((h) => {
-        const ref = buildHoldingRef({
-          venue: h.venue,
-          symbol: h.symbol,
-          holding_type: h.holding_type,
-        });
-        const status = h.api_key_id
-          ? keyStatusById.get(h.api_key_id) ?? "unknown"
-          : "unknown";
-        return {
-          // Phase 170.4 D-08: one row per key, as for the spot rows above.
-          id: `${ref}#${h.api_key_id}`,
-          key_label: keyLabels.get(h.api_key_id) ?? null,
-          venue: h.venue,
-          symbol: h.symbol,
-          side: h.side ?? "flat",
-          quantity: h.quantity,
-          quantity_unit: h.quantity_unit ?? null,
-          notional_usd: h.value_usd,
-          entry_price: h.entry_price ?? null,
-          mark_price: h.mark_price_usd,
-          unrealized_pnl_usd: h.unrealized_pnl_usd ?? null,
-          api_key_id: h.api_key_id,
-          source_key_sync_status: status,
-          source_key_missing: !keyStatusById.has(h.api_key_id),
-          source_key_disconnected_at:
-            disconnectedAtByKeyId.get(h.api_key_id) ?? null,
-        };
-      }),
-    [derivativeHoldings, keyStatusById, disconnectedAtByKeyId, keyLabels],
+      departedHoldings
+        .filter((h) => h.holding_type === "derivative")
+        .map((h) => toOpenPositionRow(h, rowContext, true)),
+    [departedHoldings, rowContext],
   );
 
   // SFH-R2-03: the UTC day the tab was opened, the absolute reference the
@@ -847,6 +856,9 @@ export function HoldingsTabPanel(
         <div id="positions-derivatives">
           <OpenPositionsTable
             rows={openPositionRows}
+            departedRows={departedOpenPositionRows}
+            showRevoked={showRevoked}
+            onShowRevokedChange={setShowRevoked}
             hiddenRowIds={showSmall ? undefined : dustIds}
             flagged={flaggedRows}
           />
