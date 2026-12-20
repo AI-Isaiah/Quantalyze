@@ -125,7 +125,7 @@ Each ruling below supersedes the CONTEXT line it names. The superseded line is k
   - **The false comment at the collapse is corrected in the same change.** It reads "Departed and superseded keys are already removed by the read", and FIND-06 measures the opposite.
 - **[The toggle; supersedes "The toggle and the totals".]** The shipped toggle is kept as it is: its label, its `keyNeedsAttention` filter and its default (on). The first reading changed the toggle's noun ("keys needing attention") and the set it hides, which the UI research measured to be wrong (OI-1). Now:
   - Departed rows render in the tables when the toggle shows attention rows, with their shipped chip.
-  - Departed rows enter no total. That covers the card, the per-key table, the Holdings table's total, and the Open Positions footer (an MEDIUM-class correctness requirement of EXPO-04).
+  - Departed rows enter no total. That covers the card, the per-key table, the Holdings table's total, and the Open Positions footer (EXPO-04).
   - A live key needing attention (failing sign-in) renders and counts, as shipped.
   - Open Positions lists departed derivative rows under the same panel-level toggle state.
   - An inactive-only departed key, which has no chip, renders under the toggle with no chip. That is an edge with 0 such keys on PROD (2026-12-20 reading).
