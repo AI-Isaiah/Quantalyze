@@ -27,8 +27,14 @@ vi.mock("@/components/portfolio/PortfolioOptimizer", () => ({
   default: () => <div data-testid="portfolio-optimizer-mock" />,
 }));
 
+// The unmatched-flag list (292-06 arm) mounts a banner that reads the router.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+
 import { HoldingsTabPanel } from "./HoldingsTabPanel";
 import { EMPTY_EXPOSURE } from "./lib/exposure-props";
+import { UNTRUSTED_KEY_SET_NOUN } from "@/lib/closed-sets";
 
 const spot = (api_key_id: string, value_usd: number) => ({
   symbol: "BTC",
@@ -66,7 +72,10 @@ const KEYS = [
   { id: "key-b", sync_status: "complete", exchange: "binance", label: "Hedge" },
 ];
 
-function payload(holdingsSummary: unknown[], apiKeys: unknown[] = KEYS) {
+/** Fields a test adds to the panel's payload (292-06: the departed keys' rows, flags). */
+type PayloadExtra = { departedHoldings?: unknown[]; flaggedHoldings?: unknown[] };
+
+function payload(holdingsSummary: unknown[], apiKeys: unknown[] = KEYS, extra: PayloadExtra = {}) {
   return {
     portfolio: null,
     analytics: null,
@@ -74,13 +83,14 @@ function payload(holdingsSummary: unknown[], apiKeys: unknown[] = KEYS) {
     alertCount: { critical: 0, high: 0, medium: 0, low: 0, total: 0 },
     outcomes: [],
     holdingsSummary,
+    departedHoldings: extra.departedHoldings,
     snapshotCount: 30,
     allKeysStale: false,
     lastSyncAt: null,
     hasSyncing: false,
     equityDailyPoints: [],
     activeVenues: [],
-    flaggedHoldings: [],
+    flaggedHoldings: extra.flaggedHoldings ?? [],
     matchDecisionsByHoldingRef: {},
     strategies: [],
     exposure: EMPTY_EXPOSURE,
@@ -94,9 +104,9 @@ const TWO_KEY_BOOK = [
   perp("key-b", "short", 10_000, -300),
 ];
 
-function renderPanel(book: unknown[], apiKeys?: unknown[]) {
+function renderPanel(book: unknown[], apiKeys?: unknown[], extra?: PayloadExtra) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return render(<HoldingsTabPanel {...(payload(book, apiKeys) as any)} />);
+  return render(<HoldingsTabPanel {...(payload(book, apiKeys, extra) as any)} />);
 }
 
 function section(heading: string): HTMLElement {
@@ -109,6 +119,16 @@ function bodyRows(root: HTMLElement): HTMLElement[] {
   return within(root)
     .getAllByRole("row")
     .filter((r) => r.closest("tbody") !== null);
+}
+
+/** The body row whose key caption reads `caption`. Departed rows render after
+ *  live ones (292-06), so a row is found by its key and never by position. */
+function rowOfKey(root: HTMLElement, caption: string): HTMLElement {
+  const row = bodyRows(root).find(
+    (r) => within(r).queryByTestId("holding-key-label")?.textContent === caption,
+  );
+  if (row === undefined) throw new Error(`no row captioned ${caption}`);
+  return row;
 }
 
 describe("HoldingsTabPanel, each key's position is its own named row (D-08)", () => {
@@ -209,11 +229,18 @@ describe("HoldingsTabPanel, each key's position is its own named row (D-08)", ()
         disconnected_at: null,
       },
     ];
-    const BOOK = [spot("key-a", 40_000), spot("key-b", 25_000)];
+    // Since EXPO-04 (292-04) the read keeps a departed key's rows out of
+    // `holdingsSummary`: key-a's disconnected row arrives in `departedHoldings`,
+    // and only the connected key-b's row is in the live book.
+    const BOOK = [spot("key-b", 25_000)];
+    const DEPARTED = [spot("key-a", 40_000)];
 
     it("chips the disconnected key's row once and strikes its figures; the connected row has neither", () => {
-      renderPanel(BOOK, DISCONNECTED_KEYS);
-      const [disconnectedRow, connectedRow] = bodyRows(section("Holdings"));
+      renderPanel(BOOK, DISCONNECTED_KEYS, { departedHoldings: DEPARTED });
+      const disconnectedRow = rowOfKey(section("Holdings"), "Binance — Main");
+      const connectedRow = rowOfKey(section("Holdings"), "Binance — Hedge");
+      expect(disconnectedRow.getAttribute("data-departed")).toBe("true");
+      expect(connectedRow.hasAttribute("data-departed")).toBe(false);
       expect(within(disconnectedRow).getAllByText("Key disconnected")).toHaveLength(1);
       expect(within(disconnectedRow).getByText("$40,000").className).toContain(
         "line-through",
@@ -225,16 +252,99 @@ describe("HoldingsTabPanel, each key's position is its own named row (D-08)", ()
     });
 
     it("hides the disconnected row with the toggle off and counts it in the footer (singular)", () => {
-      renderPanel(BOOK, DISCONNECTED_KEYS);
+      renderPanel(BOOK, DISCONNECTED_KEYS, { departedHoldings: DEPARTED });
       fireEvent.click(
         screen.getByLabelText("Show holdings from keys needing attention"),
       );
       expect(bodyRows(section("Holdings"))).toHaveLength(1);
       expect(
+        within(bodyRows(section("Holdings"))[0]).getByTestId("holding-key-label")
+          .textContent,
+      ).toBe("Binance — Hedge");
+      expect(
         within(section("Holdings")).getByText(
           /1 holding hidden from keys needing attention/,
         ),
       ).toBeTruthy();
+    });
+  });
+  // 292-06 (EXPO-04). A departed key's rows are shown under the toggle, flagged
+  // and dated like any shown row, and every site that follows the toggle reads
+  // the one predicate (D-16).
+  describe("292-06: a departed key's rows under the toggle", () => {
+    const DEPARTED_KEYS = [
+      { id: "key-a", sync_status: "complete", exchange: "binance", label: "Main" },
+      { id: "key-d", sync_status: "revoked", exchange: "binance", label: "Old" },
+    ];
+    const LIVE = [spot("key-a", 40_000)];
+    const DEPARTED_SPOT = { ...spot("key-d", 25_000), symbol: "ETH", asof: "2026-08-04" };
+    const DEPARTED_PERP = {
+      ...perp("key-d", "short", 10_000, -300),
+      symbol: "ETH-PERP",
+      asof: "2026-08-04",
+    };
+    const ETH_FLAG = {
+      venue: "binance",
+      symbol: "ETH",
+      holding_type: "spot",
+      value_usd: 25_000,
+      top_candidate_strategy_id: "cand-eth",
+      top_candidate_name: "Cand ETH",
+      top_candidate_composite: 70,
+      breach_reasons: ["max_weight"],
+    };
+    const ETH_ROW = 'holding:binance:ETH:spot#key-d';
+    const rowEl = (id: string) =>
+      document.querySelector(`[data-position-row="${id}"]`) as HTMLElement | null;
+    const showToggle = () =>
+      screen.getByLabelText(`Show holdings from ${UNTRUSTED_KEY_SET_NOUN}`);
+
+    it("a flag on a departed row marks it while shown and moves to the list when hidden", () => {
+      renderPanel(LIVE, DEPARTED_KEYS, {
+        departedHoldings: [DEPARTED_SPOT],
+        flaggedHoldings: [ETH_FLAG],
+      });
+      // Shown: the row carries the chip and the action, and no list is mounted.
+      const row = rowEl(ETH_ROW) as HTMLElement;
+      expect(within(row).getByText("Flagged")).toBeTruthy();
+      expect(screen.queryByText("Candidate Strategy")).toBeNull();
+
+      // Hidden: the row leaves the table and the flag is carried by the list,
+      // never dropped.
+      fireEvent.click(showToggle());
+      expect(rowEl(ETH_ROW)).toBeNull();
+      const list = screen.getByText("Candidate Strategy").closest("table") as HTMLElement;
+      expect(within(list).getByText("ETH")).toBeTruthy();
+    });
+
+    it("every shown departed row is dated", () => {
+      renderPanel(LIVE, DEPARTED_KEYS, {
+        departedHoldings: [DEPARTED_SPOT, DEPARTED_PERP],
+      });
+      expect(
+        screen.getAllByTestId("holdings-read-day-note").map((n) => n.textContent),
+      ).toEqual(["Spot holdings from the Binance key Old are as last read on Aug\u00a04,\u00a02026: ETH."]);
+      expect(
+        screen.getAllByTestId("open-positions-read-day-note").map((n) => n.textContent),
+      ).toEqual(["Positions from the Binance key Old are as last read on Aug\u00a04,\u00a02026: ETH-PERP."]);
+
+      // With the toggle off no table shows them, so no note names them.
+      fireEvent.click(showToggle());
+      expect(screen.queryAllByTestId("holdings-read-day-note")).toHaveLength(0);
+      expect(screen.queryAllByTestId("open-positions-read-day-note")).toHaveLength(0);
+    });
+
+    it("the toggle hides and counts a departed Open Positions row with the spot row", () => {
+      renderPanel(LIVE, DEPARTED_KEYS, {
+        departedHoldings: [DEPARTED_SPOT, DEPARTED_PERP],
+      });
+      expect(bodyRows(section("Open Positions"))).toHaveLength(1);
+      fireEvent.click(showToggle());
+      // Neither table lists its departed row, and each says it hid one.
+      expect(bodyRows(section("Holdings"))).toHaveLength(1);
+      expect(within(section("Holdings")).getByText(/1 holding hidden from/)).toBeTruthy();
+      expect(within(section("Open Positions")).queryAllByRole("row", { name: /ETH-PERP/ })).toHaveLength(0);
+      expect(within(section("Open Positions")).getByText(/1 holding hidden from/)).toBeTruthy();
     });
   });
 });

@@ -66,7 +66,6 @@ import {
 // reproduces it for the next status.
 import {
   isCashHolding,
-  keyNeedsAttention,
   keyAttentionChipLabel,
   UNTRUSTED_KEY_SET_NOUN,
   UNKNOWN_KEY_STATUS_ROW_LABEL,
@@ -1118,12 +1117,13 @@ function DesignHoldingsTable({
 
   // D-16 sites 4 and 5 — the design-mode filter + hidden counter, joined
   // against `revokedStatusByHoldingId`. Same lockstep requirement as the
-  // legacy pair above.
+  // legacy pair above. Design rows come from live `holdingsSummary` only, so
+  // `departed` is absent here, but the predicate is the one (292-06).
   const visibleRows = useMemo(() => {
     if (showRevoked) return rows;
     return rows.filter(
       (r) =>
-        !keyNeedsAttention({
+        !rowIsHiddenByToggle({
           sync_status: revokedStatusByHoldingId[r.id],
           disconnected_at: disconnectedAtByHoldingId[r.id],
         }),
@@ -1133,7 +1133,7 @@ function DesignHoldingsTable({
   const hiddenCount = useMemo(() => {
     if (showRevoked) return 0;
     return rows.filter((r) =>
-      keyNeedsAttention({
+      rowIsHiddenByToggle({
         sync_status: revokedStatusByHoldingId[r.id],
         disconnected_at: disconnectedAtByHoldingId[r.id],
       }),
