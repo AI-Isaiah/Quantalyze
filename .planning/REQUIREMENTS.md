@@ -127,7 +127,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### Access scope — DOLLAR
 
-- [ ] **DOLLAR-01**: A signed-in user who is neither the owner nor an allocator cannot read a published strategy's `aum` or its three dollar-valued analytics blobs, while the owner and an allocator still can. (covers: 285.1-AUTHENTICATED-DOLLAR-READ)
+- [x] **DOLLAR-01**: A signed-in user who is neither the owner nor an allocator cannot read a published strategy's `aum` or its three dollar-valued analytics blobs, while the owner and an allocator still can. (covers: 285.1-AUTHENTICATED-DOLLAR-READ)
 
 ## Carried from v1.24
 
@@ -232,7 +232,7 @@ Filled by the roadmap on 2026-12-20. Status cells stay a bare `Pending`, because
 | FX-07 | Phase 296 (v1.25) | Pending |
 | FX-08 | Phase 296 (v1.25) | Pending |
 | DESIGN-02 | Phase 296 (v1.25) | Pending |
-| DOLLAR-01 | Phase 297 (v1.25) | Pending |
+| DOLLAR-01 | Phase 297 (v1.25) | Complete |
 | UAT-01 | Phase 298 (v1.25) | Pending |
 | CSV-01 | Phase 299 (v1.25) | Pending |
 

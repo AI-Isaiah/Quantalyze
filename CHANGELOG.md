@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.133.162.7] - 2026-12-20 — records: Phase 297 DOLLARREAD closed; a signed-in user who is neither owner nor approved allocator can no longer read a strategy's dollar figures
+
+Records PR. It closes Phase 297 DOLLARREAD of milestone v1.25 PORTFOLIO (DOLLAR-01). It changes no source, test, script, workflow or migration file. Two commits on `records/297-dollarread`: the phase artifacts with the verification, then the phase close with the security contract and this entry.
+
+### Added
+- **The Phase 297 directory:** CONTEXT (with the 2026-12-20 founder rulings), DISCUSSION-LOG, RESEARCH, PATTERNS, VALIDATION, the 17 plans and their SUMMARYs, the three PR review files, and `deferred-items.md`.
+  - The SUMMARYs carry the PROD readings, taken through the Supabase MCP with the marker query first. They are recorded as booleans and counts only.
+  - Plan 05 holds the function's posture after PR-1.
+  - Plan 12 holds PR-2 READY on `0b67834a`.
+  - Plan 16 holds the grant shape before PR-3.
+  - Plan 17 holds `PROD-READING-PR3`, which shows `authenticated` refused all four columns and no table-level SELECT, with everything else as designed.
+- **`297-VERIFICATION.md`: `passed`, 4/4 Success Criteria.** It was verified at `b84700e5c`, with `verified_at_sha` and `drift_subjects` and no `covered_*` keys.
+- **`297-SECURITY.md`: `secured`, 68/68 threats closed, 2 accepted (T-297-06, T-297-SC).**
+  - The first audit run left T-297-64 open, because the signed-in check after the apply had not been taken.
+  - The orchestrator then took that check on PROD in the founder's signed-in admin browser, read-only and with no credential entered. Discovery shows AUM figures, My Strategies shows the AUM column, and the edit page loads its AUM field. The second run closed T-297-64.
+  - The plain non-allocator persona was not exercised in a browser. Its refusal rests on the PROD reading, the gate and the live probe.
+
+### Changed
+- **ROADMAP:** Phase 297 is ticked with its 17 plans, and its Progress row names the three PRs. The founder ruling of 2026-12-20, "Admins may see AUM" scoped to "Match queue only (Recommended)", is recorded in the phase section beside CONTEXT. It overrides Phase 194 D-12 for the admin match queue only.
+- **REQUIREMENTS:** DOLLAR-01 is complete.
+- **STATE:** progress is 4 of 21 phases and 50 of 57 plans (19 %), and the Current Position names Phase 297. `phase complete` also moved STATE to Phase 155.2 and rewrote the milestone name; both were corrected by hand, because several phases run in parallel.
+
+### Notes
+- **Handback items:**
+  - From now on, a column added to `strategies` or `strategy_analytics` must be granted to `authenticated` in the migration that adds it. The gate's sweep arms fail a PR that forgets.
+  - Phase 299 CSVBOOK, and any later reader of AUM or the three blobs, reads them through `read_strategy_dollar_figures` or a service-role path.
+  - The admin match queue stays a service-role read under the ruling above.
+- **TODOS:** nothing to delete here. The phase's two entries, `[285.1-CENSUS-ALIAS-BLOB]` and `[285.1-AUTHENTICATED-DOLLAR-READ]`, were deleted by PR-2 and PR-3.
+
 ## [0.133.162.6] - 2026-12-20 — Phase 300 OUTOFWINDOW: a Bybit key's pre-mark history is rolled from its first stored mark, so the screen book's out-of-window flow is gone
 
 Phase 300 of v1.25 PORTFOLIO, booked from Phase 287 FINDINGS by founder ruling ("Book both in v1.25"). The screen book id-17 read `is_trustworthy` false because of `out_of_window_flow`, its one blocking reason, and its Overview showed "rebuilding". The flow is the 2026-01-22 opening deposit ($10k–$100k class) on id-17-BYBIT-1. It sat four days before that key's first stored return day, 2026-01-26, so `replay_key_equity` counted it. The positional rule was right. The returns were wrong: every nightly derive rolled the key's whole pre-mark history back from the live Bybit wallet, and that wallet counts stable coins only (Phase 231 VREAD-01). From 2026-12-01 the account holds BTC, so the live stable wallet dropped by an amount in the $100k–$1M class. The January levels went negative, `negative_nav_guard` removed 2026-01-22..25, and the first return day slid away from the deposit. One file of production code changes (`analytics-service/services/job_worker.py`). No migration, no dependency, no rule change, no MT5 path.

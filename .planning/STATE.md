@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 milestone: v1.25
 milestone_name: PORTFOLIO
 status: executing
-last_updated: "2026-12-20T15:30:00.000Z"
+last_updated: "2026-12-20T16:50:00.000Z"
 last_activity: 2026-12-20
 progress:
   total_phases: 21
-  completed_phases: 3
-  total_plans: 40
-  completed_plans: 33
-  percent: 14
+  completed_phases: 4
+  total_plans: 57
+  completed_plans: 50
+  percent: 19
 ---
 
 ## ⭐ STATE lineage
@@ -421,11 +421,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: 288 BOOKDESIGN complete (design only, verification passed); 287 BOOKBASELINE complete (records only, verification passed); 286 WRITERS complete (carried, verification passed 2026-12-20); v1.25 PORTFOLIO, the other 11 new phases (289–299) and the five other carried phases not complete
+Phase: 297 DOLLARREAD complete (all three PRs shipped, verification passed, security secured); 288 BOOKDESIGN complete (design only, verification passed); 287 BOOKBASELINE complete (records only, verification passed); 286 WRITERS complete (carried, verification passed 2026-12-20); v1.25 PORTFOLIO, the other 11 new phases (289–299) and the five other carried phases not complete
 Plan: —
 Status: Executing
-Last activity: 2026-12-20 — Phase 288 BOOKDESIGN complete: 288-UI-SPEC.md approved by the founder ("Design approved"), FQ-1..FQ-15 and G3 ruled; DESIGN-01 complete
-Progress: [█░░░░░░░░░] 14%
+Last activity: 2026-12-20 — Phase 297 DOLLARREAD complete: PR-1 #1544, PR-2 #1546, PR-3 #1551 shipped and applied; DOLLAR-01 complete
+Progress: [██░░░░░░░░] 19%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2107,7 +2107,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-12-19T23:12:30.000Z
-**Stopped At:** Phase 288 BOOKDESIGN complete (2026-12-20)
+**Stopped At:** Phase 297 DOLLARREAD complete (2026-12-20)
 **Resume File:** None
 
 **Last Date:** 2026-11-23T18:28:35.274Z
