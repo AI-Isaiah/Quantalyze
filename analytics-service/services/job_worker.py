@@ -13393,6 +13393,25 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             from services.allocator_equity_derive import realized_terminal_payload
 
             _key_inputs_payload.update(realized_terminal_payload(*_realized_terminal))
+        # 289 BAUM-05 - ADDITIVE and present-only, in the D-15 voice: the pair ``aum_basis`` and
+        # ``aum_reading_day`` names what the persisted anchor IS (the venue's equity field, or a
+        # wallet balance with no open profit and loss) and the day that reading rests on. Both
+        # are written or neither, only when ``anchor_usd`` is non-null and the venue table names
+        # a basis. The arm is read from the FINAL ``_anchor_mark`` (ruling (a): after the
+        # label-day lookup and the stale-mark block above), and is never set where
+        # ``_anchor_mark`` is assigned, so a live wallet read can never be named account equity.
+        from services.aum_basis import aum_basis_fields
+
+        _key_inputs_payload.update(
+            aum_basis_fields(
+                venue,
+                anchor_usd=_anchor_usd,
+                mark_day=_anchor_mark.mark_day if _anchor_mark is not None else None,
+                native_key=_native_key_usd,
+                realized_terminal_day=_key_inputs_payload.get("realized_terminal_day"),
+                live_read_at=_mark_read_at,
+            )
+        )
         # 164.6.6.2.3 plan 06: the P&L the basis stores. A native-unit MT5 key stores its USD
         # level identity (``_composed_day_pnl_usd``); every other venue stores ``_day_pnl_usd``.
         _basis_day_pnl = (
@@ -20550,6 +20569,7 @@ async def run_derive_allocator_equity_job(
     from services.allocator_equity_compose import (
         compose_allocator_equity,
         hole_segment_ends,
+        read_aum_basis,
         read_native_key_inputs,
     )
     from services.allocator_equity_derive import (
@@ -21137,6 +21157,11 @@ async def run_derive_allocator_equity_job(
     # writer. An older row has none and is replayed from its live anchor as before. A
     # stitch source needs none: the account's terminal is the counted (newest) key's.
     realized_terminal_by_key: dict[str, tuple[str, float]] = {}
+    # 289 BAUM-05: ``(basis token, ISO reading day)`` per key, read-only context the compose copies
+    # onto the key's terminal. A row written before 289 has none and its terminal reads "not
+    # recorded". A row whose pair is present but unreadable is counted, never named.
+    aum_basis_by_key: dict[str, tuple[str, str]] = {}
+    aum_basis_malformed = 0
     # 167.1.2.2.1 D-06: ``(flows by day, day P&L by day)`` — the two series a Deribit writer's NAV
     # obeys, stored on its row. A row written before D-06 has none and composes as before. A
     # stitch source's is kept apart: the account's basis is decided after the stitch below.
@@ -21352,6 +21377,15 @@ async def run_derive_allocator_equity_job(
             _terminal = read_realized_terminal(payload)
             if _terminal is not None:
                 realized_terminal_by_key[api_key_id] = _terminal
+            # 289 BAUM-05: never raises. An unreadable pair is "not recorded" and counted.
+            _aum_basis = read_aum_basis(payload)
+            if _aum_basis is not None:
+                aum_basis_by_key[api_key_id] = _aum_basis
+            elif (
+                payload.get("aum_basis") is not None
+                or payload.get("aum_reading_day") is not None
+            ):
+                aum_basis_malformed += 1
             _basis = read_writer_basis(payload)
             if _basis is not None:
                 writer_basis_raw[api_key_id] = _basis
@@ -21472,6 +21506,15 @@ async def run_derive_allocator_equity_job(
                     no_capital_candidates[api_key_id] = (str(_nc_reason), _nc_terminal)
     except (ValueError, TypeError, KeyError) as exc:
         return await _permanent_corrupt_input(exc)
+
+    if aum_basis_malformed:
+        # 289 BAUM-05 (T-289-06): the count only, never a key id, day, venue or amount.
+        logger.warning(
+            "derive_allocator_equity: %d key_inputs row(s) of allocator %s carry an unreadable "
+            "AUM basis pair; their terminals read as not recorded",
+            aum_basis_malformed,
+            allocator_id,
+        )
 
     # R2-WR-01 (167.1.2.2 round 2): a counted key whose stored returns run PAST the day its
     # key_inputs row says its realized terminal sits on. The derive writes the returns, then
@@ -22266,6 +22309,9 @@ async def run_derive_allocator_equity_job(
             segment_terminals_by_key=segment_terminals_by_key or None,
             # D-08: the no-capital keys composed through their end day and exited.
             no_capital_exit_by_key=inputs.no_capital_exit or None,
+            # 289 BAUM-05: each key's named AUM basis and its reading day, copied onto its
+            # terminal. Read-only context, so it rides this closure and not the per-key inputs.
+            aum_basis_by_key=aum_basis_by_key or None,
         )
 
     async def _compose_refused(exc: NavReconstructionError) -> DispatchResult:
