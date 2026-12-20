@@ -500,6 +500,7 @@ export function HoldingsTabPanel(
           symbol: h.symbol,
           side: h.side ?? "flat",
           quantity: h.quantity,
+          quantity_unit: h.quantity_unit ?? null,
           notional_usd: h.value_usd,
           entry_price: h.entry_price ?? null,
           mark_price: h.mark_price_usd,

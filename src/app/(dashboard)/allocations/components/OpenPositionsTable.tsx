@@ -23,6 +23,9 @@ import type { FlaggedRows } from "../lib/flagged-position-map";
 import { dustHiddenLine } from "../lib/dust";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { venueLabel } from "@/lib/display-labels";
+// Phase 292 FX-04 — the Quantity cell prints the row's STORED unit with the
+// same rule the spot table uses (`nativeAmount` over a parsed unit).
+import { nativeAmount, parseReturnsUnit } from "@/lib/factsheet/returns-unit";
 // Phase 167 CREDTRUST / D-16 — the SEVENTH former `=== "revoked"` equality,
 // and the only one on this surface. Shared with HoldingsTable so the two money
 // surfaces cannot drift on what "trusted" means. ⛔ Do not re-introduce a
@@ -69,6 +72,11 @@ export interface OpenPositionRow {
   symbol: string;
   side: "long" | "short" | "flat";
   quantity: number;
+  /** Phase 292 FX-04. The stored unit `quantity` is counted in (an OKX
+   *  coin-margined swap counts BTC), from `allocator_holdings.quantity_unit`.
+   *  Never inferred from the symbol or the mark; `null` or absent, or a value
+   *  that is not a well-formed code, prints the quantity with no unit. */
+  quantity_unit?: string | null;
   /** Notional (= CCXT size_usd). NOT the equity contribution. */
   notional_usd: number;
   entry_price: number | null;
@@ -254,6 +262,8 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                 disconnected_at: r.source_key_disconnected_at,
               });
               const isUntrusted = untrustedLabel !== null;
+              // Phase 292 FX-04: only a stored unit that parses is printed.
+              const quantityUnit = parseReturnsUnit(r.quantity_unit);
               const numericCell = isUntrusted
                 ? "px-4 py-2 font-metric tabular-nums text-right line-through text-text-muted"
                 : "px-4 py-2 font-metric tabular-nums text-right text-text-primary";
@@ -320,7 +330,11 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                   >
                     {sideLabel(r.side)}
                   </td>
-                  <td className={numericCell}>{formatQuantity(r.quantity)}</td>
+                  <td className={numericCell}>
+                    {quantityUnit !== null
+                      ? nativeAmount(r.quantity, quantityUnit)
+                      : formatQuantity(r.quantity)}
+                  </td>
                   <td className={numericCell}>{formatUsdPrice(r.entry_price)}</td>
                   <td className={numericCell}>{formatUsdPrice(r.mark_price)}</td>
                   <td
