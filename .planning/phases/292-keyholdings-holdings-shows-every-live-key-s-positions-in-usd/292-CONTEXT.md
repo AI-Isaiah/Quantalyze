@@ -152,6 +152,34 @@ Built to the approved 288 UI-SPEC §S6. Not in this phase:
 <specifics>
 ## Specific Ideas
 
+- **PROD reading, 2026-12-20.** Taken through the Supabase MCP. The marker query returned the PRODUCTION marker first. Counts only, no ids. Departed means `!isLiveKey`.
+
+  **Departed keys:**
+
+  | Venue | Departed keys | With rows | Latest `asof` of those rows |
+  |---|---|---|---|
+  | Bybit | 4 | 4 | 2026-08-02 to 2026-08-06 (FIND-06 reproduces) |
+  | Deribit | 1 | 0 | — |
+  | MT5 | 0 | — | — |
+  | OKX | 0 | — | — |
+
+  **MT5 key currencies:** 8 USD, 2 BTC, 1 NULL. None is USDT or USDC.
+
+  **`quantity_unit` on each key's latest rows:**
+
+  | Venue / rows | Rows | `quantity_unit` |
+  |---|---|---|
+  | MT5 BTC | 2 | `BTC` (already set) |
+  | MT5 USD and NULL-currency | 9 | NULL |
+  | OKX, spot only | 9 | NULL |
+  | Bybit | 213 | NULL |
+  | Deribit | 6 | NULL |
+
+  **Consequences for the 155.2 classification:**
+  - EXPO-04 moves no MT5 figure on PROD today, because no MT5 key is departed. The code rule still applies to MT5 keys in principle, and the report says both.
+  - FX-04 needs no value change on MT5 BTC rows.
+  - FX-05 is latent on PROD (no USDT or USDC MT5 account) and stays held by the ROADMAP note.
+
 - S6 copy is used verbatim:
   - `Exposure · {key label}` for a one-strategy allocation;
   - `no positions: daily returns uploaded as CSV`;
