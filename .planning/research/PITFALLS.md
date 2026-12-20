@@ -1,472 +1,658 @@
 # Pitfalls Research
 
-**Domain:** Proving MT5/forex performance against the terminal and the broker statement, and adding an external-oracle parity harness to the Quantalyze MT5 pipeline (v1.18 MT5-VERIFY, Phases 155 and 157)
-**Researched:** 2026-11-13
-**Confidence:** HIGH for the repo-specific pitfalls (read from source at HEAD and cited by symbol). LOW for the broker and terminal behaviour taken from web sources: the confidence seam returns LOW for every web provider, verified or not. Each LOW claim is marked and paired with a way to measure it live. Mechanisms marked *inferred from source* were reasoned from the code, not reproduced. No PROD census was taken in this research run, so every PROD-state claim below is phrased as something to measure.
+**Domain:** a multi-venue allocator book (one portfolio across OKX, Binance, Bybit UTA, Deribit and MT5) with combined AUM, performance, holdings, exposure and risk. This file covers what goes wrong when those features are ADDED to the existing Quantalyze derive, compose and holdings stack.
+**Researched:** 2026-12-19
+**Confidence:** MEDIUM overall.
+- Code facts are mine, read at the v1.25 worktree head `29f309601`. They are labelled **CODE**.
+- PROD facts are taken from `v1.25-CODEBASE-RESEARCH.md` §1 and labelled **PROD (research file)**. I did not query PROD.
+- Venue-doc facts were read through WebFetch and WebSearch. The repo's `classify-confidence` seam rates both providers **LOW**, even when cross-checked. They are labelled **DOC (LOW)** and are upgraded only where code or ccxt source corroborates them.
+- WebFetch returns a small model's summary of the page, so the doc wording below is paraphrase, not verbatim quotation.
 
-**Accounts:** MM2, MM3, FX-AI_V (labels only; this file is tracked in a public repo).
+**Phase letters** refer to the proposal in `v1.25-CODEBASE-RESEARCH.md` §9:
+- **A** BOOKBASELINE
+- **B** BOOKAUM
+- **C** MIXEDUNITS
+- **D** BOOKPERF
+- **E** HOLDINGSRISK
+- **F** KEYREMOVAL
+- **G** BOOKUAT
+- **H** DOLLARREAD
 
-**How to read the phase column.** No v1.18 roadmap exists yet, so pitfalls map to a requirement ID plus a functional stage of reserved Phase 155 (or 157):
+⚠️ **Phase C has grown.** Founder ruling 7 (convert non-USD to USD with a daily FX rate) came after the phase split. C now has to build an FX source, add a new reference-data table and its migration, and amend the `USD_FAMILY` set. Consider splitting it into C1 (units and venue scope) and C2 (FX).
 
-| Stage | What it is | Who |
-|---|---|---|
-| **S0 Decide** | Fix the compared quantity, the window and the oracle source before building anything | founder decision, agent proposal |
-| **S1 Harness pre-build** | Build the harness, run every agent-checkable check, produce the founder script | agent, before gate 2 |
-| **S2 Founder session** | One scripted terminal session on a trading day (gate 2) | founder |
-| **S3 Compare and fix** | Diff the oracle against rendered numbers; root-cause fixes, uncapped (MT5-10) | agent |
-| **S4 Surface parity** | One series checked on five surfaces (MT5-09) | agent |
-| **S5 Warnings audit** | Why every account carries `complete_with_warnings` (MT5-15) | agent; can run first |
-| **S6 Timeouts** | Findings #8 and #10, tuned from measured latency | agent |
-| **157** | Founder confirmations, including the investor-password rotation | founder |
+---
 
-**Coverage of the requested topics:** DST and server offset (Pitfall 3) · swap, commission and fee (Pitfall 5) · deposits and withdrawals mistaken for returns (Pitfall 6) · open P&L versus closed balance (Pitfall 4) · the window-end trap (Pitfall 2) · statement currency versus account currency (Pitfall 10) · partial `history_deals_get` history (Pitfall 7) · rpyc and gateway timeouts during long reads (Pitfall 9, plus 13 for #8 and #10) · tautological oracles (Pitfall 1).
+## Where the founder rulings collide with what the code does today
+
+Read this first. The ruling is what the founder decided on 2026-12-19, and the existing behaviour is what the code does at HEAD. Each row is a planning decision, not a coding detail.
+
+| # | Ruling | Existing behaviour it collides with | Consequence if unnoticed | Phase |
+|---|---|---|---|---|
+| R-1 | **7:** a missing FX rate marks the day incomplete. It never falls back to $1 and is never a silent drop. | The ECB publishes reference rates only on TARGET working days, around 16:00 CET, so there are no weekend or holiday fixings by design (DOC LOW, ECB site via search). Separately, the existing converter `native_to_usd.convert_native_returns_to_usd` **drops** a day that has no close (CODE, research file §4). | Either every weekend becomes "incomplete" for each EUR leg, or the reused converter silently drops days. Ruling 7 forbids both. | C |
+| R-2 | **7:** EURR is never taken as $1. | `services/external_flows.py:42` gives `USD_FAMILY = {USD, USDC, USDT, EURR, DAI}`. One frozenset feeds `account_unit.classify_account_currency`, `deribit_ingest` (3 sites), `deribit_txn.deribit_equity_to_usd` (whose docstring says EURR passes "unchanged"), `sfox_read` and `allocated_capital` (CODE). Two other sets already disagree with it: `closed_sets.STABLECOINS` has no EURR, and `okx_archive_classify.ARCHIVE_USD_FAMILY` is just USDT, USDC and USD (CODE). | Taking EURR out of the set moves STRATEGY figures too, including Deribit strategy anchors and ledgers. Stored history does not move with them, so old and new days end up on different bases. | C |
+| R-3 | **4:** a delete keeps the key's history and warns. | `csv_daily_returns.api_key_id` is `ON DELETE CASCADE`, and the table has `CHECK (num_nonnulls(strategy_id, api_key_id) = 1)` (migration `20260624120000`). `api_key_nav_marks.api_key_id` is also `ON DELETE CASCADE`, with marks write-once (migration `20261029120000`). CODE. | `ON DELETE SET NULL` violates the XOR CHECK, so a hard row delete cannot keep history. The workable shape is a tombstone: the `api_keys` row stays with its credentials wiped, so no FK changes. Account erasure does not depend on the key FK, because `csv_daily_returns.allocator_id` is itself `REFERENCES auth.users ON DELETE CASCADE` (same migration, L40). Keep a test proving that account deletion still erases. | F |
+| R-4 | **5:** the options withhold applies per leg. | In three PROD books the Deribit leg is most of the book: about $636k of a $756k curve on [id-7] (PROD, research file). That this leg is an options cash-wallet book is INFERRED in the research file, so confirm it at plan time with `isOptionsCashWalletBook`. The book's return is weighted by prior-day levels. | If the dominant leg is withheld, a book return made of only the other legs describes a small part of the capital. If it is merely marked, the headline return still rests on cash-basis numbers. | D |
+| R-5 | **1 and 6:** AUM equals the curve's last point, the sum of per-key anchors. | Anchors are read at different times at live prices. Same-account OKX logins differ by about 1% (PROD). An anchor can also be a frozen carry: Bybit [id-6] has sat at 2026-11-29 since then (`stale_mark_carry`). | The headline AUM can include a value weeks old, presented as today's. | B, D |
+| R-6 | **6:** per key, AUM is the venue's account equity. | Each venue's equity field covers only one account scope. OKX `totalEq` is the trading account. The Bybit reader is UNIFIED only, and the Bybit doc says the Funding wallet is a different endpoint. Binance `fetch_balance()` is SPOT by default. Deribit `total_equity_usd` exists only for cross-collateral accounts. MT5 `ACCOUNT_EQUITY` may include broker credit (see P-4). | Capital the founder holds on the same account but in another wallet is missing from AUM, and nothing flags it. | C |
 
 ---
 
 ## Critical Pitfalls
 
-### Pitfall 1: The oracle is our own pipeline in disguise (tautological oracle)
+### P-1: The Binance anchor is spot wallet plus futures uPnL, and the futures collateral is missing
 
 **What goes wrong:**
-The harness "passes" because both sides of the comparison come from the same inputs or the same arithmetic. Shapes already present in this repo:
-- `scripts/mt5_soak.py` `reconcile_parity`: `recon_ok` anchors the forward roll to the account balance (`initial = balance − Σtrading_pnl − Σflows`) and then checks that it reconstructs the balance. Its own docstring calls that leg "an identity over the same primitives". It catches a deal dropped relative to its own totals. It cannot catch a wrong `DEAL_TYPE` meaning, a wrong offset, a double-counted commission (both totals use `deal_cash_effect`) or a mislabelled flow. The v1.15 soak shipped green on this gate with both open items intact (MT5-08 text).
-- 136-RESEARCH assumption A3 (the per-broker fold rule: commission as a field versus a separate row) is recorded as "MITIGATED by reconcile-to-equity tolerance gate". That gate is the identity above, so A3 is still `[ASSUMED]` (see Pitfall 5).
-- Comparing today's equity. `combine_mt5_deal_ledger` anchors to the live `account_info()` read, so today's level matches by construction (settled fact).
-- Building "expected" values by re-running `combine_mt5_deal_ledger`, `derive_basis_series` or `compute_all_metrics` on a deal list fetched through our own gateway. That is the same input and the same code.
-- MT5-09 agreement. Five surfaces agreeing proves consistency, not correctness. That is why it is a separate requirement from MT5-07.
-- Golden fixtures captured from our own output, then used as the oracle.
-- A near-midnight regression test built from a synthetic deal bucketed with our own clock rule (Pitfall 3).
+A Binance key's book anchor can understate account equity badly, and nothing says so. PROD has no Binance key (research file §0.5), so this has never been exercised.
+- The book anchor (`job_worker.py`, `_anchor_basis`, about L13171) is the day's stored NAV mark `nav_usd` when a mark exists for the label day. Otherwise it falls back to the derive's own `equity` read (CODE). For Binance the NAV mark is `equity_reconstruction.read_marked_equity_usd`, which calls `_fetch_current_equity` (CODE).
+- That function prices `exchange.fetch_balance()['total']` and then adds `unrealizedPnl` from `fetch_positions()` (CODE).
+- `create_exchange` sets no `defaultType`, and ccxt's Binance default is `'defaultType': 'spot'` (installed ccxt 4.5.64, `binance.py:1360`; the repo pins 4.5.88, so re-read it at plan time). The balance is therefore the SPOT wallet.
+- `fetch_positions()` with no arguments reads the linear USD-M `positionRisk` book (docstring of `read_marked_equity_usd`, CODE).
+
+So the anchor is the spot wallet plus USD-M open profit. Several balances never appear:
+- the USD-M futures **wallet** balance, which is the collateral behind those positions;
+- COIN-M (`dapi`);
+- Funding, Margin and Earn balances.
+
+**When no mark exists for the day** (the mark is refused, for example `positions_unreadable` or `wallet_unpriced`), the anchor falls back to `equity`. In the ccxt derive branch that comes from `fetch_account_equity_and_upnl_usd`, whose docstring says Binance's figure is "the USDT coin alone" (CODE). That binding was read in the same derive function and not traced line by line, so confirm it at plan time; treat it as INFERRED-strong. The 13k figure in the oracle below is this fallback case.
 
 **Why it happens:**
-The external number (the terminal) is expensive, available only on a trading day with the founder present, while the internal number is free. Each self-check looks like progress.
+Binance splits one account into separately addressed wallets. A unified-margin venue such as OKX hides that split, and the existing code was written and tested against OKX, Bybit UTA and Deribit, never against a funded Binance futures account.
 
 **How to avoid:**
-- The expected side of every MT5-07 assertion comes from an artefact the pipeline never touched: figures the founder transcribes from the terminal, a statement exported from the terminal (History tab, right-click, All History, then Report as HTML or XLSX), or a broker-issued statement. Record each expected value's provenance as an enum (`terminal_reading`, `terminal_report_export`, `broker_statement`). The harness refuses to compute a verdict when any expected value carries a different provenance.
-- The founder reads values cold, from a script that shows none of our numbers. The harness compares afterwards. A form pre-filled with our numbers invites confirmation bias.
-- Keep `mt5_soak.py` as an internal fidelity check, labelled as such. Never cite it as MT5-07 evidence.
-- Adversarial test of the harness itself (repo rule: gates must be able to fail). Neuter one input against the real oracle readings: re-classify one BALANCE deal as trading, shift the clock by one hour, or drop the oldest deal. Show the harness goes RED. Restore from a byte backup.
+1. In phase C, read the Binance docs for each wallet before writing code:
+   - USD-M `GET /fapi/v3/account`: `totalMarginBalance` and `totalWalletBalance`;
+   - COIN-M `GET /dapi/v1/account`;
+   - spot `GET /api/v3/account`;
+   - Funding `POST /sapi/v1/asset/get-funding-asset`;
+   - Portfolio Margin `papi`, if the founder's account uses it.
+2. Ruling 6 already counts USD-M margin balance plus spot. Collect a ruling on COIN-M, Funding, Earn and Portfolio Margin, and record the result in CONTEXT as a per-venue "equity scope" row.
+3. Use the venue's own total where one exists. The Binance V3 doc defines `totalMarginBalance` only as "Total margin balance", USDT in single-asset mode and USD in multi-assets mode (DOC LOW). It does **not** state `marginBalance = walletBalance + unrealizedProfit`, so measure that on the founder's key in phase A before relying on it.
+4. Add the oracle test from ruling 6, using the Binance wallet split: spot 10k USDT, futures wallet 50k USDT, one 500k-notional perp at +3k uPnL. AUM must be 63k: not 13k, not 563k, and not 66k.
 
 **Warning signs:**
-A harness whose expected values can be regenerated without the founder. A pass on the first run with zero residual on every account. A diff of exactly 0.000000.
+- After the founder adds a Binance key in phase A, its `key_inputs.anchor_usd` is far below the equity in the Binance app.
+- `anchor_usd` is close to the spot USDT balance.
+- A futures-only account anchors at about its uPnL, or at `nonpositive`.
 
-**Phase to address:** S0 (oracle provenance decided), S1 (harness enforces provenance and carries a self-RED test), S3. Requirement MT5-07.
+**Phase to address:** C (fix), with the measurement in A and the oracle pinned in B.
 
 ---
 
-### Pitfall 2: The window-end trap. The comparison that can fail is the window start and the in-window return, not the end level
+### P-2: Unrealised PnL counted twice, or not at all
 
 **What goes wrong:**
-`reconstruct_nav_and_twr` sets the terminal realized NAV to `anchor_nav − open_unrealized_usd`, which is the live balance at the derive's read (the `terminal_nav = anchor_nav - open_unrealized_usd` docstring in `nav_twr.py`). Every earlier level is that balance rolled backward through each later day's P&L and flows. So:
-- A window ending yesterday has an end level only one day of deals away from the anchor. It is nearly tautological even though it "ends before the run day".
-- An error anywhere between a day and today (a missed deal, a misclassified flow, a truncated ledger) shifts that day's level and every earlier level. Error accrues backward and is largest at the window start.
-- A 1% tolerance on the NAV level is loose for a low-return strategy. A level within 1% can hide a cumulative-return error of 20% or more when the window's return is about 5%.
+Ruling 6 says balance plus uPnL, counted once. Each venue's equity field already contains different pieces, so "add uPnL" is right for some fields and a double count for others. The same trap sits in the holdings breakdown, which must sum to AUM.
+
+| Venue | Field that is already "equity" | What it contains | Where double counting happens |
+|---|---|---|---|
+| OKX | `totalEq` (USD), per-currency `eq` / `eqUsd` | `totalEq` is "Total account assets denominated in USD". The account-level `upl` is a separate field. Whether option value is inside `totalEq` is undocumented: the code refuses OKX option holders by name (D-19, CODE). DOC LOW plus CODE. | Holdings read `cashBal` (excludes uPnL) and then add derivative uPnL (MARKSOURCE D-01, CODE). A future change to `eq` or `eqUsd` that keeps the uPnL add double counts. |
+| Bybit UTA | `totalEquity` (USD) | Per-coin `equity` = wallet + perp UPL + futures UPL + option value (DOC LOW). The code's NAV is `totalEquity`, and its open profit is `totalEquity - totalWalletBalance` (CODE, D-17/D-18). | Per-coin `equity` or `usdValue` already includes perp UPL. A holdings row that sums per-coin equity and then adds the position uPnL double counts it. PROD Bybit [id-6] shows holdings equity about 149k, anchor 168k and key-list balance 28k: three readings of one account. |
+| Deribit | `equity` per currency | Equity = balance + futures session PnL + options mark value. `balance` excludes open futures PnL and options value. `margin_balance` (standard margin) = equity − options value (DOC LOW, Deribit API reference). The code uses `equity` (`deribit_ingest`, CODE). | `balance + total_pl` is wrong, because `balance` already absorbs settled futures PnL at daily settlement. `equity + options_value` double counts option value. Short options make `options_value` negative, which a reader might "clamp". |
+| Binance | Not doc-confirmed (P-1) | `totalMarginBalance` is the natural candidate. | Adding `totalUnrealizedProfit` on top of `totalMarginBalance` double counts if the venue's total already includes it. Measure first. |
+| MT5 | `ACCOUNT_EQUITY` ("in the deposit currency", DOC LOW) | Floating profit is reported separately as `ACCOUNT_PROFIT`. | `balance + profit` and `equity` should agree, except for credit (P-4). Never compute `equity + profit`. |
 
 **Why it happens:**
-"Ends before the run day" is necessary but not sufficient. How close the end sits to the anchor matters, and so does which quantity carries the 1%.
+"Equity", "balance", "wallet", "margin balance" and "cash" mean different things on each venue. The code already has two deliberately different bases for Bybit and Binance: the derive anchor is realized-basis with a 0.0 wedge, and the reconstruct anchor and NAV mark are mark-to-market (`exchange.py` and `_fetch_current_equity` docstrings: "do not unify them", CODE). A new AUM path will be tempted to reach for whichever is handy.
 
-**How to avoid (recommendation; the settled 1% and "ends before the run day" stand as written):**
-- S0 states the compared quantity in writing. Recommended: (a) the cumulative return over the window, start to end; (b) the start level; (c) the end level. Each is compared against the oracle, with the 1% kept as one named test constant (settled 2026-08-14). Record whether 1% means relative error of the return or of the level. Different readings of "1%" are a real ambiguity, so the founder should decide it rather than the planner.
-- Place the window end several trading days before the run day, so the backward path from the anchor crosses real deals. Place the start far enough back to include at least one deposit or withdrawal, one month-end, one triple-swap Wednesday, and the 2026-11-01 US DST change (the configured rule; see Pitfall 3).
-- **Put both boundaries on a weekend (recommendation).** Spot forex is closed from about Friday 21:00/22:00 UTC to Sunday 21:00/22:00 UTC. At a Saturday boundary no deals happen, open-position prices are frozen, and the server-day versus UTC-day mismatch cannot move a deal across the boundary. "Equity including open P&L" is then the same number from Friday's close to the Sunday open. Check first that no account trades crypto CFDs, which many brokers quote through the weekend (LOW, broker-specific).
+**How to avoid:**
+- Write one per-venue constant table: `equity_field`, `includes_upnl` (bool), `includes_option_value` (bool / unknown), `account_scope`.
+- Make AUM and the AUM breakdown read only through that table.
+- Pin an oracle per venue: a leveraged position with notional ≫ equity, plus a nonzero uPnL. AUM must equal the venue's equity field exactly, and the breakdown rows must sum to it.
+- Put the test where it can fail. Neuter the `includes_upnl` branch and check it goes RED (repo testing rule).
 
 **Warning signs:**
-Errors that grow with distance from the run day. An end-level residual of about 0 while the start-level residual is not. A pass that depends on which day is the end.
+- The per-key breakdown sums to more than the curve's last point by about the open uPnL.
+- AUM jumps on days with large open-position moves, with no matching flow.
 
-**Phase to address:** S0 (quantity and window), S1 (the harness computes all three legs), S2 (the founder script reads the boundary values). MT5-07, MT5-08.
+**Phase to address:** B (definition and oracle), C (per-venue reads), E (the holdings breakdown must use the same table).
 
 ---
 
-### Pitfall 3: One clock for three accounts, and no live server-time read the pipeline is allowed to make
+### P-3: Coin amounts stored in USD columns (coin-margined derivatives)
 
 **What goes wrong:**
-- `resolve_mt5_server_clock` reads ONE worker-wide setting. Production has run `MT5_SERVER_TIME_RULE=us` on both worker services since 2026-11-03 (`175-06-SUMMARY.md`). The rule came from the founder's terminal clock readings (+3 h on 2026-10-27, +2 h on 2026-11-02, CHANGELOG). The switch was checked by ONE key's first derive, and the summary leaves the live server-clock check to Phase 155 / MT5-06. Which accounts or servers those clock readings covered is not recorded. Nobody has measured whether MM2, MM3 and FX-AI_V share one broker server or one DST rule. An account on an `eu`-rule server, a no-DST server or a different offset is silently mis-bucketed around UTC midnight.
-- No gateway code reads the server clock live. A repo-wide grep finds `TimeTradeServer` only in the MQL5 EA (`tools/mt5/QuantalyzeDailyReturns.mq5`, the CSV/EA route) and `symbol_info_tick` only in a test. That test is a deliberate pin: `test_read_only_surface_no_trade_methods` in `tests/test_mt5_client_contract.py` FORBIDS `symbol_info_tick`, `positions_get`, `history_orders_get` and `copy_rates_from` on `Mt5Client`, and `test_public_surface_is_exactly_the_contract` fails on any new public method. The usual live-offset read (a tick time against UTC) therefore needs that pin re-cut on purpose, with its reasoning updated in the same commit, or a different read.
-- The only estimator, `scripts/mt5_spike.py` `_leg4_server_time_offset`, takes the latest deal time minus now. That is offset minus deal age, and it produced the bogus −810 min estimate recorded in `TODOS.md`.
-- A wrong offset is invisible to period totals (MT5-06 text). Totals reconcile while the daily series shifts, corrupting Sharpe, max drawdown and every daily risk metric.
-- Interaction (needs measurement): the server week opens at Monday 00:00 server time, which is Sunday 21:00 or 22:00 UTC. The first hours of every trading week, and the daily rollover swap charged shortly after server midnight (LOW, broker statement), land on the PREVIOUS UTC day. A forex series therefore has Sunday-UTC activity by construction. Check any code that infers a weekday calendar from the data (for example `metrics._record_covers_window`'s `trades_weekends`) against real MT5 series.
+OKX inverse contracts (BTC-USD-SWAP and other coin-margined futures) put BTC amounts into `value_usd` and `unrealized_pnl_usd`.
+- **DOC (LOW), OKX v5 Get positions:** `upl` is "denominated in the instrument's settlement currency (see `ccy`)", the coin for inverse contracts. `notionalUsd` is USD.
+- **CODE (ccxt 4.5.64 `okx.parse_position`):** ccxt starts from `notionalUsd`, but for `market['inverse']` it **overwrites** `notional` with `contracts × contractSize / markPrice`, a coin amount. `unrealizedPnl` is the raw `upl`, also coin.
+- **CODE (research file §4):** `positions.py::_normalize_ccxt_position` stores ccxt `notional` / `unrealizedPnl` unconverted for OKX. Only Bybit inverse and Deribit are converted.
+
+The earlier "INFERRED" label in the research file is therefore upgraded to doc plus ccxt-source agreement. A 1 BTC short shows as "$1" of notional, and its uPnL as a fraction of a dollar.
+
+**Binance COIN-M** is not read at all, because `fetch_positions()` defaults to linear. Its positions and their uPnL are absent, which is an omission rather than a mis-scale.
 
 **Why it happens:**
-The offset was treated as broker-global configuration, first set from a single soak account in v1.15. The read-only surface pin was written to keep trading methods out and also caught read-only methods.
+ccxt's unified field names carry no unit. `notional` is USD for linear contracts and coin for inverse ones.
 
 **How to avoid:**
-- MT5-06 harness leg, per account and per server name: during an active session (never on a weekend, when the last tick is Friday's), read a server time for a liquid symbol together with a UTC reference from the same call, round the offset to the nearest 30 minutes, and assert it equals the configured rule's offset at that instant. S1 decides between re-cutting the pin to admit a read-only `symbol_info_tick` wrapper and using another server-time source. Either way the read goes through `Mt5Client` under the lease and passes int epochs, because mt5linux 0.1.9's remote eval has no `datetime` import (`history_deals_get` docstring).
-- Group the three accounts by `account_info().server`. If they do not all share one rule, the single env var is the root cause, and the fix is a per-server clock (MT5-10, uncapped). A per-account override bolted on is a band-aid.
-- Near-midnight regression from a REAL deal. Pick deals from the live ledger stamped between server 00:00 and 03:00. In S2 the founder reads the date and time the terminal's History shows for those deal tickets. The test asserts our UTC day against the terminal's server date.
-- Choose the window to straddle 2026-10-25 to 2026-11-01. In that week an `eu`-rule server is on UTC+2 while a `us`-rule server is still on UTC+3, so the window discriminates between the rules.
+- Branch on `market['inverse']` / `settle` per row, and convert with the same price rule the anchor uses.
+- Store `quantity_unit` on every holdings row. PROD OKX rows have it NULL (research file §0.4).
+- Refuse a row whose settlement currency is not USD-family and has no price, the same way `deribit_equity_to_usd` refuses.
+- Add a fixture with an inverse BTC swap at markPx 100k, 2 contracts, ctVal 100 USD. Notional must be $200, not 0.002.
 
 **Warning signs:**
-`account_info().server` differs across the three keys. The live offset disagrees with `Mt5ServerClock.instant_offset_s(now)`. A deal near UTC midnight whose day differs from the terminal's server date by the wrong amount.
+- Derivative rows whose `value_usd` is under 1 while `size` is large.
+- Gross exposure that barely moves when a coin-margined position is opened.
 
-**Phase to address:** S1 (offset probe, pin decision, server census), S2 (founder reads deal timestamps), S3 (per-server clock if needed). MT5-06.
+**Phase to address:** C.
 
 ---
 
-### Pitfall 4: Basis mismatch. "Including open P&L" against a series that is realized-basis before the first mark
+### P-4: MT5 equity includes broker credit, which is not capital
 
 **What goes wrong:**
-- `combine_mt5_deal_ledger` folds CLOSED deals only. Its level path is the closed balance. Open P&L appears only as the `unrealized_pnl_in_anchor` flag when `|equity − balance| / anchor > 5%`.
-- NAVMTM marks (`services/nav_marks.py`) replace realized values with marked equity only from a key's FIRST mark day `S` onward. D-09 forbids backfill, and `nav_marks_apply` rule 2 keeps every day before `S` exactly. Marks are written only by a successful derive, and NAVMTM shipped in late October 2026 (v0.133.1.0), so `S` cannot be earlier than that. Where `S` actually falls for each of the three keys is UNMEASURED. The credential history is mixed: the ROADMAP records a password change around 2026-08-14, while `TODOS.md` shows MT5 `last_sync_at` fresh on 2026-08-23 and `175-06-SUMMARY.md` shows a successful MT5 derive on 2026-11-03. The mark census decides it, not this file.
-- Result: a window before `S` is realized-basis on our side (closed balance) and equity-basis on the terminal side if the founder reads equity. The residual is the open P&L at each boundary, which can exceed 1% on a leveraged book with open trades. A window straddling `S` is hybrid.
-- Mark instants do not match terminal day-ends. A mark is read at our derive (about 01:0x UTC as measured on 2026-11-13; label = UTC date of `marked_at` minus 1, D-03). A server-day close is 21:00 or 22:00 UTC, so forex keeps trading for about 3 hours between the two. A mark labelled day D carries the rollover swap and the early-Asia moves of server day D+1.
+On MT5, Equity = Balance + Credit + Floating profit. This is standard MT5 platform behaviour; the MQL5 constants page lists `ACCOUNT_CREDIT` ("Account credit in the deposit currency") next to `ACCOUNT_EQUITY` without giving the formula (DOC LOW). A broker deposit bonus therefore inflates AUM, and its removal at withdrawal looks like a loss.
 
 **Why it happens:**
-The 1% includes open P&L (founder call), but the series' basis changes at a date set by when marks happened to start, not by the window.
+Ruling 6 names "MT5 AccountInfo equity" as the field. On a credit-free account that is correct.
 
 **How to avoid:**
-- S1 measurement first: first and last `mark_day` per MT5 key from `api_key_nav_marks` (PROD read via MCP, marker query first). Place that date against the candidate window.
-- S0 decision, explicit and not silent. If the window lies entirely before `S`, the comparable oracle is the CLOSED BALANCE (exact, from the terminal History or the statement's balance column). "Including open P&L" can then be tested only at instants where both sides observed equity: weekend boundaries with no open positions, or a synchronized founder reading. If the founder wants open P&L inside a historical window, the oracle must be a historical equity source: broker daily statements, if the broker sends them (LOW; check with the founder), or the terminal's Reports equity curve, which the terminal rebuilds from price history (LOW, MT5 help) and so is another model rather than a record.
-- At a weekend-boundary instant, require zero open positions, or have the founder script record each position's floating P&L.
-- Never compare a marked day against a server-day-close figure without stating the time between the two instants.
+- In phase A, read `credit` from `account_info()` on every founder MT5 key.
+- If any key is nonzero, collect a founder ruling (equity − credit) before phase B fixes the definition.
+- If all are zero, pin a test that refuses (or flags) a nonzero credit rather than counting it.
 
 **Warning signs:**
-The residual is about equal to `equity − balance` at a boundary. Residuals jump at the first mark day. The `unrealized_pnl_in_anchor` flag is set on the account.
+- `balance + profit ≠ equity` on an MT5 key.
+- An MT5 "withdrawal" day showing a return.
 
-**Phase to address:** S0 (basis decision), S1 (mark census), S2 (founder records open positions at boundaries). MT5-07, MT5-08.
+**Phase to address:** A (measure), B (rule).
 
 ---
 
-### Pitfall 5: Swap, commission and fee folded on an unverified rule
+### P-5: FX date alignment, weekends and the missing-versus-carried distinction
 
-**What goes wrong:**
-- `deal_cash_effect` sums `profit + swap + commission + fee` once per trading deal. That rule is 136-RESEARCH assumption A3, still `[ASSUMED]` in the `mt5_deals.py` header. The gate cited as mitigating it is the balance identity from Pitfall 1, which cannot see a double count. A broker that posts commission both as a deal field and as a separate commission-family row (types 7 to 11, which `_MT5_TRADING_DEAL_TYPES` folds as trading) double-counts the cost. The same applies to a `fee` that duplicates `commission`.
-- Swap accrues on the open position and is realized in the closing deal's `swap` field (LOW, MQL5 book and forum). The realized basis therefore dumps a position's whole swap on its close day, while terminal equity accrues it daily. Partial closes reportedly allocate swap inconsistently (LOW, forum). Triple swap on Wednesday makes one day's accrual three times the usual.
-- Entry commission: brokers commonly charge commission on the IN deal (LOW, broker-specific), so the balance falls at the open. A realized-only mental model that expects cost only at close misreads the opening day.
-- Swap-free (Islamic) accounts replace swap with an admin fee that brokers post in different ways: a CHARGE row (which fails loud today), a BALANCE row (silently treated as a flow; see Pitfall 6), or a commission-family row (LOW).
-- The terminal report shows commission, fee, swap and profit as separate columns per deal (LOW, MT5 help). Its summary "Total Net Profit" may or may not include swap and commission, depending on the definition.
+**What goes wrong:** Several separate mistakes all produce plausible but wrong USD figures.
+1. **Weekends and TARGET holidays treated as "missing".** This makes every weekend incomplete (R-1).
+2. **Silent carry with no limit.** A broken FX feed carries Friday's rate for a month, and ruling 7 is defeated quietly.
+3. **Day-boundary mismatch.** Each source closes its day at a different time:
+   - crypto legs and BTC closes at 00:00 UTC (Binance `BTCUSDT` daily klines, research file §4);
+   - Deribit daily settlement at 08:00 UTC;
+   - MT5 at the broker server's midnight, a per-server rule of eu, us or utc (Phase 217);
+   - the ECB fixing at about 16:00 CET, which is 15:00 UTC in winter and 14:00 UTC in summer.
+   Pairing an MT5 server day with the "same date" fixing is defensible. Pairing a UTC day with the NEXT day's fixing is look-ahead.
+4. **Converting historical levels at today's rate.** The anchor is converted at today's FX, then the replay rolls back in EUR returns, so every past level is effectively valued at today's rate. The USD return must include the FX move: `usd_r = (1+r_eur)·FX_t/FX_{t−1} − 1`. This is the same identity `convert_native_returns_to_usd` already applies to BTC.
+5. **Flows valued at the wrong date's rate.** A EUR deposit valued at today's rate shows up as a phantom return on the flow day.
+6. **EUR/USD direction.** ECB publishes USD per EUR (EUR base). One inversion makes a €100k account read as $92k instead of $108k.
 
 **Why it happens:**
-The field layout of a deal row is fixed by MetaQuotes, but which field a broker uses for which cost is the broker's choice. The only verification ever planned for it (136-05) was never executed.
+The existing price pipeline is daily BTC closes keyed by UTC date. Treating FX as "just another close" without weekend semantics or a source time causes items 1–3.
 
 **How to avoid:**
-- S1 deal census by type and field: per account, count deals by `type`, and for each trading type the share of rows with non-zero `commission`, `fee` and `swap`. Flag any day carrying both a commission field on BUY/SELL deals and a commission-family row.
-- In S2 the founder exports the statement. S3 compares per-day sums of each cost column separately (commission, fee, swap, profit) against our per-day fold, not only the total. A double count shows up as a cost column that is twice the statement's.
-- Compare swap at the window level, where accrual and close-day booking net out for positions opened and closed inside the window, and treat positions open across a boundary separately.
-- Confirm whether any account is swap-free, and how its fee is posted.
+- Get a founder ruling at phase C plan time on the carry rule. Recommended: a weekend or TARGET holiday carries the latest earlier fixing, a defined state named `fx_carried`; a fixing older than N business days (proposed 3) is the non-benign `fx_missing` gap that marks the day incomplete.
+- Record the source's publication time beside every stored rate.
+- Reuse the existing native-to-USD return identity rather than building a second converter (Rule 7: one convention). Amend its "drop the day" branch so it marks the day incomplete, per ruling 7.
+- Pin an independent oracle with three cases: a Friday→Monday weekend, a TARGET holiday, and a 2-week feed outage.
+- Pin an orientation test: EUR/USD 1.08 means €1 = $1.08.
 
 **Warning signs:**
-Commission-family rows on the same days as BUY/SELL deals that already carry commission. Per-day cost residuals of about 2× the statement. A residual concentrated on close days of long-held positions.
+- A EUR-account return series in USD that equals the EUR series exactly (FX ignored).
+- A step on every Monday.
+- An `fx_missing` count that grows by exactly 2 every week.
 
-**Phase to address:** S1 (census), S2 (statement export), S3 (fold-rule fix, which closes A3 for the patterns actually observed). MT5-07, MT5-10.
+**Phase to address:** C (C2 if split).
 
 ---
 
-### Pitfall 6: BALANCE deals that are not deposits or withdrawals silently leave the return
+### P-6: Stablecoins taken at par, and the EURR asymmetry
 
 **What goes wrong:**
-`mt5_deals.classify_deal` maps every `DEAL_TYPE_BALANCE` (2) deal to `external_flow`, regardless of comment, and so removes it from the return numerator. Brokers also post non-capital items as balance operations. One broker family (VT Markets) documents index-CFD dividend adjustments as "a balance statement directly to your trading account" with comment `Div & <product> & <volume>` (LOW). The same is plausible for rebates, inactivity fees, negative-balance corrections and profit-share payouts. Each one becomes a "deposit" or "withdrawal", and trading income or cost vanishes from the return.
-
-A shared blind spot makes this worse: the terminal's Growth figure uses the Signals algorithm, which chains balance ratios between balance operations (LOW, MT5 help and MQL5 FAQ). If the broker posts dividends as BALANCE, our return and the terminal's Growth BOTH exclude them, so a Growth-versus-TWR comparison passes while both are wrong.
-
-Related open items, still unresolved at HEAD:
-- Plan 136-05 (the DEAL_TYPE human-verify checkpoint) was never executed (`136-05-SUMMARY.md`: "NOT executed"). CHARGE (4), CORRECTION (5), INTEREST (12), CANCELED (13/14), DIVIDEND (15/16) and TAX (17) still fail loud. An account that books a real `DEAL_TYPE_DIVIDEND` (the MT5 report lists "Dividend" as a trade type, LOW) fails its derive outright. One corporate action can flip a healthy account into a failed derive.
-- CREDIT (3) and BONUS (6) are external flows into a NAV chain whose terminal is `equity − (equity − balance)` = balance, which EXCLUDES credit. *Inferred from source, not reproduced:* on an account with credit outstanding, the chain carries the credit grant as a flow the terminal does not contain, so every level BEFORE the grant shifts by the credit amount. The `open_unrealized_usd` wedge (`equity − balance`) also counts credit as open P&L.
+- `STABLECOINS = {USDT, USDC, DAI, BUSD, TUSD, FDUSD, USD}` is marked at exactly $1.00 (`closed_sets.py:291`, CODE).
+- BTC is priced from Binance `BTCUSDT`, which is BTC/USDT treated as BTC/USD (research file §4).
+- A USDT or USDC depeg moves real USD equity, and neither the AUM nor the BTC conversion sees it. USDC traded around $0.87–0.88 in March 2023.
+- Today `USD_FAMILY` takes EURR as $1, about 8% off (R-2). Deribit spot lists EURR, so a Deribit EURR balance flows into `deribit_equity_to_usd` at par (CODE). This is latent: PROD has 0 EUR/EURR holdings rows (research file).
+- Once EURR leaves `USD_FAMILY`, the natural replacement, EURR valued at the EUR/USD fixing, is itself a peg assumption.
 
 **Why it happens:**
-The allow-list classifies by `type`, and `type` is the broker's choice, not an economic fact.
+A fixed $1 is convenient and usually within 0.1%. Copying it to euro stablecoins as "1 EUR" repeats the same assumption in a new currency.
 
 **How to avoid:**
-- S1: the harness lists every BALANCE, CREDIT and BONUS deal per account with date, sign, magnitude bucket and comment. Comments and amounts stay out of tracked files (see Security). An agent pre-labels each from the comment pattern, and in S2 the founder confirms each label against the terminal's History comments.
-- Compare against the statement's DEAL ROWS (per-deal columns and balance-operation rows), not only its summary lines. The statement's "Deposit/Withdrawal" and "Total Net Profit" definitions are not documented well enough to trust blind (LOW).
-- Read `account_info().credit` per account. If it is non-zero, reproduce the credit shift on that account before fixing it in the shared core (MT5-10).
-- Never satisfy MT5-07 with a Growth-versus-TWR match alone, because of the shared blind spot.
+- Keep USD stablecoins at par as a **documented, accepted shortcut**, with the limit named in CONTEXT. This repo already does that for BTC/USDT.
+- Do not add a depeg feed this milestone unless the founder asks.
+- Value EURR (and any EUR stablecoin) through the EUR/USD fixing, and name the peg assumption.
+- **Change EURR in ONE place with ONE census.** Grep every `USD_FAMILY` reader, decide strategy-side versus book-side, and say in CHANGELOG which stored history keeps its old basis.
+- Reconcile `STABLECOINS`, `USD_FAMILY` and `ARCHIVE_USD_FAMILY`, or document why they differ (Rule 7: surface the conflict).
 
 **Warning signs:**
-BALANCE deals with non-deposit comments, small amounts, or a regular cadence (monthly or per ex-date). A residual that steps on an ex-dividend date. A non-zero credit.
+- A Deribit EURR balance appearing in AUM at its face amount in "USD".
+- Strategy factsheets for a Deribit EURR holder moving in the same PR as a book-only change.
 
-**Phase to address:** S1 (deal census), S2 (founder labels), S3 (classification fix, which also closes 136-05 for the types actually observed). MT5-07, MT5-10.
+**Phase to address:** C.
 
 ---
 
-### Pitfall 7: A truncated ledger hides inside "initial capital = current equity − total P&L"
+### P-7: One account counted twice (several logins, unknown identity, a departed key, a re-added key)
 
-**What goes wrong:**
-`read_mt5_deal_ledger` fetches `history_deals_get(0, now + 1 day)` and treats it as full history. `combine_mt5_deal_ledger` stamps `series_completeness = "ledger_complete"` on that basis. But the terminal returns only what the broker server lets it sync, and that is not always everything:
-- A fresh login downloads history asynchronously. `_settle_deal_history` waits for three equal counts 2 s apart within `_MT5_HISTORY_WAIT_S` = 30 s. A large history whose download pauses longer than one interval can look stable while still partial. CR-01 and WR-02 tightened the loop but cannot rule this out.
-- Broker retention and server migrations: some brokers keep limited history, and an account moved to a new server can lose pre-migration deals or have them collapsed into one balance line (LOW, broker FAQs and forum; OANDA, for example, shows about 3 to 4 months).
-- The anchor formula silently absorbs missing history into "initial capital", so the derive succeeds and the early days are computed on a wrong base.
+**What goes wrong:** Four routes lead to the same account being summed twice.
+1. **NULL identity.**
+   - `venue_account_id` is NULL on 4 of 5 Bybit keys and 1 of 9 Deribit keys (PROD).
+   - The per-tenant unique index applies only when `venue_account_id IS NOT NULL` (research file §2).
+   - `keyAccountOf` treats each NULL-identity key as its own account.
+   - PROD [id-22] most likely counts one Bybit account twice in holdings (603k against a curve of 91k).
+2. **Departed keys escape the guard.** `ACCOUNT_IDENTITY_PENDING` fires only for two or more WORKING keys with unknown identity (research file §2). Departed NULL-identity keys pass it.
+3. **Delete, then re-add (a HYPOTHESIS, not observed).** With ruling 4, a deleted key stays as a history-keeping tombstone. If the founder then adds a NEW key on the same account, the new key's derive reconstructs the account's full history from the venue (OKX archive walk, Deribit ledger). The book then holds the departed key's history plus the new key's overlapping history for the same account and the same days. The same applies to `swap_account_slot` and to any disconnect followed by an add. The guard to check is the derive's `account_identity_collision`: does it see a departed or tombstoned key with the same `venue_account_id`, or only working keys?
+4. **Same account, different book.** This is intended (founder memory rule), and must not be "fixed" into a cross-user dedupe.
 
 **Why it happens:**
-The backward anchor is designed to tolerate an unknown start, so it gives no signal when the start is wrong.
+Identity is stamped by the holdings poll after the add, and some venues never return one. The departed-history rules were designed for one key per account.
 
 **How to avoid:**
-- Inception identity. It is not tautological, because it uses the broker's balance and a known starting point of zero. With a complete ledger, the balance rolled back past the FIRST deal must be about 0, since an account starts empty and is funded by its first BALANCE deal: `balance_now − Σ(all trading cash effects) − Σ(all flows)` within tolerance of 0, in the account's unit. A non-zero residual means truncated history, a credit mismatch (Pitfall 6) or a fold error (Pitfall 5). The harness asserts it per account in S1.
-- Deal count against the terminal: in S2 the founder reads the deal count, or the first deal's date and ticket, from the All History report, and the harness compares.
-- The founder's statement export must use "All History". A period-limited report is itself a truncated oracle.
+- Phase F: prove one account counts once per DAY in the curve, across live, departed and re-added keys. Use an oracle test with a tombstone and a new key on the same `venue_account_id` and overlapping coverage.
+- Phase B: make the AUM breakdown use the same account-of rule as the curve, and stop treating NULL identity as unique when balances match. At minimum, flag it by name (`identity_unknown_duplicate_suspected`).
+- Phase A: for each founder key, record whether its identity is stamped before the founder adds a second key on that venue.
 
 **Warning signs:**
-The first deal is not a BALANCE deposit. A non-zero inception residual. A first deal dated later than the account's known opening. Two reads of the same account returning different counts.
+- Breakdown rows with identical balances under one owner.
+- A curve that roughly doubles on the day a reconnected key's history lands.
 
-**Phase to address:** S1 (inception identity), S2 (deal count), S3 (fix if truncated, and re-check the `ledger_complete` verdict wording). MT5-07.
+**Phase to address:** F (curve), B (breakdown), A (census).
 
 ---
 
-### Pitfall 8: Running the harness through the shared gateway outside the worker's lease
+### P-8: A departed key's stale holdings in AUM while its history is out of the curve
 
 **What goes wrong:**
-`mt5_terminal_lease` serializes on `_MT5_TERMINAL_LOCKS`, a dict of `asyncio.Lock` objects inside ONE process. Its own comment says: "Do not read that as cross-process serialization". Two worker services already drive the gateway (the analytics and backfill services). A harness run as a separate process (a script, `railway run`, a notebook) is not serialized at all. MT5 binds one account per terminal at a time, so:
-- the harness logging into MM2 while the nightly derive reads MM3 makes the derive's POST bracket raise `Mt5AccountMismatchError`, and the nightly fails;
-- or the harness reads whichever account the derive switched to;
-- a harness timeout that leaves an rpyc call running reproduces the "work outlives its `wait_for`" class (TODOS 153.5, sites #5 to #7).
+- `bookEquityUsd` sums every row from `fetchLatestHoldingsPerKey`, which has no key-status filter (research file §1.2 cause 2).
+- Revoked and disconnected Bybit keys still contribute rows from August.
+- For NULL-identity departed keys, history is left OUT of the curve by default.
+- So the same key is in AUM and not in performance, an opposite-direction disagreement.
+- WINDOWS #66 closed this as "disclosed, not changed". Rulings 1 and 6 reopen it, because AUM is now the curve's last point.
 
 **Why it happens:**
-The harness feels read-only and offline. It is neither: login changes terminal state.
+Holdings and the curve were built by different phases with different "current" rules.
 
 **How to avoid:**
-- Run harness reads inside the worker process, through `read_mt5_deal_ledger` and `mt5_terminal_lease` (for example as an internal job kind or internal endpoint), never through a parallel rpyc connection.
-- Keep away from the nightly chain (about 00:10Z; MT5 derives at about 01:00 to 01:10 UTC as measured on 2026-11-13) and from interactive validates.
-- Never call `mt5.shutdown()`. `Mt5Client.close()` deliberately no longer does (153.3-06). Use the bounded `restart()` only from the existing timeout arm.
+- Once AUM = the curve's last point, derive the AUM figure from the composed book only.
+- Holdings become a breakdown that must reconcile to it: the per-key rows are taken from the same counted key set, with anchors as the per-key totals.
+- Departed keys appear only under "Show revoked-key holdings", never in the total.
 
 **Warning signs:**
-`Mt5AccountMismatchError` in the derive logs on a harness day. `mt5.stage` events with overlapping durations from two sources. A nightly derive that fails only on harness days.
+- The glance "Allocation equity" differs from the curve's last point by more than the stated tolerance.
+- A disconnected key's August `asof` date on a current breakdown row.
 
-**Phase to address:** S1 (harness placement), S6. MT5-07, MT5-08.
+**Phase to address:** B; F re-verifies after a disconnect.
 
 ---
 
-### Pitfall 9: A long history read times out into the wrong arm
+### P-9: A disconnect, delete or reconnect does not recompose the book
 
 **What goes wrong:**
-A full-history read is bounded in layers: the rpyc `sync_request_timeout` (`MT5_REQUEST_TIMEOUT_S`, 30 s on the worker), the outer `asyncio.wait_for` (`_MT5_DERIVE_READ_TIMEOUT_S` = request timeout + 10 s = 40 s for a cached read; for a fresh login `mt5_derive_read_bound_s` adds the 30 s settle budget plus one trailing read), the 15-minute job-kind ceiling, and the bounded restart (`_MT5_RESTART_TIMEOUT_S`, 10 s). Failure modes:
-- The outer bound fires during a fresh login's history download and takes the derive's timeout arm, which RESTARTS the terminal and kills the download it was waiting for. Review WR-01 added the trailing-read allowance for exactly this; any new harness read path must use `mt5_derive_read_bound_s` rather than a hand-picked bound.
-- The settle loop runs out of budget under material equity and raises `Mt5HistoryUnsettledError`. That is deliberately a plain `Exception`, neither an `Mt5ClientError` (which would stamp the key as a credential failure) nor a `TimeoutError` (which would restart a healthy terminal). A harness that catches broadly and retries, or maps it to "credentials", re-creates the defect the type exists to prevent.
-- Cost that sits outside any single bounded call is invisible to every inner timeout. Iterating an rpyc netref costs a round-trip per element: measured 2026-08-13, 60 ms per deal, 29.9 s for 493 deals, every stage event `ok=true` while the derive failed. `_materialize_rows` fixed this for deals (18.5 ms for 495). A new harness read that iterates a netref brings the problem back.
-- Abandoned threads: when `wait_for` fires, the thread running the blocking call keeps driving the terminal after the lease is released (153.5 #5 to #7).
+- The disconnect, delete, reconnect and `insert_api_key` RPCs never enqueue `derive_allocator_equity`, and no `api_keys` trigger does either (PROD function bodies, research file §7).
+- A single-key book, or a book whose other keys are all departed, can keep its stale curve indefinitely.
 
 **Why it happens:**
-Each layer was sized for the nightly derive. A harness adds new read shapes and new callers, and the easiest fix for a red run is to raise a number.
+Composition was assumed to ride the nightly derive of a live key.
 
 **How to avoid:**
-- Reuse `read_mt5_deal_ledger` for deals. Any new read (a server-time read, positions if the pin is re-cut) materializes in one crossing, like `_materialize_rows`.
-- Use `mt5_derive_read_bound_s` for the outer bound, and pass `settle_history` exactly as the derive decides it (`mt5_client.mt5_history_wait_due`).
-- Let `Mt5HistoryUnsettledError`, `Mt5AccountMismatchError` and `_Mt5PostReadVerificationError` out of the harness unchanged and report them by name. Never fold them into a generic retry.
-- Never raise a bound to turn a harness run green. `_materialize_rows` records the rule: "The bound is NOT the thing to raise".
+- Add the enqueue inside the RPCs, or in an `AFTER UPDATE` trigger on `disconnected_at`.
+- This is a **migration on SECURITY DEFINER RPCs**: re-base each `CREATE OR REPLACE` on the latest definition across ALL migrations (memory rule), and keep the existing caller-owned checks.
+- Use the idempotent `enqueue_compute_job` path so a double click does not queue two composes. The PI-07 UNIQUE INDEX fences duplicates; verify that it covers this kind.
+- Add an e2e test of add, then disconnect, then reconnect. None exists (research file §2 and §7).
 
 **Warning signs:**
-A terminal restart logged in the middle of a fresh-login settle. `Mt5HistoryUnsettledError` on an account that settled the night before. Wall time far above the sum of the stage events' durations.
+- `allocator_equity_derived.computed_at` older than the latest `disconnected_at` for that owner.
 
-**Phase to address:** S1 (harness read path), S6. MT5-07, MT5-08.
+**Phase to address:** F.
+
+---
+
+### P-10: Mixing cash-basis options returns with MTM levels, and the per-leg withhold on a dominant leg
+
+**What goes wrong:**
+- AUM and the curve include Deribit `equity`, which carries options mark value. The book's return series may still rest on cash-wallet-basis Deribit returns (Phase 252 withholds those for STRATEGIES only).
+- The curve's levels come from rolling back from an MTM anchor with cash-basis returns, so they drift away from the true MTM path by the options wedge.
+- The stored `dietz = −5.22` / `mwr = +1.67`, on a book that grew from 179k to 756k (PROD, research file §3), points to a wrong denominator. That the options cash-wallet basis causes it is INFERRED in the research file and not proven.
+- Withholding per leg (ruling 5) when that leg is 84% of the book leaves a book "return" that describes 16% of the capital (R-4).
+
+**Why it happens:**
+Options premium arrives as cash on the day it is received while the liability is marked, so cash-basis daily returns overstate return on the day of sale and understate it at expiry.
+
+**How to avoid:**
+- In phase D, define the book-level consequence of a withheld leg before coding. A book KPI that rests on a withheld leg above a stated share (for example 20% of prior-day level) is itself withheld or marked with the strategy note. The share threshold is a founder ruling.
+- Never publish `dietz` or `mwr` until an independent oracle reproduces them.
+- Pin a fixture: a Deribit options-seller leg with a premium day and an expiry day, next to a USD leg.
+
+**Warning signs:**
+- The book's best and worst days fall on Deribit option expiry Fridays at 08:00 UTC settlement.
+- CAGR or TWR that disagrees in sign with the curve's growth net of flows.
+
+**Phase to address:** D.
+
+---
+
+### P-11: Annualisation of mixed crypto and MT5 books
+
+**What goes wrong:**
+- The factsheet and Alpha hard-code `ALLOCATOR_PORTFOLIO_ASSET_CLASS = "crypto"` (365).
+- The glance uses `blendPeriodsPerYear`, which gives 252 only when every key is MT5 (research file §3).
+- So a pure-MT5 book's factsheet annualises risk at √365 while its glance uses √252. Two figures for one book.
+
+**The subtler trap.** `portfolio_returns` carries a key with no row on a day inside its coverage at r = 0 (CODE, `allocator_equity_compose.py` docstring). In a mixed book the MT5 legs therefore have weekend rows at r = 0. That is right under the 365 rule, because the book series is calendar daily.
+- A pure-MT5 book's union day set has only trading days, so 252 is right for it.
+- If a later change makes the book series calendar-dense for every book (for example FX-carried weekend rows for a EUR MT5 leg), a pure-MT5 book at 252 with about 365 rows a year misstates vol.
+- The periods-per-year must match the series' observation frequency. The attested-venue rule decides the label, and the frequency check proves it.
+
+**How to avoid:**
+- Derive the book's asset class from its counted legs with the repo rule: any crypto or unknown leg means 365. Use the server-attested venue, never client input.
+- Assert that observations per year match the chosen basis within a tolerance.
+- Open question: the `portfolio_returns` docstring says a carried gap key-day is counted so the caller can report it. I did not read what the caller does with that count. Check at plan time whether MT5 weekends in a mixed book raise a flag, and so mark a healthy book degraded.
+- **Check the 155.2 LIVEPARITY freeze first.** Any change that moves MT5 figures for the frozen accounts between plan 12's recapture and plan 14 breaks that phase's evidence. That includes FX conversion of a EUR MT5 account and this annualisation fix.
+
+**Warning signs:**
+- A pure-MT5 book whose factsheet Sharpe differs from the glance Sharpe by about √(365/252) ≈ 1.20.
+
+**Phase to address:** D (C for the FX-carried rows).
+
+---
+
+### P-12: Two performance engines and holdings-based weights (Deribit weighted 0)
+
+**What goes wrong:**
+- The glance blend (`liveBaselineMetricsFromPerKeyDailies`, TypeScript, static current-holdings weights) and RiskDecomposition (holdings equity contribution, clamped at 0) both give the Deribit keys weight 0, because Deribit has no holdings path (research file §3 and §6).
+- The Python book series uses prior-day USD levels. The two engines therefore disagree on the same page.
+- Fixing the holdings path to add a Deribit collateral row (ruling 1) changes the TS weights and nothing else: the static-weight and dynamic-weight bases still differ.
+
+**How to avoid:**
+- Take book performance from the Python series (`payload.returns`) everywhere.
+- Take decomposition and correlation weights from book levels (`key_inputs` anchors, or the composed per-key levels), never from holdings.
+- Keep one caption only if a difference remains by design.
+
+**Warning signs:**
+- Glance YTD TWR ≠ factsheet YTD TWR.
+- Decomposition shows 0% for a key that has a non-zero anchor.
+
+**Phase to address:** D (series), E (weights).
+
+---
+
+### P-13: Exposure leaking into AUM, and gross exposure that mixes bases
+
+**What goes wrong:**
+- Gross adds spot market value to derivative notional, and `getAllocationSeries` venue weights mix value, notional and cash (research file §5).
+- When per-key exposure is built (ruling 3), the easy path reuses `value_usd` (notional for derivatives) as the per-key "size", and the per-key "share of book" column then sums to more than 100% of AUM.
+
+**How to avoid:**
+- Keep two named columns, **capital** (anchor) and **exposure** (notional, long/short).
+- A per-key row's capital column sums to AUM. Its exposure column never feeds a percentage of AUM unless it is labelled leverage.
+- Pin the ruling 6 oracle in E as well.
+
+**Warning signs:**
+- Per-key weights that sum to more than 100%.
+- "Leverage" below 1 on a perp-only account.
+
+**Phase to address:** E.
+
+---
+
+### P-14: Migrations auto-apply to PROD on merge
+
+**What goes wrong:** Several milestone phases need DDL or RPC changes:
+- the FX reference table (C);
+- the enqueue in the RPCs and the history-keeping delete (F);
+- possibly `quantity_unit` and per-key exposure reads (C, E).
+
+On merge, TEST applies first and then PROD applies with **no human gate** (CLAUDE.md, 2026-09-23). The specific traps:
+- **Data-reading guards** (`DO` blocks that `RAISE` on a count) pass on PROD and refuse on TEST's empty catalogue, which blocks the PROD deploy. `lint-migration-data-dependence.mjs` refuses new ones at author time.
+- **Seeding the FX history in a migration** both trips that lint and needs the REFDATA allowlist for future TEST restores. Backfill from the worker instead, and seed only the table.
+- **`CREATE OR REPLACE` on `delete_allocator_api_key` / `disconnect_*`** written from a stale copy silently reverts a later fix. Re-base on the newest definition.
+- **Role switching inside a migration** is refused by `lint-migration-role-switch.mjs`. In a session (SQL editor, MCP) it crashes PROD's `.104` image (interim rule).
+- **Write-once `api_key_nav_marks`.** service_role has SELECT and INSERT only. A corrected Binance or EURR rule cannot rewrite stored marks, and old days keep the wrong basis. Decide explicitly: either live with the old marks (named in CHANGELOG) or ship a deliberate, reviewed one-time correction migration.
+- **Deploy order.** Vercel is not ordered against the migration apply (Phase 191). Ship the migration PR first, then the code that calls the new RPC or reads the new column.
+- **Baseline re-dump** after the PROD apply (pre-authorized), or `baseline-content-drift` reports `awaiting-redump`.
+
+**How to avoid:**
+- Migration-reviewer and rls-policy-auditor must be clean BEFORE merge.
+- `sql-mutation` `RED-UNDER` annotations go on any new SQL gate.
+- The FX table: RLS enabled and forced; SELECT for authenticated (reference data); writes by service_role only; no anon grant unless a public page needs it.
+
+**Phase to address:** C, F (and E if any DDL).
 
 ---
 
 ## Moderate Pitfalls
 
-### Pitfall 10: Statement currency, account currency, and the native-unit view
-
+### P-15: A frozen or intraday anchor presented as today's AUM
 **What goes wrong:**
-The terminal and the statement report in the deposit currency. Our pipeline classifies it with `classify_account_currency`: the USD family is non-native; BTC is native with its own floors; anything else (EUR, USC cent accounts and so on) raises `AccountCurrencyUnsupported`. For a BTC-unit account the rendered USD view is priced through our own close prices (`price_live_balance`, nav marks D-07), so a USD comparison mixes our price source into the oracle diff. A BTC return and a USD return over the same window differ by the BTC move. Statement parsing also has traps: locale thousands separators (`1 234.56`), decimal commas, and a cent account showing figures ×100.
+- `stale_mark_carry` keeps Bybit [id-6]'s 2026-11-29 anchor in [id-17]'s curve (PROD).
+- OKX anchors use the live coin price at read time, while MT5-BTC uses the last stored close (research file §4).
+- A headline "AUM" made of mixed timestamps reads as one number.
 
-**How to avoid:**
-Compare in the account's native unit first, against `account_info().currency` read in S1. Treat the USD view as a separate, labelled check that names its price source. Parse statement numbers with an explicit locale, and assert the parsed currency code equals the account's. Never compare across units.
+**Prevention:**
+- Show AUM with its `as of` date and the derive's `computed_at` (not `last_sync_at`, and not the `computedAt ?? now()` fallback in `allocator-portfolio-payload.ts:119`).
+- Name every carried key in the breakdown with its carry date.
+- Price every anchor at one rule (the completed-day close) or document the difference.
 
-**Warning signs:**
-A residual that tracks the BTC price over the window. A ×100 or ×0.01 ratio between the two sides. A statement currency label that differs from `account_info().currency`. A derive failing with `AccountCurrencyUnsupported` after a broker change.
+**Phase:** B, D.
 
-**Phase to address:** S1, S3. MT5-07, MT5-09.
-
----
-
-### Pitfall 11: Comparing against the terminal's derived statistics instead of its ledger
-
+### P-16: Venue account scope (wallets the key cannot see)
 **What goes wrong:**
-The MT5 Reports tab shows Growth, Sharpe, drawdown and similar. Growth chains balance ratios between balance operations, with "special calculation rules" when a balance operation happens while positions are open (LOW, MQL5 FAQ). Drawdown is balance- or equity-based from local maxima. The equity curve is rebuilt from historical prices. None of these uses our daily calendar, our √252 clock or our flow placement (FLOWTIMING per-position cohorts). A mismatch can be definitional, and a match can be coincidence. Users also report Reports figures disagreeing with the History tab in some builds (LOW).
+- OKX `totalEq` covers the trading account, not the Funding account.
+- Bybit UNIFIED excludes the Funding wallet (DOC LOW).
+- Binance spot excludes the futures wallets (P-1).
+- Deribit summaries are per currency, and a subaccount needs its own key or `subaccount_id`.
+- Capital parked in an unread wallet is invisible. Summing a master's subaccounts and also adding the subaccount's own key double counts.
 
-**How to avoid:**
-MT5-07 compares ledger quantities (balance at an instant, deal-row sums, equity at a synchronized instant) and our cumulative return against a return the harness computes from those ledger figures. Use Growth only as a labelled secondary, never as the verdict.
+**Prevention:**
+- Phase A records, per founder key, which wallets hold funds, from the venue app.
+- Phase C either reads them or names the scope in the breakdown ("trading account only").
 
-**Warning signs:**
-A plan that cites "Reports Growth" or "Reports Sharpe" as the expected value. Agreement on Growth but disagreement on balance rows.
-
-**Phase to address:** S0, S3. MT5-07.
-
----
-
-### Pitfall 12: "Explaining" `complete_with_warnings` by guessing which guard fired
-
+### P-17: A fresh Binance key's first night
 **What goes wrong:**
-Any member of `NAV_TWR_GUARD_KEYS` in `nav_twr.py` promotes the status: `dust_nav_guard`, `negative_nav_guard`, `pnl_dominated_guard`, `flow_coverage_incomplete`, `unrealized_pnl_in_anchor`, `unrealized_pnl_unreadable`, `twr_chain_broken`, the two option-dailies keys, `tiny_base_guard`, and the others listed there. `unrealized_pnl_in_anchor` is a plausible guess for live accounts with open trades, but it is a guess. Flags are recomputed on every derive, so the set seen when MT5-15 was raised (2026-08-04) may differ from today's.
+- `[274-EMPTY-COMBINE-MARKS-CRASH]`: a ccxt key with marks but no fills crashes with `AttributeError`, which is likely for a new, quiet key.
+- `ACCOUNT_IDENTITY_PENDING` makes the book untrustworthy until the poll stamps the id.
+- The options no-access code `-2015` is unmeasured (I2 note in `read_marked_equity_usd`).
 
-**How to avoid:**
-Read `strategy_analytics.data_quality_flags` (the JSONB the dashboard reads; written by `analytics_runner` via `merge_dq_flags`, and pre-stamped and replaced wholesale by `job_worker`'s prestamp) for each MT5 strategy, now and after the next nightly. Record which guard fired, on which days, at what ratio. A warning counts as "explained" only when it is tied to a mechanism and either fixed or accepted in writing (MT5-15). Per the requirement text, MT5-07 does not close MT5-15.
+**Prevention:**
+- Fix `[274-EMPTY-COMBINE-MARKS-CRASH]` before the founder adds the key, or expect A's first reading to be a crash.
+- In A's checklist, record the parsed options error code the founder's key actually receives.
 
-**Warning signs:**
-An explanation that names a guard without quoting the stored flag. A flag set that changes between two nightlies with no deals in between.
+**Phase:** A, C.
 
-**Phase to address:** S5 (agent-checkable, can run before gate 2). MT5-15.
-
----
-
-### Pitfall 13: Tuning timeouts #8 and #10 from one unrepresentative sample
-
+### P-18: The BTC close feed fails about half the nights
 **What goes wrong:**
-Finding #8: the 60 s per-stage ceiling wraps six round-trips whose own ceilings are 45 000 ms IPC and 55 s rpyc, so "innermost fires first" holds per round-trip but not per stage. Finding #10: the 20 s interactive lease wait (`_MT5_LEASE_WAIT_S`) is shorter than the worker's 40 s read (`_MT5_DERIVE_READ_TIMEOUT_S`) plus the 10 s restart hold, so an interactive validate can never wait out one in-flight derive. Both were deferred to Phase 155 "needing the real latency data D-32 made collectable — do NOT guess these numbers". A fresh login with a full history settle is the slowest case. A quiet-hour harness run is the fastest. Neither alone is typical. Whether the first derives after the new passwords were fresh logins is unmeasured. ⛔ **CORRECTED 2026-11-14 (Phase 212 planning, measured at HEAD)** — the Finding #10 sentence above is kept as lineage and its premise is false at HEAD: a derive leases the job terminal key and an interactive validate leases the validation terminal key (Phase 164.6.6 D-02), so a running derive cannot make a validate wait, and the 20 s wait stays (`_MT5_LEASE_WAIT_S`, pinned by Phase 212 plan 01).
+- `[270-BENCHMARK-REFRESH-HALF-FAILS]` mixes two sources up to about 0.30% apart.
+- With FX added, there are two price feeds whose failures each mark a day incomplete.
 
-**How to avoid:**
-Collect `mt5.stage` and lease-wait `duration_ms` across several nightly derives × three accounts. Split fresh logins from cached ones. Decide from percentiles, and record the sample size and dates. A change to #10 changes interactive validate behaviour and needs its own regression test.
+**Prevention:**
+- Re-measure after `fc5c93337` (deployed).
+- Store FX in its own table with its own freshness alert. Do not overload `benchmark_prices` semantics.
 
-**Warning signs:**
-A proposed constant justified by one run. A sample drawn from a single night or a single account. A bound raised in the same change that makes a harness run green.
+**Phase:** C.
 
-**Phase to address:** S6. Carried from TODOS (153.5 deferral).
-
----
-
-### Pitfall 14: The founder session misses a reading and costs another trading day
-
+### P-19: A hard delete erases history today, and the dialog copy promises otherwise
 **What goes wrong:**
-Gate 2 is one short scripted session on a trading day. A missed reading (the deal count, a boundary balance, an open-positions list, the server name, a near-midnight deal timestamp, the statement export) cannot be recovered on a weekend. Phase 157's password rotation (`MT5_SPIKE_INVESTOR_PASSWORD`) can break reads if it happens mid-phase.
+- Until F ships the tombstone design (R-3), "Delete" cascades `csv_daily_returns` for every date (research file §7).
+- A UI copy change shipped before the schema change would tell the founder history is kept while it is erased.
 
-**How to avoid:**
-S1 produces a checklist script per account naming every value, its unit, where it is on screen, and a screenshot step. The harness checks the transcribed sheet for completeness while the founder is still at the terminal. Every agent-checkable item (offset probe, server census, mark census, deal census, inception identity, warnings audit) is done BEFORE the session. Rotate passwords only after S2's live reads, or treat rotation as re-running gate 1.
+**Prevention:**
+- Ship the copy and the behaviour in the same PR, after the migration PR.
+- Pin a test where delete followed by compose keeps the departed key's days.
 
-**Warning signs:**
-A founder script with free-text fields. Agent-checkable items still open on the morning of the session.
+**Phase:** F.
 
-**Phase to address:** S1, S2, 157. MT5-08.
+### P-20: The key-list "Balance" contradicts AUM
+**What goes wrong:**
+`account_balance_usdt` is a best-effort MT5 `equity` read with no timestamp. PROD shows 141,101 against an anchor of 4,817, and 250,000 on a key that exited (research file §1.2 cause 3).
+
+**Prevention:**
+Show the key's anchor and its date, or stamp `account_balance_usdt` with a read time and hide it when it is stale.
+
+**Phase:** B.
 
 ---
 
 ## Minor Pitfalls
 
-### Pitfall 15: Surfaces compared over different windows
+### P-21: The `sole_key` flag on multi-key books
+**What goes wrong:** The flag is a union over segments, so it appears on 7-key books (research file §3).
+**Prevention:** Rename it or scope it before any reader shows it.
+**Phase:** D.
 
-Strategy detail, factsheet, composer, PDF and browse each pick ranges differently (session-local ranges, presets such as 12M, the PDF's own date). A divergence can be a window mismatch, not a math bug. The MT5-09 check pins explicit ISO dates on every surface and records each surface's resolved window before comparing values. **Phase:** S4. MT5-09.
+### P-22: `HOLDINGS_ROW_CAP = 1000` per key-day fails the whole page
+**What goes wrong:** One dusty spot account can blank the Holdings tab for the entire book.
+**Prevention:** Refuse that key by name and keep the others (the "fail alone" rule).
+**Phase:** E.
 
-### Pitfall 16: Weekend and holiday rows
-
-Gap-filled flat days and Sunday-UTC activity (Pitfall 3) affect day counts, observation floors (the KPI gate: about 60 observations or 90 days, founder 2026-11-07) and any calendar inference. Compare returns, not day counts, against the terminal. Check the KPI gate's day counting on a weekday venue whose weeks start on a UTC Sunday. **Phase:** S4. MT5-09.
-
-### Pitfall 17: Tolerance hardcoded or silently widened
-
-The 1% stays one named constant (settled). Widening it to turn red green is what MT5-10 forbids: "the phase does not close while the terminal and the UI disagree". **Phase:** S1, S3.
+### P-23: Over-time exposure charts skip the card's supersession rules
+**What goes wrong:** The over-time charts disagree with the current card (research file §5).
+**Prevention:** Share one supersession helper between the card and the charts.
+**Phase:** E.
 
 ---
 
 ## Technical Debt Patterns
 
 | Shortcut | Immediate Benefit | Long-term Cost | When Acceptable |
-|----------|-------------------|----------------|-----------------|
-| Reuse `mt5_soak.reconcile_parity` as the MT5-07 gate | Already built, already green | The balance-anchored identity cannot fail on classification, fold or offset errors; MT5 would be advertised on a tautology | Never as MT5-07; fine as an internal fidelity check labelled as such |
-| A per-account offset override instead of a per-server clock | Fast if one account differs | Every new broker needs a manual entry; DST breaks it | Never; the MT5-06 text rejects hardcoded offsets |
-| Classify BALANCE deals by comment regex in production | Catches dividends quickly | Comment formats are broker text and change without notice | Only as a pre-label the founder confirms; production needs a decided rule per observed pattern, failing loud on unknown patterns |
-| Compare in USD for a BTC-unit account | One code path | Our price source pollutes the oracle diff | Never for the MT5-07 verdict; acceptable as a labelled secondary |
-| Run the harness as a standalone script against the gateway | No worker change | Breaks the nightly derive via the login bracket; no serialization | Never on PROD |
-| Delete the read-only surface pin to add a server-time read | One-line unblock | Removes the guard keeping trading methods off `Mt5Client` | Never delete; re-cut it to admit one named read-only method, with its reasoning, in the same commit |
-| Patch the three 153.5 timeout sites one by one | Small diffs | Instance-not-class, which TODOS records as paid for sixteen times | Never; fix at the sink |
+|---|---|---|---|
+| USD stablecoins at exactly $1 | No price feed for cash | A depeg moves real equity unseen | Acceptable, if named in CONTEXT and CHANGELOG as a known limit |
+| EURR (or EUR) treated as USD | No FX source | About 8% misstatement on every euro balance | **Never.** Ruling 7. |
+| Carrying Friday's FX over the weekend | No false "incomplete" weekends | Hides a broken feed if unbounded | Only with a business-day age limit and a named `fx_carried` state |
+| A per-key "size" taken from holdings `value_usd` | Reuses existing rows | Notional leaks into capital shares (P-13) | Never for capital or weights; acceptable for an exposure column |
+| A second FX or native converter beside `convert_native_returns_to_usd` | Faster than amending the existing one | Two conventions drift (Rule 7) | Never |
+| Leaving NAV marks written under the old Binance or EURR rule | No data migration | Old days on a different basis | Acceptable only if named per key and date range in CHANGELOG, and the book shows a basis change |
+| Departed-key holdings in the total, "disclosed" | No code change | AUM ≠ curve (P-8) | No longer acceptable under rulings 1 and 6 |
 
 ## Integration Gotchas
 
 | Integration | Common Mistake | Correct Approach |
-|-------------|----------------|------------------|
-| `Mt5Client` read-only pin | Adding `symbol_info_tick` or `positions_get` and seeing `test_read_only_surface_no_trade_methods` go red, then "fixing" the test | Deliberate re-cut: admit the one read-only method by name, keep every trade method forbidden, update the docstring reasoning in the same commit |
-| mt5linux 0.1.9 remote eval | Passing `datetime` objects to a new gateway call (the remote namespace has no `datetime` import) | Int epoch seconds, coerced in the client, as `history_deals_get` does |
-| `history_deals_get` | Treating `None` as empty, or one early read as complete | `None` raises; settle loop for fresh logins; inception identity (Pitfall 7) |
-| `history_deals_get` upper bound | Using UTC now as `date_to` | Keep `_MT5_DEAL_FETCH_MARGIN_S` (one day): a server ahead of UTC stamps "future" epochs. Whether `date_to` is inclusive is undocumented (LOW) |
-| `account_info()` | Reading `equity − balance` as open P&L | It includes credit; read `credit` separately |
-| Terminal report export | Exporting the visible History period | Set All History before exporting; record the export's period |
-| Supabase PROD | Ad-hoc SQL for the mark and flag census | MCP read, marker query first, one query per call (project memory) |
-| Shared gateway | A second rpyc client | In-worker job under `mt5_terminal_lease`; never `mt5.shutdown()` |
+|---|---|---|
+| OKX v5 balance | Adding `upl` to `totalEq` | `totalEq` is the equity. Read `upl` only for the realized-basis wedge (DOC LOW plus CODE). |
+| OKX v5 positions | Trusting ccxt `notional` / `unrealizedPnl` as USD | Inverse contracts: notional and `upl` are coin (DOC LOW plus ccxt source). Convert per row, or read `notionalUsd`. |
+| Binance | `fetch_balance()` with no type taken as the account | It is SPOT. USD-M, COIN-M, Funding and PM wallets are separate. Measure `totalMarginBalance` against the wallet plus uPnL before using it. |
+| Binance options | Treating an `AuthenticationError` as "no options" | Read the numeric code; `-2015` is unmeasured (CODE I2). |
+| Bybit UTA | Summing per-coin `equity` and then adding perp uPnL | Per-coin `equity` already includes perp, futures UPL and option value. Use `totalEquity` (DOC LOW plus CODE D-17). |
+| Bybit | Assuming the UTA is the whole account | The Funding wallet is a different endpoint. Non-UTA and isolated-margin accounts are refused by name (CODE). |
+| Deribit | `balance + total_pl` or `equity + options_value` | `equity` already includes futures session PnL and the options mark. Under standard margin, `margin_balance` excludes options value (DOC LOW). |
+| Deribit | Expecting `total_equity_usd` | It is present only for cross-collateral accounts. Otherwise sum per-currency `equity` × the index, and refuse when an index is missing (CODE `deribit_equity_to_usd`). |
+| Deribit | A UTC-midnight day boundary | Settlement is at 08:00 UTC, and session PnL resets then. |
+| MT5 | `equity` as capital without checking `credit` | Measure `credit`; equity is in the deposit currency (DOC LOW) and needs FX for EUR. |
+| MT5 | Comparing an MT5 day with a UTC day | Use the server day rule (Phase 217), and pair the FX fixing with a stated rule. |
+| ECB / FX source | Expecting a weekend rate | No weekend or TARGET-holiday fixing. Store the publication time; ECB says the rates are for information only (DOC LOW). |
 
 ## Performance Traps
 
 | Trap | Symptoms | Prevention | When It Breaks |
-|------|----------|------------|----------------|
-| Per-element netref iteration in new harness reads | Read time grows about 60 ms per row (measured 2026-08-13: 29.9 s for 493 deals) | Materialize in one crossing, as `_materialize_rows` does (about 18.5 ms for 495 deals) | About 600 rows against the 40 s read bound |
-| A history settle on every login while cycling three accounts on one terminal | Each fresh login adds up to the 30 s settle budget; the batch stretches toward the nightly window | Rely on `note_mt5_history_settled` caching; schedule harness reads apart from the nightly | When the harness and the nightly overlap, or the terminal restarts often |
-| Full-history reads of orders as well as deals | Larger payloads than deals (LOW: each trade has at least one order, so orders are likely at least as numerous as deals) | Deals are sufficient for the money math; fetch other history only for named windows, and only if the pin is re-cut | High-turnover accounts |
+|---|---|---|---|
+| One derive job per key on the sequential worker, plus a compose per key completion | The nightly window stretches; compose runs N times | Compose once after the owner's last key derive (verify `_enqueue_allocator_compose` dedupes) | About 10 or more keys per book, or several books |
+| An FX fetch per key per day | Rate limits on the FX source; inconsistent rates across keys | One reference table, filled once a day by one job, read by every key | 2 or more EUR keys |
+| `HOLDINGS_ROW_CAP` per key-day | The whole Holdings page fails | Refuse per key (P-22) | Any key with more than 1000 rows |
+| A recompose enqueued on every UI toggle | Duplicate compose jobs | Use the idempotent enqueue and the unique-index fence | Repeated clicks |
+| 730-day exposure series recomputed client-side for every key | A slow Holdings tab once per-key exposure exists | Precompute per key, or limit the per-key view to the current snapshot | 5 or more keys × 730 days |
 
 ## Security Mistakes
 
 | Mistake | Risk | Prevention |
-|---------|------|------------|
-| Committing terminal readings (balances, equity, deal amounts, account numbers, server names, key or strategy ids) to `.planning/` evidence files | Public repo with `.planning/` tracked; exposes live client figures | Keep raw readings out of git (a gitignored path or the database); tracked evidence carries relative errors, pass/fail, counts and hashes only |
-| Logging the investor password or an unscrubbed rpyc error from a new harness call | Credential disclosure (T-134-01) | Route errors through the existing scrub (`Mt5ClientError` is scrubbed at construction); no new raw printing of exceptions |
-| Rotating `MT5_SPIKE_INVESTOR_PASSWORD` mid-harness | Reads fail and get mistaken for a defect | Sequence Phase 157's rotation after S2, then re-check gate 1 |
+|---|---|---|
+| A per-key breakdown readable by another tenant | Shows another tenant's account size. This matters more because one account can sit under several logins. | Owner-scoped RLS reads; test with a second user who shares the same venue account |
+| A shared scenario link carrying the per-key AUM breakdown | Leaks the owner's book (PROJECT privacy constraint) | Book-only shares refuse at mint (v1.5); never add breakdown fields to share payloads |
+| An FX table writable by authenticated users | Poisoned rates across every book | service_role writes only; RLS forced |
+| Venue error text or amounts in logs on the new reads | Credential signatures and balances in logs | Follow the existing pattern: exception class plus the scrubbed message, counts and tokens, never amounts |
+| Delete "keeps history" while keeping the credentials | Secrets survive a user's delete | A tombstone keeps returns and wipes the encrypted secret columns, and the test asserts the secret is gone |
+| `[285.1-AUTHENTICATED-DOLLAR-READ]` regressions | Strategy dollar columns readable by any signed-in user | Phase H; keep the anon revoke census green |
 
 ## UX Pitfalls
 
 | Pitfall | User Impact | Better Approach |
-|---------|-------------|-----------------|
-| Advertising MT5 after a partial pass (for example two of three accounts) | Allocators trust unverified figures | Hold the "do not advertise MT5" rule until MT5-GOAL-01 passes on all three accounts |
-| Rendering a realized-basis curve labelled as equity | Allocators read closed-balance history as mark-to-market | If S0 keeps pre-mark history realized, say so on the surface; never relabel silently |
+|---|---|---|
+| Three dollar figures for one book (glance, Holdings header, key list) | The founder cannot tell what the book is worth | One AUM, `as of` dated, and a breakdown that sums to it |
+| "Incomplete" every weekend for a EUR leg | Alarm fatigue; the real FX outage goes unnoticed | Weekend carry as a quiet state; incomplete only past the age limit |
+| A withheld options leg hiding most of the book's return with no explanation | The book looks flat or implausible | A book-level note naming the withheld leg's share of capital |
+| A delete dialog that does not say what stays | The founder expects the history erased, or kept | Copy states that credentials are removed and past figures are kept, matching the code |
+| A new key shows nothing until the next 00:40Z derive | Looks broken right after the add | State "included from the next nightly update (after 00:40 UTC)" |
+| Per-key exposure weights over 100% | Reads as an error | Separate capital-share and exposure columns (P-13) |
 
 ## "Looks Done But Isn't" Checklist
 
-- [ ] **MT5-07 harness:** every expected value has `terminal_reading`, `terminal_report_export` or `broker_statement` provenance; none derives from our gateway reads.
-- [ ] **MT5-07 harness:** shown RED by a neutered input (a reclassified BALANCE deal, a one-hour clock shift, a dropped oldest deal), then restored from a byte backup.
-- [ ] **Window:** the end is several trading days before the run; both boundaries are market-closed instants; the window includes a flow, a month-end and the 2026-11-01 DST change.
-- [ ] **Compared quantity:** cumulative return, start level and end level each checked; the meaning of "1%" is written down.
-- [ ] **MT5-06:** live offset per account and server, taken on a trading day; the read-only pin re-cut on purpose or an alternative read chosen; real near-midnight deals matched to the terminal's displayed date.
-- [ ] **Server census:** `account_info().server` for all three accounts; one rule confirmed, or a per-server clock built.
-- [ ] **Mark census:** the first `mark_day` per key is known and placed against the window; the basis decision is recorded.
-- [ ] **Inception identity:** about 0 per account; deal count matches the All History report.
-- [ ] **Cost columns:** commission, fee, swap and profit compared column by column against the statement; A3 resolved for the observed patterns.
-- [ ] **Deal census:** every BALANCE, CREDIT and BONUS deal labelled and confirmed by the founder; `account_info().credit` read.
-- [ ] **MT5-15:** `data_quality_flags` read, not inferred; each flag tied to a mechanism.
-- [ ] **MT5-09:** five surfaces over identical ISO dates, compared against the oracle and not only against each other.
-- [ ] **#8 and #10:** decided from percentiles over several nightly runs, with fresh and cached logins split.
-- [ ] **Evidence:** no account numbers, balances or ids in tracked files.
+- [ ] **AUM:** equals the curve's last point. Verify that the breakdown sums to it within the stated tolerance on a book with a leveraged perp, and that the oracle goes RED when the uPnL branch is neutered.
+- [ ] **Binance:** a futures-funded account's anchor equals the equity the Binance app shows. Verify on the founder's key, not a mock.
+- [ ] **OKX inverse:** a coin-margined position's `value_usd` is in dollars. Verify against `notionalUsd`.
+- [ ] **FX:** a EUR MT5 leg's USD return moves with EUR/USD on a day when the EUR P&L is 0. Weekend rows are `fx_carried`, not incomplete.
+- [ ] **EURR:** no reader of `USD_FAMILY` still takes it as $1. Verify by grep census, and check strategy figures in the diff.
+- [ ] **Departed keys:** a disconnected key's rows leave the total and stay under "Show revoked-key holdings".
+- [ ] **Disconnect:** `computed_at` advances within the same session (or the delay is stated) on a single-key book.
+- [ ] **Delete:** after a delete, the key's `csv_daily_returns` rows still exist and the secret columns are empty. Deleting the user account still erases them (through `allocator_id → auth.users`).
+- [ ] **Re-add:** a new key on a deleted key's account does not double the overlapping history.
+- [ ] **Annualisation:** a pure-MT5 book is on 252 on the glance AND the factsheet; a mixed book is on 365 on both.
+- [ ] **Risk:** decomposition gives the Deribit key a non-zero weight that equals its share of book levels.
+- [ ] **Freshness:** the factsheet stamp equals `allocator_equity_derived.computed_at`, not the page load time.
+- [ ] **155.2 freeze:** no MT5 figure for the frozen accounts moved before plan 14. Verify by diffing a capture.
 
 ## Recovery Strategies
 
 | Pitfall | Recovery Cost | Recovery Steps |
-|---------|---------------|----------------|
-| Founder session missed a reading | MEDIUM (another trading day) | Validate the sheet live in S2; if missed, book the next trading day with only the missing items |
-| Offset wrong for one account | MEDIUM | Per-server clock; re-derive affected keys; re-run the S3 diff. Marks are UTC instants and do not move, but flow placement against them (`nav_marks_apply` rule 10) does |
-| Cost fold double-counts | MEDIUM | Fix the fold for the observed broker pattern with a hand-derived oracle; re-derive MT5 keys; re-run the S3 per-column diff |
-| BALANCE deals misclassified | MEDIUM to HIGH (shared core) | Decide a rule per observed pattern; add oracles per type; re-derive all MT5 keys; run the golden-parity regression for other venues, since MT5-10 fixes can touch the shared backbone |
-| Truncated ledger | HIGH | Not recoverable from the API. Obtain broker statements for the missing span; decide with the founder whether the series starts later, honestly marked |
-| Harness broke a nightly derive | LOW | The next nightly heals it; move the harness in-worker before re-running |
+|---|---|---|
+| Wrong-basis NAV marks already written (write-once) | HIGH | A reviewed one-time correction migration (TEST first), or keep the marks and add a basis-change marker per key and date. Name the choice in CHANGELOG. |
+| EURR or FX change moved strategy history | MEDIUM | A recompute through the existing recompute path; announce which factsheets moved; never hand-edit stored series |
+| Hard delete erased history before F ships | HIGH | Re-add the key; the derive reconstructs from the venue only as far as the venue's history reaches (the OKX archive floor, the MT5 terminal history) |
+| An account double counted after a re-add | MEDIUM | Disconnect one key; recompose; then fix the account-once rule |
+| A migration refused on TEST and blocked PROD | LOW | Revert the merge (CLAUDE.md interim remedy); never edit `supabase-migrate.yml` |
+| A wrong FX orientation shipped | MEDIUM | The table stores the raw source rate, and the inversion lives in one function, so fix the function and recompute |
 
 ## Pitfall-to-Phase Mapping
 
 | Pitfall | Prevention Phase | Verification |
-|---------|------------------|--------------|
-| 1 Tautological oracle | S0, S1, S3 (MT5-07) | Provenance enum enforced; self-RED test recorded |
-| 2 Window-end trap | S0, S1, S2 (MT5-07/08) | Three legs reported; window meets the checklist |
-| 3 One clock, no live read | S1, S2, S3 (MT5-06) | Live offset equals rule offset per server; near-midnight real deals match |
-| 4 Basis mismatch | S0, S1, S2 (MT5-07/08) | Mark census recorded; basis decision written; residuals not about equal to the wedge |
-| 5 Swap, commission, fee | S1, S2, S3 (MT5-07/10) | Per-column statement diff within tolerance; A3 closed for observed patterns |
-| 6 BALANCE not deposits; credit | S1, S2, S3 (MT5-07/10) | Founder-confirmed deal census; credit read; 136-05 closed for observed types |
-| 7 Truncated ledger | S1, S2 (MT5-07) | Inception identity about 0; deal count matches |
-| 8 Lease bypass | S1, S6 | Harness runs in-worker; no mismatch errors on harness days |
-| 9 Long-read timeouts | S1, S6 (MT5-07/08) | Harness uses `mt5_derive_read_bound_s`; named errors surface unchanged; no bound raised |
-| 10 Currency and unit | S1, S3 (MT5-07/09) | Native-unit comparison; parsed currency equals the account's |
-| 11 Derived statistics | S0, S3 (MT5-07) | Verdict computed from ledger quantities only |
-| 12 Warnings guessed | S5 (MT5-15) | `data_quality_flags` read and each flag tied to a mechanism |
-| 13 Timeout tuning | S6 (TODOS #8, #10) | Percentile table with sample size and dates |
-| 14 Founder session gaps | S1, S2, 157 (MT5-08) | Sheet completeness checked live; rotation sequenced after S2 |
-| 15 Surface windows | S4 (MT5-09) | Explicit ISO dates per surface |
-| 16 Weekend rows | S4 (MT5-09) | KPI gate checked on a Sunday-starting weekday venue |
-| 17 Tolerance drift | S1, S3 | One named constant; unchanged in the diff |
+|---|---|---|
+| P-1 Binance anchor scope | A (measure), C (fix), B (oracle) | The founder's Binance anchor equals the venue app's equity; the three-wallet oracle |
+| P-2 uPnL double count | B, C, E | Per-venue oracle with notional ≫ equity; neuter goes RED |
+| P-3 Coin in USD columns | C | Inverse-swap fixture; `quantity_unit` non-NULL |
+| P-4 MT5 credit | A, B | `credit` recorded per key; a nonzero value is refused or subtracted |
+| P-5 FX alignment | C (C2) | Weekend, holiday and outage oracle; orientation test |
+| P-6 Stablecoins, EURR | C | `USD_FAMILY` census; Deribit EURR fixture |
+| P-7 Account counted twice | A, B, F | Tombstone plus re-add oracle; NULL-identity duplicate flag |
+| P-8 Stale departed holdings | B, F | Total equals the curve's last point after a disconnect |
+| P-9 Recompose gap | F | e2e add, disconnect, reconnect; `computed_at` advances |
+| P-10 Options cash-basis | D | Premium and expiry fixture; book-level withhold threshold ruled |
+| P-11 Annualisation | D (and C) | A pure-MT5 book is 252 on both surfaces; 155.2 freeze diff |
+| P-12 Two engines, holdings weights | D, E | Glance TWR equals factsheet TWR; Deribit weight > 0 |
+| P-13 Exposure in AUM | E | Capital shares sum to 100% |
+| P-14 Migration hazards | C, F | Reviewer and auditor clean before merge; migration PR first; re-dump |
+| P-15 Frozen or intraday anchor | B, D | `as of` shown; carried keys named |
+| P-16 Account scope | A, C | Wallet census per key; scope label |
+| P-17 Fresh Binance key | A, C | `[274-EMPTY-COMBINE-MARKS-CRASH]` closed before the add |
+| P-18 BTC/FX feed failures | C | Separate FX freshness alert; re-measured BTC refresh |
+| P-19 Delete copy vs behaviour | F | One PR for copy and behaviour, after the migration |
+| P-20 Stale key-list Balance | B | Anchor and date shown in the key list |
+| P-21–23 | D, E | Unit tests |
+| Founder verification | G | The repeated A table matches; survives a disconnect |
+| Dollar-read scope | H | Anon and authenticated census green |
+
+**Founder rulings this research says are still needed** (collect at plan time):
+1. **C:** the FX carry rule and its age limit (R-1, P-5).
+2. **C:** EURR valued at the EUR fixing (peg assumed), or at a market EURR price.
+3. **C:** whether Binance COIN-M, Funding, Earn and Portfolio Margin balances count as capital (P-1, P-16). Ruling 6 already covers USD-M margin balance plus spot.
+4. **A/B:** MT5 credit (only if measured nonzero, P-4).
+5. **D:** the book-level withhold threshold when an options leg dominates (R-4, P-10).
+6. **C/F:** whether to correct write-once NAV marks written under the old rule, or keep them and add a basis-change marker.
 
 ## Sources
 
-**Repo (HIGH, read at HEAD 2026-11-13, cited by symbol):**
-- `analytics-service/services/mt5_read.py`: `read_mt5_deal_ledger`, `_settle_deal_history`, `Mt5HistoryUnsettledError`, `_MT5_DEAL_FETCH_MARGIN_S`
-- `analytics-service/services/mt5_server_clock.py`: `resolve_mt5_server_clock`, `Mt5ServerClock` (eu, us and fixed rules; residual assumption A2)
-- `analytics-service/services/mt5_deals.py`: `classify_deal`, `_MT5_TRADING_DEAL_TYPES`, `_MT5_EXTERNAL_FLOW_DEAL_TYPES`, `deal_cash_effect` (A3), `deal_utc_day`, `deal_utc_instant_ms`
-- `analytics-service/services/broker_dailies.py`: `combine_mt5_deal_ledger` (realized basis, `open_unrealized_usd = equity − balance`, `ledger_complete` verdict)
-- `analytics-service/services/nav_twr.py`: `NAV_TWR_GUARD_KEYS`, `reconstruct_nav_and_twr` (terminal NAV = anchor − open uPnL)
-- `analytics-service/services/nav_marks.py` (D-03, D-09) and `nav_marks_apply.py` (rules 2, 3 and 10)
-- `analytics-service/services/mt5_concurrency.py`: `_MT5_TERMINAL_LOCKS`, `mt5_terminal_lease`, `mt5_derive_read_bound_s`, `_MT5_HISTORY_WAIT_S`, `_MT5_LEASE_WAIT_S`, `_MT5_DERIVE_READ_TIMEOUT_S`, `_MT5_RESTART_TIMEOUT_S`
-- `analytics-service/services/mt5_client.py`: `history_deals_get`, `_materialize_rows` (latency measurements), `MT5_REQUEST_TIMEOUT_S`
-- `analytics-service/tests/test_mt5_client_contract.py`: `test_read_only_surface_no_trade_methods`, `test_public_surface_is_exactly_the_contract`
-- `analytics-service/services/account_unit.py`: `classify_account_currency`
-- `analytics-service/services/analytics_runner.py` (`merge_dq_flags`, `strategy_analytics.data_quality_flags`) and `job_worker.py` (prestamp)
-- `analytics-service/scripts/mt5_soak.py`: `reconcile_parity`; `analytics-service/scripts/mt5_spike.py`: `_leg4_server_time_offset`; `tools/mt5/QuantalyzeDailyReturns.mq5` (`TimeTradeServer`, EA route only)
-- `TODOS.md` (153.5 findings #5 to #7 and the deferred #8 and #10; the −810 offset artefact; the 2026-08-23 sync reading); `CHANGELOG.md` and `175-06-SUMMARY.md` (switch to `us` on 2026-11-03, one-key first derive, live clock check left to MT5-06)
-- `.planning/milestones/pre-v1.20-REQUIREMENTS-accumulated-snapshot.md` (MT5-06 to MT5-10 and MT5-15 text); `.planning/milestones/v1.15-phases/136-mt5recon-equity-reconstruction/136-05-SUMMARY.md` (never executed) and `136-RESEARCH.md` (A2, A3)
+**Venue docs** (WebFetch/WebSearch, so the seam rates them LOW; wording paraphrased by the fetch model):
+- OKX v5 Get balance and Get positions: https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-balance and https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-positions. Read up to about character 200,000 of the single-page doc; the remainder was not read. Corroborated for inverse units by the ccxt 4.5.64 `okx.parse_position` source.
+- Binance USD-M Futures Account Information V3: https://developers.binance.com/docs/derivatives/usds-margined-futures/account/rest-api/Account-Information-V3. Binance COIN-M, Spot, Funding and Portfolio Margin docs were NOT read.
+- Bybit v5 Get Wallet Balance: https://bybit-exchange.github.io/docs/v5/account/wallet-balance. Corroborated by the code's D-17/D-18 docstrings.
+- Deribit `private/get_account_summary`: https://docs.deribit.com/api-reference/account-management/private-get_account_summary.md
+- MQL5 Account Properties: https://www.mql5.com/en/docs/constants/environment_state/accountinformation. It does not state the equity formula; the credit claim (P-4) is platform knowledge and needs measuring.
+- ECB euro foreign exchange reference rates: https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html. Seen as a search snippet only.
+- **From memory, not read this session (verify before relying on them):**
+  - Deribit's 08:00 UTC daily settlement time;
+  - the Binance endpoint paths named in P-1 (`/fapi/v3/account`, `/dapi/v1/account`, `/api/v3/account`, `/sapi/v1/asset/get-funding-asset`, `papi`);
+  - the USDC March 2023 depeg figure (about $0.87–0.88);
+  - the MT5 Equity = Balance + Credit + Floating formula (P-4);
+  - ECB rates quoted as USD per EUR.
 
-**Web (LOW: confidence seam, unverified against a live ledger; each is paired above with a live measurement):**
-- [MetaTrader 5 Help: Trading report](https://www.metatrader5.com/en/terminal/help/trading/report): Growth uses the Signals algorithm; Balance includes credit; Equity formula; equity curve rebuilt from price history; Dividend trade types
-- [MQL5 forum: Growth explain](https://www.mql5.com/en/forum/168666) and [signal growth explanation](https://www.mql5.com/en/forum/315005): chained balance ratios between balance operations; special rules with open positions
-- [MQL5 forum: Metatrader 5 reports, missing summary](https://www.mql5.com/en/forum/480063) and [history report graph wrong](https://www.mql5.com/en/forum/485824/56586262): Reports discrepancies (user reports)
-- [MQL5 docs: history_deals_get](https://Mql5.com/en/docs/python_metatrader5/mt5historydealsget_py) and [MQL5 forum: time semantics of history_deals_get](https://www.mql5.com/en/forum/516531): `None` on error; `date_to` inclusivity unanswered
-- [MQL5 forum: commissions and swaps of an open position](https://www.mql5.com/en/forum/300751), [partial close paying swaps](https://www.mql5.com/en/forum/436864), [MQL5 book: deal properties](https://www.mql5.com/de/book/automation/experts/experts_deal_properties), [Fusion Markets: MT4 vs MT5 swap and commission](https://fusionmarkets.freshdesk.com/support/solutions/articles/51000308803-mt4-vs-mt5-swap-and-commission-charge): swap on the position, carried by the closing deal; commission timing
-- [VT Markets dividend adjustment notice](https://www.vtmarkets.com/dividend/t2022012701/) and [Vantage help: dividend adjustment](https://helpcenter.vantagemarkets.co.uk/hc/en-gb/articles/11933284692879-What-does-dividend-adjustment-mean): index dividends booked as balance entries with a `Div …` comment
-- [Pepperstone: why accounts are archived on the MetaTrader server](https://pepperstone.com/en-eu/support/why-are-trading-accounts-archived-on-the-metatrader-server/) and [TradeZella: OANDA MT4/MT5 history limit](https://intercom.help/tradezella-4066d388d93c/en/articles/8407159-why-can-t-i-see-my-full-trade-history-i-am-using-oanda-broker-with-mt4-mt5): retention and migration limits
-- [MQL5 blog: daily-loss baselines](https://www.mql5.com/en/blogs/post/777421): deal history rebuilds balance at a reset, not equity
+**Code** (read at worktree head `29f309601`):
+- `analytics-service/services/equity_reconstruction.py`: `_fetch_current_equity`, `read_marked_equity_usd`, `read_okx_option_exposure`.
+- `services/exchange.py`: `create_exchange`, `fetch_account_equity_and_upnl_usd`.
+- `services/job_worker.py`: the anchor basis and the `key_inputs` payload.
+- `services/allocator_equity_compose.py::portfolio_returns`.
+- `services/deribit_ingest.py` and `services/deribit_txn.py::deribit_equity_to_usd`.
+- `services/external_flows.py:42`, `services/closed_sets.py:291`, `services/okx_archive_classify.py:70`.
+- Migrations `20260624120000_csv_daily_returns_per_key_axis.sql` and `20261029120000_api_key_nav_marks.sql`.
+- Installed ccxt 4.5.64: `binance.py` (`defaultType`) and `okx.py` (`parse_position`). The repo pins 4.5.88.
+
+**Project records:**
+- `.planning/research/v1.25-CODEBASE-RESEARCH.md` (PROD readings and founder rulings 1–7).
+- `.planning/PROJECT.md`.
+- Repo `CLAUDE.md` (the migration auto-apply, lint and interim role rules).
 
 ---
-*Pitfalls research for: MT5 terminal-parity verification (v1.18 MT5-VERIFY)*
-*Researched: 2026-11-13*
+*Pitfalls research for: the v1.25 PORTFOLIO multi-venue allocator book*
+*Researched: 2026-12-19*

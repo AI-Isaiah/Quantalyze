@@ -1,269 +1,271 @@
 # Feature Research
 
-**Domain:** Live verification of an MT5/forex track record against the broker's own figures (v1.18 MT5-VERIFY, Phases 155 and 157)
-**Researched:** 2026-11-13
-**Confidence:** MEDIUM overall. Codebase facts are HIGH (read at HEAD). External verifier methods are MEDIUM where two or more sources agree and LOW where only one does. FX Blue's own method was not retrieved at all.
+**Domain:** a multi-account allocator book (several exchange and MT5 keys in one portfolio). It covers AUM, per-account breakdown, combined and per-account exposure, performance with flows, risk on the combined book, and account removal with history.
+**Milestone:** v1.25 PORTFOLIO (subsequent milestone, so only the NEW features are covered here)
+**Researched:** 2026-12-19
+**Confidence:** MEDIUM overall.
+- Domain conventions (GIPS, exposure definitions, TWR/MWR, Euler risk contribution, ECB FX publication) are MEDIUM: each rests on two or more agreeing sources, or on the official ECB page.
+- Product-pattern claims (Talos, Tamarac, Orion, consumer trackers) are LOW: vendor pages and help articles, one source each.
+- Venue field definitions are MEDIUM for Deribit and Bybit (official docs) and LOW for Binance (the doc does not state the formula).
+- Statements about current code come from `v1.25-CODEBASE-RESEARCH.md` and are cited by section (§n). That file is authoritative on current state and on founder rulings 1–7.
 
-The build is done. MT5 sync, deal-ledger reconstruction and every surface already exist and are out of scope here. So the "features" below are **verification checks and evidence artifacts**. Each one is mapped to a requirement (MT5-06..10, MT5-15, MT5-GOAL-01, Phase 157), given a complexity, and tied to the existing code it depends on, cited by symbol.
+**Settled by the founder, not open here** (rulings in the codebase research, "Founder rulings collected 2026-12-19"):
+- AUM is the sum of each key's account equity in USD (balance plus unrealised PnL, counted once), never derivative notional. It equals the book curve's last point, and a per-key breakdown adds up to it.
+- Non-USD MT5 accounts and non-USD exchange balances (EUR, EURR) are converted to USD with a daily FX rate. A missing rate is a named incomplete day.
+- Per-key exposure is built, as a breakdown under the combined exposure.
+- A delete keeps the key's history and warns.
+- Deribit options cash-wallet legs are withheld or marked per leg, using the Phase 252 rule.
 
----
-
-## Read this first: two blocking definitional conflicts
-
-These must be settled at `/gsd-discuss-phase 155`, before the harness is planned. Both come from reading the code at HEAD, and both change what "pass" means.
-
-### Conflict 1: realized basis vs "parity including open P&L" (MT5-07)
-
-- **What the code does (HIGH, `services/broker_dailies.py`, the MT5 combiner and `reconstruct_mt5_nav_levels`):**
-  - It anchors to live `account_info().equity`.
-  - It subtracts the floating wedge `equity − balance` **before** the backward roll.
-  - So every reconstructed interior day is **realized (balance) basis**.
-  - A material wedge raises the `unrealized_pnl_in_anchor` flag and is never spread back over history. The docstring says historical open-position marks "are not retrievable on a read-only key".
-- **What MT5-07 asks for:** parity within 1% *including open P&L*, over a window that ends *before* the run day.
-- **Why they collide:** the terminal also has no historical equity. The History report shows equity and floating P/L only *at the moment the report is generated* (MEDIUM, metatrader5.com help). Equity at a past instant E cannot be read on the run day from the terminal, or from our pipeline either.
-- **The deciding fact:** how large `(equity − balance) / equity` is on each of MM2, MM3 and FX-AI_V on the run day, and on the window-end day. Below roughly 0.3%, the 1% band absorbs the wedge and the conflict is academic. A held-open book can sit at several percent, and then the founder needs to make a call.
-- **Recommendation:** make "including open P&L" mean **two checks with stated bases**:
-  - (a) **Realized parity:** our window-end realized NAV against the terminal's balance at E, to within 1%. This is the strict check.
-  - (b) **Captured-instant balance parity plus a wedge reading:** the founder reads terminal Balance, Equity and Floating P/L at a stated instant T on day D. On D+1 or later, after a sync has re-anchored to a *later* equity, the harness rolls our ledger back to T (by deal instants, not to the end of the UTC day) and compares it with the terminal's **balance** at T. That makes T a backward-reconstructed point, so the check can fail. The founder's equity reading only *measures* the wedge at T. Our series cannot match it, because every reconstructed point is balance basis by construction.
-  - **Only two things cover historical open P&L:** broker daily statements (D-5), if they exist, or a founder ruling that "including open P&L" means "the 1% band must absorb the measured wedge". Neither the terminal nor our pipeline can produce past equity.
-  - Do not quietly redefine the requirement. Record the founder's wording in CONTEXT.md and the ROADMAP.
-
-### Conflict 2: UTC-day bucketing vs "the day the terminal shows" (MT5-06)
-
-- **What the code does (HIGH, `services/mt5_deals.py` `deal_utc_day` → `_utc_day_of_server_epoch`):** a deal is bucketed by **UTC calendar day**. The server offset in force at that deal is removed first, from `Mt5ServerClock`'s `eu`/`us` rule in `services/mt5_server_clock.py`.
-- **What the terminal shows:** deal times in **server time**. For a UTC+2/+3 broker, a deal at 01:30 server time sits on server day N and UTC day N−1. So under the current code it lands on a *different* day than the terminal shows. That is by design, not a bug.
-- **Consequence for the oracle:** the terminal's Trading Report monthly table uses server-time months, so a deal in the first 2–3 server hours of a month moves months between the two views.
-- **Recommendation:** read MT5-06 as "**the measured live offset equals the offset `Mt5ServerClock` applies at that instant**, and a chosen near-midnight deal lands on the UTC day that offset implies". The founder confirms the deal's server time on screen, and the harness confirms the UTC day.
-  - If the founder actually means "match the server day", that is a bucketing change that touches every MT5 series. It is a decision, not a fix.
-  - Either way, **set window boundaries inside the weekend gap.** Between the Friday close and the Monday open no deals occur, apart from balance operations, so server-day vs UTC-day cannot move the boundary.
+Anything those rulings exclude is listed under Anti-Features, not as an option.
 
 ---
 
-## How the outside world does this (the reference set)
+## How these features work elsewhere (expected behaviour)
 
-| Verifier | What it actually checks | Return method | Basis | Confidence |
-|---|---|---|---|---|
-| **Myfxbook "Track Record Verified"** | Account number, investor password, broker and server are valid. History is pulled from the broker's server rather than uploaded. | Gain = TWR, "not affected by deposits or withdrawals". Absolute gain is reported separately. | The help text notes balance moves only when trades close, so Gain is effectively **balance basis**. Equity and equity drawdown are shown separately. | MEDIUM (several forum and vendor sources agree; the help page returned 403, so this is snippet-only) |
-| **Myfxbook "Trading Privileges Verified"** | A pending order matching a generated code proves control of the account. Stops a stranger publishing someone else's account. | n/a | n/a | MEDIUM |
-| **MT5 terminal Trading Report / MQL5 Signals** | Built from the account's own history. | Growth % "excluding withdrawals and deposits". Community reverse-engineering: chain-linked **balance** between balance operations. Known to misbehave when a deposit lands while trades are open. | Balance | MEDIUM (official help for the definition; forum for the formula) |
-| **MT5 History report** (History tab, right-click, Report) | Orders, Deals with closed P/L, open Positions with floating P/L, and a Summary (Balance, Credit, Floating P/L, Equity, Margin) **at generation time**. Balance-drawdown figures are included. | None. It is raw money. | Raw | MEDIUM (official help). The per-deal running-Balance column is inferred from one third-party parser (LOW), so confirm it at the terminal. |
-| **B2Broker / copy-trading platforms** | Equity just after one balance operation to equity just before the next, chain-linked. | Equity TWR | Equity | LOW (single vendor doc) |
-| **GIPS / institutional allocators** | TWR where the client controls flows. Value at least monthly **and on every large external flow**; daily valuation is best practice. MWR/IRR only where the manager controls flow timing. Operational due diligence takes statements **directly from the broker**, never from the manager. | TWR sub-period `(EV − BV − CF)/(BV + CF)`, chain-linked | Full valuation (equity) | MEDIUM (secondary study sources agree; GIPS text not read directly) |
-| **NFA / CFTC (forex CTAs)** | Performance must be supported by trading records. Brokers must make monthly and confirmation statements available. Regulators found newly enrolled forex CTAs publishing figures the records did not support. | n/a | n/a | LOW (press plus one CFTC letter) |
-| **FX Blue** | **Not retrieved.** Its Publisher EA uploads MT history, with start-date and magic-number filters. Its return and banked-vs-floating method is unknown. | unknown | unknown | GAP. Do not cite FX Blue's method anywhere. |
-
-**Takeaways for us:**
-
-1. **Every retail verifier's headline gain is balance basis.** Equity is shown beside it, and equity drawdown is where allocators look for hidden risk: the classic MT4/MT5 track-record trick is to hold losing positions open so the balance curve stays smooth. Our realized-basis series has that same blind spot, so it must say so.
-2. **"Verified" in the market means three things:**
-   - the history came from the broker's server, not the user;
-   - the account is real (live, not demo);
-   - the numbers are recomputed by the verifier.
-
-   It never means "the strategy is good", and Myfxbook's own FAQ concedes that verified accounts can carry inaccuracies.
-3. **The deposit/withdrawal method is where implementations diverge,** even when they all say "TWR". Comparing *our* return to *their* growth % mixes data error with method error. That is why the primary oracle below is raw money, not someone else's percentage.
-
-### Balance vs equity vs flows, time-weighted vs money-weighted: the positions to take
-
-- **Return type: TWR, not MWR.** The allocator judges the manager's skill, and the account holder controls deposits and withdrawals. This is the GIPS rule and what every retail verifier uses. MWR would reward or punish the timing of a deposit.
-  - The code already does flow-in-numerator TWR: `r_t = (NAV_t − NAV_{t−1} − F_t)/NAV_{t−1}`, through `nav_twr.reconstruct_nav_and_twr`.
-  - FLOWTIMING (164.6.6.2.3) adds intraday position-level timing on flow days. That goes beyond GIPS, which only requires revaluing on large-flow days.
-- **Flows: an allow-list.** `classify_deal` treats BALANCE=2, CREDIT=3 and BONUS=6 as external flows. Trading is BUY/SELL plus the COMMISSION family 7–11. CHARGE, CORRECTION, INTEREST, the CANCELED types, DIVIDEND and TAX **fail loud**.
-  - ⚠️ Live index-CFD books routinely receive **dividend adjustments** (DIVIDEND 15/16).
-  - ⚠️ Swap-free accounts receive **admin charges** (CHARGE=4).
-  - If any of the three accounts carries either, the sync refuses by name rather than mis-classifying. That is correct, and it would surface as a finding during the session.
-- **CREDIT as a flow:** some funded and prop programmes fund part of the account as broker credit. Credit is in equity (MT5's formula: `Balance + Credit − Commission ± Floating − Blocked`) but it is not the trader's capital.
-  - Check whether any of the three accounts shows a non-zero **Credit** on the terminal Summary.
-  - If one does, the denominator question (with or without credit) needs a founder call.
+1. **The AUM / NAV headline is net equity, struck at one valuation time.**
+   - Fund administrators compute NAV as assets minus liabilities at a fixed valuation time. Crypto funds commonly use 16:00 UTC or a London 15:00–16:00 window.
+   - Derivatives enter NAV at their mark-to-market (unrealised PnL), never at notional. Long options enter at their mark value.
+   - Exchange balances are the balance-sheet item, and they are reconciled against trading PnL.
+   - Per venue, the "capital" field is the venue's own equity field, and it already includes uPnL and option value:
+     - **Deribit** (official): `equity = balance + futures session PnL + options_value` under standard margin. `margin_balance` excludes options value. The figure is in the coin of the currency sub-account, so it needs USD pricing.
+     - **Bybit v5** (official): `totalMarginBalance = totalWalletBalance + totalPerpUPL`. `totalEquity` adds option value. All are in USD.
+     - **OKX v5**: `totalEq` is "total account assets denominated in USD" (§4).
+     - **MT5**: `ACCOUNT_EQUITY` is in the deposit currency (§4).
+     - **Binance USDⓈ-M** (LOW, verify at plan time): `totalMarginBalance`, `totalWalletBalance` and `totalUnrealizedProfit` are USDT-only in single-asset mode and USD in multi-assets mode. The doc does not state margin = wallet + uPnL. It covers futures only, so spot (and COIN-M, if used) must be added separately.
+   - Including option mark value is consistent with ruling 5. AUM and the curve include the Deribit leg; only the return and risk figures resting on its cash-basis returns are withheld or marked.
+2. **The per-account breakdown reconciles to the total, and anything outside the total is shown apart.**
+   - Talos (LOW) organises sub-account rollups per fund or strategy. Each sub-account is the book of record and is reconciled against exchange balances.
+   - Consumer trackers (CoinTracking, Kryptos, Kubera; LOW) break down by exchange, account and asset in one reporting currency.
+   - The Tamarac finding matters here (LOW, one vendor). Its closed accounts stay in performance totals, "which results in columns appearing not to sum". The lesson for us is to separate two things:
+     - the **live AUM breakdown**, which must sum to AUM;
+     - the **history contribution**, which includes departed keys and is labelled as such.
+3. **Performance is time-weighted for the book. Money-weighted is a second, investor-experience lens.**
+   - TWR neutralises flows and is the GIPS composite and manager-comparison basis.
+   - MWR/IRR reflects the timing of the allocator's own flows. It equals TWR when there are no flows.
+   - Allocators commonly see both, but TWR is the headline (MEDIUM).
+   - Contribution to return per account is `w_{k,t-1} × r_{k,t}`, which equals that account's P&L over the book's beginning NAV. The contributions sum to the book return (MEDIUM; IBKR's attribution paper, CIPM material).
+4. **A terminated account's history stays; it leaves going forward.**
+   - GIPS composites keep a terminated portfolio's past performance and drop it from future periods, under a removal policy documented in advance. The stated purpose is to prevent survivorship bias (MEDIUM).
+   - Wealth platforms split on this (LOW):
+     - Orion: "inactive" keeps feeding reporting; "cancel" removes it from performance.
+     - Tamarac: reopening an account resets its performance inception date.
+     - Empower: a closed account's dates read 0 and are not back-filled.
+   - Our ruling (keep history, warn) is the GIPS behaviour.
+5. **Exposure is stated against NAV.**
+   - Gross = (|long| + |short|) / NAV. Net = (long − short) / NAV.
+   - Leverage is often gross assets over net assets (Form PF / OFR).
+   - A market-neutral book can be 200% gross with 0 net, and some investors do not call that leverage (MEDIUM; AIMA, OFR, Columbia).
+   - Options exposure is conventionally delta-adjusted notional. Raw notional overstates it.
+6. **Book risk comes from the combined series, and per-account risk contribution comes from Euler decomposition.**
+   - Contribution_i = w_i × ∂σ/∂w_i. The contributions sum to 100% of book risk. Equal weights do not mean equal risk (MEDIUM; MathWorks, risk-budgeting texts).
+   - Weights are the accounts' capital (equity) shares, never holdings market value.
+7. **FX for valuation is a daily fixing published on business days only.**
+   - The ECB euro reference rates publish around 16:00 CET on working days, with none on weekends or TARGET closing days. They are "for information purposes only" (MEDIUM, official page).
+   - ECB-based APIs roll a non-publication day back to the prior business day and report the date used (LOW; sources conflict on the time-series endpoint).
+   - A 365-day crypto book therefore meets about 110 non-publication days a year.
 
 ---
 
 ## Feature Landscape
 
-### Table Stakes (a "verified" claim is not credible without these)
+### Table Stakes (Users Expect These)
 
-| Check / artifact | Req | Why expected | Complexity | Depends on (existing) |
-|---|---|---|---|---|
-| **TS-1 Live offset measurement per server.** The live server clock is compared with UTC at connect. The harness asserts it equals the offset `Mt5ServerClock` applies at that instant, for **each** of the three servers, which may follow different `eu`/`us` rules. | MT5-06 | A wrong offset moves P&L across days and months, and no oracle shows it unaided. ⚠️ A live reading checks the **offset**, not the **rule**: `eu` and `us` share the same offsets (UTC+2 standard, UTC+3 daylight) and differ only in transition dates, and in mid-November both are in standard time. A mis-set rule shows only on deals inside the divergence weeks (2026-10-25 to 2026-11-01, and 2026-03-08 to 2026-03-29), so TS-2 must cover that. | LOW–MEDIUM | `mt5_server_clock.resolve_mt5_server_clock`, `Mt5ServerClock.day_offset_s`, the gateway's `account_info`/terminal time read |
-| **TS-2 Near-midnight deal regression.** One real deal near the server or UTC day boundary is pinned. A test asserts the UTC day it lands on, from that deal's real `time` and the offset in force at that instant. **Pick it from a DST divergence week** (2026-10-25 to 2026-11-01 if the account traded then), where `eu` and `us` give different offsets, so the deal also pins which rule the server follows. Otherwise the rule stays unverified, and that is recorded as such. | MT5-06 | The one failure MT5-07's oracle cannot see (per the success criterion). It needs a real deal, not a synthetic one, so the expected values come from the terminal. | LOW | `mt5_deals.deal_utc_day`, `deal_utc_instant_ms` |
-| **TS-3 Raw-money window parity (primary oracle).** For a window [S, E] with E in the weekend gap before the run day, the terminal's own export gives balance at S, balance at E, the sum of deposits and withdrawals in the window, and net closed P&L (profit + swap + commission + fee) in the window. Balance at S and E come from the Deals table's running Balance column **if present** (LOW confidence). Otherwise they are derived from the terminal's current balance (Summary block, step 2 of the script) rolled back through the exported deals. That derivation is still the terminal's data, but it is weaker: it relies on the export being complete. The harness compares these with our reconstructed realized NAV at S and E and our flow sum. **Identity check:** `B_E − B_S = closed P&L + flows` on both sides. | MT5-07, MT5-08 | It separates *data* error (a missing deal, a mis-typed deal, a wrong day) from *method* error, which comparing our TWR % to the terminal's Growth % cannot do. This is what an operational due-diligence analyst does with a broker statement. | MEDIUM (the export parser plus the diff; parse by **header name**, never column index, because the column set varies between builds and a Fee column may be present) | `broker_dailies.reconstruct_mt5_nav_levels` (the levels reader, kept apart from the returns reader on purpose), `_fold_mt5_deals`, `mt5_deals.deal_cash_effect` |
-| **TS-4 Captured-instant balance parity plus a wedge reading.** The founder records terminal Balance, Equity, Floating P/L and Credit at a stated instant T on day D. **On D+1 or later**, after the next sync has re-anchored to a later equity, the harness rolls our ledger back to T using deal instants, not our end-of-UTC-day value, and compares it with the terminal's **balance** at T against the named 1% constant. The equity reading is recorded as the measured wedge `(equity − balance)/equity` at T. It is not compared with our series, which is balance basis at every reconstructed point. | MT5-07 | It turns a fresh terminal reading into a backward-reconstructed check that can fail. Comparing the run day's own figures is tautological, because the anchor *is* that equity. The wedge reading is the fact the founder needs to rule on Conflict 1. It does **not** prove historical open-P&L parity; only D-5 or a founder ruling covers that. | LOW (the founder's reading plus a harness assertion) | `reconstruct_nav_and_twr` anchor roll, `unrealized_pnl_in_anchor` meta, the next scheduled sync |
-| **TS-5 Return-level spot check against the terminal's Growth %.** Monthly returns for 2–3 complete months from the Trading Report, against our chain-linked monthly TWR for the same months. A difference is explained, not merely tolerated: flows while trades were open, month-boundary shift from server time vs UTC, or balance vs realized basis. | MT5-07 | Allocators read percentages, not dollars. It is a second, independent implementation (MetaQuotes' code), so agreement means something. It is a **secondary** check because of method divergence. | LOW | Stored `strategy_analytics` monthly returns. The terminal Growth table is the founder's screenshot. |
-| **TS-6 Live funded account, trading day, real server.** The account type (real, not demo), the server name, a trading day (not a weekend) and a recent deal timestamp are all recorded. | MT5-08 | Myfxbook's verified badge rests on this exact property, and fake broker servers exist. The roadmap says outright that a demo account, the soak account or a weekend run does not count. | LOW | `account_info` (trade-mode field), `api_keys` labels for the three accounts |
-| **TS-7 Cross-surface consistency.** For each of the three strategies, one window and one metric set (total return, CAGR, max DD, vol, Sharpe, last date) is captured from strategy detail, public factsheet, scenario composer, portfolio PDF and browse, and diffed against one stored source. Any divergence is a finding. | MT5-09 | "One number everywhere" is the minimum allocators expect. The roadmap names the backbone-bypass surfaces to check. | MEDIUM (five surfaces × three strategies, partly automatable through the existing e2e and read paths) | `_compute_portfolio_analytics`, `equity_reconstruction.py`, `portfolio-stats.ts`, `scenario-blend-panels.ts`, `health-score.ts`, `figure-gate.ts` (the v1.21 single figure gate) |
-| **TS-8 Warning explained per strategy.** For each of the three PROD strategies, read which `NAV_TWR_GUARD_KEYS` member fired, from the persisted data-quality flags. Then fix it at its root, or accept it in writing with the measured magnitude. | MT5-15 | Our own pipeline flagged itself. External parity does not explain why (the roadmap says MT5-07 does not close MT5-15). Hypothesis (LOW, unmeasured): `unrealized_pnl_in_anchor` or `flow_coverage_incomplete`. | LOW to read, unknown to fix | `transforms._merge_status_meta`, `nav_twr.NAV_TWR_GUARD_KEYS`, `strategy_analytics` data-quality flags |
-| **TS-9 Root-cause fix loop, uncapped.** Every divergence from TS-3 to TS-8 is fixed where its root lives, including shared backbone money-math, and re-measured with the same harness. | MT5-10 | A founder decision: the phase does not close while the terminal and the UI disagree. | HIGH (unbounded by decision) | Whatever TS-3 to TS-8 surface |
-| **TS-10 Basis disclosure.** Each MT5 factsheet states its basis (realized/balance, with floating P/L not in the history) and the anchor date. | MT5-07 framing | Every retail verifier labels balance gain apart from equity. An unlabelled realized-basis curve can understate drawdown for a book that holds open losses. | LOW, if a basis or provenance label already exists to extend; MEDIUM if not | `api_verified` provenance stamp (Phase 111 tiers), TERMS-02 "Data source" (deferred; do not pull it in wholesale) |
-| **TS-11 Founder confirmations.** The wizard-resume restart is gone; the amber recomputing block has been seen; the four 153.7 copy members render, with no Retry on `SEAM_INTERNAL_FAULT`; `MT5_SPIKE_INVESTOR_PASSWORD` has been rotated. | Phase 157 | These observations rest on a human. They belong in the same sitting. | LOW | Phase 153.7 and 154 surfaces |
-| **TS-12 Umbrella acceptance.** The founder confirms that an MT5 strategy ingests, projects in a scenario and has a viewable factsheet. | MT5-GOAL-01 | Stops "ingested" being mistaken for "works". | LOW | SCEN-01 (Phase 147), OWN-02 (Phase 148) |
+Missing any of these makes a multi-key book read as wrong, not merely incomplete. "State" is measured against the codebase research.
 
-### Differentiators (beyond what Myfxbook-style verification offers)
-
-| Feature | Value proposition | Complexity | Notes |
+| Feature | Why Expected | Complexity | Notes (state today → dependency on existing) |
 |---|---|---|---|
-| **D-1 Per-deal running-balance replay.** The full History export, from inception to E, is parsed. Our ledger fold is replayed deal by deal against the terminal's per-deal Balance column (if present), so the **first** diverging deal is named. | Turns "off by 0.7%" into "deal #N, a DIVIDEND, classified as X". This is the fastest root-causing tool for TS-9. | MEDIUM | Confirm at the terminal that the Deals table carries a running Balance column (LOW confidence it does in this build). If it does not, fall back to TS-3 at weekly checkpoints. |
-| **D-2 Weekend-gap window boundaries.** All windows start and end inside the Friday-close to Monday-open gap. | Removes the server-vs-UTC day ambiguity from every comparison by construction, without arguing about MT5-06's semantics. | LOW | The weekend gap is an **assumption, not a fact**: crypto CFDs and BTC-unit MT5 accounts (see PROJECT.md, native-unit accounts) can trade through the weekend. The harness asserts zero trading deals in the chosen gap for each account, and refuses the window by name if any exist. |
-| **D-3 One harness, re-runnable on any account.** The parity harness takes a terminal export and a strategy id, prints a verdict per check, and exits non-zero on breach, with the tolerance as a **named constant** (the roadmap's rule). | The same harness re-verifies after every TS-9 fix and works for a future MT5 account without the founder writing anything. | MEDIUM | Raw exports are **never committed**: the repo is public, and they carry the account number, holder name and broker. Keep them in a gitignored local path. Tracked evidence records only derived numbers and a sha256 of the export. |
-| **D-4 Equity-basis history going forward.** Each sync stores the `account_info` balance, equity and credit with a timestamp, so true equity-basis history builds up from now on. This is what Myfxbook does after you connect. | Closes Conflict 1 for the future without fabricating past marks. Lets equity drawdown be shown later. | MEDIUM (storage plus a writer) | **Not v1.18 scope.** The milestone verifies; it does not build. Book it if Conflict 1 turns out to be material. |
-| **D-5 Broker daily statements as a historical equity oracle.** If the broker emails end-of-day statements (balance, equity, floating P/L at server close), they are exact historical equity readings, including open P&L, for a window that ends before the run day. | The only source that answers "including open P&L" over a *past* window. | LOW to use | LOW confidence that these brokers send them, since MT5 support for this is broker-configured. Ask the founder to check their inbox before the session. |
+| **One AUM figure = sum of per-key account equity in USD** | The first number an allocator reads. Every fund admin and PMS shows net equity, not exposure. | MEDIUM | **Partial.** The curve's last point already equals the sum of per-key `anchor_usd` (§1.1), but the UI headline is "Allocation equity" (`book-figures.ts::bookEquityUsd` over holdings), which disagrees with it by large factors (§1.2). Re-point the headline to the composed book; holdings stay the breakdown (ruling 1). Depends on `compose_allocator_equity` and the `key_inputs` anchors. |
+| **Per-venue anchor verified to BE account equity** | "Capital, not exposure" (ruling 6). The wrong field silently double counts uPnL or drops option value. | MEDIUM | **Partial.** OKX `totalEq` and MT5 equity are confirmed in code (§4). Deribit `equity` (includes `options_value`), Bybit `totalEquity` (UTA; includes options) and Binance (futures margin plus spot) must each be confirmed at plan time. Binance has never run on PROD (§0.5). Oracle test: a leveraged perp with notional far above equity leaves AUM = equity, and uPnL is never added twice. |
+| **Per-key AUM breakdown that sums exactly to AUM** | Reconciliation is the trust test. A breakdown that does not sum reads as a bug (Tamarac lesson). | MEDIUM | **Missing as a surface.** Each row needs: key label, venue, native unit and native equity, FX/price used with its date, USD equity, % of AUM, as-of, status. A Deribit row comes from its anchor, because Deribit has no holdings path (§1.2 cause 1, ruling 1). Depends on the AUM re-point above. |
+| **Excluded and departed keys shown apart from the AUM sum, each with a named reason** | An allocator must see why a key is not counted: `dust`, `nonpositive`, refusal, `native_unit`, disconnected. | LOW | **Partial.** Payload reasons exist (§1.1). The UI sums departed keys' stale holdings into the headline (§1.2 cause 2, WINDOWS #66, reopened by ruling). Render an "Not in AUM" list under the breakdown. |
+| **Account counted once across logins** | The same exchange account under several logins is intended (§1.1). Counting it twice inflates AUM. | LOW | **Exists** for keys with known identity (Phase 225/235). **Gap:** NULL-identity keys are each treated as their own account (`keyAccountOf`), so a book can double count one account (§1.1). Depends on the identity stamp from the holdings poll. |
+| **As-of date and freshness on every book figure** | Mixed venues read at different times. Without an as-of the figure cannot be checked. | LOW | **Partial.** The factsheet stamp falls back to "now" (`allocator-portfolio-payload.ts`, §3). `StalenessBanner` reads `last_sync_at`. Only `EquityChart` reads `computed_at`. One source: `allocator_equity_derived.computed_at`, plus each key's `priced_through`. |
+| **Non-USD balances converted to USD at a daily FX rate, with the rate and its date shown** | EUR MT5 accounts and EUR or EURR exchange cash are real capital (ruling 7). | HIGH | **Missing.** There is no FX source anywhere. `classify_account_currency` refuses EUR; EURR sits in `USD_FAMILY` at 1:1 (§4). Needs a daily FX store beside `benchmark_prices`, conversion in the derive and in the holdings poll, and a named non-benign incomplete-day reason. `native_unit_key_omitted` is benign today (§4). See the open questions for weekends and for EURR. |
+| **A day with a missing price or rate marked incomplete, never filled** | No invented data. A silent $1 or a silent drop moves AUM and returns. | MEDIUM | **Partial.** BTC: a missing close already drops the day (§4). FX: missing. The book must show which days are incomplete and why. The figure gate already withholds on a short record (`figure-gate.ts`). Depends on the FX feature. |
+| **One book performance series (TWR) on every surface** | The glance and the factsheet disagreeing on the same book reads as a defect. | MEDIUM | **Partial.** The glance uses a TS blend with current-holdings weights, which gives Deribit weight 0. The factsheet uses the Python series with prior-day level weights (§3). Converge the glance on the book series. Depends on `portfolio_returns` and `liveBaselineMetricsFromPerKeyDailies`. |
+| **Flows never read as returns: deposits, withdrawals, a key joining, a key leaving** | The core property of TWR. A new key must not show as a +X% day. | LOW | **Exists** in the derive: first day is a join, exit is an outflow, Deribit flows at flow time (§3, §7, Phase 185). Keep it pinned in the new compositions (mixed venues, FX keys). |
+| **Annualisation from the book's legs** | 365 if any leg is crypto, 252 only for an all-MT5 book (project convention). | LOW | **Partial.** The factsheet hard-codes `"crypto"` (§3); the glance is right (`blendPeriodsPerYear`). Note the 155.2 freeze before moving MT5 figures. |
+| **Options cash-wallet legs withheld or marked per leg** | An options leg's cash-basis returns are an artefact (Phase 252). | MEDIUM | **Missing for the book.** `isOptionsCashWalletBook` applies to strategies only (§3). The stored `dietz`/`mwr` look implausible and are probably this artefact. AUM and the curve keep the leg (ruling 5); returns and risk resting on it are withheld or carry the strategy note. |
+| **Combined exposure: gross, net, long, short, cash, against AUM** | The standard hedge-fund exposure card. | MEDIUM | **Exists** as `ExposureByClass`. **Gaps:** the denominator must be the book AUM, never gross market value. Deribit is absent (§5). Gross mixes spot value and derivative notional (acceptable if labelled). The over-time charts skip the card's supersession rules (§5). |
+| **Per-key exposure under the combined view** | Ruling 3. The allocator needs to see which key carries the leverage. | MEDIUM | **Missing** (the drilldown was removed in Phase 198, §5). Per key: gross, net, long, short, cash, and leverage = gross / key equity. The key rows should reconcile to the combined card, apart from netting (see Dependency Notes). |
+| **Departed keys' holdings never in current exposure** | A key disconnected in August is not today's exposure. | LOW | **Gap.** `fetchLatestHoldingsPerKey` has no key-status filter (§1.2 cause 2). The "Show revoked-key holdings" toggle exists; the default must exclude them from totals. |
+| **Risk on the combined book series** (VaR/ES, tail, regime, alpha/beta) | Book risk is not the sum or average of per-key risk. | LOW | **Exists** (`RISK_WIDGETS` over the book series, §6). Keep it. Withhold options-leg-dependent figures per ruling 5. |
+| **Risk contribution and correlation weighted by book levels** | A decomposition weighted from holdings gives the largest key 0% (§6). | MEDIUM | **Wrong today.** `bookRiskInput` uses holdings weights. Switch to prior-day per-key USD levels (the `replay_key_equity` levels or `key_inputs` anchors). Euler contributions sum to 100%; show N overlapping days for each correlation. |
+| **Disconnect, delete and reconnect recompose the book, or state the delay** | After a removal the allocator expects AUM to change. A curve that never moves reads as broken. | MEDIUM | **Missing.** No remove/reconnect RPC enqueues `derive_allocator_equity` (§7, measured on PROD). A single-key or all-departed book never recomposes. Needs a migration (TEST first, reviewed before merge). |
+| **Delete keeps history and says so** | Ruling 4. GIPS behaviour: no survivorship bias. | MEDIUM | **Wrong today.** `delete_allocator_api_key` hard-deletes and cascades `csv_daily_returns` (§7). Needs credentials removed with the figures kept: a soft-delete state, or a detached history. The dialog copy says what a delete removes and keeps. |
+| **Departed key's history through its end day, exit as an outflow** | The book's past must not change because a key left today. | LOW | **Exists** (`departed_history_inclusion`, shared fixture, §7). **Gap:** NULL-identity departed keys are left out of history by default while their stale holdings count in the headline (§7). Make curve and AUM agree. |
 
-### Anti-Features (look like rigour, cause harm)
+### Differentiators (Competitive Advantage)
 
-| Feature | Why requested | Why problematic | Alternative |
+These tie to the Core Value (an allocator sees whether the book is working). None of them is required for the milestone to be true.
+
+| Feature | Value Proposition | Complexity | Notes |
 |---|---|---|---|
-| **Comparing the run day's equity** | It is the easiest number to read off the terminal. | It is tautological, because the anchor is that equity. The roadmap says so. | TS-3 (a past window) and TS-4 (captured on D, checked on D+1). |
-| **Myfxbook or FX Blue Gain % as the primary oracle** | "Third-party verified" sounds stronger. | It is a different method: balance-basis chain-linking with their own handling of flows during open trades. A gap mixes method error with data error, and it adds a dependency on the accounts being connected there. FX Blue's method is unknown. | The terminal's raw money (TS-3) is primary. Growth % (TS-5) is a secondary cross-check. |
-| **Spreading today's floating P&L back over history** to "include open P&L" | It makes the parity number pass. | It fabricates marks. The code explicitly refuses this (`reconstruct_mt5_nav_levels` docstring), and the project rule is never to invent data. | Disclose the basis (TS-10). Equity-basis history going forward (D-4). |
-| **Widening the tolerance to absorb a gap** | It closes the phase. | It averages away the defect TS-9 exists to fix. The 1% is a founder call. | A named constant. Any change is a recorded founder decision. |
-| **Hardcoding the observed offset** | It is quick. | It breaks at the next DST transition and is wrong for other brokers. The success criterion forbids it. | Measure and assert (TS-1). |
-| **An internal-consistency test as "parity"** | It is automatable. | It is the self-referential oracle that let three money bugs survive six passes. | Only terminal or broker figures count as the oracle. |
-| **Committing statement exports or screenshots** | Evidence in the repo. | The repo is public and the files carry the account number, holder name and broker. | Gitignored local storage. Commit derived figures plus a sha256. |
-| **A "Verified" badge or marketing claim from this milestone** | It is the payoff. | "Do not advertise MT5 until Phase 155 passes" stays in force until the umbrella closes, and even then the claim must state its basis. | Decide the claim's wording after MT5-GOAL-01, as a separate decision. |
-| **Fixes scoped to `exchange === 'mt5'`** | They are fast. | The v1.17 lesson: almost nothing on these surfaces is an MT5 defect. | Fix at the shared root (TS-9). |
+| **Per-key contribution to book return** (`w_{k,t-1}·r_k`, summed over the window) | Answers "which account made or lost the money" exactly, and it sums to the book TWR. This is the per-key companion to the AUM breakdown. | MEDIUM | The weights already exist inside `portfolio_returns` (§3). Expose per-key contribution in the Python payload. Departed keys appear in the history contribution, labelled, which is the Tamarac lesson applied correctly. |
+| **Venue (counterparty) concentration: AUM share by exchange** | Crypto allocators carry exchange default risk; balances on an impaired venue become credit exposures (Elliptic, LOW). | LOW | Falls out of the per-key breakdown grouped by venue. Shared-account grouping must hold. |
+| **Net exposure per underlying across keys** (BTC spot on one venue plus a BTC perp on another, netted) | Institutional PMS views (Talos, LOW) show net delta by coin across venues. A hedged book should read as hedged. | HIGH | Needs a symbol-to-underlying map across venues, coin-margined conversion (OKX inverse is unconverted today, §4) and options delta. Defer unless the founder asks. |
+| **Diversification benefit** (sum of standalone key vol − book vol) | Shows the value of holding several keys together. | LOW | Uses data the Risk section already has once the weights are book levels. |
+| **Book membership timeline** (which keys were in the book on which dates, with join and leave markers) | Explains every step in the curve: a join, a leave, an excluded day. | MEDIUM | A coverage gantt already exists in the composer (v1.5). Reuse it on the book with `departed_history_inclusion` dates. |
+| **Reconciliation residual per key** (holdings sum vs key equity) | Catches unpriced assets, borrowed margin and stale reads before they reach AUM. | MEDIUM | Spot MV plus uPnL should approximate equity; the residual is shown per key with a tolerance. It cross-checks the venue anchor and would have caught the Bybit holdings/anchor/balance three-way split (§1.2). |
+| **Book-level money-weighted return** (allocator's own flow timing) | A second lens for the allocator's own experience. | MEDIUM | Defer: see Anti-Features. Only after the ledger's denominator is proven (§3). |
 
----
+### Anti-Features (Commonly Requested, Often Problematic)
 
-## The founder session: one short script on a trading day
-
-The goal is about 20–25 minutes for all three accounts, and the founder never has to interpret anything. Agents pre-verify everything agent-checkable first (Gate 1 is cleared: all three keys synced 2026-11-13). The script is ordered so the most valuable captures come first, in case the session is cut short.
-
-**Before the session (agent-side, no founder needed):**
-- The harness is built and dry-run on the current stored series.
-- The parser has been tested on a sample export layout.
-- The cross-surface diff (TS-7) has run.
-- The guard flags (TS-8) have been read on PROD.
-- Window E has been chosen as the most recent weekend gap before the run day.
-- Ask the founder by message whether the brokers email daily statements (D-5).
-
-**At the terminal, per account (MM2, then MM3, then FX-AI_V), logged in with the investor password, the same view our gateway has:**
-
-1. **(1 min) Clock.** Screenshot Market Watch showing server time next to a UTC clock, for example time.is/UTC. This gives TS-1.
-2. **(1 min) Account identity.** Screenshot the account header (server name, real/demo) and the Summary block: Balance, Credit, Floating P/L, Equity. Write down the exact time. This gives TS-4 (the capture at instant T, plus the wedge), TS-6, and the current balance that TS-3 falls back on.
-3. **(3 min) History export.** In the History tab, choose "All history" (or a period from before inception to now), right-click, Report, save as HTML or XLSX, whichever this build offers, to the agreed gitignored local folder. This gives TS-3 and D-1. ⚠️ Confirm on screen that the Deals table shows a Balance column. If custom-period or XLSX is not offered, take whatever exists; the parser handles it.
-4. **(1 min) Near-midnight deal.** In the Deals list, find the agent-preselected deal by ticket number and screenshot its time as the terminal shows it. Agents preselect it from a DST divergence week where one exists. This gives TS-2.
-5. **(1 min) Growth table.** Open the Trading Report, Summary, Growth by month, and screenshot it. This gives TS-5.
-
-**Once, after all three accounts (about 5 min):**
-
-6. Walk through the Phase 157 items (TS-11) and the MT5-GOAL-01 path (TS-12) on one account.
-7. Rotate `MT5_SPIKE_INVESTOR_PASSWORD`.
-
-**Next day (agent-side):** after the next scheduled sync re-anchors, run TS-4. A failed check goes to TS-9; the founder is not needed again unless a fix needs a new terminal reading.
+| Feature | Why Requested | Why Problematic | Alternative |
+|---|---|---|---|
+| **AUM from derivative notional or gross market value** | It is the large number holdings already carry (`value_usd = size_usd`). | Excluded by ruling 6. Notional is exposure, not capital; a 10× perp would read as 10× AUM. | Venue equity field per key. Notional appears only on the exposure card. |
+| **AUM as the holdings sum** (today's "Allocation equity") | It is what the UI shows now. | Excluded by ruling 1. It misses Deribit entirely and counts departed keys' stale rows (§1.2). | AUM = the curve's last point; holdings are the breakdown. |
+| **EURR, or any non-USD stablecoin, at $1** | It is the current `USD_FAMILY` behaviour, and it is simple. | Excluded by ruling 7. EURR tracks EUR, so treating it as $1 is off by the EUR/USD spread. | Convert at a daily rate (see the EURR open question). |
+| **A $1 or last-known FX fallback with no marker** | It keeps the curve continuous. | Excluded by ruling 7 (a missing rate is a named gap). It invents data. | A named, non-benign incomplete day. |
+| **Delete that erases the key's history** | "Delete means delete." | Excluded by ruling 4. Dropping a losing key would improve the book's past returns: survivorship bias, the thing GIPS removal policies exist to prevent. | Delete removes credentials; the figures stay; the dialog says so. |
+| **Combined-only exposure** | Fewer components. | Excluded by ruling 3. | Per-key breakdown under the combined card. |
+| **Restating past AUM or returns when a key leaves** | "The book without key X." | Rewrites history the allocator already saw. That is a what-if, and the composer already does what-ifs. | History stays. "Without X" lives in the Scenario tab. |
+| **Book risk as the sum or average of per-key risk metrics** | Easy to compute from per-key factsheets. | Ignores correlation, so it overstates risk and hides diversification. | Risk from the combined series; per-key share by Euler contribution. |
+| **Equal-weight or current-holdings-weight blending of key returns** | It is the current glance behaviour, and it is simple. | Wrong whenever keys differ in size or change size. It gives the largest leg 0 today (§3). | Prior-day USD level weights (`portfolio_returns`). |
+| **Showing MWR or Modified Dietz now** | Allocators like an IRR. | The stored scalars are implausible: negative hundreds of percent on a book that grew (§3). They are probably the options cash-wallet artefact. Showing them would publish a wrong number. | Keep TWR as the headline. Revisit MWR after the options-leg withhold and a ledger check. |
+| **Live, intraday-ticking AUM** | It feels modern. | It mixes valuation times across venues: one account read through two logins already differs by about 1% intraday (§1.1). There is no single strike time. | One daily valuation, with an as-of. The live poll stays a holdings refresh, not a new AUM. |
+| **Heuristic netting of transfers between two keys of the book** | A withdrawal from one venue and a deposit to another look like an AUM dip in transit. | Amount and time matching across venues is guesswork, and a wrong match turns a real flow into a return. TWR already neutralises both legs. | Keep both legs as flows. If a dip in transit matters, name it ("cash in transit") in a later milestone. |
+| **Mandate-limit enforcement on the book** | `deriveMandateGates` exists. | Outside the founder's scope, and it has no production caller (§6). | Leave it. Book it separately if the founder asks. |
 
 ---
 
 ## Feature Dependencies
 
 ```
-TS-1 offset measured ──> TS-2 near-midnight regression
-        │
-        └──> TS-3 raw-money window parity ──> D-1 per-deal replay (root-causing)
-                    │                               │
-                    ├──> TS-5 Growth % cross-check  │
-                    └──> TS-4 captured-instant balance parity + wedge (needs a sync on D+1)
-                                    │
-TS-7 cross-surface diff ────────────┤
-TS-8 guard-flag read ───────────────┤
-                                    v
-                         TS-9 root-cause fix loop (uncapped) ──> re-run TS-3/4/5/7
-                                    │
-                                    v
-                         TS-12 MT5-GOAL-01 umbrella ──> (later) claim wording / badge
+Venue equity field verified per venue (OKX, Binance, Bybit, Deribit, MT5)
+    └──required by──> Per-key USD equity (anchor)
+                          ├──requires──> Daily FX store (EUR, EURR, other non-USD)
+                          │                  └──requires──> Named incomplete-day reason (non-benign)
+                          ├──requires──> BTC closes (exists; [270-BENCHMARK-REFRESH-HALF-FAILS] open)
+                          └──required by──> AUM = curve last point (re-point the headline)
+                                               ├──required by──> Per-key AUM breakdown that sums to AUM
+                                               │                    ├──requires──> Deribit anchor row (no holdings path)
+                                               │                    └──requires──> "Not in AUM" list (excluded and departed)
+                                               ├──required by──> Exposure denominators (combined: AUM; per key: key equity)
+                                               │                    └──required by──> Per-key exposure breakdown
+                                               └──required by──> Risk weights from book levels
+                                                                    └──required by──> Risk contribution, correlation, diversification
 
-D-2 weekend-gap boundaries ──enhances──> TS-3, TS-5
-TS-10 basis disclosure ──resolves──> Conflict 1 (presentation half)
-D-4 equity history forward ──conflicts──> v1.18 "verify, don't build" scope (defer)
+Departed-key holdings excluded from current totals ──required by──> Per-key breakdown, combined exposure
+Remove/reconnect RPCs enqueue a recompose ──required by──> AUM and performance follow a removal
+Delete keeps history (soft-delete or detached history) ──conflicts──> today's cascade delete of csv_daily_returns
+Glance on the book series ──requires──> Options cash-wallet withhold per leg (else the glance inherits the artefact)
+Per-key contribution to return ──enhances──> Per-key AUM breakdown (same weights, one table)
+Net exposure per underlying ──requires──> coin-margined conversion + options delta (defer)
 ```
 
-### Dependency notes
+### Dependency Notes
 
-- **TS-3 requires TS-1:** a wrong offset moves deals across the S and E boundaries. Weekend-gap boundaries (D-2) make TS-3 robust to it, but TS-1 must still pass on its own.
-- **TS-4 requires a sync after the capture:** the D+1 run is what makes day D backward-reconstructed. Plan for the founder session and the TS-4 verdict landing on different days.
-- **TS-9 depends on everything above, and its size is unknowable until they run.** Phase planning should budget the harness and session as fixed, and TS-9 as an open loop with re-measurement.
-- **TS-7 and TS-8 need no founder.** Run them before the session so any finding they produce is already in TS-9 when the terminal readings arrive.
-- **The founder call on Conflicts 1 and 2 blocks TS-3, TS-4 and TS-2's assertion wording.** Settle them at discuss-phase.
+- **The venue equity check comes before everything that shows a dollar.** Ruling 6 makes the anchor the AUM, so a wrong field (Bybit `totalWalletBalance` without uPnL, or Deribit `margin_balance` without option value) is wrong on every surface downstream.
+- **FX is on the AUM critical path only for books holding non-USD capital.** It can run in parallel with the AUM re-point if the re-point treats a native non-USD key as a named incomplete key until FX lands. It must not treat it as a benign omission.
+- **Exposure denominators depend on the AUM re-point.** Per ruling 6 the combined card's denominator is book AUM, and per-key % uses that key's equity.
+- **Netting between keys.** Combined net exposure nets offsetting positions on two keys; combined gross does not (|long| + |short| over all positions). So the per-key gross values sum to the combined gross, and the per-key nets sum to the combined net. That holds only if every position is valued in USD on the same rule. Say this on the card.
+- **Risk weights depend on the same per-key levels as AUM.** Holdings weights are wrong for any key with no holdings path (Deribit) and for departed keys.
+- **The removal recompose is independent of the AUM work, and it is a migration.** It can run in parallel, but its review (migration-reviewer, rls-policy-auditor) must finish before the merge, because PROD auto-applies after TEST.
+- **Delete-keeps-history conflicts with the current FK cascade.** The design must keep `csv_daily_returns` and the `key_inputs` history while dropping the credentials. Read the delete RPC and every FK on `api_keys` before planning (Rule 8).
+- **The options withhold must precede the glance convergence.** Otherwise moving the glance onto the book series publishes the cash-wallet artefact on the most-read surface.
 
 ---
 
 ## MVP Definition
 
-### Launch with (v1.18 / Phase 155 and 157)
+### Launch With (this milestone)
 
-- [ ] Founder decisions on Conflict 1 (basis) and Conflict 2 (day semantics), recorded in CONTEXT.md and the ROADMAP.
-- [ ] TS-1, TS-2: offset measured on all three servers, plus one real-deal regression.
-- [ ] TS-3: raw-money parity over a weekend-gap window. **This is the core oracle.**
-- [ ] TS-4: balance at a captured instant checked on D+1, plus the measured wedge.
-- [ ] TS-6, TS-7, TS-8: live-account proof, cross-surface diff, warning explained.
-- [ ] TS-9: every divergence fixed at its root and re-measured.
-- [ ] TS-11, TS-12: founder confirmations and umbrella acceptance.
-- [ ] D-2, D-3: weekend-gap convention (asserted per account) and a re-runnable harness (no raw exports committed).
-- [ ] TS-10: basis disclosure on every MT5 factsheet. Without it, a correct realized-basis drawdown reads as an equity drawdown, which is a correctness problem on the surfaces MT5-09 covers. Extend an existing provenance label rather than building TERMS-02.
+- [ ] Venue equity field verified per venue, with a leveraged-perp oracle test per venue. Every AUM number rests on it.
+- [ ] AUM headline = the composed book's last point, with as-of from `computed_at`. This is ruling 1, and it removes the large disagreement measured in §1.2.
+- [ ] Per-key AUM breakdown that sums to AUM: a Deribit row from its anchor, and a separate "Not in AUM" list with reasons. This is the reconciliation the founder will check by hand.
+- [ ] Departed keys' holdings out of current totals and exposure. It is the main cause of an inflated headline today.
+- [ ] Daily FX conversion for non-USD MT5 and non-USD exchange cash, EURR included, with a named incomplete day (ruling 7).
+- [ ] One performance series on the glance and the factsheet, with the options leg withheld per leg and annualisation from the legs.
+- [ ] Per-key exposure under the combined card, both on AUM and key-equity denominators (ruling 3).
+- [ ] Risk contribution and correlation weighted by book levels.
+- [ ] Remove and reconnect recompose the book (or state the delay), and delete keeps history with honest dialog copy (ruling 4).
+- [ ] A job-level composition test on real venue shapes: OKX (BTC unit) + Binance (USDT) + MT5 (USD, BTC, EUR) + Deribit options + Bybit. None exists (§3, §5).
 
-### Add after validation (v1.x)
+### Add After Validation
 
-- [ ] D-1 per-deal replay, if TS-3 fails and the cause is not obvious.
-- [ ] D-4 equity-basis history going forward. Trigger: the wedge is material on any account.
+- [ ] Per-key contribution to return. Add it when the founder asks "which key did it", or at once if it is cheap in the payload.
+- [ ] Venue concentration. It is cheap once the breakdown exists; add it in the same phase if there is time.
+- [ ] Reconciliation residual per key. Add it if the BOOKBASELINE table shows holdings-vs-anchor gaps that the founder wants watched.
+- [ ] Book membership timeline. Add it if the curve's steps confuse the founder in UAT.
 
-### Future consideration
+### Future Consideration
 
-- [ ] A public "verified against broker" claim with a stated basis and as-of date, after MT5-GOAL-01.
-- [ ] A Myfxbook-style "trading privileges" proof of control. It is irrelevant while the founder owns all three accounts, and only matters once third-party managers onboard MT5.
+- [ ] Net exposure per underlying across venues. HIGH cost (coin-margined conversion, options delta, symbol map).
+- [ ] Money-weighted return for the book, after the ledger is proven.
+- [ ] Cash-in-transit naming for transfers between keys.
+- [ ] Reporting in a base currency other than USD.
 
 ---
 
 ## Feature Prioritization Matrix
 
-| Feature | User value | Implementation cost | Priority |
+| Feature | User Value | Implementation Cost | Priority |
 |---|---|---|---|
-| Conflict 1 and 2 decisions | HIGH | LOW | P1 |
-| TS-3 raw-money parity | HIGH | MEDIUM | P1 |
-| TS-1/TS-2 offset and regression | HIGH | LOW | P1 |
-| TS-4 captured-instant balance + wedge | HIGH | LOW | P1 |
-| TS-7 cross-surface diff | HIGH | MEDIUM | P1 |
-| TS-8 warning explained | MEDIUM | LOW | P1 |
-| TS-9 fix loop | HIGH | HIGH (unbounded) | P1 |
-| TS-6, TS-11, TS-12 | MEDIUM | LOW | P1 |
-| TS-5 Growth % cross-check | MEDIUM | LOW | P2 |
-| D-2 weekend-gap boundaries | MEDIUM | LOW | P1 (free) |
-| D-3 re-runnable harness | MEDIUM | MEDIUM | P1 |
-| D-1 per-deal replay | MEDIUM | MEDIUM | P2 |
-| TS-10 basis disclosure | MEDIUM | LOW–MEDIUM | P1 |
-| D-5 daily-statement oracle | MEDIUM | LOW | P2 (if available) |
-| D-4 equity history forward | MEDIUM | MEDIUM | P3 (defer) |
+| Venue equity field verified + oracle test | HIGH | MEDIUM | P1 |
+| AUM = curve last point, with as-of | HIGH | MEDIUM | P1 |
+| Per-key AUM breakdown summing to AUM + "Not in AUM" list | HIGH | MEDIUM | P1 |
+| Departed holdings out of current totals | HIGH | LOW | P1 |
+| Daily FX conversion + named incomplete day | HIGH | HIGH | P1 |
+| One performance series + options withhold + leg annualisation | HIGH | MEDIUM | P1 |
+| Per-key exposure | HIGH | MEDIUM | P1 |
+| Risk weights from book levels | MEDIUM | MEDIUM | P1 |
+| Removal recompose + delete keeps history | HIGH | MEDIUM | P1 |
+| Mixed-venue composition test | HIGH | MEDIUM | P1 |
+| NULL-identity account double count | MEDIUM | MEDIUM | P1 (data integrity) |
+| Per-key contribution to return | MEDIUM | MEDIUM | P2 |
+| Venue concentration | MEDIUM | LOW | P2 |
+| Reconciliation residual per key | MEDIUM | MEDIUM | P2 |
+| Book membership timeline | LOW | MEDIUM | P3 |
+| Net exposure per underlying | MEDIUM | HIGH | P3 |
+| Book MWR | LOW | MEDIUM | P3 |
+
+---
 
 ## Competitor Feature Analysis
 
-| Feature | Myfxbook | MT5 terminal / MQL5 Signals | Our approach |
-|---|---|---|---|
-| Source of history | Broker server through the investor password | The account's own server history | Same as Myfxbook: read-only investor password through our gateway |
-| Headline return | TWR "Gain", balance basis; absolute gain separate | Growth %, chain-linked balance, excluding flows | Flow-in-numerator TWR on realized basis, with position-level flow-day timing |
-| Open P&L | Shown as equity beside the balance gain; equity history only from the moment of connection | Equity and floating only at report time; equity graph computed from history | Anchor includes it. History excludes it and says so (flag now, label in TS-10). Forward equity history deferred (D-4). |
-| Proof the account is real | "Track Record Verified" (credentials plus server) | n/a | TS-6: real/demo trade mode plus server, recorded |
-| Proof of control | "Trading Privileges Verified" (pending-order code) | n/a | Not needed now (founder-owned accounts) |
-| Independent recomputation | Yes: their own engine | Yes: MetaQuotes' engine | TS-3 (raw money) as primary, TS-5 (their engine) as secondary |
-| Admitted limits | FAQ admits inaccuracies; fake servers possible | Growth misbehaves on flows during open trades | Fail loud on unknown deal types; uncapped root-cause fixes |
+| Feature | Fund administrators / GIPS | Institutional crypto PMS (Talos, LOW) | Wealth platforms (Tamarac, Orion, Empower, LOW) | Our approach |
+|---|---|---|---|---|
+| AUM / NAV | Assets − liabilities at one valuation time; derivatives at MTM | Real-time P&L and balances per sub-account | Market value per account | Sum of per-key venue equity in USD; one daily strike; as-of shown |
+| Per-account breakdown | Per-fund or sleeve NAV | Sub-account rollups per fund or strategy, reconciled to venue balances | Per account; closed accounts still in totals, so columns do not sum | Live breakdown sums to AUM; departed and excluded listed apart |
+| Performance | TWR for composites; MWR or IRR for investor experience | Real-time P&L | TWR and MWR both offered | Book TWR (prior-day level weights); MWR deferred |
+| Exposure | Gross and net over NAV | Exposures across spot, perps, futures, options | Asset-class allocation | Combined plus per key, over AUM and key equity |
+| Risk | Book-level VaR and stress | Stress tests from the same records | Limited | Book-series risk; Euler contribution per key by level weights |
+| Account removal | Terminated history kept, removed forward (GIPS) | n/a | Orion "cancel" removes from performance; Tamarac reopen resets inception | History kept through the end day, exit as a flow; delete keeps history; reconnect is a new join |
+| Currency | Base-currency NAV at a daily fixing | Multi-asset in USD | Reporting currency | USD at a daily FX rate; missing rate is a named incomplete day |
+
+---
+
+## Open Questions (blocking for requirements, not for this file)
+
+1. **Weekend and holiday FX (needs a founder ruling).** The ECB publishes no rate on weekends or TARGET closing days, but the book runs 365 days. Read literally, ruling 7 makes every weekend an incomplete day for any EUR key: about 110 days a year.
+   - **Recommendation:** for a non-publication day, use the latest published fixing at or before that day, stamped with its own date.
+   - Reserve "missing" for a failed fetch, or a fixing older than a bounded window (for example 4 calendar days, which covers a long weekend plus a TARGET holiday).
+   - This matches how ECB-based APIs behave and how fiat valuations work. It is a deviation from the literal ruling, so the founder decides.
+2. **EURR's rate (needs a founder ruling).** EURR trades 24/7 against USDT, so there are two candidate rates:
+   - its own market price (it captures a depeg, and there is a price every day);
+   - the EUR/USD fiat fixing (the peg value, weekday-only).
+   - Ruling 7 says "daily FX rate", which reads as the fixing, but the choice changes weekend behaviour and depeg exposure. Raise it; do not pick.
+3. **Binance equity composition (verify at plan time, LOW).** The doc does not confirm `totalMarginBalance = totalWalletBalance + totalUnrealizedProfit`. The fields are USDT-only in single-asset mode and cover USDⓈ-M futures only. Spot balances, COIN-M, Simple Earn and funding-wallet balances need their own read, priced in USD. CCXT warns that margin, staking and open-order balances are reported differently per venue.
+4. **Bybit field choice.** Use `totalEquity` (includes options, consistent with ruling 5) rather than `totalMarginBalance`, and confirm it for the UTA mode the founder's key runs in. `totalWalletBalance` is empty for non-unified accounts. The `uta_wallet_mismatch` refusal already seen (§1.1) sits on this seam.
+5. **Options exposure basis.** Raw notional or delta-adjusted for the Deribit leg on the per-key and combined exposure cards. Delta-adjusted is the convention; raw notional overstates. Decide at plan time for the holdings and risk phase.
+6. **Reconnect after a gap.** The equity at reconnect differs from the equity at disconnect. Treat the reconnect as a new join, with the gap out of the book and no return across it. Confirm this matches `reconnect_allocator_api_key` plus `departed_history_inclusion` today (§7).
+
+---
 
 ## Sources
 
-Codebase (HIGH, primary, read at HEAD 2026-11-13):
-- `analytics-service/services/mt5_deals.py`: `classify_deal`, `deal_cash_effect`, `deal_utc_day`, `_utc_day_of_server_epoch`, `deal_utc_instant_ms`
-- `analytics-service/services/mt5_server_clock.py`: `Mt5ServerClock`, the `eu`/`us` rules and the 2026 transition dates
-- `analytics-service/services/broker_dailies.py`: the MT5 combiner and `reconstruct_mt5_nav_levels` docstrings (realized basis, `unrealized_pnl_in_anchor`)
-- `analytics-service/services/transforms.py`: `_merge_status_meta` (how a run reaches `complete_with_warnings`)
-- `.planning/PROJECT.md` (v1.18 section), `.planning/ROADMAP.md`, `.planning/milestones/v1.17-ROADMAP.md` (Phase 155 success criteria)
-
-External (tiers from the classify-confidence seam: one web source = LOW, cross-checked = MEDIUM):
-- [MT5 Trading Report help](https://www.metatrader5.com/en/terminal/help/trading/report): Growth excludes deposits and withdrawals, the equity formula, HTML/PDF export (MEDIUM)
-- [MT5 History report help](https://www.metatrader5.com/en/terminal/help/trading_advanced/history_report): sections, Summary fields at generation time, balance-drawdown definitions (MEDIUM)
-- [MT5 signal monitoring help](https://www.metatrader5.com/en/terminal/help/signals/signal_monitoring.md) and [MQL5 forum: growth explained](https://www.mql5.com/en/forum/168666): balance chain-linking, flows during open trades (MEDIUM for the definition, LOW for the formula)
-- [Third-party MT5 report parser](https://huggingface.co/algorembrant/mt5-analyzer/blob/main/server/utils/parser.js): Deals table with a Balance column (LOW, so confirm at the terminal)
-- [Myfxbook: Why Verify?](https://www.myfxbook.com/help/verification), [babypips guide](https://forums.babypips.com/t/a-guide-to-using-and-recognising-myfxbook-accounts/52656), [MQL5 blog: reading a Myfxbook record](https://www.mql5.com/en/blogs/post/779425): the two verification badges and their limits (MEDIUM)
-- [Myfxbook gain help (403, snippet only)](https://www.myfxbook.com/help/?p=271), [fxnx guide](https://fxnx.com/en/blog/reading-myfxbook-track-record-gain-drawdown-verified-badges): TWR Gain vs absolute gain (MEDIUM)
-- [B2Broker return calculation](https://b2broker.com/products/b2copy/knowledge-base/concepts/return-calculation/): equity chain-linked between balance operations (LOW)
-- [Acadifi: GIPS TWR vs MWR](https://www.acadifi.com/community/gips-performance-calculation-time-weighted-money-weighted), [GIPS Q&A](https://www.gipsstandards.org/?GIPSID=436): monthly valuation plus valuation on large flows, TWR vs MWR by who controls flows (MEDIUM)
-- [Euromoney: NFA oversight of currency CTAs](https://euromoney.com/article/b12kjbvfqxpcks/nfa-boosts-oversight-of-currency-ctas), [CFTC letter 12-01](https://cftc.gov/csl/12-01/download): performance must be supported by records; broker statements available (LOW)
-- FX Blue: **no primary source retrieved**, so it is a gap.
+- GIPS composite inclusion and removal; survivorship: [analystprep — Composites: inclusion and exclusion](https://analystprep.com/study-notes/cfa-level-iii/composites-inclusion-and-exclusion-of-portfolios/), [GIPS Q&A](https://www.gipsstandards.org/?p=4968), [GIPS Q&A on terminated composites](https://www.gipsstandards.org/?p=4880), [ACA — record portability](https://acaglobal.com/insights/gips-standards-performance-record-portability). MEDIUM.
+- TWR vs MWR: [CFI](https://corporatefinanceinstitute.com/resources/data-science/money-vs-time-weighted-return/), [Universal Asset Owners](https://www.universalassetowners.com/time-weighted-vs-money-weighted-return/), [Asset Vantage](https://www.assetvantage.com/irr-vs-twr-investment-performance/). MEDIUM.
+- Contribution to return: [IBKR performance attribution white paper](https://dr.interactivebrokers.com/images/common/Statements/performance_attribution_white_paper.pdf), [Wikipedia — Performance attribution](https://en.wikipedia.org/wiki/Performance_attribution). MEDIUM.
+- Exposure and leverage: [AIMA](https://www.aima.org/asset/7DA0AC0B-5666-42AD-8B56B45D4F3E3BCD), [OFR Hedge Fund Monitor](https://www.financialresearch.gov/hedge-fund-monitor/categories/leverage/chart-28/), [Columbia — Hedge Fund Leverage](https://business.columbia.edu/sites/default/files-efs/pubfiles/4820/Hedge%20Fund%20Leverage.pdf), [CFI — net exposure](https://corporatefinanceinstitute.com/resources/wealth-management/net-exposure). MEDIUM.
+- Risk contribution: [MathWorks portfolioRiskContribution](https://www.mathworks.com/help/finance/portfolioriskcontribution.html), [Risk budgeting (bookdown)](https://bookdown.org/compfinezbook/introFinRbook/Risk-Budgeting.html), [Introduction to Risk Parity and Budgeting](https://arxiv.org/pdf/1403.1889). MEDIUM.
+- FX publication: [ECB euro reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html) (fetched; MEDIUM), [Frankfurter docs](https://www.frankfurter.dev/docs/) and third-party write-ups (LOW, conflicting on the time-series endpoint).
+- Crypto NAV practice: [TokenInsight — accounting and reconciliation for crypto funds](https://tokeninsight.com/en/research/miscellaneous/crypto-funds-101-accounting-and-reconciliation-for-crypto-funds), [Elliptic — NAV valuation](https://www.elliptic.co/corpus/gen-2704/alternative-investment/crypto-fund-nav-valuation-and-fair-value-pricing-with-on-chain-intelligence.html), [CF Benchmarks — London close](https://www.cfbenchmarks.com/blog/why-london-market-close-is-the-best-time-to-strike-nav-for-new-aussie-etfs). LOW.
+- Venue fields: [Deribit get_account_summary](https://docs.deribit.com/api-reference/account-management/private-get_account_summary) (MEDIUM), [Bybit v5 wallet balance](https://bybit-exchange.github.io/docs/v5/account/wallet-balance) (MEDIUM), [Binance USDⓈ-M Account Information V3](https://developers.binance.com/docs/derivatives/usds-margined-futures/account/rest-api/Account-Information-V3) (LOW on the formula). OKX and MT5 per the codebase research §4.
+- Product patterns: [Talos Portfolio & Risk Management](https://www.talos.com/our-solutions/portfolio-and-risk-management), [Talos Treasury & Settlement](https://www.talos.com/our-solutions/treasury-and-settlement), [Tamarac — show returns for closed accounts](https://help.tamaracinc.com/help/content/tamarac_reporting/data_setup___calculations/calculations/show_returns_for_closed_accounts.htm), [Tamarac — re-open a closed account](https://support.tamaracinc.com/help/content/advisor_view/accounts-groups-households/accounts/re-open_a_closed_account.htm), [Orion — canceling accounts](https://tour.orion.com/answers/best-practices-for-canceling-accounts-in-orion-connect-orion), [Empower](https://support-personalwealth.empower.com/hc/en-us/articles/360050987994), [CCXT — multi-exchange tracker](https://docs.ccxt.com/blog/multi-exchange-portfolio-tracker), [CoinTracking](https://cointracking.info/portfolio/), [Kryptos](https://kryptos.io/portfolio-tracker). LOW.
+- Current state and founder rulings: `.planning/research/v1.25-CODEBASE-RESEARCH.md` (§0–§9 and the rulings sections). Authoritative.
 
 ---
-*Feature research for: live MT5 track-record verification (v1.18 MT5-VERIFY)*
-*Researched: 2026-11-13*
+*Feature research for: multi-account allocator book (v1.25 PORTFOLIO)*
+*Researched: 2026-12-19*

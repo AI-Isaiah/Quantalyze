@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.133.161.5] - 2026-12-20 — records: milestone v1.25 PORTFOLIO started (research, requirements, roadmap 287–299)
+
+Records PR. It starts milestone v1.25 "PORTFOLIO — a book with several keys you can trust" and changes no source, test, script, workflow or migration file. Four commits on `records/v1.25-start`: the milestone start, the research, the requirements and the roadmap.
+
+### Added
+- **The v1.25 Current Milestone section in `PROJECT.md`:** a portfolio (the allocator book on My allocation) with several strategies on OKX, Bybit and MT5 shows correct AUM, performance, holdings and exposure (combined and per strategy) and risk, and stays correct when a key is removed. A strategy is one connected key or one strategy whose daily returns were uploaded as CSV.
+- **Research in `.planning/research/`:** `v1.25-CODEBASE-RESEARCH.md` (codebase and PROD reading with PROD id prefixes replaced, and the founder rulings), plus `STACK.md`, `FEATURES.md`, `ARCHITECTURE.md`, `PITFALLS.md` and `SUMMARY.md`. The v1.18 research files moved to `research/_archive-v1.18/`.
+- **`REQUIREMENTS.md` for v1.25:** 33 new requirements (BASE, BAUM, FX, PERF, EXPO, KEY, DESIGN, CSV, UAT, DOLLAR), PROOF-01 re-opened, and the 14 requirements carried from v1.24 verbatim. Founder decisions P-1..P-17 bind the milestone, among them: AUM is each key's balance plus unrealised PnL counted once, never derivative notional; EUR converts at the ECB fixing carried over weekends and holidays, BTC at the stored daily close; a USD/EUR toggle that restates returns and risk too; a designed UI-SPEC before any screen is built; no change that moves an MT5 figure merges until 155.2 passes; Deribit and Binance specifics are a later milestone. `DOLLAR-01` covers `[285.1-AUTHENTICATED-DOLLAR-READ]`.
+- **The v1.25 roadmap:** Phases 287–299 (BOOKBASELINE, BOOKDESIGN, BOOKAUM, FXRATES, FXCONVERT, KEYHOLDINGS, BOOKPERF, KEYREMOVAL, COUNTONCE, BOOKVIEW, DOLLARREAD, BOOKUAT, CSVBOOK) after the six phases carried from v1.24 (155.2, 157, 228, 271, 276, 286), which stay byte-for-byte as carried.
+
+### Changed
+- **`STATE.md`** switches to v1.25 through `state.milestone-switch`; the Current Position note the handler moved is restored by hand. `phases.clear` was not run, because it would archive the six carried phase directories.
+
+### Notes
+- Founder answers that set the shape were collected 2026-12-19/20 and are recorded in `research/v1.25-CODEBASE-RESEARCH.md` and as P-1..P-17 in `REQUIREMENTS.md`.
+
 ## [0.133.161.4] - 2026-12-19 — records: v1.24 TIGHTEN closed; 6 phases carried into v1.25
 
 Records PR. It closes milestone v1.24 "TIGHTEN — carried debt, venue robustness, ops and upkeep" and changes no source, test, script, workflow or migration file. Two commits on `records/v1.24-close`: the milestone audit, then the close itself with this entry. The v1.24 audit reads `tech_debt`: 44/44 requirements (43 phase-mapped plus PROOF-01), 18/18 phases verified `passed` (267–270, 272–275, 277–285, 285.1), 6/8 integration seams traced and wired, 3/4 flows.

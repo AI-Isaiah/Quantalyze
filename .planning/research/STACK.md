@@ -1,404 +1,212 @@
 # Stack Research
 
-**Domain:** Live parity harness for an existing MT5 ingestion path (v1.18 MT5-VERIFY, Phase 155: MT5-06..10, MT5-15, MT5-GOAL-01)
-**Researched:** 2026-11-13
-**Confidence:** HIGH for "what is installed and what it can do" (read from the lock, the repo and the unpacked `mt5linux` 0.1.9 wheel). MEDIUM to LOW for MT5 report formats and live tick behaviour (vendor docs are thin and nothing is measured live yet).
+**Domain:** v1.25 PORTFOLIO: a multi-key allocator book whose AUM, performance, holdings and risk are correct in USD across OKX, Binance, Bybit, Deribit and MT5, with non-USD units converted by a daily FX rate (founder ruling 7)
+**Researched:** 2026-12-19
+**Confidence:** MEDIUM overall, which is the highest tier the `classify-confidence` seam returns for the providers used. The FX source and its calendar were measured directly against the official ECB API. For EURR the facts are measured, but the pricing rule needs a founder ruling. Railway egress to the ECB host is UNMEASURED.
 
-> **Bottom line: add no runtime package.** Everything the harness needs is already in
-> `analytics-service/requirements.txt`, in the Python standard library, or reachable
-> through the `mt5linux` 0.1.9 RPyC bridge the worker already uses. The real stack changes
-> are two:
-> 1. **A narrow, read-only widening of the `Mt5Client` facade**: one or two committed
->    remote expressions in the `_REMOTE_SESSION_SNAPSHOT_SRC` style.
-> 2. **An execution channel.** The last recorded `railway ssh` attempt failed after
->    authentication on both analytics services (2026-11-03, Phase 175 D-06), and the terminal
->    lease is in-process only (section 3).
->
-> There is also one optional dev dependency (`unpdf`), needed only if MT5-09 must read
-> numbers out of the PDF bytes rather than the page the PDF is printed from.
+**Scope.** This file covers only the stack this milestone adds. The existing stack is validated and is not re-researched here: Next.js 16, Supabase, the FastAPI analytics service on Railway, ccxt, pandas, httpx, the `benchmark_prices` BTC closes, and the BTC-native-to-USD converter twins. The headline is that **no new package is needed.** The milestone adds one public data source (ECB), one fallback mirror of it (Frankfurter, pinned to ECB), one daily refresh, and one stated price rule. It does not add a library.
 
-> ⚠️ **Tooling note.** Context7 needed an OAuth flow this agent could not complete. Versions
-> below come from the repo lock, the PyPI and npm registry JSON (fetched 2026-11-13), and the
-> `mt5linux` 0.1.9 wheel source. No version claim here rests on training data. No live spike
-> was run. Every "needs a live spike" item below is unmeasured.
+**Labels.**
+- **MEASURED**: I probed the live public API or read the code at the v1.25 worktree HEAD on 2026-12-19. All probes used public, unauthenticated endpoints and sent no project data.
+- **WEB**: a web search or fetch. The confidence tier comes from the `classify-confidence` seam: websearch is LOW unverified and MEDIUM when cross-checked.
+- **INFERRED**: not proven.
 
 ---
 
-## 1. Oracle capability matrix (read this first: it decides the rest)
+## Recommended Stack
 
-The settled criterion is **within 1%, including open P&L, over a window that ends before
-the run day** (founder, 2026-08-14). Measured against that, the possible oracles prove
-different things:
+### Core Technologies (new to this milestone)
 
-| Oracle | What it proves | What it cannot prove | Independent of our gateway? | Stack cost |
-|---|---|---|---|---|
-| **A. Gateway snapshot** captured by the harness on an earlier day: `account_info()` `equity`, `balance`, `profit`, `credit`, `currency`, plus the server-clock probe | Past-dated **equity including open P&L** and **balance**, at a recorded instant. Tests the backward ledger fold (`reconstruct_mt5_nav_levels` / `combine_mt5_deal_ledger`) across every deal between the snapshot and the run-day anchor | That the gateway itself reads the broker correctly. It shares the pipe the app's anchor is read through | **No.** It is temporal independence only | None. `Mt5Client.account_info()` exists |
-| **B. Founder's own terminal**, History tab, *Report* saved as HTML over the window | **Balance after every deal** (the deals table), so it gives the **realized-basis balance at any past instant**. That is the exact quantity the app reconstructs for interior days (see below) | Past-dated equity. The report's *Summary* (equity, floating P/L, balance) is the value **at generation time** (MetaQuotes help, verified) | **Yes**: a different terminal and a different login session | Stdlib `html.parser` only |
-| **C. Founder reads the terminal live** during the scripted session (Trade tab: Balance, Equity, Profit) | Run-day equity and balance through a terminal we do not operate | Anything past-dated. Comparing the run day's equity with the app's run-day anchor is near-tautological (`initial capital = current_equity − total_pnl`) | **Yes** | None |
-| **D. `tools/mt5/QuantalyzeDailyReturns.mq5`** attached to the founder's terminal | Daily pre-rollover **equity including floating P&L**, sampled every 15 s | Anything before the day it is attached. Its days are **server-date** buckets, not UTC. Its CSV holds returns, not levels | **Yes** | None. It is already in the repo |
-| **E. Broker-emailed daily statements** | Possibly EOD balance and equity per server day | Not a platform feature. Whether these brokers send them at all is unknown (LOW) | **Yes** | Stdlib `email` + `html.parser`, if they exist |
+| Technology | Version | Purpose | Why Recommended |
+|------------|---------|---------|-----------------|
+| **ECB euro foreign exchange reference rates**, via the ECB Data Portal SDMX REST API: `https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?startPeriod=YYYY-MM-DD&format=csvdata&detail=dataonly` | Series `EXR.D.USD.EUR.SP00.A` (daily, spot, average). No API version to pin. | The ONE daily FX source for EUR→USD: MT5 EUR accounts, EUR fiat balances on exchanges, and euro stablecoins that are priced at par. | **Official, free, needs no key, and deterministic.** MEASURED: 7,161 observations from 1999-01-04 to 2026-12-18. Since 2002, **0** TARGET working days have had no fixing, **0** fixings fall on a weekend or TARGET holiday, and the longest run of days without a fixing is **4 days**. For example, a Thursday fixing covers Fri, Sat, Sun and Mon over Easter, so consecutive fixings are at most **5 calendar days apart**. My script matched the publication days exactly against six TARGET closing days, plus weekends: 1 Jan, Good Friday, Easter Monday, 1 May, 25 Dec and 26 Dec. The ESCB reuse policy allows free reuse if the source is credited and the figures are not altered (WEB, MEDIUM). It covers about 30 currencies, so a later GBP or CHF MT5 account is one more series key, not a new source. |
+| **Frankfurter**, `https://api.frankfurter.dev/v2/rates?base=EUR&quotes=USD&from=…&to=…&providers=ecb` | API v2. The software is MIT-licensed. We call it as a service and do not self-host it. | **Fallback only**, when the ECB host fails. It serves the same ECB fixings. | MEASURED: with `providers=ecb`, its values equal the ECB's to the last digit for 2026-12-10..18. A fallback that returns identical numbers mixes no sources, which is the same reasoning `benchmark.py` uses for its two Binance hosts. ⛔ Its default response is a **blend of 133 providers** that "can shift slightly" (WEB, MEDIUM). Never call it without `providers=ecb`. |
+| **`benchmark_prices`** (existing table: `date`, `symbol`, `close_price`, PK `(date, symbol)`) | Existing. **No migration.** | Stores the EUR fixings as `symbol='EUR'`, with `close_price` = **USD per 1 EUR**, beside the existing `symbol='BTC'` (USD per 1 BTC). | Same meaning as the BTC row: the USD price of one unit of the symbol. Every reader filters by symbol (MEASURED): `read_btc_closes`, `get_benchmark_returns`, `routers/cron.py::_stored_through`, `scripts/backfill_btc_benchmark.py`, TS `benchmark-source.ts::readBenchmarkPrices` (`.eq("symbol", symbol)`), the `benchmark-read.ts` first-date probe, and `/api/benchmark/btc/prices` (`readBenchmarkPrices(…, "BTC")`). A new symbol is therefore invisible to them. ⚠️ TS `BenchmarkSymbol = "BTC"` (`benchmark-source.ts`) must widen to admit `"EUR"`. Skipping a migration avoids the TEST-first auto-apply chain and the data-dependence and role-switch lints. Store **only real fixings**. Carry across non-publication days at READ time (see the price rule below), never as stored rows. |
 
-**Two facts from the code that shape the comparison** (HIGH, read from `services/broker_dailies.py`):
+### Supporting Libraries (all already pinned; read from `analytics-service/requirements.in` / `requirements.txt`, not "latest")
 
-1. **The reconstructed history is realized-basis (balance), by design.** The uPnL wedge
-   `account_equity − account_balance` is removed from the anchor before the backward roll.
-   The code is explicit: "historical open-position marks are not retrievable on a read-only
-   key, so uPnL is NEVER spread back across history". So a rendered interior day equals
-   **balance**, not equity.
-   ⛔ **Consequence:** at the window ends, the app and the terminal's equity differ **by design**
-   by the open P&L carried at those instants. Over the window, that is the **change in open
-   P&L**. If that exceeds 1% of equity, an equity-vs-rendered comparison fails **with no bug
-   anywhere**, and MT5-10 is uncapped. The roadmap must therefore define the criterion as
-   two checks before any number is read:
-   - rendered vs oracle **balance**, tight;
-   - oracle **equity − balance** reported and bounded.
-   Otherwise the founder's settled "including open P&L" wording collides with a deliberate
-   design decision of the backbone. This is the first open question for the roadmap.
-2. **Days bucket on the UTC day** (`deal_utc_day`). A snapshot must therefore record its
-   instant near a **UTC midnight**, not the broker's server midnight (22:00 UTC in winter
-   for a UTC+2 broker).
+| Library | Version | Purpose | When to Use |
+|---------|---------|---------|-------------|
+| `httpx` | 0.28.1 (direct, `requirements.in`) | Fetch from the ECB and Frankfurter. | The same client and the same 30 s per-request timeout pattern as `benchmark.py::_fetch_from_binance`. |
+| Python stdlib `csv` | 3.12 | Parse the ECB `csvdata` response. | ⚠️ MEASURED: 62 rows have an **empty `OBS_VALUE`**. They are old holidays written as blank rows. Treat an empty value as **no observation**, never as 0 and never as a parse error that drops the batch. |
+| `pandas` | 3.0.3 | The rate series handed to the converters. | Reuse the shape `read_btc_closes` returns (a `pd.Series` indexed by date), so the converter takes one series per unit. |
+| `@supabase/supabase-js` (TS twin) | ^2.118.0 (`package.json`) | The TS read of `benchmark_prices` where `symbol='EUR'`. | Needed only if the glance or the factsheet USD view converts a native EUR per-key series client-side, as it does for BTC today. Plan it as the twin of `readBtcCloses`. |
 
-**Recommendation:** A + B as the pair, with C as the run-day tie-break. A is captured by
-agents now, with no founder involvement, subject to the execution channel in section 3. B and C
-are the founder's one scripted terminal session. D is the fallback if the founder wants an
-independent equity series for future windows. It cannot cover a window that has already passed.
+**One promoted pin.** `python-dateutil` 2.9.0.post0 is in the lock today only as a transitive dependency of pandas and matplotlib.
+- The Python twin of the calendar would use `dateutil.easter.easter()` for the two moving TARGET closing days.
+- Promote it to a direct pin in `requirements.in` once a module imports it. The repo's lock rule is that direct imports are declared.
+- The TS twin hand-codes the Gregorian Easter computation in about 10 lines.
+- Both are pinned by the shared oracle fixture, which lists the Good Friday and Easter Monday dates.
+- This is needed only for the recommended calendar variant of the price rule below.
 
-⭐ **Practical timing (MEDIUM, verify per account).** FX/CFD books are flat-priced between the
-Friday close (about 22:00 UTC) and the Sunday open, so **the Friday UTC-midnight equity can be
-captured at any time over the weekend** without pinning a capture to a midnight. That holds
-only if the account holds no weekend-quoted symbol, such as crypto CFDs. The server-clock
-probe (section 2.1) needs fresh ticks, so it must run on a trading day. Today, 2026-11-13, is a
-Friday and still trades until about 22:00 UTC.
-
----
-
-## 2. Recommended Stack
-
-### Core technologies (all already installed and pinned; no change)
-
-| Technology | Version (lock) | Purpose in the harness | Why |
-|---|---|---|---|
-| Python | 3.12 (`python:3.12-slim`, `pyproject.toml python_version = "3.12"`) | Harness runtime on Railway, the only host with a route to the gateway | Same image as production |
-| `mt5linux` | **0.1.9**, installed `--no-deps` in `analytics-service/Dockerfile` | RPyC client to the Wine-side MT5 terminal | It is the validated gateway client. Its `MetaTrader5` class is `rpyc.classic.connect` plus f-string `eval` passthroughs, so **every** MT5 Python function is reachable, including `symbol_info_tick`, `symbols_get`, `positions_get`, `copy_rates_range` and raw `eval` (HIGH, wheel source). The far-side namespace holds only `import MetaTrader5 as mt5` |
-| `rpyc` | **5.3.1** (lock; the `requirements.in` comment says 5.2.3 and is stale, so trust the lock) | Wire protocol to the gateway | It must stay on 5.x to match the Wine server (5.0.1 or 5.2.3). 6.x fails the handshake |
-| `services/mt5_client.py` `Mt5Client` | repo | `account_info()`, `history_deals_get()`, `terminal_info()`, `session_snapshot()`, timeouts, scrubbing, netref materialization, login bracket | The harness must read through it, never through a raw `mt5linux` connection (see "What NOT to use") |
-| `services/mt5_server_clock.py` `Mt5ServerClock` | repo (Phase 175) | Broker wall-clock to UTC: `candidates()`, `day_offset_s()`, `instant_offset_s()` | It is a stdlib-only hand rule (`eu` / `us` / `fixed`) checked against `zoneinfo` in tests. The live measurement **asserts against it** and does not replace it |
-| `services/broker_dailies.py` | repo | `combine_mt5_deal_ledger`, `reconstruct_mt5_nav_levels`: the series under test | Parity must exercise the production fold, never a copy |
-| `scripts/mt5offset_dry_run.py` captured-ledger shape | repo | `{"offset_s", "keys": {id: {"status", "deals", "equity", "balance", "currency"}}}` plus ordinal redaction | The harness's capture should **extend this shape**. Its producer (the 164.6.6.2.3 plan 08 capture, base64-exec'd over `railway ssh`) was **never committed**; this milestone should commit one |
-
-### Supporting libraries (all already present; none added)
-
-| Library | Version | Purpose | When to use |
-|---|---|---|---|
-| stdlib `json` + `hashlib` | 3.12 | Canonical, sealed oracle snapshot (section 2.3) | Every capture |
-| stdlib `html.parser` + `codecs` | 3.12 | Parse the founder's HTML report (oracle B) | Once a real report file exists |
-| stdlib `datetime.timezone.utc`, `zoneinfo` (tests only) | 3.12 | UTC instants; cross-checking the hand rule in tests | Always / tests only |
-| `pandas` | 3.0.3 | Only through the existing `broker_dailies` functions | When re-folding a captured ledger |
-| `psycopg[binary]` | 3.3.6 | Read what PROD actually stored, if not via the Supabase MCP | Comparator inputs |
-| `structlog` | 26.1.0 | Probe and capture log lines (redacted) | Existing logging convention |
-
-### Development tools
+### Development Tools
 
 | Tool | Purpose | Notes |
-|---|---|---|
-| `pytest` (<9.2) + `pytest-xdist` | Near-midnight regression, comparator unit tests, parser tests against a redacted fixture | Run only from `analytics-service/`. The existing cap and xdist-group rules apply |
-| `mypy==2.4.0` (strict in CI) | Type gate on every new analytics-service module | Must be in every analytics-touching brief |
-| `@playwright/test` ^1.64.1 | MT5-09 cross-surface read | Existing e2e stack |
-| `unpdf` 2.1.0 (optional, dev) | PDF text extraction | Only if PDF bytes must be read (section 2.6) |
-
-### New capabilities and how to get them without a new package
-
-#### 2.1 Live server-UTC offset at connect (MT5-06): one committed remote expression
-
-**Add** a `Mt5Client.server_clock_probe()` read backed by a committed constant, for example
-`_REMOTE_SERVER_CLOCK_SRC`, evaluated through `_MetaTrader5__conn.eval` in **one RPyC
-crossing**. That is exactly the `session_snapshot()` pattern. It returns plain ints only:
-
-- the **maximum `time_msc`** over `mt5.symbol_info_tick(s.name)` for the visible
-  (Market Watch) symbols from `mt5.symbols_get()`, ignoring `None` ticks;
-- how many symbols answered;
-- the far-side clock as **`__import__("time").time()` inline**. The far namespace has no
-  `time` (or `datetime`) import, so a bare `time.time()` raises `NameError`. Never use
-  `conn.execute("import time")`: it mutates the shared far-side namespace that every key uses.
-
-The worker brackets the call with its own `time.time()` before and after. Then:
-
-- `raw = tick_ms/1000 − utc_now`. This equals `offset − tick_age`.
-- Round to the nearest 900 s. **Refuse** (`not measurable`) when `|raw − rounded|` exceeds a
-  small bound, for example 120 s (stale ticks, a closed session, a weekend), or when no
-  symbol answered. This is the same rounding idea as `scripts/mt5_spike.py`
-  `_leg4_server_time_offset`, which used deal times and was explicitly only an estimate.
-- **Assert** `rounded ∈ Mt5ServerClock.candidates(wall_epoch_s)` for the configured clock at
-  that instant. Persist the measurement (offset, instant, symbol count, bracket width,
-  far-side clock skew).
-
-**Why this read?** The Python package has no `TimeCurrent` or `TimeTradeServer`; those exist
-only in MQL5. MQL5 defines `TimeCurrent` as *"the last known server time, time of the last
-quote receipt for one of the symbols selected in the Market Watch window"*, formed on the trade
-server. The max over visible-symbol ticks reproduces that definition
-([MQL5 TimeCurrent](https://www.mql5.com/en/docs/dateandtime/timecurrent); vendor primary,
-LOW per the classify seam).
-
-**Why one crossing?** `Mt5Client._materialize_rows` measured 60 ms per element when netrefs
-are iterated from the worker side. A per-symbol loop over `symbols_get()` from the worker would
-cost seconds and risk the 30 s RPyC bound.
-
-⚠️ **LOW / needs a live spike before the plan relies on it:**
-- whether `symbol_info_tick` answers for a symbol that is not in Market Watch (the vendor
-  example calls `symbol_select` first). Restricting to `s.visible` avoids `symbol_select`,
-  which **mutates** the shared terminal's Market Watch;
-- what an investor-password session's Market Watch contains on these servers;
-- how stale a tick reads during a session break.
-
-⚠️ **Conflict to surface, not resolve silently.** MT5-06's text names
-`MT5_SOAK_SERVER_OFFSET_MIN` as the carrier and rejects hardcoding. Phase 175 since shipped
-a **configured rule** (`MT5_SERVER_TIME_RULE` = `eu`/`us`, or `MT5_SERVER_UTC_OFFSET_S`). The
-compatible reading is that **the rule is configured and the live measurement asserts the
-rule**, failing loud on disagreement. The roadmap should state this reading explicitly. Note
-that `MT5_SERVER_TIME_RULE` is **one value for the whole worker**. If MM2, MM3 and FX-AI_V sit
-on different broker servers, a single rule is wrong for at least one of them. That is a
-per-server clock question. `164.6.6.3.6 MT5SERVERLEARN` was taken out of v1.20 by founder
-decision on 2026-11-03 and kept on its branch (PROJECT.md). Check what it holds before
-building anything per-server.
-
-#### 2.2 Which DST rule (`eu` vs `us`): optional, retroactive, same mechanism
-
-A November probe **cannot tell `eu` from `us`**: both rules sit at UTC+2 after
-2026-11-01. The rules differ only in the gap weeks (2026-03-08..03-29 and
-2026-10-25..11-01). Those weeks are recoverable from **history the broker still serves**.
-The weekly FX open is fixed to New York 17:00. Under `us` (NY+7) the first H1 bar of the week
-sits at server 00:00 all year. Under `eu` it sits at server 23:00 Sunday during the
-late-October gap week.
-
-One committed remote expression can call
-`mt5.copy_rates_range(<liquid FX symbol>, mt5.TIMEFRAME_H1, <int epoch>, <int epoch>)` and
-return `[(time, ...) ...]` via `.tolist()`, which settles the rule from data rather than from
-a broker's web page. **MEDIUM**: some brokers open at 00:05 or skip the first bar, so the
-plan should read the bar pattern across both gap windows, not a single bar.
-⛔ Do not use the `mt5linux` `copy_rates_range` wrapper (see "What NOT to use").
-
-#### 2.3 Reproducible oracle snapshot (MT5-07/08): stdlib only
-
-- **Capture:** a committed `scripts/mt5_parity_capture.py` (name illustrative), reading through
-  `Mt5Client` on the execution channel in section 3. It records per key:
-  - `account_info()` `equity`, `balance`, `profit`, `credit`, `currency`, `margin`;
-  - the server-clock probe (section 2.1);
-  - the window's deals via `history_deals_get()`, with raw `time` and `time_msc` verbatim;
-  - `captured_at_utc`, bracketed by the worker clock;
-  - `deploy_sha` (the running image's commit), `schema_version`, and the configured clock rule.
-
-  The open-P&L quantity the backbone uses is **`equity − balance`** (the code's uPnL wedge).
-  Record it directly. The vendor `profit` field is understood to be floating P/L, but that is
-  unverified here (LOW), so record it beside the wedge rather than in place of it.
-  `positions_get` is therefore not needed for the 1% check (Rule 2: do not widen the read
-  surface without a consumer).
-- **Seal:** canonical JSON (`json.dumps(obj, sort_keys=True, separators=(",", ":"),
-  allow_nan=False)`) plus `hashlib.sha256`. Stdlib, deterministic, and `allow_nan=False`
-  makes a NaN fail loud instead of serialising as invalid JSON.
-- **Store:** the raw capture holds amounts and login-linked data, and **the repo is public**.
-  Keep the raw file **out of git**: the operator's scratch, or a private store the founder
-  owns. Track only the sha256 and **ratios and verdicts**, using the
-  `mt5offset_dry_run` / `flowtiming_dry_run._scrub` redaction (reused, not copied). Re-running
-  the comparator on the same sealed file must give a byte-identical report.
-- **Compare:** a pure function over (sealed capture, stored series), comparing in the
-  **account's native currency**. Native-unit (BTC) MT5 accounts exist since v1.20, so the
-  oracle should not route through a USD conversion that could itself be the divergence. Use
-  explicit relative error. Read the stored series through the existing reconstruct functions,
-  or through `psycopg` / the Supabase MCP for what PROD actually stored.
-
-#### 2.4 Broker statement (oracle B): stdlib `html.parser`, HTML only
-
-The terminal's *Report* is generated from the `ReportHistory.htm` template and can also be
-saved as Open XML (XLSX). **Parse HTML with `html.parser.HTMLParser`** into rows of the
-*Deals* table, and read the balance-after-deal column. Sniff a BOM to choose `utf-16`
-or `utf-8` with `codecs`. **Do not support XLSX**: one format is enough, and XLSX would need
-`openpyxl` (3.1.5, not installed).
-
-⚠️ **LOW**: the file encoding, the thousands and decimal separators, the column order and the
-exact balance header are **undocumented**, and two searches found nothing authoritative. The
-parser must be written against **one real file the founder exports** and fail loud on any
-header it does not recognise. The deals' `Time` column is **broker server time**, so fold it
-through `Mt5ServerClock` exactly as the ingestion does, never through a tz database.
-
-#### 2.5 Timezone / DST handling: what is already there is the answer
-
-| Need | Use | Not |
-|---|---|---|
-| Broker wall time to UTC | `Mt5ServerClock` (hand rule, stdlib) | `zoneinfo` at runtime, `pytz`, `dateutil.tz`, `pendulum`, `arrow` |
-| UTC instants | `datetime.timezone.utc`, epoch ints | naive datetimes |
-| Cross-checking the rule in tests | `zoneinfo` `Europe/Athens` and `America/New_York`, **test-only**, exactly as `tests/test_mt5_server_clock.py` already does | adding `tzdata` to the runtime lock |
-| Near-midnight regression (MT5-06) | Extend `tests/test_mt5_deal_timing.py`, which already has `test_instant_day_equals_deal_utc_day_around_a_utc_midnight` and a rule-clock variant, with **a real near-midnight deal from the live capture**, redacted to timing fields only | a synthetic-only case: the requirement is "lands on the day the terminal shows" |
-
-Why: Phase 175's module docstring records the decision. The rule is the **broker's**, not a
-city's, and a tzdata update must not silently re-bucket history. `tzdata` is pinned only for
-win32/emscripten in the lock, so a Linux runtime `zoneinfo` would depend on the base image's
-system tz database. Whether `python:3.12-slim` ships one is **unverified (LOW)**, and the
-design avoids needing to know. `pytz` 2026.2 and `python-dateutil` are in the lock only
-transitively (via yfinance, and via pandas/matplotlib). Never import them directly, because a
-quantstats bump could drop them.
-
-#### 2.6 Surface parity (MT5-09): existing JS test stack
-
-| Tool | Version | Use |
-|---|---|---|
-| `@playwright/test` | ^1.64.1 (installed) | Read the rendered figures on strategy detail, the factsheet, the composer and browse for each MT5 strategy, and compare them with one another and with the oracle verdict |
-| PDF | n/a | Both PDF routes (`/api/factsheet/[id]/pdf`, `/tearsheet.pdf`) use `puppeteer-core` to **`page.goto` `/factsheet/[id]`** and print it. Reading that page's DOM proves the PDF's **source**. If the acceptance must read the **PDF bytes**, add **`unpdf` 2.1.0** as a devDependency (a pdf.js wrapper for Node) rather than raw `pdfjs-dist` 6.5.438 |
-
----
-
-## 3. Execution channel (the stack decision most likely to block, HIGH that it matters)
-
-**What the code and the record say:**
-
-- **The terminal lease is in-process.** `services/mt5_concurrency.py` serialises on a
-  module-level `dict[str, asyncio.Lock]`, which is single-event-loop by its own documented
-  scope. The API service runs the interactive worker in the same loop, so the API is
-  serialised against itself. A separately started process, such as a script run over
-  `railway ssh`, shares **no** lease with it. Neither does the separate backfill worker
-  service, which owns its own registry.
-- **The cross-process safety net is the login bracket** (`account_info().login == expected`,
-  asserted before and after a read) **plus a quiet window**. The 164.6.6.2.3 plan 08 capture
-  (2026-10-12) ran this way: base64-exec over `railway ssh` into the backfill service, one
-  `Mt5Client` per key, a `compute_jobs` quiet-window SELECT immediately before, and MT5 jobs
-  known to run at 04:00, 05:00 and 05:30 UTC.
-- ⛔ **`railway ssh` then failed after authentication on both analytics services**
-  (2026-11-03, Phase 175 D-06). Giving the container user a home directory (#1190) did not fix
-  it, and Phase 175 shipped without its live capture for that reason.
-
-**Recommendation:**
-
-1. **Re-measure `railway ssh` at HEAD first.** It is a claim dated 10 days ago, and the
-   founder's memory rules say to re-measure before acting.
-2. **If it still fails, the harness needs an in-process entry point.** The candidate is an
-   authenticated internal route beside the existing ones in `routers/internal.py`. That costs
-   no new library, takes the real lease against the API's own worker, and needs the same quiet
-   window against the backfill service.
-3. **Either way, run the capture in a quiet window**, proven by a `compute_jobs` SELECT, and
-   keep the login bracket on.
-
-A capture logs the one shared terminal into each account in turn. The next scheduled job's
-own login bracket is what makes that safe, so the capture must never weaken or skip it.
-
----
+|------|---------|-------|
+| Shared oracle fixture `tests/fixtures/native_to_usd_oracle.json` | Keeps the Python and TS converters equal (D-23: one function per runtime, one shared oracle). | Add EUR cases with hand-computed `expected` literals: a weekend carry; the Easter span (Thursday fixing read Fri..Mon, 4 days); 25..27 Dec 2026 read from the 24 Dec fixing; a trailing Tuesday after a Monday fixing (absent, named); a span over 4 days (refused); an empty `OBS_VALUE` row; and the Easter dates themselves. |
+| One-time backfill script, modelled on `analytics-service/scripts/backfill_btc_benchmark.py` | Loads EUR fixings back to the earliest per-key date that needs them. | MEASURED: the full history (`detail=dataonly`) is 410 KB and took **16.8 s** from a laptop. The full-detail request timed out at 30 s. Run the backfill as a script, never inside the nightly refresh's deadline. |
 
 ## Installation
 
 ```bash
-# analytics-service: nothing. No requirements.in / requirements.txt change.
-
-# Only if MT5-09's acceptance must extract text from the PDF bytes:
-npm install -D unpdf@2.1.0
+# Nothing to install. No new PyPI or npm package.
+# Python: httpx 0.28.1, pandas 3.0.3 and stdlib csv are already in the lock.
+# TS: the existing Supabase client reads benchmark_prices.
 ```
+
+---
+
+## The FX price rule (planning must state this once and use it everywhere)
+
+**Quote.** `benchmark_prices(symbol='EUR').close_price` = USD per 1 EUR, taken from the ECB `OBS_VALUE` of `EXR.D.USD.EUR.SP00.A`, which is already quoted as "US dollar/Euro" (MEASURED: `TITLE` column). A EUR amount × rate = USD. Do not invert it.
+
+**Levels and returns.** Use the same arithmetic as the BTC converter (`native_to_usd.py`):
+- `usd_level_D = eur_level_D × X(D)`
+- `usd_k = (1 + r_k) · X(d_k) / X(d_{k−1}) − 1`
+
+**Which rate a calendar day reads.** The ECB publishes only on TARGET working days. Crypto books have a value every calendar day, and MT5 equity is also read on weekends. The BTC house rule ("every calendar day needs its own close, never forward-filled") would mark every EUR book incomplete on about 110 days a year if applied to ECB fixings as they stand.
+
+Recommended rule: **one calendar rule, used by the converter, the live pricing and the refresh alarm alike.**
+
+1. **A day with a stored fixing** reads that fixing.
+2. **A day without one** reads the newest stored fixing `f < d` ONLY IF every day in `(f, d]` is a non-publication day: a Saturday, a Sunday, or one of the six TARGET closing days (1 Jan, Good Friday, Easter Monday, 1 May, 25 Dec, 26 Dec).
+   - By measurement that span is never more than **4 days**.
+   - A span over 4 days is a calendar bug and is refused.
+3. **Every other day has no rate.** It is a **named, non-benign `fx_rate_missing` day**: the key is out of the book for that day and the book is marked incomplete (founder ruling 7). It is never $1, never a silent drop, and never the nearest fixing.
+   - Example: a fetch that failed on a Tuesday leaves Tuesday named as missing the next morning. The carry cannot hide it, because Tuesday is a publication day.
+4. **The refresh alarm uses the same calendar.**
+   - The refresh runs at 00:20Z on day T.
+   - It expects the newest stored fixing to be the latest TARGET working day on or before T−1.
+   - It goes red only when that fixing is absent.
+   - So a Monday refresh expects Friday, and a refresh on 28 Dec 2026 expects 24 Dec, so no false red follows a weekend or holiday.
+
+**Simpler fallback, if the founder prefers no calendar code.** Carry across interior gaps only, meaning between two stored fixings at most 5 calendar days apart, plus the Saturday and Sunday after a Friday fixing. Every other trailing day is `fx_rate_missing` until the next fixing lands.
+- Cost: named, temporary incomplete days around each holiday. Measured on the coming calendar:
+  - **25–27 Dec 2026** stays incomplete until the Tuesday 29 Dec derive.
+  - **1–3 Jan 2027** stays incomplete until the Tuesday 5 Jan derive.
+  - Good Friday through Easter Monday stays incomplete until the Wednesday derive.
+- The alarm must then tolerate those same days.
+
+⛔ **Either variant relaxes the house "never forward-fill" rule for FX, so it needs a founder ruling.** Book it in the phase CONTEXT as a decision and put the dates above in the question. The only rule-preserving option is to mark every weekend incomplete, which makes every EUR book permanently "incomplete".
+
+**Intraday timing (state it, don't fix it).** The ECB fixing is a 14:15 CET concertation (MEASURED: `TITLE_COMPL` "2.15 pm (C.E.T.)"), not a UTC-midnight close like the BTC row. A EUR leg's day-D USD value therefore uses a mid-afternoon rate. Typical EUR/USD intraday movement is a few tenths of a percent (INFERRED). That is acceptable for an AUM figure if the rule is named, but it is not a perfect match for the 00:40Z anchor read.
+
+**Live values (holdings poll, today's anchor).** Price with the rate of the latest COMPLETED day under the rule above. This mirrors `price_live_balance` (D-17) for BTC, so a live EUR balance and the curve's last point use the same rate.
+
+**Refresh.** Add a separate daily refresh, for example a Vercel cron at `20 0 * * *` calling a new service route that writes `symbol='EUR'` rows from `startPeriod = newest stored fixing date − 7 days`:
+- The fixing for day D is published around 15:00Z on D, so it is in place before the 00:40Z derive.
+- Keep it **out of the BTC refresh** (Vercel `/api/cron/refresh-benchmark`, which calls service route `POST /api/benchmark-refresh`). That handler has an 80 s deadline (`_BENCHMARK_REFRESH_DEADLINE_S`, MEASURED) sized for three BTC upstream calls, and its 500 means "BTC stale". A FX failure must page as FX.
+- It needs its own `SEAM_BUDGETS` row in `src/lib/resilient-fetch.ts`.
+- Answer 200 only when the table holds the expected newest fixing (rule 4 above), read back from the table. This is the same read-back rule as the BTC refresh (CR-01).
+- ⚠️ **UNMEASURED:** whether Railway's egress reaches `data-api.ecb.europa.eu`. I probed from a laptop only. The ECB Data Portal help page returned HTTP 503 once during this research. Measure the egress in the first plan, and keep the Frankfurter fallback.
+
+---
+
+## Euro stablecoins (EURR, EURC, EURI): ⛔ founder ruling needed for EURR
+
+**What I measured on 2026-12-19:**
+
+| Coin | Liquid market found | Evidence |
+|---|---|---|
+| **EURR** (StablR) | **None** | Not listed on OKX, Binance or Bybit (spot instrument lists). Deribit lists EURR as a **currency**, so a Deribit account can hold it, but it has **0 EURR instruments**, active or expired. All three Kraken EURR pairs **last traded on 2026-05-24**, when EURR/USD closed at 0.7008 in a 2,305-trade crash candle, and have shown **zero volume** on every day since. CoinGecko shows about **$0.075** on about $20/day volume. |
+| **EURC** (Circle) | Yes, near par | Deribit `EURC_USDC` spot exists. The `eurc_usd` delivery prices for 2026-12-15..18 are 1.0733 / 1.0739 / 1.0678 / 1.0719, against ECB fixings of 1.0733 / 1.0704 / 1.0711 / 1.0704. |
+| **EURI** | Yes, near par | Binance `EURIUSDT` daily candles trade at about 1.067–1.074, beside `EURUSDT`. |
+
+**Why EURR collapsed (WEB, MEDIUM, several outlets agree).** On 2026-05-23/24 an attacker took StablR's mint multisig and minted 4.5 M unbacked EURR (8.35 M USDR). StablR then **suspended mint and redemption** and said circulating supply is **not fully backed 1:1**. I found nothing on the coin's recovery.
+
+⛔ **Deribit's `eurr_usd` index reads 1.0675, which is EUR par.** MEASURED via `public/get_index_price`. That is the opposite of every traded market for the coin, and `get_delivery_prices` refuses that index name, so it has no history. Its methodology page returned 403. **Never use it as EURR's price.**
+
+**Recommendation: a dated rule.**
+- **Through 2026-05-23, EURR = EUR par × the ECB rate.**
+  - MEASURED: Kraken EURR/EUR closed at 0.9985 / 0.9997 / 0.9997 on 2026-05-21..23, at par before the exploit.
+  - A blanket "never par" would unprice pre-depeg history the moment EURR leaves `USD_FAMILY`, including strategy-side Deribit ledgers that settle in `_EURR`.
+- **From 2026-05-24, EURR is a named, non-benign UNPRICED holding.**
+  - Use the same shape as `native_unpriced:<key>` for BTC: the key is out of the book on that day, and the copy names EURR and the reason (issuer redemption suspended, no traded market).
+  - It is never $1 (ruling 7), never EUR par, never the Deribit `eurr_usd` index and never the last Kraken candle. **A zero-trade candle is never a price.**
+- ⛔ **This amends binding ruling 7,** which assumes EURR converts to USD at a daily FX rate. The founder must rule. Options for AskUserQuestion:
+  - **(a) Dated: par × ECB through 2026-05-23, unpriced and named from 2026-05-24 (Recommended).**
+  - **(b) Par × ECB on every day, with a "depegged, issuer redemption suspended" flag from 2026-05-24.** This overstates AUM by roughly the whole EURR balance if the coin is not redeemable.
+  - **(c) An aggregator price (CoinGecko) from 2026-05-24.** It has about $20/day volume and a free API limited to 365 days, so it is noise rather than a mark.
+- **EURC and EURI are priced at EUR par × the ECB rate,** through an explicit allowlist of euro stablecoins. The measured markets support par. Planning may add a depeg check later. Do not build one now.
+- **Background.** PROD has 0 EUR or EURR holdings rows, but Deribit has **no holdings path at all** (codebase research §1.2), so that zero proves nothing about the Deribit accounts. Measure whether any founder Deribit account carries an EURR or EURC summary before ruling. The plan can do this read-only through `get_account_summaries`.
+
+---
+
+## Integration points (where the rule lands; planning should grep each, not trust this list as complete)
+
+| Seam | File (read by symbol) | Change needed |
+|---|---|---|
+| USD-family set | `services/external_flows.py::USD_FAMILY` = `{USD, USDC, USDT, EURR, DAI}` | **Remove EURR.** It is imported by `account_unit`, `allocated_capital`, `sfox_read`, `deribit_ingest` and `deribit_txn`, so the change is **not book-only**. It touches the strategy-side Deribit ledger too. |
+| Deribit linear and ledger | `services/deribit_txn.py`: `_LINEAR_MARGIN_MARKERS` (includes `_EURR`), `_LINEAR_CURRENCIES` (an alias of `USD_FAMILY`), the cash/coin split | A `_EURR`-settled `change` passes through "as USD" today. Once EURR leaves `USD_FAMILY`, route it through the dated EURR rule explicitly. It must not fall into the coin path, which would read the par `eurr_usd` index. |
+| Deribit anchor and wedge | `services/deribit_ingest.py`: `native_floor[ccy] = 1.0` for `USD_FAMILY`, plus `index_usd_snapshot.get(ccy)` for every other currency | Same trap: a non-family EURR reads the `eurr_usd` par index. EURC is already off the family list and would read `eurc_usd`, a live, near-par index. Check that EURC's index is acceptable, or route it through the ECB rule for one rule everywhere (recommended). |
+| MT5 unit classifier | `services/account_unit.py::classify_account_currency` and `_NATIVE_FLOORS` (BTC row only) | Add an FX-priced unit (EUR) with its own floors row. The USD row's 100 / 100 / 1.00 work as EUR amounts, but it is a recorded decision, not a default. Today EUR raises `AccountCurrencyUnsupported`, which is omitted under the **benign** `native_unit_key_omitted`. That must become priced, or named and non-benign. |
+| Converters | `services/native_to_usd.py` and `src/lib/factsheet/native-to-usd.ts` / `usd-view.ts` | Generalise "BTC closes" to "the unit's USD price series". Apply the FX day rule above for EUR only. BTC keeps its never-forward-fill rule unchanged, and the BTC oracle cases stay byte-identical. |
+| Holdings poll | `services/allocator_positions.py`: `MT5_NON_USD_NOTE` skip; spot valued as `qty × {asset}/USDT last` | MT5 EUR accounts are valued at the rate, not skipped. EUR fiat and euro stablecoins go through the **ECB rule, not the venue ticker** (Binance `EURUSDT`, Bybit `USDTEUR`). That way one balance values the same on every venue, and the breakdown sums to AUM. |
+| Venue fields already in USD | OKX `totalEq` / `eqUsd`; Bybit `totalEquity` | **Do not convert again.** OKX already folds an EUR balance into `totalEq` in USD. Only per-currency fields (`cashBal`, `eq`) in EUR need the rate. Pin a no-double-conversion oracle beside ruling 6's no-double-counting oracle. |
+| Cash set twin | `services/closed_sets.py::STABLECOINS` and `src/lib/closed-sets.ts::CASH_SYMBOLS` (pinned member for member) | Neither contains a euro stablecoin today (MEASURED). Keep it that way: those sets mean "mark at $1". Euro stablecoins need their own allowlist. |
 
 ---
 
 ## Alternatives Considered
 
-| Recommended | Alternative | When to use the alternative |
-|---|---|---|
-| Committed remote expression via `conn.eval` | The `mt5linux` method passthroughs (`self._mt5.symbol_info_tick(...)`) | Never, for multi-element reads: they iterate netrefs from the worker (measured 60 ms per element). A single scalar call is acceptable |
-| Max-tick server time (MQL5's `TimeCurrent` definition) | Deal-derived offset (`mt5_spike._leg4_server_time_offset`) | Only as a cross-check. It equals the offset only when the latest deal is seconds old |
-| Max-tick server time | Gateway container clock vs broker | Never as the measurement, since the container clock is not the broker's. Record it as a skew diagnostic |
-| Oracle A (gateway snapshot) + B (report) | EA `QuantalyzeDailyReturns.mq5` on the founder's terminal | Choose this when the founder wants an **independent equity** series for **future** windows. It cannot reconstruct a past window. It buckets by server date, so the comparison must convert |
-| HTML report | XLSX report + `openpyxl` 3.1.5 | Only if the founder's terminal cannot save HTML. Adding a parser for a second format of the same data is not justified |
-| Stdlib `html.parser` | `pandas.read_html` | It needs `lxml` 6.1.3 or `html5lib`, and neither is installed. `bs4` is only transitive via yfinance |
-| `railway ssh` one-shot (if it works again) | Internal authenticated route in the API process | The route is preferred when ssh still fails, and it takes the real in-process lease besides |
-| Weekend capture of Friday-close equity | A scheduler firing captures at 00:00 UTC on weekdays | Only if a window must end mid-week. Then use a one-off timed run, not new scheduler infrastructure |
-
----
+| Recommended | Alternative | When to Use Alternative |
+|-------------|-------------|-------------------------|
+| ECB reference rate, with the bounded data-only carry | **Binance `EURUSDT` daily 00:00Z close** (MEASURED: candles from 2020-01-03, 7 days a week, the same klines code as BTC) | Only if the founder rejects any weekend carry. It needs no carry and aligns with the BTC UTC close. Against it: it is EUR vs **USDT**, not USD; it has EUR only (no GBP or CHF for future MT5 accounts); history starts in 2020; and it sits on the same Binance host family whose 418 ban fails the BTC refresh about half the nights (`[270-BENCHMARK-REFRESH-HALF-FAILS]`), with no same-source fallback. |
+| ECB direct (`data-api.ecb.europa.eu`) | ECB `eurofxref` static files (`eurofxref-hist.zip` / `eurofxref-hist-90d.xml`) | As a second fallback if both the Data Portal and Frankfurter are down. Same numbers, coarser fetch (whole-history zip or 90-day XML). |
+| Frankfurter as a fallback, `providers=ecb` | Frankfurter as primary | Never as primary. It is a third-party mirror. A weekend request silently returns Friday's rate (MEASURED: a request for 2026-12-13 answered `"date":"2026-12-11"`), so the caller must always compare the returned `date`, and its default output is a blend. |
+| Read-time TARGET-calendar carry over real fixings | Write dense calendar rows, with a `fixing_date` column, into a new `fx_rates` table | If an auditor later needs the carried row stored. It costs a migration (TEST-first, auto PROD apply, lints) for no correctness gain now. |
+| EURR dated (par × ECB through 2026-05-23, then unpriced and named) | EUR par on every day, with a depeg flag | Only by explicit founder ruling, knowing it can overstate AUM by the full EURR balance from 2026-05-24. |
 
 ## What NOT to Use
 
-| Avoid | Why | Use instead |
-|---|---|---|
-| **rpyc 6.x** (latest 6.0.2) | Not wire-compatible with the 5.x Wine server: `ValueError: invalid message type: 18` | The locked 5.3.1. Keep `<6` on both ends |
-| **mt5linux ≥ 0.1.10 / 1.x** (latest 1.1.1) | 0.1.10+ regressed to `Popen(..., shell=True)`, so the gateway's `server.py` is never created. 1.x dropped the `-w` interface `start.sh` needs, and its class layout is entirely different | 0.1.9, `--no-deps` |
-| **`mt5linux` 0.1.9 `copy_rates_range` wrapper** | Verified in the wheel at line 2289: it interpolates `repr(date_from.astimezone())`. An int bound raises `AttributeError`. A datetime emits `datetime.datetime(...)`, which the far namespace cannot resolve (no `datetime` import, the same defect `history_deals_get` already works around). It then `rpyc.classic.obtain`s a **numpy** array across a numpy 1.x (Wine) / 2.5.4 (worker) pickle boundary | A committed `conn.eval` expression with int epochs that returns `.tolist()` plain tuples |
-| **`conn.execute("import ...")`** on the far side | It mutates the namespace every key's reads share | `__import__("time")` inline in the committed expression |
-| **`symbol_select(...)`** in the probe | It mutates Market Watch on the **one shared** terminal every key runs through | Read only `s.visible` symbols |
-| **A second raw `mt5linux.MetaTrader5(host, port)` connection** from the harness | It skips `Mt5Client`'s login bracket, timeout chain and scrubbing. Logging in another account switches the single shared terminal's session under a running derive | `Mt5Client`, in a quiet window, preferably in-process (section 3) |
-| **A generic attribute passthrough** on `Mt5Client` | The facade is read-only **by construction**, and a passthrough re-exposes the trade path (`api_verified` trust story; CI grep gate) | Named methods, one committed remote source each |
-| **`positions_get`** | The wedge `equity − balance` already gives the open P&L the backbone uses. Widening the surface needs a consumer | Add it only if a per-position breakdown is required to explain a divergence (MT5-10) |
-| **`pytz`, `python-dateutil`, `pendulum`, `arrow`, runtime `zoneinfo`/`tzdata`** | A tz-data update would silently re-bucket history, and pytz/dateutil are transitive-only | `Mt5ServerClock` |
-| **`ntplib`** or any clock-sync dependency | The offset is rounded to 15 minutes, so seconds of host skew are immaterial. The worker-side bracket already bounds it | Record the bracket width and the far-side clock as diagnostics |
-| **`openpyxl`, `lxml`, `html5lib`, direct `bs4` imports** | Not in the lock (`bs4` only transitively). A new native wheel adds attack surface for one parse | Stdlib `html.parser` + `codecs` |
-| **The `MetaTrader5` Windows package in-process** | Windows-only. The worker contract (MT5GW-02) forbids it | The RPyC bridge |
-| **Comparing run-day equity with the app's run-day value** | `broker_dailies` anchors to today's equity, so the comparison is near-tautological | A window that ends at a captured past instant |
-
----
+| Avoid | Why | Use Instead |
+|-------|-----|-------------|
+| **exchangerate.host** | It now needs an access key (MEASURED: error 101 `missing_access_key`). The milestone allows no paid keys. | ECB |
+| **open.er-api.com / exchangerate-api free tier** | Daily "latest" only, history not free, and terms require attribution to a commercial provider. It is not an official fixing. | ECB |
+| **Frankfurter's default blended rates** (no `providers=` filter) | Its own docs say the blend "may shift as new data comes in", so a stored day would not be reproducible. | `providers=ecb` |
+| **Deribit `eurr_usd` index** as an EURR price | It reads EUR par for a coin with no traded market at par and no Deribit instruments. It has no history endpoint and its methodology is unpublished to us. | The dated EURR rule |
+| **Kraken / CoinGecko last price for EURR** | Kraken has had zero trades since 2026-05-24. CoinGecko is about $20/day volume. A zero-trade candle is not a price. | EURR unpriced and named from 2026-05-24 |
+| **Per-venue fiat tickers** (`EURUSDT`, `USDTEUR`, `USDT-EUR`) for valuing EUR balances | Each venue gives a different rate at a different time, so one balance values differently per venue and the per-key breakdown stops summing to AUM. | One ECB rule for every venue |
+| **A new PyPI FX library** (forex-python, currencyconverter, py-moneyed …) | Each wraps one of the same public sources, adds supply-chain surface to the money path, and hides the weekend rule we must own. The repo pins every money-path dependency exactly for this reason (`requirements.in` header). | `httpx` + `csv` against the ECB |
+| **Self-hosting Frankfurter** (Docker `lineofflight/frankfurter`, Ruby) | It is one more Railway service to run and monitor, for a once-a-day fetch of about 1 KB. | Direct ECB, with public Frankfurter as the fallback |
+| **Putting the FX fetch inside the BTC refresh** (`/api/cron/refresh-benchmark` → `POST /api/benchmark-refresh`) | Its 80 s deadline and its "BTC stale" 500 would merge two failure meanings into one alarm. | A separate FX refresh route and cron |
 
 ## Stack Patterns by Variant
 
-**If all three accounts are on one broker server:**
-- One configured clock rule, asserted once per connect per key.
-- Because the measurement is per server, it is the same answer three times. The redundancy is
-  free evidence.
+**If the founder accepts the bounded weekend carry (recommended):**
+- ECB primary, Frankfurter `providers=ecb` fallback, `benchmark_prices(symbol='EUR')`, and the TARGET-calendar carry applied at read time in both runtimes and pinned by the shared oracle.
+- The reason is the measured fact: 0 missed working days in 24 years, and at most 4 consecutive days without a fixing.
 
-**If they are on different broker servers:**
-- The single worker-global `MT5_SERVER_TIME_RULE` cannot be right for all of them. The live
-  probe will expose it as a disagreement on one key.
-- Route that to a per-server clock (check the parked `164.6.6.3.6 MT5SERVERLEARN` branch
-  first) before parity, because a wrong offset leaves period totals reconciling while the
-  daily series shifts (MT5-06's own warning).
+**If the founder rules that every day needs its own observed rate:**
+- Binance `EURUSDT` 00:00Z closes through the existing klines fetcher, stored as `symbol='EUR'`, with the BTC never-forward-fill rule unchanged.
+- Accept USDT as the basis, EUR-only coverage, history from 2020-01-03, and the open 418-ban exposure, and fix `[270-BENCHMARK-REFRESH-HALF-FAILS]` first.
 
-**If an account holds weekend-quoted symbols:**
-- The weekend Friday-close shortcut does not hold. Capture at a UTC midnight instead.
-
-**If `railway ssh` works again at HEAD:**
-- The one-shot capture can follow the 164.6.6.2.3 plan 08 procedure, committed this time.
-
-**If it does not:**
-- Build the in-process internal route first. Every agent-capturable oracle (A, the probe, the
-  DST-rule read) depends on it.
-
----
+**If a non-EUR, non-BTC MT5 account appears later (GBP, CHF, JPY):**
+- Use the same ECB series family `EXR.D.{CCY}.EUR.SP00.A` and store USD per unit as the cross `USD/EUR ÷ CCY/EUR` from the same day's fixings.
+- No new source is needed. Do not build this until such an account exists.
 
 ## Version Compatibility
 
-| Package A | Compatible with | Notes |
-|---|---|---|
-| `rpyc==5.3.1` (worker) | gateway rpyc 5.0.1 / 5.2.3 | Same 5.x protocol is what matters, verified live per the `requirements.in` notes. 6.x breaks |
-| `mt5linux==0.1.9` (worker, `--no-deps`) | gateway `mt5linux==0.1.9` (`deploy/mt5-gateway/mt5linux-constraint.txt`) | The gateway needs `PIP_CONSTRAINT` set or the bridge is silently dead |
-| gateway `MetaTrader5==5.0.36` | gateway `numpy<2` | Its compiled core is numpy 1.x ABI. That is also why no numpy object may cross to the worker's numpy 2.5.4 |
-| `pandas==3.0.3` | `numpy==2.5.4`, stdlib `zoneinfo` | pandas 3 uses zoneinfo by default. Irrelevant here because the harness folds through `Mt5ServerClock` |
-| `@playwright/test ^1.64.1` | `next ^16.4.2` | Existing e2e stack |
-| `unpdf 2.1.0` (optional) | Node runtime used by vitest/playwright | Dev-only. Never in the app bundle |
-
----
+| Package A | Compatible With | Notes |
+|-----------|-----------------|-------|
+| `httpx==0.28.1` | Python 3.12 (Railway image `python:3.12-slim`) | Already used by `benchmark.py`; no change. |
+| `pandas==3.0.3` | `numpy==2.5.4` | The rate series uses the same dtype and index shape as the BTC closes series. |
+| ECB `csvdata` | SDMX 2.1 REST | With `detail=dataonly` the columns are `KEY, FREQ, CURRENCY, CURRENCY_DENOM, EXR_TYPE, EXR_SUFFIX, TIME_PERIOD, OBS_VALUE` (MEASURED). Parse by header name, never by position. |
+| Frankfurter v2 | v1 still served ("deprecated … remains available indefinitely", WEB) | Use v2 with `providers=ecb`. Both answer non-publication days with the previous fixing and that fixing's date. |
 
 ## Sources
 
-- Repo, read directly (HIGH):
-  - `analytics-service/requirements.in`, `requirements.txt` (lock), `requirements-dev.txt`,
-    `Dockerfile`;
-  - `services/mt5_client.py` (facade contract, `session_snapshot` /
-    `_REMOTE_SESSION_SNAPSHOT_SRC`, `history_deals_get`, the `_materialize_rows` 60 ms per
-    element measurement);
-  - `services/mt5_concurrency.py` (single-event-loop lease scope);
-  - `services/mt5_server_clock.py`;
-  - `services/broker_dailies.py` (realized basis, uPnL wedge, UTC-day bucketing);
-  - `scripts/mt5offset_dry_run.py`, `scripts/mt5_spike.py`, `scripts/deribit_ground_truth.py`;
-  - `tests/test_mt5_deal_timing.py`, `tests/test_mt5_server_clock.py`;
-  - `tools/mt5/README.md`, `deploy/mt5-gateway/mt5linux-constraint.txt`,
-    `src/app/api/factsheet/[id]/pdf/route.ts`;
-  - `.planning/PROJECT.md`, `.planning/milestones/v1.16-REQUIREMENTS.md` (MT5-06..10);
-  - archived Phase 175 `175-06-SUMMARY.md` (D-06, `railway ssh` failure) and 164.6.6.2.3
-    `-08-SUMMARY.md` (capture procedure).
-- `mt5linux` 0.1.9 wheel from PyPI, unpacked and read (HIGH): method list, `rpyc.classic.connect`,
-  far-side `import MetaTrader5 as mt5` only, `copy_rates_range` body at line 2289.
-- PyPI / npm registry JSON, 2026-11-13 (MEDIUM): rpyc 6.0.2, mt5linux 1.1.1, openpyxl 3.1.5,
-  lxml 6.1.3, unpdf 2.1.0, pdfjs-dist 6.5.438.
-- [MQL5 docs, `TimeCurrent`](https://www.mql5.com/en/docs/dateandtime/timecurrent) (vendor primary; LOW per seam):
-  last quote receipt across Market Watch symbols, formed on the trade server.
-- [MQL5 docs, `symbol_info_tick`](https://www.mql5.com/en/docs/python_metatrader5/mt5symbolinfotick_py)
-  (LOW per seam): fields incl. `time_msc`, `None` on error; time zone and Market Watch requirement not stated.
-- [MetaTrader 5 help, Trading Report](https://www.metatrader5.com/en/terminal/help/trading_advanced/history_report)
-  (vendor primary; LOW per seam): `ReportHistory.htm` template; Summary equity is at generation
-  time; balance graph built from deals.
-- [MetaTrader 5 help, Report](https://metatrader5.com/en/terminal/help/trading/report) and
-  [MQL5 article on daily reports via SendMail](https://www.mql5.com/en/articles/23093) (LOW): no
-  platform-standard daily statement email.
+- ECB Data Portal API, `EXR/D.USD.EUR.SP00.A`, probed 2026-12-19: series bounds, empty-value rows, quote title, fetch time. MEASURED.
+- ECB euro reference rates page (https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html): publication time, TARGET days, "information purposes only". WEB, MEDIUM.
+- ESCB statistics reuse policy (https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html): free reuse with credit. WEB, MEDIUM.
+- Frankfurter docs (https://frankfurter.dev/docs/) and repo (https://github.com/lineofflight/frankfurter, MIT): blending, `providers=ecb`, no quotas. WEB, MEDIUM. Weekend answer and ECB equality MEASURED.
+- exchangerate.host: key requirement MEASURED (error 101).
+- Binance `data-api.binance.vision` klines for `EURUSDT` and `EURIUSDT`, with `EURRUSDT` invalid; OKX `public/instruments` SPOT (no EURR); Bybit `v5/market/instruments-info` spot (no EURR): MEASURED.
+- Kraken `public/OHLC` and `public/Trades` for EURRUSD, EURREUR and EURRUSDT (last trade 2026-05-24); CoinGecko `coins/stablr-euro/market_chart`: MEASURED.
+- Deribit `public/get_currencies`, `get_instruments` (EURR 0 instruments, EURC_USDC), `get_index_price` (`eurr_usd` 1.0675), `get_delivery_prices` (`eurc_usd` history; `eurr_usd` invalid): MEASURED.
+- StablR exploit coverage: The Block (https://www.theblock.co/news/regulation/2026-05-24-stablrs-eurr-and-usdr-depeg-after-attacker-mints-13-5-million-in-unbacked-tokens-through-multisig-exploit-402429), KuCoin flash (https://www.kucoin.com/news/flash/stablr-halts-usdr-and-eurr-operations-after-hacking-incident), Cointelegraph (https://cointelegraph.com/news/euro-and-usd-stablecoins-depeg-amid-ongoing-28m-stablr-exploit). WEB, MEDIUM (several outlets agree; figures differ).
+- Codebase at the v1.25 worktree: `analytics-service/requirements.in`, `services/benchmark.py`, `services/account_unit.py`, `services/external_flows.py`, `services/native_to_usd.py`, `services/deribit_ingest.py`, `services/deribit_txn.py`, `services/closed_sets.py`, `services/allocator_positions.py`, `routers/cron.py`, `src/lib/factsheet/benchmark-read.ts`, `src/lib/closed-sets.ts`, `vercel.json`. MEASURED.
 
 ---
-*Stack research for: live MT5 parity harness (v1.18 MT5-VERIFY)*
-*Researched: 2026-11-13*
+*Stack research for: v1.25 PORTFOLIO (multi-key allocator book, mixed venues and units, daily FX)*
+*Researched: 2026-12-19*
