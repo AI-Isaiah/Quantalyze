@@ -398,11 +398,20 @@ Plans:
 2. The backfilled history matches the ECB series value for value on sampled days, and an ECB row with no observation is stored as absent, never as 0. (FX-01)
 3. The rate read for a day returns the latest fixing at or before it, with that fixing's date. Tests cover a weekend, a TARGET holiday, a gap longer than the limit (named incomplete, never carried) and the quote orientation (USD per 1 EUR). (FX-01)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 4/4 plans complete
 **UI hint**: no
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [x] 290-01-PLAN.md — Tracer and refresh chain (wave 1): `services/fx_rates.py` and `POST /api/fx-refresh` fetch the ECB fixing (Frankfurter `providers=ecb` as fallback), store it insert-only as `benchmark_prices` EUR rows, and answer 200 only from a read-back that gives yesterday a rate; `FX_REFRESH_FAILED` on every other arm
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 290-02-PLAN.md — The read rule from the table (wave 2): newest fixing at or before the day, at most 4 days, with its fixing date, else named missing; oracle on real weekend, Easter and Christmas calendars
+- [x] 290-03-PLAN.md — The FX cron and its alarm (wave 2): `/api/cron/refresh-fx` at 00:20Z through the seam key `fx-refresh`, Sentry tag `cron.refresh-fx`, every roster pin, and the service-deadline margin pin
+- [x] 290-04-PLAN.md — The history backfill script (wave 2): per-year ECB windows from 1999 with Frankfurter fallback, all-rows Decimal read-back, empty observations proven absent; the PROD run is handed to the main session after deploy
+
+**Cross-cutting constraints:** <!-- gsd:generated -->
+- PROOF-01: every gate this plan adds went RED on a neutered byte copy with its named arm first, was restored with cp and cmp, and went GREEN; the records are verbatim in the SUMMARY
 
 ### Phase 291: FXCONVERT — every non-USD account counts in USD, and a day without a price or rate is named incomplete
 
@@ -600,7 +609,7 @@ Plans:
 | 287. BOOKBASELINE | 7/7 | Complete: the 2026-12-20 PROD baseline is sealed and reconciled, 15 findings routed to 289–295 and 298; verification passed | 2026-12-20 |
 | 288. BOOKDESIGN | 0/0 | Complete: design only, 288-UI-SPEC.md approved by the founder ("Design approved"); FQ-1..FQ-15 and G3 ruled; verification passed | 2026-12-20 |
 | 289. BOOKAUM | 0/? | Not started | - |
-| 290. FXRATES | 0/? | Not started | - |
+| 290. FXRATES | 4/4 | Shipped v0.133.162.0 (#1542); PROD backfill verified value for value and the FX alert is in place; verification human_needed until the first scheduled 00:20Z PROD cron run is read | - |
 | 291. FXCONVERT | 0/? | Not started | - |
 | 292. KEYHOLDINGS | 0/? | Not started | - |
 | 293. BOOKPERF | 0/? | Not started | - |
