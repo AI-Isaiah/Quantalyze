@@ -52,7 +52,8 @@ EXIT CODES
 ----------
   0  at least one eligible key was measured, every eligible key was measured, and no key's gate
      replay disagreed with the probe's own comparison (a key the backfill does not derive is not
-     counted)
+     counted). A key is measured only when its verdict had its inputs AND the replayed gate
+     returned ``uta_wallet_mismatch`` or a mark; any other gate token leaves it unmeasurable.
   1  no eligible key was measured, any eligible key could not be measured, any replay
      disagreement, or any other failure (the exception TYPE only on stderr)
 """
@@ -1176,7 +1177,16 @@ async def run() -> int:
                 kek = get_kek()
             try:
                 values = await _read_one_key(key_row, kek)
-                record = _key_record(label, run_date, measured=True, **values)
+                # Measured means the gate's own refusal or mark was reproduced AND the verdict
+                # had its inputs; any other gate token (balance_error, borrow_present, ...) or an
+                # unmeasured verdict leaves the readings printed but counts the key unmeasurable.
+                measured = values["verdict"] != "unmeasured" and values["gate_outcome"] in (
+                    "uta_wallet_mismatch",
+                    "marked",
+                )
+                record = _key_record(label, run_date, measured=measured, **values)
+                if not measured:
+                    print(f"{label} not measured: the gate replay did not reproduce a mark or the mismatch refusal", file=sys.stderr)
             except Exception as exc:  # noqa: BLE001 - mapped to a closed token; the message is never read
                 print(f"{label} failed: {type(exc).__name__}", file=sys.stderr)
                 record = _unmeasured_record(label, run_date, exc)

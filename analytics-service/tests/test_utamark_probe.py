@@ -856,7 +856,7 @@ async def test_a_refused_record_prints_record_refused_and_the_loop_goes_on(
         seen["n"] += 1
         values = real(snap)
         if seen["n"] == 1:
-            values["gate_outcome"] = _VENUE_MESSAGE  # a value outside the vocabulary
+            values["verdict"] = _VENUE_MESSAGE  # a value outside the vocabulary
         return values
 
     monkeypatch.setattr(up, "components_from_snapshot", _bad_then_good)
@@ -872,7 +872,7 @@ async def test_a_refused_record_prints_record_refused_and_the_loop_goes_on(
     assert second["key"] == "k2" and second["measured"] is True
     assert summary["keys"] == 2 and summary["keys_measured"] == 1 and summary["keys_unmeasurable"] == 1
     assert exit_code == up.EXIT_FAILED
-    assert err.strip() == "k1 refused: record.gate_outcome: value outside the declared vocabulary"
+    assert err.strip() == "k1 refused: record.verdict: value outside the declared vocabulary"
     assert _VENUE_MESSAGE not in json.dumps(records) + err
 
 
@@ -994,6 +994,45 @@ async def test_an_ineligible_row_prints_key_not_eligible_and_is_never_decrypted(
     assert harness.supabase.orders == ["created_at", "id"]
     assert harness.supabase.tables_touched == ["api_keys"]
     assert harness.supabase.writes == []
+
+
+async def test_a_run_that_measured_nothing_exits_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # SF-H2 (A). The entry carries no totalWalletBalance: the verdict is 'unmeasured' and the gate
+    # says uta_totals_unreadable. That key measured nothing, so the run is no evidence, not a pass.
+    harness = _Harness([_key_row()], [_UtaVenue(_spec("unmeasured"))])
+    harness.install(monkeypatch)
+
+    exit_code = await up.run()
+
+    records, err = _lines(capsys)
+    key, summary = records
+    assert key["verdict"] == "unmeasured" and key["measured"] is False
+    assert summary["keys_measured"] == 0 and summary["keys_unmeasurable"] == 1
+    assert exit_code == up.EXIT_FAILED
+    assert "k1 not measured" in err
+
+
+async def test_a_key_whose_account_info_failed_is_unmeasurable_and_the_run_exits_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # SF-H2 (B). k1's /v5/account/info read fails: the probe reads the account as unread, and the
+    # replayed gate returns balance_error, so the refusal was NOT reproduced. k2 is healthy, so
+    # only the unmeasurable count (not the 'nothing measured' rule) can fail this run.
+    failing = _UtaVenue(_spec(), account_info=ccxt.ExchangeError(_VENUE_MESSAGE))
+    harness = _Harness([_key_row(), _key_row("fake-key-id-two")], [failing, _UtaVenue(_spec())])
+    harness.install(monkeypatch)
+
+    exit_code = await up.run()
+
+    records, err = _lines(capsys)
+    first, second, summary = records
+    assert first["gate_outcome"] == "balance_error" and first["measured"] is False
+    assert second["measured"] is True
+    assert summary["keys_measured"] == 1 and summary["keys_unmeasurable"] == 1
+    assert exit_code == up.EXIT_FAILED
+    assert _VENUE_MESSAGE not in json.dumps(records) + err
 
 
 def test_revalidate_pasted_record_restores_the_railway_rendering() -> None:
