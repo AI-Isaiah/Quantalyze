@@ -129,6 +129,32 @@ From `analytics-service/`:
 - WR-01 leaves two UI plan amendments open (289-08 S3 and 289-13 q4-dash must skip any key holding a terminal).
 - IN-01 through IN-06 and the rest of the Info list were out of scope and are not touched.
 
+## Round 3
+
+**SF-R2-01 (MEDIUM, orchestrator ruling: fix it). FIXED.** On OKX the epilogue's `aum_basis_fields(...)` call in `analytics-service/services/job_worker.py` now passes `mark_refusal=_okx_option_refusal or _nav_mark_refusal`. `build_mark_read` ranks `balance_error` and `upnl_unreadable` ahead of the caller's option refusal, so an OKX account holding an option AND an unreadable `upl` reached the epilogue as `upnl_unreadable` and kept its `account_equity` name with no SF-03 warning. `_OKX_OPTION_REFUSALS` is NOT widened: an OKX key with no option and a garbled `upl` is still account equity.
+
+**Scope check.** `_okx_option_refusal` is bound to `None` before the venue chain (`job_worker.py`, next to `_nav_mark_refusal`, in the same function as the epilogue) and is assigned only on the OKX branch by `_read_okx_option_refusal_once_per_day`. It is therefore bound on every path that reaches the epilogue and is `None` on every other venue; `aum_basis_fields` also gates the option guard on `venue == okx` and `mark_day is None`, so a stored (older) mark keeps its pair. mypy strict agrees. No narrower expression was needed.
+
+**Tests** (`analytics-service/tests/test_aum_basis.py`):
+- `test_okx_option_token_beats_an_unreadable_upl_through_the_derive` (parametrized over both option tokens): real key-mode derive, OKX live arm, option read answers the token AND `upnl_unreadable=True`; asserts the persisted `nav_mark_refusal == "upnl_unreadable"`, a non-null anchor, no pair, exactly one SF-03 warning.
+- `test_okx_unreadable_upl_alone_keeps_its_pair_through_the_derive`: the counterpart through the derive, `upnl_unreadable` alone keeps `account_equity` / `2026-03-10` and logs nothing. The existing unit arm (`aum_basis_fields(..., mark_refusal="upnl_unreadable") == live`) is unchanged.
+- `_derive_okx_live` gained a keyword-only `upnl_unreadable` argument.
+
+**PROOF-01 record (verbatim).** Neutered copy: `mark_refusal=_okx_option_refusal or _nav_mark_refusal,` reverted to `mark_refusal=_nav_mark_refusal,` (backup `cp`'d first), `pytest tests/test_aum_basis.py`:
+
+```
+FAILED tests/test_aum_basis.py::test_okx_option_token_beats_an_unreadable_upl_through_the_derive[option_value_unverified]
+FAILED tests/test_aum_basis.py::test_okx_option_token_beats_an_unreadable_upl_through_the_derive[option_value_unreadable]
+2 failed, 52 passed in 13.68s
+```
+
+Byte-restore: `cp <backup> services/job_worker.py && cmp <backup> services/job_worker.py` printed `RESTORED_BYTE_EQUAL`; `tests/test_aum_basis.py` then `54 passed in 16.37s`.
+
+**Verification (from `analytics-service/`, run in the Phase 289 worktree).**
+- `tests/test_aum_basis.py tests/test_aum_venue_oracles.py tests/test_allocator_equity_terminals.py tests/test_nav_marks_compose_roundtrip.py`: `163 passed in 17.74s`.
+- mypy strict, the CI command: `Success: no issues found in 154 source files`.
+- Phase 300's hunks and Phase 301's Bybit code are untouched.
+
 ---
 
 _Fixed: 2026-12-20_

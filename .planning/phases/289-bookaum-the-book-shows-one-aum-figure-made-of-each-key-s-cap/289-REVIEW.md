@@ -23,7 +23,10 @@ findings:
   info: 6
   total: 8
   necessity: 0
-status: issues_found
+status: clean
+# The findings counts above are round 1's. Round 2 (re-review of the fixer round, see "## Round 2")
+# found 0 critical, 0 warning and 4 LOW/INFO, so status is clean.
+round_2_reviewed: 2026-12-20T20:43:54Z
 ---
 
 # Phase 289: Code Review Report (backend PR)
@@ -241,3 +244,58 @@ _Depth: deep_
 **SF-02 (MEDIUM). An OKX key whose NAV mark was refused for options is still labelled `account_equity`.** `aum_basis.py` `_BASIS_BY_VENUE["okx"]` and the epilogue call in `job_worker.py`. `read_okx_option_exposure` (`equity_reconstruction.py`) records that OKX does not document whether `totalEq` carries option value, and D-19 refuses the mark (`option_value_unverified` / `option_value_unreadable`). With no stored mark, the live `totalEq` anchor is then named "balance plus open profit and loss", a stronger claim than what was read. The row already carries `nav_mark_refusal`. Fix: on the OKX live arm, write no pair when the mark refusal is in {`option_value_unverified`, `option_value_unreadable`}.
 
 **SF-03 (MEDIUM). A known venue with an unknown reading day silently drops the wallet-only label.** `aum_basis_fields` returns `{}` with no log when the anchor is non-null and the venue is in the table but `live_read_at is None` or a native key's `realized_terminal_day` is absent. A Bybit/Binance wallet-only key would then read "not recorded" instead of its caveat, and nothing alerts. Fix: a counts-only warning in the epilogue for that case (venue in table, anchor non-null, result empty).
+
+## Round 2 (2026-12-20, gsd-code-reviewer, re-review of the fixer round)
+
+**Scope:** `git diff e6bfe83a2..72011746c -- analytics-service` (commits `2318db524` WR-01, `941b396c1` WR-02, `3f165ebe1` SF-01, `7acffe6e2` SF-02 and SF-03). I judged it against the whole backend PR, `git diff 0b67834ad..72011746c -- analytics-service`, and ignored main's own changes from the `e6bfe83a2` merge. `git diff 72011746c..HEAD -- analytics-service` is empty at HEAD `52a6eb02c`.
+
+**Verdict: clean.** No new BLOCKER or MEDIUM, and every round-1 MEDIUM is resolved at its root. Four LOW/INFO items follow, recorded here only.
+
+### Round-1 findings, re-checked
+
+- **WR-01: resolved.** The docstring no longer claims "exactly one list" of the three exit lists. It says `failing_key_exits` and `no_capital_exited_keys` can name a key that holds a terminal. The lists are byte-unchanged, which honours the freeze. The new two-arm test pins the overlap, and its neuter (filtering the lists to make them disjoint) goes RED. The consumer side, which was the real risk, is closed too: commit `52a6eb02c` binds 289-06, -08, -11 and -13 to "S3 renders no line for any key present in `key_terminals`", with a test arm.
+- **WR-02: resolved.** The departed branch (`job_worker.py:21476-21486`) now makes the same never-raising `read_aum_basis` read as the counted branch (`:21591-21599`). It writes into the same `aum_basis_by_key` and `aum_basis_malformed`, which are declared at `:21363-21364` ahead of the loop. The compose attaches basis by `owner` (`allocator_equity_compose.py:1155-1156`), so a departed key with end < L sits in the map without effect. The terminal's anchor and its pair come from the same stored row. The job-level test keeps the live key's row pair-free, so a pair read for the wrong key cannot satisfy it.
+- **SF-01: resolved.** It needed no code change, because the gap is held off a ready book by `dropped_key`. The pin `test_a_key_named_by_no_list_always_blocks_the_book` bites under three neuters (`DROPPED_KEY` removed from the blocking set, and each fallback's `DROPPED_KEY` removed). The UI side is bound by the "Trust gates every AUM read" amendment (`is_trustworthy === true && version === 2`).
+- **SF-02: resolved for the case it names.** `aum_basis_fields` writes no pair on the OKX live arm under `option_value_unverified` or `option_value_unreadable`. A stored or carried mark (`mark_day` set), another refusal and another venue are unchanged. The epilogue passes `_nav_mark_refusal`, the value the row's `nav_mark_refusal` already carries. One residual corner is in R2-IN-01.
+- **SF-03: resolved.** The warning fires exactly when the venue is in the table, the anchor is non-null and the pair is empty. Its arm test, `aum_basis_for(venue, from_stored_mark=_anchor_mark is not None)`, matches `aum_basis_fields`'s own `mark_day is not None` arm. Its neuter goes RED.
+
+### SF-03's warning on the deliberate OKX option refusal: acceptable, not MEDIUM
+
+It fires once per derive for every OKX key whose mark is refused for options. I judged that it does not mask a real alarm:
+1. **It is not an alert.** It is `logger.warning`, and Sentry's `LoggingIntegration` raises events only at ERROR. `sentry_init.py` sets no `event_level` and builds no `LoggingIntegration(...)` of its own (grep over `analytics-service`, tests excluded: 0 hits), so the default holds, as `services/ops_alert.py:423` and `routers/cron.py:3380` also state. So this is a Railway log line, not a Sentry event or a page.
+2. **It duplicates an existing line.** The same derive already logs `nav mark refused (token=%s venue=%s api_key=%s)` (`job_worker.py:8837`) on every refusal. No new class of noise appears.
+3. **It cannot drown another venue's signal.** The message names the venue, so a Bybit, Binance or MT5 occurrence (the wallet-only caveat really lost) stays distinguishable.
+4. **Within OKX, the only other trigger is practically unreachable.** That trigger is an unknown reading day with a non-null anchor. `_mark_read_at` is stamped right after the OKX equity read (`job_worker.py:11524`), and `native_key` is MT5-only. On OKX the line therefore means "option refusal" in practice.
+
+Recorded as R2-IN-02.
+
+### Frozen contract and logs
+
+- **No figure moves.** The fixes touch no curve value, anchor or existing list. They touch only the new additive `aum_basis` / `aum_reading_day` pair (and through it a terminal's `basis` / `reading_day`) plus a log line.
+- **No existing bytes move.** No PROD row carries the pair yet, so its absence under an OKX option refusal changes no stored byte. No sha was re-pinned.
+- **Logs.** The SF-03 line carries the venue only: no key id, day or amount, and the tests assert all three are absent. WR-02 reuses the existing counts-only warning.
+
+### Verification (run by me, at HEAD `52a6eb02c`, from `analytics-service/`)
+
+- mypy strict, the CI command: `Success: no issues found in 154 source files`.
+- The nine 289 backend test files: `803 passed`.
+- Every test file that drives the key-mode derive (68 files, `grep -lE 'run_derive_broker_dailies_job|derive_okx|derive_key_ccxt'`): `2820 passed, 1 skipped`.
+
+### Round 2 LOW / INFO (recorded here only, not booked)
+
+- **R2-IN-01 (LOW): SF-02 keys on the winning mark-refusal token, not on the option read.**
+  - **The ranking:** `build_mark_read` returns `balance_error` and `upnl_unreadable` ahead of the caller's refusal (`nav_marks.py:351-356`). `balance_error` and `nonfinite` also null the anchor, so they write no pair and are harmless. `upnl_unreadable` does not null it.
+  - **How it is reached:** an OKX `upl` field that is absent or garbled while `totalEq` reads cleanly (`exchange.py:4575`). The derive completes with warnings (`job_worker.py:12533-12536`), and the anchor is the live `totalEq` (`job_worker.py:13357-13361`). On an option-holding account with no older mark for the stale block to carry, the pair is then written `account_equity`. That is the over-claim SF-02 removes.
+  - **Why LOW:** it needs two independent conditions on one derive, an option position and the loud `upl` schema fault. The second is flagged (`unrealized_pnl_unreadable`), not silent. **Unmeasured:** whether some OKX account mode returns an empty `upl` persistently while holding options. If one does, this is a single standing condition and rises to MEDIUM.
+  - **Test gap:** `test_okx_live_read_under_an_option_refusal_names_no_basis` asserts `mark_refusal="upnl_unreadable"` keeps the pair, so no test can catch this corner.
+  - **Optional fix:** also pass the option read itself (`_okx_option_refusal`, `job_worker.py:8729`), for example `mark_refusal=_okx_option_refusal or _nav_mark_refusal` on OKX. `_okx_option_refusal` is `None` only where no option read ran. On the key-mode path that means a mark for the closed day is already stored, so the anchor is a stored mark and the guard does not apply.
+- **R2-IN-02 (LOW): SF-03 fires every derive on a deliberate OKX option refusal.** It is acceptable for the four reasons above. Optional: add the closed-vocabulary refusal token to the message, so the OKX line says why without a correlation to the preceding `nav mark refused` line.
+- **R2-IN-03 (INFO): misleading warning text for departed keys.** The departed read now counts a malformed pair on a departed key whose end day is before L, which holds no terminal. The shared warning still says "their terminals read as not recorded". Wording only.
+- **R2-IN-04 (INFO): stale test docstring.** `test_a_known_venue_with_an_unknown_reading_day_says_so` says "the warning names the count". It names the venue.
+
+_Round 2 reviewed: 2026-12-20_
+_Reviewer: Claude (gsd-code-reviewer)_
+
+## Round 2 silent-failure hunter — MEDIUM (orchestrator ruling: fix it)
+
+**SF-R2-01 (MEDIUM; the code reviewer rated the same case LOW as R2-IN-01).** The SF-02 guard reads `_nav_mark_refusal`, the winning token from `build_mark_read` (`nav_marks.py`), which ranks `balance_error` and `upnl_unreadable` ahead of the caller's option refusal. An OKX account that holds an option AND has an unreadable `upl` on the same read gets `_nav_mark_refusal == "upnl_unreadable"`, so the live `totalEq` anchor is still labelled `account_equity`, and SF-03's warning does not fire. Orchestrator ruling (Rule 7, the stricter reading): this is a false user-facing basis claim with a one-line fix, so it is fixed. Fix: on OKX pass the option read's own token (`_okx_option_refusal`) to `aum_basis_fields` in place of (or ahead of) the builder's winning token; do not widen `_OKX_OPTION_REFUSALS` to `upnl_unreadable` (an OKX key with no options and a garbled `upl` is legitimately account equity). Test: a through-the-derive arm with the option token set and `upl` unreadable asserts no pair and one warning; and the existing unit arm that expects `upnl_unreadable` alone to keep the pair stays.
