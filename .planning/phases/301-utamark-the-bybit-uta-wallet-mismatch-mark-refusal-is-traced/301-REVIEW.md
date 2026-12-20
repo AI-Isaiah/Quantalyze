@@ -12,7 +12,7 @@ findings:
   info: 6
   total: 11
   necessity: 1
-status: issues_found
+status: clean
 ---
 
 # Phase 301: Code Review Report (plan 01, the UTA wallet probe)
@@ -20,7 +20,7 @@ status: issues_found
 **Reviewed:** 2026-12-20T15:25:34Z
 **Depth:** deep (cross-checked against `services/equity_reconstruction.py` `_read_bybit_uta_mark`, `_price_wallet_totals`, `_drop_bybit_dust_unpriced`; `scripts/derivegaps_probe.py` `ReadOnlyRecordingExchange`, `failure_token`; `scripts/walletoffset_probe.py` `ratio_or_absent`; `scripts/deribit_ground_truth.py` `assert_sanitized`)
 **Files Reviewed:** 2
-**Status:** issues_found
+**Status:** clean after round 2 (round 1: issues_found)
 
 Severity mapping: HIGH goes to `critical:` and MEDIUM to `warning:`. LOW and INFO items are recorded here only (CLAUDE.md, TODOS rule (a)).
 
@@ -178,6 +178,8 @@ No synthetic row has open profit, a dust coin, a missing flag, a missing `total`
 | SF-H2 | fixed | `01cd69e72` |
 | SF-M3 | fixed | `380af1411` |
 | SF-M4 | fixed | `5ad8a2bd7` |
+| R2-SF-M1 (round 2) | fixed | `471369711` |
+| R2-SF-M2 (round 2) | fixed | `f4a63e826` |
 
 IN-01..IN-06 are not fixed, by rule. The fingerprint did not move. Evidence: the `## Fixer round 1` section of `301-01-SUMMARY.md`.
 
@@ -219,6 +221,60 @@ IN-01..IN-06 are not fixed, by rule. The fingerprint did not move. Evidence: the
 **File:** `.planning/phases/301-utamark-the-bybit-uta-wallet-mismatch-mark-refusal-is-traced/301-CONTEXT.md` (Phase Boundary)
 **Issue:** The planning text already states the target key's NAV, open profit and BTC quantity in dollars and units. Together with the probe's ratios, these let a reader derive further amounts for that key. The probe's own contract is met.
 **Fix:** a records-side judgment, not a code fix.
+
+## Round 2 (re-review of fixer round 1, `63ad0c066..HEAD`)
+
+**Reviewed:** 2026-12-20T15:41:51Z. **Verdict: no MEDIUM or higher remains.** The finding counts in the frontmatter are round 1's. Round 2 adds 0 HIGH, 0 MEDIUM and 5 LOW/INFO, listed below.
+
+**Measured at HEAD:**
+- `pytest tests/test_utamark_probe.py`: 68 passed.
+- `mypy --strict` on the script and the test file: `Success: no issues found in 2 source files`.
+- `deploy_fingerprint()`: `utamark 0 1 46 20 11`, unchanged. `KEY_RECORD_KEYS`, `SUMMARY_RECORD_KEYS` and `VERDICTS` are untouched.
+- Scratch simulations ran on the test file's `_UtaVenue` with ccxt's real `parse_balance`, monkeypatched in memory only. No source file was edited.
+
+### (1) Each finding is fixed at its cause
+
+| Finding | Evidence at HEAD | Status |
+|---|---|---|
+| CR-01 | `_Coin.uw` (`utamark_probe.py:563`) is `w·u/e`, and `None` unless `e > 0`. `flat`, `excl`, `tier_all`, `excl_tier`, `implied`, `tier_hc`, `usd_known` and `twb_vs_usd_sum` now use it. `basis_dev_*` and the two Q1 equity readings keep raw `usdValue` (`raw_usd_sum`). With 6 % open profit added to five verdict rows, each still gives its own token: haircut → `collateral_ratio_haircut`, `agreement`, `collateral_switch_exclusion`, `index_basis`, `haircut_and_index_basis`. Negative open profit also reads `collateral_ratio_haircut`. | fixed |
+| WR-01 / SF-H1 | `_drop_bybit_dust_unpriced(unpriced_set, balance)` at `:1036` is the gate's own function on the same balance object. The new pricing tripwire (`:833`) reads `false` whenever the gate's `wallet_unpriced` judgment differs from the probe's, in either direction. The dust row now reads `twb_vs_ours_all: -0.0164` and `gate_replay_consistent: true`. | fixed (see R2-IN-01 for the verdict on that row) |
+| SF-H2 | `run()` (`:1192`) counts a key as measured only when `verdict != "unmeasured"` and the replayed gate returned `uta_wallet_mismatch` or a mark. Every other gate token, including an account-info failure replayed as `balance_error`, makes the key unmeasurable, prints its readings and exits 1. | fixed |
+| SF-M3 | `flags_known` (`:807`) gates `excl`, `excl_tier`, `twb_vs_ours_collateral` and `non_stable_collateral_off`. A missing `excl` makes `uta_verdict` return `unmeasured`, so an unread switch no longer decides a token. | fixed |
+| SF-M4 | `totals_read` marks a missing or non-mapping `balance["total"]` as an unread wallet. `comparable`, `measurable` and `coin_codes_join` all honour it. | fixed |
+
+### (2) No new MEDIUM+ defect
+
+- **`uw` and equity at or near zero.** No division by zero is possible: `e <= 0` or a missing `e` returns `None`, which leaves `usd_known` false and the verdict `unmeasured`. The key is then unmeasurable and the run exits 1, which is the fail-loud direction and never a wrong token. A coin with large open loss but positive equity still gives `u/e` = Bybit's price, so `uw` stays right. The only inaccuracy is rounding when `e` is a few units of its last decimal (R2-IN-03).
+- **SF-H2's measured rule.** For the target key, PROD's nightly refusal is `uta_wallet_mismatch`, so the target is measured unless its verdict has no inputs. Other keys whose gate refuses earlier (`account_mode_unsupported`, `borrow_present`, `isolated_margin_unsupported`) still print every reading, count as unmeasurable and turn the exit code to 1. Task 3's check accepts `probe-exit: [01]` and its wrapper runs the probe in the background, so an exit 1 does not cost the run. Two bookkeeping side effects are LOW (R2-IN-02).
+- **SF-M3's `flags_known`.** It spans every held coin, stable coins included (R2-IN-04). It errs towards `unmeasured`, never towards a token.
+- **Redaction and the bounded vocabulary.** These are unchanged. No record key, validator, bound or emitter path changed. The one new output, `k<n> not measured: the gate replay did not reproduce a mark or the mismatch refusal`, is fixed text with the label only, on stderr. Every new reading still goes through `deviation` / `_show` → `ratio_or_absent` → `bounded`.
+- **Read-only.** No new venue or database call was added. `_drop_bybit_dust_unpriced` is pure, apart from a log line, and logging is disabled in `main`.
+
+### (3) The new tests can fail
+
+The SUMMARY's `## Fixer round 1` records a RED, then a `cp`/`cmp` restore, then a GREEN for each fix: CR-01; WR-01 in three arms (dust drop, `tiers_known` scope, pricing tripwire); SF-H2; SF-M3; SF-M4. I re-ran two of those neuters myself, in memory, with no file touched:
+- Dust drop replaced by a no-op: `test_a_dust_sized_unpriced_coin_is_dropped_as_the_gate_drops_it` went RED.
+- `_Coin.uw` returning raw `u`: `test_open_profit_does_not_turn_a_true_haircut_into_unexplained` went RED.
+
+Both passed again after the in-memory restore.
+
+### Round 2 LOW / INFO (recorded here only)
+
+- **R2-IN-01 (LOW): an immaterial collateral-off coin turns a pure haircut into `exclusion_and_haircut`.**
+  - **Where:** `uta_verdict` arms 5 to 8, `utamark_probe.py:684-705`, and `any_off` at `:950`.
+  - **What happens:** on the dust row (a 0.02 USD `XYZ` coin with `collateralSwitch` false) the verdict reads `exclusion_and_haircut`, not `collateral_ratio_haircut`. `any_off` has no materiality test, and arms 7 and 8 require that no held coin is off. The deciding inputs print correctly: `btc_collateral_switch: true`, `non_stable_collateral_off: 1`, `agrees_tiered_all: true`, `implied_haircut_non_stable: 0.02`.
+  - **Why LOW:** this needs a held non-collateral coin, and the target's holdings show USDT and BTC only (WR-01's evidence).
+  - **Gap:** the new dust test does not assert the verdict, so it cannot catch this.
+  - **Optional fix:** count a coin as `off` for the verdict only when `uw > max(NEAR_ABS, NEAR_REL·|TWB|)`.
+- **R2-IN-02 (LOW): two bookkeeping side effects of the SF-H2 rule.**
+  - A key that is measured false by that rule keeps `unmeasurable_reason: none` and `failure_class: none`. The summary counts it under `keys_unmeasurable`, and stderr names it.
+  - The summary's `verdict_*` counts run over measured keys only. `verdict_our_wallet_unpriced` and `verdict_unmeasured` can therefore no longer be non-zero: that verdict always comes with gate `wallet_unpriced`, or with no inputs. The per-key `verdict:` lines Task 3 derives are unaffected.
+- **R2-IN-03 (LOW): edge cases of `uw` itself.**
+  - A held coin with equity of zero or less, or a missing equity, now makes the whole key `unmeasured` (fail-loud).
+  - A coin whose equity is a few units of its last decimal amplifies the string rounding in `u/e`.
+  - Both need an account near liquidation.
+- **R2-IN-04 (LOW): `flags_known` includes stable coins.** An unknown flag on USDT makes the verdict `unmeasured` even for the haircut arms, which need no exclusion reading. This errs towards fail-loud. Bybit documents both flags on every coin row.
+- **R2-IN-05 (INFO): the open-profit test covers only the haircut row.** The other four hypotheses were checked here by simulation, and each kept its token. A parametrised row per hypothesis would pin them.
 
 ---
 
