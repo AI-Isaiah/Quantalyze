@@ -150,6 +150,18 @@ Each ruling below supersedes the CONTEXT line it names. The superseded line is k
   - OI-6: the read-day notes date every row the tables show, departed rows included. An undated claim fails DESIGN.md.
   - OI-4: every `—` cell carries sr-only text naming why, per 288's rule. The planner reuses the shipped strings: 198's cash `—` rule, and 288's `no capital figure` and `not priced for {day}`. If a `—` has no shipped or 288 string, that is a founder copy question. It is reported and never invented.
 
+- **[After phase research, 2026-12-20, phase agent.]**
+  - **PROD reading, second pass** (MCP, PRODUCTION marker first). It counted books by the keys that have rows: 1 book has neither departed rows nor live MT5 rows; 2 have live MT5 rows and no departed rows; 2 have departed rows and no live MT5 rows; 1 has both. OKX strategy-side `position_snapshots`: 1,136 rows, 0 with an inverse-like symbol (last day 2026-12-04).
+  - **155.2 classification.**
+    - **PR-A (FX-04): NOT held.** It changes no MT5 code or row. No strategy-side OKX inverse leg exists on PROD, and `_is_linear_usd_symbol` already refuses an inverse leg in the analytics runner.
+    - **PR-B (FX-05): held,** per the ROADMAP note.
+    - **PR-C (EXPO-04 + EXPO-01): held under this CONTEXT's test** ("a total that includes one"), because one PROD book has both departed rows and live MT5 rows. Its holdings total and Scenario default weights move. The MT5 rows' own values do not. Reported to the coordinator, who may rule the narrower reading (no MT5 row's value moves) instead.
+  - **Reader supersession across a departed and a live key on one account** (research finding 3): routed to Phase 295 (KEY-04, "departed keys with unknown identity, never counted twice"). It is latent on PROD: 287-FINDINGS says no key shares a login identity inside any book. Fixing it inside the reader would change the dashboard's fingerprint token set against `commit_scenario_batch`'s CTE. No test asserts the wrong outcome as desired. The limit is recorded in the plan and reported.
+  - **`historyGate` stays byte-identical.** It also reads the departed-rows field, so an allocation whose only rows are departed keys' rows keeps today's state.
+  - **`OpenPositionsTable`** gains the panel's toggle state. At the default (on), today's display is unchanged; off hides departed and attention rows, as the spot table does. The footer total never includes departed rows.
+  - **Per-key row label** for a live key absent from `apiKeys`: the shipped `apiKeyLabelById` fallback. Its fail-loud `HoldingsIdentityError` path is unchanged.
+  - **Executors' environment:** run `npm ci` in the plan worktree before vitest. Run pytest from the worktree's `analytics-service/` with the main checkout's venv interpreter. mypy strict before every push.
+
 ### Decided autonomously
 - [PR split] Q: "How many plans and in what order?" → Selected: "planner's choice within the PR split above" — plan grouping only.
 - [Tests] Q: "Where do the FX-04 and FX-05 gates live?" → Selected: "analytics-service pytest through the real normalize and poll functions with recorded venue response shapes, never a live venue call; mypy strict" — test files only.
