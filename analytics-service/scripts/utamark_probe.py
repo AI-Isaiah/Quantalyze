@@ -337,6 +337,13 @@ if set(_KEY_VALIDATORS) != set(KEY_RECORD_KEYS) or set(_SUMMARY_VALIDATORS) != s
 ):  # pragma: no cover - a declaration error, caught at import
     raise RuntimeError("utamark_probe: a record vocabulary and its validators disagree")
 
+#: The keys whose value is a deviation: Railway's attribute rendering drops a trailing ``.0``, so
+#: ``revalidate_pasted_record`` turns an integer back into a float for exactly these.
+_DEVIATION_KEYS: Final[frozenset[str]] = frozenset(
+    name for name, check in _KEY_VALIDATORS.items() if check is _is_deviation
+)
+
+
 def _check_keys(path: str, got: Mapping[str, Any], want: Sequence[str]) -> None:
     extra = sorted(set(got) - set(want))
     missing = sorted(set(want) - set(got))
@@ -369,6 +376,24 @@ def emit_record(record: Mapping[str, Any]) -> str:
     """The ONLY path to stdout: validate, then serialize one compact JSON line."""
     validate_record(record)
     return json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def revalidate_pasted_record(line: str) -> dict[str, Any]:
+    """Parse one record line as the Railway log renders it and prove it still passes the emitter.
+
+    Railway's attributes drop a trailing ``.0`` (a deviation of ``-1.0`` shows as ``-1``) and add a
+    ``level`` attribute. Both are undone here, then ``validate_record`` decides: a line it refuses
+    is never pasted into a tracked file. Returns the record."""
+    parsed = json.loads(line)
+    if not isinstance(parsed, dict):
+        raise ValueError("record: not a mapping")
+    parsed.pop("level", None)
+    for name in _DEVIATION_KEYS:
+        value = parsed.get(name)
+        if isinstance(value, int) and not isinstance(value, bool):
+            parsed[name] = float(value)
+    validate_record(parsed)
+    return parsed
 
 
 # ---------------------------------------------------------------------------

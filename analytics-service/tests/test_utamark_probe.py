@@ -464,3 +464,528 @@ async def test_the_gate_replay_agrees_with_the_probe_mismatch(row: str, outcome:
     assert values["gate_replay_consistent"] is True
     # The probe's own reads are four GETs plus one ticker; the gate replay added none.
     assert venue.total_calls == 5
+
+
+# ---------------------------------------------------------------------------
+# Task 2: G3, the verdict table. One synthetic response per token, in the plan's table order.
+# ---------------------------------------------------------------------------
+
+#: (row id = expected token, gate_outcome, twb_vs_ours_all, implied_haircut_non_stable,
+#:  gate_replay_consistent). Each figure is typed from the plan's table, its arithmetic beside it.
+_VERDICT_ROWS = [
+    # twb 150,040, ours 150,000: (150,040 - 150,000) / 150,000 = 0.000267; implied: all of BTC's
+    # usdValue 125,050 is in the total: (125,050 - (150,040 - 24,990)) / 125,050 = 0
+    ("agreement", "marked", 0.000267, 0.0, True),
+    # twb 147,539 = 24,990 + 0.98 x 125,050: (147,539 - 150,000) / 150,000 = -0.0164;
+    # implied: (125,050 - (147,539 - 24,990)) / 125,050 = 2,501 / 125,050 = 0.02
+    ("collateral_ratio_haircut", "uta_wallet_mismatch", -0.0164, 0.02, True),
+    # twb 24,990: (24,990 - 150,000) / 150,000 = -0.833; BTC is out of the total entirely: 1.0
+    ("collateral_switch_exclusion", "uta_wallet_mismatch", -0.833, 1.0, True),
+    # ours 180,000 (ETH 10 x 3,000 added): (147,539 - 180,000) / 180,000 = -0.18;
+    # implied: (155,050 - (147,539 - 24,990)) / 155,050 = 32,501 / 155,050 = 0.21
+    ("exclusion_and_haircut", "uta_wallet_mismatch", -0.18, 0.21, True),
+    # twb 152,240 = 24,990 + 127,250: (152,240 - 150,000) / 150,000 = 0.0149; no haircut: 0
+    ("index_basis", "uta_wallet_mismatch", 0.0149, 0.0, True),
+    # twb 145,285 = 24,990 + 0.98 x 122,750: (145,285 - 150,000) / 150,000 = -0.0314;
+    # implied: (122,750 - (145,285 - 24,990)) / 122,750 = 2,455 / 122,750 = 0.02
+    ("haircut_and_index_basis", "uta_wallet_mismatch", -0.0314, 0.02, True),
+    # the haircut-shaped venue, but the tier list read failed: same figures as the haircut row
+    ("tier_unread", "uta_wallet_mismatch", -0.0164, 0.02, True),
+    # BTC has no price: our wallet is a known undercount, so no comparison reads; implied 0.02
+    ("our_wallet_unpriced", "wallet_unpriced", FIELD_ABSENT, 0.02, FIELD_ABSENT),
+    # USDT only: (24,990 - 25,000) / 25,000 = -0.0004; no non-stable coin, no implied haircut
+    ("no_non_stable_coin", "marked", -0.0004, FIELD_ABSENT, True),
+    # twb 100,000: (100,000 - 150,000) / 150,000 = -0.333; implied: 50,040 / 125,050 = 0.4
+    ("unexplained", "uta_wallet_mismatch", -0.333, 0.4, True),
+    # the entry carries no totalWalletBalance: nothing that needs it is a reading
+    ("unmeasured", "uta_totals_unreadable", FIELD_ABSENT, FIELD_ABSENT, FIELD_ABSENT),
+]
+
+
+@pytest.mark.parametrize(
+    "row, gate_outcome, twb_vs_ours, implied, consistent",
+    _VERDICT_ROWS,
+    ids=[r[0] for r in _VERDICT_ROWS],
+)
+async def test_the_verdict_table(
+    row: str, gate_outcome: str, twb_vs_ours: Any, implied: Any, consistent: Any
+) -> None:
+    # The snapshot comes from the real snapshot code over a venue that answers in Bybit's wire
+    # shape, so the gate token below is the GATE'S answer, not a field typed into the test.
+    view = up.UtaReadView(_UtaVenue(_spec(row)), 30)
+
+    comps = up.components_from_snapshot(await up.take_snapshot(view))
+
+    assert comps["verdict"] == row
+    assert row in up.VERDICTS
+    assert comps["gate_outcome"] == gate_outcome
+    assert comps["twb_vs_ours_all"] == twb_vs_ours
+    assert comps["implied_haircut_non_stable"] == implied
+    assert comps["gate_replay_consistent"] == consistent
+
+
+def test_each_verdict_token_has_exactly_one_table_row() -> None:
+    assert sorted(r[0] for r in _VERDICT_ROWS) == sorted(up.VERDICTS)
+    assert len(up.VERDICTS) == len(set(up.VERDICTS)) == 11
+
+
+# ---------------------------------------------------------------------------
+# G1: redaction. The numeric bounds live in the validators because assert_sanitized ignores numbers.
+# ---------------------------------------------------------------------------
+
+
+def test_a_default_key_record_is_valid_and_prints_one_compact_line() -> None:
+    record = up._key_record("k1", _RUN_DATE)
+
+    line = up.emit_record(record)
+
+    assert json.loads(line) == record
+    assert "\n" not in line
+    assert record["measured"] is False
+    assert record["verdict"] == "unmeasured"
+    assert record["twb_vs_ours_all"] == FIELD_ABSENT  # not measured is a word, never 0
+
+
+async def test_a_planted_amount_never_reaches_stdout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # k1: every amount field of the venue answer carries the planted amount and the tier read
+    # raises the planted venue message. k2: the balance read raises a message that carries the
+    # planted amount, so the stderr path is exercised.
+    k1 = _UtaVenue(_spec(planted=_PLANTED_AMOUNT, tier_error=True))
+    k2 = _UtaVenue(_spec(), fetch_balance=ccxt.ExchangeError(_VENUE_MESSAGE + str(_PLANTED_AMOUNT)))
+    harness = _Harness([_key_row(), _key_row("fake-key-id-two")], [k1, k2])
+    harness.install(monkeypatch)
+
+    await up.run()
+
+    records, err = _lines(capsys)
+    blob = json.dumps(records) + err
+    assert records[0]["measured"] is True and records[0]["tier_read"] == "failed"
+    assert records[1]["measured"] is False and records[1]["failure_class"] == "ExchangeError"
+    assert "98765" not in blob
+    assert _VENUE_MESSAGE not in blob
+    assert err.strip() == "k2 failed: ExchangeError"
+
+
+@pytest.mark.parametrize(
+    "key, bad, forbidden",
+    [
+        ("twb_vs_ours_all", 98800.0, "98800"),  # rounded, so 3-s.f. shaped: only the bound refuses
+        ("coins_btc", 98765, "98765"),  # a small-looking integer: only the count bound refuses
+        ("basis_dev_btc", 1.23456789, "1.23456"),  # inside the bound: only the 3-s.f. rule refuses
+        ("extra_venue_text", _VENUE_MESSAGE, _VENUE_MESSAGE),  # an undeclared key, venue text as value
+        ("key", _KEY_ONE, _KEY_ONE),  # a hostile label
+    ],
+    ids=["deviation_rounded", "count_int", "deviation_unrounded", "undeclared_key", "hostile_label"],
+)
+def test_the_emitter_refuses_a_planted_amount_by_path(key: str, bad: Any, forbidden: str) -> None:
+    record = up._key_record("k1", _RUN_DATE)
+    record[key] = bad
+
+    with pytest.raises(ValueError) as caught:
+        up.emit_record(record)
+
+    assert key in str(caught.value)
+    assert forbidden not in str(caught.value)
+    assert _VENUE_MESSAGE not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "key, bad",
+    [
+        ("twb_vs_ours_all", -0.0),  # a negative zero is not a printable deviation
+        ("twb_vs_ours_all", float("nan")),
+        ("twb_vs_ours_all", 5),  # an int where a deviation float is declared
+        ("coins_btc", -1),
+        ("coins_btc", True),
+        ("gate_mismatch", 1),  # an int is not a bool
+        ("verdict", _VENUE_MESSAGE),
+        ("unmeasurable_reason", "maybe"),
+    ],
+)
+def test_the_emitter_refuses_a_value_outside_the_vocabulary_by_path(key: str, bad: Any) -> None:
+    record = up._key_record("k1", _RUN_DATE)
+    record[key] = bad
+
+    with pytest.raises(ValueError) as caught:
+        up.emit_record(record)
+
+    assert key in str(caught.value)
+    assert _VENUE_MESSAGE not in str(caught.value)
+
+
+def test_a_deviation_at_the_bound_prints_and_one_past_it_is_a_token() -> None:
+    assert up.bounded(10.0) == 10.0
+    assert up.bounded(-10.0) == -10.0
+    assert up.bounded(15000.0) == up.OUT_OF_RANGE
+    assert up.bounded(FIELD_ABSENT) == FIELD_ABSENT
+    # A deviation is a deviation from 0: the quotient near 1 keeps its resolution.
+    assert up.deviation(1.0004, 1.0) == 0.0004
+    assert up.deviation(1.0, 0.0) == FIELD_ABSENT
+    assert up.deviation(None, 1.0) == FIELD_ABSENT
+
+
+def test_the_summary_validates_and_refuses_an_extra_key() -> None:
+    summary = up.summarize([], _RUN_DATE)
+
+    assert json.loads(up.emit_record(summary))["record"] == "summary"
+    assert summary["keys"] == 0
+    assert re.fullmatch(r"4\.[0-9]+\.[0-9]+", summary["ccxt_version"])
+    summary["leak"] = "x"
+    with pytest.raises(ValueError, match="leak"):
+        up.emit_record(summary)
+
+
+# ---------------------------------------------------------------------------
+# G2: read-only by construction.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["private_post_v5_order_create", "create_order", "withdraw", "transfer", "cancel_order", "edit_order"],
+)
+def test_the_view_refuses_write_methods(name: str) -> None:
+    venue = _UtaVenue(_spec())
+    view = up.UtaReadView(venue, 10)
+
+    with pytest.raises(AttributeError):
+        getattr(view, name)
+
+    assert venue.calls["WRITE"] == []
+    assert venue.total_calls == 0
+
+
+async def test_the_view_counts_a_ticker_and_refuses_the_call_past_its_ceiling() -> None:
+    venue = _UtaVenue(_spec())
+    view = up.UtaReadView(venue, 1)
+
+    first = await view.fetch_ticker("BTC/USDT")
+    with pytest.raises(CallCeilingReached):
+        await view.fetch_ticker("ETH/USDT")
+
+    assert first == {"last": 50000.0}
+    assert venue.calls["fetch_ticker"] == [("BTC/USDT",)]  # the venue never saw the second
+    assert view.ceiling_reached is True
+    assert view.calls == 1
+
+
+_WRITE_NAMES = (
+    r"private_post_|create_order|cancel_order|withdraw\(|transfer\(|\.insert\(|\.upsert\(|"
+    r"\.delete\(|\.rpc\(|enqueue"
+)
+
+
+def test_the_probe_source_names_no_write_method() -> None:
+    assert re.search(_WRITE_NAMES, _PROBE_SRC) is None
+
+
+def test_the_write_name_pin_can_fail() -> None:
+    # The pin is only worth something if it fires on a string that does contain a write name.
+    assert re.search(_WRITE_NAMES, "await exchange.private_post_trade_order(params)") is not None
+    assert re.search(_WRITE_NAMES, "client.table('x').insert(row)") is not None
+    assert re.search(_WRITE_NAMES, "await view.withdraw(code, amount)") is not None
+
+
+def test_the_probe_reads_api_keys_with_exactly_one_select() -> None:
+    assert _PROBE_SRC.count(".select(") == 1
+    assert _PROBE_SRC.count("supabase.table(") == 1
+    assert 'supabase.table("api_keys")' in _PROBE_SRC
+
+
+def test_the_probe_carries_no_coin_list_of_its_own() -> None:
+    assert "STABLECOINS" not in _PROBE_SRC
+    assert "is_stable_value(" in _PROBE_SRC
+
+
+# ---------------------------------------------------------------------------
+# G6: the fingerprint.
+# ---------------------------------------------------------------------------
+
+
+def test_deploy_fingerprint_is_one_line_and_moves_with_the_vocabulary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    line = up.deploy_fingerprint()
+
+    assert line.startswith("utamark ")
+    assert "\n" not in line
+    # The reviewed line itself: the main session compares the worker's printed line with it, so a
+    # record-vocabulary change must move this literal in the same commit.
+    assert line == "utamark 0 1 46 20 11"
+    parts = line.split()
+    assert parts[3] == str(len(up.KEY_RECORD_KEYS)) and parts[4] == str(len(up.SUMMARY_RECORD_KEYS))
+    assert parts[5] == str(len(up.VERDICTS))
+    monkeypatch.setattr(up, "KEY_RECORD_KEYS", (*up.KEY_RECORD_KEYS, "a_new_key"))
+    assert up.deploy_fingerprint() != line
+
+
+# ---------------------------------------------------------------------------
+# The ccxt parser pin and the pure helpers.
+# ---------------------------------------------------------------------------
+
+
+async def test_real_ccxt_parse_balance_total_is_the_wallet_balance_not_usd_value() -> None:
+    # The finding the probe's "our wallet" rests on, pinned on the installed parser: the BTC row
+    # has walletBalance 2.5, equity 2.6 and usdValue 125,050, and ccxt's total is the wallet.
+    raw = {
+        "retCode": 0,
+        "result": {
+            "list": [
+                {
+                    "accountType": "UNIFIED",
+                    "totalEquity": "125050",
+                    "totalWalletBalance": "125050",
+                    "totalPerpUPL": "0",
+                    "coin": [_coin("BTC", "2.5", "2.6", "125050")],
+                }
+            ]
+        },
+    }
+
+    parsed = await _parse_with_real_ccxt(raw)
+
+    assert parsed["total"]["BTC"] == 2.5
+    assert parsed["total"]["BTC"] != 2.6
+    assert parsed["total"]["BTC"] != 125050.0
+    assert parsed["info"]["result"]["list"][0]["totalWalletBalance"] == "125050"
+
+
+def test_tier_weighted_qty_applies_each_band_to_the_quantity_inside_it() -> None:
+    # The help-centre shape: 0-10 at 0.98, 10-20 at 0.95, above 20 at 0. For 25 units:
+    # 10 x 0.98 + 10 x 0.95 + 5 x 0 = 19.3.
+    bands = [(0.0, 10.0, 0.98), (10.0, 20.0, 0.95), (20.0, float("inf"), 0.0)]
+
+    assert up.tier_weighted_qty(25.0, bands) == pytest.approx(19.3)
+    assert up.tier_weighted_qty(4.0, bands) == pytest.approx(3.92)
+    assert up.tier_weighted_qty(2.5, [(0.0, float("inf"), 0.98)]) == pytest.approx(2.45)
+
+
+# ---------------------------------------------------------------------------
+# The run layer: it survives an out-of-range reading, a refused record, a ceiling, a timeout and a
+# failing key without losing the other keys' lines.
+# ---------------------------------------------------------------------------
+
+
+async def test_an_out_of_range_quotient_prints_the_token() -> None:
+    view = up.UtaReadView(_UtaVenue(_spec()), 30)
+    snap = await up.take_snapshot(view)
+
+    # The collateral subset is tiny (0.5): (147,539 - 0.5) / 0.5 is far outside the bound.
+    comps = up.components_from_snapshot(snap._replace(ours_collateral=0.5))
+
+    assert comps["twb_vs_ours_collateral"] == up.OUT_OF_RANGE
+    line = up.emit_record(up._key_record("k1", _RUN_DATE, measured=True, **comps))
+    assert json.loads(line)["twb_vs_ours_collateral"] == "out_of_range"
+
+
+async def test_a_refused_record_prints_record_refused_and_the_loop_goes_on(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = up.components_from_snapshot
+    seen = {"n": 0}
+
+    def _bad_then_good(snap: Any) -> dict[str, Any]:
+        seen["n"] += 1
+        values = real(snap)
+        if seen["n"] == 1:
+            values["gate_outcome"] = _VENUE_MESSAGE  # a value outside the vocabulary
+        return values
+
+    monkeypatch.setattr(up, "components_from_snapshot", _bad_then_good)
+    harness = _Harness([_key_row(), _key_row("fake-key-id-two")], [_UtaVenue(_spec()), _UtaVenue(_spec())])
+    harness.install(monkeypatch)
+
+    exit_code = await up.run()
+
+    records, err = _lines(capsys)
+    first, second, summary = records
+    assert first["key"] == "k1" and first["measured"] is False
+    assert first["unmeasurable_reason"] == "record_refused"
+    assert second["key"] == "k2" and second["measured"] is True
+    assert summary["keys"] == 2 and summary["keys_measured"] == 1 and summary["keys_unmeasurable"] == 1
+    assert exit_code == up.EXIT_FAILED
+    assert err.strip() == "k1 refused: record.gate_outcome: value outside the declared vocabulary"
+    assert _VENUE_MESSAGE not in json.dumps(records) + err
+
+
+async def test_a_ceiling_inside_the_gate_reads_call_ceiling(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Four GETs spend the ceiling, so the ticker read inside the pricing hits it; the pricing and
+    # the gate swallow that raise, so only the view's flag tells the run.
+    monkeypatch.setattr(up, "KEY_CALL_CEILING", 4)
+    venue = _UtaVenue(_spec())
+    harness = _Harness([_key_row()], [venue])
+    harness.install(monkeypatch)
+
+    exit_code = await up.run()
+
+    records, _err = _lines(capsys)
+    assert records[0]["measured"] is False
+    assert records[0]["unmeasurable_reason"] == "call_ceiling"
+    assert exit_code == up.EXIT_FAILED
+    assert harness.closed == [venue]
+
+
+async def test_a_hung_key_reads_timeout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(up, "READ_TIMEOUT_S", 0.05)
+    venue = _UtaVenue(_spec(), hang=True)
+    harness = _Harness([_key_row()], [venue])
+    harness.install(monkeypatch)
+
+    exit_code = await up.run()
+
+    records, _err = _lines(capsys)
+    assert records[0]["unmeasurable_reason"] == "timeout"
+    assert records[0]["failure_class"] == "Timeout"
+    assert exit_code == up.EXIT_FAILED
+    assert harness.closed == [venue]
+
+
+async def test_a_failure_prints_its_class_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness = _Harness([_key_row()], [object()])
+    harness.install(monkeypatch)
+
+    def _boom(*_a: Any) -> Any:
+        raise ccxt.AuthenticationError(_VENUE_MESSAGE)
+
+    monkeypatch.setattr("services.encryption.decrypt_credentials", _boom)
+
+    exit_code = await up.run()
+
+    records, err = _lines(capsys)
+    assert exit_code == up.EXIT_FAILED
+    assert records[0]["unmeasurable_reason"] == "failure"
+    assert records[0]["failure_class"] == "AuthenticationError"
+    assert records[0]["measured"] is False
+    assert err.splitlines()[0] == "k1 failed: AuthenticationError"
+    assert _VENUE_MESSAGE not in json.dumps(records) + err
+
+
+@pytest.mark.parametrize(
+    "key_rows",
+    [[], [_key_row(sync_status="revoked")]],
+    ids=["no-keys", "only-an-ineligible-key"],
+)
+async def test_no_eligible_key_measured_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], key_rows: list[dict[str, Any]]
+) -> None:
+    # A measurement of nothing is no evidence, not a pass.
+    harness = _Harness(key_rows, [])
+    harness.install(monkeypatch)
+
+    exit_code = await up.run()
+
+    records, err = _lines(capsys)
+    assert records[-1]["record"] == "summary" and records[-1]["keys_measured"] == 0
+    assert exit_code == up.EXIT_FAILED
+    assert err.strip() == "refused: no eligible key was measured"
+    assert harness.decrypted == []
+
+
+async def test_more_than_99_rows_are_refused_before_any_decrypt(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = [_key_row(f"fake-key-id-{n:03d}") for n in range(100)]
+    harness = _Harness(rows, [])
+    harness.install(monkeypatch)
+
+    exit_code = await up.run()
+
+    captured = capsys.readouterr()
+    assert exit_code == up.EXIT_FAILED
+    assert captured.out == ""
+    assert captured.err.strip() == "refused: more keys than the label can carry"
+    assert harness.decrypted == []
+
+
+async def test_an_ineligible_row_prints_key_not_eligible_and_is_never_decrypted(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The revoked row keeps its number (k1), so the label map of the run stays stable.
+    venue = _UtaVenue(_spec())
+    harness = _Harness([_key_row(sync_status="revoked"), _key_row("fake-key-id-two")], [venue])
+    harness.install(monkeypatch)
+
+    exit_code = await up.run()
+
+    records, _err = _lines(capsys)
+    skipped, measured, summary = records
+    assert skipped["key"] == "k1" and skipped["unmeasurable_reason"] == "key_not_eligible"
+    assert measured["key"] == "k2" and measured["measured"] is True
+    assert summary["keys"] == 2 and summary["keys_measured"] == 1
+    assert summary["keys_not_eligible"] == 1 and summary["keys_unmeasurable"] == 0
+    assert exit_code == up.EXIT_OK
+    assert harness.decrypted == ["fake-key-id-two"]
+    # Exactly one select, on api_keys, in the probe's own order; nothing written.
+    assert harness.supabase.selects == 1
+    assert harness.supabase.orders == ["created_at", "id"]
+    assert harness.supabase.tables_touched == ["api_keys"]
+    assert harness.supabase.writes == []
+
+
+def test_revalidate_pasted_record_restores_the_railway_rendering() -> None:
+    record = up._key_record("k1", _RUN_DATE, measured=True, twb_vs_ours_all=-1.0, gate_mismatch=True)
+    rendered = dict(record)
+    rendered["twb_vs_ours_all"] = -1  # Railway drops the trailing ".0"
+    rendered["level"] = "info"  # and adds a level attribute
+    line = json.dumps(dict(reversed(list(rendered.items()))))  # keys unsorted
+
+    restored = up.revalidate_pasted_record(line)
+
+    assert restored == record
+    assert restored["twb_vs_ours_all"] == -1.0 and isinstance(restored["twb_vs_ours_all"], float)
+
+    leaky = dict(record)
+    leaky["twb_vs_ours_all"] = 98800.0
+    with pytest.raises(ValueError) as caught:
+        up.revalidate_pasted_record(json.dumps(leaky))
+    assert "twb_vs_ours_all" in str(caught.value) and "98800" not in str(caught.value)
+
+
+def test_main_prints_the_exception_type_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import logging
+
+    async def _boom() -> int:
+        raise RuntimeError(_VENUE_MESSAGE)
+
+    monkeypatch.setattr(up, "run", _boom)
+    try:
+        assert up.main([]) == up.EXIT_FAILED
+    finally:
+        logging.disable(logging.NOTSET)
+
+    captured = capsys.readouterr()
+    assert captured.err.strip() == "failed: RuntimeError"
+    assert _VENUE_MESSAGE not in captured.out + captured.err
+
+
+async def test_a_gate_replay_disagreement_reads_false_and_exits_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The haircut venue makes the probe's own comparison true (|147,539 - 150,000| > 750), while
+    # the replayed gate is forced to say it marked the key. The probe must read that as a
+    # disagreement, count it and exit 1: it is measuring something other than the gate.
+    async def _gate_says_marked(_view: Any) -> tuple[float, float, float]:
+        return (1.0, 0.0, 1.0)
+
+    monkeypatch.setattr(up, "_read_bybit_uta_mark", _gate_says_marked)
+    harness = _Harness([_key_row()], [_UtaVenue(_spec("collateral_ratio_haircut"))])
+    harness.install(monkeypatch)
+
+    exit_code = await up.run()
+
+    records, _err = _lines(capsys)
+    key, summary = records
+    assert key["gate_outcome"] == "marked" and key["gate_mismatch"] is True
+    assert key["gate_replay_consistent"] is False
+    assert summary["gate_replay_inconsistent"] == 1 and summary["keys_unmeasurable"] == 0
+    assert exit_code == up.EXIT_FAILED
