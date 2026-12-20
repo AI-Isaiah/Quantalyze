@@ -487,14 +487,16 @@ Not a rename or migration phase. Omitted. (Plan 01 changes no stored data; the o
 | A7 | The probe's 120 s per-key timeout and 30-call ceiling are enough for one `fetch_balance` with `load_markets` | Probe design | A key reads `timeout` or `call_ceiling`; costs a re-run approval |
 | A8 | Holdings code `BTC` equals the raw row `coin` `BTC` and ccxt's unified code | Redaction | Coin class mis-assigned; `coin_codes_join` guards it |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Should the probe also print an upper-bound magnitude check on `ours_all` vs wallet size?** (e.g. a boolean `wallet_scale_plausible`) - not needed; the gate numbers are the comparison. Skipped.
+1. **Should the probe also print an upper-bound magnitude check on `ours_all` vs wallet size?** (e.g. a boolean `wallet_scale_plausible`) - not needed; the gate numbers are the comparison. Skipped. **RESOLVED:** not printed; `301-01-PLAN.md` adds no such key.
 2. **Is naming `btc` acceptable under the public-repo rule?**
    - What we know: `301-CONTEXT.md` already says id-17-BYBIT-1 holds BTC.
    - What's unclear: the founder's appetite for the class name.
    - Recommendation: keep `btc`; fallback is a one-line fold into `other_non_stable`.
-3. **Which Railway service runs the nightly mark read?** The mark is derived by `derive_allocator_equity`, claimed by the dedicated backfill worker (`BACKFILL_KINDS = (derive_broker_dailies, derive_allocator_equity)`) `[CITED: docs/runbooks/flipretry-derived-equity-go-live.md:18]`, which is why the probe runs on that worker (same egress IP, same process shape). Re-measure with the service listing before the run.
+   - **RESOLVED (planner, 2026-12-20):** `301-01-PLAN.md` keeps the closed class `btc` (record keys `coins_btc`, `btc_collateral_switch`, `btc_margin_collateral`, `basis_dev_btc`), because CONTEXT already states the key holds BTC and the Q2 fix prices BTC alone. Folding it into `other_non_stable` stays a one-line change in review.
+3. **Which Railway service runs the nightly mark read?** The mark is derived by `derive_allocator_equity`, claimed by the dedicated backfill worker (`BACKFILL_KINDS = (derive_broker_dailies, derive_allocator_equity)`) `[CITED: docs/runbooks/flipretry-derived-equity-go-live.md:18]`, which is why the probe runs on that worker (same egress IP, same process shape). Re-measure with the service listing before the run. **RESOLVED:** `301-01-PLAN.md` Task 3 step 1 re-measures the service name and its start command read-only before anything else, and defines the branch where the service has no explicit start command.
+4. **Is the Get All Coins Balance doc (named in the ROADMAP goal) a probe read?** **RESOLVED (planner, 2026-12-20):** no. `GET /v5/asset/transfer/query-account-coins-balance` returns "all coin balance of all account types" (`walletBalance`: "Wallet balance"; page read 2026-12-20). Both readings `uta_wallet_mismatch` compares come from the one UNIFIED `/v5/account/wallet-balance` reply, so a coin outside the UNIFIED account is in neither and cannot cause the mismatch. `301-01-PLAN.md` Task 3 step 4 re-reads and quotes the page and records `fund-wallet-scope: out of the UNIFIED comparison`.
 
 ## Environment Availability
 
