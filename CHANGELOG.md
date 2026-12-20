@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.133.162.2] - 2026-12-20 — records: Phase 288 BOOKDESIGN, the portfolio screens have an approved design before any of them is built
+
+Records PR. It closes Phase 288 BOOKDESIGN of milestone v1.25 PORTFOLIO (DESIGN-01). It changes no source, test, script, workflow or migration file. Outside `.planning/` it edits only `DESIGN.md`, and only its prose, so no token value, colour or font changes. The branch carries 7 commits before this release commit. Every one is a planning record or the `DESIGN.md` edit.
+
+### Added
+- **`288-UI-SPEC.md`, the design contract for every portfolio screen.** Phases 289, 291, 292, 293, 294, 296 and 299 build to it, and their own UI step starts from it. It covers:
+  - S0, the USD/EUR toggle;
+  - S1, the AUM headline: the book equity curve's last point, its as-of date, and an amber incomplete-day line naming the key and the missing input;
+  - S2, AUM by strategy: capital, share, own return YTD and contribution YTD, with a Total equal to the headline;
+  - S3, the "Not in AUM" list, with one reason per key;
+  - S4, one performance series on the glance, the factsheet and the equity curve;
+  - S5, basis-change markers: a dated hairline plus a dated list;
+  - S6, Holdings: combined exposure, a new exposure-by-key table and positions;
+  - S7, the `#risk` section, weighted by capital;
+  - S8, key removal: one dialog, the unknown-identity include switch, the refused delete of a strategy-linked key, a dated recompute note and the deleted-key row;
+  - S9, the Profile → Exchanges key row, with its balance, date and AUM basis.
+- **What the spec states for each screen.** Every screen has a one-strategy and a several-strategy state, for both connected keys and CSV-dailies strategies, including "no capital figure". Every figure names the stored field it reads, or the phase that adds it. Every figure also has a USD and an EUR reading, an incomplete-day state, a basis-change state and an empty or refused state. The acceptance matrix has 13 rows and 130 cells, all filled. The checker passed it on all 7 dimensions after one revision round.
+- **`288-CONTEXT.md`, `288-DISCUSSION-LOG.md` and `288-VERIFICATION.md`.** Verification passed 5/5. SC-5 (PROOF-01) is met vacuously, because the phase adds no gate.
+- A private design sketch of the four boards, linked from the phase report. It is not part of the repo.
+
+### Changed
+- **`DESIGN.md` Numbers Contract gains a EUR row** (founder ruling FQ-9, "€1,234,567 / 1 EUR = 1.1000 USD"). Euro amounts follow the dollar rules with the symbol swapped. A rate reads USD per 1 EUR at 4 decimals, always beside its fixing date.
+- **`DESIGN.md` lint-scope paragraph corrected.** It called `EquityChart` and `TimeSeriesChart` frozen. Both left `FROZEN_ISLANDS`, `TimeSeriesChart` in Phase 90 and `EquityChart` in Phase 115.1. `TouchTooltip` and `useTapPin` stay frozen, and the `no-raw-font-px` off-glob is unchanged. One Decisions Log row records both edits.
+- **ROADMAP Phase 288 goal.** The stale sentence "P-15 and FX-08 do not say which" is removed, because P-15 as amended on 2026-12-20 settles the EUR view.
+- **Records.** Phase 288 is complete, DESIGN-01 is complete, and the Progress row and STATE position are updated by hand after `phase complete`.
+
+### Notes
+- **Founder rulings, 2026-12-20, quoted verbatim in CONTEXT and the spec.** There are 16 of them, FQ-1..FQ-15 and G3. Two differ from the draft:
+  - FQ-2, "Same tables, one row": a one-strategy allocation shows every table with one row, including a 1×1 correlation matrix.
+  - FQ-14, "BTC in USD" (the founder's chat correction of a first pick): the EUR view keeps the BTC benchmark in USD, with a caption.
+- **G3 supersedes an earlier decision.** "1 decimal, match factsheet" supersedes Phase 198 OQ-9 / TRUST-04's 2-decimal match with the Scenario live strip.
+- **Approval (SC-4).** The founder approved the whole spec in chat: "Design approved".
+- **Recorded rather than fixed (Info, in `288-VERIFICATION.md`).**
+  - The discussion log keeps its pre-ruling "pending" marks as an audit trail.
+  - The spec's eight `backstop` UI checks are checks on built UI, carried to the screen phases.
+  - The phase ran no nyquist validation or security audit, because there is no code to audit.
+  - The ai-integration `plan:pre` hook was skipped, because the phase builds no AI system.
+
 ## [0.133.162.1] - 2026-12-20 — records: Phase 286 WRITERS closed; the daily recompute wrote the panels on PROD and the factsheet shows them
 
 Records PR. It closes Phase 286 WRITERS, carried from v1.24 into v1.25 PORTFOLIO, and changes no source, test, script, workflow or migration file. One docs commit on `records/286-close` before the release commit, touching `.planning/` only. The writer itself shipped as v0.133.161.0 (#1536). Railway has served it since 2026-12-19; the analytics `/health` answered `3bb652a2c` (v0.133.161.8) on 2026-12-20.
