@@ -879,7 +879,8 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
     bands_all = all(c.code in bands for c in non_stable)
     tier_all = excl_tier = None
     if usd_known and tiers_known:
-        tier_all = sum(w for w in (_tier_weight(c, bands) for c in coins or []) if w is not None)
+        if bands_all:
+            tier_all = sum(w for w in (_tier_weight(c, bands) for c in coins or []) if w is not None)
         if flags_known:
             excl_tier = sum(w for w in (_tier_weight(c, bands) for c in on_coins) if w is not None)
 
@@ -900,7 +901,7 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
     if usd_known and non_stable:
         if twb is not None:
             implied = _raw_ratio(sum_non_stable - (twb - sum_stable), sum_non_stable)
-        if tiers_known:
+        if tiers_known and bands_all:
             tiered_non_stable = sum(
                 w for w in (_tier_weight(c, bands) for c in non_stable) if w is not None
             )
