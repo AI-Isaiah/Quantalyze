@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.133.162.6] - 2026-12-20 — records: Phase 297 DOLLARREAD closed; a signed-in user who is neither owner nor approved allocator can no longer read a strategy's dollar figures
+
+Records PR. It closes Phase 297 DOLLARREAD of milestone v1.25 PORTFOLIO (DOLLAR-01). It changes no source, test, script, workflow or migration file. Two commits on `records/297-dollarread`: the phase artifacts with the verification, then the phase close with the security contract and this entry.
+
+### Added
+- **The Phase 297 directory:** CONTEXT (with the 2026-12-20 founder rulings), DISCUSSION-LOG, RESEARCH, PATTERNS, VALIDATION, the 17 plans and their SUMMARYs, the three PR review files, and `deferred-items.md`.
+  - The SUMMARYs carry the PROD readings, taken through the Supabase MCP with the marker query first. They are recorded as booleans and counts only.
+  - Plan 05 holds the function's posture after PR-1.
+  - Plan 12 holds PR-2 READY on `0b67834a`.
+  - Plan 16 holds the grant shape before PR-3.
+  - Plan 17 holds `PROD-READING-PR3`, which shows `authenticated` refused all four columns and no table-level SELECT, with everything else as designed.
+- **`297-VERIFICATION.md`: `passed`, 4/4 Success Criteria.** It was verified at `b84700e5c`, with `verified_at_sha` and `drift_subjects` and no `covered_*` keys.
+- **`297-SECURITY.md`: `secured`, 68/68 threats closed, 2 accepted (T-297-06, T-297-SC).**
+  - The first audit run left T-297-64 open, because the signed-in check after the apply had not been taken.
+  - The orchestrator then took that check on PROD in the founder's signed-in admin browser, read-only and with no credential entered. Discovery shows AUM figures, My Strategies shows the AUM column, and the edit page loads its AUM field. The second run closed T-297-64.
+  - The plain non-allocator persona was not exercised in a browser. Its refusal rests on the PROD reading, the gate and the live probe.
+
+### Changed
+- **ROADMAP:** Phase 297 is ticked with its 17 plans, and its Progress row names the three PRs. The founder ruling of 2026-12-20, "Admins may see AUM" scoped to "Match queue only (Recommended)", is recorded in the phase section beside CONTEXT. It overrides Phase 194 D-12 for the admin match queue only.
+- **REQUIREMENTS:** DOLLAR-01 is complete.
+- **STATE:** progress is 4 of 21 phases and 50 of 57 plans (19 %), and the Current Position names Phase 297. `phase complete` also moved STATE to Phase 155.2 and rewrote the milestone name; both were corrected by hand, because several phases run in parallel.
+
+### Notes
+- **Handback items:**
+  - From now on, a column added to `strategies` or `strategy_analytics` must be granted to `authenticated` in the migration that adds it. The gate's sweep arms fail a PR that forgets.
+  - Phase 299 CSVBOOK, and any later reader of AUM or the three blobs, reads them through `read_strategy_dollar_figures` or a service-role path.
+  - The admin match queue stays a service-role read under the ruling above.
+- **TODOS:** nothing to delete here. The phase's two entries, `[285.1-CENSUS-ALIAS-BLOB]` and `[285.1-AUTHENTICATED-DOLLAR-READ]`, were deleted by PR-2 and PR-3.
+
 ## [0.133.162.5] - 2026-12-20 — records: Phase 290 FXRATES records; the PROD backfill matches the ECB and the FX alert is in place, first scheduled cron run still open
 
 Records PR. It carries Phase 290 FXRATES's planning, review, security and verification records onto `main` and changes no source, test, script, workflow or migration file. One docs commit on `records/290-fxrates` before the release commit, touching `.planning/` only. The phase itself shipped as v0.133.162.0 (#1542, merged as `78b99a19d`), and the analytics `/health` reports `git_sha` `78b99a19d` since the main session's redeploy on 2026-12-20.
