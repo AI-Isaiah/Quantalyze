@@ -1,7 +1,7 @@
 # Phase 289: BOOKAUM - Pattern Map
 
 **Mapped:** 2026-12-20
-**Worktree / HEAD:** `/Users/helios-mammut/claude-projects/quantalyze-289`, `25266f6d1` (branch `phase-289-bookaum`)
+**Worktree / HEAD:** `the phase-289 worktree`, `25266f6d1` (branch `phase-289-bookaum`)
 **Code and test files analyzed:** 24 = 10 backend (4 source modified, 2 new tests, 4 existing tests edited) + 14 UI source files (12 modified, 2 new components `StrategyBreakdownTable`, `NotInAumList`; `AumRow` is recommended inside `GlancePanel.tsx`). UI test files (about 13 edited, new reader tests, one new census, one e2e spec) are grouped under B.2 "UI tests", not counted. Rule rows (CHANGELOG, VERSION, TODOS, grep sweep) are not files.
 **Analogs found:** 24 / 24 files (20 exact, 4 role-match). Two ELEMENTS inside matched files have no direct analog (`<tfoot>` Total row, the venue-by-arm basis table), listed at the end.
 **Tracked-source gate (#3645):** every path named as an analog was checked in two `git ls-files --error-unmatch` loops covering all of them (including `HoldingsTable.tsx`, `AllocationsTabs.tsx`, `add-allocation.ts`, `exchange.py`, `nav_marks.py`, `equity_reconstruction.py`, the three census tests, `api-key-label.ts`, `ui/Table.tsx`, `e2e/reflow-sweep-authed.spec.ts`, `departed-history.ts`, `account_unit.py`, `nav_twr.py`, `options-cash-basis-literal-pin.test.ts`); all tracked. No capability mirror path is named.

@@ -3,7 +3,7 @@
 **Researched:** 2026-12-20
 **Domain:** Python compose and key-mode derive epilogue (analytics-service), MT5 holdings poll, then TypeScript readers (My allocation, Profile Exchanges)
 **Confidence:** HIGH on the backend half (every claim read in code this session, plus a 399-compose probe); MEDIUM on the UI half (scoped by grep and reading, not run)
-**Worktree / HEAD:** `/Users/helios-mammut/claude-projects/quantalyze-289`, branch `phase-289-bookaum`, base `56818b174`
+**Worktree / HEAD:** `the phase-289 worktree`, branch `phase-289-bookaum`, base `56818b174`
 
 <user_constraints>
 ## User Constraints (from CONTEXT.md)
@@ -190,7 +190,7 @@ analytics-service/
 | Filtered keys (`equity is None`, removed fall-back keys, clipped-away departed keys) | consistent: the core iterates the final `per_key_equity` | n/a |
 | Rotated-out unit whose own last day equals `L` | contributes its level on `L` | core must report membership, not just value, or a 0.0 emptied key is confused with a rotated-out 0 |
 
-**Probe evidence [VERIFIED: scratch plugin `/private/tmp/claude-501/s/552213121432/scratchpad/probe/terminal_probe.py`, outside the repo; run3.log "1017 passed"]:** wrapping `allocator_equity_curve` and re-deriving the last-day sum from `per_key_equity` and the seams with the rule above matched `alloc.equity.iloc[-1]` on all 399 composes made by the 22 test files that import `compose_allocator_equity`, `run_derive_allocator_equity_job` or `allocator_equity_compose`: carried-unit composes 11, rotated-out 83, hole-segment 11, NaN 0, empty-curve calls 14. A new raise in the compose therefore trips no existing fixture, provided the implementation equals the rule.
+**Probe evidence [VERIFIED: scratch plugin `<scratch>/probe/terminal_probe.py`, outside the repo; run3.log "1017 passed"]:** wrapping `allocator_equity_curve` and re-deriving the last-day sum from `per_key_equity` and the seams with the rule above matched `alloc.equity.iloc[-1]` on all 399 composes made by the 22 test files that import `compose_allocator_equity`, `run_derive_allocator_equity_job` or `allocator_equity_compose`: carried-unit composes 11, rotated-out 83, hole-segment 11, NaN 0, empty-curve calls 14. A new raise in the compose therefore trips no existing fixture, provided the implementation equals the rule.
 
 **Recommended insertion (exact):**
 1. `allocator_equity_derive.py`: add `last_day_levels: dict[str, float] = field(default_factory=dict)` to `AllocatorEquity` (`:1327-1340`; new last field with a default keeps every positional constructor valid, and only `tests/test_e2_equity_curve_layer.py:26,134` imports the class). In the loop at `:2808-2821` record `last_day_levels[k] = float(contrib.iloc[-1])` only for units that contribute on `L`: `key_last[k] >= union_days[-1]` or (`k not in rotated_out`). A rotated-out unit with `key_last < L` is omitted.
@@ -302,7 +302,7 @@ Sequencing note: until each key's next derive runs, `key_inputs` rows lack `anch
 
 ### 8. Parallel-phase collisions
 
-- **Phase 300** (worktree `/Users/helios-mammut/claude-projects/quantalyze-300`, `git diff origin/main...HEAD`): `job_worker.py` hunks at the import `from services.nav_marks_apply import (...)` (about `:317`), a new `_FrozenRealizedEra` and `_realized_era_frozen_at_first_mark` block after `_ccxt_full_history_verdict` (about `:6805`, +114 lines), and two hunks inside `run_derive_broker_dailies_job` at about `:12284-12296` (+74/-5), plus `tests/test_bybit_first_mark_freeze.py` (1,405 lines, new). Our epilogue edits sit at `:13154-13249` (inside `_run_key_mode_compose_epilogue`, which starts at `:13068`), the compose job's key_inputs read at `:21364` and the `_compose` closure at `:22186-22270`. No textual overlap; the nearest 300 hunk ends about 600 lines above the epilogue. Avoid: the Bybit realized-era block, the marks-apply apply seam, and the lines between `:12284` and `:12500`.
+- **Phase 300** (worktree `the phase-300 worktree`, `git diff origin/main...HEAD`): `job_worker.py` hunks at the import `from services.nav_marks_apply import (...)` (about `:317`), a new `_FrozenRealizedEra` and `_realized_era_frozen_at_first_mark` block after `_ccxt_full_history_verdict` (about `:6805`, +114 lines), and two hunks inside `run_derive_broker_dailies_job` at about `:12284-12296` (+74/-5), plus `tests/test_bybit_first_mark_freeze.py` (1,405 lines, new). Our epilogue edits sit at `:13154-13249` (inside `_run_key_mode_compose_epilogue`, which starts at `:13068`), the compose job's key_inputs read at `:21364` and the `_compose` closure at `:22186-22270`. No textual overlap; the nearest 300 hunk ends about 600 lines above the epilogue. Avoid: the Bybit realized-era block, the marks-apply apply seam, and the lines between `:12284` and `:12500`.
 - **Phase 301** (worktree `quantalyze-301`): at HEAD it holds only docs (research, patterns, validation); its first deliverable is a read-only probe that imports `services.equity_reconstruction` and `nav_marks.MARK_REFUSAL_TOKENS`. Its later fix plans own `_read_bybit_uta_mark` (`equity_reconstruction.py:831-961`), `fetch_bybit_stable_wallet_with_status` (`exchange.py:4296-4375`), the Bybit branch of `fetch_account_equity_and_upnl_usd` (`:4604-4606`), and the Bybit live arm `_anchor_basis = float(equity)` (`job_worker.py:13171-13175`). 289 must not edit any of them. The coupling to flag: 289's table says Bybit arm 3 is `wallet_only`. If 301 changes that arm to a marked or BTC-counted figure, the one-line table in `anchor_basis_for` must change in 301's PR; the Sec 9 table test fails loudly if it does not. Re-check the merge against `origin/main` before the push (CONTEXT).
 
 ### 9. Validation Architecture and PROOF-01 plan
@@ -482,7 +482,7 @@ Threat patterns: tampered JSONB (a negative or non-finite `level_usd`) reaching 
 ### Primary (HIGH)
 - Code read this session: `allocator_equity_compose.py` (1-130, 380-1213), `allocator_equity_derive.py` (1300-1345, 1443-1900, 2708-2870, 404-456), `job_worker.py` (933-1060, 8618-8750, 10255-10330, 11376-11440, 12880-13260, 13440-13505, 20395-20520, 20840-20960, 21210-21470, 22100-22420), `exchange.py` (4222-4610), `equity_reconstruction.py` (831-1236), `nav_marks.py` (40-380), `allocator_positions.py` (491-502, 895-1480), `mt5_client.py` (1300-1380, 3112-3125), TS: `queries.ts` (3086-3260, 4285-4660, 5100-5330, 5566-5600), `GlancePanel.tsx`, `book-figures.ts`, `dust.ts`, `AllocatorExchangeManager.tsx` (335-380, 735-885).
 - Tests read: `test_allocator_equity_writer_basis.py` (1380-1625), `test_nav_marks_compose_roundtrip.py` (1-545), `test_allocator_positions_non_ccxt.py` (590-1075).
-- Probe: `/private/tmp/claude-501/s/552213121432/scratchpad/probe/` (scratch, not in the repo): 399 composes, 0 mismatches.
+- Probe: `<scratch>/probe/` (scratch, not in the repo): 399 composes, 0 mismatches.
 - Planning inputs: 289-CONTEXT, 289-UI-SPEC, REQUIREMENTS, ROADMAP Phase 289, 287-FINDINGS, 287-BASE03.
 
 ### Secondary (MEDIUM, cited)
