@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Any
+import re
+from collections.abc import Mapping
+from typing import Any, Final
 
 from supabase import Client
 
@@ -123,6 +125,112 @@ def _bybit_inverse_position(
         "unrealized_pnl": coin_pnl * mark if coin_pnl is not None else None,
         "exchange": "bybit",
     }
+
+
+# The allocator_holdings_quantity_unit_code CHECK (^[A-Z]{2,10}$), the same pattern as
+# RETURNS_UNIT_RE in TypeScript. ``unit_code_or_none`` is the one owner of it in this service.
+_QUANTITY_UNIT_RE: Final = re.compile(r"[A-Z]{2,10}")
+_OKX_INST_ID_RE: Final = re.compile(r"[A-Za-z0-9_-]+")
+_OKX_DERIVATIVE_INST_TYPES: Final = ("SWAP", "FUTURES")
+
+
+def unit_code_or_none(code: object) -> str | None:
+    """The code when it satisfies the stored-unit CHECK, else ``None``.
+
+    One upsert carries a key's whole batch, so a single code the CHECK rejects would fail
+    the key. A non-conforming code therefore writes no unit; it is never truncated and
+    never raises (a unit is inferred from nothing: it comes from the venue's market or the
+    balance's asset code, or it is absent).
+    """
+    if isinstance(code, str) and _QUANTITY_UNIT_RE.fullmatch(code):
+        return code
+    return None
+
+
+class OkxPositionReadRefused(RuntimeError):
+    """An OKX derivative position that cannot be valued, refused by name.
+
+    The reason texts below are static on purpose: ``str(exc)`` can reach logs and the
+    stored ``phase2_error_message``, so it carries no number, id or venue text.
+    """
+
+
+OKX_UNKNOWN_INSTRUMENT_REASON = (
+    "okx position read refused: a derivative position has no usable instrument record"
+)
+OKX_UNUSABLE_MARK_REASON = (
+    "okx position read refused: an inverse position has no usable mark price"
+)
+OKX_UNREADABLE_VALUE_REASON = (
+    "okx position read refused: an inverse position has no usable value or unrealised pnl"
+)
+
+
+def _okx_inverse_position(
+    pos: dict[str, Any], market: Mapping[str, Any], side: str
+) -> dict[str, Any]:
+    """One OKX coin-margined (inverse) SWAP or FUTURES position row, in USD.
+
+    ccxt's ``notional`` is the coin amount (``contracts x contractSize / mark``) and its
+    ``unrealizedPnl`` is the coin ``upl``, both under USD field names, and its
+    ``contracts x contractSize`` is the USD face. So the row is built here instead:
+    ``size_usd`` is the venue's own ``notionalUsd`` (the fixed ``contracts x ctVal`` USD
+    face when it is blank), ``size_base`` is the coin quantity at the row's mark, and the
+    coin open profit is converted at the SAME row's mark. A mark that is absent, zero,
+    negative or non-finite refuses the row by name, because a USD figure at no price would
+    be invented; so does a face or profit that cannot be read.
+    """
+    info = pos.get("info") or {}
+    mark = usable_price(pos.get("markPrice"))
+    if mark is None:
+        raise OkxPositionReadRefused(OKX_UNUSABLE_MARK_REASON)
+
+    inst_id = str(info.get("instId") or "")
+    if not _OKX_INST_ID_RE.fullmatch(inst_id):
+        raise OkxPositionReadRefused(OKX_UNKNOWN_INSTRUMENT_REASON)
+
+    try:
+        contracts = float(pos.get("contracts") or 0)
+        contract_size = float(pos.get("contractSize") or market.get("contractSize") or 0)
+    except (TypeError, ValueError):
+        raise OkxPositionReadRefused(OKX_UNREADABLE_VALUE_REASON) from None
+    face_usd = abs(contracts) * contract_size
+    if not math.isfinite(face_usd) or face_usd <= 0:
+        raise OkxPositionReadRefused(OKX_UNREADABLE_VALUE_REASON)
+
+    size_usd = face_usd
+    raw_notional = info.get("notionalUsd")
+    if raw_notional is not None and not (
+        isinstance(raw_notional, str) and not raw_notional.strip()
+    ):
+        try:
+            notional = abs(float(raw_notional))
+        except (TypeError, ValueError):
+            notional = float("nan")
+        if math.isfinite(notional) and notional > 0:
+            size_usd = notional
+
+    try:
+        coin_pnl = reported_pnl(info.get("upl"))
+    except (TypeError, ValueError):
+        raise OkxPositionReadRefused(OKX_UNREADABLE_VALUE_REASON) from None
+    if coin_pnl is not None and not math.isfinite(coin_pnl):
+        raise OkxPositionReadRefused(OKX_UNREADABLE_VALUE_REASON)
+
+    row: dict[str, Any] = {
+        "symbol": inst_id,
+        "side": side,
+        "size_base": face_usd / mark,
+        "size_usd": size_usd,
+        "entry_price": float(pos.get("entryPrice") or 0),
+        "mark_price": mark,
+        "unrealized_pnl": coin_pnl * mark if coin_pnl is not None else None,
+        "exchange": "okx",
+    }
+    unit = unit_code_or_none(market.get("settle"))
+    if unit is not None:
+        row["quantity_unit"] = unit
+    return row
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +451,11 @@ def _normalize_deribit_position(pos: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _normalize_ccxt_position(
-    pos: dict[str, Any], exchange_name: str, *, bybit_category: str | None = None
+    pos: dict[str, Any],
+    exchange_name: str,
+    *,
+    bybit_category: str | None = None,
+    market: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Normalize a single CCXT unified position dict to our schema.
 
@@ -353,6 +465,12 @@ def _normalize_ccxt_position(
     Bybit only. A USDC-settled linear position takes its symbol from the raw
     venue id: stripping the ccxt symbol ``BTC/USDC:USDC`` would give ``BTCUSDCC``.
     A missing or ``linear_usdt`` category is today's behaviour, unchanged.
+
+    ``market`` (the position's ccxt market) matters for OKX SWAP and FUTURES only, keyed on
+    the venue's own ``info.instType`` and the market's ``inverse`` flag, never on a symbol
+    pattern. An inverse position is built in USD (``_okx_inverse_position``); a linear one
+    keeps today's values and gains its base-coin unit. A SWAP or FUTURES position with no
+    market refuses by name. OPTION, MARGIN and a row with no ``instType`` are unchanged.
     """
     # Deribit inverts the linear CCXT mapping (coin-settled contracts, PnL in
     # the coin) — normalize it from the raw `info` fields, never the linear path.
@@ -402,6 +520,19 @@ def _normalize_ccxt_position(
         ):
             raise BybitPositionReadRefused(BYBIT_UNREADABLE_LINEAR_VALUE_REASON)
 
+    # OKX SWAP / FUTURES: the instrument decides the unit. Inverse is valued in USD from the
+    # venue's own fields; linear keeps today's row and also names its base coin.
+    okx_unit: str | None = None
+    if (
+        exchange_name == "okx"
+        and str((pos.get("info") or {}).get("instType") or "") in _OKX_DERIVATIVE_INST_TYPES
+    ):
+        if market is None:
+            raise OkxPositionReadRefused(OKX_UNKNOWN_INSTRUMENT_REASON)
+        if market.get("inverse") is True:
+            return _okx_inverse_position(pos, market, side)
+        okx_unit = unit_code_or_none(market.get("base"))
+
     # Symbol: strip the funding/settlement suffix for display
     # "BTC/USDT:USDT" → "BTCUSDT"
     symbol = pos.get("symbol", "")
@@ -409,7 +540,7 @@ def _normalize_ccxt_position(
     if exchange_name == "bybit" and bybit_category == "linear_usdc":
         symbol = str((pos.get("info") or {}).get("symbol") or symbol)
 
-    return {
+    row: dict[str, Any] = {
         "symbol": symbol,
         "side": side,
         "size_base": size_base,
@@ -419,6 +550,9 @@ def _normalize_ccxt_position(
         "unrealized_pnl": reported_pnl(pos.get("unrealizedPnl")),
         "exchange": exchange_name,
     }
+    if okx_unit is not None:
+        row["quantity_unit"] = okx_unit
+    return row
 
 
 # ccxt's Bybit parser nulls an exact-zero P&L (omit_zero), so a CCXT None is
@@ -455,7 +589,11 @@ def _bybit_ccxt_has_critical_fields(positions: list[dict[str, Any]]) -> bool:
 # ---------------------------------------------------------------------------
 
 def _normalize_ccxt_positions(
-    raw: list[dict[str, Any]], exchange_name: str, *, bybit_category: str | None = None
+    raw: list[dict[str, Any]],
+    exchange_name: str,
+    *,
+    bybit_category: str | None = None,
+    markets: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Normalize a list of CCXT unified positions, filtering out zero-size.
 
@@ -472,10 +610,14 @@ def _normalize_ccxt_positions(
     swallow their exceptions.
     """
     if exchange_name != "deribit":
+        # ``markets`` (OKX only) is ccxt's market table; each position looks up its own.
         return [
             n for pos in raw
             if (n := _normalize_ccxt_position(
-                pos, exchange_name, bybit_category=bybit_category
+                pos,
+                exchange_name,
+                bybit_category=bybit_category,
+                market=markets.get(str(pos.get("symbol"))) if markets is not None else None,
             )) is not None
         ]
 
@@ -518,8 +660,15 @@ async def fetch_positions(exchange_name: str, exchange: Any) -> list[dict[str, A
     if exchange_name == "bybit":
         return await _fetch_positions_bybit(exchange)
 
-    # Binance and OKX both use the CCXT unified fetch_positions
     raw_positions = await exchange.fetch_positions()
+    if exchange_name == "okx":
+        # ccxt loads the markets INSIDE the awaited fetch_positions, so ``exchange.markets``
+        # is read only after it. An attribute that is not a Mapping (a mock) reads as absent.
+        markets = getattr(exchange, "markets", None)
+        return _normalize_ccxt_positions(
+            raw_positions, exchange_name, markets=markets if isinstance(markets, Mapping) else None
+        )
+    # Binance uses the CCXT unified fetch_positions as is
     return _normalize_ccxt_positions(raw_positions, exchange_name)
 
 
