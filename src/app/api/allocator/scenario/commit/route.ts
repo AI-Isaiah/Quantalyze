@@ -61,6 +61,15 @@ import { oneKeyPerAccountDay } from "@/lib/holdings-account-day";
 // Phase 151 AUM-01 — the shared dollar ceiling for the client-asserted
 // manual_aum_usd bound (distinct from MAX_TICKET_SIZE_USD).
 import { MAGNITUDE_CAPS } from "@/lib/closed-sets";
+// Phase 289 plan 09 (EXPO-02) — the allocation AUM an Add allocation commit is
+// audited against: the caller's own stored curve's last point, the same figure the
+// dashboard shows and the flow divides by.
+import {
+  equityHistoryReadiness,
+  extractTrustworthyDerivedSeries,
+  getUserApiKeys,
+} from "@/lib/queries";
+import { allocationAum } from "@/lib/aum-breakdown";
 
 export const runtime = "nodejs";
 
@@ -190,7 +199,27 @@ export const CommitBodySchema = z.object({
     .lt(MAGNITUDE_CAPS.MAX_DOLLAR_VALUE_USD)
     .finite()
     .optional(),
+  // Phase 289 plan 09 (EXPO-02, T-289-27) — which of two SERVER-READ figures sizes
+  // an Add allocation's audit row.
+  //
+  // ADDITIVE and OPTIONAL, in the `manual_aum_usd` voice: absent ⇒ the shipped
+  // holdings-equity path, byte for byte (the Scenario composer never sends it, so
+  // its idempotency request_hash is unchanged). Only the Add allocation flow sends
+  // it, with its one literal: the row's `percent_allocated` is a share of the
+  // allocation's AUM (the curve's last point), so the audit size must rest on that
+  // same figure and not on the holdings equity. It never carries a number: it
+  // SELECTS between two figures the server reads itself. It is closed to
+  // `voluntary_add`, checked after parse. It must be declared here or `z.object`
+  // strips it silently.
+  sizing_base: z.literal("allocation_aum").optional(),
 });
+
+/**
+ * The `error` of the 422 an Add allocation commit gets when the allocation's AUM is a
+ * dash. `AddAllocationFlow.tsx` maps this exact string to its amount-field refusal
+ * (pinned equal by `route.allocation-aum.test.ts`).
+ */
+const AUM_UNAVAILABLE_ERROR = "AUM unavailable";
 
 // Post-normalisation shape of a voluntary_modify diff. After the
 // imperative at-least-one-percent-encoding check runs and the diff is
@@ -506,6 +535,27 @@ export const POST = withAllocatorAuth(async (req: NextRequest, user: AllocatorUs
     }
   }
 
+  // Phase 289 plan 09: `sizing_base` is closed to voluntary_add. Pure validation, so
+  // it sits before the rate-limit token is spent (B15 limiter-ordering).
+  if (
+    parsed.data.sizing_base !== undefined &&
+    normalisedDiffs.some((d) => d.kind !== "voluntary_add")
+  ) {
+    return NextResponse.json(
+      {
+        error: "Invalid request body",
+        issues: [
+          {
+            code: "custom",
+            path: ["sizing_base"],
+            message: "sizing_base allocation_aum applies to voluntary_add diffs only",
+          },
+        ],
+      },
+      { status: 400, headers: NO_STORE_HEADERS },
+    );
+  }
+
   // B15 limiter-ordering: consume the rate-limit token only AFTER all pure
   // input validation has passed (body read, JSON parse, CommitBodySchema,
   // Idempotency-Key regex, voluntary_modify percent-encoding). A malformed /
@@ -535,6 +585,62 @@ export const POST = withAllocatorAuth(async (req: NextRequest, user: AllocatorUs
   }
 
   const supabase = await createClient();
+
+  // Phase 289 plan 09 (EXPO-02) — an Add allocation commit (`sizing_base:
+  // "allocation_aum"`) stores a `percent_allocated` that is a share of the
+  // allocation's AUM, so its audit row must be sized on that same AUM, not on the
+  // holdings equity. Read it HERE, before the RPC: when AUM is a dash the flow
+  // refused client-side, and a request that reaches the route anyway is refused
+  // rather than recorded against a base nobody showed. Known limit: an idempotent
+  // retry of a commit that landed, sent while AUM has since become a dash, is
+  // refused here too (the cached replay is not reached); the allocator then sees the
+  // AUM-unavailable refusal and the recorded outcome under Outcomes.
+  let allocationAumUsd: number | null = null;
+  if (parsed.data.sizing_base === "allocation_aum") {
+    try {
+      // The dashboard's own reads, for the caller's own rows: user client, owner
+      // RLS and an explicit `.eq("allocator_id", user.id)` (T-289-28).
+      const [apiKeys, derivedRes] = await Promise.all([
+        getUserApiKeys(user.id),
+        supabase
+          .from("allocator_equity_derived")
+          .select("payload")
+          .eq("allocator_id", user.id)
+          .eq("kind", "equity_curve")
+          .maybeSingle(),
+      ]);
+      if (derivedRes.error) {
+        throw new Error(derivedRes.error.message ?? "allocator_equity_derived read failed");
+      }
+      const series = extractTrustworthyDerivedSeries(derivedRes.data?.payload ?? null);
+      const readiness = equityHistoryReadiness(apiKeys, series);
+      allocationAumUsd =
+        allocationAum(readiness.state, series?.curve ?? [])?.usd ?? null;
+    } catch (err) {
+      // A failed read is "AUM unknown", never a guess. The message carries no
+      // amount (T-289-28).
+      console.error(
+        "[scenario-commit] allocation AUM read failed:",
+        err instanceof Error ? err.message : err,
+      );
+      captureToSentry(err instanceof Error ? err : new Error("allocation AUM read failed"), {
+        tags: { area: "scenario-commit", gate: "allocation_aum_read" },
+        extra: { user_id: user.id },
+        level: "warning",
+      });
+      allocationAumUsd = null;
+    }
+    if (allocationAumUsd === null) {
+      return NextResponse.json(
+        {
+          error: AUM_UNAVAILABLE_ERROR,
+          detail:
+            "Your AUM is not available, so this allocation cannot be sized. Nothing was recorded.",
+        },
+        { status: 422, headers: NO_STORE_HEADERS },
+      );
+    }
+  }
 
   // H4 — single Postgres transaction via SECURITY DEFINER RPC. Invoked through
   // the user-scoped supabase client so auth.uid() resolves to user.id and the
@@ -1079,7 +1185,13 @@ export const POST = withAllocatorAuth(async (req: NextRequest, user: AllocatorUs
         // row (a derivative whose P&L is not reported). Size is null: never 0
         // and never the notional, and never a partial sum over the keys that did
         // report, which would state a size the removed holding never had.
-        | "server_holding_pnl_missing" =
+        | "server_holding_pnl_missing"
+        // Phase 289 plan 09 (EXPO-02) — an Add allocation commit sent with
+        // `sizing_base: "allocation_aum"`: SIZED FROM the allocation's AUM, the
+        // caller's own stored curve's last point (the base `percent_allocated` was
+        // taken on), not from the holdings equity. A server-read figure, never a
+        // client number.
+        | "server_allocation_aum" =
         "client_unverified";
       // Distinguish "Supabase errored" (lookup_failed) from "allocator
       // legitimately has no holdings yet" (no_holdings_snapshot). The
@@ -1109,6 +1221,16 @@ export const POST = withAllocatorAuth(async (req: NextRequest, user: AllocatorUs
           } else {
             sizeSource = "ref_not_found";
           }
+        } else if (
+          inputDiff.kind === "voluntary_add" &&
+          allocationAumUsd !== null
+        ) {
+          // 289-09: ONE base per stored or audited size. The stored percent rests on
+          // the allocation's AUM, so this row does too: its size equals the typed
+          // amount. Reached only for a `sizing_base: "allocation_aum"` request (the
+          // value is set nowhere else); every other request takes the arm below.
+          serverSizeUsd = (inputDiff.percent_allocated * allocationAumUsd) / 100;
+          sizeSource = "server_allocation_aum";
         } else if (
           inputDiff.kind === "voluntary_modify" ||
           inputDiff.kind === "voluntary_add" ||
@@ -1226,6 +1348,9 @@ export const POST = withAllocatorAuth(async (req: NextRequest, user: AllocatorUs
             //                         — voluntary_remove of a ref with a left-out
             //                           row (P&L not reported): size null, never
             //                           0 and never notional
+            //   server_allocation_aum — an Add allocation commit
+            //                           (sizing_base allocation_aum): pct × the
+            //                           allocation's AUM, the curve's last point
             //   server_aum            — other arms recompute pct × equity AUM
             //   server_aum_manual_conflict
             //                         — as server_aum, AND the client asserted a
