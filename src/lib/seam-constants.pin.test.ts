@@ -94,7 +94,7 @@ import {
  */
 
 /**
- * The 15 budgets, typed HERE as literals and never derived from `SEAM_BUDGETS`.
+ * The 17 budgets, typed HERE as literals and never derived from `SEAM_BUDGETS`.
  *
  * `it.each` below iterates THIS map, not the table's own keys: a table row that
  * is DELETED then produces a failing lookup, whereas iterating the table would
@@ -129,6 +129,12 @@ const EXPECTED_TIMEOUT_MS: Record<string, number> = {
   // upstream requests x 30 s (`services/benchmark.py`, 2 Binance pages + the
   // CoinGecko fallback) = 90 000, plus 10 000 for the cache read and upsert.
   "benchmark-refresh": 100_000,
+  // Phase 290 / FX-01 - the daily ECB euro fixing refresh. Sized from the
+  // service's chain measured on Railway 2026-12-20: ECB 55 s + Frankfurter
+  // 10 s + about 20 s of database calls, under the service deadline of 85 s,
+  // which `analytics-service/tests/test_fx_refresh_seam_margin.py` pins at
+  // least 10 s below this value.
+  "fx-refresh": 100_000,
 };
 
 /**
@@ -160,6 +166,7 @@ const EXPECTED_BUDGET_KEYS: string[] = [
   "keys-rotate-secret",
   "process-key-unified-dormant",
   "benchmark-refresh",
+  "fx-refresh",
 ];
 
 /**
@@ -208,6 +215,9 @@ const EXPECTED_DEPENDENCIES: Record<string, string[]> = {
   // Phase 169.2 / D-08 — none: the endpoint answers 500 on every failure and
   // never a 503, so it has no counting site for any dependency key.
   "benchmark-refresh": [],
+  // Phase 290 / FX-01 - none, for the same reason: the endpoint answers 500 on
+  // every failure and never a 503.
+  "fx-refresh": [],
 };
 
 /**
@@ -250,6 +260,8 @@ const EXPECTED_RETRIES: Record<string, number> = {
   "process-key-unified-dormant": 0,
   // Phase 169.2 / D-08 — 0 by design: tomorrow's cron run is the retry.
   "benchmark-refresh": 0,
+  // Phase 290 / FX-01 - 0 by design: tomorrow's cron run is the retry.
+  "fx-refresh": 0,
 };
 
 /**
@@ -314,14 +326,15 @@ function durationToMs(duration: string): number {
 }
 
 describe("SEAM_BUDGETS — every timeout pinned to a hand-typed literal", () => {
-  it("declares exactly the 16 pinned budget keys (SET equality, not length)", () => {
+  it("declares exactly the 17 pinned budget keys (SET equality, not length)", () => {
     // Sorted SET equality. A length assertion is green under a rename, which is
     // how a call site quietly loses the budget it was supposed to spend.
     // 14 → 15 at Phase 164.5.3: "keys-rotate-secret" added (D-04's
-    // credential-rotation seam).
+    // credential-rotation seam). 16 → 17 at Phase 290: "fx-refresh" added (the
+    // daily ECB euro fixing refresh, FX-01).
     expect(
       Object.keys(SEAM_BUDGETS).sort(),
-      "The SeamBudgetKey set drifted from the pinned 15. A key was ADDED, " +
+      "The SeamBudgetKey set drifted from the pinned 17. A key was ADDED, " +
         "REMOVED or RENAMED. Adding one is fine — pin it here in the same " +
         "commit, together with its timeoutMs, so the new call site's budget is " +
         "reviewable as a value rather than inferred from a diff.",
@@ -491,12 +504,13 @@ describe("SEAM_BUDGETS — every timeout pinned to a hand-typed literal", () => 
       ).toBe(3);
       expect(
         Object.keys(RETRY_AUDIT_NO_ANALYTICS).length,
-        "RETRY_AUDIT_NO_ANALYTICS no longer holds exactly 7 refusals " +
+        "RETRY_AUDIT_NO_ANALYTICS no longer holds exactly 8 refusals " +
           "(validate-key, validate-key-serialized, encrypt-key, " +
-          "match-recompute, portfolio-analytics, match-eval, benchmark-refresh). " +
-          "Together with the 4 above this is the whole 11-wrapper analytics " +
+          "match-recompute, portfolio-analytics, match-eval, benchmark-refresh, " +
+          "fx-refresh). " +
+          "Together with the 4 above this is the whole 12-wrapper analytics " +
           "surface: a wrapper in NEITHER map has no audit verdict at all.",
-      ).toBe(7);
+      ).toBe(8);
     });
 
     it.each(Object.keys(RETRY_SAFE_ANALYTICS))(

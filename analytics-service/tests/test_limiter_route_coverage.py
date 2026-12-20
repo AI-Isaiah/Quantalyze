@@ -355,6 +355,13 @@ NO_LIMITER_QUARANTINE: frozenset[str] = frozenset(
         # upstream prices on a cache miss only, then makes one single-row read
         # of `benchmark_prices` (`_stored_through`) to confirm the table is current.
         "routers.cron.benchmark_refresh",
+        # `routers/cron.py` `fx_refresh` - Phase 290 FXRATES plan 01. Cron surface,
+        # gated by the SAME shared SERVICE_KEY and classified like
+        # `benchmark_refresh` above. Called once a day by the Vercel cron
+        # `/api/cron/refresh-fx` (plan 290-03); it makes one newest-date read, one
+        # insert-only write of at most a few fixings and one paged read-back of
+        # `benchmark_prices`.
+        "routers.cron.fx_refresh",
         # `routers/match.py:1921-1922` — cron surface, service-key gated. This
         # one is EXPLICITLY DECLARED unlimited in prose:
         # `services/rate_limit.py:113-114` — "POST /api/match/cron-recompute

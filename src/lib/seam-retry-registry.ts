@@ -530,9 +530,10 @@ export const RETRY_SAFE_ANALYTICS: Readonly<
 
 /**
  * Analytics-seam wrapper functions that are NOT retry-safe — evidence-only NO
- * verdicts. Exactly SEVEN entries; together with the four YES entries they cover
- * all eleven analytics wrappers (the exhaustiveness pin). The seventh is
- * `benchmark-refresh` (Phase 169.2, D-08).
+ * verdicts. Exactly EIGHT entries; together with the four YES entries they cover
+ * all twelve analytics wrappers (the exhaustiveness pin). The seventh is
+ * `benchmark-refresh` (Phase 169.2, D-08); the eighth is `fx-refresh`
+ * (Phase 290).
  */
 export const RETRY_AUDIT_NO_ANALYTICS: Readonly<
   Partial<Record<SeamBudgetKey, string>>
@@ -582,4 +583,9 @@ export const RETRY_AUDIT_NO_ANALYTICS: Readonly<
     "refreshBenchmark — non-retried BY DESIGN (Phase 169.2, D-08): the only " +
     "caller is the daily cron, a failed refresh answers non-2xx so Vercel Cron " +
     "alarms, and tomorrow's scheduled run is the retry.",
+  "fx-refresh":
+    "refreshFx — non-retried BY DESIGN (Phase 290): the only caller is the " +
+    "daily cron, a failed refresh answers non-2xx so Vercel Cron alarms, and " +
+    "tomorrow's scheduled run is the retry; the service already falls back from " +
+    "the ECB to Frankfurter inside one call.",
 } as const satisfies Partial<Record<SeamBudgetKey, string>>);

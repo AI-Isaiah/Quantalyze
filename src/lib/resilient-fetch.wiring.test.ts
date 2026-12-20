@@ -435,6 +435,16 @@ describe("SC-1c — both seam clients invoke the ONE resilience core", () => {
       path: "/api/benchmark-refresh",
       invoke: (m) => m.refreshBenchmark(),
     },
+    {
+      // Phase 290 / FX-01 — the daily ECB euro fixing refresh. No argument,
+      // for the same reason as B-16: the tenant is the wrapper's own fixed
+      // server literal.
+      binding: "B-17",
+      wrapper: "refreshFx",
+      budgetKey: "fx-refresh",
+      path: "/api/fx-refresh",
+      invoke: (m) => m.refreshFx(),
+    },
   ];
 
   describe("SC6 / SEAMCORE-08 — every budget key pinned to a hand-typed literal", () => {
@@ -918,7 +928,7 @@ const ANALYTICS_RETRY = "RETRY_SAFE_ANALYTICS[options.budgetKey]?.retries ?? 0";
 const PROCESS_KEY_RETRY = "retriesForFlow(args.flow_type, args.context)";
 
 /**
- * The 16 bindings, typed HERE as literals — the whole class, one entry per
+ * The 17 bindings, typed HERE as literals — the whole class, one entry per
  * binding, each entry listing every site that binding occupies.
  *
  * B-14 (153.4-02) is the second binding of ONE call site: `validateKey` selects
@@ -1003,6 +1013,11 @@ const EXPECTED_BINDINGS: ReadonlyArray<{
   // which resolves to 0 because the key has a NO verdict in the registry.
   { id: "B-16", family: "i", key: "benchmark-refresh",
     sites: [{ site: `${ANALYTICS_CLIENT}::refreshBenchmark`, path: "/api/benchmark-refresh", retry: ANALYTICS_RETRY }] },
+  // Phase 290 / FX-01 — `refreshFx`, the daily ECB euro fixing refresh. Family
+  // (i) like B-16, with the same chokepoint retry expression resolving to 0
+  // (its `fx-refresh` NO verdict is in the registry).
+  { id: "B-17", family: "i", key: "fx-refresh",
+    sites: [{ site: `${ANALYTICS_CLIENT}::refreshFx`, path: "/api/fx-refresh", retry: ANALYTICS_RETRY }] },
 ];
 
 /**
@@ -1025,11 +1040,12 @@ const EXPECTED_SEAM_CALL_FILES: string[] = [
   "src/lib/resilient-fetch.ts",
 ];
 
-/** The 16 budget keys these bindings cover — no orphan key, no unbound key. */
+/** The 17 budget keys these bindings cover — no orphan key, no unbound key. */
 const EXPECTED_BOUND_KEYS: string[] = [
   "benchmark-refresh",
   "bridge",
   "encrypt-key",
+  "fx-refresh",
   "keys-permissions",
   "keys-rotate-secret",
   "match-eval",
@@ -1100,7 +1116,7 @@ describe("SC6 / SEAMCORE-08 — the budget-key binding class stays closed", () =
     );
   });
 
-  it("every discovered binding is classified in the roster (a 17th binding FAILS)", () => {
+  it("every discovered binding is classified in the roster (an 18th binding FAILS)", () => {
     const expectedSites = EXPECTED_BINDINGS.flatMap((b) =>
       b.sites.map((s) =>
         encodeBinding({
@@ -1154,7 +1170,7 @@ describe("SC6 / SEAMCORE-08 — the budget-key binding class stays closed", () =
     ).toEqual([]);
   });
 
-  it("the roster covers exactly the 16 budget keys (no orphan key, no unbound key)", () => {
+  it("the roster covers exactly the 17 budget keys (no orphan key, no unbound key)", () => {
     const boundKeys = [...new Set(discovered.map((b) => b.key))].sort();
     expect(
       boundKeys,

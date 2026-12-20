@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 
 from services import benchmark as benchmark_service
+from services import fx_rates
 from services.benchmark import get_benchmark_returns
 from services.error_contract import service_error
 from services import ops_alert
@@ -3393,3 +3394,74 @@ async def _benchmark_refresh_once(today: date) -> dict[str, Any]:
         )
 
     return {"symbol": "BTC", "through": through, "stale": False, "points": int(len(series))}
+
+
+# Phase 290 FXRATES plan 01 -- the TOTAL wall-clock bound on one FX refresh. It
+# bounds the chain ECB 55 s + Frankfurter 10 s + about 20 s of database calls
+# (the newest-date read, the upsert and the paged read-back); it must
+# not sit below ECB + Frankfurter or it would cancel the fallback before it runs.
+# It must stay BELOW the TypeScript seam's budget for this call,
+# `SEAM_BUDGETS["fx-refresh"].timeoutMs` in `src/lib/resilient-fetch.ts` (that
+# row arrives with the cron route in this phase's plan 290-03, together with the
+# test that pins the margin). `tests/test_fx_refresh.py` pins the chain sizing.
+_FX_REFRESH_DEADLINE_S = 85.0
+
+
+@router.post("/fx-refresh")
+async def fx_refresh() -> dict[str, Any]:
+    """Refresh the stored ECB EUR/USD fixings (``benchmark_prices``, symbol EUR).
+
+    Phase 290 FXRATES plan 01. A job of its own, so an FX failure pages as FX
+    (``FX_REFRESH_FAILED``) and the BTC refresh's 80 s deadline and "BTC stale"
+    500 keep one meaning each. Lives under ``/api`` so the global
+    ``X-Service-Key`` middleware guards it.
+
+    Answers 200 ``{symbol, through, points, source}`` ONLY when, read back from
+    the table, every fixing the source returned is stored with that value AND the
+    newest stored fixing gives yesterday (UTC) a rate under the 4-day rule. Every
+    other outcome (both sources failed, a failed read or write, a stored value
+    that differs from the source, a newest fixing over the limit, an unexpected
+    exception, the deadline) is HTTP 500, because the cron runner only alarms on
+    a non-2xx.
+
+    The status is 500 and never 503: the TypeScript seam's breaker counts only a
+    503 and is shared by every analytics call, so a stale FX feed must not be able
+    to trip it. One code, ``FX_REFRESH_FAILED``, covers every arm and the
+    ``detail`` sentence tells them apart; no ``dependency`` is named.
+
+    "Today" is read ONCE, from ``fx_rates._utc_now``, before the fetch.
+    """
+    today = fx_rates._utc_now().date()
+    try:
+        return await asyncio.wait_for(
+            fx_rates.refresh_eur_fixings(today), timeout=_FX_REFRESH_DEADLINE_S
+        )
+    except fx_rates.FxRefreshError as exc:
+        # The detail carries a type name, dates and counts only: an upstream
+        # message can carry a URL, so the exception's own text is never logged.
+        logger.error("fx_refresh: %s", exc.arm)
+        sentry_sdk.capture_exception(exc)
+        raise service_error(
+            500,
+            "FX_REFRESH_FAILED",
+            retryable=False,
+            detail=exc.detail,
+        ) from None
+    except TimeoutError as exc:
+        logger.error("fx_refresh: exceeded the %ss deadline", _FX_REFRESH_DEADLINE_S)
+        sentry_sdk.capture_exception(exc)
+        raise service_error(
+            500,
+            "FX_REFRESH_FAILED",
+            retryable=False,
+            detail=f"FX refresh failed: exceeded the {_FX_REFRESH_DEADLINE_S:g}s deadline",
+        ) from None
+    except Exception as exc:  # noqa: BLE001 - any failure must page, as a 500
+        logger.error("fx_refresh: refresh raised %s", type(exc).__name__)
+        sentry_sdk.capture_exception(exc)
+        raise service_error(
+            500,
+            "FX_REFRESH_FAILED",
+            retryable=False,
+            detail=f"FX refresh failed: {type(exc).__name__}",
+        ) from None

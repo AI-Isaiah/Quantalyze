@@ -191,6 +191,25 @@ export const BenchmarkRefreshResponseSchema = z.object({
 });
 export type BenchmarkRefreshResponse = z.infer<typeof BenchmarkRefreshResponseSchema>;
 
+// --- /api/fx-refresh ---
+// Phase 290 / plan 03 (FX-01). The service answers 200 ONLY from a table
+// read-back (every returned fixing stored with an equal value, and a rate for
+// yesterday under the 4-day carry rule); every other outcome is a 500
+// `FX_REFRESH_FAILED`. So a 200 whose symbol is not `EUR`, whose `through` is
+// not an ISO date, whose `points` is not a positive integer or whose `source`
+// is not one of the two readers the service has is contract drift and must
+// fail the parse rather than report a refresh that did not happen. `through`
+// is the newest stored fixing date and is legitimately 1 to 4 days old on a
+// weekend or holiday; the 4-day rule is the SERVICE's, so no age check lives
+// here. There is no `stale` field: FX has no cache fallback to report.
+export const FxRefreshResponseSchema = z.object({
+  symbol: z.literal("EUR"),
+  through: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  points: z.number().int().positive(),
+  source: z.enum(["ecb", "frankfurter"]),
+});
+export type FxRefreshResponse = z.infer<typeof FxRefreshResponseSchema>;
+
 // ─────────────────────────────────────────────────────────────────────
 // Strict primitive responses (Sprint 2 Task 2.9 and later)
 //

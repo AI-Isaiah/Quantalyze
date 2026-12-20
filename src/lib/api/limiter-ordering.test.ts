@@ -197,6 +197,11 @@ const NO_INPUT = new Set([
   // Deny routed through rateLimitDenyJson (pinned by its route.test.ts and the
   // seam posture invariant).
   "cron/refresh-benchmark/route.ts",
+  // Phase 290 / FX-01 — the daily ECB euro fixing refresh cron, the same shape:
+  // CRON_SECRET Bearer gate, then adminActionLimiter under one fixed identifier
+  // (`fx-refresh:cron`), and NO request body, so the burn-a-token-on-bad-body
+  // bug cannot occur. Deny routed through rateLimitDenyJson.
+  "cron/refresh-fx/route.ts",
 ]);
 
 // limit-FIRST is intentional here (public/unauth scraper defense).

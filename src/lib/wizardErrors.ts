@@ -5984,6 +5984,23 @@ export const VENUE_WIRE_CODES_WITHOUT_VERDICT: ReadonlyMap<string, string> =
         "it, that route earns its own arm, not a KEY_* verdict.",
     ],
     [
+      "FX_REFRESH_FAILED",
+      "Detail: one of eight arm-specific sentences, each starting 'FX refresh' " +
+        "(no source answered, newest stored fixing read raised, write raised, " +
+        "read-back raised, stored value differs or the write was not kept, " +
+        "newest fixing leaves yesterday without a rate, unexpected exception, " +
+        "deadline exceeded), 500 retryable:false, no dependency. Minted by " +
+        "`fx_refresh` in analytics-service/routers/cron.py (Phase 290, " +
+        "`POST /api/fx-refresh`). NOT a key-validation code. MEASURED at HEAD: " +
+        "its only TypeScript entry point is `refreshFx` in analytics-client, " +
+        "whose only caller is `src/app/api/cron/refresh-fx/route.ts`. That route " +
+        "has ONE catch arm that never reads `seamCode` and never calls " +
+        "`classifyKeyValidationError` — it logs, captures to Sentry and answers " +
+        "a static `{ok:false}` 502 so Vercel Cron alarms. No browser receives " +
+        "this code and no verdict row could ever fire. If a route ever renders " +
+        "it, that route earns its own arm, not a KEY_* verdict.",
+    ],
+    [
       "ANALYTICS_ROW_NOT_CREATED",
       "Detail: 'Could not start the analytics computation — please retry.', 503, " +
         "from `_compute_portfolio_analytics` in portfolio.py when the analytics " +
