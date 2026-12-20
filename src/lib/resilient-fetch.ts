@@ -479,7 +479,8 @@ export type SeamBudgetKey =
   | "keys-permissions"
   | "keys-rotate-secret"
   | "process-key-unified-dormant"
-  | "benchmark-refresh";
+  | "benchmark-refresh"
+  | "fx-refresh";
 
 /**
  * Per-call-site wall-clock budgets.
@@ -875,6 +876,40 @@ export const SEAM_BUDGETS: Record<
     notes:
       "Daily BTC benchmark refresh (Phase 169.2, D-08). One call per cron tick; the service reads the benchmark_prices cache and refetches from the upstream only on a miss. Budget sized from the fetcher's worst case (3 upstream requests x 30 s + DB). A service failure is a 500 (never 503) and never records a breaker failure; a deadline records one on the global key, like every seam's transport failure.",
   },
+  "fx-refresh": {
+    timeoutMs: 100_000,
+    // Phase 290 / plan 03 (FX-01) - the daily ECB euro fixing refresh
+    // (POST /api/fx-refresh, reached only from the cron route
+    // src/app/api/cron/refresh-fx/route.ts).
+    //
+    // 100 000 ms, SIZED FROM THE SERVICE'S CHAIN (measured on Railway
+    // 2026-12-20, see `services/fx_rates.py`): the ECB read has a 55 s bound
+    // (uncached ECB queries took 4 to 40 s and one exceeded 90 s), the
+    // Frankfurter fallback 10 s, and about 20 s is left for the database
+    // calls (newest-stored read, write, read-back). The service
+    // bounds the whole refresh itself: `routers/cron.py` runs it under
+    // `asyncio.wait_for` with `_FX_REFRESH_DEADLINE_S` (85 s), and
+    // `analytics-service/tests/test_fx_refresh_seam_margin.py` pins that
+    // deadline at least 10 s under THIS row's `timeoutMs` (it reads the
+    // number below by regex, so keep `timeoutMs` the first key of the row).
+    //
+    // THE CEILING IT MUST FIT (SC-4b in `seam-budgets.invariant.test.ts`):
+    // 100 000 + the failing-state breaker-store worst case (3 commands x
+    // 4 250 ms = 12 750) = 112 750 ms, under the route's 120 s `maxDuration`
+    // with room for the uncharged `checkLimit` round before the seam call.
+    //
+    // `dependencies: []`: the endpoint answers exactly 500 on every failure
+    // (never 503), so no counting site exists for any dependency key and an
+    // FX outage cannot open the breaker every analytics call reads. When in
+    // doubt, declare fewer (the tie-break above).
+    dependencies: [],
+    // 0, by design: a failed daily refresh answers non-2xx so Vercel Cron
+    // alarms, and tomorrow's scheduled run is the retry. Its NO verdict is in
+    // RETRY_AUDIT_NO_ANALYTICS in `seam-retry-registry.ts`.
+    retries: SEAM_RETRIES,
+    notes:
+      "Daily ECB euro fixing refresh (Phase 290, FX-01). One call per cron tick; the service fetches the ECB fixing (Frankfurter as the fallback), stores it as benchmark_prices EUR rows (the ECB's current value overwrites a stored one; the Frankfurter fallback never does) and answers 200 only from a table read-back. A service failure is a 500 FX_REFRESH_FAILED (never 503) and never records a breaker failure; a deadline records one on the global key, like every seam's transport failure.",
+  },
 };
 
 /**
@@ -1065,6 +1100,13 @@ export const SEAM_ROUTE_BUDGETS: Record<
   "src/app/api/cron/refresh-benchmark/route.ts": {
     expectedMaxDurationS: 120,
     budgets: [{ key: "benchmark-refresh", calls: 1 }],
+  },
+  // Phase 290 / plan 03 (FX-01) - the daily ECB euro fixing refresh cron.
+  // 120 s for the same arithmetic as the BTC cron: one 100 000 ms leg plus its
+  // failing-state breaker-store round (12 750 ms) is 112 750 ms, inside it.
+  "src/app/api/cron/refresh-fx/route.ts": {
+    expectedMaxDurationS: 120,
+    budgets: [{ key: "fx-refresh", calls: 1 }],
   },
 };
 

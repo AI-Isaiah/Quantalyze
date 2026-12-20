@@ -314,6 +314,7 @@ from services.nav_marks_apply import (
     MarkedSeries,
     _writer_level_before,
     apply_marks,
+    placed_flow_instants,
 )
 from services.sfox_factory import make_sfox_client
 from services.sfox_read import sfox_transactions_crawl_wallclock_budget_s
@@ -6801,6 +6802,122 @@ def _ccxt_full_history_verdict(
     )
 
 
+class _FrozenRealizedEra(NamedTuple):
+    """Phase 300: a Bybit key's realized era cut at its first stored mark day ``S``, with the base
+    the combine rolls it back from. ``realized`` and ``funding`` are the records and funding rows
+    dated on or before ``S`` (plus, when ``S`` is quiet, one zero record on ``S``), ``external_flows``
+    the flows dated on or before ``S`` plus the flow rule 10 moves into ``S``, and ``account_balance``
+    the first mark's realized wallet ``nav - open_pnl``."""
+
+    first_mark_day: str
+    realized: list[dict[str, Any]]
+    funding: list[Mapping[str, Any]]
+    external_flows: list[ExternalFlow]
+    account_balance: float
+
+
+def _realized_era_frozen_at_first_mark(
+    first_mark: AppliedMark,
+    *,
+    realized: Sequence[dict[str, Any]],
+    funding: Sequence[Mapping[str, Any]],
+    external_flows: Sequence[ExternalFlow] | None,
+    flow_instants: Sequence[FlowInstant],
+    dust_floor: float,
+) -> _FrozenRealizedEra | str:
+    """Phase 300 OUTOFWINDOW: the realized era of a Bybit key that has a stored mark, rolled from
+    the first mark's OWN wallet and never from the live one.
+
+    ``nav_marks_apply`` rule 3 says the first marked day's base "is final the day ``S`` is stored and
+    cannot move between derives". The unfixed derive broke that: it rolled the whole era back from
+    the LIVE wallet, so a wallet that shrank after ``S`` (capital converted into a coin the
+    stable-only anchor does not count) pulled every pre-mark level down, the early levels went
+    negative and ``negative_nav_guard`` NaN'd those days. The first stored return day then slid away
+    from the opening deposit and ``replay_key_equity`` counted that deposit as out of window.
+
+    The cut keeps every record, funding row and flow dated on or before ``S`` (``S`` itself stays:
+    ``apply_marks`` reads ``r_S`` from this chain, rule 3, so a cut at ``S - 1`` would drop the seam
+    row's denominator) and the base is ``nav - open_pnl`` of the first mark, the quantity rule 3
+    reads. Rule 10 is ``placed_flow_instants``, the one statement the apply itself calls: a flow
+    dated ``S + 1`` and made before the mark's read is inside the mark's wallet, so it is counted on
+    ``S`` here exactly as the apply counts it (the OKX early run in ``unit_switch_series`` does the
+    same). A row whose day cannot be read is kept, so it reaches the combine as it does today.
+
+    Two closed tokens (log text only; never stored, never a degrade reason) name when it does not
+    freeze, and the caller then keeps today's live call. NEVER substitute a base:
+
+    * ``first_mark_wallet_unusable``: the wallet is not finite or is at or below ``dust_floor``. The
+      combine treats a base at or below the dust floor as heuristic capital, so passing it would
+      silently swap the anchor (rule 4).
+    * ``no_realized_era_before_first_mark``: nothing is dated on or before ``S``, so there is no era
+      to freeze.
+
+    Quiet ``S``: when nothing kept is dated ``S`` and some input is dated after it, ONE zero-P&L
+    record dated ``S`` is appended (the OKX early run's ``early_pnl.setdefault(first_mark, 0.0)``).
+    Without it the chain would end at the last active day before ``S`` and the quiet 0.0 rows
+    through ``S - 1``, which the live chain stores today, would vanish. It is appended too when no
+    record or funding row is kept at all, even if a flow dates ``S``: the combine returns an empty
+    series for no records, before it unions the flows. It adds 0.0 P&L, never a value. With no
+    input after ``S`` the live chain ends before ``S`` as well, so nothing is added.
+
+    Pure: returns NEW lists and never mutates an input list, a row or ``flow_instants``."""
+    from services.broker_dailies import _funding_iso_day, funding_rows_to_daily_pnl_records
+    from services.external_flows import ExternalFlow as _Flow
+
+    wallet = float(first_mark.nav) - float(first_mark.open_pnl)
+    if not math.isfinite(wallet) or wallet <= dust_floor:
+        return "first_mark_wallet_unusable"
+    s_day = first_mark.day
+
+    kept_realized: list[dict[str, Any]] = []
+    kept_funding: list[Mapping[str, Any]] = []
+    dated_on_or_before = False
+    dated_on_s = False
+    dated_after = False
+
+    def _seen(day: str | None) -> bool:
+        """Record where a row falls; True when the row is kept (on or before ``S``, or undatable)."""
+        nonlocal dated_on_or_before, dated_on_s, dated_after
+        if day is None:
+            return True
+        if day > s_day:
+            dated_after = True
+            return False
+        dated_on_or_before = True
+        dated_on_s = dated_on_s or day == s_day
+        return True
+
+    for rec in realized:
+        if _seen(_funding_iso_day(rec.get("timestamp"))):
+            kept_realized.append(rec)
+    for row in funding:
+        if _seen(_funding_iso_day(row.get("timestamp"))):
+            kept_funding.append(row)
+    kept_flows: list[ExternalFlow] = []
+    for flow in external_flows or []:
+        if _seen(flow.utc_day_iso):
+            kept_flows.append(flow)
+
+    placed = placed_flow_instants(flow_instants, date.fromisoformat(s_day), first_mark.read_at)
+    moved_in = sum(
+        float(fi.amount if fi.amount_prior_day is None else fi.amount_prior_day) for fi in placed
+    )
+    if moved_in != 0.0:
+        kept_flows.append(_Flow(utc_day_iso=s_day, usd_signed=moved_in))
+        dated_on_or_before = True
+        dated_on_s = True
+
+    if not dated_on_or_before:
+        return "no_realized_era_before_first_mark"
+    if dated_after and (not dated_on_s or not (kept_realized or kept_funding)):
+        kept_realized.extend(
+            funding_rows_to_daily_pnl_records(
+                [{"timestamp": f"{s_day}T00:00:00+00:00", "amount": 0.0}]
+            )
+        )
+    return _FrozenRealizedEra(s_day, kept_realized, kept_funding, kept_flows, wallet)
+
+
 async def _read_marked_equity_once_per_day(
     ctx: Any, venue: str
 ) -> tuple[StoredMark | None, tuple[float, float, float] | str | None, datetime | None]:
@@ -12282,17 +12399,86 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 # derive path writes ONLY csv_daily_returns and never mutates `equity`
                 # (Q4 tail). OKX subtracts the real wedge (realized-basis terminal);
                 # Bybit/Binance passed 0.0 above (no double-count).
+                # 164.6.6.2.3 D-11: the account's first day is its inception when its
+                # P&L history starts inside the venue's flow coverage (the same
+                # verdict the stitched member passes). The derive's own ``_now_utc``.
+                # Phase 300 decision 4: ONE verdict, read from the FULL lists, whichever call runs.
+                _combine_full_history = _ccxt_full_history_verdict(
+                    venue, realized, funding, _now_utc
+                )
+                # Phase 300 OUTOFWINDOW: the combine's inputs are fresh ``_combine_*`` locals, so
+                # ``equity``, ``external_flows``, ``realized``, ``funding``, ``balance_error``,
+                # ``open_unrealized_usd`` and ``_event_flow_instants`` stay the LIVE values every
+                # later reader needs (DQ-02 terminus, the marks apply, the key-mode epilogue, the
+                # key_inputs anchor). They are never rebound or mutated here.
+                _combine_realized = realized
+                _combine_funding = funding
+                _combine_flows = external_flows
+                _combine_balance = equity
+                _combine_balance_error = balance_error
+                _combine_upnl = open_unrealized_usd
+                if venue == "bybit":
+                    # Once a Bybit key has a stored mark, ``nav_marks_apply`` rule 3 says the first
+                    # marked day's base is final and cannot move between derives, so the realized
+                    # era through the first mark day ``S`` is rolled from that mark's own wallet and
+                    # never from the live one (a live wallet that shrank after ``S`` pulled the early
+                    # levels negative and NaN'd them). Read AFTER the early mark write, so a mark
+                    # stored this derive is seen; no mark, or an unusable one, keeps today's call.
+                    _freeze_marks = await db_execute(
+                        lambda: read_key_marks(ctx.supabase, ctx.key_row["id"])
+                    )
+                    _freeze_applied = (
+                        _marks_in_series_unit(_freeze_marks[:1], None) if _freeze_marks else None
+                    )
+                    if _freeze_applied:
+                        _freeze_first = _freeze_applied[0]
+                        _freeze_era = _realized_era_frozen_at_first_mark(
+                            _freeze_first,
+                            realized=realized,
+                            funding=funding,
+                            external_flows=external_flows,
+                            flow_instants=_event_flow_instants,
+                            dust_floor=DUST_NAV_FLOOR,
+                        )
+                        if isinstance(_freeze_era, str):
+                            logger.warning(
+                                "derive_broker_dailies: bybit realized era not frozen, the live "
+                                "call runs (reason=%s first_mark_day=%s)",
+                                _freeze_era, _freeze_first.day,
+                            )
+                        else:
+                            _combine_realized = _freeze_era.realized
+                            _combine_funding = _freeze_era.funding
+                            _combine_flows = _freeze_era.external_flows
+                            _combine_balance = _freeze_era.account_balance
+                            # The anchor is the stored mark's wallet, so a failed or dust live read
+                            # is not its problem (the apply seam skips the read-failure arms for a
+                            # stored-mark anchor), and the wallet already excludes open profit, so no
+                            # wedge is subtracted from it (the OKX early run passes 0.0 likewise).
+                            _combine_balance_error = False
+                            _combine_upnl = 0.0
+                            from services.broker_dailies import _funding_iso_day
+
+                            # Counts and the ISO first-mark day only: no amount, wallet, key id or
+                            # strategy id reaches a log line (T-73-02).
+                            logger.info(
+                                "derive_broker_dailies: bybit realized era frozen at the first mark "
+                                "(first_mark_day=%s records_kept=%d records_after=%d flows_kept=%d)",
+                                _freeze_era.first_mark_day,
+                                len(_freeze_era.realized),
+                                sum(
+                                    1 for _rec in realized
+                                    if (_rec_day := _funding_iso_day(_rec.get("timestamp"))) is not None
+                                    and _rec_day > _freeze_era.first_mark_day
+                                ),
+                                len(_freeze_era.external_flows),
+                            )
                 returns, meta = combine_realized_and_funding(
-                    realized, funding, account_balance=equity,
-                    balance_error=balance_error,
-                    external_flows=external_flows,
-                    open_unrealized_usd=open_unrealized_usd,
-                    # 164.6.6.2.3 D-11: the account's first day is its inception when its
-                    # P&L history starts inside the venue's flow coverage (the same
-                    # verdict the stitched member passes). The derive's own ``_now_utc``.
-                    full_history=_ccxt_full_history_verdict(
-                        venue, realized, funding, _now_utc
-                    ),
+                    _combine_realized, _combine_funding, account_balance=_combine_balance,
+                    balance_error=_combine_balance_error,
+                    external_flows=_combine_flows,
+                    open_unrealized_usd=_combine_upnl,
+                    full_history=_combine_full_history,
                     # Phase 262 D-02: OKX funding reaches further back than the bills walk, so a
                     # day older than the walk is a day the realized read never saw. Bybit and
                     # Binance read both streams over one window and pass None.

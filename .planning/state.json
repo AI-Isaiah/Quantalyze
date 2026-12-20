@@ -1,7 +1,7 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": "v1.25 — PORTFOLIO — a book with several keys you can trust",
+  "milestone": "v1.25",
   "phases": [
     {
       "number": "155.2",
@@ -31,7 +31,7 @@
     {
       "number": "286",
       "name": "WRITERS",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "287",
@@ -41,7 +41,7 @@
     {
       "number": "288",
       "name": "BOOKDESIGN",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "289",
@@ -86,7 +86,7 @@
     {
       "number": "297",
       "name": "DOLLARREAD",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "298",
@@ -112,7 +112,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 9 of 21 · 5% · executing"
+    "reason": "Phase 7 of 21 · 19% · executing"
   },
-  "updated_at": "2026-12-20T15:59:57.399Z"
+  "updated_at": "2026-12-20T16:44:15.309Z"
 }

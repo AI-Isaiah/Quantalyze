@@ -31,9 +31,12 @@
 --            of has_column_privilege raises a raw 42703 on a missing column.
 --   WRITE 1  anon holds no table-level INSERT, UPDATE or DELETE.
 --   WRITE 2  anon holds no column-level INSERT or UPDATE (has_any_column_privilege).
---   KEEP 1   authenticated holds table-level SELECT, INSERT, UPDATE and DELETE and
+--   KEEP 1   authenticated holds table-level INSERT, UPDATE and DELETE and a column
 --            SELECT on api_key_id; service_role holds the four table privileges. The
---            revoke removed exactly anon's grants, not "everything".
+--            revoke removed exactly anon's grants, not "everything". authenticated's
+--            table-level SELECT is NOT asserted any more (Phase 297 plan 15, 2026-12-20):
+--            migration 20261220150000 revoked it and re-granted every column but aum, so
+--            the api_key_id check below is what proves authenticated still reads.
 --
 -- DEFAULT-DENY AND HIDDEN_COLUMN_EXEMPTIONS (W5). Since migration 20261022120000 a
 -- strategies column added by a LATER migration is anon-invisible until a migration
@@ -87,9 +90,10 @@
 -- the lane applies before this gate, in order: 01 core fixture, 02 sanitize tables, 03
 -- compute-jobs fixture (api_key_id), 10 strategies RLS baseline (today's grants), 48 the
 -- aum column (before 20261022120000, see FIXTURES above), migration 20261022120000, then
--- migration 20261211120000 (anon loses aum) LAST, so scripts/sql-gate-subset.mjs selects
--- this gate on a push that changes either migration.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261211120000_anon_dollar_columns_revoke.sql"]}
+-- migration 20261211120000 (anon loses aum), then migration 20261220150000 (authenticated
+-- loses its table-level SELECT, Phase 297) LAST, so scripts/sql-gate-subset.mjs selects
+-- this gate on a push that changes any of the three migrations.
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261211120000_anon_dollar_columns_revoke.sql","supabase/migrations/20261220150000_authenticated_dollar_columns_revoke.sql"]}
 --
 -- Usage:
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_strategies_anon_grants.sql
@@ -255,10 +259,11 @@ BEGIN
   END IF;
 
   -- ===== ARM KEEP 1 — the revoke removed anon's grants and nobody else's =
-  SELECT string_agg(r.rolname || '/' || vb.verb, ', ' ORDER BY r.rolname, vb.verb) INTO v_missing
-    FROM (VALUES ('authenticated'), ('service_role')) AS r(rolname)
-         CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS vb(verb)
-   WHERE NOT has_table_privilege(r.rolname, v_rel, vb.verb);
+  SELECT string_agg(r.rolname || '/' || r.verb, ', ' ORDER BY r.rolname, r.verb) INTO v_missing
+    FROM (VALUES ('authenticated', 'INSERT'), ('authenticated', 'UPDATE'), ('authenticated', 'DELETE'),
+                 ('service_role', 'SELECT'), ('service_role', 'INSERT'),
+                 ('service_role', 'UPDATE'), ('service_role', 'DELETE')) AS r(rolname, verb)
+   WHERE NOT has_table_privilege(r.rolname, v_rel, r.verb);
   -- RED-UNDER: take a verb from authenticated —
   --            `REVOKE UPDATE ON public.strategies FROM authenticated` — the shape of
   --            a REVOKE widened to a role it was not written for.
@@ -267,7 +272,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KEEP 1): a role lost a privilege it must keep on public.strategies (missing role/verb: %; authenticated SELECT on api_key_id: %). The owner and admin readers select api_key_id as authenticated and the Python service writes it as service_role; the revoke removes anon''s grants and nobody else''s.', COALESCE(v_missing, 'none'), has_column_privilege('authenticated', v_rel, 'api_key_id', 'SELECT');
   END IF;
 
-  RAISE NOTICE 'strategies anon grants OK: anon cannot SELECT api_key_id (GRANT 1, GRANT 4) or hold table-level SELECT (GRANT 2), can SELECT every other column outside HIDDEN_COLUMN_EXEMPTIONS (GRANT 3), every HIDDEN_COLUMN_EXEMPTIONS entry is a real column (GRANT 5a) that anon cannot SELECT (GRANT 5b), holds no table-level (WRITE 1) or column-level (WRITE 2) INSERT, UPDATE or DELETE, and authenticated and service_role keep their privileges (KEEP 1).';
+  RAISE NOTICE 'strategies anon grants OK: anon cannot SELECT api_key_id (GRANT 1, GRANT 4) or hold table-level SELECT (GRANT 2), can SELECT every other column outside HIDDEN_COLUMN_EXEMPTIONS (GRANT 3), every HIDDEN_COLUMN_EXEMPTIONS entry is a real column (GRANT 5a) that anon cannot SELECT (GRANT 5b), holds no table-level (WRITE 1) or column-level (WRITE 2) INSERT, UPDATE or DELETE, and authenticated keeps INSERT, UPDATE and DELETE and its api_key_id column SELECT while service_role keeps all four verbs (KEEP 1).';
 END $$;
 
 ROLLBACK;

@@ -1,21 +1,16 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.25
-milestone_name: PORTFOLIO — a book with several keys you can trust
-current_phase: 289
-current_phase_name: BOOKAUM
+milestone_name: PORTFOLIO
 status: executing
-stopped_at: Phase 287 BOOKBASELINE complete (2026-12-20)
-last_updated: "2026-12-20T15:59:57.331Z"
+last_updated: "2026-12-20T16:50:00.000Z"
 last_activity: 2026-12-20
-last_activity_desc: Phase 289 execution started
-state_head: 7b4d6ba08814e3366f562a9135e9863491abbbf7
 progress:
   total_phases: 21
-  completed_phases: 1
-  total_plans: 49
-  completed_plans: 29
-  percent: 5
+  completed_phases: 4
+  total_plans: 57
+  completed_plans: 50
+  percent: 19
 ---
 
 ## ⭐ STATE lineage
@@ -32,7 +27,7 @@ STATE-Handler zerstört `#`-Zeilen, auch unterhalb des Frontmatters (gemessen 20
 
 See: .planning/PROJECT.md (updated 2026-12-19)
 
-**Current focus:** Phase 289 — BOOKAUM
+**Current focus:** v1.25 PORTFOLIO — a book with several keys you can trust (roadmapped 2026-12-20): Phases 287–299 after the carried 155.2, 157, 228, 271, 276 and 286
 
 **Core value:** Allocators act on Bridge recommendations and see whether those suggestions actually worked — and can model the impact of composition changes before they make them.
 
@@ -144,7 +139,7 @@ silently absorbed by a later phase.
 
 | Phase | Status | Blocked on | Resume with |
 |-------|--------|-----------|-------------|
-| 286 | 🟡 **SHIPPED v0.133.161.0 (#1536, merge `78b05e4ba`), verification human_needed; carried into v1.25** | ⭐ 2026-12-19: the founder paid Railway, and the analytics service serves `0d59ecebc` (v0.133.161.3) on `/health`, so Railway no longer blocks this phase. What remains: the next daily recompute, the PROD re-measure after it, and one signed-in factsheet look. (Until 2026-12-18 the blocker was the undeployed merge: analytics `/health` still on `6c1329242`, no deployment record after 2026-12-14 22:22Z.) Readings in `286-VERIFICATION.md` § Post-ship readings. | `/gsd-verify-work 286` |
+| ~~286~~ | ✅ **COMPLETE 2026-12-20, verification passed** (was: 🟡 SHIPPED v0.133.161.0, #1536, merge `78b05e4ba`, verification human_needed; carried into v1.25) | ⭐ 2026-12-20: closed. The 2026-12-20 daily recompute wrote trade metrics and both panel series for all 4 strategies with fills; the PROD re-measure and the signed-in factsheet look passed the same day (`286-VERIFICATION.md` § Closing readings). Lineage: ⭐ 2026-12-19: the founder paid Railway, and the analytics service serves `0d59ecebc` (v0.133.161.3) on `/health`, so Railway no longer blocks this phase. What remains: the next daily recompute, the PROD re-measure after it, and one signed-in factsheet look. (Until 2026-12-18 the blocker was the undeployed merge: analytics `/health` still on `6c1329242`, no deployment record after 2026-12-14 22:22Z.) Readings in `286-VERIFICATION.md` § Post-ship readings. | `/gsd-verify-work 286` |
 | ~~160~~ | 🟡 **PARTIAL 2026-08-25 21:38Z — arm PROVEN, 1 of 3 surfaces smoked** | **PROD persist smoke (Part A) PASSED.** Founder connected a real OKX read-only key through `ApiKeyManager` at `/strategies/<id>/edit` on production. BOTH confirmations hold: `api_keys` census 32 → 33 with the new row's `attested_venue` EQUAL to its `exchange` (`okx`/`okx` — the 160-02/RANK-03 invariant), and prod request logs show `/api/keys/validate-and-encrypt`, so the write went through the persist arm and not the Phase-156 RPC path. ⚠️ The gate was not merely untested — the arm was DEAD: Vercel's `ANALYTICS_SERVICE_KEY` did not match Railway's `SERVICE_KEY`, so every guarded analytics route refused and key-connect was impossible in production (TODOS 0.05, resolved; detection gap 0.04 → Phase 164.1). Evidence in `160-UAT.md`. ⚠️ NOT 32/32: the prescribed test names THREE converted surfaces; only `ApiKeyManager` was smoked. `StrategyForm` is un-smoked (own fetch at `StrategyForm.tsx:161`) and `AllocatorExchangeManager` is un-smoked. ⚠️ CORRECTED 2026-08-26: an earlier note here said it is UNREACHABLE and that no page mounts it. That is FALSE — `profile/page.tsx` populates `exchanges` for allocators, `ProfileTabs` renders `ExchangesTabContent`, and that renders `AllocatorExchangeManager`. The whole branch is `isAllocator`-gated and the 160 QA ran on a MANAGER account, which is almost certainly why it looked unmounted. It is a live surface and 160 can be closed by smoking it with an ALLOCATOR login — it does NOT need mounting, and the component must NOT be deleted. The shared arm is proven, which retires the large risk; per-surface payload risk remains unmeasured. NO LONGER SKIPPED on autonomous re-entry. | `/gsd-verify-work 160` for the remaining surfaces |
 | 252 | 🟡 **Probe PASSES, verification `human_needed`** — gap G252-PROBE-M3 closed. Gap plan 07 (v0.133.101.0, #1390) named the refusal; gap plan 08 (v0.133.107.0, #1400), on founder decision 2026-11-27 (partial reversal of D-09), accepts the measured exercise shape. PROD probe 2026-11-27 18:36Z: verdict pass, 3/3 members. | The MTM promotion plan (the 2026-11-25 ruling: switch the headline to market-price valuation once the measurement passes), plus the other `252-VERIFICATION.md` human items. | `/gsd-plan-phase 252 --gaps` (promotion) |
 | 230 | 🟡 **SHIPPED v0.133.91.0 (#1358), verification `human_needed`**. Code verified 7/10. The cross-process MT5 terminal lease is deployed 2026-11-26, and migration `20261126140000` was applied to TEST and PROD in `supabase-migrate.yml` run 45807605366 | Items from `230-VERIFICATION.md`: (1) SC-2 / MT5D-02, seven consecutive clean nights, counted from the first 00:40Z derive after BOTH the backfill worker and the API service carry the lease (plan 09, runbook `docs/runbooks/mt5-terminal-lease.md` section 6); (2) plan 09's lane proof of the nightly query; (3) SC-3 / MT5D-03, the coordinator's read-only capture and the clock replay (plan 10, `docs/runbooks/mt5-clock-replay.md` section 10); (4) the post-deploy checks (a) to (d) of the lease runbook section 5. The CI readings at the PR head (run 45804955452) are recorded in the ship record of `230-VERIFICATION.md`; the items stay open for the verifier. | `/gsd-verify-work 230` |
@@ -426,11 +421,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: 289 (BOOKAUM) — EXECUTING
-Plan: 1 of 13
-Status: Executing Phase 289
-Last activity: 2026-12-20 — Phase 289 execution started
-Progress: [█░░░░░░░░░] 5%
+Phase: 297 DOLLARREAD complete (all three PRs shipped, verification passed, security secured); 288 BOOKDESIGN complete (design only, verification passed); 287 BOOKBASELINE complete (records only, verification passed); 286 WRITERS complete (carried, verification passed 2026-12-20); v1.25 PORTFOLIO, the other 11 new phases (289–299) and the five other carried phases not complete
+Plan: —
+Status: Executing
+Last activity: 2026-12-20 — Phase 297 DOLLARREAD complete: PR-1 #1544, PR-2 #1546, PR-3 #1551 shipped and applied; DOLLAR-01 complete
+Progress: [██░░░░░░░░] 19%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2112,7 +2107,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-12-19T23:12:30.000Z
-**Stopped At:** Phase 287 BOOKBASELINE complete (2026-12-20)
+**Stopped At:** Phase 297 DOLLARREAD complete (2026-12-20)
 **Resume File:** None
 
 **Last Date:** 2026-11-23T18:28:35.274Z

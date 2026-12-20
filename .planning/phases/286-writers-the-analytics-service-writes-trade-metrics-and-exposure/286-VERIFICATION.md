@@ -1,7 +1,7 @@
 ---
 phase: 286-writers-the-analytics-service-writes-trade-metrics-and-exposure
 verified: 2026-12-15T15:20:00Z
-status: human_needed
+status: passed
 score: 16/16 must-haves verified
 verified_at_sha: 0e5e4962c6e6331ed6ed66153380787e6d51c7a7
 drift_subjects:
@@ -157,7 +157,7 @@ See the frontmatter `human_verification` list: ship-gate PROD confirmation of th
 
 ### Post-ship readings (2026-12-19, records PR)
 
-Status stays `human_needed`. Items 1 and 5 are discharged; items 2, 3 and 4 wait on the Railway deploy of the merge, which has not happened.
+Superseded on 2026-12-20 by the closing readings below; this table is kept as lineage. Status stayed `human_needed` at the time. Items 1 and 5 are discharged; items 2, 3 and 4 wait on the Railway deploy of the merge, which has not happened.
 
 | # | Item | Reading | State |
 |---|------|---------|-------|
@@ -167,9 +167,21 @@ Status stays `human_needed`. Items 1 and 5 are discharged; items 2, 3 and 4 wait
 | 4 | Factsheet look on a backfilled strategy | Needs item 2. | OPEN, blocked on deploy |
 | 5 | Post-ship bookkeeping on main | `283-UI-SPEC.md` updated in this records PR: turnover subtitle, caption, the one fixed approximation sentence that replaces the two retired flag-keyed ones, and the legacy-rows sentence, each checked against `ExposureAndGreeksPanel.tsx` and `panel-series.ts` at `origin/main`. The v0.133.161.0 CHANGELOG entry names the numerator repair ("The retained turnover math was price-scaled") and the store-nothing arm (founder ruling Q2). PR #1536 changes 0 paths under `.planning`. | DONE |
 
+### Closing readings (2026-12-20, phase close)
+
+**Status: passed.** Items 2, 3 and 4 are discharged. Every PROD read went through the Supabase MCP, one query per call, with the marker query first (it named PRODUCTION). Counts only: no strategy id, name or dollar figure is recorded here, because this repository is public.
+
+**Deploy.** The analytics `/health` answered `git_sha` `3bb652a2c` (v0.133.161.8) on 2026-12-20. That commit contains the ship merge `78b05e4ba`. Railway had served the writer code since 2026-12-19.
+
+| # | Item | Reading | State |
+|---|------|---------|-------|
+| 2 | Post-ship backfill | No hand write was needed. The daily recompute of 2026-12-20 recomputed all four strategies with fills between 00:23Z and 00:27Z on the deployed code, and that run was the backfill. Three ended `complete`. One ended `complete_with_warnings`, the status it already had on 2026-12-18 before the deploy; its warnings are NAV guards (`dust_nav_guard`, `negative_nav_guard`, `tiny_base_guard`, `pnl_dominated_guard`, `twr_chain_broken`) and none is a writer flag. | DONE |
+| 3 | PROD re-measure | 42 analytics rows. 4 carry `trade_metrics`, `volume_metrics` and `exposure_metrics`, against 0 of 42 at the 2026-12-18 baseline. That is every strategy with fills, 4 of 4. Each stored `trade_metrics` holds exactly 31 keys, the allowlist. `exposure_series` and `turnover_series` hold one row per strategy for those four, all computed on 2026-12-20. The three legacy rows from 2026-06-01, which carried `{date, turnover}` points, are gone. Turnover points are `{date, value}` fractions, between 0.0 and a maximum of 1.552 across all four, so the RESEARCH A1 check on `size_usd` holds. Exposure points are `{date, gross, net}`, the shape `panel-series.ts` reads, and every point has numeric `gross` and `net`. (The expectation said `{date, value}` for both kinds; that was imprecise for exposure.) Each series has one point per `position_snapshots` day, from the first snapshot day to the last snapshot day dated before the compute. The one later snapshot day was written at 01:25Z, after the 00:23Z compute. `position_metrics_failed`: 0 rows. `panel_inverse_leg_unsupported`: 0 rows. Three of the four stamp `trade_pnl_unit_unverified`, all unit-switched BTC records, and on those three every guarded dollar key and P&L ratio is null (0 non-null of 16). The USD record carries 15 of the 16 as numbers; its volume blob stores 4 keys, so one of the five guarded volume names is absent, not null. Shared-key probe: the four strategies sit on 4 distinct `api_key_id` rows, and no other strategy holds any of those keys, so storing was correct. Anon column privileges: `has_column_privilege('anon', …, 'SELECT')` is still false for `strategies.aum` and the three `strategy_analytics` blobs. | DONE |
+| 4 | Factsheet look | The signed-in owner view of the USD record was read in the founder's Chrome, read-only, with no credential typed. Trades & positions shows live trade statistics, dollar figures and the trade mix. Exposure & benchmark greeks draws the net and gross exposure chart in USD notional and the turnover chart. The turnover subtitle reads "Daily turnover as a percent of peak gross exposure.", the drawn-chart note reads "Approximate: turnover is measured against peak gross exposure, not against the account balance.", and the caption reads "… of peak gross exposure." Trade profit factor and payoff ratio show dashes, which is known limit 1: those keys have no producer and are absent from the stored blob, not null. Anonymous view, fetched without cookies: the unpublished USD record answers 404. The two published records answer 200 and carry `panelSeries.exposure.state = "gated"`, the turnover fractions and no `$` figure in the visible text. Their `dollars` block is null, but they are unit-unverified records, so that null alone proves nothing about the anon gate. The gate evidence is the `gated` exposure state and the column privileges in item 3. | DONE |
+
 ### Gaps Summary
 
-No gaps. The writer exists, is wired on the one live compute path, writes in the specified order, honours both founder rulings (Q1 denominator and wording, Q2 store-nothing), fails closed on shared keys, unit-unverified records and non-linear legs, and is proven by arms that pass at HEAD. What remains is post-ship measurement on PROD.
+No gaps. The writer exists, is wired on the one live compute path, writes in the specified order, honours both founder rulings (Q1 denominator and wording, Q2 store-nothing), fails closed on shared keys, unit-unverified records and non-linear legs, and is proven by arms that pass at HEAD. Post-ship measurement on PROD closed on 2026-12-20 (closing readings above).
 
 ---
 

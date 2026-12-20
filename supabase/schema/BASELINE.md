@@ -86,8 +86,8 @@ replay it, and boot green on a schema missing it. A full list cannot make that m
 |---|---|
 | Taken | 2026-12-20 |
 | Source | production catalogue, read-only `supabase db dump --linked` |
-| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `50603754636`) |
-| sha256 | `055ff53cdbb3aa9478191cf606de8459266d2881cbe6315bee99128ee85f8535` |
+| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `50647184332`) |
+| sha256 | `d5895ee35c08978c6bc19fa3628537865d4160a5b715bea836e23edbb44ec1a8` |
 | Shape | 72 tables, 156 policies, 155 function statements (153 distinct names), **0 data statements** |
 
 Secret-scanned before commit with the exact pattern recorded in
@@ -95,6 +95,26 @@ Secret-scanned before commit with the exact pattern recorded in
 no project ref. The only matches for the words `SECRET` / `PASSWORD` / `api_key` are inside
 documentation comments that already ship publicly in `supabase/migrations/**`, so this file
 discloses nothing that the migration history did not already.
+
+### Regenerated 2026-12-20 — automated re-dump after Supabase Migrate run 50647184332
+
+Taken read-only by the `redump-dump` job of Supabase Migrate run `50647184332`, after that run's `apply` job applied merge `6623ed96` to PRODUCTION, and composed and pushed straight to `main` by the `redump-push` job. Every value below is measured.
+
+**Which migrations the new dump now carries** — from the marker diff:
+
+- `20261220150000_authenticated_dollar_columns_revoke.sql`
+
+**MEASURED:**
+
+| | |
+|---|---|
+| Taken | 2026-12-20 |
+| Supabase CLI | 2.98.2 |
+| Shape | tables 72 → 72, policies 156 → 156, function statements 155 → 155, distinct function names 153 → 153 |
+| Data statements | 0 → 0 |
+| sha256 | `055ff53c…` → `d5895ee3…` |
+| Currency gate | `baseline-currency: carried=364 replay=0 marker-sha=match defects=0` |
+| Body drift | `baseline-content-drift: functions compared 155 — MATCH 152, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`; `baseline-content-drift: findings 0` |
 
 ### Regenerated 2026-12-20 — automated re-dump after Supabase Migrate run 50603754636
 

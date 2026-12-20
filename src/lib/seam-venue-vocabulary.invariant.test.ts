@@ -818,6 +818,12 @@ const EXPECTED_EMITTED_CODES: readonly string[] = [
   "EVAL_WINDOW_TOO_LARGE",
   "EXCHANGE_PROBE_FAILED",
   "EXCHANGE_UNAVAILABLE",
+  // 290 / FXRATES plan 01 (2026-12-20) - minted by `fx_refresh` in
+  // analytics-service/routers/cron.py (`POST /api/fx-refresh`), one literal in
+  // argument 1 of each of its three `service_error` calls. Takes a reasoned row in
+  // `VENUE_WIRE_CODES_WITHOUT_VERDICT`: its only caller is the FX refresh cron
+  // (`src/app/api/cron/refresh-fx/route.ts`), which never reads the code.
+  "FX_REFRESH_FAILED",
   "INTERNAL",
   "INTERNAL_TOKEN_UNCONFIGURED",
   // 240 / CONNECTTRUTH plan 05 (2026-11-24, Phase 240) - minted by `validate_key`'s
@@ -1018,8 +1024,14 @@ const EXPECTED_EMITTED_CODES: readonly string[] = [
  * with it, and the set-equality assertion below agrees with the derived emitter set at 53 (read
  * off that assertion's own failure, which listed 53 derived against 52 typed, not a hand tally).
  * 0.6 x 53 = 31.8, floored to 31 - same rule, no move.
+ *
+ * 31 -> 32 (2026-12-20, Phase 290 plan 01): `FX_REFRESH_FAILED` arrives, the one code every
+ * arm of `fx_refresh` answers. The hand-typed roster holds 54 codes with it, and the
+ * set-equality assertion below agrees with the derived emitter set at 54 (read off that
+ * assertion's own failure, which listed 54 derived against 53 typed, not a hand tally).
+ * 0.6 x 54 = 32.4, floored to 32 - the rule MOVES the floor this time.
  */
-const DERIVED_FLOOR = 31;
+const DERIVED_FLOOR = 32;
 
 /**
  * ⭐ THE REACH PIN — hand-typed, because today nothing else asserts WHERE the
