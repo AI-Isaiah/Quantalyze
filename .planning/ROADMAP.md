@@ -565,11 +565,18 @@ Plans:
 2. The cause is fixed at its source. After the next compose, [id-17]'s `equity_curve` row no longer carries `out_of_window_flow`, unless the plan shows that the flow really is out of window. In that case the reason stays and the Overview copy names what the founder can do.
 3. No other book changes trust verdict or curve except through the named cause. This is shown by a before and after reading of all six books' `equity_curve` rows.
 4. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 3 plans
 **UI hint**: no
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [ ] 300-01-PLAN.md — The Bybit pre-mark freeze: `_realized_era_frozen_at_first_mark` and its Bybit-gated call before the one ccxt combine, which rolls the realized era from the first stored mark's wallet in key and strategy mode. Gates: the tracer verdict, invariance to the live wallet, placement on S and S+1, fallbacks, the log line, the regression net and mypy
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 300-02-PLAN.md — Nothing else moves: OKX and Binance combine args unchanged and still live-anchored, Deribit, sFOX and MT5 never reach the freeze (155.2), the apply gets the full flows, key mode equals strategy mode; full suite and mypy
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 300-03-PLAN.md — Evidence: PROOF-01 neuters N0 to N15 recorded verbatim; a before and after replay of id-17-BYBIT-1 on PROD-read inputs through the shipped helper (scratchpad only); the criteria map and the human_needed six-book reading
 
 ### Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed
 
