@@ -42,6 +42,7 @@ Class: `defect` (a stored or rendered figure disagrees with another stored figur
 - Option B: store it only for the four keys above. It leaves the other seven resting on the A1 assumption.
 - Option C: store nothing and keep reading credit from broker reports where the founder holds one. It leaves the four keys unmeasured and the finding open.
 - Recommendation: Option A, because a one-field store is cheaper than keeping two sources apart, a stored credit does not depend on equity happening to equal balance on some day, and the credit field is the only reading that answers F-9 directly.
+- **Founder ruling, 2026-12-20:** "Yes, store it (Recommended)". Option A is taken: Phase 289 BOOKAUM adds the MT5 `account_info` credit field to the stored MT5 reading for every MT5 key. The ruling is recorded in the ROADMAP Phase 289 section, and its requirement ids are unchanged.
 
 **BASE-01 question not raised.** Every venue and unit is met on keys the book already holds: OKX 5 live keys, Bybit 1, MT5 USD 8 and MT5 BTC 2 (287-BASELINE.md Part A verdict table). No EUR account and no Binance key exists on PROD, which the table records and BASE-01's wording ("where one exists") allows. P-2's 2026-12-20 note removed this phase's founder session, so no key was added.
 

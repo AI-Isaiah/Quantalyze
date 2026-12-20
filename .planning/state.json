@@ -97,12 +97,22 @@
       "number": "299",
       "name": "CSVBOOK",
       "status": "pending"
+    },
+    {
+      "number": "300",
+      "name": "OUTOFWINDOW",
+      "status": "pending"
+    },
+    {
+      "number": "301",
+      "name": "UTAMARK",
+      "status": "pending"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 1 of 19 · 5% · executing"
+    "reason": "Phase 7 of 21 · 5% · executing"
   },
-  "updated_at": "2026-12-20T05:33:37.091Z"
+  "updated_at": "2026-12-20T09:36:06.722Z"
 }

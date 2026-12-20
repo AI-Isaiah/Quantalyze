@@ -124,7 +124,7 @@ Full detail: [`milestones/v1.16-ROADMAP.md`](milestones/v1.16-ROADMAP.md).
 
 ## Current position
 
-🚧 **v1.25 PORTFOLIO — a book with several keys you can trust — CURRENT since 2026-12-19.** v1.24 TIGHTEN closed on 2026-12-19 (audit `tech_debt`, 44/44 requirements, 18/18 phases; archive `milestones/v1.24-*`). v1.25 carries 155.2, 157, 228, 271, 276 and 286 unchanged and adds Phases 287–299, roadmapped 2026-12-20. See the v1.25 section and its Progress table below.
+🚧 **v1.25 PORTFOLIO — a book with several keys you can trust — CURRENT since 2026-12-19.** v1.24 TIGHTEN closed on 2026-12-19 (audit `tech_debt`, 44/44 requirements, 18/18 phases; archive `milestones/v1.24-*`). v1.25 carries 155.2, 157, 228, 271, 276 and 286 unchanged and adds Phases 287–299, roadmapped 2026-12-20, plus 300 OUTOFWINDOW and 301 UTAMARK, booked 2026-12-20 from Phase 287's findings. See the v1.25 section and its Progress table below.
 
 ⛔ **Do not advertise MT5 until Phase 155.2 passes.** Carried from v1.17 and v1.18 and unchanged by the close. No surface, copy or badge advertises MT5 or calls it verified before 155.2 passes (`milestones/v1.18-REQUIREMENTS.md` Out of Scope).
 
@@ -168,6 +168,8 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 297: DOLLARREAD — a signed-in user who is neither owner nor allocator cannot read a strategy's dollar figures** - The `authenticated` access scope on `aum` and the three dollar blobs, readers first, a migration shipped on its own; independent of the book work
 - [ ] **Phase 298: BOOKUAT — the founder confirms the real book against the venues, before and after one key's disconnect** - Founder wait only: the baseline table repeated on the deployed build, one key disconnected and reconnected; last
 - [ ] **Phase 299: CSVBOOK — a strategy added from uploaded daily returns is part of the portfolio beside the key-based ones** - P-17: a CSV-dailies strategy in the book's performance, risk and per-strategy breakdown, in AUM where it carries capital, named "no capital figure" where it does not; after 288, 289 and 293, before the founder UAT
+- [ ] **Phase 300: OUTOFWINDOW — a book's out_of_window_flow untrustworthy verdict is traced to its cause and fixed** - Booked 2026-12-20 from 287 FINDINGS by founder ruling: the blocking reason behind the screen book's "rebuilding" state, traced in code and on PROD and fixed at its cause
+- [ ] **Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed** - Booked 2026-12-20 from 287 FINDINGS by founder ruling: the live Bybit key's nightly mark refused since 2026-11-30, traced against the Bybit v5 wallet docs and fixed at its cause
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -373,6 +375,7 @@ Plans:
 **Requirements**: BAUM-01, BAUM-02, BAUM-03, BAUM-04, BAUM-05, EXPO-02
 **Depends on:** Phase 287, Phase 288
 **155.2 freeze:** BAUM-04 moves the MT5 key-list balance, an MT5 figure. Re-read `155.2-CONTEXT.md` at plan time and merge that change outside the window.
+**Founder ruling 2026-12-20 (287 FINDINGS Q1):** "Yes, store it (Recommended)". This phase adds the MT5 `account_info` credit field to the stored MT5 reading (the holdings poll's raw payload) for every MT5 key, so MT5 credit is measured directly rather than inferred from days where equity equals balance (287 FIND-13). Storing the field moves no displayed MT5 figure by itself; any use of it in AUM is an MT5-moving change under the 155.2 freeze above.
 **Success Criteria** (what must be TRUE):
 1. My allocation shows one AUM figure equal to the book equity curve's last point, stamped with the compose's `computed_at` and each key's priced-through date, never `last_sync_at` or the page's load time. No holdings or exposure sum feeds it. (BAUM-01, EXPO-02)
 2. Each key's contribution on OKX, Bybit and MT5 is its balance plus unrealised PnL in USD, counted once, taken from the venue's equity field where that field already includes unrealised PnL. An oracle test with a leveraged perp whose notional is far above the account's equity leaves AUM equal to equity, and a second oracle test proves unrealised PnL is never counted twice. (BAUM-02, EXPO-02)
@@ -551,6 +554,39 @@ Plans:
 Plans:
 - [ ] TBD — plans not listed yet
 
+### Phase 300: OUTOFWINDOW — a book's out_of_window_flow untrustworthy verdict is traced to its cause and fixed
+
+**Goal:** The screen book [id-17] has read `is_trustworthy` false since at least the 2026-12-20 baseline. Its Overview shows "rebuilding", which hides the equity chart, the factsheet and the risk section. The one `_BLOCKING_REASONS` member present is `out_of_window_flow` (287-BASELINE.md Part C, 287-FINDINGS.md). This phase finds which flow, on which key, falls outside which window and why. It then fixes the cause, so that the verdict reflects the book's real history rather than a classification gap. A fix that only hides or downgrades the reason is not a fix. Booked by founder ruling 2026-12-20 on the two causes 287 left without an owner: "Book both in v1.25 (Recommended)".
+**Requirements**: none yet; booked from 287 FINDINGS (founder ruling 2026-12-20), and PROOF-01 applies
+**Depends on:** Phase 287
+**155.2 freeze:** applies only if the cause or the fix moves an MT5 figure, such as an MT5 key's flow, mark or curve contribution, for MM2, MM3 or FX-AI_V. Re-read `155.2-CONTEXT.md` at plan time, and if it applies, merge outside the window.
+**Success Criteria** (what must be TRUE):
+1. The flow, or flows, that raise `out_of_window_flow` for [id-17] are named by key label, day and amount class. The rule that classifies them as out of window is cited by symbol. Both are re-measured on PROD at plan time, not taken from the 287 baseline.
+2. The cause is fixed at its source. After the next compose, [id-17]'s `equity_curve` row no longer carries `out_of_window_flow`, unless the plan shows that the flow really is out of window. In that case the reason stays and the Overview copy names what the founder can do.
+3. No other book changes trust verdict or curve except through the named cause. This is shown by a before and after reading of all six books' `equity_curve` rows.
+4. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: no
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed
+
+**Goal:** The live Bybit key in the screen book [id-17] has had its nightly NAV mark refused with `uta_wallet_mismatch` since 2026-11-30. So the book carries an older mark forward (`stale_mark_carry`), and its anchor ($167,671) sits $19,744 above its holdings (287-BASELINE.md Part B2, 287-FINDINGS.md FIND-04). This phase finds why the stored UTA wallet reading and the mark disagree, reading the Bybit v5 `wallet-balance` and Get All Coins Balance docs, and fixes the cause. The key then marks every night again, with no carried mark. Booked by founder ruling 2026-12-20: "Book both in v1.25 (Recommended)".
+**Requirements**: none yet; booked from 287 FINDINGS (founder ruling 2026-12-20), and PROOF-01 applies
+**Depends on:** Phase 287
+**Success Criteria** (what must be TRUE):
+1. The two readings that `uta_wallet_mismatch` compares are named by field, with the Bybit v5 doc quote for each. The disagreement is measured on PROD for the live key at plan time.
+2. The cause is fixed at its source. The live Bybit key's next nightly mark is written and not refused, and [id-17]'s `equity_curve` row no longer carries `stale_mark_carry` from this key. A real mismatch still refuses the mark, named, never silently accepted.
+3. The key's anchor and its holdings contribution are re-read after the fix, and their difference is recorded with its cause.
+4. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: no
+
+Plans:
+- [ ] TBD — plans not listed yet
+
 ### Progress (PORTFOLIO)
 
 | Phase | Plans Complete | Status | Completed |
@@ -574,6 +610,9 @@ Plans:
 | 297. DOLLARREAD | 0/? | Not started | - |
 | 298. BOOKUAT | 0/? | Not started | - |
 | 299. CSVBOOK | 0/? | Not started | - |
+| 300. OUTOFWINDOW | 0/? | Not started | - |
+| 301. UTAMARK | 0/? | Not started | - |
+
 
 ---
 
