@@ -482,30 +482,62 @@ WITH books AS (
     JOIN books b ON b.allocator_id = ak.user_id
 )
 -- end shared-cte
-, grouped AS (
-  SELECT ak.exchange, ak.account_currency,
-         count(*) AS keys_total,
-         count(*) FILTER (WHERE ak.is_active AND ak.disconnected_at IS NULL
-                           AND COALESCE(ak.sync_status, '') <> 'revoked') AS live_keys,
-         count(DISTINCT ak.user_id) AS owners
-    FROM public.api_keys ak
-   GROUP BY ak.exchange, ak.account_currency
+, slots AS (
+  SELECT * FROM (VALUES
+    ('okx', 'okx', 'any'),
+    ('bybit', 'bybit', 'any'),
+    ('mt5-usd', 'mt5', 'USD'),
+    ('mt5-btc', 'mt5', 'BTC'),
+    ('mt5-eur', 'mt5', 'EUR'),
+    ('mt5-other', 'mt5', 'other'),
+    ('deribit', 'deribit', 'any'),
+    ('binance', 'binance', 'any'),
+    ('sfox', 'sfox', 'any')
+  ) AS s(slot, exchange, unit_class)
+), matched AS (
+  SELECT s.slot, ak.id AS api_key_id, ak.user_id, ak.is_active, ak.disconnected_at, ak.sync_status
+    FROM slots s
+    JOIN public.api_keys ak
+      ON ak.exchange = s.exchange
+     AND (s.unit_class = 'any'
+          OR upper(ak.account_currency) = s.unit_class
+          OR (s.unit_class = 'other'
+              AND (ak.account_currency IS NULL OR upper(ak.account_currency) NOT IN ('USD', 'BTC', 'EUR'))))
 )
-SELECT lower(g.exchange) || '-' || lower(COALESCE(g.account_currency, 'null')) AS key,
-       upper(g.exchange) AS venue,
-       g.account_currency AS unit,
-       g.keys_total, g.live_keys, g.owners,
+SELECT s.slot AS key, upper(s.exchange) AS venue, s.unit_class AS unit,
+       count(m.api_key_id) AS keys_total,
+       count(m.api_key_id) FILTER (WHERE m.is_active AND m.disconnected_at IS NULL
+                                     AND COALESCE(m.sync_status, '') <> 'revoked') AS live_keys,
+       count(DISTINCT m.user_id) AS owners,
        (SELECT count(DISTINCT kb.book)
           FROM keys kb
-          JOIN public.api_keys a2 ON a2.id = kb.api_key_id
-         WHERE a2.exchange = g.exchange
-           AND a2.account_currency IS NOT DISTINCT FROM g.account_currency) AS books,
-       sum(g.keys_total) OVER () AS prod_keys_total
-  FROM grouped g
+          JOIN matched mm ON mm.api_key_id = kb.api_key_id
+         WHERE mm.slot = s.slot) AS books,
+       (SELECT count(*) FROM public.api_keys) AS prod_keys_total,
+       (SELECT count(*) FROM public.api_keys ax
+         WHERE ax.exchange NOT IN ('okx', 'bybit', 'mt5', 'deribit', 'binance', 'sfox')) AS keys_other_exchange
+  FROM slots s
+  LEFT JOIN matched m ON m.slot = s.slot
+ GROUP BY s.slot, s.exchange, s.unit_class
+UNION ALL
+SELECT 'eur-any', 'ANY', 'EUR',
+       count(*),
+       count(*) FILTER (WHERE ak.is_active AND ak.disconnected_at IS NULL
+                          AND COALESCE(ak.sync_status, '') <> 'revoked'),
+       count(DISTINCT ak.user_id),
+       (SELECT count(DISTINCT kb.book)
+          FROM keys kb
+          JOIN public.api_keys a3 ON a3.id = kb.api_key_id
+         WHERE upper(a3.account_currency) = 'EUR'),
+       (SELECT count(*) FROM public.api_keys),
+       (SELECT count(*) FROM public.api_keys ax
+         WHERE ax.exchange NOT IN ('okx', 'bybit', 'mt5', 'deribit', 'binance', 'sfox'))
+  FROM public.api_keys ak
+ WHERE upper(ak.account_currency) = 'EUR'
  ORDER BY 1;
 ~~~
 
-Output columns: `key` (`<exchange>-<unit>`, lowercase, `null` for a null unit), `venue`, `unit`, `keys_total`, `live_keys`, `owners`, `books`, `prod_keys_total`. It counts `api_keys` PROD-wide, so "no Binance key" and "no EUR account" rest on a PROD-wide read.
+Output columns: `key`, `venue`, `unit`, `keys_total`, `live_keys`, `owners`, `books`, `prod_keys_total`, `keys_other_exchange`. It counts `api_keys` PROD-wide, so "no Binance key" and "no EUR account" rest on a PROD-wide read. The result is zero-filled: it always carries one row per slot, with a count of 0 where PROD holds none, so a cell can cite an absence. The slots are `okx`, `bybit`, `mt5-usd`, `mt5-btc`, `mt5-eur`, `mt5-other` (a null or any other unit), `deribit`, `binance` and `sfox`, plus `eur-any` (any key of any exchange with a EUR account currency). The nine venue slots partition `api_keys`, so their `keys_total` values sum to `prod_keys_total` and `keys_other_exchange` is 0; a nonzero value there means a key sits on an exchange outside the slots.
 
 ### roster
 
@@ -746,13 +778,8 @@ WITH books AS (
     FROM public.api_key_nav_marks m
    WHERE m.open_pnl_usd = 0 AND (m.open_pnl_native IS NULL OR m.open_pnl_native = 0)
    GROUP BY m.api_key_id
-), all_marks AS (
-  SELECT m.api_key_id, count(*) AS n
-    FROM public.api_key_nav_marks m
-   GROUP BY m.api_key_id
 )
 SELECT k.key,
-       COALESCE(am.n, 0) AS marks_count,
        nw.mark_day::text AS mark_day,
        to_char(nw.marked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS latest_marked_at,
        nw.nav_usd, nw.open_pnl_usd, nw.nav_native, nw.open_pnl_native, nw.native_unit,
@@ -762,11 +789,10 @@ SELECT k.key,
   FROM keys k
   LEFT JOIN newest nw ON nw.api_key_id = k.api_key_id
   LEFT JOIN zero_marks z ON z.api_key_id = k.api_key_id
-  LEFT JOIN all_marks am ON am.api_key_id = k.api_key_id
  ORDER BY k.key;
 ~~~
 
-Output columns: `key`, `marks_count`, `mark_day` (the read day minus one, never a read time), `latest_marked_at`, `nav_usd`, `open_pnl_usd`, `nav_native`, `open_pnl_native`, `native_unit`, `price_day`, `open_pnl_zero_marks` and `open_pnl_zero_latest_day` (the count and latest day of marks whose open P&L is exactly 0, native included). The last two are census-class (§ 4), so they stay in the sealed capture.
+Output columns: `key`, `mark_day` (the read day minus one, never a read time), `latest_marked_at`, `nav_usd`, `open_pnl_usd`, `nav_native`, `open_pnl_native`, `native_unit`, `price_day`, `open_pnl_zero_marks` and `open_pnl_zero_latest_day` (the count and latest day of marks whose open P&L is exactly 0, native included). The last two are census-class (§ 4), so they stay in the sealed capture.
 
 ### anchors
 
@@ -886,6 +912,12 @@ SELECT b.book,
        d.payload -> 'returns' -> -1 ->> 'date' AS last_return_date,
        CASE WHEN jsonb_typeof(d.payload -> 'returns' -> -1 -> 'r') = 'number'
             THEN (d.payload -> 'returns' -> -1 ->> 'r')::numeric END AS last_return_r,
+       (SELECT count(*) FROM listed ls
+         WHERE ls.allocator_id = d.allocator_id AND ls.list_name = 'unpriced_native_keys') AS unpriced_native_n,
+       (SELECT count(*) FROM listed ls
+         WHERE ls.allocator_id = d.allocator_id AND ls.list_name = 'no_capital_exited_keys') AS no_capital_exited_n,
+       (SELECT count(*) FROM listed ls
+         WHERE ls.allocator_id = d.allocator_id AND ls.list_name = 'failing_key_exits') AS failing_key_exits_n,
        (SELECT string_agg(k.key, ', ' ORDER BY k.key)
           FROM listed ls
           JOIN keys k ON k.api_key_id::text = ls.kid
@@ -903,7 +935,7 @@ SELECT b.book,
  ORDER BY b.book;
 ~~~
 
-Output columns, one row per book: `book`, `computed_at`, `version`, `is_trustworthy`, `degrade_reasons`, `flags`, `refusal`, `n_keys`, `inputs_anchor_asof`, `composed_at`, `curve_len`, `first_date`, `first_equity_usd`, `last_date`, `last_equity_usd`, `last_return_date`, `last_return_r`, `unpriced_native_keys`, `no_capital_exited_keys`, `failing_key_exits`. Each of the last three is a comma list of key ordinals: the key id of the payload list is replaced by the ordinal, and no id is emitted. The book's last point is `last_equity_usd`.
+Output columns, one row per book: `book`, `computed_at`, `version`, `is_trustworthy`, `degrade_reasons`, `flags`, `refusal`, `n_keys`, `inputs_anchor_asof`, `composed_at`, `curve_len`, `first_date`, `first_equity_usd`, `last_date`, `last_equity_usd`, `last_return_date`, `last_return_r`, `unpriced_native_n`, `no_capital_exited_n`, `failing_key_exits_n`, `unpriced_native_keys`, `no_capital_exited_keys`, `failing_key_exits`. Each of the last three is a comma list of key ordinals: the key id of the payload list is replaced by the ordinal, and no id is emitted. Each list is an array of objects carrying `api_key_id` (the compose writes all three that way). The three `_n` columns count the list entries, so a list whose ids resolve to fewer ordinals than its count shows up as a mismatch, and a key that left the roster cannot read as counted by accident. The book's last point is `last_equity_usd`.
 
 ### returns
 
