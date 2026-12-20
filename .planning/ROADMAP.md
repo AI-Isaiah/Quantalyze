@@ -9,7 +9,7 @@
 - ✅ **v1.22 TRUTH — data you can trust** — Phases 222, 223, 225, 226, 227, 229, 231–241, 250–253 (shipped 2026-12-01; 228 and 230 moved to v1.23 2026-11-27)
 - ✅ **v1.23 HARDEN — security, alerting, tooling** — Phases 221, 224, 230, 242–249, 254–266 (shipped 2026-12-07; 155.2, 157 and 228 moved to v1.24 by founder ruling 2026-12-06)
 - ✅ **v1.24 TIGHTEN — carried debt, venue robustness, ops and upkeep** — Phases 267–270, 272–275, 277–285, 285.1 (shipped 2026-12-19; 155.2, 157, 228, 271, 276 and 286 carried into v1.25 by founder ruling 2026-12-19)
-- 📋 **v1.25 (not yet started)** — holds the carried Phases 155.2, 157, 228, 271, 276 and 286; name, goal and requirements are set by `/gsd-new-milestone`
+- 🚧 **v1.25 PORTFOLIO — a book with several keys you can trust** — Phases 155.2, 157, 228, 271, 276, 286 (carried from v1.24) and 287–299 (current since 2026-12-19; roadmapped 2026-12-20)
 - ✅ **v1.17 MT5 — ingested, wizardable, surfaced** — Phases 147–154, 156 (shipped 2026-08-14)
 - ✅ **v1.16 Production Resilience & Reliability** — Phases 140–142 (shipped 2026-08-14)
 - Earlier milestones: see "Shipped Milestones" below.
@@ -19,7 +19,7 @@
 <details>
 <summary>✅ v1.24 TIGHTEN — carried debt, venue robustness, ops and upkeep (Phases 267–270, 272–275, 277–285, 285.1) — SHIPPED 2026-12-19</summary>
 
-18 phases delivered and verified. Audit `tech_debt`: 44/44 requirements (43 phase-mapped plus PROOF-01), 6/8 integration seams traced and wired, 3/4 flows. The founder ruled the close on 2026-12-19 (relayed by the coordinator): v1.24 closes now, and the six open phases 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS are carried, unchanged, into v1.25 with their 14 requirements. They are carried, not done and not failed; see `## 📋 Next milestone` below. Full detail: [`milestones/v1.24-ROADMAP.md`](milestones/v1.24-ROADMAP.md), [`milestones/v1.24-MILESTONE-AUDIT.md`](milestones/v1.24-MILESTONE-AUDIT.md), phase directories: `milestones/v1.24-phases/`.
+18 phases delivered and verified. Audit `tech_debt`: 44/44 requirements (43 phase-mapped plus PROOF-01), 6/8 integration seams traced and wired, 3/4 flows. The founder ruled the close on 2026-12-19 (relayed by the coordinator): v1.24 closes now, and the six open phases 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS are carried, unchanged, into v1.25 with their 14 requirements. They are carried, not done and not failed; see the v1.25 section below. Full detail: [`milestones/v1.24-ROADMAP.md`](milestones/v1.24-ROADMAP.md), [`milestones/v1.24-MILESTONE-AUDIT.md`](milestones/v1.24-MILESTONE-AUDIT.md), phase directories: `milestones/v1.24-phases/`.
 
 </details>
 
@@ -40,7 +40,7 @@
 <details>
 <summary>✅ v1.18 MT5-VERIFY & founder confirmations (Phases 155, 155.1, 207–220) — SHIPPED 2026-11-23</summary>
 
-16 phases delivered and verified (155, 155.1, 207–220). Audit `passed`: 5/5 requirements (PARITY-01..04, MT5-06), 11/11 integration links, 4/4 flows. Started 2026-08-14, parked 2026-08-20, resumed 2026-11-13. Phase 155.2 LIVEPARITY's remaining work (with MT5-07..10, MT5-15, MT5-GOAL-01), Phase 157 FOUNDER-CONFIRM (with FCONF-01..04) and Phases 221–225 moved to the next milestone by founder rulings on 2026-11-23; they are listed under `## 📋 Next milestone` below, and their requirement text, with founder decisions D-A..D-E, is carried in [`milestones/v1.18-REQUIREMENTS.md`](milestones/v1.18-REQUIREMENTS.md) under "Carried to the next milestone". The pre-close `audit-open` check still refuses on archived history and was done by hand. Full detail: [`milestones/v1.18-ROADMAP.md`](milestones/v1.18-ROADMAP.md), audit: [`milestones/v1.18-MILESTONE-AUDIT.md`](milestones/v1.18-MILESTONE-AUDIT.md), phase directories: `milestones/v1.18-phases/`.
+16 phases delivered and verified (155, 155.1, 207–220). Audit `passed`: 5/5 requirements (PARITY-01..04, MT5-06), 11/11 integration links, 4/4 flows. Started 2026-08-14, parked 2026-08-20, resumed 2026-11-13. Phase 155.2 LIVEPARITY's remaining work (with MT5-07..10, MT5-15, MT5-GOAL-01), Phase 157 FOUNDER-CONFIRM (with FCONF-01..04) and Phases 221–225 moved to the next milestone by founder rulings on 2026-11-23; 155.2 and 157 are now listed in the v1.25 section below, and their requirement text, with founder decisions D-A..D-E, is carried in [`milestones/v1.18-REQUIREMENTS.md`](milestones/v1.18-REQUIREMENTS.md) under "Carried to the next milestone". The pre-close `audit-open` check still refuses on archived history and was done by hand. Full detail: [`milestones/v1.18-ROADMAP.md`](milestones/v1.18-ROADMAP.md), audit: [`milestones/v1.18-MILESTONE-AUDIT.md`](milestones/v1.18-MILESTONE-AUDIT.md), phase directories: `milestones/v1.18-phases/`.
 
 </details>
 
@@ -124,7 +124,7 @@ Full detail: [`milestones/v1.16-ROADMAP.md`](milestones/v1.16-ROADMAP.md).
 
 ## Current position
 
-📋 **No milestone is current; v1.25 is next (`/gsd-new-milestone`).** v1.24 TIGHTEN closed on 2026-12-19 (audit `tech_debt`, 44/44 requirements, 18/18 phases; archive `milestones/v1.24-*`). Six phases are carried, unchanged, into v1.25: 155.2, 157, 228, 271, 276 and 286. See `## 📋 Next milestone` below.
+🚧 **v1.25 PORTFOLIO — a book with several keys you can trust — CURRENT since 2026-12-19.** v1.24 TIGHTEN closed on 2026-12-19 (audit `tech_debt`, 44/44 requirements, 18/18 phases; archive `milestones/v1.24-*`). v1.25 carries 155.2, 157, 228, 271, 276 and 286 unchanged and adds Phases 287–299, roadmapped 2026-12-20. See the v1.25 section and its Progress table below.
 
 ⛔ **Do not advertise MT5 until Phase 155.2 passes.** Carried from v1.17 and v1.18 and unchanged by the close. No surface, copy or badge advertises MT5 or calls it verified before 155.2 passes (`milestones/v1.18-REQUIREMENTS.md` Out of Scope).
 
@@ -132,11 +132,22 @@ Full detail: [`milestones/v1.16-ROADMAP.md`](milestones/v1.16-ROADMAP.md).
 
 ⭐ **v1.18 MT5-VERIFY & founder confirmations — CLOSED 2026-11-23** (audit `passed`, 5/5 requirements, 16/16 phases), **v1.21 UX — CLOSED 2026-11-13** and **v1.20 Backlog Burndown — CLOSED 2026-11-06.** Their position notes are in [`milestones/v1.18-ROADMAP.md`](milestones/v1.18-ROADMAP.md) as lineage.
 
-## 📋 Next milestone (v1.25, not yet started) — Phases 155.2, 157, 228, 271, 276, 286
+## 🚧 Current Milestone: v1.25 PORTFOLIO — a book with several keys you can trust
 
-⭐ **Carried out of v1.24 TIGHTEN on 2026-12-19 by founder ruling, relayed by the coordinator: v1.24 closes now, and these six phases are carried, unchanged, into the next milestone v1.25.** Name, goal and requirements are set when v1.25 starts (`/gsd-new-milestone`); until then these phases keep their numbers, directories, plans, verification files, sections and Progress rows unchanged. They are carried, not done and not failed. Requirements carried (14): MT5-07..10, MT5-15, MT5-GOAL-01 (155.2), FCONF-01..04 (157), CONN-02, CONN-04 (228), VROB-05 (271) and VDATA-03 (276); 286 was booked without requirement ids. Their text, with the binding founder decisions V-1..V-4 and D-A..D-E and the Out of Scope table, is in [`milestones/v1.24-REQUIREMENTS.md`](milestones/v1.24-REQUIREMENTS.md) under "Carried to the next milestone". The pending founder work stays scheduled: the founder session of Monday 2026-12-21, the OKX BTC transfer for 271, and for 286 the next daily recompute, its PROD re-measure and a signed-in factsheet look (Railway was paid on 2026-12-19 and the analytics service serves v0.133.161.3). 157's FCONF-04 rotation still waits for 155.2's last live read.
+Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on My allocation) with several keys across venues shows correct AUM, performance, holdings and exposure (combined and per key) and risk, and stays correct when a key is removed. Scope: the founder rulings of 2026-12-19 and 2026-12-20, recorded in `REQUIREMENTS.md` as P-1..P-16. Each check is a phase, and what it finds wrong is fixed inside v1.25 (P-1). Venues in scope are OKX, Bybit and MT5. Deribit- and Binance-specific work moves to a later milestone, and a Deribit or Binance key already in a book is still counted under P-3 and is not made worse (P-13).
 
-### Phases (next milestone)
+⭐ **155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS moved here from v1.24, 2026-12-19 (founder ruling, relayed by the coordinator: "Close now, carry 6 over (Recommended)").** Their sections, overview bullets and Progress rows below are unchanged; they are carried, not done and not failed. Their 14 requirements (MT5-07..10, MT5-15, MT5-GOAL-01, FCONF-01..04, CONN-02, CONN-04, VROB-05, VDATA-03) are mapped to v1.25 in `REQUIREMENTS.md`, with V-1..V-4 and D-A..D-E; 286 was booked without requirement ids. The pending founder work stays scheduled: the founder session of Monday 2026-12-21, the OKX BTC transfer for 271, and for 286 the next daily recompute, its PROD re-measure and a signed-in factsheet look (Railway was paid on 2026-12-19 and the analytics service serves v0.133.161.3). 157's FCONF-04 rotation still waits for 155.2's last live read.
+
+⭐ **Phases 287–299, roadmapped 2026-12-20.** The 33 new requirements map to 13 phases, split by topic. The founder approved the roadmap on 2026-12-20 and added one requirement (P-17, CSV-01): a strategy in the portfolio is one connected key or one CSV-dailies strategy, so 299 CSVBOOK was added and DESIGN-02 now covers both kinds. 287 BOOKBASELINE measures the founder's real book before anything changes, and 288 BOOKDESIGN's approved UI-SPEC comes before any portfolio screen is built. Both start at once, beside 290 FXRATES and 297 DOLLARREAD, which depend on nothing. 289 BOOKAUM, 292 KEYHOLDINGS and 294 KEYREMOVAL follow the baseline and the design. 291 FXCONVERT and 293 BOOKPERF follow 289. 295 COUNTONCE follows 289, 292 and 294. 299 CSVBOOK follows 288, 289 and 293. 296 BOOKVIEW follows every screen phase, 299 included, because the USD/EUR toggle, the one-strategy and several-strategy reading and the basis-change markers can only be checked across all of them. 298 BOOKUAT, a founder wait, comes last. Rules for every v1.25 phase, from `REQUIREMENTS.md`:
+- PROOF-01 is one of its success criteria (re-opened for v1.25 on 2026-12-19, closed again at the v1.25 audit).
+- A migration follows the TEST-first lane (V-3). Its PR ships on its own, every review (a clean `migration-reviewer` and `rls-policy-auditor` pass included) happens before the merge, because PROD auto-applies once `apply-test` succeeds, an applied migration is only corrected forward, and a refused `apply-test` is answered by reverting the merge. 294 and 297 carry one; 290 does only if it stores the rates in a table of its own, and 299 only if the book needs a new membership row or table.
+- Its ship deletes the `TODOS.md` entries it closed, in the same PR, and names them in its CHANGELOG entry (V-4). Research §8 (`research/v1.25-CODEBASE-RESEARCH.md`) lists the entries each topic may close; read it at plan time, within P-13.
+- Checks use the founder's PROD keys, added at Profile → Exchanges in the founder's signed-in admin browser by an agent that never types a credential. Keys are disconnected, not deleted, after a check unless the founder says otherwise (P-2). PROD reads take the marker query first.
+- ⛔ **The 155.2 freeze binds any change that moves an MT5 figure (P-12).** Such a change for MM2, MM3 or FX-AI_V merges before 155.2 plan 12's recapture or after plan 14, never in between (`155.2-CONTEXT.md`). P-12 names FX-02 and PERF-03. The research also names the MT5 key-list balance (BAUM-04), the USDT/USDC MT5 holdings poll (FX-05), the annualisation (PERF-02) and the BTC incomplete-day marker (FX-06). Each phase that carries one of these re-reads `155.2-CONTEXT.md` at plan time. The freeze is a merge-window rule, not a dependency.
+- 271 BALCHG's unmeasured `ARCHIVE_BALCHG_IS_CCY_AMOUNT` sits under the OKX flows inside the book. If 271 corrects the transfer amounts, the book's OKX flows move, and any book figure read before that deploy is read again after it. 271 is not a dependency of any new phase.
+- ⛔ MT5 stays unadvertised until 155.2 passes.
+
+### Phases (PORTFOLIO)
 
 - [ ] **Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%** - The founder's scripted session on MM2, MM3 and FX-AI_V, Gate A and Gate B per account, every surface the same, every gap fixed at its root or ruled on; after 155, session after the 155.1 deploy
 - [ ] **Phase 157: FOUNDER-CONFIRM — the observations only the founder can make are made** - Wizard resume, the amber recomputing block and the four 153.7 copy members seen in a real wizard; the spike password rotated after the live reads and gate 1 re-checked; same sitting as the 155.2 session
@@ -144,6 +155,19 @@ Full detail: [`milestones/v1.16-ROADMAP.md`](milestones/v1.16-ROADMAP.md).
 - [ ] **Phase 271: BALCHG — the OKX archive transfer amount unit is measured against a real transfer bill** - `ARCHIVE_BALCHG_IS_CCY_AMOUNT` checked on a live bill; kept apart because it waits for a transfer inside the 93-day reach
 - [ ] **Phase 276: MT5SERVERLEARN — an MT5 broker server is learned on its first successful validation** - Builds on the 164.6.6.3.6 branch; the founder-run headless-resolution gate passes first
 - [ ] **Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again** - The writer restoration booked by the 283 founder ruling of 2026-12-09, so the revived factsheet panels carry live figures
+- [ ] **Phase 287: BOOKBASELINE — the founder's real book is measured on every surface before anything changes** - Records only: OKX, Bybit and MT5 keys added through Profile → Exchanges by an agent in the founder's browser, a dated reconciliation table per key and for the book, MT5 credit, funded wallets and identity stamping
+- [ ] **Phase 288: BOOKDESIGN — the portfolio screens have an approved design before any of them is built** - One UI-SPEC under DESIGN.md for every portfolio screen, the USD/EUR toggle and key removal, for a book with one strategy and a book with several; the founder approves it
+- [ ] **Phase 289: BOOKAUM — the book shows one AUM figure made of each key's capital, and its breakdown adds up to it** - The compose's per-key terminals, the per-venue equity rule with the leveraged-perp and no-double-count oracles, the "Not in AUM" list, the key-list balance and the named wallet-only basis; after 287 and 288
+- [ ] **Phase 290: FXRATES — the ECB euro fixing is stored every day by its own job** - The ECB reference rate refreshed apart from the BTC closes, backfilled from a script, carried over weekends and TARGET holidays with its fixing date; Railway's reach to the ECB host measured first
+- [ ] **Phase 291: FXCONVERT — every non-USD account counts in USD, and a day without a price or rate is named incomplete** - EUR and BTC accounts converted at derive, EUR fiat and euro stablecoins at the EUR rate, the per-key incomplete day and the AUM headline note; after 289 and 290
+- [ ] **Phase 292: KEYHOLDINGS — Holdings shows every live key's positions in USD, per key under the combined exposure** - OKX inverse and BTC-native rows in USD with their unit, USDT and USDC MT5 accounts in the poll, departed keys out of current holdings and the over-time charts; after 287 and 288
+- [ ] **Phase 293: BOOKPERF — the book has one performance series, and its risk weighs each key by its capital** - The glance on the composed series, annualisation from the legs, the true factsheet freshness stamp, risk weights from the per-key terminals; after 289
+- [ ] **Phase 294: KEYREMOVAL — disconnecting, deleting or reconnecting a key recomputes the book and keeps its history** - The lifecycle RPC migration shipped alone and first, the tombstone delete, the refused delete of a strategy-linked key, then the dialog and the pending-recompute note; after 287 and 288
+- [ ] **Phase 295: COUNTONCE — one account is counted once however many keys reach it, and the whole key lifecycle is tested** - Unknown-identity and departed duplicates, a tombstone re-added, and an end-to-end add, disconnect, reconnect and delete test that checks the book after each step; after 289, 292 and 294
+- [ ] **Phase 296: BOOKVIEW — every portfolio figure follows a USD/EUR toggle, reads right for one strategy or several, and dates its rule changes** - The toggle across every portfolio screen with a census, each strategy's contribution in a several-strategy book, and the dated basis-change markers; after every screen phase
+- [ ] **Phase 297: DOLLARREAD — a signed-in user who is neither owner nor allocator cannot read a strategy's dollar figures** - The `authenticated` access scope on `aum` and the three dollar blobs, readers first, a migration shipped on its own; independent of the book work
+- [ ] **Phase 298: BOOKUAT — the founder confirms the real book against the venues, before and after one key's disconnect** - Founder wait only: the baseline table repeated on the deployed build, one key disconnected and reconnected; last
+- [ ] **Phase 299: CSVBOOK — a strategy added from uploaded daily returns is part of the portfolio beside the key-based ones** - P-17: a CSV-dailies strategy in the book's performance, risk and per-strategy breakdown, in AUM where it carries capital, named "no capital figure" where it does not; after 288, 289 and 293, before the founder UAT
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -288,7 +312,224 @@ Plans:
 **Wave 3** *(blocked on Wave 2 completion)*
 - [x] 286-04-PLAN.md — Store nothing on writer failure (founder Q2), delete failures propagate, scale arm, phase gate and known limits
 
-### Progress (next milestone)
+### Phase 287: BOOKBASELINE — the founder's real book is measured on every surface before anything changes
+
+**Goal:** Before any v1.25 fix merges, the founder's real book is measured on every surface against each venue's own reading, so that every later fix is judged against real numbers. This phase holds the founder's browser session, so that no fix phase carries a founder wait of its own. It is records only and fixes nothing. The keys are added at Profile → Exchanges in the founder's signed-in admin browser by an agent that never types a credential, and they are disconnected, not deleted, after the checks unless the founder says otherwise (P-2). Venues in scope are OKX, Bybit and MT5 (P-13). A Deribit or Binance key already in the book is read and recorded, never added for this check. The login whose book is checked is named in CONTEXT. A second key on an account that login already holds through a working key gets 409 `KEY_VENUE_ALREADY_CONNECTED` by design; that answer is a recorded check, not a defect. A new key reaches the book at the next nightly derive and holdings poll, so the reading is taken the morning after. PROD reads take the marker query first, one query per call.
+**Requirements**: BASE-01, BASE-02, BASE-03
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. The founder's book holds keys on OKX, Bybit and MT5, with an MT5 USD account plus a EUR or BTC account where one exists, so that it holds several strategies. Each key was added through Profile → Exchanges by an agent driving the founder's signed-in browser without typing a credential. (BASE-01)
+2. A dated reconciliation table, taken before any v1.25 fix merges, records the figure each surface shows (the key-list balance, the AUM or "Allocation equity" figure, Holdings, Overview performance, Overview's risk section at `#risk`, and the factsheet) for each key and for the book, beside the venue's own reading. Each figure is bound to its source column and its `computed_at`. (BASE-02)
+3. The same records give each MT5 key's broker credit, the wallets that hold funds on each venue, and whether account identity was stamped before a second key on the same venue was added. A nonzero MT5 credit raises the conditional founder ruling F-9 (`REQUIREMENTS.md` Future Requirements); a zero credit is recorded and asks nothing. (BASE-03)
+4. PROOF-01 (V-2): a change made in this phase, rather than recorded, carries a gate that goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. A founder reading or a venue reading is recorded verbatim with its date, and is not itself a gate.
+**Plans:** 0 plans
+**UI hint**: no (it observes shipped screens; a wrong figure is a finding for a fix phase, not a new design)
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 288: BOOKDESIGN — the portfolio screens have an approved design before any of them is built
+
+**Goal:** The portfolio screens get one designed layout, written as a UI-SPEC under `DESIGN.md`, and the founder approves it before any of them is built (P-16). The spec covers the AUM headline with its as-of date and incomplete-day note, the per-key breakdown and its "Not in AUM" list, the book's performance, Holdings with exposure per key under the combined exposure, the risk section on Overview (`#risk`; there is no Risk tab), the USD/EUR toggle, the basis-change markers, and key removal: the delete dialog, the include switch and the note saying when the recomputed figures will appear. Every screen is specified for a book with one strategy and for a book with several, and with several, each strategy's contribution to AUM, performance and exposure has a place. What a "strategy" is on the book was ruled by the founder at roadmap approval (P-17, 2026-12-20): one connected key or one CSV-dailies strategy, a strategy whose daily returns were uploaded as CSV because its venue has no API or FIX bridge. The spec covers both kinds. The EUR view is settled (founder 2026-12-20, "Everything in EUR", P-15): it restates the money amounts at the P-4 rate AND recomputes returns and risk on the EUR-valued series, so EUR/USD moves show in performance. P-15 and FX-08 do not say which. The screen phases 289, 291, 292, 293, 294, 296 and 299 build to this spec, and their own UI design step starts from it instead of designing again. DESIGN-02, the built behaviour, is owned by 296.
+**Requirements**: DESIGN-01
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. A UI-SPEC that uses `DESIGN.md`'s tokens, type and spacing covers every portfolio screen the goal lists, and names for each figure the stored field it reads. (DESIGN-01)
+2. Every screen in the spec has a one-strategy state and a several-strategy state, where a strategy is a connected key or a CSV-dailies strategy (P-17). In the several-strategy state, each strategy's contribution to AUM, performance and exposure has a named place, and the spec shows how a CSV-dailies strategy reads where it has no capital figure ("no capital figure") or no holdings. (DESIGN-01)
+3. The spec states how each figure reads in USD and in EUR, how an incomplete day and a basis-change date read, and the empty or refused state each screen shows instead of a made-up zero. (DESIGN-01)
+4. The founder approves the spec, and the approval is recorded verbatim with its date before any screen phase executes a plan that builds UI. (DESIGN-01)
+5. PROOF-01 (V-2): a gate this phase adds goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. The founder's approval is recorded verbatim with its date, and is not itself a gate.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 289: BOOKAUM — the book shows one AUM figure made of each key's capital, and its breakdown adds up to it
+
+**Goal:** The allocator sees one AUM figure on My allocation, and it is the book equity curve's last point: the sum of each key's account equity in USD, that is balance plus unrealised PnL counted once, never the notional of a derivative position (P-3). The per-key breakdown comes from the same compose run that writes the curve, with the sum asserted before the row is written, so it adds up exactly. Holdings become exposure only, and the holdings sum ("Allocation equity", `bookEquityUsd`) stops standing as AUM; this reopens WINDOWS #66 under the founder's AUM ruling. The per-venue rule names each venue's equity field and whether it already includes unrealised PnL (MT5 equity, OKX `totalEq`, Bybit `totalEquity`), and both AUM and the breakdown read it. A Deribit or Binance key already in a book is still counted under P-3 and is not made worse (P-13). The compose change ships before the TypeScript reader, because the payload fields are additive. Built to the 288 UI-SPEC.
+**Requirements**: BAUM-01, BAUM-02, BAUM-03, BAUM-04, BAUM-05, EXPO-02
+**Depends on:** Phase 287, Phase 288
+**155.2 freeze:** BAUM-04 moves the MT5 key-list balance, an MT5 figure. Re-read `155.2-CONTEXT.md` at plan time and merge that change outside the window.
+**Success Criteria** (what must be TRUE):
+1. My allocation shows one AUM figure equal to the book equity curve's last point, stamped with the compose's `computed_at` and each key's priced-through date, never `last_sync_at` or the page's load time. No holdings or exposure sum feeds it. (BAUM-01, EXPO-02)
+2. Each key's contribution on OKX, Bybit and MT5 is its balance plus unrealised PnL in USD, counted once, taken from the venue's equity field where that field already includes unrealised PnL. An oracle test with a leveraged perp whose notional is far above the account's equity leaves AUM equal to equity, and a second oracle test proves unrealised PnL is never counted twice. (BAUM-02, EXPO-02)
+3. A per-key AUM breakdown sums exactly to AUM and has a row for a key with no holdings rows. Departed and excluded keys appear in a separate "Not in AUM" list, each with its reason. The breakdown reads as the UI-SPEC lays out for a one-strategy and a several-strategy book. (BAUM-03)
+4. On Profile → Exchanges, each key's balance agrees with its contribution to the book and carries its date; the research reading of MT5 keys whose key-list balance disagrees with the book is re-measured first. A key whose unrealised-PnL read failed shows its AUM basis by name, never a silent wallet-only figure. (BAUM-04, BAUM-05)
+5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 290: FXRATES — the ECB euro fixing is stored every day by its own job
+
+**Goal:** The ECB EUR/USD reference fixing (`EXR.D.USD.EUR.SP00.A`) is stored every day by its own refresh job, with its history backfilled, following P-4. The job is kept apart from the BTC close refresh, so an FX failure pages as FX. The history comes from a script, never seeded in a migration. A day's rate is the latest fixing at or before it, carried over weekends and TARGET holidays and stamped with its own fixing date. A day is incomplete only when no fixing is younger than about 4 days or the fetch failed, and there is never a $1 fallback. Frankfurter pinned to `providers=ecb` is the fallback reader. Railway's reach to the ECB host is unmeasured, so it is measured first. It is a phase of its own because it moves no figure, depends on nothing, and both 291 and 296 need it. A paid or keyed FX API is out of scope. If the plan stores the rates in a new table instead of as `benchmark_prices` rows, that is a migration under V-3.
+**Requirements**: FX-01
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. A daily refresh job of its own stores each new ECB fixing with its fixing date, and a failed refresh raises an alert that names FX, separate from the BTC refresh. Railway's reach to the ECB host is measured and recorded before the job is relied on. (FX-01)
+2. The backfilled history matches the ECB series value for value on sampled days, and an ECB row with no observation is stored as absent, never as 0. (FX-01)
+3. The rate read for a day returns the latest fixing at or before it, with that fixing's date. Tests cover a weekend, a TARGET holiday, a gap longer than the limit (named incomplete, never carried) and the quote orientation (USD per 1 EUR). (FX-01)
+4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: no
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 291: FXCONVERT — every non-USD account counts in USD, and a day without a price or rate is named incomplete
+
+**Goal:** A non-USD account counts in the book in USD. A EUR-denominated MT5 or exchange account converts at the ECB fixing (P-4), a BTC-denominated one at the stored daily BTC close (P-14), and EUR fiat and euro stablecoins (EURC, EURI) on exchanges at the EUR rate, never $1. Conversion happens at derive time, in the existing native-to-USD path generalised from BTC to any priced unit, and any carry lives only in the rate read, never in the converter. A day on which one key lacks a price or a rate is marked incomplete for that key and that day only, naming the key. The AUM headline says so when the latest day is affected, and the book is never put into "rebuilding" (P-9). Stored past NAV marks are not rewritten (P-7); 296 marks the dates the new rules apply from. EURR and the other Deribit- and Binance-specific holdings are out (P-13). Built to the 288 UI-SPEC.
+**Requirements**: FX-02, FX-03, FX-06
+**Depends on:** Phase 287, Phase 288, Phase 289, Phase 290
+**155.2 freeze:** FX-02 (named by P-12) and the BTC incomplete-day marker move MT5 figures. Re-read `155.2-CONTEXT.md` at plan time and merge those changes outside the window.
+**Success Criteria** (what must be TRUE):
+1. A EUR- or BTC-denominated MT5 or exchange account counts in USD at the day's rate in AUM, in the book's performance and in its risk, and leaves the "Not in AUM" list. An oracle test pins the conversion and proves that OKX `totalEq`, already in USD, is not converted twice. (FX-02)
+2. EUR fiat, EURC and EURI balances on exchanges are valued at the day's EUR rate, in the book and in holdings, never as $1, with a test that fails first on today's code. (FX-03)
+3. A day with a missing price or rate for one key is marked incomplete for that key and that day only, naming the key. When the latest day is affected the AUM headline says so; no other day or key changes, and the book never enters "rebuilding". Tests cover a missing EUR rate and a missing BTC close. (FX-06)
+4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 292: KEYHOLDINGS — Holdings shows every live key's positions in USD, per key under the combined exposure
+
+**Goal:** Holdings shows only the live keys' current positions, every value in USD, with exposure per key under the combined exposure (P-11). OKX coin-margined (inverse) positions and BTC-native keys' rows are valued in USD and carry their quantity unit, never a coin amount in a USD column. MT5 accounts denominated in USDT or USDC are included in the holdings poll. A departed key's rows leave current holdings and exposure, and the over-time charts follow the same rule through one shared supersession helper; revoked-key rows stay reachable behind the existing "Show revoked-key holdings" toggle. Capital and exposure stay in separate columns, and no exposure figure feeds AUM (289). OKX and MT5 work reads the venue API docs, the OKX positions doc included, per the standing founder rule. Built to the 288 UI-SPEC.
+**Requirements**: FX-04, FX-05, EXPO-01, EXPO-04
+**Depends on:** Phase 287, Phase 288
+**155.2 freeze:** the USDT/USDC MT5 holdings poll (FX-05) moves MT5 holdings figures. Re-read `155.2-CONTEXT.md` at plan time and merge that change outside the window.
+**Success Criteria** (what must be TRUE):
+1. The Holdings tab shows each live key's exposure, per key, under the combined exposure, and reads as the UI-SPEC lays out for a one-strategy and a several-strategy book. (EXPO-01)
+2. An OKX coin-margined position and a BTC-native key's rows carry USD values and their quantity unit, and a fixture for an inverse swap fails first on today's code. (FX-04)
+3. An MT5 account denominated in USDT or USDC appears in the holdings poll with its USD value. (FX-05)
+4. A departed key's holdings count in neither current holdings nor exposure, and the over-time charts apply the same rule; a test with a revoked key's old rows fails first on today's code. (EXPO-04)
+5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 293: BOOKPERF — the book has one performance series, and its risk weighs each key by its capital
+
+**Goal:** The allocator sees one performance series for the book: the Overview glance reads the same composed series as the factsheet, instead of a TypeScript blend weighted by current holdings. Annualisation follows the legs under the house convention: risk on 365 if any leg is crypto, 252 for a pure MT5 book. The factsheet's freshness stamp is the time the book was actually computed, never the page's load time. The risk decomposition and correlation in Overview's risk section weigh each key by its USD level in the book (289's per-key terminals), so a key with no holdings rows is weighted by its capital, not 0. The money-weighted and Modified Dietz scalars stay unpublished (Future Requirements). Built to the 288 UI-SPEC, including each strategy's contribution to the book's return in a several-strategy book.
+**Requirements**: PERF-01, PERF-02, PERF-03, EXPO-03
+**Depends on:** Phase 287, Phase 288, Phase 289
+**155.2 freeze:** PERF-03 is named by P-12, and the annualisation change (PERF-02) is checked against it too. Re-read `155.2-CONTEXT.md` at plan time and merge those changes outside the window.
+**Success Criteria** (what must be TRUE):
+1. The Overview glance and the factsheet show the same book return from one stored series, and a test fails if either reads another engine. In a several-strategy book each strategy's contribution to that return is shown as the UI-SPEC lays out. (PERF-01)
+2. A book with any crypto leg annualises its risk figures on 365 and a pure MT5 book on 252, derived from the legs and never from a literal, with a test for each. (PERF-02)
+3. The factsheet's freshness stamp shows the book's compute time; when no compute time exists it says so instead of showing the load time. (PERF-03)
+4. Risk decomposition and correlation weigh each key by its USD level in the book, so a key with capital and no holdings rows gets its capital weight, with a test that fails first on today's code. (EXPO-03)
+5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 294: KEYREMOVAL — disconnecting, deleting or reconnecting a key recomputes the book and keeps its history
+
+**Goal:** Disconnecting, deleting or reconnecting a key recomputes the book, and the page says when the new figures will appear. A delete removes the credentials and keeps the key's history as a tombstone (P-10). The 2026-09-25 default stays: an unknown-identity key's history is excluded, and the delete dialog says so and offers the existing include switch. Deleting a key still linked to a strategy is refused with a message naming the strategy, and disconnect stays available. The recompute is enqueued inside the lifecycle RPCs, never by a trigger, because the worker also writes `api_keys`, so this phase carries a migration. The migration ships as its own PR, first, with clean `migration-reviewer` and `rls-policy-auditor` passes before the merge (V-3), and every `CREATE OR REPLACE` is re-based on the newest definition across all migrations. The app PR (the dialog copy, the tombstone in the key list, the compose re-reading the lifecycle columns) follows the PROD apply. The reconnect path builds on what 228 KEYANSWERS shipped. Built to the 288 UI-SPEC.
+**Requirements**: KEY-01, KEY-02, KEY-03
+**Depends on:** Phase 287, Phase 288
+**Success Criteria** (what must be TRUE):
+1. After a disconnect, a delete or a reconnect on Profile → Exchanges, the book is recomputed without waiting for the nightly run, and the page says when the new figures will appear. A SQL gate proves each lifecycle RPC enqueues the recompute in its own transaction. (KEY-01)
+2. A delete removes the key's credentials and keeps its history in the book. The dialog says so, says that an unknown-identity key's history is excluded by default, and offers the existing include switch. (KEY-02)
+3. Deleting a key still linked to a strategy is refused with a message naming the strategy, and disconnect stays available on that key. (KEY-03)
+4. The migration ships as its own PR, first, with `migration-reviewer` and `rls-policy-auditor` both clean before the merge, because PROD auto-applies once `apply-test` succeeds. The app PR merges only after the PROD apply, and the baseline is re-dumped after it.
+5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 295: COUNTONCE — one account is counted once however many keys reach it, and the whole key lifecycle is tested
+
+**Goal:** One account behind several keys is counted once in AUM, holdings and exposure, including departed keys with unknown identity and a key deleted and then re-added. The same account in different users' books is intended and is never deduplicated across users. The whole key lifecycle gets an end-to-end test that checks the book after each step, on fixture keys in a test lane, never the founder's PROD keys. It follows 294, because the tombstone and the recompute must exist, and 289 and 292, because it checks their figures.
+**Requirements**: KEY-04, KEY-05
+**Depends on:** Phase 289, Phase 292, Phase 294
+**Success Criteria** (what must be TRUE):
+1. In one user's book, two keys on one account (two live keys, a live and a departed key, or departed unknown-identity keys) count once in AUM, holdings and exposure. A suspected unknown-identity duplicate is counted once and appears, with its reason, in the "Not in AUM" list (289) instead of being summed. A fixture of the measured double count fails first on today's code. Keys on one account in different users' books each still count in their own book. (KEY-04)
+2. A deleted key re-added on the same account counts once, and the account identity check sees the departed key. (KEY-04)
+3. An end-to-end test adds a key, disconnects it, reconnects it and deletes it, and checks the book's AUM, breakdown and holdings after each step. (KEY-05)
+4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
+**Plans:** 0 plans
+**UI hint**: no
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 296: BOOKVIEW — every portfolio figure follows a USD/EUR toggle, reads right for one strategy or several, and dates its rule changes
+
+**Goal:** Every figure on the portfolio screens (AUM and its breakdown, performance, holdings, exposure and risk) follows a USD/EUR toggle, converted at the P-4 rate (P-15). The book reads correctly with one strategy and with several, and with several, each strategy's contribution to AUM, performance and exposure is visible. Each rule change this milestone made (the AUM basis in 289, the EUR and BTC conversion in 291) is shown on the book as a dated basis-change marker, because stored past days are not rewritten (P-7). Each of these three requirements can only be checked across every screen, so this phase comes after every screen phase. Each screen phase builds its own screen's one-strategy and several-strategy states to the 288 UI-SPEC; this phase checks them together and builds whatever the spec places across screens.
+**Requirements**: FX-07, FX-08, DESIGN-02
+**Depends on:** Phase 288, Phase 289, Phase 290, Phase 291, Phase 292, Phase 293, Phase 294, Phase 299
+**Success Criteria** (what must be TRUE):
+1. The allocator toggles the portfolio between USD and EUR, and every figure on the portfolio screens follows the toggle at the P-4 rate, on the basis the founder ruled at 288's discuss step. A census test fails on any portfolio figure that bypasses the toggle. (FX-08)
+2. The book shows a dated basis-change marker for the AUM basis and for the EUR and BTC conversion rules, each naming the date its rule applies from, while past days keep their stored values. (FX-07)
+3. A book with one strategy and a book with several each render every portfolio screen as the approved UI-SPEC lays out, with key-based and CSV-dailies strategies both covered (P-17). With several, each strategy's contribution to AUM, performance and exposure is visible and adds up to the book's figure, and a strategy with no capital figure or no holdings is named as such, never dropped. (DESIGN-02)
+4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 297: DOLLARREAD — a signed-in user who is neither owner nor allocator cannot read a strategy's dollar figures
+
+**Goal:** A signed-in user who is neither the owner nor an allocator cannot read a published strategy's `aum` or its three dollar-valued analytics blobs (`trade_metrics`, `volume_metrics`, `exposure_metrics`), while the owner and an allocator still can, as 194 D-22 says. Phase 285.1 revoked only `anon`'s reads; `authenticated` keeps them, and signing up is public. This phase closes `[285.1-AUTHENTICATED-DOLLAR-READ]`, and `[285.1-CENSUS-ALIAS-BLOB]` too if it touches `src/lib/anon-strategies-projection.test.ts` (that entry's owner rule). It is independent of the book work, so it runs in parallel. It carries a migration, so it follows V-3 and the 285.1 readers-first order.
+**Requirements**: DOLLAR-01
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. Every signed-in reader of `strategies.aum` and of the three dollar blobs is checked and changed first, so the access change breaks no surface the owner or an allocator uses. (DOLLAR-01)
+2. A signed-in user who is neither the owner nor an allocator is refused `aum` and each of the three blobs, while the owner and an allocator still read them, and a SQL gate proves both sides. (DOLLAR-01)
+3. The migration ships as its own PR with `migration-reviewer` and `rls-policy-auditor` both clean before the merge. Tracked text names the request shapes at class level only, never as a working exploit.
+4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
+**Plans:** 0 plans
+**UI hint**: no
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 298: BOOKUAT — the founder confirms the real book against the venues, before and after one key's disconnect
+
+**Goal:** On the deployed build (Vercel and Railway), the founder repeats 287's reconciliation table on the real book and confirms that its AUM, performance, holdings, exposure and risk match the venues, then disconnects one key, checks the book's next figures and reconnects it. This phase is a founder wait only, so that it holds no agent work. An agent may drive the founder's signed-in browser and never types a credential (P-2). If 271 has corrected the OKX transfer amounts by then, the readings are taken after that deploy; if 271 is still open, the record says that the book's OKX flows rest on its unmeasured assumption.
+**Requirements**: UAT-01
+**Depends on:** Phase 287, Phase 288, Phase 289, Phase 290, Phase 291, Phase 292, Phase 293, Phase 294, Phase 295, Phase 296, Phase 299
+**Success Criteria** (what must be TRUE):
+1. On the deployed build, the founder's reading of the real book's AUM, performance, holdings, exposure and risk matches each venue's own reading. It is recorded beside 287's table with its date and the deployed commit. (UAT-01)
+2. After one key is disconnected, the book's figures change when the page said they would, and after the key is reconnected they match the venues again. (UAT-01)
+3. Every mismatch the founder finds is fixed in a named phase or ruled on by the founder in writing; none is closed by loosening a check.
+4. PROOF-01 (V-2): a change made in this phase, rather than routed, carries a gate that goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. A founder observation is recorded verbatim with its date, and is not itself a gate.
+**Plans:** 0 plans
+**UI hint**: no (it observes the shipped screens)
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 299: CSVBOOK — a strategy added from uploaded daily returns is part of the portfolio beside the key-based ones
+
+**Goal:** A strategy in the portfolio is one connected key or one CSV-dailies strategy (P-17, founder 2026-12-20). The CSV route is how a strategy on a venue with no API or FIX bridge, another exchange for instance, reaches the book. A CSV-dailies strategy counts in the book's performance, its risk and the per-strategy breakdown. It counts in AUM where it carries a capital figure; where it carries none, the breakdown names it "no capital figure" instead of dropping it, and no capital figure is ever invented. Whether an allocator book can hold a CSV-dailies strategy today is verified at plan time: `csv_daily_returns` carries `strategy_id` XOR `api_key_id`, and the book today is the allocator's `api_keys` rows (research §0). How a CSV-dailies strategy with no capital figure is weighted in the book's composed return and its risk is a founder ruling at plan time, because the book weighs each leg by its prior-day USD level. The compose's existing per-key arithmetic stays byte-identical, with its parity suites unchanged. If the book needs a new membership row or table, that is a migration under V-3. Booked at the founder's roadmap approval on 2026-12-20. Built to the 288 UI-SPEC.
+**Requirements**: CSV-01
+**Depends on:** Phase 288, Phase 289, Phase 293
+**Success Criteria** (what must be TRUE):
+1. A book holding key-based strategies and a CSV-dailies strategy shows the CSV strategy in the book's performance series, in its risk figures and in the per-strategy breakdown, as the UI-SPEC lays out. A test with a CSV-dailies leg goes RED on today's code, unless the plan-time reading records that the book already holds one. (CSV-01)
+2. A CSV-dailies strategy that carries a capital figure counts in AUM, and the per-strategy breakdown still sums exactly to AUM. One that carries none appears in the breakdown as "no capital figure", never dropped and never given an invented value. (CSV-01)
+3. The book's annualisation counts the CSV leg by its stated asset class under PERF-02, and an unknown class counts as crypto under the house convention, with a test for each. (CSV-01)
+4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Progress (PORTFOLIO)
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -298,6 +539,19 @@ Plans:
 | 271. BALCHG | 0/? | Not started | - |
 | 276. MT5SERVERLEARN | 0/1 | Planned; the criterion-1 gate waits on the founder | - |
 | 286. WRITERS | 4/4 | Shipped v0.133.161.0 (#1536); the analytics service serves v0.133.161.3 since 2026-12-19 (Railway paid that day); verification human_needed until the next daily recompute is re-measured on PROD and the founder looks at a signed-in factsheet | - |
+| 287. BOOKBASELINE | 0/? | Not started | - |
+| 288. BOOKDESIGN | 0/? | Not started | - |
+| 289. BOOKAUM | 0/? | Not started | - |
+| 290. FXRATES | 0/? | Not started | - |
+| 291. FXCONVERT | 0/? | Not started | - |
+| 292. KEYHOLDINGS | 0/? | Not started | - |
+| 293. BOOKPERF | 0/? | Not started | - |
+| 294. KEYREMOVAL | 0/? | Not started | - |
+| 295. COUNTONCE | 0/? | Not started | - |
+| 296. BOOKVIEW | 0/? | Not started | - |
+| 297. DOLLARREAD | 0/? | Not started | - |
+| 298. BOOKUAT | 0/? | Not started | - |
+| 299. CSVBOOK | 0/? | Not started | - |
 
 ---
 

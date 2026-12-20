@@ -115,13 +115,16 @@ The original v1.22 goal and target-feature text is archived in `milestones/v1.22
 **Goal:** A portfolio (the allocator book on My allocation) with several keys across venues shows correct AUM, performance, holdings and exposure (combined and per key) and risk, and stays correct when a key is removed.
 
 **Target features:**
-- Several keys (OKX, Binance, Bybit, Deribit, MT5) in one book, checked against the venues on the founder's real PROD keys, added through the UI.
+- Several strategies (keys on OKX, Bybit and MT5) in one book, checked against the venues on the founder's real PROD keys, added through the UI.
 - AUM = the sum of each key's balance + unrealised PnL in USD, counted once, never derivative position notional; the AUM shown equals the book equity curve's last point, with a per-key breakdown that adds up to it.
-- Non-USD MT5 accounts and non-USD balances on exchanges (EUR, euro stablecoins such as EURR) converted to USD with a daily FX rate; a missing rate marks the day incomplete, never $1 and never a silent drop.
-- One performance series for the book; Deribit options cash-wallet legs withheld or marked per leg as for strategies (Phase 252).
-- Holdings with exposure per key and combined; Risk figures weighted from book levels.
+- Every non-USD unit converted to USD: EUR at the ECB daily fixing (carried over weekends and holidays), BTC at the stored daily close; a missing rate marks that day incomplete, never $1 and never a silent drop.
+- A USD/EUR toggle for the whole portfolio; the EUR view recomputes returns and risk on the EUR-valued series too.
+- A strategy is one connected key or one strategy whose daily returns were uploaded as CSV (for venues with no API or FIX bridge); both kinds sit in the portfolio.
+- A designed portfolio (UI-SPEC under DESIGN.md) that reads right for one strategy and for several.
+- One performance series for the book; Holdings with exposure per key and combined; Risk weighted from book levels.
 - Disconnect, delete and reconnect recompute the book; a delete keeps the key's history and warns.
-- Carried from v1.24, unchanged: 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN, 286 WRITERS, plus `[285.1-AUTHENTICATED-DOLLAR-READ]`.
+- Deribit and Binance specifics are a later milestone (founder 2026-12-20).
+- Carried from v1.24, unchanged: 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN, 286 WRITERS, plus `[285.1-AUTHENTICATED-DOLLAR-READ]` (DOLLAR-01).
 
 Research: `.planning/research/v1.25-CODEBASE-RESEARCH.md` (codebase and PROD reading, founder rulings 1-7, 2026-12-19).
 
@@ -577,7 +580,7 @@ This document evolves at phase transitions and milestone boundaries.
 
 ## Current State
 
-**v1.24 TIGHTEN — carried debt, venue robustness, ops and upkeep shipped and closed 2026-12-19** (audit `tech_debt`, 44/44 requirements, 18/18 phases `passed`). See the `## ✅ Shipped: v1.24` section above. **No milestone is current; v1.25 is next** (see `## Next Milestone` above). It already holds 155.2, 157, 228, 271, 276 and 286. MT5 stays unadvertised until 155.2 passes. The paragraphs below are older and historical.
+**v1.24 TIGHTEN — carried debt, venue robustness, ops and upkeep shipped and closed 2026-12-19** (audit `tech_debt`, 44/44 requirements, 18/18 phases `passed`). See the `## ✅ Shipped: v1.24` section above. **v1.25 PORTFOLIO is current** (started 2026-12-19; see `## Current Milestone` above). It carries 155.2, 157, 228, 271, 276 and 286, and adds Phases 287–298. MT5 stays unadvertised until 155.2 passes. The paragraphs below are older and historical.
 
 **v1.23 HARDEN — security, alerting, tooling shipped and closed 2026-12-07** (audit `tech_debt`, 39/39 requirements, 24/24 phases `passed`). See the `## ✅ Shipped: v1.23` section above. **v1.24 TIGHTEN is current** (see `## Current Milestone` above). It carries 155.2, 157 and 228. MT5 stays unadvertised until 155.2 passes. The paragraphs below are older and historical.
 

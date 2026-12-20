@@ -3,10 +3,10 @@ gsd_state_version: "1.0"
 milestone: v1.25
 milestone_name: PORTFOLIO
 status: planning
-last_updated: "2026-12-19T17:58:03.863Z"
-last_activity: 2026-12-19
+last_updated: "2026-12-19T23:12:30.000Z"
+last_activity: 2026-12-20
 progress:
-  total_phases: 0
+  total_phases: 19
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -27,7 +27,7 @@ STATE-Handler zerstört `#`-Zeilen, auch unterhalb des Frontmatters (gemessen 20
 
 See: .planning/PROJECT.md (updated 2026-12-19)
 
-**Current focus:** Planning next milestone v1.25 (v1.24 TIGHTEN closed 2026-12-19); it already holds the carried Phases 155.2, 157, 228, 271, 276 and 286
+**Current focus:** v1.25 PORTFOLIO — a book with several keys you can trust (roadmapped 2026-12-20): Phases 287–299 after the carried 155.2, 157, 228, 271, 276 and 286
 
 **Core value:** Allocators act on Bridge recommendations and see whether those suggestions actually worked — and can model the impact of composition changes before they make them.
 
@@ -421,17 +421,19 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: Not started (defining requirements)
+Phase: Roadmap ready — v1.25 PORTFOLIO, 13 new phases (287–299) after the six carried; none started
 Plan: —
-Status: Defining requirements
-Last activity: 2026-12-19 — Milestone v1.25 PORTFOLIO started; 155.2, 157, 228, 271, 276 and 286 carried in from v1.24
+Status: Ready to plan
+Last activity: 2026-12-20 — Milestone v1.25 PORTFOLIO roadmapped and approved by the founder (33 new requirements to Phases 287–299; 47/47 mapped; 299 CSVBOOK added at approval, P-17)
 Progress: [░░░░░░░░░░] 0%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
 ## Current Focus
 
-**Next: `/gsd-new-milestone` (v1.25).** v1.24 TIGHTEN closed 2026-12-19 (audit `tech_debt`, 44/44 requirements, 18/18 phases); archive in `.planning/milestones/v1.24-*`. v1.25 already holds the six phases carried, unchanged, by founder ruling on 2026-12-19: 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS (ROADMAP § Next milestone). They carry MT5-07..10, MT5-15, MT5-GOAL-01, FCONF-01..04, CONN-02, CONN-04, VROB-05 and VDATA-03 with V-1..V-4 and D-A..D-E; their text is in `milestones/v1.24-REQUIREMENTS.md` under "Carried to the next milestone". The founder session of Monday 2026-12-21, the OKX BTC transfer for 271 and the 286 re-measure after the next daily recompute stay scheduled. ⛔ MT5 stays unadvertised until 155.2 passes.
+**Next: v1.25 PORTFOLIO's first phases (`/gsd-autonomous --only N`).** v1.25 was roadmapped on 2026-12-20 and approved by the founder the same day: 33 new requirements map to Phases 287–299 (ROADMAP § Current Milestone: v1.25 PORTFOLIO). At approval the founder ruled that a strategy is one connected key or one CSV-dailies strategy (P-17), which added CSV-01 and 299 CSVBOOK. 287 BOOKBASELINE, 288 BOOKDESIGN, 290 FXRATES and 297 DOLLARREAD depend on nothing and can start at once; 289 BOOKAUM, 292 KEYHOLDINGS and 294 KEYREMOVAL follow the baseline and the design; 299 CSVBOOK follows 288, 289 and 293; 298 BOOKUAT, a founder wait, comes last. Rules for every phase: PROOF-01, the V-3 migration lane (294 and 297 carry migrations, each shipped as its own PR), the V-4 TODOS closure, P-2 for the founder's keys, and the 155.2 freeze for any change that moves an MT5 figure.
+
+**⛔ SUPERSEDED 2026-12-20 (v1.25 roadmapped); the paragraph below is lineage.** **Next: `/gsd-new-milestone` (v1.25).** v1.24 TIGHTEN closed 2026-12-19 (audit `tech_debt`, 44/44 requirements, 18/18 phases); archive in `.planning/milestones/v1.24-*`. v1.25 already holds the six phases carried, unchanged, by founder ruling on 2026-12-19: 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS (ROADMAP § Next milestone). They carry MT5-07..10, MT5-15, MT5-GOAL-01, FCONF-01..04, CONN-02, CONN-04, VROB-05 and VDATA-03 with V-1..V-4 and D-A..D-E; their text is in `milestones/v1.24-REQUIREMENTS.md` under "Carried to the next milestone". The founder session of Monday 2026-12-21, the OKX BTC transfer for 271 and the 286 re-measure after the next daily recompute stay scheduled. ⛔ MT5 stays unadvertised until 155.2 passes.
 
 **⛔ SUPERSEDED 2026-12-01: v1.22 closed; v1.23 HARDEN is current, and its phases run in parallel (ROADMAP Progress (HARDEN)). The paragraph below is lineage.** **Next: Phase 226 MT5SOAK, wave 0 (`/gsd-autonomous --only 226`), with the read-only Deribit diagnosis beside it as a `/gsd-debug` session.** v1.22 TRUTH — data you can trust was roadmapped on 2026-11-23: 21 phases, 81/81 requirements mapped. Goal: every number, label and alert we show is correct, or it fails loudly. Order (founder F-1): data integrity first, 227 JOBLEDGER → 225 ONEACCOUNTONCE → 228 KEYANSWERS → 229 MT5DERIVE2 → 230 MT5NIGHTLY → 231 BYBITREADS ‖ 232 OKXTRADES ‖ 223 FLOWKINDS → 233 DERIBITTRUTH → 234 NOCAPITAL ‖ 235 HOLDINGSTRUTH → 236 FIGUREMATH. User-facing next: 237 FACTSHEETHONEST → 238 NEVERCOMPUTED ‖ 239 SURFACECACHE ‖ 240 CONNECTTRUTH ‖ 222 ALERTTRUTH. 241 DEMOCREDS is the founder's security exception. 155.2 and 157 run outside the order. Number-moving phases (225, 229, 234, 236, and 230 or 233 if their fix moves MT5 numbers) merge before 155.2 plan 12's recapture or after plan 14, never in between. No composite work (F-2). The order, seam owners and milestone-wide rules are in ROADMAP's v1.22 section. By founder ruling F-10 ("Yes, split into two milestones") the security, alerting and tooling work, Phases 221 and 224 included, is a later milestone and not tracked here. ⭐ 2026-11-25: 155.2 and 157 moved to v1.23 HARDEN as well (founder ruling in chat: "We will Move 157 and 155.2 into the next milestone"). The freeze rule above still binds v1.22's number-moving phases until 155.2 plan 12's recapture actually runs. ⭐ 2026-11-27: 228 KEYANSWERS and 230 MT5NIGHTLY moved to v1.23 HARDEN as well (founder ruling in chat: "let's then move 228 & 230 to the next milestone and after 252 close the current one and start the next one"). v1.22 now holds 21 phases, 20 with verification `passed`; 252 DERIBITOPTIONS is the one still open. Closing v1.22 and starting v1.23 waits on 252.
 
@@ -2102,6 +2104,10 @@ Load-bearing sequencing (real dependencies, do not reorder):
 
 ## Session
 
+**Last Date:** 2026-12-19T23:12:30.000Z
+**Stopped At:** v1.25 PORTFOLIO roadmapped and approved: Phases 287–299 after the six carried; none started
+**Resume File:** None
+
 **Last Date:** 2026-11-23T18:28:35.274Z
 **Stopped At:** v1.24 archived; next milestone v1.25 not started (/gsd-new-milestone); six phases carried into it
 **Resume File:** None
@@ -2382,5 +2388,5 @@ and by name if the `VAC04-ZERO-PATH-FAILS-CLOSED` marker is deleted.
 
 ## Operator Next Steps
 
-- Start the next milestone v1.25 with /gsd-new-milestone; 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS are carried into it
+- v1.25 PORTFOLIO is roadmapped: start 287 BOOKBASELINE, 288 BOOKDESIGN, 290 FXRATES and 297 DOLLARREAD (`/gsd-autonomous --only N`); the carried 155.2 LIVEPARITY, 157 FOUNDER-CONFIRM, 228 KEYANSWERS, 271 BALCHG, 276 MT5SERVERLEARN and 286 WRITERS keep their founder waits
 - Carried check: `reset-password-no-session` needs one signed-out password reset on PROD, then close the debug session

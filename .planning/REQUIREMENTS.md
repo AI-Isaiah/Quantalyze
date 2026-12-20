@@ -11,7 +11,7 @@
 ## Founder decisions binding this milestone
 
 - **P-1 Check and fix.** Each check is a phase; what it finds wrong is fixed inside v1.25 (founder 2026-12-19).
-- **P-2 Real keys, added through the UI.** Checks use the founder's PROD keys, added at Profile → Exchanges in the founder's signed-in admin browser. An agent drives the browser and never types a credential. Keys are disconnected, not deleted, after a check unless the founder says otherwise.
+- **P-2 Real keys, added through the UI.** Checks use the founder's PROD keys, added at Profile → Exchanges in the founder's signed-in admin browser. An agent drives the browser and never types a credential. Keys are disconnected, not deleted, after a check unless the founder says otherwise. ⭐ **2026-12-20 (founder, "Run it fully yourself"):** the baseline (BASE-02) is run by an agent alone, against what each venue last reported to the service; the founder adds no keys and makes no venue check for it, since the PROD books already hold OKX, Bybit and MT5 (USD and BTC) keys.
 - **P-3 AUM is capital, not exposure.** Per key, AUM = balance + unrealised PnL in USD, counted ONCE. Where a venue's equity field already includes unrealised PnL (MT5 equity, OKX `totalEq`, Bybit `totalEquity`), that field is used as it is. Derivative position notional never feeds AUM or its breakdown. The book's AUM is the book equity curve's last point.
 - **P-4 FX (F-1).** EUR converts at the ECB reference fixing (`EXR.D.USD.EUR.SP00.A`), carried over weekends and TARGET holidays and stamped with its own fixing date. A day is incomplete only when no fixing is younger than about 4 days, or the fetch failed. Never a $1 fallback, never a silent drop.
 - **P-5 EURR (F-2).** EURR is valued at the EUR rate every day, with a visible depeg warning naming the 2026-05-23/24 StablR exploit and the halted mint and redemption. The founder accepted that this can overstate AUM by the EURR balance. EURC and EURI are also valued at the EUR rate. EURR is no longer $1 anywhere, strategy side included.
@@ -23,9 +23,10 @@
 - **P-11 Per-key exposure (ruling 3).** Holdings shows exposure per key under the combined view.
 - **P-13 Venue scope (founder 2026-12-20, "Deribit is not important, neither is Binance. That's for a different milestone").** v1.25 covers OKX, Bybit and MT5. Deribit- and Binance-specific work (Binance wallet scope, Deribit options at market value, options exposure, Deribit holdings, EURR) moves to a later milestone. P-5, P-6 and P-8 are kept as recorded rulings for that milestone and bind nothing in v1.25. A Deribit or Binance key already in a book is still counted under P-3 and is not made worse.
 - **P-14 Every non-USD unit is converted (founder 2026-12-20).** MT5 and exchange accounts can be denominated in BTC as well as EUR; every non-USD unit converts to USD (BTC at the stored daily BTC close, EUR under P-4).
-- **P-15 USD or EUR display (founder 2026-12-20).** The allocator can toggle the whole portfolio (AUM, breakdown, performance, holdings, exposure, risk) between USD and EUR, converted at the P-4 rate.
+- **P-15 USD or EUR display (founder 2026-12-20).** The allocator can toggle the whole portfolio (AUM, breakdown, performance, holdings, exposure, risk) between USD and EUR, converted at the P-4 rate. ⭐ **Amended 2026-12-20 (founder, "Everything in EUR"):** the EUR view converts every money amount at the P-4 rate AND recomputes returns and risk on the EUR-valued series, so EUR/USD moves show in the EUR performance.
 - **P-16 A proper design (founder 2026-12-20).** The portfolio screens get a designed layout (a UI-SPEC under `DESIGN.md`) before they are built, covering a book with one strategy and a book with several strategies.
-- **P-12 Carried phases.** 155.2, 157, 228, 271, 276 and 286 are carried from v1.24 unchanged, with their founder decisions below. The 155.2 freeze in `155.2-CONTEXT.md` binds any v1.25 change that moves an MT5 figure (FX-02, PERF-03).
+- **P-17 What a strategy is (founder 2026-12-20, at roadmap approval).** Founder: "Several keys means several strategies.. for some, I can add dailies via CSV. Essentially, FIX bridge is not implemented. Or could be other exchange, so important." A strategy in the portfolio is one connected key or one CSV-dailies strategy, that is a strategy whose daily returns were uploaded as CSV. The CSV route covers a venue with no API or FIX bridge, another exchange for instance.
+- **P-12 Carried phases.** 155.2, 157, 228, 271, 276 and 286 are carried from v1.24 unchanged, with their founder decisions below. The 155.2 freeze in `155.2-CONTEXT.md` binds any v1.25 change that moves an MT5 figure (FX-02, PERF-03). ⭐ **Widened 2026-12-20 (founder, "All MT5-moving changes wait"):** no change that moves any MT5 figure (AUM, holdings, performance, BTC or EUR conversion, annualisation) merges until 155.2 passes.
 
 ### Carried founder decisions (verbatim from `milestones/v1.24-REQUIREMENTS.md`; they bind the carried phases and PROOF-01)
 
@@ -114,7 +115,11 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 ### Portfolio design — DESIGN
 
 - [ ] **DESIGN-01**: The portfolio screens (AUM and breakdown, performance, holdings and exposure, risk, the USD/EUR toggle, key removal) have an approved UI-SPEC under `DESIGN.md` before they are built (P-16).
-- [ ] **DESIGN-02**: A book with one strategy and a book with several strategies both read correctly; with several, each strategy's contribution to AUM, performance and exposure is visible.
+- [ ] **DESIGN-02**: A book with one strategy and a book with several strategies both read correctly; with several, each strategy's contribution to AUM, performance and exposure is visible. ⭐ **Amended 2026-12-20 (P-17):** a strategy is one connected key or one CSV-dailies strategy, and the design covers both kinds, including a CSV-dailies strategy that carries no capital figure and no holdings.
+
+### CSV strategies — CSV
+
+- [ ] **CSV-01**: A strategy added from uploaded daily returns (CSV) is part of the portfolio alongside key-based strategies: it counts in performance, risk and the per-strategy breakdown, and in AUM where it carries a capital figure; where it carries none, the breakdown names it as 'no capital figure' rather than dropping it. (verify at plan time: whether an allocator book can hold a CSV-dailies strategy today; csv_daily_returns carries strategy_id XOR api_key_id.)
 
 ### Founder acceptance — UAT
 
@@ -178,7 +183,67 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ## Traceability
 
-Filled by the roadmap.
+Filled by the roadmap on 2026-12-20. Status cells stay a bare `Pending`, because `phase complete` flips only an exact `Pending`, `In Progress` or `Gaps Found`.
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| PROOF-01 | Every v1.25 phase (re-opened for v1.25 on 2026-12-19; closed at the milestone audit; closed for v1.22, v1.23 and v1.24 at their audits) | Pending |
+| MT5-07 | Phase 155.2 (v1.25) | Pending |
+| MT5-08 | Phase 155.2 (v1.25) | Pending |
+| MT5-09 | Phase 155.2 (v1.25) | Pending |
+| MT5-10 | Phase 155.2 (v1.25) | Pending |
+| MT5-15 | Phase 155.2 (v1.25) | Pending |
+| MT5-GOAL-01 | Phase 155.2 (v1.25) | Pending |
+| FCONF-01 | Phase 157 (v1.25) | Pending |
+| FCONF-02 | Phase 157 (v1.25) | Pending |
+| FCONF-03 | Phase 157 (v1.25) | Pending |
+| FCONF-04 | Phase 157 (v1.25) | Pending |
+| CONN-02 | Phase 228 (v1.25) | Pending |
+| CONN-04 | Phase 228 (v1.25) | Pending |
+| VROB-05 | Phase 271 (v1.25) | Pending |
+| VDATA-03 | Phase 276 (v1.25) | Pending |
+| BASE-01 | Phase 287 (v1.25) | Pending |
+| BASE-02 | Phase 287 (v1.25) | Pending |
+| BASE-03 | Phase 287 (v1.25) | Pending |
+| DESIGN-01 | Phase 288 (v1.25) | Pending |
+| BAUM-01 | Phase 289 (v1.25) | Pending |
+| BAUM-02 | Phase 289 (v1.25) | Pending |
+| BAUM-03 | Phase 289 (v1.25) | Pending |
+| BAUM-04 | Phase 289 (v1.25) | Pending |
+| BAUM-05 | Phase 289 (v1.25) | Pending |
+| EXPO-02 | Phase 289 (v1.25) | Pending |
+| FX-01 | Phase 290 (v1.25) | Pending |
+| FX-02 | Phase 291 (v1.25) | Pending |
+| FX-03 | Phase 291 (v1.25) | Pending |
+| FX-06 | Phase 291 (v1.25) | Pending |
+| FX-04 | Phase 292 (v1.25) | Pending |
+| FX-05 | Phase 292 (v1.25) | Pending |
+| EXPO-01 | Phase 292 (v1.25) | Pending |
+| EXPO-04 | Phase 292 (v1.25) | Pending |
+| PERF-01 | Phase 293 (v1.25) | Pending |
+| PERF-02 | Phase 293 (v1.25) | Pending |
+| PERF-03 | Phase 293 (v1.25) | Pending |
+| EXPO-03 | Phase 293 (v1.25) | Pending |
+| KEY-01 | Phase 294 (v1.25) | Pending |
+| KEY-02 | Phase 294 (v1.25) | Pending |
+| KEY-03 | Phase 294 (v1.25) | Pending |
+| KEY-04 | Phase 295 (v1.25) | Pending |
+| KEY-05 | Phase 295 (v1.25) | Pending |
+| FX-07 | Phase 296 (v1.25) | Pending |
+| FX-08 | Phase 296 (v1.25) | Pending |
+| DESIGN-02 | Phase 296 (v1.25) | Pending |
+| DOLLAR-01 | Phase 297 (v1.25) | Pending |
+| UAT-01 | Phase 298 (v1.25) | Pending |
+| CSV-01 | Phase 299 (v1.25) | Pending |
+
+**Coverage:**
+- v1.25 requirements: 48 in all = 1 milestone-wide (PROOF-01) + 14 carried from v1.24 + 33 new.
+- Carried from v1.24: 14, mapped to 5 phases: 155.2 (MT5 6), 157 (FCONF 4), 228 (CONN 2), 271 (VROB 1), 276 (VDATA 1). 286 WRITERS is carried with no requirement id.
+- New: 33 = BASE 3, BAUM 5, FX 8, PERF 3, EXPO 4, KEY 5, DESIGN 2, CSV 1, UAT 1, DOLLAR 1. CSV-01 was added on 2026-12-20 at the founder's roadmap approval (P-17).
+- New, mapped 2026-12-20: 33, to 13 phases (287–299): 287 BOOKBASELINE (3), 288 BOOKDESIGN (1), 289 BOOKAUM (6), 290 FXRATES (1), 291 FXCONVERT (3), 292 KEYHOLDINGS (4), 293 BOOKPERF (4), 294 KEYREMOVAL (3), 295 COUNTONCE (2), 296 BOOKVIEW (3), 297 DOLLARREAD (1), 298 BOOKUAT (1), 299 CSVBOOK (1).
+- Mapped by topic, not by id prefix: EXPO-02 (no exposure feeds AUM) sits with the AUM it guards in 289; FX-04 and FX-05 (holdings valuation) sit with Holdings in 292; EXPO-03 (risk weights) sits with the book series in 293; FX-07, FX-08 and DESIGN-02 sit in 296, after every screen phase, because each can only be checked across all of them. 288 delivers DESIGN-01, the approved spec, and every screen phase builds its own one-strategy and several-strategy states to it.
+- 299 CSVBOOK carries CSV-01 on its own. It follows 288, 289 and 293 and comes before 298 BOOKUAT, and 296 BOOKVIEW also follows it, because DESIGN-02 now covers CSV-dailies strategies.
+- Mapped to phases: 47 of 47 phase-mappable (PROOF-01 is milestone-wide), across 18 phases. Unmapped: 0 ✓.
 
 ---
-*Requirements defined: 2026-12-19*
+*Requirements defined: 2026-12-19. Traceability filled by the roadmap: 2026-12-20.*
