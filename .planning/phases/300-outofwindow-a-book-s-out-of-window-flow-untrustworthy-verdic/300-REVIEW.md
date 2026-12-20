@@ -58,6 +58,8 @@ Both gates can fail. No arm covers the state in HR-01.
 
 ### HR-01 [HIGH]: a flows-only realized era with a flow counted on S gives the combine no records, so the frozen derive raises `AttributeError` in both modes where today's live call succeeds
 
+**status:** fixed in 4a585560e (the reviewer's condition, checked against `transforms.trades_to_daily_returns_with_status`'s early return on no trades; gate arm `test_a_flows_only_era_with_a_flow_counted_on_s_still_freezes` plus helper arm `flows-only-flow-on-S-gets-a-zero-record`, PROOF-01 row N20)
+
 **Classification:** WARNING (severity HIGH; it is a regression against the base for a reachable state, and it fails the nightly derive)
 
 **File:** `analytics-service/services/job_worker.py:6906-6915`. The cause meets `analytics-service/services/transforms.py:137` and `analytics-service/services/nav_marks_apply.py:249-256`, and it surfaces at `analytics-service/services/job_worker.py:14068`.
