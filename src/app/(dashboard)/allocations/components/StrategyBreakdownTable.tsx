@@ -3,7 +3,9 @@ import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { returnYtd, type StrategyRow } from "@/lib/aum-breakdown";
 import { degradePlainText, degradeSegments } from "@/lib/degrade-warnings";
+import { venueLabel } from "@/lib/display-labels";
 import { formatUsd } from "@/lib/dollar-validation";
+import type { KeyFeed } from "@/lib/key-feeds";
 import { signTone } from "@/lib/factsheet/display-sign";
 import { formatDay, formatPercent } from "@/lib/utils";
 
@@ -32,6 +34,37 @@ const toneClass = (v: number | null): string => {
   const tone = signTone(v, 1, 100);
   return tone === "positive" ? "text-positive" : tone === "negative" ? "text-negative" : "";
 };
+
+/**
+ * Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2): the venue, the key's account
+ * unit (`api_keys.account_currency`, UI-SPEC OI-9), then `feeds {strategy name}` for a key
+ * linked to a strategy. A nameless composite feed (a strategy that is not the owner's, or
+ * one whose embed is gone) prints `feeds a composite strategy` (288), the name part being
+ * `a composite strategy`; a nameless single link reads
+ * `Unnamed strategy`, the fallback Profile's key card prints. Profile's rule applies: every
+ * feed is named whatever its status. Several feeds are joined with a comma in the order
+ * handed over (`sortFeeds`; interim, plan 289-13). A key whose feeds are unknown (the read
+ * failed, so the key is absent from the map) prints no feeds part, never "feeds nothing".
+ */
+function feedName(feed: KeyFeed): string {
+  if (feed.name !== null && feed.name.trim() !== "") return feed.name;
+  return feed.kind === "composite" ? "a composite strategy" : "Unnamed strategy";
+}
+
+export type KeyLineSource = { id: string; exchange: string; account_currency?: string | null };
+
+function keyLine2(
+  key: KeyLineSource,
+  feeds: ReadonlyArray<KeyFeed> | undefined,
+): string {
+  const parts = [venueLabel(key.exchange)];
+  const unit = key.account_currency?.trim();
+  if (unit) parts.push(unit);
+  if (feeds !== undefined && feeds.length > 0) {
+    parts.push(`feeds ${feeds.map(feedName).join(", ")}`);
+  }
+  return parts.join(" · ");
+}
 
 function ReturnYtdCell({
   value,
@@ -64,15 +97,22 @@ export function StrategyBreakdownTable({
   rows,
   perKeyReturnsByApiKeyId,
   totalYtdTwr,
+  apiKeys = [],
+  keyFeedsByApiKeyId = {},
 }: {
   aum: { usd: number; asOfDay: string };
   rows: StrategyRow[];
   perKeyReturnsByApiKeyId: Readonly<Record<string, ReadonlyArray<{ date: string; value: number }>>>;
   /** The value the glance's YTD TWR cell reads (null when it prints a dash). */
   totalYtdTwr: number | null;
+  /** The payload's keys: the venue and unit of line 2. A key absent here prints no line 2. */
+  apiKeys?: ReadonlyArray<KeyLineSource>;
+  /** The payload's key-to-strategy names; `{}` when the read failed. */
+  keyFeedsByApiKeyId?: Readonly<Record<string, ReadonlyArray<KeyFeed>>>;
 }) {
   const headingId = useId();
   if (rows.length === 0) return null;
+  const keyById = new Map(apiKeys.map((k) => [k.id, k]));
 
   const share = (capital: number): string =>
     aum.usd > 0 ? formatPercent(capital / aum.usd, 1, { signed: false }) : "—";
@@ -136,6 +176,17 @@ export function StrategyBreakdownTable({
                   >
                     <td className="px-4 py-3 align-top">
                       <div className="font-semibold text-text-primary">{r.label}</div>
+                      {keyById.has(r.apiKeyId) && (
+                        <div
+                          data-testid="aum-strategy-line2"
+                          className="mt-0.5 text-caption text-text-secondary"
+                        >
+                          {keyLine2(
+                            keyById.get(r.apiKeyId) as KeyLineSource,
+                            keyFeedsByApiKeyId[r.apiKeyId],
+                          )}
+                        </div>
+                      )}
                       {r.incompleteDay !== null && (
                         <DegradeLine
                           id="allocation.aum-by-strategy.not-priced"

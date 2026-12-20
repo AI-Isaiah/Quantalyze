@@ -129,6 +129,9 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
     // curve, and when it was computed. Absent reads as null (a payload written
     // before 289 carries no terminals).
     keyTerminals = null,
+    // Phase 289 plan 07: which strategies each key feeds (S2 Strategy cell, line 2).
+    // Absent reads as {} (no feeds part).
+    keyFeedsByApiKeyId = {},
     derivedCurveComputedAt = null,
     // Phase 167.2.1.1.1 (NAVMTM) plan 10, D-08: the first day recorded equity
     // begins for the keys the drawn curve includes. Absent reads as null (no
@@ -346,6 +349,8 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           // The Total's Return YTD is the value the glance's YTD TWR cell reads, stale
           // collapse included (OI-5 interim: one source, 1 decimal here and 2 there).
           totalYtdTwr={allKeysStale ? null : liveBookFigures(props.liveBaselineMetrics).ytdTwr}
+          apiKeys={apiKeys ?? []}
+          keyFeedsByApiKeyId={keyFeedsByApiKeyId}
         />
       )}
       {/* Phase 235 HOLD-04: the dashboard's marker read failed, so the holdings the

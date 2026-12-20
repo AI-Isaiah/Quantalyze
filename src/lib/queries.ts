@@ -95,6 +95,12 @@ import { getOwnPreferences, type AllocatorOwnPreferences } from "./preferences";
 import { displayStrategyName } from "@/lib/strategy-display";
 import { captureToSentry } from "@/lib/sentry-capture";
 import { readKeyTerminals, type KeyTerminal } from "@/lib/aum-breakdown";
+import {
+  compositeFeedFromRow,
+  errorCodeTag,
+  sortFeeds,
+  type KeyFeed,
+} from "@/lib/key-feeds";
 import { deriveSyncFreshness } from "@/lib/sync-freshness/types";
 import { safeFraction } from "./units";
 import { drainById } from "./drain-by-id";
@@ -3099,6 +3105,18 @@ export interface MyAllocationDashboardPayload {
     last_429_at: string | null;
     /** Migration 075 — non-null = key is soft-disconnected; drives Reconnect UI. */
     disconnected_at: string | null;
+    /**
+     * Phase 289 plan 07 (288 R6; UI-SPEC OI-9): the key's account unit, read by the
+     * S2 Strategy cell's second line. Already projected by `getUserApiKeys`
+     * (`API_KEY_USER_COLUMNS`); optional so hand-built fixtures compile.
+     */
+    account_currency?: string | null;
+    /**
+     * Phase 289 plan 07 (288 R6): the owner's include/exclude choice for a departed
+     * key's history, read by the S3 history reasons. Already projected by
+     * `getUserApiKeys`; optional so hand-built fixtures compile.
+     */
+    history_inclusion?: string | null;
   }>;
   alertCount: {
     critical: number;
@@ -3340,6 +3358,14 @@ export interface MyAllocationDashboardPayload {
    * Optional so legacy fixtures compile; the producer always sets it.
    */
   keyTerminals?: KeyTerminal[] | null;
+  /**
+   * Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2). For each key the owner
+   * holds, the strategies it feeds, built from the same two reads `GET /api/keys/feeds`
+   * makes with the same helpers (`compositeFeedFromRow`, `sortFeeds`). `[]` is "feeds
+   * nothing"; a key missing from the map is "could not read" (the whole map is `{}` when
+   * a read failed). Optional so legacy fixtures compile; the producer always sets it.
+   */
+  keyFeedsByApiKeyId?: Record<string, KeyFeed[]>;
   /**
    * Phase 198 plan 03 (D-01, ROUTE-07). The Overview missing-data message's
    * producer: for each key the server can attribute a fault to, its cause, the
@@ -3672,6 +3698,98 @@ export function deriveMandateIsSet(
  * compile-time link to the allowlist tuple).
  */
 export type ApiKeyUserView = Pick<ApiKey, ApiKeyUserColumn>;
+
+/**
+ * Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2). Which strategies does each of
+ * the book's keys feed? The same two reads `GET /api/keys/feeds` makes, on the service role,
+ * built with the same helpers, for the keys the owner holds: `strategies.api_key_id` (a
+ * single-key link) and `strategy_keys` (a composite membership).
+ *
+ * TENANT GATE (T-289-16). The service role bypasses RLS, so ownership is imposed here:
+ * `strategies` is filtered by `user_id = userId` AND the book's key ids, `strategy_keys` by
+ * the book's key ids (themselves the owner's), and each composite row's embedded strategy
+ * goes through `compositeFeedFromRow`, which redacts a strategy that is not the owner's
+ * (null id, name and status) so its name never leaves. Only id, name, status and kind do.
+ *
+ * Never fails the dashboard: a failed read, or a throw, answers `{}` (every key "could not
+ * read", never "feeds nothing") with ONE counts-only log line and one Sentry capture, no id
+ * and no name in either.
+ */
+export async function readKeyFeedsByApiKeyId(
+  userId: string,
+  keyIds: ReadonlyArray<string>,
+): Promise<Record<string, KeyFeed[]>> {
+  const feeds: Record<string, KeyFeed[]> = Object.fromEntries(keyIds.map((id) => [id, []]));
+  if (keyIds.length === 0) return feeds;
+  const fail = (stage: string, code: string): Record<string, KeyFeed[]> => {
+    console.error("[queries.readKeyFeedsByApiKeyId] the feeds read failed; line 2 omits the feeds part:", {
+      stage,
+      code,
+      keys: keyIds.length,
+    });
+    captureToSentry(new Error("dashboard key feeds read failed"), {
+      tags: { op: "readKeyFeedsByApiKeyId", stage, code },
+      extra: { keys: keyIds.length },
+    });
+    return {};
+  };
+  try {
+    const admin = createAdminClient();
+    const ids = [...keyIds];
+    const [membersRes, singleRes] = await Promise.all([
+      admin
+        .from("strategy_keys")
+        .select("api_key_id, strategy_id, strategies ( name, status, user_id )")
+        .in("api_key_id", ids),
+      admin
+        .from("strategies")
+        .select("id, name, status, api_key_id")
+        .eq("user_id", userId)
+        .in("api_key_id", ids),
+    ]);
+    const { data: memberRows, error: membersErr } = membersRes;
+    const { data: singleRows, error: singleErr } = singleRes;
+    if (membersErr || !Array.isArray(memberRows)) {
+      return fail("memberships", errorCodeTag(membersErr));
+    }
+    if (singleErr || !Array.isArray(singleRows)) {
+      return fail("single-links", errorCodeTag(singleErr));
+    }
+
+    let ownerMismatches = 0;
+    let danglingEmbeds = 0;
+    for (const row of memberRows as Array<{ api_key_id?: unknown }>) {
+      const list = typeof row.api_key_id === "string" ? feeds[row.api_key_id] : undefined;
+      if (!list) continue;
+      const { feed, problem } = compositeFeedFromRow(row, userId);
+      if (problem === "ownerMismatch") ownerMismatches += 1;
+      if (problem === "dangling") danglingEmbeds += 1;
+      list.push(feed);
+    }
+    if (ownerMismatches > 0 || danglingEmbeds > 0) {
+      // Counts only, the route's tripwire: a membership's strategy is not the owner's.
+      captureToSentry(new Error("dashboard key feeds: strategy owner mismatch or dangling embed"), {
+        tags: { op: "readKeyFeedsByApiKeyId", stage: "coherence" },
+        extra: { ownerMismatches, danglingEmbeds },
+      });
+    }
+    for (const row of singleRows as Array<Record<string, unknown>>) {
+      const list = typeof row.api_key_id === "string" ? feeds[row.api_key_id] : undefined;
+      if (!list) continue;
+      list.push({
+        strategy_id: typeof row.id === "string" ? row.id : null,
+        name: typeof row.name === "string" ? row.name : null,
+        status: typeof row.status === "string" ? row.status : null,
+        kind: "single",
+      });
+    }
+    for (const id of keyIds) feeds[id] = sortFeeds(feeds[id]);
+    return feeds;
+  } catch (e) {
+    return fail("threw", e instanceof Error ? e.name : "none");
+  }
+}
+
 
 /**
  * Fetch all API keys for a user. Shared by the allocations page
@@ -5899,6 +6017,13 @@ export const getMyAllocationDashboard = cache(
         ? await readFactsheetBenchmark(admin, phase07.equityDailyReturns, undefined, null)
         : null;
 
+    // Phase 289 plan 07 (BAUM-03): which strategies each key feeds, for the S2 Strategy
+    // cell's second line. Never throws and never fails the page: a failed read is `{}`.
+    const keyFeedsByApiKeyId = await readKeyFeedsByApiKeyId(
+      userId,
+      apiKeys.map((k) => k.id),
+    );
+
     // Phase 09 / D-07 + D-08 + D-11 + finding f5
     // Derive flaggedHoldings by READING match_batches.holding_flags JSONB.
     // DO NOT derive from match_candidates + allocator_preferences (Voice A rejected that as ungrounded).
@@ -6255,6 +6380,7 @@ export const getMyAllocationDashboard = cache(
         apiKeysCount,
         mandateIsSet,
         ...phase07,
+        keyFeedsByApiKeyId,
         keyDataGaps,
         sharedAccountFailingGroups,
         holdingsUnpricedCheckFailed,
@@ -6844,6 +6970,7 @@ export const getMyAllocationDashboard = cache(
       apiKeysCount,
       mandateIsSet,
       ...phase07,
+      keyFeedsByApiKeyId,
       keyDataGaps,
       sharedAccountFailingGroups,
       holdingsUnpricedCheckFailed,
