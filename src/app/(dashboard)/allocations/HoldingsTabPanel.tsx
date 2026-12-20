@@ -71,6 +71,7 @@ import { isLiveKey } from "@/lib/departed-history";
 import { apiKeyLabelById } from "@/lib/api-key-label";
 import { holdingIsPriceGap } from "@/lib/holding-equity";
 import { keyNeedsAttention } from "@/lib/closed-sets";
+import { rowIsHiddenByToggle } from "./lib/key-toggle";
 import { Button } from "@/components/ui/Button";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
@@ -538,12 +539,17 @@ export function HoldingsTabPanel(
     () => spotHoldings.map((h) => toSpotHoldingRow(h, rowContext, false)),
     [spotHoldings, rowContext],
   );
+  const departedSpotHoldings = useMemo(
+    () => departedHoldings.filter((h) => h.holding_type === "spot"),
+    [departedHoldings],
+  );
+  const departedDerivativeHoldings = useMemo(
+    () => departedHoldings.filter((h) => h.holding_type === "derivative"),
+    [departedHoldings],
+  );
   const departedSpotRows = useMemo<HoldingRow[]>(
-    () =>
-      departedHoldings
-        .filter((h) => h.holding_type === "spot")
-        .map((h) => toSpotHoldingRow(h, rowContext, true)),
-    [departedHoldings, rowContext],
+    () => departedSpotHoldings.map((h) => toSpotHoldingRow(h, rowContext, true)),
+    [departedSpotHoldings, rowContext],
   );
   // The Holdings table's rows: live first, then the departed keys' rows.
   const holdingsTableRows = useMemo(
@@ -558,26 +564,42 @@ export function HoldingsTabPanel(
   // 292-06: the departed keys' derivative rows, by the same mapper. They are
   // listed under the toggle and enter no footer total.
   const departedOpenPositionRows = useMemo<OpenPositionRow[]>(
-    () =>
-      departedHoldings
-        .filter((h) => h.holding_type === "derivative")
-        .map((h) => toOpenPositionRow(h, rowContext, true)),
-    [departedHoldings, rowContext],
+    () => departedDerivativeHoldings.map((h) => toOpenPositionRow(h, rowContext, true)),
+    [departedDerivativeHoldings, rowContext],
   );
 
   // SFH-R2-03: the UTC day the tab was opened, the absolute reference the
   // read-day note dates rows against. UTC so it matches `asof`, which the poll
   // stamps in UTC.
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  // 292-06 (OI-6): the departed keys' rows are dated too while the tables show
+  // them, so every row on screen is dated. This extends the shipped "computed
+  // over ALL rows" rule to the departed rows: the live rows are always counted,
+  // whatever the toggle says, and the departed rows exactly when the toggle shows
+  // them. The dating reference stays `holdingsSummary` (live rows), so a departed
+  // key's last read is dated against the book's newest read and never moves it.
   const readDayNotes = useMemo(
-    () => openPositionReadDayNotes(derivativeHoldings, holdingsSummary, apiKeys, today),
-    [derivativeHoldings, holdingsSummary, apiKeys, today],
+    () =>
+      openPositionReadDayNotes(
+        showRevoked ? [...derivativeHoldings, ...departedDerivativeHoldings] : derivativeHoldings,
+        holdingsSummary,
+        apiKeys,
+        today,
+      ),
+    [derivativeHoldings, departedDerivativeHoldings, showRevoked, holdingsSummary, apiKeys, today],
   );
-  // D-05 (SC-5): the spot rows' read-day lines. Computed over ALL spot rows,
-  // not the rows after the show-revoked toggle, as the Open Positions note is.
+  // D-05 (SC-5): the spot rows' read-day lines. Computed over ALL live spot
+  // rows, not the rows after the show-revoked toggle, as the Open Positions
+  // note is, plus the departed spot rows while the toggle shows them.
   const spotReadDayNotes = useMemo(
-    () => spotHoldingReadDayNotes(spotHoldings, holdingsSummary, apiKeys, today),
-    [spotHoldings, holdingsSummary, apiKeys, today],
+    () =>
+      spotHoldingReadDayNotes(
+        showRevoked ? [...spotHoldings, ...departedSpotHoldings] : spotHoldings,
+        holdingsSummary,
+        apiKeys,
+        today,
+      ),
+    [spotHoldings, departedSpotHoldings, showRevoked, holdingsSummary, apiKeys, today],
   );
 
   // 167.2.1.1.1.1 D-07 (P3): how many spot rows have no usable stored price.
@@ -672,26 +694,53 @@ export function HoldingsTabPanel(
   // its own row and opens the shipped outcome form inline, so each position is
   // listed once. A flag is per scope ref and rows are per key, so one flag marks
   // every key's row of its ref. `renderedIds` is what the tables actually draw:
-  // dust while it is hidden and, while the untrusted-key filter is on, spot rows
-  // on a key that needs attention are not. A flag whose rows are all absent comes
+  // dust while it is hidden and, while the toggle is off (292-06), rows on a key
+  // that needs attention and a departed key's rows are not, in either table. A
+  // flag whose rows are all absent comes
   // back in `unmatched` and renders through the list, so it is never dropped
   // (D-04 stays literal: dust is not exempted, the flag is carried instead).
   const { flagByRowId, unmatchedFlags } = useMemo(() => {
-    const spotShown = showRevoked
-      ? spotHoldingRows
-      : spotHoldingRows.filter(
-          (r) =>
-            !keyNeedsAttention({
-              sync_status: r.source_key_sync_status,
-              disconnected_at: r.source_key_disconnected_at,
-            }),
-        );
-    const renderedIds = [...spotShown, ...openPositionRows]
+    // The rows the tables draw under the toggle (D-16): with it on, the live rows
+    // and the departed keys' rows; with it off, the rows `rowIsHiddenByToggle`
+    // leaves. Both tables read that one predicate, so this list follows them.
+    const shownByToggle = <
+      R extends {
+        id: string;
+        source_key_sync_status: string;
+        source_key_disconnected_at: string | null;
+        departed?: boolean;
+      },
+    >(
+      rows: readonly R[],
+    ) =>
+      showRevoked
+        ? rows
+        : rows.filter(
+            (r) =>
+              !rowIsHiddenByToggle({
+                sync_status: r.source_key_sync_status,
+                disconnected_at: r.source_key_disconnected_at,
+                departed: r.departed,
+              }),
+          );
+    const renderedIds = [
+      ...shownByToggle([...spotHoldingRows, ...departedSpotRows]),
+      ...shownByToggle([...openPositionRows, ...departedOpenPositionRows]),
+    ]
       .map((r) => r.id)
       .filter((id) => showSmall || !dustIds.has(id));
     const mapped = mapFlagsToRows(flaggedHoldings, renderedIds);
     return { flagByRowId: mapped.flagByRowId, unmatchedFlags: mapped.unmatched };
-  }, [flaggedHoldings, spotHoldingRows, openPositionRows, dustIds, showSmall, showRevoked]);
+  }, [
+    flaggedHoldings,
+    spotHoldingRows,
+    departedSpotRows,
+    openPositionRows,
+    departedOpenPositionRows,
+    dustIds,
+    showSmall,
+    showRevoked,
+  ]);
 
   // One outcome form is open at a time across both tables. The decision and
   // error maps are owned here, as the list owns them, so a decision made from one
