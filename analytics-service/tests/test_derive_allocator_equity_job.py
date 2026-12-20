@@ -6007,6 +6007,10 @@ def _nc_without_run_stamps(payload: dict) -> dict:
     # 289: ``key_omissions`` names the anchor token a key was read with, and the caller's reference
     # book deliberately swaps that token (``balance_error`` for the stored ``dust``), so the one
     # field that states the token is the one that differs. Everything else must still be equal.
+    # The pop also means this equality does NOT cover ``key_omissions``: a candidate taken back out
+    # is named there on one compose and not on the other (SF-01). That gap is held off a ready book
+    # by the blocking ``dropped_key``, pinned in ``test_allocator_equity_terminals.py``
+    # (``test_a_key_named_by_no_list_always_blocks_the_book``), not by this comparison.
     out.pop("key_omissions", None)
     return out
 

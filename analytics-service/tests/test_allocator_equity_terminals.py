@@ -569,6 +569,45 @@ def test_an_exit_list_can_name_a_key_that_also_holds_a_terminal(
     assert "key_omissions" not in payload
 
 
+def _no_capital_candidate_taken_back_out() -> dict[str, Any]:
+    return compose_allocator_equity(
+        {"A": _flat(DAYS), "B": _flat(DAYS[:3])},
+        {"A": [], "B": [ExternalFlow(utc_day_iso=DAYS[2], usd_signed=-1_050.0)]},
+        {"A": A_LEVEL, "B": -50.0},
+        {},
+        realized_terminal_by_key={"A": (LAST, A_LEVEL), "B": (DAYS[2], -50.0)},
+        departed_end_by_key={"B": DAYS[2]},
+        no_capital_exit_by_key={"B": ("nonpositive", DAYS[2])},
+    )
+
+
+def _anchored_without_returns() -> dict[str, Any]:
+    """A funded key with an anchor and no return series: the compose cannot level it."""
+    return compose_allocator_equity({"A": _flat(DAYS)}, {"A": []}, {"A": A_LEVEL, "IDLE": 50_000.0}, {})
+
+
+@pytest.mark.parametrize(
+    ("build", "dropped"),
+    [
+        pytest.param(_no_capital_candidate_taken_back_out, "B", id="no_capital_candidate_fallback"),
+        pytest.param(_anchored_without_returns, "IDLE", id="anchored_without_returns"),
+    ],
+)
+def test_a_key_named_by_no_list_always_blocks_the_book(build: Any, dropped: str) -> None:
+    """SF-01 (BAUM-03). Two shapes leave a key out of AUM and name it in NO list (IN-03): its
+    anchor is not null, so ``key_omissions`` skips it, and it is no exit. The only thing that keeps
+    that gap off a ready book is that each makes the compose blocking: ``dropped_key`` among the
+    reasons and ``is_trustworthy`` False. A reader gates S1, S2 and S3 on ``is_trustworthy``, never
+    on ``key_terminals`` being present, so a drift of either shape to a benign reason would show a
+    breakdown that silently lacks the key's capital. The key holds no terminal and is in no list."""
+    payload = build()
+    assert "dropped_key" in payload["degrade_reasons"]
+    assert payload["is_trustworthy"] is False
+    assert dropped not in {t["api_key_id"] for t in payload["key_terminals"]}
+    assert "key_omissions" not in payload
+    assert _sums_to_curve_last(payload)
+
+
 def test_key_omissions_is_absent_when_empty() -> None:
     """A book with no null-anchor key has no ``key_omissions`` field at all (present-only, so an
     older reader sees nothing new), while ``key_terminals`` is present."""
