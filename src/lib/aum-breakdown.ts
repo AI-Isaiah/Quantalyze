@@ -1,5 +1,6 @@
 import { captureToSentry } from "@/lib/sentry-capture";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
+import { compound } from "@/lib/portfolio-math-utils";
 
 /**
  * Phase 289 plan 05 (BAUM-01, BAUM-03, EXPO-02; 288 S1 and S2). The reads of the
@@ -87,12 +88,16 @@ export function readKeyTerminals(
     if (!isCalendarDay(pricedThrough)) continue;
     if (readingDay !== null && !isCalendarDay(readingDay)) continue;
     if (basis !== null && !isBasis(basis)) continue;
+    // 289-06: a basis never travels without the day of the reading it rests on. A basis
+    // with no reading day reads as "not recorded" on both (the S2 wallet-only caption and
+    // the S9 basis line each print the day, so neither can print without it).
+    const recorded = readingDay !== null;
     out.push({
       apiKeyId: id,
       levelUsd: level,
       pricedThrough,
       readingDay,
-      basis,
+      basis: recorded ? basis : null,
     });
   }
   if (out.length < raw.length) {
@@ -189,4 +194,32 @@ export function buildStrategyRows(
     if (b.capitalUsd !== null) return 1;
     return a.label.localeCompare(b.label);
   });
+}
+
+/**
+ * Phase 289 plan 06 (BAUM-03; 288 S2 Return YTD). A key's own time-weighted return from
+ * Jan 1 of the As-of day's UTC year up to the As-of day, compounded from its daily returns
+ * (fractions: 0.01 is 1%). The year is the As-of day's, so the row and the stamp agree and
+ * no client clock is read.
+ *
+ * `fromDay` is the series' first day when that is later than Jan 1 (the caption
+ * `from {day}`), else null. The result is `null` when no point lies in the window, and
+ * when any point in it is not finite: `compound` reads a non-finite input as zero growth,
+ * which would print a clean `0.0%` for a window it could not read, so the refusal is made
+ * here, before `compound` is called (N6-D).
+ */
+export function returnYtd(
+  points: ReadonlyArray<{ date: string; value: number }>,
+  asOfDay: string,
+): { value: number; fromDay: string | null } | null {
+  const jan1 = `${asOfDay.slice(0, 4)}-01-01`;
+  const sorted = [...points].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const window = sorted.filter((p) => p.date >= jan1 && p.date <= asOfDay);
+  if (window.length === 0) return null;
+  if (window.some((p) => typeof p.value !== "number" || !Number.isFinite(p.value))) return null;
+  const first = sorted[0].date;
+  return {
+    value: compound(window.map((p) => p.value)),
+    fromDay: first > jan1 ? first : null,
+  };
 }

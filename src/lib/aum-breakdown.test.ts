@@ -7,6 +7,7 @@ import {
   allocationAum,
   buildStrategyRows,
   readKeyTerminals,
+  returnYtd,
   type KeyTerminal,
 } from "./aum-breakdown";
 
@@ -123,6 +124,98 @@ describe("readKeyTerminals", () => {
     expect(out).toHaveLength(1);
     expect(out![0].readingDay).toBeNull();
     expect(out![0].basis).toBeNull();
+  });
+
+  it("a basis without its reading day reads as basis null and reading day null (289-06: a basis never travels without its day)", () => {
+    const out = readKeyTerminals(
+      payload([entry({ reading_day: null, basis: "wallet_only" })]),
+      KEYS,
+    );
+    expect(out).toHaveLength(1);
+    expect(out![0].basis).toBeNull();
+    expect(out![0].readingDay).toBeNull();
+  });
+
+  it("a reading day without a basis keeps the day (an OKX option-value refusal carries no basis on purpose)", () => {
+    const out = readKeyTerminals(payload([entry({ basis: null })]), KEYS);
+    expect(out![0].basis).toBeNull();
+    expect(out![0].readingDay).toBe("2027-03-15");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 289 plan 06 (BAUM-03; 288 S2 Return YTD). A key's own time-weighted return from
+// Jan 1 of the As-of day's UTC year, compounded from its daily returns.
+// ---------------------------------------------------------------------------
+
+describe("returnYtd", () => {
+  const pts = (rows: Array<[string, number]>) => rows.map(([date, value]) => ({ date, value }));
+
+  it("compounds the window: 0.01, -0.02, 0.03 is +1.9494%, captioned from its first day Jan 2", () => {
+    const out = returnYtd(
+      pts([
+        ["2027-01-02", 0.01],
+        ["2027-01-03", -0.02],
+        ["2027-01-04", 0.03],
+      ]),
+      "2027-03-15",
+    );
+    expect(out).not.toBeNull();
+    expect(out!.value).toBeCloseTo(1.01 * 0.98 * 1.03 - 1, 12);
+    expect(out!.fromDay).toBe("2027-01-02");
+  });
+
+  it("a series that starts in the year before has no from-day caption, and only this year's days compound", () => {
+    const out = returnYtd(
+      pts([
+        ["2026-12-31", 0.5],
+        ["2027-01-01", 0.01],
+        ["2027-01-02", 0.02],
+      ]),
+      "2027-03-15",
+    );
+    expect(out!.fromDay).toBeNull();
+    expect(out!.value).toBeCloseTo(1.01 * 1.02 - 1, 12);
+  });
+
+  it("a series that starts on Jan 1 itself has no caption", () => {
+    const out = returnYtd(pts([["2027-01-01", 0.01]]), "2027-03-15");
+    expect(out!.fromDay).toBeNull();
+  });
+
+  it("a key whose first point is later in the year carries its first day", () => {
+    const out = returnYtd(pts([["2027-02-01", 0.01]]), "2027-03-15");
+    expect(out!.fromDay).toBe("2027-02-01");
+  });
+
+  it("ignores points after the as-of day", () => {
+    const out = returnYtd(
+      pts([
+        ["2027-03-14", 0.01],
+        ["2027-03-16", 0.9],
+      ]),
+      "2027-03-15",
+    );
+    expect(out!.value).toBeCloseTo(0.01, 12);
+  });
+
+  it("a window holding a non-finite return is null, never read as zero (N6-D)", () => {
+    expect(
+      returnYtd(
+        pts([
+          ["2027-01-02", 0.01],
+          ["2027-01-03", Number.NaN],
+        ]),
+        "2027-03-15",
+      ),
+    ).toBeNull();
+    expect(returnYtd(pts([["2027-01-02", Number.POSITIVE_INFINITY]]), "2027-03-15")).toBeNull();
+  });
+
+  it("is null with no points, or none inside the year up to the as-of day", () => {
+    expect(returnYtd([], "2027-03-15")).toBeNull();
+    expect(returnYtd(pts([["2026-12-30", 0.01]]), "2027-03-15")).toBeNull();
+    expect(returnYtd(pts([["2027-04-01", 0.01]]), "2027-03-15")).toBeNull();
   });
 });
 
