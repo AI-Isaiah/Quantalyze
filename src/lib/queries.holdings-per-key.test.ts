@@ -53,12 +53,29 @@ const row = (
 type Accounts = Record<string, string>;
 type Partials = Array<{ api_key_id: string; asof: string }>;
 
+type KeyRow = Parameters<typeof derivePhase07Fields>[0][number];
+
 const derive = (
   rows: HoldingRow[],
   accountByKey: Accounts = {},
   partialReads: Partials = [],
+  keys: KeyRow[] = [],
 ) =>
-  derivePhase07Fields([], rows, null, partialReads, accountByKey);
+  derivePhase07Fields(keys, rows, null, partialReads, accountByKey);
+
+// A key as the payload carries it. Only the three liveness columns matter here.
+const apiKey = (id: string, over: Partial<KeyRow> = {}): KeyRow => ({
+  id,
+  is_active: true,
+  exchange: "binance",
+  sync_status: "ok",
+  last_sync_at: null,
+  disconnected_at: null,
+  venue_account_id: null,
+  account_share_kind: null,
+  account_shared_with_api_key_id: null,
+  ...over,
+});
 
 // Each key its own exchange account, spelled out (the retired default, now explicit).
 const ownAccounts = (...keyIds: string[]): Accounts =>
@@ -217,5 +234,83 @@ describe("derivePhase07Fields: one key per account-day in dollars (D-10)", () =>
       row("key-a", "2026-10-11", "not-a-timestamp", "BTC", 1),
     ];
     expect(() => derive(bad, ownAccounts("key-a"))).toThrow(/updated_at/);
+  });
+});
+
+// Phase 292 plan 04 (EXPO-04, FIND-06). A departed key's last rows stay out of
+// every total: they travel in `departedHoldings`, which no total reads. The
+// Scenario fingerprint is the OTHER contract and keeps every key.
+describe("derivePhase07Fields: a departed key's rows are not in a total (EXPO-04)", () => {
+  const accounts: Accounts = { "key-live": "acct-L", "key-revoked": "acct-R" };
+  const keys = () => [
+    apiKey("key-live"),
+    apiKey("key-revoked", { sync_status: "revoked" }),
+  ];
+  const rows = () => [
+    row("key-live", "2026-12-01", "2026-12-01T04:00:00+00:00", "BTC", 40000),
+    row("key-revoked", "2026-08-20", "2026-08-20T04:00:00+00:00", "BTC", 25000),
+  ];
+
+  it("FIND-06: a revoked key's rows are not in holdingsSummary", () => {
+    const out = derive(rows(), accounts, [], keys());
+    // Live key's BTC spot 40000 only. The revoked key's 25000 is not added.
+    expect(out.holdingsSummary.map((h) => h.api_key_id)).toEqual(["key-live"]);
+    expect(total(out.holdingsSummary)).toBe(40000);
+    // The revoked key's one row travels, and only it.
+    expect(out.departedHoldings?.map((h) => h.api_key_id)).toEqual(["key-revoked"]);
+    expect(total(out.departedHoldings ?? [])).toBe(25000);
+  });
+
+  it("departedHoldings rows carry the same shape as holdingsSummary rows", () => {
+    const out = derive(rows(), accounts, [], keys());
+    expect(Object.keys(out.departedHoldings?.[0] ?? {}).sort()).toEqual(
+      Object.keys(out.holdingsSummary[0]).sort(),
+    );
+  });
+
+  it("holdingsFingerprintRows still holds every key", () => {
+    const out = derive(
+      [
+        row("key-live", "2026-12-01", "2026-12-01T04:00:00+00:00", "BTC", 40000),
+        row("key-revoked", "2026-08-20", "2026-08-20T04:00:00+00:00", "ETH", 25000),
+      ],
+      accounts,
+      [],
+      keys(),
+    );
+    // commit_scenario_batch's contributing CTE keeps the revoked key's day, so
+    // the client token set must too: BTC from the live key, ETH from the revoked.
+    expect(
+      (out.holdingsFingerprintRows ?? []).map((r) => `${r.symbol}:${r.venue}:${r.holding_type}`).sort(),
+    ).toEqual(["BTC:binance:spot", "ETH:binance:spot"]);
+  });
+
+  it("a key whose sign-in is failing is live: its rows stay in the total", () => {
+    const out = derive(
+      rows(),
+      accounts,
+      [],
+      [apiKey("key-live", { sync_status: "sign_in_failed" }), apiKey("key-revoked", { is_active: false })],
+    );
+    // 40000 live (sign_in_failed is not departed); the inactive key's 25000 is out.
+    expect(total(out.holdingsSummary)).toBe(40000);
+    expect(out.holdingsSummary.map((h) => h.api_key_id)).toEqual(["key-live"]);
+  });
+
+  it("a key absent from the key list is not departed: its rows stay counted", () => {
+    const out = derive(rows(), accounts, [], [apiKey("key-live")]);
+    // key-revoked is not in the list: counted, 40000 + 25000.
+    expect(total(out.holdingsSummary)).toBe(65000);
+    expect(out.departedHoldings).toEqual([]);
+  });
+
+  it("the partial-read note leaves the page with the departed key's rows", () => {
+    const out = derive(rows(), accounts, [
+      { api_key_id: "key-live", asof: "2026-12-01" },
+      { api_key_id: "key-revoked", asof: "2026-08-20" },
+    ], keys());
+    expect(out.partialPositionReads).toEqual([
+      { api_key_id: "key-live", asof: "2026-12-01" },
+    ]);
   });
 });

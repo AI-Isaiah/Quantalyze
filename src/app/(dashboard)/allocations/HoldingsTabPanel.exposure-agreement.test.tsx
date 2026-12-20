@@ -802,56 +802,67 @@ describe("167.1.1 SC-1: two keys, one venue and asset, in the AUM, Open Position
     };
   }
 
-  it("Holdings: both keys' BTC spot rows survive and total 65000", async () => {
+  it("Holdings: only the live key's BTC spot row is in the table, total 40000 (EXPO-04)", async () => {
     const book = await readBook(world());
     renderPanel(book);
     const s = readSurfaces();
 
-    expect(s.holdings).toEqual([
-      "Binance — Alpha|binance|BTC|spot",
-      "Binance — Beta|binance|BTC|spot",
-    ]);
-    // 40000 + 25000.
-    expect(s.holdingsTotal).toBe(65000);
+    expect(s.holdings).toEqual(["Binance — Alpha|binance|BTC|spot"]);
+    // key-a's 40000 only. The revoked key-b's 25000 is not added (was 65000).
+    expect(s.holdingsTotal).toBe(40000);
   });
 
-  it("Open Positions: both keys' swap rows survive, and the revoked key's part is disclosed", async () => {
+  it("Open Positions: only the live key's swap row is in the table, no untrusted note (EXPO-04)", async () => {
     const book = await readBook(world());
     renderPanel(book);
     const s = readSurfaces();
 
-    expect(s.positions).toEqual([
-      "Binance — Alpha|binance|BTC-USDT-SWAP|derivative",
-      "Binance — Beta|binance|BTC-USDT-SWAP|derivative",
-    ]);
-    // 100000 + 50000.
-    expect(s.positionsTotal).toBe(150000);
+    expect(s.positions).toEqual(["Binance — Alpha|binance|BTC-USDT-SWAP|derivative"]);
+    // key-a's 100000 only. The revoked key-b's 50000 is not added (was 150000).
+    expect(s.positionsTotal).toBe(100000);
+    // The revoked key's part left the table, so there is nothing left to disclose.
     expect(
-      within(section("Open Positions")).getByTestId("open-positions-untrusted-note"),
-    ).toBeTruthy();
+      within(section("Open Positions")).queryByTestId("open-positions-untrusted-note"),
+    ).toBeNull();
   });
 
-  it("the 167.1 marker, degrade branch: key-b's part is 24700 over 2 rows inside a total of 65900", async () => {
+  it("the departed key's row leaves the card and both table totals", async () => {
+    const book = await readBook(world());
+    renderPanel(book);
+    const s = readSurfaces();
+
+    // Holdings 40000 + Open Positions notional 100000 (was 65000 + 150000 = 215000).
+    expect(s.gross?.value).toBe(140000);
+    expect((s.gross?.value ?? 0) + (s.cash ?? 0)).toBe(s.holdingsTotal + s.positionsTotal);
+    // WHY a discriminating arm: the revoked key's two rows still exist, in the
+    // field no total reads. Removing the filter would empty it and refill the totals.
+    expect(
+      (book.phase07.departedHoldings ?? [])
+        .map((h) => `${h.api_key_id}|${h.symbol}|${h.value_usd}`)
+        .sort(),
+    ).toEqual(["key-b|BTC-USDT-SWAP|50000", "key-b|BTC|25000"]);
+  });
+
+  it("the 167.1 marker, degrade branch: one row under each ref, a total of 41200, and an empty untrusted part", async () => {
     const book = await readBook(world());
     const byRef = holdingsByRef(book.phase07.holdingsSummary);
-    // Two rows under each ref: one per key.
-    expect(byRef.get(SPOT_REF)?.length).toBe(2);
-    expect(byRef.get(SWAP_REF)?.length).toBe(2);
+    // One row under each ref: key-a's. key-b's two rows are departed.
+    expect(byRef.get(SPOT_REF)?.length).toBe(1);
+    expect(byRef.get(SWAP_REF)?.length).toBe(1);
 
     const m = summarizeLiveHoldings(markerArgs(book, []));
-    // Spot 40000 + 25000, swap equity 1200 + -300.
-    expect(m.total).toBe(65900);
-    // key-b: 25000 + -300.
-    expect(m.untrusted.amount).toBe(24700);
-    expect(m.untrusted.count).toBe(2);
+    // Spot 40000 + swap equity 1200 (was 65900 with key-b's 25000 + -300).
+    expect(m.total).toBe(41200);
+    // key-b is no longer in the summary, so no row of it is untrusted.
+    expect(m.untrusted.amount).toBe(0);
+    expect(m.untrusted.count).toBe(0);
   });
 
-  it("the 167.1 marker, narrowed branch (what production runs): key-a is the total, key-b is excluded and named", async () => {
+  it("the 167.1 marker, narrowed branch (what production runs): key-a is the total and nothing is excluded", async () => {
     // Round-1 WR-02. In production `contributingApiKeyIds` is a subset of the
     // eligible keys, and eligibility excludes a revoked key, so key-b is NEVER
-    // contributing here. Passing ["key-a", "key-b"] asserted a state the payload
-    // cannot produce. The narrowed branch leaves key-b's rows out of `total`
-    // and puts them in `excludedUntrusted`, which is what this arm pins.
+    // contributing here. Since EXPO-04 its rows no longer reach the summarizer
+    // at all, so the excluded part is empty too.
     const book = await readBook(world());
     const m = summarizeLiveHoldings({
       ...markerArgs(book, ["key-a"]),
@@ -862,15 +873,11 @@ describe("167.1.1 SC-1: two keys, one venue and asset, in the AUM, Open Position
     // total = key-a only: spot 40000 + swap equity 1200 (the derivative counts
     // its unrealized P&L, not the 100000 notional) = 41200.
     expect(m.total).toBe(41200);
-    // excludedUntrusted = key-b only: spot 25000 + swap equity -300 = 24700,
-    // over 2 rows (one spot, one swap).
-    expect(m.excludedUntrusted.amount).toBe(24700);
-    expect(m.excludedUntrusted.count).toBe(2);
-    // Nothing of key-b is in the total, so the includes-side part is empty.
+    // Was 24700 over 2 rows (key-b's 25000 + -300): now empty.
+    expect(m.excludedUntrusted.amount).toBe(0);
+    expect(m.excludedUntrusted.count).toBe(0);
     expect(m.untrusted.count).toBe(0);
     expect(m.untrusted.amount).toBe(0);
-    // Under the booked key (scope key without api_key_id) key-b's older rows
-    // are dropped by the derive, so the count above falls 2 -> 0.
   });
 });
 
