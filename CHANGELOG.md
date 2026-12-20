@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.162.5] - 2026-12-20 — records: Phase 290 FXRATES records; the PROD backfill matches the ECB and the FX alert is in place, first scheduled cron run still open
+
+Records PR. It carries Phase 290 FXRATES's planning, review, security and verification records onto `main` and changes no source, test, script, workflow or migration file. One docs commit on `records/290-fxrates` before the release commit, touching `.planning/` only. The phase itself shipped as v0.133.162.0 (#1542, merged as `78b99a19d`), and the analytics `/health` reports `git_sha` `78b99a19d` since the main session's redeploy on 2026-12-20.
+
+### Added
+- **The Phase 290 directory** (24 files): CONTEXT with the decisions, the Railway egress measurements, the two CORRECTED notes on the write rule (only an ECB answer overwrites a stored fixing; Frankfurter stays insert-only) and the founder rulings of 2026-12-20, verbatim: "ECB revisions overwrite (Recommended)" and "Add an FX alert (Recommended)". Also DISCUSSION-LOG, RESEARCH, VALIDATION, PATTERNS, COVERAGE, the four PLANs and SUMMARYs with their PROOF-01 records, three review rounds from each reviewer and the fix log, SECURITY (`secured`, 0 threats open) and UAT (2 passed, 1 pending).
+
+### Changed
+- **`290-VERIFICATION.md` stays `human_needed`, score 4/4.** A new "Post-ship readings (2026-12-20)" section discharges two of the three human items:
+  - **SC-2, PROD backfill:** the main session ran the script on PROD and it exited 0 with `compared=7161 mismatched=0 missing=0 ecb_empty_days=62 stored_on_empty_days=0`. The agent's own MCP read, taken after the marker query, found 7161 EUR rows from 1999-01-04 to 2026-12-18, none on 1999-12-31, none on a weekend and none outside 0.5..2.5. An independent read of the ECB for six sampled days in 2015 and 2020 matched PROD value for value. The BTC rows were unchanged.
+  - **SC-1, the alert pages a human:** a Sentry issue alert named "FX refresh failed (290)" matches the tag `route = cron.refresh-fx` and emails the issue owners, then the active members.
+  - **Still open:** the first scheduled 00:20Z PROD run of `/api/cron/refresh-fx`, on 2026-12-21. It is read through the MCP (a new EUR row for 2026-12-18 or later, and no Sentry event from the cron) before the verification moves to `passed`.
+- **PROOF-01 count:** `290-VALIDATION.md`'s SC-4 row now gives 290-03 as 14 neuter records, not 13, to match its SUMMARY. The v0.133.162.0 entry already carried 14.
+- **ROADMAP:** the Phase 290 section lists its four plans in two waves, all ticked, and reads `4/4 plans complete`. The Progress row reads 4/4 with the shipped state and the open item. The overview bullet stays unticked, because the phase is not complete until the verification passes.
+- **STATE:** progress counts are now 33 of 40 plans complete (up from 29 of 36). The Current Position and the phase count (3 of 21, 14 %) did not move.
+
+### Notes
+- Two absolute home-directory paths in `290-REVIEW-FIX.md` were replaced with a relative path before commit. No other change was made to the phase records.
+- No `TODOS.md` entry is closed by this phase.
+
 ## [0.133.162.4] - 2026-12-20 — BASELINE: automated re-dump after the PROD apply of 6623ed96
 
 ### Changed
