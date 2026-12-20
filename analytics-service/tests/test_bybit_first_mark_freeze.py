@@ -34,11 +34,11 @@ by date). Every amount and date is synthetic. This file holds no PROD value, lab
 
 PROOF-01 (each gate goes RED on a neutered copy, is restored from a byte backup with ``cp``, checked
 with ``cmp`` and goes GREEN; the plan 300-03 SUMMARY records every command and line):
-  N1: the Bybit freeze call site - make the freeze never apply (`if venue == "bybit":` -> `if False:`); RED first: test_out_of_window_flow_is_gone_when_the_live_wallet_converts_after_the_first_mark
+  N1: the Bybit freeze call site - make the freeze never apply (`if venue == "bybit":` -> `if False:`, the block before the combine); RED first: test_out_of_window_flow_is_gone_when_the_live_wallet_converts_after_the_first_mark, then [key-mode-conversion]; the `consistent` and `quiet-S` arms stay GREEN (a live wallet equal to the first mark's gives the same rows), so they are controls, not detectors
   N2: the helper's base - anchor on `nav` instead of `nav - open_pnl`; RED first: test_pre_mark_rows_ignore_the_live_wallet[key-mode-conversion]
   N3: the rule-10 addition - drop the `placed_flow_instants` moved-in flow; RED first: test_flow_on_or_after_the_first_mark_is_placed_as_the_apply_places_it[flow-on-S+1-before-read]
   N4: the quiet-S record - drop the appended zero day; RED first: test_pre_mark_rows_ignore_the_live_wallet[key-mode-quiet-S]
-  N5: the live wallet reaches the frozen combine - pass the live `equity` as the base; RED first: test_pre_mark_rows_are_byte_equal_across_live_wallets[key-mode]
+  N5: the live wallet reaches the frozen combine - `_combine_balance = _freeze_era.account_balance` -> `_combine_balance = equity`; RED first: test_out_of_window_flow_is_gone_when_the_live_wallet_converts_after_the_first_mark (then every live-wallet arm; test_pre_mark_rows_are_byte_equal_across_live_wallets is the one that needs no oracle)
 (plan 04 adds the helper, fallback, log and trailing-mark gates, plan 02 the cross-venue and cross-mode gates)
 """
 from __future__ import annotations
@@ -62,6 +62,7 @@ from tests.test_nav_marks_compose_roundtrip import (
     KeyDb,
     assert_trustworthy,
     compose_curve,
+    levels,
     route_key_csv,
 )
 from tests.test_nav_marks_derive_apply import (
@@ -391,3 +392,140 @@ async def test_out_of_window_flow_is_gone_when_the_live_wallet_converts_after_th
     )
     assert DegradeReason.OUT_OF_WINDOW_FLOW not in ke.degrade_reasons
     assert ke.flags.get("opening_deposit_exempted") == 1
+
+
+# --------------------------------------------------------------------------------------
+# Invariance: the rows on or before S never read the live wallet, in either mode
+# --------------------------------------------------------------------------------------
+
+MODES = ["key-mode", "strategy-mode"]
+
+
+async def _derive_in_mode(mode: str, fx: Fixture, **kw: Any) -> DeriveRun:
+    return await (_derive_bybit_key if mode == "key-mode" else _derive_bybit_strategy)(fx, **kw)
+
+
+def _rows_on_or_before_s(rows: dict[str, float], first_mark: str = S) -> dict[str, float]:
+    return {d: v for d, v in rows.items() if d <= first_mark}
+
+
+#: (live wallet as a function of the true terminal level, the live read failed, the fixture).
+#: ``conversion`` is the PROD shape; the 0.7x / 1.3x arms are what the unfixed derive also moved;
+#: ``live-read-failed`` is a read that returned nothing; ``quiet-S`` has three quiet days up to S.
+LIVE_WALLET_ARMS = [
+    pytest.param(lambda level: level - CONVERSION, False, standard_fixture, id="conversion"),
+    pytest.param(lambda level: level * 0.7, False, standard_fixture, id="wallet-0.7x"),
+    pytest.param(lambda level: level * 1.3, False, standard_fixture, id="wallet-1.3x"),
+    pytest.param(lambda level: None, True, standard_fixture, id="live-read-failed"),
+    pytest.param(lambda level: level, False, standard_fixture, id="consistent"),
+    pytest.param(lambda level: level, False, quiet_s_fixture, id="quiet-S"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arm_live, failed, make_fixture", LIVE_WALLET_ARMS)
+@pytest.mark.parametrize("mode", MODES)
+async def test_pre_mark_rows_ignore_the_live_wallet(
+    mode: str, arm_live: Any, failed: bool, make_fixture: Any
+) -> None:
+    """The csv rows dated on or before S, the seam row S included, equal the exact forward oracle
+    whatever the live wallet reads. They are built here from the fixture's own deposits and P&L:
+    ``r_d = P_d / L(d-1)`` for D0 + 1 .. S - 1, and the seam row
+    ``(M_S - L(S-1) - F_S) / L(S-1)`` with ``M_S = L(S) + 25`` (the stored NAV is the level plus the
+    constant open profit). The seam row discriminates the wallet ``nav - open_pnl`` from ``nav``: a
+    helper anchored on ``nav`` shifts every pre-mark level by 25 and moves every row.
+
+    The set of row days before S is part of the claim: D0 has no row (the D-13 inception day, prior
+    capital zero) and every day from D0 + 1 to S - 1 has one, the quiet days of ``quiet-S`` as 0.0 rows
+    (the live chain stores them today; without the appended zero record on S they would vanish)."""
+    fx = make_fixture()
+    live = arm_live(consistent_wallet(fx))
+    run = await _derive_in_mode(mode, fx, live_wallet=live, live_read_failed=failed)
+    assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+    pre = _rows_on_or_before_s(run.rows())
+
+    expected = fx.pre_mark_rows()
+    assert sorted(pre) == _days(_day(1, D0), S), "the row days before the first mark moved"
+    for day, value in expected.items():
+        assert pre[day] == pytest.approx(float(value), rel=1e-12, abs=1e-15), day
+
+    # Literals, typed beside their arithmetic: the first row is the day after the 10 000 deposit,
+    # P = -30 on a level of 10 000 + 50, and the seam row is (P_S + open profit) / L(S-1) with
+    # P_S = -30 (the odd day) - 6 (the funding row on S) and L(S-1) = 110 000 + 190 + 4 = 110 194.
+    # (The quiet-S fixture has no P&L and no funding on S, S - 1 and S - 2, so only the day set and
+    # the oracle above bind it.)
+    if make_fixture is standard_fixture:
+        assert pre[_day(1, D0)] == pytest.approx(-30.0 / 10_050.0, rel=1e-12)
+        assert pre[S] == pytest.approx((-36.0 + 25.0) / 110_194.0, rel=1e-12)
+    else:
+        assert all(pre[d] == 0.0 for d in (_day(-2, S), _day(-1, S)))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", MODES)
+async def test_pre_mark_rows_are_byte_equal_across_live_wallets(mode: str) -> None:
+    """The frozen inputs never read the live wallet, so four runs of ONE fixture under four live
+    wallets store the SAME rows on or before S, exactly (``==``, no tolerance). An approx would let a
+    live-wallet dependence of 1e-9 pass; the unfixed derive moved these rows by whole percents."""
+    fx = standard_fixture()
+    level = consistent_wallet(fx)
+    seen: list[dict[str, float]] = []
+    for live in (level - CONVERSION, level * 0.7, level * 1.3, level):
+        run = await _derive_in_mode(mode, fx, live_wallet=live)
+        assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+        seen.append(_rows_on_or_before_s(run.rows()))
+    assert seen[0], "no pre-mark rows were stored"
+    for other in seen[1:]:
+        assert other == seen[0]
+
+
+# --------------------------------------------------------------------------------------
+# Rule 10 on S and S + 1: a flow is placed against the first mark's read, as the apply places it
+# --------------------------------------------------------------------------------------
+
+PLACEMENT_ARMS = [
+    # A 300 deposit dated S at noon: counted on S, part of the first mark's wallet.
+    pytest.param(((S, 12, 0, 300),), id="flow-on-S"),
+    # Dated S + 1 and made at 00:05Z, five minutes BEFORE the first mark's 00:10Z read: it is inside
+    # the mark's wallet, so rule 10 counts it on S.
+    pytest.param(((_day(1, S), 0, 5, 300),), id="flow-on-S+1-before-read"),
+    # Dated S + 1 and made at 00:15Z, after the read: not in the wallet, stays on S + 1.
+    pytest.param(((_day(1, S), 0, 15, 300),), id="flow-on-S+1-after-read"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deposits", PLACEMENT_ARMS)
+async def test_flow_on_or_after_the_first_mark_is_placed_as_the_apply_places_it(
+    deposits: tuple[tuple[str, int, int, int], ...],
+) -> None:
+    """D-23 through the frozen era, key mode, the real converter and the real apply. The oracle is
+    the fixture's own arithmetic: the mark's wallet is the true level with each flow counted where
+    rule 10 puts it (``Fixture.placed_flows``), so the chain's S - 1 level must equal the
+    ``apply_marks`` rule-3 base ``L(S-1) = (w_S - F_S) / (1 + r_S)`` exactly. If the frozen chain
+    left the S + 1 pre-read flow out (it is dated after S) the S - 1 level would be 300 too high and
+    every pre-mark row would move; if it moved the post-read flow in, it would be 300 too low.
+    The pair of arms on S + 1 is the pair in ``test_a_ccxt_deposit_is_placed_by_its_instant_against_
+    the_read``. The persisted rows are then composed back: every stored mark must be reproduced and
+    the pre-mark levels must be the oracle's."""
+    fx = standard_fixture(extra_deposits=deposits)
+    run = await _derive_bybit_key(fx, live_wallet=consistent_wallet(fx) - CONVERSION)
+    assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+
+    pre = _rows_on_or_before_s(run.rows())
+    expected = fx.pre_mark_rows()
+    assert sorted(pre) == _days(_day(1, D0), S)
+    for day, value in expected.items():
+        assert pre[day] == pytest.approx(float(value), rel=1e-12, abs=1e-15), day
+    # L(S-1) is 110 194 in every arm (the 300 is counted on S or on S + 1, never before S), so the
+    # seam row is (P_S + 25) / 110 194 in every arm.
+    assert pre[S] == pytest.approx((-36.0 + 25.0) / 110_194.0, rel=1e-12)
+
+    payload = await compose_curve(run.db, run.capture, key=KEY, venue="bybit")
+    assert "out_of_window_flow" not in payload["degrade_reasons"], payload["degrade_reasons"]
+    assert_trustworthy(payload)
+    curve = levels(payload)
+    for day in _days(S, LABEL):
+        assert curve[day] == pytest.approx(float(fx.mark(day)), rel=1e-9), f"mark {day}"
+    for day, level in fx.levels(_day(-1, S)).items():
+        assert curve[day] == pytest.approx(float(level), rel=1e-9), f"level {day}"
