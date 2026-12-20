@@ -1,14 +1,19 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.25
-milestone_name: PORTFOLIO
+milestone_name: PORTFOLIO — a book with several keys you can trust
+current_phase: 289
+current_phase_name: BOOKAUM
 status: executing
-last_updated: "2026-12-20T05:40:00.000Z"
+stopped_at: Phase 287 BOOKBASELINE complete (2026-12-20)
+last_updated: "2026-12-20T15:59:57.331Z"
 last_activity: 2026-12-20
+last_activity_desc: Phase 289 execution started
+state_head: 7b4d6ba08814e3366f562a9135e9863491abbbf7
 progress:
   total_phases: 21
   completed_phases: 1
-  total_plans: 36
+  total_plans: 49
   completed_plans: 29
   percent: 5
 ---
@@ -27,7 +32,7 @@ STATE-Handler zerstört `#`-Zeilen, auch unterhalb des Frontmatters (gemessen 20
 
 See: .planning/PROJECT.md (updated 2026-12-19)
 
-**Current focus:** v1.25 PORTFOLIO — a book with several keys you can trust (roadmapped 2026-12-20): Phases 287–299 after the carried 155.2, 157, 228, 271, 276 and 286
+**Current focus:** Phase 289 — BOOKAUM
 
 **Core value:** Allocators act on Bridge recommendations and see whether those suggestions actually worked — and can model the impact of composition changes before they make them.
 
@@ -421,10 +426,10 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: 287 BOOKBASELINE complete (records only, verification passed); v1.25 PORTFOLIO, the other 12 new phases (288–299) and the six carried not complete
-Plan: —
-Status: Executing
-Last activity: 2026-12-20 — Phase 287 BOOKBASELINE complete: the 2026-12-20 PROD baseline of all six books is sealed and reconciled (287-BASELINE.md, 287-BASE03.md, 287-FINDINGS.md); BASE-01..03 complete
+Phase: 289 (BOOKAUM) — EXECUTING
+Plan: 1 of 13
+Status: Executing Phase 289
+Last activity: 2026-12-20 — Phase 289 execution started
 Progress: [█░░░░░░░░░] 5%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
