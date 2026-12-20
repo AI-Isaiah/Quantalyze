@@ -59,6 +59,9 @@ import {
 // Phase 169 review round 1 IN-04: the balance is an amount, so it renders
 // through the ONE money module in whole dollars (DESIGN.md Currency row).
 import { formatUsd } from "@/lib/dollar-validation";
+import { readKeyTerminals, type KeyTerminal } from "@/lib/aum-breakdown";
+import { captureToSentry } from "@/lib/sentry-capture";
+import { formatDay } from "@/lib/utils";
 import { venueLabel } from "@/lib/display-labels";
 import type { Role } from "@/lib/types";
 import type { KeyFeed } from "@/lib/key-feeds";
@@ -340,7 +343,10 @@ function balanceBearers(
  * never one computed from the viewer's clock, and without it the card renders
  * the unpriced form rather than guess one. No balance read at all is `—`.
  */
-function balanceSegment(key: ExchangeConnection): ReactNode {
+function balanceSegment(
+  key: ExchangeConnection,
+  terminal?: KeyTerminal,
+): ReactNode {
   const unit = parseReturnsUnit(key.account_currency);
   // The worker writes `account_balance_native` ONLY for a native account (a
   // USD-family account stores its code alone and keeps `account_balance_usdt`),
@@ -349,6 +355,15 @@ function balanceSegment(key: ExchangeConnection): ReactNode {
   // balance (USD, or a native key before its first balance) falls through to
   // today's expression, which reads `—` while `account_balance_usdt` is null.
   if (unit === null || key.account_balance_native === null) {
+    // Phase 289 plan 11 (BAUM-04; 288 S9): a USD-family key that holds a terminal
+    // in the stored curve prints that terminal, the same figure S2 prints as its
+    // Capital, so the list balance cannot disagree with the key's contribution.
+    // The day is the reading's own day; a terminal with none prints no as-of half.
+    if (terminal !== undefined) {
+      return ` · Balance ${formatUsd(terminal.levelUsd)}${
+        terminal.readingDay === null ? "" : ` · as of ${formatDay(terminal.readingDay)}`
+      }`;
+    }
     return ` · Balance ${formatUsd(key.account_balance_usdt)}`;
   }
   const native = nativeAmount(key.account_balance_native, unit);
@@ -371,6 +386,54 @@ function balanceSegment(key: ExchangeConnection): ReactNode {
       {` · Balance ${native} · ≈ ${formatUsd(key.account_balance_usdt)} at ${formatCloseDay(closeDate)} close`}
     </span>
   );
+}
+
+/**
+ * Phase 289 plan 11 (BAUM-05; 288 S9): the sentence that names the basis a key is
+ * counted in AUM on, under the key's venue line. It prints only on a row that shows
+ * the key's balance and holds a terminal. The basis is the terminal's stored token:
+ * `account_equity` reads muted, `wallet_only` reads amber and names its day. A basis
+ * that is not recorded (null: a payload written before the token, an OKX read under an
+ * option-value refusal, a native key re-anchored by the compose) prints NOTHING, never
+ * the account-equity sentence (orchestrator amendment 2026-12-20, SF-02).
+ */
+function aumBasisLine(terminal: KeyTerminal): ReactNode {
+  if (terminal.basis === "account_equity") {
+    return (
+      <p data-testid="key-aum-basis" className="text-xs text-text-secondary mt-0.5">
+        Counted in AUM as account equity: balance plus open profit and loss.
+      </p>
+    );
+  }
+  if (terminal.basis === "wallet_only" && terminal.readingDay !== null) {
+    return (
+      <p data-testid="key-aum-basis" className="text-xs text-warning mt-0.5">
+        {`Counted in AUM as wallet balance only: open profit and loss could not be read on ${formatDay(terminal.readingDay)}.`}
+      </p>
+    );
+  }
+  return null;
+}
+
+/**
+ * Phase 289 plan 11 (T-289-22): the owner's own stored curve row, three JSON paths
+ * only, so the curve body never reaches the browser. Owner RLS (allocator_id =
+ * auth.uid()) scopes it to the caller, as the key_inputs read in the component relies
+ * on. A module-level function, so the unbounded-select census keys of the component's
+ * own read do not move. Throws on an error; the caller degrades to the shipped segment.
+ */
+async function readOwnKeyTerminals(
+  client: ReturnType<typeof createClient>,
+): Promise<unknown> {
+  const { data, error } = await client
+    .from("allocator_equity_derived")
+    .select(
+      "version:payload->version, is_trustworthy:payload->is_trustworthy, key_terminals:payload->key_terminals",
+    )
+    .eq("kind", "equity_curve")
+    .maybeSingle();
+  if (error) throw error;
+  return data;
 }
 
 const SYNC_FAILED_HELPER =
@@ -737,6 +800,40 @@ export function AllocatorExchangeManager({
   // re-validation, not a retry of the stored one.
   const [updatingKeyId, setUpdatingKeyId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  // Phase 289 plan 11 (BAUM-04, BAUM-05): the per-key terminals of the stored curve,
+  // read once on mount. `readKeyTerminals` is the one reader S1 and S2 use: it keeps
+  // a terminal only from a version 2 trustworthy row, for a key the owner holds. On
+  // any failure the map stays empty, so every row takes the shipped segment (OI-7).
+  const [terminalById, setTerminalById] = useState<ReadonlyMap<string, KeyTerminal>>(
+    () => new Map(),
+  );
+  const mountKeysRef = useRef(keys);
+  useEffect(() => {
+    // A manager has no allocator book, so there is no curve to read.
+    if (!isAllocatorRole) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const row = await readOwnKeyTerminals(createClient());
+        if (cancelled) return;
+        const terminals = readKeyTerminals(row, mountKeysRef.current);
+        setTerminalById(new Map((terminals ?? []).map((t) => [t.apiKeyId, t])));
+      } catch (err) {
+        // Counts and the op tag only: no key id, label or amount.
+        const code = (err as { code?: unknown } | null)?.code;
+        console.error("[AllocatorExchangeManager] key-terminal read failed", {
+          code: typeof code === "string" ? code : undefined,
+        });
+        captureToSentry(new Error("[AllocatorExchangeManager] key-terminal read failed"), {
+          tags: { op: "readOwnKeyTerminals" },
+          level: "warning",
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAllocatorRole]);
   // Plan 09: each key's first and last csv_daily_returns day, read through the
   // owner's own client (policy csv_daily_returns_allocator_owner_select), and
   // what a departed key's history is measured from: a usable anchor, no
@@ -1768,6 +1865,9 @@ export function AllocatorExchangeManager({
               // (last_sync_at is the trades cursor).
               const bearer = bearerByGroup.get(groupOf(key));
               const showBalance = bearer?.id === key.id;
+              // Phase 289 plan 11: a departed key never shows a balance, so a
+              // terminal it holds is not read here either (the bearer is always live).
+              const terminal = isLiveKey(key) ? terminalById.get(key.id) : undefined;
               const balanceElsewhere =
                 bearer !== undefined && bearer.id !== key.id ? bearer : null;
               return (
@@ -1801,8 +1901,11 @@ export function AllocatorExchangeManager({
                     </p>
                     <p className="text-fixed-10 text-text-muted uppercase tracking-wider mt-0.5">
                       {venueLabel(key.exchange)} · Read-only
-                      {showBalance ? balanceSegment(key) : null}
+                      {showBalance ? balanceSegment(key, terminal) : null}
                     </p>
+                    {showBalance && terminal !== undefined
+                      ? aumBasisLine(terminal)
+                      : null}
                     {/* Founder D-74: this account's balance is on another
                         row; say which, in the muted caption tone. */}
                     {balanceElsewhere ? (
