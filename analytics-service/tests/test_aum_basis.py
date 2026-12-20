@@ -51,6 +51,7 @@ from tests.test_nav_marks_compose_roundtrip import (
     seed_mt5_marks,
     seed_okx_marks,
 )
+from tests._scan_helpers import _count_in_text, _repo_root
 from tests.test_nav_marks_derive_apply import REALIZED_THROUGH_0305, at_0010, series
 
 
@@ -394,3 +395,39 @@ async def test_a_malformed_basis_reads_as_not_recorded(
     assert "1 key_inputs row(s)" in warnings[0]
     assert KEY not in warnings[0]
 
+
+# --------------------------------------------------------------------------------------
+# Task 3 - EXPO-02: the compose path reads no holdings, position-size or exposure figure
+# --------------------------------------------------------------------------------------
+
+#: The holdings table, a holdings row's dollar field, a derivative's contract-size word and the
+#: UI's holdings-contribution name. AUM is account equity (P-3); a holdings figure on this path
+#: would be exactly the double count BAUM-02 forbids.
+_EXPOSURE_TOKENS = ("allocator_holdings", "value_usd", "notional", "holdingEquityContribution")
+
+#: file (from the analytics-service root) -> a symbol the real file must carry, so a scan of the
+#: wrong or an emptied file cannot read as clean.
+_COMPOSE_PATH_FILES = {
+    "services/allocator_equity_compose.py": "def compose_allocator_equity",
+    "services/aum_basis.py": "def aum_basis_for",
+}
+
+
+def _read_compose_path_file(rel: str) -> str:
+    return (_repo_root() / "analytics-service" / rel).read_text()
+
+
+@pytest.mark.parametrize(("rel", "anchor"), sorted(_COMPOSE_PATH_FILES.items()))
+def test_compose_path_never_reads_holdings(rel: str, anchor: str) -> None:
+    text = _read_compose_path_file(rel)
+    assert text.strip(), f"{rel} read empty: a scan of nothing proves nothing"
+    assert anchor in text, f"{rel} lost its anchor {anchor!r}: the scan is not reading the file"
+    for token in _EXPOSURE_TOKENS:
+        assert _count_in_text(text, token) == 0, f"{rel} names {token!r}"
+
+
+def test_the_scanner_sees_a_planted_read() -> None:
+    """A GREEN scan must not be a scanner that sees nothing: a code line naming the field counts,
+    a pure comment line does not (the helper's own contract)."""
+    assert _count_in_text("x = row['value_usd']\n", "value_usd") == 1
+    assert _count_in_text("# value_usd\n", "value_usd") == 0
