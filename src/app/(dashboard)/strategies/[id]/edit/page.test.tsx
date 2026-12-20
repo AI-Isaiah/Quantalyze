@@ -25,8 +25,26 @@ vi.mock("server-only", () => ({}));
 const captureToSentryMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: captureToSentryMock }));
 
-const { getUserMock, strategyDataMock, memberCountMock, memberCountReadMock, apiKeyManagerPropsMock, nameBlockPropsMock } =
-  vi.hoisted(() => ({
+const {
+  getUserMock,
+  strategyDataMock,
+  memberCountMock,
+  memberCountReadMock,
+  apiKeyManagerPropsMock,
+  nameBlockPropsMock,
+  strategyFormPropsMock,
+  strategySelectMock,
+  readViewerAumMock,
+} = vi.hoisted(() => ({
+    // Phase 297: the props the page handed to <StrategyForm> (the owner's AUM
+    // arrives on `strategy.aum` from the gated read, never from the table read).
+    strategyFormPropsMock: vi.fn<(props: Record<string, unknown>) => void>(),
+    // Phase 297: the literal select text of the page's `strategies` read.
+    strategySelectMock: vi.fn<(columns: string) => void>(),
+    // Phase 297: the shared signed-in reader of the gated dollar function.
+    readViewerAumMock: vi.fn<
+      (client: unknown, ids: readonly string[]) => Promise<Map<string, number | null> | null>
+    >(),
     // Phase 200 / D-09: the props the page handed to <StrategyNameBlock>.
     nameBlockPropsMock: vi.fn<(props: Record<string, unknown>) => void>(),
     getUserMock: vi.fn<() => Promise<{ data: { user: unknown } }>>(),
@@ -39,7 +57,7 @@ const { getUserMock, strategyDataMock, memberCountMock, memberCountReadMock, api
     memberCountReadMock: vi.fn<(strategyId: unknown) => void>(),
     // The props the page handed to <ApiKeyManager>, one call per render.
     apiKeyManagerPropsMock: vi.fn<(props: Record<string, unknown>) => void>(),
-  }));
+}));
 // 167.2-REVIEW-SFH M-7: the owner-scoped job RPC the page asks, only for a
 // zero-member strategy with no linked key, whether a stitch is on record.
 const rpcMock = vi.hoisted(() =>
@@ -58,13 +76,16 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (table: string) => {
       if (table === "strategies") {
         return {
-          select: () => ({
-            eq: () => ({
+          select: (columns: string) => {
+            strategySelectMock(columns);
+            return {
               eq: () => ({
-                single: () => strategyDataMock(),
+                eq: () => ({
+                  single: () => strategyDataMock(),
+                }),
               }),
-            }),
-          }),
+            };
+          },
         };
       }
       if (table === "strategy_keys") {
@@ -122,9 +143,14 @@ vi.mock("@/components/layout/Breadcrumb", () => ({
   Breadcrumb: () => React.createElement("nav", { "data-testid": "breadcrumb" }),
 }));
 vi.mock("@/components/strategy/StrategyForm", () => ({
-  StrategyForm: () =>
-    React.createElement("form", { "data-testid": "strategy-form" }),
+  StrategyForm: (props: Record<string, unknown>) => {
+    strategyFormPropsMock(props);
+    return React.createElement("form", { "data-testid": "strategy-form" });
+  },
 }));
+// Phase 297: the page reads the owner's own AUM through the gated function, so the
+// reader is the seam. Its own behaviour is pinned in src/lib/dollar-figures.test.ts.
+vi.mock("@/lib/dollar-figures", () => ({ readViewerAum: readViewerAumMock }));
 vi.mock("@/components/strategy/StrategyNameBlock", () => ({
   StrategyNameBlock: (props: Record<string, unknown>) => {
     nameBlockPropsMock(props);
@@ -154,6 +180,7 @@ vi.mock("@/components/connect/KeyPermissionBadge", () => ({
     React.createElement("div", { "data-testid": "key-permission-badge" }),
 }));
 
+import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
 import EditStrategyPage from "./page";
 
 const STRATEGY_ID = "13f7b07f-1234-4000-8000-000000000001";
@@ -165,6 +192,8 @@ beforeEach(() => {
   });
   memberCountMock.mockReturnValue({ count: 0, error: null });
   rpcMock.mockImplementation(() => ({ data: [], error: null }));
+  // Default: the gated read answers the owner's own id with a stated figure.
+  readViewerAumMock.mockImplementation(async (_client, ids) => new Map(ids.map((id) => [id, 1_250_000])));
 });
 
 async function renderEditPage() {
@@ -555,5 +584,83 @@ describe("EditStrategyPage name block (Phase 200)", () => {
       factsheet: "Alpha Centauri",
       discovery: "Alpha Centauri",
     });
+  });
+});
+
+/**
+ * Phase 297 DOLLARREAD (DOLLAR-01): the owner's edit page names no `aum` in its table read and
+ * gets the owner's own figure through the gated function. A figure the read did not fill must
+ * never reach the form, because the form's save writes `aum: null` for an empty field.
+ */
+describe("EditStrategyPage owner AUM read (Phase 297)", () => {
+  const ownerRow = {
+    id: STRATEGY_ID,
+    name: "Alpha Centauri",
+    source: "okx",
+    status: "published",
+    api_key_id: "key-abc-1",
+    supported_exchanges: ["OKX"],
+  };
+
+  function lastFormStrategy() {
+    const calls = strategyFormPropsMock.mock.calls;
+    expect(calls.length).toBeGreaterThan(0);
+    return calls[calls.length - 1][0].strategy as Record<string, unknown>;
+  }
+
+  it("the strategies read names no aum and no wildcard item, opens with the public projection and names api_key_id", async () => {
+    strategyDataMock.mockResolvedValue({ data: ownerRow });
+    await renderEditPage();
+
+    expect(strategySelectMock).toHaveBeenCalledTimes(1);
+    const columns = strategySelectMock.mock.calls[0][0];
+    const items = columns.split(",").map((c) => c.trim());
+    expect(items).not.toContain("aum");
+    expect(items).not.toContain("*");
+    expect(columns.startsWith(STRATEGY_PUBLIC_COLUMNS)).toBe(true);
+    expect(items).toContain("api_key_id");
+  });
+
+  it("the gated read answering the owner's id with a figure hands that figure to <StrategyForm>", async () => {
+    strategyDataMock.mockResolvedValue({ data: ownerRow });
+    readViewerAumMock.mockResolvedValue(new Map([[STRATEGY_ID, 4_200_000]]));
+    await renderEditPage();
+
+    expect(readViewerAumMock).toHaveBeenCalledTimes(1);
+    expect(readViewerAumMock.mock.calls[0][1]).toEqual([STRATEGY_ID]);
+    expect(lastFormStrategy().aum).toBe(4_200_000);
+  });
+
+  it("a stored null figure the owner may see reaches <StrategyForm> as null (stated empty, not a failed read)", async () => {
+    strategyDataMock.mockResolvedValue({ data: ownerRow });
+    readViewerAumMock.mockResolvedValue(new Map([[STRATEGY_ID, null]]));
+    await renderEditPage();
+
+    expect(strategyFormPropsMock).toHaveBeenCalled();
+    expect(lastFormStrategy().aum).toBeNull();
+  });
+
+  it("a failed gated read (null) throws and never renders <StrategyForm>", async () => {
+    strategyDataMock.mockResolvedValue({ data: ownerRow });
+    readViewerAumMock.mockResolvedValue(null);
+
+    await expect(renderEditPage()).rejects.toThrow(/could not be read/);
+    expect(strategyFormPropsMock).not.toHaveBeenCalled();
+  });
+
+  it("an answer without the owner's id throws and never renders <StrategyForm>", async () => {
+    strategyDataMock.mockResolvedValue({ data: ownerRow });
+    readViewerAumMock.mockResolvedValue(new Map());
+
+    await expect(renderEditPage()).rejects.toThrow(/could not be read/);
+    expect(strategyFormPropsMock).not.toHaveBeenCalled();
+  });
+
+  it("a strategy that is not found makes no gated read", async () => {
+    strategyDataMock.mockResolvedValue({ data: null });
+    await renderEditPage();
+
+    expect(readViewerAumMock).not.toHaveBeenCalled();
+    expect(strategyFormPropsMock).not.toHaveBeenCalled();
   });
 });

@@ -10,6 +10,8 @@ import {
   getPercentiles,
 } from "@/lib/queries";
 import { getSharedAccountPartners } from "@/lib/discovery/shared-account-partners";
+import { mergeListAum, readViewerAum } from "@/lib/dollar-figures";
+import { holdCapture } from "@/lib/hold-capture";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
@@ -50,7 +52,7 @@ export default async function DiscoveryPage({
   // undefined so the table renders no suffix (honest absence, never a
   // fabricated rank).
   const [strategies, portfolio, watchedSet, percentiles] = await Promise.all([
-    getStrategiesByCategory(slug, "signed-in"),
+    getStrategiesByCategory(slug),
     getRealPortfolio(user.id),
     getMyWatchlist(user.id),
     getPercentiles(slug),
@@ -61,11 +63,18 @@ export default async function DiscoveryPage({
   // role and returns null on any failure, so the page holds no second admin check and cannot throw
   // because of this informational line. `partners` is null for every non-admin and every failure:
   // the prop is then not passed at all, so the names are absent from the RSC payload (fail closed).
-  const partners = await getSharedAccountPartners(
-    supabase,
-    user,
-    strategies.map((s) => s.id),
-  );
+  //
+  // Phase 297 (194 D-22): the AUM figure is read through the gated function, beside that read and
+  // as the viewer (the cookie client), because the list select names no dollar-valued column.
+  // The AUM column, its sort and its filter show only when the gated read answered for EVERY listed
+  // strategy; a failed read, or any listed strategy unanswered, drops the column rather than
+  // showing a column of dashes that would read as "stated none" (285.1 D-05).
+  const listedIds = strategies.map((s) => s.id);
+  const [partners, aumById] = await Promise.all([
+    getSharedAccountPartners(supabase, user, listedIds),
+    readViewerAum(supabase, listedIds, holdCapture),
+  ]);
+  const { rows: listedStrategies, showAum } = mergeListAum(strategies, aumById);
 
   const watchlistFailed = watchedSet === null;
   const initialWatchedSet = watchedSet ?? new Set<string>();
@@ -105,7 +114,8 @@ export default async function DiscoveryPage({
           for the new scope. */}
       <StrategyTable
         key={`${user.id}:${slug}`}
-        strategies={strategies}
+        strategies={listedStrategies}
+        showAum={showAum}
         categorySlug={slug}
         portfolioId={portfolio?.id ?? null}
         userId={user.id}

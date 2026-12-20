@@ -23,7 +23,7 @@
  * the JSX and the composite case goes RED with `initialDraftKind: undefined`.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import React from "react";
 import type { InitialDraft, WizardDraftKind } from "@/lib/wizard/draft-query";
 
@@ -165,6 +165,60 @@ describe("[154 / WIZCONT-01] /strategies/new/wizard — the page applies the bra
 
     expect(props?.initialDraft).toBeNull();
     expect(props?.initialDraftKind).toBeNull();
+  });
+
+  it("DEGRADES to start-fresh when the read THROWS (the 297 gated aum read is unknowable) — never a 500, never a draft with an empty AUM", async () => {
+    // readLatestWizardDraft throws when the draft's stated figure cannot be read: a draft
+    // offered with an unfilled AUM field would be finalized with NULL. The page catches the
+    // throw and renders the wizard fresh, the same posture as the unknowable-membership throw.
+    readDraftMock.mockRejectedValue(
+      new Error("wizard draft figures are unknowable: the gated dollar-figure read did not answer for the draft"),
+    );
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const props = await renderPage();
+
+    expect(props?.initialDraft).toBeNull();
+    expect(props?.initialDraftKind).toBeNull();
+    errSpy.mockRestore();
+  });
+
+  // 297 review M2: a failed draft read is not "no draft". The owner's in-progress draft would
+  // otherwise vanish with no notice. The wizard stays usable and fresh in every case.
+  it("tells the owner the saved draft could not be loaded when the read THROWS, and still renders a fresh wizard", async () => {
+    readDraftMock.mockRejectedValue(new Error("wizard draft figures are unknowable"));
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const props = await renderPage();
+
+    expect(screen.getByTestId("wizard-draft-read-failed")).toHaveTextContent(
+      "We couldn't load your saved draft. Reload to try again.",
+    );
+    expect(screen.getByTestId("wizard-client")).toBeInTheDocument();
+    expect(props?.initialDraft).toBeNull();
+    expect(props?.initialDraftKind).toBeNull();
+    errSpy.mockRestore();
+  });
+
+  it("tells the owner the same when the draft select RETURNS an error", async () => {
+    readDraftMock.mockResolvedValue({
+      draft: null,
+      kind: null,
+      error: { code: "42501", message: "permission denied" },
+    });
+
+    await renderPage();
+
+    expect(screen.getByTestId("wizard-draft-read-failed")).toBeInTheDocument();
+  });
+
+  it("shows no notice when there is simply no draft, or when a draft loads", async () => {
+    await renderPage();
+    expect(screen.queryByTestId("wizard-draft-read-failed")).toBeNull();
+
+    readDraftMock.mockResolvedValue({ draft: DRAFT, kind: "composite", error: null });
+    await renderPage();
+    expect(screen.queryByTestId("wizard-draft-read-failed")).toBeNull();
   });
 
   it("redirects an unauthenticated visitor and reads NO draft (SEC-005)", async () => {

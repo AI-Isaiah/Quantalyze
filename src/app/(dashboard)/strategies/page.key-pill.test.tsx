@@ -43,6 +43,13 @@ vi.mock("@/lib/queries", async (importOriginal) => ({
 // 167.2 review-fix: the page captures its read failures to Sentry.
 const captureToSentryMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: captureToSentryMock }));
+// Phase 297 (DOLLAR-01): the page reads the owner's AUM through the gated function, a read
+// this suite's Supabase double does not model (its `rpc` is for the compute-jobs read only).
+// The reader answers every listed id; its own behaviour is pinned in src/lib/dollar-figures.test.ts.
+vi.mock("@/lib/dollar-figures", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/dollar-figures")>()),
+  readViewerAum: vi.fn(async (_client: unknown, ids: readonly string[]) => new Map(ids.map((id) => [id, null]))),
+}));
 // 167.2.1-REVIEW-SFH-R2 N-7: the real copy module, with `unbuildableNoteKindOf`
 // wrapped in a spy so one case can drive its exhaustiveness throw.
 vi.mock("@/lib/status-surface-copy", async (importOriginal) => {

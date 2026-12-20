@@ -17,6 +17,10 @@
  *      `error`) and fail-soft (rows still return, trust tiers intact, no
  *      venues), because the page rendering matters more than the label;
  *   4. D-06: `getMyStrategies` never calls the function.
+ *
+ * Phase 297 (2026-12-20): the 285.1 signed-in lane case is retired here. The lane was removed,
+ * because no caller of `getStrategiesByCategory` names `aum` any more; a signed-in page reads it
+ * through `read_strategy_dollar_figures` (`src/lib/dollar-figures.test.ts` holds that path).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
@@ -397,23 +401,6 @@ describe("getStrategiesByCategory - Phase 277: every published strategy past the
     expect(pages[0].filters.some(([op, col]) => op === "gt" && col === "id")).toBe(false);
     for (const call of pages.slice(1)) {
       expect(call.filters.filter(([op, col]) => op === "gt" && col === "id")).toHaveLength(1);
-    }
-  });
-
-  it("Phase 285.1 D-04: the signed-in lane appends aum to the same select and changes nothing else", async () => {
-    seed();
-    await getStrategiesByCategory("crypto-sma", "signed-in");
-
-    const pages = rec.pages.calls.filter((c) => c.table === "strategies");
-    expect(pages.length).toBeGreaterThanOrEqual(4);
-    for (const call of pages) {
-      expect(call.select).toBe(
-        `${STRATEGY_PUBLIC_COLUMNS}, aum, discovery_categories!inner(slug), strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
-      );
-      expect(topLevelItems(call.select ?? "")).toContain("aum");
-      expect(call.filters).toContainEqual(["eq", "discovery_categories.slug", "crypto-sma"]);
-      expect(call.filters).toContainEqual(["eq", "status", "published"]);
-      expect(call.order).toEqual([["id", true]]);
     }
   });
 

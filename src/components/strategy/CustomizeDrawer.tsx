@@ -13,6 +13,8 @@ interface CustomizeDrawerProps {
   setDraft: (next: DiscoveryViewPreferences) => void;
   persisted: DiscoveryViewPreferences;
   onSave: () => void;
+  /** 297 WR-01: false drops the AUM sort option (see `StrategyTableProps.showAum`). DEFAULT true. */
+  showAum?: boolean;
 }
 
 const SORT_KEY_OPTIONS: { value: SortKey; label: string }[] = [
@@ -40,6 +42,7 @@ export function CustomizeDrawer({
   setDraft,
   persisted,
   onSave,
+  showAum = true,
 }: CustomizeDrawerProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -244,7 +247,7 @@ export function CustomizeDrawer({
                 className="h-9 px-3 rounded border border-border bg-surface text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 aria-label="Default sort key"
               >
-                {SORT_KEY_OPTIONS.map((o) => (
+                {SORT_KEY_OPTIONS.filter((o) => showAum || o.value !== "aum").map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
                   </option>

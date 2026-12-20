@@ -42,6 +42,9 @@ vi.mock("@/lib/api/withAuth", () => ({
 // head-count probe on `strategy_keys` is awaited directly (thenable).
 const draftReadMock = vi.fn();
 const memberCountMock = vi.fn();
+// 297 DOLLARREAD: the draft's aum is NOT read from the `strategies` row; it comes from the
+// gated rpc (`read_strategy_dollar_figures`, asked with `.select("strategy_id, aum")`).
+const gatedReadMock = vi.fn();
 const eqCalls: Array<[string, unknown]> = [];
 
 const fromMock = vi.fn((table: string) => {
@@ -77,7 +80,12 @@ const fromMock = vi.fn((table: string) => {
 });
 
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ from: (t: string) => fromMock(t) }),
+  createClient: async () => ({
+    from: (t: string) => fromMock(t),
+    rpc: (fn: string, args: unknown) => ({
+      select: () => gatedReadMock(fn, args),
+    }),
+  }),
 }));
 
 async function importGet() {
@@ -93,6 +101,7 @@ function makeReq(): NextRequest {
 
 const DRAFT_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const API_KEY_ID = "a1111111-1111-4111-8111-111111111111";
+const GATED_AUM = 1000;
 
 /**
  * The 5 secret/envelope column names that must NEVER serialize, planted on the
@@ -118,7 +127,9 @@ function leakyDraftRow(overrides: Record<string, unknown> = {}) {
     markets: ["crypto"],
     supported_exchanges: ["binance"],
     leverage_range: "1-2x",
-    aum: 1000,
+    // A figure planted ON THE ROW (an over-broad select, or a column the grant still
+    // allows). It must never win over the gated answer, GATED_AUM below.
+    aum: 999_999,
     max_capacity: 5000,
     api_key_id: API_KEY_ID,
     asset_class: "crypto",
@@ -139,6 +150,11 @@ function resetMocks() {
   eqCalls.length = 0;
   draftReadMock.mockReset();
   memberCountMock.mockReset();
+  gatedReadMock.mockReset();
+  gatedReadMock.mockResolvedValue({
+    data: [{ strategy_id: DRAFT_ID, aum: GATED_AUM }],
+    error: null,
+  });
   draftReadMock.mockResolvedValue({ data: leakyDraftRow(), error: null });
   memberCountMock.mockResolvedValue({ count: 0, error: null });
 }
@@ -162,13 +178,26 @@ describe("GET /api/strategies/wizard-draft — happy path", () => {
         markets: ["crypto"],
         supported_exchanges: ["binance"],
         leverage_range: "1-2x",
-        aum: 1000,
+        aum: GATED_AUM,
         max_capacity: 5000,
         api_key_id: API_KEY_ID,
         asset_class: "crypto",
       },
       kind: "api",
     });
+  });
+
+  it("the draft's aum is the GATED answer for the draft's own id, never the figure on the row", async () => {
+    const GET = await importGet();
+    const res = await GET(makeReq());
+    const body = await res.json();
+
+    expect(body.draft.aum).toBe(GATED_AUM);
+    expect(gatedReadMock).toHaveBeenCalledTimes(1);
+    expect(gatedReadMock.mock.calls[0]).toEqual([
+      "read_strategy_dollar_figures",
+      { p_strategy_ids: [DRAFT_ID] },
+    ]);
   });
 
   it("scopes the read to the AUTHENTICATED caller — no id parameter, no enumeration", async () => {
@@ -285,6 +314,25 @@ describe("GET /api/strategies/wizard-draft — error posture (H-0305)", () => {
     const logged = errSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(logged).toContain(INBOUND_CORRELATION_ID);
     expect(logged).toContain("draft read error");
+
+    errSpy.mockRestore();
+  });
+
+  it("a FAILED gated aum read fails CLOSED → 500 { code: UNKNOWN }, no draft body (finalize would write NULL)", async () => {
+    gatedReadMock.mockResolvedValue({
+      data: null,
+      error: { message: "boom: permission denied for function" },
+    });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const GET = await importGet();
+    const res = await GET(makeReq());
+    const serialized = JSON.stringify(await res.json());
+
+    expect(res.status).toBe(500);
+    expect(serialized).toBe(JSON.stringify({ code: "UNKNOWN" }));
+    expect(serialized).not.toContain("boom");
+    expect(serialized).not.toContain(DRAFT_ID);
 
     errSpy.mockRestore();
   });

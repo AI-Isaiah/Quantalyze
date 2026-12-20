@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
 import { COMPARE_ANALYTICS_COLUMNS } from "@/lib/queries";
+import { STRATEGY_PUBLIC_COLUMNS_ARR } from "@/lib/constants";
 import { byBasisAliasRow } from "@/lib/test-helpers/by-basis-alias-row";
 
 // ---------------------------------------------------------------------------
@@ -551,6 +552,31 @@ describe("ComparePage — RANK-02 explicit analytics projection", () => {
     expect(cols).not.toContain("strategy_analytics (*)");
     expect(embed).not.toBe("*");
     expect(embed.length).toBeGreaterThan(0);
+  });
+
+  it("297: the strategies half is the public projection plus api_key_id, with no top-level wildcard and no aum", async () => {
+    // A wildcard names `aum` and the three blobs, so the PR-3 revoke would refuse the whole
+    // compare read for every allocator. Split at the top level only: the analytics embed's own
+    // commas sit inside parentheses and are not items of the strategies list.
+    const { cols } = await capture();
+    const topLevel: string[] = [];
+    let depth = 0;
+    let cur = "";
+    for (const ch of cols) {
+      if (ch === "(") depth++;
+      if (ch === ")") depth--;
+      if (ch === "," && depth === 0) {
+        topLevel.push(cur.trim());
+        cur = "";
+      } else {
+        cur += ch;
+      }
+    }
+    topLevel.push(cur.trim());
+    expect(topLevel[0]).toBe(STRATEGY_PUBLIC_COLUMNS_ARR[0]);
+    expect(topLevel).toEqual(expect.arrayContaining([...STRATEGY_PUBLIC_COLUMNS_ARR, "api_key_id"]));
+    expect(topLevel).not.toContain("*");
+    expect(topLevel).not.toContain("aum");
   });
 
   it("keeps every analytics field the compare UI consumes", async () => {

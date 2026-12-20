@@ -4,6 +4,7 @@ import { withAuth } from "@/lib/api/withAuth";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 import { getCorrelationId } from "@/lib/correlation-id";
 import { readLatestWizardDraft } from "@/lib/wizard/draft-query";
+import { holdCapture } from "@/lib/hold-capture";
 import type { User } from "@supabase/supabase-js";
 
 /**
@@ -57,6 +58,7 @@ export const GET = withAuth(async (_req: NextRequest, user: User) => {
     const { draft, kind, error } = await readLatestWizardDraft(
       supabase,
       user.id,
+      holdCapture,
     );
 
     if (error) {

@@ -51,7 +51,29 @@ const STATE = vi.hoisted(() => ({
   apiKeyRevokeError: null as { message: string } | null,
   // Captured audit emissions.
   auditCalls: [] as Array<{ action: string; entity_id: unknown }>,
+  // 297 DOLLARREAD: the select string the GET issued, and the gated aum answer. `undefined`
+  // means "answer the draft's own id with GATED_AUM"; a Map or null overrides it.
+  getSelectColumns: null as string | null,
+  gatedAnswer: undefined as Map<string, number | null> | null | undefined,
+  gatedCalls: [] as Array<{ ids: readonly string[] }>,
 }));
+
+// 297 DOLLARREAD: the owner's figure comes from the gated read, never the table select.
+vi.mock("@/lib/dollar-figures", () => ({
+  readViewerAum: async (_client: unknown, ids: readonly string[]) => {
+    STATE.gatedCalls.push({ ids });
+    if (STATE.gatedAnswer !== undefined) return STATE.gatedAnswer;
+    return new Map(ids.map((id) => [id, 4_200_000] as [string, number | null]));
+  },
+}));
+
+// 297 review M3: an owner-arm EMPTY answer must reach Sentry, held alive through hold-capture.
+const sentry = vi.hoisted(() => ({
+  captureToSentry: vi.fn(),
+  holdCapture: vi.fn(),
+}));
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: sentry.captureToSentry }));
+vi.mock("@/lib/hold-capture", () => ({ holdCapture: sentry.holdCapture }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -93,7 +115,10 @@ vi.mock("@/lib/supabase/server", () => ({
           },
         });
         return {
-          select: () => buildSelectChain(),
+          select: (columns?: string) => {
+            STATE.getSelectColumns = columns ?? null;
+            return buildSelectChain();
+          },
           delete: () => buildDeleteChain(),
         };
       }
@@ -149,6 +174,11 @@ beforeEach(() => {
   STATE.apiKeyRevokeResult = 1;
   STATE.apiKeyRevokeError = null;
   STATE.auditCalls = [];
+  STATE.getSelectColumns = null;
+  STATE.gatedAnswer = undefined;
+  STATE.gatedCalls = [];
+  sentry.captureToSentry.mockReset();
+  sentry.holdCapture.mockReset();
 });
 
 describe("DELETE /api/strategies/draft/[id] — CSRF defense (C-0115)", () => {
@@ -242,6 +272,91 @@ describe("/api/strategies/draft/[id] — 404 when not owned by caller (C-0115)",
   });
 });
 
+describe("/api/strategies/draft/[id] — a failed gated aum read is a 500, never a draft with an empty figure (297)", () => {
+  const ownerDraft = () => {
+    STATE.user = { id: OWNER_ID };
+    STATE.draftRow = {
+      id: DRAFT_ID,
+      user_id: OWNER_ID,
+      source: "wizard",
+      status: "draft",
+      api_key_id: API_KEY_ID,
+    };
+  };
+
+  it("a null (failed) gated read answers 500 draft_lookup_failed with no-store and no draft body", async () => {
+    ownerDraft();
+    STATE.gatedAnswer = null;
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { GET } = await import("./route");
+    const res = await GET(makeGetReq(), makeCtx());
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "draft_lookup_failed" });
+    expect(res.headers.get("Cache-Control")).toContain("no-store");
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it("an answer without the draft's id answers 500 draft_lookup_failed too (the owner arm answers every status)", async () => {
+    ownerDraft();
+    STATE.gatedAnswer = new Map();
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { GET } = await import("./route");
+    const res = await GET(makeGetReq(), makeCtx());
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "draft_lookup_failed" });
+    errSpy.mockRestore();
+  });
+
+  it("an answer without the draft's id is captured to Sentry as owner-empty and held; a failed read is not double-reported here", async () => {
+    ownerDraft();
+    STATE.gatedAnswer = new Map();
+    const chain = Promise.resolve();
+    sentry.captureToSentry.mockReturnValue(chain);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { GET } = await import("./route");
+    await GET(makeGetReq(), makeCtx());
+
+    expect(sentry.captureToSentry).toHaveBeenCalledTimes(1);
+    const [err, opts] = sentry.captureToSentry.mock.calls[0];
+    expect((err as Error).message).toBe("owner-arm dollar read returned no row");
+    expect(opts.tags).toEqual({ op: "readViewerAum", arm: "owner-empty" });
+    expect(opts.extra).toEqual({ id: DRAFT_ID });
+    expect(sentry.holdCapture).toHaveBeenCalledWith(chain);
+
+    // A null answer is a failed read: readViewerAum reported it itself, so the route adds nothing.
+    sentry.captureToSentry.mockClear();
+    sentry.holdCapture.mockClear();
+    STATE.gatedAnswer = null;
+    await GET(makeGetReq(), makeCtx());
+    expect(sentry.captureToSentry).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it("the 404 cases make no gated read", async () => {
+    STATE.user = { id: OWNER_ID };
+    STATE.draftRow = null;
+    const { GET } = await import("./route");
+    expect((await GET(makeGetReq(), makeCtx())).status).toBe(404);
+
+    STATE.draftRow = {
+      id: DRAFT_ID,
+      user_id: OWNER_ID,
+      source: "csv",
+      status: "published",
+      api_key_id: null,
+    };
+    expect((await GET(makeGetReq(), makeCtx())).status).toBe(404);
+
+    expect(STATE.gatedCalls).toEqual([]);
+  });
+});
+
 describe("/api/strategies/draft/[id] — 200 happy path for the owner (C-0115)", () => {
   it("GET returns 200 + draft body for the owner", async () => {
     STATE.user = { id: OWNER_ID };
@@ -263,6 +378,46 @@ describe("/api/strategies/draft/[id] — 200 happy path for the owner (C-0115)",
     expect(body.draft.user_id).toBe(OWNER_ID);
     expect(body.draft.source).toBe("wizard");
     expect(body.draft.status).toBe("draft");
+  });
+
+  it("GET selects no aum column and serves the owner's figure through the gated read", async () => {
+    STATE.user = { id: OWNER_ID };
+    STATE.draftRow = {
+      id: DRAFT_ID,
+      user_id: OWNER_ID,
+      source: "wizard",
+      status: "draft",
+      api_key_id: API_KEY_ID,
+    };
+
+    const { GET } = await import("./route");
+    const res = await GET(makeGetReq(), makeCtx());
+
+    expect(res.status).toBe(200);
+    // Once the grant on strategies.aum narrows, a select naming it answers 42501 on the whole read.
+    expect(STATE.getSelectColumns).not.toBeNull();
+    expect(STATE.getSelectColumns!.split(/[\s,]+/)).not.toContain("aum");
+    expect(STATE.gatedCalls).toEqual([{ ids: [DRAFT_ID] }]);
+    const body = await res.json();
+    expect(body.draft.aum).toBe(4_200_000);
+  });
+
+  it("GET carries a stored NULL aum through as null (the owner may see it and it is empty)", async () => {
+    STATE.user = { id: OWNER_ID };
+    STATE.draftRow = {
+      id: DRAFT_ID,
+      user_id: OWNER_ID,
+      source: "wizard",
+      status: "draft",
+      api_key_id: API_KEY_ID,
+    };
+    STATE.gatedAnswer = new Map([[DRAFT_ID, null]]);
+
+    const { GET } = await import("./route");
+    const res = await GET(makeGetReq(), makeCtx());
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).draft.aum).toBeNull();
   });
 
   it("DELETE returns 200 + emits strategy.delete audit for the owner", async () => {

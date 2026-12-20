@@ -45,6 +45,13 @@ import type { PreselectedKey } from "@/app/(dashboard)/strategies/new/wizard/ste
 interface OverlayDraftRead {
   draft: InitialDraft | null;
   kind: WizardDraftKind | null;
+  /**
+   * 297 review M2: set ONLY by the overlay's own catch arm, never by the route. A settled
+   * `{draft: null}` that FAILED is not the same fact as one that found no draft: the owner is
+   * told the saved draft could not be loaded. The failed draft is never offered, so it stays
+   * out of the finalize path.
+   */
+  failed?: boolean;
 }
 
 export interface ContributionWizardOverlayProps {
@@ -189,7 +196,7 @@ export function ContributionWizardOverlay({
           "[ContributionWizardOverlay] wizard-draft read failed; starting fresh:",
           err,
         );
-        setDraftRead({ draft: null, kind: null });
+        setDraftRead({ draft: null, kind: null, failed: true });
       }
     })();
     return () => {
@@ -295,22 +302,32 @@ export function ContributionWizardOverlay({
               Checking for a saved draft…
             </p>
           ) : (
-            <WizardClient
-              // 162-06 — the preselected key id JOINS the key. Choosing a
-              // different key changes this string, which is what tears the
-              // wizard down: the same `useState`-initializers-read-once
-              // property that forced the draft deferral above would otherwise
-              // leave the step holding the key the user just rejected.
-              key={`${source}:${offeredRead?.draft?.id ?? "new"}:${activePreselect?.id ?? "none"}`}
-              entryContext="contribution"
-              sourceOverride={source}
-              initialDraft={offeredRead?.draft ?? null}
-              initialDraftKind={offeredRead?.kind ?? null}
-              preselectKey={activePreselect}
-              onUseDifferentKey={() => setPreselectDismissed(true)}
-              onSuccess={(id) => onSuccess?.(id)}
-              onClose={onClose}
-            />
+            <>
+              {draftRead.failed ? (
+                <p
+                  className="mb-3 text-caption text-text-muted"
+                  data-testid="overlay-draft-read-failed"
+                >
+                  We couldn&apos;t load your saved draft. Reload to try again.
+                </p>
+              ) : null}
+              <WizardClient
+                // 162-06 — the preselected key id JOINS the key. Choosing a
+                // different key changes this string, which is what tears the
+                // wizard down: the same `useState`-initializers-read-once
+                // property that forced the draft deferral above would otherwise
+                // leave the step holding the key the user just rejected.
+                key={`${source}:${offeredRead?.draft?.id ?? "new"}:${activePreselect?.id ?? "none"}`}
+                entryContext="contribution"
+                sourceOverride={source}
+                initialDraft={offeredRead?.draft ?? null}
+                initialDraftKind={offeredRead?.kind ?? null}
+                preselectKey={activePreselect}
+                onUseDifferentKey={() => setPreselectDismissed(true)}
+                onSuccess={(id) => onSuccess?.(id)}
+                onClose={onClose}
+              />
+            </>
           )}
         </div>
       </div>

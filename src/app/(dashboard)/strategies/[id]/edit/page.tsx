@@ -15,6 +15,9 @@ import {
 } from "@/lib/strategy-shape";
 import { readOwnerCompositeHistory } from "@/lib/compute-jobs-read";
 import { captureToSentry } from "@/lib/sentry-capture";
+import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
+import { readViewerAum } from "@/lib/dollar-figures";
+import { holdCapture } from "@/lib/hold-capture";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
@@ -57,9 +60,14 @@ export default async function EditStrategyPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  // Phase 297 (DOLLARREAD, 2026-12-20): no wildcard. A wildcard expands to every column,
+  // `aum` included, and once the PR-3 revoke narrows the table grant on that column the whole
+  // read answers 42501 for the owner too. The owner's own figure comes through the gated
+  // function below instead. `api_key_id` stays named: the owner needs it and the DBACC-04 pin
+  // (api-key-id-owner-read-pin.test.ts) reads it from this select.
   const { data: strategy } = await supabase
     .from("strategies")
-    .select("*")
+    .select(`${STRATEGY_PUBLIC_COLUMNS}, api_key_id`)
     .eq("id", id)
     .eq("user_id", user.id)
     .single<Strategy & { source: string | null }>();
@@ -71,6 +79,18 @@ export default async function EditStrategyPage({
       </div>
     );
   }
+
+  // Phase 297: the owner's own AUM through the gated function, as the owner. A read that did
+  // not answer for this id THROWS to the strategies error boundary instead of rendering the
+  // form: the form seeds its AUM field from `strategy.aum` and saves an empty field as NULL,
+  // so a form rendered without the stored figure would erase it on the next save.
+  const aumById = await readViewerAum(supabase, [strategy.id], holdCapture);
+  if (aumById === null || !aumById.has(strategy.id)) {
+    throw new Error(
+      "The strategy's stated figures could not be read; the form was not rendered so a save cannot clear them.",
+    );
+  }
+  const ownerStrategy = { ...strategy, aum: aumById.get(strategy.id) ?? null };
 
   // Phase 167.2 / KCS-23: is this strategy a composite? Its key card must then
   // offer no control that rewrites `strategies.api_key_id` (Use & Sync, Resync,
@@ -173,7 +193,7 @@ export default async function EditStrategyPage({
             status={strategy.status}
             preview={publicNamePreview(strategy)}
           />
-          <StrategyForm strategy={strategy} mode="edit" />
+          <StrategyForm strategy={ownerStrategy} mode="edit" />
         </div>
         <div className="space-y-6">
           {/*

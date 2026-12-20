@@ -1,4 +1,6 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { readViewerAum } from "@/lib/dollar-figures";
+import { captureToSentry } from "@/lib/sentry-capture";
 
 /**
  * Phase 154 / WIZCONT-01 — THE single-sourced wizard-draft read.
@@ -18,7 +20,9 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
  * imports only TYPES (erased at build), never `@/lib/supabase/server`. That is
  * deliberate — `deriveDraftKind` / `draftMatchesSource` are pure rules the
  * CLIENT wizard also applies, so a runtime `next/headers` import here would
- * break any client component that needs them. `readLatestWizardDraft` takes its
+ * break any client component that needs them. (297, 2026-12-20: the one runtime import is
+ * `@/lib/dollar-figures`, which itself imports only a type and `captureToSentry`; its
+ * own pin holds that line.) `readLatestWizardDraft` takes its
  * client as an argument and is only ever called from a server component or a
  * route handler.
  */
@@ -89,9 +93,14 @@ export interface WizardDraftRead {
  * The canonical column list. Byte-identical to the pre-move `page.tsx:79-89`
  * select — do not reorder or reformat; the whole point of this module is that
  * both callers issue the SAME request.
+ *
+ * 297 DOLLARREAD (2026-12-20): `aum` is NO LONGER in this list, on purpose. Once the
+ * `authenticated` grant on `strategies.aum` narrows, a select naming it answers 42501 on
+ * the WHOLE read and the owner loses the draft. The owner's figure comes back through the
+ * gated read (`readViewerAum`) inside `readLatestWizardDraft`, so both callers get it.
  */
 const WIZARD_DRAFT_COLUMNS =
-  "id, name, description, category_id, strategy_types, subtypes, markets, supported_exchanges, leverage_range, aum, max_capacity, api_key_id, asset_class, created_at";
+  "id, name, description, category_id, strategy_types, subtypes, markets, supported_exchanges, leverage_range, max_capacity, api_key_id, asset_class, created_at";
 
 /**
  * Classify a draft into its wizard branch, or answer `null` when the branch
@@ -178,6 +187,9 @@ export function draftMatchesSource(
  * (i.e. only when the CSV-vs-composite question is actually open), so the
  * single-key path still costs exactly one round trip.
  *
+ * @param hold a SERVER caller's hold-the-capture-alive callback, forwarded to `readViewerAum`
+ *   (`holdCapture` in `src/lib/hold-capture.ts`). Omitted by a client caller; this module is
+ *   client-importable and cannot import it itself.
  * @param supabase an RLS-scoped, cookie-authenticated client. NEVER an admin
  *   client — the `user_id` predicate below is the app-layer half of a
  *   defense-in-depth pair whose other half is the `strategies` owner RLS.
@@ -185,6 +197,7 @@ export function draftMatchesSource(
 export async function readLatestWizardDraft(
   supabase: SupabaseClient,
   userId: string,
+  hold?: (capture: Promise<unknown>) => void,
 ): Promise<WizardDraftRead> {
   const { data: draft, error } = await supabase
     .from("strategies")
@@ -198,7 +211,8 @@ export async function readLatestWizardDraft(
 
   if (error) return { draft: null, kind: null, error };
 
-  const row = (draft ?? null) as InitialDraft | null;
+  // The selected row carries every `InitialDraft` field but `aum`, which is merged below.
+  const row = (draft ?? null) as Omit<InitialDraft, "aum"> | null;
   if (row === null) return { draft: null, kind: null, error: null };
 
   let memberCount: number | null = null;
@@ -237,5 +251,29 @@ export async function readLatestWizardDraft(
   // fail-closed posture they take for the unknowable-count throw above.
   if (kind === null) return { draft: null, kind: null, error: null };
 
-  return { draft: row, kind, error: null };
+  // 297 DOLLARREAD: the owner's AUM comes through the gated read, as the cookie client. A
+  // failed or partial read THROWS, in the voice of the unknowable-membership throw above
+  // and for the same reason: a draft offered with an AUM field the read did not fill would
+  // be finalized with NULL over the stored figure. Both callers already treat a throw as
+  // "no draft" (the page renders the wizard fresh, the route answers 500). The owner arm of
+  // the function answers every status, so a missing entry for the owner's own draft is a
+  // failure, never a refusal.
+  const aumById = await readViewerAum(supabase, [row.id], hold);
+  if (aumById === null || !aumById.has(row.id)) {
+    // A null answer was already reported by `readViewerAum`; an EMPTY answer for the owner's
+    // own id is reported here, because nothing else would (the caller logs the message only).
+    if (aumById !== null) {
+      const capture = captureToSentry(new Error("owner-arm dollar read returned no row"), {
+        tags: { op: "readViewerAum", arm: "owner-empty" },
+        extra: { id: row.id },
+        level: "error",
+      });
+      hold?.(capture);
+    }
+    throw new Error(
+      "wizard draft figures are unknowable: the gated dollar-figure read did not answer for the draft",
+    );
+  }
+
+  return { draft: { ...row, aum: aumById.get(row.id) ?? null }, kind, error: null };
 }

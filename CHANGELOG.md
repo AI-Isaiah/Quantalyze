@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.133.161.10] - 2026-12-20 — Phase 297 DOLLARREAD PR-2: every signed-in page reads a strategy's AUM through the gated function, and no signed-in select names a dollar-valued column
+
+PR-2 of three for Phase 297 DOLLARREAD (DOLLAR-01, `[285.1-AUTHENTICATED-DOLLAR-READ]`). It follows the readers-first order of 285.1 D-01: every signed-in reader stops naming `strategies.aum` and the three dollar-valued `strategy_analytics` blobs, and the pages that may show AUM read it through `read_strategy_dollar_figures` (PR-1, #1544, on PROD). It has no migration and changes no grant, so what an owner or an approved allocator sees is the same. PR-3 later narrows `authenticated` on the four columns. 19 commits: plans 06–11, then a review round of six fixes (two code-review MEDIUMs, three silent-failure MEDIUMs and one test-scan fix).
+
+### Changed
+- **New `src/lib/dollar-figures.ts`.** `readViewerAum(supabase, ids, hold?)` calls the function as the signed-in viewer, 500 ids per call because PostgREST truncates at `max_rows` without an error. It returns a map holding exactly the admitted ids. A stored null `aum` is kept as null, and `null` as the whole answer means the read failed. It never throws. A failure, or rows that are all malformed, is logged and reported to Sentry once per call. `mergeListAum` is all or nothing: the AUM column, its sort and its filter show only when every listed row was answered, so a column never mixes figures with dashes that would read as "stated none" (285.1 D-05). The module imports nothing from `next/server`, because the wizard draft reader that uses it is reached from a client component.
+- **Discovery (`/discovery/[slug]`)** no longer takes the `signed-in` lane of `getStrategiesByCategory`, and the `lane` parameter is gone, so no caller of that reader names `aum`. The page merges the gated answer and passes `showAum` to the table.
+- **My Strategies** reads its list with an explicit column list and no `aum`, then shows each strategy's AUM to its owner through the gated read. `StrategiesSection` takes `showAum`.
+- **The owner edit page** reads its strategy without `aum` and gets the figure through the gated read. If that read fails, or answers no row for the owner, the page throws instead of opening the form with a blank AUM that a save would write back.
+- **The wizard draft** (`readLatestWizardDraft`, `WIZARD_DRAFT_COLUMNS` and `GET /api/strategies/draft/[id]`) reads the owner's AUM through the gated read. A failed read throws, or the route answers 500, instead of returning a draft with no AUM.
+- **Compare** reads published strategies with an explicit column list instead of a wildcard. `getMyStrategies` and `getPortfolioStrategies`, which no page calls today, are narrowed rather than deleted. The RANK-02 / D-02 wildcard exemption on `getMyStrategies` is retired, because after PR-3 even an owner-scoped wildcard would fail whole with 42501.
+
+### Fixed
+- **Review round, before merge.** Two code-review MEDIUMs and three silent-failure MEDIUMs:
+  - WR-01: a saved AUM sort stayed applied while the AUM column was hidden. It now falls back to the default sort, and the Customize drawer no longer offers AUM where it is hidden.
+  - WR-02: the signed-in census missed several select shapes. It now judges every table's select after substitution, rejects an embed name that is not a table, and sees the `contains`, `containedBy`, `overlaps` and `textSearch` filters.
+  - SFH-M1: the dollar-read Sentry capture was a detached promise on server callers. New `src/lib/hold-capture.ts` holds it with `after()` and a 2 s flush.
+  - SFH-M3: an owner-arm read that answered no row was silent. It is now reported to Sentry from the draft reader and the draft route.
+  - SFH-M2: a failed wizard-draft read made the saved draft vanish without a word. The wizard page and the allocation overlay now show "We couldn't load your saved draft. Reload to try again."
+  - The round's sixth fix is a test-scan fix. The computed-at census's anti-vacuity arm asserted on a bare literal, which the self-referential-oracle scan refuses, and it now tests the pattern against the name.
+
+### Tests
+- **`src/lib/signed-in-dollar-census.test.ts`** is a standing census over every non-test `src` file. It fails a signed-in select that names `aum` or a dollar blob, whether aliased, cast, as a JSON path or embedded, and fails a non-literal select it cannot resolve. A desync fixture shows its independent count can fail. The shared parser is `src/test/helpers/select-census.ts`.
+- **`[285.1-CENSUS-ALIAS-BLOB]` is closed.** The anonymous-route check in `src/lib/anon-strategies-projection.test.ts` resolves each select item to the column it reads before matching. It also covers the three blob names, with an aliased, a cast and an embedded failing example each.
+- **`src/lib/factsheet/viewer-aum.parity.test.ts`:** `canViewAum` answers the SQL gate's 54-row truth table row for row, parsed from the SQL file, so the app rule and the function cannot drift apart unseen.
+- **`src/lib/authenticated-dollar-live-probe.test.ts`** has live-DB arms (a)–(h) for a non-allocator, an approved allocator and an owner. It ran against a local stack with PR-3's revoke simulated: 36/36 passed, and no reader was missed. `CORPUS_FLOOR` 48 → 49 in `scripts/live-db-lane-corpus.mjs`.
+- Page, route and reader tests are updated for the gated read: Discovery, My Strategies, edit, wizard, the draft route, the wizard-draft route, Compare, `queries.trade-venues`, and the Phase 149 parity pin. The computed-at reader census moved with the narrowed readers.
+
+### Removed
+- **`TODOS.md`:** `[285.1-CENSUS-ALIAS-BLOB]` is deleted. This PR closes it, as above.
+
+### Notes
+- **Known limits, recorded rather than fixed (LOW and INFO, in the phase review):**
+  - the draft-failure line uses the muted grey where DESIGN.md gives a recoverable failure amber;
+  - the census would describe a bare `count()` item as a non-table embed;
+  - the draft route looks up the raw URL id, so an uppercase UUID answers 500 for the owner's own draft.
+- **Admin match queue.** By founder ruling on 2026-12-20, "Admins may see AUM", scoped to the admin match queue only. That queue keeps reading AUM through the service role, unchanged. Phase 194's D-12 stands everywhere else.
+- PR-3 (the grant change on `authenticated`) opens only after this PR's production deploy.
+
 ## [0.133.161.9] - 2026-12-20 — records: Phase 287 BOOKBASELINE, the founder's real book measured on every surface before any v1.25 fix
 
 Records PR. It closes Phase 287 BOOKBASELINE of milestone v1.25 PORTFOLIO and changes no source, test, script, workflow or migration file. All 32 commits on `records/287-bookbaseline` before the release commit touch `.planning/` only. The one runnable file added is the phase's own checks script, `287-CHECKS.mjs`, inside the phase directory. The baseline was taken on PROD on 2026-12-20 between 04:03Z and 04:24Z, after that night's derive and compose drained, at `origin/main` head `cb1825722`, with no v1.25 fix merged before it. Under P-2's 2026-12-20 note an agent ran it alone, against what each venue last reported to the service. No key was added and the founder made no venue check.

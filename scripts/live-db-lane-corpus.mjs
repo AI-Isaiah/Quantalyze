@@ -99,8 +99,14 @@ const SPEC_SUFFIX = /\.test\.tsx?$/;
  * `src/lib/anon-strategies-live-probe.test.ts` joined it, and the contract test's
  * stale-low arm went RED at 4 files of headroom (the old floor of 47, max 3).
  * Pinned 3 under the measured corpus, the same distance as the two earlier pins.
+ *
+ * RAISED 48 -> 49 on 2026-12-20 (Phase 297 plan 06): the corpus MEASURED 52
+ * (`node scripts/live-db-lane-corpus.mjs` printed `corpus: 52 file(s)`) after
+ * `src/lib/authenticated-dollar-live-probe.test.ts` joined it, and the contract test's
+ * stale-low arm went RED at 4 files of headroom (the old floor of 48, max 3). Pinned 3
+ * under the measured corpus, the same distance as the three earlier pins.
  */
-export const CORPUS_FLOOR = 48;
+export const CORPUS_FLOOR = 49;
 
 /**
  * Every test file under `root` whose source references the live-DB gate symbol,

@@ -348,6 +348,33 @@ describe("[110-03] ContributionWizardOverlay — portal + keying wiring", () => 
     expect(warn).toHaveBeenCalled();
   });
 
+  // 297 review M2: a failed read is not "no draft". The owner's saved draft would otherwise
+  // vanish with no notice. The fresh wizard stays usable in every case.
+  it("a failed draft read tells the owner the saved draft could not be loaded, and still mounts a fresh wizard", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchSpy = installDraftRoute(async () => jsonResponse({ code: "UNKNOWN" }, 500));
+
+    render(<ContributionWizardOverlay isOpen onClose={vi.fn()} />);
+
+    expect(await screen.findByTestId("mock-wizard")).toBeInTheDocument();
+    expect(screen.getByTestId("overlay-draft-read-failed")).toHaveTextContent(
+      "We couldn't load your saved draft. Reload to try again.",
+    );
+  });
+
+  it("shows no failed-read notice when there is simply no draft, or when a draft loads", async () => {
+    fetchSpy = installDraftRoute(noDraft);
+    const first = render(<ContributionWizardOverlay isOpen onClose={vi.fn()} />);
+    await screen.findByTestId("mock-wizard");
+    expect(screen.queryByTestId("overlay-draft-read-failed")).toBeNull();
+    first.unmount();
+
+    fetchSpy = installDraftRoute(async () => jsonResponse({ draft: API_DRAFT, kind: "api" }));
+    render(<ContributionWizardOverlay isOpen onClose={vi.fn()} />);
+    await screen.findByTestId("mock-wizard");
+    expect(screen.queryByTestId("overlay-draft-read-failed")).toBeNull();
+  });
+
   it("propagates the wizard's onSuccess(strategyId) to the overlay's onSuccess prop", async () => {
     const onSuccess = vi.fn();
     render(

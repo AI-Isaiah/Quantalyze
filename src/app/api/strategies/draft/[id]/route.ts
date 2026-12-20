@@ -6,6 +6,8 @@ import { userActionLimiter, checkLimit, isRateLimitMisconfigured } from "@/lib/r
 import { captureToSentry } from "@/lib/sentry-capture";
 import { logAuditEvent } from "@/lib/audit";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
+import { readViewerAum } from "@/lib/dollar-figures";
+import { holdCapture } from "@/lib/hold-capture";
 
 /**
  * GET  /api/strategies/draft/[id] — fetch a specific wizard draft for
@@ -76,10 +78,13 @@ export async function GET(req: NextRequest, ctx: RouteContext) {
   }
 
   const supabase = await createClient();
+  // 297 DOLLARREAD (2026-12-20): `aum` is not in this select. Once the `authenticated` grant
+  // on `strategies.aum` narrows, a select naming it answers 42501 on the whole read. The
+  // owner's figure is merged below through the gated read.
   const { data, error } = await supabase
     .from("strategies")
     .select(
-      "id, user_id, source, status, name, description, category_id, strategy_types, subtypes, markets, supported_exchanges, leverage_range, aum, max_capacity, api_key_id, created_at",
+      "id, user_id, source, status, name, description, category_id, strategy_types, subtypes, markets, supported_exchanges, leverage_range, max_capacity, api_key_id, created_at",
     )
     .eq("id", id)
     .eq("user_id", userId)
@@ -111,7 +116,35 @@ export async function GET(req: NextRequest, ctx: RouteContext) {
     return NextResponse.json({ error: "Not a wizard draft" }, { status: 404, headers: NO_STORE_HEADERS });
   }
 
-  return NextResponse.json({ draft: data }, { headers: NO_STORE_HEADERS });
+  // 297 DOLLARREAD: the owner's AUM through the gated read, as the caller's cookie client. A
+  // failed read, or an answer that lacks the draft's id (the owner arm answers every status,
+  // so a missing entry is a failure, never a refusal), is the same 500 as a failed lookup:
+  // the wizard must never receive a draft whose AUM field the read did not fill, because
+  // finalize would then write NULL over the stored figure.
+  const aumById = await readViewerAum(supabase, [id], holdCapture);
+  if (aumById === null || !aumById.has(id)) {
+    // A null answer was already reported by `readViewerAum`; an EMPTY answer for the owner's own
+    // id is reported here, held alive past the 500.
+    if (aumById !== null) {
+      holdCapture(
+        captureToSentry(new Error("owner-arm dollar read returned no row"), {
+          tags: { op: "readViewerAum", arm: "owner-empty" },
+          extra: { id },
+          level: "error",
+        }),
+      );
+    }
+    console.error("[strategies/draft:GET by id] gated aum read did not answer for the draft");
+    return NextResponse.json(
+      { error: "draft_lookup_failed" },
+      { status: 500, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  return NextResponse.json(
+    { draft: { ...data, aum: aumById.get(id) ?? null } },
+    { headers: NO_STORE_HEADERS },
+  );
 }
 
 export async function DELETE(req: NextRequest, ctx: RouteContext) {

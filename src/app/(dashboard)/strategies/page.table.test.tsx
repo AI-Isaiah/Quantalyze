@@ -32,6 +32,7 @@ import React from "react";
 import { installFetchMock, restoreFetchMock } from "@/test/helpers/fetch";
 import { Badge } from "@/components/ui/Badge";
 import { formatDay } from "@/lib/utils";
+import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
 
 vi.mock("server-only", () => ({}));
 // Phase 199 plan 10 (D-02, CD-12): the page now ranks the owner's rows and
@@ -46,6 +47,17 @@ vi.mock("@/lib/queries", async (importOriginal) => ({
   readPublicVerificationSignals: vi.fn(async () => new Map()),
 }));
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+// Phase 297 (DOLLAR-01): the owner's AUM comes through the gated function, so the page makes
+// one more read this suite's Supabase double does not model (its `rpc` answers a plain
+// promise). The reader is the seam; its own behaviour is pinned in src/lib/dollar-figures.test.ts
+// and the merge is the REAL `mergeListAum`. Default: every listed id answers.
+const readViewerAumMock = vi.hoisted(() =>
+  vi.fn<(client: unknown, ids: readonly string[]) => Promise<Map<string, number | null> | null>>(),
+);
+vi.mock("@/lib/dollar-figures", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/dollar-figures")>()),
+  readViewerAum: readViewerAumMock,
+}));
 
 // Forwards every prop (aria-label included): the table's name and Edit links
 // are found by their accessible names.
@@ -391,6 +403,8 @@ beforeEach(() => {
   state.strategies = [];
   state.wizardDraft = null;
   state.selects = [];
+  readViewerAumMock.mockReset();
+  readViewerAumMock.mockImplementation(async (_client, ids) => new Map(ids.map((id) => [id, 1_000_000])));
 });
 
 afterEach(() => {
@@ -676,8 +690,10 @@ describe("StrategiesPage — the owner list read (source pins, T-170.7-05 and T-
     // and the wizard-draft lookup), so a bare substring check stays green when
     // the list read loses it. Anchor the filter to the list select's own chain.
     expect(page).toMatch(
-      /\.select\(`\*, strategy_analytics \(\$\{CATEGORY_RANKING_ANALYTICS_COLUMNS\}\)`\)\s*\.eq\("user_id", user\.id\)/,
+      /\.select\(`\$\{STRATEGY_PUBLIC_COLUMNS\}, api_key_id, strategy_analytics \(\$\{CATEGORY_RANKING_ANALYTICS_COLUMNS\}\)`\)\s*\.eq\("user_id", user\.id\)/,
     );
+    // Phase 297: no wildcard item and no `aum` on the strategies side of the select.
+    expect(page).not.toContain(".select(`*,");
     expect(page).toContain('.or("source.neq.wizard,status.neq.draft")');
     expect(page).toContain("strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})");
     expect(page).toContain("shapeRowAnalytics(");
@@ -693,9 +709,17 @@ describe("StrategiesPage — the owner list read (source pins, T-170.7-05 and T-
     state.strategies = [row("s-1", "published")];
     await renderPage();
     const list = state.selects.find(
-      (s) => s.table === "strategies" && s.cols.startsWith("*, strategy_analytics"),
+      (s) => s.table === "strategies" && s.cols.includes(", strategy_analytics ("),
     );
     expect(list, "the owner list select").toBeDefined();
+    // Phase 297: the strategies side of the select is the public projection plus api_key_id,
+    // never a wildcard item and never `aum` (the owner's figure comes through the gated read).
+    const strategySide = list!.cols.slice(0, list!.cols.indexOf("strategy_analytics ("));
+    expect(strategySide.startsWith(STRATEGY_PUBLIC_COLUMNS)).toBe(true);
+    const strategyItems = strategySide.split(",").map((c) => c.trim()).filter(Boolean);
+    expect(strategyItems).not.toContain("*");
+    expect(strategyItems).not.toContain("aum");
+    expect(strategyItems).toContain("api_key_id");
     // WR-03 / T-170.7-05: the list read itself carries the owner scope, for the
     // SIGNED-IN user. RLS would otherwise show other managers' published rows
     // here with Edit / Share actions.
@@ -723,6 +747,68 @@ describe("StrategiesPage — the owner list read (source pins, T-170.7-05 and T-
       expect(embedded, `the embed must not project the whole ${blob}`).not.toContain(blob);
     }
   }, T);
+});
+
+describe("StrategiesPage — the owner's AUM through the gated read (Phase 297, DOLLAR-01)", () => {
+  const hasAumColumn = () => headerNames().some((n) => /^AUM\b/.test(n));
+
+  it(
+    "every listed id answered: the AUM column shows and the cell carries the gated figure",
+    async () => {
+      state.strategies = [row("s-1", "published", { aum: 111 }), row("s-2", "private", { aum: 222 })];
+      readViewerAumMock.mockResolvedValue(
+        new Map<string, number | null>([
+          ["s-1", 7_000_000],
+          ["s-2", null],
+        ]),
+      );
+      await renderPage();
+
+      expect(readViewerAumMock).toHaveBeenCalledTimes(1);
+      expect([...readViewerAumMock.mock.calls[0][1]].sort()).toEqual(["s-1", "s-2"]);
+      expect(hasAumColumn(), `headers: ${headerNames().join(" | ")}`).toBe(true);
+      // The figure comes from the gated read, never from the table row's own `aum`.
+      expect(cellUnder(dataRow("Strategy s-1"), headerNames().find((n) => /^AUM\b/.test(n))!).textContent).toContain("7");
+      expect(cellUnder(dataRow("Strategy s-1"), headerNames().find((n) => /^AUM\b/.test(n))!).textContent).not.toContain("111");
+    },
+    T,
+  );
+
+  it(
+    "a failed gated read (null) drops the AUM column: never a column of dashes",
+    async () => {
+      state.strategies = [row("s-1", "published"), row("s-2", "private")];
+      readViewerAumMock.mockResolvedValue(null);
+      await renderPage();
+
+      expect(readViewerAumMock).toHaveBeenCalledTimes(1);
+      expect(hasAumColumn(), `headers: ${headerNames().join(" | ")}`).toBe(false);
+    },
+    T,
+  );
+
+  it(
+    "an answer that misses a listed id drops the column too (all or nothing)",
+    async () => {
+      state.strategies = [row("s-1", "published"), row("s-2", "private")];
+      readViewerAumMock.mockResolvedValue(new Map<string, number | null>([["s-1", 5_000_000]]));
+      await renderPage();
+
+      expect(hasAumColumn(), `headers: ${headerNames().join(" | ")}`).toBe(false);
+    },
+    T,
+  );
+
+  it(
+    "an unreadable list makes no gated read",
+    async () => {
+      state.strategies = null as unknown as unknown[];
+      await renderPage();
+
+      expect(readViewerAumMock).not.toHaveBeenCalled();
+    },
+    T,
+  );
 });
 
 describe("StrategiesPage - the unfinished-draft banner prints its day through formatDay (D-11)", () => {

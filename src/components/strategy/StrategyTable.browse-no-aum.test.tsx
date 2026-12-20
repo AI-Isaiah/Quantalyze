@@ -21,6 +21,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { StrategyTable } from "./StrategyTable";
 import type { Strategy, StrategyAnalytics } from "@/lib/types";
 import { installFetchMock, restoreFetchMock } from "@/test/helpers/fetch";
+import { keyFor } from "@/lib/discovery-prefs";
 
 type StrategyWithAnalytics = Strategy & { analytics: StrategyAnalytics };
 
@@ -220,5 +221,51 @@ describe("default mount (no showAum): every AUM surface still renders (control)"
     mountDefault();
     switchToGrid();
     expect(document.body.textContent ?? "").toContain(AUM_FIGURE);
+  });
+});
+
+// 297 WR-01: Discovery passes `showAum={false}` for a viewer not admitted to AUM, and unlike /browse
+// it has a userId, saved prefs and a Customize drawer. A stored `aum` sort must not survive there.
+describe("signed-in mount with showAum false and a stored aum sort (297 WR-01)", () => {
+  const SLUG = "browse-no-aum-stored-sort";
+
+  function signedInRows() {
+    // No `aum` on any row (the gated lane returns none), so an `aum` sort ties every row and the
+    // list would stay in read order. Read order is Low Sharpe, High Sharpe; the default sort
+    // (Sharpe, high to low) puts High Sharpe first.
+    const low = makeStrategy({ id: "44444444-0000-4000-8000-000000000001", name: "Low Sharpe", aum: null });
+    low.analytics = makeAnalytics({ strategy_id: low.id, sharpe: 0.5 });
+    const high = makeStrategy({ id: "44444444-0000-4000-8000-000000000002", name: "High Sharpe", aum: null });
+    high.analytics = makeAnalytics({ strategy_id: high.id, sharpe: 2.5 });
+    return [low, high];
+  }
+
+  function mountSignedIn() {
+    window.localStorage.setItem(
+      keyFor("u-1", SLUG),
+      JSON.stringify({ view: "table", sort: { key: "aum", dir: "desc" }, hide_examples: false, version: 1 }),
+    );
+    return render(
+      <StrategyTable strategies={signedInRows()} categorySlug={SLUG} basePath="/discovery" userId="u-1" showAum={false} />,
+    );
+  }
+
+  it("falls back to the default sort instead of sorting by the hidden AUM column", () => {
+    mountSignedIn();
+    const select = screen.getByLabelText("Sort by") as HTMLSelectElement;
+    expect(select.value).toBe("sharpe");
+    const names = Array.from(document.querySelectorAll("tbody tr"))
+      .map((tr) => tr.textContent ?? "")
+      .filter((t) => /Sharpe/.test(t))
+      .map((t) => (t.includes("High Sharpe") ? "High" : "Low"));
+    expect(names).toEqual(["High", "Low"]);
+  });
+
+  it("the Customize drawer opens on a sort the menu offers, and offers no AUM", () => {
+    mountSignedIn();
+    fireEvent.click(screen.getByRole("button", { name: /Customize/ }));
+    const drawerSort = screen.getByLabelText("Default sort key") as HTMLSelectElement;
+    expect(drawerSort.value).toBe("sharpe");
+    expect(Array.from(drawerSort.options).map((o) => o.value)).not.toContain("aum");
   });
 });

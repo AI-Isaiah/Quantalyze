@@ -33,6 +33,9 @@ import {
   type StrategyShape,
 } from "@/lib/strategy-shape";
 import { captureToSentry } from "@/lib/sentry-capture";
+import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
+import { mergeListAum, readViewerAum } from "@/lib/dollar-figures";
+import { holdCapture } from "@/lib/hold-capture";
 // Phase 170.7 (D-01, D-03): the owner list is read through the SAME explicit
 // ranking allowlist Discovery uses and shaped by the SAME shaper, so a strategy
 // with no analytics (or a failed run) reads a dash and never a number.
@@ -116,8 +119,9 @@ interface StrategyKeyMemberRow {
 }
 
 /**
- * Phase 170.7 — one row of the owner list read: the whole `strategies` row
- * (`select("*")`, owner-scoped) plus the columns the page itself reads, and the
+ * Phase 170.7 — one row of the owner list read: the `strategies` row
+ * (Phase 297: the public projection plus `api_key_id`, owner-scoped; `aum` is merged from the
+ * gated read) plus the columns the page itself reads, and the
  * ranking embed as `unknown` (postgrest-js cannot type the `->-1->>` alias, so
  * the result is cast the way `getMyStrategies` casts it).
  */
@@ -553,15 +557,18 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // and hiding the draft would drop a row /my-strategies always showed. An
   // allocator-only viewer therefore keeps a wizard draft as a Draft row with no
   // banner; manager and `both` keep the filter and the banner.
-  // Phase 170.7 (D-01, D-03): `*` plus the explicit ranking allowlist. Never
-  // `strategy_analytics (*)` (the owner-only exemption inside `getMyStrategies`,
-  // RANK-02), and never `getMyStrategies` itself: it drops archived rows and
-  // does not hide wizard drafts. The owner scope below is the page's own, with
-  // RLS (`strategies_read`, `analytics_read`) as the backstop. `computation_status`
-  // is in the allowlist, so the KCS-12 reads below keep their input.
+  // Phase 170.7 (D-01, D-03): the explicit ranking allowlist for the embed. Never
+  // `strategy_analytics (*)` (RANK-02), and never `getMyStrategies` itself: it drops
+  // archived rows and does not hide wizard drafts. The owner scope below is the page's
+  // own, with RLS (`strategies_read`, `analytics_read`) as the backstop.
+  // `computation_status` is in the allowlist, so the KCS-12 reads below keep their input.
+  // Phase 297 (2026-12-20): no wildcard on `strategies` here. A wildcard expands to every
+  // column, `aum` included, and once the PR-3 revoke narrows that column's grant the whole
+  // read answers 42501 for the owner. The columns are the public projection plus the
+  // owner's `api_key_id`; the owner's `aum` arrives through the gated read below.
   const ownerList = supabase
     .from("strategies")
-    .select(`*, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`)
+    .select(`${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`)
     .eq("user_id", user.id);
   const { data: listData, error: strategiesError } = await (
     isManager ? ownerList.or("source.neq.wizard,status.neq.draft") : ownerList
@@ -1073,14 +1080,23 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   //    Own rows are scored self-inclusively against the published universe and
   //    never join it, so no row here can move a public rank.
   const rankable = shapedRows.filter((s) => s.status !== "archived");
-  const [signals, own] = await Promise.all([
+  // Phase 297 (DOLLAR-01): the owner's own `aum` through the gated function, as the owner,
+  // beside the two reads above (it needs only the listed ids). An unreadable list makes no
+  // gated read at all. `mergeListAum` is all or nothing: a failed read, or a listed row the
+  // function did not answer, drops the AUM column (`showAum` false) instead of printing dashes.
+  const [signals, own, aumById] = await Promise.all([
     readPublicVerificationSignals(strategyIds),
     rankable.length > 0 ? getOwnRowPercentiles(rankable) : Promise.resolve(null),
+    strategiesUnreadable ? Promise.resolve(null) : readViewerAum(supabase, strategyIds, holdCapture),
   ]);
-  const rows = shapedRows.map((s) => ({
+  const unmergedRows = shapedRows.map((s) => ({
     ...s,
     trust_tier: (signals.get(s.id)?.trust_tier ?? null) as Strategy["trust_tier"],
   }));
+  // Only the table receives the merged rows; every other read below keeps `rows`, which
+  // carry no `aum`.
+  const { rows: rowsWithAum, showAum } = mergeListAum(unmergedRows, aumById);
+  const rows = unmergedRows;
 
   // Phase 199 plan 12 (D-03, SC-3, R-05): each row's Health, decided HERE on the
   // server by the one pure function, with the server clock (`healthNowMs`, read
@@ -1683,7 +1699,8 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
               `userId` is passed, so the table persists no sort or density here
               and `initialSort` is not overwritten by a hydrated preference. */}
           <StrategiesSection
-            strategies={rows}
+            strategies={rowsWithAum}
+            showAum={showAum}
             origin={{ key: "strategies" }}
             placeholderKeys={placeholderRows}
             portfolioId={portfolio?.id ?? null}
