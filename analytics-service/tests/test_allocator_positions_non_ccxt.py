@@ -978,6 +978,48 @@ async def test_mt5_missing_or_malformed_credit_is_not_reported(mt5_enabled, cred
     assert rows[0]["raw_payload"]["credit"] is None
 
 
+def _credit_reader_hits(text: str) -> int:
+    """Comment-stripped lines that READ the stored MT5 credit: `raw_payload` and
+    `credit` on one line, or a literal `["credit"]` subscript. A bare dict key
+    `"credit": 3` (an MT5 deal-type table) is not a read of the stored field."""
+    hits = 0
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        if ("raw_payload" in line and "credit" in line) or '["credit"]' in line:
+            hits += 1
+    return hits
+
+
+def test_no_reader_reads_the_mt5_credit():
+    """F-9: the stored credit is a measurement used by nobody until a founder
+    ruling after 155.2. No Python module other than the writer may read it. The
+    walk is the repo's shared scan surface (rglob, not a hand list) and is
+    anti-vacuity checked, so a gate that stopped looking cannot stay green."""
+    from tests._scan_helpers import _py_scan_files
+
+    # Scanner self-test: it must be able to fail on a planted reader.
+    assert _credit_reader_hits('x = row["raw_payload"].get("credit")') == 1
+    assert _credit_reader_hits('x = payload["credit"]') == 1
+    assert _credit_reader_hits('# row["raw_payload"]["credit"] (comment)') == 0
+    assert _credit_reader_hits('"credit": 3,') == 0
+
+    writer = "services/allocator_positions.py"
+    files = _py_scan_files()
+    assert len(files) >= 50, f"scan walked only {len(files)} files: vacuous"
+    names = [f.as_posix() for f in files]
+    assert any(n.endswith("services/job_worker.py") for n in names)
+    assert any(n.endswith(writer) for n in names)
+
+    readers = {
+        n: _credit_reader_hits(f.read_text())
+        for n, f in zip(names, files)
+        if not n.endswith(writer)
+    }
+    offenders = {n: c for n, c in readers.items() if c}
+    assert not offenders, f"a module reads the MT5 raw_payload credit: {offenders}"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", ["usd", "btc", "non-positive-equity"])
 async def test_mt5_credit_changes_no_figure(mt5_enabled, monkeypatch, case):
