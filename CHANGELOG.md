@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.1] - 2026-12-20 — records: Phase 286 WRITERS closed; the daily recompute wrote the panels on PROD and the factsheet shows them
+
+Records PR. It closes Phase 286 WRITERS, carried from v1.24 into v1.25 PORTFOLIO, and changes no source, test, script, workflow or migration file. One docs commit on `records/286-close` before the release commit, touching `.planning/` only. The writer itself shipped as v0.133.161.0 (#1536). Railway has served it since 2026-12-19; the analytics `/health` answered `3bb652a2c` (v0.133.161.8) on 2026-12-20.
+
+### Changed
+- **`286-VERIFICATION.md` is `passed`.** A new "Closing readings (2026-12-20)" section discharges post-ship items 2, 3 and 4. The 2026-12-19 table stays as lineage. Every PROD read went through the Supabase MCP, one query per call, marker query first. The section records counts only, with no strategy id, name or dollar figure.
+  - **Backfill (item 2):** no hand write was needed. The 2026-12-20 daily recompute recomputed the 4 strategies with fills on the deployed code, and that run was the backfill. Three ended `complete`, and one ended `complete_with_warnings`, the status it already had before the deploy. Its warnings are NAV guards, not writer flags.
+  - **PROD re-measure (item 3):** 4 of 42 analytics rows now carry `trade_metrics`, `volume_metrics` and `exposure_metrics`, up from 0 of 42. That is every strategy with fills. Each `trade_metrics` holds the 31 allowlisted keys. `exposure_series` and `turnover_series` hold one fresh row per strategy, and the three legacy `{date, turnover}` rows from 2026-06-01 are gone. Turnover values are fractions, the largest 1.552, so the RESEARCH A1 assumption that `size_usd` is USD notional holds. Each series has one point per position-snapshot day. No row carries `position_metrics_failed` or `panel_inverse_leg_unsupported`. The three unit-switched records null all 16 guarded dollar and P&L-ratio keys. The four strategies sit on four distinct, unshared keys. `anon` still has no SELECT on `strategies.aum` or the three blobs.
+  - **Factsheet look (item 4):** the signed-in owner view of the USD record was read in the founder's Chrome, read-only. It shows live trade statistics, dollar figures, the trade mix, the net and gross exposure chart and the turnover chart. The subtitle, the drawn-chart note and the caption all name peak gross exposure. Without cookies, the unpublished record answers 404, and the two published ones carry a `gated` exposure state and no dollar figure.
+- **ROADMAP / STATE:** `phase complete 286`. The overview bullet is ticked. The Progress row reads Complete with its prose rewritten by hand, because the handler overwrites it. The carried-phases paragraph gains a dated close note, and the Deferred Verification row for 286 is struck through. The STATE position did not move; the handler's move to 155.2 was reverted by hand. Progress is now 2 of 21 phases (10 %).
+
+### Notes
+- **Known limit 1 is visible on PROD, as expected.** The trade profit factor and payoff ratio cells show dashes, because those keys have no producer and are absent from the stored blob.
+- The anonymous check cannot use the published records' null `dollars` block as evidence, since both are unit-unverified. The gate evidence is the `gated` exposure state and the column privileges.
+- No `TODOS.md` entry is closed by this phase.
 ## [0.133.162.0] - 2026-12-20 — Phase 290 FXRATES: the ECB euro fixing is stored every day by its own job
 
 Phase 290 of v1.25 PORTFOLIO (FX-01, founder decision P-4 / ruling F-1). It stores the ECB EUR/USD reference fixing every day, reads it with one day rule and backfills its history by script. No reader uses it yet, so no displayed figure moves: every existing `benchmark_prices` reader (Python, TypeScript, baseline SQL, the mt5-parity capture SQL) filters `symbol = 'BTC'`. Phases 291 FXCONVERT and 296 BOOKVIEW are the first consumers. No migration and no dependency change.
