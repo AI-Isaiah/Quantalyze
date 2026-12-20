@@ -11,11 +11,8 @@ import { annualizedCell } from "@/components/strategy/annualized-cell";
 import type { StrategyRow } from "@/lib/aum-breakdown";
 import {
   BOOK_FIGURES_SERIES_CAPTION,
-  bookEquityUsd,
   holdingsReadDay,
   liveBookFigures,
-  unreportedDerivativeCaption,
-  unreportedDerivativeCount,
 } from "../lib/book-figures";
 import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
 
@@ -36,8 +33,9 @@ import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
  * the note renders below (`noteBelow`), the dash cells carry an sr-only pointer
  * to it: that note is then the only explanation of the dashes (198-14 SFH-01).
  * A withheld Sharpe carries its own reason through `annualizedCell` and never the
- * pointer. Research C5: Book equity is the sum of the holdings rows, with the
- * count of derivative rows it could not size stated beneath it.
+ * pointer. Phase 289 (G1): the Holdings group counts positions and strategies; the
+ * holdings rows are never summed here as capital, because AUM is the first row's
+ * figure, read from the stored curve (EXPO-02).
  *
  * The container-query host sits on its own ancestor (an element never queries its
  * own container); the three groups stack below `@lg` of the panel's own width.
@@ -237,10 +235,13 @@ export function GlancePanel({
       ? "—"
       : annualizedCell(formatNumber(sharpe, 2), figures.sharpeState, figures.sharpeRecord);
 
-  const equity = bookEquityUsd(holdingsSummary);
-  const unreportedCaption = unreportedDerivativeCaption(
-    unreportedDerivativeCount(holdingsSummary),
-  );
+  // Phase 289 plan 05 (G1): the Strategies cell counts the S2 rows. S2 does not render
+  // when AUM is refused, and with no rows to count (the terminals are not known, or
+  // there are none) there is nothing to count, so the cell prints a dash (OI-8 interim).
+  const strategyCount =
+    aum !== null && strategyRows !== null && strategyRows.length > 0
+      ? strategyRows.length.toLocaleString("en-US")
+      : "—";
 
   const throughDay = figures.seriesEndDay
     ? formatCloseDay(figures.seriesEndDay)
@@ -319,17 +320,7 @@ export function GlancePanel({
             />
           </Group>
           <Group title="Holdings">
-            <Cell
-              label="Allocation equity"
-              testId="glance-book-equity"
-              value={formatUsd(equity)}
-            >
-              {unreportedCaption !== null && (
-                <div className="mt-1 text-xs text-text-secondary whitespace-normal">
-                  {unreportedCaption}
-                </div>
-              )}
-            </Cell>
+            <Cell label="Strategies" testId="glance-strategies" value={strategyCount} />
             <Cell
               label="Positions"
               testId="glance-positions"
