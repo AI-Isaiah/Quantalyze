@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  AUM_BASIS_TOKENS,
+  KEY_OMISSIONS_FIELD,
+  KEY_TERMINALS_FIELD,
+} from "@/lib/aum-breakdown";
+
+/**
+ * Phase 289 plan 05 (BAUM-01, BAUM-03) - the stored names two languages share.
+ *
+ * The compose writes `key_terminals` (and, when non-empty, `key_omissions`) into
+ * the `allocator_equity_derived` payload, and `aum_basis.py` owns the closed basis
+ * set. The TypeScript reader looks them up by name. If the two ever disagree the
+ * write still succeeds, the reader finds nothing, and the glance quietly reads as a
+ * pre-289 payload: no error, a lost breakdown.
+ *
+ * Every file is read RAW from disk and asserted non-empty AND to carry its anchor,
+ * so a moved or emptied file fails here instead of letting two `undefined`s compare
+ * equal. The expected names are also written out once below as independent
+ * literals: neither side can drift together with the other and stay green.
+ */
+
+const PINNED_TERMINALS = "key_terminals";
+const PINNED_OMISSIONS = "key_omissions";
+const PINNED_ENTRY_KEYS = ["api_key_id", "level_usd", "priced_through", "reading_day", "basis"];
+const PINNED_BASIS_TOKENS = ["account_equity", "wallet_only"];
+
+const root = process.cwd();
+const composePath = join(root, "analytics-service", "services", "allocator_equity_compose.py");
+const basisPath = join(root, "analytics-service", "services", "aum_basis.py");
+const readerPath = join(root, "src", "lib", "aum-breakdown.ts");
+
+function read(path: string): string {
+  expect(existsSync(path), `${path} must exist`).toBe(true);
+  return readFileSync(path, "utf8");
+}
+
+describe("289 - the key_terminals names are the same literals in the writer and the reader", () => {
+  it("reads every file non-empty, each carrying its own anchor", () => {
+    const compose = read(composePath);
+    const basis = read(basisPath);
+    const reader = read(readerPath);
+    expect(compose.length).toBeGreaterThan(0);
+    expect(basis.length).toBeGreaterThan(0);
+    expect(reader.length).toBeGreaterThan(0);
+    expect(compose).toContain("def compose_allocator_equity");
+    expect(basis).toContain("def aum_basis_for");
+    expect(reader).toContain("export function readKeyTerminals");
+  });
+
+  it("the compose writes both lists under the pinned names", () => {
+    const compose = read(composePath);
+    expect(compose).toContain(`"${PINNED_TERMINALS}": key_terminals`);
+    expect(compose).toContain(`"${PINNED_OMISSIONS}"`);
+  });
+
+  it("the compose builds each terminal entry with exactly the pinned keys", () => {
+    const block = /key_terminals = \[\s*\{([\s\S]*?)\}\s*for owner/.exec(read(composePath));
+    expect(block, "no `key_terminals = [ {...} for owner ...]` literal in the compose").not.toBeNull();
+    const keys = [...block![1].matchAll(/"([a-z_]+)":/g)].map((m) => m[1]);
+    expect(keys).toEqual(PINNED_ENTRY_KEYS);
+  });
+
+  it("the reader's exported field names are the pinned names", () => {
+    expect(KEY_TERMINALS_FIELD).toBe(PINNED_TERMINALS);
+    expect(KEY_OMISSIONS_FIELD).toBe(PINNED_OMISSIONS);
+    const reader = read(readerPath);
+    expect(/export const KEY_TERMINALS_FIELD = "([^"]*)"/.exec(reader)?.[1]).toBe(PINNED_TERMINALS);
+    expect(/export const KEY_OMISSIONS_FIELD = "([^"]*)"/.exec(reader)?.[1]).toBe(PINNED_OMISSIONS);
+  });
+
+  it("the reader reads each entry under every pinned key", () => {
+    const reader = read(readerPath);
+    for (const key of PINNED_ENTRY_KEYS) {
+      expect(reader, `the reader never names \`${key}\``).toMatch(new RegExp(`\\b${key}\\b`));
+    }
+  });
+
+  it("the basis tokens are the writer's closed set, in both languages", () => {
+    const basis = /AUM_BASIS_TOKENS: Final\[frozenset\[str\]\] = frozenset\(\{([^}]*)\}\)/.exec(read(basisPath));
+    expect(basis, "no `AUM_BASIS_TOKENS: Final[frozenset[str]] = frozenset({...})` in aum_basis.py").not.toBeNull();
+    const writerTokens = [...basis![1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort();
+    expect(writerTokens).toEqual([...PINNED_BASIS_TOKENS].sort());
+    expect([...AUM_BASIS_TOKENS].sort()).toEqual([...PINNED_BASIS_TOKENS].sort());
+  });
+});

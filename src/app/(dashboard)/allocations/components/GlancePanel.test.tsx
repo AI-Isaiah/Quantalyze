@@ -191,6 +191,111 @@ describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
     // The holdings sum (310,000) is on the page, in the Holdings group, never in the AUM row.
     expect(row.textContent).not.toContain("310,000");
   });
+
+  const OTHER_KEYS = [
+    { id: "key-bin", exchange: "binance", label: "Spot", is_active: true },
+    { id: "key-byb", exchange: "bybit", label: "Perp", is_active: true },
+    { id: "key-dbt", exchange: "deribit", label: "Opts", is_active: true },
+  ];
+  const THREE_TERMINALS = [
+    terminal({ apiKeyId: "key-okx", levelUsd: 500_000 }),
+    terminal({ apiKeyId: "key-bin", levelUsd: 450_000 }),
+    terminal({ apiKeyId: "key-byb", levelUsd: 300_000 }),
+  ];
+
+  it("several strategies: the line counts every row and those counted in AUM", () => {
+    render(
+      <AllocationDashboardV2
+        {...aumPayload({
+          apiKeys: [OKX_KEY, ...OTHER_KEYS] as never,
+          keyTerminals: THREE_TERMINALS as never,
+          // A dated-unpriced key that holds no terminal is a fourth row with no capital.
+          unpricedNativeAccounts: [
+            { apiKeyId: "key-dbt", label: "Deribit \u2014 Opts", kind: "dated", day: "2027-03-15" },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByTestId("glance-aum-line").textContent).toBe(
+      "4 strategies \u00b7 3 counted in AUM",
+    );
+  });
+
+  it("several strategies, all counted: the line reads the count alone", () => {
+    render(
+      <AllocationDashboardV2
+        {...aumPayload({
+          apiKeys: [OKX_KEY, ...OTHER_KEYS] as never,
+          keyTerminals: THREE_TERMINALS as never,
+        })}
+      />,
+    );
+    expect(screen.getByTestId("glance-aum-line").textContent).toBe("3 strategies");
+  });
+
+  it("a terminal's key that no longer carries a label name is read from the key rule, never the raw id", () => {
+    render(
+      <AllocationDashboardV2
+        {...aumPayload({
+          apiKeys: [{ ...OKX_KEY, label: "" }] as never,
+        })}
+      />,
+    );
+    const line = screen.getByTestId("glance-aum-line").textContent!;
+    expect(line).toContain("OKX \u2014 \u2022\u2022\u2022\u2022");
+    expect(line).not.toContain("key-okx");
+  });
+
+  it.each([
+    ["rebuilding", { equityHistoryState: "rebuilding", equityDailyPoints: [] }],
+    ["ready with an empty curve", { equityHistoryState: "ready", equityDailyPoints: [] }],
+  ] as const)(
+    "refused (%s): the figure is a toneless dash with the note pointer, no stamp, no line, and the holdings sum is not printed",
+    (_name, over) => {
+      render(<AllocationDashboardV2 {...aumPayload(over as never)} />);
+      const row = screen.getByTestId("glance-aum-row");
+      const figure = within(row).getByTestId("glance-aum");
+      expect(figure.textContent).toBe("\u2014");
+      expect(figure.className).not.toMatch(/text-(positive|negative|warning|accent)/);
+      expect(figure.hasAttribute("aria-describedby")).toBe(false);
+      expect(row.textContent).toContain(
+        "AUM appears with your allocation's history. See the note below.",
+      );
+      expect(within(row).queryByTestId("glance-aum-stamp")).toBeNull();
+      expect(within(row).queryByTestId("glance-aum-line")).toBeNull();
+      // 310,000 is the holdings sum on this page: it is never the figure.
+      expect(row.textContent).not.toContain("310,000");
+      expect(row.textContent).not.toContain("$");
+    },
+  );
+
+  it("partial: a payload written before 289 still prints the figure and says the breakdown comes with the next recompute", () => {
+    render(<AllocationDashboardV2 {...aumPayload({ keyTerminals: null })} />);
+    expect(screen.getByTestId("glance-aum").textContent).toBe("$1,250,000");
+    expect(screen.getByTestId("glance-aum-line").textContent).toBe(
+      "The breakdown by strategy appears after the next daily recompute.",
+    );
+  });
+
+  it("a figure with no rows (every terminal dropped by the reader) prints no strategy line at all", () => {
+    render(<AllocationDashboardV2 {...aumPayload({ keyTerminals: [] })} />);
+    expect(screen.getByTestId("glance-aum").textContent).toBe("$1,250,000");
+    expect(screen.queryByTestId("glance-aum-line")).toBeNull();
+    expect(screen.getByTestId("glance-aum-row").textContent).not.toMatch(/0 strategies/);
+  });
+
+  it("stamp halves: each half renders only when its value exists", () => {
+    render(<AllocationDashboardV2 {...aumPayload({ derivedCurveComputedAt: null })} />);
+    expect(screen.getByTestId("glance-aum-stamp").textContent).toBe("As of Mar\u00a015,\u00a02027");
+  });
+
+  it("the AUM row sits inside the panel's own container, so its stamp wraps on the panel's width", () => {
+    render(<AllocationDashboardV2 {...aumPayload()} />);
+    const host = glance().querySelector(".\\@container");
+    expect(host).not.toBeNull();
+    expect(host!.contains(screen.getByTestId("glance-aum-row"))).toBe(true);
+    expect(screen.getByTestId("glance-aum-row").outerHTML).not.toMatch(/(^|\s)(sm|md|lg|xl):/);
+  });
 });
 
 describe("GlancePanel on the Overview (198 plan 01)", () => {
@@ -447,7 +552,12 @@ describe("198-UAT-01: the glance and the missing-data note agree on a rebuilding
 
       const note = screen.getByTestId("overview-missing-data");
       expect(namesReturnOrRisk(note.textContent!)).toBe(false);
-      expect(document.body.textContent).not.toMatch(/note below/i);
+      // 289-05: the AUM row's refused-state caption ends "See the note below." by
+      // the approved 288 copy, and it points at this very note about a dash it
+      // prints. 198-UAT-01 (D-10) is about cells that PRINT a value, so the AUM row
+      // is taken out of the text and everything else is held to the original rule.
+      const aumRowText = screen.getByTestId("glance-aum-row").textContent!;
+      expect(document.body.textContent!.replace(aumRowText, "")).not.toMatch(/note below/i);
       // The glance's Risk group prints Sharpe and Max DD without the history
       // (C7), so the Risk section may not claim those figures depend on it.
       const riskLine = document.querySelector("#risk p");
