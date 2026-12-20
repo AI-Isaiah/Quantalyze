@@ -579,8 +579,10 @@ async def test_a_dust_sized_unpriced_coin_is_dropped_as_the_gate_drops_it() -> N
     assert comps["our_wallet_unpriced"] is False
     assert comps["twb_vs_ours_all"] == -0.0164
     assert comps["gate_replay_consistent"] is True
-    # An off dust coin has no tier row, so it does not cost the tier readings.
-    assert comps["tier_haircut_non_stable"] == 0.02
+    # An off dust coin has no tier row, so it does not cost the verdict its tier inputs (the
+    # readings over ALL non-stable coins are unread, R2-SF-M2, but the on-coins' model stands).
+    assert comps["tier_haircut_non_stable"] == FIELD_ABSENT
+    assert comps["verdict"] == "exclusion_and_haircut"
 
 
 async def test_an_unknown_collateral_flag_is_not_read_as_off() -> None:
@@ -629,6 +631,22 @@ async def test_an_off_priced_coin_with_no_tier_row_does_not_lose_the_key_readout
 
     assert comps["usd_value_tracks_tier"] == FIELD_ABSENT
     assert comps["twb_vs_ours_all"] == -0.18  # the rest of the readout is intact
+
+
+async def test_an_off_coin_with_no_tier_row_leaves_the_all_coin_tier_readings_unread() -> None:
+    # R2-SF-M2. Same venue. _tier_weight counts a coin with no band at ratio 1.0, so ETH would
+    # enter tier_all and the tiered non-stable sum untiered and print an understated haircut as a
+    # measurement. Every reading over ALL non-stable coins is unread; the exclusion model, whose
+    # on-coins all have bands, and the verdict are unaffected.
+    view = up.UtaReadView(_UtaVenue(_spec("exclusion_and_haircut", eth_no_tier=True)), 30)
+
+    comps = up.components_from_snapshot(await up.take_snapshot(view))
+
+    assert comps["tier_haircut_non_stable"] == FIELD_ABSENT
+    assert comps["implied_minus_tier_haircut"] == FIELD_ABSENT
+    assert comps["agrees_tiered_all"] == FIELD_ABSENT
+    assert comps["agrees_tiered_excluding_off"] is True
+    assert comps["verdict"] == "exclusion_and_haircut"
 
 
 async def test_a_pricing_disagreement_with_the_gate_reads_false() -> None:
