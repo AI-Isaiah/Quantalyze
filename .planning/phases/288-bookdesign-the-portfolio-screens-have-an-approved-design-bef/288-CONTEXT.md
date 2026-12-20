@@ -1,7 +1,7 @@
 # Phase 288: BOOKDESIGN — the portfolio screens have an approved design before any of them is built - Context
 
 **Gathered:** 2026-12-20
-**Status:** Ready for the UI design contract (smart discuss, autonomous; the founder answers the open questions at the approval gate)
+**Status:** Approved by the founder 2026-12-20 ("Design approved"); see Founder rulings at the approval gate
 
 ⛔ **CORRECTED 2026-12-20 (after the UI research, measured at `cb1825722`); the text below is kept as lineage.**
 - The `equity_curve` payload does NOT carry per-key anchors or exclusion reasons. Each key's `anchor_usd`, `anchor_null_reason` and `anchor_asof` live in separate `allocator_equity_derived` rows of kind `key_inputs:<api_key_id>`; the per-key AUM terminals in the compose payload are added by Phase 289 (288-UI-SPEC R1).
@@ -98,7 +98,7 @@ Answers collected by the coordinator session through AskUserQuestion on 2026-12-
 - FQ-14: the founder first picked "BTC valued in EUR", then corrected it in chat: "BTC in USD". The chat correction governs: in the EUR view the BTC benchmark stays in USD, with a caption, and Alpha/Beta compare the EUR-valued series against BTC in USD. This differs from the provisional answer.
 - FQ-15 "Use the new labels (Recommended)": the removal dialog's buttons are `Keep key`, `Disconnect key` and `Retry check`, and the key row's own button on Profile → Exchanges becomes `Disconnect key` too.
 - G3 "1 decimal, match factsheet (Recommended)": the glance prints returns at the factsheet's 1-decimal precision. This supersedes Phase 198 OQ-9 / TRUST-04 (the glance's 2-decimal byte match with the Scenario live strip) by founder ruling.
-- The founder's approval of the whole spec (SC-4) is asked separately and recorded here verbatim when given.
+- **SC-4 approval gate, 2026-12-20:** the founder approved the whole spec in chat (relayed by the coordinator session), verbatim: "Design approved". `288-UI-SPEC.md` is `status: approved` from this date; the screen phases 289, 291, 292, 293, 294, 296 and 299 may now execute plans that build UI to it.
 - The stale ROADMAP sentence "P-15 and FX-08 do not say which" was removed from the Phase 288 goal on 2026-12-20 (branch `phase-288-bookdesign`).
 
 ### Claude's Discretion

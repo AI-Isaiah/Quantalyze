@@ -1,7 +1,7 @@
 ---
 phase: "288"
 slug: "bookdesign-the-portfolio-screens-have-an-approved-design-bef"
-status: draft
+status: approved
 reviewed_at: "2026-12-20"
 shadcn_initialized: false
 preset: none
@@ -10,7 +10,7 @@ created: "2026-12-20"
 
 # Phase 288 — UI Design Contract
 
-> The design contract for the portfolio screens of milestone v1.25 PORTFOLIO. It covers My allocation (Overview and Holdings) and the key rows and removal dialog on Profile → Exchanges. gsd-ui-researcher wrote it and gsd-ui-checker verifies it. Status: **draft until the founder approves it (SC-4).**
+> The design contract for the portfolio screens of milestone v1.25 PORTFOLIO. It covers My allocation (Overview and Holdings) and the key rows and removal dialog on Profile → Exchanges. gsd-ui-researcher wrote it and gsd-ui-checker verifies it. Status: **approved by the founder on 2026-12-20, verbatim "Design approved" (SC-4).**
 >
 > **Binding sources.** `DESIGN.md` (tokens, Numbers Contract, colour gates, Voice, AI-Slop Ban), REQUIREMENTS P-1..P-17 and DESIGN-01/02, CSV-01, FX-*, BAUM-*, EXPO-*, KEY-*, PERF-*, the ROADMAP sections for Phases 288, 289, 291, 292, 293, 294, 296 and 299, `288-CONTEXT.md`, 198-UI-SPEC (as corrected by 198-RESEARCH C1–C9) and 201-UI-SPEC (one name per concept).
 >
@@ -18,7 +18,7 @@ created: "2026-12-20"
 >
 > **Researched at** `origin/main` `cb1825722` (the branch base; the phase branch adds only planning files, so `src/` and `analytics-service/` are identical) on 2026-12-20. Every field name below was found by grep at that sha. Cite code by symbol when you edit, because line numbers drift.
 >
-> **Founder rulings.** The questions `288-CONTEXT.md` left open (FQ-1..FQ-9), the further questions this spec found (FQ-10..FQ-14), the dialog labels (FQ-15) and the glance precision (G3) were ruled by the founder on 2026-12-20. Each section carries its ruling as **ruled — FQ-n (founder, 2026-12-20)**. The answers are quoted verbatim in § Founder rulings, 2026-12-20. FQ-2 and FQ-14 differ from the answers the draft proposed, and the spec follows the rulings. The founder's verbatim approval of the whole spec is still pending, so the status stays `draft`.
+> **Founder rulings.** The questions `288-CONTEXT.md` left open (FQ-1..FQ-9), the further questions this spec found (FQ-10..FQ-14), the dialog labels (FQ-15) and the glance precision (G3) were ruled by the founder on 2026-12-20. Each section carries its ruling as **ruled — FQ-n (founder, 2026-12-20)**. The answers are quoted verbatim in § Founder rulings, 2026-12-20. FQ-2 and FQ-14 differ from the answers the draft proposed, and the spec follows the rulings. The founder approved the whole spec on 2026-12-20, verbatim: "Design approved".
 
 ---
 
@@ -776,7 +776,7 @@ These rows of earlier contracts change. Rule 7: one side is picked, and the othe
 | G7 | `FailingKeyExitNote` on Overview | its three registry entries render in S3 | one fact, one sentence |
 | G8 | `allocation.unpriced-dated` (UnpricedAccountNote, dated kind) | `allocation.aum.incomplete` in S1 | one fact, one sentence; the latest-day fact belongs to the headline (P-9) |
 | G9 | Delete dialog cascade box and history-loss copy | removed (§S8.1) | P-10, F-6: nothing is erased |
-| G10 | DESIGN.md lint-scope paragraph calling `EquityChart` frozen | stale (R4); flagged for a DESIGN.md cleanup, not edited here | measured `FROZEN_ISLANDS` |
+| G10 | DESIGN.md lint-scope paragraph calling `EquityChart` frozen | corrected in DESIGN.md in Phase 288's own PR (2026-12-20, after the founder's approval), together with the euro row in the Numbers Contract (FQ-9) | measured `FROZEN_ISLANDS` |
 | G11 | `HoldingsTable` heading `Strategies`; the Holdings tab badge counts `props.strategies` (`AllocationsTabs.tsx`, `holdingsCount`) | heading `Recorded allocations`; the badge counts S2 strategies (ruled — FQ-13) | one name per concept (201): "strategy" is the P-17 concept |
 | G12 | Manager-only dialog body `This removes the key from your account. A strategy that uses it can no longer read its exchange.` and `DELETE_REMOVES_HISTORY_HEAD` | `This removes the key's credentials from your account. Its history stays.` (§S8) | P-10; KEY-03 refuses a linked key, so the second sentence no longer describes a reachable delete |
 
@@ -1032,4 +1032,4 @@ The founder answered every open question on 2026-12-20. The coordinator relayed 
 - [x] Dimension 6 Registry Safety: PASS
 - [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** gsd-ui-checker verified 2026-12-20 after one revision round. The FQ-1..FQ-15 and G3 rulings were recorded on 2026-12-20 (§ Founder rulings, 2026-12-20). The founder's approval of the whole spec, recorded verbatim with its date, is still required before any screen phase executes a plan that builds UI (SC-4). Until then this spec stays `status: draft`.
+**Approval:** gsd-ui-checker verified 2026-12-20 after one revision round. The FQ-1..FQ-15 and G3 rulings were recorded on 2026-12-20 (§ Founder rulings, 2026-12-20). The founder approved the whole spec on 2026-12-20, verbatim: "Design approved" (SC-4; recorded in `288-CONTEXT.md`). Screen phases may now execute plans that build UI to it.
