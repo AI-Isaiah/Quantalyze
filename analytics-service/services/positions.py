@@ -757,6 +757,20 @@ async def _fetch_positions_bybit(exchange: Any) -> list[dict[str, Any]]:
 # Public: persist_position_snapshots
 # ---------------------------------------------------------------------------
 
+# The position_snapshots columns a normalized position fills (the upsert allow-list); the
+# table also has id, strategy_id, snapshot_date, computed_at and created_at.
+POSITION_SNAPSHOT_COLUMNS: Final[tuple[str, ...]] = (
+    "symbol",
+    "side",
+    "size_base",
+    "size_usd",
+    "entry_price",
+    "mark_price",
+    "unrealized_pnl",
+    "exchange",
+)
+
+
 async def persist_position_snapshots(
     supabase_client: Client,
     snapshots: list[dict[str, Any]],
@@ -771,8 +785,14 @@ async def persist_position_snapshots(
     if not snapshots:
         return 0
 
+    # Only the position_snapshots columns reach the upsert: a normalized dict may carry a
+    # field (``quantity_unit``) that exists on allocator_holdings and not on this table.
     rows = [
-        {**snap, "strategy_id": strategy_id, "snapshot_date": snapshot_date}
+        {
+            **{col: snap[col] for col in POSITION_SNAPSHOT_COLUMNS if col in snap},
+            "strategy_id": strategy_id,
+            "snapshot_date": snapshot_date,
+        }
         for snap in snapshots
     ]
 
