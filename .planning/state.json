@@ -41,7 +41,7 @@
     {
       "number": "288",
       "name": "BOOKDESIGN",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "289",
@@ -112,7 +112,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 7 of 21 · 10% · executing"
+    "reason": "Phase 7 of 21 · 14% · executing"
   },
-  "updated_at": "2026-12-20T09:36:06.722Z"
+  "updated_at": "2026-12-20T13:32:46.969Z"
 }

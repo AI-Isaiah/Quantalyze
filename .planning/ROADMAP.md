@@ -156,7 +156,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 276: MT5SERVERLEARN — an MT5 broker server is learned on its first successful validation** - Builds on the 164.6.6.3.6 branch; the founder-run headless-resolution gate passes first
 - [x] **Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again** - The writer restoration booked by the 283 founder ruling of 2026-12-09, so the revived factsheet panels carry live figures (completed 2026-12-20)
 - [x] **Phase 287: BOOKBASELINE — the founder's real book is measured on every surface before anything changes** - Records only: OKX, Bybit and MT5 keys added through Profile → Exchanges by an agent in the founder's browser, a dated reconciliation table per key and for the book, MT5 credit, funded wallets and identity stamping (completed 2026-12-20)
-- [ ] **Phase 288: BOOKDESIGN — the portfolio screens have an approved design before any of them is built** - One UI-SPEC under DESIGN.md for every portfolio screen, the USD/EUR toggle and key removal, for a book with one strategy and a book with several; the founder approves it
+- [x] **Phase 288: BOOKDESIGN — the portfolio screens have an approved design before any of them is built** - One UI-SPEC under DESIGN.md for every portfolio screen, the USD/EUR toggle and key removal, for a book with one strategy and a book with several; the founder approves it (completed 2026-12-20)
 - [ ] **Phase 289: BOOKAUM — the book shows one AUM figure made of each key's capital, and its breakdown adds up to it** - The compose's per-key terminals, the per-venue equity rule with the leveraged-perp and no-double-count oracles, the "Not in AUM" list, the key-list balance and the named wallet-only basis; after 287 and 288
 - [ ] **Phase 290: FXRATES — the ECB euro fixing is stored every day by its own job** - The ECB reference rate refreshed apart from the BTC closes, backfilled from a script, carried over weekends and TARGET holidays with its fixing date; Railway's reach to the ECB host measured first
 - [ ] **Phase 291: FXCONVERT — every non-USD account counts in USD, and a day without a price or rate is named incomplete** - EUR and BTC accounts converted at derive, EUR fiat and euro stablecoins at the EUR rate, the per-key incomplete day and the AUM headline note; after 289 and 290
@@ -363,7 +363,7 @@ Plans:
 3. The spec states how each figure reads in USD and in EUR, how an incomplete day and a basis-change date read, and the empty or refused state each screen shows instead of a made-up zero. (DESIGN-01)
 4. The founder approves the spec, and the approval is recorded verbatim with its date before any screen phase executes a plan that builds UI. (DESIGN-01)
 5. PROOF-01 (V-2): a gate this phase adds goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. The founder's approval is recorded verbatim with its date, and is not itself a gate.
-**Plans:** 0 plans
+**Plans:** 0/0 plans complete
 **UI hint**: yes
 
 Plans:
@@ -598,7 +598,7 @@ Plans:
 | 276. MT5SERVERLEARN | 0/1 | Planned; the criterion-1 gate waits on the founder | - |
 | 286. WRITERS | 4/4 | Complete — Shipped v0.133.161.0 (#1536); the analytics service serves it since 2026-12-19; the 2026-12-20 daily recompute wrote trade metrics and both panel series for all 4 strategies with fills, re-measured on PROD and seen on a signed-in factsheet the same day; verification passed | 2026-12-20 |
 | 287. BOOKBASELINE | 7/7 | Complete: the 2026-12-20 PROD baseline is sealed and reconciled, 15 findings routed to 289–295 and 298; verification passed | 2026-12-20 |
-| 288. BOOKDESIGN | 0/? | Not started | - |
+| 288. BOOKDESIGN | 0/0 | Complete: design only, 288-UI-SPEC.md approved by the founder ("Design approved"); FQ-1..FQ-15 and G3 ruled; verification passed | 2026-12-20 |
 | 289. BOOKAUM | 0/? | Not started | - |
 | 290. FXRATES | 0/? | Not started | - |
 | 291. FXCONVERT | 0/? | Not started | - |

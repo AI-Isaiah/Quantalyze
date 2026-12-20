@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 milestone: v1.25
 milestone_name: PORTFOLIO
 status: executing
-last_updated: "2026-12-20T05:40:00.000Z"
+last_updated: "2026-12-20T13:35:00.000Z"
 last_activity: 2026-12-20
 progress:
   total_phases: 21
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 36
   completed_plans: 29
-  percent: 10
+  percent: 14
 ---
 
 ## ⭐ STATE lineage
@@ -421,11 +421,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: 287 BOOKBASELINE complete (records only, verification passed); 286 WRITERS complete (carried, verification passed 2026-12-20); v1.25 PORTFOLIO, the other 12 new phases (288–299) and the five other carried phases not complete
+Phase: 288 BOOKDESIGN complete (design only, verification passed); 287 BOOKBASELINE complete (records only, verification passed); 286 WRITERS complete (carried, verification passed 2026-12-20); v1.25 PORTFOLIO, the other 11 new phases (289–299) and the five other carried phases not complete
 Plan: —
 Status: Executing
-Last activity: 2026-12-20 — Phase 287 BOOKBASELINE complete: the 2026-12-20 PROD baseline of all six books is sealed and reconciled (287-BASELINE.md, 287-BASE03.md, 287-FINDINGS.md); BASE-01..03 complete
-Progress: [█░░░░░░░░░] 10%
+Last activity: 2026-12-20 — Phase 288 BOOKDESIGN complete: 288-UI-SPEC.md approved by the founder ("Design approved"), FQ-1..FQ-15 and G3 ruled; DESIGN-01 complete
+Progress: [█░░░░░░░░░] 14%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2107,7 +2107,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-12-19T23:12:30.000Z
-**Stopped At:** Phase 287 BOOKBASELINE complete (2026-12-20)
+**Stopped At:** Phase 288 BOOKDESIGN complete (2026-12-20)
 **Resume File:** None
 
 **Last Date:** 2026-11-23T18:28:35.274Z

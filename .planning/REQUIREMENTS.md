@@ -114,7 +114,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### Portfolio design — DESIGN
 
-- [ ] **DESIGN-01**: The portfolio screens (AUM and breakdown, performance, holdings and exposure, risk, the USD/EUR toggle, key removal) have an approved UI-SPEC under `DESIGN.md` before they are built (P-16).
+- [x] **DESIGN-01**: The portfolio screens (AUM and breakdown, performance, holdings and exposure, risk, the USD/EUR toggle, key removal) have an approved UI-SPEC under `DESIGN.md` before they are built (P-16).
 - [ ] **DESIGN-02**: A book with one strategy and a book with several strategies both read correctly; with several, each strategy's contribution to AUM, performance and exposure is visible. ⭐ **Amended 2026-12-20 (P-17):** a strategy is one connected key or one CSV-dailies strategy, and the design covers both kinds, including a CSV-dailies strategy that carries no capital figure and no holdings.
 
 ### CSV strategies — CSV
@@ -205,7 +205,7 @@ Filled by the roadmap on 2026-12-20. Status cells stay a bare `Pending`, because
 | BASE-01 | Phase 287 (v1.25) | Complete |
 | BASE-02 | Phase 287 (v1.25) | Complete |
 | BASE-03 | Phase 287 (v1.25) | Complete |
-| DESIGN-01 | Phase 288 (v1.25) | Pending |
+| DESIGN-01 | Phase 288 (v1.25) | Complete |
 | BAUM-01 | Phase 289 (v1.25) | Pending |
 | BAUM-02 | Phase 289 (v1.25) | Pending |
 | BAUM-03 | Phase 289 (v1.25) | Pending |
