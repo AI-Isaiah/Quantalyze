@@ -573,7 +573,7 @@ Plans:
 
 ### Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed
 
-**Goal:** The live Bybit key in the screen book [id-17] has had its nightly NAV mark refused with `uta_wallet_mismatch` since 2026-11-30. So the book carries an older mark forward (`stale_mark_carry`), and its anchor ($167,671) sits $19,744 above its holdings (287-BASELINE.md Part B2, 287-FINDINGS.md FIND-04). This phase finds why the stored UTA wallet reading and the mark disagree, reading the Bybit v5 `wallet-balance` and Get All Coins Balance docs, and fixes the cause. The key then marks every night again, with no carried mark. Booked by founder ruling 2026-12-20: "Book both in v1.25 (Recommended)".
+**Goal:** The live Bybit key in the screen book [id-17] has had its nightly NAV mark refused with `uta_wallet_mismatch` since 2026-11-30. So the book carries an older mark forward (`stale_mark_carry`), and its anchor ($167,671) sits $19,744 above its holdings (287-BASELINE.md Part B2, 287-FINDINGS.md FIND-04). This phase finds why the stored UTA wallet reading and the mark disagree, reading the Bybit v5 `wallet-balance` and Get All Coins Balance docs, and fixes the cause. The key then marks every night again, with no carried mark. Booked by founder ruling 2026-12-20: "Book both in v1.25 (Recommended)". ⭐ **Widened 2026-12-20 (founder, "Yes, count BTC (Recommended)"):** BTC (non-stable collateral) on Bybit counts in the key's anchor at the stored daily BTC close from the change day, with a P-7 / FX-07 dated basis-change marker and no rewrite of past marks. This SUPERSEDES the Phase 231 BYBITREADS scope note that kept non-stable collateral out of the anchor (P-3, P-14). A real mismatch still refuses by name, with no widened tolerance; `wallet_basis_mismatch` stays for a basis that truly diverges (`301-CONTEXT.md`).
 **Requirements**: none yet; booked from 287 FINDINGS (founder ruling 2026-12-20), and PROOF-01 applies
 **Depends on:** Phase 287
 **Success Criteria** (what must be TRUE):
@@ -581,11 +581,11 @@ Plans:
 2. The cause is fixed at its source. The live Bybit key's next nightly mark is written and not refused, and [id-17]'s `equity_curve` row no longer carries `stale_mark_carry` from this key. A real mismatch still refuses the mark, named, never silently accepted.
 3. The key's anchor and its holdings contribution are re-read after the fix, and their difference is recorded with its cause.
 4. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 0/1 plans complete
 **UI hint**: no
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [ ] 301-01-PLAN.md — A read-only probe measures, on the live Bybit key, how `totalWalletBalance` and our priced wallet disagree (ratios and booleans only); run once on the Railway worker by the main session
 
 ### Progress (PORTFOLIO)
 
@@ -611,7 +611,7 @@ Plans:
 | 298. BOOKUAT | 0/? | Not started | - |
 | 299. CSVBOOK | 0/? | Not started | - |
 | 300. OUTOFWINDOW | 0/? | Not started | - |
-| 301. UTAMARK | 0/? | Not started | - |
+| 301. UTAMARK | 0/1 | In progress: plan 01 (the probe) planned; the fix plans follow the probe output (founder ruling 2026-12-20, "Yes, probe first (Recommended)") | - |
 
 
 ---
