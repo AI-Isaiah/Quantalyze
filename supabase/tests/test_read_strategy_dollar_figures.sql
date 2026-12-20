@@ -37,7 +37,8 @@
 --   OWN-PUB, OWN-DRAFT   the owner reads all four figures of its own published and draft strategy.
 --   ALLOC-PUB, ALLOC-DRAFT, BOTH-PUB, ADMIN-ALLOC   an approved allocator, a both account with both
 --             statuses verified and an admin with role allocator read a published strategy; the
---             allocator gets nothing for another owner's draft.
+--             allocator gets nothing for another owner's unpublished strategy (draft, private, pending_review,
+--             archived: every non-published status the strategies CHECK allows).
 --   NO-VIEWER, NEG-MANAGER, NEG-UNAPPROVED, NEG-BOTH-HALF, NEG-ADMIN-MANAGER   the other side of the
 --             rule: no signed-in caller, a verified manager who is not the owner, an unapproved
 --             allocator, a both account with one status unverified and an admin with role manager
@@ -208,7 +209,11 @@ DECLARE
   s_pub          uuid;
   s_draft        uuid;
   s_extra        uuid;
+  s_priv         uuid;
+  s_pend         uuid;
+  s_arch         uuid;
   v_seeded       integer;
+  v_unpub        integer;
   v_res          jsonb;
   u_par_owner    uuid;
   s_par          uuid;
@@ -326,6 +331,9 @@ BEGIN
   s_pub    := pg_temp.rsd_strategy(u_owner, 'published', c_aum_pub);
   s_draft  := pg_temp.rsd_strategy(u_owner, 'draft', c_aum_draft);
   s_extra  := pg_temp.rsd_strategy(u_owner, 'published', c_aum_extra);
+  s_priv   := pg_temp.rsd_strategy(u_owner, 'private', c_aum_draft);
+  s_pend   := pg_temp.rsd_strategy(u_owner, 'pending_review', c_aum_draft);
+  s_arch   := pg_temp.rsd_strategy(u_owner, 'archived', c_aum_draft);
 
   -- ===== ARM SEED - the seeded rows really hold four non-null figures ============================
   -- The seeded-row check keeps every later "no row" arm honest: an empty answer must never be able to
@@ -337,13 +345,13 @@ BEGIN
   SELECT count(*) INTO v_seeded
     FROM public.strategies s
     JOIN public.strategy_analytics a ON a.strategy_id = s.id
-   WHERE s.id IN (s_pub, s_draft, s_extra)
+   WHERE s.id IN (s_pub, s_draft, s_extra, s_priv, s_pend, s_arch)
      AND s.aum IS NOT NULL
      AND a.trade_metrics IS NOT NULL
      AND a.volume_metrics IS NOT NULL
      AND a.exposure_metrics IS NOT NULL;
-  IF v_seeded <> 3 THEN
-    RAISE EXCEPTION 'TEST FAILED (SEED): % of the 3 seeded strategies read back with all four figures non-null, expected 3. An empty answer from the function would prove nothing on a seed that holds nothing.', v_seeded;
+  IF v_seeded <> 6 THEN
+    RAISE EXCEPTION 'TEST FAILED (SEED): % of the 6 seeded strategies read back with all four figures non-null, expected 6. An empty answer from the function would prove nothing on a seed that holds nothing.', v_seeded;
   END IF;
 
   -- ===== ARM OWN-PUB - the owner reads all four figures of its own published strategy ============
@@ -391,15 +399,23 @@ BEGIN
       pg_temp.rsd_count(v_res, s_pub), COALESCE(v_res ->> 'sqlstate', 'none'), COALESCE(v_res ->> 'msg', 'none');
   END IF;
 
-  -- ===== ARM ALLOC-DRAFT - an approved allocator gets NO row for another owner's draft ===========
-  -- RED-UNDER: drop the published condition from the allocator branch (`s.status = 'published'`
-  --            becomes `true`). ALLOC-PUB stays green, so this arm is the first to raise: the
-  --            allocator then reads another owner's unpublished figures.
-  -- RED-UNDER-M: {"arm":"ALLOC-DRAFT","apply":[{"kind":"edit","file":"supabase/migrations/20261220120000_read_strategy_dollar_figures.sql","find":"s.status = 'published'","replace":"true","occurrences":1}]}
-  v_res := pg_temp.rsd_read(u_alloc, ARRAY[s_draft]);
-  IF v_res ->> 'sqlstate' IS NOT NULL OR pg_temp.rsd_count(v_res, s_draft) <> 0 THEN
-    RAISE EXCEPTION 'TEST FAILED (ALLOC-DRAFT): an approved allocator got % row(s) for another owner''s DRAFT strategy (SQLSTATE %, message %), expected none. An unpublished strategy''s dollar figures are the owner''s alone.',
-      pg_temp.rsd_count(v_res, s_draft), COALESCE(v_res ->> 'sqlstate', 'none'), COALESCE(v_res ->> 'msg', 'none');
+  -- ===== ARM ALLOC-DRAFT - an approved allocator gets NO row for another owner's unpublished strategy
+  -- The owner persona holds one strategy in EACH non-published status the strategies CHECK allows
+  -- (draft, private, pending_review, archived); the allocator reads all four ids in one call.
+  -- RED-UNDER: widen the allocator branch from published-only to every status but draft
+  --            (`s.status = 'published'` becomes `s.status <> 'draft'`). ALLOC-PUB stays green and the
+  --            draft stays refused, so this arm is the first to raise ONLY through the private,
+  --            pending_review and archived rows: the allocator then reads another owner's unpublished
+  --            figures. A twin that opened the draft alone would not name this arm's other three rows.
+  -- RED-UNDER-M: {"arm":"ALLOC-DRAFT","apply":[{"kind":"edit","file":"supabase/migrations/20261220120000_read_strategy_dollar_figures.sql","find":"s.status = 'published'","replace":"s.status <> 'draft'","occurrences":1}]}
+  v_res := pg_temp.rsd_read(u_alloc, ARRAY[s_draft, s_priv, s_pend, s_arch]);
+  -- Counted over the four requested ids, not the whole answer: BATCH's twin loses the array scope and is
+  -- named by BATCH, so a row for some OTHER (published) id must not trip this arm first.
+  v_unpub := pg_temp.rsd_count(v_res, s_draft) + pg_temp.rsd_count(v_res, s_priv)
+           + pg_temp.rsd_count(v_res, s_pend) + pg_temp.rsd_count(v_res, s_arch);
+  IF v_res ->> 'sqlstate' IS NOT NULL OR v_unpub <> 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (ALLOC-DRAFT): an approved allocator got % row(s) for another owner''s draft, private, pending_review and archived strategies (SQLSTATE %, message %), expected none. An unpublished strategy''s dollar figures are the owner''s alone, in every non-published status.',
+      v_unpub, COALESCE(v_res ->> 'sqlstate', 'none'), COALESCE(v_res ->> 'msg', 'none');
   END IF;
 
   -- ===== ARM BOTH-PUB - a both account with both statuses verified reads a published strategy ====
@@ -623,7 +639,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (PARITY): % of 54 profile combinations got an answer that differs from the literal table, so the SQL rule and the table (and so canViewAum) have drifted: %', cardinality(v_par_bad), array_to_string(v_par_bad, '; ');
   END IF;
 
-  RAISE NOTICE 'ALL 24 ARMS EXECUTED (FN-ONE, FN-SECDEF, FN-STABLE, FN-PATH, FN-SHAPE, ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC, SEED, OWN-PUB, OWN-DRAFT, ALLOC-PUB, ALLOC-DRAFT, BOTH-PUB, ADMIN-ALLOC, NO-VIEWER, NEG-MANAGER, NEG-UNAPPROVED, NEG-BOTH-HALF, NEG-ADMIN-MANAGER, SAME-EMPTY, BATCH, PARITY): the function is one SECURITY DEFINER STABLE function with a pinned search_path and the five-column allow-list (FN-ONE to FN-SHAPE), PUBLIC and anon hold no EXECUTE while authenticated and service_role do (ACL-PUBLIC to ACL-SVC), the seeded rows hold four non-null figures (SEED), the owner reads its own published and draft strategy (OWN-PUB, OWN-DRAFT), an approved allocator, a verified both account and an admin with the allocator role read a published strategy and the allocator gets no row for a draft (ALLOC-PUB, ALLOC-DRAFT, BOTH-PUB, ADMIN-ALLOC), no signed-in viewer, a verified manager, an unapproved allocator, a half-approved both account and an admin with the manager role get no row (NO-VIEWER, NEG-MANAGER, NEG-UNAPPROVED, NEG-BOTH-HALF, NEG-ADMIN-MANAGER), an unknown id and an unauthorised id answer the same empty way (SAME-EMPTY), one batch call returns exactly the admitted ids (BATCH), and all 54 role, status and admin combinations are answered exactly as the literal parity table says (PARITY).';
+  RAISE NOTICE 'ALL 24 ARMS EXECUTED (FN-ONE, FN-SECDEF, FN-STABLE, FN-PATH, FN-SHAPE, ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC, SEED, OWN-PUB, OWN-DRAFT, ALLOC-PUB, ALLOC-DRAFT, BOTH-PUB, ADMIN-ALLOC, NO-VIEWER, NEG-MANAGER, NEG-UNAPPROVED, NEG-BOTH-HALF, NEG-ADMIN-MANAGER, SAME-EMPTY, BATCH, PARITY): the function is one SECURITY DEFINER STABLE function with a pinned search_path and the five-column allow-list (FN-ONE to FN-SHAPE), PUBLIC and anon hold no EXECUTE while authenticated and service_role do (ACL-PUBLIC to ACL-SVC), the seeded rows hold four non-null figures (SEED), the owner reads its own published and draft strategy (OWN-PUB, OWN-DRAFT), an approved allocator, a verified both account and an admin with the allocator role read a published strategy and the allocator gets no row for a draft, private, pending_review or archived strategy (ALLOC-PUB, ALLOC-DRAFT, BOTH-PUB, ADMIN-ALLOC), no signed-in viewer, a verified manager, an unapproved allocator, a half-approved both account and an admin with the manager role get no row (NO-VIEWER, NEG-MANAGER, NEG-UNAPPROVED, NEG-BOTH-HALF, NEG-ADMIN-MANAGER), an unknown id and an unauthorised id answer the same empty way (SAME-EMPTY), one batch call returns exactly the admitted ids (BATCH), and all 54 role, status and admin combinations are answered exactly as the literal parity table says (PARITY).';
 END $$;
 
 ROLLBACK;
