@@ -450,3 +450,115 @@ describe("289-06 S2: the mount under the glance (BAUM-03)", () => {
     expect(rows.map((r) => r.getAttribute("data-api-key-id"))).toContain("key-bin");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2): the venue, the key's
+// account unit and the strategy it feeds, under the key label. The unit is
+// api_keys.account_currency (UI-SPEC OI-9); the feeds come from the payload's
+// keyFeedsByApiKeyId, the same shape GET /api/keys/feeds answers.
+// ---------------------------------------------------------------------------
+
+type Feed = { strategy_id: string | null; name: string | null; status: string | null; kind: "single" | "composite" };
+const feed = (name: string | null, kind: Feed["kind"] = "single", id: string | null = name): Feed => ({
+  strategy_id: id,
+  name,
+  status: "published",
+  kind,
+});
+
+function renderWithLine2(
+  apiKeys: Array<{ id: string; exchange: string; account_currency?: string | null }>,
+  feeds: Record<string, Feed[]>,
+) {
+  return render(
+    <StrategyBreakdownTable
+      aum={AUM}
+      rows={apiKeys.map((k, i) =>
+        row({ apiKeyId: k.id, label: `Key ${i}`, capitalUsd: 1_000 - i }),
+      )}
+      perKeyReturnsByApiKeyId={{}}
+      totalYtdTwr={null}
+      apiKeys={apiKeys}
+      keyFeedsByApiKeyId={feeds}
+    />,
+  );
+}
+
+const line2Of = (keyId: string): HTMLElement | null =>
+  document.querySelector(`[data-api-key-id="${keyId}"] [data-testid="aum-strategy-line2"]`);
+
+describe("289-07 S2: the Strategy cell's second line (BAUM-03)", () => {
+  afterEach(() => cleanup());
+
+  it("tracer: an OKX key in USDT that feeds Alpha prints `OKX · USDT · feeds Alpha` under its label, as a muted caption", () => {
+    renderWithLine2([{ id: "k1", exchange: "okx", account_currency: "USDT" }], { k1: [feed("Alpha")] });
+    const line = line2Of("k1");
+    expect(line).not.toBeNull();
+    expect(line?.textContent).toBe("OKX · USDT · feeds Alpha");
+    expect(line?.className).toContain("text-caption");
+    expect(line?.className).toContain("text-text-secondary");
+    // Under the label, in the same cell.
+    const cell = line?.closest("td") as HTMLElement;
+    expect(within(cell).getByText("Key 0")).toBeInTheDocument();
+  });
+
+  it("a nameless composite feed prints `feeds a composite strategy`", () => {
+    renderWithLine2([{ id: "k1", exchange: "okx", account_currency: "USDT" }], {
+      k1: [feed(null, "composite", null)],
+    });
+    expect(line2Of("k1")?.textContent).toBe("OKX · USDT · feeds a composite strategy");
+  });
+
+  it("a key that feeds nothing prints the venue and unit alone", () => {
+    renderWithLine2([{ id: "k1", exchange: "okx", account_currency: "USDT" }], { k1: [] });
+    expect(line2Of("k1")?.textContent).toBe("OKX · USDT");
+  });
+
+  it("a null unit prints the venue alone", () => {
+    renderWithLine2([{ id: "k1", exchange: "okx", account_currency: null }], { k1: [] });
+    expect(line2Of("k1")?.textContent).toBe("OKX");
+  });
+
+  it("two feeds are joined with a comma in the order handed over (interim reading, 289-13)", () => {
+    renderWithLine2([{ id: "k1", exchange: "binance", account_currency: "USDT" }], {
+      k1: [feed("Alpha"), feed("Beta")],
+    });
+    expect(line2Of("k1")?.textContent).toBe("Binance · USDT · feeds Alpha, Beta");
+  });
+
+  it("a feeds read that failed ({}) leaves the feeds part out and keeps venue and unit", () => {
+    renderWithLine2([{ id: "k1", exchange: "okx", account_currency: "USDT" }], {});
+    expect(line2Of("k1")?.textContent).toBe("OKX · USDT");
+  });
+
+  it("a key the payload's apiKeys does not carry prints no second line, never a guess", () => {
+    renderWithLine2([{ id: "k1", exchange: "okx", account_currency: "USDT" }], {});
+    const { container } = render(
+      <StrategyBreakdownTable
+        aum={AUM}
+        rows={[row({ apiKeyId: "other", label: "Other", capitalUsd: 5 })]}
+        perKeyReturnsByApiKeyId={{}}
+        totalYtdTwr={null}
+        apiKeys={[]}
+        keyFeedsByApiKeyId={{}}
+      />,
+    );
+    expect(container.querySelector('[data-testid="aum-strategy-line2"]')).toBeNull();
+  });
+
+  it("the mount reads the payload's apiKeys and keyFeedsByApiKeyId", () => {
+    render(
+      <AllocationDashboardV2
+        {...mountPayload({
+          apiKeys: [
+            { id: "key-okx", exchange: "okx", label: "Main", is_active: true, account_currency: "USDT" },
+            { id: "key-bin", exchange: "binance", label: "Spot", is_active: true, account_currency: null },
+          ] as never,
+          keyFeedsByApiKeyId: { "key-okx": [feed("Alpha")], "key-bin": [] },
+        })}
+      />,
+    );
+    expect(line2Of("key-okx")?.textContent).toBe("OKX · USDT · feeds Alpha");
+    expect(line2Of("key-bin")?.textContent).toBe("Binance");
+  });
+});
