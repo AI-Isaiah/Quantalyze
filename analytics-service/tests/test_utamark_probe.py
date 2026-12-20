@@ -135,6 +135,9 @@ def _raw_reply(spec: dict[str, Any]) -> dict[str, Any]:
         coins.append(_coin("BTC", "2.5", "2.5", spec["btc_u"], switch=spec["btc_switch"]))
     if spec["eth"]:
         coins.append(_coin("ETH", "10", "10", "30000", switch=False))
+    if spec.get("dust"):
+        # A dust coin with no ticker, collateral off: Bybit sizes it at 0.02 USD.
+        coins.append(_coin("XYZ", "3", "3", "0.02", switch=False))
     twb = spec["twb"]
     entry: dict[str, Any] = {
         "accountType": "UNIFIED",
@@ -553,6 +556,37 @@ async def test_open_profit_does_not_turn_a_true_haircut_into_unexplained() -> No
     assert comps["usd_sum_vs_total_equity"] == 0.0
     assert comps["usd_sum_plus_perp_upl_vs_total_equity"] != 0.0
     assert comps["usd_sum_plus_perp_upl_vs_total_equity"] != FIELD_ABSENT
+
+
+async def test_a_dust_sized_unpriced_coin_is_dropped_as_the_gate_drops_it() -> None:
+    # WR-01 / SF-H1. The haircut venue plus one dust coin (0.02 USD, far under 0.1 % of
+    # totalEquity) that has no ticker. The gate drops it from the unpriced set and refuses by
+    # mismatch, which is what PROD records; the probe must read the same: priced, compared, and a
+    # replay that agrees. Without the drop it read 'unpriced' with every comparison field-absent
+    # and the tripwire silent.
+    venue = _UtaVenue(_spec("collateral_ratio_haircut", dust=True, ticker_fail=frozenset({"XYZ"})))
+    view = up.UtaReadView(venue, 30)
+
+    comps = up.components_from_snapshot(await up.take_snapshot(view))
+
+    assert comps["gate_outcome"] == "uta_wallet_mismatch"
+    assert comps["our_wallet_unpriced"] is False
+    assert comps["twb_vs_ours_all"] == -0.0164
+    assert comps["gate_replay_consistent"] is True
+    # An off dust coin has no tier row, so it does not cost the tier readings.
+    assert comps["tier_haircut_non_stable"] == 0.02
+
+
+async def test_a_pricing_disagreement_with_the_gate_reads_false() -> None:
+    # SF-H1: the gate reaching its pricing and judging it differently from the probe is a replay
+    # disagreement (false, never field-absent), in both directions.
+    snap = await up.take_snapshot(up.UtaReadView(_UtaVenue(_spec()), 30))
+
+    gate_unpriced = up.components_from_snapshot(snap._replace(gate_outcome="wallet_unpriced"))
+    probe_unpriced = up.components_from_snapshot(snap._replace(unpriced=True))
+
+    assert gate_unpriced["gate_replay_consistent"] is False
+    assert probe_unpriced["gate_replay_consistent"] is False
 
 
 def test_each_verdict_token_has_exactly_one_table_row() -> None:

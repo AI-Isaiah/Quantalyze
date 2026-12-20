@@ -86,6 +86,7 @@ from services.equity_reconstruction import (
     _BYBIT_UPNL_TOLERANCE_REL,
     _BYBIT_UPNL_TOLERANCE_USD,
     _bybit_uta2_status,
+    _drop_bybit_dust_unpriced,
     _finite_float,
     _price_wallet_totals,
     _read_bybit_uta_mark,
@@ -825,7 +826,12 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
     if comparable and twb is not None:
         gate_mismatch = abs(twb - snap.ours_all) > _gate_tolerance(snap.ours_all)
     out["gate_mismatch"] = FIELD_ABSENT if gate_mismatch is None else gate_mismatch
-    if gate_mismatch is not None and snap.gate_outcome in ("uta_wallet_mismatch", "marked"):
+    if snap.gate_outcome in ("wallet_unpriced", "uta_wallet_mismatch", "marked") and (
+        snap.gate_outcome == "wallet_unpriced"
+    ) != snap.unpriced:
+        # The gate reached its pricing and judged it differently from the probe.
+        out["gate_replay_consistent"] = False
+    elif gate_mismatch is not None and snap.gate_outcome in ("uta_wallet_mismatch", "marked"):
         out["gate_replay_consistent"] = (snap.gate_outcome == "uta_wallet_mismatch") == gate_mismatch
     else:
         out["gate_replay_consistent"] = FIELD_ABSENT
@@ -859,7 +865,7 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
     tiers_known = (
         usd_known
         and snap.tier_read == "ok"
-        and all(c.code in bands for c in non_stable)
+        and all(c.code in bands for c in non_stable if not c.off)  # an off coin has no tier row
     )
     tier_all = excl_tier = None
     if usd_known and tiers_known:
@@ -1018,6 +1024,7 @@ async def take_snapshot(view: UtaReadView) -> UtaSnapshot:
     totals: dict[Any, Any] = dict(raw_totals) if isinstance(raw_totals, Mapping) else {}
 
     ours_all, unpriced_set = await _price_wallet_totals(view, totals)
+    _drop_bybit_dust_unpriced(unpriced_set, balance)  # the gate's own rule, on the same balance
     on_codes = {c.code for c in _held_coins(entry) or [] if c.on}
     collateral_totals = {code: qty for code, qty in totals.items() if str(code).upper() in on_codes}
     ours_collateral, _ = await _price_wallet_totals(view, collateral_totals)
