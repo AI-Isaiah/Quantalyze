@@ -52,6 +52,11 @@ its N2 is 03's N14, its N3 is 03's N3 and its N4 is 03's N2.
   N1 (plan 04's third command): the same `if venue == "bybit":` -> `if False:` neuter, run as `-k trails_the_label_day`; RED first: test_the_key_inputs_anchor_is_todays_when_the_last_mark_trails_the_label_day[trailing-live-sound] naming `out_of_window_flow` (id-17's refused-mark state); [trailing-live-read-failed] and [trailing-live-dust] stay GREEN because the anchor does not depend on the freeze
   N16: after the helper returns an era the call site also rebinds `equity = _combine_balance` (the era's wallet), leaving `balance_error` alone; RED: test_the_key_inputs_anchor_is_todays_when_the_last_mark_trails_the_label_day[trailing-live-dust] only (the ladder judges a material wallet, falls silent, and the stale mark is written instead of `dust`)
   N17: the same, plus `balance_error = False`; RED first: [trailing-live-read-failed] (the stale mark is written instead of `balance_error`), [trailing-live-dust] also RED. A rebind of `balance_error` alone is invisible here (Bybit reports True only with `equity` None, which takes the same arm); the diff read holds it (T-300-04)
+Plan 02's rows (ids of the plan 300-03 table):
+  N4: the freeze's venue condition removed (`if venue == "bybit":` -> `if True:`, so the freeze runs for every ccxt venue); RED first: test_other_venues_call_the_combine_unchanged_with_stored_marks[okx], and the control test_other_venues_pre_mark_rows_still_move_with_the_live_wallet[okx] is RED too (the two live-wallet runs stop disagreeing)
+  N5: after the helper returns an era the call site also rebinds `external_flows = _freeze_era.external_flows`; RED first: test_the_apply_still_gets_the_full_flows_and_instants[key-mode] (the apply is handed the cut flows)
+  N6: one helper call inserted after the shared tail of the derive, which every venue passes (any literal AppliedMark, empty lists); RED first: test_other_venues_native_never_reach_the_freeze[mt5-key-mode]
+  N7: the freeze condition also requires `is_key_mode`; RED first: test_key_mode_and_strategy_mode_store_the_same_rows[conversion]
 (plan 04 adds the helper, fallback, log and trailing-mark gates, plan 02 the cross-venue and cross-mode gates)
 """
 from __future__ import annotations
@@ -92,7 +97,10 @@ from tests.test_nav_marks_derive_apply import (
     seed_mark,
 )
 from tests.test_nav_marks_writer import (  # noqa: F401  (autouse: re-binds the real writer)
+    FakeDb,
+    T_0010,
     _real_marks_writer,
+    marks_not_applied,
     route_marks,
 )
 
@@ -163,12 +171,21 @@ class Fixture:
         ]
 
     def unified_rows(self) -> list[dict[str, Any]]:
-        """The raw Unified transfer rows: int-ms timestamp, upper-case currency, absolute amount."""
+        """The raw Unified transfer rows: int-ms timestamp, upper-case currency, absolute amount. A
+        negative fixture amount is a withdrawal row (``type`` carries the sign, never the amount)."""
         return [
-            {"id": f"uni-{i}", "type": "deposit", "currency": "USDT", "amount": float(amount),
-             "timestamp": _ms(day, hour, minute), "fee": None}
+            {"id": f"uni-{i}", "type": "deposit" if amount >= 0 else "withdrawal", "currency": "USDT",
+             "amount": abs(float(amount)), "timestamp": _ms(day, hour, minute), "fee": None}
             for i, (day, hour, minute, amount) in enumerate(self.deposits)
         ]
+
+    def transfer_rows(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """``unified_rows`` split as the venue readers return them: (deposits, withdrawals)."""
+        rows = self.unified_rows()
+        return (
+            [r for r in rows if r["type"] == "deposit"],
+            [r for r in rows if r["type"] == "withdrawal"],
+        )
 
     # -- the oracle: the account stated forward -------------------------------------------
 
@@ -261,11 +278,13 @@ class DeriveRun:
         return self.db.rows(KEY) if isinstance(self.db, KeyDb) else self.db.rows(STRATEGY)
 
 
-def seed_marks(db: Any, fx: Fixture, mark_days: list[str] | None = None) -> None:
+def seed_marks(
+    db: Any, fx: Fixture, mark_days: list[str] | None = None, venue: str = "bybit"
+) -> None:
     """Store a mark on each day: nav = level + 25, open profit 25, so the wallet is the level."""
     for day in mark_days if mark_days is not None else _days(fx.first_mark, fx.last_mark):
         seed_mark(
-            db, day, float(fx.mark(day)), key=KEY, open_pnl=float(OPEN_PNL), venue="bybit"
+            db, day, float(fx.mark(day)), key=KEY, open_pnl=float(OPEN_PNL), venue=venue
         )
 
 
@@ -312,7 +331,7 @@ def _patches(
         # The REAL converter (not patched) turns these raw rows into flows and fills the instants.
         patch(
             "services.job_worker.fetch_bybit_unified_flows",
-            new=AsyncMock(return_value=(fx.unified_rows(), [])),
+            new=AsyncMock(return_value=fx.transfer_rows()),
         ),
         patch("services.job_worker._resolve_ccxt_flow_price_index", new=AsyncMock(return_value={})),
         patch("services.broker_dailies.combine_realized_and_funding", new=spy),
@@ -339,6 +358,7 @@ async def _derive_bybit_key(
     fx: Fixture, *, live_wallet: float | None, live_read_failed: bool = False,
     mark_days: list[str] | None = None, now_day: str | None = None,
     marks: dict[str, tuple[float, float]] | None = None, marked_equity: str | None = None,
+    extra_patches: list[Any] | None = None,
 ) -> DeriveRun:
     """The real KEY-mode derive of one Bybit key. ``live_wallet`` is what the derive's own wallet
     read returns (``None`` with ``live_read_failed`` is a failed read); ``mark_days`` are the days a
@@ -356,7 +376,7 @@ async def _derive_bybit_key(
         ctx, fx, live=(live_wallet, live_read_failed),
         now=at_0010(now_day or _day(1, fx.last_mark)), spy=_recording_spy(calls),
         preflight="services.job_worker._allocator_key_preflight", marked_equity=marked_equity,
-    )
+    ) + list(extra_patches or [])
     with ExitStack() as stack:
         for p in patches:
             stack.enter_context(p)
@@ -370,6 +390,7 @@ async def _derive_bybit_strategy(
     fx: Fixture, *, live_wallet: float | None, live_read_failed: bool = False,
     mark_days: list[str] | None = None, now_day: str | None = None,
     marks: dict[str, tuple[float, float]] | None = None, marked_equity: str | None = None,
+    extra_patches: list[Any] | None = None,
 ) -> DeriveRun:
     """The real STRATEGY-mode derive of the same Bybit key: the same records, flows and marks, read
     through ``_exchange_preflight``, persisted to the strategy's csv rows."""
@@ -385,7 +406,7 @@ async def _derive_bybit_strategy(
         ctx, fx, live=(live_wallet, live_read_failed),
         now=at_0010(now_day or _day(1, fx.last_mark)), spy=_recording_spy(calls),
         preflight="services.job_worker._exchange_preflight", marked_equity=marked_equity,
-    )
+    ) + list(extra_patches or [])
     with ExitStack() as stack:
         for p in patches:
             stack.enter_context(p)
@@ -995,3 +1016,336 @@ async def test_the_key_inputs_anchor_is_todays_when_the_last_mark_trails_the_lab
         assert LIVE_DUST_WALLET <= DUST_NAV_FLOOR
         assert ki["anchor_usd"] is None
         assert ki["anchor_null_reason"] == "dust"
+
+
+# --------------------------------------------------------------------------------------
+# Plan 02: the freeze is reached by Bybit alone (OKX and Binance share its branch; P-13)
+# --------------------------------------------------------------------------------------
+#
+# OKX and Binance run through the SAME non-switched ccxt ``else:`` arm as Bybit, so the venue
+# condition at the freeze's call site is the only thing between a stored-mark OKX or Binance key and
+# the cut. These gates run the REAL derive and the REAL combine behind a recording spy, once with the
+# stored marks visible to the derive and once with ``read_key_marks`` returning nothing, and require
+# that the combine is called with the SAME arguments: the live wallet, every record, every flow.
+# The other venues are driven in KEY mode on this module's own harness (the shared ``_patches`` list,
+# plus the venue's own funding and transfer sources); the OKX and Binance derives of
+# ``test_okx_reach_guard._derive_with_real_combine`` are strategy-mode copies of a longer patch list,
+# and this module's harness already holds every patch they would need.
+
+#: A day early enough that no window depends on the date the test runs (RESEARCH Pitfall 6): the
+#: derive's clock is pinned, and the OKX reach and archive floor are pinned to a literal day too.
+OKX_PINNED_DAY = "2026-01-01"
+
+
+@dataclass
+class OtherVenueRun:
+    run: DeriveRun
+    freeze_spy: MagicMock  # wraps the real helper: ``call_count`` is how often the freeze was reached
+    marks_reads: MagicMock  # wraps ``services.job_worker.read_key_marks``: how often the derive read the marks
+
+
+def _okx_transfer_bills(fx: Fixture) -> tuple[dict[str, str], ...]:
+    """The fixture's flows as OKX type-1 transfer bills (the shape the bills walk leaves behind)."""
+    return tuple(
+        {
+            "billId": f"okx-bill-{i}", "ts": str(_ms(day, hour, minute)), "ccy": "USDT",
+            "balChg": str(abs(amount)), "bal": "0", "type": "1",
+            "subType": "11" if amount >= 0 else "12", "instType": "", "from": "", "to": "",
+        }
+        for i, (day, hour, minute, amount) in enumerate(fx.deposits)
+    )
+
+
+async def _derive_other_venue(
+    venue: str, fx: Fixture, *, live_wallet: float, marks_visible: bool = True,
+) -> OtherVenueRun:
+    """The real KEY-mode derive of one ccxt key of ``venue``. The marks of the fixture are always
+    stored in the in-memory table (so the derive's own label-day mark read finds its day and makes no
+    venue read); ``marks_visible=False`` makes ``read_key_marks`` return nothing, which is the same
+    derive as one that has no stored marks at all."""
+    import services.exchange as ex
+    import services.job_worker as jw
+
+    ex.get_and_clear_last_dq_flags()
+    ex.get_and_clear_last_unit_switch_read()
+    ex.get_and_clear_last_okx_ccy_share()
+
+    db = KeyDb()
+    seed_marks(db, fx, venue=venue)
+    ctx, capture = _build_ctx(
+        key_row={"id": KEY, "exchange": venue, "user_id": USER}, strategy_row=None
+    )
+    route_key_csv(route_marks(ctx, db), db)
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    patches = _patches(
+        ctx, fx, live=(live_wallet, False), now=at_0010(_day(1, fx.last_mark)),
+        spy=_recording_spy(calls), preflight="services.job_worker._allocator_key_preflight",
+    )
+    deposits, withdrawals = fx.transfer_rows()
+
+    async def _transfers(_exchange: Any, kind: str, _since_ms: int, _until_ms: int) -> list[dict[str, Any]]:
+        return [dict(r) for r in (deposits if kind == "deposits" else withdrawals)]
+
+    freeze_spy = MagicMock(wraps=jw._realized_era_frozen_at_first_mark)
+    marks_reads = MagicMock(wraps=jw.read_key_marks) if marks_visible else MagicMock(return_value=[])
+    patches += [
+        # Later patches win: the venue's own sources replace the Bybit ones the shared list holds.
+        patch("services.funding_fetch.fetch_funding_okx", new=AsyncMock(
+            return_value=fx.funding_rows() if venue == "okx" else [])),
+        patch("services.funding_fetch.fetch_funding_binance", new=AsyncMock(
+            return_value=fx.funding_rows() if venue == "binance" else [])),
+        patch("services.funding_fetch.fetch_funding_bybit", new=AsyncMock(
+            return_value=fx.funding_rows() if venue == "bybit" else [])),
+        patch("services.ccxt_flow_fetch.fetch_ccxt_transfers", new=_transfers),
+        patch("services.job_worker.get_and_clear_last_okx_transfer_read",
+              new=lambda: _okx_transfer_bills(fx) if venue == "okx" else ()),
+        patch("services.job_worker._okx_bills_reach_day", new=MagicMock(return_value=OKX_PINNED_DAY)),
+        patch("services.job_worker._okx_archive_floor_day", new=MagicMock(return_value=OKX_PINNED_DAY)),
+        patch("services.job_worker._realized_era_frozen_at_first_mark", new=freeze_spy),
+        patch("services.job_worker.read_key_marks", new=marks_reads),
+    ]
+    with ExitStack() as stack:
+        for p in patches:
+            stack.enter_context(p)
+        result = await run_derive_broker_dailies_job(
+            {"id": "j", "kind": "derive_broker_dailies", "api_key_id": KEY}
+        )
+    return OtherVenueRun(DeriveRun(result, capture, db, calls), freeze_spy, marks_reads)
+
+
+#: (venue, the stored marks are visible to the derive, how many times that venue read the marks
+#: BEFORE this phase). The counts are typed from the code at the base sha: OKX reads them once, at the
+#: apply seam; Binance reads them twice, once for its flow clip and once at the seam. A marks read
+#: placed in front of the freeze's venue gate would add one to either and be invisible to every
+#: other assert here. ``bybit-no-marks`` has no stored mark to freeze at: the live call, unchanged.
+OTHER_VENUE_ARMS = [
+    pytest.param("okx", True, 1, id="okx"),
+    pytest.param("binance", True, 2, id="binance"),
+    pytest.param("bybit", False, None, id="bybit-no-marks"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue, marked, base_reads", OTHER_VENUE_ARMS)
+async def test_other_venues_call_the_combine_unchanged_with_stored_marks(
+    venue: str, marked: bool, base_reads: int | None
+) -> None:
+    """P-13 and criterion 3. The plan-01 fixture, a live wallet 105 000 below the true level, records
+    dated after ``S``. An OKX or Binance key with stored marks, and a Bybit key with none, reach the
+    combine with the arguments the same derive makes when no mark is visible: the live wallet as the
+    account balance, every record and funding row (the ones after ``S`` included) and every flow.
+    The freeze helper is never called."""
+    fx = standard_fixture()
+    live = consistent_wallet(fx) - CONVERSION
+    with_marks = await _derive_other_venue(venue, fx, live_wallet=live, marks_visible=marked)
+    without_marks = await _derive_other_venue(venue, fx, live_wallet=live, marks_visible=False)
+
+    for one in (with_marks, without_marks):
+        assert one.run.result.outcome == DispatchOutcome.DONE, one.run.result.error_message
+        assert len(one.run.combine_calls) == 1, "the derive makes one ccxt combine call"
+        assert one.freeze_spy.call_count == 0, f"{venue} reached the Bybit freeze"
+
+    args, kwargs = with_marks.run.combine_calls[0]
+    assert (args, kwargs) == without_marks.run.combine_calls[0]
+    assert kwargs["account_balance"] == pytest.approx(live, rel=1e-12)
+    assert len(args[0]) == len(fx.realized_records()) and any(
+        r["timestamp"][:10] > S for r in args[0]
+    ), "the whole record list, rows after S included"
+    assert len(args[1]) == len(fx.funding_rows()) and any(
+        _funding_iso_day(r["timestamp"]) > S for r in args[1]
+    )
+    assert sorted((f.utc_day_iso, f.usd_signed) for f in kwargs["external_flows"]) == sorted(
+        (day, float(amount)) for day, _h, _m, amount in fx.deposits
+    )
+    if base_reads is not None:
+        assert with_marks.marks_reads.call_count == base_reads
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["okx", "binance"])
+async def test_other_venues_pre_mark_rows_still_move_with_the_live_wallet(venue: str) -> None:
+    """The control for the gate above: the fixture DISCRIMINATES. The same stored marks, the same
+    records and flows, and two live wallets (0.7x and 1.3x the true level): the rows dated before ``S``
+    differ, because OKX and Binance still roll their realized era from the live wallet, exactly as
+    before this phase. If this passes while the gate above is green, the gate above is not vacuous:
+    a freeze that reached these venues would have made the two runs agree."""
+    fx = standard_fixture()
+    level = consistent_wallet(fx)
+    low = await _derive_other_venue(venue, fx, live_wallet=level * 0.7)
+    high = await _derive_other_venue(venue, fx, live_wallet=level * 1.3)
+    for one in (low, high):
+        assert one.run.result.outcome == DispatchOutcome.DONE, one.run.result.error_message
+        assert one.freeze_spy.call_count == 0
+    low_rows = _rows_on_or_before_s(low.run.rows())
+    high_rows = _rows_on_or_before_s(high.run.rows())
+    common = sorted(set(low_rows) & set(high_rows))
+    assert common, "no day before the first mark is stored in both runs"
+    assert max(abs(low_rows[d] - high_rows[d]) for d in common) > 1e-6, (
+        "the pre-mark rows did not move with the live wallet: the fixture does not discriminate"
+    )
+
+
+# -- MT5 (both modes), sFOX and Deribit never reach the freeze (155.2, P-12 widened) --------------
+
+
+def _freeze_spy_patch() -> tuple[MagicMock, Any]:
+    import services.job_worker as jw
+
+    spy = MagicMock(wraps=jw._realized_era_frozen_at_first_mark)
+    return spy, patch("services.job_worker._realized_era_frozen_at_first_mark", new=spy)
+
+
+async def _native_mt5(monkeypatch: pytest.MonkeyPatch, *, key_mode: bool) -> tuple[Any, Any, MagicMock]:
+    from tests.test_nav_marks_reads import _derive_mt5
+
+    spy, spy_patch = _freeze_spy_patch()
+    db = FakeDb()
+    with spy_patch:
+        result, _capture = await _derive_mt5(
+            monkeypatch, db, key_mode=key_mode,
+            account={"balance": 110500.0, "equity": 110600.0, "currency": "USD", "login": 123456},
+        )
+    return result, db, spy
+
+
+async def _native_sfox(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, MagicMock]:
+    from tests.test_sfox_reconstruct import (
+        _apply as _sfox_apply,
+        _bh_row,
+        _sfox_branch_patches,
+        _sfox_ctx,
+    )
+
+    monkeypatch.setenv("SFOX_ENABLED", "true")
+    spy, spy_patch = _freeze_spy_patch()
+    db = FakeDb()
+    ctx, _capture = _sfox_ctx()
+    route_marks(ctx, db)
+    nav_rows = [_bh_row(d, v) for d, v in (
+        ("2026-01-01", "1000"), ("2026-01-02", "1010"), ("2026-01-03", "1020"), ("2026-01-04", "1030"),
+    )]
+    patches = _sfox_branch_patches(ctx, bh_return=nav_rows, txn_return=[], key_mode=True)
+    patches.append(patch("services.job_worker._utc_now", new=MagicMock(return_value=T_0010)))
+    with _sfox_apply(patches + [spy_patch]), patch(
+        "services.basis_series.persist_basis_series", new=MagicMock()
+    ):
+        result = await run_derive_broker_dailies_job({"api_key_id": "key-sfox"})
+    return result, db, spy
+
+
+async def _native_deribit(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, MagicMock]:
+    from services.deribit_ingest import DeribitNativeAccountState
+    from tests.test_mtm_single_key import (
+        _apply as _drb_apply,
+        _base_patches,
+        _cash_series,
+        _ctx as _drb_ctx,
+        _ledger_meta,
+        _report,
+        _stub_native_ledger,
+    )
+
+    spy, spy_patch = _freeze_spy_patch()
+    db = FakeDb()
+    ctx, _capture = _drb_ctx(strategy_row=None, key_mode=True)
+    route_marks(ctx, db)
+    state = DeribitNativeAccountState(
+        native_equity={"BTC": 0.02}, native_upnl={"BTC": 0.001},
+        collapsed_equity_usd=2000.0, collapsed_upnl_usd=120.0,
+        balance_error=False, upnl_unreadable=False, native_options_value={},
+        # D-21: the mark's open profit is NAV minus wallet at the read's own index.
+        native_balance={"BTC": 0.0188}, index_usd_snapshot={"BTC": 100000.0},
+    )
+    patches = _base_patches(
+        ctx,
+        key_mode=True,
+        ledger_mock=AsyncMock(return_value=(_stub_native_ledger(), _report(has_option_activity=False))),
+        combine_mock=MagicMock(return_value=(_cash_series(), _ledger_meta())),
+        state_spy=AsyncMock(return_value=state),
+    ) + [patch("services.job_worker._utc_now", new=MagicMock(return_value=T_0010)), marks_not_applied()]
+    with _drb_apply(patches + [spy_patch]):
+        result = await run_derive_broker_dailies_job(
+            {"id": "j-drb", "kind": "derive_broker_dailies", "api_key_id": "key-drb"}
+        )
+    return result, db, spy
+
+
+NATIVE_ARMS = [
+    pytest.param("mt5-key-mode", id="mt5-key-mode"),
+    pytest.param("mt5-strategy-mode", id="mt5-strategy-mode"),
+    pytest.param("sfox", id="sfox"),
+    pytest.param("deribit", id="deribit"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arm", NATIVE_ARMS)
+async def test_other_venues_native_never_reach_the_freeze(
+    arm: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """155.2 and P-12 (widened). The MT5, sFOX and Deribit derives run their own branch and never
+    call the Bybit freeze, so no MT5 figure can move because of this phase and the 155.2 freeze does
+    not hold the merge. Each derive is shown to have run for real: it finishes DONE and stores its
+    own mark, so the spy saw a derive that wrote something and not one that stopped early."""
+    if arm == "mt5-key-mode":
+        result, db, spy = await _native_mt5(monkeypatch, key_mode=True)
+    elif arm == "mt5-strategy-mode":
+        result, db, spy = await _native_mt5(monkeypatch, key_mode=False)
+    elif arm == "sfox":
+        result, db, spy = await _native_sfox(monkeypatch)
+    else:
+        result, db, spy = await _native_deribit(monkeypatch)
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    assert len(db.marks) == 1, "the derive stored no mark of its own"
+    assert spy.call_count == 0, f"{arm} reached the Bybit freeze"
+
+
+# -- the apply still gets the full flows and instants, with the same S ------------------------------
+
+#: A 300 deposit dated ``S + 1`` and made at 00:05Z (inside the first mark's read, so the apply moves
+#: it onto ``S`` itself) and a 200 withdrawal dated ``S + 2``, on or before the last mark day.
+APPLY_FLOWS = ((_day(1, S), 0, 5, 300), (_day(2, S), 12, 0, -200))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", MODES)
+async def test_the_apply_still_gets_the_full_flows_and_instants(mode: str) -> None:
+    """T-300-08. The freeze cuts only the combine's own inputs. The marks apply (rule 10 places a flow
+    against each mark's read, and moves ``S + 1`` into ``S`` itself) still receives every flow by day,
+    the ones dated after ``S`` included, every flow instant, the ``returns`` roll basis and no writer
+    terminal, and the first mark day it is given is the ``S`` the freeze cut at. A derive that handed
+    the apply the cut flows, or moved the ``S + 1`` flow itself, would be RED here."""
+    import services.job_worker as jw
+
+    fx = standard_fixture(extra_deposits=APPLY_FLOWS)
+    freeze_spy, freeze_patch = _freeze_spy_patch()
+    apply_spy = MagicMock(wraps=jw.apply_marks)
+    run = await _derive_in_mode(
+        mode, fx, live_wallet=consistent_wallet(fx) - CONVERSION,
+        extra_patches=[freeze_patch, patch("services.job_worker.apply_marks", new=apply_spy)],
+    )
+    assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+    assert freeze_spy.call_count == 1, "the Bybit derive with stored marks must reach the freeze"
+    assert apply_spy.call_count == 1
+
+    args, kwargs = apply_spy.call_args
+    flows_by_day = args[1]
+    assert flows_by_day == {
+        D0: float(OPENING_DEPOSIT), D3: float(SECOND_DEPOSIT),
+        _day(1, S): 300.0, _day(2, S): -200.0,
+    }, "the flows by day, S + 1 and S + 2 included, each on its own day"
+
+    expected_instants = sorted(
+        (_ms(day, hour, minute), day, float(amount)) for day, hour, minute, amount in fx.deposits
+    )
+    assert sorted((i.at_ms, i.day, i.amount) for i in kwargs["flow_instants"]) == expected_instants
+    assert kwargs["roll_basis"] == "returns"
+    assert kwargs["writer_terminal"] is None
+
+    first_marked = args[2][0].day
+    assert first_marked == S
+    assert freeze_spy.call_args.args[0].day == first_marked, "the freeze and the apply cut at the same S"
+
+    if mode == "key-mode":
+        ki = _key_inputs_payload(run.capture, KEY)
+        assert (_day(2, S), -200.0) in [(f["utc_day_iso"], f["usd_signed"]) for f in ki["flows"]]
