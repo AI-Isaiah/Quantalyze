@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.133.162.8] - 2026-12-20 — Phase 301 UTAMARK plan 01: a read-only probe measures why the live Bybit key's nightly mark is refused `uta_wallet_mismatch`
+
+Tooling PR for Phase 301 UTAMARK of milestone v1.25 PORTFOLIO, plan 01 of the phase. It adds one script and its tests. It changes no service, router, model, migration, workflow or UI file, so nothing the analytics service runs in production behaves differently. The branch carries 10 commits before this release commit: 1 feature, 2 test and 7 review-fix commits, all on the two new files.
+
+### Added
+- **`analytics-service/scripts/utamark_probe.py`, the UTA wallet probe.** The live Bybit key id-17-BYBIT-1 has had its nightly NAV mark refused with `uta_wallet_mismatch` since mark day 2026-11-30. The stored holdings show the refusals began on the first mark read after 2.476839 BTC entered its Unified Trading Account wallet, which until then held only USDT. The gate compares Bybit's `totalWalletBalance` with our own wallet priced by `_price_wallet_totals`, and PROD stores only the refusal token. So the probe reads the venue once per eligible Bybit key, on the worker, where the keys decrypt. It reads:
+  - `fetch_balance()` (UNIFIED wallet-balance) and `privateGetV5AccountInfo`, the same reads the gate makes;
+  - `privateGetV5AccountCollateralInfo`, and the public tiered collateral ratio list (`publicGetV5SpotMarginTradeCollateral`);
+  - one ticker per held non-stable coin.
+  It replays the production gate `_read_bybit_uta_mark` on that same memoised snapshot, so it measures exactly what the gate compares.
+- **What it prints.** Ratios and booleans only: signed deviations to 3 significant figures, bounded to ±10, counts bounded to 99 and closed tokens. Per the founder's ruling Q1 ("Yes, probe first (Recommended)", 2026-12-20), the readings are:
+  - `totalWalletBalance` against our priced wallet, over all coins and over collateral-enabled coins only;
+  - per-coin-class `usdValue`/`equity` against ticker last;
+  - `collateralSwitch` and `marginCollateral` per coin class;
+  - Σ `usdValue` against `totalEquity`.
+  It also prints one verdict from a closed set of 11 that tells apart a collateral-value-ratio haircut, a collateral-switch exclusion, a USD-index basis and agreement. Each key record also says whether the gate replay reproduced the stored refusal.
+- **`analytics-service/tests/test_utamark_probe.py`, 70 tests.** They include the verdict table, redaction (planted float, rounded float, int, hostile exception text), the GET-only view and a source pin, one snapshot per key, the replay tripwire, run-layer exit codes, ccxt's real `parse_balance`, and `deploy_fingerprint()` (`utamark 0 1 46 20 11`).
+
+### Fixed
+Defects found in review before release. None of them ever ran:
+- **CR-01.** The verdict models now use wallet-basis USD per coin (`walletBalance × usdValue / equity`). Raw `usdValue` is equity-basis, so before the fix any open profit read as `unexplained`.
+- **WR-01 / SF-H1.** The probe applies the gate's own `_drop_bybit_dust_unpriced`. A pricing disagreement with the gate reads `gate_replay_consistent: false`.
+- **SF-H2.** A key counts as measured only when its verdict has inputs and the replayed gate returned `uta_wallet_mismatch` or a mark. Otherwise the run exits 1.
+- **SF-M3.** An unknown collateral flag leaves the exclusion readings `field-absent` and the verdict `unmeasured`. Before the fix it read as off.
+- **SF-M4.** An unreadable `balance["total"]` is an unread wallet, not a zero wallet.
+- **R2-SF-M1 and R2-SF-M2.** An off coin with no tier row no longer raises in `usd_value_tracks_tier`, and it no longer counts at ratio 1.0 in the all-coin tier readings.
+
+### Tests
+- PROOF-01: every gate (G1..G6, the replay tripwire and each review-fix test) was shown RED on a neutered byte copy with its named arm first, restored with `cp` and `cmp`, and run GREEN. The records live in the phase's plan SUMMARY.
+- The probe-family set reads 361 passed, with one deselect that is red only on a local venv (ccxt 4.5.85 against the 4.5.89 pin). `mypy --strict` is clean on the script and on CI's service surface.
+
+### Notes
+- **Nothing runs until the main session runs it.** After merge and deploy, the main session runs the probe once on the Railway backfill worker through a temporary, fingerprint-gated start command, then restores the worker, per plan 01 Task 3. It never uses `railway ssh` and never reads Railway variables. The output goes into the phase's `301-PROBE-RESULT.md`.
+- **The fix comes after the probe.** It is planned only after the probe output, by founder ruling. The founder also widened the phase ("Yes, count BTC (Recommended)", 2026-12-20): BTC held on Bybit will count in the key's anchor from the change day, with a dated basis-change marker and no rewrite of past marks. That supersedes Phase 231's scope note keeping non-stable collateral out of the anchor. That change is not in this PR.
+- **Fingerprint.** `deploy_fingerprint()` checks the shape (exit codes and vocabulary sizes), not the code, and the review fixes left it unchanged. The run binds the code by requiring the merge commit to be an ancestor of the deployed commit.
+- No `TODOS.md` entry is opened or closed.
+
 ## [0.133.162.7] - 2026-12-20 — records: Phase 297 DOLLARREAD closed; a signed-in user who is neither owner nor approved allocator can no longer read a strategy's dollar figures
 
 Records PR. It closes Phase 297 DOLLARREAD of milestone v1.25 PORTFOLIO (DOLLAR-01). It changes no source, test, script, workflow or migration file. Two commits on `records/297-dollarread`: the phase artifacts with the verification, then the phase close with the security contract and this entry.
