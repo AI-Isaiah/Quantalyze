@@ -329,30 +329,41 @@ test.describe("axe app-wide (A11Y-01) — AUM by strategy and the Exchanges key 
       { name: "one-strategy", keyCount: 1 },
       { name: "several-strategy", keyCount: 3 },
     ] as const) {
-      test(`zero WCAG-AA violations on /allocations ${fixture.name} @ ${vp.name}`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width: vp.w, height: vp.h });
-        const allocator = await seedTestAllocator();
-        await seedAumBreakdownBook({
-          allocatorUserId: allocator.userId,
-          keyCount: fixture.keyCount,
-        });
-        await loginViaForm(page, allocator.email, allocator.password);
+      // UI-SPEC: "/allocations (Overview and Holdings, one and several strategies)". The Overview
+      // anchors on S2's own heading and row count; the Holdings tab has no S2, so it anchors on the
+      // "My allocation" <h1> every tab renders (a login redirect or a 404 still fails loud).
+      for (const tab of ["overview", "holdings"] as const) {
+        test(`zero WCAG-AA violations on /allocations ${fixture.name} (${tab}) @ ${vp.name}`, async ({
+          page,
+        }) => {
+          await page.setViewportSize({ width: vp.w, height: vp.h });
+          const allocator = await seedTestAllocator();
+          await seedAumBreakdownBook({
+            allocatorUserId: allocator.userId,
+            keyCount: fixture.keyCount,
+          });
+          await loginViaForm(page, allocator.email, allocator.password);
 
-        const res = await page.goto("/allocations?tab=overview");
-        if (res && res.status() >= 400) {
-          throw new Error(`/allocations returned HTTP ${res.status()}`);
-        }
-        await expect(page.locator('h2:has-text("AUM by strategy")')).toBeVisible({
-          timeout: 15_000,
+          const res = await page.goto(`/allocations?tab=${tab}`);
+          if (res && res.status() >= 400) {
+            throw new Error(`/allocations?tab=${tab} returned HTTP ${res.status()}`);
+          }
+          if (tab === "overview") {
+            await expect(page.locator('h2:has-text("AUM by strategy")')).toBeVisible({
+              timeout: 15_000,
+            });
+            await expect(page.locator('[data-testid="aum-strategy-row"]')).toHaveCount(
+              fixture.keyCount,
+            );
+          } else {
+            await expect(page.locator('h1:has-text("My allocation")')).toBeVisible({
+              timeout: 15_000,
+            });
+          }
+          const results = await buildAxe(page).analyze();
+          expect(results.violations).toEqual([]);
         });
-        await expect(page.locator('[data-testid="aum-strategy-row"]')).toHaveCount(
-          fixture.keyCount,
-        );
-        const results = await buildAxe(page).analyze();
-        expect(results.violations).toEqual([]);
-      });
+      }
     }
 
     test(`zero WCAG-AA violations on profile exchanges (/profile?tab=exchanges, several-strategy) @ ${vp.name}`, async ({

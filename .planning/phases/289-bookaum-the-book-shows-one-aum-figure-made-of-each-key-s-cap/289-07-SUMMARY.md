@@ -52,7 +52,7 @@ completed: 2026-12-21
 - `StrategyBreakdownTable.tsx`: new optional props `apiKeys` and `keyFeedsByApiKeyId`; line 2 (`data-testid="aum-strategy-line2"`, `text-caption text-text-secondary`) under the key label. `AllocationDashboardV2.tsx` passes both from the payload.
 - `ledger-ts.txt`: two `PS` rows (`strategy_keys` and `strategies`, function `readKeyFeedsByApiKeyId`), `ENTRY_COUNT` 82 to 84.
 - `seedAumBreakdownBook` (e2e helper): 1 or 3 keys on distinct venues (own `venue_account_id`, `account_currency` USDT, one holding each), and a version 2 trustworthy `equity_curve` row whose last point equals the sum of its `key_terminals` levels.
-- Reflow sweep: `/allocations?tab=overview` for both fixtures at V390, V640 and V960, anchored on `h2:has-text("AUM by strategy")`, and the row count asserted equal to the key count. Axe spec: both `/allocations` fixtures and `/profile?tab=exchanges` (several-strategy) at Desktop, mobile and ultrawide, strict all impacts.
+- Reflow sweep: `/allocations?tab=overview` for both fixtures at V390, V640 and V960, anchored on `h2:has-text("AUM by strategy")`, and the row count asserted equal to the key count. Axe spec: both `/allocations` fixtures on the Overview and Holdings tabs (UI-SPEC: "Overview and Holdings, one and several strategies") and `/profile?tab=exchanges` (several-strategy) at Desktop, mobile and ultrawide, strict all impacts. `anon-strategies-projection.test.ts` gains a `READER_CLASSES` entry for the new reader (Deviation 7).
 
 ## RED / GREEN records
 
@@ -70,13 +70,13 @@ Census before the ledger rows: `UNACCOUNTED src/lib/queries.ts:3740 strategy_key
 
 `npm run typecheck`: exit 0 (run twice, the second time after the e2e edits, e2e is in `tsconfig`'s include). `npm run lint`: exit 0, 0 errors, 4 pre-existing warnings in files this plan did not touch, all repo check scripts printed OK.
 
-`npx playwright test e2e/reflow-sweep-authed.spec.ts e2e/axe-app-wide.spec.ts --list --grep 'one-strategy|several-strategy|profile exchanges'`: `Total: 15 tests in 2 files` (9 axe: both `/allocations` fixtures and the profile case, each at 3 viewports; 6 reflow: 2 fixtures at 3 viewports).
+`npx playwright test e2e/reflow-sweep-authed.spec.ts e2e/axe-app-wide.spec.ts --list --grep 'one-strategy|several-strategy|profile exchanges'`: `Total: 21 tests in 2 files` (15 axe: both `/allocations` fixtures on two tabs plus the profile case, each at 3 viewports; 6 reflow: 2 fixtures at 3 viewports). The Holdings axe rows were added after the first listing (15 tests then) on review; the final `typecheck` after that edit is recorded below.
 
 ## PROOF-01 records
 
 ### N7-A (feeds read unscoped) — recorded
 
-Byte backup `queries.ts.bak07` in the session scratchpad, taken from the committed source. Neuter: the `.eq("user_id", userId)` line removed from the `strategies` read in `readKeyFeedsByApiKeyId`. Command: `npx vitest run src/lib/queries.my-allocation.test.ts -t "keyFeedsByApiKeyId"`.
+Byte backup `queries.ts.bak07` in the session scratchpad, taken from the working source immediately before the Task 1 commit (`cmp` of the backup against the committed `src/lib/queries.ts` prints identical, checked after the commit). Neuter: the `.eq("user_id", userId)` line removed from the `strategies` read in `readKeyFeedsByApiKeyId`. Command: `npx vitest run src/lib/queries.my-allocation.test.ts -t "keyFeedsByApiKeyId"`.
 
 ```
 First RED (neutered):
@@ -128,7 +128,27 @@ Risks the seeded run may surface (unobserved): the `key-aum-basis` anchor on Pro
 
 **6. [Test-only] The fixture helper does not link a strategy to a key**, so the e2e books exercise line 2's venue and unit but not its `feeds` part. The `feeds` text is pinned by the component and producer arms.
 
-**Total deviations:** 6 (one blocking test rewrite, rest scope and interim notes). **Impact:** none on UI-SPEC copy; no UI-SPEC and plan disagreement found (the plan's `text-text-secondary` for line 2 matches UI-SPEC "Muted: `text-text-secondary` for sentences").
+**7. [Rule 3 - Blocking] `anon-strategies-projection.test.ts` classifies every exported reader of `strategies` in `queries.ts`**, and failed on the new one (`UNCLASSIFIED reader(s) of strategies in src/lib/queries.ts: readKeyFeedsByApiKeyId`). Added a `READER_CLASSES` entry, class `authenticated-owner`, scope `.eq("user_id", userId)`, reason naming the service role and that the owner filter is the only wall. The select (`id, name, status, api_key_id`) has no wildcard and no dollar-valued column, so the class's projection rules pass. File outside the plan's list; minimal.
+
+**8. [Disclosure] The acceptance grep `feeds a composite strategy` is met by a docblock literal, not a rendered one.** The component prints the name part (`a composite strategy`) after `feeds `, so the full sentence is assembled at render time; the count of 1 comes from the doc comment that quotes 288's string. The real proof is the component test arm `a nameless composite feed prints feeds a composite strategy`.
+
+**9. [Disclosure] The seed has no cleanup.** `seedAumBreakdownBook` mirrors `seedAllocatorBook` and the existing seeded describes: nothing tears the allocator down (`cleanupTestAllocator` exists in `cleanup-test-project.ts` and no sibling caller uses it for these). The seeded lane's database is private to the runner.
+
+**Total deviations:** 9 (two blocking test touches, rest scope, interim and disclosure notes). **Impact:** none on UI-SPEC copy; no UI-SPEC and plan disagreement found (the plan's `text-text-secondary` for line 2 matches UI-SPEC "Muted: `text-text-secondary` for sentences").
+
+## Out-of-scope failure found (not fixed here)
+
+`src/__tests__/recompute-verdict-census.test.ts > retired surfaces are gone` FAILS at the plan's base commit `40bf0bb41`, independent of this plan: `retired: StrategyBreakdownTable is named by src/app/(dashboard)/allocations/AllocationDashboardV2.tsx, src/app/(dashboard)/allocations/components/StrategyBreakdownTable.tsx`. Phase 237's census lists the name `StrategyBreakdownTable` as a RETIRED surface (a different, removed component), and plan 289-06 reused the name for S2. Measured at base: 2 hits in `AllocationDashboardV2.tsx` and 1 in the component file, both from 289-06's commits (`29b96d895`, `f5e281924`). It will go red in CI on the UI PR. Needs a decision (rename the 289 component, or take the name off the `RETIRED` list with a reason); logged in `deferred-items.md`, not touched, because it is plan 06's collision and either fix touches a founder-ruled census.
+
+## Other checks run
+
+- `node scripts/verify-plan-anchors.mjs <289-07-PLAN.md>`: exit 0 (`claims: 3 checked`, `OK: 1 plan file(s), no stale claims`).
+- `npx tsx scripts/check-planning-hygiene.ts`: OK (rules 1, 6, 7).
+- Twenty test files that drive `getMyAllocationDashboard` or scan `queries.ts` (`queries.test.ts`, `queries.audit-2026-05-07.test.ts`, `getMyAllocationDashboard.scenario.test.ts`, `unit-switch-readers`, `phase-147-series-resolution-guards`, `holdings-history-reader-census`, `phase-84-asset-class-flow`, `outcomes-join-rls`, `holding-equity-contribution.parity`, `queries.benchmark-feed`, `figure-parity-pages`, `mt5-parity-surfaces`, `public-truth-census`, the allocations page and staleness tests, `scenario-share` page, and others): 516 passed, 4 failed. The four: the `anon-strategies-projection` classification (fixed, Deviation 7), the `recompute-verdict-census` collision above (pre-existing), and two `queries.audit-2026-05-07.test.ts` `getRealPortfolio` arms that timed out at 5.1 s under machine load and pass alone (known cold-import flake; the file passed on its own re-run).
+
+## Not booked in WINDOWS.md
+
+The unrun seeded verify and N7-B are NOT recorded in `.planning/WINDOWS.md` (this plan was told not to edit planning ledgers beyond its SUMMARY). A SUMMARY exists, so GSD tooling will count plan 07 as complete although the seeded verify and N7-B are open; `status: partial` in the frontmatter is the marker. The orchestrator should book the pending verify.
 
 ## Known Stubs
 
