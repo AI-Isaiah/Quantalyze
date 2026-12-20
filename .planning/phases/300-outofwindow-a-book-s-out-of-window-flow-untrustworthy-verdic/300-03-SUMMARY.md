@@ -558,3 +558,24 @@ None.
 ---
 *Phase: 300-outofwindow-a-book-s-out-of-window-flow-untrustworthy-verdic*
 *Completed: 2026-12-20*
+
+## Addendum: PROOF-01 N20 (code-review round 1 HR-01 fix, commit 4a585560e)
+
+Recorded by the phase agent from the fixer round, verbatim.
+
+- Backup: `cp services/job_worker.py <scratchpad>/job_worker.py.hr01.bak`
+- Neuter: the condition in `_realized_era_frozen_at_first_mark` reverted to `if not dated_on_s and dated_after:`
+- Command: `cd analytics-service && .venv/bin/python -m pytest tests/test_bybit_first_mark_freeze.py -q -p no:cacheprovider -k "flows_only or flows-only"`
+- RED:
+  ```
+  E           AttributeError: 'str' object has no attribute 'date'   (4 times, the derive arms)
+  FAILED tests/test_bybit_first_mark_freeze.py::test_a_flows_only_era_with_a_flow_counted_on_s_still_freezes[key-mode-flow-dated-S]
+  FAILED tests/test_bybit_first_mark_freeze.py::test_a_flows_only_era_with_a_flow_counted_on_s_still_freezes[key-mode-flow-on-S+1-before-read]
+  FAILED tests/test_bybit_first_mark_freeze.py::test_a_flows_only_era_with_a_flow_counted_on_s_still_freezes[strategy-mode-flow-dated-S]
+  FAILED tests/test_bybit_first_mark_freeze.py::test_a_flows_only_era_with_a_flow_counted_on_s_still_freezes[strategy-mode-flow-on-S+1-before-read]
+  FAILED tests/test_bybit_first_mark_freeze.py::test_the_helper_cuts_at_the_first_mark_inclusive[flows-only-flow-on-S-gets-a-zero-record]
+  5 failed, 48 deselected in 6.48s
+  ```
+- Restore: `cp` back from the backup; `cmp` against it printed nothing.
+- GREEN: `5 passed, 48 deselected in 6.20s`
+- Independently re-run by the round-2 reviewer and by the verifier on scratchpad copies: `5 failed, 48 passed` under the neuter, the HR-01 arms named.
