@@ -55,6 +55,7 @@ from services.allocator_equity_derive import (
     replay_key_equity,
     segment_coverage,
 )
+from services.aum_basis import AUM_BASIS_TOKENS
 from services.external_flows import ExternalFlow
 from services.nav_twr import NavReconstructionError
 
@@ -201,6 +202,27 @@ def read_native_key_inputs(payload: Mapping[str, Any]) -> NativeKeyInputs | None
         days,
         tuple(sorted(terminals.items())),
     )
+
+
+def read_aum_basis(payload: Mapping[str, Any]) -> tuple[str, str] | None:
+    """``(basis token, ISO reading day)`` from a ``key_inputs`` payload, or ``None``.
+
+    289 BAUM-05. ``None`` for a row written before 289 (neither field present) and, unlike the
+    neighbouring readers, for ANY malformed pair too: only one field present, a token outside
+    ``AUM_BASIS_TOKENS`` (a boolean included), or a reading day that is not a strict ISO
+    ``YYYY-MM-DD`` string. It never raises and never guesses: an unreadable basis is "not
+    recorded", never account equity, and the key's level and every other field compose as
+    before. The caller counts a ``None`` beside a present field and logs the count only."""
+    basis = payload.get("aum_basis")
+    day = payload.get("aum_reading_day")
+    if basis is None or day is None:
+        return None
+    if not isinstance(basis, str) or basis not in AUM_BASIS_TOKENS:
+        return None
+    try:
+        return basis, _strict_iso_day(day, "aum_reading_day")
+    except (TypeError, ValueError):
+        return None
 
 
 def hole_segment_ends(event_days: Collection[str], unpriced_days: Collection[str]) -> list[str]:
@@ -466,6 +488,7 @@ def compose_allocator_equity(
     no_capital_exit_by_key: Mapping[str, tuple[str, str]] | None = None,
     failing_key_exit_by_key: Mapping[str, tuple[str, str | None]] | None = None,
     tiny_base_days_by_key: Mapping[str, Collection[str]] | None = None,
+    aum_basis_by_key: Mapping[str, tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Compose the allocator display-row payload from real per-key inputs.
 
@@ -624,8 +647,10 @@ def compose_allocator_equity(
     ``level_usd`` is the key's own contribution to the curve's LAST day (the core's
     ``AllocatorEquity.last_day_levels``, a segment ``k#holeN`` folded into its key), so the levels
     sum to the curve's last point by construction. ``priced_through`` is the key's own last
-    replayed day, never counting a carry-forward. ``reading_day`` and ``basis`` stay ``None`` here
-    and are filled from the key's stored inputs by a later step. The sum is asserted before the
+    replayed day, never counting a carry-forward. ``reading_day`` and ``basis`` come from
+    ``aum_basis_by_key`` (the compose job's ``read_aum_basis`` of each key's ``key_inputs``) and are
+    ``None`` for a key the map does not hold: a row written before 289, a malformed pair, or a key
+    whose anchor the derive could not name. The sum is asserted before the
     payload is returned: a disagreement raises ``NavReconstructionError`` (counts only), which the
     job turns into the compose-refused record, so a breakdown that disagrees with its curve is
     never stored.
@@ -648,6 +673,16 @@ def compose_allocator_equity(
             if not well_formed:
                 raise ValueError("failing_key_exit_by_key: day is neither None nor an ISO day")
         failing_key_exits.append({"api_key_id": fk, "reason": freason, "day": fday})
+    # 289 BAUM-05: a caller-built map is validated like the failing-key one above (a bad value is a
+    # caller bug, loud). ``read_aum_basis`` already turns a stored bad pair into "not recorded".
+    for _ak, (_abasis, _aday) in (aum_basis_by_key or {}).items():
+        if _abasis not in AUM_BASIS_TOKENS:
+            raise ValueError("aum_basis_by_key: basis is not a known AUM basis token")
+        try:
+            _strict_iso_day(_aday, "aum_basis_by_key")
+        except (TypeError, ValueError):
+            raise ValueError("aum_basis_by_key: reading day is not an ISO day") from None
+    aum_basis = dict(aum_basis_by_key or {})
     departed_end = dict(departed_end_by_key or {})
     writer_basis = dict(writer_basis_by_key or {})
     unpriced_close_day = dict(unpriced_close_day_by_key or {})
@@ -1111,8 +1146,8 @@ def compose_allocator_equity(
                 "api_key_id": owner,
                 "level_usd": math.fsum(unit_levels),
                 "priced_through": through_by_key[owner],
-                "reading_day": None,
-                "basis": None,
+                "reading_day": aum_basis[owner][1] if owner in aum_basis else None,
+                "basis": aum_basis[owner][0] if owner in aum_basis else None,
             }
             for owner, unit_levels in sorted(level_by_key.items())
         ]

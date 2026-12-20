@@ -60,8 +60,9 @@ def _sums_to_curve_last(payload: dict[str, Any]) -> bool:
 async def test_okx_key_terminal_is_the_curve_last_point_and_the_stored_mark() -> None:
     """The scenario of ``test_okx_key_mode_compose_reproduces_every_mark``: the last stored mark is
     03-10 at 1194.42. The persisted payload carries ONE terminal for the key, equal to that mark and
-    to the curve's last point, priced through the curve's last day. ``reading_day`` and ``basis`` are
-    None here: plan 289-02 fills them, and a row written before it reads the same."""
+    to the curve's last point, priced through the curve's last day. Through the real derive the
+    anchor is the stored 03-10 mark, so 289-02's epilogue names it: account equity read on 03-10
+    (a row written before 289-02 reads ``None`` for both, see ``test_aum_basis.py``)."""
     db = KeyDb()
     seed_okx_marks(db)
     result, capture = await derive_okx(db)
@@ -75,8 +76,8 @@ async def test_okx_key_terminal_is_the_curve_last_point_and_the_stored_mark() ->
             "api_key_id": KEY,
             "level_usd": last,
             "priced_through": "2026-03-10",
-            "reading_day": None,
-            "basis": None,
+            "reading_day": "2026-03-10",
+            "basis": "account_equity",
         }
     ]
 
