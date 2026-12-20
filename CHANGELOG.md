@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.4] - 2026-12-20 — BASELINE: automated re-dump after the PROD apply of 6623ed96
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `50647184332`, after the PROD apply of merge `6623ed96`: sha256 `055ff53c…` → `d5895ee3…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 155 → 155, distinct function names 153 → 153, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261220150000_authenticated_dollar_columns_revoke.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-20` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.3 → 0.133.162.4.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=364 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 155 — MATCH 152, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `50647184332` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `50647184332` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.3] - 2026-12-20 — Phase 297 DOLLARREAD PR-3: a signed-in user who is neither the owner nor an approved allocator can no longer read a strategy's AUM or its dollar-valued analytics
 
 PR-3 of three, and the change Phase 297 DOLLARREAD (DOLLAR-01) exists for. It closes `[285.1-AUTHENTICATED-DOLLAR-READ]`. `authenticated` loses SELECT on `strategies.aum` and on `strategy_analytics.trade_metrics`, `volume_metrics` and `exposure_metrics`. The owner and an approved allocator keep reading them through `read_strategy_dollar_figures` (PR-1, #1544), which every signed-in reader has used since PR-2 (#1546, live in production on `0b67834a`). This PR carries the migration alone, with its gate, rollback and census moves. 9 commits, one per plan task (plans 13–16).

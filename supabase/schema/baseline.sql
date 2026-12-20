@@ -21220,128 +21220,162 @@ GRANT SELECT("partner_tag") ON TABLE "public"."profiles" TO "authenticated";
 
 
 GRANT REFERENCES ON TABLE "public"."strategies" TO "anon";
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."strategies" TO "authenticated";
+GRANT INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."strategies" TO "authenticated";
 GRANT ALL ON TABLE "public"."strategies" TO "service_role";
 
 
 
 GRANT SELECT("id") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("id") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("user_id") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("user_id") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("category_id") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("category_id") ON TABLE "public"."strategies" TO "authenticated";
+
+
+
+GRANT SELECT("api_key_id") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("name") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("name") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("description") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("description") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("strategy_types") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("strategy_types") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("subtypes") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("subtypes") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("markets") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("markets") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("supported_exchanges") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("supported_exchanges") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("leverage_range") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("leverage_range") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("avg_daily_turnover") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("avg_daily_turnover") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("max_capacity") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("max_capacity") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("start_date") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("start_date") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("status") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("status") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("is_example") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("is_example") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("benchmark") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("benchmark") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("created_at") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("created_at") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("review_note") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("review_note") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("organization_id") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("organization_id") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("disclosure_tier") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("disclosure_tier") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("public_contact_email") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("public_contact_email") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("tenant_id") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("tenant_id") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("codename") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("codename") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("partner_tag") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("partner_tag") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("source") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("source") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("fingerprint") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("fingerprint") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("wizard_session_id") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("wizard_session_id") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("returns_denominator_config") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("returns_denominator_config") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("asset_class") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("asset_class") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
 GRANT SELECT("capital_ownership") ON TABLE "public"."strategies" TO "anon";
+GRANT SELECT("capital_ownership") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
@@ -21432,140 +21466,177 @@ GRANT ALL ON TABLE "public"."key_permission_audit" TO "service_role";
 
 
 GRANT REFERENCES ON TABLE "public"."strategy_analytics" TO "anon";
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."strategy_analytics" TO "authenticated";
+GRANT INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."strategy_analytics" TO "authenticated";
 GRANT ALL ON TABLE "public"."strategy_analytics" TO "service_role";
 
 
 
 GRANT SELECT("id") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("id") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("strategy_id") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("strategy_id") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("computed_at") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("computed_at") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("computation_status") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("computation_status") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("computation_error") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("computation_error") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("benchmark") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("benchmark") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("cumulative_return") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("cumulative_return") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("cagr") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("cagr") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("volatility") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("volatility") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("sharpe") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("sharpe") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("sortino") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("sortino") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("calmar") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("calmar") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("max_drawdown") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("max_drawdown") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("max_drawdown_duration_days") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("max_drawdown_duration_days") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("six_month_return") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("six_month_return") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("sparkline_returns") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("sparkline_returns") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("sparkline_drawdown") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("sparkline_drawdown") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("metrics_json") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("metrics_json") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("returns_series") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("returns_series") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("drawdown_series") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("drawdown_series") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("monthly_returns") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("monthly_returns") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("daily_returns") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("daily_returns") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("rolling_metrics") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("rolling_metrics") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("return_quantiles") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("return_quantiles") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("data_quality_flags") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("data_quality_flags") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("computation_warned") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("computation_warned") ON TABLE "public"."strategy_analytics" TO "authenticated";
+
+
+
+GRANT SELECT("metrics_json_by_basis") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("computing_started_at") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("computing_started_at") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("series_completeness") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("series_completeness") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("computation_error_source") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("computation_error_source") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("computation_error_job_id") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("computation_error_job_id") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("trades_fetched_at") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("trades_fetched_at") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("series_provenance") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("series_provenance") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("unit_segments") ON TABLE "public"."strategy_analytics" TO "anon";
+GRANT SELECT("unit_segments") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
