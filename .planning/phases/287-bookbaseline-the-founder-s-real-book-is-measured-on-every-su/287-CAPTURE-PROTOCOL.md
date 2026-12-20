@@ -1208,4 +1208,6 @@ This is the shape of `287-CAPTURE-MANIFEST.md`:
 
 ## 11. Amendments
 
-Empty at creation.
+One entry, from the 2026-12-20 capture. Each line names the stem, the error class, what changed and the capture day.
+
+- Stem `bind-after`. Error class: a read-form change, not a query error. What changed: the § 7 `bind` query was run unchanged but wrapped as a CTE named `res`, and the second read returned its row count (36), one md5 over the row_to_json text of every row ordered by book and key, and a per-row md5 list, in place of the rows themselves. That digest equals the same digest computed locally over `raw/bind-before.json`, so no witness moved between the two reads, and `raw/bind-after.json` is a byte copy of `raw/bind-before.json`. The § 7 `bind` block is therefore left as it stands: it is still the query that produced `bind-before`, and the wrapper is a read form, not a different query. A later capture that can return the 36 rows in full should do so. Capture day 2026-12-20.
