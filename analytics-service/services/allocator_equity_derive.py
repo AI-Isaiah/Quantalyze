@@ -1333,11 +1333,16 @@ class AllocatorEquity:
     CLOSED ``DegradeReason`` set (C3); ``is_trustworthy`` is False iff any is BLOCKING
     (a dropped key or an unclassified rotation — the number is suspect). A BENIGN
     window-truncation / stale-mark carry does NOT block, so the live gate stays
-    meaningful for a normal multi-key allocator (the LOW-7 fix)."""
+    meaningful for a normal multi-key allocator (the LOW-7 fix).
+
+    ``last_day_levels`` is the per-unit level on the union's last day, for the units that
+    contribute on that day only (a rotated-out unit whose own last day precedes it has no entry),
+    so a consumer can split the last point by unit without re-deriving the rotation rule."""
 
     equity: pd.Series | None
     flags: dict[str, Any] = field(default_factory=dict)
     degrade_reasons: frozenset[DegradeReason] = field(default_factory=frozenset)
+    last_day_levels: dict[str, float] = field(default_factory=dict)
 
     @property
     def is_trustworthy(self) -> bool:
@@ -2805,6 +2810,7 @@ def allocator_equity_curve(
     key_first: dict[str, str] = {}
     key_last: dict[str, str] = {}
     total = pd.Series(0.0, index=union_days, name="allocator_equity")
+    last_day_levels: dict[str, float] = {}
     for k, series in anchored.items():
         day_map = {str(d): float(v) for d, v in series.items()}
         days_sorted = sorted(day_map)
@@ -2819,6 +2825,11 @@ def allocator_equity_curve(
             contrib = contrib.where(union_index <= key_last[k], 0.0)
         contrib = contrib.where(union_index >= key_first[k], 0.0).fillna(0.0)
         total = total.add(contrib, fill_value=0.0)
+        # The unit's own contribution on the union's last day, from the same post-fillna array
+        # the curve sums. Membership, not value: an emptied key at exactly 0.0 keeps its entry,
+        # while a rotated-out unit that ended earlier has none.
+        if key_last[k] >= union_days[-1] or k not in rotated_out:
+            last_day_levels[k] = float(contrib.iloc[-1])
 
     # Benign stale marks are non-rotated AND non-unclassified keys carried past their
     # own last day (an unclassified key's carry is the MEDIUM-6 double-count — kept
@@ -2866,6 +2877,7 @@ def allocator_equity_curve(
             "n_keys": len(anchored),
         },
         frozenset(reasons),
+        last_day_levels,
     )
 
 

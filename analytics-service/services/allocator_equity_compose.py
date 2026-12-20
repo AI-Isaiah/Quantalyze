@@ -89,6 +89,20 @@ _NO_CAPITAL_KEY_EXITED = "no_capital_key_exited"
 # was failing or its read was incomplete. The name travels with the exit, never as a degrade reason.
 FAILING_KEY_EXIT_REASONS: frozenset[str] = frozenset({"sync_failing", "read_incomplete"})
 _FAILING_KEY_EXITED = "failing_key_exited"
+# 289 BAUM-01 / BAUM-03: the closed reasons a key left out of AUM by its anchor can carry in
+# ``payload["key_omissions"]``. The tokens are the epilogue's ``anchor_null_reason`` values. No
+# amount ever travels with one.
+KEY_OMISSION_REASONS: frozenset[str] = frozenset(
+    {
+        "dust",
+        "nonpositive",
+        "balance_error",
+        "nonfinite",
+        "flow_drop",
+        _NATIVE_UNIT_REASON,
+        _NATIVE_UNPRICED_REASON,
+    }
+)
 
 
 class PortfolioReturns(NamedTuple):
@@ -602,7 +616,26 @@ def compose_allocator_equity(
     "day"}``; no amount, level or venue enters it. It is never a degrade reason, so it never makes
     the curve untrustworthy. A reason outside ``FAILING_KEY_EXIT_REASONS`` or a day that is not an
     ISO ``YYYY-MM-DD`` string raises ``ValueError``: a caller bug, loud. The no-capital fallback
-    above touches only the keys in ``no_capital_exit_by_key``, so it leaves these names alone."""
+    above touches only the keys in ``no_capital_exit_by_key``, so it leaves these names alone.
+
+    ``payload["key_terminals"]`` (289 BAUM-01 / BAUM-03) is present on EVERY payload (``[]`` when
+    the curve is empty; a stored row without it was written before 289). One entry per key, sorted
+    by ``api_key_id``: ``{"api_key_id", "level_usd", "priced_through", "reading_day", "basis"}``.
+    ``level_usd`` is the key's own contribution to the curve's LAST day (the core's
+    ``AllocatorEquity.last_day_levels``, a segment ``k#holeN`` folded into its key), so the levels
+    sum to the curve's last point by construction. ``priced_through`` is the key's own last
+    replayed day, never counting a carry-forward. ``reading_day`` and ``basis`` stay ``None`` here
+    and are filled from the key's stored inputs by a later step. The sum is asserted before the
+    payload is returned: a disagreement raises ``NavReconstructionError`` (counts only), which the
+    job turns into the compose-refused record, so a breakdown that disagrees with its curve is
+    never stored.
+
+    ``payload["key_omissions"]`` (289) is present only when non-empty: a list sorted by key id of
+    ``{"api_key_id", "reason"}`` for each key the compose received with a NULL anchor and a reason
+    in ``KEY_OMISSION_REASONS``. A key already named by ``unpriced_native_keys``,
+    ``no_capital_exited_keys`` or ``failing_key_exits``, or holding a terminal, is not named
+    again, so each key left out of AUM is named in exactly one list. No amount enters it. It
+    changes no math, no flag and no degrade reason."""
     failing_key_exits: list[dict[str, Any]] = []
     for fk, (freason, fday) in sorted((failing_key_exit_by_key or {}).items()):
         if freason not in FAILING_KEY_EXIT_REASONS:
@@ -1044,6 +1077,7 @@ def compose_allocator_equity(
         curve_rows: list[dict[str, Any]] = []
         scalars = LedgerScalars(None, None, computable=False)
         anchor_asof: str | None = None
+        key_terminals: list[dict[str, Any]] = []
     else:
         # ``str(d)`` verbatim — never reformat the ISO day key.
         curve_rows = [
@@ -1060,6 +1094,39 @@ def compose_allocator_equity(
         )
         # The anchor is the terminal (last-day) venue equity — the curve's last day.
         anchor_asof = days[-1]
+        # 289 BAUM-01 / BAUM-03: the curve's last point split by key. A unit's level is what the
+        # core itself added on the union's last day; ``priced_through`` is the unit's own last
+        # replayed day (read off its series, before any carry-forward the curve applies).
+        level_by_key: dict[str, list[float]] = {}
+        through_by_key: dict[str, str] = {}
+        for unit, unit_level in alloc.last_day_levels.items():
+            owner = parent.get(unit, unit)
+            level_by_key.setdefault(owner, []).append(unit_level)
+            unit_equity = per_key_equity[unit].equity
+            assert unit_equity is not None  # only anchored units are in last_day_levels
+            unit_last = max(str(d) for d in unit_equity.index)
+            through_by_key[owner] = max(through_by_key.get(owner, unit_last), unit_last)
+        key_terminals = [
+            {
+                "api_key_id": owner,
+                "level_usd": math.fsum(unit_levels),
+                "priced_through": through_by_key[owner],
+                "reading_day": None,
+                "basis": None,
+            }
+            for owner, unit_levels in sorted(level_by_key.items())
+        ]
+        if not math.isclose(
+            math.fsum(t["level_usd"] for t in key_terminals),
+            curve_rows[-1]["equity_usd"],
+            rel_tol=1e-9,
+            abs_tol=1e-6,
+        ):
+            # Counts only: no amount, key id, day or venue (T-115-05).
+            raise NavReconstructionError(
+                "compose: the key terminals disagree with the curve's last point "
+                f"(terminals={len(key_terminals)}, units={len(alloc.last_day_levels)})"
+            )
 
     # F5 NOTE (do NOT display-wire without a guard): ``scalars`` (mwr/dietz) are the
     # thread-only KEPT cashflow metrics. On a SHORT / staggered window they can be
@@ -1132,6 +1199,23 @@ def compose_allocator_equity(
         flag_tokens.add(_NO_CAPITAL_KEY_EXITED)
     if failing_key_exits:
         flag_tokens.add(_FAILING_KEY_EXITED)
+    # 289: the keys the compose received and left out of AUM by their anchor, named once. A key
+    # already named by another list, or holding a terminal, is never named here. A no-capital
+    # candidate taken back out above is not named: its payload is pinned byte-equal to today's.
+    already_named = (
+        {t["api_key_id"] for t in key_terminals}
+        | {e["api_key_id"] for e in unpriced_native}
+        | {e["api_key_id"] for e in no_capital_exited}
+        | {e["api_key_id"] for e in failing_key_exits}
+    )
+    omission_reasons: dict[str, str | None] = {
+        k: _null_reasons.get(k) for k, a in anchors_by_key.items() if a is None
+    }
+    key_omissions: list[dict[str, Any]] = [
+        {"api_key_id": k, "reason": reason}
+        for k, reason in sorted(omission_reasons.items())
+        if reason in KEY_OMISSION_REASONS and k not in already_named
+    ]
     returns_rows = book_returns.rows
     skipped_days = book_returns.skipped_nonpositive_days
     if book_returns.nonfinite_days:
@@ -1187,6 +1271,8 @@ def compose_allocator_equity(
             "dietz": scalars.dietz,
             "computable": scalars.computable,
         },
+        # Top level, never under ``inputs``: a row written before 289 has no such field.
+        "key_terminals": key_terminals,
         "inputs": {
             "n_keys": len({parent[k] for k in anchored_keys}),
             "anchor_asof": anchor_asof,
@@ -1210,4 +1296,8 @@ def compose_allocator_equity(
         # Additive, present only when the job named an exited failing key (an older reader never
         # sees it). Key id, closed reason and ISO day only: no amount, level or venue.
         payload["failing_key_exits"] = failing_key_exits
+    if key_omissions:
+        # Additive, present only when a key was left out by its anchor (an older reader never sees
+        # it). Key id and closed reason only: no amount, level or venue.
+        payload["key_omissions"] = key_omissions
     return payload
