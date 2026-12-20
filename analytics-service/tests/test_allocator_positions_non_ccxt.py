@@ -1109,7 +1109,7 @@ async def test_mt5_non_usd_currency_skips_honestly(mt5_enabled):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("code", ["USDT", "USDC", "EURR", "DAI"])
+@pytest.mark.parametrize("code", ["EURR", "DAI"])
 async def test_mt5_poll_values_only_usd_so_every_other_code_stays_skipped(
     mt5_enabled, code
 ):
@@ -1129,6 +1129,33 @@ async def test_mt5_poll_values_only_usd_so_every_other_code_stays_skipped(
 
     assert rows == []
     assert warning == MT5_NON_USD_NOTE.format(ccy=code)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["USDT", "USDC"])
+async def test_mt5_poll_values_usdt_and_usdc_one_to_one(mt5_enabled, code):
+    """292 / FX-05 (SC-3). An MT5 account whose ACCOUNT_CURRENCY is USDT or USDC is in the
+    holdings poll as ONE row valued 1:1 as USD, with its deposit currency as the stored
+    unit and no warning. Per MQL5 ``AccountInfo`` ``ACCOUNT_EQUITY`` is "Account equity in
+    the deposit currency", so the equity IS a number of USDT/USDC and the unit is
+    truthful. The equity is typed by hand (12345.67), never derived from the code under
+    test. Falsify: drop the set test from the skip condition and both codes return no
+    row with the shipped ``MT5_NON_USD_NOTE`` instead."""
+    equity = 12345.67
+    transport = _RecordingMt5Transport(account=_account(currency=code, equity=equity))
+
+    rows, warning = await fetch_allocator_holdings(
+        "mt5", _session(transport), API_KEY_ID
+    )
+
+    assert warning is None
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["quantity"] == equity
+    assert row["value_usd"] == equity
+    assert row["mark_price"] == 1.0
+    assert row["quantity_unit"] == code
+    assert row["holding_type"] == "spot"
 
 
 @pytest.mark.asyncio

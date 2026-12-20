@@ -54,7 +54,7 @@ import math
 import re
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, ClassVar, Literal, cast
+from typing import Any, Awaitable, Callable, ClassVar, Final, Literal, cast
 
 import ccxt.async_support as ccxt
 from supabase import Client
@@ -157,6 +157,13 @@ MT5_NON_USD_NOTE = (
     "MT5 account currency is {ccy} — USD conversion isn't supported yet, so "
     "this account was skipped."
 )
+# 292 / FX-05 (P-5) -- the MT5 deposit currencies the poll values 1:1 as USD. EXACTLY
+# USDT and USDC, the two the requirement names. EURR is NOT a member: a euro-pegged coin
+# at $1.00 is the known wrong rate. DAI is NOT a member: FX-05 does not admit it. This is a
+# named two-member set on purpose, never the external-flows stablecoin family
+# (``USD_FAMILY``), which also holds EURR and DAI; ``test_par_valued_codes_are_exactly_the_requirement``
+# pins it. Accepted limit: a depeg is invisible (the derive applies the same 1:1).
+MT5_PAR_VALUED_CODES: Final[frozenset[str]] = frozenset({"USDT", "USDC"})
 # 164.6.6.2.1 / D-17, D-09 -- end-user copy rendered VERBATIM in the browser, at most 60
 # characters at its longest (``Sep 30``: 57). ``{day}`` is the MISSING close's day: the
 # latest completed UTC day, never today's. Transient (the daily close lands later), so it
@@ -1239,9 +1246,10 @@ async def _fetch_mt5_account_rows(
     # ⭐ 164.6.6.2 / D-01, D-04 — the three decisions above (blank, malformed, a code) are
     # made by the ONE shared classifier (``services.account_unit``), not a local copy of
     # its regex. ⛔ What stays LOCAL is the valuation: this poll values positions at a $1.00
-    # mark, which is true for "USD" alone. A USD-FAMILY code that is not "USD" (USDT, USDC,
-    # EURR, DAI) is still skipped here, exactly as before this phase: for the family the
-    # derive treats them as USD, but pricing an EURR holding at $1.00 would invent data.
+    # mark for "USD" and, since 292 / FX-05, for ``MT5_PAR_VALUED_CODES`` (USDT, USDC). A
+    # USD-FAMILY code outside that set (EURR, DAI) is still skipped here, exactly as before:
+    # for the family the derive treats them as USD, but pricing an EURR holding at $1.00
+    # would invent data.
     # A native unit (BTC) and an unsupported code (EUR) are skipped the same way, by name.
     raw_ccy = info.get("currency")
     reported_ccy = raw_ccy.strip() if isinstance(raw_ccy, str) else ""
@@ -1281,9 +1289,10 @@ async def _fetch_mt5_account_rows(
         raise AllocatorHoldingsSyncTransientError(MT5_UNREACHABLE_NOTE)
     ccy = unit.code
     # 164.6.6.2.1 / D-17 -- a NATIVE unit (BTC) is no longer skipped: it is priced at the
-    # stored close of the latest completed UTC day below. Every OTHER non-"USD" code (the
-    # USD family that is not exactly USD, and the codes with no floors) keeps this skip.
-    if ccy != "USD" and not unit.native:
+    # stored close of the latest completed UTC day below. USDT and USDC are valued 1:1
+    # (292 / FX-05). Every OTHER non-"USD" code (EURR, DAI, and the codes with no floors)
+    # keeps this skip.
+    if ccy != "USD" and ccy not in MT5_PAR_VALUED_CODES and not unit.native:
         logger.info(
             "poll_allocator_positions: mt5 account denominated in %s — honest "
             "skip (no FX rate available)",
@@ -1490,6 +1499,12 @@ async def _fetch_mt5_account_rows(
         # is quantity x the close of the latest completed day (D-17).
         row["mark_price"] = native_close
         row["value_usd"] = equity_usd * native_close
+        row["quantity_unit"] = unit.code
+    elif ccy in MT5_PAR_VALUED_CODES:
+        # 292 / FX-05 -- a USDT/USDC account: ACCOUNT_EQUITY is "Account equity in the
+        # deposit currency" (MQL5 AccountInfo), so the equity is a number of that coin,
+        # valued 1:1 (mark 1.0 above) and stored under its own code. A plain USD row
+        # gets no key, so it stays byte-identical.
         row["quantity_unit"] = unit.code
     return ([row], non_positive_note)
 
