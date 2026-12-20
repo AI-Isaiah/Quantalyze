@@ -49,6 +49,9 @@ its N2 is 03's N14, its N3 is 03's N3 and its N4 is 03's N2.
   N12: the freeze info line also logs the era's `account_balance` (one more `%s` placeholder and one more %-argument); RED first: test_the_freeze_log_line_carries_counts_and_an_iso_day_only (its record.args assertion)
   N14 (plan 04's second command): the helper's base - anchor on `nav` instead of `nav - open_pnl` (its first command is `-k pre_mark_rows`, plan 01); run as `-k helper_cuts`; RED first: test_the_helper_cuts_at_the_first_mark_inclusive[account-balance-is-the-wallet]
   N18: the call site also rebinds `realized` and `funding` to the era's lists after the helper returns an era; RED first: test_the_freeze_log_line_carries_counts_and_an_iso_day_only (its completion-line assertion, which names the realized and funding counts)
+  N1 (plan 04's third command): the same `if venue == "bybit":` -> `if False:` neuter, run as `-k trails_the_label_day`; RED first: test_the_key_inputs_anchor_is_todays_when_the_last_mark_trails_the_label_day[trailing-live-sound] naming `out_of_window_flow` (id-17's refused-mark state); [trailing-live-read-failed] and [trailing-live-dust] stay GREEN because the anchor does not depend on the freeze
+  N16: after the helper returns an era the call site also rebinds `equity = _combine_balance` (the era's wallet), leaving `balance_error` alone; RED: test_the_key_inputs_anchor_is_todays_when_the_last_mark_trails_the_label_day[trailing-live-dust] only (the ladder judges a material wallet, falls silent, and the stale mark is written instead of `dust`)
+  N17: the same, plus `balance_error = False`; RED first: [trailing-live-read-failed] (the stale mark is written instead of `balance_error`), [trailing-live-dust] also RED. A rebind of `balance_error` alone is invisible here (Bybit reports True only with `equity` None, which takes the same arm); the diff read holds it (T-300-04)
 (plan 04 adds the helper, fallback, log and trailing-mark gates, plan 02 the cross-venue and cross-mode gates)
 """
 from __future__ import annotations
@@ -917,3 +920,78 @@ async def test_the_freeze_log_line_carries_counts_and_an_iso_day_only(
         f"completion line reads realized={seen.group(1)} funding={seen.group(2)}, "
         f"the fixture holds realized={full[0]} funding={full[1]}"
     )
+
+
+# --------------------------------------------------------------------------------------
+# id-17's real state: the label-day mark is refused and the last stored mark trails the label day
+# --------------------------------------------------------------------------------------
+
+#: Marks stored through 2026-03-19 only, so the derive's label day (2026-03-21) is two days after the
+#: last one. The label-day read is refused as ``uta_wallet_mismatch`` (Phase 301's subject).
+TRAILING_MARK_DAYS = _days(S, _day(2, S))
+LAST_STORED_MARK_DAY = TRAILING_MARK_DAYS[-1]
+LIVE_DUST_WALLET = 50.0  # below DUST_NAV_FLOOR: id-17's direction, coins converted out of the anchor
+
+TRAILING_ARMS = [
+    # (live wallet as a function of the true level, live read failed, the refusal the mark carries)
+    pytest.param(lambda level: level - CONVERSION, False, "uta_wallet_mismatch", id="trailing-live-sound"),
+    # Bybit's read returns (None, True) on a failure; build_mark_read judges ``balance_error``
+    # before the caller's token, so the stored refusal names it.
+    pytest.param(lambda level: None, True, "balance_error", id="trailing-live-read-failed"),
+    pytest.param(lambda level: LIVE_DUST_WALLET, False, "uta_wallet_mismatch", id="trailing-live-dust"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arm_live, failed, refusal", TRAILING_ARMS)
+async def test_the_key_inputs_anchor_is_todays_when_the_last_mark_trails_the_label_day(
+    arm_live: Any, failed: bool, refusal: str, request: pytest.FixtureRequest
+) -> None:
+    """SC-2 in id-17-BYBIT-1's real state. Its label-day mark is refused (``uta_wallet_mismatch``) and
+    its last stored mark is older than the derive's label day, so the ``key_inputs`` anchor is not
+    taken from a mark of the label day: the anchor ladder judges the LIVE read. That ladder is the
+    one place on the Bybit path that reads ``equity`` and ``balance_error`` after the combine, so a
+    rebind of either by the freeze can be seen only here.
+
+    The anchor is what today's code derives from the live read, arm by arm (it is not the live
+    equity itself: a sound read writes the last stored mark, MARKSOURCE plan 03, so the live
+    equity is never booked as a one-day step on that mark):
+
+    * ``trailing-live-sound``: the last stored mark's ``nav_usd`` and ``marked_at``, no null reason.
+      The key also composes with no ``out_of_window_flow``, the phase's goal in this state;
+    * ``trailing-live-read-failed``: no anchor, ``balance_error``;
+    * ``trailing-live-dust``: no anchor, ``dust``.
+
+    The failed and dust arms read the same on the base sha's ``job_worker.py``: the freeze does not
+    move them. Every expected value is typed from the ladder and the fixture, never read back."""
+    arm = request.node.callspec.id
+    fx = standard_fixture()
+    live = arm_live(consistent_wallet(fx))
+    run = await _derive_bybit_key(
+        fx, live_wallet=live, live_read_failed=failed, mark_days=TRAILING_MARK_DAYS,
+        marked_equity="uta_wallet_mismatch",
+    )
+
+    # The state is real, never vacuous.
+    assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+    assert (KEY, LABEL) not in run.db.marks, "the label-day mark was refused, so none is stored"
+    assert (KEY, LAST_STORED_MARK_DAY) in run.db.marks
+    ki = _key_inputs_payload(run.capture, KEY)
+    assert ki["marks_trailing_since"] == _day(1, LAST_STORED_MARK_DAY) == "2026-03-20"
+    assert ki["nav_mark_refusal"] == refusal
+
+    if arm == "trailing-live-sound":
+        payload = await compose_curve(run.db, run.capture, key=KEY, venue="bybit")
+        # The reason first, so a RED line names it.
+        assert "out_of_window_flow" not in payload["degrade_reasons"], payload["degrade_reasons"]
+        # The last stored mark: the true level on 2026-03-19 plus the 25 open profit (fixture).
+        assert ki["anchor_usd"] == pytest.approx(float(fx.mark(LAST_STORED_MARK_DAY)), abs=1e-9)
+        assert ki["anchor_null_reason"] is None
+        assert ki["anchor_asof"] == run.db.marks[(KEY, LAST_STORED_MARK_DAY)]["marked_at"]
+    elif arm == "trailing-live-read-failed":
+        assert ki["anchor_usd"] is None
+        assert ki["anchor_null_reason"] == "balance_error"
+    else:
+        assert LIVE_DUST_WALLET <= DUST_NAV_FLOOR
+        assert ki["anchor_usd"] is None
+        assert ki["anchor_null_reason"] == "dust"
