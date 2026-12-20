@@ -146,9 +146,9 @@ Each ruling below supersedes the CONTEXT line it names. The superseded line is k
 - **[UI-SPEC open items, ruled after the checker approved the spec on 2026-12-20.]**
   - OI-1: departed rows render only while the toggle shows attention rows, an inactive-only departed key included.
   - OI-2: the per-key table sorts by key label until the Capital plan, then by the S2 rule.
-  - OI-3: the  labels are  and .
+  - OI-3: the `ResponsiveTable` labels are `Recorded allocations` and `Exposure by key`.
   - OI-6: the read-day notes date every row the tables show, departed rows included. An undated claim fails DESIGN.md.
-  - OI-4: every  cell carries sr-only text naming why, per 288's rule. The planner reuses the shipped strings: 198's cash  rule, and 288's  and . If a  has no shipped or 288 string, that is a founder copy question. It is reported and never invented.
+  - OI-4: every `—` cell carries sr-only text naming why, per 288's rule. The planner reuses the shipped strings: 198's cash `—` rule, and 288's `no capital figure` and `not priced for {day}`. If a `—` has no shipped or 288 string, that is a founder copy question. It is reported and never invented.
 
 ### Decided autonomously
 - [PR split] Q: "How many plans and in what order?" → Selected: "planner's choice within the PR split above" — plan grouping only.
