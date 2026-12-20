@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.133.162.0] - 2026-12-20 — Phase 290 FXRATES: the ECB euro fixing is stored every day by its own job
+
+Phase 290 of v1.25 PORTFOLIO (FX-01, founder decision P-4 / ruling F-1). It stores the ECB EUR/USD reference fixing every day, reads it with one day rule and backfills its history by script. No reader uses it yet, so no displayed figure moves: every existing `benchmark_prices` reader (Python, TypeScript, baseline SQL, the mt5-parity capture SQL) filters `symbol = 'BTC'`. Phases 291 FXCONVERT and 296 BOOKVIEW are the first consumers. No migration and no dependency change.
+
+### Added
+- **The ECB fixing as `benchmark_prices` rows** (`analytics-service/services/fx_rates.py`). Series `EXR.D.USD.EUR.SP00.A`, `symbol = 'EUR'`, `date` = the fixing date, `close_price` = USD per 1 EUR, stored as published and never inverted. Only real fixings are stored; a weekend, a TARGET holiday or an ECB-empty observation has no row (never 0).
+- **Two readers with strict parsing.** The ECB Data Portal `csvdata` is parsed by header name, with the series KEY gate. Frankfurter v2 `/rates` is pinned to `providers=ecb`, with base EUR / quote USD gates, and each row is stored under the date Frankfurter returns. One bad row fails the whole source and nothing is written.
+- **`POST /api/fx-refresh`** (end of `routers/cron.py`, behind the `X-Service-Key` middleware). It fetches the ECB from the newest stored fixing minus 7 days (14 days on the first run) and falls back to Frankfurter on any ECB failure. It writes, then reads the rows back. It answers 200 `{symbol, through, points, source}` only when every fetched fixing is stored with that value and yesterday (UTC) has a rate under the day rule. Every other outcome (both sources failed, a failed read or write, a mismatch, an unusable stored row, a newest fixing over the limit, an unexpected error, the 85 s deadline) is a 500 `FX_REFRESH_FAILED`, never a 503. STATUS_CONTRACT row S-33.
+- **The day rule** (`rate_for_day`, `read_eur_rates`, `rates_for_days`, `read_eur_fixings`). A calendar day gets the newest fixing at or before it and at most `FX_MAX_CARRY_DAYS = 4` days old, returned with that fixing's date. Otherwise it gets `FX_RATE_MISSING` (`None`); it never gets a later fixing or a default. A failed read raises `FxFixingsReadError`, never an empty "no fixings". 4 is the longest real gap: the Thursday before Good Friday to Easter Monday.
+- **`/api/cron/refresh-fx`**, a Vercel cron at `20 0 * * *`, after the fixing is published and before the 00:40Z derive. The order is `CRON_SECRET` gate, then `adminActionLimiter` (`fx-refresh:cron`), then the seam call `refreshFx` under the new budget key `fx-refresh` (timeoutMs 100 000, retries 0, `dependencies: []`, route ceiling 120 s). It has one failure arm: a scrubbed log, a Sentry capture tagged `cron.refresh-fx`, and a static 502. The BTC route `/api/cron/refresh-benchmark` is untouched.
+- **`scripts/backfill_eur_fixings.py`** writes the ECB history from 1999. It fetches one ECB window per calendar year, with Frankfurter as the per-window fallback, then compares every stored row back as a Decimal. It shows ECB-empty days are absent, fails on a stored row no source returned, and refuses conflicting window values before any write. A window only Frankfurter answered is reported `NOT PROVEN` and exits 1. `--dry-run` fetches and writes nothing. The output is dates and counts only.
+
+### Security
+- **Source payload guards** (security review MEDIUM). A source answer with any row dated before the window start minus 4 days or after today UTC, or with a rate outside 0.5..2.5, is refused whole and falls through to the next source. Out-of-window rows are never dropped silently. The range does not catch an inverted pair; the KEY and base/quote gates do.
+
+### Changed
+- **The EUR write rule** (review rounds 1 and 2, which replaced the planned insert-only write). Only an ECB answer overwrites a stored row, so an ECB revision is repaired by the next run instead of paging for a week and then going quiet. An overwrite that changes a stored value is logged and sent to Sentry as a warning, with dates and counts only. A Frankfurter answer stays insert-only: a fallback night cannot replace a stored ECB value, and a disagreement is a named 500 `read_back_mismatch`. BTC writes are unchanged.
+
+### Fixed
+- **Review findings, fixed before ship** (three review rounds; the last code review and silent-failure check are clean):
+  - An ECB failure answered by Frankfurter is now captured to Sentry, not only logged.
+  - An unusable stored row (non-finite or outside the range) fails the refresh before the yesterday alarm.
+  - The backfill refuses conflicting window values before writing, and fails on a stored row that no source returned.
+
+### Tests
+- `test_fx_sources.py`, `test_fx_refresh.py`, `test_fx_rates.py`, `test_fx_refresh_seam_margin.py` and `test_backfill_eur_fixings.py` run offline against `tests/fx_fakes.py`. Real calendars are covered: weekends, Easter 2026, Christmas 2025, a 5-day gap and orientation (1.0704 stays 1.0704). The margin test pins the 85 s service deadline at least 10 s under the `fx-refresh` seam budget. The new route has a vitest suite (`src/app/api/cron/refresh-fx/route.test.ts`).
+- Rosters that learn the new route, key or code: seam budgets, route budgets, wiring, retry registry, log coverage, rate-limit posture, limiter ordering, cron limits, venue vocabulary, `wizardErrors` dispositions, and the Python limiter quarantine.
+- PROOF-01: every gate went RED on a neutered byte copy with its named arm, was restored with `cp` and `cmp`, and went GREEN. The records are in the phase summaries (31 + 15 + 14 + 13 records, plus the deviation and fixer rounds).
+
+### Notes
+- **Railway's reach to the ECB host, measured 2026-12-20** from the PROD analytics container. Uncached ECB queries took 4 to 40 s, one timed out at 30 s and the full-history request timed out at 90 s. Frankfurter took 0.1 to 6.5 s. The timeouts are sized from this (ECB 55 s, Frankfurter 10 s, service 85 s).
+- **Not done by this change:**
+  - The PROD backfill. After this deploys to Railway: `railway ssh "cd /app && python -m scripts.backfill_eur_fixings --dry-run"`, then the same command without `--dry-run`.
+  - Confirming that a Sentry or Vercel alert on `cron.refresh-fx` reaches a person.
+  - The first PROD cron run.
+- `vercel.json` now holds 10 crons, which equals `MAX_CRONS_ALLOWED`. The next cron needs a reviewed raise.
+- If Vercel deploys the cron before Railway deploys the route, expect one false FX page near 00:20Z.
+- No `TODOS.md` entry closes here.
+
 ## [0.133.161.10] - 2026-12-20 — Phase 297 DOLLARREAD PR-2: every signed-in page reads a strategy's AUM through the gated function, and no signed-in select names a dollar-valued column
 
 PR-2 of three for Phase 297 DOLLARREAD (DOLLAR-01, `[285.1-AUTHENTICATED-DOLLAR-READ]`). It follows the readers-first order of 285.1 D-01: every signed-in reader stops naming `strategies.aum` and the three dollar-valued `strategy_analytics` blobs, and the pages that may show AUM read it through `read_strategy_dollar_figures` (PR-1, #1544, on PROD). It has no migration and changes no grant, so what an owner or an approved allocator sees is the same. PR-3 later narrows `authenticated` on the four columns. 19 commits: plans 06–11, then a review round of six fixes (two code-review MEDIUMs, three silent-failure MEDIUMs and one test-scan fix).
