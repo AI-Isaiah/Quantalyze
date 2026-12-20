@@ -4,6 +4,7 @@ import type { ExposureSnapshot, HoldingClass } from "@/lib/portfolio-exposure";
 import { Card } from "@/components/ui/Card";
 import { formatUsd } from "@/lib/dollar-validation";
 import { formatDay } from "@/lib/utils";
+import { longShortOf } from "../../lib/exposure-snapshot";
 import { CHART_ACCENT } from "@/components/charts/chart-tokens";
 
 /**
@@ -80,8 +81,8 @@ export function ExposureByClass({ snapshot }: { snapshot: ExposureSnapshot | nul
   const net = snapshot.totalNetUsd;
   // D-P2 signed math, derived from the slices (no invented data): LONG is the
   // sum of positive signed values, SHORT the magnitude of the negative ones.
-  const long = snapshot.slices.reduce((a, s) => (s.signedValueUsd > 0 ? a + s.signedValueUsd : a), 0);
-  const short = snapshot.slices.reduce((a, s) => (s.signedValueUsd < 0 ? a - s.signedValueUsd : a), 0);
+  // The same rule the per-key table calls, so the two cannot drift.
+  const { long, short } = longShortOf(snapshot);
   const netCaption = net > 0 ? "net long" : net < 0 ? "net short" : "flat";
 
   const classGross: Record<HoldingClass, number> = { spot: 0, derivative: 0 };

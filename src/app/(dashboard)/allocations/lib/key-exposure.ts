@@ -23,8 +23,10 @@
 
 import { apiKeyLabelById } from "@/lib/api-key-label";
 import { isLiveKey } from "@/lib/departed-history";
+import type { ExposureSnapshot } from "@/lib/portfolio-exposure";
 import {
   exposureSnapshotFromHoldings,
+  longShortOf,
   type ExposureHoldingRow,
 } from "./exposure-snapshot";
 
@@ -84,14 +86,7 @@ export function keyExposureRows({
   for (const [apiKeyId, group] of byKey) {
     const snapshot = exposureSnapshotFromHoldings(group);
     if (snapshot === null) continue;
-    const long = snapshot.slices.reduce(
-      (a, s) => (s.signedValueUsd > 0 ? a + s.signedValueUsd : a),
-      0,
-    );
-    const short = snapshot.slices.reduce(
-      (a, s) => (s.signedValueUsd < 0 ? a - s.signedValueUsd : a),
-      0,
-    );
+    const { long, short } = longShortOf(snapshot);
     rows.push({
       apiKeyId,
       label: labels.get(apiKeyId) ?? null,
@@ -139,4 +134,29 @@ function compareRows(a: KeyExposureRow, b: KeyExposureRow): number {
     return 1;
   }
   return a.apiKeyId < b.apiKeyId ? -1 : a.apiKeyId > b.apiKeyId ? 1 : 0;
+}
+
+/**
+ * The Total row of the table: the combined card's OWN figures (`totalGrossUsd`,
+ * `totalNetUsd`, `longShortOf`, `cashUsd`), never a re-sum of the rows. A null
+ * snapshot (every row an empty-read key, or no rows) is a book read with zero
+ * positions: `$0` for the four exposure figures, and `null` (`—`) for Cash,
+ * which no row was read for.
+ */
+export function keyExposureTotals(snapshot: ExposureSnapshot | null): {
+  gross: number;
+  net: number;
+  long: number;
+  short: number;
+  cash: number | null;
+} {
+  if (snapshot === null) return { gross: 0, net: 0, long: 0, short: 0, cash: null };
+  const { long, short } = longShortOf(snapshot);
+  return {
+    gross: snapshot.totalGrossUsd,
+    net: snapshot.totalNetUsd,
+    long,
+    short,
+    cash: snapshot.cashUsd,
+  };
 }
