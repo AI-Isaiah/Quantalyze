@@ -1,9 +1,9 @@
 /**
  * Phase 198 / D-04, LEAN-06 — the dust rule: "a position worth under $50 or
- * under 0.1% of the book".
+ * under 0.1% of AUM".
  *
  * Why the comparisons are strict: D-04 says "under", so a position worth
- * exactly $50, or exactly 0.1% of Book equity, is not dust. Hiding a row the
+ * exactly $50, or exactly 0.1% of AUM, is not dust. Hiding a row the
  * founder's rule does not cover would remove a real position from view.
  *
  * Why unpriced and untrusted rows are exempt: a row with no usable price has
@@ -47,31 +47,31 @@ describe("isDust: the absolute test", () => {
   });
 });
 
-describe("isDust: the share-of-book test", () => {
-  it("under 0.1% of Book equity is dust", () => {
+describe("isDust: the share-of-AUM test", () => {
+  it("under 0.1% of AUM is dust", () => {
     expect(isDust(row(999.99), 1_000_000)).toBe(true);
   });
 
-  it("exactly 0.1% of Book equity is not dust (strict)", () => {
+  it("exactly 0.1% of AUM is not dust (strict)", () => {
     expect(isDust(row(1000), 1_000_000)).toBe(false);
   });
 
-  it("a position worth exactly $50 is dust on a large book (under 0.1% of it)", () => {
+  it("a position worth exactly $50 is dust on a large AUM (under 0.1% of it)", () => {
     expect(isDust(row(50), 1_000_000)).toBe(true);
   });
 
-  it("a position that is exactly $50 and exactly 0.1% of the book is not dust", () => {
+  it("a position that is exactly $50 and exactly 0.1% of AUM is not dust", () => {
     expect(isDust(row(50), 50_000)).toBe(false);
   });
 
-  it("a $60 position is dust on a large book (under 0.1%) though over $50", () => {
+  it("a $60 position is dust on a large AUM (under 0.1%) though over $50", () => {
     expect(isDust(row(60), 1_000_000)).toBe(true);
   });
 });
 
-describe("isDust: no usable Book equity", () => {
+describe("isDust: no usable AUM", () => {
   it.each([null, Number.NaN, 0, -5, Number.POSITIVE_INFINITY])(
-    "with Book equity %s only the $50 test applies",
+    "with AUM %s only the $50 test applies",
     (equity) => {
       expect(isDust(row(60), equity)).toBe(false);
       expect(isDust(row(40), equity)).toBe(true);
@@ -116,7 +116,7 @@ describe("dust copy", () => {
 
   it("the caption states the rule the function implements", () => {
     expect(DUST_RULE_CAPTION).toBe(
-      "Small positions are under $50 or under 0.1% of allocation equity.",
+      "Small positions are under $50 or under 0.1% of AUM.",
     );
   });
 });
