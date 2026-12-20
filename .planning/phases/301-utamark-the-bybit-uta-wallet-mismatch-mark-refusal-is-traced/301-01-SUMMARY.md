@@ -208,3 +208,35 @@ Each neuter was applied to the fixed file after a byte backup, the RED command w
 - `tests/test_utamark_probe.py`: `68 passed`. Full probe set (utamark, bybit_upnl, bybitreads, derivegaps, ccxt_implicit_contract, the pin test deselected): `359 passed, 1 deselected`.
 - `mypy --strict` on the script: `Success: no issues found in 1 source file`; on the test file: the same; on the CI surface (`services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py`): `Success: no issues found in 152 source files`.
 - Fingerprint: `utamark 0 1 46 20 11` (unchanged).
+
+## Fixer round 2
+
+Two MEDIUMs from the round-2 silent-failure re-check, both introduced by round 1's `tiers_known` relaxation (`all(c.code in bands for c in non_stable if not c.off)`). Same two files, no `services/` change, **fingerprint unchanged** (`utamark 0 1 46 20 11`). `tests/test_utamark_probe.py`: 68 became 70.
+
+| Finding | Commit |
+|---|---|
+| R2-SF-M1 | `471369711` |
+| R2-SF-M2 | `f4a63e826` |
+
+Both tests use `_spec("exclusion_and_haircut", eth_no_tier=True)`: ETH is off, priced (ticker 3,000) and has no tier row. Same RED/restore/`cmp`/GREEN discipline as round 1; commands from `analytics-service/`: `"$PY" -m pytest tests/test_utamark_probe.py -q -p no:cacheprovider -k "<expr>"`.
+
+### R2-SF-M1 (`-k off_priced_coin`)
+- Test: `test_an_off_priced_coin_with_no_tier_row_does_not_lose_the_key_readout` (no exception, `usd_value_tracks_tier` field-absent, the rest of the readout intact).
+- Fix: `usd_value_tracks_tier` is read only when `bands_all` (every non-stable coin has a band).
+- Neuter: `if usd_known and non_stable and tiers_known and bands_all:` became `if usd_known and non_stable and tiers_known:`.
+- RED: `E   KeyError: 'ETH'`, `FAILED tests/test_utamark_probe.py::test_an_off_priced_coin_with_no_tier_row_does_not_lose_the_key_readout`, `1 failed, 68 deselected in 5.63s`
+- GREEN: `1 passed, 68 deselected in 5.27s`
+
+### R2-SF-M2 (`-k all_coin_tier`)
+- Test: `test_an_off_coin_with_no_tier_row_leaves_the_all_coin_tier_readings_unread` (`tier_haircut_non_stable`, `implied_minus_tier_haircut`, `agrees_tiered_all` field-absent; `agrees_tiered_excluding_off` true and the verdict `exclusion_and_haircut` unchanged).
+- Fix: `tier_all` and the tiered non-stable sum (so `tier_haircut_non_stable` and `implied_minus_tier_haircut`) are computed only when `bands_all`.
+- Neuter: `if bands_all:` became `if True:` and `if tiers_known and bands_all:` became `if tiers_known:`.
+- RED: `E       AssertionError: assert 0.0161 == 'field-absent'`, `FAILED tests/test_utamark_probe.py::test_an_off_coin_with_no_tier_row_leaves_the_all_coin_tier_readings_unread`, `1 failed, 69 deselected in 5.41s`
+- GREEN: `1 passed, 69 deselected in 5.28s`
+
+### Consequence for a round-1 test
+The dust test asserted `tier_haircut_non_stable == 0.02` for an off dust coin with no tier row; that reading is now field-absent by R2-SF-M2. It now asserts `tier_haircut_non_stable` field-absent and the verdict `exclusion_and_haircut`, which still needs the relaxed `tiers_known`. Re-neutered (the relaxation reverted): RED `E       AssertionError: assert 'tier_unread' == 'exclusion_and_haircut'`, restored with `cp`, `cmp` clean, `1 passed, 69 deselected in 5.23s`.
+
+### Verification after the round
+- `tests/test_utamark_probe.py`: `70 passed`. Full probe set (pin test deselected): `361 passed, 1 deselected`.
+- `mypy --strict` on the script, the test file and the CI surface: `Success: no issues found in 154 source files`.
