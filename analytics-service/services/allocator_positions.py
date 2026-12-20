@@ -113,7 +113,7 @@ from services.mt5_concurrency import (
 from services.mt5_handover import SITE_HOLDINGS
 from services.mt5_probe import assert_expected_server
 from services.mt5_read import log_mt5_poll_server_verdict
-from services.positions import fetch_positions
+from services.positions import fetch_positions, unit_code_or_none
 from services.sfox_client import (
     SFOX_DEFAULT_RATE_INTERVAL_S,
     SFOX_REQUEST_TIMEOUT_S,
@@ -815,7 +815,7 @@ async def _fetch_spot_rows(
         }
         if price_gap:
             raw_payload["price_gap"] = True
-        rows.append({
+        spot_row: dict[str, Any] = {
             "venue": exchange_name,
             "symbol": asset,              # D-16: raw currency code, no suffix
             "holding_type": "spot",
@@ -827,7 +827,15 @@ async def _fetch_spot_rows(
             "unrealized_pnl_usd": None,
             "cost_basis_usd": None,
             "raw_payload": _cap_raw_payload(raw_payload),
-        })
+        }
+        if exchange_name == "okx":
+            # FX-04: an OKX balance names its own unit, the asset code. A code the
+            # allocator_holdings_quantity_unit_code CHECK would refuse writes no unit,
+            # because one upsert carries the key's whole batch.
+            unit = unit_code_or_none(asset)
+            if unit is not None:
+                spot_row["quantity_unit"] = unit
+        rows.append(spot_row)
     return rows
 
 
