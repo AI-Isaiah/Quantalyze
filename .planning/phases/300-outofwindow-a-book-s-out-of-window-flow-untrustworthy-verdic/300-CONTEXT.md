@@ -74,7 +74,7 @@ Out of scope: the Bybit `uta_wallet_mismatch` mark refusal and the `stale_mark_c
 
 ### Established Patterns
 - Writers reconstruct NAV backward from the anchor; a reconstructed non-positive or dust base is flagged and NaN'd, never substituted.
-- Every degrade reason is a closed token; logs carry counts only, never key ids, days or amounts.
+- Every degrade reason is a closed token; logs carry counts, closed tokens and ISO days only, never key ids or amounts.
 - Gates are proven able to fail (PROOF-01): neuter, RED, byte-restore, GREEN.
 
 ### Integration Points
