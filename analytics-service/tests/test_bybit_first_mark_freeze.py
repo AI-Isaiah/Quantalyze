@@ -1349,3 +1349,34 @@ async def test_the_apply_still_gets_the_full_flows_and_instants(mode: str) -> No
     if mode == "key-mode":
         ki = _key_inputs_payload(run.capture, KEY)
         assert (_day(2, S), -200.0) in [(f["utc_day_iso"], f["usd_signed"]) for f in ki["flows"]]
+
+
+# -- key mode and strategy mode store the same rows -------------------------------------------------
+
+SAME_ROWS_ARMS = [
+    pytest.param(standard_fixture, id="conversion"),
+    pytest.param(
+        lambda: standard_fixture(extra_deposits=((_day(1, S), 0, 5, 300),)), id="flow-on-S+1-before-read"
+    ),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("make_fixture", SAME_ROWS_ARMS)
+async def test_key_mode_and_strategy_mode_store_the_same_rows(make_fixture: Any) -> None:
+    """The one derive body serves a key and the strategy linked to it, so the same Bybit account,
+    marks and live wallet store the SAME csv rows in both modes, exactly (``==``, no tolerance): the
+    linked strategy's series changes by the same cause as its key's. The fixture is the PROD shape
+    (the live wallet 105 000 under the true level) and, in the second arm, a deposit the first mark's
+    read already holds (rule 10 moves it onto ``S``). The rows are compared in full, the days after
+    ``S`` included: a mode-specific cut would show on either side of the first mark."""
+    fx = make_fixture()
+    live = consistent_wallet(fx) - CONVERSION
+    key_run = await _derive_bybit_key(fx, live_wallet=live)
+    strategy_run = await _derive_bybit_strategy(fx, live_wallet=live)
+    for one in (key_run, strategy_run):
+        assert one.result.outcome == DispatchOutcome.DONE, one.result.error_message
+    key_rows, strategy_rows = key_run.rows(), strategy_run.rows()
+    assert key_rows, "no rows were stored"
+    assert min(key_rows) <= _day(1, D0), f"the first stored return day is {min(key_rows)}"
+    assert strategy_rows == key_rows
