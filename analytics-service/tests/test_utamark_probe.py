@@ -122,7 +122,14 @@ def _planted(spec: dict[str, Any]) -> str | None:
 
 def _raw_reply(spec: dict[str, Any]) -> dict[str, Any]:
     planted = _planted(spec)
-    usdt = _coin("USDT", "25000", "25000", "24990")
+    upl = float(spec.get("upl", 0))
+    # Open profit sits in the USDT coin's EQUITY (walletBalance + UPL); Bybit's usdValue is equity
+    # times its own price (0.9996), so the raw usdValue is on the equity basis, not the wallet's.
+    usdt = (
+        _coin("USDT", "25000", str(25000 + upl), str(round((25000 + upl) * 0.9996, 4)))
+        if upl
+        else _coin("USDT", "25000", "25000", "24990")
+    )
     coins = [usdt]
     if not spec["usdt_only"]:
         coins.append(_coin("BTC", "2.5", "2.5", spec["btc_u"], switch=spec["btc_switch"]))
@@ -136,6 +143,10 @@ def _raw_reply(spec: dict[str, Any]) -> dict[str, Any]:
         "totalPerpUPL": "0",
         "coin": coins,
     }
+    if upl and twb is not None:
+        entry["totalEquity"] = str(sum(float(c["usdValue"]) for c in coins))  # = sum of usdValue
+        entry["totalMarginBalance"] = str(float(twb) + upl)
+        entry["totalPerpUPL"] = str(upl)
     if twb is not None:
         entry["totalWalletBalance"] = twb
     if planted is not None:
@@ -522,6 +533,26 @@ async def test_the_verdict_table(
     assert comps["twb_vs_ours_all"] == twb_vs_ours
     assert comps["implied_haircut_non_stable"] == implied
     assert comps["gate_replay_consistent"] == consistent
+
+
+async def test_open_profit_does_not_turn_a_true_haircut_into_unexplained() -> None:
+    # CR-01. The haircut-shaped venue (BTC counted at exactly 0.98), but the account also holds
+    # open profit of 9,000 (6 % of our wallet, 15x the near() tolerance): the USDT coin's EQUITY
+    # and usdValue carry it, totalWalletBalance does not. The haircut is as true as in the table's
+    # row, so the verdict must still be the haircut and the implied haircut still 0.02. Mixing the
+    # equity-basis usdValue with the wallet-basis total read 'unexplained' and 0.0923 here.
+    view = up.UtaReadView(_UtaVenue(_spec("collateral_ratio_haircut", upl=9000)), 30)
+
+    comps = up.components_from_snapshot(await up.take_snapshot(view))
+
+    assert comps["verdict"] == "collateral_ratio_haircut"
+    assert comps["implied_haircut_non_stable"] == 0.02
+    assert comps["agrees_tiered_all"] is True
+    # Q1's own readings stay on the raw usdValue: it sums to totalEquity, and the open profit is
+    # what the second reading adds on top (so it is NOT zero).
+    assert comps["usd_sum_vs_total_equity"] == 0.0
+    assert comps["usd_sum_plus_perp_upl_vs_total_equity"] != 0.0
+    assert comps["usd_sum_plus_perp_upl_vs_total_equity"] != FIELD_ABSENT
 
 
 def test_each_verdict_token_has_exactly_one_table_row() -> None:
