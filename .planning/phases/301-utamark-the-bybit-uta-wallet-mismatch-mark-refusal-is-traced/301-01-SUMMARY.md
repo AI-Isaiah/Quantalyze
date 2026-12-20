@@ -17,9 +17,9 @@ affects: [301 fix plans (planned from the probe output), 301-PROBE-RESULT.md (Ta
 actuals:
   tokens: 22641   # chars/4 over the two new files (90,566 chars)
   tasks: 2        # Tasks 1 and 2; Task 3 is the main session's
-  commits: 2
+  commits: 4      # measured: rev-list --count plan_head_before..plan_head_after (2 task commits, this SUMMARY, one test-only tidy)
 plan_head_before: c0569960984c5ebe77a49ef6476d4b91b93f55e0
-plan_head_after: fde8276673690fc275552cff36333c7b386cb4b9
+plan_head_after: 8d1dc4c19a33ef6ab602582b99333c2f923050de
 
 tech-stack:
   added: []
@@ -65,7 +65,8 @@ Tasks 1 and 2 done and committed on `phase-301-utamark`. **Task 3 (`checkpoint:h
 | Task | Commit | What |
 |---|---|---|
 | 1 (tracer) | `40899e6720471a3f1b0047ee312fc38a5413a6aa` | probe, tracer, G4 and G5 gates |
-| 2 (expansion) | `fde8276673690fc275552cff36333c7b386cb4b9` | verdict table, G1, G2, G3, G6, replay tripwire, run-layer arms, `revalidate_pasted_record` |
+| 2 (expansion) | `fde8276673690fc275552cff36333c7b386cb4b9` | verdict table, G1, G2, G3, G6, replay tripwire, run-layer arms, `revalidate_pasted_record` (typed `test`, but it also adds that one script function) |
+| 2 (tidy) | `8d1dc4c19a33ef6ab602582b99333c2f923050de` | test only: `bounded(15000.0)` pinned inside the out-of-range arm, as the plan words it |
 
 ## Verification
 
