@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.133.162.9] - 2026-12-20 — records: Phase 300 OUTOFWINDOW shipped (#1550); verification human_needed until Railway deploys it and the next nightly compose is read
+
+Records PR. It brings Phase 300 OUTOFWINDOW's planning, review and verification records onto `main`. No source, test, script, workflow or migration file changes. Before the release commit there is one docs commit on `records/300-outofwindow`, and it touches `.planning/` only. The phase shipped as v0.133.162.6 (#1550, merged as `da6c589d0`).
+
+### Added
+- **The Phase 300 directory** (16 files):
+  - CONTEXT, with the discuss-time measurements, the scope after research and the criterion-3 evidence. The scope is the Bybit pre-mark freeze only; the live-anchor widening is routed to Phase 301 UTAMARK.
+  - The founder ruling of 2026-12-20, verbatim: "Merge, note in changelog (Recommended)".
+  - DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION.
+  - The four PLANs and SUMMARYs (waves 01, 04, 02, 03), with the PROOF-01 neuter records N0 to N20.
+  - REVIEW: round 1 found HIGH HR-01 (a flows-only era with a flow on S crashed the csv write), which was fixed. Round 2 was clean.
+  - VERIFICATION.
+
+### Changed
+- **`300-VERIFICATION.md` is `human_needed`, score 4/6**, with `verified_at_sha` and `drift_subjects`. It waits on three things: the Railway deploy of `da6c589d0`, then the next nightly derive and compose, then a read of all six books' `equity_curve` rows over the MCP, compared with the pre-merge reading the phase took. The expected result:
+  - id-17 no longer carries `out_of_window_flow`.
+  - The other five books keep their verdict, reasons and returns.
+  - The linked strategy's rows move only by the same cause.
+  - The Overview leaves "rebuilding".
+- **ROADMAP:** the Phase 300 section lists its four plans in four waves, all ticked, and reads `4/4 plans complete`. The Progress row reads 4/4 with the shipped state and the open item. The overview bullet stays unticked, because the phase is not complete until the verification passes.
+- **STATE:** progress counts are now 54 of 61 plans complete (up from 50 of 57). A Deferred Verification row for 300 resumes with `/gsd-verify-work 300`. Current Position names 300 as shipped with its verification pending. The phase count (4 of 21, 19 %) did not move.
+
+### Notes
+- The security audit returned two warnings, W1 and W2, about tracked phase text: exact amounts and a scratchpad path. Both were fixed in the phase records before this PR. Amounts now appear only as classes, and the path is a `<scratchpad>` placeholder. No `SECURITY.md` was written for this phase.
+- No `TODOS.md` entry is closed by this phase.
+
 ## [0.133.162.8] - 2026-12-20 — Phase 301 UTAMARK plan 01: a read-only probe measures why the live Bybit key's nightly mark is refused `uta_wallet_mismatch`
 
 Tooling PR for Phase 301 UTAMARK of milestone v1.25 PORTFOLIO, plan 01 of the phase. It adds one script and its tests. It changes no service, router, model, migration, workflow or UI file, so nothing the analytics service runs in production behaves differently. The branch carries 10 commits before this release commit: 1 feature, 2 test and 7 review-fix commits, all on the two new files.
