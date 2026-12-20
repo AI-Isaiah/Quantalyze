@@ -275,13 +275,268 @@ function result(n, fails, counts, notRunnable) {
   return { n, status, summary: head, details: fails };
 }
 
-// ───────────────────────────── checks 1 to 4 (stubs, RED) ─────────────────────────────
+// ───────────────────────────── labels and raw rows ─────────────────────────────
 
-const stub = (n) => ({ n, status: 'PASS', summary: `check ${n}: PASS (stub)`, details: [] });
-const check1 = (ctx) => stub(1);
-const check2 = (ctx) => stub(2);
-const check3 = (ctx) => stub(3);
-const check4 = (ctx) => stub(4);
+/** A tracked label to the ordinal the raw files carry. Null when the book has no ordinal. */
+function toOrdinal(label, labels) {
+  const m = /^(book-)?(id-\d+)(-.+)?$/.exec(label);
+  if (!m) return label;
+  const book = Object.keys(labels.books).find((b) => labels.books[b] === m[2]);
+  if (!book) return null;
+  return (m[1] || '') + book + (m[3] || '');
+}
+
+const ORDINAL_RE = /^(b\d+)(-[A-Z0-9]+(?:-\d+)?)?$/;
+
+/** A raw value that is an ordinal label (or a comma list of them), as tracked labels. */
+function translateOrdinals(str, labels) {
+  const toks = str.split(/,\s*/);
+  if (!toks.every((t) => ORDINAL_RE.test(t))) return str;
+  return toks
+    .map((t) => {
+      const m = ORDINAL_RE.exec(t);
+      const lab = labels.books[m[1]];
+      return lab ? lab + (m[2] || '') : t;
+    })
+    .join(', ');
+}
+
+const rowLabel = (r) => (Object.prototype.hasOwnProperty.call(r, 'key') ? r.key : r.book);
+
+/** Check 2's comparison rule (protocol section 4). */
+function cellHolds(plain, value, labels) {
+  if (value === null || value === undefined) return /(^|[^A-Za-z0-9_])null([^A-Za-z0-9_]|$)/.test(plain);
+  if (typeof value === 'boolean') return new RegExp(`(^|[^A-Za-z0-9_])${value}([^A-Za-z0-9_]|$)`).test(plain);
+  const numeric = typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)));
+  if (numeric) {
+    const v = Number(value);
+    return numTokens(plain).some((t) => Math.abs(roundHalfAway(v, t.p) - t.val) < 0.5 * Math.pow(10, -t.p) * 1e-6);
+  }
+  if (typeof value === 'string') return norm(plain).includes(norm(translateOrdinals(value, labels)));
+  return norm(plain).includes(norm(JSON.stringify(value)));
+}
+
+// ───────────────────────────── checks 1 to 4 ─────────────────────────────
+
+/** Check 1: every cell outside the label columns carries a citation or a closed non-value. */
+function check1(ctx) {
+  const nonValues = getNonValues(ctx);
+  const labelHeaders = getLabelHeaders(ctx);
+  const targets = tableTargets(ctx);
+  const fails = [];
+  let total = 0;
+  if (targets.length === 0) fails.push('  - (no files) empty-scan: no target file exists');
+  for (const f of targets) {
+    if (!fs.existsSync(f)) {
+      fails.push(`  - ${dp(ctx, f)}:1 empty-scan: file not found`);
+      continue;
+    }
+    let cells = 0;
+    for (const t of parseTables(readText(f))) {
+      for (const row of t.rows) {
+        for (let c = 0; c < t.header.length; c++) {
+          const h = t.header[c];
+          if (labelHeaders.has(h)) continue;
+          cells++;
+          const raw = row.cells[c] ?? '';
+          const pc = parseCell(raw);
+          const ok = pc.cites.length > 0 || pc.comps.some((d) => d.inputs.length > 0 || d.cols) || nonValues.some((nv) => raw.includes(nv));
+          if (!ok) fails.push(`  - ${dp(ctx, f)}:${row.line} no-citation: column "${h}" holds neither a citation nor a closed non-value`);
+        }
+      }
+    }
+    if (cells === 0) fails.push(`  - ${dp(ctx, f)}:1 empty-scan: the file has no table data cell`);
+    total += cells;
+  }
+  return result(1, fails, `cells ${total}, files ${targets.length}`);
+}
+
+/** Check 2: every cited cell reproduces from the sealed capture, at its written precision. */
+function check2(ctx) {
+  if (!ctx.capDir) return result(2, [], null, 'capture absent');
+  const fails = [];
+  const labelsPath = path.join(ctx.capDir, 'labels.json');
+  if (!fs.existsSync(labelsPath)) return result(2, [`  - ${dp(ctx, labelsPath)}:1 capture-incomplete: labels.json is absent`], null);
+  const labels = JSON.parse(readText(labelsPath));
+  const cache = new Map();
+  const loadRaw = (stem) => {
+    if (!cache.has(stem)) {
+      const f = path.join(ctx.capDir, 'raw', `${stem}.json`);
+      cache.set(stem, fs.existsSync(f) ? JSON.parse(readText(f)) : null);
+    }
+    return cache.get(stem);
+  };
+  const targets = tableTargets(ctx);
+  let seen = 0;
+  let resolved = 0;
+  for (const f of targets) {
+    if (!fs.existsSync(f)) continue;
+    for (const t of parseTables(readText(f))) {
+      for (const row of t.rows) {
+        for (let c = 0; c < t.header.length; c++) {
+          const pc = parseCell(row.cells[c] ?? '');
+          for (const ct of pc.cites) {
+            seen++;
+            const where = `${dp(ctx, f)}:${row.line}`;
+            const rawFile = dp(ctx, path.join(ctx.capDir, 'raw', `${ct.stem}.json`));
+            const rows = loadRaw(ct.stem);
+            if (!rows) {
+              fails.push(`  - ${where} row-missing: ${ct.raw} names a capture file that is absent (${rawFile})`);
+              continue;
+            }
+            const ord = ct.row === '_' ? '_' : toOrdinal(ct.row, labels);
+            const hits = ct.row === '_' ? rows : ord === null ? [] : rows.filter((r) => rowLabel(r) === ord);
+            if (hits.length === 0) {
+              fails.push(`  - ${where} row-missing: ${ct.raw} resolves to no row (${rawFile})`);
+              continue;
+            }
+            if (hits.length > 1) {
+              fails.push(`  - ${where} row-duplicated: ${ct.raw} resolves to ${hits.length} rows (${rawFile})`);
+              continue;
+            }
+            if (!Object.prototype.hasOwnProperty.call(hits[0], ct.field)) {
+              fails.push(`  - ${where} field-missing: ${ct.raw} names a field the row does not carry (${rawFile})`);
+              continue;
+            }
+            resolved++;
+            if (!cellHolds(pc.plain, hits[0][ct.field], labels)) {
+              fails.push(`  - ${where} value-mismatch: column "${t.header[c]}" does not reproduce ${ct.raw} (${rawFile})`);
+            }
+          }
+        }
+      }
+    }
+  }
+  if (resolved === 0) fails.unshift('  - (no cell) empty-scan: zero citations resolved');
+  return result(2, fails, `citations ${seen}, resolved ${resolved}`);
+}
+
+const TIME_HEADER = /read time|computed_at|Fetched|\(UTC\)/;
+const TIME_FIELD = /(_at|asof|_day|_date)$/;
+const NOT_DATED = 'not dated';
+const PER_REQUEST = 'no stored computed_at (computed per request)';
+const SCREEN_NOT_READ = 'screen not read';
+
+/** Check 3: every figure's read time is a cited time field or an explicit non-value. */
+function check3(ctx) {
+  requireColumns(ctx, ['Key-list balance read time', 'Source read time', 'Surface · cell']);
+  const fails = [];
+  let seen = 0;
+  for (const f of tableTargets(ctx)) {
+    if (!fs.existsSync(f)) continue;
+    for (const t of parseTables(readText(f))) {
+      const partD = t.header.includes('Surface · cell') && t.header.includes('Source read time');
+      const srcCol = t.header.indexOf('Source read time');
+      for (const row of t.rows) {
+        const where = `${dp(ctx, f)}:${row.line}`;
+        for (let c = 0; c < t.header.length; c++) {
+          const h = t.header[c];
+          if (!TIME_HEADER.test(h)) continue;
+          seen++;
+          const raw = row.cells[c] ?? '';
+          const pc = parseCell(raw);
+          if (h === 'Key-list balance read time') {
+            if (!raw.includes(NOT_DATED)) fails.push(`  - ${where} balance-not-dated: "${h}" must read "${NOT_DATED}"`);
+            continue;
+          }
+          const all = [...pc.cites, ...pc.comps.flatMap((d) => d.inputs)];
+          const ok = all.some((x) => TIME_FIELD.test(x.field)) || raw.includes(NOT_DATED) || raw.includes(PER_REQUEST) || raw.includes(SCREEN_NOT_READ);
+          if (!ok) fails.push(`  - ${where} no-time-field: column "${h}" cites no time field and holds no explicit non-value`);
+        }
+        if (partD) {
+          const surface = row.cells[t.header.indexOf('Surface · cell')] ?? '';
+          const perRequest = surface.startsWith('Holdings · ') || /^Overview · (glance-|factsheet-)/.test(surface);
+          if (perRequest && !(row.cells[srcCol] ?? '').includes(PER_REQUEST)) {
+            fails.push(`  - ${where} per-request-undated: a per-request row must read "${PER_REQUEST}" in "Source read time"`);
+          }
+        }
+      }
+    }
+  }
+  if (seen === 0) fails.unshift('  - (no cell) empty-scan: no read-time column was scanned');
+  return result(3, fails, `read-time cells ${seen}`);
+}
+
+const firstNumber = (plain) => {
+  const t = numTokens(plain);
+  return t.length ? t[0].val : null;
+};
+const within = (a, b, tol) => Math.abs(a - b) <= tol + 1e-9;
+
+/** Check 4: the arithmetic a reader can redo from the table alone. */
+function check4(ctx) {
+  requireColumns(ctx, ['Counted in curve', 'Counted keys', 'anchor_usd (USD)', 'Σ anchor_usd, counted (USD)', 'Curve last point (USD)', 'Curve minus Σ anchors (USD)', 'Allocation equity (USD)', 'Holdings contribution (USD)']);
+  const fails = [];
+  const b1 = [];
+  const b2 = [];
+  const pc = [];
+  for (const f of tableTargets(ctx, true)) {
+    if (!fs.existsSync(f)) continue;
+    for (const t of parseTables(readText(f))) {
+      const col = (h) => t.header.indexOf(h);
+      if (col('Σ anchor_usd, counted (USD)') >= 0) pc.push({ f, t });
+      else if (col('Counted in curve') >= 0) b2.push({ f, t });
+      else if (col('Holdings contribution (USD)') >= 0 && col('Key') >= 0) b1.push({ f, t });
+    }
+  }
+  const rowsOf = (list, book) =>
+    list.flatMap(({ f, t }) =>
+      t.rows
+        .filter((r) => (r.cells[t.header.indexOf('Key')] ?? '').startsWith(book + '-'))
+        .map((r) => ({ f, t, r, cell: (h) => r.cells[t.header.indexOf(h)] ?? '' })),
+    );
+  let books = 0;
+  for (const { f, t } of pc) {
+    for (const r of t.rows) {
+      books++;
+      const cell = (h) => r.cells[t.header.indexOf(h)] ?? '';
+      const where = `${dp(ctx, f)}:${r.line}`;
+      const book = parseCell(cell('Book')).plain.trim().split(/\s+/)[0];
+      const yes = rowsOf(b2, book).filter((x) => x.cell('Counted in curve').trim().startsWith('yes'));
+      const counted = firstNumber(parseCell(cell('Counted keys')).plain);
+      if (counted === null || counted !== yes.length) {
+        fails.push(`  - ${where} count-mismatch: "Counted keys" does not equal the ${yes.length} yes row(s) of Part B2 for this book`);
+      }
+      let sum = 0;
+      let nullAnchor = false;
+      for (const y of yes) {
+        const a = firstNumber(parseCell(y.cell('anchor_usd (USD)')).plain);
+        if (a === null) {
+          nullAnchor = true;
+          fails.push(`  - ${dp(ctx, y.f)}:${y.r.line} null-anchor: a Part B2 row counted in the curve carries no anchor amount`);
+        } else sum += a;
+      }
+      const sigma = firstNumber(parseCell(cell('Σ anchor_usd, counted (USD)')).plain);
+      if (sigma === null || (!nullAnchor && !within(sum, sigma, 0.5 * yes.length))) {
+        fails.push(`  - ${where} sigma-off: "Σ anchor_usd, counted (USD)" is not the sum of the counted anchors, within the rounding allowance`);
+      }
+      const last = firstNumber(parseCell(cell('Curve last point (USD)')).plain);
+      const diff = firstNumber(parseCell(cell('Curve minus Σ anchors (USD)')).plain);
+      if (last === null || sigma === null || diff === null || !within(last - sigma, diff, 1)) {
+        fails.push(`  - ${where} diff-off: "Curve minus Σ anchors (USD)" is not the curve last point minus the Σ cell, within 1`);
+      }
+      const alloc = parseCell(cell('Allocation equity (USD)')).plain;
+      const am = /approx\s+(-?\$?-?[\d,]+(?:\.\d+)?)/.exec(alloc);
+      const approx = am ? firstNumber(am[1]) : null;
+      if (approx === null) {
+        fails.push(`  - ${where} holdings-off: "Allocation equity (USD)" carries no "approx" amount`);
+      } else {
+        let hsum = 0;
+        let n = 0;
+        for (const h of rowsOf(b1, book)) {
+          const v = firstNumber(parseCell(h.cell('Holdings contribution (USD)')).plain);
+          if (v !== null) {
+            hsum += v;
+            n++;
+          }
+        }
+        if (!within(hsum, approx, 0.5 * n)) fails.push(`  - ${where} holdings-off: the Part B1 holdings contributions do not sum to the approx amount, within the rounding allowance`);
+      }
+    }
+  }
+  if (books === 0) fails.push('  - (no row) no-part-c: no Part C row exists to check');
+  return result(4, fails, `books ${books}`);
+}
 
 const CHECKS = { 1: check1, 2: check2, 3: check3, 4: check4 };
 
