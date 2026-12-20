@@ -526,6 +526,7 @@ class UtaSnapshot(NamedTuple):
     tier_rows: list[Mapping[str, Any]] | None
     tier_read: str
     totals: Mapping[str, Any]  # ccxt balance["total"]: walletBalance per coin
+    totals_read: bool  # False when balance["total"] was missing or not a mapping: our wallet unread
     lasts: Mapping[str, float | None]  # held non-stable coin code -> our ticker last, or None
     ours_all: float
     ours_collateral: float
@@ -813,7 +814,7 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
         "our_wallet_unpriced": snap.unpriced,
         "uta2": _bybit_uta2_status(info.get("unifiedMarginStatus")) if info is not None else FIELD_ABSENT,
         "borrow_present": _borrow_present(entry),
-        "coin_codes_join": _codes_join(snap.totals, coins),
+        "coin_codes_join": _codes_join(snap.totals, coins) if snap.totals_read else FIELD_ABSENT,
         "collateral_flags_match_info": _flags_match_info(coins, snap.collateral_info_rows, snap.collateral_info_read),
     }
     if info is None:
@@ -824,7 +825,7 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
 
     # Gate comparison: only against a wallet with no unpriced coin (else our wallet is a known
     # undercount and the comparison is not a reading).
-    comparable = twb is not None and not snap.unpriced
+    comparable = twb is not None and not snap.unpriced and snap.totals_read
     gate_mismatch: bool | None = None
     if comparable and twb is not None:
         gate_mismatch = abs(twb - snap.ours_all) > _gate_tolerance(snap.ours_all)
@@ -943,7 +944,7 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
 
     out["verdict"] = uta_verdict(
         VerdictInputs(
-            measurable=twb is not None and usd_known,
+            measurable=twb is not None and usd_known and snap.totals_read,
             has_non_stable=bool(non_stable),
             unpriced=snap.unpriced,
             any_off=any(c.off for c in non_stable),
@@ -1055,6 +1056,7 @@ async def take_snapshot(view: UtaReadView) -> UtaSnapshot:
         tier_rows=tier_rows,
         tier_read=tier_read,
         totals=totals,
+        totals_read=isinstance(raw_totals, Mapping),
         lasts=lasts,
         ours_all=ours_all,
         ours_collateral=ours_collateral,
