@@ -31,7 +31,7 @@
     {
       "number": "286",
       "name": "WRITERS",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "287",
@@ -112,7 +112,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 7 of 21 · 5% · executing"
+    "reason": "Phase 7 of 21 · 10% · executing"
   },
   "updated_at": "2026-12-20T09:36:06.722Z"
 }
