@@ -1,0 +1,791 @@
+#!/usr/bin/env node
+/**
+ * Phase 287 BOOKBASELINE: the checks that judge the capture and the tables.
+ *
+ * One tracked script, so Plans 03 to 07, the verifier and Phase 298 all run the
+ * SAME seven checks against the contract in 287-CAPTURE-PROTOCOL.md (sections 2
+ * to 5 and 10). A check that cannot fail is not a check, so `--self-test`
+ * builds a synthetic capture and turns every arm RED on a planted defect.
+ *
+ *   node 287-CHECKS.mjs [--require-capture] [--files a,b] [--protocol p] <n>...|all
+ *   node 287-CHECKS.mjs --self-test
+ *
+ * The capture directory comes from the environment variable CAPDIR. The phase
+ * directory is this script's own directory. Exit codes:
+ *   0 every requested check passed
+ *   1 any FAIL (with --require-capture, any NOT RUNNABLE counts as a FAIL)
+ *   3 NOT RUNNABLE with no FAIL
+ *   2 usage error, an unreadable protocol contract, or CAPDIR that is no directory
+ *
+ * Output discipline: negative-control output is pasted into tracked files, so
+ * no line ever carries the value of CAPDIR, a sha256, the matched text of a
+ * leak hit or a user key name. A hit prints file, line and class.
+ *
+ * COULD NOT MEASURE and MEASURED ZERO are different answers: a check that
+ * cannot run says NOT RUNNABLE under its own exit code and never PASS.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT = fileURLToPath(import.meta.url);
+const HERE = path.dirname(SCRIPT);
+const DEFAULT_PROTOCOL = path.join(HERE, '287-CAPTURE-PROTOCOL.md');
+
+// ───────────────────────────── small helpers ─────────────────────────────
+
+class ContractError extends Error {}
+class UsageError extends Error {}
+
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function rp(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    const parent = path.dirname(p);
+    if (parent === p) return path.resolve(p);
+    return path.join(rp(parent), path.basename(p));
+  }
+}
+
+function under(child, parent) {
+  const c = rp(child);
+  const pa = rp(parent);
+  return c === pa || c.startsWith(pa + path.sep);
+}
+
+/** Display path: capture dir first, then repo-relative, else scratch. */
+function dp(ctx, p) {
+  if (ctx.capDir && under(p, ctx.capDir)) {
+    const rel = path.relative(rp(ctx.capDir), rp(p)).split(path.sep).join('/');
+    return rel ? '<capture-dir>/' + rel : '<capture-dir>';
+  }
+  if (ctx.repoRoot && under(p, ctx.repoRoot)) {
+    return path.relative(rp(ctx.repoRoot), rp(p)).split(path.sep).join('/');
+  }
+  return '<scratch>/' + path.basename(p);
+}
+
+function readText(p) {
+  return fs.readFileSync(p, 'utf8');
+}
+
+// ───────────────────────────── table and cell parsers ─────────────────────────────
+
+/** Split one markdown table row on unescaped pipes. Returns null for a non-row. */
+function splitRow(line) {
+  let t = line.trim();
+  if (!t.startsWith('|')) return null;
+  t = t.slice(1);
+  if (t.endsWith('|') && !t.endsWith('\\|')) t = t.slice(0, -1);
+  const cells = [];
+  let cur = '';
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (ch === '\\' && t[i + 1] === '|') {
+      cur += '\\|';
+      i++;
+    } else if (ch === '|') {
+      cells.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+const isSep = (cells) => cells.every((c) => /^:?-{3,}:?$/.test(c));
+
+/** A table is a header row, a separator row and the run of rows below it. */
+function parseTables(text) {
+  const lines = text.split(/\r?\n/);
+  const tables = [];
+  let heading = '';
+  for (let i = 0; i < lines.length; i++) {
+    const hm = /^#{1,6}\s+(.*)$/.exec(lines[i]);
+    if (hm) heading = hm[1].trim();
+    if (i + 1 >= lines.length) continue;
+    const h = splitRow(lines[i]);
+    const s = splitRow(lines[i + 1]);
+    if (h && s && isSep(s) && !isSep(h)) {
+      const t = { heading, headerLine: i + 1, header: h, rows: [] };
+      let j = i + 2;
+      while (j < lines.length) {
+        const r = splitRow(lines[j]);
+        if (!r) break;
+        t.rows.push({ line: j + 1, cells: r });
+        j++;
+      }
+      tables.push(t);
+      i = j - 1;
+    }
+  }
+  return tables;
+}
+
+const CITE_FULL = /^\[c:([a-z0-9-]+)#([^\s.\]\[]+)\.([A-Za-z0-9_-]+)\]$/;
+const CITE_IN = /c:([a-z0-9-]+)#([^\s.\]\[]+)\.([A-Za-z0-9_-]+)/g;
+
+function citesIn(text) {
+  const out = [];
+  let m;
+  CITE_IN.lastIndex = 0;
+  while ((m = CITE_IN.exec(text))) out.push({ raw: m[0], stem: m[1], row: m[2], field: m[3] });
+  return out;
+}
+
+/**
+ * Split a cell into its bracket spans and the plain text left over.
+ * cites: top-level [c:...] citations; comps: [d:...] computed cells with the
+ * citations they take as inputs; bad: malformed [c:...] spans.
+ */
+function parseCell(text) {
+  const out = { plain: '', cites: [], comps: [], bad: [] };
+  let plain = '';
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '[') {
+      let depth = 0;
+      let j = i;
+      for (; j < text.length; j++) {
+        if (text[j] === '[') depth++;
+        else if (text[j] === ']') {
+          depth--;
+          if (depth === 0) break;
+        }
+      }
+      if (j < text.length) {
+        const span = text.slice(i, j + 1);
+        if (span.startsWith('[c:')) {
+          const m = CITE_FULL.exec(span);
+          if (m) out.cites.push({ raw: span, stem: m[1], row: m[2], field: m[3] });
+          else out.bad.push(span);
+        } else if (span.startsWith('[d:')) {
+          out.comps.push({ raw: span, inputs: citesIn(span), cols: /col:/.test(span) });
+        }
+        plain += ' ';
+        i = j + 1;
+        continue;
+      }
+    }
+    plain += text[i];
+    i++;
+  }
+  out.plain = plain;
+  return out;
+}
+
+const ISO_RE = /\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}Z?)?/g;
+
+/** Number tokens of a text, with the precision each was written at. */
+function numTokens(s) {
+  const t = s.replace(ISO_RE, ' ').replace(/\\\|/g, '|');
+  const out = [];
+  const re = /(?<![A-Za-z0-9_.-])(-?)\$?(-?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?/g;
+  let m;
+  while ((m = re.exec(t))) {
+    const neg = m[1] === '-' || m[2] === '-';
+    const int = m[3].replace(/,/g, '');
+    const frac = m[4] ? m[4].slice(1) : '';
+    out.push({ val: (neg ? -1 : 1) * Number(int + (frac ? '.' + frac : '')), p: frac.length, text: m[0] });
+  }
+  return out;
+}
+
+function roundHalfAway(v, p) {
+  const k = Math.pow(10, p);
+  return (Math.sign(v) * Math.floor(Math.abs(v) * k + 0.5 + 1e-9)) / k;
+}
+
+const norm = (s) => s.replace(/\\\|/g, '|').replace(/\s+/g, ' ').trim();
+
+// ───────────────────────────── protocol contract ─────────────────────────────
+
+function readProtocol(ctx) {
+  if (!fs.existsSync(ctx.protocolPath)) throw new ContractError('protocol file not found');
+  return readText(ctx.protocolPath);
+}
+
+/** The closed non-values of protocol section 4, in order. */
+function getNonValues(ctx) {
+  const lines = readProtocol(ctx).split(/\r?\n/);
+  const i = lines.findIndex((l) => l.startsWith('The closed non-values'));
+  if (i < 0) throw new ContractError('closed non-value list not found');
+  const out = [];
+  for (let j = i + 1; j < lines.length; j++) {
+    const m = /^\d+\.\s+`(.+)`\s*$/.exec(lines[j]);
+    if (m) out.push(m[1]);
+    else if (out.length > 0) break;
+  }
+  if (out.length < 10) throw new ContractError('closed non-value list not found');
+  return out;
+}
+
+/** The label-column headers of protocol section 5, exempt from check 1. */
+function getLabelHeaders(ctx) {
+  const line = readProtocol(ctx)
+    .split(/\r?\n/)
+    .find((l) => l.includes('Their headers are exactly:'));
+  if (!line) throw new ContractError('label-column header list not found');
+  const tail = line.slice(line.indexOf('Their headers are exactly:'));
+  const out = [...tail.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  if (out.length < 10) throw new ContractError('label-column header list not found');
+  return new Set(out);
+}
+
+/** Every header row the protocol's table contract (section 5) gives. */
+function getContractHeaders(ctx) {
+  const set = new Set();
+  for (const t of parseTables(readProtocol(ctx))) for (const h of t.header) set.add(h);
+  if (set.size === 0) throw new ContractError('table contract not found');
+  return set;
+}
+
+function requireColumns(ctx, names) {
+  const have = getContractHeaders(ctx);
+  for (const n of names) {
+    if (!have.has(n)) throw new ContractError(`column "${n}" is not in the protocol table contract`);
+  }
+}
+
+// ───────────────────────────── check plumbing ─────────────────────────────
+
+const PHASE_DELIVERABLE_NAMES = ['287-BASELINE.md', '287-BASE03.md'];
+
+/** Targets of checks 1 to 3: BASELINE and BASE03 when they exist, or --files. */
+function tableTargets(ctx, baselineOnly = false) {
+  if (ctx.files) return ctx.files.map((f) => path.resolve(f));
+  const names = baselineOnly ? ['287-BASELINE.md'] : PHASE_DELIVERABLE_NAMES;
+  return names.map((n) => path.join(ctx.phaseDir, n)).filter((p) => fs.existsSync(p));
+}
+
+function result(n, fails, counts, notRunnable) {
+  if (notRunnable) {
+    return { n, status: 'NOT RUNNABLE', summary: `check ${n}: NOT RUNNABLE (${notRunnable})`, details: [] };
+  }
+  const status = fails.length === 0 ? 'PASS' : 'FAIL';
+  const tail = counts ? ` (${counts})` : '';
+  const head = status === 'FAIL' ? `check ${n}: FAIL${tail}, ${fails.length} problem(s)` : `check ${n}: PASS${tail}`;
+  return { n, status, summary: head, details: fails };
+}
+
+// ───────────────────────────── checks 1 to 4 (stubs, RED) ─────────────────────────────
+
+const stub = (n) => ({ n, status: 'PASS', summary: `check ${n}: PASS (stub)`, details: [] });
+const check1 = (ctx) => stub(1);
+const check2 = (ctx) => stub(2);
+const check3 = (ctx) => stub(3);
+const check4 = (ctx) => stub(4);
+
+const CHECKS = { 1: check1, 2: check2, 3: check3, 4: check4 };
+
+function runCheck(n, ctx) {
+  const fn = CHECKS[n];
+  if (!fn) throw new UsageError(`no such check: ${n}`);
+  const r = fn(ctx);
+  if (ctx.requireCapture && r.status === 'NOT RUNNABLE') {
+    return { n, status: 'FAIL', summary: `check ${n}: FAIL (capture required, and it is absent)`, details: [] };
+  }
+  return r;
+}
+
+// ───────────────────────────── command line ─────────────────────────────
+
+function parseArgs(argv) {
+  const opts = { requireCapture: false, files: null, protocol: null, selfTest: false, checks: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--require-capture') opts.requireCapture = true;
+    else if (a === '--self-test') opts.selfTest = true;
+    else if (a === '--files') {
+      const v = argv[++i];
+      if (!v) throw new UsageError('--files needs a comma-separated list');
+      opts.files = v.split(',').filter(Boolean);
+    } else if (a === '--protocol') {
+      const v = argv[++i];
+      if (!v) throw new UsageError('--protocol needs a path');
+      opts.protocol = path.resolve(v);
+    } else if (a === 'all') opts.checks.push(...Object.keys(CHECKS).map(Number));
+    else if (/^[1-7]$/.test(a)) opts.checks.push(Number(a));
+    else throw new UsageError(`unknown argument: ${a}`);
+  }
+  if (!opts.selfTest && opts.checks.length === 0) throw new UsageError('name at least one check (1 to 7) or all');
+  opts.checks = [...new Set(opts.checks)].sort((a, b) => a - b);
+  return opts;
+}
+
+function repoRootOf(dir) {
+  try {
+    return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return process.cwd();
+  }
+}
+
+function buildCtx(opts) {
+  let capDir = process.env.CAPDIR && process.env.CAPDIR.length > 0 ? process.env.CAPDIR : null;
+  if (capDir) {
+    let st = null;
+    try {
+      st = fs.statSync(capDir);
+    } catch {
+      st = null;
+    }
+    if (!st || !st.isDirectory()) throw new UsageError('CAPDIR is set but is not a directory');
+    capDir = path.resolve(capDir);
+  }
+  return {
+    phaseDir: HERE,
+    repoRoot: repoRootOf(HERE),
+    capDir,
+    protocolPath: opts.protocol || DEFAULT_PROTOCOL,
+    files: opts.files,
+    requireCapture: opts.requireCapture,
+    skip7b: Boolean(opts.files),
+  };
+}
+
+function main(argv) {
+  let opts;
+  try {
+    opts = parseArgs(argv);
+  } catch (e) {
+    if (e instanceof UsageError) {
+      console.error(`usage error: ${e.message}`);
+      console.error('usage: node 287-CHECKS.mjs [--require-capture] [--files a,b] <n>...|all   |   node 287-CHECKS.mjs --self-test');
+      return 2;
+    }
+    throw e;
+  }
+  if (opts.selfTest) return selfTest();
+  let ctx;
+  try {
+    ctx = buildCtx(opts);
+  } catch (e) {
+    if (e instanceof UsageError) {
+      console.error(`usage error: ${e.message}`);
+      return 2;
+    }
+    throw e;
+  }
+  let anyFail = false;
+  let anyNr = false;
+  for (const n of opts.checks) {
+    let r;
+    try {
+      r = runCheck(n, ctx);
+    } catch (e) {
+      if (e instanceof ContractError) {
+        console.log(`check ${n}: ${e.message}`);
+        return 2;
+      }
+      throw e;
+    }
+    console.log(r.summary);
+    for (const d of r.details) console.log(d);
+    if (r.status === 'FAIL') anyFail = true;
+    if (r.status === 'NOT RUNNABLE') anyNr = true;
+  }
+  if (anyFail) return 1;
+  if (anyNr) return 3;
+  return 0;
+}
+
+// ───────────────────────────── self-test: the synthetic capture ─────────────────────────────
+
+const usd = (v) => (v < 0 ? '-' : '') + '$' + Math.floor(Math.abs(v) + 0.5).toLocaleString('en-US');
+const cite = (stem, row, field) => `[c:${stem}#${row}.${field}]`;
+
+const RAW_STEMS = [
+  'marker', 'drain', 'drain-jobs', 'bind-before', 'bind-after', 'census', 'roster', 'holdings', 'supersession',
+  'marks', 'anchors', 'curve', 'returns', 'mt5-credit', 'identity', 'scr-exchanges', 'scr-overview', 'scr-risk',
+  'scr-holdings', 'docs', 'broker-credit', 'context',
+];
+
+function bindRows() {
+  const w = (n) => ({
+    equity_curve_computed_at: '2026-12-01 03:30:00.123456+00',
+    holdings_max_updated_at: `2026-12-01 03:0${n}:00.500000+00`,
+    returns_max_updated_at: `2026-12-01 02:0${n}:00.250000+00`,
+    marks_max_created_at: `2026-12-01 01:0${n}:00.125000+00`,
+    key_inputs_computed_at: `2026-12-01 03:1${n}:00.750000+00`,
+    last_sync_at: `2026-12-01 02:5${n}:00.000000+00`,
+    sync_status: 'ok',
+  });
+  return [
+    { key: 'b1-MT5-1', book: 'b1', ...w(2), keys_n: null },
+    { key: 'b1-OKX-1', book: 'b1', ...w(1), keys_n: null },
+    { key: 'b2-OKX-1', book: 'b2', ...w(3), keys_n: null },
+    { key: 'book-b1', book: 'b1', ...w(4), sync_status: null, keys_n: 2 },
+    { key: 'book-b2', book: 'b2', ...w(5), sync_status: null, keys_n: 1 },
+  ];
+}
+
+function buildRaw() {
+  const raw = {};
+  raw.marker = [{ which_database: 'PRODUCTION (synthetic fixture)' }];
+  raw.drain = [{ key: 'gate-open', kind: null, status: null, n: 0, oldest_next_attempt: null, newest_update: null }];
+  raw['drain-jobs'] = [
+    { key: 'j1', target: 'b1-OKX-1', kind: 'poll_allocator_positions', status: 'done', attempts: 2, error_kind: null, updated_at: '2026-12-01T03:10:00Z', next_attempt_at: null, jobs_n: null },
+    { key: 'jobs-total', target: null, kind: null, status: null, attempts: null, error_kind: null, updated_at: null, next_attempt_at: null, jobs_n: 1 },
+  ];
+  raw['bind-before'] = bindRows();
+  raw['bind-after'] = bindRows();
+  const cen = (key, venue, unit, total, live) => ({ key, venue, unit, keys_total: total, live_keys: live, owners: total ? 1 : 0, books: total ? 1 : 0, prod_keys_total: 3, keys_other_exchange: 0 });
+  raw.census = [cen('okx', 'OKX', 'any', 2, 2), cen('mt5-usd', 'MT5', 'USD', 1, 1), cen('binance', 'BINANCE', 'any', 0, 0), cen('eur-any', 'ANY', 'EUR', 0, 0)];
+  const ros = (key, book, venue, unit, bal, created) => ({
+    key, book, venue, unit, is_active: true, sync_status: 'ok', last_sync_at: '2026-12-01T02:50:00Z', created_at: created,
+    disconnected_at: null, id_stamped: true, account_share_kind: 'none', share_holder_key: null, same_account_live_keys: 1,
+    backs_strategy: false, strategy_links: 0, account_balance_usdt: bal, account_balance_native: null,
+    account_balance_usdt_close_date: '2026-11-30', history_inclusion: 'included',
+  });
+  raw.roster = [
+    ros('b1-OKX-1', 'b1', 'OKX', 'USDT', 1000.2, '2026-06-01T08:00:00Z'),
+    ros('b1-MT5-1', 'b1', 'MT5', 'USD', 2300.2, '2026-06-02T08:00:00Z'),
+    ros('b2-OKX-1', 'b2', 'OKX', 'USDT', 500.1, '2026-06-03T08:00:00Z'),
+  ];
+  const hol = (key, contrib, equity) => ({
+    key, latest_asof: '2026-12-01', spot_rows: 2, derivative_rows: 0, null_pnl_rows: 0, spot_value_usd: contrib,
+    derivative_pnl_usd: null, holdings_contribution_usd: contrib, newest_updated_at: '2026-12-01T03:00:00Z',
+    mt5_equity: equity, mt5_balance: equity, mt5_currency: equity === null ? null : 'USD', coins: equity === null ? 'BTC, ETH' : null,
+  });
+  raw.holdings = [hol('b1-OKX-1', 1500.4, null), hol('b1-MT5-1', 2300.4, 2300.4), hol('b2-OKX-1', 500.4, null)];
+  raw.supersession = [
+    { key: 'b1-OKX-1', last_event_at: '2026-12-01T03:00:00Z', last_event_final_status: 'complete', last_event_row_count: 2, last_event_asof: '2026-12-01', clean_event_at: '2026-12-01T03:00:00Z', clean_event_row_count: 2, clean_event_asof: '2026-12-01', native_unpriced_asof: null, latest_asof: '2026-12-01', step2_applies: false, step34_applies: false, could_supersede: false },
+  ];
+  const mk = (key, nav, zero) => ({
+    key, mark_day: '2026-11-30', latest_marked_at: '2026-11-30T23:59:59Z', nav_usd: nav, open_pnl_usd: 12.5, nav_native: null,
+    open_pnl_native: null, native_unit: null, price_day: '2026-11-30', open_pnl_zero_marks: zero, open_pnl_zero_latest_day: '2026-11-15',
+  });
+  raw.marks = [mk('b1-OKX-1', 1500.3, 0), mk('b1-MT5-1', 2300.3, 3)];
+  const anc = (key, venue, usd) => ({
+    key, computed_at: '2026-12-01T03:05:00Z', anchor_usd: usd, anchor_null_reason: null, anchor_asof: '2026-11-30', venue,
+    nav_mark_mark_day: '2026-11-30', nav_mark_nav_usd: usd, nav_mark_open_pnl_usd: 12.5, nav_mark_marked_at: '2026-11-30T23:59:59Z',
+    nav_mark_refusal: null, flow_count: 0, marks_trailing_since: null, native_unit: null, priced_through: '2026-11-30', unpriced_days: 0,
+  });
+  raw.anchors = [anc('b1-OKX-1', 'OKX', 1500.2), anc('b1-MT5-1', 'MT5', 2300.3)];
+  raw.curve = [
+    {
+      book: 'b1', computed_at: '2026-12-01T03:30:00Z', version: 3, is_trustworthy: true, degrade_reasons: '', flags: '', refusal: null,
+      n_keys: 2, inputs_anchor_asof: '2026-11-30', composed_at: '2026-12-01T03:30:00Z', curve_len: 90, first_date: '2026-09-01',
+      first_equity_usd: 3000.1, last_date: '2026-12-01', last_equity_usd: 3800.4, last_return_date: '2026-12-01', last_return_r: 0.01,
+      unpriced_native_n: 0, no_capital_exited_n: 0, failing_key_exits_n: 0, unpriced_native_keys: '', no_capital_exited_keys: '', failing_key_exits: '',
+    },
+  ];
+  const ret = (key) => ({ key, row_count: 90, min_date: '2026-09-01', max_date: '2026-12-01', max_updated_at: '2026-12-01T02:00:00Z' });
+  raw.returns = [ret('b1-OKX-1'), ret('b1-MT5-1')];
+  raw['mt5-credit'] = [
+    { key: 'b1-MT5-1', unit: 'USD', stored_days: 10, equal_days: 4, latest_equal_day: '2026-11-28', open_pnl_zero_marks: 3, mt5_keys: null, keys_with_equal_day: null },
+    { key: 'all-mt5', unit: null, stored_days: null, equal_days: null, latest_equal_day: null, open_pnl_zero_marks: 3, mt5_keys: 1, keys_with_equal_day: 1 },
+  ];
+  raw.identity = [
+    { key: 'b1-OKX-1', row_kind: 'key', book_venue: 'b1-OKX', created_at: '2026-06-01T08:00:00Z', id_stamped: true, disconnected: false, account_share_kind: 'none', share_holder_key: null, same_account_live_keys: 1, keys_n: null, stamped_n: null, live_n: null, stamp_order: null, identity_reasons: null, events: null, first_day: null, last_day: null },
+    { key: 'b1-OKX', row_kind: 'book_venue', book_venue: 'b1-OKX', created_at: null, id_stamped: null, disconnected: null, account_share_kind: null, share_holder_key: null, same_account_live_keys: null, keys_n: 1, stamped_n: 1, live_n: 1, stamp_order: 'Y', identity_reasons: '', events: null, first_day: null, last_day: null },
+  ];
+  raw['scr-exchanges'] = [
+    { key: 'b1-OKX-1', section: 'live', venue_text: 'OKX', balance_text: 'Balance $1,000', shown_elsewhere_on: null, read_at: '2026-12-01T03:41:00Z' },
+    { key: 'b1-MT5-1', section: 'live', venue_text: 'MT5', balance_text: 'Balance $2,300', shown_elsewhere_on: 'b1-OKX-1', read_at: '2026-12-01T03:41:00Z' },
+    { key: 'book', counts: 'OKX 1; MT5 1', screen_book_confirmed: true, read_at: '2026-12-01T03:41:00Z' },
+  ];
+  raw['scr-overview'] = [{ state: 'ready', 'glance-ytd': '4.2%', 'glance-sharpe': '1.1', 'equity-provenance': 'Computed from stored readings', read_at: '2026-12-01T03:40:00Z' }];
+  raw['scr-risk'] = [{ 'risk-state': 'ready', read_at: '2026-12-01T03:42:00Z' }];
+  raw['scr-holdings'] = [
+    { key: 'book', 'positions-book-equity': '$3,801', 'kpi-gross': '$3,801', read_at: '2026-12-01T03:43:00Z' },
+    { key: 'h1', held_by: 'b1-OKX-1', table: 'spot', instrument: 'BTC', value_text: '$1,500', pnl_text: '$0', read_at: '2026-12-01T03:43:00Z' },
+  ];
+  raw.docs = [{ key: 'mql5-account-double', url: 'https://example.test/account-double', fetched_at: '2026-12-01T04:00:00Z', quote: 'Credit | balance quote' }];
+  raw['broker-credit'] = [
+    { key: 'b1-MT5-1', verdict: 'zero' },
+    { key: 'summary', reports: 1, zero: 1, nonzero: 0 },
+    { key: 'r1', report_date: '2026-11-20', credit_facility_verbatim: 'Credit Facility: 0.00' },
+  ];
+  const ctxRows = [
+    { key: 'capture', capture_day: '2026-12-01', started_at: '2026-12-01T02:00:00Z', ended_at: '2026-12-01T05:00:00Z', origin_main_head: 'head abc1234', v125_fix_merges: 'none', retakes: 0, moved_books: 'none', amendments: 0, broker_reports_found: 1, names_collisions: 1 },
+  ];
+  for (const s of RAW_STEMS) if (s !== 'context') ctxRows.push({ key: `file-${s}`, read_at: '2026-12-01T05:00:00Z' });
+  raw.context = ctxRows;
+  return raw;
+}
+
+function buildDocs() {
+  const c = cite;
+  const tbl = (header, rows) => `| ${header.join(' | ')} |\n|${header.map(() => '---').join('|')}|\n${rows.map((r) => `| ${r.join(' | ')} |`).join('\n')}\n`;
+  const k1 = 'id-0-OKX-1';
+  const k2 = 'id-0-MT5-1';
+  let b = '# Synthetic baseline\n\n## Part 0 — Capture night\n\n';
+  b += tbl(['Item', 'Value'], [
+    ['Marker answer', `PRODUCTION (synthetic fixture) ${c('marker', '_', 'which_database')}`],
+    ['Capture day', `2026-12-01 ${c('context', 'capture', 'capture_day')}`],
+  ]) + '\n';
+  b += tbl(['Item', 'Count', 'Oldest next attempt', 'Newest update'], [
+    ['gate-open', `0 ${c('drain', 'gate-open', 'n')}`, 'not dated', 'not dated'],
+  ]) + '\n';
+  b += tbl(['Job', 'Target', 'Kind', 'Status', 'Attempts', 'error_kind', 'updated_at', 'Outcome'], [
+    ['j1', `${k1} ${c('drain-jobs', 'j1', 'target')}`, `poll_allocator_positions ${c('drain-jobs', 'j1', 'kind')}`, `done ${c('drain-jobs', 'j1', 'status')}`, `2 ${c('drain-jobs', 'j1', 'attempts')}`, `null ${c('drain-jobs', 'j1', 'error_kind')}`, `2026-12-01T03:10:00Z ${c('drain-jobs', 'j1', 'updated_at')}`, `retry landed [d:compare ${c('drain-jobs', 'j1', 'status')} ${c('drain-jobs', 'j1', 'attempts')}]`],
+  ]) + '\n## Part A — Roster and BASE-01\n\n';
+  const rosterRow = (k, v) => [k, `${v} ${c('roster', k, 'venue')}`, `${v === 'OKX' ? 'USDT' : 'USD'} ${c('roster', k, 'unit')}`, `true ${c('roster', k, 'is_active')}`, `2026-06-01T08:00:00Z ${c('roster', k, 'created_at')}`, `true ${c('roster', k, 'id_stamped')}`, `false ${c('roster', k, 'backs_strategy')}`, `included ${c('roster', k, 'history_inclusion')}`];
+  const r1 = rosterRow(k1, 'OKX');
+  const r2 = rosterRow(k2, 'MT5');
+  r2[4] = `2026-06-02T08:00:00Z ${c('roster', k2, 'created_at')}`;
+  b += tbl(['Key', 'Venue', 'Unit', 'State', 'Created (UTC)', 'id stamped', 'Strategy link', 'Scope'], [r1, r2]) + '\n';
+  b += tbl(['Venue · unit', 'Keys held', 'Live keys', 'Books'], [
+    ['OKX · any', `2 ${c('census', 'okx', 'keys_total')}`, `2 ${c('census', 'okx', 'live_keys')}`, `1 ${c('census', 'okx', 'books')}`],
+    ['Binance · any', `0 ${c('census', 'binance', 'keys_total')}`, `0 ${c('census', 'binance', 'live_keys')}`, `0 ${c('census', 'binance', 'books')}`],
+  ]) + '\n';
+  b += tbl(['Item', 'Value'], [['PROD keys total', `3 ${c('census', 'eur-any', 'prod_keys_total')}`]]) + '\n';
+  b += '## Part B1 — Key list and holdings, per key\n\n';
+  b += tbl(['Key', 'Key-list balance, DB (USD)', 'Key-list balance read time', 'Key-list screen', 'Holdings contribution (USD)', 'Holdings read time', 'Holdings rows'], [
+    [k1, `$1,000 ${c('roster', k1, 'account_balance_usdt')}`, 'not dated', `Balance $1,000 ${c('scr-exchanges', k1, 'balance_text')}`, `$1,500 ${c('holdings', k1, 'holdings_contribution_usd')}`, `2026-12-01T03:00:00Z ${c('holdings', k1, 'newest_updated_at')}`, `2 ${c('holdings', k1, 'spot_rows')}`],
+    [k2, `$2,300 ${c('roster', k2, 'account_balance_usdt')}`, 'not dated', `Balance $2,300 ${c('scr-exchanges', k2, 'balance_text')}`, `$2,300 ${c('holdings', k2, 'holdings_contribution_usd')}`, `2026-12-01T03:00:00Z ${c('holdings', k2, 'newest_updated_at')}`, `2 ${c('holdings', k2, 'spot_rows')}`],
+  ]) + '\n## Part B2 — Venue\'s last reading as stored, mark and anchor, per key\n\n';
+  const b2row = (k, bal, nav, anc, venue) => [
+    k, `${bal} ${c('roster', k, 'account_balance_usdt')}`, 'not dated', `${nav} ${c('marks', k, 'nav_usd')}`, `2026-11-30T23:59:59Z ${c('marks', k, 'latest_marked_at')}`,
+    `${anc} ${c('anchors', k, 'anchor_usd')}`, `2026-12-01T03:05:00Z ${c('anchors', k, 'computed_at')}`, `${venue} ${c('anchors', k, 'venue')}`,
+    `yes [d:compare ${c('curve', 'id-0', 'n_keys')} col:Key]`, `consistent with [d:compare col:Mark nav_usd (USD) col:anchor_usd (USD)]`,
+  ];
+  b += tbl(['Key', "Venue's last reading as stored", 'Venue reading read time', 'Mark nav_usd (USD)', 'Mark read time', 'anchor_usd (USD)', 'Anchor read time', 'Anchor basis', 'Counted in curve', 'Agreement'], [
+    b2row(k1, '$1,000', '$1,500', '$1,500', 'OKX'),
+    b2row(k2, '$2,300', '$2,300', '$2,300', 'MT5'),
+  ]) + '\n## Part C — Per book\n\n';
+  b += tbl(['Book', 'Descriptor', 'equity_curve computed_at', 'Trust verdict', 'Curve last point (USD)', 'Counted keys', 'Σ anchor_usd, counted (USD)', 'Curve minus Σ anchors (USD)', 'Allocation equity (USD)', 'Approximation notes'], [
+    ['id-0', `2 keys ${c('curve', 'id-0', 'n_keys')}`, `2026-12-01T03:30:00Z ${c('curve', 'id-0', 'computed_at')}`, `true ${c('curve', 'id-0', 'is_trustworthy')}`, `$3,800 2026-12-01 ${c('curve', 'id-0', 'last_equity_usd')} ${c('curve', 'id-0', 'last_date')}`, `2 ${c('curve', 'id-0', 'n_keys')}`, `$3,800 [d:sum ${c('anchors', k1, 'anchor_usd')} ${c('anchors', k2, 'anchor_usd')}]`, `$0 [d:diff ${c('curve', 'id-0', 'last_equity_usd')} col:Σ anchor_usd, counted (USD)]`, `screen $3,801 ${c('scr-holdings', 'book', 'positions-book-equity')}; approx $3,800 [d:sum col:Holdings contribution (USD)]`, `approximated [d:compare ${c('scr-holdings', 'book', 'positions-book-equity')} col:Allocation equity (USD)]`],
+  ]) + '\n## Part D — Screen book, per surface\n\n';
+  b += tbl(['Surface · cell', 'Screen text', 'Screen read time', 'Bound source column', 'Source read time', 'Stored value'], [
+    ['Overview · glance-ytd', `4.2% ${c('scr-overview', '_', 'glance-ytd')}`, `2026-12-01T03:40:00Z ${c('scr-overview', '_', 'read_at')}`, 'glance_ytd', 'no stored computed_at (computed per request)', 'not measurable from stored readings'],
+    ['Overview · equity-provenance', `Computed from stored readings ${c('scr-overview', '_', 'equity-provenance')}`, `2026-12-01T03:40:00Z ${c('scr-overview', '_', 'read_at')}`, 'equity_curve payload', `2026-12-01T03:30:00Z ${c('curve', 'id-0', 'computed_at')}`, `true ${c('curve', 'id-0', 'is_trustworthy')}`],
+    ['Holdings · positions-book-equity', `$3,801 ${c('scr-holdings', 'book', 'positions-book-equity')}`, `2026-12-01T03:43:00Z ${c('scr-holdings', 'book', 'read_at')}`, 'allocator_holdings', 'no stored computed_at (computed per request)', 'not measurable from stored readings'],
+    [`Key list · ${k1}`, `Balance $1,000 ${c('scr-exchanges', k1, 'balance_text')}`, `2026-12-01T03:41:00Z ${c('scr-exchanges', k1, 'read_at')}`, 'api_keys.account_balance_usdt', 'not dated', `$1,000 ${c('roster', k1, 'account_balance_usdt')}`],
+    [`Key list · ${k2}`, `${k1} ${c('scr-exchanges', k2, 'shown_elsewhere_on')}`, `2026-12-01T03:41:00Z ${c('scr-exchanges', k2, 'read_at')}`, 'api_keys.share_holder_key', 'not dated', `not measurable from stored readings`],
+  ]);
+
+  let s = '# Synthetic BASE03\n\n## Part 1 — MT5 broker credit, per MT5 key\n\n';
+  s += tbl(['Key', 'Unit', 'Stored days with equity and balance', 'Days equity equals balance', 'Latest such day', 'Credit verdict', 'Source class'], [
+    [k2, `USD ${c('mt5-credit', k2, 'unit')}`, `10 ${c('mt5-credit', k2, 'stored_days')}`, `4 ${c('mt5-credit', k2, 'equal_days')}`, `2026-11-28 ${c('mt5-credit', k2, 'latest_equal_day')}`, 'not measurable from stored readings', 'not measurable from stored readings'],
+  ]) + '\n## Part 1 aggregate — stored readings, all MT5 keys\n\n';
+  s += tbl(['Item', 'Value'], [
+    ['MT5 keys', `1 ${c('mt5-credit', 'all-mt5', 'mt5_keys')}`],
+    ['Marks with open P&L 0', `3 ${c('mt5-credit', 'all-mt5', 'open_pnl_zero_marks')}`],
+  ]) + '\n## Broker-report coverage (aggregate)\n\n';
+  s += tbl(['Item', 'Value'], [['Reports read', `1 ${c('broker-credit', 'summary', 'reports')}`]]) + '\n## Broker-report readings\n\n';
+  s += tbl(['Report', 'Report date', 'Credit Facility line (verbatim)'], [['r1', `2026-11-20 ${c('broker-credit', 'r1', 'report_date')}`, `Credit Facility: 0.00 ${c('broker-credit', 'r1', 'credit_facility_verbatim')}`]]) + '\n## Venue documents read\n\n';
+  s += tbl(['Doc', 'URL', 'Fetched (UTC)', 'Quote (verbatim)'], [['mql5-account-double', `https://example.test/account-double ${c('docs', 'mql5-account-double', 'url')}`, `2026-12-01T04:00:00Z ${c('docs', 'mql5-account-double', 'fetched_at')}`, `Credit \\| balance quote ${c('docs', 'mql5-account-double', 'quote')}`]]) + '\n## Part 2 — Funded wallets, per OKX and Bybit key\n\n';
+  s += tbl(['Key', 'Stored reading covers', 'Cannot see', 'Coins in the stored reading', 'Balance in unseen wallets', 'Refusal or mode note'], [
+    [k1, `2 ${c('holdings', k1, 'spot_rows')}`, 'not measurable from stored readings', `BTC, ETH ${c('holdings', k1, 'coins')}`, 'not measurable from stored readings', `null ${c('curve', 'id-0', 'refusal')}`],
+  ]) + '\n## Part 3 — Identity stamping, per book and venue\n\n';
+  s += tbl(['Book · venue', 'Keys in created_at order', 'id stamped', 'Share markers', 'Same-account live keys', 'audit_log api_key events', 'Identity degrade reasons', 'Verdict'], [
+    ['id-0 · OKX', `Y ${c('identity', 'id-0-OKX', 'stamp_order')}`, `1 ${c('identity', 'id-0-OKX', 'stamped_n')}`, 'not measurable from stored readings', `1 ${c('identity', k1, 'same_account_live_keys')}`, 'not measurable from stored readings', `null ${c('identity', 'id-0-OKX', 'events')}`, `1 ${c('identity', 'id-0-OKX', 'keys_n')}`],
+  ]);
+
+  return {
+    '287-BASELINE.md': b,
+    '287-BASE03.md': s,
+    '287-FINDINGS.md': '# Synthetic findings\n\nNothing to report in the fixture.\n',
+    '287-01-SUMMARY.md': '# Synthetic summary\n\nThe fixture plan ran.\n',
+  };
+}
+
+function buildFixture() {
+  return {
+    cap: {
+      raw: buildRaw(),
+      labels: { books: { b1: 'id-0', b2: 'id-02' }, screen_book: 'b1', basis: { b1: 'OKX and MT5, allocator', b2: 'OKX only' } },
+      names: { names: { 'b1-OKX-1': 'Quartzfield', 'b1-MT5-1': 'Bluewater', 'b2-OKX-1': 'Main' }, collisions: ['b2-OKX-1'] },
+    },
+    docs: buildDocs(),
+  };
+}
+
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+/** Write a fixture to disk and return the context the checks run against. */
+function materialize(fx, dir, opts = {}) {
+  const repo = path.join(dir, 'fxrepo');
+  const phase = path.join(repo, '.planning', 'phases', '287-fx');
+  const cap = path.join(repo, 'fxcap');
+  fs.mkdirSync(path.join(cap, 'raw'), { recursive: true });
+  fs.mkdirSync(phase, { recursive: true });
+  const sealed = [];
+  for (const [stem, rows] of Object.entries(fx.cap.raw)) {
+    const f = path.join(cap, 'raw', `${stem}.json`);
+    fs.writeFileSync(f, JSON.stringify(rows, null, 1));
+    sealed.push({ stem, file: f, rows: rows.length });
+  }
+  const lf = path.join(cap, 'labels.json');
+  const nf = path.join(cap, 'names.json');
+  fs.writeFileSync(lf, JSON.stringify(fx.cap.labels, null, 1));
+  fs.writeFileSync(nf, JSON.stringify(fx.cap.names, null, 1));
+  sealed.push({ stem: 'labels', file: lf, rows: Object.keys(fx.cap.labels.books).length });
+  sealed.push({ stem: 'names', file: nf, rows: Object.keys(fx.cap.names.names).length });
+  for (const [name, text] of Object.entries(fx.docs)) fs.writeFileSync(path.join(phase, name), text);
+  // manifest
+  const omit = new Set(opts.omit || []);
+  const rowsOver = opts.rows || {};
+  let m = '# Synthetic manifest\n\n## Capture\n\n| Item | Value |\n|---|---|\n';
+  m += `| Marker answer | ${opts.markerAnswer ?? fx.cap.raw.marker[0].which_database} |\n`;
+  m += `| Moved books | ${(opts.movedBooks || []).map((b) => `${b} moved during capture`).join('; ') || 'none'} |\n\n`;
+  m += '## Sealed files\n\n| Stem | Query | Read (UTC) | Rows | sha256 |\n|---|---|---|---|---|\n';
+  for (const s of sealed) {
+    if (omit.has(s.stem)) continue;
+    m += `| ${s.stem} | q:${s.stem} | 2026-12-01T05:00:00Z | ${rowsOver[s.stem] ?? s.rows} | ${sha256(fs.readFileSync(s.file))} |\n`;
+  }
+  for (const x of opts.extra || []) m += `| ${x} | q:${x} | 2026-12-01T05:00:00Z | 1 | ${sha256(Buffer.from(x))} |\n`;
+  m += '\n## Witness and completeness checks\n\nSynthetic.\n';
+  fs.writeFileSync(path.join(phase, '287-CAPTURE-MANIFEST.md'), m);
+  return {
+    dir,
+    paths: { repo, phase, cap },
+    ctx: {
+      phaseDir: phase,
+      repoRoot: repo,
+      capDir: opts.noCap ? null : cap,
+      protocolPath: DEFAULT_PROTOCOL,
+      files: null,
+      requireCapture: false,
+      skip7b: true,
+    },
+  };
+}
+
+// ───────────────────────────── self-test: arms ─────────────────────────────
+
+const arms = [];
+const arm = (name, fn) => arms.push({ name, fn });
+const expectPass = (r) => (r.status === 'PASS' ? null : `expected PASS, got ${r.status}: ${r.details[0] || r.summary}`);
+const expectFail = (r, slug) =>
+  r.status === 'FAIL' && r.details.some((d) => d.includes(`${slug}:`)) ? null : `expected FAIL with ${slug}, got ${r.status}: ${r.details[0] || r.summary}`;
+
+let BASE = null;
+let seq = 0;
+
+/** Build a scenario: mutate the fixture, write it, run in-process. */
+function scenario(mut = {}) {
+  const fx = buildFixture();
+  if (mut.pre) mut.pre(fx);
+  const env = materialize(fx, path.join(BASE, `s${++seq}`), mut.opts || {});
+  if (mut.post) mut.post(env);
+  if (mut.ctx) Object.assign(env.ctx, mut.ctx);
+  return env;
+}
+
+/** Replace text in a fixture document; throws when the text is absent, so no arm is vacuous. */
+function sub(fx, file, from, to) {
+  const t = fx.docs[file];
+  if (!t.includes(from)) throw new Error(`arm setup: text not found in ${file}: ${from.slice(0, 40)}`);
+  fx.docs[file] = t.replace(from, to);
+}
+
+function runChild(args, extraEnv = {}) {
+  const env = { ...process.env };
+  delete env.CAPDIR;
+  Object.assign(env, extraEnv);
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env });
+  return { status: r.status, out: (r.stdout || '') + (r.stderr || '') };
+}
+
+function defineTask1Arms() {
+  const B = '287-BASELINE.md';
+  const S3 = '287-BASE03.md';
+  const clean = () => scenario();
+  for (const n of [1, 2, 3, 4]) arm(`clean-check-${n}`, () => expectPass(runCheck(n, clean().ctx)));
+
+  // check 1
+  arm('c1-no-citation', () => {
+    const env = scenario({ pre: (fx) => sub(fx, B, '| OKX · any | 2 [c:census#okx.keys_total]', '| OKX · any | 2') });
+    const r = runCheck(1, env.ctx);
+    return expectFail(r, 'no-citation') || (r.details.some((d) => d.includes('Keys held') && d.includes('287-BASELINE.md:')) ? null : 'failure does not name file, line and column header');
+  });
+  arm('c1-empty-scan', () => {
+    const env = scenario({ pre: (fx) => { fx.docs[B] = '# nothing here\n'; fx.docs[S3] = '# nothing here\n'; } });
+    return expectFail(runCheck(1, env.ctx), 'empty-scan');
+  });
+
+  // check 2
+  arm('c2-digit-changed', () => expectFail(runCheck(2, scenario({ pre: (fx) => sub(fx, B, '$1,000 [c:roster#id-0-OKX-1.account_balance_usdt]', '$1,001 [c:roster#id-0-OKX-1.account_balance_usdt]') }).ctx), 'value-mismatch'));
+  arm('c2-row-missing', () => expectFail(runCheck(2, scenario({ pre: (fx) => sub(fx, B, '[c:roster#id-0-OKX-1.venue]', '[c:roster#id-0-OKX-9.venue]') }).ctx), 'row-missing'));
+  arm('c2-row-duplicated', () => expectFail(runCheck(2, scenario({ pre: (fx) => fx.cap.raw.roster.push({ ...fx.cap.raw.roster[0] }) }).ctx), 'row-duplicated'));
+  arm('c2-ordinal-translation-passes', () => {
+    const env = scenario();
+    const raw = JSON.parse(fs.readFileSync(path.join(env.paths.cap, 'raw', 'scr-exchanges.json'), 'utf8'));
+    if (raw.find((r) => r.key === 'b1-MT5-1').shown_elsewhere_on !== 'b1-OKX-1') return 'arm setup: the raw value is not an ordinal';
+    return expectPass(runCheck(2, env.ctx));
+  });
+  arm('c2-ordinal-wrong-label-fails', () => expectFail(runCheck(2, scenario({ pre: (fx) => sub(fx, B, `| id-0-OKX-1 ${cite('scr-exchanges', 'id-0-MT5-1', 'shown_elsewhere_on')}`, `| id-0-MT5-1 ${cite('scr-exchanges', 'id-0-MT5-1', 'shown_elsewhere_on')}`) }).ctx), 'value-mismatch'));
+  arm('c2-label-prefix-not-confused', () => {
+    // id-02 must not be read as id-0 plus a suffix: a citation on the second book resolves to its own row
+    const env = scenario({ pre: (fx) => sub(fx, S3, '| Reports read |', '| Reports read | $500 [c:roster#id-02-OKX-1.account_balance_usdt] |') });
+    return runCheck(2, env.ctx).status === 'PASS' ? null : 'second-book citation did not resolve';
+  });
+  arm('c2-empty-scan', () => expectFail(runCheck(2, scenario({ pre: (fx) => { fx.docs[B] = '# nothing\n'; fx.docs[S3] = '# nothing\n'; } }).ctx), 'empty-scan'));
+
+  // check 3
+  arm('c3-read-time-no-field', () => expectFail(runCheck(3, scenario({ pre: (fx) => sub(fx, B, `2026-12-01T03:00:00Z ${cite('holdings', 'id-0-OKX-1', 'newest_updated_at')}`, `2026-12-01T03:00:00Z ${cite('holdings', 'id-0-OKX-1', 'spot_rows')}`) }).ctx), 'no-time-field'));
+  arm('c3-key-list-balance-not-dated', () => expectFail(runCheck(3, scenario({ pre: (fx) => sub(fx, B, '| not dated | Balance $1,000', `| 2026-12-01T03:00:00Z ${cite('holdings', 'id-0-OKX-1', 'newest_updated_at')} | Balance $1,000`) }).ctx), 'balance-not-dated'));
+  arm('c3-per-request-row', () => expectFail(runCheck(3, scenario({ pre: (fx) => sub(fx, B, '| allocator_holdings | no stored computed_at (computed per request) |', '| allocator_holdings | not dated |') }).ctx), 'per-request-undated'));
+
+  // check 4
+  arm('c4-sigma-off', () => expectFail(runCheck(4, scenario({ pre: (fx) => sub(fx, B, '$3,800 [d:sum', '$3,790 [d:sum') }).ctx), 'sigma-off'));
+  arm('c4-count-mismatch', () => expectFail(runCheck(4, scenario({ pre: (fx) => sub(fx, B, `| 2 ${cite('curve', 'id-0', 'n_keys')} | $3,800 [d:sum`, `| 3 ${cite('curve', 'id-0', 'n_keys')} | $3,800 [d:sum`) }).ctx), 'count-mismatch'));
+  arm('c4-null-anchor', () => expectFail(runCheck(4, scenario({ pre: (fx) => sub(fx, B, `$1,500 ${cite('anchors', 'id-0-OKX-1', 'anchor_usd')}`, `null ${cite('anchors', 'id-0-OKX-1', 'anchor_usd')}`) }).ctx), 'null-anchor'));
+  arm('c4-curve-minus-sigma-off', () => expectFail(runCheck(4, scenario({ pre: (fx) => sub(fx, B, '| $0 [d:diff', '| $7 [d:diff') }).ctx), 'diff-off'));
+  arm('c4-holdings-sum-off', () => expectFail(runCheck(4, scenario({ pre: (fx) => sub(fx, B, 'approx $3,800', 'approx $3,900') }).ctx), 'holdings-off'));
+  arm('c4-no-part-c', () => expectFail(runCheck(4, scenario({ pre: (fx) => { fx.docs[B] = '# nothing\n'; } }).ctx), 'no-part-c'));
+
+  // exit codes
+  arm('exit-3-capdir-unset', () => {
+    const r = runChild(['2']);
+    return r.status === 3 && /^check 2: NOT RUNNABLE/m.test(r.out) ? null : `expected exit 3 with NOT RUNNABLE, got ${r.status}`;
+  });
+  arm('exit-1-require-capture', () => {
+    const r = runChild(['--require-capture', '2']);
+    return r.status === 1 ? null : `expected exit 1, got ${r.status}`;
+  });
+  arm('exit-2-capdir-not-a-directory', () => {
+    const r = runChild(['2'], { CAPDIR: path.join(BASE, 'no-such-directory') });
+    return r.status === 2 ? null : `expected exit 2, got ${r.status}`;
+  });
+  arm('contract-parse', () => {
+    const ctx = { protocolPath: DEFAULT_PROTOCOL };
+    const nv = getNonValues(ctx);
+    const lh = getLabelHeaders(ctx);
+    return nv.length === 10 && lh.size === 10 && lh.has('Surface · cell') && nv.includes('not dated') ? null : `contract parse: ${nv.length} non-values, ${lh.size} label headers`;
+  });
+}
+
+let defineExtraArms = () => {};
+
+function selfTest() {
+  BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'b287-checks-'));
+  const failed = [];
+  try {
+    defineTask1Arms();
+    defineExtraArms();
+    for (const a of arms) {
+      let why;
+      try {
+        why = a.fn();
+      } catch (e) {
+        why = `arm threw: ${e.message}`;
+      }
+      if (why) {
+        failed.push(a.name);
+        console.log(`self-test: FAIL ${a.name}  (${why})`);
+      }
+    }
+  } finally {
+    fs.rmSync(BASE, { recursive: true, force: true });
+  }
+  if (failed.length > 0) {
+    console.log(`self-test: FAILED ${failed.length} of ${arms.length} arms`);
+    return 1;
+  }
+  console.log(`self-test: ${arms.length}/${arms.length} arms bite`);
+  return 0;
+}
+
+process.exitCode = main(process.argv.slice(2));
