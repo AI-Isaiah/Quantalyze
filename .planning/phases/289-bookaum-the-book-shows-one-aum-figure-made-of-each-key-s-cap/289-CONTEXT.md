@@ -37,6 +37,7 @@ Not in this phase: EUR values and the toggle (290, 291, 296), contribution YTD (
 - No UI sums `key_inputs` rows (288 R1).
 
 ### The named AUM basis (BAUM-05, FIND-04)
+- **Two dates per terminal (corrected 2026-12-20 after the 289 UI research, OI-3; the approved 288 spec outranks the autonomous answer this file first carried).** (1) Priced through, exactly as 288 §S2 defines it: "The last day the strategy has a value in the composed series." (2) The reading day: the day of the venue reading the terminal's level rests on (the stored mark's day for a mark-based anchor, so a carried older mark shows its older day; the derive's read day for a live-read anchor; the realized terminal day for a native BTC key). The reading day is the `{day}` of the wallet-only basis lines and the S9 `as of {day}`, and it is how FIND-04's carried mark is named. — **Reversibility:** costly — both are persisted payload fields the UI PR reads.
 - Each terminal carries a basis token: account equity (balance plus unrealised PnL, the venue field used as it is) or wallet-only (only a wallet balance was available, so open PnL is not in it), with the day of the reading it rests on. The 288 copy for both is fixed (§S2 strategy cell, §S9). — **Reversibility:** costly — the token set is a persisted contract read by the UI.
 - The Bybit anchor itself is not changed here. Phase 301 owns the Bybit anchor (BTC counted) and the Bybit mark refusal. 289 only names the basis the anchor already has.
 
@@ -50,7 +51,6 @@ Not in this phase: EUR values and the toggle (290, 291, 296), contribution YTD (
 
 ### Decided autonomously
 - [Terminal] Q: "What happens when the terminal sum disagrees with the curve's last point?" → Selected: "The compose raises a named structural error carrying counts only, no USD figure, so no row is written; this matches the module's existing regression-canary rule (raise if exclusive_fill ever fires)" — the check is a few lines in a pure function and can be changed to a degrade reason later without any stored-data change.
-- [Terminal] Q: "What is a key's priced-through date?" → Selected: "The day of the reading its terminal rests on: the stored mark's day for a mark-based anchor (so a carried older mark shows its older day), the derive's read day for a live-read anchor, and the existing `priced_through` for a native BTC key" — an internal derivation inside the compose, recomputed every night.
 - [Terminal] Q: "Field names" → Selected: "Planner's choice, written once in the plan and read by name in both PRs; snake_case beside the existing payload keys" — not merged yet, so renaming costs nothing before the backend PR lands.
 - [Tests] Q: "Where do the oracle tests live?" → Selected: "analytics-service pytest, one fixture book per venue (OKX, Bybit, MT5) through the pure compose and the venue parse functions, never a live venue call" — test-only.
 - [Gates] Q: "PROOF-01 neuter for each new gate" → Selected: "byte backup, neuter, RED with the named arm first, `cp` back, `cmp`, GREEN, recorded verbatim in the plan SUMMARY" — repo rule, no choice.
@@ -79,6 +79,14 @@ Not in this phase: EUR values and the toggle (290, 291, 296), contribution YTD (
 - TS reads the display row through `src/lib/queries.ts` (`MyAllocationDashboardPayload`, `derivedCurveComputedAt`, `extractTrustworthyDerivedSeries`).
 - `bookEquityUsd` (`allocations/lib/book-figures.ts`) feeds the glance cell, the Positions header, the dust denominator and the `AddAllocationFlow` share line (288 R7); all four are re-pointed in the UI PR.
 - Profile → Exchanges `ExchangeConnection` / `balanceSegment()` reads `api_keys.account_balance_usdt` and friends at HEAD (288 §S9).
+
+### Notes for research and planning (orchestrator, 2026-12-20)
+- The basis token cannot be derived in the pure compose: it does not know whether an anchor came from the stored mark for the day, an older carried mark, or the live read. It is written in the `job_worker` anchor epilogue into `key_inputs` and carried through to the terminal. Research builds the venue by read-path table from code, with a venue doc quote per field (OKX, Bybit and MT5 API docs), and says whether OKX can ever be wallet-only.
+- The BAUM-02 oracles must be able to fail: a compose test handed ready-made anchors never sees a notional. Route the leveraged-perp and the no-double-count tests through the venue read or parse functions and the epilogue with a fixture venue response.
+- Build the terminals from the same per-key levels the curve sums, never from `anchors_by_key`. Say how `k#holeN` segment units and departed keys fold into one key's terminal. A new raise means no nightly row: run the whole existing compose suite, and treat any fixture that trips the assertion as a design finding, not a fixture to patch.
+- "Additive" is a claim to verify: grep Python tests and the TS readers for exact key-set or strict-schema checks on the `equity_curve` payload, the `key_inputs` payload and the MT5 `raw_payload`. Confirm `mt5_client`'s `_materialize` passes `credit` through; store "not reported" when it is absent, never 0.0.
+- The backend PR does not touch the `api_keys.account_balance_usdt` writer. Re-measured on PROD 2026-12-20 through the MCP (marker PRODUCTION): FIND-01 and FIND-02 reproduce unchanged (every MT5 USD key-list value differs from its `key_inputs` anchor; the two BTC keys agree). Changing the writer moves every MT5 USD key-list figure, so BAUM-04 is UI PR work and held.
+- Parallel phase 300 edits `analytics-service/services/job_worker.py` (hunks near `run_derive_broker_dailies_job` and `_ccxt_full_history_verdict`, plus `tests/test_bybit_first_mark_freeze.py`); 301 has no code yet but owns the Bybit mark and anchor code. Keep 289's `job_worker` edit to the anchor epilogue and `_key_inputs_payload`, and re-check the merge against origin/main before the push.
 
 </code_context>
 
