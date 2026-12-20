@@ -102,7 +102,7 @@ function symbols(wrap: HTMLElement): string[] {
 function figures() {
   const exposure = document.querySelector('section[aria-label="Exposure"]');
   return {
-    header: screen.getByTestId("positions-book-equity").textContent,
+    header: screen.getByTestId("positions-header").textContent,
     caption: screen.queryByTestId("positions-unreported-caption")?.textContent ?? null,
     exposure: exposure?.textContent,
     footer: positions().querySelector("tfoot")?.textContent ?? null,
@@ -191,12 +191,12 @@ describe("hiding dust never moves a figure", () => {
     expect(figures()).toEqual(hidden);
   });
 
-  it("the glance-facing row count includes dust: the header's Book equity is the same either way", () => {
+  it("the Positions header reads the same hidden and shown (no row-derived figure in it)", () => {
     renderBook(BOOK);
-    const before = screen.getByTestId("positions-book-equity").textContent;
+    const before = screen.getByTestId("positions-header").textContent;
     fireEvent.click(screen.getByRole("button", { name: /Show \d small positions?/ }));
-    expect(screen.getByTestId("positions-book-equity").textContent).toBe(before);
-    expect(before).toBe("Allocation equity $40,542");
+    expect(screen.getByTestId("positions-header").textContent).toBe(before);
+    expect(before).toBe("Positions");
   });
 });
 

@@ -2,12 +2,11 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
 /**
- * Phase 198 plan 11 (C5, SC-2): the Holdings "Positions" header and the
- * Overview's glance read ONE payload. SC-2 means one number in two places must
- * be one string, and C5 means Book equity is defined once (`bookEquityUsd`), so
- * both surfaces render from a single payload object here and the assertions
- * compare their printed text byte for byte. A header that summed spot rows only,
- * or a caption copied inline into one surface, makes a case below fail.
+ * Phase 198 plan 11 (C5, SC-2) and 289-10 (G2, EXPO-02): the Holdings
+ * "Positions" header and the Overview's glance read ONE payload. The header
+ * names the section and its read day; it prints NO holdings-sum figure, because
+ * the holdings sum is not the book's capital (the glance's AUM row is). The
+ * unreported-derivative caption is still one string in one place (OI-1).
  */
 
 vi.mock("@/components/portfolio/PortfolioOptimizer", () => ({
@@ -107,20 +106,27 @@ const BOOK = [
   perp("BTC-PERP", 1_200, "2026-11-07"),
 ];
 
-describe("Positions header: Book equity, one string with the glance", () => {
-  it("prints Allocation equity and the read day; the glance no longer prints the figure (289 G1)", () => {
-    renderBoth(BOOK);
-    const header = screen.getByTestId("positions-book-equity");
-    expect(header.textContent).toBe("Allocation equity $43,700 · read Nov\u00a07,\u00a02026");
+const HEADER = "positions-header";
+/** The header row's text with runs of ordinary spaces collapsed; NBSPs (formatDay's) are kept. */
+const headerText = () =>
+  (screen.getByTestId(HEADER).textContent ?? "").replace(/ +/g, " ").trim();
+
+describe("Positions header: the section and its read day, never a holdings sum (289 G2)", () => {
+  it("tracer: reads 'Positions · read {day}' with formatDay's string, and no 'Allocation equity' anywhere in the section", () => {
+    const { positions } = renderBoth(BOOK);
+    expect(headerText()).toBe("Positions · read Nov\u00a07,\u00a02026");
+    expect(screen.getByTestId("positions-read-day").textContent).toContain("read Nov\u00a07,\u00a02026");
+    expect(positions().textContent).not.toMatch(/Allocation equity/);
     expect(screen.queryByTestId("glance-book-equity")).toBeNull();
   });
 
-  it("derivative equity counts in the header exactly as in the glance (never spot rows only)", () => {
-    // WHY: a header summed over spot rows alone would read $42,500 here.
+  it("prints no holdings-sum figure: neither the all-rows sum nor the spot-only sum appears in the header", () => {
+    // WHY: the header used to print the holdings sum ($43,700 here) as capital (EXPO-02).
     renderBoth(BOOK);
-    expect(screen.getByTestId("positions-book-equity").textContent).not.toContain(
-      "$42,500",
-    );
+    const text = screen.getByTestId(HEADER).textContent ?? "";
+    expect(text).not.toContain("$");
+    expect(text).not.toContain("43,700");
+    expect(text).not.toContain("42,500");
   });
 
   it("the glance's Positions count equals the position rows the section lists", () => {
@@ -151,17 +157,15 @@ describe("Positions header: Book equity, one string with the glance", () => {
     expect(screen.queryByTestId("positions-unreported-caption")).toBeNull();
   });
 
-  it("drops the read half when no row carries a read day, never inventing one", () => {
+  it("with no read day the header reads 'Positions' alone, never an invented day", () => {
     renderBoth([spot("BTC", 40_000), spot("ETH", 2_500), perp("BTC-PERP", 1_200)]);
-    expect(screen.getByTestId("positions-book-equity").textContent).toBe(
-      "Allocation equity $43,700",
-    );
+    expect(headerText()).toBe("Positions");
+    expect(screen.queryByTestId("positions-read-day")).toBeNull();
   });
 
-  it("an empty book reads a dash, never $0", () => {
+  it("an empty book reads 'Positions' alone, never a $0 or a dash figure", () => {
     renderBoth([]);
-    const text = screen.getByTestId("positions-book-equity").textContent;
-    expect(text).toBe("Allocation equity —");
-    expect(text).not.toContain("$0");
+    expect(headerText()).toBe("Positions");
+    expect(screen.getByTestId(HEADER).textContent).not.toMatch(/\$|—/);
   });
 });
