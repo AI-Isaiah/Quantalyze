@@ -20,10 +20,10 @@ affects: [300-03, 301-UTAMARK]
 actuals:
   tokens: 7300
   tasks: 2
-  commits: 3
+  commits: 4
 
 plan_head_before: b8baeaf07a822d85c817ed26a46105a867b10b0a
-plan_head_after: 01d99b5e2b7a0594c8dc49a1385313e08e039a60
+plan_head_after: 6f12476d9
 
 tech-stack:
   added: []
@@ -129,6 +129,7 @@ status: complete
 1. **Task 1: other venues, native venues, apply inputs** - `406f0a953` (test)
 2. **Task 2: key mode equals strategy mode** - `b9e8339ea` (test)
 3. **Deviation fix: the freeze fallback log key** - `01d99b5e2` (fix)
+4. **Reviewer follow-up: the other-venue gate asserts its marks-visible run applied the marks** - `6f12476d9` (test)
 
 **Plan metadata:** the docs commit with this SUMMARY follows.
 
@@ -267,7 +268,7 @@ None - no external service configuration required.
 ## Self-Check: PASSED
 
 - `analytics-service/tests/test_bybit_first_mark_freeze.py` exists; `grep -c "services.job_worker._realized_era_frozen_at_first_mark"` is >= 1, `mt5-strategy-mode` >= 1, `_okx_bills_reach_day` >= 1.
-- Commits `406f0a953`, `b9e8339ea` and `01d99b5e2` are ancestors of HEAD; `git rev-list --count b8baeaf07..HEAD` was 3 before this SUMMARY commit.
+- Commits `406f0a953`, `b9e8339ea` and `01d99b5e2` are ancestors of HEAD; `git rev-list --count b8baeaf07..HEAD` was 4 code and test commits before the SUMMARY commits (`9f7b55c23`, `c4593ed8f` and the one that carries this line).
 - `git status --porcelain -- analytics-service` printed nothing after the last commit; `job_worker.py` equals the committed fix byte for byte.
 
 ---
