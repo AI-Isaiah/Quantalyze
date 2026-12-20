@@ -226,7 +226,10 @@ class _UtaVenue:
         self._maybe_raise("fetch_balance")
         if self.faults.get("hang"):
             await asyncio.sleep(3600)
-        return await _parse_with_real_ccxt(_raw_reply(self.spec))
+        parsed = await _parse_with_real_ccxt(_raw_reply(self.spec))
+        if self.faults.get("no_total"):
+            parsed.pop("total")
+        return parsed
 
     async def privateGetV5AccountInfo(self, params: Any = None) -> dict[str, Any]:  # noqa: N802
         self.calls["privateGetV5AccountInfo"].append(())
@@ -596,6 +599,24 @@ async def test_an_unknown_collateral_flag_is_not_read_as_off() -> None:
     assert comps["btc_collateral_switch"] == FIELD_ABSENT
     # The readings that need no flag are still printed.
     assert comps["twb_vs_ours_all"] == -0.0164
+
+
+async def test_an_unreadable_wallet_total_is_not_a_zero_wallet() -> None:
+    # SF-M4. The balance reply has no usable "total". Our wallet was read as 0 with nothing
+    # unpriced, so the verdict was still a haircut, a basis or an exclusion against a wallet that
+    # was never read. An unread wallet is not a reading: the comparison is field-absent and the
+    # verdict is unmeasured.
+    view = up.UtaReadView(_UtaVenue(_spec("collateral_ratio_haircut"), no_total=True), 30)
+
+    comps = up.components_from_snapshot(await up.take_snapshot(view))
+
+    assert comps["verdict"] == "unmeasured"
+    assert comps["twb_vs_ours_all"] == FIELD_ABSENT
+    assert comps["twb_vs_ours_collateral"] == FIELD_ABSENT
+    assert comps["agrees_ours_all"] == FIELD_ABSENT
+    assert comps["gate_mismatch"] == FIELD_ABSENT
+    assert comps["coin_codes_join"] == FIELD_ABSENT
+    assert comps["gate_outcome"] == "balance_error"
 
 
 async def test_a_pricing_disagreement_with_the_gate_reads_false() -> None:
