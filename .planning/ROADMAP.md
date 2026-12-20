@@ -382,14 +382,14 @@ Plans:
 3. A per-key AUM breakdown sums exactly to AUM and has a row for a key with no holdings rows. Departed and excluded keys appear in a separate "Not in AUM" list, each with its reason. The breakdown reads as the UI-SPEC lays out for a one-strategy and a several-strategy book. (BAUM-03)
 4. On Profile → Exchanges, each key's balance agrees with its contribution to the book and carries its date; the research reading of MT5 keys whose key-list balance disagrees with the book is re-measured first. A key whose unrealised-PnL read failed shows its AUM basis by name, never a silent wallet-only figure. (BAUM-04, BAUM-05)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 13 plans
+**Plans:** 2/13 plans executed
 **UI hint**: yes
 
 Plans:
-- [ ] 289-01-PLAN.md — backend: per-key terminals in the equity_curve payload, the sum asserted before the write, and key_omissions (BAUM-01, BAUM-03, EXPO-02)
+- [x] 289-01-PLAN.md — backend: per-key terminals in the equity_curve payload, the sum asserted before the write, and key_omissions (BAUM-01, BAUM-03, EXPO-02)
 - [ ] 289-02-PLAN.md — backend: each key's AUM basis and reading day from the final anchor arm, carried into its terminal (BAUM-05, BAUM-02)
 - [ ] 289-03-PLAN.md — backend: the BAUM-02 oracles through the real OKX, Bybit and MT5 reads (leveraged perp, PnL counted once) (BAUM-02, EXPO-02)
-- [ ] 289-04-PLAN.md — backend: the MT5 credit field stored in the holdings raw payload, read by nothing (BAUM-02)
+- [x] 289-04-PLAN.md — backend: the MT5 credit field stored in the holdings raw payload, read by nothing (BAUM-02)
 - [ ] 289-05-PLAN.md — UI (held, P-12): the S1 AUM row from the curve's last point and the G1 Strategies cell (BAUM-01, EXPO-02)
 - [ ] 289-06-PLAN.md — UI (held): S2 AUM by strategy with Priced through and the wallet-only caption (BAUM-03, BAUM-05)
 - [ ] 289-07-PLAN.md — UI (held): S2 line 2 (venue, unit, feeds) and the seeded reflow and axe fixtures (BAUM-03)
@@ -611,7 +611,7 @@ Plans:
 | 286. WRITERS | 4/4 | Shipped v0.133.161.0 (#1536); the analytics service serves v0.133.161.3 since 2026-12-19 (Railway paid that day); verification human_needed until the next daily recompute is re-measured on PROD and the founder looks at a signed-in factsheet | - |
 | 287. BOOKBASELINE | 7/7 | Complete: the 2026-12-20 PROD baseline is sealed and reconciled, 15 findings routed to 289–295 and 298; verification passed | 2026-12-20 |
 | 288. BOOKDESIGN | 0/? | Not started | - |
-| 289. BOOKAUM | 0/? | Not started | - |
+| 289. BOOKAUM | 2/13 | In Progress | - |
 | 290. FXRATES | 0/? | Not started | - |
 | 291. FXCONVERT | 0/? | Not started | - |
 | 292. KEYHOLDINGS | 0/? | Not started | - |
