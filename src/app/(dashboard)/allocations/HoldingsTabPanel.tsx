@@ -282,6 +282,56 @@ export function partialPositionReadNotes(
   return notes;
 }
 
+type HoldingsSummaryRow = MyAllocationDashboardPayload["holdingsSummary"][number];
+
+/** What both row mappers read about a key. */
+type RowContext = {
+  keyStatusById: ReadonlyMap<string, string>;
+  disconnectedAtByKeyId: ReadonlyMap<string, string | null>;
+  keyLabels: ReadonlyMap<string, string>;
+};
+
+/**
+ * One spot `holdingsSummary` row to a Holdings table row. Shared by the live rows
+ * and the departed keys' rows (`departed: true`, 292-06 / EXPO-04), so the two
+ * can never differ in shape. `departed` only marks the row: the key's status and
+ * `disconnected_at` still come from the key list, so a departed row carries its
+ * shipped chip.
+ */
+function toSpotHoldingRow(h: HoldingsSummaryRow, ctx: RowContext, departed: boolean): HoldingRow {
+  const ref = buildHoldingRef({
+    venue: h.venue,
+    symbol: h.symbol,
+    holding_type: h.holding_type,
+  });
+  const status = h.api_key_id ? ctx.keyStatusById.get(h.api_key_id) ?? "unknown" : "unknown";
+  return {
+    // Phase 170.4 D-08: rows are per key. The ref alone (venue:symbol:type)
+    // is shared by two keys' rows of one symbol, which would share a React
+    // key and one note-expansion state. The note scope ref the table
+    // builds from venue/symbol/type is unchanged: two keys' rows of one
+    // symbol still share one note.
+    id: `${ref}#${h.api_key_id}`,
+    key_label: ctx.keyLabels.get(h.api_key_id) ?? null,
+    venue: h.venue,
+    symbol: h.symbol,
+    holding_type: "spot",
+    quantity: h.quantity,
+    value_usd: h.value_usd,
+    entry_price: h.entry_price ?? null,
+    unrealized_pnl_usd: h.unrealized_pnl_usd ?? null,
+    // Phase 164.6.6.2.1 plan 17: the stored unit and the mark the row
+    // was valued at; the table decides nothing from the symbol.
+    quantity_unit: h.quantity_unit ?? null,
+    mark_price_usd: h.mark_price_usd,
+    api_key_id: h.api_key_id,
+    source_key_sync_status: status,
+    source_key_missing: !ctx.keyStatusById.has(h.api_key_id),
+    source_key_disconnected_at: ctx.disconnectedAtByKeyId.get(h.api_key_id) ?? null,
+    ...(departed ? { departed: true } : {}),
+  };
+}
+
 const EMPTY_OPTIMIZER: OptimizerPrefetch = {
   portfolios: [],
   defaultPortfolioId: null,
@@ -327,6 +377,13 @@ export function HoldingsTabPanel(
   },
 ) {
   const holdingsSummary = useMemo(() => props.holdingsSummary ?? [], [props.holdingsSummary]);
+  // Phase 292-06 (EXPO-04): the departed keys' last-read rows. The tables show
+  // them while the toggle shows attention rows; NO total, dust set, read day or
+  // exposure figure below reads this array.
+  const departedHoldings = useMemo(
+    () => props.departedHoldings ?? [],
+    [props.departedHoldings],
+  );
   const flaggedHoldings = useMemo(() => props.flaggedHoldings ?? [], [props.flaggedHoldings]);
   const matchDecisionsByHoldingRef = props.matchDecisionsByHoldingRef ?? {};
   const apiKeys = useMemo(() => props.apiKeys ?? [], [props.apiKeys]);
@@ -440,45 +497,29 @@ export function HoldingsTabPanel(
   }, [apiKeys]);
 
   // ── spot rows for the legacy holding-column table (Positions).
-  //    source_key_sync_status drives the revoked-key chip.
+  //    source_key_sync_status drives the revoked-key chip. The departed keys'
+  //    rows (292-06, EXPO-04) are built by the SAME mapper with `departed: true`,
+  //    so the two sets can never differ in shape; they are passed to the table
+  //    after the live rows and enter no total.
+  const rowContext = useMemo(
+    () => ({ keyStatusById, disconnectedAtByKeyId, keyLabels }),
+    [keyStatusById, disconnectedAtByKeyId, keyLabels],
+  );
   const spotHoldingRows = useMemo<HoldingRow[]>(
+    () => spotHoldings.map((h) => toSpotHoldingRow(h, rowContext, false)),
+    [spotHoldings, rowContext],
+  );
+  const departedSpotRows = useMemo<HoldingRow[]>(
     () =>
-      spotHoldings.map((h) => {
-        const ref = buildHoldingRef({
-          venue: h.venue,
-          symbol: h.symbol,
-          holding_type: h.holding_type,
-        });
-        const status = h.api_key_id
-          ? keyStatusById.get(h.api_key_id) ?? "unknown"
-          : "unknown";
-        return {
-          // Phase 170.4 D-08: rows are per key. The ref alone (venue:symbol:type)
-          // is shared by two keys' rows of one symbol, which would share a React
-          // key and one note-expansion state. The note scope ref the table
-          // builds from venue/symbol/type is unchanged: two keys' rows of one
-          // symbol still share one note.
-          id: `${ref}#${h.api_key_id}`,
-          key_label: keyLabels.get(h.api_key_id) ?? null,
-          venue: h.venue,
-          symbol: h.symbol,
-          holding_type: "spot",
-          quantity: h.quantity,
-          value_usd: h.value_usd,
-          entry_price: h.entry_price ?? null,
-          unrealized_pnl_usd: h.unrealized_pnl_usd ?? null,
-          // Phase 164.6.6.2.1 plan 17: the stored unit and the mark the row
-          // was valued at; the table decides nothing from the symbol.
-          quantity_unit: h.quantity_unit ?? null,
-          mark_price_usd: h.mark_price_usd,
-          api_key_id: h.api_key_id,
-          source_key_sync_status: status,
-          source_key_missing: !keyStatusById.has(h.api_key_id),
-          source_key_disconnected_at:
-            disconnectedAtByKeyId.get(h.api_key_id) ?? null,
-        };
-      }),
-    [spotHoldings, keyStatusById, disconnectedAtByKeyId, keyLabels],
+      departedHoldings
+        .filter((h) => h.holding_type === "spot")
+        .map((h) => toSpotHoldingRow(h, rowContext, true)),
+    [departedHoldings, rowContext],
+  );
+  // The Holdings table's rows: live first, then the departed keys' rows.
+  const holdingsTableRows = useMemo(
+    () => [...spotHoldingRows, ...departedSpotRows],
+    [spotHoldingRows, departedSpotRows],
   );
 
   const openPositionRows = useMemo<OpenPositionRow[]>(
@@ -775,7 +816,7 @@ export function HoldingsTabPanel(
         ) : null}
         <div id="positions-spot">
           <HoldingsTable
-            holdings={spotHoldingRows}
+            holdings={holdingsTableRows}
             // Phase 170.4 D-02: the Open Positions table's own row count, so a
             // derivatives-only book reads "No spot holdings" and not "empty".
             // The FULL count: counts include dust (198 D-04).
