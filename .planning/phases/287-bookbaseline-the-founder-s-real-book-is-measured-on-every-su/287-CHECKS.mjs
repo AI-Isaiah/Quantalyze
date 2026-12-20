@@ -40,6 +40,7 @@ const DEFAULT_PROTOCOL = path.join(HERE, '287-CAPTURE-PROTOCOL.md');
 class ContractError extends Error {}
 class UsageError extends Error {}
 
+const SL = String.fromCharCode(47);
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function rp(p) {
@@ -560,12 +561,338 @@ function check4(ctx) {
   return result(4, fails, `books ${books}`);
 }
 
-// ───────────────────────────── checks 5 to 7 (stubs, RED) ─────────────────────────────
+// ───────────────────────────── checks 5 to 7 ─────────────────────────────
 
-const stub = (n) => ({ n, status: 'PASS', summary: `check ${n}: PASS (stub)`, details: [] });
-const check5 = (ctx) => stub(5);
-const check6 = (ctx) => stub(6);
-const check7 = (ctx) => stub(7);
+const manifestPath = (ctx) => path.join(ctx.phaseDir, '287-CAPTURE-MANIFEST.md');
+
+/** Check 5: the bracket. The screen book's witnesses must not move; other books must say so. */
+function check5(ctx) {
+  if (!ctx.capDir) return result(5, [], null, 'capture absent');
+  const fails = [];
+  const bf = path.join(ctx.capDir, 'raw', 'bind-before.json');
+  const af = path.join(ctx.capDir, 'raw', 'bind-after.json');
+  const lf = path.join(ctx.capDir, 'labels.json');
+  for (const f of [bf, af, lf]) if (!fs.existsSync(f)) fails.push(`  - ${dp(ctx, f)} capture-incomplete: the file is absent`);
+  if (fails.length) return result(5, fails, null);
+  const before = JSON.parse(readText(bf));
+  const after = JSON.parse(readText(af));
+  const labels = JSON.parse(readText(lf));
+  const books = [...new Set([...before, ...after].map((r) => r.book))].sort();
+  const manifest = fs.existsSync(manifestPath(ctx)) ? readText(manifestPath(ctx)).split(/\r?\n/) : [];
+  let moved = 0;
+  for (const b of books) {
+    const rowsOf = (all) => new Map(all.filter((r) => r.book === b).map((r) => [r.key, r]));
+    const x = rowsOf(before);
+    const y = rowsOf(after);
+    const fields = new Set();
+    for (const k of new Set([...x.keys(), ...y.keys()])) {
+      const p = x.get(k);
+      const q = y.get(k);
+      if (!p || !q) {
+        fields.add('(a witness row)');
+        continue;
+      }
+      for (const fld of new Set([...Object.keys(p), ...Object.keys(q)])) if (JSON.stringify(p[fld]) !== JSON.stringify(q[fld])) fields.add(fld);
+    }
+    if (fields.size === 0) continue;
+    moved++;
+    const label = labels.books[b] || b;
+    const list = [...fields].sort().join(', ');
+    if (b === labels.screen_book) {
+      fails.push(`  - ${dp(ctx, af)} screen-book-moved: the screen book ${label} moved during the screen pass (${list})`);
+    } else {
+      const re = new RegExp(`(^|[^A-Za-z0-9-])${esc(label)}(?![A-Za-z0-9]|-[A-Za-z0-9])`);
+      const said = manifest.some((l) => l.includes('moved during capture') && re.test(l));
+      if (!said) fails.push(`  - ${dp(ctx, af)} other-book-moved: book ${label} moved and the manifest has no "moved during capture" line for it (${list})`);
+    }
+  }
+  return result(5, fails, `books ${books.length}, moved ${moved}`);
+}
+
+const UUID_SHAPE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/;
+
+/** Check 6: the seal. The manifest lists every sealed file with its row count and sha256. */
+function check6(ctx) {
+  if (!ctx.capDir) return result(6, [], null, 'capture absent');
+  const forbidden = new Set(getForbiddenFields(ctx));
+  const fails = [];
+  const mp = manifestPath(ctx);
+  if (!fs.existsSync(mp)) return result(6, [`  - ${dp(ctx, mp)}:1 manifest-missing: the manifest is absent`], null);
+  const tables = parseTables(readText(mp));
+  const sealedT = tables.find((t) => t.header.includes('Stem') && t.header.includes('sha256') && t.header.includes('Rows'));
+  if (!sealedT) return result(6, [`  - ${dp(ctx, mp)}:1 manifest-missing: no "Sealed files" table`], null);
+  const iS = sealedT.header.indexOf('Stem');
+  const iR = sealedT.header.indexOf('Rows');
+  const iH = sealedT.header.indexOf('sha256');
+  const listed = new Map();
+  for (const r of sealedT.rows) listed.set((r.cells[iS] ?? '').replace(/`/g, ''), r);
+  const rawDir = path.join(ctx.capDir, 'raw');
+  const fileOf = new Map();
+  if (fs.existsSync(rawDir)) {
+    for (const n of fs.readdirSync(rawDir).sort()) if (n.endsWith('.json')) fileOf.set(n.slice(0, -5), path.join(rawDir, n));
+  }
+  for (const stem of ['labels', 'names']) {
+    const f = path.join(ctx.capDir, `${stem}.json`);
+    if (fs.existsSync(f)) fileOf.set(stem, f);
+  }
+  for (const stem of fileOf.keys()) if (!listed.has(stem)) fails.push(`  - ${dp(ctx, mp)}:${sealedT.headerLine} unlisted-file: a sealed file "${stem}" is not listed in the manifest`);
+  for (const [stem, r] of listed) {
+    if (!fileOf.has(stem)) {
+      fails.push(`  - ${dp(ctx, mp)}:${r.line} extra-entry: the manifest lists "${stem}", which is not in the capture`);
+      continue;
+    }
+    const f = fileOf.get(stem);
+    const buf = fs.readFileSync(f);
+    if ((r.cells[iH] ?? '').trim().toLowerCase() !== sha256(buf)) fails.push(`  - ${dp(ctx, mp)}:${r.line} seal-mismatch: "${stem}" no longer matches its sealed sha256`);
+    let rows;
+    try {
+      const j = JSON.parse(buf.toString('utf8'));
+      rows = stem === 'labels' ? Object.keys(j.books || {}).length : stem === 'names' ? Object.keys(j.names || {}).length : Array.isArray(j) ? j.length : -1;
+    } catch {
+      rows = -1;
+    }
+    const written = Number((r.cells[iR] ?? '').replace(/,/g, ''));
+    if (rows !== written) fails.push(`  - ${dp(ctx, mp)}:${r.line} rows-mismatch: "${stem}" Rows is not the count section 10 defines`);
+  }
+  // the marker answer
+  const mf = fileOf.get('marker');
+  if (mf) {
+    const mrows = JSON.parse(readText(mf));
+    const answer = mrows.length === 1 ? String(mrows[0].which_database ?? '') : '';
+    const cellRow = tables.flatMap((t) => t.rows.map((r) => ({ t, r }))).find(({ r }) => /^Marker answer$/i.test((r.cells[0] ?? '').replace(/[`*]/g, '').trim()));
+    const text = cellRow ? cellRow.r.cells.slice(1).join(' | ') : '';
+    if (!answer || !cellRow || !norm(text).includes(norm(answer))) fails.push(`  - ${dp(ctx, mp)}:${cellRow ? cellRow.r.line : 1} marker-answer: the "Marker answer" row does not carry the marker's answer verbatim`);
+    if (!/prod/i.test(answer)) fails.push(`  - ${dp(ctx, mf)}:1 marker-not-prod: the marker's answer does not name production`);
+  } else fails.push(`  - ${dp(ctx, rawDir)} marker-answer: raw/marker.json is absent`);
+  // 6b: no forbidden field name at any depth, no UUID-shaped value
+  const walk = (v, f, trail) => {
+    if (Array.isArray(v)) v.forEach((x) => walk(x, f, trail));
+    else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (forbidden.has(k)) fails.push(`  - ${dp(ctx, f)}:1 forbidden-field: a row carries the forbidden field name "${k}"`);
+        walk(x, f, trail);
+      }
+    } else if (typeof v === 'string' && UUID_SHAPE.test(v)) fails.push(`  - ${dp(ctx, f)}:1 uuid-value: a raw value is UUID-shaped`);
+  };
+  for (const [stem, f] of fileOf) {
+    if (stem === 'labels' || stem === 'names') continue;
+    try {
+      walk(JSON.parse(readText(f)), f, '');
+    } catch {
+      fails.push(`  - ${dp(ctx, f)}:1 bad-json: the file does not parse`);
+    }
+  }
+  return result(6, [...new Set(fails)], `files ${fileOf.size}`);
+}
+
+/** Hard leak classes, built at runtime so this source matches none of them. */
+function hardClasses(ctx) {
+  const S = SL;
+  const AT = String.fromCharCode(64);
+  const list = [
+    ['uuid', UUID_SHAPE],
+    ['account-symbol', new RegExp('ACCOUNT' + '-[0-9a-f]{8}')],
+    ['home-path', new RegExp(esc(S + 'Users' + S))],
+    ['home-path-mangled', new RegExp(esc('-' + 'Users' + '-') + '[A-Za-z0-9]')],
+    ['linux-home', new RegExp(esc(S + 'home' + S))],
+    ['private-path', new RegExp(esc(S + 'private' + S))],
+    ['temp-folder', new RegExp(esc(S + 'var' + S + 'folders' + S))],
+    ['tmp-path', new RegExp(esc(S + 'tmp' + S))],
+    ['scratch-dir', new RegExp('scratchpad' + esc(S))],
+    ['claude-temp', new RegExp(esc(S + 'claude-') + '\\d+')],
+    ['email', new RegExp('[A-Za-z0-9._%+-]+' + AT + '[A-Za-z0-9.-]+\\.[A-Za-z]{2,}')],
+  ];
+  const notes = [];
+  let user = ctx.userName;
+  if (user === undefined) {
+    try {
+      user = os.userInfo().username;
+    } catch {
+      user = '';
+    }
+  }
+  if (user && user.length >= 4) list.push(['local-user', new RegExp(`(?<![A-Za-z0-9])${esc(user)}(?![A-Za-z0-9])`)]);
+  else notes.push('  - local-user scan: skipped (the local username is shorter than 4 characters)');
+  return { list, notes };
+}
+
+const parityNames = () => ['MM' + '2', 'MM' + '3', 'FX-AI' + '_V'];
+
+function stripShas(line) {
+  return line
+    .replace(/\b[0-9a-fA-F]{64}\b/g, ' ')
+    .replace(/\b[0-9a-fA-F]{40}\b/g, ' ')
+    .replace(/\bhead [0-9a-fA-F]{7,40}\b/g, ' ')
+    .replace(/\b(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{7,12}\b/g, ' ');
+}
+
+const DIGIT_RUN = /(?<![A-Za-z0-9.,$:+-])\d{5,}/;
+const hasDigitRun = (line) => DIGIT_RUN.test(stripShas(line));
+
+const KEY_LABEL = /^id-\d+-[A-Z0-9]+-\d+$/;
+const MT5_KEY_LABEL = /^id-\d+-MT5-\d+$/;
+
+function coveredBy(census, stem, label, field) {
+  return census.some((r) => {
+    if (r.stem !== stem) return false;
+    const rowOk = r.applies === 'MT5 key' ? MT5_KEY_LABEL.test(label) : KEY_LABEL.test(label);
+    if (!rowOk) return false;
+    if (r.exempt.includes(field)) return false;
+    return r.fields.includes('*') || r.fields.includes(field);
+  });
+}
+
+function listFiles(dir) {
+  const out = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...listFiles(p));
+    else out.push(p);
+  }
+  return out;
+}
+
+function git(ctx, args) {
+  return execFileSync('git', args, { cwd: ctx.repoRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+/** 7b: every commit of the phase branch is records only. */
+function diffScope(ctx, fails, notes) {
+  let base;
+  try {
+    base = git(ctx, ['merge-base', 'HEAD', 'origin/main']).trim();
+  } catch {
+    fails.push('  - 7b diff-scope-unmeasured: the merge base with origin/main could not be resolved');
+    return;
+  }
+  let raw;
+  try {
+    raw = git(ctx, ['log', '--format=%x01%s', '--name-only', `${base}..HEAD`]);
+  } catch {
+    fails.push('  - 7b diff-scope-unmeasured: the commit log could not be read');
+    return;
+  }
+  const phaseRel = path.relative(rp(ctx.repoRoot), rp(ctx.phaseDir)).split(path.sep).join('/') + '/';
+  const nonRelease = new Set();
+  const planCommits = new Set();
+  for (const chunk of raw.split('\x01').filter((x) => x.trim())) {
+    const lines = chunk.split('\n');
+    const subject = lines[0];
+    const paths = lines.slice(1).filter((l) => l.trim());
+    if (!subject.startsWith('chore(release)')) paths.forEach((p) => nonRelease.add(p));
+    if (/^[a-z]+\(287-[0-9]{2}\)/.test(subject)) paths.forEach((p) => planCommits.add(p));
+  }
+  const A = [...nonRelease].sort();
+  const B = [...planCommits].sort();
+  for (const p of A) if (!p.startsWith('.planning/')) fails.push(`  - 7b diff-scope: a non-release commit changes ${p}, outside .planning/`);
+  for (const p of B) if (!p.startsWith(phaseRel)) fails.push(`  - 7b diff-scope: a 287 plan commit changes ${p}, outside the phase directory`);
+  notes.push(`  - 7b paths changed by non-release commits since the merge base: ${A.length}`);
+  for (const p of A) notes.push(`  - 7b list A: ${p}`);
+  notes.push(`  - 7b paths changed by 287 plan commits: ${B.length}`);
+  for (const p of B) notes.push(`  - 7b list B: ${p}`);
+}
+
+/** Check 7: leak scan and diff scope. */
+function check7(ctx) {
+  const census = getCensusTable(ctx);
+  const fails = [];
+  const notes = [];
+  const hard = hardClasses(ctx);
+  notes.push(...hard.notes);
+  let hardFiles;
+  let deliverables;
+  let review = [];
+  if (ctx.files) {
+    hardFiles = ctx.files.map((f) => path.resolve(f));
+    deliverables = hardFiles;
+  } else {
+    hardFiles = listFiles(ctx.phaseDir);
+    const names = fs.readdirSync(ctx.phaseDir);
+    const pick = (re) => names.filter((n) => re.test(n)).map((n) => path.join(ctx.phaseDir, n));
+    deliverables = [...pick(/^287-(BASELINE|BASE03|FINDINGS|CAPTURE-MANIFEST|CAPTURE-PROTOCOL)\.md$/), ...pick(/^287-0.*-SUMMARY\.md$/)];
+    review = [...pick(/^287-(CONTEXT|DISCUSSION-LOG|RESEARCH|VALIDATION)\.md$/), ...pick(/^287-.*-PLAN\.md$/)];
+  }
+  // capture-dependent sub-scans
+  let capPaths = null;
+  let names = null;
+  if (ctx.capDir) {
+    const abs = new Set([path.resolve(ctx.capDir), rp(ctx.capDir)]);
+    const last2 = rp(ctx.capDir).split(path.sep).filter(Boolean).slice(-2).join('/');
+    capPaths = [...abs, last2].filter((x) => x.length >= 4);
+    const nf = path.join(ctx.capDir, 'names.json');
+    if (fs.existsSync(nf)) {
+      const j = JSON.parse(readText(nf));
+      const skip = new Set(j.collisions || []);
+      names = Object.entries(j.names || {})
+        .filter(([k, v]) => !skip.has(k) && typeof v === 'string' && v.length >= 4)
+        .map(([, v]) => v);
+    } else fails.push(`  - ${dp(ctx, nf)} names-scan-absent: names.json is absent, so the names scan cannot run`);
+  } else if (ctx.requireCapture) {
+    fails.push('  - names-scan-absent: --require-capture is set and the capture is absent, so the names scan and the capture-path scan cannot run');
+  } else {
+    notes.push('  - names scan: NOT RUNNABLE (capture absent)');
+    notes.push('  - capture-path scan: NOT RUNNABLE (CAPDIR unset)');
+  }
+  // hard classes over every file
+  for (const f of hardFiles) {
+    const lines = readText(f).split(/\r?\n/);
+    lines.forEach((line, i) => {
+      const hits = new Set();
+      for (const [cls, re] of hard.list) if (re.test(line)) hits.add(cls);
+      if (capPaths && capPaths.some((c) => line.includes(c))) hits.add('capture-path');
+      for (const cls of hits) fails.push(`  - ${dp(ctx, f)}:${i + 1} leak-${cls}: a hard leak class matched`);
+    });
+  }
+  // deliverable classes
+  const parity = parityNames().map((n) => new RegExp(`(?<![A-Za-z0-9_])${esc(n)}(?![A-Za-z0-9_])`));
+  for (const f of deliverables) {
+    if (!fs.existsSync(f)) continue;
+    const lines = readText(f).split(/\r?\n/);
+    lines.forEach((line, i) => {
+      const where = `${dp(ctx, f)}:${i + 1}`;
+      if (parity.some((re) => re.test(line))) fails.push(`  - ${where} parity-name: a parity account name appears`);
+      if (hasDigitRun(line)) fails.push(`  - ${where} digit-run: a bare run of 5 or more digits appears`);
+      if (names) {
+        for (const nm of names) {
+          let at = line.indexOf(nm);
+          while (at >= 0) {
+            const b = at === 0 || !/[\p{L}\p{N}]/u.test(line[at - 1]);
+            const a = at + nm.length >= line.length || !/[\p{L}\p{N}]/u.test(line[at + nm.length]);
+            if (b && a) {
+              fails.push(`  - ${where} names-scan: a user key name appears; replace it with its key label`);
+              break;
+            }
+            at = line.indexOf(nm, at + 1);
+          }
+        }
+      }
+      const pc = parseCell(line);
+      for (const ct of pc.cites) {
+        if (coveredBy(census, ct.stem, ct.row, ct.field)) fails.push(`  - ${where} name-binding: a census-class value of a single key is cited (${ct.stem}, ${ct.field})`);
+      }
+      for (const d of pc.comps) {
+        const labels = new Set(d.inputs.map((x) => x.row).filter((r) => KEY_LABEL.test(r)));
+        if (labels.size === 1) {
+          const [only] = labels;
+          if (d.inputs.some((x) => x.row === only && coveredBy(census, x.stem, x.row, x.field))) {
+            fails.push(`  - ${where} name-binding: a computed cell rests on one key and a census-class field`);
+          }
+        }
+      }
+    });
+  }
+  // REVIEW over the non-deliverable files: read by the verifier, never a failure
+  for (const f of review) {
+    readText(f).split(/\r?\n/).forEach((line, i) => {
+      if (hasDigitRun(line)) notes.push(`  - REVIEW ${dp(ctx, f)}:${i + 1} digit-run`);
+    });
+  }
+  if (!ctx.skip7b) diffScope(ctx, fails, notes);
+  else notes.push('  - 7b diff scope: skipped (--files)');
+  const r = result(7, [...new Set(fails)], `files ${hardFiles.length}, deliverables ${deliverables.filter((f) => fs.existsSync(f)).length}`);
+  r.details = [...r.details, ...notes];
+  return r;
+}
 
 const CHECKS = { 1: check1, 2: check2, 3: check3, 4: check4, 5: check5, 6: check6, 7: check7 };
 
@@ -1043,7 +1370,6 @@ function defineTask1Arms() {
 
 function defineExtraArms() {
   const FINDINGS = '287-FINDINGS.md';
-  const SL = String.fromCharCode(47);
   const fieldNameStem = (stem) => ({ returns: 'min_date', 'broker-credit': 'verdict' })[stem] || 'x_field';
   // planted strings are built at runtime, so this source matches none of the hard classes
   const planted = {
@@ -1245,6 +1571,39 @@ function defineExtraArms() {
     const r = runCheck(6, env.ctx);
     const out = r.summary + '\n' + r.details.join('\n');
     return out.includes('fxcap') || out.includes('fxrepo') || /[0-9a-f]{64}/.test(out) ? 'the output carried a path or a sha' : null;
+  });
+  passText('c7-name-in-another-case-passes', 'quartzfield and QUARTZFIELD are matched case-sensitively');
+
+  // ── check 7b: diff scope, against a throwaway git repository
+  const AT = String.fromCharCode(64);
+  const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'fixture', GIT_COMMITTER_NAME: 'fixture', GIT_AUTHOR_EMAIL: `fixture${AT}example.test`, GIT_COMMITTER_EMAIL: `fixture${AT}example.test` };
+  const gitIn = (dir, args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=none', ...args], { cwd: dir, env: gitEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const commitFile = (dir, rel, subject) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), `${subject}\n`);
+    gitIn(dir, ['add', rel]);
+    gitIn(dir, ['commit', '-q', '-m', subject]);
+  };
+  const gitScope = (steps) => {
+    const dir = path.join(BASE, `git${++seq}`);
+    fs.mkdirSync(dir, { recursive: true });
+    gitIn(dir, ['init', '-q', '-b', 'main']);
+    commitFile(dir, 'README.md', 'chore: base');
+    gitIn(dir, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    const phase = path.join(dir, '.planning', 'phases', '287-fx');
+    fs.mkdirSync(phase, { recursive: true });
+    for (const [rel, subject] of steps) commitFile(dir, rel, subject);
+    return { phaseDir: phase, repoRoot: dir, capDir: null, protocolPath: DEFAULT_PROTOCOL, files: null, requireCapture: false, skip7b: false, userName: '' };
+  };
+  const phaseRel = '.planning/phases/287-fx';
+  arm('c7b-records-only-passes', () => expectPass(runCheck(7, gitScope([[`${phaseRel}/a.md`, 'docs(287-02): note']]))));
+  arm('c7b-source-file-outside-planning-fails', () => expectFail(runCheck(7, gitScope([['src/x.ts', 'feat(other): change']])), 'diff-scope'));
+  arm('c7b-plan-commit-outside-phase-directory-fails', () => expectFail(runCheck(7, gitScope([['.planning/other.md', 'docs(287-03): note']])), 'diff-scope'));
+  arm('c7b-release-commit-is-excluded', () => expectPass(runCheck(7, gitScope([['VERSION', 'chore(release): v1']]))));
+  arm('c7b-unmeasurable-fails-loud', () => {
+    const dir = path.join(BASE, `nogit${++seq}`);
+    fs.mkdirSync(path.join(dir, 'p'), { recursive: true });
+    return expectFail(runCheck(7, { phaseDir: path.join(dir, 'p'), repoRoot: dir, capDir: null, protocolPath: DEFAULT_PROTOCOL, files: null, requireCapture: false, skip7b: false, userName: '' }), 'diff-scope-unmeasured');
   });
 }
 
