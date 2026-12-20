@@ -319,11 +319,14 @@ BEGIN
   END IF;
 
   -- ===== ARM ACL-SVC - service_role holds EXECUTE ================================================
-  -- RED-UNDER: on the live database REVOKE EXECUTE on the function FROM service_role: a server-side
-  --            reader that runs with the service-role client would lose it.
+  -- NOTE: the grant is a LOCKED decision (CONTEXT), pinned here so it cannot drift. A service_role caller
+  --       has no auth.uid(), so the function ALWAYS answers it an empty set, by design; service-role
+  --       readers keep reading the tables directly and never read the figures through this function.
+  -- RED-UNDER: on the live database REVOKE EXECUTE on the function FROM service_role: the pinned
+  --            service_role grant (always an empty answer, by design) is then gone.
   -- RED-UNDER-M: {"arm":"ACL-SVC","apply":[{"kind":"sql","stmt":"REVOKE EXECUTE ON FUNCTION public.read_strategy_dollar_figures(uuid[]) FROM service_role"}]}
   IF NOT has_function_privilege('service_role', v_oid, 'EXECUTE') THEN
-    RAISE EXCEPTION 'TEST FAILED (ACL-SVC): service_role lacks EXECUTE on public.read_strategy_dollar_figures. A server-side reader using the service-role client would lose the dollar figures.';
+    RAISE EXCEPTION 'TEST FAILED (ACL-SVC): service_role lacks EXECUTE on public.read_strategy_dollar_figures. The grant is pinned by decision: a service_role caller has no auth.uid(), so it always receives an empty set by design (service-role readers keep reading the tables directly), but the grant itself must not drift.';
   END IF;
 
   -- ----- SEED (connecting superuser role: bypasses RLS) -------------------------------------------
