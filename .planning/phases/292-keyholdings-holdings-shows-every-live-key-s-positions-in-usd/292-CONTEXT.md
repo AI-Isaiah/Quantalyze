@@ -110,6 +110,39 @@ Built to the approved 288 UI-SPEC §S6. Not in this phase:
 - **G11.** The heading `Strategies` becomes `Recorded allocations` (FQ-13), and that section moves below Positions (S6 order). The tab badge's count of S2 strategies is 289's S2 concept, so it travels with the Capital plan.
 - G2 and G4 are not built here (289 owns them).
 
+
+### Resolved after UI research (2026-12-20, phase agent)
+Each ruling below supersedes the CONTEXT line it names. The superseded line is kept above as lineage. All of them are reported to the coordinator.
+
+- **[Filter at the source; supersedes "Where the live-key filter lives" in part.]** The dashboard's `holdingsSummary` (`src/lib/queries.ts`, the per-key collapse above `oneKeyPerAccountDay`) carries live keys' rows only.
+  - **Order:**
+    1. Build `holdingsFingerprintRows` from every key's rows, unchanged, so the client token set still equals `commit_scenario_batch`'s `contributing` CTE.
+    2. Drop departed keys' rows (`!isLiveKey`).
+    3. Then apply `oneKeyPerAccountDay` for the dollar rows.
+  - **Effect:** every holdings-derived surface reads current holdings with no per-consumer edit. That covers the card, the per-key table, `bookEquityUsd` (the `Allocation equity` cell and header, so FIND-06's figure leaves the screen before 289's G2 lands) and the dust denominator. This is the root-cause fix (Rule 6). It avoids editing 289's in-flight `book-figures.ts`.
+  - **Departed keys' rows travel in a separate payload field.** Only the tables read it, and only while the toggle shows them. No total reads it.
+  - **The researcher lists every `holdingsSummary` consumer** (Scenario default weights, `mandate-gates`, `book-risk-input`, `history-gate`, `GlancePanel` among them) and says what each one does with live-only rows. A consumer whose figure must keep departed rows is a finding to report, not a reason to widen the field.
+  - **The false comment at the collapse is corrected in the same change.** It reads "Departed and superseded keys are already removed by the read", and FIND-06 measures the opposite.
+- **[The toggle; supersedes "The toggle and the totals".]** The shipped toggle is kept as it is: its label, its `keyNeedsAttention` filter and its default (on). The first reading changed the toggle's noun ("keys needing attention") and the set it hides, which the UI research measured to be wrong (OI-1). Now:
+  - Departed rows render in the tables when the toggle shows attention rows, with their shipped chip.
+  - Departed rows enter no total. That covers the card, the per-key table, the Holdings table's total, and the Open Positions footer (an MEDIUM-class correctness requirement of EXPO-04).
+  - A live key needing attention (failing sign-in) renders and counts, as shipped.
+  - Open Positions lists departed derivative rows under the same panel-level toggle state.
+  - An inactive-only departed key, which has no chip, renders under the toggle with no chip. That is an edge with 0 such keys on PROD (2026-12-20 reading).
+- **[Deribit, OI-5; corrects 288 §S6 against the code.]** The poll reads Deribit derivative positions, and PROD holds Deribit rows. A Deribit key's exposure cells therefore print its rows like any key's, so the columns still sum to the card (288's own invariant wins). The caption `no positions are read for this venue yet` is for a key on a venue with no positions path at all. P-13 says Deribit is not made worse.
+- **[Per-key table rows, OI-2/OI-3/OI-6.]**
+  - Until the Capital plan, the rows are the live keys of the allocation that hold rows in `holdingsSummary`, or that the reader says were read with no positions. The Total row equals the card.
+  - The Capital column, the `Exposure · {label}` one-strategy heading and the badge wait for the Capital plan (289's per-key terminal). The researcher confirms what the dashboard `apiKeys` list is (every owned key, or the allocation's keys) and filters to the allocation's keys by the rule the reader already uses.
+- **[$0 or —, OI-4.]**
+  - A key whose newest clean poll read no positions (the reader's existing clean-empty-poll evidence) prints `$0`.
+  - A key with no reading prints `—`.
+  - The per-key read signal is added to the dashboard payload from evidence the reader already holds. It is NOT added to the scenario mode (`auditEvidence: false`).
+- **[Cash, OI-10.]** Per-key Cash follows the card's shipped rule: `—` when that key has no cash row. The Total row prints the card's figure. The sum test treats `—` as no amount.
+- **[Units, OI-7/OI-8.]**
+  - Derivative rows print their quantity with its unit by the spot table's shipped `nativeAmount(quantity, unit)` rule, with no unit when the unit is NULL or does not parse.
+  - The conversion hover text ("converted from {unit} at the stored daily {unit} close") is shown only on rows our code converted from a native unit at a stored close. An OKX row valued at the venue's own USD field gets no such hover.
+  - The FX-05 poll writes the account's deposit currency (`USDT` or `USDC`) into `quantity_unit`. That is MQL5 `ACCOUNT_CURRENCY`, so it is the truthful unit. The researcher confirms `parseReturnsUnit` / `nativeAmount` accept it, or the plan says how they are widened.
+
 ### Decided autonomously
 - [PR split] Q: "How many plans and in what order?" → Selected: "planner's choice within the PR split above" — plan grouping only.
 - [Tests] Q: "Where do the FX-04 and FX-05 gates live?" → Selected: "analytics-service pytest through the real normalize and poll functions with recorded venue response shapes, never a live venue call; mypy strict" — test files only.
