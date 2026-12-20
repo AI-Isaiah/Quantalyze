@@ -2,19 +2,17 @@
 
 import { useId, type ReactNode } from "react";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
-import { formatPercent, formatNumber } from "@/lib/utils";
+import { formatPercent, formatNumber, formatDay, formatDayTime } from "@/lib/utils";
 import { formatUsd } from "@/lib/dollar-validation";
 import { Term } from "@/components/ui/Term";
 import type { TermContext, TermKey } from "@/lib/glossary";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import { annualizedCell } from "@/components/strategy/annualized-cell";
+import type { StrategyRow } from "@/lib/aum-breakdown";
 import {
   BOOK_FIGURES_SERIES_CAPTION,
-  bookEquityUsd,
   holdingsReadDay,
   liveBookFigures,
-  unreportedDerivativeCaption,
-  unreportedDerivativeCount,
 } from "../lib/book-figures";
 import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
 
@@ -35,8 +33,9 @@ import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
  * the note renders below (`noteBelow`), the dash cells carry an sr-only pointer
  * to it: that note is then the only explanation of the dashes (198-14 SFH-01).
  * A withheld Sharpe carries its own reason through `annualizedCell` and never the
- * pointer. Research C5: Book equity is the sum of the holdings rows, with the
- * count of derivative rows it could not size stated beneath it.
+ * pointer. Phase 289 (G1): the Holdings group counts positions and strategies; the
+ * holdings rows are never summed here as capital, because AUM is the first row's
+ * figure, read from the stored curve (EXPO-02).
  *
  * The container-query host sits on its own ancestor (an element never queries its
  * own container); the three groups stack below `@lg` of the panel's own width.
@@ -50,12 +49,29 @@ interface GlancePanelProps {
   allKeysStale: boolean;
   /** True when the Overview renders a note about missing data below this panel. */
   noteBelow: boolean;
+  /**
+   * Phase 289 plan 05 (BAUM-01, EXPO-02). The accepted curve's last point and its day
+   * (`allocationAum`), or null when there is no accepted curve. The only source of the
+   * AUM figure.
+   */
+  aum: { usd: number; asOfDay: string } | null;
+  /** `derivedCurveComputedAt`: when the stored curve was computed, else null. */
+  derivedCurveComputedAt: string | null;
+  /** The strategy rows (`buildStrategyRows`), or null when the stored terminals are not known. */
+  strategyRows: StrategyRow[] | null;
 }
 
 const CELL = "px-4 py-3 min-w-0";
 const LABEL =
   "text-micro font-semibold uppercase tracking-wider text-text-muted";
 const VALUE = "mt-1 font-mono text-lg font-medium tabular-nums whitespace-nowrap";
+
+/** 288 S1 copy, verbatim from 289-UI-SPEC "Copywriting Contract". */
+const AUM_REFUSED_CAPTION = "AUM appears with your allocation's history. See the note below.";
+const AUM_PARTIAL_LINE = "The breakdown by strategy appears after the next daily recompute.";
+const ONE_STRATEGY_LINE = (label: string) => `${label} is the only strategy in your allocation.`;
+const STRATEGY_COUNT_LINE = (n: number, m: number) =>
+  m === n ? `${n} strategies` : `${n} strategies \u00b7 ${m} counted in AUM`;
 
 function Cell({
   label,
@@ -105,11 +121,96 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Phase 289 plan 05 (BAUM-01, EXPO-02; 288 S1). The first row of the glance: one AUM
+ * figure, the accepted curve's last point, with its stamp and the strategy line. It
+ * sits inside the panel's `@container` host, so the stamp wraps under the figure below
+ * `@lg` of the panel's own width and never on a viewport breakpoint.
+ */
+function AumRow({
+  aum,
+  derivedCurveComputedAt,
+  strategyRows,
+}: {
+  aum: GlancePanelProps["aum"];
+  derivedCurveComputedAt: string | null;
+  strategyRows: StrategyRow[] | null;
+}) {
+  const stampId = useId();
+  const stamp =
+    aum === null
+      ? ""
+      : [
+          `As of ${formatDay(aum.asOfDay)}`,
+          derivedCurveComputedAt !== null
+            ? `computed ${formatDayTime(derivedCurveComputedAt)}`
+            : null,
+        ]
+          .filter((half): half is string => half !== null)
+          .join(" · ");
+
+  // Precedence: no figure -> the refused caption; a figure without terminals -> the
+  // partial line; one row -> the one-key line; several -> the count line. A figure
+  // with no rows at all (the reader dropped every entry) has no 288 reading, so it
+  // prints no strategy line rather than "0 strategies" (flagged for 289-12).
+  let line: string | null = null;
+  if (aum === null) {
+    line = AUM_REFUSED_CAPTION;
+  } else if (strategyRows === null) {
+    line = AUM_PARTIAL_LINE;
+  } else if (strategyRows.length === 1) {
+    line = ONE_STRATEGY_LINE(strategyRows[0].label);
+  } else if (strategyRows.length > 1) {
+    const counted = strategyRows.filter(
+      (r) => r.capitalUsd !== null && Number.isFinite(r.capitalUsd),
+    ).length;
+    line = STRATEGY_COUNT_LINE(strategyRows.length, counted);
+  }
+
+  return (
+    <div
+      data-testid="glance-aum-row"
+      className="grid grid-cols-1 gap-y-1 border-b border-border px-4 py-3 @lg:grid-cols-[1fr_auto]"
+    >
+      <p className="text-micro font-mono font-semibold uppercase tracking-[0.18em] text-text-muted @lg:col-start-1 @lg:row-start-1">
+        AUM
+      </p>
+      <p
+        data-testid="glance-aum"
+        aria-describedby={stamp !== "" ? stampId : undefined}
+        className="font-metric text-h2 font-semibold tabular-nums text-text-primary @lg:col-span-2 @lg:row-start-2"
+      >
+        {aum === null ? "—" : formatUsd(aum.usd)}
+      </p>
+      {stamp !== "" && (
+        <p
+          id={stampId}
+          data-testid="glance-aum-stamp"
+          className="text-micro font-mono text-text-muted @lg:col-start-2 @lg:row-start-1"
+        >
+          {stamp}
+        </p>
+      )}
+      {line !== null && (
+        <p
+          data-testid={aum === null ? "glance-aum-caption" : "glance-aum-line"}
+          className="text-caption text-text-secondary @lg:col-span-2"
+        >
+          {line}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function GlancePanel({
   liveBaselineMetrics,
   holdingsSummary,
   allKeysStale,
   noteBelow,
+  aum,
+  derivedCurveComputedAt,
+  strategyRows,
 }: GlancePanelProps) {
   const titleId = useId();
   const figures = liveBookFigures(liveBaselineMetrics);
@@ -134,10 +235,13 @@ export function GlancePanel({
       ? "—"
       : annualizedCell(formatNumber(sharpe, 2), figures.sharpeState, figures.sharpeRecord);
 
-  const equity = bookEquityUsd(holdingsSummary);
-  const unreportedCaption = unreportedDerivativeCaption(
-    unreportedDerivativeCount(holdingsSummary),
-  );
+  // Phase 289 plan 05 (G1): the Strategies cell counts the S2 rows. S2 does not render
+  // when AUM is refused, and with no rows to count (the terminals are not known, or
+  // there are none) there is nothing to count, so the cell prints a dash (OI-8 interim).
+  const strategyCount =
+    aum !== null && strategyRows !== null && strategyRows.length > 0
+      ? strategyRows.length.toLocaleString("en-US")
+      : "—";
 
   const throughDay = figures.seriesEndDay
     ? formatCloseDay(figures.seriesEndDay)
@@ -168,6 +272,11 @@ export function GlancePanel({
         )}
       </div>
       <div className="@container">
+        <AumRow
+          aum={aum}
+          derivedCurveComputedAt={derivedCurveComputedAt}
+          strategyRows={strategyRows}
+        />
         <div className="grid grid-cols-1 @lg:grid-cols-3">
           <Group title="Return">
             <Cell
@@ -211,17 +320,7 @@ export function GlancePanel({
             />
           </Group>
           <Group title="Holdings">
-            <Cell
-              label="Allocation equity"
-              testId="glance-book-equity"
-              value={formatUsd(equity)}
-            >
-              {unreportedCaption !== null && (
-                <div className="mt-1 text-xs text-text-secondary whitespace-normal">
-                  {unreportedCaption}
-                </div>
-              )}
-            </Cell>
+            <Cell label="Strategies" testId="glance-strategies" value={strategyCount} />
             <Cell
               label="Positions"
               testId="glance-positions"

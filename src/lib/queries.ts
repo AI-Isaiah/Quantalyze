@@ -94,6 +94,7 @@ import {
 import { getOwnPreferences, type AllocatorOwnPreferences } from "./preferences";
 import { displayStrategyName } from "@/lib/strategy-display";
 import { captureToSentry } from "@/lib/sentry-capture";
+import { readKeyTerminals, type KeyTerminal } from "@/lib/aum-breakdown";
 import { deriveSyncFreshness } from "@/lib/sync-freshness/types";
 import { safeFraction } from "./units";
 import { drainById } from "./drain-by-id";
@@ -3330,6 +3331,16 @@ export interface MyAllocationDashboardPayload {
    */
   failingKeyExits?: FailingKeyExit[];
   /**
+   * Phase 289 plan 05 (BAUM-01, BAUM-03). The per-key AUM terminals of the stored
+   * curve: each key's USD level on the curve's last day, the day it is priced
+   * through, the day of the reading it rests on and its AUM basis. Read from the
+   * compose's `key_terminals` by `readKeyTerminals`, which keeps only a version 2
+   * trustworthy payload's entries for keys the owner holds. `null` when the curve is
+   * not shown (rebuilding) or the row predates 289 (no list); never `[]` for either.
+   * Optional so legacy fixtures compile; the producer always sets it.
+   */
+  keyTerminals?: KeyTerminal[] | null;
+  /**
    * Phase 198 plan 03 (D-01, ROUTE-07). The Overview missing-data message's
    * producer: for each key the server can attribute a fault to, its cause, the
    * first missing day and the missing day range, so the message can say which
@@ -5126,6 +5137,7 @@ export function derivePhase07Fields(
   | "departedHistoryUnavailable"
   | "unpricedNativeAccounts"
   | "failingKeyExits"
+  | "keyTerminals"
   | "partialPositionReads"
   | "holdingsFingerprintRows"
   | "activeVenues"
@@ -5204,6 +5216,10 @@ export function derivePhase07Fields(
     derivedPayload,
     apiKeys,
   );
+  // Phase 289 plan 05: the per-key terminals of the curve on screen. Same gate as
+  // the readers above; `null` (not `[]`) when the curve is hidden or predates 289.
+  const keyTerminals =
+    equityHistoryState === "ready" ? readKeyTerminals(derivedPayload, apiKeys) : null;
   const equityDailyPoints: DailyPoint[] =
     equityHistoryState === "ready" && series ? series.curve : [];
   const equityDailyReturns: DailyPoint[] =
@@ -5334,6 +5350,7 @@ export function derivePhase07Fields(
     departedHistoryUnavailable,
     unpricedNativeAccounts,
     failingKeyExits,
+    keyTerminals,
     partialPositionReads: partialReads
       .filter((p) => shownKeyIds.has(p.api_key_id))
       .map((p) => ({ ...p })),
