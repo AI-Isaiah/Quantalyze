@@ -1456,7 +1456,14 @@ def _stable(payload: dict) -> str:
     import json
 
     visibility = {_ABSENT_TOKEN, _PARTIAL_TOKEN}
-    body = {k: v for k, v in payload.items() if k not in ("inputs", "flags")}
+    # 289: ``key_terminals`` and ``key_omissions`` are additive fields (the per-key AUM terminals
+    # and the keys left out by name). The reference sha was recorded before they existed, so they
+    # are set aside here; ``test_the_new_fields_are_the_only_new_bytes`` pins them separately.
+    body = {
+        k: v
+        for k, v in payload.items()
+        if k not in ("inputs", "flags", "key_terminals", "key_omissions")
+    }
     body["flags"] = [t for t in payload["flags"] if t not in visibility]
     body["inputs"] = {
         k: v
