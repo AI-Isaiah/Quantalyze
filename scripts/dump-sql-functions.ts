@@ -392,6 +392,18 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
+  // ⭐ 2026-12-20: the Phase 297 DOLLARREAD plan 01 row below is DELETED once the re-dump of
+  // supabase/schema/baseline.sql taken after 20261220120000_read_strategy_dollar_figures.sql applied
+  // to PROD turns it into `ratchet-stale`; the gate says so first, as it did for every earlier row.
+  {
+    name: "read_strategy_dollar_figures",
+    side: "snapshot-only",
+    capturedAt: "2026-12-20",
+    clearedBy:
+      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
+    reason:
+      "Phase 297 DOLLARREAD defines the gated dollar-figures batch read in migration 20261220120000_read_strategy_dollar_figures.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
+  },
   // ⭐ 2026-12-14: the Phase 273 SYNCFAULTS plan 01 row (`clear_compute_job_seed_hold`,
   // `snapshot-only`, captured 2026-12-10) is DELETED: the re-dump taken after
   // 20261210120000_clear_compute_job_seed_hold.sql applied to PROD landed as v0.133.157.1, and the
