@@ -701,6 +701,45 @@ describe("HoldingsTable — native-unit account row (164.6.6.2.1 / D-01, D-17, D
     expect(cells[VALUE].textContent).toBe("$90,000");
     expect(cells[VALUE].hasAttribute("title")).toBe(false);
   });
+
+  // Phase 292 KEYHOLDINGS plan 02 (FX-04, T-292-06). The stored-close sentence is
+  // stated only for the one writer that converts at a stored daily close (the MT5
+  // native account path). A ticker-priced or par-valued row carries a stored unit
+  // too, and must not claim a conversion it did not undergo.
+  it("an OKX spot row has no stored-close hover", () => {
+    const { container } = renderRow(
+      makeHolding({
+        id: "holding-okx-btc",
+        venue: "okx",
+        symbol: "BTC",
+        quantity: 0.05231,
+        quantity_unit: "BTC",
+        mark_price_usd: 100_000,
+        value_usd: 5_231,
+      }),
+    );
+    const cells = cellsOf(container);
+    expect(cells[QTY].textContent).toBe("0.05231 BTC");
+    expect(cells[VALUE].textContent).toBe("$5,231");
+    expect(cells[VALUE].hasAttribute("title")).toBe(false);
+    expect(cells[VALUE].querySelector("span.sr-only")).toBeNull();
+  });
+
+  it("a USDT MT5 row valued 1:1 has no stored-close hover", () => {
+    const { container } = renderRow(
+      accountRow({
+        quantity: 1_000,
+        quantity_unit: "USDT",
+        mark_price_usd: 1,
+        value_usd: 1_000,
+      }),
+    );
+    const cells = cellsOf(container);
+    expect(cells[QTY].textContent).toBe("1,000.00 USDT");
+    expect(cells[VALUE].textContent).toBe("$1,000");
+    expect(cells[VALUE].hasAttribute("title")).toBe(false);
+    expect(cells[VALUE].querySelector("span.sr-only")).toBeNull();
+  });
 });
 
 describe("HoldingsTable — venue reads its display name (170.1.2 / D-01)", () => {

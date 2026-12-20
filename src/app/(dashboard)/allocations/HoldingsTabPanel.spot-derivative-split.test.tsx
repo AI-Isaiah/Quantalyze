@@ -211,3 +211,49 @@ describe("HoldingsTabPanel — a key missing from apiKeys is flagged, a present 
   });
 });
 
+
+/**
+ * Phase 292 KEYHOLDINGS plan 02 (FX-04). An OKX coin-margined (inverse) swap
+ * stores its quantity in the contract currency (BTC), and the Open Positions
+ * table prints that quantity with its unit. The panel is the only place the
+ * stored `quantity_unit` can reach the table, so the mapper must carry it.
+ */
+describe("HoldingsTabPanel — the stored quantity unit reaches Open Positions (292 FX-04)", () => {
+  it("an OKX inverse swap row carries quantity_unit BTC onto its Open Positions row", () => {
+    const payload = {
+      ...PAYLOAD,
+      apiKeys: [{ id: "key-1", sync_status: "complete", exchange: "okx", label: "OKX" }],
+      holdingsSummary: [
+        {
+          symbol: "BTC-USD-SWAP",
+          quantity: 0.002,
+          quantity_unit: "BTC",
+          mark_price_usd: 100_000,
+          value_usd: 200,
+          venue: "okx",
+          holding_type: "derivative" as const,
+          api_key_id: "key-1",
+          side: "long" as const,
+          entry_price: 99_000,
+          unrealized_pnl_usd: 2,
+        },
+      ],
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { container } = render(<HoldingsTabPanel {...(payload as any)} />);
+    const rows = JSON.parse(
+      container
+        .querySelector("[data-testid='open-positions-table-stub']")!
+        .getAttribute("data-rows") ?? "[]",
+    ) as Array<{ symbol: string; quantity: number; quantity_unit?: string | null }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].quantity).toBe(0.002);
+    expect(rows[0].quantity_unit).toBe("BTC");
+  });
+
+  it("a derivative row with no stored unit carries null, never a unit read from its symbol", () => {
+    const { positionRows } = renderAndReadProps();
+    expect(positionRows).toHaveLength(1);
+    expect((positionRows[0] as { quantity_unit?: string | null }).quantity_unit).toBeNull();
+  });
+});
