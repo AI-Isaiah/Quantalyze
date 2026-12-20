@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.133.161.9] - 2026-12-20 — records: Phase 287 BOOKBASELINE, the founder's real book measured on every surface before any v1.25 fix
+
+Records PR. It closes Phase 287 BOOKBASELINE of milestone v1.25 PORTFOLIO and changes no source, test, script, workflow or migration file. All 32 commits on `records/287-bookbaseline` before the release commit touch `.planning/` only. The one runnable file added is the phase's own checks script, `287-CHECKS.mjs`, inside the phase directory. The baseline was taken on PROD on 2026-12-20 between 04:03Z and 04:24Z, after that night's derive and compose drained, at `origin/main` head `cb1825722`, with no v1.25 fix merged before it. Under P-2's 2026-12-20 note an agent ran it alone, against what each venue last reported to the service. No key was added and the founder made no venue check.
+
+### Added
+- **Phase context, research, validation strategy and seven plans** (`287-CONTEXT.md`, `287-DISCUSSION-LOG.md`, `287-RESEARCH.md`, `287-VALIDATION.md`, `287-01..07-PLAN.md`). The ROADMAP Phase 287 section gains two dated DEVIATION notes:
+  - SC-1 is judged on keys already held, per P-2 ("Run it fully yourself").
+  - Broker-report credit evidence is published only as aggregate counts, so no MT5 parity account can be tied to a key.
+- **The capture protocol** (`287-CAPTURE-PROTOCOL.md`). It sets:
+  - the labels: book `id-<n>` and key `<book>-<VENUE>-<n>`, never an id;
+  - the citation grammar and the table contract;
+  - 15 read-only, id-free SELECT blocks behind a static write-keyword gate;
+  - the screen-pass checklist, the venue-document list and the broker-report rule;
+  - the manifest template.
+- **`287-CHECKS.mjs`, seven checks with a 105-arm self-test, each arm proven RED then GREEN:**
+  1. every cell is cited;
+  2. every cited value reproduces from the sealed capture;
+  3. every read-time cell is dated;
+  4. the per-book arithmetic redoes;
+  5. the before and after bracket witnesses agree;
+  6. every sealed file's sha256 and row count match the manifest;
+  7. tracked text carries no ids, logins, paths or key names, and the diff stays records-only.
+- **`287-CAPTURE-MANIFEST.md`.** It seals the 24 capture files (22 raw stems plus labels and names) with row counts and sha256. It also records the capture window, the marker answer, the head and one amendment: the after-bracket was read in digest form and proven equal to the before-bracket.
+- **`287-BASELINE.md`, the reconciliation table** (BASE-01, BASE-02):
+  - Part 0: the capture night, with all 9 retried jobs landed.
+  - Part A: the roster of all 30 PROD keys on the six books, and the BASE-01 verdict. OKX, Bybit, MT5 USD and MT5 BTC are each met on keys already held. No EUR account or Binance key exists, and that absence is recorded. Deribit is recorded and out of scope per P-13.
+  - Parts B1 and B2, per key: key list, holdings, the venue's last stored reading, mark and anchor.
+  - Part C, per book: curve, trust verdict, counted anchors and Allocation equity.
+  - Part D, per surface of the screen book: key list, Overview glance, `#risk` and Holdings, read from the founder's signed-in browser.
+  - The table holds 1,437 citations, all reproduced by check 2.
+- **`287-BASE03.md`** (BASE-03):
+  - MT5 credit per key from stored readings. 7 of 11 MT5 keys evidence credit plus floating profit at zero on stored days. That rests on RESEARCH A1, which stays `[ASSUMED]` because no vendor page states the equity relation.
+  - Broker reports, as aggregates only: 3 read, 3 `Credit Facility: 0.00`, 0 nonzero, so F-9 is not raised.
+  - The venue documents read: MQL5 account properties and the Python `account_info`, four MetaTrader 5 help pages, OKX v5 trading and funding balance, and Bybit v5 wallet balance and Get All Coins Balance. The OKX funding path `GET /api/v5/asset/balances` settles RESEARCH A2.
+  - Funded wallets per OKX and Bybit key. The OKX funding account and the Bybit FUND wallet are not visible to any stored reading.
+  - Identity stamping per book and venue.
+- **`287-FINDINGS.md`.** It holds 15 findings, each routed to its v1.25 owner phase, plus the founder question Q1, nine hypothesis verdicts and the checks recorded verbatim (full run, negative control, diff scope). The headline findings:
+  - The MT5 key-list balance is above stored equity on all 6 USD keys that carry one (289 BOOKAUM, 298).
+  - Revoked Bybit keys' August holdings inflate Allocation equity on two books (292 KEYHOLDINGS, 294 KEYREMOVAL).
+  - The screen book's curve reads $926,434 against an on-screen Allocation equity of $270,107. The gap is the Deribit anchors, which have no holdings rows, plus a Bybit mark refused since 2026-11-30 (289).
+  - "YTD TWR" and "Max DD 12m" cover the whole stored span, and they print on an untrustworthy book (293 BOOKPERF).
+- **`287-VERIFICATION.md`**: `passed`, 4/4 success criteria, with `verified_at_sha` and `drift_subjects` per the repo rule.
+
+### Changed
+- **`REQUIREMENTS.md`**: BASE-01, BASE-02 and BASE-03 are complete.
+- **`ROADMAP.md`**: Phase 287 is ticked with 7/7 plans, and its Progress row carries the outcome in prose.
+- **`STATE.md`** and `state.json`: the progress block and Current Position show Phase 287 complete. The handler's move to another phase and its milestone-name rewrite were reverted by hand, because several phases run in parallel.
+- **Two phases booked with `/gsd-phase add`, by founder ruling 2026-12-20, "Book both in v1.25 (Recommended)":**
+  - **Phase 300 OUTOFWINDOW** traces and fixes the `out_of_window_flow` cause of the screen book's untrustworthy verdict. Its 155.2 freeze note applies only if an MT5 figure moves.
+  - **Phase 301 UTAMARK** traces and fixes the Bybit `uta_wallet_mismatch` mark refusal (`stale_mark_carry` since 2026-11-30).
+  - Each has a goal and four success criteria, PROOF-01 included. The handler's collateral was fixed by hand: short Progress-row names, sections placed before the Progress table, the plans-not-listed stub, and `state.json` names.
+- **`ROADMAP.md` Phase 289 BOOKAUM** carries founder ruling 2026-12-20 on 287 FINDINGS Q1: "Yes, store it (Recommended)". 289 adds the MT5 `account_info` credit field to the stored MT5 reading for every MT5 key. Its requirement ids are unchanged.
+
+### Notes
+- **Two rules corrected on real data, by the phase agent, before Part C:**
+  - "Counted in curve" now needs a `key_inputs` row from the capture day. Two revoked Bybit keys kept July anchors that the compose does not count.
+  - Identity rows with no live key read "not applicable".
+- **Founder question Q1, ruled 2026-12-20, "Yes, store it (Recommended)":** the holdings poll stores the MT5 `account_info` credit field, owned by 289. 4 of 11 MT5 keys have no stored evidence of credit today. The ruling is recorded in `287-FINDINGS.md` and the ROADMAP's Phase 289 section.
+- **The two causes 287 left without an owner** are now Phases 300 and 301, see Changed.
+- **The sealed capture lives in a gitignored directory of the main checkout,** never in tracked text. The checks that need it cannot run in CI, and it is kept until the founder has read the per-key broker verdicts there.
+- No `TODOS.md` entry is opened or closed by this phase.
+
 ## [0.133.161.8] - 2026-12-20 — the re-dump retires the Phase 297 snapshot-only ratchet row, so the SQL function snapshot gate is green again
 
 Follow-up to the automated baseline re-dump v0.133.161.7, which carried `20261220120000_read_strategy_dollar_figures.sql` after its PROD apply. One commit.

@@ -2,15 +2,15 @@
 gsd_state_version: "1.0"
 milestone: v1.25
 milestone_name: PORTFOLIO
-status: planning
-last_updated: "2026-12-19T23:12:30.000Z"
+status: executing
+last_updated: "2026-12-20T05:40:00.000Z"
 last_activity: 2026-12-20
 progress:
-  total_phases: 19
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
+  total_phases: 21
+  completed_phases: 1
+  total_plans: 36
+  completed_plans: 29
+  percent: 5
 ---
 
 ## ⭐ STATE lineage
@@ -421,11 +421,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: Roadmap ready — v1.25 PORTFOLIO, 13 new phases (287–299) after the six carried; none started
+Phase: 287 BOOKBASELINE complete (records only, verification passed); v1.25 PORTFOLIO, the other 12 new phases (288–299) and the six carried not complete
 Plan: —
-Status: Ready to plan
-Last activity: 2026-12-20 — Milestone v1.25 PORTFOLIO roadmapped and approved by the founder (33 new requirements to Phases 287–299; 47/47 mapped; 299 CSVBOOK added at approval, P-17)
-Progress: [░░░░░░░░░░] 0%
+Status: Executing
+Last activity: 2026-12-20 — Phase 287 BOOKBASELINE complete: the 2026-12-20 PROD baseline of all six books is sealed and reconciled (287-BASELINE.md, 287-BASE03.md, 287-FINDINGS.md); BASE-01..03 complete
+Progress: [█░░░░░░░░░] 5%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -728,6 +728,8 @@ Load-bearing sequencing (real dependencies, do not reorder):
 - SC2-NOSCROLL stays open. Plans 170-11 and 170-13 also declare it. (k), (l) and CHIP have no later plan and no REQUIREMENTS.md checkbox.
 
 ### Roadmap Evolution
+- Phase 300 added (2026-12-20, /gsd-phase add, founder "Book both in v1.25 (Recommended)" on Phase 287's two unowned causes): OUTOFWINDOW, the `out_of_window_flow` cause of the screen book's untrustworthy verdict, traced and fixed
+- Phase 301 added (2026-12-20, /gsd-phase add, same ruling): UTAMARK, the Bybit `uta_wallet_mismatch` mark refusal (`stale_mark_carry` since 2026-11-30), traced and fixed
 - Phase 264 added (2026-12-01, /gsd-phase add, coordinator-confirmed): KEYBASE, the Feb..Jun 2026 key-mode base on two of the founder's OKX keys (about 1.95x the strategy rows), found by 263 OKXREACHEDGES's PROD read; second item 2026-12-01: the multi-venue book that does not move with its OKX key's rows; moved into v1.23 HARDEN by hand; the founder decides when it starts
 - Phase 265 added (2026-12-01, /gsd-phase add, founder "Book one v1.23 phase (Recommended)" at the v1.22 close): CARRIEDMEDIUMS, owning the six carried MEDIUMs [225-MT5-SERVER-MISMATCH-TRANSIENT-COPY], [225-VENUE-SERVER-NORMALISED-CHECK], [225-SWAP-LOCKSET-PIN], [251-FLAG-WRITE-FAILURE-LOG], [253-BINANCE-SYMBOLS-ON-PUBLIC-FLAGS] and [252-SINGLEKEY-OPTIONS-CASH]; placed in v1.23 HARDEN; not started
 - Phase 266 added (2026-12-06, /gsd-phase add, founder "Narrow the cap (Recommended)"): KEYAHEADCAP, the Phase 214 no-advance weekly cap releases when a strategy's key has a key-mode day newer than the strategy's last return date (fan-out migration + key-derive epilogue helper); from debug session mt5-strategy-series-stale; placed in v1.23 HARDEN
@@ -2105,7 +2107,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-12-19T23:12:30.000Z
-**Stopped At:** v1.25 PORTFOLIO roadmapped and approved: Phases 287–299 after the six carried; none started
+**Stopped At:** Phase 287 BOOKBASELINE complete (2026-12-20)
 **Resume File:** None
 
 **Last Date:** 2026-11-23T18:28:35.274Z
