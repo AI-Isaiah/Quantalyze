@@ -68,9 +68,9 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### Baseline — BASE
 
-- [ ] **BASE-01**: The founder's book holds keys on OKX, Bybit and MT5 (a USD account, plus a EUR or BTC account where one exists), added through Profile → Exchanges under P-2, so that it holds several strategies.
-- [ ] **BASE-02**: A dated reconciliation table records, before any fix, the figure each surface shows (key list balance, AUM, Holdings, Overview performance, Risk, factsheet) for each key and for the book, against the venue's own reading.
-- [ ] **BASE-03**: The baseline also measures each MT5 key's broker credit, which wallets hold funds on each venue, and whether account identity is stamped before a second key on the same venue is added.
+- [x] **BASE-01**: The founder's book holds keys on OKX, Bybit and MT5 (a USD account, plus a EUR or BTC account where one exists), added through Profile → Exchanges under P-2, so that it holds several strategies.
+- [x] **BASE-02**: A dated reconciliation table records, before any fix, the figure each surface shows (key list balance, AUM, Holdings, Overview performance, Risk, factsheet) for each key and for the book, against the venue's own reading.
+- [x] **BASE-03**: The baseline also measures each MT5 key's broker credit, which wallets hold funds on each venue, and whether account identity is stamped before a second key on the same venue is added.
 
 ### Book AUM — BAUM
 
@@ -202,9 +202,9 @@ Filled by the roadmap on 2026-12-20. Status cells stay a bare `Pending`, because
 | CONN-04 | Phase 228 (v1.25) | Pending |
 | VROB-05 | Phase 271 (v1.25) | Pending |
 | VDATA-03 | Phase 276 (v1.25) | Pending |
-| BASE-01 | Phase 287 (v1.25) | Pending |
-| BASE-02 | Phase 287 (v1.25) | Pending |
-| BASE-03 | Phase 287 (v1.25) | Pending |
+| BASE-01 | Phase 287 (v1.25) | Complete |
+| BASE-02 | Phase 287 (v1.25) | Complete |
+| BASE-03 | Phase 287 (v1.25) | Complete |
 | DESIGN-01 | Phase 288 (v1.25) | Pending |
 | BAUM-01 | Phase 289 (v1.25) | Pending |
 | BAUM-02 | Phase 289 (v1.25) | Pending |

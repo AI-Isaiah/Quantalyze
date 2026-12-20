@@ -2,15 +2,15 @@
 gsd_state_version: "1.0"
 milestone: v1.25
 milestone_name: PORTFOLIO
-status: planning
-last_updated: "2026-12-19T23:12:30.000Z"
+status: executing
+last_updated: "2026-12-20T05:40:00.000Z"
 last_activity: 2026-12-20
 progress:
   total_phases: 19
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
+  completed_phases: 1
+  total_plans: 36
+  completed_plans: 29
+  percent: 5
 ---
 
 ## ⭐ STATE lineage
@@ -421,11 +421,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: Roadmap ready — v1.25 PORTFOLIO, 13 new phases (287–299) after the six carried; none started
+Phase: 287 BOOKBASELINE complete (records only, verification passed); v1.25 PORTFOLIO, the other 12 new phases (288–299) and the six carried not complete
 Plan: —
-Status: Ready to plan
-Last activity: 2026-12-20 — Milestone v1.25 PORTFOLIO roadmapped and approved by the founder (33 new requirements to Phases 287–299; 47/47 mapped; 299 CSVBOOK added at approval, P-17)
-Progress: [░░░░░░░░░░] 0%
+Status: Executing
+Last activity: 2026-12-20 — Phase 287 BOOKBASELINE complete: the 2026-12-20 PROD baseline of all six books is sealed and reconciled (287-BASELINE.md, 287-BASE03.md, 287-FINDINGS.md); BASE-01..03 complete
+Progress: [█░░░░░░░░░] 5%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2105,7 +2105,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-12-19T23:12:30.000Z
-**Stopped At:** v1.25 PORTFOLIO roadmapped and approved: Phases 287–299 after the six carried; none started
+**Stopped At:** Phase 287 BOOKBASELINE complete (2026-12-20)
 **Resume File:** None
 
 **Last Date:** 2026-11-23T18:28:35.274Z

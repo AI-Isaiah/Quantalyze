@@ -155,7 +155,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 271: BALCHG — the OKX archive transfer amount unit is measured against a real transfer bill** - `ARCHIVE_BALCHG_IS_CCY_AMOUNT` checked on a live bill; kept apart because it waits for a transfer inside the 93-day reach
 - [ ] **Phase 276: MT5SERVERLEARN — an MT5 broker server is learned on its first successful validation** - Builds on the 164.6.6.3.6 branch; the founder-run headless-resolution gate passes first
 - [ ] **Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again** - The writer restoration booked by the 283 founder ruling of 2026-12-09, so the revived factsheet panels carry live figures
-- [ ] **Phase 287: BOOKBASELINE — the founder's real book is measured on every surface before anything changes** - Records only: OKX, Bybit and MT5 keys added through Profile → Exchanges by an agent in the founder's browser, a dated reconciliation table per key and for the book, MT5 credit, funded wallets and identity stamping
+- [x] **Phase 287: BOOKBASELINE — the founder's real book is measured on every surface before anything changes** - Records only: OKX, Bybit and MT5 keys added through Profile → Exchanges by an agent in the founder's browser, a dated reconciliation table per key and for the book, MT5 credit, funded wallets and identity stamping (completed 2026-12-20)
 - [ ] **Phase 288: BOOKDESIGN — the portfolio screens have an approved design before any of them is built** - One UI-SPEC under DESIGN.md for every portfolio screen, the USD/EUR toggle and key removal, for a book with one strategy and a book with several; the founder approves it
 - [ ] **Phase 289: BOOKAUM — the book shows one AUM figure made of each key's capital, and its breakdown adds up to it** - The compose's per-key terminals, the per-venue equity rule with the leveraged-perp and no-double-count oracles, the "Not in AUM" list, the key-list balance and the named wallet-only basis; after 287 and 288
 - [ ] **Phase 290: FXRATES — the ECB euro fixing is stored every day by its own job** - The ECB reference rate refreshed apart from the BTC closes, backfilled from a script, carried over weekends and TARGET holidays with its fixing date; Railway's reach to the ECB host measured first
@@ -327,28 +327,28 @@ Plans:
 2. A dated reconciliation table, taken before any v1.25 fix merges, records the figure each surface shows (the key-list balance, the AUM or "Allocation equity" figure, Holdings, Overview performance, Overview's risk section at `#risk`, and the factsheet) for each key and for the book, beside the venue's own reading. Each figure is bound to its source column and its `computed_at`. (BASE-02)
 3. The same records give each MT5 key's broker credit, the wallets that hold funds on each venue, and whether account identity was stamped before a second key on the same venue was added. A nonzero MT5 credit raises the conditional founder ruling F-9 (`REQUIREMENTS.md` Future Requirements); a zero credit is recorded and asks nothing. (BASE-03)
 4. PROOF-01 (V-2): a change made in this phase, rather than recorded, carries a gate that goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. A founder reading or a venue reading is recorded verbatim with its date, and is not itself a gate.
-**Plans:** 7 plans
+**Plans:** 7/7 plans complete
 **UI hint**: no (it observes shipped screens; a wrong figure is a finding for a fix phase, not a new design)
 
 Plans:
 **Wave 1**
-- [ ] 287-01-PLAN.md — Capture protocol: the contract half (labels, citation grammar, non-values, table contract, Rows rule) and the operational half (read-only id-free SQL per stem, screen checklist, docs and broker lists), behind a static SQL gate
+- [x] 287-01-PLAN.md — Capture protocol: the contract half (labels, citation grammar, non-values, table contract, Rows rule) and the operational half (read-only id-free SQL per stem, screen checklist, docs and broker lists), behind a static SQL gate
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 287-02-PLAN.md — The checks script for checks 1 to 7, each arm proven RED and GREEN by its self-test, including the whole-token names scan and the SHA-strip arms
+- [x] 287-02-PLAN.md — The checks script for checks 1 to 7, each arm proven RED and GREEN by its self-test, including the whole-token names scan and the SHA-strip arms
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 287-03-PLAN.md — Phase agent takes the capture on PROD, the founder's screen and the venue docs (checkpoint); tracer: seal the manifest and carry the screen book's MT5 BTC key to cited table rows
+- [x] 287-03-PLAN.md — Phase agent takes the capture on PROD, the founder's screen and the venue docs (checkpoint); tracer: seal the manifest and carry the screen book's MT5 BTC key to cited table rows
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 287-04-PLAN.md — 287-BASELINE.md per key: capture night, roster and BASE-01 verdict on keys already held, key list and holdings, venue reading, mark and anchor (Parts 0, A, B1, B2)
-- [ ] 287-06-PLAN.md — 287-BASE03.md: MT5 credit per key from stored readings with an all-MT5 aggregate, aggregate-only broker and venue-doc readings, funded wallets per OKX and Bybit key, identity stamping per book and venue
+- [x] 287-04-PLAN.md — 287-BASELINE.md per key: capture night, roster and BASE-01 verdict on keys already held, key list and holdings, venue reading, mark and anchor (Parts 0, A, B1, B2)
+- [x] 287-06-PLAN.md — 287-BASE03.md: MT5 credit per key from stored readings with an all-MT5 aggregate, aggregate-only broker and venue-doc readings, funded wallets per OKX and Bybit key, identity stamping per book and venue
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 287-05-PLAN.md — 287-BASELINE.md per book and screen: per-book reconciliation (curve, anchors, trust, Allocation equity) and the screen book's surfaces (Parts C, D)
+- [x] 287-05-PLAN.md — 287-BASELINE.md per book and screen: per-book reconciliation (curve, anchors, trust, Allocation equity) and the screen book's surfaces (Parts C, D)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 287-07-PLAN.md — 287-FINDINGS.md: findings routed to 289 to 295 and 298, F-9 and uncovered-credit founder questions, hypothesis verdicts; all checks, negative control and diff scope recorded verbatim
+- [x] 287-07-PLAN.md — 287-FINDINGS.md: findings routed to 289 to 295 and 298, F-9 and uncovered-credit founder questions, hypothesis verdicts; all checks, negative control and diff scope recorded verbatim
 
 ### Phase 288: BOOKDESIGN — the portfolio screens have an approved design before any of them is built
 
@@ -561,7 +561,7 @@ Plans:
 | 271. BALCHG | 0/? | Not started | - |
 | 276. MT5SERVERLEARN | 0/1 | Planned; the criterion-1 gate waits on the founder | - |
 | 286. WRITERS | 4/4 | Shipped v0.133.161.0 (#1536); the analytics service serves v0.133.161.3 since 2026-12-19 (Railway paid that day); verification human_needed until the next daily recompute is re-measured on PROD and the founder looks at a signed-in factsheet | - |
-| 287. BOOKBASELINE | 0/? | Not started | - |
+| 287. BOOKBASELINE | 7/7 | Complete: the 2026-12-20 PROD baseline is sealed and reconciled, 15 findings routed to 289–295 and 298; verification passed | 2026-12-20 |
 | 288. BOOKDESIGN | 0/? | Not started | - |
 | 289. BOOKAUM | 0/? | Not started | - |
 | 290. FXRATES | 0/? | Not started | - |
