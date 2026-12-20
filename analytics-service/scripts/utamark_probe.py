@@ -557,6 +557,16 @@ class _Coin(NamedTuple):
     switch: bool | None
 
     @property
+    def uw(self) -> float | None:
+        """Bybit's own price per unit times ``walletBalance``: the wallet-basis USD of the coin.
+        ``usdValue`` is equity-basis (equity includes the coin's unrealised profit), while
+        ``totalWalletBalance`` sums ``walletBalance``, so the verdict models need this and not
+        the raw ``usdValue``. None when equity or ``usdValue`` is unread or equity is not > 0."""
+        if self.u is None or self.e is None or self.e <= 0:
+            return None
+        return self.w * self.u / self.e
+
+    @property
     def on(self) -> bool:
         return self.margin is True and self.switch is True
 
@@ -647,13 +657,13 @@ def tier_weighted_qty(qty: float, bands: Bands) -> float:
 
 
 def _tier_weight(coin: _Coin, bands: Mapping[str, Bands]) -> float | None:
-    """f(w) x u / w for one coin: Bybit's own usdValue carrying the tier ratio. A coin with no
+    """f(w) x uw / w for one coin: Bybit's own price carrying the tier ratio. A coin with no
     band list counts at ratio 1.0 (only the stable coins may have none)."""
-    if coin.u is None:
+    if coin.uw is None:
         return None
     coin_bands = bands.get(coin.code)
     weighted = tier_weighted_qty(coin.w, coin_bands) if coin_bands is not None else coin.w
-    return weighted * coin.u / coin.w
+    return weighted * coin.uw / coin.w
 
 
 def uta_verdict(i: VerdictInputs) -> str:
@@ -699,6 +709,10 @@ def uta_verdict(i: VerdictInputs) -> str:
 
 def _sum_u(coins: Sequence[_Coin]) -> float:
     return sum(c.u for c in coins if c.u is not None)
+
+
+def _sum_uw(coins: Sequence[_Coin]) -> float:
+    return sum(c.uw for c in coins if c.uw is not None)
 
 
 def _basis_dev(group: Sequence[_Coin], lasts: Mapping[str, float | None]) -> float | str:
@@ -835,11 +849,12 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
     out["basis_dev_btc"] = _basis_dev(group_btc, snap.lasts)
     out["basis_dev_other_non_stable"] = _basis_dev(group_other, snap.lasts)
 
-    # Models, in Bybit's own usdValue prices (so basis is separated from haircut).
-    usd_known = bool(coins) and all(c.u is not None for c in coins or [])
+    # Models, in Bybit's own prices on the wallet basis (so basis is separated from haircut, and
+    # open profit in a coin's equity is not mistaken for either).
+    usd_known = bool(coins) and all(c.uw is not None for c in coins or [])
     on_coins = [c for c in coins or [] if c.on]
-    flat = _sum_u(coins or []) if usd_known else None
-    excl = _sum_u(on_coins) if usd_known else None
+    flat = _sum_uw(coins or []) if usd_known else None
+    excl = _sum_uw(on_coins) if usd_known else None
     bands = _band_map(snap.tier_rows)
     tiers_known = (
         usd_known
@@ -851,14 +866,18 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
         tier_all = sum(w for w in (_tier_weight(c, bands) for c in coins or []) if w is not None)
         excl_tier = sum(w for w in (_tier_weight(c, bands) for c in on_coins) if w is not None)
 
+    # Q1's two equity readings use the raw usdValue (equity basis), as the question words them.
+    raw_usd_sum = _sum_u(coins or []) if coins and all(c.u is not None for c in coins) else None
     out["twb_vs_usd_sum"] = deviation(twb, flat)
-    out["usd_sum_vs_total_equity"] = deviation(flat, total_equity)
+    out["usd_sum_vs_total_equity"] = deviation(raw_usd_sum, total_equity)
     out["usd_sum_plus_perp_upl_vs_total_equity"] = (
-        deviation(flat + perp_upl, total_equity) if flat is not None and perp_upl is not None else FIELD_ABSENT
+        deviation(raw_usd_sum + perp_upl, total_equity)
+        if raw_usd_sum is not None and perp_upl is not None
+        else FIELD_ABSENT
     )
 
-    sum_non_stable = _sum_u(non_stable)
-    sum_stable = _sum_u(group_stable)
+    sum_non_stable = _sum_uw(non_stable)
+    sum_stable = _sum_uw(group_stable)
     implied: float | None = None
     tier_hc: float | None = None
     if usd_known and non_stable:
