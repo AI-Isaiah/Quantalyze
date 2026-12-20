@@ -206,9 +206,11 @@ export type RankedStrategyRow = StrategyWithAnalytics & {
  * reader `getMyStrategies` keeps `RankedStrategyRow` with the key required
  * (Phase 244 DBACC-04).
  *
- * Phase 285.1 D-04: `aum` is OPTIONAL here. The signed-in lane of
- * `getStrategiesByCategory` fills it; the anonymous lane (the default) omits it,
- * because anon holds no SELECT on `aum` after the 285.1 revoke.
+ * Phase 285.1 D-04: `aum` is OPTIONAL here. `getStrategiesByCategory` never carries it,
+ * because no caller of that reader names `aum` (anon holds no SELECT on it after the 285.1
+ * revoke). Phase 297 (2026-12-20): a page that may show it merges it from the gated read
+ * (`mergeListAum` in `src/lib/dollar-figures.ts`), so the row carries `aum` only when a
+ * page merged it.
  */
 export type PublicRankedStrategyRow = Omit<RankedStrategyRow, "api_key_id" | "aum"> & {
   aum?: number | null;
@@ -758,19 +760,17 @@ function scheduleAnonReadCapture(op: string, capture: Promise<void>): void {
  * anon will hold no SELECT on `api_key_id` (Phase 170.6.1.1), so this projection must
  * never become a wildcard again.
  *
- * Phase 285.1 (D-04): the `lane` decides whether the select names `aum`. The anonymous
- * lane (the default) must never name it, because anon will hold no SELECT on that
- * dollar-valued column once PR-B applies, and a select naming it answers 42501 on the
- * whole read. Only `/discovery/[slug]`, a signed-in surface where `authenticated` holds
- * table-level SELECT, passes `"signed-in"`. The lane is a closed union chosen by server
- * code, never derived from the request.
+ * Phase 285.1 (D-04) kept `aum` out of the anonymous select, because anon holds no SELECT
+ * on that dollar-valued column and a select naming it answers 42501 on the whole read.
+ * Phase 297 (2026-12-20) extends that to every caller: no caller of this reader names
+ * `aum`, because `authenticated`'s grant on it narrows too. A signed-in surface that may
+ * show a dollar figure reads it through `read_strategy_dollar_figures`
+ * (`src/lib/dollar-figures.ts`) and merges it onto these rows.
  */
 export async function getStrategiesByCategory(
   categorySlug: string,
-  lane: "anon" | "signed-in" = "anon",
 ): Promise<PublicRankedStrategyRow[]> {
   const supabase = await createClient();
-  const signedInColumns = lane === "signed-in" ? ", aum" : "";
 
   // Single query: join strategies with category filter + analytics +
   // strategy_verifications (Phase 15 / CSV-03). The verifications join is
@@ -799,7 +799,7 @@ export async function getStrategiesByCategory(
         supabase
           .from("strategies")
           .select(
-            `${STRATEGY_PUBLIC_COLUMNS}${signedInColumns}, discovery_categories!inner(slug), strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
+            `${STRATEGY_PUBLIC_COLUMNS}, discovery_categories!inner(slug), strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
           )
           .eq("discovery_categories.slug", categorySlug),
       );
@@ -1004,6 +1004,9 @@ async function shapeRankingRows(
  * see `series_end === undefined` on every row and the badge would cap at
  * "unknown" for rows whose series is right there in the payload — a
  * conservatism with no informational excuse.
+ *
+ * Phase 297 (2026-12-20): `getMyStrategies` no longer keeps a wildcard embed, so it now projects
+ * the `series_end` alias too; the derivation below stays as the fallback for a row without it.
  *
  * ⚠️ This is a DERIVATION, never a fabrication: a missing/empty/unparseable
  * series answers `null` (unknown), which the freshness resolver treats as
@@ -1316,14 +1319,17 @@ export async function getMyStrategies(
 
   const { data, error } = await supabase
     .from("strategies")
-    // RANK-02 / D-02 EXEMPTION — the wildcard analytics embed stays HERE and
-    // only here: the `.eq("user_id", userId)` on the next line scopes this read
-    // to the session owner's OWN rows, so the columns RANK-02 keeps from
-    // anonymous readers (daily_returns, metrics_json, data_quality_flags) never
-    // leave the owner they belong to. Every other embed in the class is now an
-    // explicit projection; adding a NON-owner-scoped caller to this function
-    // would silently re-open that class.
-    .select(`*, strategy_analytics (*)`)
+    // Phase 297 (2026-12-20): no wildcard any more. The RANK-02 / D-02 EXEMPTION that
+    // kept `strategy_analytics (*)` here (scoped by `.eq("user_id", userId)` below) is
+    // gone: PR-3 refuses `authenticated` the four dollar-valued columns, so even an
+    // owner-scoped wildcard read would fail whole with 42501. The strategies half is the
+    // public projection plus `api_key_id` (the owner-read pin's literal) and the analytics
+    // half is the projection the live owner list uses, with no blob. The read has no
+    // caller today and is kept narrowed, not deleted: the owner-read pin, the anon census's
+    // calibration sample and the compile guard's `OwnerRow` type all reference it.
+    .select(
+      `${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
+    )
     .eq("user_id", userId)
     .neq("status", "archived");
 
@@ -2219,8 +2225,10 @@ export async function getPortfolioStrategies(portfolioId: string) {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("portfolio_strategies")
+    // Phase 297 (2026-12-20): the `strategies (...)` embed no longer names `aum`; PR-3 refuses
+    // `authenticated` that column and a named column fails the whole read (no caller today).
     .select(`
-      *, strategies (id, name, status, strategy_types, supported_exchanges, start_date, aum,
+      *, strategies (id, name, status, strategy_types, supported_exchanges, start_date,
         strategy_analytics (cagr, sharpe, max_drawdown, volatility, cumulative_return, sparkline_returns, computed_at, computation_status, trades_fetched_at, returns_series, daily_returns, data_quality_flags)
       )
     `)

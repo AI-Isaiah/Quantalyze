@@ -215,7 +215,6 @@ const TS_CENSUS: CensusMap = {
   "src/lib/portfolio-analytics-adapter.ts::computed_at": { count: 4, class: "other-table", reason: "portfolio_analytics row adapter (a row without a date is rejected); not strategy_analytics" },
   "src/lib/queries.ts::computed_at": { count: 21, class: "plumbing", reason: "MIXED, no decision on the strategy side: the percentile, record and category select strings (6), PUBLIC_ANALYTICS_COLUMNS, the getFactsheetDetail and getPortfolioStrategies selects, two dashboard selects and the two `_ca` strips that drop the date after the snapshot rule has read it. other-table, 8 sites: portfolio_analytics orders (3), allocator_equity_derived row type, read, select and order (4), match_batches order (1)" },
   "src/lib/queries.ts::last_success_computed_at": { count: 4, class: "plumbing", reason: "the snapshot alias in three select strings and the delete that drops it from the payload; the rule that reads it is pinned on stored-analytics-result.ts" },
-  "src/lib/queries.ts::strategy_analytics(*)": { count: 1, class: "plumbing", reason: "getMyStrategies' wildcard embed (owner-scoped). Its rows type as StrategyAnalytics with computed_at: string | null, so tsc carries the NULL arm to every consumer; the explicit readers are classified in their own files" },
   "src/lib/stored-analytics-result.ts::computed_at": { count: 5, class: "reader-evidence", reason: "the snapshot binding rule and its row types. NULL arm: isSameInstant answers false unless both values are strings, so a NULL date never binds a last_success_snapshot", arm: "if (typeof a !== \"string\" || typeof b !== \"string\") return false;" },
   "src/lib/stored-analytics-result.ts::last_success_computed_at": { count: 2, class: "reader-evidence", reason: "the held-row snapshot comparison. NULL arm: isSameInstant fails closed on a non-string, so a NULL date never binds a snapshot", arm: "if (typeof a !== \"string\" || typeof b !== \"string\") return false;" },
   "src/lib/types.ts::computed_at": { count: 7, class: "plumbing", reason: "MIXED: StrategyAnalytics.computed_at: string | null (the type is the check) is the strategy side. other-table, 6 sites: four strategy_analytics_series payload variants, PortfolioAnalytics and a position snapshot row" },
@@ -489,11 +488,26 @@ describe("computed_at reader census (Phase 238 plan 08, SC-1)", () => {
     expect(pop.sql.views.length, "SQL views found in the baseline").toBeGreaterThanOrEqual(FLOORS.sqlViews);
   });
 
-  it("anti-vacuity: the class set the maps use is exactly the legal set, and the live wildcard embed is seen", () => {
+  it("anti-vacuity: the class set the maps use is exactly the legal set", () => {
     const used = new Set([...Object.values(TS_CENSUS), ...Object.values(PY_CENSUS), ...Object.values(SQL_CENSUS)].map((e) => e.class));
     expect([...used].sort()).toEqual([...LEGAL_CLASSES].sort());
-    // The embed is invisible to a token scan; the second pattern is the only thing that sees it.
-    expect(pop.ts.counts.get("src/lib/queries.ts::strategy_analytics(*)")).toBe(1);
+  });
+
+  // Phase 297 (2026-12-20): the one live wildcard embed (getMyStrategies') is gone, because PR-3
+  // refuses `authenticated` the dollar-valued columns a wildcard names. This census used to prove
+  // its wildcard pattern by finding that live embed; with none left, the pattern is proven on a
+  // synthetic sample instead, and the live tree is asserted to hold none. A pattern that went
+  // blind would otherwise read as a clean tree.
+  it("anti-vacuity: the strategy_analytics(*) pattern sees a plain and a hinted wildcard embed, and the live TS tree holds none", () => {
+    const entry = TS_WILDCARDS.find(([name]) => name === "strategy_analytics(*)");
+    expect(entry, "TS_WILDCARDS names the strategy_analytics(*) pattern").toBeDefined();
+    const re = entry![1];
+    expect(re.test("strategies"), "the pattern does not match a bare table name").toBe(false);
+    expect("select(`*, strategy_analytics (*)`)".match(re)?.length).toBe(1);
+    expect("select(`*, strategy_analytics!hint ( * )`)".match(re)?.length).toBe(1);
+    expect("select(`*, strategy_analytics (cagr, sharpe)`)".match(re)).toBeNull();
+    const live = [...pop.ts.counts.keys()].filter((k) => k.endsWith("::strategy_analytics(*)"));
+    expect(live, "no live TS file may embed strategy_analytics through a wildcard").toEqual([]);
   });
 
   it("233's FRESH-02 prober arm reads allocator_equity_derived, not strategy_analytics (other-table, outside the corpora)", () => {

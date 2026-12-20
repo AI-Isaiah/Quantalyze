@@ -6,6 +6,7 @@ import {
   draftMatchesSource,
   readLatestWizardDraft,
 } from "@/lib/wizard/draft-query";
+import { holdCapture } from "@/lib/hold-capture";
 import { WizardClient } from "./WizardClient";
 
 /**
@@ -93,9 +94,17 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
   // tell a CSV draft from a composite one (A4 / Pitfall W-2).
   let draft: Awaited<ReturnType<typeof readLatestWizardDraft>>["draft"] = null;
   let kind: Awaited<ReturnType<typeof readLatestWizardDraft>>["kind"] = null;
+  // 297 review M2: a FAILED read (returned select error, or the throw below) is not the same
+  // fact as "no draft". The wizard still renders fresh and usable, but the owner is told the
+  // saved draft could not be loaded, so a draft that vanished is not read as a draft that never
+  // existed. The failed draft is never handed to WizardClient, so it stays out of finalize.
+  let draftReadFailed = false;
   try {
-    ({ draft, kind } = await readLatestWizardDraft(supabase, user.id));
+    const read = await readLatestWizardDraft(supabase, user.id, holdCapture);
+    ({ draft, kind } = read);
+    draftReadFailed = read.error !== null;
   } catch (err) {
+    draftReadFailed = true;
     // Never surface the raw message — it can carry internal detail (H-0305),
     // and this is a Server Component, so an uncaught throw here is the whole
     // page. Degrade to "no draft": the wizard still renders and the user can
@@ -137,12 +146,22 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
       blank is acceptable; if we ever want a skeleton, mirror the chrome
       exactly to avoid layout shift.
     */
-    <Suspense key={source} fallback={null}>
-      <WizardClient
-        key={source}
-        initialDraft={initialDraft}
-        initialDraftKind={initialDraftKind}
-      />
-    </Suspense>
+    <>
+      {draftReadFailed ? (
+        <p
+          className="mb-3 text-caption text-text-muted"
+          data-testid="wizard-draft-read-failed"
+        >
+          We couldn&apos;t load your saved draft. Reload to try again.
+        </p>
+      ) : null}
+      <Suspense key={source} fallback={null}>
+        <WizardClient
+          key={source}
+          initialDraft={initialDraft}
+          initialDraftKind={initialDraftKind}
+        />
+      </Suspense>
+    </>
   );
 }

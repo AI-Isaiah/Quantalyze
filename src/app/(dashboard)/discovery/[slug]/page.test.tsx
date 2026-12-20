@@ -59,6 +59,18 @@ vi.mock("@/lib/discovery/shared-account-partners", () => ({
   getSharedAccountPartners: (...args: unknown[]) => getSharedAccountPartners(...args),
 }));
 
+// Phase 297: the gated AUM read is a spy; the merge rule is the REAL function, so the page's
+// showAum decision is the module's own. Default: the read answered for the one listed strategy.
+const AUM = 5_000_000;
+const readViewerAum = vi.fn(
+  async (..._args: unknown[]): Promise<Map<string, number | null> | null> =>
+    new Map<string, number | null>([["s-1", AUM]]),
+);
+vi.mock("@/lib/dollar-figures", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/dollar-figures")>("@/lib/dollar-figures");
+  return { ...actual, readViewerAum: (...args: unknown[]) => readViewerAum(...args) };
+});
+
 // A recording stub: the page's prop list is the thing under test.
 let tableProps: Record<string, unknown> | null = null;
 vi.mock("@/components/strategy/StrategyTable", () => ({
@@ -83,6 +95,8 @@ beforeEach(() => {
   tableProps = null;
   getSharedAccountPartners.mockReset();
   getSharedAccountPartners.mockResolvedValue(null);
+  readViewerAum.mockReset();
+  readViewerAum.mockResolvedValue(new Map<string, number | null>([["s-1", AUM]]));
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(FROZEN_NOW));
 });
@@ -101,7 +115,7 @@ describe("/discovery/[slug] hands the table a server instant (CLAR-02)", () => {
 
   it("keeps every prop it passed before: strategies, categorySlug, portfolioId, userId, initialWatchedSet, percentiles", async () => {
     await renderPage("crypto-sma");
-    expect(tableProps!.strategies).toBe(STRATEGIES);
+    expect(tableProps!.strategies).toEqual([{ ...STRATEGIES[0], aum: AUM }]);
     expect(tableProps!.categorySlug).toBe("crypto-sma");
     expect(tableProps!.portfolioId).toBe(PORTFOLIO.id);
     expect(tableProps!.userId).toBe(USER_ID);
@@ -109,12 +123,12 @@ describe("/discovery/[slug] hands the table a server instant (CLAR-02)", () => {
     expect(tableProps!.percentiles).toBe(PERCENTILES);
   });
 
-  it("Phase 285.1 D-04: asks for the signed-in lane, so the Discovery AUM column keeps its data", async () => {
+  it("Phase 297: asks for the category by slug alone, with no lane argument, so its select names no dollar column", async () => {
     const { getStrategiesByCategory } = await import("@/lib/queries");
     vi.mocked(getStrategiesByCategory).mockClear();
     await renderPage("crypto-sma");
     expect(getStrategiesByCategory).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(getStrategiesByCategory).mock.calls[0]).toEqual(["crypto-sma", "signed-in"]);
+    expect(vi.mocked(getStrategiesByCategory).mock.calls[0]).toEqual(["crypto-sma"]);
   });
 
   it("opts the table into Compare selection (ROUTE-05, D-04)", async () => {
@@ -125,6 +139,36 @@ describe("/discovery/[slug] hands the table a server instant (CLAR-02)", () => {
   it("passes no visibility prop, so the table runs on the published-only default where the verdict applies", async () => {
     await renderPage();
     expect("visibility" in tableProps!).toBe(false);
+  });
+});
+
+describe("/discovery/[slug] shows AUM only when the gated read answered for every listed strategy (Phase 297, 194 D-22)", () => {
+  it("reads through the gated function with the page's cookie client and the listed ids, and shows the column with the figure", async () => {
+    await renderPage();
+    expect(readViewerAum).toHaveBeenCalledTimes(1);
+    const [client, ids] = readViewerAum.mock.calls[0];
+    expect(typeof (client as { auth: unknown }).auth).toBe("object");
+    expect(ids).toEqual(["s-1"]);
+    expect(tableProps!.showAum).toBe(true);
+    expect((tableProps!.strategies as Array<{ aum?: number | null }>)[0].aum).toBe(AUM);
+  });
+
+  it("a failed read (null) drops the column and carries no figure: never a column of dashes", async () => {
+    readViewerAum.mockResolvedValue(null);
+    await renderPage();
+    expect(tableProps!.showAum).toBe(false);
+    expect(
+      Object.prototype.hasOwnProperty.call((tableProps!.strategies as object[])[0], "aum"),
+    ).toBe(false);
+  });
+
+  it("a read that did not answer for the listed strategy (an empty answer) drops the column too", async () => {
+    readViewerAum.mockResolvedValue(new Map());
+    await renderPage();
+    expect(tableProps!.showAum).toBe(false);
+    expect(
+      Object.prototype.hasOwnProperty.call((tableProps!.strategies as object[])[0], "aum"),
+    ).toBe(false);
   });
 });
 
@@ -158,7 +202,7 @@ describe("/discovery/[slug] passes the admin-only partner map only for an admin 
     // The reader catches its own failures and returns null (it never throws); this is that outcome.
     getSharedAccountPartners.mockResolvedValue(null);
     await renderPage();
-    expect(tableProps!.strategies).toBe(STRATEGIES);
+    expect(tableProps!.strategies).toEqual([{ ...STRATEGIES[0], aum: AUM }]);
     expect("sharedAccountPartners" in tableProps!).toBe(false);
   });
 });

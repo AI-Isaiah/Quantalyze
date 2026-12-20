@@ -33,6 +33,7 @@ function renderDrawer(overrides: Partial<{
   onClose: () => void;
   setDraft: (d: DiscoveryViewPreferences) => void;
   onSave: () => void;
+  showAum: boolean;
 }> = {}) {
   const onClose = overrides.onClose ?? vi.fn();
   const setDraft = overrides.setDraft ?? vi.fn();
@@ -49,12 +50,24 @@ function renderDrawer(overrides: Partial<{
       setDraft={setDraft}
       persisted={persisted}
       onSave={onSave}
+      showAum={overrides.showAum}
     />,
   );
   return { ...utils, onClose, setDraft, onSave, draft, persisted };
 }
 
 describe("CustomizeDrawer", () => {
+  it("offers an AUM default sort by default, and none when showAum is false (297 WR-01)", () => {
+    const values = () =>
+      Array.from((screen.getByLabelText("Default sort key") as HTMLSelectElement).options).map((o) => o.value);
+    const shown = renderDrawer();
+    expect(values()).toContain("aum");
+    shown.unmount();
+    renderDrawer({ showAum: false });
+    expect(values()).not.toContain("aum");
+    expect(values()).toContain("sharpe");
+  });
+
   it("renders nothing when open=false", () => {
     const { container } = renderDrawer({ open: false });
     expect(container.firstChild).toBeNull();

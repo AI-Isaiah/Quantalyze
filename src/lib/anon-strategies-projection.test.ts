@@ -22,6 +22,10 @@
  *   3. The landing page's strategies count (`src/app/(marketing)/page.tsx`) selects `"id"`.
  *      A HEAD count expands a wildcard against the column grants too (measured on the simulated
  *      revoke: HTTP 401), so a `"*"` count is the same outage.
+ *   2c. Phase 297 ([285.1-CENSUS-ALIAS-BLOB]): every item is resolved to the column it READS before it is
+ *      matched (`resolveSelectLeaves`, `src/test/helpers/select-census.ts`): an aliased `aum`, a cast
+ *      `aum`, a path off a blob and a blob inside an embedded `strategy_analytics` select are each a
+ *      violation, on the anonymous-route scan and on the `anon-public-columns` readers alike.
  *   4. Every non-test `.ts`/`.tsx` file under the src/app directories of every anonymous route.
  *      The route axis is DERIVED, not hand-listed (Phase 248 SQLGATES2, SQLG-01): `PUBLIC_ROUTES`
  *      is read out of `src/proxy.ts` with `parsePublicRoutes` (the tested parser of
@@ -47,6 +51,11 @@
  * `src/lib/anon-strategies-live-probe.test.ts` (real anon client against the local lane) is the
  * behavioural backstop for everything this file cannot see.
  *
+ * Phase 297 (plan 10): these censuses (this one and `src/lib/signed-in-dollar-census.test.ts`) read SOURCE
+ * TEXT. A table name held in a variable (`gdpr-export.ts`'s `.from(spec.table)`), a column list assembled
+ * at run time, or a read through a helper the scanner does not follow are invisible to them; the live
+ * probe and plan 11's simulated revoke are the behavioural backstop.
+ *
  * Idiom: the source-walker of `src/lib/sec-005-api-keys-projection.test.ts`.
  */
 
@@ -55,6 +64,13 @@ import { readdirSync, readFileSync, lstatSync } from "fs";
 import { join, relative, resolve } from "path";
 import { STRATEGY_PUBLIC_COLUMNS_ARR } from "./constants";
 import { parsePublicRoutes } from "../../scripts/check-route-contract";
+import {
+  selectArgAfter,
+  stripComments,
+  topLevelItems,
+  resolveSelectLeaves,
+  selectViolations,
+} from "../test/helpers/select-census";
 
 const REPO_ROOT = resolve(__dirname, "..", "..");
 const QUERIES_PATH = join(REPO_ROOT, "src", "lib", "queries.ts");
@@ -135,118 +151,6 @@ const ANON_ROUTE_EXEMPTIONS: Array<{ file: string; select: string; auth: string;
 // ---------------------------------------------------------------- source scanning helpers
 
 const FROM_STRATEGIES = /\.from\s*\(\s*["'`]strategies["'`]\s*\)/g;
-
-/**
- * Returns the text between the parentheses of the `.select(` call that follows `fromEnd`, with
- * comments removed and strings kept verbatim, or null when no `.select(` appears before the next
- * `.from(` (that chain is not a select). The scanner tracks string, template-literal and comment
- * state so a `)` or an apostrophe inside either cannot end the argument early.
- */
-function selectArgAfter(src: string, fromEnd: number): string | null {
-  const rest = src.slice(fromEnd);
-  const nextFrom = rest.search(/\.from\s*\(/);
-  const window = nextFrom === -1 ? rest : rest.slice(0, nextFrom);
-  const m = /\.select\s*\(/.exec(window);
-  if (!m) return null;
-  const start = fromEnd + m.index + m[0].length;
-  let depth = 1;
-  let out = "";
-  for (let i = start; i < src.length; i++) {
-    const c = src[i];
-    const n = src[i + 1];
-    if (c === "/" && n === "/") {
-      while (i < src.length && src[i] !== "\n") i++;
-      continue;
-    }
-    if (c === "/" && n === "*") {
-      i += 2;
-      while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) i++;
-      i++;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === "`") {
-      const quote = c;
-      out += c;
-      i++;
-      while (i < src.length && src[i] !== quote) {
-        if (src[i] === "\\") {
-          out += src[i];
-          i++;
-        }
-        out += src[i];
-        i++;
-      }
-      out += quote;
-      continue;
-    }
-    if (c === "(") depth++;
-    if (c === ")") {
-      depth--;
-      if (depth === 0) return out;
-    }
-    out += c;
-  }
-  return null; // unterminated: the caller treats null as "could not extract"
-}
-
-/** `src` with line and block comments removed and strings kept verbatim (the same skipping as selectArgAfter). */
-function stripComments(src: string): string {
-  let out = "";
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    const n = src[i + 1];
-    if (c === "/" && n === "/") {
-      while (i < src.length && src[i] !== "\n") i++;
-      out += "\n";
-      continue;
-    }
-    if (c === "/" && n === "*") {
-      i += 2;
-      while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) i++;
-      i++;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === "`") {
-      const quote = c;
-      out += c;
-      i++;
-      while (i < src.length && src[i] !== quote) {
-        if (src[i] === "\\") {
-          out += src[i];
-          i++;
-        }
-        out += src[i];
-        i++;
-      }
-      out += quote;
-      continue;
-    }
-    out += c;
-  }
-  return out;
-}
-
-/**
- * The top-level items of a select argument, split on commas outside brackets. Items are returned
- * raw (quotes and whitespace kept); `isWildcard` and the `aum` class rule both read them.
- */
-function topLevelItems(arg: string): string[] {
-  let depth = 0;
-  let item = "";
-  const items: string[] = [];
-  for (const c of arg.trim()) {
-    if (c === "(" || c === "[" || c === "{") depth++;
-    if (c === ")" || c === "]" || c === "}") depth--;
-    if (c === "," && depth === 0) {
-      items.push(item);
-      item = "";
-    } else {
-      item += c;
-    }
-  }
-  items.push(item);
-  return items;
-}
 
 /** An item with quotes, backticks and whitespace removed: how the item-exact checks compare. */
 function bareItem(item: string): string {
@@ -402,7 +306,11 @@ type ReaderClass = "anon-public-columns" | "anon-narrow" | "authenticated-cross-
  *   anon-narrow                no wildcard, no api_key_id (a published-only narrow projection).
  *   authenticated-cross-owner  no wildcard, no api_key_id (an authenticated reader of OTHER owners' rows).
  *   authenticated-owner        reads only the session owner's own rows: `scope` must appear in the same
- *                              chain after the `.from("strategies")`, so the read may keep a wildcard or api_key_id.
+ *                              chain after the `.from("strategies")`, so the read may name api_key_id.
+ *                              Phase 297: the owner scope no longer licenses a wildcard or a dollar-valued
+ *                              column. After PR-3 `authenticated` holds no SELECT on aum or the three
+ *                              blobs, so an owner-scoped read that names one, or a `*` leaf, answers 42501
+ *                              like any other; the owner's own figure comes through the gated function.
  */
 const READER_CLASSES: Record<string, { cls: ReaderClass; scope?: string; reason: string }> = {
   getStrategiesByCategory: {
@@ -434,7 +342,7 @@ const READER_CLASSES: Record<string, { cls: ReaderClass; scope?: string; reason:
     cls: "authenticated-owner",
     scope: '.eq("user_id", userId)',
     reason:
-      "The owner's own strategies: the wildcard stays only because the read is scoped to the session owner (RANK-02 / D-02 EXEMPTION comment in the function).",
+      "The owner's own strategies. Phase 297 plan 09 narrowed the read to the public projection, api_key_id and the ranking analytics projection (no wildcard, no dollar-valued column); it has no non-test caller.",
   },
   hasAnyOwnStrategies: {
     cls: "authenticated-owner",
@@ -595,10 +503,9 @@ describe("ANONKEYID: anonymous route directories (derived from PUBLIC_ROUTES)", 
       const src = readFileSync(file, "utf8");
       for (const { arg, index } of strategiesSelects(src)) {
         if (arg === null) continue; // an insert/update/delete chain, not a read
-        // Phase 285.1 SC-1: a top-level `aum` item is an outage-class anonymous read once anon's
-        // SELECT on it is revoked. Item-exact, so an embed or an alias holding the letters is not a hit.
-        const namesAum = topLevelItems(arg).some((it) => bareItem(it) === "aum");
-        if (!(isWildcard(arg) || arg.includes("api_key_id") || namesAum)) continue;
+        // Phase 285.1 SC-1 + Phase 297: an `aum` leaf or a dollar-valued blob leaf (aliased, cast,
+        // path-read or inside an embed) is an outage-class anonymous read once anon's SELECT on it is revoked.
+        if (!anonRouteViolation(arg)) continue;
         const norm = normaliseSelect(arg);
         const hits = ANON_ROUTE_EXEMPTIONS.map((e, i) => ({ e, i })).filter(({ e }) => {
           if (e.file !== rel || normaliseSelect(e.select) !== norm) return false;
@@ -698,6 +605,10 @@ describe("ANONKEYID: every src/lib/queries.ts reader of strategies is classified
         if (!chainHoldsScope(h.body, h.index - h.bodyStart, scope)) {
           violations.push(`${h.name} (authenticated-owner): the owner-scope literal \`${scope}\` does not follow its .from("strategies")`);
         }
+        // Phase 297: the owner scope licenses api_key_id only, never a wildcard or a dollar-valued leaf.
+        for (const v of selectViolations(resolveSelectLeaves(h.arg, "strategies"), "strategies")) {
+          violations.push(`${h.name} (authenticated-owner) ${v}: the owner scope no longer licenses it, authenticated loses SELECT on it in PR-3. Select: ${h.arg}`);
+        }
         if (k.reason.trim() === "") violations.push(`${h.name}: empty reason`);
         continue;
       }
@@ -706,15 +617,58 @@ describe("ANONKEYID: every src/lib/queries.ts reader of strategies is classified
       // Phase 285.1 D-04: an anonymous reader must not name a dollar-valued column. Anon will hold
       // no SELECT on it once the revoke applies, and a select that names it answers 42501 on the
       // whole read. Item-exact, so an embed or an alias containing the letters is not a hit.
-      if (k.cls === "anon-public-columns" && topLevelItems(h.arg).some((it) => bareItem(it) === "aum")) {
-        violations.push(
-          `${h.name} (anon-public-columns) selects a dollar-valued column (aum) at the top level: anon will hold no SELECT on it after the Phase 285.1 revoke, so this read would answer 42501. Select: ${h.arg}`,
-        );
+      if (k.cls === "anon-public-columns") {
+        for (const v of selectViolations(resolveSelectLeaves(h.arg, "strategies"), "strategies")) {
+          violations.push(
+            `${h.name} (anon-public-columns) ${v}: anon will hold no SELECT on it after the Phase 285.1 revoke, so this read would answer 42501. Select: ${h.arg}`,
+          );
+        }
       }
       if (k.cls === "anon-public-columns" && !h.arg.includes("STRATEGY_PUBLIC_COLUMNS")) {
         violations.push(`${h.name} (anon-public-columns) must project STRATEGY_PUBLIC_COLUMNS. Select: ${h.arg}`);
       }
     }
     expect(violations, `a queries.ts strategies reader breaks its READER_CLASSES rule:\n${violations.join("\n")}`).toEqual([]);
+  });
+});
+
+/**
+ * Phase 297 ([285.1-CENSUS-ALIAS-BLOB]): the anonymous-route item check. Each select item is resolved
+ * to the column it READS (alias prefix, `::cast`, `->` / `->>` path, aggregate suffix and spread
+ * stripped; embeds recursed with their table), so an aliased `aum`, a cast `aum`, a path off a blob
+ * and a dollar-valued blob inside an embedded `strategy_analytics` select are each a violation. A
+ * wildcard, an empty select and the text `api_key_id` stay violations as before.
+ */
+function anonRouteViolation(arg: string): boolean {
+  return (
+    isWildcard(arg) ||
+    arg.includes("api_key_id") ||
+    selectViolations(resolveSelectLeaves(arg, "strategies"), "strategies").length > 0
+  );
+}
+
+describe("297: the anonymous-route rule resolves each item to the column it reads ([285.1-CENSUS-ALIAS-BLOB])", () => {
+  it("an aliased aum item is a violation", () => {
+    expect(anonRouteViolation('"id, shown:aum"')).toBe(true);
+  });
+  it("a cast aum item is a violation", () => {
+    expect(anonRouteViolation('"id, aum::text"')).toBe(true);
+  });
+  it("a dollar-valued blob inside an embedded strategy_analytics select is a violation", () => {
+    expect(anonRouteViolation('"id, strategy_analytics ( computed_at, trade_metrics )"')).toBe(true);
+  });
+  it("a path off a blob, a hinted and aliased blob embed, a spread and an embed wildcard are violations", () => {
+    expect(anonRouteViolation('"id, sa:strategy_analytics!inner ( volume_metrics->daily )"')).toBe(true);
+    expect(anonRouteViolation('"id, strategy_analytics ( trade_metrics->>gross_volume_usd::numeric )"')).toBe(true);
+    expect(anonRouteViolation('"id, ...strategy_analytics ( exposure_metrics )"')).toBe(true);
+    expect(anonRouteViolation('"id, strategy_analytics ( * )"')).toBe(true);
+    expect(anonRouteViolation('"id, aum.sum()"')).toBe(true);
+  });
+  it("a clean public projection and a count read are not violations (the rule is not vacuous in the other direction)", () => {
+    expect(anonRouteViolation('"id, name, strategy_analytics ( computed_at, sharpe, metrics_json->three_month )"')).toBe(false);
+    expect(anonRouteViolation('"id", { count: "exact", head: true }')).toBe(false);
+    expect(anonRouteViolation('"id, discovery_categories!inner ( slug )"')).toBe(false);
+    // the OUTER table decides: a blob name directly on strategies is not a strategy_analytics read
+    expect(anonRouteViolation('"id, exposure_metrics->>gross"')).toBe(false);
   });
 });

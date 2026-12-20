@@ -256,6 +256,13 @@ interface StrategiesSectionProps {
   allocatorFurniture?: boolean;
   /** Seeds the table sort only (StrategyTable's `initialSort`). */
   initialSort?: ComponentProps<typeof StrategyTable>["initialSort"];
+  /**
+   * Phase 297 (DOLLAR-01): whether the AUM column shows. `false` when the gated dollar read
+   * did not answer for every listed row (`mergeListAum`), so the table drops the column
+   * instead of printing dashes. Defaults to `true`, StrategyTable's own default, so a mount
+   * that passes no `showAum` renders as it always has.
+   */
+  showAum?: boolean;
 }
 
 export function StrategiesSection({
@@ -267,6 +274,7 @@ export function StrategiesSection({
   managerRows,
   allocatorFurniture = false,
   initialSort,
+  showAum = true,
 }: StrategiesSectionProps) {
   const [wizardOpen, setWizardOpen] = useState(false);
   // 162-06 / HONEST-06 — WHICH key the owner clicked, or null for every other
@@ -336,6 +344,7 @@ export function StrategiesSection({
         managerRows={managerRows}
         allocatorFurniture={allocatorFurniture}
         initialSort={initialSort}
+        showAum={showAum}
         placeholderKeys={placeholderKeys}
         // 162-06 / HONEST-06 — resolve the clicked id against the SAME array
         // that rendered the row, so the summary can only ever show labels this

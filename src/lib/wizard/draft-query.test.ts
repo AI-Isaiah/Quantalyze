@@ -1,10 +1,19 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   deriveDraftKind,
   draftMatchesSource,
   readLatestWizardDraft,
 } from "./draft-query";
+
+// 297 DOLLARREAD: the owner's AUM comes through the gated read, never the table select.
+const readViewerAumMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/dollar-figures", () => ({
+  readViewerAum: (...args: unknown[]) => readViewerAumMock(...args),
+}));
+
+const captureToSentry = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry }));
 
 /**
  * Phase 154 / WIZCONT-01 — the single-sourced wizard-draft read.
@@ -27,6 +36,11 @@ import {
  *     deletes it.
  *  3. `draftMatchesSource` is the rule BOTH entry paths apply, so it is pinned
  *     as a full truth table rather than at the one call site that exists first.
+ *  3b. 297: the draft's `aum` is NOT in the select any more (a column-level grant
+ *     narrowing would answer 42501 on the whole read). It is merged from the gated
+ *     read, and a failed or partial gated read THROWS: a draft offered with an
+ *     AUM field the read did not fill would be finalized with NULL over the stored
+ *     figure. A withheld draft makes no gated read at all.
  *  4. `readLatestWizardDraft` RETURNS a draft-select error instead of throwing,
  *     because the SSR wizard page has always degraded to "start fresh" on a
  *     failed read; throwing would 500 the page. That posture is a decision, so
@@ -115,7 +129,6 @@ function draftRow(overrides: Record<string, unknown> = {}) {
     markets: null,
     supported_exchanges: null,
     leverage_range: null,
-    aum: null,
     max_capacity: null,
     api_key_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     asset_class: null,
@@ -123,6 +136,13 @@ function draftRow(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+const GATED_AUM = 5_250_000;
+
+beforeEach(() => {
+  readViewerAumMock.mockReset();
+  readViewerAumMock.mockResolvedValue(new Map([[DRAFT_ID, GATED_AUM]]));
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -218,7 +238,7 @@ describe("readLatestWizardDraft — the one query shape", () => {
     const [read] = calls;
     expect(read.table).toBe("strategies");
     expect(read.columns).toBe(
-      "id, name, description, category_id, strategy_types, subtypes, markets, supported_exchanges, leverage_range, aum, max_capacity, api_key_id, asset_class, created_at",
+      "id, name, description, category_id, strategy_types, subtypes, markets, supported_exchanges, leverage_range, max_capacity, api_key_id, asset_class, created_at",
     );
     expect(read.eq).toEqual([
       ["user_id", USER_ID],
@@ -228,6 +248,122 @@ describe("readLatestWizardDraft — the one query shape", () => {
     expect(read.order).toEqual([["created_at", { ascending: false }]]);
     expect(read.limit).toBe(1);
     expect(read.maybeSingle).toBe(true);
+  });
+
+  it("the draft carries the GATED aum, asked for as the same client and for the draft's own id only", async () => {
+    const { client } = makeClient({
+      strategies: () => ({ data: draftRow(), error: null }),
+    });
+
+    const result = await readLatestWizardDraft(client, USER_ID);
+
+    expect(result.draft?.aum).toBe(GATED_AUM);
+    expect(readViewerAumMock).toHaveBeenCalledTimes(1);
+    expect(readViewerAumMock.mock.calls[0][0]).toBe(client);
+    expect(readViewerAumMock.mock.calls[0][1]).toEqual([DRAFT_ID]);
+  });
+
+  it("a stored NULL aum is a figure the viewer may see and it is empty: the draft still comes back, aum null", async () => {
+    readViewerAumMock.mockResolvedValue(new Map([[DRAFT_ID, null]]));
+    const { client } = makeClient({
+      strategies: () => ({ data: draftRow(), error: null }),
+    });
+
+    const result = await readLatestWizardDraft(client, USER_ID);
+
+    expect(result.draft?.id).toBe(DRAFT_ID);
+    expect(result.draft?.aum).toBeNull();
+  });
+
+  it("a FAILED gated read (null) throws and offers no draft: finalize would write NULL over the stored figure", async () => {
+    readViewerAumMock.mockResolvedValue(null);
+    const { client } = makeClient({
+      strategies: () => ({ data: draftRow(), error: null }),
+    });
+
+    await expect(readLatestWizardDraft(client, USER_ID)).rejects.toThrow(
+      /unknowable/i,
+    );
+  });
+
+  it("a PARTIAL gated read (no entry for the draft) throws the same way", async () => {
+    readViewerAumMock.mockResolvedValue(new Map());
+    const { client } = makeClient({
+      strategies: () => ({ data: draftRow(), error: null }),
+    });
+
+    await expect(readLatestWizardDraft(client, USER_ID)).rejects.toThrow(
+      /unknowable/i,
+    );
+  });
+
+  it("an owner-arm EMPTY answer is captured to Sentry as owner-empty and handed to hold; a failed read is not double-reported", async () => {
+    const chain = Promise.resolve();
+    captureToSentry.mockReset();
+    captureToSentry.mockReturnValue(chain);
+    const hold = vi.fn();
+    const { client } = makeClient({
+      strategies: () => ({ data: draftRow(), error: null }),
+    });
+
+    readViewerAumMock.mockResolvedValue(new Map());
+    await expect(readLatestWizardDraft(client, USER_ID, hold)).rejects.toThrow(/unknowable/i);
+    expect(captureToSentry).toHaveBeenCalledTimes(1);
+    const [err, opts] = captureToSentry.mock.calls[0];
+    expect((err as Error).message).toBe("owner-arm dollar read returned no row");
+    expect(opts.tags).toEqual({ op: "readViewerAum", arm: "owner-empty" });
+    expect(opts.extra).toEqual({ id: DRAFT_ID });
+    expect(hold).toHaveBeenCalledWith(chain);
+    // The hold callback also reaches readViewerAum.
+    expect(readViewerAumMock.mock.calls[0][2]).toBe(hold);
+
+    // A null answer is a failed read: readViewerAum reported it itself.
+    captureToSentry.mockClear();
+    hold.mockClear();
+    readViewerAumMock.mockResolvedValue(null);
+    await expect(readLatestWizardDraft(client, USER_ID, hold)).rejects.toThrow(/unknowable/i);
+    expect(captureToSentry).not.toHaveBeenCalled();
+    expect(hold).not.toHaveBeenCalled();
+  });
+
+  it("an owner-arm empty answer still captures (and throws) when a client caller passes no hold", async () => {
+    captureToSentry.mockReset();
+    readViewerAumMock.mockResolvedValue(new Map());
+    const { client } = makeClient({
+      strategies: () => ({ data: draftRow(), error: null }),
+    });
+    await expect(readLatestWizardDraft(client, USER_ID)).rejects.toThrow(/unknowable/i);
+    expect(captureToSentry).toHaveBeenCalledTimes(1);
+  });
+
+  it("a WITHHELD kind (zero members) makes no gated read, and neither does no draft or a select error", async () => {
+    const zero = makeClient({
+      strategies: () => ({ data: draftRow({ api_key_id: null }), error: null }),
+      strategy_keys: () => ({ count: 0, error: null }),
+    });
+    await readLatestWizardDraft(zero.client, USER_ID);
+
+    const none = makeClient({ strategies: () => ({ data: null, error: null }) });
+    await readLatestWizardDraft(none.client, USER_ID);
+
+    const failed = makeClient({
+      strategies: () => ({ data: null, error: { message: "boom" } }),
+    });
+    await readLatestWizardDraft(failed.client, USER_ID);
+
+    expect(readViewerAumMock).not.toHaveBeenCalled();
+  });
+
+  it("a composite draft gets the gated aum too", async () => {
+    const { client } = makeClient({
+      strategies: () => ({ data: draftRow({ api_key_id: null }), error: null }),
+      strategy_keys: () => ({ count: 2, error: null }),
+    });
+
+    const result = await readLatestWizardDraft(client, USER_ID);
+
+    expect(result.kind).toBe("composite");
+    expect(result.draft?.aum).toBe(GATED_AUM);
   });
 
   it("no draft → {draft: null, kind: null} and no membership probe", async () => {

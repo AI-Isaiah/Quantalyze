@@ -923,6 +923,10 @@ export function StrategyTable({
   // the mirror runs cleanly for the new scope. Do not relax that key
   // without re-introducing a slug-aware re-mirror here.
   const [prefsMirrored, setPrefsMirrored] = useState(false);
+  // 297 WR-01: a stored `aum` sort is meaningless where the AUM column is hidden (`showAum` false):
+  // every row sorts equal and the Sort menu has no matching option. Fall back to the default sort.
+  const sortWithoutHiddenAum = (sort: DiscoveryViewPreferences["sort"]) =>
+    !showAum && sort.key === "aum" ? DEFAULTS.sort : sort;
   if (prefsHydrated && !prefsMirrored) {
     setPrefsMirrored(true);
     setViewMode(prefs.view);
@@ -936,10 +940,11 @@ export function StrategyTable({
     // no `userId`, so there are no persisted prefs to honour. View mode and
     // hide-examples mirroring are unchanged.
     if (!initialSort) {
-      setSortKey(prefs.sort.key);
-      setSortDir(prefs.sort.dir);
-      setTableSortKey(prefs.sort.key);
-      setTableSortDir(prefs.sort.dir);
+      const sort = sortWithoutHiddenAum(prefs.sort);
+      setSortKey(sort.key);
+      setSortDir(sort.dir);
+      setTableSortKey(sort.key);
+      setTableSortDir(sort.dir);
     }
     // 2026-10-11 (170.7 / SFH-1) — a `managerRows` mount keeps `showExamples`
     // true. `hide_examples` defaults to true for an allocator who should not
@@ -973,7 +978,7 @@ export function StrategyTable({
   // memo here (react-hooks 7.1 `preserve-manual-memoization`), and the only
   // consumer is a button's onClick, so a stable identity buys nothing.
   const handleOpenCustomize = () => {
-    setDraftPrefs(prefs);
+    setDraftPrefs({ ...prefs, sort: sortWithoutHiddenAum(prefs.sort) });
     setCustomizeOpen(true);
   };
 
@@ -2615,6 +2620,7 @@ export function StrategyTable({
           setDraft={setDraftPrefs}
           persisted={prefs}
           onSave={handleSavePrefs}
+          showAum={showAum}
         />
       )}
     </div>
