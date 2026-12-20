@@ -87,7 +87,7 @@ const harness = vi.hoisted(() => ({
     open: boolean;
     deepLink: { raw: string } | null;
     heldStrategyIds: ReadonlySet<string>;
-    bookEquityUsd: number | null;
+    aumUsd: number | null;
     allKeysStale: boolean;
   },
   // Every onClose / onRecorded identity the flow receives, in render order. The
@@ -132,7 +132,7 @@ vi.mock("./components/AddAllocationFlow", () => ({
     onRecorded: (announcement: string) => void;
     deepLink: { raw: string } | null;
     heldStrategyIds: ReadonlySet<string>;
-    bookEquityUsd: number | null;
+    aumUsd: number | null;
     allKeysStale: boolean;
   }) => {
     harness.flowProps = props;
@@ -378,7 +378,7 @@ describe("AllocationsTabs — header '+ Allocation' opens the allocator flow on 
     expect(btn.getAttribute("aria-label")).not.toContain("Scenario tab");
   });
 
-  it("T_ADDALLOC_3 the flow gets the held set (Holdings plus allocated outcomes), Book equity and the stale flag from the payload", () => {
+  it("T_ADDALLOC_3 the flow gets the held set (Holdings plus allocated outcomes), the AUM (the curve's last point, never the holdings sum) and the stale flag from the payload", () => {
     // WHY: the commit route has no per-strategy uniqueness, so the held set is
     // what stops a strategy already in the book being added a second time. A
     // rejected outcome is a decision NOT to allocate and holds nothing.
@@ -387,6 +387,11 @@ describe("AllocationsTabs — header '+ Allocation' opens the allocator flow on 
       <AllocationsTabs
         {...STUB_PROPS}
         allKeysStale
+        equityHistoryState="ready"
+        equityDailyPoints={[
+          { date: "2026-12-18", value: 98_000 },
+          { date: "2026-12-19", value: 100_000 },
+        ]}
         strategies={
           [
             { strategy_id: "s-held" },
@@ -410,9 +415,19 @@ describe("AllocationsTabs — header '+ Allocation' opens the allocator flow on 
       "s-held",
       "s-outcome",
     ]);
-    // 1 BTC at 60k, the one reported contribution.
-    expect(flow.bookEquityUsd).toBe(60_000);
+    // Phase 289 plan 09 (EXPO-02, G5): the divisor is the curve's last point.
+    // The holdings rows sum to 60,000 (1 BTC at 60k); that sum must not reach the flow.
+    expect(flow.aumUsd).toBe(100_000);
     expect(flow.allKeysStale).toBe(true);
+  });
+
+  it("T_ADDALLOC_3b AUM is null (so the flow shows no share line) while the curve is rebuilding, whatever the holdings sum", () => {
+    // WHY: with no accepted curve there is no AUM, and the holdings sum is not a
+    // stand-in (EXPO-02): a flow sized from it would store a percent of capital the
+    // book does not show.
+    setSearchParams("");
+    render(<AllocationsTabs {...STUB_PROPS} />);
+    expect(harness.flowProps!.aumUsd).toBeNull();
   });
 
   it("T_ADDALLOC_4 focus return: closing the header-opened flow returns focus to the header button", () => {

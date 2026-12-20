@@ -70,7 +70,7 @@ function setup(over: Partial<AddAllocationFlowProps> = {}) {
     deepLink: null,
     onInvalidDeepLink: vi.fn(),
     heldStrategyIds: new Set<string>(),
-    bookEquityUsd: 100000,
+    aumUsd: 100000,
     allKeysStale: false,
     fetchStrategies: listOf(ROWS),
     ...over,
@@ -109,7 +109,7 @@ describe("AddAllocationFlow shell", () => {
         onRecorded={() => {}}
         deepLink={null}
         heldStrategyIds={new Set()}
-        bookEquityUsd={null}
+        aumUsd={null}
         allKeysStale={false}
       />,
     );
@@ -540,20 +540,29 @@ describe("step 2: the form", () => {
     expect(screen.queryByLabelText("Allocation date")).toBeNull();
   });
 
-  it("prints the share line from Book equity as the amount is typed", async () => {
+  it("prints the share line from AUM as the amount is typed", async () => {
     const { user, amountInput } = await atStep2(ID_A);
     await user.type(amountInput, "25000");
-    expect(screen.getByText("≈ 25.0% of your allocation equity ($100,000).")).toBeInTheDocument();
+    expect(screen.getByText("≈ 25.0% of your AUM ($100,000).")).toBeInTheDocument();
   });
 
   it.each([
-    ["Book equity is unknown", { bookEquityUsd: null }, "25000"],
-    ["Book equity is zero", { bookEquityUsd: 0 }, "25000"],
+    ["AUM is unknown", { aumUsd: null }, "25000"],
+    ["AUM is zero", { aumUsd: 0 }, "25000"],
     ["every key is stale", { allKeysStale: true }, "25000"],
     ["the amount does not parse", {}, ""],
   ])("prints no share line when %s", async (_why, over, typed) => {
     const { user, amountInput } = await atStep2(ID_A, over);
     if (typed) await user.type(amountInput, typed);
+    expect(screen.queryByText(/of your AUM/)).toBeNull();
+    // Rule 9 (289 G5): the superseded wording never renders.
+    expect(screen.queryByText(/of your allocation equity/)).toBeNull();
+  });
+
+  it("prints no 'of your allocation equity' wording even with a share line showing (Rule 9: the leaving copy)", async () => {
+    const { user, amountInput } = await atStep2(ID_A);
+    await user.type(amountInput, "25000");
+    expect(screen.getByText(/of your AUM/)).toBeInTheDocument();
     expect(screen.queryByText(/of your allocation equity/)).toBeNull();
   });
 
@@ -582,7 +591,7 @@ describe("step 2: refusals send nothing", () => {
 
   it("someone else's strategy with no Book equity is refused at the amount, with no request", async () => {
     const fetchMock = stubFetch(async () => jsonResponse(200, COMMIT_OK));
-    const { user, amountInput } = await atStep2(ID_A, { bookEquityUsd: null });
+    const { user, amountInput } = await atStep2(ID_A, { aumUsd: null });
     await user.type(amountInput, "1000");
     await user.click(primary());
     expect(
@@ -623,7 +632,7 @@ describe("step 2: refusals send nothing", () => {
 
   it("an own strategy needs no Book equity", async () => {
     const fetchMock = stubFetch(async () => jsonResponse(200, {}));
-    const { user, amountInput } = await atStep2(ID_B, { bookEquityUsd: null });
+    const { user, amountInput } = await atStep2(ID_B, { aumUsd: null });
     await user.type(amountInput, "1000");
     await user.click(primary());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -865,7 +874,7 @@ describe("step 2: failures and the idempotency key", () => {
     await user.type(amountInput, "25000");
     await user.click(primary());
     await screen.findByText(WIZARD_ERROR_COPY.UNKNOWN.title);
-    rerender(<AddAllocationFlow {...props} bookEquityUsd={200000} />);
+    rerender(<AddAllocationFlow {...props} aumUsd={200000} />);
     fetchMock.mockImplementation(async () => jsonResponse(200, COMMIT_OK));
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(props.onRecorded).toHaveBeenCalledTimes(1));

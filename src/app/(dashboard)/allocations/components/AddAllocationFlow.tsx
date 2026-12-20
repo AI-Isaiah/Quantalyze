@@ -75,7 +75,8 @@ export interface AddAllocationFlowProps {
    * 409 every time. Omitted when that read failed, so a blip never disables rows.
    */
   ownCapitalStrategyIds?: ReadonlySet<string>;
-  bookEquityUsd: number | null;
+  /** The allocation's AUM in USD (the curve's last point), or null when it is a dash. */
+  aumUsd: number | null;
   allKeysStale: boolean;
   /** Test seam; defaults to `GET /api/strategies/browse`. */
   fetchStrategies?: () => Promise<{
@@ -171,7 +172,7 @@ function AddAllocationPanel({
   onInvalidDeepLink,
   heldStrategyIds,
   ownCapitalStrategyIds,
-  bookEquityUsd,
+  aumUsd,
   allKeysStale,
   fetchStrategies,
 }: AddAllocationFlowProps) {
@@ -376,7 +377,7 @@ function AddAllocationPanel({
       row: selected,
       amountUsd: rawAmount.trim() === "" ? Number.NaN : Number(rawAmount),
       dateIso: date,
-      bookEquityUsd,
+      bookEquityUsd: aumUsd,
       allKeysStale,
     });
     return req.ok ? null : req.message;
@@ -463,7 +464,7 @@ function AddAllocationPanel({
       row: selected,
       amountUsd,
       dateIso: date,
-      bookEquityUsd,
+      bookEquityUsd: aumUsd,
       allKeysStale,
     });
     // Only someone else's strategy carries a date (C4); the own route has none.
@@ -496,16 +497,16 @@ function AddAllocationPanel({
     onClose();
   }
 
-  // The share line prints only from a usable Book equity and a parsable amount,
+  // The share line prints only from a usable AUM and a parsable amount,
   // and never under `allKeysStale`: no guess (UI-SPEC OQ-2).
   const parsedAmount = parseAmount(amount);
   const shareLine =
     !allKeysStale &&
-    bookEquityUsd !== null &&
-    Number.isFinite(bookEquityUsd) &&
-    bookEquityUsd > 0 &&
+    aumUsd !== null &&
+    Number.isFinite(aumUsd) &&
+    aumUsd > 0 &&
     parsedAmount.ok
-      ? `≈ ${formatPercent(parsedAmount.value / bookEquityUsd, 1, { signed: false })} of your allocation equity (${formatUsd(bookEquityUsd)}).`
+      ? `≈ ${formatPercent(parsedAmount.value / aumUsd, 1, { signed: false })} of your AUM (${formatUsd(aumUsd)}).`
       : null;
 
   function retryRead() {
