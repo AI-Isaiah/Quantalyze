@@ -886,6 +886,43 @@ describe("step 2: failures and the idempotency key", () => {
     expect(bodies[1]).toBe(bodies[0]);
   });
 
+  it("a 422 'AUM unavailable' from the commit route shows the AUM refusal at the amount field, with no error envelope (289-09)", async () => {
+    // WHY: the route refuses before the RPC when the allocation's AUM is a dash, so
+    // nothing was recorded. The allocator is told what the client-side refusal says,
+    // at the field, and not handed a generic "request invalid" envelope.
+    stubFetch(async () =>
+      jsonResponse(422, { error: "AUM unavailable", detail: "Nothing was recorded." }),
+    );
+    const { user, amountInput } = await atStep2(ID_A);
+    await user.type(amountInput, "25000");
+    await user.click(primary());
+    expect(
+      await screen.findByText("We cannot size this allocation until your AUM is available."),
+    ).toBeInTheDocument();
+    expect(amountInput).toHaveFocus();
+    expect(amountInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByText(WIZARD_ERROR_COPY.DASHBOARD_REQUEST_INVALID.title)).toBeNull();
+  });
+
+  it("after an 'AUM unavailable' refusal the next send builds a fresh body under a fresh key (nothing was saved)", async () => {
+    const fetchMock = stubFetch(async () => jsonResponse(422, { error: "AUM unavailable" }));
+    const { user, amountInput, props, rerender } = await atStep2(ID_A);
+    await user.type(amountInput, "25000");
+    await user.click(primary());
+    await screen.findByText("We cannot size this allocation until your AUM is available.");
+    // AUM comes back; the allocator retypes a smaller amount.
+    rerender(<AddAllocationFlow {...props} aumUsd={200000} />);
+    fetchMock.mockImplementation(async () => jsonResponse(200, COMMIT_OK));
+    await user.clear(amountInput);
+    await user.type(amountInput, "50000");
+    await user.click(primary());
+    await waitFor(() => expect(props.onRecorded).toHaveBeenCalledTimes(1));
+    const sent = calls(fetchMock).map(([, init]) => init as { body: string; headers: Record<string, string> });
+    expect(sent).toHaveLength(2);
+    expect(JSON.parse(sent[1].body).diffs[0].percent_allocated).toBe(25);
+    expect(sent[1].headers["Idempotency-Key"]).not.toBe(sent[0].headers["Idempotency-Key"]);
+  });
+
   it("a 422 for a key reused with another body is INDETERMINATE, not 'nothing was saved'", async () => {
     // That answer means an earlier send under this key landed. Telling the user to
     // make the change again would record the allocation twice.

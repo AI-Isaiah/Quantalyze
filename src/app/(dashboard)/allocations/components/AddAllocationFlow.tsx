@@ -42,6 +42,7 @@ import { YoursChip } from "./YoursChip";
 import { envelopeForResponse, parseAmount } from "./AllocateDialog";
 import { generateIdempotencyKey } from "./ScenarioCommitDrawer";
 import {
+  AUM_UNAVAILABLE_MESSAGE,
   buildAllocationRequest,
   commitSucceeded,
   earliestAllocationDateIso,
@@ -95,6 +96,11 @@ const AMOUNT_LABEL = "Allocation (USD)";
 // The commit route's 422 `error` for a key reused with another body
 // (src/app/api/allocator/scenario/commit/route.ts); a rolled-back batch has none.
 const IDEMPOTENCY_BODY_MISMATCH_ERROR = "Idempotency-Key reuse with different body";
+// Phase 289 plan 09: the commit route's 422 `error` when the allocation's AUM is a
+// dash. It refuses BEFORE the commit RPC, so nothing was recorded.
+const AUM_UNAVAILABLE_ERROR = "AUM unavailable";
+/** postAllocation's answer for that 422: shown at the amount field, not as an envelope. */
+const AUM_REFUSED = "aum_refused" as const;
 const HELD_ROW_CAPTION = "Already in your allocation. Change its amount on Holdings.";
 const NOT_OWN_CAPITAL_CAPTION =
   "Not marked as your own capital. Mark it on Strategies first.";
@@ -386,7 +392,7 @@ function AddAllocationPanel({
   async function postAllocation(
     req: Extract<AllocationRequest, { ok: true }>,
     correlationId: string,
-  ): Promise<ErrorEnvelopeType | null> {
+  ): Promise<ErrorEnvelopeType | typeof AUM_REFUSED | null> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       "X-Correlation-Id": correlationId,
@@ -426,6 +432,13 @@ function AddAllocationPanel({
       const refused = await res.json().catch(() => null);
       if (refused?.error === IDEMPOTENCY_BODY_MISMATCH_ERROR) {
         return buildEnvelope("DASHBOARD_WRITE_INDETERMINATE", correlationId);
+      }
+      // 289-09: the route's AUM is a dash. Nothing was recorded, so the kept key and
+      // body are dropped (a later send is a new request) and the refusal is the
+      // amount field's own.
+      if (refused?.error === AUM_UNAVAILABLE_ERROR) {
+        idempotencyKeyRef.current = null;
+        return AUM_REFUSED;
       }
     }
     // The commit route answers 400 (body or key refused), 401/403 (auth) and 422
@@ -486,6 +499,11 @@ function AddAllocationPanel({
     const failure = await postAllocation(req, newCorrelationId("allocation"));
     inFlightRef.current = false;
     setBusy(false);
+    if (failure === AUM_REFUSED) {
+      setAmountError(AUM_UNAVAILABLE_MESSAGE);
+      amountRef.current?.focus();
+      return;
+    }
     if (failure) {
       setEnvelope(failure);
       return;
