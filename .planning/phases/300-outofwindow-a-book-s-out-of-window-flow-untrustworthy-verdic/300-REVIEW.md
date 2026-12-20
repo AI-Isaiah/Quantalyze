@@ -1,7 +1,10 @@
 ---
 phase: 300-outofwindow
-reviewed: 2026-12-20T14:16:39Z
-reviewed_at_sha: 5e45109d6ef23e1364ee67f53de37eef742b1058
+reviewed: 2026-12-20T14:27:35Z
+reviewed_round_1: 2026-12-20T14:16:39Z
+reviewed_at_sha: 91445ffa01599a12018c8f93416ac11ccb746110
+reviewed_round_1_at_sha: 5e45109d6ef23e1364ee67f53de37eef742b1058
+review_round: 2
 diff_base: 689333e21
 depth: deep
 files_reviewed: 2
@@ -10,12 +13,13 @@ files_reviewed_list:
   - analytics-service/tests/test_bybit_first_mark_freeze.py
 findings:
   critical: 0
-  high: 1
+  high: 0
   medium: 0
-  warning: 1
+  warning: 0
   info: 0
-  total: 1
-status: issues_found
+  total: 0
+  resolved: 1
+status: clean
 ---
 
 # Phase 300: Code Review Report
@@ -125,5 +129,67 @@ Separately, the `apply_marks` empty-input index flavour is a latent second cause
 ---
 
 _Reviewed: 2026-12-20T14:16:39Z_
+_Reviewer: Claude (gsd-code-reviewer)_
+_Depth: deep_
+
+## Round 2
+
+**Reviewed:** 2026-12-20T14:27:35Z at HEAD `91445ffa01599a12018c8f93416ac11ccb746110`. The fix is `4a585560e669636fb2840a1d0d5f5a0be098c30f`.
+**Depth:** deep. **Scope reported:** MEDIUM and above only.
+**Verdict:** clean. HR-01 is fixed at its cause, the fix introduces no regression, and a re-scan of `git diff 689333e21 -- analytics-service` finds nothing new at MEDIUM or above.
+
+### (1) HR-01 is fixed at its cause
+
+The change is one condition in `_realized_era_frozen_at_first_mark` (`analytics-service/services/job_worker.py:6912`):
+
+```python
+if dated_after and (not dated_on_s or not (kept_realized or kept_funding)):
+```
+
+Before the fix, a flow that set `dated_on_s` suppressed the zero record. The new disjunct appends it whenever the era kept no record and no funding row. That is the case where `trades_to_daily_returns_with_status` returns early on `if not trades:` (`services/transforms.py:137`), before the flows reach the index. The early return is the cause round 1 named, and the fix answers it in the helper, where the record decision is made. It does not guard the csv writer downstream.
+
+It also covers a case round 1 did not list: an era whose only on-or-before-S input is the rule-10 moved-in flow. `kept` is empty there, so the zero record is now appended. Before the fix that era returned an empty series too.
+
+**PROOF-01 neuter (N20), run on a scratchpad copy of `analytics-service/`.** The worktree was never edited. The copy's `job_worker.py` was then restored from the worktree, and `cmp` reported the two files identical.
+
+- **Neuter:** `if dated_after and (not dated_on_s or not (kept_realized or kept_funding)):` becomes `if not dated_on_s and dated_after:`, applied with `sed` to `services/job_worker.py:6912` of the copy.
+- **Command:** `.venv/bin/python -m pytest tests/test_bybit_first_mark_freeze.py -q -p no:cacheprovider -rf --tb=line`
+- **RED:** `5 failed, 48 passed in 6.59s`. The five are exactly the N20 arms:
+  - `test_a_flows_only_era_with_a_flow_counted_on_s_still_freezes[key-mode-flow-dated-S]`
+  - `[key-mode-flow-on-S+1-before-read]`
+  - `[strategy-mode-flow-dated-S]`
+  - `[strategy-mode-flow-on-S+1-before-read]`
+  - `test_the_helper_cuts_at_the_first_mark_inclusive[flows-only-flow-on-S-gets-a-zero-record]`
+
+  The four derive arms raise `AttributeError: 'str' object has no attribute 'date'` at the csv writer (`job_worker.py:14070` and `:14082` in the copy), which is HR-01's own failure.
+- **GREEN:** on the worktree, `tests/test_bybit_first_mark_freeze.py tests/test_allocator_equity_inception.py` gives `107 passed in 7.27s`.
+
+**The derive arm's oracle is independent.** `Fixture.pre_mark_rows()` and `consistent_wallet()` are forward `Fraction` arithmetic over the fixture's own P&L and deposits. They never call the combine, the helper or the apply, so the row assertions are not circular. The arm also compares against the live-call control (the helper patched to fall back) and checks key mode's compose for `out_of_window_flow`.
+
+### (2) No regression
+
+- **The new disjunct is reachable only where the era kept nothing.** A kept record or funding row leaves the round-1 behaviour byte-identical. Every pre-existing arm is unchanged: 48 of 48 still pass.
+- **Wider suites.** I ran the 20 other test modules that drive `run_derive_broker_dailies_job` with a Bybit path, among them `test_broker_dailies`, `test_job_worker`, `test_nav_marks_derive_apply`, `test_nav_marks_compose_roundtrip`, `test_derive_broker_dailies_dualmode`, `test_tiny_base_derive_flags` and `test_stitch_composite_job`. Result: `1376 passed, 1 skipped`.
+- **mypy.** `mypy --strict --follow-imports=silent --config-file=pyproject.toml services/job_worker.py` gives `Success: no issues found in 1 source file`.
+- **The branch the fix still leaves alone.** This is the case of records kept before S, none on S, a flow counted on S and records after S. No zero record is appended there, so the chain reaches S only if the combine puts the flow day on its index. No committed arm covers it: the placement fixtures carry P&L on S. I probed it from a scratchpad test on this module's harness. The probe used the quiet-S fixture plus a 300 deposit dated S, or dated S + 1 at 00:05Z before the read, in both modes, with a consistent live wallet and a converted one. `8 passed`. The rows on or before S equal the forward oracle and the live-call control, and the compose shows no `out_of_window_flow`.
+
+### (3) Re-scan of the phase diff
+
+I found no new CRITICAL, HIGH or MEDIUM finding. Checked and held:
+
+- **The freeze reads the same first mark the apply uses.** `read_key_marks` is ascending by `mark_day` (`services/nav_marks.py:467-494`), so `[:1]` is the first mark. `_marks_in_series_unit(..., None)` is the apply's own conversion for a non-MT5 series. `_marks_to_apply` is all stored marks for Bybit, because only Deribit is allocated.
+- **A refused apply loses no post-S data.** Every `_marks_refusal` path returns FAILED before the csv write (`job_worker.py` lines 12992-13021), so a frozen series that ends at S is never stored on its own.
+- **`_combine_balance_error = False` and `_combine_upnl = 0.0` affect only the combine's call and its meta.** `upnl_unreadable` (:12533), the R2-WR-02 terminal gate (:12627-12637) and the apply's flows (:12951-12954) read the live `balance_error`, `equity`, `open_unrealized_usd` and `external_flows`.
+- **The function-local import of `_funding_iso_day` (:12460) does not shadow another use.** The derive function's only other uses (:12064 and :12204) are inside the nested `_book_switched_series`, which imports the name itself. So no `UnboundLocalError` or free-variable path exists.
+- **The test harness does not read the wall clock.** `_utc_now` and `flow_coverage_terminus_day` are patched (`tests/test_bybit_first_mark_freeze.py:344-346`), so the Bybit 365-day terminus cannot turn the fixture's 2026-03 days red as the date moves on.
+
+**Considered and not reported (below MEDIUM):**
+
+- **The condition tests `kept_funding`, not what it yields.** A kept funding row with an undatable timestamp or a non-numeric amount is dropped by `funding_rows_to_daily_pnl_records` (`services/broker_dailies.py:193-200`), so it would still give the combine no records. The Bybit producer contract types `timestamp` as a datetime, and the fixture rows are float amounts. The state also needs such a row, no other kept record, and a flow on S at the same time. Recorded here only.
+- **Funding or P&L dated S + 1 and realized before the mark's read is not moved into S.** It is inside `w_S`, but the cut leaves it on S + 1. This is the same placement the apply makes, since rule 10 moves flows only. It is a sub-minute boundary effect and not a regression.
+
+---
+
+_Round 2 reviewed: 2026-12-20T14:27:35Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: deep_
