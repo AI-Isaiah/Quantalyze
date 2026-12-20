@@ -27,11 +27,16 @@
 --            and the real statement must agree.
 --   WRITE 1  anon holds no table-level INSERT, UPDATE or DELETE.
 --   WRITE 2  anon holds no column-level INSERT or UPDATE (has_any_column_privilege).
---   KEEP 1   authenticated holds table-level SELECT (the owner pages read the whole
---            column through the user client) and service_role holds SELECT, INSERT,
---            UPDATE and DELETE (the analytics writer). authenticated's write grants are
---            deliberately NOT pinned, so a later phase may narrow them without editing
---            this gate. The revoke removed exactly anon's grants, not "everything".
+--   KEEP 1   authenticated can still SELECT computed_at (the owner pages and the compare
+--            page read the freshness column through the user client; a COLUMN-level
+--            read, since Phase 297 migration 20261220150000 took authenticated's
+--            table-level SELECT and re-granted every column but the dollar-valued ones),
+--            and service_role holds table-level SELECT, INSERT, UPDATE and DELETE (the
+--            analytics writer). authenticated's write grants are deliberately NOT pinned,
+--            so a later phase may narrow them without editing this gate. The revoke
+--            removed exactly anon's grants, not "everything". The reading that
+--            authenticated is REFUSED the dollar columns lives in
+--            test_authenticated_dollar_columns_revoke.sql (Phase 297).
 --
 -- ⛔ NO SKIP-WHEN-UNAPPLIED BRANCH. If migration 20261127220000 is absent anon still
 -- holds the table SELECT and GRANT 1 fails. That is the right reading: a gate that
@@ -70,9 +75,12 @@
 -- the live lane after the setup list, so no file is edited. The setup list is what the
 -- lane applies before this gate, in order: 01 core fixture, 02 sanitize tables, 03
 -- compute-jobs fixture (strategy_analytics), 45 the by-basis column and PROD's grants,
--- then the migration LAST, so scripts/sql-gate-subset.mjs selects this gate on a push
--- that changes the migration.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/45-fixture-strategy-analytics-by-basis.sql","supabase/migrations/20261127220000_strategy_analytics_anon_column_revoke.sql"]}
+-- then migration 20261127220000 (anon loses metrics_json_by_basis), then migration
+-- 20261220150000 (authenticated loses its table-level SELECT, Phase 297) LAST, so
+-- scripts/sql-gate-subset.mjs selects this gate on a push that changes either migration.
+-- 2026-12-20 (Phase 297 plan 15): the last one is what makes KEEP 1's twin bite. Without
+-- it authenticated holds the table-level SELECT and a column-level REVOKE is a silent no-op.
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/45-fixture-strategy-analytics-by-basis.sql","supabase/migrations/20261127220000_strategy_analytics_anon_column_revoke.sql","supabase/migrations/20261220150000_authenticated_dollar_columns_revoke.sql"]}
 --
 -- Usage:
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_strategy_analytics_anon_grants.sql
@@ -212,21 +220,29 @@ BEGIN
   END IF;
 
   -- ===== ARM KEEP 1 — the revoke removed anon's grants and nobody else's =
-  SELECT string_agg(r.rolname || '/' || r.verb, ', ' ORDER BY r.rolname, r.verb) INTO v_missing
-    FROM (VALUES ('authenticated', 'SELECT'),
-                 ('service_role', 'SELECT'), ('service_role', 'INSERT'),
-                 ('service_role', 'UPDATE'), ('service_role', 'DELETE')) AS r(rolname, verb)
-   WHERE NOT has_table_privilege(r.rolname, v_rel, r.verb);
-  -- RED-UNDER: take table-level SELECT from authenticated —
-  --            `REVOKE SELECT ON public.strategy_analytics FROM authenticated` — the shape
-  --            of a REVOKE widened to a role it was not written for; the owner pages
-  --            would then lose their whole-column read.
-  -- RED-UNDER-M: {"arm":"KEEP 1","apply":[{"kind":"sql","stmt":"REVOKE SELECT ON public.strategy_analytics FROM authenticated"}]}
+  -- 2026-12-20 (Phase 297 plan 15): authenticated's row is a COLUMN-level read of
+  -- computed_at now, because migration 20261220150000 revoked its table-level SELECT.
+  -- The table-level reading is no longer true and a gate asserting it would be RED.
+  SELECT string_agg(m.item, ', ' ORDER BY m.item) INTO v_missing
+    FROM (SELECT r.rolname || '/' || r.verb AS item
+            FROM (VALUES ('service_role', 'SELECT'), ('service_role', 'INSERT'),
+                         ('service_role', 'UPDATE'), ('service_role', 'DELETE')) AS r(rolname, verb)
+           WHERE NOT has_table_privilege(r.rolname, v_rel, r.verb)
+          UNION ALL
+          SELECT 'authenticated/SELECT(computed_at)'
+           WHERE NOT has_column_privilege('authenticated', v_rel, 'computed_at', 'SELECT')) AS m;
+  -- RED-UNDER: take a column SELECT from authenticated —
+  --            `REVOKE SELECT (computed_at) ON public.strategy_analytics FROM authenticated` — the
+  --            shape of a revoke widened to a column the owner pages read. It bites only on a lane
+  --            that carries migration 20261220150000 (the last entry of RED-UNDER-SETUP), where
+  --            authenticated holds column-level grants; under a table-level grant a column revoke
+  --            changes nothing.
+  -- RED-UNDER-M: {"arm":"KEEP 1","apply":[{"kind":"sql","stmt":"REVOKE SELECT (computed_at) ON public.strategy_analytics FROM authenticated"}]}
   IF v_missing IS NOT NULL THEN
-    RAISE EXCEPTION 'TEST FAILED (KEEP 1): a role lost a table-level privilege it must keep on public.strategy_analytics (missing role/verb: %). The owner pages read the whole column as authenticated and the analytics service writes it as service_role; the revoke removes anon''s grants and nobody else''s.', v_missing;
+    RAISE EXCEPTION 'TEST FAILED (KEEP 1): a role lost a privilege it must keep on public.strategy_analytics (missing role/privilege: %). The owner pages read computed_at as authenticated (a column-level grant since migration 20261220150000) and the analytics service writes the table as service_role; the revoke removes anon''s grants and the four dollar columns from authenticated and nothing else.', v_missing;
   END IF;
 
-  RAISE NOTICE 'ALL 7 ARMS EXECUTED (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1): anon cannot SELECT metrics_json_by_basis (GRANT 1, GRANT 4) or hold table-level SELECT (GRANT 2), can SELECT every other column outside HIDDEN_COLUMN_EXEMPTIONS (GRANT 3), holds no table-level (WRITE 1) or column-level (WRITE 2) INSERT, UPDATE or DELETE, and authenticated keeps table-level SELECT and service_role its four write-path privileges (KEEP 1).';
+  RAISE NOTICE 'ALL 7 ARMS EXECUTED (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1): anon cannot SELECT metrics_json_by_basis (GRANT 1, GRANT 4) or hold table-level SELECT (GRANT 2), can SELECT every other column outside HIDDEN_COLUMN_EXEMPTIONS (GRANT 3), holds no table-level (WRITE 1) or column-level (WRITE 2) INSERT, UPDATE or DELETE, and authenticated keeps column SELECT outside the hidden columns (computed_at) and service_role its four write-path privileges (KEEP 1).';
   RAISE NOTICE 'strategy_analytics anon grants OK.';
 END $$;
 

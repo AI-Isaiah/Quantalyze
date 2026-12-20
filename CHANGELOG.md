@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.133.162.3] - 2026-12-20 — Phase 297 DOLLARREAD PR-3: a signed-in user who is neither the owner nor an approved allocator can no longer read a strategy's AUM or its dollar-valued analytics
+
+PR-3 of three, and the change Phase 297 DOLLARREAD (DOLLAR-01) exists for. It closes `[285.1-AUTHENTICATED-DOLLAR-READ]`. `authenticated` loses SELECT on `strategies.aum` and on `strategy_analytics.trade_metrics`, `volume_metrics` and `exposure_metrics`. The owner and an approved allocator keep reading them through `read_strategy_dollar_figures` (PR-1, #1544), which every signed-in reader has used since PR-2 (#1546, live in production on `0b67834a`). This PR carries the migration alone, with its gate, rollback and census moves. 9 commits, one per plan task (plans 13–16).
+
+### Security
+- **Migration `20261220150000_authenticated_dollar_columns_revoke.sql`.**
+  - It revokes `authenticated`'s table-level SELECT on `public.strategies` and `public.strategy_analytics`. It then grants back every column except the four.
+  - The column list is read from `pg_attribute` at apply time, never typed. A column REVOKE under a table-level grant does nothing, so the table-level REVOKE is the one that works.
+  - It reads only the catalogue in one transaction, so it behaves the same on schema-only TEST as on PROD.
+  - It refuses to commit if `authenticated` still holds table SELECT, can still read any of the four columns, lost or gained any other column, or moved a write privilege. It also refuses if `anon`'s or `service_role`'s SELECT moved. The check counts PUBLIC grants and inheritance, and a grantor mismatch raises.
+- What a signed-in user sees does not change:
+  - owners and approved allocators see the figures through the gated read;
+  - every other signed-in user already saw no AUM column after PR-2;
+  - the admin match queue reads through the service role and is untouched (founder ruling 2026-12-20, "Admins may see AUM", scoped to that queue).
+
+### Added
+- **SQL gate `supabase/tests/test_authenticated_dollar_columns_revoke.sql`, 19 arms, each with a twin that bites.** The arms cover:
+  - catalogue arms for each column and for the table grant;
+  - a real read as `authenticated` refused with 42501, naming the table, while a neighbouring column still reads;
+  - a default-deny sweep over both tables;
+  - exemption integrity;
+  - `authenticated`'s writes and `service_role` kept;
+  - the owner and approved-allocator paths through the gated read.
+- **Manual rollback `supabase/migrations/down/20261220150000-rollback.sql`** (never auto-applied). It restores the table-level grant and checks that no column-level grant is left behind. It was proven on the local stack: gate green, rollback applied, gate red on CA-AUM, migration re-applied, gate green again.
+- **Live-DB probe arms (i) and (j)** in `src/lib/authenticated-dollar-live-probe.test.ts`:
+  - (i): a plain signed-in manager is refused each of the four columns. These arms were seen red before the migration and green after.
+  - (j): the same user still reads the compare-page projection and `strategy_id, computed_at`. Arms (a)–(h) stayed green under the real migration, so no reader was missed.
+
+### Changed
+- **The three 285.1 gate arms that asserted `authenticated` still read the four columns are rewritten.** They are K1 in `test_anon_dollar_columns_revoke.sql` and KEEP 1 in `test_strategies_anon_grants.sql` and in `test_strategy_analytics_anon_grants.sql`. Each now asserts `service_role` and `authenticated`'s kept column reads. Each was seen red before the edit, and every arm in those files still bites (10, 9 and 7, counts unchanged).
+
+### Tests
+- Census moves, each set from a printed figure after being seen red at the old value:
+  - `FILES_FLOOR` 108 → 109 and `ARMS_FLOOR` 1250 → 1269 in `scripts/mutation-floors.mjs` (`WAIVED_CEILING` stays 0);
+  - `sql-tests` `SENTINEL_FLOOR` 44 → 45 and `ARMS_FLOOR` 698 → 717 in `ci.yml`;
+  - the annotation-parser, runner-floors, lint, gate-family and drift-check pins;
+  - a lineage paragraph in `docs/sql-gate-lineage.md`.
+- The full mutation run on the committed tree exited 0 with every annotated arm biting.
+- **Gates still red-by-construction:** none. The live-DB corpus floor does not move, because arms (i) and (j) live in a file PR-2 already counted.
+
+### Removed
+- **`TODOS.md`:** `[285.1-AUTHENTICATED-DOLLAR-READ]` is deleted. This PR closes it.
+
+### Notes
+- **From now on, a column added to `strategies` or `strategy_analytics` is unreadable to every signed-in user until the migration that adds it grants it to `authenticated`.** The gate's sweep arms fail a PR that forgets. A dollar-valued column must instead be read through the gated function or a service-role path, and so must Phase 299 CSVBOOK's AUM.
+- Before opening, PROD was read through the MCP, marker first. `authenticated` held table SELECT on both tables, granted by the table owner, with no column grants and no PUBLIC grant. The ledger tip was `20261220120000`. No view, policy or invoker function on PROD reads the four columns.
+- migration-reviewer, rls-policy-auditor, the code review and the silent-failure hunt were all clean. The LOW and INFO items are recorded in the phase review. Shared TEST's grantor was not read before merge, because the TEST MCP was unavailable. If it differs, the migration raises in `apply-test`, which blocks the PROD apply rather than passing silently.
+- After the PROD apply, the pre-authorised baseline re-dump records the new grants.
+
 ## [0.133.162.2] - 2026-12-20 — records: Phase 288 BOOKDESIGN, the portfolio screens have an approved design before any of them is built
 
 Records PR. It closes Phase 288 BOOKDESIGN of milestone v1.25 PORTFOLIO (DESIGN-01). It changes no source, test, script, workflow or migration file. Outside `.planning/` it edits only `DESIGN.md`, and only its prose, so no token value, colour or font changes. The branch carries 7 commits before this release commit. Every one is a planning record or the `DESIGN.md` edit.
