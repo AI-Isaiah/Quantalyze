@@ -30,13 +30,13 @@ key-decisions:
   - "A nameless composite feed prints 'a composite strategy'; a nameless single link prints 'Unnamed strategy', the fallback Profile's key card prints. Several feeds join with ', ' in sortFeeds order (interim, 289-13)."
 requirements-completed: [BAUM-03]
 status: partial
-commits: 2
+commits: 3
 plan_head_before: 40bf0bb41ceb799d4dcbf2e207ebc400db8ec208
-plan_head_after: 793c761f4939ba92b2f3985aebe0c9882c5eee16
+plan_head_after: 049fa72bf8e15ad3be34fc2ada0756bc45927cb7
 actuals:
   tokens: 11250   # chars/4 over the realized diff (44,991 chars), plan_head_before..plan_head_after
   tasks: 2
-  commits: 2
+  commits: 3
 completed: 2026-12-21
 ---
 
@@ -44,7 +44,7 @@ completed: 2026-12-21
 
 **Status: PARTIAL.** Task 1 is done and verified. Task 2's code is written, typechecked and collected by Playwright, but the seeded verify and its N7-B neuter were NOT run, because another session's local Supabase stack occupied the lane. That is a stated gap, not a pass. The UI PR is HELD under P-12: nothing here is pushed, opened or merged.
 
-(`commits: 2` counts the two code commits; this SUMMARY is committed on top.)
+(`commits: 3` counts the code commits `de5dc9a06`, `793c761f4` and the review fix `049fa72bf` (which also carries this SUMMARY's first full form); a docs commit for the final frontmatter sits on top.)
 
 ## What changed
 
