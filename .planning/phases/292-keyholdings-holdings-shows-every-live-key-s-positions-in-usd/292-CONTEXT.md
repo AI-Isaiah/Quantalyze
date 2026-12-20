@@ -143,6 +143,13 @@ Each ruling below supersedes the CONTEXT line it names. The superseded line is k
   - The conversion hover text ("converted from {unit} at the stored daily {unit} close") is shown only on rows our code converted from a native unit at a stored close. An OKX row valued at the venue's own USD field gets no such hover.
   - The FX-05 poll writes the account's deposit currency (`USDT` or `USDC`) into `quantity_unit`. That is MQL5 `ACCOUNT_CURRENCY`, so it is the truthful unit. The researcher confirms `parseReturnsUnit` / `nativeAmount` accept it, or the plan says how they are widened.
 
+- **[UI-SPEC open items, ruled after the checker approved the spec on 2026-12-20.]**
+  - OI-1: departed rows render only while the toggle shows attention rows, an inactive-only departed key included.
+  - OI-2: the per-key table sorts by key label until the Capital plan, then by the S2 rule.
+  - OI-3: the  labels are  and .
+  - OI-6: the read-day notes date every row the tables show, departed rows included. An undated claim fails DESIGN.md.
+  - OI-4: every  cell carries sr-only text naming why, per 288's rule. The planner reuses the shipped strings: 198's cash  rule, and 288's  and . If a  has no shipped or 288 string, that is a founder copy question. It is reported and never invented.
+
 ### Decided autonomously
 - [PR split] Q: "How many plans and in what order?" → Selected: "planner's choice within the PR split above" — plan grouping only.
 - [Tests] Q: "Where do the FX-04 and FX-05 gates live?" → Selected: "analytics-service pytest through the real normalize and poll functions with recorded venue response shapes, never a live venue call; mypy strict" — test files only.
