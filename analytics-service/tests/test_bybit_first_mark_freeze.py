@@ -57,6 +57,7 @@ Plan 02's rows (ids of the plan 300-03 table):
   N5: after the helper returns an era the call site also rebinds `external_flows = _freeze_era.external_flows`; RED first: test_the_apply_still_gets_the_full_flows_and_instants[key-mode] (the apply is handed the cut flows)
   N6: one helper call inserted after the shared tail of the derive, which every venue passes (any literal AppliedMark, empty lists); RED first: test_other_venues_native_never_reach_the_freeze[mt5-key-mode]
   N7: the freeze condition also requires `is_key_mode`; RED first: test_key_mode_and_strategy_mode_store_the_same_rows[conversion]
+  N19 (plan 02's own, found by the full suite): the freeze WARNING's key is `token=%s` again, a name the production log scrubber redacts (`token: [REDACTED]`, and the record's %-arguments dropped); RED first: test_the_freeze_log_line_carries_counts_and_an_iso_day_only (the pure-scrub assertion, in every worker), and test_the_freeze_falls_back_to_the_live_call[wallet-dust] in a worker where `configure_logging()` has already run
 (plan 04 adds the helper, fallback, log and trailing-mark gates, plan 02 the cross-venue and cross-mode gates)
 """
 from __future__ import annotations
@@ -80,6 +81,7 @@ from services.external_flows import ExternalFlow, FlowInstant
 from services.job_worker import DispatchOutcome, run_derive_broker_dailies_job
 from services.nav_marks_apply import AppliedMark
 from services.nav_twr import DUST_NAV_FLOOR
+from services.redact import scrub_freeform_string
 from tests.test_allocator_equity_dropped_day_pnl import _key_inputs_payload
 from tests.test_derive_broker_dailies_dualmode import _build_ctx
 from tests.test_nav_marks_compose_roundtrip import (
@@ -921,6 +923,12 @@ async def test_the_freeze_log_line_carries_counts_and_an_iso_day_only(
     tokens = {"first_mark_wallet_unusable", "no_realized_era_before_first_mark"}
     for rec in [*frozen_lines, *fallback_lines]:
         assert KEY not in rec.getMessage() and USER not in rec.getMessage()
+        # The production log scrubber (``configure_logging``, which both the API and the worker
+        # call) must leave the line as written: a key it knows (``token=``) would turn the closed
+        # token into ``token: [REDACTED]`` and drop the record's %-arguments, so the very fallback
+        # the line names would be unreadable in production. Asserted on the pure scrub function, so
+        # the result does not depend on which xdist worker already installed the log-record factory.
+        assert scrub_freeform_string(rec.getMessage()) == rec.getMessage(), rec.getMessage()
         for arg in rec.args:  # type: ignore[union-attr]
             if isinstance(arg, str):
                 is_day = len(arg) == 10 and date.fromisoformat(arg).isoformat() == arg

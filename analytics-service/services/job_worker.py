@@ -12441,7 +12441,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         if isinstance(_freeze_era, str):
                             logger.warning(
                                 "derive_broker_dailies: bybit realized era not frozen, the live "
-                                "call runs (token=%s first_mark_day=%s)",
+                                "call runs (reason=%s first_mark_day=%s)",
                                 _freeze_era, _freeze_first.day,
                             )
                         else:
