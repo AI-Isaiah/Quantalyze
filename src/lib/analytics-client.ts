@@ -7,6 +7,7 @@ import {
   PortfolioOptimizerResponseSchema,
   RecomputeMatchResponseSchema,
   BenchmarkRefreshResponseSchema,
+  FxRefreshResponseSchema,
   BridgeResponseSchema,
   OptimizeWeightsResponseSchema,
   type OptimizeWeightsResponse,
@@ -1238,6 +1239,31 @@ export async function refreshBenchmark() {
     data,
     "/api/benchmark-refresh",
   );
+}
+
+/**
+ * Phase 290 / plan 03 (FX-01) - refresh the stored ECB euro fixing.
+ *
+ * The ONE TypeScript caller of the service's `POST /api/fx-refresh`, reached
+ * only from the daily cron route `src/app/api/cron/refresh-fx`. The service
+ * fetches the fixing (ECB, then Frankfurter), stores it and answers 200 only
+ * from a table read-back; there is no second fetcher in TypeScript. It throws
+ * on any non-2xx (every failure there is a 500 `FX_REFRESH_FAILED`), so the
+ * route can answer non-2xx and Vercel Cron alarms.
+ *
+ * THE TENANT IS A FIXED SERVER LITERAL, for the reason `refreshBenchmark`
+ * gives: this call has no user, it is a scheduled job. The literal below
+ * names the one caller. It is dot-free (the claim mint refuses a dot), it
+ * comes from OUR source and never from the wire, and it must NOT be
+ * `"public"`, which is the anonymous teaser's bucket.
+ */
+export async function refreshFx() {
+  const data = await analyticsRequest(
+    "/api/fx-refresh",
+    {},
+    { budgetKey: "fx-refresh", tenantId: "cron-refresh-fx" },
+  );
+  return parseResponse(FxRefreshResponseSchema, data, "/api/fx-refresh");
 }
 
 // @internal — exposed for Phase 16 / OBSERV-01 unit tests only. Public

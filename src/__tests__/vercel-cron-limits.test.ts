@@ -288,7 +288,7 @@ describe("vercel.json crons cover every production cron handler (H-1155)", () =>
     expect(orphans).toEqual([]);
   });
 
-  it("expected set is exactly the nine production crons (pins the inventory)", () => {
+  it("expected set is exactly the ten production crons (pins the inventory)", () => {
     // Pins the current production cron inventory so adding/removing a handler
     // is a deliberate, test-visible change. If this list and the disk walk
     // ever disagree, the walk above is the source of truth and this literal is
@@ -304,6 +304,10 @@ describe("vercel.json crons cover every production cron handler (H-1155)", () =>
         // Phase 169.2 / D-08 — the daily BTC benchmark refresh (eight -> nine,
         // measured from the disk walk; MAX_CRONS_ALLOWED stays 10).
         "/api/cron/refresh-benchmark",
+        // Phase 290 / FX-01 — the daily ECB euro fixing refresh (nine -> ten,
+        // measured from the disk walk; MAX_CRONS_ALLOWED stays 10 and is now
+        // exactly reached).
+        "/api/cron/refresh-fx",
         "/api/cron/sync-funding",
         "/api/cron/warm-analytics",
       ].sort(),

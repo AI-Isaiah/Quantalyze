@@ -235,7 +235,7 @@ import {
  * existed and was already CI-wired in two files. What was missing was one set
  * comparison nobody had written.
  *
- * ⚠️ AND THE LENGTH FENCE ABOVE IT STAYS. `expect(ROUTE_ENTRIES.length).toBe(16)`
+ * ⚠️ AND THE LENGTH FENCE ABOVE IT STAYS. `expect(ROUTE_ENTRIES.length).toBe(17)`
  * is NOT made redundant by the equality and deleting it "to avoid duplication"
  * would remove the thing that catches an emptied table — the state in which the
  * equality would compare two empties and agree. `resilient-fetch.wiring.test.ts`
@@ -416,7 +416,7 @@ const STATE_SPENDS_REQUEST_BUDGET: Record<string, boolean> = {
 const BREAKER_STATES = ["closed", "open", "failing"] as const;
 
 /**
- * The 16 route rows, with their FULL `budgets` arrays, typed HERE as literals.
+ * The 17 route rows, with their FULL `budgets` arrays, typed HERE as literals.
  *
  * Following `tests/lib/process-key-onboard-contract-parity.test.ts`'s
  * `EXPECTED_VERDICTS` convention: never derived from the table it guards, and
@@ -541,6 +541,12 @@ const EXPECTED_ROUTE_BUDGETS: Record<
   "src/app/api/cron/refresh-benchmark/route.ts": {
     expectedMaxDurationS: 120,
     budgets: [{ key: "benchmark-refresh", calls: 1 }],
+  },
+  // Phase 290 / FX-01 — the daily ECB euro fixing refresh cron. One `fx-refresh`
+  // leg; the same 120 s ceiling as the BTC cron (100 000 + 12 750 = 112 750 ms).
+  "src/app/api/cron/refresh-fx/route.ts": {
+    expectedMaxDurationS: 120,
+    budgets: [{ key: "fx-refresh", calls: 1 }],
   },
 };
 
@@ -808,7 +814,7 @@ function readMaxDurationFromDisk(routePath: string): number {
 }
 
 describe("SEAM-02 — seam budget invariant (SC-4)", () => {
-  it("scans every route declared in SEAM_ROUTE_BUDGETS (16 routes)", () => {
+  it("scans every route declared in SEAM_ROUTE_BUDGETS (17 routes)", () => {
     // Guards against the table being silently emptied, which would make every
     // it.each below vacuous — zero cases is a passing suite.
     // 15 → 14 at Phase 145: strategies/csv-finalize left the seam (direct
@@ -817,7 +823,8 @@ describe("SEAM-02 — seam budget invariant (SC-4)", () => {
     // 14 → 15 at Phase 164.5.3: keys/[id]/rotate-secret joined the seam
     // (D-04's credential-rotation route).
     // 15 → 16 at Phase 169: cron/refresh-benchmark joined the seam, D-20.
-    expect(ROUTE_ENTRIES.length).toBe(16);
+    // 16 → 17 at Phase 290: cron/refresh-fx joined the seam (FX-01).
+    expect(ROUTE_ENTRIES.length).toBe(17);
   });
 
   it("SC-4d / D-10 — every route row's CONTENTS match the hand-typed map", () => {
@@ -1508,7 +1515,7 @@ describe("SEAM-02 — seam budget invariant (SC-4)", () => {
       // ⚠️ THE FENCE GOES BESIDE THE EQUALITY, NEVER INSTEAD OF IT. A walk that
       // matched nothing and a table that had been emptied would agree with each
       // other perfectly — two empty sets are equal — and this file would report
-      // that the seam is fully described while describing nothing. The `.toBe(16)`
+      // that the seam is fully described while describing nothing. The `.toBe(17)`
       // fence above catches the emptied TABLE; this one catches the blind WALK.
       // Neither implies the other.
       //
