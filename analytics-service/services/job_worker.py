@@ -13586,18 +13586,32 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # a basis. The arm is read from the FINAL ``_anchor_mark`` (ruling (a): after the
         # label-day lookup and the stale-mark block above), and is never set where
         # ``_anchor_mark`` is assigned, so a live wallet read can never be named account equity.
-        from services.aum_basis import aum_basis_fields
+        from services.aum_basis import aum_basis_fields, aum_basis_for
 
-        _key_inputs_payload.update(
-            aum_basis_fields(
-                venue,
-                anchor_usd=_anchor_usd,
-                mark_day=_anchor_mark.mark_day if _anchor_mark is not None else None,
-                native_key=_native_key_usd,
-                realized_terminal_day=_key_inputs_payload.get("realized_terminal_day"),
-                live_read_at=_mark_read_at,
-            )
+        _aum_pair = aum_basis_fields(
+            venue,
+            anchor_usd=_anchor_usd,
+            mark_day=_anchor_mark.mark_day if _anchor_mark is not None else None,
+            native_key=_native_key_usd,
+            realized_terminal_day=_key_inputs_payload.get("realized_terminal_day"),
+            live_read_at=_mark_read_at,
+            mark_refusal=_nav_mark_refusal,
         )
+        _key_inputs_payload.update(_aum_pair)
+        if (
+            not _aum_pair
+            and _anchor_usd is not None
+            and aum_basis_for(venue, from_stored_mark=_anchor_mark is not None) is not None
+        ):
+            # 289 SF-03: a venue the table names, a persisted anchor, and still no pair (the
+            # reading day is unknown, or an OKX option-value refusal): the terminal reads "not
+            # recorded" and a wallet-only caveat would be lost with it. Say so once. No key id,
+            # day or amount; the venue is a closed vocabulary.
+            logger.warning(
+                "derive_broker_dailies: a %s key with a persisted anchor wrote no AUM basis pair; "
+                "its terminal reads as not recorded (289 SF-03)",
+                venue,
+            )
         # 164.6.6.2.3 plan 06: the P&L the basis stores. A native-unit MT5 key stores its USD
         # level identity (``_composed_day_pnl_usd``); every other venue stores ``_day_pnl_usd``.
         _basis_day_pnl = (

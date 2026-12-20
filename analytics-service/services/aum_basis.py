@@ -59,6 +59,14 @@ _BASIS_BY_VENUE: Final[Mapping[str, tuple[AumBasis, AumBasis]]] = {
 }
 
 
+#: The mark refusals that say OKX's ``totalEq`` is not shown to carry option value (D-18, D-19).
+#: A live OKX anchor read under one of them is not named: "balance plus open profit and loss" would
+#: claim more than was read.
+_OKX_OPTION_REFUSALS: Final[frozenset[str]] = frozenset(
+    {"option_value_unverified", "option_value_unreadable"}
+)
+
+
 def aum_basis_for(venue: str, *, from_stored_mark: bool) -> AumBasis | None:
     """The basis of one venue's anchor, or ``None`` for a venue the table does not name.
 
@@ -100,12 +108,21 @@ def aum_basis_fields(
     native_key: bool,
     realized_terminal_day: str | None,
     live_read_at: datetime | None,
+    mark_refusal: str | None = None,
 ) -> dict[str, str]:
     """The ``key_inputs`` pair ``{"aum_basis", "aum_reading_day"}``, or ``{}``.
 
-    ``{}`` when the anchor is null (nothing to name), when the venue has no row in the table, or
-    when the reading day is unknown: the two fields travel together or not at all."""
+    ``{}`` when the anchor is null (nothing to name), when the venue has no row in the table, when
+    the reading day is unknown, or on the OKX live arm when ``mark_refusal`` says the account holds
+    option value the equity field is not shown to carry (``_OKX_OPTION_REFUSALS``): the two fields
+    travel together or not at all."""
     if anchor_usd is None:
+        return {}
+    if (
+        mark_day is None
+        and str(venue).strip().lower() == "okx"
+        and mark_refusal in _OKX_OPTION_REFUSALS
+    ):
         return {}
     basis = aum_basis_for(venue, from_stored_mark=mark_day is not None)
     if basis is None:

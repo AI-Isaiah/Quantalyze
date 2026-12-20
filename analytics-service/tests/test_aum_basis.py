@@ -397,6 +397,105 @@ async def test_a_malformed_basis_reads_as_not_recorded(
 
 
 # --------------------------------------------------------------------------------------
+# Review fix SF-02 / SF-03 - an OKX option-value refusal names no basis; a missing pair is said
+# --------------------------------------------------------------------------------------
+
+_OPTION_REFUSALS = ("option_value_unverified", "option_value_unreadable")
+_NO_PAIR_LOG = "wrote no AUM basis pair"
+
+
+def test_okx_live_read_under_an_option_refusal_names_no_basis() -> None:
+    """SF-02. OKX does not document whether ``totalEq`` carries option value, so a mark refused for
+    options leaves the live ``totalEq`` anchor with no honest name: "balance plus open profit and
+    loss" would claim more than was read. Both refusal tokens write NO pair on the live arm. The
+    unrefused live arm, any other refusal, a stored (older) mark and another venue keep theirs."""
+    kw: dict[str, Any] = dict(
+        anchor_usd=10.0, native_key=False, realized_terminal_day=None, live_read_at=_READ_AT,
+    )
+    live = {"aum_basis": "account_equity", "aum_reading_day": "2026-03-10"}
+    for token in _OPTION_REFUSALS:
+        assert aum_basis_fields("okx", mark_day=None, mark_refusal=token, **kw) == {}, token
+        assert aum_basis_fields(" OKX ", mark_day=None, mark_refusal=token, **kw) == {}, token
+    assert aum_basis_fields("okx", mark_day=None, mark_refusal=None, **kw) == live
+    assert aum_basis_fields("okx", mark_day=None, **kw) == live
+    assert aum_basis_fields("okx", mark_day=None, mark_refusal="upnl_unreadable", **kw) == live
+    # An older stored mark was accepted when it was taken: still account equity, on its own day.
+    assert aum_basis_fields(
+        "okx", mark_day="2026-03-08", mark_refusal="option_value_unverified", **kw
+    ) == {"aum_basis": "account_equity", "aum_reading_day": "2026-03-08"}
+    # Only OKX is in question: a Bybit wallet read keeps its wallet-only caveat.
+    assert aum_basis_fields(
+        "bybit", mark_day=None, mark_refusal="option_value_unverified", **kw
+    ) == {"aum_basis": "wallet_only", "aum_reading_day": "2026-03-10"}
+
+
+async def _derive_okx_live(
+    refusal: str | None, caplog: pytest.LogCaptureFixture
+) -> tuple[dict[str, Any], list[str]]:
+    """One real OKX key-mode derive on the live arm, the option read answering ``refusal``."""
+    from unittest.mock import AsyncMock, patch
+
+    with caplog.at_level(logging.WARNING, logger="services.job_worker"):
+        with patch(
+            "services.job_worker._read_okx_option_refusal_once_per_day",
+            new=AsyncMock(return_value=refusal),
+        ):
+            result, capture = await derive_okx(KeyDb(), apply_nothing=True)
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    warned = [r.getMessage() for r in caplog.records if _NO_PAIR_LOG in r.getMessage()]
+    return _key_inputs_payload(capture, KEY), warned
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", _OPTION_REFUSALS)
+async def test_okx_option_refusal_through_the_derive_writes_no_pair_and_says_so(
+    token: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """SF-02 through the epilogue (the row's own ``nav_mark_refusal`` reaches the call), and SF-03:
+    a known venue, a persisted anchor and no pair is one counts-only warning, never silent."""
+    ki, warned = await _derive_okx_live(token, caplog)
+    assert ki["nav_mark_refusal"] == token
+    assert ki["anchor_usd"] is not None
+    assert "aum_basis" not in ki and "aum_reading_day" not in ki
+    assert len(warned) == 1, warned
+    assert KEY not in warned[0] and "2026" not in warned[0] and str(ki["anchor_usd"]) not in warned[0]
+
+
+@pytest.mark.asyncio
+async def test_okx_unrefused_live_read_keeps_its_pair_and_logs_nothing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ki, warned = await _derive_okx_live(None, caplog)
+    assert "nav_mark_refusal" not in ki
+    assert ki["aum_basis"] == "account_equity" and ki["aum_reading_day"] == "2026-03-10"
+    assert warned == []
+
+
+@pytest.mark.asyncio
+async def test_a_known_venue_with_an_unknown_reading_day_says_so(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """SF-03 on the case the finding names: Bybit's live read is a wallet balance, and with its
+    reading day unknown the wallet-only caveat would be dropped for "not recorded" with nothing
+    logged. The warning names the count, never the key, a day or an amount."""
+    from unittest.mock import patch
+
+    with caplog.at_level(logging.WARNING, logger="services.job_worker"):
+        with patch("services.aum_basis.aum_reading_day", return_value=None):
+            result, capture = await derive_key_ccxt(
+                KeyDb(), returns=series(REALIZED_THROUGH_0305), now=at_0010("2026-03-11"),
+                equity=1000.0, upl=0.0, venue="bybit", flows=okx_flows(), apply_nothing=True,
+            )
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    ki = _key_inputs_payload(capture, KEY)
+    assert ki["anchor_usd"] is not None
+    assert "aum_basis" not in ki and "aum_reading_day" not in ki
+    warned = [r.getMessage() for r in caplog.records if _NO_PAIR_LOG in r.getMessage()]
+    assert len(warned) == 1, warned
+    assert KEY not in warned[0] and "2026" not in warned[0] and str(ki["anchor_usd"]) not in warned[0]
+
+
+# --------------------------------------------------------------------------------------
 # Task 3 - EXPO-02: the compose path reads no holdings, position-size or exposure figure
 # --------------------------------------------------------------------------------------
 
