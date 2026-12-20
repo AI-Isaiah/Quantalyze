@@ -430,9 +430,10 @@ def test_okx_live_read_under_an_option_refusal_names_no_basis() -> None:
 
 
 async def _derive_okx_live(
-    refusal: str | None, caplog: pytest.LogCaptureFixture
+    refusal: str | None, caplog: pytest.LogCaptureFixture, *, upnl_unreadable: bool = False
 ) -> tuple[dict[str, Any], list[str]]:
-    """One real OKX key-mode derive on the live arm, the option read answering ``refusal``."""
+    """One real OKX key-mode derive on the live arm, the option read answering ``refusal`` and the
+    account read's open profit ``upnl_unreadable`` or not."""
     from unittest.mock import AsyncMock, patch
 
     with caplog.at_level(logging.WARNING, logger="services.job_worker"):
@@ -440,7 +441,9 @@ async def _derive_okx_live(
             "services.job_worker._read_okx_option_refusal_once_per_day",
             new=AsyncMock(return_value=refusal),
         ):
-            result, capture = await derive_okx(KeyDb(), apply_nothing=True)
+            result, capture = await derive_okx(
+                KeyDb(), apply_nothing=True, upnl_unreadable=upnl_unreadable
+            )
     assert result.outcome == DispatchOutcome.DONE, result.error_message
     warned = [r.getMessage() for r in caplog.records if _NO_PAIR_LOG in r.getMessage()]
     return _key_inputs_payload(capture, KEY), warned
@@ -459,6 +462,34 @@ async def test_okx_option_refusal_through_the_derive_writes_no_pair_and_says_so(
     assert "aum_basis" not in ki and "aum_reading_day" not in ki
     assert len(warned) == 1, warned
     assert KEY not in warned[0] and "2026" not in warned[0] and str(ki["anchor_usd"]) not in warned[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", _OPTION_REFUSALS)
+async def test_okx_option_token_beats_an_unreadable_upl_through_the_derive(
+    token: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """SF-R2-01. ``build_mark_read`` ranks ``upnl_unreadable`` ahead of the caller's option refusal,
+    so an OKX account holding an option AND an unreadable ``upl`` reaches the epilogue with
+    ``nav_mark_refusal == "upnl_unreadable"``. The option read's own token must still withhold the
+    name: no pair, exactly one SF-03 warning. The persisted refusal is the builder's winner."""
+    ki, warned = await _derive_okx_live(token, caplog, upnl_unreadable=True)
+    assert ki["nav_mark_refusal"] == "upnl_unreadable"
+    assert ki["anchor_usd"] is not None
+    assert "aum_basis" not in ki and "aum_reading_day" not in ki
+    assert len(warned) == 1, warned
+
+
+@pytest.mark.asyncio
+async def test_okx_unreadable_upl_alone_keeps_its_pair_through_the_derive(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The counterpart: an OKX key with no option and a garbled ``upl`` is legitimately account
+    equity (``_OKX_OPTION_REFUSALS`` is not widened to ``upnl_unreadable``)."""
+    ki, warned = await _derive_okx_live(None, caplog, upnl_unreadable=True)
+    assert ki["nav_mark_refusal"] == "upnl_unreadable"
+    assert ki["aum_basis"] == "account_equity" and ki["aum_reading_day"] == "2026-03-10"
+    assert warned == []
 
 
 @pytest.mark.asyncio

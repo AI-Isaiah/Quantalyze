@@ -13595,7 +13595,13 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             native_key=_native_key_usd,
             realized_terminal_day=_key_inputs_payload.get("realized_terminal_day"),
             live_read_at=_mark_read_at,
-            mark_refusal=_nav_mark_refusal,
+            # 289 SF-R2-01: on OKX the option read's OWN token goes first. ``build_mark_read``
+            # ranks ``balance_error`` / ``upnl_unreadable`` ahead of the caller's option refusal, so
+            # an account holding an option AND an unreadable ``upl`` would otherwise reach here as
+            # ``upnl_unreadable`` and keep an "account equity" name the SF-02 guard exists to
+            # withhold. ``_okx_option_refusal`` is bound to ``None`` before the venue chain and
+            # assigned only on the OKX branch, so it is ``None`` on every other venue and path.
+            mark_refusal=_okx_option_refusal or _nav_mark_refusal,
         )
         _key_inputs_payload.update(_aum_pair)
         if (
