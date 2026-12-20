@@ -1,7 +1,7 @@
 # Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed - Context
 
 **Gathered:** 2026-12-20
-**Status:** Ready for planning (plan 01, the probe, only; the fix is planned after the probe output)
+**Status:** Ready for planning the fix plans (plan 01, the probe, is complete; see "Probe outcome")
 
 <domain>
 ## Phase Boundary
@@ -57,6 +57,23 @@ The leading hypothesis, unproven: Bybit values BTC in `totalWalletBalance` at it
 - The probe's verdict vocabulary names, the exact record keys and the test layout.
 
 </decisions>
+
+## Probe outcome (2026-12-20, `301-PROBE-RESULT.md`, RUN_OK)
+
+The probe (PR #1552) ran once on the Railway backfill worker. For id-17-BYBIT-1 (label k5) it printed `verdict=collateral_ratio_haircut`, `gate_outcome=uta_wallet_mismatch` and `twb_vs_ours_all=-0.0168`, and the gate replay reproduced the production refusal on the same snapshot.
+- **The cause, measured.** Bybit's account-level `totalWalletBalance` is a collateral-weighted figure: the non-stable coin (BTC) enters it at its collateral value ratio. The implied haircut is 0.02, the tier table's is 0.02, and they differ by about 1e-13. Both tiered comparisons agree, and every untiered one disagrees.
+- **Ruled out.** A collateral-switch exclusion is ruled out: both coins have margin collateral on and the user switch on. The USD-index basis is ruled out too: each coin is within 0.07% of our ticker pricing.
+- **Bybit's coin-level figures are unweighted.** The coin-level `usdValue` sum matches `totalEquity` (`usd_sum_vs_total_equity` about 0).
+- **The stored open profit is wrong too.** It is `totalEquity - totalWalletBalance`, so it carries the haircut: `equity_gap_not_perp_upl` is 0.0152 of equity. This is the founder's Q2 condition "If the haircut hypothesis holds, correct the stored open profit too".
+- **Scope.** The four other Bybit keys are not eligible (revoked or disconnected) and were not read.
+
+### Plan order, updated
+- Plan 01 is complete: the probe has shipped and has run.
+- The fix plans are planned now, from this outcome:
+  - the cause fix to the `uta_wallet_mismatch` comparison, where a real mismatch still refuses by name and the tolerance is not widened;
+  - the open-profit correction;
+  - Q2's BTC-in-anchor change at the stored daily BTC close, with its P-7 / FX-07 dated basis-change marker and no rewrite of past marks. The BTC-in-anchor rule change is added to Phase 296 BOOKVIEW's list of basis-change markers through this phase's records.
+- P-12: nothing here moves an MT5 figure; the phase is Bybit-only.
 
 <code_context>
 ## Existing Code Insights
