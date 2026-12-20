@@ -769,6 +769,7 @@ def test_tier_weighted_qty_applies_each_band_to_the_quantity_inside_it() -> None
 
 
 async def test_an_out_of_range_quotient_prints_the_token() -> None:
+    assert up.bounded(15000.0) == up.OUT_OF_RANGE
     view = up.UtaReadView(_UtaVenue(_spec()), 30)
     snap = await up.take_snapshot(view)
 
