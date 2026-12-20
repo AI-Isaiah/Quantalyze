@@ -21459,6 +21459,17 @@ async def run_derive_allocator_equity_job(
                     _departed_terminal = read_realized_terminal(departed_payload)
                     if _departed_terminal is not None:
                         realized_terminal_by_key[api_key_id] = _departed_terminal
+                    # 289 BAUM-05 (WR-02): the same never-raising read as the counted branch. A
+                    # departed key whose end day is the curve's last day holds a terminal, and its
+                    # stored pair describes the anchor that terminal carries.
+                    _departed_aum = read_aum_basis(departed_payload)
+                    if _departed_aum is not None:
+                        aum_basis_by_key[api_key_id] = _departed_aum
+                    elif (
+                        departed_payload.get("aum_basis") is not None
+                        or departed_payload.get("aum_reading_day") is not None
+                    ):
+                        aum_basis_malformed += 1
                     _departed_basis = read_writer_basis(departed_payload)
                     if _departed_basis is not None:
                         writer_basis_raw[api_key_id] = _departed_basis
