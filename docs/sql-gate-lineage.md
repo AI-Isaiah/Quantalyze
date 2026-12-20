@@ -814,3 +814,22 @@ in `mutation-runner-floors.test.ts` and the two `KNOWN_THRESHOLD_SITES` keys in 
 in the same plan, each seen RED at its old value first. This entry is history, not a live constant: read
 `FILES_FLOOR`, `ARMS_FLOOR` and `WAIVED_CEILING` by SYMBOL from `scripts/mutation-floors.mjs`, and the
 `sql-tests` floors by `grep -n 'SENTINEL_FLOOR=' .github/workflows/ci.yml`.
+
+### 2026-12-20 - Phase 297 DOLLARREAD, PR-1 review fix (SFH-M2): one more arm
+
+The same gate gained a 25th arm, `NO-ANALYTICS`: an owner strategy with no `strategy_analytics` row still
+answers exactly one row, the `aum` set and the three blobs null. Its twin turns the function's `LEFT JOIN` into a
+plain `JOIN`; without the arm that regression would silently drop an owner's `aum` while every seeded strategy
+(each carries an analytics row) stayed green. A DATED reading: a full `node scripts/mutation-runner/run.mjs` run on the
+committed tree printed `scope: FULL 108/108 annotated files`, `coverage: files 108/135`, `arms: 1250/1250/0`,
+`biting: 1250`, `lane-invocations: 1250` (the two independent tallies agree) and the new file's row read
+`sections 25 / judged 25 / annotated 25 / waived 0 / biting 25`. `ARMS_FLOOR` 1249 -> 1250 (`FILES_FLOOR` stays 108,
+`WAIVED_CEILING` stays 0). The `sql-tests` anti-skip `ARMS_FLOOR` in `.github/workflows/ci.yml` moved 697 -> 698
+(`SENTINEL_FLOOR` stays 44), read off the file's own `ALL 25 ARMS EXECUTED` sentinel. The pins moved in the same
+commit, each seen RED at its old value first: `armsSeen` 1250, `stepsSeen` and `needles.length` 1366 in
+`mutation-annotation-parser.test.ts`; the synthetic logs in `mutation-runner-floors.test.ts`; the `ARMS_FLOOR` key in
+`gate-family-meta.test.ts`; `ARMS_FLOOR=698` in `drift-check-scripts.test.ts`. The same round widened `ALLOC-DRAFT`
+to every non-published status (`draft`, `private`, `pending_review`, `archived`; no arm added) and corrected the
+`ACL-SVC` rationale: a `service_role` caller has no `auth.uid()`, so the function always answers it an empty set by
+design, and service-role readers keep reading the tables directly. This entry is history, not a live constant:
+read `ARMS_FLOOR` by SYMBOL from `scripts/mutation-floors.mjs`.

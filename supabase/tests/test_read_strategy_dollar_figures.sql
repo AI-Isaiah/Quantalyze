@@ -35,6 +35,8 @@
 --   SEED      the seeded rows really hold non-null figures. Every later "no row" arm would pass on an
 --             empty seed, so this arm is what gives their silence its meaning.
 --   OWN-PUB, OWN-DRAFT   the owner reads all four figures of its own published and draft strategy.
+--   NO-ANALYTICS   an owner strategy with NO strategy_analytics row still answers: one row, the aum set
+--             and the three blobs null (the function's LEFT JOIN, not a plain JOIN).
 --   ALLOC-PUB, ALLOC-DRAFT, BOTH-PUB, ADMIN-ALLOC   an approved allocator, a both account with both
 --             statuses verified and an admin with role allocator read a published strategy; the
 --             allocator gets nothing for another owner's unpublished strategy (draft, private, pending_review,
@@ -212,6 +214,7 @@ DECLARE
   s_priv         uuid;
   s_pend         uuid;
   s_arch         uuid;
+  s_noan         uuid;
   v_seeded       integer;
   v_unpub        integer;
   v_res          jsonb;
@@ -388,6 +391,33 @@ BEGIN
   IF v_res ->> 'sqlstate' IS NOT NULL OR NOT pg_temp.rsd_full(v_res, s_draft, c_aum_draft) THEN
     RAISE EXCEPTION 'TEST FAILED (OWN-DRAFT): the owner of a draft strategy got % row(s) for it (SQLSTATE %, message %), expected exactly one row carrying all four seeded figures. The owner reads its own figures in any status, and a draft is the status a manager works in before publishing.',
       pg_temp.rsd_count(v_res, s_draft), COALESCE(v_res ->> 'sqlstate', 'none'), COALESCE(v_res ->> 'msg', 'none');
+  END IF;
+
+  -- ===== ARM NO-ANALYTICS - an owner strategy with NO analytics row still answers its aum =======
+  -- The seeded strategies all carry a strategy_analytics row, so without this arm a regression of the
+  -- function's LEFT JOIN to a plain JOIN would silently drop an owner's aum for a strategy whose
+  -- analytics have not been computed yet. The row is seeded without analytics (and any row a
+  -- signup-side trigger made is deleted, as the connecting superuser role).
+  -- RED-UNDER: turn the LEFT JOIN of strategy_analytics into a plain JOIN
+  --            (`LEFT JOIN public.strategy_analytics a` becomes `JOIN public.strategy_analytics a`).
+  --            OWN-PUB and OWN-DRAFT stay green, because their strategies carry an analytics row,
+  --            so this arm is the first to raise: the owner of a strategy with no analytics row then
+  --            gets no row at all and loses its aum.
+  -- RED-UNDER-M: {"arm":"NO-ANALYTICS","apply":[{"kind":"edit","file":"supabase/migrations/20261220120000_read_strategy_dollar_figures.sql","find":"LEFT JOIN public.strategy_analytics a","replace":"JOIN public.strategy_analytics a","occurrences":1}]}
+  INSERT INTO public.strategies (user_id, name, status, aum)
+  VALUES (u_owner, 'dollarread strategy no analytics', 'published', c_aum_extra)
+  RETURNING id INTO s_noan;
+  DELETE FROM public.strategy_analytics WHERE strategy_id = s_noan;
+  v_res := pg_temp.rsd_read(u_owner, ARRAY[s_noan]);
+  IF v_res ->> 'sqlstate' IS NOT NULL
+     OR pg_temp.rsd_count(v_res, s_noan) <> 1
+     OR NOT COALESCE((SELECT (e ->> 'aum')::numeric IS NOT DISTINCT FROM c_aum_extra
+                             AND e -> 'trade_metrics' = 'null'::jsonb
+                             AND e -> 'volume_metrics' = 'null'::jsonb
+                             AND e -> 'exposure_metrics' = 'null'::jsonb
+                        FROM jsonb_array_elements(v_res -> 'rows') e WHERE e ->> 'strategy_id' = s_noan::text), false) THEN
+    RAISE EXCEPTION 'TEST FAILED (NO-ANALYTICS): the owner of a strategy with no analytics row got % row(s) for it (SQLSTATE %, message %), expected exactly one row with the aum set and the three blobs null. A plain JOIN would drop the owner''s aum until its analytics are computed.',
+      pg_temp.rsd_count(v_res, s_noan), COALESCE(v_res ->> 'sqlstate', 'none'), COALESCE(v_res ->> 'msg', 'none');
   END IF;
 
   -- ===== ARM ALLOC-PUB - an approved allocator reads all four figures of a published strategy ====
@@ -642,7 +672,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (PARITY): % of 54 profile combinations got an answer that differs from the literal table, so the SQL rule and the table (and so canViewAum) have drifted: %', cardinality(v_par_bad), array_to_string(v_par_bad, '; ');
   END IF;
 
-  RAISE NOTICE 'ALL 24 ARMS EXECUTED (FN-ONE, FN-SECDEF, FN-STABLE, FN-PATH, FN-SHAPE, ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC, SEED, OWN-PUB, OWN-DRAFT, ALLOC-PUB, ALLOC-DRAFT, BOTH-PUB, ADMIN-ALLOC, NO-VIEWER, NEG-MANAGER, NEG-UNAPPROVED, NEG-BOTH-HALF, NEG-ADMIN-MANAGER, SAME-EMPTY, BATCH, PARITY): the function is one SECURITY DEFINER STABLE function with a pinned search_path and the five-column allow-list (FN-ONE to FN-SHAPE), PUBLIC and anon hold no EXECUTE while authenticated and service_role do (ACL-PUBLIC to ACL-SVC), the seeded rows hold four non-null figures (SEED), the owner reads its own published and draft strategy (OWN-PUB, OWN-DRAFT), an approved allocator, a verified both account and an admin with the allocator role read a published strategy and the allocator gets no row for a draft, private, pending_review or archived strategy (ALLOC-PUB, ALLOC-DRAFT, BOTH-PUB, ADMIN-ALLOC), no signed-in viewer, a verified manager, an unapproved allocator, a half-approved both account and an admin with the manager role get no row (NO-VIEWER, NEG-MANAGER, NEG-UNAPPROVED, NEG-BOTH-HALF, NEG-ADMIN-MANAGER), an unknown id and an unauthorised id answer the same empty way (SAME-EMPTY), one batch call returns exactly the admitted ids (BATCH), and all 54 role, status and admin combinations are answered exactly as the literal parity table says (PARITY).';
+  RAISE NOTICE 'ALL 25 ARMS EXECUTED (FN-ONE, FN-SECDEF, FN-STABLE, FN-PATH, FN-SHAPE, ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC, SEED, OWN-PUB, OWN-DRAFT, NO-ANALYTICS, ALLOC-PUB, ALLOC-DRAFT, BOTH-PUB, ADMIN-ALLOC, NO-VIEWER, NEG-MANAGER, NEG-UNAPPROVED, NEG-BOTH-HALF, NEG-ADMIN-MANAGER, SAME-EMPTY, BATCH, PARITY): the function is one SECURITY DEFINER STABLE function with a pinned search_path and the five-column allow-list (FN-ONE to FN-SHAPE), PUBLIC and anon hold no EXECUTE while authenticated and service_role do (ACL-PUBLIC to ACL-SVC), the seeded rows hold four non-null figures (SEED), the owner reads its own published and draft strategy (OWN-PUB, OWN-DRAFT), an owner strategy with no analytics row still answers its aum with three null blobs (NO-ANALYTICS), an approved allocator, a verified both account and an admin with the allocator role read a published strategy and the allocator gets no row for a draft, private, pending_review or archived strategy (ALLOC-PUB, ALLOC-DRAFT, BOTH-PUB, ADMIN-ALLOC), no signed-in viewer, a verified manager, an unapproved allocator, a half-approved both account and an admin with the manager role get no row (NO-VIEWER, NEG-MANAGER, NEG-UNAPPROVED, NEG-BOTH-HALF, NEG-ADMIN-MANAGER), an unknown id and an unauthorised id answer the same empty way (SAME-EMPTY), one batch call returns exactly the admitted ids (BATCH), and all 54 role, status and admin combinations are answered exactly as the literal parity table says (PARITY).';
 END $$;
 
 ROLLBACK;

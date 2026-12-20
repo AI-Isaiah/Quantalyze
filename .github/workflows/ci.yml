@@ -4500,8 +4500,12 @@ jobs:
           #   the FILE SET, so SENTINEL_FLOOR 43 -> 44 and ARMS_FLOOR 673 -> 697 (+24), both re-derived by
           #   ci-anti-skip-gate.contract.test.ts. The mutation runner's floors move in the same plan
           #   (scripts/mutation-floors.mjs).
+          # Re-measured 2026-12-20 (Phase 297 DOLLARREAD, PR-1 review fix SFH-M2): no file joined, so SENTINEL_FLOOR stays 44.
+          #   ONE sentinel grew: test_read_strategy_dollar_figures.sql, `ALL 25 ARMS EXECUTED` (24 -> 25, arm NO-ANALYTICS, an
+          #   owner strategy with no strategy_analytics row still answers its aum), so ARMS_FLOOR 697 -> 698 (+1), re-derived
+          #   by ci-anti-skip-gate.contract.test.ts. The first-measurement paragraph above keeps its 24 as lineage.
           # Read off each file's own sentinel, never off this table.
-          #   test_read_strategy_dollar_figures.sql           24
+          #   test_read_strategy_dollar_figures.sql           25
           #   test_anon_dollar_columns_revoke.sql             10
           #   test_strategy_analytics_anon_grants.sql          7
           #   test_strategy_shares_rls.sql                    103
@@ -4516,7 +4520,7 @@ jobs:
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
           SENTINEL_FLOOR=44  # files declaring a sentinel
-          ARMS_FLOOR=697     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 24
+          ARMS_FLOOR=698     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
