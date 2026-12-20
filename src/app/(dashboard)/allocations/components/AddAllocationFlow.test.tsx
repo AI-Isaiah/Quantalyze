@@ -589,13 +589,13 @@ describe("step 2: refusals send nothing", () => {
     expect(screen.queryByText("Enter an amount above $0.")).toBeNull();
   });
 
-  it("someone else's strategy with no Book equity is refused at the amount, with no request", async () => {
+  it("someone else's strategy with no AUM is refused at the amount, with no request", async () => {
     const fetchMock = stubFetch(async () => jsonResponse(200, COMMIT_OK));
     const { user, amountInput } = await atStep2(ID_A, { aumUsd: null });
     await user.type(amountInput, "1000");
     await user.click(primary());
     expect(
-      screen.getByText("We cannot size this allocation until your allocation equity is available."),
+      screen.getByText("We cannot size this allocation until your AUM is available."),
     ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -608,7 +608,7 @@ describe("step 2: refusals send nothing", () => {
     await user.type(amountInput, "1000");
     await user.click(primary());
     expect(
-      screen.getByText("We cannot size this allocation until your allocation equity is available."),
+      screen.getByText("We cannot size this allocation until your AUM is available."),
     ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
     cleanup();
@@ -619,18 +619,18 @@ describe("step 2: refusals send nothing", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
   });
 
-  it("an amount above Book equity is refused naming the Book equity, with no request", async () => {
+  it("an amount above AUM is refused naming the AUM, with no request", async () => {
     const fetchMock = stubFetch(async () => jsonResponse(200, COMMIT_OK));
     const { user, amountInput } = await atStep2(ID_A);
     await user.type(amountInput, "150000");
     await user.click(primary());
     expect(
-      screen.getByText("Enter an amount up to your allocation equity ($100,000)."),
+      screen.getByText("Enter an amount up to your AUM ($100,000)."),
     ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("an own strategy needs no Book equity", async () => {
+  it("an own strategy needs no AUM", async () => {
     const fetchMock = stubFetch(async () => jsonResponse(200, {}));
     const { user, amountInput } = await atStep2(ID_B, { aumUsd: null });
     await user.type(amountInput, "1000");
@@ -715,6 +715,8 @@ describe("step 2: the two routes", () => {
           effective_date: utcDaysAgo(10),
         },
       ],
+      // 289 G5: the route sizes this row's audit size on the same AUM.
+      sizing_base: "allocation_aum",
     });
     const line = vi.mocked(props.onRecorded).mock.calls[0][0];
     expect(line).toMatch(
@@ -865,8 +867,8 @@ describe("step 2: failures and the idempotency key", () => {
     expect(keys[1]).toBe(keys[0]);
   });
 
-  it("Retry re-sends the exact first body even after the Book equity moved (a key is bound to its body)", async () => {
-    // percent_allocated is a share of the live Book equity, and the Overview's 30s
+  it("Retry re-sends the exact first body even after the AUM moved (a key is bound to its body)", async () => {
+    // percent_allocated is a share of the live AUM, and the Overview's 30s
     // refresh moves it. A rebuilt body under the kept key would be answered 422
     // body-mismatch for a write that had landed, so the first bytes must be reused.
     const fetchMock = stubFetch(async () => jsonResponse(503, { error: "boom" }));

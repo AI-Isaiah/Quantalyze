@@ -377,7 +377,7 @@ function AddAllocationPanel({
       row: selected,
       amountUsd: rawAmount.trim() === "" ? Number.NaN : Number(rawAmount),
       dateIso: date,
-      bookEquityUsd: aumUsd,
+      aumUsd,
       allKeysStale,
     });
     return req.ok ? null : req.message;
@@ -464,7 +464,7 @@ function AddAllocationPanel({
       row: selected,
       amountUsd,
       dateIso: date,
-      bookEquityUsd: aumUsd,
+      aumUsd,
       allKeysStale,
     });
     // Only someone else's strategy carries a date (C4); the own route has none.
