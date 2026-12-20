@@ -17,10 +17,12 @@ typed beside the venue's read path it comes from, never the value the code produ
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 import pytest
 
+from services.allocator_equity_compose import read_aum_basis
 from services.aum_basis import (
     AUM_BASIS_TOKENS,
     aum_basis_fields,
@@ -31,20 +33,25 @@ from services.job_worker import DispatchOutcome
 from tests.test_allocator_equity_dropped_day_pnl import _key_inputs_payload
 from tests.test_nav_marks_compose_roundtrip import (
     KEY,
+    KEY_DRB,
     KEY_MT5,
+    KEY_SFOX,
     MT5_ACCOUNT,
     KeyDb,
+    _mt5_deals_with,
     btc_closes,
     compose_curve,
+    derive_deribit_key,
     derive_key_ccxt,
     derive_mt5_key,
     derive_okx,
+    derive_sfox_key,
+    okx_flows,
+    seed_deribit_marks,
     seed_mt5_marks,
     seed_okx_marks,
-    _mt5_deals_with,
 )
 from tests.test_nav_marks_derive_apply import REALIZED_THROUGH_0305, at_0010, series
-from datetime import datetime, timezone
 
 
 def _terminal(payload: dict[str, Any], key: str) -> dict[str, Any]:
@@ -89,28 +96,31 @@ async def test_okx_live_read_names_the_label_day() -> None:
 # --------------------------------------------------------------------------------------
 
 
+_TABLE_CASES = [
+    ("okx-stored", "okx", True, "account_equity"),
+    ("okx-live", "okx", False, "account_equity"),
+    ("bybit-stored", "bybit", True, "account_equity"),
+    ("bybit-live", "bybit", False, "wallet_only"),
+    ("mt5-stored", "mt5", True, "account_equity"),
+    ("mt5-live", "mt5", False, "account_equity"),
+    ("binance-stored", "binance", True, "account_equity"),
+    ("binance-live", "binance", False, "wallet_only"),
+    ("deribit-stored", "deribit", True, None),
+    ("deribit-live", "deribit", False, None),
+    ("sfox-stored", "sfox", True, None),
+    ("sfox-live", "sfox", False, None),
+    ("unknown-venue", "kraken", False, None),
+    ("upper-case-venue", "OKX", False, "account_equity"),
+    ("padded-venue", "  Bybit ", False, "wallet_only"),
+]
+
+
 @pytest.mark.parametrize(
     ("venue", "stored", "expected"),
-    [
-        ("okx", True, "account_equity"),
-        ("okx", False, "account_equity"),
-        ("bybit", True, "account_equity"),
-        ("bybit", False, "wallet_only"),
-        ("mt5", True, "account_equity"),
-        ("mt5", False, "account_equity"),
-        ("binance", True, "account_equity"),
-        ("binance", False, "wallet_only"),
-        ("deribit", True, None),
-        ("deribit", False, None),
-        ("sfox", True, None),
-        ("sfox", False, None),
-        ("kraken", False, None),
-        ("OKX", False, "account_equity"),
-        ("  Bybit ", False, "wallet_only"),
-    ],
-    ids=lambda v: str(v),
+    [pytest.param(v, st, e, id=i) for i, v, st, e in _TABLE_CASES],
 )
 def test_basis_table(venue: str, stored: bool, expected: str | None) -> None:
+    """The one table, row by row, as hand literals (Phase 301 edits one row and this goes red)."""
     assert aum_basis_for(venue, from_stored_mark=stored) == expected
 
 
@@ -161,3 +171,226 @@ def test_fields_are_both_or_neither() -> None:
         "okx", anchor_usd=10.0, mark_day=None, native_key=False, realized_terminal_day=None,
         live_read_at=None,
     ) == {}
+
+
+# --------------------------------------------------------------------------------------
+# Task 2 - the table holds through the real derive, venue by venue and arm by arm
+# --------------------------------------------------------------------------------------
+
+_OLDER_MARKS = {"2026-03-06": 1050.0, "2026-03-08": 1071.0}
+_BTC_ACCOUNT = {"equity": 0.1115, "balance": 0.1105, "currency": "BTC", "login": 123456}
+
+
+async def _derive(case: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The persisted ``key_inputs`` payload of one real key-mode derive per case."""
+    if case == "okx-stored":
+        db = KeyDb()
+        seed_okx_marks(db)
+        result, capture = await derive_okx(db)
+        key = KEY
+    elif case == "okx-live":
+        result, capture = await derive_okx(KeyDb(), apply_nothing=True)
+        key = KEY
+    elif case == "okx-unreadable-older-mark":
+        # Today's open profit could not be read, so no mark was stored for 03-10 and the anchor is
+        # the older stored 03-08 mark: account equity, named by its own older day (FIND-04).
+        db = KeyDb()
+        seed_okx_marks(db, _OLDER_MARKS)
+        result, capture = await derive_key_ccxt(
+            db, returns=series(REALIZED_THROUGH_0305), now=at_0010("2026-03-11"), equity=1215.0,
+            upl=215.0, flows=[], upnl_unreadable=True,
+        )
+        key = KEY
+    elif case == "bybit-stored":
+        db = KeyDb()
+        seed_okx_marks(db, venue="bybit")
+        result, capture = await derive_key_ccxt(
+            db, returns=series(REALIZED_THROUGH_0305), now=at_0010("2026-03-11"), equity=1000.0,
+            upl=0.0, venue="bybit", flows=okx_flows(),
+        )
+        key = KEY
+    elif case == "bybit-live":
+        result, capture = await derive_key_ccxt(
+            KeyDb(), returns=series(REALIZED_THROUGH_0305), now=at_0010("2026-03-11"),
+            equity=1000.0, upl=0.0, venue="bybit", flows=okx_flows(), apply_nothing=True,
+        )
+        key = KEY
+    elif case == "binance-live":
+        result, capture = await derive_key_ccxt(
+            KeyDb(), returns=series(REALIZED_THROUGH_0305), now=at_0010("2026-03-11"),
+            equity=1000.0, upl=0.0, venue="binance", flows=okx_flows(), apply_nothing=True,
+        )
+        key = KEY
+    elif case == "mt5-usd-stored":
+        db = KeyDb()
+        seed_mt5_marks(db)
+        result, capture = await derive_mt5_key(
+            monkeypatch, db, account=MT5_ACCOUNT, deals=_mt5_deals_with({(2026, 10, 7): 5000.0}),
+        )
+        key = KEY_MT5
+    elif case == "mt5-usd-live":
+        result, capture = await derive_mt5_key(
+            monkeypatch, KeyDb(), account=MT5_ACCOUNT,
+            deals=_mt5_deals_with({(2026, 10, 7): 5000.0}), apply_nothing=True,
+        )
+        key = KEY_MT5
+    elif case == "mt5-btc-live":
+        result, capture = await derive_mt5_key(
+            monkeypatch, KeyDb(), account=_BTC_ACCOUNT,
+            deals=_mt5_deals_with({(2026, 10, 6): 0.002}, scale=1e-6), closes=btc_closes(),
+            apply_nothing=True,
+        )
+        key = KEY_MT5
+    elif case == "sfox":
+        result, capture = await derive_sfox_key(monkeypatch, KeyDb())
+        key = KEY_SFOX
+    elif case == "deribit":
+        db = KeyDb()
+        seed_deribit_marks(db)
+        result, capture = await derive_deribit_key(
+            db, collapsed_equity=1194.42, collapsed_upnl=194.42, now=at_0010("2026-03-11"),
+        )
+        key = KEY_DRB
+    else:  # pragma: no cover - a typo in a case id must fail loudly
+        raise AssertionError(case)
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    return _key_inputs_payload(capture, key)
+
+
+# (case, basis, reading day), every literal typed from the venue's read path:
+#  * a stored mark names the mark's own day; the OKX unreadable-profit key carries the 03-08 mark;
+#  * a live read of a USD key is the label day of 2026-03-11 00:10Z, which is 03-10 (MT5's frozen
+#    clock 2026-10-09 10:00Z labels 10-08);
+#  * the BTC key is native: its live reading rests on its realized terminal day, the day of its
+#    last ledger event (the 0.002 BTC deposit of 10-06), never on the label day 10-08.
+_THROUGH_THE_DERIVE = [
+    ("okx-stored", "account_equity", "2026-03-10"),
+    ("okx-live", "account_equity", "2026-03-10"),
+    ("okx-unreadable-older-mark", "account_equity", "2026-03-08"),
+    ("bybit-stored", "account_equity", "2026-03-10"),
+    ("bybit-live", "wallet_only", "2026-03-10"),
+    ("binance-live", "wallet_only", "2026-03-10"),
+    ("mt5-usd-stored", "account_equity", "2026-10-08"),
+    ("mt5-usd-live", "account_equity", "2026-10-08"),
+    ("mt5-btc-live", "account_equity", "2026-10-06"),
+    ("sfox", None, None),
+    ("deribit", None, None),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "basis", "day"), [pytest.param(c, b, d, id=c) for c, b, d in _THROUGH_THE_DERIVE]
+)
+async def test_basis_through_the_derive(
+    case: str, basis: str | None, day: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ki = await _derive(case, monkeypatch)
+    if basis is None:
+        # Out of scope under P-13: neither field, so the terminal reads "not recorded".
+        assert "aum_basis" not in ki and "aum_reading_day" not in ki
+        return
+    assert ki["aum_basis"] == basis
+    assert ki["aum_reading_day"] == day
+    assert ki["anchor_usd"] is not None, "a basis is only ever named beside a persisted anchor"
+
+
+@pytest.mark.asyncio
+async def test_a_dust_or_failed_read_writes_no_basis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A null anchor names nothing: the OKX key whose own read is dust (50.0 is under the floor),
+    and the BTC key whose live close is missing (``native_unpriced``). The ccxt ``balance_error``
+    key is pinned in ``test_a_ccxt_key_persists_the_payload_it_always_did``."""
+    dust_db = KeyDb()
+    result, capture = await derive_key_ccxt(
+        dust_db, returns=series(REALIZED_THROUGH_0305), now=at_0010("2026-03-11"), equity=50.0,
+        upl=0.0, flows=okx_flows(),
+    )
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    ki = _key_inputs_payload(capture, KEY)
+    assert ki["anchor_usd"] is None and ki["anchor_null_reason"] == "dust"
+    assert "aum_basis" not in ki and "aum_reading_day" not in ki
+
+    result, capture = await derive_mt5_key(
+        monkeypatch, KeyDb(), account=_BTC_ACCOUNT,
+        deals=_mt5_deals_with({(2026, 10, 6): 0.002}, scale=1e-6), closes=None,
+        apply_nothing=True,
+    )
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    ki = _key_inputs_payload(capture, KEY_MT5)
+    assert ki["anchor_usd"] is None and ki["anchor_null_reason"] == "native_unpriced"
+    assert "aum_basis" not in ki and "aum_reading_day" not in ki
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_row_composes_with_a_null_basis() -> None:
+    """A ``key_inputs`` row written before 289 carries neither field: its terminal says "not
+    recorded" (both None), never account equity, and every other byte of the payload is what the
+    row WITH the pair composes to."""
+    db = KeyDb()
+    seed_okx_marks(db)
+    result, capture = await derive_okx(db)
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    named = await compose_curve(db, capture)
+    assert _terminal(named, KEY)["basis"] == "account_equity"
+
+    ki = _key_inputs_payload(capture, KEY)
+    del ki["aum_basis"], ki["aum_reading_day"]
+    legacy = await compose_curve(db, capture)
+    legacy_terminal = _terminal(legacy, KEY)
+    assert legacy_terminal["basis"] is None and legacy_terminal["reading_day"] is None
+
+    for terminal in named["key_terminals"]:
+        terminal["basis"] = None
+        terminal["reading_day"] = None
+    # ``inputs.composed_at`` is the run's own clock stamp, the one byte two composes never share.
+    named["inputs"].pop("composed_at")
+    legacy["inputs"].pop("composed_at")
+    assert named == legacy
+
+
+_MALFORMED = [
+    ("unknown-token", {"aum_basis": "equity", "aum_reading_day": "2026-03-10"}),
+    ("non-iso-day", {"aum_basis": "account_equity", "aum_reading_day": "20260310"}),
+    ("basis-only", {"aum_basis": "account_equity"}),
+    ("day-only", {"aum_reading_day": "2026-03-10"}),
+    ("bool-token", {"aum_basis": True, "aum_reading_day": "2026-03-10"}),
+]
+
+
+@pytest.mark.parametrize(("payload"), [pytest.param(p, id=i) for i, p in _MALFORMED])
+def test_read_aum_basis_never_raises_on_a_malformed_pair(payload: dict[str, Any]) -> None:
+    assert read_aum_basis(payload) is None
+    # The other direction: a well-formed pair reads back exactly, and an empty row is not recorded.
+    assert read_aum_basis({"aum_basis": "wallet_only", "aum_reading_day": "2026-03-10"}) == (
+        "wallet_only", "2026-03-10",
+    )
+    assert read_aum_basis({}) is None
+    assert read_aum_basis({"aum_basis": None, "aum_reading_day": None}) is None
+    assert read_aum_basis({"aum_basis": "account_equity", "aum_reading_day": 20260310}) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("payload"), [pytest.param(p, id=i) for i, p in _MALFORMED])
+async def test_a_malformed_basis_reads_as_not_recorded(
+    payload: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Through the compose job: the terminal's basis and reading day are None, the job is DONE (a
+    compose that raised would fail it), and ONE warning carries the count and no key id."""
+    db = KeyDb()
+    seed_okx_marks(db)
+    result, capture = await derive_okx(db)
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    ki = _key_inputs_payload(capture, KEY)
+    ki.pop("aum_basis", None)
+    ki.pop("aum_reading_day", None)
+    ki.update(payload)
+
+    with caplog.at_level(logging.WARNING, logger="services.job_worker"):
+        composed = await compose_curve(db, capture)  # asserts the job's outcome is DONE
+    terminal = _terminal(composed, KEY)
+    assert terminal["basis"] is None and terminal["reading_day"] is None
+    warnings = [r.getMessage() for r in caplog.records if "AUM basis pair" in r.getMessage()]
+    assert len(warnings) == 1, warnings
+    assert "1 key_inputs row(s)" in warnings[0]
+    assert KEY not in warnings[0]
+
