@@ -1334,6 +1334,18 @@ async def _fetch_mt5_account_rows(
         balance = None
     if balance is not None and not math.isfinite(balance):
         balance = None
+    # `credit` is diagnostic in the same way: stored for the 287 FIND-13
+    # measurement (does MT5 equity already include credit?), read by nothing, and
+    # it feeds no figure (CONTEXT F-9: any use is a founder ruling after 155.2).
+    # In the deposit currency, as reported; absent / malformed ⇒ None, never 0.0.
+    raw_credit: Any = info.get("credit")
+    credit: float | None
+    try:
+        credit = float(raw_credit)
+    except (TypeError, ValueError):
+        credit = None
+    if credit is not None and not math.isfinite(credit):
+        credit = None
 
     # 151 review WR-01 — a stopped-out MT5 account can report NEGATIVE equity (a
     # real broker state), and a negative `value_usd` would silently DEFLATE the
@@ -1464,7 +1476,12 @@ async def _fetch_mt5_account_rows(
         "cost_basis_usd": None,
         # REPORTED, never floored — raw_payload is what the venue said.
         "raw_payload": _cap_raw_payload(
-            {"currency": ccy, "equity": equity, "balance": balance}
+            {
+                "currency": ccy,
+                "equity": equity,
+                "balance": balance,
+                "credit": credit,
+            }
         ),
     }
     if native_close is not None:

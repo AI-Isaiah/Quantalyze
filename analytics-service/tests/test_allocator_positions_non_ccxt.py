@@ -921,6 +921,103 @@ async def test_mt5_present_balance_is_still_reported(mt5_enabled):
     assert rows[0]["raw_payload"]["balance"] == ACCOUNT_BALANCE
 
 
+# ---------------------------------------------------------------------------
+# 289-04 / 287 FIND-13 -- `account_info().credit` is STORED beside currency, equity
+# and balance, and it is a MEASUREMENT only. Whether MT5 `equity` already includes
+# credit is unmeasured; this field settles it after deploy. Founder ruling
+# 2026-12-20 ("Yes, store it"). Using credit in any figure is a founder decision
+# after the 155.2 freeze (CONTEXT F-9), so nothing here lets it reach one.
+# MQL5 `ACCOUNT_CREDIT`: "Account credit in the deposit currency" (double).
+# ---------------------------------------------------------------------------
+CREDIT_FIXTURE = 250.0
+
+
+@pytest.mark.asyncio
+async def test_mt5_credit_is_stored(mt5_enabled):
+    """A reported credit rides into raw_payload as reported (deposit currency,
+    float), and the economic figure is still equity, to the cent."""
+    transport = _RecordingMt5Transport(account=_account(credit=CREDIT_FIXTURE))
+
+    rows, warning = await fetch_allocator_holdings(
+        "mt5", _session(transport), API_KEY_ID
+    )
+
+    assert warning is None
+    assert len(rows) == 1
+    assert rows[0]["raw_payload"]["credit"] == CREDIT_FIXTURE
+    # credit is not AUM: the row's value is equity, exactly, not equity + credit.
+    assert rows[0]["value_usd"] == ACCOUNT_EQUITY
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "credit",
+    [
+        pytest.param(None, id="omitted"),
+        pytest.param("n/a", id="non-numeric"),
+        pytest.param(float("nan"), id="nan"),
+        pytest.param(float("inf"), id="inf"),
+    ],
+)
+async def test_mt5_missing_or_malformed_credit_is_not_reported(mt5_enabled, credit):
+    """`credit` is DIAGNOSTIC like `balance`: absent / non-numeric / non-finite
+    reads as None ("not reported"), never a fabricated 0.0 (which would read as a
+    measured zero credit), and never vetoes a healthy equity sync."""
+    account = _account()
+    if credit is not None:
+        account["credit"] = credit
+    transport = _RecordingMt5Transport(account=account)
+
+    rows, warning = await fetch_allocator_holdings(
+        "mt5", _session(transport), API_KEY_ID
+    )
+
+    assert warning is None
+    assert len(rows) == 1, f"a healthy equity must still emit its row, got {rows}"
+    assert rows[0]["value_usd"] == ACCOUNT_EQUITY
+    assert rows[0]["raw_payload"]["credit"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["usd", "btc", "non-positive-equity"])
+async def test_mt5_credit_changes_no_figure(mt5_enabled, monkeypatch, case):
+    """The stored credit moves NO figure: the row built with credit=500.0 equals
+    the row built without it in every key except raw_payload.credit, on a USD
+    account, a BTC account (native close) and a non-positive-equity account."""
+    if case == "usd":
+        overrides: dict = {}
+    elif case == "btc":
+        _freeze_clock_and_closes(
+            monkeypatch, {"2026-10-07": 60000.0, "2026-10-08": 61950.0}
+        )
+        overrides = {"currency": "BTC", "equity": 0.4213, "balance": 0.4}
+    else:
+        overrides = {"equity": -4_200.0}
+
+    async def _poll(account: dict):
+        transport = _RecordingMt5Transport(account=account)
+        return await fetch_allocator_holdings(
+            "mt5", _session(transport), API_KEY_ID
+        )
+
+    rows_without, warning_without = await _poll(_account(**overrides))
+    rows_with, warning_with = await _poll(_account(credit=500.0, **overrides))
+
+    assert len(rows_without) == len(rows_with) == 1
+    assert warning_with == warning_without
+    assert rows_without[0]["raw_payload"]["credit"] is None
+    assert rows_with[0]["raw_payload"]["credit"] == 500.0
+
+    def _without_credit(row: dict) -> dict:
+        stripped = dict(row)
+        payload = dict(stripped["raw_payload"])
+        payload.pop("credit")
+        stripped["raw_payload"] = payload
+        return stripped
+
+    assert _without_credit(rows_with[0]) == _without_credit(rows_without[0])
+
+
 @pytest.mark.asyncio
 async def test_mt5_missing_equity_still_fails_loud(mt5_enabled):
     """The other half of WR-02: relaxing the DIAGNOSTIC must not relax the
@@ -1068,7 +1165,12 @@ async def test_mt5_poll_prices_a_btc_account_at_the_latest_completed_close(
     assert row["mark_price"] == pytest.approx(61950.0, abs=1e-9)
     assert row["value_usd"] == pytest.approx(26099.535, abs=1e-9)
     assert row["entry_price"] is None
-    assert row["raw_payload"] == {"currency": "BTC", "equity": 0.4213, "balance": 0.4}
+    assert row["raw_payload"] == {
+        "currency": "BTC",
+        "equity": 0.4213,
+        "balance": 0.4,
+        "credit": None,
+    }
 
 
 @pytest.mark.asyncio
