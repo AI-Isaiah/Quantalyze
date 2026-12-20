@@ -525,6 +525,48 @@ describe("292-11 EXPO-04: a departed key's rows leave both series on every day",
     ]);
     expect(net.gaps).toEqual([]);
   });
+
+  it("a revoked key's old rows are not in the allocation series", async () => {
+    world();
+    const alloc = await getAllocationSeries(USER_ID);
+    // Live rows only: both days are one binance venue, so weight 1 each. The
+    // 700 on 07-01 is K2's and departed, so 07-01 draws no point.
+    expect(alloc.points).toEqual([
+      { asof: "2026-07-02", venues: [{ venue: "binance", valueUsd: 300, weight: 1 }] },
+      { asof: "2026-07-03", venues: [{ venue: "binance", valueUsd: 400, weight: 1 }] },
+    ]);
+    expect(alloc.gaps).toEqual([]);
+  });
+
+  it("a series left with no day after the filter is the honest empty shape", async () => {
+    keysResolver.rows = [
+      keyRow(K2, { is_active: false, sync_status: "revoked", disconnected_at: "2026-07-01T12:00:00Z" }),
+    ];
+    holdingsResolver.rows = [
+      row({ asof: "2026-07-01", api_key_id: K2, value_usd: 700 }),
+      row({ asof: "2026-07-02", api_key_id: K2, value_usd: 800 }),
+    ];
+    expect(await getNetExposureSeries(USER_ID)).toEqual({ points: [], gaps: [] });
+    expect(await getAllocationSeries(USER_ID)).toEqual({ points: [], gaps: [] });
+  });
+
+  it("a sign-in-failing key stays in the series (keyNeedsAttention is not the filter)", async () => {
+    // is_active true, not revoked, not disconnected: live, so its rows count even
+    // though its sign-in is failing.
+    keysResolver.rows = [keyRow(K1, { sync_status: "sign_in_failed" })];
+    holdingsResolver.rows = [
+      row({ asof: "2026-07-01", api_key_id: K1, value_usd: 250 }),
+      row({ asof: "2026-07-02", api_key_id: K1, value_usd: 350 }),
+    ];
+    const net = await getNetExposureSeries(USER_ID);
+    expect(net.points).toEqual([
+      { asof: "2026-07-01", netUsd: 250, grossUsd: 250 },
+      { asof: "2026-07-02", netUsd: 350, grossUsd: 350 },
+    ]);
+    const alloc = await getAllocationSeries(USER_ID);
+    expect(alloc.points.map((p) => p.asof)).toEqual(["2026-07-01", "2026-07-02"]);
+    expect(alloc.points[0].venues).toEqual([{ venue: "binance", valueUsd: 250, weight: 1 }]);
+  });
 });
 
 describe("getNetExposureSeries", () => {
