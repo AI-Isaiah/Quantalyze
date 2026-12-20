@@ -802,6 +802,8 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
     total_margin = _finite_float(entry.get("totalMarginBalance")) if entry is not None else None
     perp_upl = _finite_float(entry.get("totalPerpUPL")) if entry is not None else None
     coins = _held_coins(entry)
+    # An unknown flag is neither on nor off: every reading that needs the collateral set is unread.
+    flags_known = bool(coins) and all(c.margin is not None and c.switch is not None for c in coins or [])
     info = snap.account_info
 
     out: dict[str, Any] = {
@@ -837,7 +839,9 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
     else:
         out["gate_replay_consistent"] = FIELD_ABSENT
     out["twb_vs_ours_all"] = deviation(twb, snap.ours_all) if comparable else FIELD_ABSENT
-    out["twb_vs_ours_collateral"] = deviation(twb, snap.ours_collateral) if comparable else FIELD_ABSENT
+    out["twb_vs_ours_collateral"] = (
+        deviation(twb, snap.ours_collateral) if comparable and flags_known else FIELD_ABSENT
+    )
     out["agrees_ours_all"] = near(twb, snap.ours_all) if comparable and twb is not None else FIELD_ABSENT
 
     for cls in ("stable", "btc", "other_non_stable"):
@@ -851,7 +855,9 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
     out["btc_margin_collateral"] = group_btc[0].margin if group_btc and group_btc[0].margin is not None else FIELD_ABSENT
     out["other_non_stable_all_collateral_on"] = _class_flag_on(group_other)
     out["stable_all_collateral_on"] = _class_flag_on(group_stable)
-    out["non_stable_collateral_off"] = FIELD_ABSENT if coins is None else sum(1 for c in non_stable if c.off)
+    out["non_stable_collateral_off"] = (
+        sum(1 for c in non_stable if c.off) if coins is not None and flags_known else FIELD_ABSENT
+    )
     out["basis_dev_stable"] = _basis_dev(group_stable, snap.lasts)
     out["basis_dev_btc"] = _basis_dev(group_btc, snap.lasts)
     out["basis_dev_other_non_stable"] = _basis_dev(group_other, snap.lasts)
@@ -861,7 +867,7 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
     usd_known = bool(coins) and all(c.uw is not None for c in coins or [])
     on_coins = [c for c in coins or [] if c.on]
     flat = _sum_uw(coins or []) if usd_known else None
-    excl = _sum_uw(on_coins) if usd_known else None
+    excl = _sum_uw(on_coins) if usd_known and flags_known else None
     bands = _band_map(snap.tier_rows)
     tiers_known = (
         usd_known
@@ -871,7 +877,8 @@ def components_from_snapshot(snap: UtaSnapshot) -> dict[str, Any]:
     tier_all = excl_tier = None
     if usd_known and tiers_known:
         tier_all = sum(w for w in (_tier_weight(c, bands) for c in coins or []) if w is not None)
-        excl_tier = sum(w for w in (_tier_weight(c, bands) for c in on_coins) if w is not None)
+        if flags_known:
+            excl_tier = sum(w for w in (_tier_weight(c, bands) for c in on_coins) if w is not None)
 
     # Q1's two equity readings use the raw usdValue (equity basis), as the question words them.
     raw_usd_sum = _sum_u(coins or []) if coins and all(c.u is not None for c in coins) else None

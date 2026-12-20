@@ -135,6 +135,9 @@ def _raw_reply(spec: dict[str, Any]) -> dict[str, Any]:
         coins.append(_coin("BTC", "2.5", "2.5", spec["btc_u"], switch=spec["btc_switch"]))
     if spec["eth"]:
         coins.append(_coin("ETH", "10", "10", "30000", switch=False))
+    if spec.get("btc_flags_missing"):
+        for flag in ("marginCollateral", "collateralSwitch"):
+            coins[1].pop(flag)  # Bybit sent no flag for BTC: unknown, neither on nor off
     if spec.get("dust"):
         # A dust coin with no ticker, collateral off: Bybit sizes it at 0.02 USD.
         coins.append(_coin("XYZ", "3", "3", "0.02", switch=False))
@@ -183,7 +186,7 @@ def _tier_reply(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def _collateral_info_reply(spec: dict[str, Any]) -> dict[str, Any]:
-    rows = [{"currency": c["coin"], "marginCollateral": c["marginCollateral"], "collateralSwitch": c["collateralSwitch"]}
+    rows = [{"currency": c["coin"], "marginCollateral": c.get("marginCollateral"), "collateralSwitch": c.get("collateralSwitch")}
             for c in _raw_reply(spec)["result"]["list"][0]["coin"]]
     return {"retCode": 0, "result": {"list": rows}}
 
@@ -575,6 +578,24 @@ async def test_a_dust_sized_unpriced_coin_is_dropped_as_the_gate_drops_it() -> N
     assert comps["gate_replay_consistent"] is True
     # An off dust coin has no tier row, so it does not cost the tier readings.
     assert comps["tier_haircut_non_stable"] == 0.02
+
+
+async def test_an_unknown_collateral_flag_is_not_read_as_off() -> None:
+    # SF-M3. Bybit sent no flags for BTC. The probe used to treat the unknown as off in the
+    # exclusion readings (BTC dropped from the collateral wallet, 0 coins off) and as on in the
+    # verdict (no coin off, so the haircut arm fired). An unread switch decides nothing.
+    view = up.UtaReadView(_UtaVenue(_spec("collateral_ratio_haircut", btc_flags_missing=True)), 30)
+
+    comps = up.components_from_snapshot(await up.take_snapshot(view))
+
+    assert comps["verdict"] == "unmeasured"
+    assert comps["non_stable_collateral_off"] == FIELD_ABSENT
+    assert comps["twb_vs_ours_collateral"] == FIELD_ABSENT
+    assert comps["agrees_excluding_off"] == FIELD_ABSENT
+    assert comps["agrees_tiered_excluding_off"] == FIELD_ABSENT
+    assert comps["btc_collateral_switch"] == FIELD_ABSENT
+    # The readings that need no flag are still printed.
+    assert comps["twb_vs_ours_all"] == -0.0164
 
 
 async def test_a_pricing_disagreement_with_the_gate_reads_false() -> None:
