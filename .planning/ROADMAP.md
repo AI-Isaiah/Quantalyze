@@ -459,6 +459,9 @@ Plans:
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 292-10-PLAN.md — Capital PR (held): founder copy checkpoint for the unruled dash reasons, unread strategy rows, the one-strategy heading and the badge
 
+**Cross-cutting constraints:** <!-- gsd:generated -->
+- PROOF-01 (V-2): every gate this plan adds went RED first on pre-fix code or a neutered byte copy with its named arm, was restored with cp and cmp, and went GREEN; the records are verbatim in the SUMMARY
+
 ### Phase 293: BOOKPERF — the book has one performance series, and its risk weighs each key by its capital
 
 **Goal:** The allocator sees one performance series for the book: the Overview glance reads the same composed series as the factsheet, instead of a TypeScript blend weighted by current holdings. Annualisation follows the legs under the house convention: risk on 365 if any leg is crypto, 252 for a pure MT5 book. The factsheet's freshness stamp is the time the book was actually computed, never the page's load time. The risk decomposition and correlation in Overview's risk section weigh each key by its USD level in the book (289's per-key terminals), so a key with no holdings rows is weighted by its capital, not 0. The money-weighted and Modified Dietz scalars stay unpublished (Future Requirements). Built to the 288 UI-SPEC, including each strategy's contribution to the book's return in a several-strategy book.
