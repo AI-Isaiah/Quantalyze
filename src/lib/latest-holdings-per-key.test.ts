@@ -269,7 +269,7 @@ describe("fetchLatestHoldingsPerKey (D-16, bounded read)", () => {
 
   it("no keys at all is an empty book, not an error", async () => {
     const res = await fetchLatestHoldingsPerKey(fakeClient([], []), "user-1", COLS);
-    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null });
+    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: [] });
   });
 
   it("another user's keys and rows are never read", async () => {
@@ -299,7 +299,7 @@ describe("fetchLatestHoldingsPerKey (D-16, bounded read)", () => {
       { table, select, message: "rls denied" },
     );
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual({ data: null, error: { message: "rls denied" }, partialReads: [], accountByKey: {}, markerReadError: null });
+    expect(res).toEqual({ data: null, error: { message: "rls denied" }, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: [] });
   });
 
   it("a per-key rows read that reaches the row cap returns a named error, never a partial list", async () => {
@@ -336,6 +336,7 @@ describe("fetchLatestHoldingsPerKey (D-16, bounded read)", () => {
       partialReads: [],
       accountByKey: {},
       markerReadError: null,
+      emptyReadKeyIds: [],
     });
   });
 });
@@ -363,7 +364,7 @@ describe("fetchLatestHoldingsPerKey: a later clean poll supersedes older rows (S
       }),
     ]);
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null });
+    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: ["key-d"] });
   });
 
   it("the newest clean poll decides: an empty poll before a later poll with rows does not hide them", async () => {
@@ -433,7 +434,7 @@ describe("fetchLatestHoldingsPerKey: a later clean poll supersedes older rows (S
       ],
     );
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null });
+    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: [] });
   });
 
   it("another user's poll events are never read", async () => {
@@ -495,7 +496,16 @@ describe("fetchLatestHoldingsPerKey: a same-day clean empty newest poll hides th
       row_count: rowCount,
       ...(asof === null ? {} : { asof }),
     });
-  const EMPTY = { data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null };
+  // `emptyReadKeyIds` is the display read signal (292-05): the keys whose newest clean poll
+  // at their account's newest day read zero rows.
+  const EMPTY = (emptyReadKeyIds: string[]) => ({
+    data: [],
+    error: null,
+    partialReads: [],
+    accountByKey: {},
+    markerReadError: null,
+    emptyReadKeyIds,
+  });
 
   it("Case A: a clean poll with rows, then a LATER clean empty poll on the same day, hides the key", async () => {
     // WHY: a closed position must stop showing the day it is polled empty, not tomorrow.
@@ -504,7 +514,7 @@ describe("fetchLatestHoldingsPerKey: a same-day clean empty newest poll hides th
       cleanRc("2026-10-10T11:00:00+00:00", 0),
     ]);
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual(EMPTY);
+    expect(res).toEqual(EMPTY(["key-d"]));
   });
 
   it("Case A2: the same-day clean empty poll as the key's only event hides it too", async () => {
@@ -513,7 +523,7 @@ describe("fetchLatestHoldingsPerKey: a same-day clean empty newest poll hides th
       cleanRc("2026-10-10T04:00:05+00:00", 0),
     ]);
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual(EMPTY);
+    expect(res).toEqual(EMPTY(["key-d"]));
   });
 
   it("Case B: a non-empty clean poll on the rows' day keeps the rows (the strict rule is unchanged)", async () => {
@@ -598,7 +608,7 @@ describe("fetchLatestHoldingsPerKey: a same-day clean empty newest poll hides th
       [record("key-a", "2026-10-11")],
     );
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual(EMPTY);
+    expect(res).toEqual(EMPTY([]));
   });
 
   it("Case H: another user's clean empty poll for the same key id is never read", async () => {
@@ -659,7 +669,7 @@ describe("fetchLatestHoldingsPerKey: a same-day clean empty newest poll hides th
       ],
     );
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual(EMPTY);
+    expect(res).toEqual(EMPTY(["key-a"]));
   });
 
   it("only the emptied key is hidden: another key's rows are untouched", async () => {
@@ -720,7 +730,7 @@ describe("fetchLatestHoldingsPerKey: one exchange account, one reading (SFH-C4-0
       ],
     );
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null });
+    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: ["key-new"] });
   });
 
   it("a live key that never wrote a row but polled clean and empty supersedes them too", async () => {
@@ -737,7 +747,7 @@ describe("fetchLatestHoldingsPerKey: one exchange account, one reading (SFH-C4-0
       ],
     );
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null });
+    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: ["key-new"] });
   });
 
   it("a marker link joins the account when the marked key has no venue id of its own", async () => {
@@ -1042,7 +1052,7 @@ describe("fetchLatestHoldingsPerKey: the poll that wrote the rows could not read
       message: "rls denied",
     }, [partial]);
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual({ data: null, error: { message: "rls denied" }, partialReads: [], accountByKey: {}, markerReadError: null });
+    expect(res).toEqual({ data: null, error: { message: "rls denied" }, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: [] });
   });
 });
 
@@ -1090,7 +1100,7 @@ describe("fetchLatestHoldingsPerKey: a native key the newest poll left unpriced 
   it("contributes nothing once the poll's record is dated after its rows", async () => {
     const client = fakeClient(btc, priced, undefined, [], [record("key-btc", "2026-10-10")]);
     const res = await fetchLatestHoldingsPerKey(client, "user-1", COLS);
-    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null });
+    expect(res).toEqual({ data: [], error: null, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: [] });
   });
 
   it("keeps the rows when the record is of the rows' own day", async () => {
@@ -1391,5 +1401,146 @@ describe("Phase 235 HOLD-04: one key's failed marker read in a multi-key book", 
     } finally {
       err.mockRestore();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 292 plan 05 (EXPO-01, CONTEXT "$0 or —"). `emptyReadKeyIds` is the
+// per-key display signal behind the Exposure-by-key table's `$0`: a key whose
+// newest clean poll, at its account's newest reading day, read exactly zero
+// rows. It reuses the evidence the reader already holds; it adds no read.
+// Display only: the scenario mode ({ auditEvidence: false }) carries none.
+// ---------------------------------------------------------------------------
+describe("fetchLatestHoldingsPerKey: emptyReadKeyIds (292-05, EXPO-01)", () => {
+  const D = "2026-10-10";
+  const PREV = "2026-10-09";
+  const cleanPoll = (keyId: string, createdAt: string, rowCount: number, asof: string) =>
+    poll(keyId, createdAt, { final_status: "complete", row_count: rowCount, asof });
+  const worldKeys = [
+    { id: "key-A", user_id: "user-1", exchange: "deribit" },
+    { id: "key-B", user_id: "user-1", exchange: "okx" },
+    { id: "key-C", user_id: "user-1", exchange: "mt5" },
+    { id: "key-D", user_id: "user-1", exchange: "binance" },
+  ];
+  const worldRows = [
+    h("key-A", D, "BTC-PERP"),
+    h("key-B", PREV, "ETH-PERP"),
+    h("key-C", PREV, "ACCOUNT-0123abcd"),
+    h("key-D", D, "SOL-PERP"),
+  ];
+  const worldAudit = [
+    // A: a same-day clean empty poll, the key's newest poll of any outcome.
+    cleanPoll("key-A", "2026-10-10T11:00:00+00:00", 0, D),
+    // B: a LATER clean poll that read 3 rows (another key's upsert took them).
+    cleanPoll("key-B", "2026-10-10T04:00:05+00:00", 3, D),
+  ];
+  const worldDerived = [record("key-C", D)];
+
+  it("only a clean poll that read zero rows is an empty read", async () => {
+    const res = await fetchLatestHoldingsPerKey(
+      fakeClient(worldKeys, worldRows, undefined, worldAudit, worldDerived),
+      "user-1",
+      COLS,
+    );
+    expect(res.error).toBeNull();
+    // Only key-D's rows contribute: A is read empty, B's rows are not what it
+    // holds now, C is unpriced. Of the three, only A was READ and found empty.
+    expect(ids(res.data as Row[])).toEqual(["key-D:2026-10-10:SOL-PERP"]);
+    expect(res.emptyReadKeyIds).toEqual(["key-A"]);
+  });
+
+  it("a later clean poll that read zero rows is an empty read", async () => {
+    const res = await fetchLatestHoldingsPerKey(
+      fakeClient(
+        [{ id: "key-E", user_id: "user-1", exchange: "okx" }],
+        [],
+        undefined,
+        [cleanPoll("key-E", "2026-10-10T04:00:05+00:00", 0, D)],
+      ),
+      "user-1",
+      COLS,
+    );
+    expect(res.data).toEqual([]);
+    expect(res.emptyReadKeyIds).toEqual(["key-E"]);
+  });
+
+  it("a superseded key is not an empty read", async () => {
+    // key-old and key-new read ONE account. key-old's same-day clean empty poll
+    // is dated PREV; key-new read the account a day later with rows. The
+    // account's newest reading is key-new's, so key-old's emptiness is stale.
+    const account = (id: string) => ({
+      id,
+      user_id: "user-1",
+      exchange: "binance",
+      venue_account_id: "acct-1",
+    });
+    const res = await fetchLatestHoldingsPerKey(
+      fakeClient(
+        [account("key-old"), account("key-new")],
+        [h("key-old", PREV, "BTC"), h("key-new", D, "ETH")],
+        undefined,
+        [cleanPoll("key-old", "2026-10-09T11:00:00+00:00", 0, PREV)],
+      ),
+      "user-1",
+      COLS,
+    );
+    expect(ids(res.data as Row[])).toEqual(["key-new:2026-10-10:ETH"]);
+    expect(res.emptyReadKeyIds).toEqual([]);
+  });
+
+  it("a clean empty poll followed by a later poll with warnings is not an empty read", async () => {
+    // Case C of D-02: the later poll may have written spot rows, so nothing
+    // proves the key is empty. The key keeps its rows and is not listed.
+    const res = await fetchLatestHoldingsPerKey(
+      fakeClient(
+        [{ id: "key-d", user_id: "user-1", exchange: "deribit" }],
+        [h("key-d", D, "BTC-PERP")],
+        undefined,
+        [
+          cleanPoll("key-d", "2026-10-10T04:00:05+00:00", 0, D),
+          poll("key-d", "2026-10-10T11:00:00+00:00", {
+            final_status: "complete_with_warnings",
+            row_count: 1,
+            asof: D,
+          }),
+        ],
+      ),
+      "user-1",
+      COLS,
+    );
+    expect(res.data).toHaveLength(1);
+    expect(res.emptyReadKeyIds).toEqual([]);
+  });
+
+  it("the scenario mode returns no empty-read keys", async () => {
+    // The persisted figure rests on rows and markers only (170.4 plan 12): the
+    // world that names key-A above names nobody when no audit evidence is read.
+    const scenario = await fetchLatestHoldingsPerKey(
+      fakeClient(
+        [...worldKeys, { id: "key-E", user_id: "user-1", exchange: "okx" }],
+        worldRows,
+        undefined,
+        [...worldAudit, cleanPoll("key-E", "2026-10-10T04:00:05+00:00", 0, D)],
+        worldDerived,
+      ),
+      "user-1",
+      COLS,
+      { auditEvidence: false },
+    );
+    expect(scenario.error).toBeNull();
+    expect(scenario.emptyReadKeyIds).toEqual([]);
+    // Without the opt-out the same world names both keys read empty.
+    const dashboard = await fetchLatestHoldingsPerKey(
+      fakeClient(
+        [...worldKeys, { id: "key-E", user_id: "user-1", exchange: "okx" }],
+        worldRows,
+        undefined,
+        [...worldAudit, cleanPoll("key-E", "2026-10-10T04:00:05+00:00", 0, D)],
+        worldDerived,
+      ),
+      "user-1",
+      COLS,
+    );
+    expect([...dashboard.emptyReadKeyIds].sort()).toEqual(["key-A", "key-E"]);
   });
 });
