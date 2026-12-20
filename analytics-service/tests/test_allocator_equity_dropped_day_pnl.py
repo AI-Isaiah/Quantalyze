@@ -1036,6 +1036,8 @@ async def test_a_ccxt_key_persists_the_payload_it_always_did() -> None:
         "flows", "anchor_usd", "anchor_null_reason", "anchor_asof", "venue", "nav_mark_refusal",
     }
     assert payload["nav_mark_refusal"] == "balance_error"
+    # 289 BAUM-05: a null anchor (``balance_error``) names no AUM basis.
+    assert "aum_basis" not in payload and "aum_reading_day" not in payload
 
 
 # ── the compose job: the stored field reaches the replay ─────────────────────
