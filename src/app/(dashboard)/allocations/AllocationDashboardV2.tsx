@@ -23,6 +23,7 @@ import { historyGate, resolveNotSyncingKeys } from "./lib/history-gate";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import { apiKeyLabelById } from "@/lib/api-key-label";
+import { allocationAum, buildStrategyRows } from "@/lib/aum-breakdown";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
 import {
@@ -122,6 +123,11 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
     // Phase 186 plan 08 (D-03, D-05, D-07): the keys the total stopped counting
     // or holds at their last complete read. Empty when absent.
     failingKeyExits = [],
+    // Phase 289 plan 05 (BAUM-01, BAUM-03): the per-key terminals of the stored
+    // curve, and when it was computed. Absent reads as null (a payload written
+    // before 289 carries no terminals).
+    keyTerminals = null,
+    derivedCurveComputedAt = null,
     // Phase 167.2.1.1.1 (NAVMTM) plan 10, D-08: the first day recorded equity
     // begins for the keys the drawn curve includes. Absent reads as null (no
     // note). The embedded portfolio factsheet's cumulative chart names it when
@@ -186,6 +192,22 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
   );
   // One fact, one sentence: an exit the message names for its range is not named
   // again by the exit note. An exit it does not name keeps its shipped sentence.
+  // Phase 289 plan 05 (BAUM-01, EXPO-02): the AUM figure is the accepted curve's
+  // last point, and the strategy rows are the stored terminals joined with the
+  // named unpriced list. Neither reads the holdings rows.
+  const aum = useMemo(
+    () => allocationAum(equityHistoryState, equityDailyPoints),
+    [equityHistoryState, equityDailyPoints],
+  );
+  const strategyRows = useMemo(
+    () =>
+      buildStrategyRows(
+        keyTerminals,
+        unpricedNativeAccounts,
+        apiKeyLabelById(apiKeys ?? []),
+      ),
+    [keyTerminals, unpricedNativeAccounts, apiKeys],
+  );
   const unnamedExits = useMemo(() => {
     const named = namedExitKeyIds(keyDataGaps ?? [], apiKeys ?? []);
     return failingKeyExits.filter((e) => !named.has(e.apiKeyId));
@@ -303,6 +325,9 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
         holdingsSummary={props.holdingsSummary ?? []}
         allKeysStale={allKeysStale}
         noteBelow={missingLines.length > 0}
+        aum={aum}
+        derivedCurveComputedAt={derivedCurveComputedAt}
+        strategyRows={strategyRows}
       />
       {/* Phase 198 plan 09 (D-01): what is missing, per key, directly under the
           glance. Renders nothing when nothing is missing. */}

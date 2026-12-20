@@ -139,6 +139,9 @@ describe("GlancePanel and Scenario's live strip print one set of strings (198 SC
         holdingsSummary={[]}
         allKeysStale={c.allKeysStale}
         noteBelow={false}
+        aum={null}
+        derivedCurveComputedAt={null}
+        strategyRows={null}
       />,
     );
     for (const [key, id] of [

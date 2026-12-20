@@ -2,12 +2,13 @@
 
 import { useId, type ReactNode } from "react";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
-import { formatPercent, formatNumber } from "@/lib/utils";
+import { formatPercent, formatNumber, formatDay, formatDayTime } from "@/lib/utils";
 import { formatUsd } from "@/lib/dollar-validation";
 import { Term } from "@/components/ui/Term";
 import type { TermContext, TermKey } from "@/lib/glossary";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import { annualizedCell } from "@/components/strategy/annualized-cell";
+import type { StrategyRow } from "@/lib/aum-breakdown";
 import {
   BOOK_FIGURES_SERIES_CAPTION,
   bookEquityUsd,
@@ -50,12 +51,25 @@ interface GlancePanelProps {
   allKeysStale: boolean;
   /** True when the Overview renders a note about missing data below this panel. */
   noteBelow: boolean;
+  /**
+   * Phase 289 plan 05 (BAUM-01, EXPO-02). The accepted curve's last point and its day
+   * (`allocationAum`), or null when there is no accepted curve. The only source of the
+   * AUM figure.
+   */
+  aum: { usd: number; asOfDay: string } | null;
+  /** `derivedCurveComputedAt`: when the stored curve was computed, else null. */
+  derivedCurveComputedAt: string | null;
+  /** The strategy rows (`buildStrategyRows`), or null when the stored terminals are not known. */
+  strategyRows: StrategyRow[] | null;
 }
 
 const CELL = "px-4 py-3 min-w-0";
 const LABEL =
   "text-micro font-semibold uppercase tracking-wider text-text-muted";
 const VALUE = "mt-1 font-mono text-lg font-medium tabular-nums whitespace-nowrap";
+
+/** 288 S1 strategy line, one strategy. */
+const ONE_STRATEGY_LINE = (label: string) => `${label} is the only strategy in your allocation.`;
 
 function Cell({
   label,
@@ -105,11 +119,83 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Phase 289 plan 05 (BAUM-01, EXPO-02; 288 S1). The first row of the glance: one AUM
+ * figure, the accepted curve's last point, with its stamp and the strategy line. It
+ * sits inside the panel's `@container` host, so the stamp wraps under the figure below
+ * `@lg` of the panel's own width and never on a viewport breakpoint.
+ */
+function AumRow({
+  aum,
+  derivedCurveComputedAt,
+  strategyRows,
+}: {
+  aum: GlancePanelProps["aum"];
+  derivedCurveComputedAt: string | null;
+  strategyRows: StrategyRow[] | null;
+}) {
+  const stampId = useId();
+  const stamp =
+    aum === null
+      ? ""
+      : [
+          `As of ${formatDay(aum.asOfDay)}`,
+          derivedCurveComputedAt !== null
+            ? `computed ${formatDayTime(derivedCurveComputedAt)}`
+            : null,
+        ]
+          .filter((half): half is string => half !== null)
+          .join(" · ");
+
+  let line: string | null = null;
+  if (aum !== null && strategyRows !== null && strategyRows.length === 1) {
+    line = ONE_STRATEGY_LINE(strategyRows[0].label);
+  }
+
+  return (
+    <div
+      data-testid="glance-aum-row"
+      className="grid grid-cols-1 gap-y-1 border-b border-border px-4 py-3 @lg:grid-cols-[1fr_auto]"
+    >
+      <p className="text-micro font-mono font-semibold uppercase tracking-[0.18em] text-text-muted @lg:col-start-1 @lg:row-start-1">
+        AUM
+      </p>
+      <p
+        data-testid="glance-aum"
+        aria-describedby={stamp !== "" ? stampId : undefined}
+        className="font-metric text-h2 font-semibold tabular-nums text-text-primary @lg:col-span-2 @lg:row-start-2"
+      >
+        {aum === null ? "—" : formatUsd(aum.usd)}
+      </p>
+      {stamp !== "" && (
+        <p
+          id={stampId}
+          data-testid="glance-aum-stamp"
+          className="text-micro font-mono text-text-muted @lg:col-start-2 @lg:row-start-1"
+        >
+          {stamp}
+        </p>
+      )}
+      {line !== null && (
+        <p
+          data-testid="glance-aum-line"
+          className="text-caption text-text-secondary @lg:col-span-2"
+        >
+          {line}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function GlancePanel({
   liveBaselineMetrics,
   holdingsSummary,
   allKeysStale,
   noteBelow,
+  aum,
+  derivedCurveComputedAt,
+  strategyRows,
 }: GlancePanelProps) {
   const titleId = useId();
   const figures = liveBookFigures(liveBaselineMetrics);
@@ -168,6 +254,11 @@ export function GlancePanel({
         )}
       </div>
       <div className="@container">
+        <AumRow
+          aum={aum}
+          derivedCurveComputedAt={derivedCurveComputedAt}
+          strategyRows={strategyRows}
+        />
         <div className="grid grid-cols-1 @lg:grid-cols-3">
           <Group title="Return">
             <Cell

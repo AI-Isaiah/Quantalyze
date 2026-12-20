@@ -131,6 +131,68 @@ function glance() {
   return screen.getByRole("region", { name: "Allocation at a glance" });
 }
 
+// ---------------------------------------------------------------------------
+// Phase 289 plan 05 (BAUM-01, EXPO-02; 288 S1). The glance opens with one AUM
+// figure: the accepted curve's last point. The fixtures below put a holdings
+// sum (310,000) beside a curve ending at a different figure (1,250,000), so the
+// source of the printed figure is unambiguous.
+// ---------------------------------------------------------------------------
+
+const OKX_KEY = {
+  id: "key-okx",
+  exchange: "okx",
+  label: "Main",
+  is_active: true,
+};
+
+function terminal(over: Record<string, unknown> = {}) {
+  return {
+    apiKeyId: "key-okx",
+    levelUsd: 1_250_000,
+    pricedThrough: "2027-03-15",
+    readingDay: "2027-03-15",
+    basis: "account_equity",
+    ...over,
+  };
+}
+
+function aumPayload(over: Partial<MyAllocationDashboardPayload> = {}) {
+  return payload({
+    apiKeys: [OKX_KEY] as never,
+    holdingsSummary: [spot(310_000)],
+    equityDailyPoints: [
+      { date: "2027-03-14", value: 1_200_000 },
+      { date: "2027-03-15", value: 1_250_000 },
+    ],
+    derivedCurveComputedAt: "2027-03-16T01:52:00Z",
+    keyTerminals: [terminal()] as never,
+    ...over,
+  });
+}
+
+describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
+  afterEach(() => cleanup());
+
+  it("tracer: the figure is the curve's last point, with its two-part stamp and the one-key line, never the holdings sum", () => {
+    render(<AllocationDashboardV2 {...aumPayload()} />);
+    const row = screen.getByTestId("glance-aum-row");
+    expect(within(row).getByText("AUM")).toBeInTheDocument();
+    const figure = within(row).getByTestId("glance-aum");
+    expect(figure.textContent).toBe("$1,250,000");
+    const stamp = within(row).getByTestId("glance-aum-stamp");
+    expect(stamp.textContent).toBe(
+      "As of Mar\u00a015,\u00a02027 \u00b7 computed Mar\u00a016,\u00a02027, 01:52\u00a0UTC",
+    );
+    expect(figure.getAttribute("aria-describedby")).toBe(stamp.id);
+    expect(stamp.id).not.toBe("");
+    expect(within(row).getByTestId("glance-aum-line").textContent).toBe(
+      "OKX \u2014 Main is the only strategy in your allocation.",
+    );
+    // The holdings sum (310,000) is on the page, in the Holdings group, never in the AUM row.
+    expect(row.textContent).not.toContain("310,000");
+  });
+});
+
 describe("GlancePanel on the Overview (198 plan 01)", () => {
   afterEach(() => cleanup());
 

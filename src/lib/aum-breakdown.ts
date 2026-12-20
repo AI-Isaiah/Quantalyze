@@ -1,0 +1,192 @@
+import { captureToSentry } from "@/lib/sentry-capture";
+import { formatCloseDay } from "@/lib/factsheet/returns-unit";
+
+/**
+ * Phase 289 plan 05 (BAUM-01, BAUM-03, EXPO-02; 288 S1 and S2). The reads of the
+ * stored AUM breakdown. Client-safe: nothing here runs only on the server, because
+ * the Overview's glance and the Profile's key row both import it.
+ *
+ * What each export reads:
+ *  - `readKeyTerminals` reads the compose's per-key `key_terminals` list out of the
+ *    `allocator_equity_derived` payload, defensively (the JSONB is worker-written and
+ *    untrusted at this reader).
+ *  - `allocationAum` reads the accepted curve's last point. It is the only source of
+ *    the AUM figure.
+ *  - `buildStrategyRows` joins the terminals with the named unpriced list and the key
+ *    labels into the rows the strategy line counts.
+ *
+ * The UI never adds up the `key_inputs` rows itself (288 R1): the compose asserts that
+ * the terminals sum to the curve's last point before it writes the curve, so the
+ * terminals are the per-key capital, and nothing here (or in a caller) derives one from
+ * holdings or exposure.
+ */
+
+/** The payload field names the Python compose writes (pinned equal by `aum-breakdown-literal-pin.test.ts`). */
+export const KEY_TERMINALS_FIELD = "key_terminals";
+export const KEY_OMISSIONS_FIELD = "key_omissions";
+/** The closed basis set the Python writer carries (`aum_basis.py`, `AUM_BASIS_TOKENS`). */
+export const AUM_BASIS_TOKENS = ["account_equity", "wallet_only"] as const;
+
+export type AumBasis = (typeof AUM_BASIS_TOKENS)[number];
+
+export type KeyTerminal = {
+  apiKeyId: string;
+  levelUsd: number;
+  pricedThrough: string;
+  readingDay: string | null;
+  basis: AumBasis | null;
+};
+
+const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A valid calendar `YYYY-MM-DD` (2026-02-31 passes the shape only; `formatCloseDay` is the calendar check). */
+function isCalendarDay(v: unknown): v is string {
+  return typeof v === "string" && DAY_SHAPE.test(v) && formatCloseDay(v) !== "—";
+}
+
+function isBasis(v: unknown): v is AumBasis {
+  return typeof v === "string" && (AUM_BASIS_TOKENS as readonly string[]).includes(v);
+}
+
+/**
+ * The per-key terminals of the stored curve, resolved against the owner's own keys.
+ *
+ * `null` means the terminals are not known: the payload is not an object, is not a
+ * version 2 trustworthy row, or carries no list (a row written before 289). It is
+ * never `[]` in those cases, because an absent list and an empty list read differently
+ * to the strategy line (the breakdown is "pending" versus "no strategy").
+ *
+ * An entry is kept only when its id is a key the owner holds (T-186-18), its level is
+ * a finite number, its days are calendar days and its basis is in the closed set or
+ * null (T-186-19). Anything else is dropped, counted, and reported once with counts
+ * only (T-186-20): no id, label, day or amount reaches the log or Sentry.
+ */
+export function readKeyTerminals(
+  payload: unknown,
+  apiKeys: ReadonlyArray<{ id: string }>,
+): KeyTerminal[] | null {
+  if (payload === null || typeof payload !== "object") return null;
+  const record = payload as Record<string, unknown>;
+  if (record.version !== 2 || record.is_trustworthy !== true) return null;
+  const raw = record[KEY_TERMINALS_FIELD];
+  if (!Array.isArray(raw)) return null;
+
+  const owned = new Set(apiKeys.map((k) => k.id));
+  const out: KeyTerminal[] = [];
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== "object") continue;
+    const {
+      api_key_id: id,
+      level_usd: level,
+      priced_through: pricedThrough,
+      reading_day: readingDay,
+      basis,
+    } = entry as Record<string, unknown>;
+    if (typeof id !== "string" || !owned.has(id)) continue;
+    if (typeof level !== "number" || !Number.isFinite(level)) continue;
+    if (!isCalendarDay(pricedThrough)) continue;
+    if (readingDay !== null && !isCalendarDay(readingDay)) continue;
+    if (basis !== null && !isBasis(basis)) continue;
+    out.push({
+      apiKeyId: id,
+      levelUsd: level,
+      pricedThrough,
+      readingDay,
+      basis,
+    });
+  }
+  if (out.length < raw.length) {
+    const message =
+      `[aum-breakdown.readKeyTerminals] the stored curve's terminal list could not ` +
+      `all be read: received ${raw.length}, kept ${out.length}`;
+    console.error(message);
+    captureToSentry(new Error(message), {
+      tags: { op: "readKeyTerminals" },
+      level: "warning",
+    });
+  }
+  return out.sort((a, b) => (a.apiKeyId < b.apiKeyId ? -1 : a.apiKeyId > b.apiKeyId ? 1 : 0));
+}
+
+/**
+ * The AUM figure: the last point of the accepted equity curve, and its day. The curve
+ * is present only when `equityHistoryState` is `"ready"` (a version 2 trustworthy
+ * series), so any other state, an empty curve or a non-finite point reads `null`. It is
+ * never a holdings or exposure sum (EXPO-02).
+ */
+export function allocationAum(
+  state: "rebuilding" | "ready" | undefined,
+  points: ReadonlyArray<{ date: string; value: number }> | undefined,
+): { usd: number; asOfDay: string } | null {
+  if (state !== "ready" || points === undefined || points.length === 0) return null;
+  const last = points[points.length - 1];
+  if (!Number.isFinite(last.value)) return null;
+  return { usd: last.value, asOfDay: last.date };
+}
+
+export type StrategyRow = {
+  apiKeyId: string;
+  label: string;
+  capitalUsd: number | null;
+  pricedThrough: string | null;
+  readingDay: string | null;
+  basis: KeyTerminal["basis"];
+  /** The day a key was not priced (a dated unpriced entry), else null. */
+  incompleteDay: string | null;
+};
+
+/**
+ * The S2 rows the strategy line counts: one per terminal, plus one per dated unpriced
+ * key that holds no terminal (capital null, its day in `incompleteDay`: the key that
+ * is incomplete on the latest day). `null` when the terminals are not known. Sorted by
+ * capital descending; rows without a capital come last, by label. A key that `labelById`
+ * does not name is skipped, never labelled by its raw id (the reader already keeps only
+ * keys the owner holds, so the two lists agree in practice).
+ */
+export function buildStrategyRows(
+  terminals: ReadonlyArray<KeyTerminal> | null,
+  unpriced: ReadonlyArray<{ apiKeyId: string; kind: string; day: string | null }>,
+  labelById: ReadonlyMap<string, string>,
+): StrategyRow[] | null {
+  if (terminals === null) return null;
+  const held = new Set(terminals.map((t) => t.apiKeyId));
+  const rows: StrategyRow[] = [];
+  for (const t of terminals) {
+    const label = labelById.get(t.apiKeyId);
+    if (label === undefined) continue;
+    rows.push({
+      apiKeyId: t.apiKeyId,
+      label,
+      capitalUsd: t.levelUsd,
+      pricedThrough: t.pricedThrough,
+      readingDay: t.readingDay,
+      basis: t.basis,
+      incompleteDay: null,
+    });
+  }
+  const seen = new Set<string>();
+  for (const u of unpriced) {
+    if (u.kind !== "dated" || u.day === null) continue;
+    if (held.has(u.apiKeyId) || seen.has(u.apiKeyId)) continue;
+    const label = labelById.get(u.apiKeyId);
+    if (label === undefined) continue;
+    seen.add(u.apiKeyId);
+    rows.push({
+      apiKeyId: u.apiKeyId,
+      label,
+      capitalUsd: null,
+      pricedThrough: null,
+      readingDay: null,
+      basis: null,
+      incompleteDay: u.day,
+    });
+  }
+  return rows.sort((a, b) => {
+    if (a.capitalUsd !== null && b.capitalUsd !== null) {
+      return b.capitalUsd - a.capitalUsd || a.label.localeCompare(b.label);
+    }
+    if (a.capitalUsd !== null) return -1;
+    if (b.capitalUsd !== null) return 1;
+    return a.label.localeCompare(b.label);
+  });
+}
