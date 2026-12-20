@@ -659,8 +659,14 @@ def compose_allocator_equity(
     ``{"api_key_id", "reason"}`` for each key the compose received with a NULL anchor and a reason
     in ``KEY_OMISSION_REASONS``. A key already named by ``unpriced_native_keys``,
     ``no_capital_exited_keys`` or ``failing_key_exits``, or holding a terminal, is not named
-    again, so each key left out of AUM is named in exactly one list. No amount enters it. It
-    changes no math, no flag and no degrade reason."""
+    again, so ``key_omissions`` never repeats a named key and never names a terminal holder. No
+    amount enters it. It changes no math, no flag and no degrade reason.
+
+    The other two exit lists are NOT disjoint from ``key_terminals``: ``failing_key_exits`` (a
+    marked key whose last return day reaches the curve's last day stays in the book) and
+    ``no_capital_exited_keys`` (an exit whose day is the curve's last day) CAN name a key that
+    also holds a terminal. A reader treats ``key_terminals`` membership as "in AUM" and shows no
+    "left out" line for such a key."""
     failing_key_exits: list[dict[str, Any]] = []
     for fk, (freason, fday) in sorted((failing_key_exit_by_key or {}).items()):
         if freason not in FAILING_KEY_EXIT_REASONS:

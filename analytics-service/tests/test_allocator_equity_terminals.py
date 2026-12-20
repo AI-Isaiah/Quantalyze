@@ -511,6 +511,64 @@ def test_a_no_capital_candidate_taken_back_out_is_not_named_in_key_omissions() -
     assert _sums_to_curve_last(payload)
 
 
+def _marked_failing_key_at_the_last_day() -> dict[str, Any]:
+    """A MARKED (read_incomplete) counted key whose last return day is the curve's last day stays in
+    the book (no departed end) and is named by ``failing_key_exits`` with that day."""
+    return _compose(
+        {"A": _flat(DAYS), "B": _flat(DAYS)},
+        {"A": A_LEVEL, "B": B_LEVEL},
+        failing_key_exit_by_key={"B": ("read_incomplete", LAST)},
+    )
+
+
+def _no_capital_exit_at_the_last_day() -> dict[str, Any]:
+    """A no-capital exit whose end day IS the curve's last day: the key still holds a level on it."""
+    return _compose(
+        {"A": _flat(DAYS), "B": _flat(DAYS)},
+        {"A": A_LEVEL, "B": 600.0},
+        realized_terminal_by_key={"A": (LAST, A_LEVEL), "B": (LAST, 600.0)},
+        departed_end_by_key={"B": LAST},
+        no_capital_exit_by_key={"B": ("nonpositive", LAST)},
+    )
+
+
+@pytest.mark.parametrize(
+    ("build", "list_name", "reason", "level"),
+    [
+        pytest.param(
+            _marked_failing_key_at_the_last_day,
+            "failing_key_exits",
+            "read_incomplete",
+            B_LEVEL,
+            id="failing_key_exit_at_the_last_day",
+        ),
+        pytest.param(
+            _no_capital_exit_at_the_last_day,
+            "no_capital_exited_keys",
+            "nonpositive",
+            600.0,
+            id="no_capital_exit_at_the_last_day",
+        ),
+    ],
+)
+def test_an_exit_list_can_name_a_key_that_also_holds_a_terminal(
+    build: Any, list_name: str, reason: str, level: float
+) -> None:
+    """WR-01, pinned as the contract. ``key_omissions`` never names a terminal holder, but
+    ``failing_key_exits`` and ``no_capital_exited_keys`` are NOT disjoint from ``key_terminals``: a
+    key whose exit day is the curve's last day is in AUM (it holds a level on it) AND is named by its
+    exit list. A reader decides "left out of AUM" from ``key_terminals`` membership, never from these
+    lists alone, or it would show the same key as counted and as not counted."""
+    payload = build()
+    terminals = {t["api_key_id"]: t for t in payload["key_terminals"]}
+
+    assert terminals["B"]["level_usd"] == pytest.approx(level, abs=1e-9)
+    assert payload[list_name] == [{"api_key_id": "B", "reason": reason, "day": LAST}]
+    assert _sums_to_curve_last(payload)
+    # The list that IS disjoint, by construction: B is not repeated in ``key_omissions``.
+    assert "key_omissions" not in payload
+
+
 def test_key_omissions_is_absent_when_empty() -> None:
     """A book with no null-anchor key has no ``key_omissions`` field at all (present-only, so an
     older reader sees nothing new), while ``key_terminals`` is present."""
