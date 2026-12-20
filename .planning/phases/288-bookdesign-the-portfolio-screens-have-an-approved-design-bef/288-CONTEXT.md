@@ -80,16 +80,26 @@ Decisions are quoted only from `.planning/REQUIREMENTS.md` (P-1..P-17) and the R
 - [Strategy rows] Q: "Row label for a key that is also linked to a manager strategy?" → Selected: "Key label first, venue and unit second, the linked strategy's name as a secondary line" — cheap to undo: a copy and layout detail.
 - [Strategy rows] Q: "Where does the 'Not in AUM' list sit?" → Selected: "Directly under the breakdown, always expanded, one line per key with its reason in words" — cheap to undo: layout only.
 
-### Open for the founder at the approval gate
-- FQ-1: The AUM headline and breakdown at the top of Overview, replacing the glance's "Allocation equity" (provisional), or as their own section on Holdings; and an incomplete latest day in amber (provisional) or muted.
-- FQ-2: A one-strategy book with no breakdown table (provisional), or the same table with one row.
-- FQ-3: Strategy contribution to performance as own return + contribution in points (provisional), own return only, or contribution only.
-- FQ-4: What makes a CSV-dailies strategy part of the book (a `+ Allocation` of the allocator's own CSV strategy, or an upload on My allocation itself), and what its capital figure is (the recorded allocation amount, that amount grown by the strategy's returns since the allocation date, or none).
-- FQ-5: A no-capital CSV-dailies strategy in performance and risk: shown beside the book on its own line and in the correlation matrix but not blended into the book's return or VaR (provisional), blended at a weight the allocator enters, or left out of performance with the reason named.
-- FQ-6: Whether the Scenario tab follows the USD/EUR toggle or stays USD with a one-line note.
-- FQ-7: Whether the currency choice persists: per-user setting, URL parameter, or this visit only.
-- FQ-8: Include the Profile → Exchanges key-row balance and AUM basis in this spec (provisional), or leave it to Phase 289's own UI step.
-- FQ-9: The euro amount format: `€1,234,567` (symbol first, same separators as dollars; provisional) or `1.234.567 €` (European convention).
+### Founder rulings at the approval gate (2026-12-20)
+Answers collected by the coordinator session through AskUserQuestion on 2026-12-20, quoted verbatim. Every "Provisional" item elsewhere in this file is ruled here; where a ruling differs from the provisional answer (FQ-2, FQ-14), the ruling governs. The questions as first asked (FQ-1..FQ-9 here, FQ-10..FQ-15 added by the UI-SPEC and its checker round) are listed in `288-UI-SPEC.md` § Founder rulings.
+- FQ-1 "Top of Overview (Recommended)": the AUM headline and breakdown sit at the top of Overview, replacing the glance's "Allocation equity"; an incomplete latest day reads in amber.
+- FQ-2 "Same tables, one row": a one-strategy allocation shows every table with a single row, never hidden (AUM by strategy, Exposure by key, risk decomposition and the correlation matrix). This differs from the provisional answer.
+- FQ-3 "Own return + contribution YTD (Recommended)".
+- FQ-4 "+ Allocation, amount grown (Recommended)": a CSV strategy enters through `+ Allocation` of the allocator's own CSV strategy; its capital is the recorded amount grown by its uploaded returns since the allocation date.
+- FQ-5 "Own row, not blended (Recommended)": a CSV strategy with no capital figure has its own row and a correlation row, and is not blended into the allocation's return, VaR or decomposition.
+- FQ-6 "Stays USD, with a note (Recommended)": Scenario stays in USD with one note.
+- FQ-7 "This visit only (Recommended)": the currency choice is client state for the visit; every load starts in USD. — **Reversibility:** reversible — no URL contract and no stored setting is created.
+- FQ-8 "In this spec (Recommended)": the Profile → Exchanges key row is part of this spec.
+- FQ-9 "€1,234,567 / 1 EUR = 1.1000 USD (Recommended)": the euro format extends DESIGN.md's Numbers Contract.
+- FQ-10 "Every role (Recommended)": the refused delete of a strategy-linked key applies to every role, manager-only included.
+- FQ-11 "Yes, line + list (Recommended)": a basis-change hairline on the Overview `EquityChart` plus the dated list.
+- FQ-12 "Stay in USD (Recommended)": in the EUR view, entry and mark prices stay in USD.
+- FQ-13 "No, separate list (Recommended)": a recorded allocation to a marketplace strategy is not a strategy of the allocation and not in AUM; it stays in the separate "Recorded allocations" list.
+- FQ-14: the founder first picked "BTC valued in EUR", then corrected it in chat: "BTC in USD". The chat correction governs: in the EUR view the BTC benchmark stays in USD, with a caption, and Alpha/Beta compare the EUR-valued series against BTC in USD. This differs from the provisional answer.
+- FQ-15 "Use the new labels (Recommended)": the removal dialog's buttons are `Keep key`, `Disconnect key` and `Retry check`, and the key row's own button on Profile → Exchanges becomes `Disconnect key` too.
+- G3 "1 decimal, match factsheet (Recommended)": the glance prints returns at the factsheet's 1-decimal precision. This supersedes Phase 198 OQ-9 / TRUST-04 (the glance's 2-decimal byte match with the Scenario live strip) by founder ruling.
+- The founder's approval of the whole spec (SC-4) is asked separately and recorded here verbatim when given.
+- The stale ROADMAP sentence "P-15 and FX-08 do not say which" was removed from the Phase 288 goal on 2026-12-20 (branch `phase-288-bookdesign`).
 
 ### Claude's Discretion
 - Exact panel order inside Overview and Holdings, spacing within DESIGN.md's 4px scale, and the per-state copy wording, subject to DESIGN.md's voice rules and the founder's approval of the whole spec.

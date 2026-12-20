@@ -18,7 +18,7 @@ created: "2026-12-20"
 >
 > **Researched at** `origin/main` `cb1825722` (the branch base; the phase branch adds only planning files, so `src/` and `analytics-service/` are identical) on 2026-12-20. Every field name below was found by grep at that sha. Cite code by symbol when you edit, because line numbers drift.
 >
-> **Provisional answers.** Where `288-CONTEXT.md` leaves a question open for the founder (FQ-1..FQ-9), and for the further questions this spec found (FQ-10..FQ-14), the spec draws one answer and labels it **provisional — founder answers FQ-n at the approval gate**. All of them are listed in § Founder questions. None of them is settled until the founder rules.
+> **Founder rulings.** The questions `288-CONTEXT.md` left open (FQ-1..FQ-9), the further questions this spec found (FQ-10..FQ-14), the dialog labels (FQ-15) and the glance precision (G3) were ruled by the founder on 2026-12-20. Each section carries its ruling as **ruled — FQ-n (founder, 2026-12-20)**. The answers are quoted verbatim in § Founder rulings, 2026-12-20. FQ-2 and FQ-14 differ from the answers the draft proposed, and the spec follows the rulings. The founder's verbatim approval of the whole spec is still pending, so the status stays `draft`.
 
 ---
 
@@ -30,14 +30,14 @@ The examples use invented round figures and generic labels. The key label follow
 |---|---|---|---|
 | S0 | **USD / EUR toggle**: a two-option control in the My allocation header, before Export | same control | same control |
 | S1 | **AUM headline**: the first row of the Overview's "Allocation at a glance" panel. It replaces the "Allocation equity" cell. Shows the figure, the valuation day, when it was computed, and an amber line when the latest day is incomplete. | `$500,000`, with "OKX — Main is the only strategy in your allocation." | `$1,250,000`, with "5 strategies · 4 counted in AUM" |
-| S2 | **AUM by strategy**: a table under the glance. Columns: capital, share of AUM, own return YTD, contribution YTD, priced through. The Total row equals the headline. | not shown (provisional, FQ-2) | one row per key and per CSV strategy. A CSV strategy without a capital figure reads "no capital figure". |
+| S2 | **AUM by strategy**: a table under the glance. Columns: capital, share of AUM, own return YTD, contribution YTD, priced through. The Total row equals the headline. | one row plus the Total row, which equals S1; its contribution equals its own return (ruled — FQ-2) | one row per key and per CSV strategy. A CSV strategy without a capital figure reads "no capital figure". |
 | S3 | **Not in AUM**: one plain line per departed or excluded key, each with its reason | shown when it has entries | shown when it has entries |
 | S4 | **Performance**: the glance's Return and Risk groups, the factsheet body and the equity curve, all on the one composed series (PERF-01) | the strategy's own series | the composed series. Each strategy's contribution is in S2. |
 | S5 | **Basis changes**: dated hairlines on the equity charts, plus a dated list under the equity curve | the markers that apply to that key | every marker that applies |
-| S6 | **Holdings**, top to bottom: Exposure (combined), Exposure by key, Positions, then the existing sections | combined card only | combined card, then the per-key table. Each column sums to the combined card. |
-| S7 | **Risk** (`#risk` on Overview) | four widgets, plus one line saying decomposition and correlation need two strategies | six widgets, weighted by each key's capital |
-| S8 | **Key removal** on Profile → Exchanges: one dialog for Disconnect and Delete key. It says what is kept, offers the include switch, refuses to delete a key linked to a strategy, and shows a dated note on when the new figures appear. | same | same |
-| S9 | **Profile → Exchanges key row**: the balance with its date and the AUM basis by name (provisional inclusion, FQ-8) | same | same |
+| S6 | **Holdings**, top to bottom: Exposure (combined), Exposure by key, Positions, then the existing sections | combined card (`Exposure · {label}`), then the per-key table with one row and the Total row (ruled — FQ-2) | combined card, then the per-key table. Each column sums to the combined card. |
+| S7 | **Risk** (`#risk` on Overview) | all six widgets: one decomposition bar at 100.0%, and a 1×1 correlation matrix with a caption (ruled — FQ-2) | six widgets, weighted by each key's capital |
+| S8 | **Key removal** on Profile → Exchanges: one dialog for `Disconnect key` and `Delete key` (the key row's own button is renamed `Disconnect key` too, FQ-15). It says what is kept, offers the include switch, refuses to delete a key linked to a strategy, and shows a dated note on when the new figures appear. | same | same |
+| S9 | **Profile → Exchanges key row**: the balance with its date and the AUM basis by name (ruled — FQ-8: included) | same | same |
 
 In the EUR view every money amount on S1–S7 is in euros, and each panel carries the ECB fixing it used with that fixing's date. Every return and risk figure is recomputed on the EUR-valued series (P-15).
 
@@ -183,7 +183,7 @@ Semantic gates (DESIGN.md, binding here):
 - A `—` cell is colourless. A withheld figure is a `—` with no tone.
 - A signed return or contribution takes `text-positive` or `text-negative` from its **rounded** value. A value that rounds to zero is neutral. Capital, share of AUM, gross, long, short and cash carry no tone. Net carries no tone either, because its sign is a direction, not a gain.
 - **Amber** (`text-warning` #B45309, on `bg-warning-bg` #FEF3C7 with `border-warning-border` #FDE68A where a fill is used) is used for three things only:
-  - (a) the incomplete-day readings: the S1 incomplete-day line (provisional, FQ-1) and the S2 `not priced for {day}` caption;
+  - (a) the incomplete-day readings: the S1 incomplete-day line (ruled — FQ-1) and the S2 `not priced for {day}` caption;
   - (b) the EUR-view stale-fixing line;
   - (c) the S8 refusal line and the wallet-only AUM basis caption (S2, S9).
   
@@ -213,9 +213,9 @@ Semantic gates (DESIGN.md, binding here):
 - prices via `formatUsdPrice`;
 - null is `—`.
 
-**Money, EUR** (extends the Numbers Contract; **provisional — founder answers FQ-9 at the approval gate**). Same rules as the dollar contract, with the symbol swapped. Three formatters (`formatEur`, `formatEurSigned`, `formatEurPrice`) are added to `src/lib/dollar-validation.ts` with the same rounded-value sign rule:
+**Money, EUR** (extends the Numbers Contract; **ruled — FQ-9 (founder, 2026-12-20): "€1,234,567 / 1 EUR = 1.1000 USD"**). Same rules as the dollar contract, with the symbol swapped. Three formatters (`formatEur`, `formatEurSigned`, `formatEurPrice`) are added to `src/lib/dollar-validation.ts` with the same rounded-value sign rule:
 
-| Kind | Provisional form | Alternative (FQ-9) |
+| Kind | Ruled form (FQ-9) | Not chosen |
 |---|---|---|
 | Amount | `€1,136,364` (en-US separators, symbol first, whole euros) | `1.136.364 €` (European convention) |
 | Negative amount | `-€100,000` (the same `toLocaleString` output the dollar amounts use) | `-100.000 €` |
@@ -246,16 +246,16 @@ Semantic gates (DESIGN.md, binding here):
 - On change, `LiveRegion` announces `Figures shown in EUR at the ECB fixing of {fixing day}.` or `Figures shown in USD.`
 - Switching reads both currencies from the server payload (296 owns it). There is no fetch, so the toggle has no loading state.
 
-**Scope** (**provisional — founder answers FQ-6 at the approval gate**):
+**Scope** (**ruled — FQ-6 (founder, 2026-12-20): Scenario stays USD, with a note**):
 - The toggle governs every figure on Overview (S1–S5, S7) and Holdings (S6).
 - It is not rendered on the Scenario tab. Scenario stays in USD.
 - When EUR is selected and the user opens Scenario, one caption line under the Scenario header reads `Scenario figures are in USD. The currency choice applies to Overview and Holdings.`
-- Alternative: Scenario follows the toggle too.
+- Not chosen: Scenario follows the toggle too.
 
-**Persistence** (**provisional — founder answers FQ-7 at the approval gate**):
+**Persistence** (**ruled — FQ-7 (founder, 2026-12-20): this visit only**):
 - The choice holds for this visit only, in client state. Every page load starts in USD.
 - So there is no URL contract, no stored setting and no first-paint flash of the wrong currency.
-- Alternatives: a per-user stored setting (a migration under V-3; read on the server, so no flash), a URL parameter (`?ccy=eur`, a public link shape that is costly to reverse), or browser storage (no migration, but a two-pass mount that paints USD first).
+- Not chosen: a per-user stored setting (a migration under V-3; read on the server, so no flash), a URL parameter (`?ccy=eur`, a public link shape that is costly to reverse), or browser storage (no migration, but a two-pass mount that paints USD first).
 
 **States.**
 
@@ -264,16 +264,15 @@ Semantic gates (DESIGN.md, binding here):
 | EUR selected, every figure has its fixing | every money figure in euros, each panel stamped (§ EUR view rules) |
 | EUR selected, the latest day's fixing is older than the carry limit | the latest-day EUR figures print `—`, and the S1 amber line reads `allocation.eur.fixing-stale` (§Copywriting). The USD view is unaffected unless a key is EUR-denominated. |
 | EUR selected, no ECB fixing stored at all | the segment stays selectable. Every EUR money figure and every EUR-series percentage prints `—`, and S1 carries `allocation.eur.no-fixing`. The toggle is never disabled without a visible reason. |
-| Scenario tab | not rendered (provisional, FQ-6) |
+| Scenario tab | not rendered (ruled — FQ-6) |
 | No eligible key (shipped `EmptyState`) | rendered. The empty state has no figure to convert, so it is unchanged. |
 
 ---
 
 ## S1 — The AUM headline (BAUM-01, P-3, P-9, FX-06)
 
-**Place** (**provisional — founder answers FQ-1 at the approval gate**). `AumRow` is the first row inside the Overview's `GlancePanel` ("Allocation at a glance"), above the Return / Risk / Holdings groups, separated from them by an interior hairline.
+**Place** (**ruled — FQ-1 (founder, 2026-12-20): top of Overview**). `AumRow` is the first row inside the Overview's `GlancePanel` ("Allocation at a glance"), above the Return / Risk / Holdings groups, separated from them by an interior hairline.
 - The Holdings group loses its "Allocation equity" cell and gains a `Strategies` cell: the number of S2 rows, CSV strategies included.
-- Alternative (FQ-1): S1–S3 as their own section at the top of Holdings.
 
 **Anatomy.**
 
@@ -310,7 +309,7 @@ This mockup shows the incomplete state: the S2 example allocation ($1,250,000) w
   - It **replaces** the shipped `allocation.unpriced-dated` sentence: one fact, one sentence (§Copywriting).
 - EUR view: `€1,136,364`, with a caption under the strategy line: `In EUR at the ECB fixing of Mar 15, 2027: 1 EUR = 1.1000 USD.`
 
-The ⚠ glyph and amber tone are provisional under FQ-1. The alternative is the same sentence muted, with no glyph.
+The ⚠ glyph and amber tone are ruled under FQ-1.
 
 **Reads (stored fields).**
 
@@ -343,8 +342,13 @@ The ⚠ glyph and amber tone are provisional under FQ-1. The alternative is the 
 
 ## S2 — AUM by strategy (BAUM-03, CSV-01, PERF-01, DESIGN-02)
 
-**Place.** A section directly below `MissingDataMessage`, heading `AUM by strategy` (`<h2>`). It renders only for a several-strategy allocation.
-- One-strategy allocation: not rendered (**provisional — founder answers FQ-2 at the approval gate**). The S1 strategy line names the strategy. Alternative: the same table with one row.
+**Place.** A section directly below `MissingDataMessage`, heading `AUM by strategy` (`<h2>`). It renders for every allocation that has at least one strategy.
+- One-strategy allocation (**ruled — FQ-2 (founder, 2026-12-20): "Same tables, one row"**): the table renders with that strategy's one row and the Total row.
+  - The row's Capital equals the Total capital, which equals S1. Its Share of AUM is `100.0%`.
+  - Its Contribution YTD equals its own Return YTD, and both equal the Total row's Return YTD, because one strategy's own series is the allocation's series (§S4).
+  - The S1 strategy line still names it.
+  - A single CSV strategy with no capital figure prints Capital `—` + `no capital figure`, Share `—`, Total capital `—`. Its Return YTD shows, and its Contribution YTD equals its Return YTD, because one leg needs no weight (§S4). The `not weighted: no capital figure` caption is used only when several strategies are blended (FQ-5).
+  - The rounding caption never renders for one row, because one rounded row always equals the rounded total.
 
 **Anatomy** (USD view; invented figures):
 
@@ -378,22 +382,18 @@ Total · 4 of 5 strategies have a capital figure   $1,250,000   100.0%         +
   - The linking method and the stored per-strategy figures are **added by Phase 293 (PERF-01, SC-1)**. This spec fixes only the reading: the Total row's contribution equals the Total row's Return YTD, which equals the glance `YTD TWR`, because all three read the one composed series (PERF-01). A test pins the sum.
 - **Priced through.** The last day the strategy has a value in the composed series.
 
-Columns are **provisional — founder answers FQ-3 at the approval gate**:
-- Provisional: both return columns, over a YTD window that matches the glance's `YTD TWR`.
-- Alternatives: own return only, or contribution only; or a window that follows the factsheet's selected range.
+Columns are **ruled — FQ-3 (founder, 2026-12-20): own return + contribution YTD**: both return columns, over a YTD window that matches the glance's `YTD TWR`.
 
-**A CSV strategy's capital figure** (**provisional — founder answers FQ-4 at the approval gate**). The row reads correctly under each candidate; only the caption under the Capital figure changes:
+**A CSV strategy's capital figure** (**ruled — FQ-4 (founder, 2026-12-20): `+ Allocation`, amount grown**). The ruled candidate is marked. The others are kept so the planner can see what was not chosen.
 
 | Candidate (FQ-4) | Capital cell | Caption under it |
 |---|---|---|
-| **Provisional:** the recorded amount, grown by the strategy's uploaded returns since its allocation date | the grown amount | `From {amount} allocated {day}, grown by its uploaded returns` |
-| The recorded amount as entered | the recorded amount | `Recorded {amount} on {day}; not updated by its returns` |
-| No capital figure for any CSV strategy | `—` | `no capital figure` |
+| **Ruled:** the recorded amount, grown by the strategy's uploaded returns since its allocation date | the grown amount | `From {amount} allocated {day}, grown by its uploaded returns` |
+| Not chosen: the recorded amount as entered | the recorded amount | `Recorded {amount} on {day}; not updated by its returns` |
+| Not chosen: no capital figure for any CSV strategy | `—` | `no capital figure` |
 | No amount recorded (any candidate) | `—` | `no capital figure` |
 
-The provisional entry route is `+ Allocation` on the allocator's own CSV strategy (the shipped flow). That is why `A-RECORD-AMOUNT` points at the Holdings tab. Every line that uses `A-RECORD-AMOUNT` (`allocation.aum.no-capital`, `allocation.figures.no-capital-excluded`, `allocation.risk.no-capital-excluded`) depends on FQ-4:
-- If the founder rules for an upload on My allocation itself, the action points at that upload.
-- If the founder rules that no CSV strategy carries a capital figure, the action sentence becomes `A CSV strategy carries no capital figure.` with link `none`.
+The ruled entry route is `+ Allocation` on the allocator's own CSV strategy (the shipped flow). That is why `A-RECORD-AMOUNT` (`Record an amount for it on the Holdings tab.`) points at the Holdings tab. It is used by `allocation.aum.no-capital`, `allocation.figures.no-capital-excluded` and `allocation.risk.no-capital-excluded`.
 
 **Total row** (600 weight label).
 - Label: `Total · {m} of {n} strategies have a capital figure`; plain `Total` when `m = n`.
@@ -426,7 +426,7 @@ The provisional entry route is `+ Allocation` on the allocator's own CSV strateg
 | State | Reading |
 |---|---|
 | A key incomplete on the latest day | Capital `—`. Amber caption: `not priced for {day}`. The key stays in the table, never in S3. The Total label counts it as not having a capital figure that day. |
-| A CSV strategy with no capital figure | Capital `—` + caption `no capital figure` (CSV-01 wording). Share `—`. Return YTD shown. Contribution `—` + caption `not weighted: no capital figure` (provisional, FQ-5). |
+| A CSV strategy with no capital figure | Capital `—` + caption `no capital figure` (CSV-01 wording). Share `—`. Return YTD shown. Contribution `—` + caption `not weighted: no capital figure` (ruled — FQ-5). With one strategy: see Place (FQ-2). |
 | A CSV strategy with no return for the year yet | Return and Contribution `—`, caption `no returns uploaded this year` |
 | A key with no holdings rows (e.g. a Deribit key, P-13) | an ordinary row from its terminal. Nothing in S2 reads holdings. |
 | A figure withheld by the KPI gate | Return YTD is not annualized, so it is never withheld by the record-length gate. An annualized column is not part of this table. |
@@ -484,7 +484,7 @@ At HEAD the glance reads `liveBaselineMetrics` (a TypeScript blend weighted by c
 - The caption under the panel (replacing `BOOK_FIGURES_SERIES_CAPTION`):
   - USD: `Return and risk: one series for your allocation, each strategy weighted by its capital the day before. Computed {formatDayTime(computed_at)}.`
   - EUR: `Return and risk in EUR: the same series valued in euros at each day's ECB fixing. Computed {formatDayTime(computed_at)}.`
-- When a CSV strategy with no capital figure exists (provisional, FQ-5), one more muted line: `allocation.figures.no-capital-excluded`.
+- When a CSV strategy with no capital figure is one of several (ruled — FQ-5), one more muted line: `allocation.figures.no-capital-excluded`.
 
 **Factsheet body.**
 - The mount is unchanged (`FactsheetBody` with `hideHeader`, `hideFooter` and `topSlot={equitySlot}`).
@@ -495,7 +495,7 @@ At HEAD the glance reads `liveBaselineMetrics` (a TypeScript blend weighted by c
 **Equity curve (`EquityChartWidget`).** It draws `equityDailyPoints` (USD) or the EUR-valued curve (**added by Phase 296**) as returns in percent; the chart prints no currency amount. Basis-change markers are covered in §S5.
 
 **One strategy vs several.**
-- One strategy: the series is that strategy's own (one leg needs no weight), so performance reads normally even for a CSV strategy with no capital figure. Only AUM is `—` then. There are no contribution figures.
+- One strategy: the series is that strategy's own (one leg needs no weight), so performance reads normally even for a CSV strategy with no capital figure. Only AUM is `—` then. S2's one row shows a contribution equal to its own return (FQ-2).
 - Several: the composed series, with each strategy's contribution in S2.
 
 **States.**
@@ -541,7 +541,7 @@ A rule that applies to no key in the allocation is never shown. A CSV strategy h
   - the label `BASIS`, Geist Mono 10px, tracking `MARKS_LABEL_TRACKING_EM`, `fill="var(--color-text-secondary)"`, on the **fourth** annotation row at `PAD.top + 50`. The rows are +11 for seams, +24 for marks start, +37 for the unit switch, then +13 each.
   - A `<title>` carries the list sentence, so an exported SVG states it.
   - Two markers closer than 24px share one label, `BASIS ×2`, and their `<title>`s are joined.
-- **`EquityChart`** (Overview top slot): the same line and label, inserted where its marks-start overlay is, on the next free annotation row. This is **provisional — founder answers FQ-11 at the approval gate**. R4 measured that the file is not in `FROZEN_ISLANDS`; the frozen `TouchTooltip.tsx` and `useTapPin.ts` are not touched. Alternative (FQ-11): no hairline on `EquityChart`, only the list under it.
+- **`EquityChart`** (Overview top slot): the same line and label, inserted where its marks-start overlay is, on the next free annotation row. This is **ruled — FQ-11 (founder, 2026-12-20): yes, line + list**. R4 measured that the file is not in `FROZEN_ISLANDS`; the frozen `TouchTooltip.tsx` and `useTapPin.ts` are not touched.
 - The markers are identical in USD and EUR, because a rule date does not depend on the display currency.
 - Over-time exposure charts (S6) draw no hairlines. Under the Holdings Exposure section, the same `BasisChangeList` shows only the EUR cash rule (FX-03), and only when its date falls inside those charts' range.
 
@@ -555,7 +555,7 @@ A rule that applies to no key in the allocation is never shown. A CSV strategy h
 3. **Recorded allocations**: the shipped `HoldingsTable` strategy rows (`portfolio_strategies` with `allocated_amount`), moved below Positions because the tab now leads with exposure (289: "Holdings become exposure only").
    - The heading changes from `Strategies` to `Recorded allocations`, because "strategy" now names the S2 concept (P-17: a key or a CSV strategy). Two different counts under one name would break 201's one-name rule.
    - The Holdings tab badge counts the S2 strategies.
-   - A recorded allocation to a marketplace strategy that is neither a key of the allocator nor a CSV strategy is **not** an S2 row and is not in AUM (**provisional — founder answers FQ-13 at the approval gate**).
+   - A recorded allocation to a marketplace strategy that is neither a key of the allocator nor a CSV strategy is **not** an S2 row and is not in AUM (**ruled — FQ-13 (founder, 2026-12-20): no, separate list**).
    - A row of this table for the allocator's own CSV strategy is the S2 CSV row's source (FQ-4).
 4. Outcomes, Watchlist & Optimizer and Notes, unchanged.
 
@@ -565,7 +565,13 @@ A rule that applies to no key in the allocation is never shown. A CSV strategy h
 - In a one-strategy allocation, the card's heading reads `Exposure · {key label}`.
 - No exposure figure appears in S1 or S2, and no S1 or S2 figure is derived from exposure (EXPO-02).
 
-**Exposure by key (`KeyExposureTable`, new).** Several strategies only; with one strategy the combined card is that key's exposure (provisional, FQ-2).
+**Exposure by key (`KeyExposureTable`, new).** It renders for every allocation that has at least one strategy (**ruled — FQ-2 (founder, 2026-12-20): "Same tables, one row"**).
+- With one strategy, the table has that strategy's one row and the Total row. Every Total cell equals the row and the combined card, and the Capital Total equals S1.
+- The combined card keeps its heading `Exposure · {label}`.
+- A single CSV strategy's row prints Capital (or `—` + `no capital figure`) and `—` in every exposure column, with its caption.
+- The rounding caption never renders for one row.
+
+The example below shows several strategies:
 
 ```
 EXPOSURE BY KEY
@@ -597,7 +603,7 @@ Total                     $1,250,000   $2,080,000   $1,080,000   $1,580,000   $5
 **EUR view.**
 - Every money column of the combined card, the per-key table and the Value and P&L columns of Positions print in euros, converted at the fixing for that snapshot's read day.
 - Each panel stamp reads `In EUR at the ECB fixing of {day}: 1 EUR = {rate} USD.`
-- Entry and mark prices keep the venue's quote currency, with the column headers `Entry (USD)` and `Mark (USD)`. This is **provisional — founder answers FQ-12 at the approval gate**. Alternative: convert them too.
+- Entry and mark prices keep the venue's quote currency, with the column headers `Entry (USD)` and `Mark (USD)`. This is **ruled — FQ-12 (founder, 2026-12-20): stay in USD**.
 - The over-time charts convert each day at that day's fixing (296).
 - The dust test stays in USD, so the toggle never changes which rows are folded.
 
@@ -622,22 +628,23 @@ Total                     $1,250,000   $2,080,000   $1,080,000   $1,580,000   $5
 - After 293, `RiskDecomposition` weights each key by its capital share the day before: the USD level from 289's terminals (EXPO-03). A key with capital and no holdings rows gets its capital weight. The widget's weight column header reads `Weight (capital share)`.
 - `CorrelationMatrix` correlates each strategy's own daily returns over shared dates, CSV strategies included.
 
-**A CSV strategy with no capital figure** (**provisional — founder answers FQ-5 at the approval gate**):
+**A CSV strategy with no capital figure, among several** (**ruled — FQ-5 (founder, 2026-12-20): own row, not blended**):
 - It appears in `CorrelationMatrix`.
 - It is left out of `RiskDecomposition` and of every series widget, because it is not blended.
 - One muted line under the decomposition: `allocation.risk.no-capital-excluded`.
-- Alternatives: blended at a weight the allocator enters, or left out of performance and risk entirely with the reason named.
 
-**One strategy.**
-- `var-expected-shortfall`, `tail-risk`, `alpha-beta-decomposition` and `regime-detector` render.
-- `risk-decomposition` and `correlation-matrix` are not rendered (provisional, FQ-2). In their place, one muted line: `Risk decomposition and correlation need at least two strategies. Your allocation holds one.`
+**One strategy** (**ruled — FQ-2 (founder, 2026-12-20): "Same tables, one row"**). All six `RISK_WIDGETS` render.
+- `risk-decomposition` draws one bar for the one strategy, at weight `100.0%` and risk contribution `100.0%`. One leg holds the whole allocation, so this holds by construction, even for a CSV strategy with no capital figure. The shipped `formatRiskContribution` prints it.
+- `correlation-matrix` draws a 1×1 matrix: the strategy's label on both axes and only the diagonal cell, `1.00`, in the shipped diagonal style.
+- Under the matrix, one muted caption (12px, `text-text-secondary`): `Correlations appear once your allocation holds a second strategy. Each pair needs at least 2 overlapping days of returns.` The 2-day floor is the widget's shipped overlap minimum (`CorrelationMatrix.tsx`: a pair with an overlap under 2 points keeps a null cell). Read it from the code, never retype it.
+- `var-expected-shortfall`, `tail-risk`, `alpha-beta-decomposition` and `regime-detector` render on the strategy's own series.
 
 **Reads.**
 - Series widgets: `equityDailyReturns` through `bookRiskInput` (`widgets/lib/book-risk-input.ts`). In EUR, the EUR-valued returns are **added by Phase 296 (FX-08)**.
 - Alpha/Beta benchmark: `benchmark_prices` (`symbol = 'BTC'`, `close_price`, `date`).
-  - In the EUR view the benchmark is BTC valued in EUR at the same daily ECB fixings as the allocation's series: `close_price` ÷ that day's USD-per-EUR rate. The widget's comparator label reads `vs BTC (in EUR)`. The factsheet's `Benchmark — vs BTC` section follows the same rule.
-  - This is **provisional — founder answers FQ-14 at the approval gate**.
-  - Alternatives: keep BTC in USD and state the mismatch in a caption, or withhold Alpha/Beta and the benchmark section in the EUR view, with the reason.
+  - In the EUR view the benchmark **stays BTC in USD** (`close_price` as stored, unconverted) (**ruled — FQ-14 (founder, 2026-12-20): "BTC in USD"**, the chat correction of the earlier pick "BTC valued in EUR", which it supersedes).
+  - Alpha/Beta and the factsheet's `Benchmark — vs BTC` section compare the EUR-valued allocation series against BTC in USD. The comparator label stays `vs BTC`.
+  - In the EUR view, one muted caption sits under the Alpha/Beta widget and under the factsheet benchmark section: `The benchmark is BTC in USD, while your allocation's series is in EUR, so alpha and beta include the EUR/USD move.` In the USD view the caption does not render.
 - Decomposition weights: **added by Phase 293 (EXPO-03)** from 289's terminals; at HEAD it reads holdings weights, which 293 retires.
 - Correlation: `perKeyReturnsByApiKeyId`, plus the CSV strategies' `csv_daily_returns` by `strategy_id` (299). In EUR, per-key EUR returns (296).
 
@@ -655,7 +662,7 @@ The dialog is the existing confirm in `AllocatorExchangeManager` (`openDeleteCon
 The `manager`-only role (no Disconnect) keeps today's dialog title `Delete {venue}?` and its buttons, now labelled `Keep key` / `Delete key`, with three changes:
 - Its body becomes `This removes the key's credentials from your account. Its history stays.`
 - `DELETE_REMOVES_HISTORY_HEAD` is removed for every role, because after 294 a delete keeps the history (P-10).
-- The S8.3 refusal applies in its manager form (**provisional — founder answers FQ-10 at the approval gate**).
+- The S8.3 refusal applies in its manager form (**ruled — FQ-10 (founder, 2026-12-20): every role**).
 
 ### S8.1 The dialog
 
@@ -675,6 +682,7 @@ The `manager`-only role (no Disconnect) keeps today's dialog title `Delete {venu
   - `Disconnect key` (`secondary` when `Delete key` is offered, otherwise `danger`, as shipped);
   - `Delete key` (`danger`; reads `Deleting…` while in flight). It is offered to `allocator` and `both` once the feeds and holdings reads have answered and S8.3 does not apply.
 - The shipped holds stay: a failed feeds read holds `Delete key` and offers `Retry check` (was `Retry`). `Disconnect key` stays available, because it is reversible.
+- **The key row's own button** on Profile → Exchanges, which opens this dialog, is renamed from `Disconnect` to `Disconnect key` (**ruled — FQ-15 (founder, 2026-12-20): "Use the new labels"**). Its `aria-label` keeps the shipped form `Disconnect {venue} key`. The manager-only row button keeps `Delete key`.
 
 ### S8.2 Unknown identity and the include switch (P-10, F-6)
 
@@ -688,7 +696,7 @@ The `manager`-only role (no Disconnect) keeps today's dialog title `Delete {venu
 **When.** The feeds read lists one or more strategies. Then `Delete key` is **not rendered**, `Disconnect key` stays, and an amber line (12px, `text-warning`) replaces the feeds loss note:
 - named: `{Strategy A} uses this key, so it cannot be deleted. Disconnect it instead, or link another key to {Strategy A} on its edit page first.` For several strategies: `{A} and {B} use this key…`, then `… link another key to each of them on its edit page first.`
 - nameless composite (`KeyFeed.name === null`, R9): `A composite strategy you do not manage uses this key, so it cannot be deleted. Disconnect it instead.`
-- manager-only role (no Disconnect is offered, so the sentences never mention it; provisional, FQ-10):
+- manager-only role (no Disconnect is offered, so the sentences never mention it; ruled — FQ-10):
   - named: `{Strategy A} uses this key, so it cannot be deleted. Link another key to {Strategy A} on its edit page first.`
   - several: `{A} and {B} use this key, so it cannot be deleted. Link another key to each of them on its edit page first.`
   - nameless composite: `A composite strategy you do not manage uses this key, so it cannot be deleted. Use the contact form to have it checked.`
@@ -721,7 +729,7 @@ It is one muted `role="status"` paragraph, never a spinner and never a relative 
 
 ---
 
-## S9 — Profile → Exchanges key row (BAUM-04, BAUM-05; inclusion **provisional — founder answers FQ-8 at the approval gate**)
+## S9 — Profile → Exchanges key row (BAUM-04, BAUM-05; inclusion **ruled — FQ-8 (founder, 2026-12-20): in this spec**)
 
 The balance segment of `balanceSegment()` reads the same per-key terminal as S2, so a key's balance agrees with its contribution (BAUM-04). The stored field is **added by Phase 289 (BAUM-04)**. At HEAD the row reads `api_keys.account_balance_usdt`, `account_balance_native`, `account_balance_usdt_close_date` and `account_currency`.
 
@@ -761,7 +769,7 @@ These rows of earlier contracts change. Rule 7: one side is picked, and the othe
 |---|---|---|---|
 | G1 | 198: glance Holdings group, cell `Book equity` (shipped label `Allocation equity`) = `bookEquityUsd` | removed. AUM is the S1 row (curve last point). A `Strategies` count cell takes its place. | BAUM-01, EXPO-02, 289 goal |
 | G2 | 198: Positions header `Book equity {formatUsd} · read {day}` (shipped `Allocation equity …`) | `Positions · read {day}` | 289: the holdings sum stops standing as AUM |
-| G3 | 198 OQ-9 / TRUST-04: the glance's YTD TWR and Max DD print at 2dp, for byte parity with the Scenario live strip | the glance prints at the factsheet formatter's precision and must equal the factsheet (PERF-01). Scenario's live strip is out of scope; whether 293 moves it onto the same series is 293's plan decision, recorded there. | PERF-01 is the newer, binding requirement; the Numbers Contract asks for 1dp |
+| G3 | 198 OQ-9 / TRUST-04: the glance's YTD TWR and Max DD print at 2dp, for byte parity with the Scenario live strip | the glance prints at the factsheet's 1-decimal precision and must equal the factsheet (PERF-01). **This supersedes Phase 198 OQ-9 / TRUST-04's 2-decimal byte match with the Scenario live strip, by founder ruling 2026-12-20 ("1 decimal, match factsheet").** Scenario's live strip is out of scope; whether 293 moves it onto the same series is 293's plan decision, recorded there. | PERF-01 is the newer, binding requirement; the Numbers Contract asks for 1dp; founder ruling 2026-12-20 |
 | G4 | `DUST_RULE_CAPTION`: `… under 0.1% of allocation equity.` | `Small positions are under $50 or under 0.1% of AUM.` (denominator: AUM in USD) | R7 |
 | G5 | `AddAllocationFlow` share line `≈ {p}% of your allocation equity ({X}).` | `≈ {p}% of your AUM ({AUM in USD}).` Not rendered when AUM is `—`. | R7 |
 | G6 | `BOOK_FIGURES_SERIES_CAPTION` `Return and risk: live allocation, blended from each key's daily returns.` | the S4 caption | PERF-01 (one composed series) |
@@ -769,7 +777,7 @@ These rows of earlier contracts change. Rule 7: one side is picked, and the othe
 | G8 | `allocation.unpriced-dated` (UnpricedAccountNote, dated kind) | `allocation.aum.incomplete` in S1 | one fact, one sentence; the latest-day fact belongs to the headline (P-9) |
 | G9 | Delete dialog cascade box and history-loss copy | removed (§S8.1) | P-10, F-6: nothing is erased |
 | G10 | DESIGN.md lint-scope paragraph calling `EquityChart` frozen | stale (R4); flagged for a DESIGN.md cleanup, not edited here | measured `FROZEN_ISLANDS` |
-| G11 | `HoldingsTable` heading `Strategies`; the Holdings tab badge counts `props.strategies` (`AllocationsTabs.tsx`, `holdingsCount`) | heading `Recorded allocations`; the badge counts S2 strategies (provisional, FQ-13) | one name per concept (201): "strategy" is the P-17 concept |
+| G11 | `HoldingsTable` heading `Strategies`; the Holdings tab badge counts `props.strategies` (`AllocationsTabs.tsx`, `holdingsCount`) | heading `Recorded allocations`; the badge counts S2 strategies (ruled — FQ-13) | one name per concept (201): "strategy" is the P-17 concept |
 | G12 | Manager-only dialog body `This removes the key from your account. A strategy that uses it can no longer read its exchange.` and `DELETE_REMOVES_HISTORY_HEAD` | `This removes the key's credentials from your account. Its history stays.` (§S8) | P-10; KEY-03 refuses a linked key, so the second sentence no longer describes a reachable delete |
 
 ---
@@ -781,18 +789,18 @@ Every cell is filled. "n/a" is followed by its reason. Section ids point to the 
 | Screen / element | 1 strategy (key) | 1 strategy (CSV) | several (keys) | several (keys + CSV, incl. CSV with no capital) | USD | EUR | incomplete day | basis-change date | empty / refused |
 |---|---|---|---|---|---|---|---|---|---|
 | AUM headline + as-of | figure + `OKX — Main is the only strategy in your allocation.` (S1) | with capital: figure + name + pill. Without: `—` + `allocation.aum.no-capital` (S1). | figure + `{n} strategies` (S1) | figure + `{n} strategies · {m} counted in AUM`; the no-capital row explains itself in S2 | `formatUsd`, from `payload.curve[last].equity_usd`; stamp from `computed_at` | `formatEur` + `In EUR at the ECB fixing of {day}: 1 EUR = {rate} USD.` (290 store, 296 series) | amber `allocation.aum.incomplete` naming key and input; EUR: `allocation.eur.fixing-stale` | n/a: the headline is the latest day, which is always on the newest basis. The change is dated in S5. | rebuilding or untrustworthy: `—` + `AUM appears with your allocation's history. See the note below.`; no key: shipped `EmptyState` |
-| Per-strategy breakdown | not rendered (FQ-2); the strategy is named in S1 | not rendered (FQ-2); named in S1 with its pill | table with Capital, Share, Return YTD, Contribution YTD, Priced through; Total = S1 (S2) | CSV rows with the pill; no capital: `—` + `no capital figure`, contribution `—` + `not weighted: no capital figure` (FQ-5) | whole dollars; native amount and rate in the caption for non-USD keys | whole euros; returns and contributions on the EUR series; rounding caption when rows ≠ total | the affected row: Capital `—` + amber `not priced for {day}`; it stays in the table | caption `counted in USD from {date}` on a key that entered AUM by the 291 rule | not rendered when AUM is `—`; pre-289 payload: S1 line `The breakdown by strategy appears after the next daily recompute.` |
+| Per-strategy breakdown | one row + Total row = S1; Share `100.0%`; contribution = own return (FQ-2) | one row with its pill + Total row; no capital: Capital and Total `—`, return shown, contribution = own return (FQ-2) | table with Capital, Share, Return YTD, Contribution YTD, Priced through; Total = S1 (S2) | CSV rows with the pill; no capital: `—` + `no capital figure`, contribution `—` + `not weighted: no capital figure` (FQ-5) | whole dollars; native amount and rate in the caption for non-USD keys | whole euros; returns and contributions on the EUR series; rounding caption when rows ≠ total | the affected row: Capital `—` + amber `not priced for {day}`; it stays in the table | caption `counted in USD from {date}` on a key that entered AUM by the 291 rule | not rendered when AUM is `—`; pre-289 payload: S1 line `The breakdown by strategy appears after the next daily recompute.` |
 | "Not in AUM" list | rendered when entries exist (e.g. an old departed key) | rendered when entries exist; the CSV strategy itself is never listed | one line per key with its reason (S3 table) | as several. A no-capital CSV is never listed: it stays in S2 (CSV-01). | lines carry no amount; dust threshold in USD | same lines; dust threshold still in USD (a USD rule) | n/a: an incomplete key stays in S2 and is not "not in AUM" | n/a: the list states the latest day only; past basis changes are in S5 | empty: not rendered (no eyebrow, no shell) |
-| Book performance (glance + factsheet + equity chart) | that key's own series; no contribution | the CSV strategy's own returns (one leg needs no weight, even with no capital) | one composed series on glance, factsheet and curve; contributions in S2 (S4) | composed series without the no-capital CSV + `allocation.figures.no-capital-excluded` (FQ-5) | `Return · USD`; factsheet 1dp; stamp `computed_at` | `Return · EUR`; every KPI recomputed on the EUR series; series stamp | interior day left out for that key, named by `allocation.unpriced-history` (extended); never filled | S5 hairlines on both charts + `BasisChangeList` | rebuilding: shipped `—` cells + `MissingDataMessage`; under 3 days: `FactsheetWarmupNote`; KPI gate: `annualizedCell` withheld |
+| Book performance (glance + factsheet + equity chart) | that key's own series; S2's one-row contribution equals its own return (FQ-2) | the CSV strategy's own returns (one leg needs no weight, even with no capital) | one composed series on glance, factsheet and curve; contributions in S2 (S4) | composed series without the no-capital CSV + `allocation.figures.no-capital-excluded` (FQ-5) | `Return · USD`; factsheet 1dp; stamp `computed_at` | `Return · EUR`; every KPI recomputed on the EUR series; series stamp | interior day left out for that key, named by `allocation.unpriced-history` (extended); never filled | S5 hairlines on both charts + `BasisChangeList` | rebuilding: shipped `—` cells + `MissingDataMessage`; under 3 days: `FactsheetWarmupNote`; KPI gate: `annualizedCell` withheld |
 | Holdings: combined exposure | card over that key; heading `Exposure · OKX — Main` | no positions: cells `—` + `no positions: daily returns uploaded as CSV` | card over live keys only (EXPO-04) | as several; CSV strategies add nothing and are named in S6's per-key table | `formatUsd` | `formatEur` at the read day's fixing + stamp | a price-gap row keeps the shipped `No price`; a EUR cash row with no fixing prints `—` | over-time charts: `BasisChangeList` for the FX-03 cash rule only; the card is a current snapshot, so it has no marker | no live positions: the shipped honest-empty copy; departed rows only behind "Show revoked-key holdings" |
-| Holdings: per-key exposure | not rendered (FQ-2); the combined card is that key | not rendered (FQ-2) | `KeyExposureTable`; columns sum to the combined card (S6) | CSV rows: Capital + `—` exposure + caption; no capital: `—` everywhere + `no capital figure` | `formatUsd`; Capital Total = AUM | `formatEur` + stamp | the affected key's Capital `—` (as S2); exposure cells keep their own price-gap rule | n/a: a current snapshot restates no past day | key read with zero positions: `$0`; key not read: `—`; Deribit key: `—` + `no positions are read for this venue yet` |
+| Holdings: per-key exposure | one row + Total row; Totals equal the row and the combined card (FQ-2) | one row: Capital (or `—` + `no capital figure`), exposure `—` + `no positions: daily returns uploaded as CSV`, + Total row (FQ-2) | `KeyExposureTable`; columns sum to the combined card (S6) | CSV rows: Capital + `—` exposure + caption; no capital: `—` everywhere + `no capital figure` | `formatUsd`; Capital Total = AUM | `formatEur` + stamp | the affected key's Capital `—` (as S2); exposure cells keep their own price-gap rule | n/a: a current snapshot restates no past day | key read with zero positions: `$0`; key not read: `—`; Deribit key: `—` + `no positions are read for this venue yet` |
 | Holdings: positions | shipped tables; header `Positions · read {day}` | not rendered; one line `No positions are read for a CSV strategy.` | shipped per-key rows | as several; CSV strategies are not listed | shipped formatters | Value and P&L in EUR; Entry and Mark stay `(USD)` (FQ-12) | shipped `No price` / `—` price-gap rows | n/a: current positions restate no past day | shipped empty copy per table; dust control hidden when n = 0 |
-| Risk section `#risk` | four widgets + `Risk decomposition and correlation need at least two strategies. Your allocation holds one.` | same as one key, on the CSV series | six widgets; decomposition by capital share (EXPO-03) | the no-capital CSV is in the correlation, out of the decomposition, + `allocation.risk.no-capital-excluded` (FQ-5) | `Risk · USD` | `Risk · EUR`, recomputed on the EUR series | days left out per key are named in S4's history line; no extra line here | one line `The return series crosses a basis change on {date}. …` | history not ready: shipped line; per-widget thresholds as shipped |
+| Risk section `#risk` | all six widgets: decomposition one bar at weight and risk contribution `100.0%`; correlation 1×1 diagonal `1.00` + `Correlations appear once your allocation holds a second strategy. …` (FQ-2) | same as one key, on the CSV series | six widgets; decomposition by capital share (EXPO-03) | the no-capital CSV is in the correlation, out of the decomposition, + `allocation.risk.no-capital-excluded` (FQ-5) | `Risk · USD` | `Risk · EUR`, recomputed on the EUR series; Alpha/Beta against BTC in USD + the mismatch caption (FQ-14) | days left out per key are named in S4's history line; no extra line here | one line `The return series crosses a basis change on {date}. …` | history not ready: shipped line; per-widget thresholds as shipped |
 | USD/EUR toggle | same control | same control | same control | same control | default; every S1–S7 figure in USD | every S1–S7 figure in EUR; Scenario stays USD + note (FQ-6); this visit only (FQ-7) | stale fixing: EUR latest-day figures `—` + `allocation.eur.fixing-stale` | n/a: the toggle changes display currency, not a stored rule | no fixing stored: EUR selectable, figures `—` + `allocation.eur.no-fixing`; Scenario: not rendered |
 | Basis-change markers | markers for the rules that apply to that key | none: a CSV strategy has no venue rule; any applicable key rule still shows | every applicable rule (S5 table) | as several | list sentences + hairlines | the same markers (a rule date does not depend on currency) | n/a: a marker is a rule date, not a data gap | this is the element (S5) | no applicable rule in range: no list, no hairline |
 | Delete dialog + include switch | S8.1 + the only-key sentence | n/a: a CSV strategy has no key; it is removed with the shipped `Remove allocation…` confirm on Holdings | S8.1–S8.3 | as several | n/a: the dialog prints no money figure (only the holdings count) | n/a: as USD | n/a: removal does not depend on a day's data | n/a: removal is not a rule change; history through the day is kept | refused: S8.3 amber line, no `Delete key`; feeds read failed: `Delete key` held + `Retry check` |
 | Pending-recompute note | `allocation.recompute.pending` on Profile and My allocation | n/a: a CSV strategy has no key lifecycle | as one key, one line per change | as several | the note prints times, not amounts | the same note | n/a: the note dates a recompute, not a data day | n/a: as previous | recompute failed: `allocation.recompute.failed` |
-| Key-list row (Profile → Exchanges), if FQ-8 holds | S9 balance + basis line | n/a: a CSV strategy has no key row | S9 per key; the shared-account "Balance shown on …" rule stays | as several | USD amount + `as of {day}` | n/a: the row does not follow the toggle; a EUR key shows `€… · ≈ $… at the ECB fixing of {day}` | EUR with no fixing: native only + the `title` reason | n/a: the row shows the current basis by name (account equity, or wallet only) | departed: no balance; never read: `Balance —` |
+| Key-list row (Profile → Exchanges; FQ-8 ruled in) | S9 balance + basis line | n/a: a CSV strategy has no key row | S9 per key; the shared-account "Balance shown on …" rule stays | as several | USD amount + `as of {day}` | n/a: the row does not follow the toggle; a EUR key shows `€… · ≈ $… at the ECB fixing of {day}` | EUR with no fixing: native only + the `title` reason | n/a: the row shows the current basis by name (account equity, or wallet only) | departed: no balance; never read: `Balance —` |
 
 ---
 
@@ -802,7 +810,7 @@ Voice: declarative, sentence case, active voice, a number wherever one exists, e
 
 | Element | Copy |
 |---------|------|
-| Primary CTA | No new primary CTA. Shipped `+ Allocation` (header) stays. The S8 action labels are `Keep key`, `Disconnect key`, `Delete key` and `Retry check`. |
+| Primary CTA | No new primary CTA. Shipped `+ Allocation` (header) stays. The S8 action labels are `Keep key`, `Disconnect key`, `Delete key` and `Retry check`. The key row's button is `Disconnect key` (FQ-15). |
 | Toggle | `USD` / `EUR`; `aria-label="Currency"`; announcement `Figures shown in EUR at the ECB fixing of {day}.` / `Figures shown in USD.` |
 | S1 eyebrow and term | `AUM`; `aum` term, `allocation` context: `The capital in your allocation's accounts, in the currency shown. Each account counts its balance plus open profit and loss once. The notional of a derivative position is exposure, not capital, and never counts.` |
 | S1 stamp | `As of {day} · computed {day, HH:MM UTC}` |
@@ -837,14 +845,14 @@ Voice: declarative, sentence case, active voice, a number wherever one exists, e
 | S4 history line (extends shipped `allocation.unpriced-history`) | `The equity history leaves out {label} on {n} {day|days}: no {BTC close|ECB fixing} is stored for {that day|those days}, so it could not be priced in USD. ` + A-WAIT-CLOSE / A-WAIT-FIXING |
 | S5 eyebrow and lines | `Basis changes`; `{day} — AUM counts each account's balance plus open profit and loss once. Days before keep their stored values.`; `{day} — EUR accounts count in USD at the ECB fixing. Before this day they were not in AUM.`; `{day} — BTC-denominated accounts count in USD at the stored daily BTC close. Days before keep their stored values.`; chart label `BASIS` / `BASIS ×{n}` |
 | S6 | `Exposure by key`; `Exposure · {label}`; `no positions: daily returns uploaded as CSV`; `no positions are read for this venue yet`; `No positions are read for a CSV strategy.`; `Positions · read {day}`; `Entry (USD)`, `Mark (USD)`; dust `Small positions are under $50 or under 0.1% of AUM.` |
-| S7 | stamp `Risk · USD` / `Risk · EUR · each day converted at that day's ECB fixing`; `Weight (capital share)`; `Risk decomposition and correlation need at least two strategies. Your allocation holds one.`; `allocation.risk.no-capital-excluded`: `{names} {is|are} not in the decomposition: {it has|they have} no capital figure, so no weight. ` + A-RECORD-AMOUNT; `The return series crosses a basis change on {day}. See Basis changes under the equity curve.` |
+| S7 | stamp `Risk · USD` / `Risk · EUR · each day converted at that day's ECB fixing`; `Weight (capital share)`; one strategy: `Correlations appear once your allocation holds a second strategy. Each pair needs at least 2 overlapping days of returns.`; `allocation.risk.no-capital-excluded`: `{names} {is|are} not in the decomposition: {it has|they have} no capital figure, so no weight. ` + A-RECORD-AMOUNT; `The return series crosses a basis change on {day}. See Basis changes under the equity curve.` |
 | Scenario note | `Scenario figures are in USD. The currency choice applies to Overview and Holdings.` |
 | Destructive confirmation (S8) | Title `Remove {label}?`. Body: `Disconnect stops syncing this key and keeps its credentials, so you can reconnect it. Delete key also removes its credentials; to count the account again you add a new key.` / `Either way, its capital leaves AUM and its positions leave Holdings. Its history through {day} stays in your allocation's performance.` / only key: `This is your only connected key. After you remove it, My allocation shows no AUM until you connect another key.` / unknown identity: `We cannot tell whether this key reads the same exchange account as another key you have connected, so its history is not included by default. Include it if it was a different account.` Buttons: `Keep key`, `Disconnect key` (`Disconnecting…`), `Delete key` (`Deleting…`); after a failed check, `Retry check`. |
 | S8 refusal (allocator, both) | `{Strategy} uses this key, so it cannot be deleted. Disconnect it instead, or link another key to {Strategy} on its edit page first.` / `{A} and {B} use this key, so it cannot be deleted. Disconnect it instead, or link another key to each of them on its edit page first.` / `A composite strategy you do not manage uses this key, so it cannot be deleted. Disconnect it instead.` |
 | S8 refusal (manager-only, FQ-10) | `{Strategy} uses this key, so it cannot be deleted. Link another key to {Strategy} on its edit page first.` / `{A} and {B} use this key, so it cannot be deleted. Link another key to each of them on its edit page first.` / `A composite strategy you do not manage uses this key, so it cannot be deleted. Use the contact form to have it checked.` |
 | S8 manager-only body | `This removes the key's credentials from your account. Its history stays.` |
 | S6 Holdings heading | `Recorded allocations` (was `Strategies`; FQ-13) |
-| S7 / factsheet EUR benchmark | `vs BTC (in EUR)` (FQ-14) |
+| S7 / factsheet EUR benchmark | label stays `vs BTC`; EUR-view caption `The benchmark is BTC in USD, while your allocation's series is in EUR, so alpha and beta include the EUR/USD move.` (FQ-14) |
 | S2 CSV capital captions (FQ-4) | `From {amount} allocated {day}, grown by its uploaded returns` / `Recorded {amount} on {day}; not updated by its returns` / `no capital figure` |
 | S8.4 | `allocation.recompute.pending` and `allocation.recompute.failed`, verbatim in §S8.4 (pending ends with shipped A-OWNER-RELOAD, failed with shipped A-CONTACT-CHECK) |
 | S8.5 | `Disconnected and deleted keys`; badge `Deleted`; `Deleted {day} · credentials removed · history kept` |
@@ -875,19 +883,20 @@ Voice: declarative, sentence case, active voice, a number wherever one exists, e
 - the `Disconnect {venue}?` title for the allocator and both roles;
 - the manager-only body `This removes the key from your account. A strategy that uses it can no longer read its exchange.`;
 - the Holdings table heading `Strategies` (FQ-13);
-- the removal dialog's button labels `Cancel`, `Disconnect` and `Retry` (now `Keep key`, `Disconnect key` and `Retry check`).
+- the removal dialog's button labels `Cancel`, `Disconnect` and `Retry` (now `Keep key`, `Disconnect key` and `Retry check`);
+- the key row's button label `Disconnect` on Profile → Exchanges (now `Disconnect key`, FQ-15).
 
 ---
 
 ## Responsive and accessibility
 
 - `AumRow` stacks its stamp under the figure below `@lg` of the panel's own container, never on a viewport breakpoint (the `@container` host sits on a separate ancestor, the shipped `GlancePanel` rule).
-- S2 and S6 tables sit in `ResponsiveTable` and scroll inside their own region. `#main-content` never scrolls sideways at 320px (`e2e/reflow-sweep-authed.spec.ts` covers `/allocations`; add the EUR state and a several-strategy fixture).
+- S2 and S6 tables sit in `ResponsiveTable` and scroll inside their own region. `#main-content` never scrolls sideways at 320px (`e2e/reflow-sweep-authed.spec.ts` covers `/allocations`; add the EUR state, a one-strategy fixture and a several-strategy fixture).
 - Table semantics: `<th scope="col">` headers. The Total row is `<tfoot>` with a `<th scope="row">Total</th>`. A `—` cell carries sr-only text naming why (`no capital figure`, `not priced for {day}`).
 - The toggle is a WAI-ARIA radiogroup: arrow keys move the selection, focus is visible (`outline-accent`), and segments are at least 44px tall below `md`.
 - Chart markers are `aria-hidden` inside the SVG. `BasisChangeList` is the accessible and printable carrier.
 - Live regions: `LiveRegion` (polite) for the toggle announcement. `RecomputeNote` is `role="status"`. The S8 server refusal is `role="alert"` inside the dialog.
-- Dialog focus: on open, `Keep key`. Esc closes unless a request is in flight. Focus returns to the row's shipped `Disconnect` button (the key-row label is unchanged; only the dialog's buttons are renamed).
+- Dialog focus: on open, `Keep key`. Esc closes unless a request is in flight. Focus returns to the row's `Disconnect key` button (renamed from `Disconnect`, FQ-15).
 - axe: `/allocations` (Overview and Holdings, USD and EUR, one and several strategies) and `/profile?tab=exchanges` with the dialog open must report zero `wcag2a`, `wcag2aa` and `best-practice` violations.
 - Contrast: amber text `#B45309` on white is 5.05:1, and on `bg-warning/5` 4.56:1. The `Deleted` chip is `text-text-secondary` on `bg-track` at 6.87:1.
 
@@ -908,13 +917,13 @@ Written by the step 9.5 UI-consideration probe after the checker verified the sp
 | S1 AUM headline | error | resolved | explicit | A rebuilding or untrustworthy curve prints `—` and `AUM appears with your allocation's history. See the note below.`; never the holdings sum. |
 | S1 AUM headline | populated | resolved | explicit | The figure equals `payload.curve[last].equity_usd`; the stamp shows `As of {day} · computed {computed_at}`. |
 | S1 AUM headline | partial | resolved | explicit | A latest day incomplete for a key prints that day's figure and the amber `allocation.aum.incomplete` line naming the key and the input. |
-| S2 AUM by strategy | empty | resolved | explicit | Not rendered for one strategy (FQ-2), for a refused AUM, or for a pre-289 payload, which shows the S1 recompute line. |
+| S2 AUM by strategy | empty | resolved | explicit | Not rendered for a refused AUM or a pre-289 payload, which shows the S1 recompute line; a one-strategy allocation renders one row and the Total row (FQ-2). |
 | S2 AUM by strategy | loading | resolved | explicit | Server-rendered with the page; no client loading state. |
 | S2 AUM by strategy | error | resolved | explicit | Terminals absent or AUM refused: the table is not rendered and S1 says why; never a holdings-based substitute. |
 | S2 AUM by strategy | populated | resolved | explicit | One row per key and per CSV strategy; the Total capital is the S1 figure and the Total contribution equals the glance YTD TWR. |
 | S2 AUM by strategy | partial | resolved | explicit | No-capital CSV: `—` + `no capital figure`, contribution `—` + `not weighted: no capital figure`. Incomplete key: `—` + amber `not priced for {day}`. |
 | S2 AUM by strategy | overflow | resolved | backstop | The table scrolls inside `ResponsiveTable`; `#main-content` never scrolls sideways at 320px (reflow sweep with a several-strategy fixture). |
-| S2 AUM by strategy | zero-one-many | resolved | explicit | Zero capital-bearing rows: Total capital `—`. One strategy: not rendered. Many: sorted by capital, no-capital rows last by name. |
+| S2 AUM by strategy | zero-one-many | resolved | explicit | Zero capital-bearing rows: Total capital `—`. One strategy: one row + Total row equal to S1, contribution equal to own return, no rounding caption (FQ-2). Many: sorted by capital, no-capital rows last by name. |
 | S3 Not in AUM | empty | resolved | explicit | No entries: the section does not render, no eyebrow and no empty shell. |
 | S3 Not in AUM | loading | resolved | explicit | Static at first render from the payload; not a live region. |
 | S3 Not in AUM | error | resolved | explicit | Each reason is a registry line; a reason the registry lacks is a test failure, never a blank line. |
@@ -930,7 +939,7 @@ Written by the step 9.5 UI-consideration probe after the checker verified the sp
 | S5 Basis changes | empty | resolved | explicit | No applicable rule inside the curve's range: no list and no hairline; a chart without the field renders the same SVG as today. |
 | S5 Basis changes | loading | resolved | explicit | Rule dates arrive with the payload; no loading state. |
 | S5 Basis changes | error | resolved | explicit | A rule date missing from the payload means no marker for that rule; a test pins that a key under the 291 rule has a date. |
-| S5 Basis changes | populated | resolved | explicit | One dated line per applicable rule, oldest first, plus a `BASIS` hairline on each chart (FQ-11 for `EquityChart`). |
+| S5 Basis changes | populated | resolved | explicit | One dated line per applicable rule, oldest first, plus a `BASIS` hairline on each chart (ruled — FQ-11 for `EquityChart`). |
 | S5 Basis changes | partial | resolved | explicit | A rule that applies to no key in the allocation is never shown. |
 | S5 Basis changes | overflow | resolved | explicit | Markers closer than 24px share one `BASIS ×{n}` label with joined `<title>`s. |
 | S5 Basis changes | zero-one-many | resolved | explicit | Zero rules: nothing. One or many: one line each, oldest first. |
@@ -942,18 +951,18 @@ Written by the step 9.5 UI-consideration probe after the checker verified the sp
 | S6 Combined exposure | partial | resolved | explicit | A price-gap row keeps the shipped `No price`; a EUR cash row with no fixing prints `—`. |
 | S6 Combined exposure | overflow | resolved | backstop | The card's cells wrap on its own container width; verified in the reflow sweep. |
 | S6 Combined exposure | zero-one-many | resolved | explicit | One strategy: heading `Exposure · {label}`. Several: the combined card over all live keys. |
-| S6 Exposure by key | empty | resolved | explicit | Not rendered for one strategy (FQ-2). |
+| S6 Exposure by key | empty | resolved | explicit | Not rendered only when the allocation has no strategy (the shipped `EmptyState`); a one-strategy allocation renders one row and the Total row (FQ-2). |
 | S6 Exposure by key | loading | resolved | explicit | Server-rendered with the tab. |
 | S6 Exposure by key | error | resolved | explicit | A key not read prints `—`, never `$0`; a venue with no positions path prints `—` + `no positions are read for this venue yet`. |
 | S6 Exposure by key | populated | resolved | explicit | Each column sums to the combined card's totals and the Capital Total equals AUM; a test pins both. |
 | S6 Exposure by key | partial | resolved | explicit | Read with zero positions: `$0`. CSV rows: Capital shown, exposure `—` with the caption. |
 | S6 Exposure by key | overflow | resolved | backstop | Scrolls inside `ResponsiveTable`; verified at 320px. |
-| S6 Exposure by key | zero-one-many | resolved | explicit | One strategy: not rendered. Many: one row per key and CSV strategy, plus the Total row. |
+| S6 Exposure by key | zero-one-many | resolved | explicit | One strategy: one row + Total row equal to the row and the combined card (FQ-2). Many: one row per key and CSV strategy, plus the Total row. |
 | S6 Positions | empty | resolved | explicit | Shipped empty copy per table; the dust control is hidden when there are no small positions; a CSV-only allocation reads `No positions are read for a CSV strategy.` |
 | S6 Positions | loading | resolved | explicit | Server-rendered with the tab. |
 | S6 Positions | error | resolved | explicit | `HOLDINGS_ROW_CAP` and read failures keep their shipped messages. |
 | S6 Positions | populated | resolved | explicit | Header `Positions · read {day}`; the `Allocation equity` figure is gone (G2). |
-| S6 Positions | partial | resolved | explicit | EUR view: Value and P&L in euros, Entry and Mark in `(USD)` (FQ-12); the dust test stays in USD. |
+| S6 Positions | partial | resolved | explicit | EUR view: Value and P&L in euros, Entry and Mark in `(USD)` (ruled — FQ-12); the dust test stays in USD. |
 | S6 Positions | overflow | resolved | explicit | Shipped table scroll behaviour, unchanged. |
 | S6 Positions | zero-one-many | resolved | explicit | Small positions fold behind the shipped "Show n small positions" control. |
 | S6 Positions | long-text | resolved | explicit | Shipped symbol and label wrapping, unchanged. |
@@ -961,7 +970,7 @@ Written by the step 9.5 UI-consideration probe after the checker verified the sp
 | S7 Risk | loading | resolved | explicit | Widgets keep their shipped deferred-mount placeholders. |
 | S7 Risk | error | resolved | explicit | Each widget keeps its shipped boundary and threshold message (VaR/ES 10 returns, CVaR 60, Regime 200 days, Alpha/Beta 10 pairs). |
 | S7 Risk | populated | resolved | explicit | Six widgets for several strategies; decomposition weights are capital shares (EXPO-03). |
-| S7 Risk | partial | resolved | explicit | One strategy: four widgets plus the two-strategies line. A no-capital CSV: in the correlation, out of the decomposition, with `allocation.risk.no-capital-excluded` (FQ-5). |
+| S7 Risk | partial | resolved | explicit | One strategy: all six widgets, the decomposition one bar at 100.0% and a 1×1 correlation matrix with the second-strategy caption (FQ-2). A no-capital CSV among several: in the correlation, out of the decomposition, with `allocation.risk.no-capital-excluded` (FQ-5). |
 | S8 Removal dialog | empty | resolved | explicit | The dialog opens only from a key row, so it always names a key; a test pins that it cannot open without one. |
 | S8 Removal dialog | loading | resolved | explicit | While the feeds and holdings checks run, `Delete key` is held; while a removal is in flight its button reads `Deleting…` and Esc does not close. |
 | S8 Removal dialog | error | resolved | explicit | A failed feeds read holds `Delete key` and offers `Retry check`; a server refusal shows the S8.3 sentence as `role="alert"`, amber. |
@@ -988,26 +997,28 @@ No package is added. No banned package is touched.
 
 ---
 
-## Founder questions (answer at the approval gate)
+## Founder rulings, 2026-12-20
 
-Each question has the provisional answer this spec draws, marked as provisional in its section, and the alternatives. FQ-1..FQ-9 come from `288-CONTEXT.md`. FQ-10..FQ-14 were found while writing this spec.
+The founder answered every open question on 2026-12-20. The coordinator relayed the answers from AskUserQuestion. Each answer is quoted verbatim. Where an answer differs from the draft's proposal (FQ-2, FQ-14), the spec follows the answer.
 
-| # | Question | Provisional answer (drawn in this spec) | Alternatives |
+| Id | Question | Founder's answer (verbatim) | What it means in this spec |
 |---|---|---|---|
-| FQ-1 | Where does the AUM headline sit, and what tone is an incomplete latest day? | The first row of the Overview glance panel, replacing "Allocation equity"; S2 and S3 under the glance. Incomplete line in amber with ⚠. | S1–S3 as their own section on Holdings. Incomplete line muted, no glyph. |
-| FQ-2 | One-strategy allocation: breakdown table or not? | No breakdown table, no per-key exposure table, no decomposition or correlation. The strategy is named under AUM. S3 still shows when it has entries. | The same tables with one row. |
-| FQ-3 | Which per-strategy performance columns? | Own return YTD and contribution YTD (points), both over the glance's YTD window. | Own return only; contribution only; a window that follows the factsheet's selected range. |
-| FQ-4 | How does a CSV strategy enter the allocation, and what is its capital figure? | Through `+ Allocation` on the allocator's own CSV strategy (the shipped flow, a `portfolio_strategies` row). Capital = the recorded amount grown by its uploaded returns since the allocation date, shown with that basis. No amount means `no capital figure`. | An upload on My allocation itself. Capital = the recorded amount as entered, not grown. Or no capital figure for any CSV strategy. |
-| FQ-5 | How does a CSV strategy with no capital figure count in performance and risk? | Shown beside the allocation: its own return in S2 and its row in the correlation matrix. Not blended into the allocation's return, VaR or decomposition, with the reason line. | Blended at a weight the allocator enters. Left out of performance and risk entirely, with the reason named. |
-| FQ-6 | Does Scenario follow the toggle? | No. The toggle is not rendered on Scenario, and one note says Scenario figures are in USD. | Scenario follows the toggle too. |
-| FQ-7 | Does the currency choice persist? | This visit only. Every load starts in USD. | A per-user stored setting (migration, no flash). A URL parameter (a public link shape, costly to reverse). Browser storage (paints USD first). |
-| FQ-8 | Include the Profile → Exchanges key row (balance with date, AUM basis by name) in this spec? | Yes, §S9, because 289 SC-4 builds it "to the 288 UI-SPEC". | Leave it to Phase 289's own UI step. |
-| FQ-9 | The euro format (and the rate's orientation and precision)? | `€1,234,567` (symbol first, en-US separators), and the rate as `1 EUR = 1.1000 USD` (USD per EUR, 4 decimals). | `1.234.567 €` (European convention). The rate as `1 USD = 0.9091 EUR`. |
-| FQ-10 | Does the strategy-linked delete refusal (KEY-03) apply to a manager-only account, which has no Disconnect? | Yes, for every role. The manager's line points at the strategy's edit page ("link another key … first"). | Refuse for the allocator and both roles only; a manager-only account keeps today's Delete key. |
-| FQ-11 | Basis-change hairline on the Overview `EquityChart`? CONTEXT asked for the exception to be named. Measured: the file is no longer in `FROZEN_ISLANDS` (Phase 115.1), and the marks-start overlay was added to it the same way. | Yes. An additive overlay mirroring its marks-start idiom, with `TouchTooltip` and `useTapPin` untouched, plus the dated list. The factsheet `TimeSeriesChart` gets the same marker in any case. | No hairline on `EquityChart`; only the dated list under it, plus the factsheet chart's marker. |
-| FQ-12 | In the EUR view, are entry and mark prices converted? | No. They keep the venue's quote currency, with `(USD)` in the column header. Value and P&L convert. | Convert entry and mark prices to EUR too. |
-| FQ-13 | Is a recorded allocation to a marketplace strategy (not the allocator's key, not a CSV strategy) a strategy of the allocation? And what are the Holdings `Strategies` table and the tab badge called and counting now? | No. It is not an S2 row and is not in AUM (P-17 names a key or a CSV strategy). The Holdings table is renamed `Recorded allocations`, and the tab badge counts S2 strategies. | Treat it like a CSV strategy (its factsheet returns, the recorded amount as capital) and show it in S2. Or keep the heading `Strategies` and the badge as today and accept two meanings of the word. |
-| FQ-14 | In the EUR view, what is Alpha/Beta and the factsheet's "vs BTC" compared against? | BTC valued in EUR at the same daily ECB fixings, labelled `vs BTC (in EUR)`. | BTC in USD with a caption stating the mismatch. Or withhold Alpha/Beta and the benchmark section in the EUR view, with the reason. |
+| FQ-1 | Where does the AUM headline sit, and what tone is an incomplete latest day? | "Top of Overview (Recommended)" | AUM is the first row of the Overview glance panel and replaces "Allocation equity". S2 and S3 sit under the glance. An incomplete latest day is amber with ⚠ (§S1). |
+| FQ-2 | One-strategy allocation: breakdown table or not? | "Same tables, one row" | **Changed from the draft.** Every table renders with a single row and is never hidden. S2 has one row plus a Total row equal to S1, and its contribution equals its own return. S6 Exposure by key has one row plus a Total row. S7 renders all six widgets: the decomposition is one bar at weight and risk contribution 100.0%, and the correlation is a 1×1 matrix (diagonal `1.00`) with the caption `Correlations appear once your allocation holds a second strategy. Each pair needs at least 2 overlapping days of returns.` The "need at least two strategies" line is removed (§S2, §S6, §S7). |
+| FQ-3 | Which per-strategy performance columns? | "Own return + contribution YTD (Recommended)" | Both columns, over the glance's YTD window. The contributions are linked so that they sum to the YTD TWR (§S2). |
+| FQ-4 | How does a CSV strategy enter the allocation, and what is its capital figure? | "+ Allocation, amount grown (Recommended)" | A CSV strategy enters through `+ Allocation` on the allocator's own CSV strategy. Its capital is the recorded amount grown by its uploaded returns since the allocation date, with the caption `From {amount} allocated {day}, grown by its uploaded returns`. With no amount recorded it shows `no capital figure` (§S2). |
+| FQ-5 | How does a CSV strategy with no capital figure count in performance and risk? | "Own row, not blended (Recommended)" | It gets its own S2 row with its own return, and it is in the correlation matrix. It is not blended into the allocation's return, VaR or decomposition, and a reason line says so (§S2, §S4, §S7). |
+| FQ-6 | Does Scenario follow the toggle? | "Stays USD, with a note (Recommended)" | The toggle is not rendered on Scenario, and one note says Scenario figures are in USD (§S0). |
+| FQ-7 | Does the currency choice persist? | "This visit only (Recommended)" | The choice is held in client state for the visit, and every page load starts in USD (§S0). |
+| FQ-8 | Include the Profile → Exchanges key row in this spec? | "In this spec (Recommended)" | §S9 is part of the contract that Phase 289 builds to. |
+| FQ-9 | The euro format and the rate's form? | "€1,234,567 / 1 EUR = 1.1000 USD (Recommended)" | Euro amounts use the symbol first with en-US separators. The rate is shown as USD per 1 EUR with 4 decimals. This extends the Numbers Contract (§ Words, labels and number formats). |
+| FQ-10 | Does the strategy-linked delete refusal apply to a manager-only account? | "Every role (Recommended)" | The refusal applies to every role. The manager-only form never mentions Disconnect (§S8.3). |
+| FQ-11 | Basis-change hairline on the Overview `EquityChart`? | "Yes, line + list (Recommended)" | Both charts get the additive `BASIS` hairline, and `BasisChangeList` sits under the equity curve. `TouchTooltip` and `useTapPin` stay untouched (§S5). |
+| FQ-12 | In the EUR view, are entry and mark prices converted? | "Stay in USD (Recommended)" | Entry and mark prices keep the venue's quote currency under the headers `Entry (USD)` and `Mark (USD)`. Value and P&L convert (§S6). |
+| FQ-13 | Is a recorded allocation to a marketplace strategy a strategy of the allocation? | "No, separate list (Recommended)" | It is not an S2 row and not in AUM. The Holdings table is renamed `Recorded allocations`, and the tab badge counts S2 strategies (§S6, G11). |
+| FQ-14 | In the EUR view, what are Alpha/Beta and "vs BTC" compared against? | First pick: "BTC valued in EUR". Chat correction: "BTC in USD". **The chat correction governs.** | **Changed from the draft.** The BTC benchmark stays in USD in the EUR view, and the label stays `vs BTC`. The EUR view adds one caption: `The benchmark is BTC in USD, while your allocation's series is in EUR, so alpha and beta include the EUR/USD move.` `vs BTC (in EUR)` is removed everywhere (§S7). |
+| FQ-15 | The removal dialog's labels, from the checker's revision | "Use the new labels (Recommended)" | The dialog's buttons are `Keep key`, `Disconnect key` and `Retry check`. The key row's own `Disconnect` button on Profile → Exchanges becomes `Disconnect key` too (§S8.1, § Responsive and accessibility, § Copywriting Contract). |
+| G3 | The glance's percentage precision | "1 decimal, match factsheet (Recommended)" | The glance prints at the factsheet's 1-decimal precision and must equal the factsheet. This supersedes Phase 198 OQ-9 / TRUST-04's 2-decimal byte match with the Scenario live strip, by founder ruling on 2026-12-20 (§ Superseded and re-pointed rows, G3). |
 
 ---
 
@@ -1021,4 +1032,4 @@ Each question has the provisional answer this spec draws, marked as provisional 
 - [x] Dimension 6 Registry Safety: PASS
 - [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** gsd-ui-checker verified 2026-12-20 after one revision round. The founder's approval, recorded verbatim with its date, and the FQ-1..FQ-14 rulings are still required before any screen phase executes a plan that builds UI (SC-4). Until then this spec stays `status: draft`.
+**Approval:** gsd-ui-checker verified 2026-12-20 after one revision round. The FQ-1..FQ-15 and G3 rulings were recorded on 2026-12-20 (§ Founder rulings, 2026-12-20). The founder's approval of the whole spec, recorded verbatim with its date, is still required before any screen phase executes a plan that builds UI (SC-4). Until then this spec stays `status: draft`.
