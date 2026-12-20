@@ -8,7 +8,7 @@ arithmetic it comes from, never a value read back from the code under test:
 * an age counted on the calendar by hand (``03-01`` to ``03-04`` is age 3).
 
 Paths (RESEARCH "The path inventory"): 1 history spot, 2 history perp, 3 CoinGecko fallback,
-4 ccxt flow valuer, 6 derivative rows, 7 Deribit inverse, 9 anchor, 10 marks, 11 holding marks,
+4 ccxt flow valuer, 6 derivative rows, 7 Deribit inverse, 7b OKX inverse, 9 anchor, 10 marks, 11 holding marks,
 12 native balance.
 """
 
@@ -399,6 +399,31 @@ async def test_price_rule_derivative_keeps_venue_mark(monkeypatch: pytest.Monkey
     assert rows[0]["unrealized_pnl_usd"] == 12.34
     assert rows[1]["mark_price"] == 3000.25
     assert rows[1]["unrealized_pnl_usd"] is None
+
+
+@pytest.mark.asyncio
+async def test_price_rule_okx_inverse_converts_at_the_row_mark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Row 7b: an OKX coin-margined position keeps the venue mark, takes the venue's USD
+    notional, and converts its coin open profit at that same row's mark: 0.000222222222 BTC
+    x 100000.0 = 22.2222 USD (never the coin figure, never a rate of 1.0)."""
+    from services import allocator_positions as ap
+    from services.positions import _normalize_ccxt_position
+    from tests.test_okx_inverse_positions import INST, POS, parse_okx
+
+    markets, pos = parse_okx(INST, POS)
+    normalized = _normalize_ccxt_position(pos, "okx", market=markets[pos["symbol"]])
+    assert normalized is not None
+
+    async def _positions(_name: str, _exchange: Any) -> list[dict[str, Any]]:
+        return [normalized]
+
+    monkeypatch.setattr(ap, "fetch_positions", _positions)
+    (row,) = await ap._fetch_derivative_rows("okx", object())
+    assert row["mark_price"] == 100000.0
+    assert row["unrealized_pnl_usd"] == pytest.approx(22.2222, abs=1e-3)
+    assert row["value_usd"] == pytest.approx(200.0)
 
 
 def _deribit(name: str, kind: str, index: float, mark: float) -> dict[str, Any]:

@@ -3516,3 +3516,82 @@ async def test_ticker_rate_limit_propagates_to_the_429_backoff(monkeypatch, wher
         ex.fetch_ticker = AsyncMock(side_effect=ccxt.RateLimitExceeded("429"))
     with pytest.raises(ccxt.RateLimitExceeded):
         await fetch_allocator_holdings("binance", ex)
+
+
+# ---------------------------------------------------------------------------
+# FX-04 (292-01): OKX spot and derivative rows carry a stored unit, or none
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_okx_spot_rows_carry_unit_bybit_does_not():
+    """An OKX spot row names its asset code as its quantity unit; a Bybit row built by the
+    same function carries no ``quantity_unit`` key at all."""
+    parsed = await real_okx_parse_balance(
+        _okx_balance_payload([
+            _okx_detail("USDT", cash_bal="100", upl="0", eq="100"),
+            _okx_detail("BTC", cash_bal="0.5", upl="0", eq="0.5"),
+        ])
+    )
+    okx = AsyncMock()
+    okx.id = "okx"
+    okx.fetch_balance = AsyncMock(return_value=parsed)
+    okx.fetch_tickers = AsyncMock(return_value={"BTC/USDT": {"last": 60000.0}})
+    okx_rows, _ = await fetch_allocator_holdings("okx", okx)
+    spot = {r["symbol"]: r for r in okx_rows if r["holding_type"] == "spot"}
+    assert spot["BTC"]["quantity_unit"] == "BTC"
+    assert spot["USDT"]["quantity_unit"] == "USDT"
+
+    bybit = AsyncMock()
+    bybit.id = "bybit"
+    bybit.fetch_balance = AsyncMock(return_value={"total": {"BTC": 0.5}, "info": {}})
+    bybit.fetch_tickers = AsyncMock(return_value={"BTC/USDT": {"last": 60000.0}})
+    bybit_rows, _ = await fetch_allocator_holdings("bybit", bybit)
+    bybit_spot = [r for r in bybit_rows if r["holding_type"] == "spot"]
+    assert bybit_spot and all("quantity_unit" not in r for r in bybit_spot)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["1INCH3L", "ABCDEFGHIJK"])
+async def test_okx_spot_row_with_a_non_conforming_asset_code_writes_no_unit(code):
+    """allocator_holdings_quantity_unit_code is ``^[A-Z]{2,10}$`` and one upsert carries a
+    key's whole batch, so a code the CHECK rejects writes no unit and never fails the batch."""
+    parsed = await real_okx_parse_balance(
+        _okx_balance_payload([
+            _okx_detail("BTC", cash_bal="0.5", upl="0", eq="0.5"),
+            _okx_detail(code, cash_bal="10", upl="0", eq="10"),
+        ])
+    )
+    okx = AsyncMock()
+    okx.id = "okx"
+    okx.fetch_balance = AsyncMock(return_value=parsed)
+    okx.fetch_tickers = AsyncMock(return_value={
+        "BTC/USDT": {"last": 60000.0}, f"{code}/USDT": {"last": 2.0},
+    })
+    rows, _ = await fetch_allocator_holdings("okx", okx)
+    spot = {r["symbol"]: r for r in rows if r["holding_type"] == "spot"}
+    assert set(spot) == {"BTC", code}  # nothing dropped, nothing raised
+    assert spot["BTC"]["quantity_unit"] == "BTC"
+    assert "quantity_unit" not in spot[code]
+
+
+@pytest.mark.asyncio
+async def test_okx_derivative_row_with_a_non_conforming_settle_writes_no_unit():
+    """A market whose settle code fails the CHECK pattern gives a derivative row with no
+    ``quantity_unit`` key; the row itself is still written in USD."""
+    from services import allocator_positions as ap
+    from tests.test_okx_inverse_positions import INST, POS, parse_okx
+
+    markets, pos = parse_okx(INST, POS)
+    # ccxt marks a market inverse only when settle == base, so a real market cannot carry a
+    # bad settle AND be inverse; the market is edited to put the guard under test.
+    markets = {pos["symbol"]: {**markets[pos["symbol"]], "settle": "1INCH3L"}}
+    assert markets[pos["symbol"]]["inverse"] is True
+    exchange = AsyncMock()
+    exchange.id = "okx"
+    exchange.markets = markets
+    exchange.fetch_positions = AsyncMock(return_value=[pos])
+    rows = await ap._fetch_derivative_rows("okx", exchange)
+    assert len(rows) == 1
+    assert "quantity_unit" not in rows[0]
+    assert rows[0]["value_usd"] == pytest.approx(200.0)
