@@ -848,7 +848,7 @@ async def _fetch_derivative_rows(exchange_name: str, exchange: Any) -> list[dict
         if entry == 0:
             entry = None
         cost_basis = (entry * abs(qty)) if entry is not None else None
-        rows.append({
+        row: dict[str, Any] = {
             "venue": exchange_name,
             "symbol": s["symbol"],          # already stripped by _normalize_ccxt_position (D-16)
             "holding_type": "derivative",
@@ -864,7 +864,12 @@ async def _fetch_derivative_rows(exchange_name: str, exchange: Any) -> list[dict
             ),
             "cost_basis_usd": cost_basis,
             "raw_payload": _cap_raw_payload(s),
-        })
+        }
+        # The normalizer sets a unit only for an OKX SWAP / FUTURES position, through
+        # ``unit_code_or_none``; every other venue's row keeps no such key.
+        if "quantity_unit" in s:
+            row["quantity_unit"] = s["quantity_unit"]
+        rows.append(row)
     return rows
 
 
