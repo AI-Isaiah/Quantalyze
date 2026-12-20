@@ -53,7 +53,7 @@ Filled by the plans' `<verify>` blocks. Each BASE requirement maps to the checks
 
 ## Wave 0 Requirements
 
-- [ ] The capture directory with its `raw/` files and the untracked `labels.json`, sealed by the tracked `287-CAPTURE-MANIFEST.md`, exists before the composing plans start (Plan 01's output).
+- [ ] The capture directory with its `raw/` files and the untracked `labels.json`, sealed by the tracked `287-CAPTURE-MANIFEST.md`, exists before the composing plans start (Plan 03's output; the protocol is Plan 01 and the checks script Plan 02).
 
 *No framework install.*
 
@@ -63,7 +63,7 @@ Filled by the plans' `<verify>` blocks. Each BASE requirement maps to the checks
 
 | Behavior | Requirement | Why Manual | Test Instructions |
 |----------|-------------|------------|-------------------|
-| The capture itself (PROD reads, screen pass, venue docs) | BASE-01..03 | Only the phase agent holds the Supabase MCP and the founder's signed-in browser | Plan 01's `checkpoint:human-action` task, taken by the phase agent |
+| The capture itself (PROD reads, screen pass, venue docs) | BASE-01..03 | Only the phase agent holds the Supabase MCP and the founder's signed-in browser | Plan 03 Task 1, the `checkpoint:human-action` task, taken by the phase agent |
 | Check 7's hits | safety | A digit run or label can be benign | The verifier reads every hit |
 
 ---

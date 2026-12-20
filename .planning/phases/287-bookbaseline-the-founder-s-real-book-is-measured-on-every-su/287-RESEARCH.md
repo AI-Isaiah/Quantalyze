@@ -111,7 +111,7 @@ The phase is a measurement of one product defect surface: the book shows several
 | Book curve, returns, trust verdict | Python compose (`allocator_equity_compose.py::compose_allocator_equity`) | Database row `equity_curve` | One row per book, rewritten by each nightly compose |
 | "Allocation equity", Holdings rows, Exposure, glance blend, `#risk` inputs | Next.js server (`src/lib/queries.ts::getMyAllocationDashboard`) | Client panels (`GlancePanel`, `HoldingsTabPanel`, `RiskTabPanel`) | Computed per request from stored rows; no stored copy, so no `computed_at` |
 | Key-list balance | Database column (`api_keys.account_balance_*`) | Client `AllocatorExchangeManager::balanceSegment` | Pure render of a stored column; no supersession logic except one-balance-per-account bearer choice |
-| Capture of all of the above | The phase agent (orchestrator), outside the repo | Executors compose tracked text from the capture only | Executors and the verifier never read PROD |
+| Capture of all of the above | The phase agent (orchestrator), into a durable gitignored directory of the main checkout (corrected 2026-12-20 at planning, round 2; was "outside the repo") | Executors compose tracked text from the capture only | Executors and the verifier never read PROD |
 
 ## Standard Stack
 
@@ -339,7 +339,7 @@ The verifier (an agent) may read the capture directory; it never reads PROD. Sev
 6. **Capture seal.** The tracked, id-free `287-CAPTURE-MANIFEST.md` lists each capture file by stem, query id, UTC read time, row count and sha256. The verifier recomputes `shasum -a 256 <capture>/raw/*.json` and compares. This does not prove the rows came from PROD (nothing can, without PROD); it proves the table was composed from the sealed files and that they have not changed since. It also records the marker query's answer verbatim ("names PRODUCTION").
 7. **Leak scan and diff scope.** `grep -aE` over every tracked phase file for: UUID shape `[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`; `ACCOUNT-[0-9a-f]{8}`; `\/Users\/|\/private\/|\/tmp\/|\/var\/folders\/|scratchpad` (the home prefix is written escaped here because the planning-hygiene gate flags the unescaped form even in prose); an email shape; any bare digit run of 5 or more digits that is not part of an ISO date, a `$` amount or a comma-separated number (MT5 logins can be 5 to 8 digits; a raw balance has no separators); the three parity account names MM2, MM3, FX-AI_V on any line that also names a key label or an amount. Every hit is read by a human-in-the-loop (the verifier). And `git diff --name-only <base>...HEAD` must list nothing outside `.planning/phases/287-*` for the executors' commits.
 
-**If the capture directory is gone at verify time** (it is untracked and lives in a scratch area): checks 2, 5 and 6 are reported NOT RUNNABLE, never passed, and the VERIFICATION status is not `passed` on checks it could not run. A re-take reads a different night, so it is a new dated capture, not a re-verification of this one. To keep check 4 possible without the capture, Plan 02 writes every rounded input value into the tracked table. **Book labels:** the tracked rule gives book ordinals (`row_number() OVER (ORDER BY allocator_id)`) and key ordinals (`created_at, id`), but the research label of an ordinal ([id-7] and so on) is not derivable from the database; the untracked `labels.json` carries it, and the tracked Part C gives each book a non-identifying descriptor (role, venue mix, counted-key count, trust verdict) so Phase 298 can re-map its own ordinals to the same labels.
+**If the capture directory is gone at verify time** (it is untracked, and since the 2026-12-20 planning correction lives in a durable gitignored directory of the main checkout, never a scratch area; it is kept until the founder has read the per-key broker verdicts and may be removed after): checks 2, 5 and 6 are reported NOT RUNNABLE, never passed, and the VERIFICATION status is not `passed` on checks it could not run. A re-take reads a different night, so it is a new dated capture, not a re-verification of this one. To keep check 4 possible without the capture, Plan 02 writes every rounded input value into the tracked table. **Book labels:** the tracked rule gives book ordinals (`row_number() OVER (ORDER BY allocator_id)`) and key ordinals (`created_at, id`), but the research label of an ordinal ([id-7] and so on) is not derivable from the database; the untracked `labels.json` carries it, and the tracked Part C gives each book a non-identifying descriptor (role, venue mix, counted-key count, trust verdict) so Phase 298 can re-map its own ordinals to the same labels.
 
 **Negative control (a check that cannot fail is not a check):** copy `287-BASELINE.md` to a scratch file, change one cell by one digit and delete one citation, run checks 1 and 2 against the scratch copy, and record the command and the RED output in a SUMMARY. The real file is untouched, so no restore step exists; if a plan instead edits the real file, restore with `cp` from a byte backup and `cmp`, never `git checkout`, `restore` or `stash`.
 
@@ -361,7 +361,7 @@ Criterion 4 reads: "a change made in this phase, rather than recorded, carries a
 - **Phase gate:** checks 1-7, the hygiene script, `verify-plan-anchors` per plan, then `/gsd-verify-work`.
 
 ### Wave 0 Gaps
-- [ ] The capture directory, `raw/` files, `labels.json` (ordinal to research-label map, kept outside the repo) and the sealed manifest must exist before Plan 02 starts; they are Plan 01's output.
+- [ ] The capture directory, `raw/` files, `labels.json` (ordinal to research-label map, kept in the untracked capture directory) and the sealed manifest must exist before the composing plans start; they are Plan 03's output (corrected 2026-12-20 at planning; this research proposed them as Plan 01's).
 - No framework install: none.
 
 ## 7. Patterns, reuse, pitfalls
@@ -539,15 +539,38 @@ Not applicable (no library choice). The relevant history is the repo's own: the 
 | A5 | The founder's signed-in Chrome shows book [id-17] (CONTEXT states it; not verifiable here). | 2 | The screen book would be a different login; the screen cells name the wrong book. The capture's first screen action records which book the key list shows (by roster counts), not an identifier. |
 | A6 | `baseline.sql` columns used in Section 1 are current. It is a dump older than the newest migrations. | 1, 8 | A capture query errors on a missing column; resolved by `information_schema.columns`. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Credit cells and the parity accounts' privacy.**
    - Known: CONTEXT forbids tying MM2, MM3 or FX-AI_V to a key label or an amount; the broker-report source covers only those accounts.
    - Unclear: whether a verdict token ("zero" or "nonzero") beside a key label counts as tying an account to a key.
    - Recommendation: the tracked cell carries the verdict token and the source class `broker_report` only (no report name, no amount, no date of a named report); the account-to-key mapping lives in the untracked capture. If the founder reads even that as too revealing, collapse to "n of m MT5 keys covered by a broker report, none nonzero" at book level. Decide in Plan 03, not later.
+   - **RESOLVED (planning, 2026-12-20). Settled by Plan 06 (`287-BASE03.md`), with the shapes in Plan 01 and the enforcement in Plan 02. Verdict token and source class, and no report name, date or amount beside a key label, as recommended. Both are carried at AGGREGATE level only, never on a key row: this recommendation's own fallback, taken.**
+     - Residual re-identification risk, raised by the plan checker. The broker reports cover only the three parity accounts, so a per-key `broker_report` source class would itself mark that key as one of them. This holds in the all-zero case too, and it is sharpest when exactly one key reads nonzero.
+     - Tracked v1.18 records (`155-CENSUS.md`) already bind each parity NAME to per-account attributes (first and last return day, record span and observations, mark count, keys sharing the login). One marked key plus its other rows could therefore be tied to a name, and through `287-BASELINE.md` to amounts. That is exactly what CONTEXT forbids.
+     - How the plans prevent it:
+       - (a) Per-key broker verdicts stay in the sealed, untracked capture. Tracked text carries only the counts `reports`, `zero` and `nonzero`, plus date-ordered report rows that name no key. Each MT5 key row carries only the stored-source verdict.
+       - (b) A nonzero Credit Facility line is sealed verbatim in the capture. Tracked text carries it only as a token, so no amount is tied even to the parity set.
+       - (c) F-9 is raised from the aggregate with no key label. The founder reads which key is affected in the capture.
+       - (d) The uncovered-credit founder question lists the not-measurable keys without saying which a report covers, because that complement would reveal the set.
+       - (e) No deliverable prints, for a single key, a field from a series the v1.18 census reads. The protocol § 4 name-binding table lists them: every `returns` key field except `max_updated_at`, every `broker-credit` key field, the `marks` open-P&L-0 count and day, and `mt5-credit`'s open-P&L-0 mark count. Such values appear only in aggregates over at least two keys or read `withheld (single key, name-binding rule)`, and otherwise stay in the sealed capture. The holdings-poll stored days of Part 1 stay per key, because no censused column reads that series. The latest-reading read times are exempt: BASE-02 binds every figure to its read time, and a key that is still marked has moved past the census's snapshot day (round-2 plan check).
+         - Residual (i): an MT5 key whose latest mark sits on or before the census's last mark day could match that censused day. Plan 04 counts such rows in its SUMMARY, by count only, for the orchestrator.
+         - Residual (ii): the keys sharing a login stay visible in Part 3's share markers and in the key list's `shown_elsewhere_on` caption, which BASE-02 and BASE-03 need. The census binds one parity name to having a second key on its login. Not withheld; the orchestrator decides.
+       - (f) Check 7 in `287-CHECKS.mjs` parses that table and fails on a parity name, a covered per-key citation or a single-key aggregate in any deliverable, and exits 2 if the table is missing. Plan 06 also gates that no Part 1 key row names the broker source.
+
+       - (g) The aggregate counts REPORTS, never keys. A count of covered MT5 keys has a degenerate case: when it equals the book's MT5 key count, it marks every MT5 key as a parity account (likely here, since the founder's MT5 accounts may be exactly the parity set). A report count says nothing about which keys or how many keys a report covers, and the dated report rows already show one row per report.
+     - Accepted remainder: the aggregate says how many broker reports were read and how many read nonzero. That count names no key and no account, and does not say how many keys a report covers.
 2. **Allocation equity for the five DB-only books.** Recommend the `supersession` capture (audit_log events and markers) and identity markers be tabulated beside the raw sum so a reader sees how loose it is, while the cell stays labelled approximate. No supersession emulation in SQL.
+   - **RESOLVED (planning, 2026-12-20): Plan 05 (`287-BASELINE.md` Part C) takes the recommendation.**
+     - The `Allocation equity (USD)` cell is labelled `approximate` and names the skipped rules (`fetchLatestHoldingsPerKey` supersession, `keyAccountOf`, `oneKeyPerAccountDay`).
+     - `Approximation notes` counts, per book, the keys where supersession could apply, that share an identity, or that carry a share marker.
+     - There is no SQL emulation. For the screen book the app's own figure is read from the screen beside the approximation.
 3. **A nonzero credit.** CONTEXT routes it to F-9. If any key shows `credit plus profit = 0` only and no key has a report, the founder question is whether to add a venue read; the recommendation (given in FINDINGS, not asked in this phase) is a one-field `info.get("credit")` store, owned by 289.
+   - **RESOLVED (planning, 2026-12-20): Plan 07 (`287-FINDINGS.md` § Founder questions).**
+     - F-9 is raised when the aggregate nonzero count is above 0, with no key label (see Q1); otherwise it is written "F-9 not raised" with the counts.
+     - Every MT5 key that reads `not measurable from stored readings` is covered by one question. Its recommendation is to store the `account_info` credit field for every MT5 key in the holdings poll's raw payload, owned by 289 BOOKAUM.
 4. **Record-keeping at ship** (orchestrator, not an executor): REQUIREMENTS tick of BASE-01 to BASE-03, STATE and ROADMAP, CHANGELOG entry and `VERSION` / `package.json` bump per the CHANGELOG rule; no `TODOS.md` entry is known to be closed by this phase (re-check at ship).
+   - **RESOLVED (planning, 2026-12-20): owned by the orchestrator at ship, and by no plan.** None of Plans 01 to 07 touches REQUIREMENTS, STATE, ROADMAP, CHANGELOG, VERSION, package.json or TODOS. Check 7b enforces this for executor commits. The `TODOS.md` re-check happens at ship.
 
 ## Environment Availability
 

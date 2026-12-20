@@ -320,16 +320,35 @@ Plans:
 
 ⛔ **DEVIATION 2026-12-20 (founder, "Run it fully yourself"; recorded here and in `287-CONTEXT.md` per the deviation policy).** `REQUIREMENTS.md` P-2's 2026-12-20 note: the baseline "is run by an agent alone, against what each venue last reported to the service; the founder adds no keys and makes no venue check for it, since the PROD books already hold OKX, Bybit and MT5 (USD and BTC) keys." So no key is added in this phase, and criterion 1 is judged on the keys the PROD books already hold. The goal's and criterion 1's "added through Profile → Exchanges by an agent" wording is superseded and kept as lineage. Left unexercised and not claimed: the 409 `KEY_VENUE_ALREADY_CONNECTED` answer and a new key's overnight arrival in the book.
 
+⛔ **DEVIATION 2026-12-20 (planning, privacy; recorded here and in `287-CONTEXT.md`).** Criterion 3's MT5 broker credit is published per key from stored readings only. The broker reports cover only the three parity accounts, so broker-report credit evidence appears in tracked text only as aggregate counts of reports (read, read zero, read nonzero), never per key; the per-key broker verdicts stay in the sealed untracked capture, kept in a durable gitignored directory until the founder has read it. A nonzero broker credit still raises F-9.
+
 **Success Criteria** (what must be TRUE):
 1. The founder's book holds keys on OKX, Bybit and MT5, with an MT5 USD account plus a EUR or BTC account where one exists, so that it holds several strategies. Each key was added through Profile → Exchanges by an agent driving the founder's signed-in browser without typing a credential. (BASE-01)
 2. A dated reconciliation table, taken before any v1.25 fix merges, records the figure each surface shows (the key-list balance, the AUM or "Allocation equity" figure, Holdings, Overview performance, Overview's risk section at `#risk`, and the factsheet) for each key and for the book, beside the venue's own reading. Each figure is bound to its source column and its `computed_at`. (BASE-02)
 3. The same records give each MT5 key's broker credit, the wallets that hold funds on each venue, and whether account identity was stamped before a second key on the same venue was added. A nonzero MT5 credit raises the conditional founder ruling F-9 (`REQUIREMENTS.md` Future Requirements); a zero credit is recorded and asks nothing. (BASE-03)
 4. PROOF-01 (V-2): a change made in this phase, rather than recorded, carries a gate that goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN, recorded verbatim in the plan SUMMARY. A founder reading or a venue reading is recorded verbatim with its date, and is not itself a gate.
-**Plans:** 0 plans
+**Plans:** 7 plans
 **UI hint**: no (it observes shipped screens; a wrong figure is a finding for a fix phase, not a new design)
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [ ] 287-01-PLAN.md — Capture protocol: the contract half (labels, citation grammar, non-values, table contract, Rows rule) and the operational half (read-only id-free SQL per stem, screen checklist, docs and broker lists), behind a static SQL gate
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 287-02-PLAN.md — The checks script for checks 1 to 7, each arm proven RED and GREEN by its self-test, including the whole-token names scan and the SHA-strip arms
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 287-03-PLAN.md — Phase agent takes the capture on PROD, the founder's screen and the venue docs (checkpoint); tracer: seal the manifest and carry the screen book's MT5 BTC key to cited table rows
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 287-04-PLAN.md — 287-BASELINE.md per key: capture night, roster and BASE-01 verdict on keys already held, key list and holdings, venue reading, mark and anchor (Parts 0, A, B1, B2)
+- [ ] 287-06-PLAN.md — 287-BASE03.md: MT5 credit per key from stored readings with an all-MT5 aggregate, aggregate-only broker and venue-doc readings, funded wallets per OKX and Bybit key, identity stamping per book and venue
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 287-05-PLAN.md — 287-BASELINE.md per book and screen: per-book reconciliation (curve, anchors, trust, Allocation equity) and the screen book's surfaces (Parts C, D)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 287-07-PLAN.md — 287-FINDINGS.md: findings routed to 289 to 295 and 298, F-9 and uncovered-credit founder questions, hypothesis verdicts; all checks, negative control and diff scope recorded verbatim
 
 ### Phase 288: BOOKDESIGN — the portfolio screens have an approved design before any of them is built
 
