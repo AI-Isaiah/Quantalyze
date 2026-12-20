@@ -161,7 +161,7 @@ describe("AllocationDashboardV2: the unpriced-check note follows a failed marker
     // Guard against a vacuous pass: with no connected key an empty book returns the
     // connect-a-key card early and the note could never render. A connected key
     // keeps the Overview on its normal path.
-    expect(screen.getByTestId("glance-book-equity")).not.toBeNull();
+    expect(screen.getByTestId("glance-strategies")).not.toBeNull();
     expect(screen.queryByTestId(NOTE)).toBeNull();
   });
 

@@ -108,12 +108,11 @@ const BOOK = [
 ];
 
 describe("Positions header: Book equity, one string with the glance", () => {
-  it("prints Allocation equity and the read day, byte-equal to the glance's figure", () => {
-    const { glance } = renderBoth(BOOK);
+  it("prints Allocation equity and the read day; the glance no longer prints the figure (289 G1)", () => {
+    renderBoth(BOOK);
     const header = screen.getByTestId("positions-book-equity");
     expect(header.textContent).toBe("Allocation equity $43,700 · read Nov\u00a07,\u00a02026");
-    expect(glance("glance-book-equity").textContent).toBe("$43,700");
-    expect(header.textContent).toContain(glance("glance-book-equity").textContent);
+    expect(screen.queryByTestId("glance-book-equity")).toBeNull();
   });
 
   it("derivative equity counts in the header exactly as in the glance (never spot rows only)", () => {
@@ -133,18 +132,18 @@ describe("Positions header: Book equity, one string with the glance", () => {
     expect(glance("glance-positions").textContent).toBe(String(rows.length));
   });
 
-  it("states the unreported-derivative caption in both places, plural", () => {
+  it("states the unreported-derivative caption in the Positions header only, plural (289 G1, OI-1)", () => {
     renderBoth([spot("BTC", 40_000), perp("A-PERP", null), perp("B-PERP", null)]);
     const line = "Excludes 2 derivative positions with no reported P&L.";
     expect(screen.getByTestId("positions-unreported-caption").textContent).toBe(line);
-    expect(screen.getByTestId("glance-book-equity").parentElement?.textContent).toContain(line);
+    expect(screen.getByRole("region", { name: "Allocation at a glance" }).textContent).not.toContain("Excludes");
   });
 
   it("keeps the singular for one derivative", () => {
     renderBoth([spot("BTC", 40_000), perp("A-PERP", null)]);
     const line = "Excludes 1 derivative position with no reported P&L.";
     expect(screen.getByTestId("positions-unreported-caption").textContent).toBe(line);
-    expect(screen.getByTestId("glance-book-equity").parentElement?.textContent).toContain(line);
+    expect(screen.getByRole("region", { name: "Allocation at a glance" }).textContent).not.toContain("Excludes");
   });
 
   it("shows no caption when every derivative reports its P&L", () => {
