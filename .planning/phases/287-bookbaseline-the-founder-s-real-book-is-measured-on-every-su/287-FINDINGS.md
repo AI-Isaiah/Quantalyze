@@ -86,4 +86,192 @@ A verdict is for the part of the hypothesis the tables can measure. A part no ce
 
 ## Checks run, recorded verbatim
 
-Filled by Plan 07 Task 2.
+Every command ran from the root of the phase worktree with the capture exported (`CAPDIR=<capture-dir>`). `<checks>` stands for `287-CHECKS.mjs` in the phase directory and `<phase-dir>` for the phase directory, both under `.planning/phases/`. The scratch area is written `<scratch>`. Output lines start at column 0, and nothing in them was edited except that the scratch path is replaced by `<scratch>`.
+
+### Full run
+
+Taken after the Task 1 commit and before this section was written, both commands exit 0.
+
+```text
+$ node <checks> --require-capture all
+check 1: PASS (cells 1207, files 2)
+check 2: PASS (citations 1437, resolved 1437)
+check 3: PASS (read-time cells 259)
+check 4: PASS (books 6)
+check 5: PASS (books 6, moved 0)
+check 6: PASS (files 24)
+check 7: PASS (files 23, deliverables 11)
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-RESEARCH.md:313 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-01-PLAN.md:13 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-01-PLAN.md:14 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-02-PLAN.md:13 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-02-PLAN.md:14 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-03-PLAN.md:15 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-03-PLAN.md:16 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-04-PLAN.md:13 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-04-PLAN.md:14 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-05-PLAN.md:13 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-05-PLAN.md:14 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-06-PLAN.md:13 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-06-PLAN.md:14 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-07-PLAN.md:13 digit-run
+  - REVIEW .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-07-PLAN.md:14 digit-run
+  - 7b paths changed by non-release commits since the merge base: 24
+  - 7b list A: .planning/ROADMAP.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-01-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-01-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-02-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-02-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-03-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-03-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-04-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-04-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-05-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-05-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-06-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-06-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-07-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-BASE03.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-BASELINE.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CAPTURE-MANIFEST.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CAPTURE-PROTOCOL.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CHECKS.mjs
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CONTEXT.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-DISCUSSION-LOG.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-FINDINGS.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-RESEARCH.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-VALIDATION.md
+  - 7b paths changed by 287 plan commits: 12
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-01-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-02-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-03-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-04-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-05-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-06-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-BASE03.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-BASELINE.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CAPTURE-MANIFEST.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CAPTURE-PROTOCOL.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CHECKS.mjs
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-FINDINGS.md
+$ node <checks> --self-test
+self-test: 105/105 arms bite
+```
+
+Re-run on the finished findings file, because it changed. Taken after this section was written and before its commit, so check 7 scanned this file with the output above pasted in it. Exit 0, the seven summary lines:
+
+```text
+$ node <checks> --require-capture all
+check 1: PASS (cells 1207, files 2)
+check 2: PASS (citations 1437, resolved 1437)
+check 3: PASS (read-time cells 259)
+check 4: PASS (books 6)
+check 5: PASS (books 6, moved 0)
+check 6: PASS (files 24)
+check 7: PASS (files 23, deliverables 11)
+```
+
+### Negative control
+
+Following RESEARCH section 6. The real `287-BASELINE.md` is never edited: a byte backup is taken first, the four mutations are applied to a second scratch copy only, and the real file is compared with the backup afterwards.
+
+1. Byte backup and `cmp` of the two.
+2. Four mutations on the copy `<scratch>/mut/287-BASELINE.md`:
+   - one digit of one cited whole-dollar cell in Part B1 (a key-list balance of $299 becomes $298);
+   - the citation deleted from another Part B1 data cell (a key-list balance of $234,407);
+   - $10 added to one Part C `Σ anchor_usd, counted (USD)` amount (the id-4 row, $93,143 becomes $93,153);
+   - one appended line holding a UUID-shaped string, built at runtime by a printf of repeated hex characters, so no UUID literal sits in the command or in this file.
+
+```text
+$ cp <phase-dir>/287-BASELINE.md <scratch>/baseline.bak
+$ cmp <phase-dir>/287-BASELINE.md <scratch>/baseline.bak
+$ cp <phase-dir>/287-BASELINE.md <scratch>/mut/287-BASELINE.md
+$ perl -0pi -e 's/\$299 \[c:roster#id-4-OKX-1\.account_balance_usdt\]/\$298 [c:roster#id-4-OKX-1.account_balance_usdt]/' <scratch>/mut/287-BASELINE.md
+$ perl -0pi -e 's/\$234,407 \[c:roster#id-7-BYBIT-1\.account_balance_usdt\]/\$234,407/' <scratch>/mut/287-BASELINE.md
+$ perl -0pi -e 's/\$93,143 \[d:sum col:anchor_usd \(USD\) where Counted in curve = yes\]/\$93,153 [d:sum col:anchor_usd (USD) where Counted in curve = yes]/' <scratch>/mut/287-BASELINE.md
+$ printf '%s-%s-%s-%s-%s\n' "$(printf 'a%.0s' 1 2 3 4 5 6 7 8)" "$(printf 'b%.0s' 1 2 3 4)" "$(printf 'c%.0s' 1 2 3 4)" "$(printf 'd%.0s' 1 2 3 4)" "$(printf 'e%.0s' 1 2 3 4 5 6 7 8 9 10 11 12)" >> <scratch>/mut/287-BASELINE.md
+```
+
+3. The mutated copy under checks 1, 2, 4 and 7. It exits 1, and each check names its planted cell or class: check 1 `no-citation` on the cell whose citation was deleted, check 2 `value-mismatch` on the changed digit, check 4 `sigma-off` and `diff-off` on the changed Part C sum, check 7 `leak-uuid` on the appended line.
+
+```text
+$ node <checks> --require-capture --files <scratch>/mut/287-BASELINE.md 1 2 4 7
+check 1: FAIL (cells 960, files 1), 1 problem(s)
+  - <scratch>/287-BASELINE.md:110 no-citation: column "Key-list balance, DB (USD)" holds neither a citation nor a closed non-value
+check 2: FAIL (citations 1029, resolved 1029), 1 problem(s)
+  - <scratch>/287-BASELINE.md:109 value-mismatch: column "Key-list balance, DB (USD)" does not reproduce [c:roster#id-4-OKX-1.account_balance_usdt] (<capture-dir>/raw/roster.json)
+check 4: FAIL (books 6), 2 problem(s)
+  - <scratch>/287-BASELINE.md:179 sigma-off: "Σ anchor_usd, counted (USD)" is not the sum of the counted anchors, within the rounding allowance
+  - <scratch>/287-BASELINE.md:179 diff-off: "Curve minus Σ anchors (USD)" is not the curve last point minus the Σ cell, within 1
+check 7: FAIL (files 1, deliverables 1), 1 problem(s)
+  - <scratch>/287-BASELINE.md:227 leak-uuid: a hard leak class matched
+  - 7b diff scope: skipped (--files)
+exit 1
+```
+
+4. The real table against its byte backup, then checks 1, 2, 4 and 7 on the real file:
+
+```text
+$ cmp <phase-dir>/287-BASELINE.md <scratch>/baseline.bak
+cmp: identical, exit 0
+$ node <checks> --require-capture --files <phase-dir>/287-BASELINE.md 1 2 4 7
+check 1: PASS (cells 960, files 1)
+check 2: PASS (citations 1030, resolved 1030)
+check 4: PASS (books 6)
+check 7: PASS (files 1, deliverables 1)
+  - 7b diff scope: skipped (--files)
+exit 0
+```
+
+No restore was needed, because the real file was never touched, so no `cp` back and no git checkout, restore or stash was used.
+
+### Diff scope
+
+Check 7b's two path lists from the full run above, verbatim:
+
+```text
+  - 7b paths changed by non-release commits since the merge base: 24
+  - 7b list A: .planning/ROADMAP.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-01-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-01-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-02-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-02-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-03-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-03-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-04-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-04-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-05-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-05-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-06-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-06-SUMMARY.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-07-PLAN.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-BASE03.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-BASELINE.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CAPTURE-MANIFEST.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CAPTURE-PROTOCOL.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CHECKS.mjs
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CONTEXT.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-DISCUSSION-LOG.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-FINDINGS.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-RESEARCH.md
+  - 7b list A: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-VALIDATION.md
+  - 7b paths changed by 287 plan commits: 12
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-01-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-02-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-03-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-04-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-05-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-06-SUMMARY.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-BASE03.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-BASELINE.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CAPTURE-MANIFEST.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CAPTURE-PROTOCOL.md
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-CHECKS.mjs
+  - 7b list B: .planning/phases/287-bookbaseline-the-founder-s-real-book-is-measured-on-every-su/287-FINDINGS.md
+```
+
+This phase changed only `.planning/` paths, and its executor commits only paths in the phase directory. That is the falsifiable half of "records only" (RESEARCH section 6, PROOF-01 criterion 4).
+
+### Readings are records
+
+Every venue-doc quote and broker-report line (`287-BASE03.md`) and every screen text (`287-BASELINE.md` Part D) is recorded verbatim with its UTC time as a record of 2026-12-20's before-picture, never as proof that a fix works, and Phase 298 repeats the table on the deployed build.
