@@ -1504,6 +1504,33 @@ async def test_a_stitched_account_without_the_fields_composes_as_today(
 
 
 @pytest.mark.asyncio
+async def test_the_new_fields_are_the_only_new_bytes(
+    measured: _Measured, measured_payload: dict
+) -> None:
+    """289: the stitched account carries ``key_terminals`` and nothing else new. The terminals sum
+    to the curve's last point, and with them (and ``key_omissions``) set aside the payload still
+    hashes to the sha recorded before 289, so no curve value, anchor or flag moved."""
+    import hashlib
+    import math
+
+    strip = frozenset(_STITCH_WINDOWS)
+    rows = _member_rows(measured, measured_payload, strip=strip)
+    payload = await _compose_job(rows)
+
+    terminals = payload["key_terminals"]
+    assert terminals, "a composed curve carries at least one terminal"
+    assert math.isclose(
+        math.fsum(t["level_usd"] for t in terminals),
+        payload["curve"][-1]["equity_usd"],
+        rel_tol=1e-9,
+        abs_tol=1e-6,
+    )
+    assert [t["api_key_id"] for t in terminals] == sorted(t["api_key_id"] for t in terminals)
+    assert "key_omissions" not in payload
+    assert hashlib.sha256(_stable(payload).encode()).hexdigest() == _FIELDLESS_STITCHED_SHA256
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("missing", ["all", "key-A", "key-B", "key-M"])
 async def test_the_fieldless_pin_moved_only_by_the_measured_deposit_day(
     measured: _Measured, measured_payload: dict, missing: str
