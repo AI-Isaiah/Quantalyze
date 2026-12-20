@@ -216,6 +216,9 @@ const EXPECTED_LIMITER_ROUTES: readonly string[] = [
   // Phase 169 D-20 — the daily BTC benchmark refresh cron; its limiter bounds
   // what a leaked CRON_SECRET could replay against the service.
   "src/app/api/cron/refresh-benchmark/route.ts",
+  // Phase 290 / FX-01 — the daily ECB euro fixing refresh cron; the same
+  // reason: its limiter bounds what a leaked CRON_SECRET could replay.
+  "src/app/api/cron/refresh-fx/route.ts",
   "src/app/api/keys/[id]/permissions/route.ts",
   // Phase 164.5.3 / MT5CREDS (D-04) — the credential-rotation route.
   "src/app/api/keys/[id]/rotate-secret/route.ts",
@@ -294,6 +297,10 @@ const EXPECTED_ROUTE_LIMITERS: ReadonlyArray<readonly [string, string[]]> = [
   // (`admin/match/recompute`, `admin/match/eval`) on `adminActionLimiter`; the
   // cron spends one token per daily tick under one fixed identifier.
   ["src/app/api/cron/refresh-benchmark/route.ts", ["adminActionLimiter"]],
+  // Phase 290 / FX-01 — the same bucket and the same reasoning as the BTC
+  // cron above: one token per daily tick under the fixed identifier
+  // `fx-refresh:cron`.
+  ["src/app/api/cron/refresh-fx/route.ts", ["adminActionLimiter"]],
   ["src/app/api/keys/[id]/permissions/route.ts", ["userActionLimiter"]],
   // Phase 164.5.3 / MT5CREDS (D-04). `userActionLimiter` is the same bucket
   // its two sibling key routes consume, and it is the right one: this route
