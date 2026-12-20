@@ -1110,15 +1110,16 @@ async def test_mt5_non_usd_currency_skips_honestly(mt5_enabled):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("code", ["EURR", "DAI"])
-async def test_mt5_poll_values_only_usd_so_every_other_code_stays_skipped(
-    mt5_enabled, code
-):
-    """164.6.6.2 / D-04, "behaviour for those is unchanged". The poll prices positions at
-    a $1.00 mark, which holds for "USD" alone: the USD-family codes that are not "USD"
-    are skipped by name, exactly as before the shared classifier. (164.6.6.2.1 moved BTC,
-    the native unit, out of this list: it is priced at a stored close, see below.) Pricing an EURR holding at $1.00 would invent data inside an AUM total.
-    Falsify: replace the ``!= "USD"`` valuation test with a USD-family membership test
-    and the four family codes go red."""
+async def test_mt5_poll_skips_eurr_and_dai_by_name(mt5_enabled, code):
+    """164.6.6.2 / D-04, "behaviour for those is unchanged"; narrowed by 292 / FX-05.
+    The poll prices positions at a $1.00 mark for "USD", USDT and USDC only. EURR and DAI
+    stay skipped by name, word for word: pricing an EURR holding at $1.00 is the known
+    wrong rate (P-5) and DAI is not in FX-05. The parametrization lost USDT and USDC
+    because the requirement admits them and
+    ``test_mt5_poll_values_usdt_and_usdc_one_to_one`` gives them an exact positive arm, so
+    no expectation is loosened.
+    Falsify: replace the two-member ``MT5_PAR_VALUED_CODES`` test with membership in the
+    whole stablecoin family and EURR and DAI go red."""
     from services.allocator_positions import MT5_NON_USD_NOTE
 
     transport = _RecordingMt5Transport(account=_account(currency=code))
@@ -1129,6 +1130,14 @@ async def test_mt5_poll_values_only_usd_so_every_other_code_stays_skipped(
 
     assert rows == []
     assert warning == MT5_NON_USD_NOTE.format(ccy=code)
+
+
+def test_par_valued_codes_are_exactly_the_requirement():
+    """292 / FX-05, T-292-08. The set of MT5 deposit currencies valued at $1.00 is EXACTLY
+    the two the requirement names. A third member inflates AUM by an invented rate, so the
+    set cannot grow without this test going red and a founder decision behind the edit.
+    Falsify: add "DAI" (or "EURR") to ``MT5_PAR_VALUED_CODES``."""
+    assert ap.MT5_PAR_VALUED_CODES == frozenset({"USDT", "USDC"})
 
 
 @pytest.mark.asyncio
