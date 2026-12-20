@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.133.162.6] - 2026-12-20 — Phase 300 OUTOFWINDOW: a Bybit key's pre-mark history is rolled from its first stored mark, so the screen book's out-of-window flow is gone
+
+Phase 300 of v1.25 PORTFOLIO, booked from Phase 287 FINDINGS by founder ruling ("Book both in v1.25"). The screen book id-17 read `is_trustworthy` false because of `out_of_window_flow`, its one blocking reason, and its Overview showed "rebuilding". The flow is the 2026-01-22 opening deposit ($10k–$100k class) on id-17-BYBIT-1. It sat four days before that key's first stored return day, 2026-01-26, so `replay_key_equity` counted it. The positional rule was right. The returns were wrong: every nightly derive rolled the key's whole pre-mark history back from the live Bybit wallet, and that wallet counts stable coins only (Phase 231 VREAD-01). From 2026-12-01 the account holds BTC, so the live stable wallet dropped by an amount in the $100k–$1M class. The January levels went negative, `negative_nav_guard` removed 2026-01-22..25, and the first return day slid away from the deposit. One file of production code changes (`analytics-service/services/job_worker.py`). No migration, no dependency, no rule change, no MT5 path.
+
+### Fixed
+- **The Bybit pre-mark freeze** (`_realized_era_frozen_at_first_mark`, `_FrozenRealizedEra`, and a `venue == "bybit"` block before the single ccxt `combine_realized_and_funding` call in `run_derive_broker_dailies_job`, key mode and strategy mode). Once a Bybit key has a stored NAV mark, the realized era is the records, funding rows and flows dated on or before the first mark day S. It is rolled from that mark's own realized wallet (`nav - open_pnl`), never from the live wallet. `nav_marks_apply` rule 3 already promised this ("the base ... cannot move between derives"), and the old derive broke it.
+  - Rule 10 is `placed_flow_instants`, the function the apply itself calls: a flow dated S+1 and made before the mark's read counts on S.
+  - A quiet S gets one zero-P&L record, as the OKX early run's `setdefault` does, so the stored day set does not shrink.
+  - The frozen call passes `balance_error=False` and `open_unrealized_usd=0.0`, because its anchor is the stored mark's wallet, which already excludes open profit.
+  - It falls back to today's live call, logged and never substituted, on two closed reasons: `first_mark_wallet_unusable` (a non-finite wallet, or one at or below the dust floor) and `no_realized_era_before_first_mark`.
+  - `equity`, `external_flows`, `realized`, `funding`, `balance_error`, `open_unrealized_usd` and the flow instants are never rebound, so the DQ-02 terminus, the marks apply and the `key_inputs` anchor still read the live values.
+- **The fallback log line names its cause as `reason=`** (found by the full suite). The first draft used `token=`, which `configure_logging`'s scrubber redacts, so the cause would have been unreadable in production.
+- **A flows-only era with a flow on S now freezes instead of crashing** (code review round 1, HIGH HR-01). With no record or funding row on or before S, the frozen combine got no records, returned an empty series, and the csv write raised `AttributeError`. The quiet-S zero record is now also added in that case.
+
+### Tests
+- `analytics-service/tests/test_bybit_first_mark_freeze.py`, 53 tests on synthetic fixtures only. They run the real derive, combine, marks apply, compose and `replay_key_equity`.
+  - The tracer: a Bybit key whose wallet converts into BTC after its first mark composes with no `out_of_window_flow`.
+  - Pre-mark rows ignore the live wallet in both modes, against an exact `Fraction` oracle, at 0.7x and 1.3x wallets and on a conversion.
+  - Flows on S and on S+1 before the read are placed as the apply places them.
+  - The helper's cut, both fallbacks, and the log lines (counts, closed reasons and ISO days only, and unchanged by the scrubber).
+  - id-17's refused-mark state: the last mark trails the label day, and the `key_inputs` anchor is the one today's code writes.
+  - OKX and Binance call the combine with unchanged arguments and their rows still move with the live wallet. MT5 (both modes), sFOX and Deribit never reach the freeze. The apply still gets the full flows. Key mode and strategy mode store the same rows.
+- `tests/test_allocator_equity_inception.py` (the 254 and D-13 pins) is unedited and green. No existing test changed.
+- PROOF-01: N0 to N20, each a neuter that went RED with its named arm first, a `cp` and `cmp` byte restore, and GREEN. The records are in the phase summaries.
+
+### Notes
+- **What changes on PROD after deploy.** Only id-17-BYBIT-1 has stored NAV marks among Bybit keys, and the other Bybit keys are disconnected. So the next nightly derive rewrites that key's pre-mark rows and its 2026-10-26 seam row, and those of the strategy it backs (same series). It moves nothing else. On the PROD-read inputs replayed locally, the first return day becomes 2026-01-23, the seam row reads about −2.7 % instead of −82.8 %, the largest pre-mark day falls from 98.6 % to 18.8 %, and the key carries no degrade reason. P-7: no stored NAV mark is rewritten. Derived return rows are, from this deploy on. **Founder ruling 2026-12-20: "Merge, note in changelog (Recommended)".** This entry is the note for that corrected history: the derived return rows of id-17-BYBIT-1 and of the strategy it backs change on the first nightly derive after this deploy, and no dated basis-change marker is added.
+- **155.2 freeze (P-12, widened).** No MT5 path is touched. A spy test shows MT5 never reaches the freeze.
+- **Not done here, recorded:**
+  - The Bybit anchor widening (stable-only to all-asset) goes to Phase 301 UTAMARK, which needs it: a fixed `uta_wallet_mismatch` would otherwise refuse as `wallet_basis_mismatch`.
+  - `_reconstruct_ccxt_member` (a stitched composite member) keeps the live anchor. No PROD key is affected today.
+  - A ccxt key whose pre-history base is a small positive amount gets a measured day-0 return in the hundreds of percent. id-17 does not trigger it.
+  - Bybit's ~365-day read reach drops the earliest records and the 2026-01-22 deposit together from about 2027-01-22.
+- **Verification is human_needed** until the next nightly derive and compose are read on PROD: id-17's `equity_curve` without `out_of_window_flow`, the other five books unchanged, the linked strategy's rows, and the Overview out of "rebuilding". id-17 still carries `stale_mark_carry` (Phase 301) and `window_truncated`, neither of which blocks.
+- No `TODOS.md` entry closes here.
+
 ## [0.133.162.5] - 2026-12-20 — records: Phase 290 FXRATES records; the PROD backfill matches the ECB and the FX alert is in place, first scheduled cron run still open
 
 Records PR. It carries Phase 290 FXRATES's planning, review, security and verification records onto `main` and changes no source, test, script, workflow or migration file. One docs commit on `records/290-fxrates` before the release commit, touching `.planning/` only. The phase itself shipped as v0.133.162.0 (#1542, merged as `78b99a19d`), and the analytics `/health` reports `git_sha` `78b99a19d` since the main session's redeploy on 2026-12-20.
