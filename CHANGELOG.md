@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.161.8] - 2026-12-20 — the re-dump retires the Phase 297 snapshot-only ratchet row, so the SQL function snapshot gate is green again
+
+Follow-up to the automated baseline re-dump v0.133.161.7, which carried `20261220120000_read_strategy_dollar_figures.sql` after its PROD apply. One commit.
+
+### Fixed
+- **`scripts/dump-sql-functions.ts`:** the `read_strategy_dollar_figures` `snapshot-only` row in `NAME_SET_RATCHET` is deleted. The re-dump put the function on both sides, so `npm run schema:functions:check` reported the row `ratchet-stale` and exited 1 on main. A dated lineage comment replaces the row, as for every earlier row. With it gone the check reads `SQL function snapshot is current (153 functions)`, gate (a) agrees with 0 ratcheted disagreements, and the content-drift gate reads `functions compared 155`, `findings 0`, `awaiting-redump 0`.
+
+### Notes
+- The re-dump bot regenerated `baseline.sql` and `baseline-carried-migrations.txt` but left this row, because the row sits in a script it does not edit. Phase 297 PR-1 (#1544) added the row; this is its planned retirement.
+
 ## [0.133.161.7] - 2026-12-20 — BASELINE: automated re-dump after the PROD apply of 2b326b45
 
 ### Changed
