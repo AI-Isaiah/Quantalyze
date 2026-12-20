@@ -50,6 +50,7 @@ its N2 is 03's N14, its N3 is 03's N3 and its N4 is 03's N2.
   N14 (plan 04's second command): the helper's base - anchor on `nav` instead of `nav - open_pnl` (its first command is `-k pre_mark_rows`, plan 01); run as `-k helper_cuts`; RED first: test_the_helper_cuts_at_the_first_mark_inclusive[account-balance-is-the-wallet]
   N18: the call site also rebinds `realized` and `funding` to the era's lists after the helper returns an era; RED first: test_the_freeze_log_line_carries_counts_and_an_iso_day_only (its completion-line assertion, which names the realized and funding counts)
   N1 (plan 04's third command): the same `if venue == "bybit":` -> `if False:` neuter, run as `-k trails_the_label_day`; RED first: test_the_key_inputs_anchor_is_todays_when_the_last_mark_trails_the_label_day[trailing-live-sound] naming `out_of_window_flow` (id-17's refused-mark state); [trailing-live-read-failed] and [trailing-live-dust] stay GREEN because the anchor does not depend on the freeze
+  N15: the frozen call passes the LIVE `balance_error` instead of False (`_combine_balance_error = False` -> `= balance_error`); a live read failure only flips the combine's returned meta and no stored row shows it, so the row arms stay GREEN; RED first (added by plan 300-03): test_pre_mark_rows_ignore_the_live_wallet[key-mode-live-read-failed], on the call's own `balance_error` argument
   N16: after the helper returns an era the call site also rebinds `equity = _combine_balance` (the era's wallet), leaving `balance_error` alone; RED: test_the_key_inputs_anchor_is_todays_when_the_last_mark_trails_the_label_day[trailing-live-dust] only (the ladder judges a material wallet, falls silent, and the stale mark is written instead of `dust`)
   N17: the same, plus `balance_error = False`; RED first: [trailing-live-read-failed] (the stale mark is written instead of `balance_error`), [trailing-live-dust] also RED. A rebind of `balance_error` alone is invisible here (Bybit reports True only with `equity` None, which takes the same arm); the diff read holds it (T-300-04)
 Plan 02's rows (ids of the plan 300-03 table):
@@ -516,6 +517,15 @@ async def test_pre_mark_rows_ignore_the_live_wallet(
     assert sorted(pre) == _days(_day(1, D0), S), "the row days before the first mark moved"
     for day, value in expected.items():
         assert pre[day] == pytest.approx(float(value), rel=1e-12, abs=1e-15), day
+
+    # Plan 300-03 PROOF-01 N15: the frozen call states no read failure and no open-profit wedge,
+    # whatever the live read said (the anchor is the stored mark's own wallet, which excludes open
+    # profit). A live ``balance_error`` handed to the combine flips only its returned meta, which no
+    # stored row shows, so no row assertion above can see it: the call's own arguments are the gate.
+    assert len(run.combine_calls) == 1, "the derive makes one ccxt combine call"
+    _args, call_kwargs = run.combine_calls[0]
+    assert call_kwargs["balance_error"] is False
+    assert call_kwargs["open_unrealized_usd"] == 0.0
 
     # Literals, typed beside their arithmetic: the first row is the day after the 10 000 deposit,
     # P = -30 on a level of 10 000 + 50, and the seam row is (P_S + open profit) / L(S-1) with
