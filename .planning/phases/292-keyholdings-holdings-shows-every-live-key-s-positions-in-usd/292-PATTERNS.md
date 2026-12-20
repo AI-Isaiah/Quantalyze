@@ -1,7 +1,7 @@
 # Phase 292: KEYHOLDINGS - Pattern Map
 
 **Mapped:** 2026-12-20
-**Mapped at:** worktree `/Users/helios-mammut/claude-projects/quantalyze-292`, HEAD `6f3a30d48`. Cite code by symbol: line numbers drift.
+**Mapped at:** worktree `<phase worktree>`, HEAD `6f3a30d48`. Cite code by symbol: line numbers drift.
 **Files analyzed:** 35 (9 new, 26 modified; test files counted)
 **Analogs found:** 35 / 35 (every analog path verified git-TRACKED with `git ls-files`)
 

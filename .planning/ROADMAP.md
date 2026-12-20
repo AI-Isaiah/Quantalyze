@@ -433,11 +433,29 @@ Plans:
 3. An MT5 account denominated in USDT or USDC appears in the holdings poll with its USD value. (FX-05)
 4. A departed key's holdings count in neither current holdings nor exposure, and the over-time charts apply the same rule; a test with a revoked key's old rows fails first on today's code. (EXPO-04)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 10 plans
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [ ] 292-01-PLAN.md — PR-A (not held, moves no MT5 figure): OKX inverse positions converted to USD with a coin quantity and `quantity_unit`; the snapshot column allow-list
+- [ ] 292-02-PLAN.md — PR-A (not held, moves no MT5 figure): the stored unit in the Open Positions Quantity cell; the stored-close hover only on the MT5 stored-close path
+- [ ] 292-04-PLAN.md — PR-C (held under the 155.2 test): one supersession helper drops departed keys' rows from current holdings, exposure and both over-time series
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 292-03-PLAN.md — PR-B (held under P-12, moves MT5 figures): USDT and USDC MT5 accounts valued 1:1 in the holdings poll; EURR and DAI stay skipped
+- [ ] 292-05-PLAN.md — PR-C (held): the clean-empty read signal, the per-key exposure derive and the KeyExposureTable whose Total row prints the card's figures
+- [ ] 292-06-PLAN.md — PR-C (held): departed rows shown under the toggle with their chip, in no total, through one toggle predicate
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 292-07-PLAN.md — PR-C (held): the Exposure section with the per-key table under the card, the section order, and the Recorded allocations heading
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 292-08-PLAN.md — PR-C (held): the seeded several-strategy book with a revoked key, reflow and axe on the Holdings tab
+- [ ] 292-09-PLAN.md — Capital PR (held, moves MT5 figures): gate on 289's per-key terminal being on main, then the Capital column, the rounding caption and the sort
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 292-10-PLAN.md — Capital PR (held): founder copy checkpoint for the unruled dash reasons, unread strategy rows, the one-strategy heading and the badge
 
 ### Phase 293: BOOKPERF — the book has one performance series, and its risk weighs each key by its capital
 

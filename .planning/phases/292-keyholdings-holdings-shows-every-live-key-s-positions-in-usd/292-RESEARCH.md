@@ -3,7 +3,7 @@
 **Researched:** 2026-12-20
 **Domain:** allocator holdings poll (Python, ccxt/OKX/MT5), the dashboard's holdings read and Holdings tab (TypeScript/React), over-time exposure series
 **Confidence:** HIGH for the code findings and the venue-doc quotes; MEDIUM for two venue behaviours that no recorded response in this repo shows (see Assumptions Log A1, A2)
-**Researched at:** worktree `/Users/helios-mammut/claude-projects/quantalyze-292`, branch `phase-292-keyholdings`, HEAD `6426ffb67`. Cite code by symbol: line numbers drift.
+**Researched at:** worktree `<phase worktree>`, branch `phase-292-keyholdings`, HEAD `6426ffb67`. Cite code by symbol: line numbers drift.
 
 <user_constraints>
 ## User Constraints (from CONTEXT.md)
@@ -356,7 +356,7 @@ ccxt 4.5.89 .../ccxt-4.5.89/.../ccxt/__init__.py
 {'symbol': 'BTC/USD:BTC', 'side': 'long', 'contracts': 2.0, 'contractSize': 100.0, 'notional': 0.002, 'unrealizedPnl': 0.000222222222, 'markPrice': 100000.0, 'entryPrice': 90000.0}
 {'symbol': 'BTCUSD:BTC', 'side': 'long', 'size_base': 200.0, 'size_usd': 0.002, 'entry_price': 90000.0, 'mark_price': 100000.0, 'unrealized_pnl': 0.000222222222, 'exchange': 'okx'}
 ```
-`[VERIFIED: probe4.py run 2026-12-20, scratchpad /private/tmp/claude-501/s/552213121432/scratchpad/ccxtprobe/probe4.py against ccxt 4.5.89]`. So on HEAD `size_usd` is **0.002** (the P-3 claim, reproduced), `unrealized_pnl` is a BTC amount, `size_base` is the USD face value 200 (not a coin quantity), and the symbol keeps a colon.
+`[VERIFIED: probe4.py run 2026-12-20, scratchpad <scratchpad>/ccxtprobe/probe4.py against ccxt 4.5.89]`. So on HEAD `size_usd` is **0.002** (the P-3 claim, reproduced), `unrealized_pnl` is a BTC amount, `size_base` is the USD face value 200 (not a coin quantity), and the symbol keeps a colon.
 
 ### What the inverse row must be (reuse the Bybit and Deribit rule)
 The two venues that already convert follow one rule `[VERIFIED: Read of positions.py `_bybit_inverse_position` and `_normalize_deribit_position`]`:
@@ -683,7 +683,7 @@ const emptyByPoll =
 
 | Dependency | Required By | Available | Version | Fallback |
 |------------|------------|-----------|---------|----------|
-| Python 3.12 venv with ccxt, pytest, mypy | FX-04/05 gates | ✓ in the main checkout only: `/Users/helios-mammut/claude-projects/quantalyze/analytics-service/.venv` | Python 3.12.13, ccxt 4.5.85 (pin is 4.5.89), mypy 2.4.0 | the worktree has **no** `analytics-service/.venv`; run `/Users/helios-mammut/claude-projects/quantalyze/analytics-service/.venv/bin/python -m pytest …` with the worktree's `analytics-service` as the cwd (measured: `tests/test_positions.py` 115 passed in 14.5 s) or `make install` |
+| Python 3.12 venv with ccxt, pytest, mypy | FX-04/05 gates | ✓ in the main checkout only: `<main checkout>/analytics-service/.venv` | Python 3.12.13, ccxt 4.5.85 (pin is 4.5.89), mypy 2.4.0 | the worktree has **no** `analytics-service/.venv`; run `<main checkout>/analytics-service/.venv/bin/python -m pytest …` with the worktree's `analytics-service` as the cwd (measured: `tests/test_positions.py` 115 passed in 14.5 s) or `make install` |
 | Node 24, vitest 5.0.5 | TS gates | ✓ main checkout `node_modules` | node v24.24.0 | the worktree has **no** `node_modules`; executors run `npm ci` in the worktree (not run here) |
 | OKX and MQL5 docs | doc quotes | ✓ (fetched this session) | page of 2026-12-20 | — |
 | ccxt 4.5.89 wheel | provenance | ✓ extracted to the scratchpad | 4.5.89 | — |
@@ -703,8 +703,8 @@ const emptyByPoll =
 |----------|-------|
 | Framework | pytest + pytest-asyncio (`asyncio_mode = auto`), mypy strict; vitest 5.0.5 + Testing Library |
 | Config file | `analytics-service/pytest.ini`, `analytics-service/pyproject.toml`; `vitest.config.ts` |
-| Quick run (Python) | `cd /Users/helios-mammut/claude-projects/quantalyze-292/analytics-service && <venv>/bin/python -m pytest tests/test_positions.py tests/test_allocator_positions.py tests/test_allocator_positions_non_ccxt.py tests/test_price_rule.py -q` |
-| Quick run (TS) | `cd /Users/helios-mammut/claude-projects/quantalyze-292 && npx vitest run src/lib/holdings-supersession.test.ts src/lib/portfolio-exposure.test.ts src/lib/latest-holdings-per-key.test.ts src/lib/queries.holdings-per-key.test.ts` |
+| Quick run (Python) | `cd analytics-service && <venv>/bin/python -m pytest tests/test_positions.py tests/test_allocator_positions.py tests/test_allocator_positions_non_ccxt.py tests/test_price_rule.py -q` |
+| Quick run (TS) | `cd <phase worktree> && npx vitest run src/lib/holdings-supersession.test.ts src/lib/portfolio-exposure.test.ts src/lib/latest-holdings-per-key.test.ts src/lib/queries.holdings-per-key.test.ts` |
 | Full suites | `<venv>/bin/python -m mypy --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py` then `<venv>/bin/python -m pytest -q`; `npx vitest run` and `npx tsc --noEmit` and `npm run lint` |
 
 ### Phase Requirements → Test Map (and the PROOF-01 neuter for each gate)
