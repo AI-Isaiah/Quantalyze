@@ -13,8 +13,8 @@ import type { KeyExposureRow, keyExposureTotals } from "../../lib/key-exposure";
  * the Total row prints the card's OWN figures (`keyExposureTotals`), never a
  * re-sum of the rows.
  *
- * No Capital column: it waits for the held Capital plan, which follows 289's
- * per-key terminal. It is never printed as `—` and never filled from holdings.
+ * No money-in column yet: it waits for the held plan that follows 289's per-key
+ * terminal. It is never printed as `—` and never filled from holdings.
  *
  * DESIGN.md Tables: a square data panel with a hairline border, figures in
  * Geist Mono tabular-nums. No figure is toned; a Net sign is a direction, not
