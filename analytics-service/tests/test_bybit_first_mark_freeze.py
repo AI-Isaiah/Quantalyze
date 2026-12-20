@@ -59,6 +59,8 @@ Plan 02's rows (ids of the plan 300-03 table):
   N6: one helper call inserted after the shared tail of the derive, which every venue passes (any literal AppliedMark, empty lists); RED first: test_other_venues_native_never_reach_the_freeze[mt5-key-mode]
   N7: the freeze condition also requires `is_key_mode`; RED first: test_key_mode_and_strategy_mode_store_the_same_rows[conversion]
   N19 (plan 02's own, found by the full suite): the freeze WARNING's key is `token=%s` again, a name the production log scrubber redacts (`token: [REDACTED]`, and the record's %-arguments dropped); RED first: test_the_freeze_log_line_carries_counts_and_an_iso_day_only (the pure-scrub assertion, in every worker), and test_the_freeze_falls_back_to_the_live_call[wallet-dust] in a worker where `configure_logging()` has already run
+Review fix HR-01 (300-REVIEW.md), ids continue the table:
+  N20: the helper's quiet-S append skips an era that kept no record and no funding row - revert the condition (`if dated_after and (not dated_on_s or not (kept_realized or kept_funding)):` -> `if not dated_on_s and dated_after:`); RED first: test_a_flows_only_era_with_a_flow_counted_on_s_still_freezes (every [mode-variant] arm, derive raises `AttributeError: 'str' object has no attribute 'date'`) and test_the_helper_cuts_at_the_first_mark_inclusive[flows-only-flow-on-S-gets-a-zero-record]
 (plan 04 adds the helper, fallback, log and trailing-mark gates, plan 02 the cross-venue and cross-mode gates)
 """
 from __future__ import annotations
@@ -610,6 +612,66 @@ async def test_flow_on_or_after_the_first_mark_is_placed_as_the_apply_places_it(
 
 
 # --------------------------------------------------------------------------------------
+# HR-01: an era with no record and no funding row on or before S, and a flow counted on S
+# --------------------------------------------------------------------------------------
+
+FLOWS_ONLY_ARMS = [
+    pytest.param((S, 12, 0, 500), id="flow-dated-S"),
+    pytest.param((_day(1, S), 0, 5, 500), id="flow-on-S+1-before-read"),
+]
+
+
+def flows_only_fixture(second_deposit: tuple[str, int, int, int]) -> Fixture:
+    """An account funded on D0 that tops up on the first mark day (or just before its read) and
+    trades only after it: no record and no funding row on or before ``S``, records from ``S + 1``."""
+    return Fixture(
+        pnl={d: (50 if i % 2 == 0 else -30) for i, d in enumerate(_days(_day(1, S), LABEL))},
+        funding={},
+        deposits=((D0, 12, 0, OPENING_DEPOSIT), second_deposit),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deposit", FLOWS_ONLY_ARMS)
+@pytest.mark.parametrize("mode", MODES)
+async def test_a_flows_only_era_with_a_flow_counted_on_s_still_freezes(
+    mode: str, deposit: tuple[str, int, int, int]
+) -> None:
+    """HR-01. A flow counted on ``S`` used to suppress the quiet-S zero record, so the frozen combine
+    got no record and no funding row, returned an EMPTY series (it returns early on no records, before
+    it unions the flows) and the csv writer raised ``AttributeError`` on the string index, where the
+    live call stores the pre-mark rows. The derive must finish DONE, store the rows the oracle states
+    (and the live call's own rows, the control: the helper made to fall back), and key mode's compose
+    must show no ``out_of_window_flow``."""
+    fx = flows_only_fixture(deposit)
+    live = consistent_wallet(fx)
+    run = await _derive_in_mode(mode, fx, live_wallet=live)
+    assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+    control = await _derive_in_mode(
+        mode, fx, live_wallet=live,
+        extra_patches=[patch(
+            "services.job_worker._realized_era_frozen_at_first_mark",
+            new=lambda *a, **k: "no_realized_era_before_first_mark",
+        )],
+    )
+    assert control.result.outcome == DispatchOutcome.DONE, control.result.error_message
+
+    pre = _rows_on_or_before_s(run.rows())
+    assert sorted(pre) == _days(_day(1, D0), S), "the row days before the first mark moved"
+    for day, value in fx.pre_mark_rows().items():
+        assert pre[day] == pytest.approx(float(value), rel=1e-12, abs=1e-15), day
+    live_rows = _rows_on_or_before_s(control.rows())
+    assert sorted(pre) == sorted(live_rows)
+    for day, value in live_rows.items():
+        assert pre[day] == pytest.approx(value, rel=1e-12, abs=1e-15), day
+
+    if mode == "key-mode":
+        payload = await compose_curve(run.db, run.capture, key=KEY, venue="bybit")
+        assert "out_of_window_flow" not in payload["degrade_reasons"], payload["degrade_reasons"]
+        assert_trustworthy(payload)
+
+
+# --------------------------------------------------------------------------------------
 # The helper's own contract (plan 04): the cut, the placement, the quiet day, the wallet, no mutation
 # --------------------------------------------------------------------------------------
 #
@@ -776,6 +838,25 @@ def _arm_account_balance_is_the_wallet() -> None:
     assert era.first_mark_day == S
 
 
+def _arm_flows_only_flow_on_s_gets_a_zero_record() -> None:
+    """HR-01, the helper's half. No record and no funding row on or before ``S``, an opening deposit
+    before ``S``, a flow counted on ``S`` (dated ``S``, or dated ``S + 1`` and moved in by rule 10),
+    records after ``S``. The flow dates ``S``, but the combine returns an empty series for no
+    records, so the era still gets ONE zero record dated ``S``."""
+    for flows, instants in (
+        ([ExternalFlow(_day(-1, S), 100.0), ExternalFlow(S, 200.0)], []),
+        (
+            [ExternalFlow(_day(-1, S), 100.0), ExternalFlow(_day(1, S), 300.0)],
+            [_h_instant(_day(1, S), 0, 5, 300.0)],
+        ),
+    ):
+        era = _frozen(realized=[_h_rec(_day(1, S))], flows=flows, instants=instants)
+        assert _rec_days(era.realized) == [S]
+        assert float(era.realized[0]["price"]) == 0.0
+        assert era.funding == []
+        assert [f.utc_day_iso for f in era.external_flows if f.utc_day_iso == S] == [S]
+
+
 HELPER_ARMS = [
     pytest.param(_arm_record_on_s_kept, id="record-on-S-kept"),
     pytest.param(_arm_funding_on_s_kept, id="funding-on-S-kept"),
@@ -786,6 +867,9 @@ HELPER_ARMS = [
     pytest.param(_arm_nothing_after_s_no_zero_record, id="nothing-after-S-no-zero-record"),
     pytest.param(_arm_inputs_unmutated, id="inputs-unmutated"),
     pytest.param(_arm_account_balance_is_the_wallet, id="account-balance-is-the-wallet"),
+    pytest.param(
+        _arm_flows_only_flow_on_s_gets_a_zero_record, id="flows-only-flow-on-S-gets-a-zero-record"
+    ),
 ]
 
 

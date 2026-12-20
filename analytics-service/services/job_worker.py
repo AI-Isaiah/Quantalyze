@@ -6855,8 +6855,10 @@ def _realized_era_frozen_at_first_mark(
     Quiet ``S``: when nothing kept is dated ``S`` and some input is dated after it, ONE zero-P&L
     record dated ``S`` is appended (the OKX early run's ``early_pnl.setdefault(first_mark, 0.0)``).
     Without it the chain would end at the last active day before ``S`` and the quiet 0.0 rows
-    through ``S - 1``, which the live chain stores today, would vanish. It adds 0.0 P&L, never a
-    value. With no input after ``S`` the live chain ends before ``S`` as well, so nothing is added.
+    through ``S - 1``, which the live chain stores today, would vanish. It is appended too when no
+    record or funding row is kept at all, even if a flow dates ``S``: the combine returns an empty
+    series for no records, before it unions the flows. It adds 0.0 P&L, never a value. With no
+    input after ``S`` the live chain ends before ``S`` as well, so nothing is added.
 
     Pure: returns NEW lists and never mutates an input list, a row or ``flow_instants``."""
     from services.broker_dailies import _funding_iso_day, funding_rows_to_daily_pnl_records
@@ -6907,7 +6909,7 @@ def _realized_era_frozen_at_first_mark(
 
     if not dated_on_or_before:
         return "no_realized_era_before_first_mark"
-    if not dated_on_s and dated_after:
+    if dated_after and (not dated_on_s or not (kept_realized or kept_funding)):
         kept_realized.extend(
             funding_rows_to_daily_pnl_records(
                 [{"timestamp": f"{s_day}T00:00:00+00:00", "amount": 0.0}]
