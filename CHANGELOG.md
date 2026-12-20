@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.161.7] - 2026-12-20 — BASELINE: automated re-dump after the PROD apply of 2b326b45
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `50603754636`, after the PROD apply of merge `2b326b45`: sha256 `c5791021…` → `055ff53c…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 154 → 155, distinct function names 152 → 153, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261220120000_read_strategy_dollar_figures.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-20` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.161.6 → 0.133.161.7.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=363 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 155 — MATCH 152, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `50603754636` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `50603754636` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.161.6] - 2026-12-20 — Phase 297 DOLLARREAD PR-1: one gated read of a strategy's dollar figures for its owner and approved allocators
 
 PR-1 of three for Phase 297 DOLLARREAD (DOLLAR-01, `[285.1-AUTHENTICATED-DOLLAR-READ]`). It adds the database read path that PR-2's readers will use, and changes no grant on `strategies` or `strategy_analytics` and no RLS policy, so nothing a signed-in user sees changes yet. PR-3 later narrows `authenticated` on the four columns. Five commits: the function migration with its snapshot, types entry, gate, rollback and census moves, then four review fixes.

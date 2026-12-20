@@ -10213,6 +10213,44 @@ $$;
 ALTER FUNCTION "public"."prod_prober_dispatch"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."read_strategy_dollar_figures"("p_strategy_ids" "uuid"[]) RETURNS TABLE("strategy_id" "uuid", "aum" numeric, "trade_metrics" "jsonb", "volume_metrics" "jsonb", "exposure_metrics" "jsonb")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  SELECT s.id,
+         s.aum,
+         a.trade_metrics,
+         a.volume_metrics,
+         a.exposure_metrics
+    FROM public.strategies s
+    LEFT JOIN public.strategy_analytics a ON a.strategy_id = s.id
+   WHERE s.id = ANY (p_strategy_ids)
+     AND auth.uid() IS NOT NULL
+     AND (
+           s.user_id = auth.uid()
+           OR (
+                s.status = 'published'
+                AND EXISTS (
+                      SELECT 1
+                        FROM public.profiles p
+                       WHERE p.id = auth.uid()
+                         AND p.role IN ('allocator', 'both')
+                         AND (p.is_admin
+                              OR (p.role = 'allocator' AND p.allocator_status = 'verified')
+                              OR (p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status = 'verified'))
+                    )
+              )
+         );
+$$;
+
+
+ALTER FUNCTION "public"."read_strategy_dollar_figures"("p_strategy_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."read_strategy_dollar_figures"("p_strategy_ids" "uuid"[]) IS 'Phase 297 DOLLARREAD (DOLLAR-01, 194 D-22 and D-12): the one gated batch read of strategies.aum and strategy_analytics.trade_metrics, volume_metrics and exposure_metrics. Answers a row per id only for the strategy''s owner (any status) or an approved allocator (published strategies only); an id that does not exist and an id the caller may not see get the same empty answer, and the function never raises on either. SECURITY DEFINER with a pinned search_path. EXECUTE for authenticated and service_role only.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."reclaim_stuck_compute_jobs"("p_older_than" interval DEFAULT '00:10:00'::interval) RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
@@ -20605,6 +20643,12 @@ REVOKE ALL ON FUNCTION "public"."prod_prober_cadence_check"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "public"."prod_prober_dispatch"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."read_strategy_dollar_figures"("p_strategy_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."read_strategy_dollar_figures"("p_strategy_ids" "uuid"[]) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."read_strategy_dollar_figures"("p_strategy_ids" "uuid"[]) TO "service_role";
 
 
 
