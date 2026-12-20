@@ -318,3 +318,68 @@ describe("OpenPositionsTable venue display name (170.1.2 / D-01)", () => {
     expect(container.textContent).not.toContain("Okx");
   });
 });
+
+/**
+ * Phase 292 KEYHOLDINGS plan 02 (FX-04, UI-SPEC S6). The Quantity cell prints the
+ * row's STORED unit (`quantity_unit`), parsed, so an OKX coin-margined swap
+ * reads `0.002 BTC` beside `$200` of exposure. The unit rides inside the
+ * Quantity cell; no column is added. A missing or malformed stored unit prints
+ * the shipped quantity text, never the raw string (T-292-07).
+ */
+describe("[292 FX-04] OpenPositionsTable Quantity cell carries the stored unit", () => {
+  const QUANTITY = 2;
+  const NOTIONAL = 5;
+
+  function rowCells(container: HTMLElement): HTMLTableCellElement[] {
+    return Array.from(
+      container.querySelector("tbody")!.querySelectorAll("tr")[0].querySelectorAll("td"),
+    );
+  }
+
+  it("an OKX inverse row prints its quantity in BTC", () => {
+    const { container } = render(
+      <OpenPositionsTable
+        rows={[
+          makeRow({
+            venue: "okx",
+            symbol: "BTC-USD-SWAP",
+            quantity: 0.002,
+            quantity_unit: "BTC",
+            notional_usd: 200,
+          }),
+        ]}
+      />,
+    );
+    const cells = rowCells(container);
+    expect(cells[QUANTITY].textContent).toBe("0.002 BTC");
+    expect(cells[NOTIONAL].textContent).toBe("$200");
+  });
+
+  it.each([
+    ["null", null],
+    ["absent", undefined],
+    ["lowercase", "btc"],
+    ["markup", "<b>X</b>"],
+  ])(
+    "a missing or malformed stored unit prints the shipped quantity, never the raw string (%s)",
+    (_name, unit) => {
+      const over: Partial<OpenPositionRow> = {
+        quantity: 0.002,
+        notional_usd: 200,
+      };
+      if (unit !== undefined) over.quantity_unit = unit;
+      const { container } = render(<OpenPositionsTable rows={[makeRow(over)]} />);
+      const text = rowCells(container)[QUANTITY].textContent ?? "";
+      expect(text).toBe("0.0020");
+      expect(text).not.toContain("btc");
+      expect(text).not.toContain("<b>X</b>");
+    },
+  );
+
+  it("the unit adds no column: the header row stays at 7", () => {
+    const { container } = render(
+      <OpenPositionsTable rows={[makeRow({ quantity_unit: "BTC" })]} />,
+    );
+    expect(within(container.querySelector("thead")!).getAllByRole("columnheader")).toHaveLength(7);
+  });
+});
