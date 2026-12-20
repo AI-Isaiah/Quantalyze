@@ -39,10 +39,23 @@ with ``cmp`` and goes GREEN; the plan 300-03 SUMMARY records every command and l
   N3: the rule-10 addition - drop the `placed_flow_instants` moved-in flow; RED first: test_flow_on_or_after_the_first_mark_is_placed_as_the_apply_places_it[flow-on-S+1-before-read]
   N4: the quiet-S record - drop the appended zero day; RED first: test_pre_mark_rows_ignore_the_live_wallet[key-mode-quiet-S]
   N5: the live wallet reaches the frozen combine - `_combine_balance = _freeze_era.account_balance` -> `_combine_balance = equity`; RED first: test_out_of_window_flow_is_gone_when_the_live_wallet_converts_after_the_first_mark (then every live-wallet arm; test_pre_mark_rows_are_byte_equal_across_live_wallets is the one that needs no oracle)
+Rows from here on carry the ids of the plan 300-03 table. Plan 01's N2 to N5 above were its own spot-check numbers:
+its N2 is 03's N14, its N3 is 03's N3 and its N4 is 03's N2.
+  N2 (plan 04's first command): the helper's quiet-S append - drop it (`if not dated_on_s and dated_after:` -> `if False:`), run as `-k helper_cuts`; RED first: test_the_helper_cuts_at_the_first_mark_inclusive[quiet-S-gets-a-zero-record]; the second command is `-k pre_mark_rows` (plan 01), RED first at [key-mode-quiet-S]
+  N8: the helper's wallet check - drop the finite and dust test (`if not math.isfinite(wallet) or wallet <= dust_floor:` -> `if False:`); RED first: test_the_freeze_falls_back_to_the_live_call[wallet-dust] (the wallet-nonfinite and wallet-negative arms are RED under it too; the helper arm under N8 is the token the helper returns)
+  N9: the helper's empty-era check - drop `if not dated_on_or_before:` (`-> if False:`); RED first: test_the_freeze_falls_back_to_the_live_call[no-realized-era]
+  N10: the helper's record cut - keep records dated `< S` instead of `<= S` (`day > s_day` -> `day >= s_day` in `_seen`); RED first: test_the_helper_cuts_at_the_first_mark_inclusive[record-on-S-kept] (the quiet-S zero record lands on S, so the kept record's own amount is what bites)
+  N11: the helper filters the caller's `realized` list in place (a slice assignment `realized[:] = kept_realized` before the return); RED first: test_the_helper_cuts_at_the_first_mark_inclusive[inputs-unmutated]
+  N12: the freeze info line also logs the era's `account_balance` (one more `%s` placeholder and one more %-argument); RED first: test_the_freeze_log_line_carries_counts_and_an_iso_day_only (its record.args assertion)
+  N14 (plan 04's second command): the helper's base - anchor on `nav` instead of `nav - open_pnl` (its first command is `-k pre_mark_rows`, plan 01); run as `-k helper_cuts`; RED first: test_the_helper_cuts_at_the_first_mark_inclusive[account-balance-is-the-wallet]
+  N18: the call site also rebinds `realized` and `funding` to the era's lists after the helper returns an era; RED first: test_the_freeze_log_line_carries_counts_and_an_iso_day_only (its completion-line assertion, which names the realized and funding counts)
 (plan 04 adds the helper, fallback, log and trailing-mark gates, plan 02 the cross-venue and cross-mode gates)
 """
 from __future__ import annotations
 
+import copy
+import logging
+import re
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -54,8 +67,11 @@ import pandas as pd
 import pytest
 
 from services.allocator_equity_derive import DegradeReason, replay_key_equity
-from services.external_flows import ExternalFlow
+from services.broker_dailies import _funding_iso_day
+from services.external_flows import ExternalFlow, FlowInstant
 from services.job_worker import DispatchOutcome, run_derive_broker_dailies_job
+from services.nav_marks_apply import AppliedMark
+from services.nav_twr import DUST_NAV_FLOOR
 from tests.test_allocator_equity_dropped_day_pnl import _key_inputs_payload
 from tests.test_derive_broker_dailies_dualmode import _build_ctx
 from tests.test_nav_marks_compose_roundtrip import (
@@ -250,12 +266,34 @@ def seed_marks(db: Any, fx: Fixture, mark_days: list[str] | None = None) -> None
         )
 
 
+def seed_stored_marks(
+    db: Any, fx: Fixture, mark_days: list[str] | None, marks: dict[str, tuple[float, float]] | None
+) -> None:
+    """The marks the in-memory table holds: ``marks`` as ``{day: (nav, open_pnl)}`` when given
+    (a first mark the fixture's own arithmetic would not produce), else ``seed_marks``."""
+    if marks is None:
+        seed_marks(db, fx, mark_days)
+        return
+    for day, (nav, open_pnl) in marks.items():
+        seed_mark(db, day, nav, key=KEY, open_pnl=open_pnl, venue="bybit")
+
+
 def _patches(
     ctx: MagicMock, fx: Fixture, *, live: tuple[float | None, bool], now: datetime,
-    spy: Any, preflight: str,
+    spy: Any, preflight: str, marked_equity: str | None = None,
 ) -> list[Any]:
     equity, balance_error = live
+    refused = (
+        # The label-day mark read: a token refuses it (the state id-17-BYBIT-1 is in). Without it
+        # every arm seeds a mark through the label day and the derive makes no venue mark read.
+        [patch(
+            "services.equity_reconstruction.read_marked_equity_usd",
+            new=AsyncMock(return_value=marked_equity),
+        )]
+        if marked_equity is not None else []
+    )
     return [
+        *refused,
         patch(preflight, new=AsyncMock(return_value=ctx)),
         patch("services.job_worker.fetch_all_trades", new=AsyncMock(return_value=fx.realized_records())),
         patch("services.job_worker.get_and_clear_last_okx_transfer_read", new=lambda: ()),
@@ -297,12 +335,15 @@ def _recording_spy(calls: list[tuple[tuple[Any, ...], dict[str, Any]]]) -> Any:
 async def _derive_bybit_key(
     fx: Fixture, *, live_wallet: float | None, live_read_failed: bool = False,
     mark_days: list[str] | None = None, now_day: str | None = None,
+    marks: dict[str, tuple[float, float]] | None = None, marked_equity: str | None = None,
 ) -> DeriveRun:
     """The real KEY-mode derive of one Bybit key. ``live_wallet`` is what the derive's own wallet
     read returns (``None`` with ``live_read_failed`` is a failed read); ``mark_days`` are the days a
-    mark is stored for (default: every day from ``S`` through the label day)."""
+    mark is stored for (default: every day from ``S`` through the label day); ``marks`` states the
+    stored marks outright as ``{day: (nav, open_pnl)}``; ``marked_equity`` is the refusal token the
+    label-day mark read returns (default: that read is never made, because the day's mark is stored)."""
     db = KeyDb()
-    seed_marks(db, fx, mark_days)
+    seed_stored_marks(db, fx, mark_days, marks)
     ctx, capture = _build_ctx(
         key_row={"id": KEY, "exchange": "bybit", "user_id": USER}, strategy_row=None
     )
@@ -311,7 +352,7 @@ async def _derive_bybit_key(
     patches = _patches(
         ctx, fx, live=(live_wallet, live_read_failed),
         now=at_0010(now_day or _day(1, fx.last_mark)), spy=_recording_spy(calls),
-        preflight="services.job_worker._allocator_key_preflight",
+        preflight="services.job_worker._allocator_key_preflight", marked_equity=marked_equity,
     )
     with ExitStack() as stack:
         for p in patches:
@@ -325,11 +366,12 @@ async def _derive_bybit_key(
 async def _derive_bybit_strategy(
     fx: Fixture, *, live_wallet: float | None, live_read_failed: bool = False,
     mark_days: list[str] | None = None, now_day: str | None = None,
+    marks: dict[str, tuple[float, float]] | None = None, marked_equity: str | None = None,
 ) -> DeriveRun:
     """The real STRATEGY-mode derive of the same Bybit key: the same records, flows and marks, read
     through ``_exchange_preflight``, persisted to the strategy's csv rows."""
     db = StrategyDb()
-    seed_marks(db, fx, mark_days)
+    seed_stored_marks(db, fx, mark_days, marks)
     ctx, capture = _build_ctx(
         key_row={"id": KEY, "exchange": "bybit", "user_id": USER},
         strategy_row={"id": STRATEGY, "user_id": USER},
@@ -339,7 +381,7 @@ async def _derive_bybit_strategy(
     patches = _patches(
         ctx, fx, live=(live_wallet, live_read_failed),
         now=at_0010(now_day or _day(1, fx.last_mark)), spy=_recording_spy(calls),
-        preflight="services.job_worker._exchange_preflight",
+        preflight="services.job_worker._exchange_preflight", marked_equity=marked_equity,
     )
     with ExitStack() as stack:
         for p in patches:
@@ -529,3 +571,349 @@ async def test_flow_on_or_after_the_first_mark_is_placed_as_the_apply_places_it(
         assert curve[day] == pytest.approx(float(fx.mark(day)), rel=1e-9), f"mark {day}"
     for day, level in fx.levels(_day(-1, S)).items():
         assert curve[day] == pytest.approx(float(level), rel=1e-9), f"level {day}"
+
+
+# --------------------------------------------------------------------------------------
+# The helper's own contract (plan 04): the cut, the placement, the quiet day, the wallet, no mutation
+# --------------------------------------------------------------------------------------
+#
+# The helper is reached through the ``services.job_worker`` module attribute inside the test bodies,
+# never by a module-level ``from ... import``: the base-sha reading runs this module against a
+# ``job_worker.py`` that has no such name, and the module must still import there.
+
+JOB_WORKER_LOGGER = "quantalyze.analytics.job_worker"
+FREEZE_LINE_PREFIX = "derive_broker_dailies: bybit realized era"
+FROZEN_WALLET = 110_200.0  # the first mark's own wallet in the helper arms (nav 110 225, open 25)
+
+
+def _h_mark(*, nav: float = FROZEN_WALLET + OPEN_PNL, open_pnl: float = float(OPEN_PNL)) -> AppliedMark:
+    """The first stored mark: day ``S``, read at 00:10Z on ``S + 1`` (the stored-mark convention)."""
+    read_at = datetime.fromisoformat(f"{_day(1, S)}T00:10:00+00:00")
+    return AppliedMark(S, nav, open_pnl, read_at)
+
+
+def _h_rec(day: str, value: float = 10.0) -> dict[str, Any]:
+    return {
+        "exchange": "", "symbol": "BTCUSDT", "side": "buy", "price": value, "quantity": 1,
+        "fee": 0, "fee_currency": "USDT", "timestamp": f"{day}T00:00:00+00:00",
+        "order_type": "daily_pnl",
+    }
+
+
+def _h_fund(day: str, amount: float = 1.0) -> dict[str, Any]:
+    return {
+        "strategy_id": "", "exchange": "bybit", "symbol": "BTCUSDT", "amount": amount,
+        "timestamp": datetime.fromisoformat(f"{day}T08:00:00+00:00"),
+    }
+
+
+def _h_instant(day: str, hour: int, minute: int, amount: float) -> FlowInstant:
+    return FlowInstant(_ms(day, hour, minute), day, amount)
+
+
+def _era_call(
+    *, first_mark: AppliedMark | None = None, realized: Any = (), funding: Any = (),
+    flows: Any = (), instants: Any = (),
+) -> Any:
+    """The helper under test, exactly as the derive calls it. The sequences are passed as given
+    (never copied), so an in-place edit of the caller's own list is visible to the caller."""
+    import services.job_worker as jw
+
+    return jw._realized_era_frozen_at_first_mark(
+        first_mark or _h_mark(), realized=realized, funding=funding, external_flows=flows,
+        flow_instants=instants, dust_floor=DUST_NAV_FLOOR,
+    )
+
+
+def _frozen(**kw: Any) -> Any:
+    era = _era_call(**kw)
+    assert not isinstance(era, str), f"the helper fell back with {era!r}"
+    return era
+
+
+def _rec_days(rows: Any) -> list[str | None]:
+    return sorted(_funding_iso_day(r.get("timestamp")) or "" for r in rows)
+
+
+def _arm_record_on_s_kept() -> None:
+    era = _frozen(realized=[_h_rec(_day(-1, S), 5.0), _h_rec(S, 7.0), _h_rec(_day(1, S), 9.0)])
+    assert _rec_days(era.realized) == [_day(-1, S), S]
+    # A cut at ``< S`` would still hold a record on S (the quiet-S zero record), so the kept
+    # record's own amount is what says the day was kept and not rebuilt.
+    on_s = [r for r in era.realized if _funding_iso_day(r["timestamp"]) == S]
+    assert [r["price"] for r in on_s] == [7.0]
+
+
+def _arm_funding_on_s_kept() -> None:
+    era = _frozen(
+        realized=[_h_rec(_day(-1, S))],
+        funding=[_h_fund(_day(-1, S), 1.0), _h_fund(S, 3.0), _h_fund(_day(1, S), 4.0)],
+    )
+    assert [(_funding_iso_day(f["timestamp"]), f["amount"]) for f in era.funding] == [
+        (_day(-1, S), 1.0), (S, 3.0)
+    ]
+
+
+def _arm_flow_on_s_kept() -> None:
+    era = _frozen(
+        realized=[_h_rec(S)],
+        flows=[
+            ExternalFlow(_day(-1, S), 100.0), ExternalFlow(S, 200.0), ExternalFlow(_day(1, S), 300.0)
+        ],
+    )
+    assert [(f.utc_day_iso, f.usd_signed) for f in era.external_flows] == [
+        (_day(-1, S), 100.0), (S, 200.0)
+    ]
+
+
+def _arm_after_s_cut() -> None:
+    era = _frozen(
+        realized=[_h_rec(S), _h_rec(_day(1, S)), _h_rec(_day(2, S))],
+        funding=[_h_fund(S), _h_fund(_day(1, S)), _h_fund(_day(2, S))],
+        flows=[ExternalFlow(S, 10.0), ExternalFlow(_day(1, S), 20.0), ExternalFlow(_day(2, S), 30.0)],
+    )
+    assert _rec_days(era.realized) == [S]
+    assert _rec_days(era.funding) == [S]
+    assert [f.utc_day_iso for f in era.external_flows] == [S]
+
+
+def _arm_flow_before_read_moved_in() -> None:
+    """A 300 deposit dated ``S + 1`` and made at 00:05Z, five minutes before the first mark's 00:10Z
+    read, is inside the mark's wallet: exactly one flow dated ``S`` carries its amount, and nothing
+    dated ``S + 1`` survives. A deposit made at 00:15Z, after the read, is not moved."""
+    era = _frozen(
+        realized=[_h_rec(_day(-1, S))],
+        flows=[
+            ExternalFlow(_day(-1, S), 100.0), ExternalFlow(_day(1, S), 350.0),
+        ],
+        instants=[_h_instant(_day(1, S), 0, 5, 300.0), _h_instant(_day(1, S), 0, 15, 50.0)],
+    )
+    assert [(f.utc_day_iso, f.usd_signed) for f in era.external_flows] == [
+        (_day(-1, S), 100.0), (S, 300.0)
+    ]
+
+
+def _arm_quiet_s_gets_a_zero_record() -> None:
+    era = _frozen(realized=[_h_rec(_day(-2, S), 5.0), _h_rec(_day(1, S), 6.0)])
+    assert _rec_days(era.realized) == [_day(-2, S), S]
+    zero = [r for r in era.realized if _funding_iso_day(r["timestamp"]) == S]
+    assert len(zero) == 1
+    assert zero[0]["order_type"] == "daily_pnl"
+    assert float(zero[0]["price"]) == 0.0
+    assert zero[0]["timestamp"] == f"{S}T00:00:00+00:00"
+
+
+def _arm_nothing_after_s_no_zero_record() -> None:
+    era = _frozen(realized=[_h_rec(_day(-2, S), 5.0)])
+    assert _rec_days(era.realized) == [_day(-2, S)]
+
+
+def _arm_inputs_unmutated() -> None:
+    """Every build path runs and the caller's four inputs equal deep copies taken before the call.
+    First a cut with a moved-in flow (a moved-in flow dates ``S``, so no zero record is appended
+    there), then a quiet ``S`` whose zero record is appended; the era never shares a list with the
+    caller (an in-place filter or an ``extend`` on an alias would change a caller's list)."""
+    realized = [_h_rec(_day(-2, S), 5.0), _h_rec(_day(1, S), 6.0)]
+    funding = [_h_fund(_day(-1, S)), _h_fund(_day(1, S))]
+    flows = [ExternalFlow(_day(-1, S), 100.0), ExternalFlow(_day(1, S), 300.0)]
+    instants = [_h_instant(_day(1, S), 0, 5, 300.0)]
+    before = copy.deepcopy((realized, funding, flows, instants))
+    era = _frozen(realized=realized, funding=funding, flows=flows, instants=instants)
+    assert (realized, funding, flows, instants) == before
+    assert len(realized) == 2 and len(era.realized) == 1  # the record dated S + 1 is cut from the NEW list
+    assert era.realized is not realized and era.funding is not funding
+    assert era.external_flows is not flows
+
+    quiet_realized = [_h_rec(_day(-2, S), 5.0), _h_rec(_day(1, S), 6.0)]
+    quiet_before = copy.deepcopy(quiet_realized)
+    quiet = _frozen(realized=quiet_realized)
+    assert quiet_realized == quiet_before and len(quiet_realized) == 2
+    assert len(quiet.realized) == 2  # S - 2 plus the zero record on S, added to the NEW list
+    assert quiet.realized is not quiet_realized
+
+
+def _arm_account_balance_is_the_wallet() -> None:
+    era = _frozen(realized=[_h_rec(S)])
+    # nav 110 225 less the 25 open profit: the wallet the first mark's own base is rolled from.
+    assert era.account_balance == 110_200.0
+    assert era.account_balance != 110_225.0
+    assert era.first_mark_day == S
+
+
+HELPER_ARMS = [
+    pytest.param(_arm_record_on_s_kept, id="record-on-S-kept"),
+    pytest.param(_arm_funding_on_s_kept, id="funding-on-S-kept"),
+    pytest.param(_arm_flow_on_s_kept, id="flow-on-S-kept"),
+    pytest.param(_arm_after_s_cut, id="after-S-cut"),
+    pytest.param(_arm_flow_before_read_moved_in, id="flow-on-S+1-before-read-moved-in"),
+    pytest.param(_arm_quiet_s_gets_a_zero_record, id="quiet-S-gets-a-zero-record"),
+    pytest.param(_arm_nothing_after_s_no_zero_record, id="nothing-after-S-no-zero-record"),
+    pytest.param(_arm_inputs_unmutated, id="inputs-unmutated"),
+    pytest.param(_arm_account_balance_is_the_wallet, id="account-balance-is-the-wallet"),
+]
+
+
+@pytest.mark.parametrize("arm", HELPER_ARMS)
+def test_the_helper_cuts_at_the_first_mark_inclusive(arm: Any) -> None:
+    """The pure helper, arm by arm, on fixed ISO dates and no clock. The derive gates prove the
+    helper is WIRED and that the rows come out right; each arm here can fail on its own edit of the
+    helper (the PROOF-01 rows N2, N10, N11 and N14 each name the arm that goes RED first)."""
+    arm()
+
+
+# -- fallbacks: the closed token, and the live call that keeps running ----------------------
+
+
+def _fallback_wallet_dust() -> Any:
+    return _era_call(
+        first_mark=_h_mark(nav=DUST_NAV_FLOOR + OPEN_PNL), realized=[_h_rec(S)]
+    )
+
+
+def _fallback_wallet_nonfinite() -> Any:
+    return _era_call(first_mark=_h_mark(nav=float("nan")), realized=[_h_rec(S)])
+
+
+def _fallback_wallet_negative() -> Any:
+    return _era_call(first_mark=_h_mark(nav=-5_000.0), realized=[_h_rec(S)])
+
+
+def _fallback_no_realized_era() -> Any:
+    """The first mark predates every record, funding row and flow (the instant is dated after
+    ``S + 1`` too, so nothing is moved in)."""
+    return _era_call(
+        realized=[_h_rec(_day(1, S))], funding=[_h_fund(_day(2, S))],
+        flows=[ExternalFlow(_day(1, S), 100.0)],
+    )
+
+
+FALLBACK_ARMS = [
+    pytest.param(_fallback_wallet_dust, "first_mark_wallet_unusable", id="wallet-dust"),
+    pytest.param(_fallback_wallet_nonfinite, "first_mark_wallet_unusable", id="wallet-nonfinite"),
+    pytest.param(_fallback_wallet_negative, "first_mark_wallet_unusable", id="wallet-negative"),
+    pytest.param(_fallback_no_realized_era, "no_realized_era_before_first_mark", id="no-realized-era"),
+]
+
+#: The derive-level state of the two fallbacks that can be reached through stored marks. The
+#: dust arm stores a first mark whose wallet is exactly the floor; the no-era arm stores a first
+#: mark on the day before the account's first record.
+_NORMAL_MARKS = {
+    d: (float(standard_fixture().mark(d)), float(OPEN_PNL)) for d in _days(_day(1, S), LABEL)
+}
+DERIVE_FALLBACKS: dict[str, dict[str, tuple[float, float]]] = {
+    "wallet-dust": {S: (DUST_NAV_FLOOR + OPEN_PNL, float(OPEN_PNL)), **_NORMAL_MARKS},
+    "no-realized-era": {_day(-1, D0): (50_025.0, float(OPEN_PNL)), **_NORMAL_MARKS},
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call, token", FALLBACK_ARMS)
+async def test_the_freeze_falls_back_to_the_live_call(
+    call: Any, token: str, request: pytest.FixtureRequest, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A first-mark wallet that is non-finite or at or below the dust floor, or a first mark with
+    nothing dated on or before it, leaves the derive on today's live combine call. The helper
+    returns the closed token; nothing is clamped or substituted. For the two states a stored mark
+    can reach, the derive is run and the combine is seen to get the LIVE inputs (the whole record
+    list, the live wallet, the live ``balance_error``) with a WARNING that carries the token and the
+    ISO first-mark day, read from the formatted message (it is a %-argument, never ``record.msg``)."""
+    assert call() == token
+
+    arm = request.node.callspec.id
+    if arm not in DERIVE_FALLBACKS:
+        return
+    caplog.set_level(logging.INFO, logger="quantalyze.analytics.job_worker")
+    fx = standard_fixture()
+    marks = DERIVE_FALLBACKS[arm]
+    live = consistent_wallet(fx) - CONVERSION
+    run = await _derive_bybit_key(fx, live_wallet=live, marks=marks)
+
+    assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+    assert len(run.combine_calls) == 1, "the derive makes one ccxt combine call"
+    args, kwargs = run.combine_calls[0]
+    assert args[0] == fx.realized_records(), "the full record list, rows after S included"
+    assert args[1] == fx.funding_rows()
+    assert kwargs["account_balance"] == pytest.approx(live, rel=1e-12)
+    assert kwargs["balance_error"] is False
+    assert sorted((f.utc_day_iso, f.usd_signed) for f in kwargs["external_flows"]) == sorted(
+        (day, float(amount)) for day, _h, _m, amount in fx.deposits
+    )
+
+    first_day = min(marks)
+    warnings = [
+        r for r in caplog.records
+        if r.name == JOB_WORKER_LOGGER and r.levelno == logging.WARNING
+        and r.getMessage().startswith(FREEZE_LINE_PREFIX)
+    ]
+    assert len(warnings) == 1, [r.getMessage() for r in caplog.records]
+    assert warnings[0].args == (token, first_day)
+    assert token in warnings[0].getMessage() and first_day in warnings[0].getMessage()
+
+
+# -- the freeze line is counts and an ISO day; the completion line keeps the full crawl counts --
+
+
+@pytest.mark.asyncio
+async def test_the_freeze_log_line_carries_counts_and_an_iso_day_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """T-300-01 and T-300-04. The freeze lines (the INFO of a frozen derive and the WARNING of a
+    fallback one) carry ints, the ISO first-mark day and, on the fallback, the closed token: no
+    float (a wallet or an amount would be one) and no key id. And after a freeze the key-mode
+    completion line (``derive_broker_dailies: upserted``, a line that carries the key id by design)
+    still reports the FULL realized-record and funding-row counts, rows dated after ``S`` included:
+    the Bybit path reads ``realized`` and ``funding`` after the combine only there, so a rebind of
+    either to the era's cut lists shows up in that line and nowhere else."""
+    caplog.set_level(logging.INFO, logger="quantalyze.analytics.job_worker")
+    fx = standard_fixture()
+    assert any(d > S for d in fx.funding) and any(d > S for d in fx.pnl)
+    live = consistent_wallet(fx) - CONVERSION
+
+    await _derive_bybit_key(fx, live_wallet=live)
+    frozen_records = list(caplog.records)
+    caplog.clear()
+    await _derive_bybit_key(fx, live_wallet=live, marks=DERIVE_FALLBACKS["wallet-dust"])
+    fallback_records = list(caplog.records)
+    caplog.clear()
+
+    def freeze_lines(records: list[logging.LogRecord], level: int) -> list[logging.LogRecord]:
+        return [
+            r for r in records
+            if r.name == JOB_WORKER_LOGGER and r.levelno == level
+            and r.getMessage().startswith(FREEZE_LINE_PREFIX)
+        ]
+
+    frozen_lines = freeze_lines(frozen_records, logging.INFO)
+    fallback_lines = freeze_lines(fallback_records, logging.WARNING)
+    # Non-empty first, so a format drift (an f-string line has empty args, a renamed prefix matches
+    # nothing, an uncaptured INFO level is missing) is RED here instead of passing a loop over nothing.
+    assert frozen_lines, "no INFO freeze line was captured from the frozen derive"
+    assert fallback_lines, "no WARNING freeze line was captured from the fallback derive"
+    for rec in [*frozen_lines, *fallback_lines]:
+        assert isinstance(rec.args, tuple) and rec.args, (
+            f"a freeze line must pass its values as %-arguments: {rec.getMessage()!r}"
+        )
+
+    tokens = {"first_mark_wallet_unusable", "no_realized_era_before_first_mark"}
+    for rec in [*frozen_lines, *fallback_lines]:
+        assert KEY not in rec.getMessage() and USER not in rec.getMessage()
+        for arg in rec.args:  # type: ignore[union-attr]
+            if isinstance(arg, str):
+                is_day = len(arg) == 10 and date.fromisoformat(arg).isoformat() == arg
+                assert is_day or arg in tokens, f"a freeze line carries {arg!r}"
+            else:
+                assert type(arg) is int, f"a freeze line carries {type(arg).__name__} {arg!r}"
+    assert all(len(r.args) == 2 for r in fallback_lines)  # type: ignore[arg-type]
+
+    completion = [
+        r for r in frozen_records
+        if r.name == JOB_WORKER_LOGGER and r.getMessage().startswith("derive_broker_dailies: upserted")
+    ]
+    assert completion, "the frozen derive wrote no key-mode completion line"
+    seen = re.search(r"realized=(\d+) funding=(\d+)", completion[0].getMessage())
+    assert seen, completion[0].getMessage()
+    full = (len(fx.realized_records()), len(fx.funding_rows()))
+    assert (int(seen.group(1)), int(seen.group(2))) == full, (
+        f"completion line reads realized={seen.group(1)} funding={seen.group(2)}, "
+        f"the fixture holds realized={full[0]} funding={full[1]}"
+    )
