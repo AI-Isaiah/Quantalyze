@@ -68,8 +68,12 @@ const LABEL =
   "text-micro font-semibold uppercase tracking-wider text-text-muted";
 const VALUE = "mt-1 font-mono text-lg font-medium tabular-nums whitespace-nowrap";
 
-/** 288 S1 strategy line, one strategy. */
+/** 288 S1 copy, verbatim from 289-UI-SPEC "Copywriting Contract". */
+const AUM_REFUSED_CAPTION = "AUM appears with your allocation's history. See the note below.";
+const AUM_PARTIAL_LINE = "The breakdown by strategy appears after the next daily recompute.";
 const ONE_STRATEGY_LINE = (label: string) => `${label} is the only strategy in your allocation.`;
+const STRATEGY_COUNT_LINE = (n: number, m: number) =>
+  m === n ? `${n} strategies` : `${n} strategies \u00b7 ${m} counted in AUM`;
 
 function Cell({
   label,
@@ -147,9 +151,22 @@ function AumRow({
           .filter((half): half is string => half !== null)
           .join(" · ");
 
+  // Precedence: no figure -> the refused caption; a figure without terminals -> the
+  // partial line; one row -> the one-key line; several -> the count line. A figure
+  // with no rows at all (the reader dropped every entry) has no 288 reading, so it
+  // prints no strategy line rather than "0 strategies" (flagged for 289-12).
   let line: string | null = null;
-  if (aum !== null && strategyRows !== null && strategyRows.length === 1) {
+  if (aum === null) {
+    line = AUM_REFUSED_CAPTION;
+  } else if (strategyRows === null) {
+    line = AUM_PARTIAL_LINE;
+  } else if (strategyRows.length === 1) {
     line = ONE_STRATEGY_LINE(strategyRows[0].label);
+  } else if (strategyRows.length > 1) {
+    const counted = strategyRows.filter(
+      (r) => r.capitalUsd !== null && Number.isFinite(r.capitalUsd),
+    ).length;
+    line = STRATEGY_COUNT_LINE(strategyRows.length, counted);
   }
 
   return (
@@ -178,7 +195,7 @@ function AumRow({
       )}
       {line !== null && (
         <p
-          data-testid="glance-aum-line"
+          data-testid={aum === null ? "glance-aum-caption" : "glance-aum-line"}
           className="text-caption text-text-secondary @lg:col-span-2"
         >
           {line}

@@ -258,7 +258,7 @@ describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
       expect(figure.textContent).toBe("\u2014");
       expect(figure.className).not.toMatch(/text-(positive|negative|warning|accent)/);
       expect(figure.hasAttribute("aria-describedby")).toBe(false);
-      expect(row.textContent).toContain(
+      expect(within(row).getByTestId("glance-aum-caption").textContent).toBe(
         "AUM appears with your allocation's history. See the note below.",
       );
       expect(within(row).queryByTestId("glance-aum-stamp")).toBeNull();
