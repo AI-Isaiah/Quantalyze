@@ -18,8 +18,10 @@
  *
  * SCOPE. PR-2 holds the function-path arms (plan 297-06), the owner's wizard draft read
  * (arm (e), plan 297-08) and the owner arms (f) to (h) (plan 297-11: own draft through the
- * gated read, the edit round trip, the explicit page selects). Plan 13 adds the refusal arms
- * once PR-3's migration replays on the lane.
+ * gated read, the edit round trip, the explicit page selects). PR-3 (plan 13, 2026-12-20)
+ * adds the refusal arms (i) and (j): once the `authenticated` grant migration replays on the
+ * lane, a signed-in non-owner non-allocator is refused each of the four dollar-valued columns
+ * with 42501 naming the table, and still reads every other column of both tables.
  *
  * Gate: the sec-005 shape, `HAS_LIVE_DB` plus the anon key (`signInAsTestUser` needs it). It
  * names `HAS_LIVE_DB`, so `scripts/live-db-lane-corpus.mjs` derives it into the live-DB lane
@@ -360,6 +362,57 @@ describe("authenticated dollar-figures live probe - the gated read as real signe
       // The `->`/`->>` aliases defeat postgrest-js's select parser, so the row type is a cast.
       const compareRows = (compare.data ?? []) as unknown as Array<{ id: string }>;
       expect(compareRows.map((r) => r.id)).toEqual([seeded.publishedId]);
+    },
+  );
+
+  // ---- PR-3 (plan 13): the refusal arms. The migration revokes table-level SELECT from
+  // authenticated and re-grants column SELECT on every column but the four. A column grant
+  // cannot tell two signed-in users apart, so the refusal is for EVERY signed-in user and the
+  // gated read carries the figure for the owner and the approved allocator. ------------------
+
+  const REVOKED_AUTHENTICATED_COLUMNS: Array<
+    [table: "strategies" | "strategy_analytics", column: string, key: string]
+  > = [
+    ["strategies", "aum", "id"],
+    ["strategy_analytics", "trade_metrics", "strategy_id"],
+    ["strategy_analytics", "volume_metrics", "strategy_id"],
+    ["strategy_analytics", "exposure_metrics", "strategy_id"],
+  ];
+
+  it.skipIf(!HAS_AUTH_PROBE).each(REVOKED_AUTHENTICATED_COLUMNS)(
+    "(i) a signed-in non-owner non-allocator selecting %s.%s is refused by the GRANT layer (42501, naming the table)",
+    async (table, column, key) => {
+      const { data, error } = await managerClient
+        .from(table)
+        .select(column)
+        .eq(key, seeded.publishedId!);
+      expect(error, `${table}.${column} must be refused outright; data was returned`).not.toBeNull();
+      expect(error!.code).toBe("42501");
+      expect(error!.message).toMatch(new RegExp(`permission denied for table ${table}`));
+      expect(data).toBeNull();
+    },
+  );
+
+  it.skipIf(!HAS_AUTH_PROBE)(
+    "(j) the same client still reads the published strategy through the compare page's select and its analytics neighbour columns: the refusal is the four columns, not the tables",
+    async () => {
+      const strategy = await managerClient
+        .from("strategies")
+        .select(
+          `${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
+        )
+        .eq("id", seeded.publishedId!);
+      expect(strategy.error, "the compare page's select must not be refused").toBeNull();
+      // The `->`/`->>` aliases defeat postgrest-js's select parser, so the row type is a cast.
+      const strategyRows = (strategy.data ?? []) as unknown as Array<{ id: string }>;
+      expect(strategyRows.map((r) => r.id)).toEqual([seeded.publishedId]);
+
+      const analytics = await managerClient
+        .from("strategy_analytics")
+        .select("strategy_id, computed_at")
+        .eq("strategy_id", seeded.publishedId!);
+      expect(analytics.error, "an analytics neighbour column must not be refused").toBeNull();
+      expect(analytics.data).toHaveLength(1);
     },
   );
 

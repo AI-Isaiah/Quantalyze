@@ -833,3 +833,39 @@ to every non-published status (`draft`, `private`, `pending_review`, `archived`;
 `ACL-SVC` rationale: a `service_role` caller has no `auth.uid()`, so the function always answers it an empty set by
 design, and service-role readers keep reading the tables directly. This entry is history, not a live constant:
 read `ARMS_FLOOR` by SYMBOL from `scripts/mutation-floors.mjs`.
+
+## 2026-12-20 - Phase 297 DOLLARREAD, PR-3, plan 16: the authenticated dollar-column revoke gate
+
+New gate `supabase/tests/test_authenticated_dollar_columns_revoke.sql` pins migration
+`20261220150000_authenticated_dollar_columns_revoke.sql`: a table-level `REVOKE SELECT` from `authenticated` on
+`public.strategies` and `public.strategy_analytics`, then a catalogue-derived column re-grant that leaves out
+`strategies.aum` and `strategy_analytics.trade_metrics`, `volume_metrics` and `exposure_metrics`. A signed-in user
+who is neither owner nor approved allocator is refused each of the four with 42501, and the owner and approved
+allocator read them through `public.read_strategy_dollar_figures(uuid[])`. Nineteen arms, each with a prose
+`RED-UNDER` and a `RED-UNDER-M` twin and one `RED-UNDER-SETUP` that lists the PR-3 migration last: the catalogue
+arms (CA-*), the seed, the refusal arms (BA-*), the column sweep with its per-table exemption arrays and the
+exemption-integrity arms on both tables, the keep arms, and the gated path. The sweep fails on any column added
+to either table that nobody granted to `authenticated`, which is the ADD-COLUMN guard.
+
+Three 285.1 gates assumed `authenticated` holds table-level `SELECT` and were rewritten in the same PR, each
+keeping its arm count: `test_strategy_analytics_anon_grants.sql` (KEEP 1 reads `authenticated`'s column grant on
+`computed_at`, twin a column revoke), `test_anon_dollar_columns_revoke.sql` (K1 reads the four `service_role` rows
+only) and `test_strategies_anon_grants.sql` (KEEP 1 pins per-role verbs plus the `api_key_id` column `SELECT`).
+
+A DATED reading, taken on the merged tree (origin/main `78b99a19d`, Phase 290 FXRATES, which touches no migration,
+gate, floor or census file): the exit-0 full `node scripts/mutation-runner/run.mjs` run on the committed tree (an
+earlier full run, before the floors moved, printed the same counts and also exited 0) printed
+`scope: FULL 109/109 annotated files`, `coverage: files 109/136`, `lane-blocked: 0 file(s)`,
+`arms: 1269/1269/0`, `biting: 1269`, `lane-invocations: 1269` (the two independent tallies agree) and
+`per-arm lane time: mean 1.9s over 1269 arm run(s)`; the new file's row read
+`sections 19 / judged 19 / annotated 19 / waived 0 / biting 19`. `FILES_FLOOR` 108 -> 109, `ARMS_FLOOR`
+1250 -> 1269 (`WAIVED_CEILING` stays 0). The `sql-tests` anti-skip floors in `.github/workflows/ci.yml` moved with
+the file set, `SENTINEL_FLOOR` 44 -> 45 and `ARMS_FLOOR` 698 -> 717, read off the file's own
+`ALL 19 ARMS EXECUTED` sentinel and re-derived by `ci-anti-skip-gate.contract.test.ts`. The parser pins in
+`mutation-annotation-parser.test.ts` (`armsSeen` 1269, `stepsSeen` and `needles.length` 1372, `filesTotal` 136,
+`filesAnnotated` 109), the `scanned 136 file` pin in `lint-sql-gates.test.ts`, the synthetic FULL and SUBSET logs
+in `mutation-runner-floors.test.ts`, the two `KNOWN_THRESHOLD_SITES` keys in `gate-family-meta.test.ts` and the
+`SENTINEL_FLOOR` / `ARMS_FLOOR` pin in `drift-check-scripts.test.ts` moved in the same plan, each seen RED at its
+old value first. This entry is history, not a live constant: read `FILES_FLOOR`, `ARMS_FLOOR` and
+`WAIVED_CEILING` by SYMBOL from `scripts/mutation-floors.mjs`, and the `sql-tests` floors by
+`grep -n 'SENTINEL_FLOOR=' .github/workflows/ci.yml`.
