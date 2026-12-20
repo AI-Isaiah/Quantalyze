@@ -1,0 +1,393 @@
+"""Phase 300 OUTOFWINDOW plan 01 - a Bybit key's pre-mark history is rolled from its first stored mark, not from the live wallet.
+
+What these pin, and why each can fail
+-------------------------------------
+``run_derive_broker_dailies_job`` rebuilds a ccxt key's whole realized era on every nightly derive:
+it rolls the P&L records and flows back from an anchor. Without a stored mark that anchor is the
+live Bybit wallet. From the first stored mark ``S`` on, ``nav_marks_apply`` rule 3 says the base is
+"final the day ``S`` is stored and cannot move between derives": the first marked day is measured
+against the mark's own realized wallet ``nav - open_pnl``. The unfixed derive broke that promise.
+It kept rolling the era from the LIVE wallet, so when the account moved capital into a coin the
+stable-only anchor does not count, every pre-mark level shrank, the early levels went negative,
+``negative_nav_guard`` turned those days into NaN, and the key's first stored return day slid away
+from its opening deposit. ``replay_key_equity`` then counted that deposit as an out-of-window flow
+(a ``_BLOCKING_REASONS`` member) and the book read untrustworthy. The rule was behaving as
+designed. The returns were wrong.
+
+The fix (``services/job_worker.py::_realized_era_frozen_at_first_mark``): once a Bybit key has a
+stored mark, the combine takes the records, funding rows and flows dated on or before ``S`` and the
+first mark's wallet. This module runs the REAL derive (the real combine behind a recording spy, the
+real flow converter, the real marks apply) over an in-memory supabase that holds the marks and the
+csv rows, in KEY mode and in STRATEGY mode, then feeds the key-mode rows to the REAL allocator
+compose and the real ``replay_key_equity``.
+
+THE ORACLE IS INDEPENDENT OF THE CODE UNDER TEST. ``Fixture`` states a Bybit account FORWARD in
+exact rational arithmetic from the capital it started with (none, before the opening deposit):
+``L(d) = L(d-1) + P_d + F_d``, a return is ``P_d / L(d-1)``, a stored mark is the level plus a
+constant open profit. Every expected row is built from those, never read off the derive. The live
+wallet the derive is told is a free parameter, and the first mark's own wallet is the one thing
+the pre-mark rows may depend on.
+
+``services.nav_twr.flow_coverage_terminus_day`` is pinned to None, which pins the retention
+terminus and the full-history verdict off the wall clock (RESEARCH Pitfall 6: no gate here passes
+by date). Every amount and date is synthetic. This file holds no PROD value, label or id.
+
+PROOF-01 (each gate goes RED on a neutered copy, is restored from a byte backup with ``cp``, checked
+with ``cmp`` and goes GREEN; the plan 300-03 SUMMARY records every command and line):
+  N1: the Bybit freeze call site - make the freeze never apply (`if venue == "bybit":` -> `if False:`); RED first: test_out_of_window_flow_is_gone_when_the_live_wallet_converts_after_the_first_mark
+  N2: the helper's base - anchor on `nav` instead of `nav - open_pnl`; RED first: test_pre_mark_rows_ignore_the_live_wallet[key-mode-conversion]
+  N3: the rule-10 addition - drop the `placed_flow_instants` moved-in flow; RED first: test_flow_on_or_after_the_first_mark_is_placed_as_the_apply_places_it[flow-on-S+1-before-read]
+  N4: the quiet-S record - drop the appended zero day; RED first: test_pre_mark_rows_ignore_the_live_wallet[key-mode-quiet-S]
+  N5: the live wallet reaches the frozen combine - pass the live `equity` as the base; RED first: test_pre_mark_rows_are_byte_equal_across_live_wallets[key-mode]
+(plan 04 adds the helper, fallback, log and trailing-mark gates, plan 02 the cross-venue and cross-mode gates)
+"""
+from __future__ import annotations
+
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pandas as pd
+import pytest
+
+from services.allocator_equity_derive import DegradeReason, replay_key_equity
+from services.external_flows import ExternalFlow
+from services.job_worker import DispatchOutcome, run_derive_broker_dailies_job
+from tests.test_allocator_equity_dropped_day_pnl import _key_inputs_payload
+from tests.test_derive_broker_dailies_dualmode import _build_ctx
+from tests.test_nav_marks_compose_roundtrip import (
+    KeyDb,
+    assert_trustworthy,
+    compose_curve,
+    route_key_csv,
+)
+from tests.test_nav_marks_derive_apply import (
+    STRATEGY,
+    StrategyDb,
+    at_0010,
+    route_csv,
+    seed_mark,
+)
+from tests.test_nav_marks_writer import (  # noqa: F401  (autouse: re-binds the real writer)
+    _real_marks_writer,
+    route_marks,
+)
+
+KEY = "key-bybit"
+USER = "user-1"
+
+#: The fixture's calendar (all 2026, fixed; no wall clock anywhere).
+D0 = "2026-03-02"  # the opening deposit, the account's first ledger event
+D3 = "2026-03-05"  # a second, larger deposit
+S = "2026-03-17"  # the first stored mark day
+LABEL = "2026-03-21"  # the last stored mark day: the day the derive's clock closes
+OPEN_PNL = 25  # the open profit every stored mark carries: wallet = nav - 25
+OPENING_DEPOSIT = 10_000
+SECOND_DEPOSIT = 100_000
+#: The distance the "conversion" arm moves the live wallet away from the true level: capital
+#: the stable-only anchor no longer counts (the shape of the PROD defect).
+CONVERSION = 105_000
+
+
+def _day(offset: int, base: str = D0) -> str:
+    return (date.fromisoformat(base) + timedelta(days=offset)).isoformat()
+
+
+def _days(first: str, last: str) -> list[str]:
+    n = (date.fromisoformat(last) - date.fromisoformat(first)).days
+    return [_day(i, first) for i in range(n + 1)]
+
+
+def _ms(day: str, hour: int = 12, minute: int = 0) -> int:
+    d = date.fromisoformat(day)
+    return int(datetime(d.year, d.month, d.day, hour, minute, tzinfo=timezone.utc).timestamp() * 1000)
+
+
+@dataclass(frozen=True)
+class Fixture:
+    """One synthetic Bybit account, stated forward, in whole dollars (so every level is exact).
+
+    ``pnl`` is the realized daily P&L record per day, ``funding`` the signed funding per day, and
+    ``deposits`` the raw Unified transfer rows as ``(day, hour, minute, amount)``. A quiet day has no
+    record at all. The oracle is ``levels()``/``returns()`` below."""
+
+    pnl: dict[str, int]
+    funding: dict[str, int]
+    deposits: tuple[tuple[str, int, int, int], ...]
+    first_mark: str = S
+    last_mark: str = LABEL
+
+    # -- raw venue shapes the derive reads ------------------------------------------------
+
+    def realized_records(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "exchange": "", "symbol": "BTCUSDT", "side": "buy" if v >= 0 else "sell",
+                "price": abs(float(v)), "quantity": 1, "fee": 0, "fee_currency": "USDT",
+                "timestamp": f"{d}T00:00:00+00:00", "order_type": "daily_pnl",
+            }
+            for d, v in sorted(self.pnl.items())
+        ]
+
+    def funding_rows(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "strategy_id": "", "exchange": "bybit", "symbol": "BTCUSDT",
+                "amount": float(v),
+                "timestamp": datetime.fromisoformat(f"{d}T08:00:00+00:00"),
+            }
+            for d, v in sorted(self.funding.items())
+        ]
+
+    def unified_rows(self) -> list[dict[str, Any]]:
+        """The raw Unified transfer rows: int-ms timestamp, upper-case currency, absolute amount."""
+        return [
+            {"id": f"uni-{i}", "type": "deposit", "currency": "USDT", "amount": float(amount),
+             "timestamp": _ms(day, hour, minute), "fee": None}
+            for i, (day, hour, minute, amount) in enumerate(self.deposits)
+        ]
+
+    # -- the oracle: the account stated forward -------------------------------------------
+
+    def placed_flows(self) -> dict[str, int]:
+        """Each flow on the day the apply counts it (rule 10): a deposit dated ``S + 1`` and made
+        at or before the first mark's read (00:10Z on ``S + 1``) is inside the mark's wallet, so it
+        is counted on ``S``; every other deposit stays on its own day."""
+        read_day = _day(1, self.first_mark)
+        read_ms = _ms(read_day, 0, 10)
+        out: dict[str, int] = {}
+        for day, hour, minute, amount in self.deposits:
+            counted = self.first_mark if (day == read_day and _ms(day, hour, minute) <= read_ms) else day
+            out[counted] = out.get(counted, 0) + amount
+        return out
+
+    def day_pnl(self, day: str) -> int:
+        return self.pnl.get(day, 0) + self.funding.get(day, 0)
+
+    def levels(self, through: str) -> dict[str, Fraction]:
+        """End-of-day level: nothing before the opening deposit, then ``L(d) = L(d-1) + P_d + F_d``."""
+        flows = self.placed_flows()
+        out: dict[str, Fraction] = {}
+        level = Fraction(0)
+        for d in _days(D0, through):
+            level = level + self.day_pnl(d) + flows.get(d, 0)
+            out[d] = level
+        return out
+
+    def returns(self, through: str) -> dict[str, Fraction]:
+        """The return of every day after the opening day, ``P_d / L(d-1)``. The opening day (the
+        account's inception, prior capital zero) has none."""
+        lv = self.levels(through)
+        return {d: Fraction(self.day_pnl(d)) / lv[_day(-1, d)] for d in lv if d > D0}
+
+    def mark(self, day: str) -> Fraction:
+        """The stored NAV of a mark day: the true level plus the constant open profit."""
+        return self.levels(day)[day] + OPEN_PNL
+
+    def seam_return(self) -> Fraction:
+        """The first marked day's row: ``(M_S - L(S-1) - F_S) / L(S-1)`` with ``M_S = L(S) + 25``."""
+        lv = self.levels(self.first_mark)
+        before = lv[_day(-1, self.first_mark)]
+        flows = self.placed_flows().get(self.first_mark, 0)
+        return (self.mark(self.first_mark) - before - flows) / before
+
+    def pre_mark_rows(self) -> dict[str, Fraction]:
+        """What the csv must hold on or before ``S``: the realized returns of D0 + 1 .. S - 1, then
+        the seam row on ``S``. ``D0`` has no row (the inception day, D-13)."""
+        rows = {d: r for d, r in self.returns(self.first_mark).items() if d < self.first_mark}
+        rows[self.first_mark] = self.seam_return()
+        return rows
+
+
+def standard_fixture(*, extra_deposits: tuple[tuple[str, int, int, int], ...] = ()) -> Fixture:
+    """Two deposits (D0 10000, D3 100000), P&L every day D0 .. LABEL alternating +50 / -30, funding on
+    three days, one of them ``S``."""
+    pnl = {d: (50 if i % 2 == 0 else -30) for i, d in enumerate(_days(D0, LABEL))}
+    return Fixture(
+        pnl=pnl,
+        funding={_day(6): 4, S: -6, _day(17): 2},
+        deposits=((D0, 12, 0, OPENING_DEPOSIT), (D3, 12, 0, SECOND_DEPOSIT), *extra_deposits),
+    )
+
+
+def quiet_s_fixture() -> Fixture:
+    """``S``, ``S - 1`` and ``S - 2`` have no record, funding row or flow; records resume on ``S + 1``.
+    The live chain stores the quiet days as 0.0 rows; the frozen chain must too."""
+    base = standard_fixture()
+    quiet = {_day(-2, S), _day(-1, S), S}
+    return Fixture(
+        pnl={d: v for d, v in base.pnl.items() if d not in quiet},
+        funding={d: v for d, v in base.funding.items() if d not in quiet},
+        deposits=base.deposits,
+    )
+
+
+# --------------------------------------------------------------------------------------
+# The derive harnesses: REAL combine (recording spy), REAL flow converter, REAL marks apply
+# --------------------------------------------------------------------------------------
+
+
+@dataclass
+class DeriveRun:
+    result: Any
+    capture: dict[str, Any]
+    db: Any
+    combine_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = field(default_factory=list)
+
+    def rows(self) -> dict[str, float]:
+        return self.db.rows(KEY) if isinstance(self.db, KeyDb) else self.db.rows(STRATEGY)
+
+
+def seed_marks(db: Any, fx: Fixture, mark_days: list[str] | None = None) -> None:
+    """Store a mark on each day: nav = level + 25, open profit 25, so the wallet is the level."""
+    for day in mark_days if mark_days is not None else _days(fx.first_mark, fx.last_mark):
+        seed_mark(
+            db, day, float(fx.mark(day)), key=KEY, open_pnl=float(OPEN_PNL), venue="bybit"
+        )
+
+
+def _patches(
+    ctx: MagicMock, fx: Fixture, *, live: tuple[float | None, bool], now: datetime,
+    spy: Any, preflight: str,
+) -> list[Any]:
+    equity, balance_error = live
+    return [
+        patch(preflight, new=AsyncMock(return_value=ctx)),
+        patch("services.job_worker.fetch_all_trades", new=AsyncMock(return_value=fx.realized_records())),
+        patch("services.job_worker.get_and_clear_last_okx_transfer_read", new=lambda: ()),
+        patch("services.job_worker.aclose_exchange", new=AsyncMock()),
+        patch(
+            "services.exchange.fetch_account_equity_and_upnl_usd",
+            new=AsyncMock(return_value=(equity, balance_error, 0.0, False)),
+        ),
+        patch("services.funding_fetch.fetch_funding_okx", new=AsyncMock(return_value=[])),
+        patch("services.funding_fetch.fetch_funding_binance", new=AsyncMock(return_value=[])),
+        patch("services.funding_fetch.fetch_funding_bybit", new=AsyncMock(return_value=fx.funding_rows())),
+        patch("services.ccxt_flow_fetch.fetch_ccxt_transfers", new=AsyncMock(return_value=[])),
+        # The REAL converter (not patched) turns these raw rows into flows and fills the instants.
+        patch(
+            "services.job_worker.fetch_bybit_unified_flows",
+            new=AsyncMock(return_value=(fx.unified_rows(), [])),
+        ),
+        patch("services.job_worker._resolve_ccxt_flow_price_index", new=AsyncMock(return_value={})),
+        patch("services.broker_dailies.combine_realized_and_funding", new=spy),
+        patch("services.job_worker.db_execute", new=AsyncMock(side_effect=lambda fn: fn())),
+        patch("services.job_worker._utc_now", new=MagicMock(return_value=now)),
+        # Pins the retention terminus AND the full-history verdict off the wall clock.
+        patch("services.nav_twr.flow_coverage_terminus_day", new=MagicMock(return_value=None)),
+    ]
+
+
+def _recording_spy(calls: list[tuple[tuple[Any, ...], dict[str, Any]]]) -> Any:
+    import services.broker_dailies as _bd
+
+    real = _bd.combine_realized_and_funding
+
+    def _spy(*args: Any, **kwargs: Any) -> Any:
+        calls.append((args, dict(kwargs)))
+        return real(*args, **kwargs)
+
+    return _spy
+
+
+async def _derive_bybit_key(
+    fx: Fixture, *, live_wallet: float | None, live_read_failed: bool = False,
+    mark_days: list[str] | None = None, now_day: str | None = None,
+) -> DeriveRun:
+    """The real KEY-mode derive of one Bybit key. ``live_wallet`` is what the derive's own wallet
+    read returns (``None`` with ``live_read_failed`` is a failed read); ``mark_days`` are the days a
+    mark is stored for (default: every day from ``S`` through the label day)."""
+    db = KeyDb()
+    seed_marks(db, fx, mark_days)
+    ctx, capture = _build_ctx(
+        key_row={"id": KEY, "exchange": "bybit", "user_id": USER}, strategy_row=None
+    )
+    route_key_csv(route_marks(ctx, db), db)
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    patches = _patches(
+        ctx, fx, live=(live_wallet, live_read_failed),
+        now=at_0010(now_day or _day(1, fx.last_mark)), spy=_recording_spy(calls),
+        preflight="services.job_worker._allocator_key_preflight",
+    )
+    with ExitStack() as stack:
+        for p in patches:
+            stack.enter_context(p)
+        result = await run_derive_broker_dailies_job(
+            {"id": "j", "kind": "derive_broker_dailies", "api_key_id": KEY}
+        )
+    return DeriveRun(result, capture, db, calls)
+
+
+async def _derive_bybit_strategy(
+    fx: Fixture, *, live_wallet: float | None, live_read_failed: bool = False,
+    mark_days: list[str] | None = None, now_day: str | None = None,
+) -> DeriveRun:
+    """The real STRATEGY-mode derive of the same Bybit key: the same records, flows and marks, read
+    through ``_exchange_preflight``, persisted to the strategy's csv rows."""
+    db = StrategyDb()
+    seed_marks(db, fx, mark_days)
+    ctx, capture = _build_ctx(
+        key_row={"id": KEY, "exchange": "bybit", "user_id": USER},
+        strategy_row={"id": STRATEGY, "user_id": USER},
+    )
+    route_csv(route_marks(ctx, db), db)
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    patches = _patches(
+        ctx, fx, live=(live_wallet, live_read_failed),
+        now=at_0010(now_day or _day(1, fx.last_mark)), spy=_recording_spy(calls),
+        preflight="services.job_worker._exchange_preflight",
+    )
+    with ExitStack() as stack:
+        for p in patches:
+            stack.enter_context(p)
+        result = await run_derive_broker_dailies_job(
+            {"id": "j", "kind": "derive_broker_dailies", "strategy_id": STRATEGY}
+        )
+    return DeriveRun(result, capture, db, calls)
+
+
+def consistent_wallet(fx: Fixture) -> float:
+    """What a live wallet reads when nothing has moved since the last mark: the true level."""
+    return float(fx.levels(fx.last_mark)[fx.last_mark])
+
+
+# --------------------------------------------------------------------------------------
+# The tracer: a converted wallet no longer degrades the key's verdict
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_out_of_window_flow_is_gone_when_the_live_wallet_converts_after_the_first_mark() -> None:
+    """The PROD defect, synthetic. The account was funded on D0 (10 000) and D3 (100 000) and its
+    first stored mark is S, two weeks later. Between the first mark and now the account moved
+    105 000 into a coin the stable-only anchor does not count, so the live wallet reads 105 000 below
+    the true level. The unfixed derive rolled the realized era back from that live wallet: the first
+    levels went negative, ``negative_nav_guard`` NaN'd D0 .. D3 and the first stored return day slid
+    to D4, four days after the opening deposit. ``replay_key_equity`` then counts the D0 deposit as an
+    out-of-window flow. Frozen at the first mark, the era is rolled from the mark's own wallet, the
+    first stored day is D0 + 1 and the D0 deposit is the opening eve (Phase 254, unchanged)."""
+    fx = standard_fixture()
+    run = await _derive_bybit_key(fx, live_wallet=consistent_wallet(fx) - CONVERSION)
+    assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+    rows = run.rows()
+
+    payload = await compose_curve(run.db, run.capture, key=KEY, venue="bybit")
+    # The reason is asserted FIRST, so a RED line names it.
+    assert "out_of_window_flow" not in payload["degrade_reasons"], payload["degrade_reasons"]
+    assert_trustworthy(payload)
+
+    assert min(rows) <= _day(1, D0), f"the first stored return day is {min(rows)}, D0 is {D0}"
+
+    ki = _key_inputs_payload(run.capture, KEY)
+    returns = pd.Series(rows, name=KEY).sort_index()
+    ke = replay_key_equity(
+        returns,
+        [ExternalFlow(f["utc_day_iso"], f["usd_signed"]) for f in ki["flows"]],
+        ki["anchor_usd"],
+        realized_terminal=(ki["realized_terminal_day"], ki["realized_terminal_usd"]),
+    )
+    assert DegradeReason.OUT_OF_WINDOW_FLOW not in ke.degrade_reasons
+    assert ke.flags.get("opening_deposit_exempted") == 1
