@@ -119,6 +119,29 @@ class TestClassifyException:
             kind, _msg = classify_exception(exc)
             assert kind == "unknown", (type(exc).__name__, str(exc), kind)
 
+    def test_okx_read_refusals_follow_the_bybit_rule(self) -> None:
+        """Phase 292 FX-04: ``OkxPositionReadRefused`` is a RuntimeError subclass, so without an
+        arm it falls through to ``unknown`` (retried on the 30 s to 6 h ladder). Same rule as
+        ``BybitPositionReadRefused``: only the deterministic reason is permanent. A position with
+        no instrument record in the markets ccxt loads inside ``fetch_positions`` (or an instId the
+        symbol grammar rejects) is refused again by every retry, which reloads the same instrument
+        list. A mark or value that cannot be read can be a passing venue state, so those two stay
+        ``unknown``. Mutation guard: drop the arm and the permanent case flips to 'unknown'; widen
+        it to every OKX refusal and the two unknown cases flip to 'permanent'."""
+        from services.positions import (
+            OKX_UNKNOWN_INSTRUMENT_REASON,
+            OKX_UNREADABLE_VALUE_REASON,
+            OKX_UNUSABLE_MARK_REASON,
+            OkxPositionReadRefused,
+        )
+
+        kind, msg = classify_exception(OkxPositionReadRefused(OKX_UNKNOWN_INSTRUMENT_REASON))
+        assert kind == "permanent", (kind, msg)
+        assert msg == OKX_UNKNOWN_INSTRUMENT_REASON
+        for reason in (OKX_UNUSABLE_MARK_REASON, OKX_UNREADABLE_VALUE_REASON):
+            kind, _msg = classify_exception(OkxPositionReadRefused(reason))
+            assert kind == "unknown", (reason, kind)
+
     def test_bybit_cloudfront_geoblock_is_permanent_not_rate_limit(self) -> None:
         """Bybit's CloudFront country-block returns a non-JSON 403 that ccxt
         mis-maps to RateLimitExceeded. It MUST classify permanent (no retry,
