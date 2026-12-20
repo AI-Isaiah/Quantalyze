@@ -516,11 +516,54 @@ Plans:
 2. A signed-in user who is neither the owner nor an allocator is refused `aum` and each of the three blobs, while the owner and an allocator still read them, and a SQL gate proves both sides. (DOLLAR-01)
 3. The migration ships as its own PR with `migration-reviewer` and `rls-policy-auditor` both clean before the merge. Tracked text names the request shapes at class level only, never as a working exploit.
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
-**Plans:** 0 plans
+**Plans:** 17 plans
 **UI hint**: no
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1**
+- [ ] 297-01-PLAN.md — PR-1: the gated read `read_strategy_dollar_figures` migration, its functions snapshot and types entry, proven on the local stack
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 297-02-PLAN.md — PR-1: the SQL gate for both sides of the rule and the rollback
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 297-03-PLAN.md — PR-1: the 54-row persona parity arm
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 297-04-PLAN.md — PR-1: census moves by measurement and pre-open checks
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 297-05-PLAN.md — PR-1 close-out: the function's posture read on PROD after the apply
+- [ ] 297-06-PLAN.md — PR-2: the reader helper, Discovery reads AUM through the gated read, the live probe
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 297-07-PLAN.md — PR-2: the edit page and My Strategies read AUM through the gated read
+- [ ] 297-08-PLAN.md — PR-2: the wizard draft and the draft route read AUM through the gated read
+- [ ] 297-09-PLAN.md — PR-2: Compare's explicit list and the two dead readers narrowed
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 297-10-PLAN.md — PR-2: the census alias, cast and embed fix, the standing signed-in census, the parity test
+
+**Wave 8** *(blocked on Wave 7 completion)*
+- [ ] 297-11-PLAN.md — PR-2: the owner round trip and the simulated PR-3 revoke on the local stack, pre-open checks
+
+**Wave 9** *(blocked on Wave 8 completion)*
+- [ ] 297-12-PLAN.md — PR-2 close-out: READY on production and no signed-in dollar-read failure
+
+**Wave 10** *(blocked on Wave 9 completion)*
+- [ ] 297-13-PLAN.md — PR-3: the `authenticated` grant-change migration, proven on the local stack and the pg-lane
+
+**Wave 11** *(blocked on Wave 10 completion)*
+- [ ] 297-14-PLAN.md — PR-3: the SQL gate for the refusal, the column sweep and the gated paths, and the rollback
+
+**Wave 12** *(blocked on Wave 11 completion)*
+- [ ] 297-15-PLAN.md — PR-3: the three anon-grant gate arms rewritten, the corpus green with PR-3 replayed
+
+**Wave 13** *(blocked on Wave 12 completion)*
+- [ ] 297-16-PLAN.md — PR-3: census moves by measurement, PROD's ACL re-read and pre-open checks
+
+**Wave 14** *(blocked on Wave 13 completion)*
+- [ ] 297-17-PLAN.md — PR-3 close-out: the grant shape read on PROD after the apply, both 285.1 TODOS entries closed
 
 ### Phase 298: BOOKUAT — the founder confirms the real book against the venues, before and after one key's disconnect
 
