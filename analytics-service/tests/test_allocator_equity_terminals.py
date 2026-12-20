@@ -23,6 +23,7 @@ import pytest
 
 import services.allocator_equity_compose as compose_mod
 from services.allocator_equity_compose import compose_allocator_equity
+from services.external_flows import ExternalFlow
 from services.job_worker import DispatchOutcome
 from services.nav_twr import NavReconstructionError
 from tests.test_nav_marks_compose_roundtrip import (
@@ -401,3 +402,127 @@ async def test_terminal_disagreement_writes_the_refusal_record(
     assert "key terminals" in (result.error_message or "")
     assert _curve_upserts(fake) == []
     _assert_refusal_recorded(fake, "alloc-1", "compose_refused")
+
+
+# --------------------------------------------------------------------------------------
+# key_omissions: each key the compose received and left out by an anchor reason, once
+# --------------------------------------------------------------------------------------
+
+_OMISSION_REASONS = (
+    "dust",
+    "nonpositive",
+    "balance_error",
+    "nonfinite",
+    "flow_drop",
+    "native_unit",
+)
+
+
+def _with_nulls(
+    nulls: dict[str, str | None], *, with_returns: set[str] = frozenset(), **kwargs: Any  # type: ignore[assignment]
+) -> dict[str, Any]:
+    """A live key ``A`` plus one null-anchor key per entry of ``nulls`` (id -> reason, or None for
+    a key whose token is missing). A key in ``with_returns`` also carries a flat return series."""
+    returns = {"A": _flat(DAYS)}
+    anchors: dict[str, float | None] = {"A": A_LEVEL}
+    for key in nulls:
+        anchors[key] = None
+        if key in with_returns:
+            returns[key] = _flat(DAYS)
+    reasons = {k: r for k, r in nulls.items() if r is not None}
+    return _compose(returns, anchors, reasons, **kwargs)
+
+
+def test_key_omissions_names_each_anchor_reason() -> None:
+    """One live key and one null-anchor key per reason. ``flow_drop`` and ``native_unit`` also
+    carry a return series (the compose accepts both shapes). The list is the six pairs, sorted by
+    id, and an entry holds no field but those two."""
+    nulls = {f"n{i}-{reason}": reason for i, reason in enumerate(_OMISSION_REASONS)}
+    payload = _with_nulls(nulls, with_returns={"n4-flow_drop", "n5-native_unit"})
+
+    assert payload["key_omissions"] == [
+        {"api_key_id": "n0-dust", "reason": "dust"},
+        {"api_key_id": "n1-nonpositive", "reason": "nonpositive"},
+        {"api_key_id": "n2-balance_error", "reason": "balance_error"},
+        {"api_key_id": "n3-nonfinite", "reason": "nonfinite"},
+        {"api_key_id": "n4-flow_drop", "reason": "flow_drop"},
+        {"api_key_id": "n5-native_unit", "reason": "native_unit"},
+    ]
+    # The keys left out hold no terminal: only the live key does, and it is the whole curve.
+    assert [t["api_key_id"] for t in payload["key_terminals"]] == ["A"]
+    assert _sums_to_curve_last(payload)
+
+
+@pytest.mark.parametrize("with_returns", [False, True], ids=["no_returns", "with_returns"])
+@pytest.mark.parametrize("reason", _OMISSION_REASONS)
+def test_every_reason_is_listed_once_with_or_without_a_return_series(
+    reason: str, with_returns: bool
+) -> None:
+    payload = _with_nulls({"N": reason}, with_returns={"N"} if with_returns else set())
+    assert payload["key_omissions"] == [{"api_key_id": "N", "reason": reason}]
+
+
+def test_key_omissions_never_repeats_a_named_list() -> None:
+    """A key named by an existing list is not named again, and a key holding a terminal never is.
+    ``native_unpriced`` with no anchor is in ``unpriced_native_keys`` only."""
+    payload = _with_nulls({"N": "native_unpriced"})
+    assert payload["unpriced_native_keys"] == [
+        {"api_key_id": "N", "day": None, "reason": "day_unknown"}
+    ]
+    assert "key_omissions" not in payload
+
+    # A no-capital exit and a failing-key exit are anchored keys named by their own lists.
+    no_cap = _no_capital_exit()
+    assert [e["api_key_id"] for e in no_cap["no_capital_exited_keys"]] == ["B"]
+    assert "key_omissions" not in no_cap
+    failing = _failing_key_exit()
+    assert [e["api_key_id"] for e in failing["failing_key_exits"]] == ["A"]
+    assert "key_omissions" not in failing
+
+    # Mixed: the unpriced-native key stays in its own list, the dust key is the only omission.
+    both = _with_nulls({"N": "native_unpriced", "D": "dust"})
+    assert [e["api_key_id"] for e in both["unpriced_native_keys"]] == ["N"]
+    assert both["key_omissions"] == [{"api_key_id": "D", "reason": "dust"}]
+    held = {t["api_key_id"] for t in both["key_terminals"]}
+    assert held == {"A"}
+    assert held.isdisjoint(o["api_key_id"] for o in both["key_omissions"])
+
+
+def test_a_no_capital_candidate_taken_back_out_is_not_named_in_key_omissions() -> None:
+    """DESIGN FINDING, pinned as it stands. A candidate the compose takes back out (its replay
+    refuses) is left out of AUM with a blocking ``dropped_key`` and is named by no list. Naming it
+    here would make the fallback payload differ from the payload composed without the rule, and
+    the existing ``no_capital_exit`` fallback pins say that payload is byte-equal. Its anchor is
+    not NULL when it reaches the compose, so ``key_omissions`` (anchor reasons only) skips it."""
+    payload = compose_allocator_equity(
+        {"A": _flat(DAYS), "B": _flat(DAYS[:3])},
+        {"A": [], "B": [ExternalFlow(utc_day_iso=DAYS[2], usd_signed=-1_050.0)]},
+        {"A": A_LEVEL, "B": -50.0},
+        {},
+        realized_terminal_by_key={"A": (LAST, A_LEVEL), "B": (DAYS[2], -50.0)},
+        departed_end_by_key={"B": DAYS[2]},
+        no_capital_exit_by_key={"B": ("nonpositive", DAYS[2])},
+    )
+    assert "dropped_key" in payload["degrade_reasons"]
+    assert "no_capital_exited_keys" not in payload
+    assert "key_omissions" not in payload
+    assert [t["api_key_id"] for t in payload["key_terminals"]] == ["A"]
+    assert _sums_to_curve_last(payload)
+
+
+def test_key_omissions_is_absent_when_empty() -> None:
+    """A book with no null-anchor key has no ``key_omissions`` field at all (present-only, so an
+    older reader sees nothing new), while ``key_terminals`` is present."""
+    payload = _two_live()
+    assert "key_omissions" not in payload
+    assert len(payload["key_terminals"]) == 2
+
+
+def test_key_omissions_skips_an_unknown_reason() -> None:
+    """A reason outside the closed set, or a missing token, is not listed, and the compose's own
+    degrade behaviour for the key is exactly what it was: NO_ANCHOR, MISSING_SERIES (value
+    ``d3_missing_series``) and the blocking DROPPED_KEY for a real-capital read failure with no return series."""
+    payload = _with_nulls({"X": "something_new", "M": None})
+    assert "key_omissions" not in payload
+    assert payload["degrade_reasons"] == ["d3_missing_series", "dropped_key", "no_anchor"]
+    assert payload["is_trustworthy"] is False

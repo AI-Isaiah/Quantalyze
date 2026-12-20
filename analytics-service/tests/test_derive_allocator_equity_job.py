@@ -6000,10 +6000,14 @@ def _nc_stale_curve_row() -> dict[str, Any]:
 
 
 def _nc_without_run_stamps(payload: dict) -> dict:
-    """A copy of ``payload`` without the two fields a candidate fault legitimately changes."""
+    """A copy of ``payload`` without the fields a candidate fault legitimately changes."""
     out = {**payload, "inputs": dict(payload["inputs"])}
     out["inputs"].pop("composed_at", None)
     out["inputs"].pop("no_capital_exit_refused", None)
+    # 289: ``key_omissions`` names the anchor token a key was read with, and the caller's reference
+    # book deliberately swaps that token (``balance_error`` for the stored ``dust``), so the one
+    # field that states the token is the one that differs. Everything else must still be equal.
+    out.pop("key_omissions", None)
     return out
 
 

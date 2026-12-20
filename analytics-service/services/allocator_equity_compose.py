@@ -89,6 +89,20 @@ _NO_CAPITAL_KEY_EXITED = "no_capital_key_exited"
 # was failing or its read was incomplete. The name travels with the exit, never as a degrade reason.
 FAILING_KEY_EXIT_REASONS: frozenset[str] = frozenset({"sync_failing", "read_incomplete"})
 _FAILING_KEY_EXITED = "failing_key_exited"
+# 289 BAUM-01 / BAUM-03: the closed reasons a key left out of AUM by its anchor can carry in
+# ``payload["key_omissions"]``. The tokens are the epilogue's ``anchor_null_reason`` values. No
+# amount ever travels with one.
+KEY_OMISSION_REASONS: frozenset[str] = frozenset(
+    {
+        "dust",
+        "nonpositive",
+        "balance_error",
+        "nonfinite",
+        "flow_drop",
+        _NATIVE_UNIT_REASON,
+        _NATIVE_UNPRICED_REASON,
+    }
+)
 
 
 class PortfolioReturns(NamedTuple):
@@ -614,7 +628,14 @@ def compose_allocator_equity(
     and are filled from the key's stored inputs by a later step. The sum is asserted before the
     payload is returned: a disagreement raises ``NavReconstructionError`` (counts only), which the
     job turns into the compose-refused record, so a breakdown that disagrees with its curve is
-    never stored."""
+    never stored.
+
+    ``payload["key_omissions"]`` (289) is present only when non-empty: a list sorted by key id of
+    ``{"api_key_id", "reason"}`` for each key the compose received with a NULL anchor and a reason
+    in ``KEY_OMISSION_REASONS``. A key already named by ``unpriced_native_keys``,
+    ``no_capital_exited_keys`` or ``failing_key_exits``, or holding a terminal, is not named
+    again, so each key left out of AUM is named in exactly one list. No amount enters it. It
+    changes no math, no flag and no degrade reason."""
     failing_key_exits: list[dict[str, Any]] = []
     for fk, (freason, fday) in sorted((failing_key_exit_by_key or {}).items()):
         if freason not in FAILING_KEY_EXIT_REASONS:
@@ -1178,6 +1199,23 @@ def compose_allocator_equity(
         flag_tokens.add(_NO_CAPITAL_KEY_EXITED)
     if failing_key_exits:
         flag_tokens.add(_FAILING_KEY_EXITED)
+    # 289: the keys the compose received and left out of AUM by their anchor, named once. A key
+    # already named by another list, or holding a terminal, is never named here. A no-capital
+    # candidate taken back out above is not named: its payload is pinned byte-equal to today's.
+    already_named = (
+        {t["api_key_id"] for t in key_terminals}
+        | {e["api_key_id"] for e in unpriced_native}
+        | {e["api_key_id"] for e in no_capital_exited}
+        | {e["api_key_id"] for e in failing_key_exits}
+    )
+    omission_reasons: dict[str, str | None] = {
+        k: _null_reasons.get(k) for k, a in anchors_by_key.items() if a is None
+    }
+    key_omissions: list[dict[str, Any]] = [
+        {"api_key_id": k, "reason": reason}
+        for k, reason in sorted(omission_reasons.items())
+        if reason in KEY_OMISSION_REASONS and k not in already_named
+    ]
     returns_rows = book_returns.rows
     skipped_days = book_returns.skipped_nonpositive_days
     if book_returns.nonfinite_days:
@@ -1258,4 +1296,8 @@ def compose_allocator_equity(
         # Additive, present only when the job named an exited failing key (an older reader never
         # sees it). Key id, closed reason and ISO day only: no amount, level or venue.
         payload["failing_key_exits"] = failing_key_exits
+    if key_omissions:
+        # Additive, present only when a key was left out by its anchor (an older reader never sees
+        # it). Key id and closed reason only: no amount, level or venue.
+        payload["key_omissions"] = key_omissions
     return payload
