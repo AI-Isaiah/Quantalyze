@@ -631,3 +631,475 @@ No framework install; no shared fixture changes.
 
 **Research date:** 2026-12-20
 **Valid until:** 2026-12-27 (Bybit's collateral rules and the deployed commit move; re-read the docs on the day of the run)
+
+---
+
+## Fix research (after the probe, 2026-12-20)
+
+**Researched:** 2026-12-20, at worktree head `8f887d220` (which contains Phase 300's merge `da6c589d0`). Line numbers below are at that head and drift whenever another phase merges; a plan cites a symbol and re-resolves any `file:line` anchor at planning time (`plan-anchor-verify` fails on a miss).
+**Scope:** the FIX plans of Phase 301 (plan 01, the probe, is complete). Everything above this heading is the plan 01 research and is unchanged.
+**Confidence:** HIGH on the code map, the tuple consumers and the test pins (all opened with `Read` or `grep` this session); MEDIUM on the Bybit valuation rule (the doc is silent, the probe measured it on ONE key with two coins); MEDIUM-LOW on the D-04 price-drift estimate and the close-arrival timing (estimates, flagged `[ASSUMED]` in the Assumptions Log). **No PROD read was made in this session** (the Supabase MCP tools were not available to this agent); every PROD query below is written and UNRUN.
+
+### Probe outcome (quoted verbatim from `301-CONTEXT.md`, section "Probe outcome (2026-12-20, `301-PROBE-RESULT.md`, RUN_OK)")
+
+> The probe (PR #1552) ran once on the Railway backfill worker. For id-17-BYBIT-1 (label k5) it printed `verdict=collateral_ratio_haircut`, `gate_outcome=uta_wallet_mismatch` and `twb_vs_ours_all=-0.0168`, and the gate replay reproduced the production refusal on the same snapshot.
+> - **The cause, measured.** Bybit's account-level `totalWalletBalance` is a collateral-weighted figure: the non-stable coin (BTC) enters it at its collateral value ratio. The implied haircut is 0.02, the tier table's is 0.02, and they differ by about 1e-13. Both tiered comparisons agree, and every untiered one disagrees.
+> - **Ruled out.** A collateral-switch exclusion is ruled out: both coins have margin collateral on and the user switch on. The USD-index basis is ruled out too: each coin is within 0.07% of our ticker pricing.
+> - **Bybit's coin-level figures are unweighted.** The coin-level `usdValue` sum matches `totalEquity` (`usd_sum_vs_total_equity` about 0).
+> - **The stored open profit is wrong too.** It is `totalEquity - totalWalletBalance`, so it carries the haircut: `equity_gap_not_perp_upl` is 0.0152 of equity. This is the founder's Q2 condition "If the haircut hypothesis holds, correct the stored open profit too".
+> - **Scope.** The four other Bybit keys are not eligible (revoked or disconnected) and were not read.
+
+Raw record, `[VERIFIED: 301-PROBE-RESULT.md:45]`, verbatim fragments: `"basis_dev_btc":-0.000682`, `"basis_dev_stable":-0.000707`, `"coins_btc":1`, `"coins_other_non_stable":0`, `"coins_stable":1`, `"equity_gap_not_perp_upl":0.0152`, `"equity_gap_over_equity":0.0715`, `"implied_haircut_non_stable":0.02`, `"implied_minus_tier_haircut":-7.7e-14`, `"tmb_minus_twb_equals_perp_upl":true`, `"twb_vs_ours_all":-0.0168`, `"usd_sum_plus_perp_upl_vs_total_equity":0.0562`, `"usd_sum_vs_total_equity":-6.59e-14`, `"verdict":"collateral_ratio_haircut"`.
+
+### Summary
+
+Three defects share one root: the code treats Bybit's account-level `totalWalletBalance` as "the sum of the coins' wallet balances in USD", and it is not (it is collateral-weighted). (a) `_read_bybit_uta_mark` compares it with our unweighted ticker-priced wallet and refuses every night once BTC is held. (b) The stored open profit `totalEquity - totalWalletBalance` carries the 2% BTC haircut (1.52% of equity on the measured day, against a true open profit of about 5.6% of equity, `totalPerpUPL`). (c) After (a) is fixed, `nav_marks.build_mark_read` D-04 compares the mark's all-asset wallet with the derive's stable-coin-only anchor and refuses the same key as `wallet_basis_mismatch`; the founder's Q2 ruling puts BTC into that anchor.
+
+Four findings that the plan 01 research did not have, and that change the fix design:
+
+1. **Bybit's coin rows already carry what the fix needs.** The unweighted USD wallet is `Σ walletBalance_c × usdValue_c / equity_c` over the coin rows of the SAME wallet-balance response the gate already reads: zero new venue calls. The probe measured `usdValue` as an equity-based figure (its sum equals `totalEquity`), so the price is `usdValue / equity`, not `usdValue / walletBalance`.
+2. **D-04 would turn into a BTC price-drift gate** if the anchor prices BTC at the stored close and the mark wallet prices it at the read instant. BTC is about 81% of this key's wallet (CONTEXT: about $144k wallet, about $27.6k stable), the D-04 tolerance is 0.5% of the wallet, so a BTC move of about 0.6% between 00:00Z and the read refuses the day. Fix without widening any tolerance: BOTH sides of D-04 use the one stored close (below).
+3. **The stored close is not there when the derive runs on about half the nights.** Phase 270 measured the BTC close's arrival: 00:05Z on 15 of 30 nights, 00:10Z to 00:28Z on 13, 01:49Z on 2 `[CITED: analytics-service/services/job_worker.py comment above _SWITCH_CLOSE_DEFER_SECONDS]`, while the Bybit mark was last read at 00:16Z `[CITED: 287-BASELINE.md, "anchor is an older stored mark read 2026-11-30T00:16:29Z"]`. A Bybit key holding BTC therefore needs the same land-then-defer step the switched OKX derive already has, or the fix refuses a third of the nights by a new cause.
+4. **After Phase 300, the live anchor no longer rolls a marked key's history.** For a Bybit key with a stored mark, the pre-mark era is rolled from the FIRST mark's own wallet, not from `equity`. For id-17-BYBIT-1 the only live consumer of the stable-only anchor is D-04. So Q2's anchor change is the D-04 reference, and for a never-marked Bybit key it also stops the negative-level roll-back that Phase 300 worked around.
+
+**Primary recommendation:** (1) replace the gate's comparator with our wallet vs Bybit's coin-level unweighted wallet (candidate A), keep tolerances and tokens, return `(totalEquity, totalEquity - W_u, W_cmp)` where `W_u` is Bybit's unweighted wallet and `W_cmp` is the same wallet with its BTC leg restated at the stored close; (2) add a BTC leg at the stored close to the Bybit derive anchor only (new optional reader on `fetch_account_equity_and_upnl_usd`, passed by the derive alone), with land-then-defer for a missing close; (3) record the rule's start as an `allocator_equity_derived` row (no migration) and add the rule to Phase 296's list in the records PR; (4) delete the probe and its test in the plan that changes the gate; (5) four plans, one ship PR, no migration.
+
+### Architectural Responsibility Map (fix)
+
+| Capability | Primary Tier | Secondary Tier | Rationale |
+|------------|-------------|----------------|-----------|
+| Gate comparator, open profit, comparator wallet | Analytics service (`services/equity_reconstruction.py`) | — | Pure function of one wallet-balance response plus our tickers; no new venue call |
+| Anchor BTC leg at the stored close | Analytics service (`services/exchange.py` reader, `services/job_worker.py` wiring) | Database (`benchmark_prices` read through `read_btc_closes`) | The anchor is a derive-time live read; the close is a stored daily fact |
+| Missing-close wait | Worker (`job_worker._land_latest_switch_close`, `_defer_switch_close`) | Vercel cron `refresh-benchmark` (00:05Z) | Same ordering dependency Phase 270 already solved for OKX |
+| Basis-change marker | Database row (`allocator_equity_derived`, new `kind`) written by the worker | Phase 296 display (TypeScript) | Date is data, display is 296's |
+| PROD re-measurement | Main session / verifier through the Supabase MCP (read-only) | — | The venue totals are never stored; only marks, refusals, key inputs and holdings are |
+
+### Bybit v5 doc, re-fetched 2026-12-20 (published page, `curl` of the rendered HTML, table cells extracted verbatim)
+
+`[CITED: https://bybit-exchange.github.io/docs/v5/account/wallet-balance]`. (The raw-GitHub copy read earlier in this session is an OLDER text with different wording and must not be quoted; the published page is the authority and matches the plan 01 quotes.)
+
+- `> totalEquity | string | Account total equity (USD): ∑Asset Equity By USD value of each asset`
+- `> totalWalletBalance | string | Account wallet balance (USD): ∑Asset Wallet Balance By USD value of each asset`
+- `> totalMarginBalance | string | Account margin balance (USD): totalWalletBalance + totalPerpUPL`
+- `> totalPerpUPL | string | Account Perps and Futures unrealised p&l (USD): ∑Each Perp and USDC Futures upl by base coin`
+- `>> equity | string | Equity of coin.  Asset Equity = Asset Wallet Balance + Asset Perp UPL + Asset Future UPL + Asset Option Value = walletBalance - spotBorrow + unrealisedPnl + Asset Option Value`
+- `>> usdValue | string | USD value of coin`
+- `>> walletBalance | string | Wallet balance of coin`
+- `>> borrowAmount | string | Borrow amount of current coin = spot liabilities + derivatives liabilities`
+- `>> unrealisedPnl | string | Unrealised P&L`
+- No coin-level field is a price (index or mark): the page has none.
+
+**What the doc does NOT say, and the probe measured instead.** The doc defines both account totals with "By USD value of each asset" and never mentions the collateral value ratio, and `usdValue` is only "USD value of coin". The measured facts (one key, two coins, one run) are: `totalWalletBalance` is collateral-weighted (implied haircut 0.02 = the tier table's), and the coin rows' `usdValue` sums to `totalEquity` (`-6.59e-14` relative), so `usdValue` is the coin's EQUITY valued in USD, unweighted. Both are `[VERIFIED: 301-PROBE-RESULT.md:45]` for that key and that day, and `[ASSUMED]` for any other key, coin or day (Assumptions A-F1).
+
+### 1. The cause fix: which comparison replaces `totalWalletBalance` vs our wallet
+
+**Recommendation: candidate A, the coin-level unweighted wallet.** `W_u = Σ_c walletBalance_c × usdValue_c / equity_c`, read from `balance["info"]["result"]["list"][0]["coin"]` (the raw rows, as `_drop_bybit_dust_unpriced` already does for `usdValue`), compared with our wallet `_price_wallet_totals(exchange, balance["total"])` using the SAME tolerance and the SAME token.
+
+| | A: coin-level unweighted wallet (recommended) | B: rebuild the weighting from the tier table | C: `totalEquity - totalPerpUPL` |
+|---|---|---|---|
+| New venue calls | none (same response) | +1 public GET per key per night (`/v5/spot-margin-trade/collateral`, ccxt `publicGetV5SpotMarginTradeCollateral`) | none |
+| What is compared | our ticker pricing against Bybit's own coin pricing (`usdValue/equity`, the index price Bybit used for `totalEquity`) | our weighted wallet against Bybit's weighted total | our wallet against an account aggregate |
+| Independence | our `fetch_ticker` price and ccxt's parsed `total` against Bybit's price and Bybit's raw `walletBalance`; a wrong ticker, a wrong market, a unit slip or a ccxt parse slip all show up | fully independent of coin rows, but depends on a tier-band semantic the probe validated only inside one band (`[ASSUMED]` beyond it) and on a table Bybit can change between reads | independent aggregate, but `totalEquity - totalPerpUPL` also contains option value and dated-futures profit, so an account holding options would newly refuse (today it does not: D-18 books option value in the open profit) |
+| Verdict | **use** | reject: extra call, extra fragility | reject as the comparator; keep as the cross-check below |
+
+**Two guards, both independent invariants and no new tolerance** (reuse `_BYBIT_UPNL_TOLERANCE_USD` and `_BYBIT_UPNL_TOLERANCE_REL`, `[VERIFIED: analytics-service/services/equity_reconstruction.py:437-438]`: `_BYBIT_UPNL_TOLERANCE_USD: Final[float] = 1.0` and `_BYBIT_UPNL_TOLERANCE_REL: Final[float] = 0.005`):
+- **Completeness:** `|Σ_c usdValue_c − totalEquity| ≤ max(1.0, 0.005 × |totalEquity|)`, else `uta_totals_unreadable`. It proves `usdValue` is the equity-based figure this derivation needs (if Bybit changed it to a wallet-based figure the sum would stop matching on any day with open profit) and that no coin row is missing. Probe reading on the day: `-6.59e-14`.
+- **Pole:** a coin with `walletBalance != 0` and `equity == 0` has no defined price. Refuse as `uta_totals_unreadable` (an existing token, "a field missing or not finite" in D-17's wording); never guess a price and never fall back to the ticker for that coin, which would make the comparison compare our price with itself. A coin whose `walletBalance`, `equity` or `usdValue` is missing or not finite is the same token. Both are rare by construction: any non-zero borrow is refused earlier as `borrow_present`, so `equity = 0` with `walletBalance != 0` needs an exact offset between wallet and open profit.
+
+**Order inside the ladder (matters for existing tests).** Derive `W_u` AFTER the existing `wallet_unpriced` judgement and BEFORE the comparison: `tests/test_price_rule.py::` (the case that asserts `_read_bybit_uta_mark(_Uta()) == "wallet_unpriced"`, `[VERIFIED: grep tests/test_price_rule.py:352,374]`) builds coin rows without `usdValue`/`equity` and must keep reaching `wallet_unpriced` first.
+
+**Tokens and the real-mismatch property.** No token is added: `uta_wallet_mismatch` stays the name for "our priced wallet and Bybit's unweighted coin-level wallet disagree beyond the unchanged tolerance"; `uta_totals_unreadable` covers the two guards. `[VERIFIED: analytics-service/services/nav_marks.py:102-119]` the set holds `"wallet_unpriced",` (line 112), `"wallet_basis_mismatch",` (113), `"uta_totals_unreadable",` (118) and `"uta_wallet_mismatch",` (119). Nothing outside Python reads these tokens: a `grep -rl` for each of `uta_wallet_mismatch`, `wallet_basis_mismatch`, `uta_totals_unreadable` and `wallet_unpriced` over `src/` (`*.ts`, `*.tsx`, `*.js`, `*.mjs`), `scripts/`, `docs/` and `supabase/` printed no file, so no TypeScript copy changes `[VERIFIED: grep this session, one run per token, no `head`]`.
+
+`totalWalletBalance` is no longer COMPARED by the gate, but it stays a required, finite field (the existing `uta_totals_unreadable` check is kept, see 3.7). D-17's docstring ("when Bybit's ``totalWalletBalance`` disagrees with our own independently priced wallet") must be amended in the same plan (docstring only; D-17 is a Phase 167 decision whose intent, "refuses when the venue's figures disagree with our pricing", the new comparison keeps). Keep `totalMarginBalance - totalWalletBalance = totalPerpUPL` out of the gate: both sides of that identity are Bybit's own figures (D-17 retired the same kind of self-comparison).
+
+### 2. The open-profit correction
+
+NAV stays `totalEquity` (P-3: "Bybit `totalEquity` is used as it is"). Open profit becomes `totalEquity − W_u`, where `W_u` is BYBIT's coin-level unweighted wallet (not ours), for two reasons:
+1. **Same price basis as `totalEquity`.** `totalEquity = Σ equity_c × price_c` (Bybit's index prices), `W_u = Σ walletBalance_c × price_c` with the same `price_c = usdValue_c / equity_c`. So `totalEquity − W_u = Σ (unrealisedPnl_c + option value_c) × price_c`: the open profit, with nothing from a pricing-basis difference. Using OUR wallet would inject our ticker-vs-index difference (the probe measured 0.07% per coin, `basis_dev_btc -0.000682`) into a figure that is meant to be open profit.
+2. **`nav − open_pnl` is read as the wallet downstream.** `nav_marks_apply` rule 3 takes the first mark's wallet as `nav − open_pnl`, and Phase 300's `_realized_era_frozen_at_first_mark` computes `wallet = float(first_mark.nav) - float(first_mark.open_pnl)` `[VERIFIED: analytics-service/services/job_worker.py:6867]`. With `open_pnl = totalEquity − W_u` that wallet is exactly `W_u`, on `totalEquity`'s own price basis. With the old definition it would be the haircut wallet and the first marked day's base would be understated by the haircut.
+
+**Independent oracle (not built from the code under test):** with no options and no dated futures, the corrected open profit must equal the venue's own `totalPerpUPL` within tolerance (probe day: `totalPerpUPL / totalEquity = 0.0562`, record key `usd_sum_plus_perp_upl_vs_total_equity`), while the OLD open profit equals `totalPerpUPL + haircut` (`equity_gap_over_equity 0.0715 = 0.0562 + 0.0152`, within rounding). A test asserting `open_pnl ≈ totalPerpUPL` fails on pre-fix code by exactly the haircut.
+
+**The tuple `(nav, open_pnl, wallet)` and who reads each element** (`[VERIFIED]` by `grep` over `services/ routers/ models/ main.py main_worker.py scripts/` this session):
+| Consumer | Reads | Effect of the fix |
+|---|---|---|
+| `equity_reconstruction.read_marked_equity_usd` (Bybit arm returns `_read_bybit_uta_mark(exchange)` unchanged) | the tuple | gains an optional `btc_close` keyword for Bybit only (section 3) |
+| `job_worker._read_marked_equity_once_per_day` (line 6921) | passes it through | gains the same keyword |
+| `nav_marks.build_mark_read(marked_equity=...)` | `nav` and `open_pnl` become the stored `MarkRead.nav_usd` / `open_pnl_usd`; `wallet` is used ONLY for the finiteness check and the D-04 comparison | element 3 becomes `W_cmp` (comparator wallet, below); stored figures unchanged in meaning except `open_pnl` |
+| `api_key_nav_marks` columns `nav_usd`, `open_pnl_usd` (write-once) | stored | rows from the change day carry the corrected open profit; earlier rows are never rewritten |
+| `nav_marks_apply.AppliedMark(...)` (built at `job_worker.py:721`, `:16168`, `:16201`, `:16311`, `:16349`) | `nav − open_pnl` of the FIRST mark only (rule 3) | first mark of a future key is on `W_u`; id-17's first mark predates BTC |
+| `job_worker.py:12222` `m.nav_usd - m.open_pnl_usd` | OKX unit-switch only | none |
+| `key_inputs:<id>` payload `nav_mark.open_pnl_usd` (`job_worker.py:13641`) | echo | additive field, value corrected |
+| `services/mt5_parity_capture.py:611` | MT5 marks | none (MT5 untouched, P-12) |
+| `src/lib/database.types.ts` | types only | none |
+
+`W_cmp` (third element) is "the wallet on the anchor's price basis": `W_u` with the BTC leg `q_btc × usdValue/equity` replaced by `q_btc × btc_close`, only when the account holds BTC and a `btc_close` is passed; else `W_u`. It is not stored.
+### 3. Q2, BTC in the anchor
+
+**3.1 The real call graph of "the Bybit anchor"** (three different things carry the word; only the first is Q2's target). `[VERIFIED]` by `Read` of each symbol this session.
+
+| Symbol (file) | What it is for Bybit today | Q2 change |
+|---|---|---|
+| `fetch_bybit_stable_wallet_with_status` (`services/exchange.py:4296`) | the DERIVE anchor: Σ walletBalance of every stable coin; its docstring says a non-stable coin "is never parsed and never added" | keep byte-compatible; factor its stable loop so a sibling can reuse it |
+| `fetch_account_equity_and_upnl_usd` (`services/exchange.py:4563`), Bybit arm `equity, balance_error = await fetch_bybit_stable_wallet_with_status(exchange)` (`:4605`) | the 4-tuple `(equity, balance_error, 0.0, False)` every derive reads | gains a keyword-only optional BTC close reader; default `None` = exactly today |
+| `job_worker.py:11519` `fetch_account_equity_and_upnl_usd(ctx.exchange, venue),` | the key-mode AND strategy-mode derive's `equity`, inside `asyncio.wait_for(..., _BROKER_CRAWL_TIMEOUT_S)` | the ONE call site that passes the reader, only for Bybit |
+| `job_worker.py:16678` `await fetch_account_equity_and_upnl_usd(ctx.exchange, venue)` (stitch composite ccxt member) | a composite member's anchor | **unchanged** (see Open Questions 6) |
+| `job_worker.py:8799` `usdt_wallet_usd=equity if _marked else None` into `build_mark_read` | D-04's reference | now an all-asset wallet |
+| `combine_realized_and_funding(..., account_balance=_combine_balance, ...)` (`job_worker.py:12453` `_combine_balance = _freeze_era.account_balance` for a key with a stored mark) | rolls the pre-mark history back from the anchor | for a MARKED Bybit key the live anchor is NOT used (Phase 300); for a never-marked key it is, and the BTC leg stops the negative-level roll-back |
+| key_inputs epilogue (`job_worker.py` around `_anchor_basis`) | the stored mark's NAV when one is stored for the label day (or the last one, `stale_mark_carry`), else the live `equity` | none for marked keys |
+| `equity_reconstruction._fetch_current_equity` | the RECONSTRUCT/forced-rebuild anchor: all-asset ticker wallet plus positions' uPnL, already counts BTC | none |
+| `fetch_usdt_balance_with_status` | USDT-only; writes `api_keys.account_balance_usdt` and strategy capital | untouched (Phase 231 OQ1 Option A) |
+| `fetch_account_equity_usd` (2-tuple) | no production caller; `scripts/bybit_reconcile.py:651` and tests only | untouched; the manual script mirrors the derive and will differ for a BTC-holding key (record in the plan SUMMARY, LOW) |
+
+**3.2 The anchor.** New sibling reader in `services/exchange.py` (one `fetch_balance`, no ticker, no second venue call): `anchor = S + q_btc × close`, where `S` is the existing signed stable sum and `q_btc` the quantity of the coin whose code is exactly `BTC`. The unreadable rules are the stable rules' own: a `BTC` quantity that is `None` or not a finite number makes the read unreadable `(None, True)`, never a smaller anchor (this inverts the second half of today's pin, which asserts a garbled BTC cannot fail the anchor). Another non-stable coin (ETH, ...) stays out of the anchor, as Q2's "BTC" says; it makes D-04 refuse by name if material, which is the "basis that truly diverges" case. `None` only when the total is not positive (an account holding BTC and no stable coin gets a BTC-only anchor, not `None`). The close is requested only when `q_btc != 0`, so a USDT-only Bybit key makes no database read.
+
+**3.3 Pricing BTC "at the stored daily BTC close" (P-14): the existing reader.** `services.benchmark.read_btc_closes()` (benchmark_prices, `symbol = 'BTC'`, every usable close, paged by a date keyset) then `services.native_to_usd.price_live_balance(amount, "BTC", closes, now)`, which prices ONLY at `latest_completed_close_day(now)` ("the day before the UTC date of `now`") and returns `None` for any other situation, never an older close `[VERIFIED: analytics-service/services/native_to_usd.py:198-246]`. MT5 BTC accounts use the same pair. The closest precedent for "one unit's close" is `allocator_positions.py` (`one_unit = price_live_balance(1.0, unit.code, closes, now)`, followed by the `BtcClosesReadError` rule). Copy its two states, do not merge them:
+- `BtcClosesReadError` (the store could not be READ) is not "no close": key-mode MT5 returns `DispatchResult(outcome=DispatchOutcome.FAILED, error_message=_MT5_BTC_CLOSES_UNREADABLE_MESSAGE, error_kind="transient")` (`job_worker.py` MT5 branch around `:11163-11183`). Use the same for Bybit. Neither state may surface as `balance_error`: that flag also feeds the combine and the key_inputs anchor ladder.
+- `None` for the day (the close is not stored yet) is NOT a permanent absence: see 3.5.
+
+**3.4 The change day, and "no rewrite of past marks" (P-7).**
+- **The change day** is the `mark_day` of the first stored mark written by the fixed worker for the key, that is `(UTC date of the first nightly derive after the deploy) − 1`. A code constant cannot know it (the deploy day is a fact of the merge, not of the commit), so record it as data (section 4) and read it with `SELECT min(mark_day) FROM api_key_nav_marks WHERE api_key_id = <live key> AND mark_day > DATE '2026-11-29'` (no mark exists after that day while the refusal runs: CONTEXT, "a mark every day through mark day 2026-11-29, and none after").
+- **No past mark is rewritten.** `write_nav_mark` inserts `ON CONFLICT DO NOTHING` and `service_role` holds no UPDATE or DELETE on the table `[CITED: supabase/migrations/20261029120000_api_key_nav_marks.sql header, D-06 "Write-once"]`; the derive only ever marks the day that just closed (`mark_day_for`) and backfills nothing (D-09). The refused days 2026-11-30 .. (change day − 1) get NO mark; the first new mark's single return spans the whole gap (`nav_marks_apply` rule 5, "One return, stamped on d, covers the whole gap"), and the gap days are named by `mark_gap_days`. That return is economically right because both ends are `totalEquity`, the USDT-to-BTC conversion on 2026-12-01 is internal (not an external flow), and the BTC price move since then is real open profit.
+- **No stored mark can carry more than a bounded haircut, by the old gate itself.** Every stored mark passed the old gate, so its `totalWalletBalance` lay within `max($1, 0.5% of our wallet)` of our unweighted wallet. A stored open profit `totalEquity − totalWalletBalance` therefore carries at most that much of a haircut (about 0.5% of the wallet plus the 0.07% pricing basis). A 2% BTC haircut exceeds 0.5% of the wallet once BTC is more than a quarter of it, so no mark with material BTC can have passed. CONTEXT adds that the holdings were USDT only through asof 2026-11-30 and the refusal began on the first read with BTC held. This bound is the gate's code (`[VERIFIED: equity_reconstruction.py:957-961]`) and CONTEXT's dates; the PROD read P1 in section 5 is confirmation only (A-F5).
+- **Residual rewrite surface:** a Bybit key with NO stored mark is re-rolled from the live anchor on every derive, so its derived return history moves once at the deploy (the anchor now counts BTC). That is derived data, not a mark; no such key is derivable on PROD today (the four other Bybit keys are revoked or disconnected, `301-PROBE-RESULT.md` "Reading"). Name it in the CHANGELOG entry.
+
+**3.5 The close is not stored yet on about half the nights.** The benchmark refresh runs at 00:05Z (`vercel.json`: `{ "path": "/api/cron/refresh-benchmark", "schedule": "5 0 * * *" }`, `[VERIFIED: vercel.json]`), and the measured arrival of the latest completed day's close over 30 nights was 00:05Z (15), 00:10Z to 00:28Z (13) and 01:49Z (2) `[CITED: job_worker.py comment above _SWITCH_CLOSE_DEFER_SECONDS]`. The nightly chain runs about 00:00Z to 01:45Z (`docs/runbooks/navmtm-chain-move-go-live.md`: `cron-sync-trades` `10 0 * * *`, `derive-allocator-key-dailies` `40 0 * * *`; the last refusal-era mark was read at 00:16Z, so re-measure the live schedule with `cron.job` before relying on either). The runbook line "the benchmark refresh has no ordering dependency on the chain" stops being true for a Bybit key holding BTC. Reuse Phase 270's mechanism instead of inventing one (ask the writer once, judge only by a re-read, then defer):
+
+**The contract (this is what plan 03 and plan 04 build to).**
+- **The reader object.** The derive builds one memoised `BtcCloseSource` (a job_worker-local class; name is the planner's) before the anchor read. `await source.get()` returns the close for `latest_completed_close_day(now)` or `None`, and sets `source.state` to one of `"unused"` (never called: no BTC held), `"ok"`, `"missing"`, `"unreadable"`. Inside `get()`: `read_btc_closes()` then `price_live_balance(1.0, "BTC", closes, now)`; a `BtcClosesReadError` sets `"unreadable"` and returns `None` (it does not propagate out of the anchor's `asyncio.wait_for`); a `None` close calls `_land_latest_switch_close(day, job_id=job.get("id"))` ONCE, re-reads the closes once, and sets `"ok"` if the re-read finds the close, else `"missing"`. Because landing happens inside the first call, a close the writer lands within its 60-second bound is used in the SAME run: no defer, no second `fetch_balance`.
+- **What the anchor returns when it has BTC and no close** (`q_btc != 0` and `get()` is `None`): the stable-only sum, exactly today's value, with `balance_error = False`. It never returns `balance_error` (that flag feeds the combine and the key_inputs ladder), never a partial BTC leg, and never `None` for an account that holds stable coin. So `equity` in that case is the pre-fix anchor, and the mark path below refuses by name instead of marking on it.
+- **How the derive learns it:** it reads `source.state` right after the anchor call, BEFORE `_write_nav_mark_for_this_derive`: `"unreadable"` returns `DispatchResult(outcome=DispatchOutcome.FAILED, error_message=<static text>, error_kind="transient")` (the key-mode MT5 precedent for an unreadable store: an outage is not an absence, SFH-01); `"missing"` and `_utc_now() < _switch_close_cutoff(day)` (00:00Z of the next day plus 6 h) and no mark stored for the closed day (`read_stored_mark`, W3) returns `await _defer_switch_close(ctx.supabase, job)` (15 minutes, fenced, burns no attempt, nothing written yet); `"missing"` at or after the cutoff, or with a mark already stored, CONTINUES; `"ok"` or `"unused"` continues.
+- **How the same close reaches the mark read:** `_read_marked_equity_once_per_day(ctx, venue, btc_close=source.value)` forwards it to `read_marked_equity_usd(..., btc_close=...)` (Bybit only). With `"missing"` continuing past the cutoff the value is `None`, `_read_bybit_uta_mark` sees BTC held and returns `wallet_unpriced`, and the derive stores NO mark and records the refusal row with that token (`_record_nav_mark_refusal` keeps `first_seen_day` and moves the token and `last_seen_day`). That is NAVMTM L3 ("a refused mark never fails the derive") and P-9 ("A missing price or FX rate for one key marks that day incomplete, naming the key. ... It never puts the whole book into 'rebuilding'"): the day is incomplete for this key, named by token, and the rest of the derive and the book are unaffected. It is also what the MT5 BTC-key path does for a missing close (`native_unpriced`, derive completes). The display of the incomplete day is FX-06 (291's), not this phase's.
+- **Why FAILED is kept only for the unreadable store:** a FAILED derive writes no refusal row, leaves the old row's `last_seen_day` stale and takes the key's other derive products down with it; that is justified for "the store could not be read" (retry heals it) and not for "the close is genuinely absent past 06:00Z" (a retry the same night would not change it).
+- **Residual, recorded:** past the cutoff a NEVER-marked Bybit key holding BTC derives its history that night from the stable-only anchor (today's basis) and flips back to the BTC-inclusive basis the next night. No such key exists on PROD (A-F8); name it in the SUMMARY.
+- Place all of it right after the anchor read and BEFORE `_write_nav_mark_for_this_derive`, so Phase 262's rule (the day's mark is stored before any later read can raise) stays true.
+
+**3.6 How D-04 reads once the anchor includes BTC, and how to keep it from becoming a drift gate.** D-04 (`build_mark_read`, `return "wallet_basis_mismatch"` at `nav_marks.py:386`) compares `marked_wallet` with `usdt_wallet_usd` and refuses beyond `max(1.0, 0.005 × |usdt_wallet_usd|)`. If the anchor's BTC is `q × close` and the mark wallet's BTC is `q × Bybit's price at the read`, the difference is `q × (read price − close)`. At BTC share about 0.81 of the wallet, a 0.6% move since 00:00Z uses the whole 0.5% allowance (A-F3 gives the estimate: a few percent of nights at a 00:16Z read, about half the nights for a read after a three-hour deferral). **Prescription (no tolerance changes):** pass the SAME `btc_close` into the mark read; `_read_bybit_uta_mark(exchange, *, btc_close=None)` returns as its third element `W_cmp = W_u − btc_leg + q_btc × btc_close`. D-04 then compares `[stable legs + BTC legs, BTC at one price]` on both sides: a pure composition check. It still refuses by name when the composition truly differs: another non-stable coin of material size (anchor excludes it), a BTC quantity that changed between the anchor read and the mark read, a stable amount that differs. A key that holds BTC but gets `btc_close=None` returns `wallet_unpriced` (an existing token: a held asset that cannot be priced). `build_mark_read` itself is NOT edited, so Binance (which shares it) cannot change.
+
+**3.7 The tests that pin the old scope note, and what they become** (`[VERIFIED]` by `Read`):
+- `tests/test_upnl_venues.py::test_non_stable_collateral_stays_out_of_the_bybit_anchor` (`:502`; asserts `(anchor, err, wedge) == (1000.0, False, 0.0), "BTC 0.1 must add nothing to the anchor"` at `:516`, `fake.fetch_ticker.assert_not_awaited()`, and that a garbled BTC `"garbled"` still returns `(1000.0, False, 0.0, False)`). Replace by: with a reader returning a close C, USDT 1000 + BTC 0.1 gives `1000.0 + 0.1 × C` (hand-typed literal), no ticker call, no `fetch_positions`; a garbled BTC quantity gives `(None, True, 0.0, False)`; with NO reader the old `(1000.0, False, 0.0)` result still holds (this pins the stitch composite and every other caller).
+- `tests/test_nav_marks_l4_read.py::test_the_dry_run_sequence_reaches_the_verdict_the_derive_stores` (`:904`), parameter ids `["markable", "mixed-basis"]` (`:902`) over `("bybit", "binance")`. The `mixed-basis` row `({"USDT": 1000.0, "BTC": 0.1}, {"BTC": 60000.0}, "wallet_basis_mismatch")` is for BOTH venues today. Split it: Binance keeps it unchanged (P-13); Bybit's BTC row becomes markable at the injected close, and Bybit gets a new `mixed-basis` row with a non-BTC non-stable coin (for example `{"USDT": 1000.0, "ETH": 0.5}` priced by ticker) that must still read `wallet_basis_mismatch`. `_dry_run_one_key` (`:870`) must pass the same reader/close the derive passes, or the dry run and the derive can disagree (its docstring says they must not).
+- `test_a_stable_mixed_bybit_account_is_markable_while_binance_keeps_the_usdt_basis` (`:930`): its docstring sentence "A BTC wallet (the ``mixed-basis`` case above) stays refused on both: non-stable collateral is outside the anchor by decision." becomes false for Bybit and must be rewritten with the test.
+- **Existing gate arms in `tests/test_nav_marks_bybit_uta.py` that drive the OLD comparator through `totalWalletBalance`** (read this session, `grep` of the file; each must change in plan 02, or it goes red or turns vacuous):
+  - `test_uta_total_is_the_bybit_mark` (`:157`: "wallet 1600.4 = totalWalletBalance, open 100.0") becomes: wallet and open profit from the coin rows (`open = totalEquity − W_u`).
+  - `test_the_derive_stores_the_uta_total_and_makes_no_positions_call` (`:219`, `totalWalletBalance="1606.2"` inside tolerance) and the stable-only `test_a_stablecoin_only_account_needs_no_ticker` (`:258`, `totalWalletBalance="1200.0"`): only need coherent coin rows; the figures they assert move with the open-profit definition.
+  - The mismatch drills `wallet-mismatch`, `wallet-mismatch-low`, `wallet-mismatch-edge` (`:339-341`) and `test_wallet_cross_check_tolerance_edges` (`:404-414`, `_item(totalWalletBalance=venue_wallet)`, asserts `out[2] == float(venue_wallet)`): varying `totalWalletBalance` no longer moves the gate, so they would go RED on the `uta_wallet_mismatch` expectation (a vacuous-pass risk if rewritten carelessly). Re-drive them by a coin row's `usdValue` (its price) so that `W_u` is 8.0 away from our 1600.0 inside, and 8.1 away outside, the unchanged tolerance; the third tuple element is now the comparator wallet.
+  - `wallet-total-absent` and `wallet-total-inf` (`:336-337`, expect `uta_totals_unreadable`): **decision: keep requiring `totalWalletBalance` present and finite** (the ladder up to the existing `uta_totals_unreadable` check is not edited; D-17's "a field missing or not finite" fail-closed stays, and a response that has dropped the account totals is not one this reader has been shown to describe). The field is read for that check only, never compared. These two arms therefore stay green unchanged.
+  - `test_non_usdt_collateral_beyond_tolerance_stays_refused_by_name` (`:246`): D-04's "BTC adds 600 to a 1000 anchor" case. With the anchor now carrying BTC it becomes the ETH-style case (a non-BTC non-stable coin) or an anchor-without-reader case.
+  - The dust-coin arms (`:514`, `:537`, `:602`, `totalWalletBalance="1600.9"` plus a per-coin `usdValue`) need coherent `walletBalance`/`equity`/`usdValue` rows for every coin including the dust one.
+  - `test_unpriced_is_judged_before_the_wallet_comparison` (`:419`) and `tests/test_price_rule.py::test_price_rule_bybit_uta_mark_refuses_an_unpriced_coin` (`:352-374`, read this session: coin rows carry only `coin`, `walletBalance`, `borrowAmount`, the ticker answers `{"last": None}`, expects `wallet_unpriced`) stay green only because the new derivation sits after the `wallet_unpriced` judgement.
+- Fixtures: `tests/test_nav_marks_l4_read.py::_bybit` builds coin rows as `{"coin": a, "borrowAmount": "0"}` (`:179`) and `tests/test_nav_marks_bybit_uta.py::_item` (`:74`) has no `walletBalance`, `equity` or `usdValue` on its coin rows; both must carry coherent `walletBalance`, `equity = walletBalance + unrealisedPnl` and `usdValue = equity × price`, or every Bybit gate test returns `uta_totals_unreadable`.
+
+**3.8 Binance must stay untouched (P-13) and is, by construction:** the change is (i) a new optional keyword on `fetch_account_equity_and_upnl_usd` that only the Bybit arm reads, (ii) a new optional keyword on `read_marked_equity_usd` that only the Bybit arm reads, (iii) `_read_bybit_uta_mark`, and (iv) the derive passing the reader only when `venue == "bybit"`. `build_mark_read`, the Binance arm of both functions, `_fetch_current_equity` and `fetch_usdt_balance_with_status` are not edited. Add one test that a Binance wallet `{"USDT": 1000.0, "BTC": 0.1}` still anchors at `1000.0` and still reads `wallet_basis_mismatch`.
+
+**3.9 Interaction with Phase 300 OUTOFWINDOW (#1550, `da6c589d0`)** `[VERIFIED: job_worker.py:12421-12480 and :6819-6911]`:
+- Once a Bybit key has a stored mark, `_realized_era_frozen_at_first_mark` rolls the realized era through the first mark day `S` from the first mark's wallet `float(first_mark.nav) - float(first_mark.open_pnl)`, and the combine receives `_combine_balance = _freeze_era.account_balance`, `_combine_balance_error = False`, `_combine_upnl = 0.0` (fresh locals; the live `equity`, `balance_error`, `open_unrealized_usd` stay the live values for every later reader). So for id-17-BYBIT-1 the live stable-only `equity` does not shape the history: its remaining consumers are D-04 and the key_inputs fallback, which is why the BTC-aware anchor must reach D-04 and nothing else needs to move.
+- The frozen wallet comes from the FIRST mark. Fix (b) changes the open profit only for marks written after the deploy, so id-17's frozen base is unchanged and no past derived row moves because of the fix. A FUTURE Bybit key whose first mark holds BTC would, without fix (b), freeze its base at the haircut wallet (understated by the haircut); with fix (b) it freezes at `W_u`.
+- Phase 300's founder ruling: "the corrected derived history is named in the CHANGELOG entry, no dated marker." That ruling covers Phase 300's own history correction. It does not cover this phase's rule change, which Q2 explicitly makes a dated P-7 / FX-07 marker.
+- New log lines must not use the key name `token=` (Phase 300's full suite found "token= is redacted by the scrubber" `[CITED: da6c589d0 commit message]`); use `reason=` or `outcome=`.
+- D-04's own rationale (the first marked day's return "would contain holdings the series never held") applies only at a key's FIRST mark once Phase 300 fixes the base from that mark's wallet. Dropping D-04 for keys that already have a mark would also unblock id-17 without touching the anchor, but the founder ruled the opposite ("`wallet_basis_mismatch` stays for a basis that truly diverges"). Recorded here for 289 BOOKAUM, not proposed.
+
+### 4. The P-7 / FX-07 basis-change marker
+
+**Confirmed absent in code:** a repo grep (`basis_change|basis-change|basisChange|BASIS_CHANGE`, `.py .ts .tsx .sql`, excluding `node_modules` and `.planning`) finds one unrelated comment in `src/app/factsheet/[id]/v2/TimeSeriesChart.tsx:292`. The 288 UI-SPEC section S5 (`288-UI-SPEC.md`, "S5 — Basis-change markers (FX-07, P-7)") lists three rules and says "dates **added by Phase 296 (FX-07)**; each date is the first day the new rule applies"; none is a Bybit rule.
+
+**Recommendation (no migration): one `allocator_equity_derived` row, `kind = 'basis_change:bybit_btc_in_anchor'`, payload `{"rule": "bybit_btc_in_anchor", "from_mark_day": "<ISO day>"}`, written once, first date kept.**
+- Why this carrier: `allocator_equity_derived.kind` has no CHECK ("Add a new family = INSERT a new row; no ALTER TABLE", `20260717233529_allocator_equity_derived_surface.sql` column comment; `_record_nav_mark_refusal`'s docstring says the same: "The `kind` column has no CHECK, so this family needs no migration"). It is owner-SELECT, service-role write, exported whole by the GDPR manifest (`allocator_equity_derived: "kind"` order key), and a recorded dated seam in this very table has precedent: `snapshot_rebuild_boundary` "Records the seam as one allocator_equity_derived row ... payload {boundary_date: YYYY-MM-DD}" (`20261028120000_replace_allocator_equity_snapshots_window.sql`, "an earlier recorded seam is kept"). A constant cannot carry the date (it is the first real night), and a TypeScript constant would be hand-copied.
+- Writer: `_record_basis_change_once(supabase, allocator_id, rule, day)` modelled on `_record_nav_mark_refusal` (`job_worker.py:5505`): `upsert(..., on_conflict="allocator_id,kind", ignore_duplicates=True)` so the first writer's date stays; never raises; counts and tokens only in logs. Call it from `_write_nav_mark_for_this_derive` right after `write_nav_mark` succeeds for `venue == "bybit"`, with `_stored.mark_day`. The W3 path (a mark already stored) does not call it.
+- Readers: nothing enumerates `kind` values on the TypeScript side (the `src/` grep for `allocator_equity_derived` shows kind-specific reads, the GDPR table-level export and the key-delete tests, none a closed list), so a new family is inert until Phase 296 reads it. The row is not tied to a key id, so it survives a key delete (P-10 keeps the history).
+- Zero-code fallback (if the founder prefers no row): the records PR writes the date into Phase 296's list from the section-5 read. It works only while someone transcribes the date; it is weaker than the row for exactly the reason FX-07 exists. Not recommended.
+
+**Exact ROADMAP text to add to Phase 296** (hygiene rules 6d and 6e: no heading inside the phase section, no unchecked bullet that names another phase as `Phase N`; these are edits of existing prose and one field line, not bullets). Goal sentence, replace `(the AUM basis in 289, the EUR and BTC conversion in 291)` with `(the AUM basis in 289, the EUR and BTC conversion in 291, and the Bybit rule from 301 that counts a held BTC balance in the key's wallet at the stored daily BTC close and states its open profit without Bybit's collateral haircut)`. Success criterion 2, replace with (one line):
+
+```text
+2. The book shows a dated basis-change marker for the AUM basis, for the EUR and BTC conversion rules, and for the Bybit BTC-in-anchor rule, each naming the date its rule applies from, while past days keep their stored values. The Bybit date is read from the allocator's allocator_equity_derived row of kind basis_change:bybit_btc_in_anchor (from_mark_day, written by 301); the rule applies only to an allocation that holds a Bybit key. (FX-07)
+```
+
+Depends-on line: append `, Phase 301` (the date arrives from 301's records). The approved 288 UI-SPEC S5 table needs a fourth rule row, "Bybit BTC in the key's wallet at the stored daily BTC close, open profit without the collateral haircut | 301 | it holds a Bybit key"; that amendment belongs to 296's plan, not to 301's records PR. The 301 ROADMAP section itself gets its own plan rows and Progress line from the records PR (`Plans: 0/1` becomes `0/5`, plan 01 ticked, plans 02 to 05 listed as bullets that do not name another phase).
+
+### 5. SC-3, and what to read on PROD (read-only; all queries UNRUN in this session)
+
+**Rules for every read** (CLAUDE.md "Which database am I on?", memory "PROD reads via MCP only"): Supabase MCP, ONE query per call, never chained; the marker query first, and continue only if it names PRODUCTION; no write; the key is selected in SQL by predicate and its id is never selected, printed or written into a file. The 287 key label `id-17-BYBIT-1` is a research alias (book ordinal from a sealed `labels.json` + venue + order by `created_at`), not a database column, so the queries select "the live Bybit key" with the same predicate as the runbook's mark-refusal readout and a count guard (`live_bybit_keys` must be 1, otherwise stop).
+
+```sql
+-- Q0 marker (first, every time)
+SELECT shobj_description(oid, 'pg_database') AS which_database
+  FROM pg_database WHERE datname = current_database();
+```
+
+Shared prefix of Q1 to Q5 (written once; each query repeats it): 
+`WITH live AS (SELECT ak.id, ak.user_id FROM public.api_keys ak WHERE ak.exchange = 'bybit' AND ak.is_active AND ak.disconnected_at IS NULL AND ak.sync_status IS DISTINCT FROM 'revoked')`
+
+```sql
+-- Q1 the marks: the new mark exists, its open profit is no longer haircut-sized
+<live prefix>
+SELECT (SELECT count(*) FROM live) AS live_bybit_keys,
+       m.mark_day::text AS mark_day,
+       to_char(m.marked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS marked_at,
+       m.nav_usd, m.open_pnl_usd,
+       round(m.open_pnl_usd / NULLIF(m.nav_usd, 0), 4) AS open_share,
+       m.nav_usd - m.open_pnl_usd AS wallet_usd
+  FROM live l JOIN public.api_key_nav_marks m ON m.api_key_id = l.id
+ WHERE m.mark_day >= DATE '2026-11-25' ORDER BY m.mark_day;
+```
+Expect: rows through 2026-11-29, then ONE new row whose `mark_day` is the change day (no rows between). `open_share` near the venue's `totalPerpUPL / totalEquity` (0.0562 on 2026-12-20; the pre-fix formula would read about 0.0715 on a day with the same book). `wallet_usd` is the unweighted wallet.
+
+```sql
+-- Q2 the refusal row is gone (deleted on a stored mark, not left stale)
+<live prefix>
+SELECT aed.payload ->> 'token' AS token, aed.payload ->> 'first_seen_day' AS first_seen_day,
+       aed.payload ->> 'last_seen_day' AS last_seen_day
+  FROM live l JOIN public.allocator_equity_derived aed
+    ON aed.allocator_id = l.user_id AND aed.kind = 'nav_mark_refusal:' || l.id::text;
+```
+Expect zero rows. `_clear_nav_mark_refusal` deletes the row when a derive stores or finds the day's mark (`job_worker.py:5571`). A row present with `last_seen_day` equal to the deploy night's label names the surviving cause by token: `wallet_basis_mismatch` (composition or drift), `wallet_unpriced` (BTC close missing past the cutoff), `uta_wallet_mismatch` (a real price disagreement), `uta_totals_unreadable` (a coin row failed the guards).
+
+```sql
+-- Q3 per-key proof of "no carry": key_inputs, plus the marker row
+<live prefix>
+SELECT e.payload -> 'nav_mark' ->> 'mark_day' AS nav_mark_mark_day,
+       e.payload ->> 'anchor_usd' AS anchor_usd, e.payload ->> 'anchor_asof' AS anchor_asof,
+       e.payload ->> 'anchor_null_reason' AS anchor_null_reason,
+       e.payload ->> 'nav_mark_refusal' AS nav_mark_refusal,
+       e.payload ->> 'marks_trailing_since' AS marks_trailing_since,
+       e.payload -> 'mark_gap_days' AS mark_gap_days,
+       (SELECT b.payload ->> 'from_mark_day' FROM public.allocator_equity_derived b
+         WHERE b.allocator_id = l.user_id AND b.kind = 'basis_change:bybit_btc_in_anchor') AS rule_from_mark_day
+  FROM live l JOIN public.allocator_equity_derived e
+    ON e.allocator_id = l.user_id AND e.kind = 'key_inputs:' || l.id::text;
+```
+Expect `nav_mark_mark_day` = the latest closed day, `marks_trailing_since` NULL, `nav_mark_refusal` NULL, `anchor_usd` = that mark's `nav_usd`, `mark_gap_days` listing 2026-11-30 .. (change day − 1), `rule_from_mark_day` = the change day. (The book-level `stale_mark_carry` is a compose result for ANY key whose series ends before the union's last day; it is not per key. The per-key proof is this row; the book-level reading is Q4.)
+
+```sql
+-- Q4 book level: the curve no longer carries stale_mark_carry from this key
+<live prefix>
+SELECT d.payload -> 'degrade_reasons' AS degrade_reasons,
+       d.payload #>> '{curve,-1,date}' AS last_curve_date,
+       to_char(d.computed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS computed_at
+  FROM live l JOIN public.allocator_equity_derived d
+    ON d.allocator_id = l.user_id AND d.kind = 'equity_curve';
+```
+(`#>> '{curve,-1,date}'` is the last array element; if the payload shape differs, `jsonb_array_length(payload -> 'curve')` and the 287 `q:` blocks for `equity_curve` are the reference.) Expect `degrade_reasons` without `stale_mark_carry`, or, if it is still present, that another key is the carrier: compare the key's last stored day in `key_inputs` (Q3) with `last_curve_date`.
+
+```sql
+-- Q5 SC-3: the anchor's holdings counterpart at the latest asof (the 287 holdings definition)
+<live prefix>
+, latest AS (SELECT h.api_key_id, max(h.asof) AS asof FROM public.allocator_holdings h JOIN live l ON l.id = h.api_key_id GROUP BY 1)
+SELECT l2.asof::text AS asof,
+       sum(h.value_usd) FILTER (WHERE h.holding_type = 'spot') AS spot_value_usd,
+       sum(h.unrealized_pnl_usd) FILTER (WHERE h.holding_type = 'derivative') AS derivative_pnl_usd,
+       COALESCE(sum(h.value_usd) FILTER (WHERE h.holding_type = 'spot'), 0)
+         + COALESCE(sum(h.unrealized_pnl_usd) FILTER (WHERE h.holding_type = 'derivative'), 0) AS holdings_contribution_usd,
+       to_char(max(h.updated_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS newest_updated_at
+  FROM latest l2 JOIN public.allocator_holdings h ON h.api_key_id = l2.api_key_id AND h.asof = l2.asof
+ GROUP BY l2.asof;
+```
+`holdings_contribution_usd` is the 287 definition (`287-CAPTURE-PROTOCOL.md` block `q:holdings`: spot `value_usd` plus derivative `unrealized_pnl_usd`). **How to record the difference with its cause:** the anchor is the new mark's `nav_usd` (Q1) and the contribution is Q5; the 287 gap ($19,744) was an anchor that was a mark 20 days old against a fresh holdings read, so the expected cause after the fix is only (i) the read-time offset between the mark (about 00:16Z, or later after a deferral) and the holdings poll (about 01:09Z on 2026-12-20, `287-BASELINE.md`), and (ii) the ticker-versus-index pricing basis (0.07% per coin, probe). A residual larger than about 0.5% of the anchor is not explained by those two and is a finding to route, not to accept.
+
+**When to read.** After the deploy, the next nightly mark and its compose, and after the deferral cutoff: the fix must be deployed before 00:00Z of day D+1 for the mark of mark day D; the nightly writes it from about 00:16Z to 00:45Z, or after a 15-minute deferral loop at the latest by 06:00Z; the holdings poll follows. Read Q1 to Q5 from 07:00Z on D+1. Do not merge anything between 00:00Z and 01:45Z (the runbook's "Merge and deploy hold").
+
+**Pre-ship reads (close the two open assumptions before plan 02 executes; also UNRUN):**
+```sql
+-- P1 no stored mark can carry a haircut: the key held stable coins only through 2026-11-30 (A-F5)
+<live prefix>
+SELECT h.symbol, min(h.asof)::text AS first_asof, max(h.asof)::text AS last_asof, count(*) AS rows_n
+  FROM live l JOIN public.allocator_holdings h ON h.api_key_id = l.id
+ WHERE h.holding_type = 'spot' AND h.asof <= DATE '2026-11-30' GROUP BY h.symbol ORDER BY h.symbol;
+-- P2 how far the stored close sits from the price the holdings poll used (D-04 drift, A-F3), per day since BTC entered
+<live prefix>
+SELECT h.asof::text AS asof, round((h.raw_payload ->> 'mark_price')::numeric / b.close_price - 1, 4) AS poll_price_vs_close
+  FROM live l JOIN public.allocator_holdings h ON h.api_key_id = l.id AND h.symbol = 'BTC' AND h.holding_type = 'spot'
+  JOIN public.benchmark_prices b ON b.symbol = 'BTC' AND b.date = h.asof - 1
+ WHERE h.asof >= DATE '2026-12-01' ORDER BY h.asof;
+-- P3 when the marks were read (the live schedule), last 30 days
+<live prefix>
+SELECT m.mark_day::text, to_char(m.marked_at AT TIME ZONE 'UTC', 'HH24:MI') AS read_hhmm
+  FROM live l JOIN public.api_key_nav_marks m ON m.api_key_id = l.id ORDER BY m.mark_day DESC LIMIT 30;
+```
+(Column facts used: `benchmark_prices(date, symbol, close_price)` `[VERIFIED: 20260405093623_indexes_and_benchmark.sql]`; `allocator_holdings` columns and the raw payload keys `asset`, `total`, `mark_price` `[CITED: 287-RESEARCH.md data model]`; `api_keys.exchange/is_active/disconnected_at/sync_status` as in the runbook readout.)
+
+### 6. Can ONE run re-measure the result?
+
+**Yes: the next nightly mark is the measurement, and a refused night is a second measurement at no cost** (unlike the probe, no founder approval and no start-command change are involved). Pass condition for SC-2: Q1 shows a row at the change day, Q2 returns no row, Q3 shows `marks_trailing_since` NULL and `rule_from_mark_day` set, Q4 shows no `stale_mark_carry` attributable to this key. What can still make the first night fail, by token (a token refusal is named, stores no mark and is retried the next night): `wallet_unpriced` (the BTC close still missing at 06:00Z; the refusal row is recorded and the derive completes, P-9), `wallet_basis_mismatch` (a material non-BTC non-stable coin, or the BTC quantity moved between the anchor read and the mark read), `uta_totals_unreadable` (a coin row failed a guard), `uta_wallet_mismatch` (a real price disagreement). A deferred night shows no mark until the loop ends; do not read before 07:00Z. Two outcomes record NO refusal row: a deferral, and a transient FAILED for an unreadable store (the BTC store could not be read). If the old `uta_wallet_mismatch` row is still there with a `last_seen_day` OLDER than the deploy night, no refusal was recorded that night; read the job state (`compute_jobs`, kind `derive_broker_dailies`, the key's row) instead of the row. SC-3 additionally needs Q5 once the holdings poll of the same day has run.
+
+### 7. Plan shape (plans run one after another, disk is tight; NO migration in any plan)
+
+| Plan | Wave | Autonomous | Content | `files_modified` |
+|---|---|---|---|---|
+| 301-02 | 1 | yes | cause fix and open profit: `_bybit_coin_level_wallet` helper, comparator swap, `(TE, TE − W_u, W_cmp)`, `btc_close` keyword on `_read_bybit_uta_mark` and `read_marked_equity_usd`, docstring amendments; fixtures made coherent; delete `scripts/utamark_probe.py` and `tests/test_utamark_probe.py` (their gate-replay arms assert the pre-fix refusal and go RED) | `services/equity_reconstruction.py`, `tests/test_nav_marks_bybit_uta.py`, `tests/test_nav_marks_l4_read.py` (fixture helper `_bybit` only), `tests/test_price_rule.py`, `tests/test_bybit_first_mark_freeze.py` (if its fakes need the coin fields), `scripts/utamark_probe.py` (delete), `tests/test_utamark_probe.py` (delete) |
+| 301-03 | 2 | yes | Q2 anchor reader: sibling reader and the factored stable loop in `exchange.py`; optional reader keyword on `fetch_account_equity_and_upnl_usd`; the pin changes of 3.7 | `services/exchange.py`, `tests/test_upnl_venues.py`, `tests/test_nav_marks_l4_read.py` (the dry-run rows and docstring), `tests/test_exchange.py` only if a Bybit arm assertion moves |
+| 301-04 | 3 | yes | derive wiring: BTC close reader, land-then-defer, transient FAILED states, pass `btc_close` to the mark read, `_record_basis_change_once`; one new test file for the derive paths | `services/job_worker.py`, `tests/test_bybit_btc_anchor_derive.py` (new), `tests/test_nav_marks_l4_read.py` (`_derive` harness patches, if needed) |
+| 301-05 | 4 | no (post-deploy, read-only PROD) | SC-2 and SC-3 evidence: Q1 to Q5 results, the change day, the difference with its cause, the ROADMAP 296 text, STATE; the records PR (no code, never in the ship PR) | `.planning/phases/301-*/301-VERIFICATION.md`, `.planning/ROADMAP.md`, `.planning/STATE.md` |
+
+`tests/test_nav_marks_l4_read.py` appears in 02, 03 and 04, so they cannot run in parallel (they are sequential anyway). Plans 02 to 04 ship as ONE PR (Q2 is one-way for this key and plan 02 alone changes nothing a night can observe: the gate would pass and D-04 would refuse the same night as `wallet_basis_mismatch`); CHANGELOG entry per the repo's discipline (enumerate commits, unified entry, `### Fixed`, `### Changed`, `### Removed` for the probe, `### Tests`, `### Root cause`; name that a never-marked Bybit key's derived history re-rolls once); the ship branch changes nothing under `.planning`. Plan 05 is the records PR after the first good night. Keep each code plan to 2 or 3 tasks: the largest risk is plan 04 (the derive is a 22 000-line module; edit it by symbol, with the tests' real-wallet-read patch `_REAL_WALLET_READ` in view).
+
+### Standard Stack (fix plans)
+
+Nothing is installed. `ccxt==4.5.89` stays `[VERIFIED: analytics-service/requirements.txt:33, per plan 01 research]`; the installed 4.5.85 `parse_balance` is byte-identical (plan 01 research). Reuse, never copy: `_finite_float`, `_price_wallet_totals`, `_drop_bybit_dust_unpriced`, `read_btc_closes`, `price_live_balance`, `latest_completed_close_day`, `_land_latest_switch_close`, `_defer_switch_close`, `_switch_close_cutoff`, `_record_nav_mark_refusal`'s shape, `is_stable_value`.
+
+### Don't Hand-Roll
+
+| Problem | Don't build | Use instead |
+|---|---|---|
+| Rebuilding Bybit's collateral weighting | a tier-band engine | the coin rows' own `usdValue / equity` (candidate A) |
+| A BTC price source for the anchor | a ticker or a new close reader | `read_btc_closes()` + `price_live_balance(..., "BTC", ...)` |
+| Waiting for the close | a sleep loop or a retry counter | `_land_latest_switch_close` + `_defer_switch_close` + `_switch_close_cutoff` |
+| The dated marker | a constant, a new table, a migration | an `allocator_equity_derived` row (first date kept) |
+| A wider tolerance for D-04 | a new constant | one BTC price on both sides |
+
+### Common Pitfalls (fix)
+
+1. **Fixtures without `equity`/`usdValue`/`walletBalance`.** `_bybit` (`test_nav_marks_l4_read.py:179`) and `_item` (`test_nav_marks_bybit_uta.py:74`) lack them; every Bybit gate test becomes `uta_totals_unreadable` until fixed. Build the coin rows from one helper so `equity = walletBalance + unrealisedPnl`, `usdValue = equity × price`, `Σ usdValue = totalEquity`.
+2. **Ladder order.** `wallet_unpriced` must still precede the new comparison (`tests/test_price_rule.py:352-374`).
+3. **D-04 as a drift gate** (3.6) and **the close not stored yet** (3.5): both are new ways to refuse a night by a cause nobody measured. Plan 04's tests must drive the five outcomes of G7: close present; close missing then landed in the same run; missing before the cutoff (deferred, nothing written); missing at or after the cutoff (derive completes, `wallet_unpriced` refusal row, no `balance_error`); store unreadable (the only transient FAILED).
+4. **`balance_error` is not a neutral state** (it feeds `combine_realized_and_funding` and the key_inputs ladder). Never use it for a missing close.
+5. **The probe's tests pin the old gate.** `tests/test_utamark_probe.py` expects `("collateral_ratio_haircut", "uta_wallet_mismatch")` from the real gate replay (`:474`, `:501`..) and `scripts/utamark_probe.py` `gate_replay_consistent` re-derives the old formula (`:833-841`). Delete both in plan 02 (nothing imports them; the result file stays as the record).
+6. **`token=` in a log key** is redacted by the scrubber (Phase 300). Use `reason=`.
+7. **`test_ccxt_implicit_contract.py` scans `scripts/` and `tests/`** for ccxt implicit names: new fakes must use real names (`privateGetV5AccountInfo`, ...) and no prefix-filter strings (plan 01 research, Pitfall 4).
+8. **Never write a mark backwards, and never use `ON CONFLICT DO UPDATE` on `api_key_nav_marks`** (the grant is INSERT-only by design).
+9. **`plan-anchor-verify`** re-resolves every `file:line` a pending PLAN.md asserts; the line numbers in this section are at `8f887d220`.
+10. **Records PR vs ship PR.** The ship branch must not touch `.planning` (memory "ship-planning-guard"; #1020 reverted #1019); the ROADMAP and STATE edits go in the records PR after the first good night. ROADMAP edits must pass hygiene rules 6d and 6e (see section 4) and STATE rule 7 (one line per field).
+11. **No CI-skip token in any commit or PR text** (CLAUDE.md "CI gate integrity"), and no credential-shaped fixture literal in CHANGELOG prose (gitleaks scans the squash commit).
+12. **If a migration ever appears** (none is planned): `scripts/lint-migration-data-dependence.mjs` refuses a new data-reading `DO`-block guard with no opt-out; `scripts/lint-migration-role-switch.mjs` refuses a role switch followed by anything but GRANT/REVOKE and refuses `GRANT <role> TO CURRENT_USER`; `scripts/check-baseline-currency.mjs` needs the dump and `supabase/schema/baseline-carried-migrations.txt` regenerated in the same commit (an un-carried migration reads as a green `awaiting-redump` row, Phase 279); `sql-gate-lint`, `sql-mutation` (floors in `scripts/mutation-floors.mjs`, read by symbol) and the PROD auto-apply after `apply-test` mean migration-reviewer and rls-policy-auditor must be clean BEFORE merge, and it ships as its own PR first. Not needed here: the marker row uses an existing table and an unconstrained `kind`.
+
+### Code Examples (shape only; every identifier is new unless it appears above)
+
+```python
+# services/equity_reconstruction.py — candidate A. Source of the fields: the published wallet-balance
+# page (quoted above); the equity-based meaning of usdValue is the probe's measurement (A-F1).
+class _CoinWallet(NamedTuple):
+    wallet_usd: float      # Σ walletBalance × usdValue / equity, Bybit's own coin prices
+    btc_leg_usd: float     # the BTC part of wallet_usd
+    btc_qty: float
+    usd_sum: float         # Σ usdValue, must equal totalEquity
+
+def _bybit_coin_level_wallet(coins: list[Any]) -> _CoinWallet | None:
+    wallet = btc_leg = btc_qty = usd_sum = 0.0
+    for c in coins:
+        if not isinstance(c, dict):
+            return None
+        q, e, u = (_finite_float(c.get(k)) for k in ("walletBalance", "equity", "usdValue"))
+        if q is None or e is None or u is None:
+            return None
+        usd_sum += u
+        if q == 0.0:
+            continue
+        if e == 0.0:            # price u/e undefined: refuse by name, never guess
+            return None
+        leg = q * (u / e)
+        wallet += leg
+        if str(c.get("coin")).upper() == "BTC":
+            btc_leg += leg
+            btc_qty += q
+    return _CoinWallet(wallet, btc_leg, btc_qty, usd_sum)
+
+# in _read_bybit_uta_mark, after the wallet_unpriced judgement and replacing the TWB comparison:
+cw = _bybit_coin_level_wallet(coins)
+tol = lambda x: max(_BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL * abs(x))
+if cw is None or abs(cw.usd_sum - total_equity) > tol(total_equity):
+    return "uta_totals_unreadable"
+if abs(cw.wallet_usd - our_wallet) > tol(our_wallet):
+    return "uta_wallet_mismatch"                       # unchanged tolerance, unchanged token
+if cw.btc_qty != 0.0:
+    if btc_close is None:
+        return "wallet_unpriced"
+    comparator = cw.wallet_usd - cw.btc_leg_usd + cw.btc_qty * btc_close
+else:
+    comparator = cw.wallet_usd
+return total_equity, total_equity - cw.wallet_usd, comparator
+```
+
+```python
+# services/exchange.py — the anchor's sibling reader (shape): one fetch_balance, no ticker.
+async def fetch_bybit_anchor_with_btc(exchange, close_reader) -> tuple[float | None, bool]:
+    # stable sum and q_btc from the SAME balance["total"]; a BTC qty that is None or not finite
+    # is (None, True), exactly like a stable one; close_reader() is awaited ONLY if q_btc != 0.
+    ...
+    return (stable_sum + q_btc * close if stable_sum + q_btc * close > 0 else None), False
+```
+
+```python
+# services/job_worker.py — shape of the sentence the derive needs (names are the planner's).
+# `source` is built before the anchor read and handed to it as the optional close reader.
+equity, balance_error, open_unrealized_usd, upnl_unreadable = await asyncio.wait_for(
+    fetch_account_equity_and_upnl_usd(ctx.exchange, venue, btc_close_reader=source.get if venue == "bybit" else None),
+    timeout=_BROKER_CRAWL_TIMEOUT_S,
+)
+if venue == "bybit" and source.state == "unreadable":      # an outage is not an absence
+    return DispatchResult(outcome=DispatchOutcome.FAILED, error_message=_BYBIT_BTC_CLOSES_UNREADABLE_MESSAGE, error_kind="transient")
+if venue == "bybit" and source.state == "missing" and _utc_now() < _switch_close_cutoff(day) \
+        and not <a mark is already stored for the closed day>:
+    return await _defer_switch_close(ctx.supabase, job)    # nothing written yet
+# "missing" past the cutoff, "ok" and "unused" continue: the mark read gets btc_close=source.value
+```
+
+### Assumptions Log (fix research)
+
+| # | Claim | Section | Risk if wrong |
+|---|-------|---------|---------------|
+| A-F1 | `usdValue` is the coin's EQUITY valued at Bybit's USD index (unweighted) for every coin, key and day; measured for two coins on one key on one day (`usd_sum_vs_total_equity -6.59e-14`, `basis_dev_btc -0.000682`) | 1, 2 | `W_u` and the open profit are wrong; the completeness guard turns most such days into `uta_totals_unreadable`, a named refusal, never a silent wrong mark |
+| A-F2 | A coin with `walletBalance != 0` and `equity == 0` does not occur in practice (borrow is refused earlier) | 1 | The key refuses as `uta_totals_unreadable` that night |
+| A-F3 | D-04 drift estimate: BTC share about 0.81 `[CITED: CONTEXT $144k / $27.6k]`, 0.5% tolerance, BTC one-day volatility about 2.4% (45% annualised) gives `σ(16 min) ≈ 0.25%`, `σ(3 h) ≈ 0.9%`; so without the one-price comparator roughly 1 to 3% of nights at a 00:16Z read and about half the nights after a three-hour deferral would refuse. These are my arithmetic on an assumed volatility, not measurements | 3.6 | If the true spread is smaller the comparator is still harmless; if larger it was necessary. P2 measures it |
+| A-F4 | The close-arrival distribution of Phase 270 (30 nights ending 2026-12-07) still holds, and the derive reads at about 00:16Z to 00:45Z | 3.5 | The wait loop is rarely or always taken; behaviour is the same, only the frequency differs. P3 re-measures the read time |
+| A-F5 | No stored mark's open profit carries a material haircut. Bounded by the old gate (`|TWB − ours| ≤ max($1, 0.5%)` on every stored mark, so a 2% haircut needs BTC above a quarter of the wallet) and by CONTEXT's USDT-only holdings through asof 2026-11-30; the collateral ratio of the stable coin held is not read from Bybit | 3.4 | A past mark's open profit would be off by up to 0.5% of its wallet and cannot be rewritten (P-7); it would be named in the marker text. P1 is confirmation only |
+| A-F6 | Bybit's tier bands apply marginally across bands (only candidate B depends on it; the probe validated one band) | 1 | None for the recommended design |
+| A-F7 | Phase 296 will read the marker row (nothing reads it today) | 4 | The row is inert; the date is still in the records |
+| A-F8 | Only the key-mode and strategy-mode derive at `job_worker.py:11519` needs the BTC leg; the stitch composite member (`:16678`) can keep the stable-only anchor | 3.1 | A Bybit composite member holding BTC keeps today's anchor basis (no marks there); route if one exists |
+
+### Open Questions (RESOLVED)
+
+1. **Which comparison replaces `totalWalletBalance` vs our wallet?** **RESOLVED:** candidate A (our wallet vs Bybit's coin-level `Σ walletBalance × usdValue/equity`), tolerance and token unchanged, plus the `Σ usdValue ≈ totalEquity` completeness guard. Zero new venue calls; B costs one public call per key per night and an unverified band rule; C breaks accounts holding options.
+2. **Open profit against which wallet?** **RESOLVED:** Bybit's coin-level `W_u` (same price basis as `totalEquity`, and it is what `nav − open_pnl` is read as downstream).
+3. **How does D-04 stay a composition check once BTC is priced at the stored close?** **RESOLVED:** the mark read receives the same `btc_close` and returns the comparator wallet with its BTC leg restated at it; `build_mark_read` is not edited; no tolerance changes.
+4. **What if the stored close is not there?** **RESOLVED (contract in 3.5):** the reader asks the benchmark writer once and re-reads inside the first call; still missing before 06:00Z defers 15 minutes (nothing written; skipped when the day is already marked); still missing at or after 06:00Z the derive COMPLETES, the mark read returns `wallet_unpriced`, no mark is stored and the refusal row names it (NAVMTM L3, P-9, the MT5 `native_unpriced` precedent); an unreadable store (not an absence) is the only transient FAILED; never `balance_error`; the anchor returns today's stable-only value with `balance_error = False` when it holds BTC and has no close.
+5. **Where is the change day recorded?** **RESOLVED:** an `allocator_equity_derived` row, `kind = 'basis_change:bybit_btc_in_anchor'`, `{rule, from_mark_day}`, first date kept, no migration; the records PR adds the rule to Phase 296's goal, SC-2 and Depends-on (text in section 4).
+6. **Do the stitch composite member and `scripts/bybit_reconcile.py` change?** **RESOLVED:** no (surgical: the composite has no marks and no D-04; the script is a manual mirror). Both keep today's stable-only anchor through the unchanged default; record the divergence in the plan SUMMARY.
+7. **What happens to the probe?** **RESOLVED:** delete `scripts/utamark_probe.py` and `tests/test_utamark_probe.py` in plan 02; `301-PROBE-RESULT.md` remains the record.
+8. **Other non-stable coins (ETH, ...)?** **RESOLVED:** out of the anchor (Q2 says BTC); a material one makes D-04 refuse by name, which is "a basis that truly diverges".
+9. **Does any plan need a migration?** **RESOLVED:** none.
+10. **Is the founder's Q2 still the right call given Phase 300?** **RESOLVED:** it binds (CONTEXT Q2, one-way). Finding for 289: after Phase 300 the live anchor only gates D-04 for a marked key, so the anchor change is cheap for id-17 and valuable for a never-marked key.
+11. **Residual unknowns that execution closes, not research:** A-F3 (P2), A-F4 (P3), A-F5 (P1). Each has a named read above (section 5). **Owner: the main session, through the Supabase MCP, BEFORE plan 02 executes** (not plan 05, which runs after the deploy): P2 and P3 size the close wait and the comparator and cost nothing to run early. If P2 shows a spread far above the one-price comparator's need, nothing changes; if P1 shows a non-stable coin before 2026-11-30, the marker text must say that earlier marks carry a haircut. All three are UNRUN as of this research.
+
+### Validation Architecture (fix plans)
+
+| Property | Value |
+|----------|-------|
+| Framework | pytest, `asyncio_mode = auto`, `pythonpath = .` (`analytics-service/pytest.ini`), run ONLY from `analytics-service/` |
+| Interpreter | the main checkout's venv (`<main-checkout>/analytics-service/.venv/bin/python`) with the cwd at the worktree's `analytics-service/`; never `pip install` into it |
+| Baseline measured this session | `tests/test_nav_marks_bybit_uta.py tests/test_nav_marks_l4_read.py tests/test_upnl_venues.py tests/test_bybit_first_mark_freeze.py tests/test_utamark_probe.py`: **273 passed in 32.7 s** |
+| Quick run | `cd analytics-service && <venv-python> -m pytest tests/test_nav_marks_bybit_uta.py tests/test_nav_marks_l4_read.py tests/test_upnl_venues.py tests/test_bybit_first_mark_freeze.py tests/test_price_rule.py -q -p no:cacheprovider` |
+| Wider run (per wave) | add `tests/test_exchange.py tests/test_nav_marks_writer.py tests/test_nav_marks_derive_apply.py tests/test_derive_broker_dailies_dualmode.py tests/test_job_worker.py tests/test_job_worker_flipretry.py tests/test_stitch_composite_job.py tests/test_nav_marks_composite.py tests/test_nav_marks_option_value.py tests/test_ccxt_implicit_contract.py --deselect tests/test_ccxt_implicit_contract.py::test_installed_ccxt_is_the_requirements_pin` |
+| Static (CI gate, run before every push) | `cd analytics-service && <venv-python> -m mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py` (baseline this session: `Success: no issues found in 153 source files`, about 9 s) |
+| CI pytest | `pytest -n auto --dist loadgroup --cov=services --cov=routers --cov=main_worker --cov-report=term-missing --cov-fail-under=80` (plan 01 research; coverage excludes `scripts/`) |
+
+**Money-math oracles must be independent invariants** (memory rule): every expected number is a hand-typed literal with its arithmetic beside it, or a venue-reported aggregate the code under test does not compute: `open_pnl ≈ totalPerpUPL` (no options), `Σ usdValue ≈ totalEquity`, `nav − open_pnl = Σ walletBalance × price` typed out, `anchor = S + q × close` typed out. Never `assert f(x) == f(x)`.
+
+**PROOF-01 gates (neuter, named first-RED arm, restore from a byte backup with `cp` back and `cmp`, then GREEN; record neuter edit, command, RED line, GREEN line verbatim in the plan SUMMARY):**
+
+| # | Gate | Test arm (name to create) | Neuter | Must go RED first |
+|---|------|---------------------------|--------|-------------------|
+| G1 | the cause fix: a haircut-shaped real response marks | `test_a_haircut_totalwalletbalance_no_longer_refuses` (fixture built like the id-17 reading: `totalWalletBalance` weighted, coin rows unweighted) | revert the comparator to `abs(total_wallet - our_wallet)` | this arm (it returns `uta_wallet_mismatch` on pre-fix code) |
+| G2 | a REAL mismatch still refuses by name | `test_a_real_price_disagreement_still_refuses_by_name` (a coin whose `usdValue/equity` is 5% from our ticker; the unweighted wallet disagrees beyond 0.5%) | replace the comparison by `False`, and separately widen the tolerance to 10% | this arm, before G1 (the property "no tolerance widened" is exactly this arm failing under the widened constant) |
+| G3 | open profit | `test_open_profit_equals_total_perp_upl_not_the_haircut_gap` (independent oracle) | revert to `total_equity - total_wallet` | this arm |
+| G4 | guards | `test_a_coin_row_that_does_not_sum_to_total_equity_is_unreadable`, `test_a_coin_with_wallet_and_zero_equity_is_unreadable` | drop each guard | the matching arm |
+| G5 | the anchor counts BTC at the stored close and only BTC | `test_btc_counts_in_the_bybit_anchor_at_the_stored_close`, `test_eth_stays_out_of_the_anchor`, `test_a_garbled_btc_quantity_is_unreadable`, `test_without_a_reader_the_anchor_is_unchanged` | make the reader price at the ticker; drop the BTC term; make the garbled arm skip | `test_btc_counts_...` |
+| G6 | D-04 composition check | `test_btc_priced_at_one_price_on_both_sides_marks_through_a_move` (BTC 0.8% off the close, must mark), `test_a_material_eth_balance_still_refuses_wallet_basis_mismatch`, `test_binance_with_btc_still_refuses_wallet_basis_mismatch` | return `W_u` unrestated as the third element | the first arm (the move refuses) |
+| G7 | the close wait and its three outcomes | `test_a_close_the_writer_lands_marks_in_the_same_run`, `test_a_missing_close_before_the_cutoff_defers_and_writes_nothing`, `test_a_missing_close_at_the_cutoff_completes_and_refuses_wallet_unpriced_with_the_row` (derive DONE, no mark, refusal row token `wallet_unpriced`, `equity` equal to the stable-only sum, `balance_error` False), `test_an_already_marked_day_never_defers`, `test_an_unreadable_close_store_is_transient_failed_and_not_balance_error` | make the at-cutoff arm return `balance_error`, and separately make the missing arm FAIL the derive | the at-cutoff arm (a FAILED derive records no row), then the unreadable arm |
+| G8 | write-once and no backfill | the existing `FakeDb` arms in `tests/test_nav_marks_writer.py` plus `test_the_first_mark_after_the_fix_leaves_the_stored_marks_untouched` | make the writer upsert with update | the new arm |
+| G9 | marker | `test_the_basis_change_row_is_written_once_and_keeps_its_first_day`, `test_a_refused_mark_writes_no_marker` | use `ignore_duplicates=False` | the first arm |
+| G10 | Phase 300 invariance | the existing `tests/test_bybit_first_mark_freeze.py` arms plus one with a first mark holding BTC: base = `nav − open_pnl` = `W_u` | revert the open profit | the new arm |
+
+**Wave 0 gaps:** `tests/test_bybit_btc_anchor_derive.py` (new, plan 04); the shared coin-row helper (plan 02, used by plans 03 and 04); no framework install.
+
+### Security Domain (fix)
+
+`security_enforcement` is absent in `.planning/config.json` (treated as enabled). Applicable ASVS: V5 input validation (every venue field through `_finite_float`, a division only after a zero check, a guard before any price is derived); V7 logging (counts, closed tokens and ISO days only; no amount, coin symbol, key id or venue message in a log line, T-13; no `token=` key); V4/V8 data (a new `allocator_equity_derived` row is owner-SELECT, service-role write, no key id inside, no amount inside); V2 (the key stays decrypted only in the worker; no new credential path). Threats: a hostile or garbled wallet response (NaN, strings, a missing row) must end in a named refusal, never an exception that fails the derive (existing arms catch and tokenise); a wrong stored close would misprice the anchor and is bounded by D-04's composition check and by the exact-day lookup (`price_live_balance` never uses another day).
+
+### Sources (fix research)
+
+**Primary (opened with `Read` this session):** `301-CONTEXT.md`, `301-PROBE-RESULT.md`, plan 01 `301-RESEARCH.md`, `.planning/REQUIREMENTS.md` (P-3, P-7, P-9, P-12, P-13, P-14, FX-07, PROOF-01 lines), `.planning/ROADMAP.md` (Phase 296, Phase 301), `288-UI-SPEC.md` S5, `287-CAPTURE-PROTOCOL.md` (`q:holdings`, `q:anchors`, label rule), `analytics-service/services/equity_reconstruction.py` (`:425-560`, `:560-975`, `:1138-1245`), `services/nav_marks.py` (`:1-520`), `services/exchange.py` (`:4230-4420`, `:4520-4620`), `services/job_worker.py` (`:5505-5590`, `:5700-5830`, `:6819-7080`, `:8660-8900`, `:11150-11200`, `:11440-11700`, `:12030-12100`, `:12150-12560`, `:13235-13420`, `:13625-13660`, `:16640-16700`), `services/native_to_usd.py`, `services/benchmark.py` (`:520-640`), `services/nav_marks_apply.py` (`:1-200`), `services/allocator_positions.py` (`:1360-1440`), `tests/test_upnl_venues.py`, `tests/test_nav_marks_l4_read.py`, `tests/test_nav_marks_bybit_uta.py`, `supabase/migrations/20261029120000_api_key_nav_marks.sql`, `vercel.json`, `docs/runbooks/navmtm-chain-move-go-live.md`, `scripts/check-planning-hygiene.ts` (rules 6d, 6e, 7 messages).
+**Secondary:** the published Bybit wallet-balance page (`curl` today); `da6c589d0`'s commit message for Phase 300's design and its log-key lesson.
+**Not available this session:** the Supabase MCP (no PROD read was possible), Context7 (needs authentication), Railway MCP.
+
+**Valid until:** 2026-12-27 (the deployed commit, the benchmark schedule and Phase 296's plan move; re-resolve every line anchor at planning time).
+
