@@ -1165,6 +1165,11 @@ async def test_other_venues_call_the_combine_unchanged_with_stored_marks(
     assert sorted((f.utc_day_iso, f.usd_signed) for f in kwargs["external_flows"]) == sorted(
         (day, float(amount)) for day, _h, _m, amount in fx.deposits
     )
+    if marked:
+        # The marks really were applied in the first run: its first marked day carries the mark's own
+        # return, which the run that cannot see the marks does not store. Without this the two runs
+        # could agree because neither applied anything.
+        assert with_marks.run.rows()[S] != without_marks.run.rows()[S]
     if base_reads is not None:
         assert with_marks.marks_reads.call_count == base_reads
 
