@@ -24,6 +24,8 @@ import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocat
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import { apiKeyLabelById } from "@/lib/api-key-label";
 import { allocationAum, buildStrategyRows } from "@/lib/aum-breakdown";
+import { StrategyBreakdownTable } from "./components/StrategyBreakdownTable";
+import { liveBookFigures } from "./lib/book-figures";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
 import {
@@ -332,6 +334,20 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
       {/* Phase 198 plan 09 (D-01): what is missing, per key, directly under the
           glance. Renders nothing when nothing is missing. */}
       <MissingDataMessage lines={missingLines} />
+      {/* Phase 289 plan 06 (BAUM-03, EXPO-02; 288 S2): the breakdown of the S1 figure, one
+          row per key terminal, directly below the missing-data message (the glance's "See
+          the note below" pointer names that message, so nothing sits between them). Not
+          rendered when AUM is refused or the payload predates 289 (no rows). */}
+      {aum !== null && strategyRows !== null && strategyRows.length > 0 && (
+        <StrategyBreakdownTable
+          aum={aum}
+          rows={strategyRows}
+          perKeyReturnsByApiKeyId={props.perKeyReturnsByApiKeyId ?? {}}
+          // The Total's Return YTD is the value the glance's YTD TWR cell reads, stale
+          // collapse included (OI-5 interim: one source, 1 decimal here and 2 there).
+          totalYtdTwr={allKeysStale ? null : liveBookFigures(props.liveBaselineMetrics).ytdTwr}
+        />
+      )}
       {/* Phase 235 HOLD-04: the dashboard's marker read failed, so the holdings the
           glance prints may include an account's positions from an earlier day. The
           rows are kept; this one sentence is what stops them being shown silently.

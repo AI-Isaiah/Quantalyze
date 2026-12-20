@@ -1,0 +1,221 @@
+import { useId } from "react";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { DegradeLine } from "@/components/degrade/DegradeLine";
+import { returnYtd, type StrategyRow } from "@/lib/aum-breakdown";
+import { degradePlainText, degradeSegments } from "@/lib/degrade-warnings";
+import { formatUsd } from "@/lib/dollar-validation";
+import { signTone } from "@/lib/factsheet/display-sign";
+import { formatDay, formatPercent } from "@/lib/utils";
+
+/**
+ * Phase 289 plan 06 (BAUM-03, BAUM-05, EXPO-02; 288 S2). "AUM by strategy": one row per key
+ * terminal, read from the stored compose payload (never summed from `key_inputs`, 288 R1),
+ * and a Total row that is the S1 figure itself.
+ *
+ * ⛔ The Total's Capital is `aum.usd`, never the sum of the printed rows: the compose
+ * asserts the unrounded terminals sum to the curve's last point before it writes the
+ * curve, so the rows and the Total agree up to whole-dollar rounding, and the rounding
+ * caption names that bound when the printed rows do not add up.
+ *
+ * The component prints what it is handed. The rows arrive sorted (`buildStrategyRows`).
+ * Rendering nothing when there are no rows keeps S2 out of the pre-289 state; the mount
+ * also gates on `aum` (S1's caption points at the note instead).
+ *
+ * Return YTD is a plain time-weighted return, not annualized, so no record-length gate
+ * withholds it. Its tone follows the value as ROUNDED to the 1 decimal it prints.
+ */
+
+/** Whole dollars exactly as `formatUsd` prints them, so the printed rows can be summed honestly. */
+const printedDollars = (n: number): number => Number(n.toFixed(0)) + 0;
+
+const toneClass = (v: number | null): string => {
+  const tone = signTone(v, 1, 100);
+  return tone === "positive" ? "text-positive" : tone === "negative" ? "text-negative" : "";
+};
+
+function ReturnYtdCell({
+  value,
+  fromDay,
+}: {
+  value: number | null;
+  fromDay: string | null;
+}) {
+  // A dash is colourless and carries no sr-only text: 288 has no reason string for it.
+  if (value === null) return <>—</>;
+  return (
+    <>
+      <span data-testid="aum-return-ytd" className={toneClass(value)}>
+        {formatPercent(value, 1)}
+      </span>
+      {fromDay !== null && (
+        <span
+          data-testid="aum-return-from"
+          className="block text-caption font-sans font-normal text-text-muted"
+        >
+          from {formatDay(fromDay)}
+        </span>
+      )}
+    </>
+  );
+}
+
+export function StrategyBreakdownTable({
+  aum,
+  rows,
+  perKeyReturnsByApiKeyId,
+  totalYtdTwr,
+}: {
+  aum: { usd: number; asOfDay: string };
+  rows: StrategyRow[];
+  perKeyReturnsByApiKeyId: Readonly<Record<string, ReadonlyArray<{ date: string; value: number }>>>;
+  /** The value the glance's YTD TWR cell reads (null when it prints a dash). */
+  totalYtdTwr: number | null;
+}) {
+  const headingId = useId();
+  if (rows.length === 0) return null;
+
+  const share = (capital: number): string =>
+    aum.usd > 0 ? formatPercent(capital / aum.usd, 1, { signed: false }) : "—";
+
+  const withCapital = rows.filter((r) => r.capitalUsd !== null);
+  const m = withCapital.length;
+  const n = rows.length;
+  const totalLabel =
+    m === n ? "Total" : `Total · ${m} of ${n} strategies have a capital figure`;
+
+  // The caption renders only when the PRINTED rows do not add up to the PRINTED total.
+  const printedRowsSum = withCapital.reduce((acc, r) => acc + printedDollars(r.capitalUsd as number), 0);
+  const roundingCaption =
+    m > 0 && printedRowsSum !== printedDollars(aum.usd)
+      ? `Rows are rounded to whole dollars; their sum can differ from the total by at most ${formatUsd(Math.ceil(m / 2))}.`
+      : null;
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="mt-8"
+      data-testid="aum-by-strategy"
+    >
+      <h2
+        id={headingId}
+        className="text-sm font-semibold uppercase tracking-wider text-text-primary"
+      >
+        AUM by strategy
+      </h2>
+      <div className="mt-2 border border-border bg-surface">
+        <ResponsiveTable label="AUM by strategy">
+          <table className="w-full text-sm" data-table="aum-by-strategy">
+            <thead>
+              <tr className="border-b border-border text-left text-micro font-mono font-semibold uppercase tracking-[0.14em] text-text-muted">
+                <th scope="col" className="px-4 py-3 font-semibold">
+                  Strategy
+                </th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">
+                  Capital
+                </th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">
+                  Share of AUM
+                </th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">
+                  Return YTD
+                </th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">
+                  Priced through
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const ytd = returnYtd(perKeyReturnsByApiKeyId[r.apiKeyId] ?? [], aum.asOfDay);
+                return (
+                  <tr
+                    key={r.apiKeyId}
+                    className="border-b border-border/50 last:border-0"
+                    data-testid="aum-strategy-row"
+                    data-api-key-id={r.apiKeyId}
+                  >
+                    <td className="px-4 py-3 align-top">
+                      <div className="font-semibold text-text-primary">{r.label}</div>
+                      {r.incompleteDay !== null && (
+                        <DegradeLine
+                          id="allocation.aum-by-strategy.not-priced"
+                          segments={degradeSegments("allocation.aum-by-strategy.not-priced", {
+                            day: r.incompleteDay,
+                          })}
+                          element="p"
+                          className="mt-1 text-caption text-warning"
+                        />
+                      )}
+                      {r.basis === "wallet_only" && r.readingDay !== null && (
+                        <DegradeLine
+                          id="allocation.aum-by-strategy.wallet-only"
+                          segments={degradeSegments("allocation.aum-by-strategy.wallet-only", {
+                            day: r.readingDay,
+                          })}
+                          element="p"
+                          className="mt-1 text-caption text-warning"
+                        />
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
+                      {r.capitalUsd === null ? (
+                        <>
+                          —
+                          {r.incompleteDay !== null && (
+                            <span className="sr-only">
+                              {degradePlainText(
+                                degradeSegments("allocation.aum-by-strategy.not-priced", {
+                                  day: r.incompleteDay,
+                                }),
+                              )}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        formatUsd(r.capitalUsd)
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
+                      {r.capitalUsd === null ? "—" : share(r.capitalUsd)}
+                    </td>
+                    <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
+                      <ReturnYtdCell value={ytd?.value ?? null} fromDay={ytd?.fromDay ?? null} />
+                    </td>
+                    <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
+                      {r.pricedThrough === null ? "—" : formatDay(r.pricedThrough)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-border" data-testid="aum-total-row">
+                <th
+                  scope="row"
+                  className="px-4 py-3 text-left text-sm font-semibold text-text-primary"
+                >
+                  {totalLabel}
+                </th>
+                <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
+                  {formatUsd(aum.usd)}
+                </td>
+                <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
+                  {formatPercent(1, 1, { signed: false })}
+                </td>
+                <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
+                  <ReturnYtdCell value={totalYtdTwr} fromDay={null} />
+                </td>
+                <td className="px-4 py-3" />
+              </tr>
+            </tfoot>
+          </table>
+        </ResponsiveTable>
+      </div>
+      {roundingCaption !== null && (
+        <p data-testid="aum-rounding-caption" className="mt-4 text-caption text-text-muted">
+          {roundingCaption}
+        </p>
+      )}
+    </section>
+  );
+}

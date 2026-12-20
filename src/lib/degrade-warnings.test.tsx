@@ -95,6 +95,16 @@ const SAMPLES = {
     labels: [KEY_A, KEY_B],
     days: [FIXTURE_DAY],
   },
+  "allocation.aum-by-strategy.not-priced": {
+    args: { day: FIXTURE_DAY },
+    labels: [],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.aum-by-strategy.wallet-only": {
+    args: { day: FIXTURE_DAY },
+    labels: [],
+    days: [FIXTURE_DAY],
+  },
   "allocation.unpriced-whole": {
     args: { labels: [KEY_A], also: false },
     labels: [KEY_A],

@@ -1,0 +1,452 @@
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+
+// queries.ts is server-only; the mount arm below renders the dashboard, which imports it.
+vi.mock("server-only", () => ({}));
+
+import { AllocationDashboardV2 } from "../AllocationDashboardV2";
+import { StrategyBreakdownTable } from "./StrategyBreakdownTable";
+import type { StrategyRow } from "@/lib/aum-breakdown";
+import { formatDay } from "@/lib/utils";
+import type { MyAllocationDashboardPayload } from "@/lib/queries";
+
+// ---------------------------------------------------------------------------
+// Phase 289 plan 06 (BAUM-03, BAUM-05, EXPO-02; 288 S2). "AUM by strategy": one row
+// per key terminal under the glance, a Total row that is the S1 figure and never the
+// sum of the printed rows. Expected day strings are built with `formatDay`, which
+// joins its parts with U+00A0.
+// ---------------------------------------------------------------------------
+
+vi.mock("@/components/portfolio/InsightStrip", () => ({
+  InsightStrip: () => <div data-testid="mock-insight-strip" />,
+}));
+vi.mock("./AlertBanner", () => ({
+  AlertBanner: () => <div data-testid="mock-alert-banner" />,
+}));
+vi.mock("../widgets/performance/EquityChart", () => ({
+  default: () => <div data-testid="mock-equity-chart" />,
+}));
+vi.mock("@/app/factsheet/[id]/v2/factsheet-context", () => ({
+  FactsheetProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock("@/app/factsheet/[id]/v2/FactsheetView", () => ({
+  FactsheetBody: () => <div data-testid="mock-factsheet-body" />,
+}));
+vi.mock("@/lib/factsheet/allocator-portfolio-payload", () => ({
+  buildAllocatorPortfolioFactsheetPayload: () => null,
+}));
+
+function row(over: Partial<StrategyRow> & { apiKeyId: string; label: string }): StrategyRow {
+  return {
+    capitalUsd: 0,
+    pricedThrough: "2027-03-15",
+    readingDay: "2027-03-15",
+    basis: "account_equity",
+    incompleteDay: null,
+    ...over,
+  };
+}
+
+const AUM = { usd: 1_250_000, asOfDay: "2027-03-15" };
+
+function renderTable(
+  rows: StrategyRow[],
+  aum: { usd: number; asOfDay: string } = AUM,
+  perKey: Record<string, Array<{ date: string; value: number }>> = {},
+  totalYtdTwr: number | null = null,
+) {
+  return render(
+    <StrategyBreakdownTable
+      aum={aum}
+      rows={rows}
+      perKeyReturnsByApiKeyId={perKey}
+      totalYtdTwr={totalYtdTwr}
+    />,
+  );
+}
+
+const cellsOf = (r: HTMLElement) => within(r).getAllByRole("cell");
+
+describe("289-06 S2: the breakdown table (BAUM-03, EXPO-02)", () => {
+  afterEach(() => cleanup());
+
+  it("tracer: one row per terminal, largest capital first, with the Total as the S1 figure", () => {
+    // Rows are handed over in the wrong order on purpose: the table sorts nothing itself
+    // other than what `buildStrategyRows` already sorted, so the order here is the
+    // reader's. The tracer feeds them sorted and pins what each cell prints.
+    renderTable([
+      row({ apiKeyId: "a", label: "OKX — Main", capitalUsd: 600_000, pricedThrough: "2027-03-15" }),
+      row({ apiKeyId: "b", label: "Binance — Spot", capitalUsd: 400_000, pricedThrough: "2027-03-14" }),
+      row({ apiKeyId: "c", label: "Bybit — Perp", capitalUsd: 250_000, pricedThrough: "2027-03-13" }),
+    ]);
+    const heading = screen.getByRole("heading", { level: 2, name: "AUM by strategy" });
+    expect(heading).toBeInTheDocument();
+
+    const table = screen.getByRole("table");
+    const bodyRows = within(table).getAllByTestId("aum-strategy-row");
+    expect(bodyRows).toHaveLength(3);
+    const cells = bodyRows.map((r) => within(r).getAllByRole("cell").map((c) => c.textContent));
+    expect(cells.map((c) => c[1])).toEqual(["$600,000", "$400,000", "$250,000"]);
+    expect(cells.map((c) => c[2])).toEqual(["48.0%", "32.0%", "20.0%"]);
+    expect(cells.map((c) => c[4])).toEqual([
+      formatDay("2027-03-15"),
+      formatDay("2027-03-14"),
+      formatDay("2027-03-13"),
+    ]);
+
+    const total = within(table).getByTestId("aum-total-row");
+    expect(within(total).getByRole("rowheader").textContent).toBe("Total");
+    const totalCells = within(total).getAllByRole("cell").map((c) => c.textContent);
+    expect(totalCells[0]).toBe("$1,250,000");
+    expect(totalCells[1]).toBe("100.0%");
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      "Strategy",
+      "Capital",
+      "Share of AUM",
+      "Return YTD",
+      "Priced through",
+    ]);
+  });
+
+  it("the Total is S1, not the printed rows' sum (T-289-14)", () => {
+    // 333333.4 + 333333.3 + 333333.3 = 1,000,000 unrounded; each row prints $333,333, so the
+    // PRINTED rows sum to $999,999. The Total must read the S1 figure.
+    renderTable(
+      [
+        row({ apiKeyId: "a", label: "A", capitalUsd: 333_333.4 }),
+        row({ apiKeyId: "b", label: "B", capitalUsd: 333_333.3 }),
+        row({ apiKeyId: "c", label: "C", capitalUsd: 333_333.3 }),
+      ],
+      { usd: 1_000_000, asOfDay: "2027-03-15" },
+    );
+    const bodyRows = screen.getAllByTestId("aum-strategy-row");
+    for (const r of bodyRows) {
+      expect(within(r).getAllByRole("cell")[1].textContent).toBe("$333,333");
+    }
+    const totalCells = within(screen.getByTestId("aum-total-row"))
+      .getAllByRole("cell")
+      .map((c) => c.textContent);
+    expect(totalCells[0]).toBe("$1,000,000");
+  });
+
+  it("is not rendered when there are no rows to show", () => {
+    const { container } = renderTable([]);
+    expect(container.textContent).toBe("");
+    expect(screen.queryByRole("heading", { name: "AUM by strategy" })).toBeNull();
+  });
+});
+
+describe("289-06 S2: one strategy, the incomplete row, the basis caption, the rounding caption", () => {
+  afterEach(() => cleanup());
+
+  it("one strategy: one row plus the Total, the row's Capital equal to the Total, Share 100.0%, no rounding caption (FQ-2)", () => {
+    renderTable([row({ apiKeyId: "a", label: "OKX \u2014 Main", capitalUsd: 1_250_000 })]);
+    const only = screen.getByTestId("aum-strategy-row");
+    const total = screen.getByTestId("aum-total-row");
+    expect(cellsOf(only)[1].textContent).toBe("$1,250,000");
+    expect(cellsOf(only)[1].textContent).toBe(cellsOf(total)[0].textContent);
+    expect(cellsOf(only)[2].textContent).toBe("100.0%");
+    expect(within(total).getByRole("rowheader").textContent).toBe("Total");
+    expect(screen.queryByTestId("aum-rounding-caption")).toBeNull();
+  });
+
+  it("the incomplete row: capital a toneless dash with sr-only text, the amber caption through DegradeLine, last in order, and the Total counts it as having no figure", () => {
+    renderTable([
+      row({ apiKeyId: "a", label: "OKX \u2014 Main", capitalUsd: 800_000 }),
+      row({ apiKeyId: "b", label: "Bybit \u2014 Perp", capitalUsd: 450_000 }),
+      row({
+        apiKeyId: "c",
+        label: "Deribit \u2014 BTC",
+        capitalUsd: null,
+        pricedThrough: null,
+        readingDay: null,
+        basis: null,
+        incompleteDay: "2027-03-15",
+      }),
+    ]);
+    const rows = screen.getAllByTestId("aum-strategy-row");
+    expect(rows).toHaveLength(3);
+    const last = rows[2];
+    const cells = cellsOf(last);
+    // Capital: a dash, no tone, with its reason for a screen reader.
+    expect(cells[1].textContent).toBe(`\u2014not priced for ${formatDay("2027-03-15")}`);
+    expect(cells[1].className).not.toMatch(/text-(positive|negative|warning)/);
+    const sr = cells[1].querySelector(".sr-only");
+    expect(sr?.textContent).toBe(`not priced for ${formatDay("2027-03-15")}`);
+    expect(cells[2].textContent).toBe("\u2014");
+    // The visible amber caption: one DegradeLine in the Strategy cell.
+    const caption = cells[0].querySelector('[data-degrade-id="allocation.aum-by-strategy.not-priced"]');
+    expect(caption?.textContent).toBe(`not priced for ${formatDay("2027-03-15")}`);
+    expect(caption?.className).toMatch(/text-warning/);
+    // The Total label counts it.
+    expect(within(screen.getByTestId("aum-total-row")).getByRole("rowheader").textContent).toBe(
+      "Total \u00b7 2 of 3 strategies have a capital figure",
+    );
+  });
+
+  it("every row with a capital figure is plain Total", () => {
+    renderTable([
+      row({ apiKeyId: "a", label: "A", capitalUsd: 800_000 }),
+      row({ apiKeyId: "b", label: "B", capitalUsd: 450_000 }),
+    ]);
+    expect(within(screen.getByTestId("aum-total-row")).getByRole("rowheader").textContent).toBe("Total");
+  });
+
+  it("a wallet-only key prints the amber caption with its reading day; account equity and a null basis print none (BAUM-05)", () => {
+    renderTable([
+      row({ apiKeyId: "a", label: "A", capitalUsd: 600_000, basis: "wallet_only", readingDay: "2027-03-14" }),
+      row({ apiKeyId: "b", label: "B", capitalUsd: 400_000, basis: "account_equity" }),
+      row({ apiKeyId: "c", label: "C", capitalUsd: 250_000, basis: null, readingDay: null }),
+    ]);
+    const rows = screen.getAllByTestId("aum-strategy-row");
+    const caption = rows[0].querySelector('[data-degrade-id="allocation.aum-by-strategy.wallet-only"]');
+    expect(caption?.textContent).toBe(
+      `Counted as wallet balance only: open profit and loss could not be read on ${formatDay("2027-03-14")}.`,
+    );
+    expect(caption?.className).toMatch(/text-warning/);
+    expect(rows[1].querySelector("[data-degrade-id]")).toBeNull();
+    expect(rows[2].querySelector("[data-degrade-id]")).toBeNull();
+  });
+
+  it("a wallet-only basis with no reading day prints no caption (a basis never travels without its day)", () => {
+    renderTable([
+      row({ apiKeyId: "a", label: "A", capitalUsd: 1_250_000, basis: "wallet_only", readingDay: null }),
+    ]);
+    expect(screen.getByTestId("aum-strategy-row").querySelector("[data-degrade-id]")).toBeNull();
+  });
+
+  it("the rounding caption renders when the printed rows do not add up to the printed total, with the bound", () => {
+    renderTable(
+      [
+        row({ apiKeyId: "a", label: "A", capitalUsd: 333_333.4 }),
+        row({ apiKeyId: "b", label: "B", capitalUsd: 333_333.3 }),
+        row({ apiKeyId: "c", label: "C", capitalUsd: 333_333.3 }),
+      ],
+      { usd: 1_000_000, asOfDay: "2027-03-15" },
+    );
+    expect(screen.getByTestId("aum-rounding-caption").textContent).toBe(
+      "Rows are rounded to whole dollars; their sum can differ from the total by at most $2.",
+    );
+  });
+
+  it("the rounding caption does not render when the printed rows add up", () => {
+    renderTable([
+      row({ apiKeyId: "a", label: "A", capitalUsd: 600_000 }),
+      row({ apiKeyId: "b", label: "B", capitalUsd: 650_000 }),
+    ]);
+    expect(screen.queryByTestId("aum-rounding-caption")).toBeNull();
+  });
+});
+
+describe("289-06 S2: Return YTD (BAUM-03)", () => {
+  afterEach(() => cleanup());
+
+  const one = (id: string, label: string, capitalUsd: number) => row({ apiKeyId: id, label, capitalUsd });
+
+  it("a key's own compounded return, signed at 1 decimal in the positive tone, captioned from its first day when that is after Jan 1", () => {
+    renderTable(
+      [one("a", "A", 1_250_000)],
+      AUM,
+      {
+        a: [
+          { date: "2027-01-02", value: 0.01 },
+          { date: "2027-01-03", value: -0.02 },
+          { date: "2027-01-04", value: 0.03 },
+        ],
+      },
+    );
+    const cell = cellsOf(screen.getByTestId("aum-strategy-row"))[3];
+    expect(cell.textContent).toBe(`+1.9%from ${formatDay("2027-01-02")}`);
+    const figure = cell.querySelector('[data-testid="aum-return-ytd"]');
+    expect(figure?.textContent).toBe("+1.9%");
+    expect(figure?.className).toMatch(/text-positive/);
+    expect(cell.querySelector('[data-testid="aum-return-from"]')?.className).toMatch(/text-text-muted|text-text-secondary/);
+  });
+
+  it("a series that starts the year before has no from-day caption", () => {
+    renderTable(
+      [one("a", "A", 1_250_000)],
+      AUM,
+      {
+        a: [
+          { date: "2026-12-30", value: 0.5 },
+          { date: "2027-01-02", value: 0.01 },
+        ],
+      },
+    );
+    const cell = cellsOf(screen.getByTestId("aum-strategy-row"))[3];
+    expect(cell.textContent).toBe("+1.0%");
+  });
+
+  it("a negative return takes the negative tone; one that rounds to zero is neutral", () => {
+    renderTable(
+      [one("a", "A", 700_000), one("b", "B", 550_000)],
+      AUM,
+      {
+        a: [{ date: "2026-12-31", value: 0 }, { date: "2027-01-02", value: -0.05 }],
+        b: [{ date: "2026-12-31", value: 0 }, { date: "2027-01-02", value: 0.0004 }],
+      },
+    );
+    const [ra, rb] = screen.getAllByTestId("aum-strategy-row");
+    const a = cellsOf(ra)[3].querySelector('[data-testid="aum-return-ytd"]');
+    const b = cellsOf(rb)[3].querySelector('[data-testid="aum-return-ytd"]');
+    expect(a?.textContent).toBe("-5.0%");
+    expect(a?.className).toMatch(/text-negative/);
+    expect(b?.textContent).toBe("0.0%");
+    expect(b?.className).not.toMatch(/text-(positive|negative)/);
+  });
+
+  it("a window holding a NaN prints a toneless dash with no sr-only text; so does a key with no points", () => {
+    renderTable(
+      [one("a", "A", 700_000), one("b", "B", 550_000)],
+      AUM,
+      { a: [{ date: "2027-01-02", value: Number.NaN }] },
+    );
+    for (const r of screen.getAllByTestId("aum-strategy-row")) {
+      const cell = cellsOf(r)[3];
+      expect(cell.textContent).toBe("\u2014");
+      expect(cell.className).not.toMatch(/text-(positive|negative|warning)/);
+      expect(cell.querySelector(".sr-only")).toBeNull();
+    }
+  });
+
+  it("is never withheld by the record-length gate: a one-day record still prints", () => {
+    renderTable([one("a", "A", 1_250_000)], AUM, { a: [{ date: "2027-03-15", value: 0.02 }] });
+    expect(cellsOf(screen.getByTestId("aum-strategy-row"))[3].textContent).toContain("+2.0%");
+  });
+
+  it("the Total row prints the glance's YTD TWR at 1 decimal, signed, in its tone", () => {
+    renderTable([one("a", "A", 1_250_000)], AUM, {}, 0.0421);
+    const total = screen.getByTestId("aum-total-row");
+    const figure = total.querySelector('[data-testid="aum-return-ytd"]');
+    expect(figure?.textContent).toBe("+4.2%");
+    expect(figure?.className).toMatch(/text-positive/);
+  });
+
+  it("the Total row prints a dash when the glance has none", () => {
+    renderTable([one("a", "A", 1_250_000)], AUM, {}, null);
+    expect(cellsOf(screen.getByTestId("aum-total-row"))[2].textContent).toBe("\u2014");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The mount: S2 sits directly under MissingDataMessage and renders only when there is
+// an AUM figure and rows to show.
+// ---------------------------------------------------------------------------
+
+function mountPayload(over: Partial<MyAllocationDashboardPayload> = {}): MyAllocationDashboardPayload {
+  return {
+    portfolio: {
+      id: "p1",
+      user_id: "u1",
+      name: "Test Portfolio",
+      description: null,
+      created_at: "2023-01-01T00:00:00Z",
+      is_test: false,
+    },
+    strategies: [],
+    analytics: { total_aum: 100_000 } as never,
+    apiKeys: [
+      { id: "key-okx", exchange: "okx", label: "Main", is_active: true },
+      { id: "key-bin", exchange: "binance", label: "Spot", is_active: true },
+    ] as never,
+    holdingsSummary: [],
+    flaggedHoldings: [],
+    equityDailyPoints: [
+      { date: "2027-03-14", value: 1_200_000 },
+      { date: "2027-03-15", value: 1_250_000 },
+    ],
+    activeVenues: [],
+    snapshotCount: 0,
+    allocator_id: "alloc-1",
+    alertCount: { critical: 0, high: 0, medium: 0, low: 0, total: 0 },
+    allKeysStale: false,
+    lastSyncAt: "2026-05-28T11:00:00Z",
+    hasSyncing: false,
+    hasConnectedKeys: true,
+    equityHistoryState: "ready",
+    liveBaselineMetrics: {
+      aum: 999_999_999,
+      ytdTwr: 0.0421,
+      sharpe: 1.37,
+      maxDd: -0.068,
+      avgRho: 0.2,
+      equity: [],
+      drawdown: [],
+    },
+    derivedCurveComputedAt: "2027-03-16T01:52:00Z",
+    keyTerminals: [
+      {
+        apiKeyId: "key-okx",
+        levelUsd: 850_000,
+        pricedThrough: "2027-03-15",
+        readingDay: "2027-03-15",
+        basis: "account_equity",
+      },
+      {
+        apiKeyId: "key-bin",
+        levelUsd: 400_000,
+        pricedThrough: "2027-03-15",
+        readingDay: "2027-03-15",
+        basis: "account_equity",
+      },
+    ] as never,
+    ...over,
+  } as unknown as MyAllocationDashboardPayload;
+}
+
+describe("289-06 S2: the mount under the glance (BAUM-03)", () => {
+  afterEach(() => cleanup());
+
+  it("renders the section from the payload's terminals, below the glance", () => {
+    render(<AllocationDashboardV2 {...mountPayload()} />);
+    const glance = screen.getByRole("region", { name: "Allocation at a glance" });
+    const heading = screen.getByRole("heading", { level: 2, name: "AUM by strategy" });
+    expect(glance.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const table = screen.getByRole("table");
+    const total = within(table).getByTestId("aum-total-row");
+    expect(within(total).getAllByRole("cell")[0].textContent).toBe("$1,250,000");
+  });
+
+  it("renders nothing when the curve is refused (S1 is a dash, the table is not rendered)", () => {
+    render(
+      <AllocationDashboardV2
+        {...mountPayload({ equityHistoryState: "rebuilding", equityDailyPoints: [] })}
+      />,
+    );
+    expect(screen.queryByRole("heading", { name: "AUM by strategy" })).toBeNull();
+  });
+
+  it("renders nothing when the payload carries no terminals (written before 289)", () => {
+    render(<AllocationDashboardV2 {...mountPayload({ keyTerminals: null })} />);
+    expect(screen.queryByRole("heading", { name: "AUM by strategy" })).toBeNull();
+  });
+
+  it("the Total's Return YTD reads the glance's YTD TWR source (one value, 1 decimal here, 2 there)", () => {
+    render(<AllocationDashboardV2 {...mountPayload()} />);
+    const total = screen.getByTestId("aum-total-row");
+    expect(total.querySelector('[data-testid="aum-return-ytd"]')?.textContent).toBe("+4.2%");
+    expect(screen.getByTestId("glance-ytd").textContent).toContain("+4.21%");
+  });
+
+  it("when every key is stale the glance's YTD TWR is a dash, and so is the Total's", () => {
+    render(<AllocationDashboardV2 {...mountPayload({ allKeysStale: true })} />);
+    expect(screen.getByTestId("glance-ytd").textContent).toContain("\u2014");
+    const total = screen.getByTestId("aum-total-row");
+    expect(cellsOf(total)[2].textContent).toBe("\u2014");
+  });
+
+  it("a key that holds a terminal and is also named by an exit list still renders in S2 (review WR-01)", () => {
+    render(
+      <AllocationDashboardV2
+        {...mountPayload({
+          failingKeyExits: [
+            { apiKeyId: "key-bin", label: "Binance \u2014 Spot", reason: "read_incomplete", day: "2027-03-15" },
+          ] as never,
+        })}
+      />,
+    );
+    const rows = screen.getAllByTestId("aum-strategy-row");
+    expect(rows.map((r) => r.getAttribute("data-api-key-id"))).toContain("key-bin");
+  });
+});

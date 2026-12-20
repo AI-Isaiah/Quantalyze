@@ -830,6 +830,31 @@ export const DEGRADE_WARNINGS = [
   // tree. Five are MARKER-ONLY: the surface keeps its shipped JSX and carries
   // `data-degrade-id`, and the registry records the warning's class and surface so the
   // scan can account for it (no scope, no action: none of them is a degrade).
+  // Phase 289 plan 06 (BAUM-03, BAUM-05; 288 S2): the two captions a row of "AUM by strategy"
+  // carries under its key label. The key is the row, so neither sentence names it, and the
+  // 288 text carries no action. `judgeEntry` requires a `degrade` entry to name its key in the
+  // text and to end on an action id, so both entries are `provenance` (how the row's figure is
+  // counted or why it is absent), scope `key_day` (a key's row and a day). Recorded as a
+  // deviation in 289-06-SUMMARY for 289-13: the class is the registry's closest honest fit, and
+  // the judge is not loosened.
+  {
+    id: "allocation.aum-by-strategy.not-priced",
+    surface: "my-allocation",
+    class: "provenance",
+    scope: "key_day",
+    action: null,
+    text: (a: { day: string }): DegradeSegment[] => [`not priced for ${formatCloseDay(a.day)}`],
+  },
+  {
+    id: "allocation.aum-by-strategy.wallet-only",
+    surface: "my-allocation",
+    class: "provenance",
+    scope: "key_day",
+    action: null,
+    text: (a: { day: string }): DegradeSegment[] => [
+      `Counted as wallet balance only: open profit and loss could not be read on ${formatCloseDay(a.day)}.`,
+    ],
+  },
   {
     id: "allocation.first-sync",
     surface: "my-allocation",

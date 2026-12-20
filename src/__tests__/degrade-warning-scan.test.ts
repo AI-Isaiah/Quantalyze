@@ -145,6 +145,17 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     reason:
       "the Phase 198 missing-data message: every line it prints renders registry text through DegradeLine inside its own <p>, so the file has no warning styling of its own",
   },
+  // Phase 289 plan 06 (BAUM-03, BAUM-05; 288 S2): the "AUM by strategy" table prints two registry
+  // captions under a key's label, each through DegradeLine in an amber (`text-warning`) <p>.
+  [`${A}/components/StrategyBreakdownTable.tsx`]: {
+    tripHits: 2,
+    ids: [
+      "allocation.aum-by-strategy.not-priced",
+      "allocation.aum-by-strategy.wallet-only",
+    ],
+    reason:
+      "provenance: the S2 row captions `not priced for {day}` and `Counted as wallet balance only: ...`, each through DegradeLine; the two hits are the two amber `text-warning` class names",
+  },
   // 199-05 Task 3: the six files whose warning is registered, marker only (the shared
   // banners do not forward data-* props, so the marker sits on an element the file owns).
   [`${A}/EmptyState.tsx`]: {
