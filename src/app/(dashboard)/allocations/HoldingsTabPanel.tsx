@@ -69,6 +69,7 @@ import type { FavoriteRow, OptimizerPrefetch } from "./lib/watchlist-read";
 // disconnected), from the pure module the Exchanges page already uses.
 import { isLiveKey } from "@/lib/departed-history";
 import { apiKeyLabelById } from "@/lib/api-key-label";
+import { allocationAum } from "@/lib/aum-breakdown";
 import { holdingIsPriceGap } from "@/lib/holding-equity";
 import { keyNeedsAttention } from "@/lib/closed-sets";
 import { Button } from "@/components/ui/Button";
@@ -83,12 +84,10 @@ import {
 } from "./lib/dust";
 import { priceGapHoldingsNote } from "./lib/live-holdings-summary";
 import {
-  bookEquityUsd,
   holdingsReadDay,
   unreportedDerivativeCaption,
   unreportedDerivativeCount,
 } from "./lib/book-figures";
-import { formatUsd } from "@/lib/dollar-validation";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import { formatDay } from "@/lib/utils";
 
@@ -546,10 +545,15 @@ export function HoldingsTabPanel(
     [partialPositionReads, apiKeys, holdingsSummary],
   );
 
-  // 198 C5, SC-2: the Positions header prints the glance's Book equity, read day
-  // and unreported-derivative caption through the same helpers. Computed over
-  // EVERY row, so dust, filters and toggles cannot move them.
-  const bookEquity = useMemo(() => bookEquityUsd(holdingsSummary), [holdingsSummary]);
+  // The Positions header prints the read day and the unreported-derivative caption
+  // through the glance's helpers. Computed over EVERY row, so dust, filters and
+  // toggles cannot move them. No holdings sum is printed or divided by here: the
+  // dust rule's base is AUM, the curve's last point (289 G4, EXPO-02), null (a dash)
+  // when the history is not ready.
+  const aumUsd = useMemo(
+    () => allocationAum(props.equityHistoryState, props.equityDailyPoints)?.usd ?? null,
+    [props.equityHistoryState, props.equityDailyPoints],
+  );
   const readDay = useMemo(() => holdingsReadDay(holdingsSummary), [holdingsSummary]);
   const unreportedCaption = useMemo(
     () => unreportedDerivativeCaption(unreportedDerivativeCount(holdingsSummary)),
@@ -582,7 +586,7 @@ export function HoldingsTabPanel(
             priced: !holdingIsPriceGap(r),
             trustedKey: trusted(r),
           },
-          bookEquity,
+          aumUsd,
         )
       ) {
         ids.add(r.id);
@@ -597,14 +601,14 @@ export function HoldingsTabPanel(
             priced: typeof mark === "number" && Number.isFinite(mark) && mark > 0,
             trustedKey: trusted(r),
           },
-          bookEquity,
+          aumUsd,
         )
       ) {
         ids.add(r.id);
       }
     }
     return ids;
-  }, [spotHoldingRows, openPositionRows, bookEquity]);
+  }, [spotHoldingRows, openPositionRows, aumUsd]);
   const [showSmall, setShowSmall] = useState(false);
   const [dustAnnounced, setDustAnnounced] = useState<string | null>(null);
   const toggleSmall = useCallback(() => {
@@ -722,25 +726,29 @@ export function HoldingsTabPanel(
         aria-labelledby="holdings-positions-heading"
         className="grid grid-cols-1 gap-4"
       >
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <div
+          data-testid="positions-header"
+          className="flex flex-wrap items-baseline gap-x-4 gap-y-1"
+        >
           <h3
             id="holdings-positions-heading"
             className="text-sm font-semibold uppercase tracking-wider text-text-primary"
           >
             Positions
           </h3>
-          <span
-            data-testid="positions-book-equity"
-            className="text-micro font-mono text-text-muted"
-          >
-            Allocation equity {formatUsd(bookEquity)}
-            {readDay !== null ? ` · read ${formatCloseDay(readDay)}` : ""}
-          </span>
+          {readDay !== null ? (
+            <span
+              data-testid="positions-read-day"
+              className="text-micro font-mono text-text-muted"
+            >
+              {` · read ${formatCloseDay(readDay)}`}
+            </span>
+          ) : null}
         </div>
         {/* Phase 235 HOLD-04: the dashboard's marker read failed, so the rows below
-            (and the Allocation equity header above) may include an account's
-            positions from an earlier day. The rows are kept; this sentence is what
-            stops them being shown silently. The section's gap-4 grid spaces it. */}
+            may include an account's positions from an earlier day. The rows are
+            kept; this sentence is what stops them being shown silently. The
+            section's gap-4 grid spaces it. */}
         {props.holdingsUnpricedCheckFailed === true && holdingsSummary.length > 0 && (
           <p
             role="status"
