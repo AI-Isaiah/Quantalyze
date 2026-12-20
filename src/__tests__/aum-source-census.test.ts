@@ -34,6 +34,10 @@ const AUM_SOURCES: ReadonlyArray<{ path: string; anchor: string }> = [
     path: "src/app/(dashboard)/allocations/components/GlancePanel.tsx",
     anchor: "export function GlancePanel",
   },
+  {
+    path: "src/app/(dashboard)/allocations/components/StrategyBreakdownTable.tsx",
+    anchor: "export function StrategyBreakdownTable",
+  },
   { path: "src/lib/aum-breakdown.ts", anchor: "export function readKeyTerminals" },
   {
     path: "src/components/exchanges/AllocatorExchangeManager.tsx",
