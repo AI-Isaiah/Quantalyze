@@ -97,6 +97,34 @@ describe("historyGate", () => {
     expect(historyGate(input as never)).toBe(expected);
   });
 
+  // Phase 292 EXPO-04: holdingsSummary now holds live keys' rows only, so the
+  // gate counts the departed rows too. WHY: an allocator whose every key is
+  // departed has no live row, yet its history is ready and worth drawing. Left
+  // on holdingsSummary alone, the gate would swap it for the connect-a-key card.
+  it("an allocator whose only keys are departed keeps its ready history", () => {
+    expect(
+      historyGate({
+        hasConnectedKeys: false,
+        holdingsSummary: [],
+        departedHoldings: ONE_ROW,
+        hasSyncing: false,
+        equityHistoryState: "ready",
+      } as never),
+    ).toBe("ready");
+  });
+
+  it("a book with no rows at all and no connected key is still no_eligible_key", () => {
+    expect(
+      historyGate({
+        hasConnectedKeys: false,
+        holdingsSummary: [],
+        departedHoldings: [],
+        hasSyncing: false,
+        equityHistoryState: "ready",
+      } as never),
+    ).toBe("no_eligible_key");
+  });
+
   it.each([
     ["a missing state", undefined],
     ["null", null],
