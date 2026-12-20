@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.161.6] - 2026-12-20 — Phase 297 DOLLARREAD PR-1: one gated read of a strategy's dollar figures for its owner and approved allocators
+
+PR-1 of three for Phase 297 DOLLARREAD (DOLLAR-01, `[285.1-AUTHENTICATED-DOLLAR-READ]`). It adds the database read path that PR-2's readers will use, and changes no grant on `strategies` or `strategy_analytics` and no RLS policy, so nothing a signed-in user sees changes yet. PR-3 later narrows `authenticated` on the four columns. Five commits: the function migration with its snapshot, types entry, gate, rollback and census moves, then four review fixes.
+
+### Added
+- **`public.read_strategy_dollar_figures(uuid[])`** (migration `20261220120000_read_strategy_dollar_figures.sql`): a `SECURITY DEFINER`, `STABLE` batch read with a pinned `search_path`. For each id it returns `strategies.aum` and `strategy_analytics.trade_metrics`, `volume_metrics` and `exposure_metrics` only when the caller owns the strategy (any status) or is an approved allocator and the strategy is published. "Approved allocator" is the rule `canViewAum` holds (194 D-22, D-12, founder rulings 2026-12-14): role `allocator` or `both`, approved, with `is_admin` counting as approved. An unknown id and a refused id get the same empty answer, and the function never raises on either. EXECUTE goes to `authenticated` and `service_role` only; `PUBLIC` and `anon` are revoked. It has no organisation arm (PROD holds no organisations, measured 2026-12-20). A `service_role` caller has no `auth.uid()` and always gets an empty set by design; service-role readers keep reading the tables directly.
+- **SQL gate `supabase/tests/test_read_strategy_dollar_figures.sql`**, 25 arms, each with a `RED-UNDER` / `RED-UNDER-M` twin that bites: catalogue and ACL arms (read by catalogue, never by a refused call), owner draft and published, a strategy with no analytics row, approved allocator and `both` and admin-allocator on published, refusal of the allocator on every non-published status, refusal of a manager, an unapproved allocator, a `both` account with one status verified and an admin at role `manager`, no viewer, the same empty answer for unknown and refused ids, batch scoping, and a 54-row truth table over role, statuses and `is_admin` that pins the SQL rule to `canViewAum`.
+- **Manual rollback** `supabase/migrations/down/20261220120000-rollback.sql` (never auto-applied).
+- The generated function snapshot, the `database.types.ts` Functions entry, and a `snapshot-only` `NAME_SET_RATCHET` row in `scripts/dump-sql-functions.ts` that the post-apply baseline re-dump retires.
+
+### Tests
+- Census moves, each set from a printed figure after being seen RED at the old value: `FILES_FLOOR` 107 → 108 and `ARMS_FLOOR` 1225 → 1250 in `scripts/mutation-floors.mjs` (`WAIVED_CEILING` stays 0); `sql-tests` `SENTINEL_FLOOR` 43 → 44 and `ARMS_FLOOR` 673 → 698 in `ci.yml`; the parser, lint, floors, gate-family and drift-check pins; `COMPARED_FLOOR` 154 → 155 in `scripts/baseline-content-drift-check.mjs`; and dated paragraphs in `docs/sql-gate-lineage.md`. A full mutation run on the final tree: `arms: 1250/1250/0`, `biting: 1250`, `No defects`.
+
+### Fixed
+- Review fixes before merge: the function-count floor of the baseline content-drift gate had not moved (HIGH); the allocator's "published only" refusal was tested against a draft alone and now covers `private`, `pending_review` and `archived` (MEDIUM); the no-analytics-row answer was unpinned (MEDIUM); the gate's `service_role` rationale claimed a service-role reader would lose the figures, when it always gets an empty set (MEDIUM). `migration-reviewer` and `rls-policy-auditor` were clean (no finding at MEDIUM or above).
+
+### Notes
+- Full mutation runs on this branch failed once each on a restore leg of three files this PR does not touch (`test_cron_runs_rls.sql`, `test_sync_status_bridge_lock.sql`, `test_ledger_refresh_fanout.sql`). Each was green standalone and on the counted run; the cause is not investigated.
+- After the PROD apply, the pre-authorised baseline re-dump retires the ratchet row. PR-2 (readers, no migration) opens only after this function is on PROD; PR-3 (the grant change) only after PR-2's production deploy.
+
 ## [0.133.161.5] - 2026-12-20 — records: milestone v1.25 PORTFOLIO started (research, requirements, roadmap 287–299)
 
 Records PR. It starts milestone v1.25 "PORTFOLIO — a book with several keys you can trust" and changes no source, test, script, workflow or migration file. Four commits on `records/v1.25-start`: the milestone start, the research, the requirements and the roadmap.

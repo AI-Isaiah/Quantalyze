@@ -4818,7 +4818,7 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=43 and ARMS_FLOOR=673 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=44 and ARMS_FLOOR=698 at HEAD", () => {
     // VERIFIED CORRECTION 3: the TODOS entry prescribes a 7->8 / 63->68 raise
     // that is ALREADY DONE (and ARMS is far past it). This pins the measured
     // values so a silent REDUCTION is caught; it is not a raise.
@@ -5157,9 +5157,11 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review round G), 42/662 -> 42/663. No file joined, so SENTINEL_FLOOR stays 42. ONE sentinel grew: test_refresh_snapshot_capture_restore.sql, `ALL 20 ARMS EXECUTED` (19 -> 20, arm SUPERSEDED-QUEUED-WRITER: a restore under a pending or failed_retry compute writes nothing). 662 + 1 = 663 is the table's own sum in ci.yml.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, round-2 review fix), 42/655 -> 42/657. No file joined, so SENTINEL_FLOOR stays 42. ONE sentinel grew: test_refresh_snapshot_capture_restore.sql, `ALL 14 ARMS EXECUTED` (12 -> 14, arms SUPERSEDED-NEW-ROW and LOCK-BEFORE-WRITE). 655 + 2 = 657 is the table's own sum, which the anti-skip contract test re-derives from the corpus.
     // ⭐ CURRENCY 2026-12-14 (Phase 285.1 ANONGRANTS, plan 09, migration 20261211120000_anon_dollar_columns_revoke.sql), 42/663 -> 43/673. ONE file JOINED (an ordinary sql-tests gate on a database private to its runner): test_anon_dollar_columns_revoke.sql (`ALL 10 ARMS EXECUTED`, arms C1, C2, C3, C4, B1, B2, K1, F3, F1, F2), read off its own first sentinel. 663 + 10 = 673 is the table's own sum, which the anti-skip contract test re-derives from the corpus.
+    // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04, migration 20261220120000_read_strategy_dollar_figures.sql), 43/673 -> 44/697. ONE file JOINED (an ordinary sql-tests gate on a database private to its runner): test_read_strategy_dollar_figures.sql (`ALL 24 ARMS EXECUTED`), read off its own first sentinel. 673 + 24 = 697 is the table's own sum, which the anti-skip contract test re-derives from the corpus (the failing assertion before the move read `expected 44 to be 43`).
+    // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-1 review fix SFH-M2), 44/697 -> 44/698. No file joined, so SENTINEL_FLOOR stays 44. ONE sentinel grew: test_read_strategy_dollar_figures.sql, `ALL 25 ARMS EXECUTED` (24 -> 25, arm NO-ANALYTICS). 697 + 1 = 698 is the table's own sum, which the anti-skip contract test re-derives from the corpus (the failing assertion before the move read `expected 698 to be 697`).
     const res = spawnSync(
       "grep",
-      ["-ac", "SENTINEL_FLOOR=43", ".github/workflows/ci.yml"],
+      ["-ac", "SENTINEL_FLOOR=44", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",
@@ -5170,7 +5172,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=673", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=698", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

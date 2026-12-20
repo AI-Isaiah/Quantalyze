@@ -4275,6 +4275,16 @@ export type Database = {
         Returns: Json
       }
       phase19_soak_status: { Args: { p_since?: string }; Returns: Json }
+      read_strategy_dollar_figures: {
+        Args: { p_strategy_ids: string[] }
+        Returns: {
+          aum: number | null
+          exposure_metrics: Json | null
+          strategy_id: string
+          trade_metrics: Json | null
+          volume_metrics: Json | null
+        }[]
+      }
       reclaim_stuck_compute_jobs: {
         Args: { p_older_than?: string }
         Returns: number

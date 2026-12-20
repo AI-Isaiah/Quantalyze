@@ -784,3 +784,52 @@ pin in `lint-sql-gates.test.ts` and the two `KNOWN_THRESHOLD_SITES` keys in `gat
 moved in the same plan, each seen RED at its old value first. This entry is history, not a live
 constant: read `FILES_FLOOR`, `ARMS_FLOOR` and `WAIVED_CEILING` by SYMBOL from
 `scripts/mutation-floors.mjs`, and the `sql-tests` floors by `grep -n 'SENTINEL_FLOOR=' .github/workflows/ci.yml`.
+
+## 2026-12-20 - Phase 297 DOLLARREAD, plan 04: the gated dollar-figures read gate
+
+New gate `supabase/tests/test_read_strategy_dollar_figures.sql` pins migration
+`20261220120000_read_strategy_dollar_figures.sql`: the SECURITY DEFINER batch read
+`public.read_strategy_dollar_figures(uuid[])` returns `strategies.aum` and `strategy_analytics.trade_metrics`,
+`volume_metrics` and `exposure_metrics` only to a strategy's owner (any status) or to an approved allocator
+(published strategies only). Twenty-four arms, each with a prose `RED-UNDER` and a `RED-UNDER-M` twin and one
+`RED-UNDER-SETUP`: the function's posture (FN-ONE to FN-SHAPE), its ACL (ACL-PUBLIC to ACL-SVC), the seed, the
+admit and refuse arms (OWN-PUB to SAME-EMPTY), BATCH (a lost array scope), and PARITY, which runs the function as
+one persona per row of a 54-row literal truth table that the frontend `canViewAum` predicate is later pinned
+against.
+
+A DATED reading, taken on the merged tree (origin/main `cb1825722`): the exit-0 full
+`node scripts/mutation-runner/run.mjs` run on the committed tree (an earlier full run printed the same counts but
+exited 1 on one defect, the restore leg of `test_cron_runs_rls.sql`, a file this phase does not touch, that exited
+1 after 4.9s and went green in 0.9s and 2.7s on a standalone rerun of that file; the run that counts is the
+second, with no edit during it) printed `scope: FULL 108/108 annotated files`, `coverage: files 108/135`,
+`lane-blocked: 0 file(s)`, `arms: 1249/1249/0`, `biting: 1249`, `lane-invocations: 1249` (the two independent
+tallies agree) and `per-arm lane time: mean 1.6s over 1249 arm run(s)`; the new file's row read
+`sections 24 / judged 24 / annotated 24 / waived 0 / biting 24`. `FILES_FLOOR` 107 -> 108, `ARMS_FLOOR`
+1225 -> 1249 (`WAIVED_CEILING` stays 0). The `sql-tests` anti-skip floors in `.github/workflows/ci.yml` moved with
+the file set, `SENTINEL_FLOOR` 43 -> 44 and `ARMS_FLOOR` 673 -> 697, read off the file's own
+`ALL 24 ARMS EXECUTED` sentinel and re-derived by `ci-anti-skip-gate.contract.test.ts`. The parser pins in
+`mutation-annotation-parser.test.ts` (`armsSeen` 1249, `stepsSeen` and `needles.length` 1365, `filesTotal` 135,
+`filesAnnotated` 108), the `scanned 135 file` pin in `lint-sql-gates.test.ts`, the synthetic FULL and SUBSET logs
+in `mutation-runner-floors.test.ts` and the two `KNOWN_THRESHOLD_SITES` keys in `gate-family-meta.test.ts` moved
+in the same plan, each seen RED at its old value first. This entry is history, not a live constant: read
+`FILES_FLOOR`, `ARMS_FLOOR` and `WAIVED_CEILING` by SYMBOL from `scripts/mutation-floors.mjs`, and the
+`sql-tests` floors by `grep -n 'SENTINEL_FLOOR=' .github/workflows/ci.yml`.
+
+### 2026-12-20 - Phase 297 DOLLARREAD, PR-1 review fix (SFH-M2): one more arm
+
+The same gate gained a 25th arm, `NO-ANALYTICS`: an owner strategy with no `strategy_analytics` row still
+answers exactly one row, the `aum` set and the three blobs null. Its twin turns the function's `LEFT JOIN` into a
+plain `JOIN`; without the arm that regression would silently drop an owner's `aum` while every seeded strategy
+(each carries an analytics row) stayed green. A DATED reading: a full `node scripts/mutation-runner/run.mjs` run on the
+committed tree printed `scope: FULL 108/108 annotated files`, `coverage: files 108/135`, `arms: 1250/1250/0`,
+`biting: 1250`, `lane-invocations: 1250` (the two independent tallies agree) and the new file's row read
+`sections 25 / judged 25 / annotated 25 / waived 0 / biting 25`. `ARMS_FLOOR` 1249 -> 1250 (`FILES_FLOOR` stays 108,
+`WAIVED_CEILING` stays 0). The `sql-tests` anti-skip `ARMS_FLOOR` in `.github/workflows/ci.yml` moved 697 -> 698
+(`SENTINEL_FLOOR` stays 44), read off the file's own `ALL 25 ARMS EXECUTED` sentinel. The pins moved in the same
+commit, each seen RED at its old value first: `armsSeen` 1250, `stepsSeen` and `needles.length` 1366 in
+`mutation-annotation-parser.test.ts`; the synthetic logs in `mutation-runner-floors.test.ts`; the `ARMS_FLOOR` key in
+`gate-family-meta.test.ts`; `ARMS_FLOOR=698` in `drift-check-scripts.test.ts`. The same round widened `ALLOC-DRAFT`
+to every non-published status (`draft`, `private`, `pending_review`, `archived`; no arm added) and corrected the
+`ACL-SVC` rationale: a `service_role` caller has no `auth.uid()`, so the function always answers it an empty set by
+design, and service-role readers keep reading the tables directly. This entry is history, not a live constant:
+read `ARMS_FLOOR` by SYMBOL from `scripts/mutation-floors.mjs`.

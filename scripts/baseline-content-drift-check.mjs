@@ -566,8 +566,18 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * apply). NO allowlist row was added for it. The two Phase 269 functions above are carried by the
  * re-dump v0.133.156.1 and now read MATCH (their two NAME_SET_RATCHET rows are deleted). Raising
  * this floor records the function joining the corpus; it does NOT suppress any finding.
+ *
+ * MOVED 2026-12-20 (Phase 297 DOLLARREAD), 154 -> 155: one ADDITION, not a parser gain.
+ * `public.read_strategy_dollar_figures(uuid[])` enters the chain via forward migration
+ * 20261220120000_read_strategy_dollar_figures.sql. MEASURED by `node scripts/baseline-content-drift-check.mjs`
+ * on this tree: `functions compared 155 - MATCH 151, DRIFT 3, SNAPSHOT_MISSING 1, SNAPSHOT_ONLY 0,
+ * UNCOMPARABLE 0`, `findings 0`, `awaiting-redump 1`. The one awaiting row is
+ * `read_strategy_dollar_figures/1`, whose migration the dump does not carry yet (a migration the dump
+ * does not carry is not drift; cleared by the re-dump taken after the apply). NO allowlist row was
+ * added for it. Raising this floor records the function joining the corpus; it does NOT suppress any
+ * finding.
  */
-export const COMPARED_FLOOR = 154;
+export const COMPARED_FLOOR = 155;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /**
