@@ -276,8 +276,40 @@ Both passed again after the in-memory restore.
 - **R2-IN-04 (LOW): `flags_known` includes stable coins.** An unknown flag on USDT makes the verdict `unmeasured` even for the haircut arms, which need no exclusion reading. This errs towards fail-loud. Bybit documents both flags on every coin row.
 - **R2-IN-05 (INFO): the open-profit test covers only the haircut row.** The other four hypotheses were checked here by simulation, and each kept its token. A parametrised row per hypothesis would pin them.
 
+## Round 3 (re-review of `471369711` and `f4a63e826`)
+
+**Reviewed:** 2026-12-20T15:49:47Z. **Verdict: both hunter round-2 MEDIUMs are closed, and the two commits add no MEDIUM or higher defect.** Round 3 adds 0 HIGH, 0 MEDIUM and 1 LOW.
+
+**Measured at HEAD `bf154dbaa`:**
+- `pytest tests/test_utamark_probe.py`: 70 passed.
+- `mypy --strict` on the script and the test file: `Success: no issues found in 2 source files`.
+- `deploy_fingerprint()`: `utamark 0 1 46 20 11`, unchanged.
+- The code is byte-equal to `f4a63e826` under `analytics-service/`.
+
+**A miss in my round 2.** Round 2 did not list either of these two defects. They were introduced by round 1's `tiers_known` scope change, which I had proposed under WR-01 and then cleared in round 2.
+
+### Closed
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| R2-SF-M1: `usd_value_tracks_tier` raised `KeyError` | `bands_all = all(c.code in bands for c in non_stable)` now guards the only remaining `bands[c.code]` index (`utamark_probe.py:921`). | No other direct band index remains in the module. Both new tests went RED with `KeyError` when run in memory against the round-1 probe (`0922344d0`). |
+| R2-SF-M2: an off, untiered coin was counted at ratio 1.0 | `tier_all`, the tiered non-stable sum (so `tier_haircut_non_stable` and `implied_minus_tier_haircut`) and `usd_value_tracks_tier` now need `bands_all`. | Against the intermediate probe (`471369711`), `test_an_off_coin_with_no_tier_row_leaves_the_all_coin_tier_readings_unread` went RED with an `AssertionError`, and the M1 test passed there, as expected. |
+
+### No new MEDIUM+ defect
+
+- **The verdict.** It can only change where an off coin lacks a tier row, which is exactly when `tier_all` turns `None`. Arms 7 and 8, the only arms that read `tier_all`, already require that no coin is off. Arms 5 and 6 read `excl_tier` over the on coins only, and that model is unchanged.
+- **Redaction and vocabulary.** No record key, validator, bound or output path changed.
+
+### Round 3 LOW (recorded here only)
+
+- **R3-IN-01 (LOW): the dust test now pins R2-IN-01's mislabel as expected behaviour.** `test_a_dust_sized_unpriced_coin_is_dropped_as_the_gate_drops_it` asserts `verdict == "exclusion_and_haircut"` for a pure haircut whose only off coin is a 0.02 USD dust coin. It still meets its own intent, the dust drop. If R2-IN-01 is ever fixed by a materiality rule, this assertion changes with it.
+
 ---
 
 _Reviewed: 2026-12-20T15:25:34Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: deep_
+
+### Silent-failure hunter, round 3
+
+None: R2-SF-M1 and R2-SF-M2 are closed at their cause (`bands_all` gates the `tracks` lookup, `tier_all` and the tiered non-stable sum), and commits 471369711 and f4a63e826 add no new MEDIUM+ silent failure.
