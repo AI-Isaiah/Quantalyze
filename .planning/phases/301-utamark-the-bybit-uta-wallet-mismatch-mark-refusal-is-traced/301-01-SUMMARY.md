@@ -159,3 +159,52 @@ None: the script adds no endpoint, auth path or schema; the venue reads are GET 
 - `analytics-service/scripts/utamark_probe.py` and `analytics-service/tests/test_utamark_probe.py` exist and are committed.
 - Both task commits are ancestors of HEAD on `phase-301-utamark`.
 - Working tree clean after the last restore; `STATE.md` and `ROADMAP.md` untouched.
+
+## Fixer round 1
+
+Findings fixed from `301-REVIEW.md` (MEDIUM and above; IN-01..IN-06 are not touched): CR-01, WR-01 (= SF-H1), SF-H2, SF-M3, SF-M4. Files: `analytics-service/scripts/utamark_probe.py` and `analytics-service/tests/test_utamark_probe.py` only; no `services/` change (the probe calls the gate's own `_drop_bybit_dust_unpriced`). **The fingerprint did not move**: no record key, summary key or verdict token was added, so `deploy_fingerprint()` still prints `utamark 0 1 46 20 11` and the plan's quoted literal stays valid. Tests: 61 became 68 in `tests/test_utamark_probe.py`.
+
+| Finding | Commit |
+|---|---|
+| CR-01 | `1989a9991` |
+| WR-01 / SF-H1 | `aec1f3c22` |
+| SF-H2 | `01cd69e72` |
+| SF-M3 | `380af1411` |
+| SF-M4 | `5ad8a2bd7` |
+
+Each neuter was applied to the fixed file after a byte backup, the RED command was run, the backup was restored with `cp`, `cmp` printed nothing (exit 0), and the same command went GREEN. RED and GREEN command, from `analytics-service/`: `"$PY" -m pytest tests/test_utamark_probe.py -q -p no:cacheprovider -k "<expr>"`.
+
+### CR-01 (`-k open_profit`)
+- Test: `test_open_profit_does_not_turn_a_true_haircut_into_unexplained` (a haircut venue with 9,000 of open profit in the USDT coin's equity and usdValue, `totalPerpUPL` 9,000).
+- Neuter: in `_sum_uw`, `c.uw` / `c.uw is not None` became `c.u` / `c.u is not None` (the models back on the equity-basis usdValue).
+- RED: `E       AssertionError: assert 'haircut_and_index_basis' == 'collateral_ratio_haircut'`, `FAILED tests/test_utamark_probe.py::test_open_profit_does_not_turn_a_true_haircut_into_unexplained`, `1 failed, 61 deselected in 5.29s`
+- GREEN: `1 passed, 61 deselected in 5.21s`
+
+### WR-01 / SF-H1 (`-k dust`, `-k pricing_disagreement`)
+- Tests: `test_a_dust_sized_unpriced_coin_is_dropped_as_the_gate_drops_it` (haircut venue plus a 0.02 USD coin with no ticker and its collateral off) and `test_a_pricing_disagreement_with_the_gate_reads_false`.
+- (a) Neuter: delete the `_drop_bybit_dust_unpriced(unpriced_set, balance)` line from `take_snapshot`. RED: `E       assert True is False` (`our_wallet_unpriced`), `FAILED tests/test_utamark_probe.py::test_a_dust_sized_unpriced_coin_is_dropped_as_the_gate_drops_it`, `1 failed, 63 deselected in 5.51s`. GREEN: `1 passed, 63 deselected in 5.25s`
+- (b) Neuter: `all(c.code in bands for c in non_stable if not c.off)` back to `all(c.code in bands for c in non_stable)`. RED: `E       AssertionError: assert 'field-absent' == 0.02` (`tier_haircut_non_stable`), same test, `1 failed`. GREEN: `1 passed, 63 deselected in 5.25s`
+- (c) Neuter: the pricing-disagreement branch in `components_from_snapshot` replaced by `if False and (`. RED: `E       AssertionError: assert 'field-absent' is False`, `FAILED tests/test_utamark_probe.py::test_a_pricing_disagreement_with_the_gate_reads_false`, `1 failed, 63 deselected in 5.26s`. GREEN: `1 passed, 63 deselected in 5.24s`
+
+### SF-H2 (`-k "measured_nothing or account_info_failed"`)
+- Tests: `test_a_run_that_measured_nothing_exits_1` (the entry has no `totalWalletBalance`) and `test_a_key_whose_account_info_failed_is_unmeasurable_and_the_run_exits_1` (k1's account-info read fails, k2 is healthy, so only the unmeasurable count can fail the run). A key now counts as measured only when its verdict is not `unmeasured` and the replayed gate returned `uta_wallet_mismatch` or a mark; its readings still print. The `unmeasurable_reason` of such a key stays `none` and stderr says `k<n> not measured`. The existing refused-record test now plants its out-of-vocabulary value in `verdict` (it was `gate_outcome`, which now also makes the key unmeasured before the validator sees it); its intent and its expected stderr shape are unchanged.
+- Neuter: `measured=measured` became `measured=True` in `run()`.
+- RED: `FAILED tests/test_utamark_probe.py::test_a_run_that_measured_nothing_exits_1`, `FAILED tests/test_utamark_probe.py::test_a_key_whose_account_info_failed_is_unmeasurable_and_the_run_exits_1`, `2 failed, 66 deselected in 6.01s`
+- GREEN: `2 passed, 66 deselected in 5.78s`
+
+### SF-M3 (`-k unknown_collateral`)
+- Test: `test_an_unknown_collateral_flag_is_not_read_as_off` (BTC sent with no flags).
+- Neuter: `flags_known = bool(coins)` and `excl = _sum_uw(on_coins) if usd_known else None` (the unknown flag read as off again).
+- RED: `E       AssertionError: assert 'collateral_ratio_haircut' == 'unmeasured'`, `FAILED tests/test_utamark_probe.py::test_an_unknown_collateral_flag_is_not_read_as_off`, `1 failed, 66 deselected in 5.56s`
+- GREEN: `1 passed, 66 deselected in 5.22s`
+
+### SF-M4 (`-k unreadable_wallet`)
+- Test: `test_an_unreadable_wallet_total_is_not_a_zero_wallet` (the balance reply has no `total`).
+- Neuter: `totals_read=isinstance(raw_totals, Mapping)` became `totals_read=True` in `take_snapshot`.
+- RED: `E       AssertionError: assert 'haircut_and_index_basis' == 'unmeasured'`, `FAILED tests/test_utamark_probe.py::test_an_unreadable_wallet_total_is_not_a_zero_wallet`, `1 failed, 67 deselected in 5.27s`
+- GREEN: `1 passed, 67 deselected in 5.21s`
+
+### Verification after the round
+- `tests/test_utamark_probe.py`: `68 passed`. Full probe set (utamark, bybit_upnl, bybitreads, derivegaps, ccxt_implicit_contract, the pin test deselected): `359 passed, 1 deselected`.
+- `mypy --strict` on the script: `Success: no issues found in 1 source file`; on the test file: the same; on the CI surface (`services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py`): `Success: no issues found in 152 source files`.
+- Fingerprint: `utamark 0 1 46 20 11` (unchanged).

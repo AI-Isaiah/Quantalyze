@@ -169,6 +169,18 @@ Recorded by the phase orchestrator from the hunter's report. SF-H1 is the same d
 ### Test gap behind CR-01, WR-01/SF-H1..SF-M4
 No synthetic row has open profit, a dust coin, a missing flag, a missing `total`, or an exit-code assertion for an all-unmeasured run or an account-info failure.
 
+## Fix status (fixer round 1)
+
+| Finding | Status | Commit |
+|---|---|---|
+| CR-01 | fixed | `1989a9991` |
+| WR-01 / SF-H1 | fixed (once) | `aec1f3c22` |
+| SF-H2 | fixed | `01cd69e72` |
+| SF-M3 | fixed | `380af1411` |
+| SF-M4 | fixed | `5ad8a2bd7` |
+
+IN-01..IN-06 are not fixed, by rule. The fingerprint did not move. Evidence: the `## Fixer round 1` section of `301-01-SUMMARY.md`.
+
 ## Info (LOW / INFO, recorded here only, not to be fixed or booked)
 
 ### IN-01 (LOW): `tier_unread` is printed while `tier_read` reads `ok`
