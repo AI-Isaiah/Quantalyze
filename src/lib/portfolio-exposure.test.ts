@@ -50,6 +50,10 @@ interface KeyRow {
   venue_account_id: string | null;
   account_share_kind: string | null;
   account_shared_with_api_key_id: string | null;
+  // The three liveness columns the series read adds (292-11, EXPO-04).
+  is_active: boolean;
+  sync_status: string | null;
+  disconnected_at: string | null;
 }
 
 // PostgREST silently caps every response at `max_rows` (supabase/config.toml:18
@@ -257,6 +261,9 @@ function keyRow(id: string, overrides: Partial<KeyRow> = {}): KeyRow {
     venue_account_id: null,
     account_share_kind: null,
     account_shared_with_api_key_id: null,
+    is_active: true,
+    sync_status: "ok",
+    disconnected_at: null,
     ...overrides,
   };
 }
@@ -346,9 +353,18 @@ describe("the series reads' shared fetch (owner gate and projection, T-98-07 / T
     await getNetExposureSeries(USER_ID);
     const identityColumns = (selectArg: string) =>
       new Set(selectArg.split(",").map((c) => c.trim()));
+    // 292-11: the series read selects the shared identity columns PLUS the three
+    // liveness columns, as an exact set. The shared KEY_IDENTITY_COLUMNS is not
+    // widened (the per-key reader pins it), so the union is spelled out here.
     expect(identityColumns(keysResolver.selectArg)).toEqual(
-      identityColumns(KEY_IDENTITY_COLUMNS),
+      new Set([
+        ...identityColumns(KEY_IDENTITY_COLUMNS),
+        "is_active",
+        "sync_status",
+        "disconnected_at",
+      ]),
     );
+    expect(identityColumns(KEY_IDENTITY_COLUMNS).has("is_active")).toBe(false);
     // No key material rides along: none of the identity columns is a secret.
     expect(keysResolver.selectArg).not.toMatch(/secret|passphrase|encrypted|raw_payload/);
     expect(keysResolver.eqCalls).toContainEqual(["user_id", USER_ID]);
@@ -473,6 +489,41 @@ describe("D-11: one exchange account counts once per (day, holding_type) in both
     await expect(getAllocationSeries(USER_ID)).rejects.toMatchObject({
       name: "HoldingsIdentityError",
     });
+  });
+});
+
+describe("292-11 EXPO-04: a departed key's rows leave both series on every day", () => {
+  // K1 is live and wrote on 07-02 and 07-03. K2 was revoked and wrote an older
+  // day, 07-01, which is its whole history. Different accounts, so the D-11
+  // account rule alone would keep K2's row: only the liveness partition drops it.
+  const world = () => {
+    keysResolver.rows = [
+      keyRow(K1, { exchange: "binance", venue_account_id: "ACCT-LIVE" }),
+      keyRow(K2, {
+        exchange: "binance",
+        venue_account_id: "ACCT-GONE",
+        is_active: false,
+        sync_status: "revoked",
+        disconnected_at: "2026-07-01T12:00:00Z",
+      }),
+    ];
+    holdingsResolver.rows = [
+      row({ asof: "2026-07-01", venue: "binance", api_key_id: K2, value_usd: 700 }),
+      row({ asof: "2026-07-02", venue: "binance", api_key_id: K1, value_usd: 300 }),
+      row({ asof: "2026-07-03", venue: "binance", api_key_id: K1, value_usd: 400 }),
+    ];
+  };
+
+  it("a revoked key's old rows are not in the net series", async () => {
+    world();
+    const net = await getNetExposureSeries(USER_ID);
+    // Live rows only: 07-02 long 300 -> net 300 / gross 300; 07-03 long 400 ->
+    // net 400 / gross 400. K2's 700 on 07-01 is departed and draws no point.
+    expect(net.points).toEqual([
+      { asof: "2026-07-02", netUsd: 300, grossUsd: 300 },
+      { asof: "2026-07-03", netUsd: 400, grossUsd: 400 },
+    ]);
+    expect(net.gaps).toEqual([]);
   });
 });
 

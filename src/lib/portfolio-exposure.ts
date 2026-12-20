@@ -79,7 +79,11 @@
  *   the latest `updated_at` instant wins, ties to the smallest lowercase key
  *   id), applied PER `asof` day: each day's rows are that account's newest day.
  *   Applied once over the window it would keep only each account's newest day.
- *   Keys on DIFFERENT accounts still all count (D-08). History is otherwise
+ *   Keys on DIFFERENT accounts still all count (D-08). Since 292-11 (EXPO-04) a
+ *   DEPARTED key's rows (`is_active` false, `sync_status` "revoked", or
+ *   `disconnected_at` set) leave both series on every day first, through
+ *   `supersedeHoldings`, the card's own helper; a sign-in-failing key is still
+ *   live and stays. History is otherwise
  *   unchanged (D-03): every day that had a point still has one. A failed or
  *   capped identity read, or an unparseable `updated_at`, rejects the series.
  *
@@ -98,7 +102,7 @@
  */
 
 import { createClient } from "@/lib/supabase/server";
-import { oneKeyPerAccountDay } from "@/lib/holdings-account-day";
+import { supersedeHoldings } from "@/lib/holdings-supersession";
 import { isCashHolding } from "@/lib/closed-sets";
 import { OKX_CASH_DOUBLE_COUNT_LAST_DAY } from "@/lib/okx-cash-cutoff";
 import {
@@ -107,6 +111,20 @@ import {
   keyAccountOf,
   type KeyIdentityRow,
 } from "@/lib/latest-holdings-per-key";
+
+/**
+ * The series key read: the shared identity columns plus the three liveness
+ * columns `supersedeHoldings` needs to tell a departed key from a live one. LOCAL
+ * on purpose: `KEY_IDENTITY_COLUMNS` is shared with the per-key reader, which pins
+ * it, so it is not widened here. None of these columns is secret material.
+ */
+const SERIES_KEY_COLUMNS = `${KEY_IDENTITY_COLUMNS}, is_active, sync_status, disconnected_at`;
+
+type SeriesKeyRow = KeyIdentityRow & {
+  is_active: boolean;
+  sync_status: string | null;
+  disconnected_at: string | null;
+};
 
 const BACKFILL_CAP_DAYS = 730;
 const MS_PER_DAY = 86_400_000;
@@ -307,8 +325,12 @@ const HOLDINGS_PAGE_SIZE = 1000;
  * error into `[]`).
  *
  * D-11: returns only the COUNTED rows. Each `asof` day's rows pass through
- * `oneKeyPerAccountDay` once, so an exchange account read by two keys counts
- * once per (day, holding_type); keys on different accounts all count (D-08).
+ * `supersedeHoldings` once (292-11, EXPO-04): a departed key's rows (`is_active`
+ * false, `sync_status` "revoked", or `disconnected_at` set) leave first, through
+ * the same helper as the dashboard card, so no rule differs between the card and
+ * the charts. Then `oneKeyPerAccountDay` runs on the live rows, so an exchange
+ * account read by two keys counts once per (day, holding_type); keys on
+ * different accounts all count (D-08). A sign-in-failing key is still live.
  * The grouping happens AFTER every page is collected (a day can span two
  * pages) and per day, never over the window, so no day of history is dropped
  * (D-03). The owner's key identity is read first on the same user client; an
@@ -328,11 +350,11 @@ async function fetchHoldings(userId: string): Promise<HoldingRow[]> {
 
   const keysRes = await supabase
     .from("api_keys")
-    .select(KEY_IDENTITY_COLUMNS)
+    .select(SERIES_KEY_COLUMNS)
     .eq("user_id", userId)
     .limit(HOLDINGS_ROW_CAP);
   if (keysRes.error) throw keysRes.error;
-  const keys = (keysRes.data ?? []) as unknown as KeyIdentityRow[];
+  const keys = (keysRes.data ?? []) as unknown as SeriesKeyRow[];
   if (keys.length >= HOLDINGS_ROW_CAP) {
     throw new Error(
       `portfolio-exposure: api_keys identity read reached the row cap (${HOLDINGS_ROW_CAP}); refusing a series built on a possibly truncated key set`,
@@ -367,7 +389,9 @@ async function fetchHoldings(userId: string): Promise<HoldingRow[]> {
   }
   const counted: HoldingRow[] = [];
   for (const asof of Array.from(byDay.keys()).sort()) {
-    counted.push(...oneKeyPerAccountDay(byDay.get(asof)!, accountOf));
+    // Departed keys leave first, then one key per account (the card's own
+    // helper, 292-04), per asof day and never over the window (D-03, D-11).
+    counted.push(...supersedeHoldings(byDay.get(asof)!, keys, accountOf).counted);
   }
   return counted;
 }
