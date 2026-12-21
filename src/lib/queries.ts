@@ -3431,6 +3431,15 @@ export interface MyAllocationDashboardPayload {
    */
   departedHoldings?: MyAllocationDashboardPayload["holdingsSummary"];
   /**
+   * Phase 292 plan 05 (EXPO-01). The keys whose newest clean poll, at their
+   * account's newest reading day, read zero positions
+   * (`fetchLatestHoldingsPerKey`'s `emptyReadKeyIds`). The Exposure-by-key table
+   * prints `$0` for them and `—` for a key with no reading. Display only: no
+   * total reads it, and the scenario mode never carries it. Optional so legacy
+   * fixtures compile; the dashboard read always sets it.
+   */
+  emptyReadKeyIds?: string[];
+  /**
    * Per VOICES-ACCEPTED f9: sorted, deduped display-cased venue
    * labels from the allocator's active api_keys (e.g., ["Binance",
    * "OKX"]). Read by the factsheet markets line.
@@ -5118,6 +5127,10 @@ export function derivePhase07Fields(
   // that pass no holdings rows; a counted row whose key it lacks throws
   // `HoldingsIdentityError` (Phase 235 HOLD-01).
   accountByKey: Readonly<Record<string, string>> = {},
+  // Phase 292 plan 05 (EXPO-01): the keys read with zero positions
+  // (`fetchLatestHoldingsPerKey`'s `emptyReadKeyIds`). Defaulted so callers that
+  // pass no holdings read name no key.
+  emptyReadKeyIds: ReadonlyArray<string> = [],
 ): Pick<
   MyAllocationDashboardPayload,
   | "holdingsSummary"
@@ -5138,6 +5151,7 @@ export function derivePhase07Fields(
   | "partialPositionReads"
   | "holdingsFingerprintRows"
   | "departedHoldings"
+  | "emptyReadKeyIds"
   | "activeVenues"
   | "hasConnectedKeys"
 > {
@@ -5360,6 +5374,7 @@ export function derivePhase07Fields(
       .map((p) => ({ ...p })),
     holdingsFingerprintRows,
     departedHoldings,
+    emptyReadKeyIds: [...emptyReadKeyIds],
     activeVenues,
     hasConnectedKeys,
   };
@@ -5893,6 +5908,8 @@ export const getMyAllocationDashboard = cache(
       // Phase 170.4 D-10: each contributing key's exchange account, so keys that
       // share one account count once per day in the dollar totals.
       phase07HoldingsRes.accountByKey,
+      // Phase 292 plan 05: keys whose newest clean poll read zero positions.
+      phase07HoldingsRes.emptyReadKeyIds,
     );
 
     // Phase 169.4 plan 02 (SC3, D-09, D-69): the Overview's BTC comparator

@@ -393,6 +393,14 @@ export async function fetchLatestHoldingsPerKey(
    * that persists a figure can say the figure was computed without that check.
    */
   markerReadError: string | null;
+  /**
+   * Phase 292 plan 05 (EXPO-01). The keys whose newest clean poll, at their
+   * account's newest reading day, read exactly zero rows: the Exposure-by-key
+   * table prints `$0` for them. DISPLAY ONLY. It reuses the evidence this read
+   * already holds and adds no read. `[]` on an error, on an empty book and in
+   * the scenario mode (`auditEvidence: false`), whose audit reads are stubbed.
+   */
+  emptyReadKeyIds: string[];
 }> {
   const auditEvidence = opts.auditEvidence !== false;
   const keysRes = await supabase
@@ -400,7 +408,7 @@ export async function fetchLatestHoldingsPerKey(
     .select(KEY_IDENTITY_COLUMNS)
     .eq("user_id", userId)
     .limit(HOLDINGS_ROW_CAP);
-  if (keysRes.error) return { data: null, error: keysRes.error, partialReads: [], accountByKey: {}, markerReadError: null };
+  if (keysRes.error) return { data: null, error: keysRes.error, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: [] };
   const keys = (keysRes.data ?? []) as KeyIdentityRow[];
   if (keys.length >= HOLDINGS_ROW_CAP) {
     return {
@@ -409,6 +417,7 @@ export async function fetchLatestHoldingsPerKey(
       partialReads: [],
       accountByKey: {},
       markerReadError: null,
+      emptyReadKeyIds: [],
     };
   }
 
@@ -422,6 +431,13 @@ export async function fetchLatestHoldingsPerKey(
         partialDay: string | null;
         error: ReadError | null;
         markerError: string | null;
+        /**
+         * Phase 292 plan 05: true only when a CLEAN poll read exactly zero rows
+         * (the same-day branch, or the later-clean-poll branch with
+         * `row_count` 0). A native-unpriced marker and a later clean poll that
+         * read rows are NOT an empty read.
+         */
+        emptyRead: boolean;
       }> => {
         const noAudit = Promise.resolve({ data: null, error: null });
         const [latestRes, pollRes, newestPollRes, unpricedRes] = await Promise.all([
@@ -465,14 +481,15 @@ export async function fetchLatestHoldingsPerKey(
             .eq("kind", `${NATIVE_UNPRICED_KIND_PREFIX}${key.id}`)
             .limit(1),
         ]);
-        if (latestRes.error) return { reading: null, partialDay: null, error: latestRes.error, markerError: null };
-        if (pollRes.error) return { reading: null, partialDay: null, error: pollRes.error, markerError: null };
+        if (latestRes.error) return { reading: null, partialDay: null, error: latestRes.error, markerError: null, emptyRead: false };
+        if (pollRes.error) return { reading: null, partialDay: null, error: pollRes.error, markerError: null, emptyRead: false };
         if (newestPollRes.error) {
           return {
             reading: null,
             partialDay: null,
             error: newestPollRes.error,
             markerError: null,
+            emptyRead: false,
           };
         }
         const partialDay = partialPollDay(newestPollRes.data?.[0]?.metadata ?? null);
@@ -502,6 +519,7 @@ export async function fetchLatestHoldingsPerKey(
             partialDay: null,
             error: null,
             markerError,
+            emptyRead: false,
           };
         }
         const cleanPollAsof = cleanPollDay(pollRes.data?.[0]?.metadata ?? null);
@@ -512,6 +530,9 @@ export async function fetchLatestHoldingsPerKey(
             partialDay: null,
             error: null,
             markerError,
+            // 292-05: empty only when that poll read exactly zero rows. A clean
+            // poll that wrote rows the key no longer owns (WR-02) read some.
+            emptyRead: cleanEmptyPollDay(pollRes.data?.[0]?.metadata ?? null) !== null,
           };
         }
         // D-02 (167.1.2.1.2): a position closed and polled empty on the rows' OWN
@@ -532,6 +553,7 @@ export async function fetchLatestHoldingsPerKey(
             partialDay: null,
             error: null,
             markerError,
+            emptyRead: true,
           };
         }
         return {
@@ -539,13 +561,14 @@ export async function fetchLatestHoldingsPerKey(
           partialDay,
           error: null,
           markerError,
+          emptyRead: false,
         };
       },
     ),
   );
   const failedReading = readings.find((r) => r.error !== null);
   if (failedReading) {
-    return { data: null, error: failedReading.error, partialReads: [], accountByKey: {}, markerReadError: null };
+    return { data: null, error: failedReading.error, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: [] };
   }
 
   // SFH-C4-01: one exchange account, one reading. Keys that read the same
@@ -608,10 +631,30 @@ export async function fetchLatestHoldingsPerKey(
 
   const failed = perKey.find((k) => k.error !== null);
   if (failed) {
-    return { data: null, error: failed.error, partialReads: [], accountByKey: {}, markerReadError: null };
+    return { data: null, error: failed.error, partialReads: [], accountByKey: {}, markerReadError: null, emptyReadKeyIds: [] };
   }
   const accountByKey: Record<string, string> = {};
   for (const { keyId } of toRead) accountByKey[keyId] = accountOf(keyId);
   const markerReadError = readings.find((r) => r.markerError !== null)?.markerError ?? null;
-  return { data: perKey.flatMap((k) => k.rows), error: null, partialReads, accountByKey, markerReadError };
+  // 292-05: an empty read counts only at its account's newest reading day. A
+  // key whose empty poll an account sibling's newer reading has superseded is
+  // not read empty any more.
+  const emptyReadKeyIds = keys
+    .filter((key, i) => {
+      const reading = readings[i].reading;
+      return (
+        readings[i].emptyRead &&
+        reading !== null &&
+        reading.day === newestByAccount.get(accountOf(key.id))
+      );
+    })
+    .map((key) => key.id);
+  return {
+    data: perKey.flatMap((k) => k.rows),
+    error: null,
+    partialReads,
+    accountByKey,
+    markerReadError,
+    emptyReadKeyIds,
+  };
 }
