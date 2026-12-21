@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.133.162.10] - 2026-12-21 — Phase 289 BOOKAUM backend: each key's AUM terminal is written beside the book curve, with a named equity basis, and the MT5 credit field is stored
+
+Backend PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-02, BAUM-05 and the MT5 credit ruling). It changes `analytics-service/` only: no migration, workflow, router or UI file. The fields it adds are additive, and no displayed figure reads them yet, so it moves no displayed figure, MT5 included. The UI that reads them ships in a later PR. The branch applies the backend diff of 16 phase-branch commits: 4 feature, 6 test, 1 docs and 5 review-fix commits.
+
+### Added
+- **Per-key AUM terminals in the compose (BAUM-01).** `compose_allocator_equity` writes `key_terminals`: one row per counted key, holding `api_key_id`, `level_usd`, `priced_through`, `reading_day` and `basis`, sorted by id. The frozen core records each key's last-day contribution in `AllocatorEquity.last_day_levels`. The compose asserts that the terminals sum to the curve's last point (`math.isclose`, rel 1e-9, abs 1e-6). A disagreement raises `NavReconstructionError`, and the job refuses that compose rather than writing a book whose parts do not add up. For a carried key, `priced_through` is the key's own last replayed day.
+- **`key_omissions`.** Each key left out of AUM for an anchor reason is named once, from the closed set `KEY_OMISSION_REASONS`. The field is written only when it has entries.
+- **A named AUM basis per key (BAUM-05).** The new `services/aum_basis.py` maps each venue and anchor arm to `account_equity` or `wallet_only`: OKX `totalEq`, the Bybit stored mark and MT5 `account_info().equity` are equity, and the Bybit and Binance live wallet reads are wallet-only. The key-mode derive epilogue writes the pair `aum_basis` and `aum_reading_day` into `key_inputs`. The compose job reads it back with `read_aum_basis`, which never raises, for counted and departed keys alike, and puts it on each terminal. A legacy or malformed row reads as not recorded (null), never as a guessed basis.
+- **The MT5 `account_info` credit field is stored** (founder ruling 2026-12-20, "Yes, store it"). `_fetch_mt5_account_rows` adds `credit` to the holdings `raw_payload`. A missing, unparsable or non-finite value is stored as null. No module reads it yet, and a test pins that.
+
+### Fixed
+Defects found in review before release. None of them ever ran:
+- **WR-01.** The docstring now says that `failing_key_exits` and `no_capital_exited_keys` can name a key that still holds a terminal, and a test pins it.
+- **WR-02.** The compose job reads a departed key's stored basis pair too. Before the fix, a departed key's terminal always read as not recorded.
+- **SF-01.** A test pins that a key no list names always blocks the book (`dropped_key`, untrustworthy).
+- **SF-02.** An OKX live anchor under an option-value refusal (`option_value_unverified`, `option_value_unreadable`) gets no basis pair, because its equity figure is not a proven account equity.
+- **SF-03.** A known venue that writes no basis pair logs a counts-only warning that names the venue only.
+- **SF-R2-01.** On OKX, the option read's own refusal token now ranks ahead of `upnl_unreadable` in the basis guard. Before the fix, an account holding an option with an unreadable `upl` kept its `account_equity` name.
+
+### Tests
+- New: `test_allocator_equity_terminals.py`, `test_aum_basis.py` and `test_aum_venue_oracles.py`. The oracles (BAUM-02) run the real balance read on OKX, Bybit and MT5:
+  - oracle A: a leveraged position far above equity still counts as equity, never as notional;
+  - oracle B: no double count of balance and uPnL;
+  - the empty account and key order.
+  A static scan proves the compose path reads no holdings, position size or exposure figure.
+- Updated pins: the writer basis, the compose round trip, the dropped-day P&L, the non-ccxt positions shape (`credit: null`), the derive job and the departed-key test. The basis-writer sha pins are unchanged.
+- PROOF-01: every new gate and each review-fix test was shown RED on a neutered byte copy, restored with `cp` and `cmp`, and run GREEN.
+- The nine 289 test files pass: 813 tests. `mypy --strict` on CI's service surface is clean (154 files).
+
+### Notes
+- **Known limits, recorded rather than fixed:**
+  - Whether `mt5linux` forwards `credit` is unmeasured until a poll runs after the deploy. Until then the stored value may be null on every key.
+  - A no-capital candidate taken back out, or an anchored key with no returns, is named by no list. The book then reads `dropped_key` and untrustworthy, which is pinned by a test rather than changed.
+  - A key excluded as shared has no terminal. Phase 295 owns that case.
+  - Each key's `aum_basis` and `aum_reading_day` read null until its next derive writes them.
+- **Phase 301 coupling.** The Bybit row of `_BASIS_BY_VENUE` describes today's Bybit anchor. Phase 301, which changes that anchor to count BTC, must keep the row in step. This PR leaves Bybit anchor code alone.
+- **FIND-14 is deferred.** Whether the OKX funding account and the Bybit FUND wallet count in AUM needs a founder ruling.
+- No `TODOS.md` entry is opened or closed.
+
 ## [0.133.162.9] - 2026-12-20 — records: Phase 300 OUTOFWINDOW shipped (#1550); verification human_needed until Railway deploys it and the next nightly compose is read
 
 Records PR. It brings Phase 300 OUTOFWINDOW's planning, review and verification records onto `main`. No source, test, script, workflow or migration file changes. Before the release commit there is one docs commit on `records/300-outofwindow`, and it touches `.planning/` only. The phase shipped as v0.133.162.6 (#1550, merged as `da6c589d0`).

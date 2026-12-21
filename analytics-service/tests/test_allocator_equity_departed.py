@@ -183,6 +183,40 @@ async def test_disconnected_distinct_account_counts_through_its_disconnect_day()
 
 
 @pytest.mark.asyncio
+async def test_a_departed_key_ending_on_the_last_day_carries_its_stored_aum_basis() -> None:
+    """289 WR-02 (BAUM-05). A key disconnected on the curve's last day holds a terminal (ruling (f)),
+    and its stored ``key_inputs`` row carries the pair the derive wrote while the key was live. A
+    departed key never derives again, so if the compose job did not read the pair here the terminal
+    would say "not recorded" for as long as the curve's last day is the key's end day, on a key
+    that is counted in AUM. The live key's row carries no pair: its terminal stays not recorded,
+    so the assertion cannot be met by a pair read for the wrong key."""
+    days = DAYS[:10]
+    last = days[-1]
+    departed = _gate_key(
+        "key-D", ALLOC,
+        venue_account_id="acct-departed",
+        disconnected_at=f"{last}T15:30:00+00:00",
+    )
+    dep_inputs = _key_inputs("key-D", DEP_ANCHOR, last)
+    dep_inputs["payload"].update({"aum_basis": "wallet_only", "aum_reading_day": days[-2]})
+    fake = _FakeSupabase({
+        "api_keys": [_gate_key("key-L", ALLOC, venue_account_id="acct-live"), departed],
+        "csv_daily_returns": _csv("key-L", days, LIVE_R) + _csv("key-D", days, DEP_R),
+        DERIVED_TABLE: [_key_inputs("key-L", LIVE_ANCHOR, last), dep_inputs],
+    })
+    assert (await _run(fake)).outcome.name == "DONE"
+    payload = _book(fake)
+
+    assert payload["curve"][-1]["date"] == last
+    by_id = {t["api_key_id"]: t for t in payload["key_terminals"]}
+    assert set(by_id) == {"key-D", "key-L"}, "the departed key ends on the last day: it holds a terminal"
+    assert by_id["key-D"]["level_usd"] == pytest.approx(DEP_ANCHOR, rel=1e-9)
+    assert by_id["key-D"]["basis"] == "wallet_only"
+    assert by_id["key-D"]["reading_day"] == days[-2]
+    assert by_id["key-L"]["basis"] is None and by_id["key-L"]["reading_day"] is None
+
+
+@pytest.mark.asyncio
 async def test_revoked_key_stops_on_its_last_returns_day() -> None:
     """Success criterion 3 (the revoked key's stop): a key revoked mid-window,
     never disconnected, ends on its last csv_daily_returns day, and the stop day
