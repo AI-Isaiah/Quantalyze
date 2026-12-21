@@ -80,6 +80,15 @@ The probe (PR #1552) ran once on the Railway backfill worker. For id-17-BYBIT-1 
 - Measured on PROD 2026-12-20 (Supabase MCP, marker first): exactly one Bybit key is linked to a strategy, and it is id-17-BYBIT-1 itself.
 - The strategy side gets no marker row, because FX-07's marker is the book's. The CHANGELOG names the change day instead.
 
+### Phase-agent decisions at code review round 1 (2026-12-21; not founder overrides)
+Sources: `301-REVIEW-FIX.md` (WR-01..04) and `301-SFH-FIX.md` (F1..F4). Every MEDIUM is fixed in the round.
+- **Tighter usdValue check (WR-03, F2).** The check that Σ coin `usdValue` matches `totalEquity` gets its own tight tolerance. It no longer shares the $1 / 0.5 % wallet tolerance. Reason: the probe measured `usd_sum_vs_total_equity` at -6.59e-14 relative, so Bybit computes `totalEquity` as that sum. A loose check let a wallet-based `usdValue` through and stored an open profit about twice Bybit's. This tightens a check; it does not widen one, so it stays inside Q2's "no widened tolerance". A night that fails it refuses `uta_totals_unreadable` by name, which is safe; a wrong write-once mark is not. In the same spirit, `totalWalletBalance` gets a one-sided cap. It is collateral-weighted, so it can never exceed the unweighted wallet by more than the existing tolerance, and a reply where it does refuses `uta_wallet_mismatch`. This supersedes plan 02's "totalWalletBalance read for finiteness only" (known limit I1).
+- **BTC priced at 0 (F1).** A BTC row with a non-zero quantity and an implied price of 0 makes the coin-level wallet unreadable. The zero-leg rule stays for other coins only.
+- **The marker is also written from the found-stored-mark branch (WR-02, F4).** For Bybit it uses the stored mark's day. The upsert is idempotent and never moves an earlier day, so a failed first write is retried that same night. This supersedes plan 05's "a found stored mark writes none". A failed write logs at ERROR with the rule, the day and the error code, and goes to Sentry. Known edge, accepted: a deploy after the old worker already stored that night's mark dates the marker that day. For id-17-BYBIT-1 the old worker refused every night, so the edge cannot occur for it.
+- **A missing close past the cutoff never judges the anchor on the stable-only sum (WR-01).** This applies when the key holds BTC. A key with stored marks takes the existing stale-mark carry, never `balance_error` or `dust`. A key with no stored mark is left out of the book BY NAME and never takes the book down (P-9). The fixer reuses an existing by-name null-anchor reason only if it proves the compose treats it as by-name and non-blocking for a non-MT5 key; otherwise it stops and reports. None exists on PROD (no never-marked BTC-holding Bybit key).
+- **Logs carry the cause (F3).** Each `uta_totals_unreadable` cause logs a closed-vocabulary reason, with no coin symbol or amount. A close still missing past the cutoff logs once.
+- **G10 is made able to fail (WR-04).** It gets a realized record on or before the mark day, and an assertion on the frozen base.
+
 <code_context>
 ## Existing Code Insights
 
