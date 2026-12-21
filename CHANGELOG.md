@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.133.162.21] - 2026-12-22 — The nightly BTC close refresh tries OKX before CoinGecko
+
+`[270-BENCHMARK-REFRESH-HALF-FAILS]`: on about half the nights both Binance hosts refuse Railway (HTTP 418) and CoinGecko is rate-limited or lacks the newest day at 00:05Z, so the refresh failed and a later compute stored a CoinGecko close.
+
+### Added
+- **OKX `BTC-USDT` daily candles are a BTC close source, after the two Binance hosts and before CoinGecko** (`_fetch_from_okx` in `analytics-service/services/benchmark.py`). It reads the `1Dutc` bar, which opens at 00:00 UTC, so day labels and closes follow the same convention as Binance's. Only a candle OKX marks confirmed, stamped on a whole UTC day and with a finite, positive close is kept. An OKX error, including the HTTP 200 answers that carry an error code, or a newest day that is not confirmed falls through to CoinGecko. A day OKX lacks stays missing. Closes already stored are not rewritten.
+
+### Changed
+- **The source tolerances in `benchmark.py` are the measured ones.** The comment said a CoinGecko close is about 0.05% off Binance's; the 11 stored since 2026-11-08 are up to 0.30% off. OKX is within 0.017% over the 45 days to 2026-12-20 and within 0.081% over 999 days.
+- The `benchmark-refresh` budget comment in `src/lib/resilient-fetch.ts` says that the service's 80 s deadline, not the sum of the sources' timeouts, is the bound now that there are four sources. No budget changed.
+
+### Tests
+- `test_benchmark_refresh.py`: a night on which both Binance hosts answer 418 and CoinGecko 429 still stores yesterday's close, from an OKX candle, and moves no stored close (red without OKX in the chain). Further arms cover paging over the whole window, the fall-through for an unconfirmed, absent, zero, NaN or wrongly stamped newest candle and for an OKX error code, nothing stored when no source has the day, and a hole that stays a hole. Each was shown red on a neutered copy.
+
+### Notes
+- **Founder ruling, 2026-12-22: this change is an exception to the 155.2 freeze (P-12), and the only one.** It is recorded with its reason in `155.2-CONTEXT.md` and `ROADMAP.md`. `155.2-12-PLAN.md` notes that BTC closes stored from here on can differ slightly, so the recapture takes every BTC-dependent input from itself.
+- **`[270-BENCHMARK-REFRESH-HALF-FAILS]` stays open.** Whether OKX answers Railway can be seen only after the deploy. `TODOS.md` says what to check over the next 7 nights and what closes it.
+
 ## [0.133.162.20] - 2026-12-22 — one PR for the open dependabot updates (supersedes #1559, #1480, #1479, #1478, #1477, #1474, #1183, #1182)
 
 One combined dependency PR, as #1157 did it. Most red checks on the dependabot PRs did not come from the bumps: those runs get no repository secrets (`test-db-drift`, the drift check), carry no VERSION move (`version-gate`), and the older npm ones held a lock that `npm ci` refuses. The causes that were real are fixed below.

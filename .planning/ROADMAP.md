@@ -189,6 +189,8 @@ D-E amended 2026-11-22 (founder): the weekend edge is the Fri 2026-11-20 frozen 
 
 ⭐ **Moved to v1.23 HARDEN, 2026-11-25 (founder ruling in chat; recorded here, in both milestone sections, in `155.2-CONTEXT.md` and in `REQUIREMENTS.md`, per the deviation policy).** Founder (2026-11-25): "We will Move 157 and 155.2 into the next milestone". This section moved from v1.22's section with its content unchanged. The freeze window above still binds the v1.22 phases it names until plan 12's recapture actually runs; its "(v1.22, roadmap 2026-11-23)" label records where it was set.
 
+⭐ **Freeze exception for one change, 2026-12-22 (founder ruling in chat; the reason and the effect on plan 12's recapture are in `155.2-CONTEXT.md`, per the deviation policy).** Asked "Whether I can add OKX as a Bitcoin price source before 155.2. I recommend yes", the founder answered "Yes". It covers only the OKX daily-close source in `services/benchmark.py`, which moves BTC closes stored from here on by up to 0.30%. Every other P-12 hold stands.
+
 Carried context, not requirements: timeout findings #8 and #10 are tuned only from percentile data across several nightlies, with fresh and cached logins split, and are booked separately if the data is not in by the milestone close (`milestones/v1.18-REQUIREMENTS.md` Future). The product call on MT5 as a composite member stays out of scope.
 
 **Success Criteria** (what must be TRUE):
