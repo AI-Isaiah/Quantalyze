@@ -202,3 +202,56 @@ Not covered, by scope: the earlier gate-level `uta_totals_unreadable` exits in `
 - GREEN (restored, `cmp` clean): `5 passed in 35.22s`
 
 F3 parts 2 and 3 (the missing-close log past the cutoff, and the marker write failure) are in `job_worker.py`, so they belong to fixer B.
+
+## Fix round 1 (fixer B)
+
+Scope: the `services/job_worker.py` findings and their tests in `tests/test_bybit_btc_anchor_derive.py`. Decisions followed: `301-CONTEXT.md`, "Phase-agent decisions at code review round 1". `equity_reconstruction.py` is fixer A's and was not touched.
+
+Tests after the round: the five phase files plus every test file that greps `anchor_null_reason`, `stale_mark`, `_write_nav_mark_for_this_derive`, `_record_basis_change_once` or `_BybitBtcCloseSource`, with `test_job_worker`, `test_derive_broker_dailies_dualmode`, `test_allocator_equity_native_unpriced`, `test_nav_marks_writer` and `test_nav_marks_derive_apply`: 1544 passed, 1 skipped. CI mypy strict: `Success: no issues found in 153 source files`. Everything ran from `analytics-service/` under `nice -n 19`.
+
+PROOF-01 method for each gate: neuter the fix in the source, run the node id, restore from a byte backup with `cp`, `cmp` it, run again.
+
+### WR-02 / F4: fixed, commit 2a3ef75db (logic change: requires human verification)
+
+In the found-stored-mark (W3) branch of `_write_nav_mark_for_this_derive`, a Bybit derive now also calls `_record_basis_change_once` with the stored mark's `mark_day`. The upsert is idempotent (`ignore_duplicates`), so an earlier day is kept. A write failure now logs at ERROR with the rule, the day and `getattr(exc, "code", None)`, and calls `_capture_read_failure`; it still never raises. The writer gained a required `job_id` keyword for the Sentry tag, passed from both call sites. Known edge, accepted by CONTEXT: a deploy after the old worker already stored that night's mark dates the marker that day; say so in the CHANGELOG.
+
+Tests: `test_a_found_stored_mark_writes_no_marker` is rewritten as `test_a_found_stored_mark_writes_the_marker_at_its_day_and_keeps_an_earlier_one` (a failed first write is healed by a same-day found-mark derive, and a pre-seeded earlier day stays). `test_a_failing_basis_change_write_logs_the_class_only_and_never_raises` is replaced by `test_a_failing_basis_change_write_logs_the_rule_day_and_code_and_reaches_sentry`.
+
+- RED (W3 call neutered with `if False and venue == "bybit":`): `E       KeyError: ('alloc-1', 'basis_change:bybit_btc_in_anchor')` then `1 failed in 35.88s`
+- GREEN (restored, `cmp` clean): `1 passed in 36.02s`
+- RED (ERROR line and capture put back to the old WARNING with the class name only): `E        +  where 1 = len([<LogRecord: quantalyze.analytics.job_worker, 30, ... "derive_broker_dailies: basis change marker not recorded (error=%s)">])` with `- ERROR` / `+ WARNING`, then `1 failed in 37.14s`
+- GREEN (restored, `cmp` clean): `1 passed in 35.61s`
+
+### WR-01: fixed, commit 7b7656986 (logic change: requires human verification)
+
+A Bybit key whose `_BybitBtcCloseSource.state` is `missing` and which has no stored mark for the label day (`_btc_close_unpriced`) no longer has its stable-only live sum judged by the key_inputs ladder. A new arm sets `anchor_null_reason = "native_unpriced"` ahead of the `balance_error` arm, and the stale-mark carry runs for it too: with a stored mark the carry sets the anchor to that mark and clears the reason; with none the key keeps `native_unpriced`. `_btc_close_source` is now initialised to `None` beside `_stored_nav_mark`, so the ladder reads it on every venue.
+
+(a) A key with stored marks takes the existing carry for every shape (BTC only, $50 USDT, $25,000 USDT). (b) A key with no stored mark is left out of the book by name. The reason reused is `native_unpriced`, and the compose evidence is:
+- `allocator_equity_compose.compose_allocator_equity`: a null-anchor key with reason `native_unpriced` is in `native_unpriced_keys`, hence in `omitted_by_name`, and is excluded from `unanchored_return_keys` and from `null_anchor_without_returns`, so neither `NO_ANCHOR` nor `DROPPED_KEY` is raised. It adds the benign flag `native_unpriced_key_omitted` and lists the key in `unpriced_native_keys`.
+- `read_native_key_inputs` returns `None` for a payload with no `native_unit`, `unpriced_days` or `segment_terminals`, which is a Bybit key's payload (the `unpriced_close_day` field is only written for a native key). So the job's T1 branch (`_native_inputs is not None`) is skipped and the key is out whole, and its list entry carries `day: None, reason: "day_unknown"`. `queries.ts` `classifyUnpricedEntry` reads `day_unknown` as the whole-account fact, "out of the total entirely", which is the true statement.
+- `native_unpriced` is not in `_NO_CAPITAL_ANCHOR_REASONS` (`dust`, `nonpositive`), so the no-capital exit cannot take the key. The empty-compose check at `job_worker.py` `:22812` already treats it as a by-name omission. The departed-key reader (`departed-history.ts`) words it "no BTC close is stored for this account's last day", which is accurate here.
+- Known limit: the entry's `reason` reads `day_unknown` where a native key would carry its close day. Writing the day for a non-native key needs `read_native_key_inputs` to accept `unpriced_close_day` alone, which is new compose machinery and was not done.
+
+Behaviour change to note: a never-marked key with material stable coin (the $25,000 shape) is no longer anchored on the stable-only 25000 past the cutoff. It is left out by name for that night. None exists on PROD (CONTEXT).
+
+Tests (real derive at `T_CUTOFF`, real anchor, real gate): `test_a_missing_close_past_the_cutoff_with_no_stored_mark_leaves_the_key_out_by_name` and `test_a_missing_close_past_the_cutoff_with_a_stored_mark_carries_the_last_mark`, each over `btc-only`, `usdt-50` and `usdt-25000`. The first also feeds the stored key_inputs through the real compose beside a USD key and asserts the book stays trustworthy with no `dropped_key`. The prior mark is stored by a real derive on the night before (typed navs 125000.0, 125050.0, 150000.0).
+
+- RED (`_btc_close_unpriced = False and (...)`, the pre-fix ladder): `E       AssertionError: assert 'balance_error' == 'native_unpriced'`, `E       AssertionError: assert 'dust' == 'native_unpriced'`, `E       assert 25000.0 is None`, `E       assert None == 125000.0`, `E       assert None == 125050.0`, then `5 failed, 1 passed, 20 deselected in 38.40s` (the `usdt-25000` carry arm stays green: it always worked)
+- GREEN (restored, `cmp` clean): `6 passed, 20 deselected in 37.01s`
+
+### F3 part 2 (SFH): fixed, commit 1c1e5957e
+
+When the BTC close is still missing at or after `_switch_close_cutoff` for a BTC-holding Bybit key, the derive logs one WARNING: `derive_broker_dailies: bybit btc close still missing past the cutoff (state=missing close_day=<ISO day> api_key=<id>)`. No amount. Test: `test_a_close_still_missing_past_the_cutoff_logs_one_warning_and_before_it_none` (the deferral before the cutoff logs no such line).
+
+- RED (the call demoted to `logger.debug`): `E       assert (0 == 1)` then `1 failed, 25 deselected in 35.29s`
+- GREEN (restored, `cmp` clean): `1 passed, 25 deselected in 35.82s`
+
+F3 part 3 (the marker write failure) is covered by WR-02 / F4 above.
+
+### WR-04: fixed, commit c7e29b950
+
+`test_the_first_mark_holding_btc_freezes_its_base_at_the_unweighted_wallet` feeds a realized record dated 2026-02-27, so `_realized_era_frozen_at_first_mark` takes its frozen branch, and asserts `combine.call_args.kwargs["account_balance"] == 150000.0` (typed: 25000 + 2.5 x 50000), `balance_error is False` and `open_unrealized_usd == 0.0`, with the live anchor still 149000.0.
+
+- RED (freeze result ignored, `_combine_balance = equity`): `E       assert 149000.0 == 150000.0` then `1 failed in 33.88s`
+- GREEN (restored, `cmp` clean) then RED (helper base on `nav` instead of `nav - open_pnl`): `E       assert 159000.0 == 150000.0` then `1 failed in 36.02s`
+- GREEN (restored, `cmp` clean): `1 passed in 35.78s`
