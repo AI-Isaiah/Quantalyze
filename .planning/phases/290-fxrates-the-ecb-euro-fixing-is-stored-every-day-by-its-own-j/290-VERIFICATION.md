@@ -1,9 +1,9 @@
 ---
 phase: 290-fxrates-the-ecb-euro-fixing-is-stored-every-day-by-its-own-j
 verified: 2026-12-20T09:30:00Z
-status: human_needed
-score: 4/4 must-haves verified; one post-deploy item open (the first scheduled PROD cron run)
-verified_at_sha: da2cc5e1c49762a79fd2a9b17d9c0881490c1bb2
+status: passed
+score: 4/4 must-haves verified; all three human items read on PROD (backfill 2026-12-20, alert rule 2026-12-20, first scheduled run 2026-12-21)
+verified_at_sha: c4b74f1c89f960445b8dc38b2b8e10861db7f835
 drift_subjects:
   - analytics-service/services/fx_rates.py
   - analytics-service/routers/cron.py
@@ -26,13 +26,14 @@ human_verification:
   - test: "First scheduled PROD cron run: after deploy, check Vercel for the 00:20Z run of /api/cron/refresh-fx and Sentry for no cron.refresh-fx event; check PROD benchmark_prices holds EUR rows through the latest fixing."
     expected: "200 {ok:true, through, points}; `through` is the newest ECB fixing (1 to 4 days old on a weekend or holiday run); BTC rows unchanged."
     why_human: "Not deployed yet, so no scheduled run has happened. Railway deploys only after main CI is green; the live end-to-end chain (Vercel cron, seam, Railway, ECB or Frankfurter, Supabase) has never run in PROD."
+    result: "PASSED 2026-12-21: Railway answered POST /api/fx-refresh 200 at 00:21Z (about 35 s), service log `fx_rates: refresh ok source=ecb fixings=6 through=2026-12-18`, PROD EUR max(date) 2026-12-18, no FX error event in Sentry. See Post-ship readings (2026-12-21)."
 ---
 
 # Phase 290: FXRATES Verification Report
 
 **Phase Goal:** The ECB EUR/USD reference fixing (`EXR.D.USD.EUR.SP00.A`) is stored every day by its own refresh job, with its history backfilled, following P-4. Own job apart from the BTC close refresh, history from a script never a migration, a day's rate is the latest fixing at or before it (carried over weekends and TARGET holidays, stamped with its fixing date), incomplete only when no fixing is younger than about 4 days or the fetch failed, never a $1 fallback, Frankfurter `providers=ecb` as fallback reader, Railway reach measured first, moves no figure.
-**Verified:** 2026-12-20T09:30:00Z (source identical at `e376f367f` and `da2cc5e1c`; the one commit between them adds only `290-SECURITY.md`)
-**Status:** human_needed
+**Verified:** 2026-12-20T09:30:00Z, moved to `passed` on 2026-12-21 after the first scheduled PROD run was read (the initial verdict was issued at `da2cc5e1c`; source identical at `e376f367f` and `da2cc5e1c`; the one commit between them adds only `290-SECURITY.md`)
+**Status:** passed (was human_needed until the first scheduled PROD run on 2026-12-21)
 **Re-verification:** No, initial verification
 
 All code, wiring and offline proofs hold. Nothing FAILED. Three items need a human or a post-deploy step and are listed under Human Verification; SC-2's PROD half and the SC-1 external paging are not counted as verified.
@@ -125,7 +126,7 @@ None. The TypeScript reader twin, the converters and every UI are Phase 291/296 
 
 1. ~~**SC-2 PROD backfill and sampled-day match**~~ DONE 2026-12-20, see Post-ship readings. (post-merge, post-Railway-deploy, a PROD write handed to the main session). Test: run the script, `--dry-run` first, then for real; sample PROD days against the ECB. Expected: exit 0, `mismatched=0 missing=0 stored_on_empty_days=0`, no `NOT PROVEN`, 1999-12-31 has no EUR row. Why human: not yet run against PROD.
 2. ~~**SC-1 alert actually pages a human.**~~ DONE 2026-12-20: Sentry rule 1636713, see Post-ship readings. Test: confirm a Sentry alert rule or Vercel notification exists for `cron.refresh-fx` / `FX_REFRESH_FAILED`. Expected: a failed refresh notifies a channel the founder reads, named FX. Why human: external configuration, unreadable from the repo.
-3. **First scheduled PROD cron run.** Test: after deploy, check the 00:20Z Vercel run and PROD EUR rows. Expected: 200 and rows through the latest fixing, BTC unchanged. Why human: not deployed, never run live end to end.
+3. ~~**First scheduled PROD cron run.**~~ DONE 2026-12-21, see Post-ship readings (2026-12-21). Test: after deploy, check the 00:20Z Vercel run and PROD EUR rows. Expected: 200 and rows through the latest fixing, BTC unchanged. Why human: not deployed, never run live end to end.
 
 ## Post-ship readings (2026-12-20)
 
@@ -142,9 +143,19 @@ Recorded by the Phase 290 agent for the records PR, after #1542 merged as `78b99
 - **SC-1 alert: RESOLVED by founder ruling "Add an FX alert (Recommended)".** The main session created Sentry issue alert rule `1636713` "FX refresh failed (290)" on the Next.js project. It filters on tag `route = cron.refresh-fx` and emails the issue owners, falling through to active members, at a 60-minute frequency. It has not fired yet: no FX failure has happened.
 - **Still open: the first scheduled PROD cron run** (00:20Z on 2026-12-21). The check after that time: a Vercel 200 for `/api/cron/refresh-fx`, no `cron.refresh-fx` event in Sentry, and PROD EUR rows still at 2026-12-18 or later. The 2026-12-21 run reads Saturday's and Sunday's carry, so 2026-12-18 is still the expected newest fixing. Only then does this report move to `passed`.
 
+## Post-ship readings (2026-12-21)
+
+Recorded at the phase close. All three readings were measured by the main session and are quoted from its message; this report did not re-measure them.
+
+- **SC-2 PROD backfill (restated for the close).** Run on 2026-12-20 on the Railway worker as `python -m scripts.backfill_eur_fixings`, exit 0: `rows=7161`, range 1999-01-04..2026-12-18, `compared=7161 mismatched=0 missing=0 ecb_empty_days=62 stored_on_empty_days=0`. The 2026-12-20 section above carries the verbatim lines and the independent samples.
+- **SC-1 alert: rule in place, delivery unexercised.** Sentry issue alert rule `1636713` "FX refresh failed (290)", created 2026-12-20, matches tag `route` = `cron.refresh-fx` and emails the issue owners, falling back to active members, at frequency 60. No FX error event has fired, so no email has ever been sent by it. This records that the rule exists and matches the route's tag. It does NOT record proven delivery to a person.
+- **First live scheduled run: PASSED.** On 2026-12-21 the Railway HTTP log shows `POST /api/fx-refresh` answered 200 at 00:21Z, taking about 35 s, inside the 85 s service deadline. The service log reads `fx_rates: refresh ok source=ecb fixings=6 through=2026-12-18`. A Monday 00:20Z run whose newest fixing is Friday's is correct, because the ECB publishes no weekend fixings. A PROD read (Supabase MCP, marker query first) shows `benchmark_prices` symbol `EUR` max(date) = 2026-12-18. Sentry shows no FX error events.
+
+With these readings no human item is open, and the status moves to `passed`.
+
 ### Gaps Summary
 
-No gaps. Every must-have in the four plans and the four roadmap success criteria is present, wired, tested and (for the gates) shown to fail when neutered. The phase is held at `human_needed` only for what cannot be established from the repository: the PROD backfill and its sampled-day match, whether the Sentry or Vercel alert reaches a person, and the first live scheduled run.
+No gaps. Every must-have in the four plans and the four roadmap success criteria is present, wired, tested and (for the gates) shown to fail when neutered. The phase was held at `human_needed` only for what cannot be established from the repository: the PROD backfill and its sampled-day match, whether the Sentry or Vercel alert reaches a person, and the first live scheduled run. All three were read on PROD on 2026-12-20 and 2026-12-21 (the alert as a rule in place, its delivery unexercised), and the report is `passed`.
 
 ---
 
