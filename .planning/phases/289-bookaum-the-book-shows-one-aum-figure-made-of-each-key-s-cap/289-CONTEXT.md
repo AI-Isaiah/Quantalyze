@@ -110,3 +110,11 @@ Not in this phase: EUR values and the toggle (290, 291, 296), contribution YTD (
 - The Bybit anchor's wallet-only live arm, and the `uta_wallet_mismatch` refusal: Phase 301.
 
 </deferred>
+
+## Founder rulings 2026-12-21 (plans 289-12 and 289-13 checkpoints)
+
+Founder answer, verbatim: "Yes, all as drafted (Recommended)" (AskUserQuestion, relayed by the coordinator). The copy below is used verbatim.
+
+- Plan 12: d1-shorten, aum allocation context: "The capital in your allocation's accounts: each counts its balance plus open profit and loss once. A derivative's notional is exposure, not capital, and never counts." d2-dash. d3-positions.
+- Plan 13: q1-copy — no_returns: "{label}: {disconnected|deleted} {day}. Its history is not included, because it has no daily returns to add." + A-CHECK-IT; same_account_as_connected_key_pending: "{label}: {disconnected|deleted} {day}. Its history is not included yet, while we check whether it read the same exchange account as a key you still have connected." + A-CHECK-IT. q2-backend (follow-up backend plan writes the day on a nonpositive omission; 288's no-capital line then used verbatim). q3-interim. q4-dash. q5-join. q6-copy, sr-only: "No return to show for this year yet." q7-asof. q8-288. q9-s2line.
+- Plan 13 Task 4 (routed from UI review round 3) needs no ruling.
