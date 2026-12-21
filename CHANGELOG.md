@@ -1,5 +1,76 @@
 # Changelog
 
+## [0.133.162.11] - 2026-12-21 — Phase 301 UTAMARK: the live Bybit key marks again; its BTC counts in the anchor at the stored daily close
+
+Fix PR for Phase 301 UTAMARK of milestone v1.25 PORTFOLIO, plans 02 to 05. It changes the analytics service, plus one count in a frontend census test. There is no migration, workflow, UI or SQL change. The PR carries two source commits and this release commit. The first source commit squashes the phase branch's 18 source commits:
+- 4 feature commits (plans 03, 04 and 05);
+- 1 fix commit (plan 02) and 4 test commits (plans 02, 03 and 05);
+- 9 review-fix commits (three review rounds, the third clean).
+
+The second source commit keeps the Phase 289 BOOKAUM gates (#1555, merged first as v0.133.162.10) in step with this change. See Tests and Notes.
+
+### Root cause
+- **What refused the mark.** The live Bybit key id-17-BYBIT-1 had its nightly NAV mark refused `uta_wallet_mismatch` every night from mark day 2026-11-30, and the book carried a stale mark since then. The plan 01 probe (v0.133.162.8) measured why. Bybit's account-level `totalWalletBalance` is collateral-weighted: BTC enters it at its collateral value ratio, a 2 % haircut, which matches the tier table. The gate compared that weighted figure with our unweighted wallet, so any account holding BTC refused.
+- **The haircut was also in the stored open profit.** The stored open profit, `totalEquity - totalWalletBalance`, carried the haircut as open profit (the probe's `equity_gap_not_perp_upl` was 0.0152 of equity).
+- **The anchor left the BTC out.** The derive anchor counted stable coins only, as the Phase 231 scope note had ruled. So even with the gate fixed, the D-04 `wallet_basis_mismatch` check would have refused the key.
+
+### Fixed
+- **The wallet check compares like with like.** Our wallet is compared with Bybit's own unweighted coin-level wallet, Σ `walletBalance × usdValue / equity` over the coin rows of the same reply. A real price disagreement still refuses `uta_wallet_mismatch` at the unchanged tolerance ($1 or 0.5 %).
+- **The open profit no longer carries the haircut.** It is now `totalEquity` minus that coin-level wallet.
+- **The review rounds made several replies refuse by name instead of marking.** Stored marks are write-once, so each of these would have stored a wrong value that could never be corrected:
+  - a held BTC row that Bybit prices at 0;
+  - a coin-row `usdValue` sum off `totalEquity` by more than a new tight tolerance of its own ($0.01 or 1e-6). The probe measured that sum at -6.59e-14 relative, and the looser shared tolerance let a wallet-based `usdValue` through, storing an open profit about twice Bybit's;
+  - a `totalWalletBalance` above the coin-level wallet by more than the wallet tolerance. A collateral-weighted figure is never above it.
+- **A missing close past 06:00Z no longer takes the book down.** A Bybit key that holds BTC and whose close is still missing past the cutoff used to be judged on its stable-only sum, which labelled it `balance_error` or `dust` and made the whole book untrustworthy for the night. Now a key with stored marks carries its last stored mark. A key with none is left out of the book by name (`native_unpriced`), with no `dropped_key`.
+
+### Changed
+- **BTC on Bybit counts in the key's anchor**, at the stored daily BTC close (`fetch_bybit_anchor_with_btc`). This is the founder's ruling Q2 of 2026-12-20, "Yes, count BTC (Recommended)", and it supersedes the Phase 231 scope note.
+  - The mark's D-04 comparator restates its BTC leg at the same close, so both sides use one BTC price.
+  - It applies in key mode and strategy mode alike, so one key never has two anchors.
+  - Other non-stable coins stay out of the anchor, and Binance and OKX are unchanged.
+  - Past marks are not rewritten (P-7).
+- **The derive waits for a late close.**
+  - An unreadable close store is a transient FAILED.
+  - A close not yet stored before 06:00Z defers the derive by 15 minutes, without a mark venue read, unless the day's mark is already stored.
+  - Past 06:00Z the mark refuses `wallet_unpriced` by name and logs once.
+- **A dated basis-change row.** The first Bybit mark stored after the deploy writes one `allocator_equity_derived` row, kind `basis_change:bybit_btc_in_anchor`, payload `{rule, from_mark_day}`. That is the P-7 / FX-07 dated basis-change marker.
+  - It is per allocator, and the first day is kept (`ON CONFLICT DO NOTHING` on the table's `(allocator_id, kind)` key), so no migration is needed.
+  - A derive that finds the night's mark already stored writes it too, which heals a failed first write the same night.
+  - A failed write logs at ERROR with the rule, day and error code, and goes to Sentry. It never fails the derive.
+  - The change day is the first night the new worker stores a Bybit mark. The records PR after the deploy names the measured day.
+- **Every Bybit mark refusal logs why.** Each refusal exit of the Bybit UTA mark read whose token has more than one cause logs one closed reason word, with no coin symbol, quantity or amount:
+  - `uta_wallet_mismatch` logs `price_disagreement` or `total_wallet_above_coin_level`;
+  - `uta_totals_unreadable` logs `coin_row_unreadable`, `zero_equity`, `invalid_price`, `btc_zero_price`, `usd_sum_vs_total_equity`, `margin_mode_unknown`, `coin_list_shape`, `borrow_amount_unreadable` or `totals_missing`.
+
+### Removed
+- The plan 01 probe, `analytics-service/scripts/utamark_probe.py`, and its test `tests/test_utamark_probe.py`. It ran once on the worker on 2026-12-20, and its result is recorded in the phase.
+
+### Tests
+- **New and changed test files.**
+  - New: `tests/test_bybit_btc_anchor_derive.py`, which runs the real derive, anchor, gate and compose, and the shared fixture `tests/fixtures/bybit_uta_rows.py`.
+  - Changed: `tests/test_nav_marks_bybit_uta.py`, `tests/test_nav_marks_l4_read.py` and `tests/test_upnl_venues.py`.
+- **PROOF-01.** Each gate was neutered and shown RED on its named node, restored from a byte backup with `cp` and `cmp`, and shown GREEN. That covers plan 02's ten, plan 03's seven, plan 04's eight, plan 05's seven and every review-fix gate. The records are in the phase's SUMMARYs and review files.
+- **The `computed_at` reader census counts the new marker.** `src/__tests__/computed-at-reader-census.test.ts` now classifies 18 `computed_at` sites in `job_worker.py`, not 17. The new one is the basis-change marker's `allocator_equity_derived` upsert (other-table, the seventh such upsert). The first CI run of this PR failed `frontend-test (1)` on exactly that count.
+- **The Phase 289 Bybit AUM oracles use coherent coin rows.** `tests/test_aum_venue_oracles.py` (added by #1555) built its Bybit USDT coin row without `equity` or `usdValue`. The fixed mark read refuses such a row by name, so its three Bybit arms failed once the two changes met on `main`. The row is now built with `uta_coin`, Bybit's own shape, and the oracle values are unchanged.
+- **The test that pins the Phase 300 first-mark freeze can now fail.** It reaches the frozen branch and asserts the frozen base.
+- **Results.**
+  - The five phase test files: 256 passed.
+  - CI mypy strict: clean on 153 files.
+  - The local full suite (plan 05, before the review fixes): 22 failures, all outside this change. 18 come from the local venv's quantstats 0.0.81 against the 0.0.86 pin, 1 from local xdist 3.8.0, and 3 are load-timing failures that pass serially. CI's venv carries the pinned versions and is the authority.
+
+### Notes
+- **Known limits, accepted:**
+  1. A Bybit key holding a dust-sized BTC balance now also waits for the close, and on a night with no close past 06:00Z it refuses `wallet_unpriced`.
+  2. If a book's ONLY key is a never-marked Bybit key holding BTC, and its close is still missing past the cutoff, the book shows the rebuilding panel that night with the key unnamed. This is the same handling MT5 has when every key is left out (MR-FR-01), and no such key is on PROD. It is pinned by a one-key compose test.
+  3. The dashboard entry for that omitted key says `day_unknown`, not the close day.
+  4. The strategy side gets no marker row of its own. Its return series moves to the new basis from the same change day.
+  5. If the new code is deployed after the old worker already stored that night's mark, the marker is dated that day. For id-17-BYBIT-1 the old worker refused every night, so this cannot occur for it.
+- **Phase 296's dated-basis text** should say "the first Bybit mark stored after the deploy", because the marker is per allocator, not per key.
+- **Phase 289 coupling, checked.** #1555 asked Phase 301 to keep the Bybit row of `_BASIS_BY_VENUE` in step with the anchor. The live arm is now `fetch_bybit_anchor_with_btc`: the stable coins plus BTC at the stored daily close. That is still wallet balances with no open profit in it, so the row stays `("account_equity", "wallet_only")`. Only the coupling note in `services/aum_basis.py` and that row's comment change.
+- **Overlaps.** Phase 300 OUTOFWINDOW (#1550) edits sit next to this change in `job_worker.py`, and none of its lines changed; its first-mark freeze tests pass. Phase 289 BAUM-02 owns the AUM side of the same key.
+- **No `TODOS.md` entry is closed by this PR.**
+- **Do not merge between 00:00Z and 01:45Z,** the nightly chain window.
+
 ## [0.133.162.10] - 2026-12-21 — Phase 289 BOOKAUM backend: each key's AUM terminal is written beside the book curve, with a named equity basis, and the MT5 credit field is stored
 
 Backend PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-02, BAUM-05 and the MT5 credit ruling). It changes `analytics-service/` only: no migration, workflow, router or UI file. The fields it adds are additive, and no displayed figure reads them yet, so it moves no displayed figure, MT5 included. The UI that reads them ships in a later PR. The branch applies the backend diff of 16 phase-branch commits: 4 feature, 6 test, 1 docs and 5 review-fix commits.
