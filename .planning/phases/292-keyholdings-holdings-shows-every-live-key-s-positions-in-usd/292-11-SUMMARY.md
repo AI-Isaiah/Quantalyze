@@ -122,3 +122,5 @@ None.
 ## Threat Flags
 
 None. The key read selects three more columns of the owner's own `api_keys` rows on the same user client, same RLS and `.eq("user_id")`; the select pin still fails the secret-material regex (T-292-14, N11-B). T-292-30 is mitigated by N11-A and N11-D, with sign-in-failing keys kept by N11-C.
+
+## Self-Check: PASSED
