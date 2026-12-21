@@ -588,3 +588,34 @@ async def test_the_first_mark_holding_btc_freezes_its_base_at_the_unweighted_wal
     row = db.marks[(KEY, CLOSED_DAY)]
     assert row["nav_usd"] - row["open_pnl_usd"] == 150000.0
     assert row["nav_usd"] - row["open_pnl_usd"] != 147500.0
+
+
+@pytest.mark.asyncio
+async def test_binance_with_btc_is_unchanged_at_derive_level() -> None:
+    """P-13: Binance is not Bybit. A Binance wallet holding BTC (1000.0 USDT + 0.1 BTC x 60000.0 =
+    7000.0) still anchors at its USDT 1000.0 through the REAL anchor, refuses ``wallet_basis_mismatch``
+    (the 7000.0 wallet against the 1000.0 anchor) and never reads the BTC close store: no close source
+    exists for Binance, so ``read_btc_closes`` is never awaited and the anchor is handed no reader. A
+    derive that builds the close source for every venue and awaits it reads the store here and goes
+    RED. No mark is stored and none is dated."""
+    db = FakeDb()
+    anchor = _AnchorRecorder()
+    reader = AsyncMock(return_value=WITH_CLOSE)
+    ex = _binance(wallet={"USDT": 1000.0, "BTC": 0.1}, tickers={"BTC": 60000.0})
+    result, capture, _combine = await _derive(
+        db,
+        ex,
+        venue="binance",
+        extra_patches=[
+            patch("services.exchange.fetch_account_equity_and_upnl_usd", new=anchor),
+            patch("services.benchmark.read_btc_closes", new=reader),
+        ],
+    )
+
+    assert result.outcome == DispatchOutcome.DONE
+    reader.assert_not_awaited()
+    assert anchor.results == [(1000.0, False, 0.0, False)]
+    assert anchor.kwargs == [set()]
+    assert _key_inputs(capture)["nav_mark_refusal"] == "wallet_basis_mismatch"
+    assert db.marks == {}
+    assert _marker_upserts(capture) == []
