@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.15] - 2026-12-21 — BASELINE: automated re-dump after the PROD apply of 65c49ca2
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `50860657535`, after the PROD apply of merge `65c49ca2`: sha256 `d5895ee3…` → `f6fe9613…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 155 → 160, distinct function names 153 → 158, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261221120000_key_lifecycle_tombstone.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-21` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.14 → 0.133.162.15.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=365 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 160 — MATCH 157, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `50860657535` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `50860657535` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.14] - 2026-12-21 — Phase 294 KEYREMOVAL PR-1: disconnect, delete and reconnect recompute the book in the same transaction, and a delete keeps the key's history as a tombstone
 
 PR-1 of three for Phase 294 KEYREMOVAL (KEY-01, KEY-02, KEY-03) of milestone v1.25 PORTFOLIO. It ships the migration alone: `20261221120000_key_lifecycle_tombstone.sql`, its manual rollback, thirteen regenerated function snapshots, two new SQL gates, re-based existing gates and the census moves. It changes no app, worker or UI code. PR-2 (app backend: the worker's lifecycle re-read, readers that treat a tombstone as departed, the status reader, `database.types.ts`) opens after this is on PROD; PR-3 (the removal dialog and pending note from the 288 UI-SPEC S8) follows PR-2. 39 phase-branch commits apply here: 11 feature, 13 test, 13 fix, 1 chore and 1 docs commit; 16 of them are the review rounds' fixes, census moves and one CI fix.

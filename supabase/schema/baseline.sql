@@ -70,6 +70,43 @@ CREATE TYPE "public"."match_decision_kind" AS ENUM (
 ALTER TYPE "public"."match_decision_kind" OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."_api_key_feeds_strategy"("p_api_key_id" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+BEGIN
+  RETURN EXISTS (SELECT 1 FROM public.strategies s WHERE s.api_key_id = p_api_key_id)
+      OR EXISTS (SELECT 1 FROM public.strategy_keys sk WHERE sk.api_key_id = p_api_key_id);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."_api_key_feeds_strategy"("p_api_key_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."_api_key_feeds_strategy"("p_api_key_id" "uuid") IS 'Phase 294 KEYREMOVAL (KEY-03): does this api key feed a strategy? True for a strategies.api_key_id link or any strategy_keys row, whatever the strategy''s status. The SQL twin of GET /api/keys/feeds (src/app/api/keys/feeds/route.ts); the PARITY-TABLE in supabase/tests/test_key_lifecycle_tombstone.sql and a TS test pin the two to the same answers. Called by delete_allocator_api_key to refuse the delete of a linked key (KEY_LINKED_TO_STRATEGY, 23503). Private: no API role holds EXECUTE.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."_api_key_has_history"("p_api_key_id" "uuid") RETURNS boolean
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+BEGIN
+  RETURN EXISTS (SELECT 1 FROM public.csv_daily_returns r WHERE r.api_key_id = p_api_key_id)
+      OR EXISTS (SELECT 1 FROM public.api_key_nav_marks m WHERE m.api_key_id = p_api_key_id)
+      OR EXISTS (SELECT 1 FROM public.allocator_equity_derived d WHERE d.kind = 'key_inputs:' || p_api_key_id::text);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."_api_key_has_history"("p_api_key_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."_api_key_has_history"("p_api_key_id" "uuid") IS 'Phase 294 KEYREMOVAL (KEY-02, CONTEXT [C8, OQ-4]): does this api key carry a book history? True for a key-mode csv_daily_returns row, an api_key_nav_marks row, or an allocator_equity_derived row of kind key_inputs:<key id>. Read by the two draft sweeps (delete_api_key_if_unreferenced and cleanup_abandoned_wizard_drafts): a key with history is tombstoned, a key without is hard-deleted. allocator_holdings is not history here (its foreign key is RESTRICT, so such a key is never swept). STABLE, private: no API role holds EXECUTE.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."_assert_no_public_execute"("p_function_signature" "text") RETURNS "void"
     LANGUAGE "plpgsql"
     AS $$
@@ -625,6 +662,160 @@ COMMENT ON FUNCTION "public"."_enqueue_compute_job_internal"("p_strategy_id" "uu
 
 
 
+CREATE OR REPLACE FUNCTION "public"."_enqueue_lifecycle_recompute"("p_kind" "text", "p_target" "uuid") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  v_by_allocator boolean;
+  v_flip         uuid;
+  v_job          uuid;
+  v_con          text;
+BEGIN
+  IF p_kind IS NULL OR p_kind NOT IN ('derive_allocator_equity', 'derive_broker_dailies')
+     OR p_target IS NULL THEN
+    RAISE EXCEPTION '_enqueue_lifecycle_recompute: unsupported kind or missing target'
+      USING ERRCODE = '22023';
+  END IF;
+  v_by_allocator := (p_kind = 'derive_allocator_equity');
+
+  -- Lock every CLAIMABLE row of the target's compose, with a waiting FOR UPDATE (never
+  -- SKIP LOCKED). Both claim functions take their candidates with status IN ('pending',
+  -- 'failed_retry') through FOR UPDATE SKIP LOCKED, so a row locked here cannot be claimed
+  -- before this transaction commits. A running row is not locked: it has been claimed
+  -- already, and the lifecycle change is never refused because of it. PERFORM, not SELECT
+  -- INTO: a failed_retry row lies outside the in-flight unique index and can coexist with
+  -- a pending one, and a SELECT INTO would lock only the first.
+  IF v_by_allocator THEN
+    PERFORM 1
+       FROM public.compute_jobs
+      WHERE allocator_id = p_target
+        AND kind = p_kind
+        AND status IN ('pending', 'failed_retry')
+        FOR UPDATE;
+  ELSE
+    PERFORM 1
+       FROM public.compute_jobs
+      WHERE api_key_id = p_target
+        AND kind = p_kind
+        AND status IN ('pending', 'failed_retry')
+        FOR UPDATE;
+  END IF;
+
+  -- A SOLE failed_retry row is REUSED, never given a pending twin. The enqueue's dedup and
+  -- the in-flight unique index both ignore failed_retry, so an enqueue beside it inserts a
+  -- second, pending row; MEASURED on the pg-lane 2026-09-26 (see 20260927180000), a due
+  -- failed_retry row beside a pending one makes every claim entry point raise 23505.
+  -- The row goes back to pending, due now, with the claim state of the failed attempt
+  -- cleared (claim_token NULL is the fence invalidation reset_stalled_compute_jobs writes).
+  -- attempts is left alone, so a lifecycle change grants no retry budget. The NOT EXISTS
+  -- narrowing is needed: beside a pending, running or done_pending_children row the flip
+  -- would collide with the in-flight index, and without the flip the enqueue's dedup hands
+  -- that in-flight row back, which is the right outcome. The flip's WHERE repeats
+  -- status = 'failed_retry', so a row a claimer took first is left alone.
+  IF v_by_allocator THEN
+    SELECT cj.id INTO v_flip
+      FROM public.compute_jobs cj
+     WHERE cj.allocator_id = p_target
+       AND cj.kind = p_kind
+       AND cj.status = 'failed_retry'
+       AND NOT EXISTS (
+             SELECT 1
+               FROM public.compute_jobs o
+              WHERE o.allocator_id = p_target
+                AND o.kind = p_kind
+                AND o.status IN ('pending', 'running', 'done_pending_children'))
+     ORDER BY cj.next_attempt_at, cj.id
+     LIMIT 1;
+  ELSE
+    SELECT cj.id INTO v_flip
+      FROM public.compute_jobs cj
+     WHERE cj.api_key_id = p_target
+       AND cj.kind = p_kind
+       AND cj.status = 'failed_retry'
+       AND NOT EXISTS (
+             SELECT 1
+               FROM public.compute_jobs o
+              WHERE o.api_key_id = p_target
+                AND o.kind = p_kind
+                AND o.status IN ('pending', 'running', 'done_pending_children'))
+     ORDER BY cj.next_attempt_at, cj.id
+     LIMIT 1;
+  END IF;
+
+  IF v_flip IS NOT NULL THEN
+    BEGIN
+      UPDATE public.compute_jobs
+         SET status = 'pending',
+             next_attempt_at = now(),
+             claimed_at = NULL,
+             claimed_by = NULL,
+             claim_token = NULL
+       WHERE id = v_flip
+         AND status = 'failed_retry'
+      RETURNING id INTO v_job;
+    EXCEPTION WHEN unique_violation THEN
+      -- An in-flight row another transaction inserted after the lookup above, which the target's
+      -- in-flight unique index caught. Not an error and never a refusal: fall through, the enqueue's
+      -- dedup hands it back. Any OTHER unique violation (another index, a trigger's) is not this race
+      -- and is re-raised, so it can never be swallowed into a committed action with no recompute.
+      GET STACKED DIAGNOSTICS v_con = CONSTRAINT_NAME;
+      IF v_con IS DISTINCT FROM 'compute_jobs_one_inflight_per_kind_allocator'
+         AND v_con IS DISTINCT FROM 'compute_jobs_one_inflight_per_kind_api_key' THEN
+        RAISE;
+      END IF;
+      v_job := NULL;
+    END;
+    IF v_job IS NOT NULL THEN
+      RETURN v_job;
+    END IF;
+  END IF;
+
+  -- The enqueue. NO p_metadata: metadata would write a dedup-event row for every folded
+  -- request. enqueue_compute_job's allocator branch requires p_allocator_id = auth.uid()
+  -- unless the caller is service_role; the calling RPC passes the caller's own uid, which
+  -- satisfies it. The api_key branch has no ownership check, so the calling RPC's own
+  -- check must come first.
+  -- _enqueue_compute_job_internal raises serialization_failure (40001) when it loses the
+  -- insert race and the winning row has already left the in-flight statuses. That is
+  -- retried once; a second loss is named and rolls the whole calling action back.
+  FOR v_attempt IN 1..2 LOOP
+    BEGIN
+      IF v_by_allocator THEN
+        v_job := public.enqueue_compute_job(
+          p_strategy_id  := NULL,
+          p_kind         := p_kind,
+          p_allocator_id := p_target
+        );
+      ELSE
+        v_job := public.enqueue_compute_job(
+          p_strategy_id := NULL,
+          p_kind        := p_kind,
+          p_api_key_id  := p_target
+        );
+      END IF;
+      EXIT;
+    EXCEPTION WHEN serialization_failure THEN
+      IF v_attempt = 2 THEN
+        RAISE EXCEPTION 'LIFECYCLE_RECOMPUTE_RACED'
+          USING ERRCODE = '40001',
+                DETAIL  = 'The recompute queue changed twice while this change was being saved; nothing was changed. Retry.';
+      END IF;
+    END;
+  END LOOP;
+
+  RETURN v_job;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."_enqueue_lifecycle_recompute"("p_kind" "text", "p_target" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."_enqueue_lifecycle_recompute"("p_kind" "text", "p_target" "uuid") IS 'Phase 294 KEYREMOVAL (KEY-01): the private enqueue helper of the key-lifecycle RPCs. Enqueues derive_allocator_equity (target = the allocator) or derive_broker_dailies (target = the api key) in the caller''s transaction. It NEVER refuses because a compose is pending or running: the enqueue dedup folds into an in-flight row, a sole failed_retry row is promoted to pending (same id, attempts unchanged, claim columns NULL), and a queue race it cannot resolve is retried once, then raises LIFECYCLE_RECOMPUTE_RACED (40001) so the calling action rolls back with it. No API role holds EXECUTE: a caller that could reach it could enqueue for any target.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."_fan_in_lock_rows"("p_ids" "uuid"[], "p_for_update" boolean) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
@@ -824,6 +1015,40 @@ ALTER FUNCTION "public"."_scoring_weight_overrides_is_valid"("p_overrides" "json
 
 
 COMMENT ON FUNCTION "public"."_scoring_weight_overrides_is_valid"("p_overrides" "jsonb") IS 'audit-2026-05-07 H-0939 + Phase C red-team #1. IMMUTABLE shape validator for allocator_preferences.scoring_weight_overrides. Returns TRUE iff the argument is NULL or a JSONB object whose keys are all in {W_PORTFOLIO_FIT, W_PREFERENCE_FIT, W_TRACK_RECORD, W_CAPACITY_FIT} (matching analytics-service/services/feedback_engine.py ALL_DIMENSIONS and match_engine.py weight constants) and whose values are all JSON numbers in [0.5, 1.5] (matching the engine''s _clamp range). Coordinate any amendment with feedback_engine.py + match_engine.py + the backfill predicate + the table CHECK constraint.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."_tombstone_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text" DEFAULT NULL::"text") RETURNS boolean
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  v_n integer;
+BEGIN
+  -- TOMBSTONE-UPDATE: the departure, the credential wipe and the optional history choice are
+  -- ONE statement, so a row is never half a tombstone.
+  UPDATE public.api_keys
+     SET deleted_at           = now(),
+         disconnected_at      = COALESCE(disconnected_at, now()),
+         is_active            = false,
+         api_key_encrypted    = NULL,
+         api_secret_encrypted = NULL,
+         passphrase_encrypted = NULL,
+         dek_encrypted        = NULL,
+         nonce                = NULL,
+         history_inclusion    = COALESCE(p_history_inclusion, history_inclusion)
+   WHERE id = p_api_key_id
+     AND deleted_at IS NULL;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n = 1;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."_tombstone_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."_tombstone_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") IS 'Phase 294 KEYREMOVAL (KEY-02, P-10): turns a live or disconnected api_keys row into a tombstone in one UPDATE. Stamps deleted_at, disconnects and deactivates the row (disconnected_at keeps an earlier value), sets all five credential columns to NULL (api_key_encrypted, api_secret_encrypted, passphrase_encrypted, dek_encrypted, nonce) and stores the optional history choice. Keeps the row, its identity columns, kek_version, sync_status and all history. Returns whether a row changed: false for a row that is already a tombstone. Reads no auth.uid(), checks no owner and enqueues nothing: its callers do. No API role holds EXECUTE.';
 
 
 
@@ -1968,6 +2193,8 @@ CREATE OR REPLACE FUNCTION "public"."check_strategy_api_key_ownership"() RETURNS
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'pg_catalog', 'public'
     AS $$
+DECLARE
+  v_key_deleted_at timestamptz;
 BEGIN
   -- Skip the check when the strategy has no linked key (draft + CSV paths).
   IF NEW.api_key_id IS NULL THEN
@@ -1990,17 +2217,30 @@ BEGIN
   -- prevent any session-level manipulation from redirecting the lookup.
   -- `FOR SHARE` locks the api_keys row for the duration of the transaction
   -- so a concurrent DELETE cannot race between check and commit.
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.api_keys
-    WHERE id = NEW.api_key_id
-      AND user_id = NEW.user_id
-    FOR SHARE
-  ) THEN
+  --
+  -- Phase 294 (KEY-03): the same locking read, now also returning deleted_at. A SELECT ... FOR
+  -- SHARE that waited on a concurrent tombstone UPDATE re-checks its WHERE against the UPDATED row
+  -- version and returns that version, so a delete that committed first is seen here (PostgreSQL
+  -- docs, transaction isolation, READ COMMITTED), and one still in flight blocks behind this lock.
+  -- Not found keeps the cross-tenant raise and its message byte-identical.
+  SELECT k.deleted_at
+    INTO v_key_deleted_at
+    FROM public.api_keys k
+   WHERE k.id = NEW.api_key_id
+     AND k.user_id = NEW.user_id
+     FOR SHARE;
+  IF NOT FOUND THEN
     RAISE EXCEPTION
       'api_key_id % does not belong to user % (cross-tenant linkage blocked by migration 028/029)',
       NEW.api_key_id, NEW.user_id
       USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  -- LINK-TOMBSTONE-STRATEGIES: a tombstone holds no credentials, so no strategy may point at one.
+  -- A constant message: it echoes no key id, owner id or strategy name (ADR-0020).
+  IF v_key_deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'KEY_DELETED'
+      USING ERRCODE = '55000';
   END IF;
 
   RETURN NEW;
@@ -2011,7 +2251,7 @@ $$;
 ALTER FUNCTION "public"."check_strategy_api_key_ownership"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."check_strategy_api_key_ownership"() IS 'Enforces api_keys.user_id = strategies.user_id on strategies INSERT/UPDATE. Hardened in migration 029 (short-circuit, FOR SHARE, schema-qualified).';
+COMMENT ON FUNCTION "public"."check_strategy_api_key_ownership"() IS 'Enforces api_keys.user_id = strategies.user_id on strategies INSERT/UPDATE. Hardened in migration 029 (short-circuit, FOR SHARE, schema-qualified). Phase 294 KEYREMOVAL (KEY-03): the locking read also returns deleted_at and a tombstone raises KEY_DELETED (55000), so no strategy links a key with no credentials.';
 
 
 SET default_tablespace = '';
@@ -2711,6 +2951,7 @@ CREATE OR REPLACE FUNCTION "public"."cleanup_abandoned_wizard_drafts"() RETURNS 
     SET "lock_timeout" TO '3s'
     AS $$
 DECLARE v_candidate_keys uuid[];
+  v_tomb_key uuid;
 BEGIN
   -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys.
   SELECT array_agg(DISTINCT sk.api_key_id)
@@ -2735,15 +2976,42 @@ BEGIN
   -- 3. Reference-complete, RESTRICT-safe sweep (published-composite guard never fires:
   --    the NOT EXISTS strategy_keys clause is a strict superset of the guard's
   --    published-only protected set).
+  --    Phase 294: a key that carries a book history is NOT hard-deleted here; step 4 tombstones it.
   WITH swept AS (
     DELETE FROM api_keys k
      WHERE k.id = ANY(v_candidate_keys)
        AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)
        AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)
        AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)
+       AND NOT public._api_key_has_history(k.id)
      RETURNING 1
   )
   SELECT count(*)::int INTO swept_keys FROM swept;
+
+  -- 4. Phase 294 (KEY-02, CONTEXT [C8, OQ-4]): the candidates that passed the same three clauses but carry a
+  --    history are tombstoned, never erased. The private writer is a no-op on a tombstone, so only keys it
+  --    changed are counted.
+  FOR v_tomb_key IN
+    SELECT k.id
+      FROM api_keys k
+     WHERE k.id = ANY(v_candidate_keys)
+       AND k.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)
+       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)
+       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)
+       AND public._api_key_has_history(k.id)
+       FOR UPDATE OF k
+  LOOP
+    -- Re-probe after the row lock: the cursor's probes ran on the pre-lock snapshot, so a key an attach linked
+    -- while the lock waited is spared here, not tombstoned.
+    IF public._api_key_feeds_strategy(v_tomb_key)
+       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_tomb_key) THEN
+      CONTINUE;
+    END IF;
+    IF public._tombstone_api_key(v_tomb_key) THEN
+      swept_keys := swept_keys + 1;
+    END IF;
+  END LOOP;
   RETURN NEXT;
 END $$;
 
@@ -2751,7 +3019,7 @@ END $$;
 ALTER FUNCTION "public"."cleanup_abandoned_wizard_drafts"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."cleanup_abandoned_wizard_drafts"() IS 'CLEAN-01 + CLEAN-02: atomically DELETE abandoned wizard drafts (source=wizard, status=draft, review_note IS NULL, created_at < now() - 7 days — LOCKED 7d policy reconciling the 24h ROADMAP text with Phase-94 resumability, 96-VALIDATION decision 1) and sweep their now-orphaned api_keys in ONE transaction. Member keys are captured BEFORE the strategy_keys CASCADE; the sweep spares any key still referenced by strategies.api_key_id, strategy_keys, or allocator_holdings (the last avoids a 23503 RESTRICT abort). Never sets the sanitize GUC; never reuses the composite-blind single-axis orphan-revoke RPC. service_role only (cron).';
+COMMENT ON FUNCTION "public"."cleanup_abandoned_wizard_drafts"() IS 'CLEAN-01 + CLEAN-02, re-based by Phase 294 KEYREMOVAL (KEY-02, CONTEXT [C8, OQ-4]): atomically DELETE abandoned wizard drafts (source=wizard, status=draft, review_note IS NULL, created_at < now() - 7 days, LOCKED 7d policy) and sweep their now-orphaned api_keys in ONE transaction. Member keys are captured BEFORE the strategy_keys CASCADE; the sweep spares any key still referenced by strategies.api_key_id, strategy_keys, or allocator_holdings. A swept key with NO history is hard-deleted; a swept key WITH a history (key-mode csv_daily_returns, api_key_nav_marks, or an allocator_equity_derived key_inputs row) is TOMBSTONED, never erased. swept_keys counts both (credentials removed either way). Enqueues no compose. Never sets the sanitize signal; never reuses the single-axis orphan-revoke RPC. service_role only (cron).';
 
 
 
@@ -4495,70 +4763,82 @@ COMMENT ON FUNCTION "public"."defer_compute_job"("p_job_id" "uuid", "p_defer_sec
 
 
 
-CREATE OR REPLACE FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean DEFAULT false) RETURNS integer
+CREATE OR REPLACE FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean DEFAULT false, "p_history_inclusion" "text" DEFAULT NULL::"text") RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     SET "lock_timeout" TO '3s'
     AS $$
 DECLARE
-  v_owner              uuid;
-  v_holdings_deleted   integer := 0;
+  v_uid        uuid := auth.uid();
+  v_owner      uuid;
+  v_deleted_at timestamptz;
 BEGIN
-  -- H-1186: serialize all per-allocator key-deletion work on one
-  -- transaction-scoped advisory lock (auto-released on commit/rollback).
-  -- Phase 176 D-02: the equity-replace functions that shared this key are gone, so
-  -- the lock now serializes two deletes by the SAME allocator (a delete of the
-  -- last key cannot interleave with a delete of its sibling), and that is why it
-  -- stays. auth.uid() is the allocator id; follows the same
-  -- pg_advisory_xact_lock(hashtext(...)) convention as sync_trades (migration
-  -- 20260406065011).
+  -- Serialises this allocator's key deletions on one transaction-scoped advisory lock, the
+  -- shipped convention (migration 20260406065011, sync_trades).
   PERFORM pg_advisory_xact_lock(hashtext('alloc:' || auth.uid()::text));
 
-  -- Step 1: verify caller owns the key (also covers "key does not exist"
-  -- — SELECT returns NULL which fails the equality check below).
-  SELECT user_id INTO v_owner FROM api_keys WHERE id = p_api_key_id;
+  -- DELETE-LOCK: read the caller's own row and LOCK it. The wait is deliberate, never SKIP
+  -- LOCKED: the strategy-link check that follows (KEY-03) must see a link committed before
+  -- this lock was granted. A NULL caller (no sub claim) finds no row and gets the same
+  -- ownership 42501 as a stranger; the enqueue below needs the caller's id as its target.
+  SELECT user_id, deleted_at INTO v_owner, v_deleted_at
+    FROM public.api_keys
+   WHERE id = p_api_key_id
+     AND user_id = v_uid
+     FOR UPDATE;
 
-  IF v_owner IS NULL OR v_owner <> auth.uid() THEN
+  IF v_owner IS NULL THEN
     RAISE EXCEPTION 'delete_allocator_api_key: caller does not own api_key %', p_api_key_id
       USING ERRCODE = '42501';
   END IF;
 
-  -- Step 2: cascade-delete holdings if requested. Without this, the
-  -- api_keys DELETE below fails on the 23503 FK restrict from
-  -- allocator_holdings (migration 066 STEP 1). Client handles that error.
-  IF p_cascade_holdings THEN
-    DELETE FROM allocator_holdings
-    WHERE api_key_id = p_api_key_id
-      AND allocator_id = auth.uid();
-    GET DIAGNOSTICS v_holdings_deleted = ROW_COUNT;
+  -- DELETE-INCLUDE-CHECK: an optional history choice is validated before any write. It is
+  -- stored by the tombstone's own UPDATE, so the choice and the delete commit together.
+  IF p_history_inclusion IS NOT NULL
+     AND p_history_inclusion NOT IN ('include', 'exclude') THEN
+    RAISE EXCEPTION 'HISTORY_INCLUSION_INVALID'
+      USING ERRCODE = '22023',
+            DETAIL  = 'p_history_inclusion must be ''include'', ''exclude'' or NULL (leave the default rule).';
   END IF;
 
-  -- Step 3: delete the key.
-  DELETE FROM api_keys WHERE id = p_api_key_id AND user_id = auth.uid();
-
-  -- Step 4: last-key derived-history cascade (Phase 176 D-09; migration 077 /
-  -- M-1020 semantics, re-homed from the dropped legacy table onto the derived
-  -- rows). Only when the user explicitly asked for hard delete (cascade=true)
-  -- AND no key is left: the allocator's equity_curve row and this key's
-  -- key_inputs row go. Multi-key users keep their series.
-  --
-  -- M-1020: ONE statement, so the NOT EXISTS key-presence check and the DELETE
-  -- share one statement snapshot (no count-then-delete TOCTOU window).
-  IF p_cascade_holdings THEN
-    DELETE FROM allocator_equity_derived d
-      WHERE d.allocator_id = auth.uid()
-        AND (d.kind = 'equity_curve' OR d.kind = 'key_inputs:' || p_api_key_id::text)
-        AND NOT EXISTS (
-          SELECT 1 FROM api_keys WHERE user_id = auth.uid()
-        );
+  -- DELETE-ALREADY-TOMBSTONE: idempotent. A key that is already a tombstone is left exactly
+  -- as it is: no second credential write, deleted_at keeps its first value, nothing enqueued.
+  IF v_deleted_at IS NOT NULL THEN
+    RETURN 0;
   END IF;
 
-  RETURN v_holdings_deleted;
+  -- DELETE-LINK-REFUSAL: KEY-03 (FQ-10), for EVERY caller role. A key that feeds a strategy
+  -- (a strategies.api_key_id link or any strategy_keys row, whatever the strategy's status;
+  -- the one predicate is STEP 6) is not deleted: its credentials are still the strategy's
+  -- source. The refusal sits AFTER the row lock above, so a link transaction that committed
+  -- first is seen by this statement's fresh READ COMMITTED snapshot, and one that is still
+  -- open holds FOR SHARE and made the lock wait. The message is a CONSTANT with no DETAIL and
+  -- no HINT: a composite's strategy name may belong to another tenant (UI-SPEC S8.3 R9,
+  -- ADR-0020), so the UI names the strategy from its own feeds read. 23503 is the code the
+  -- shipped dialog already answers by re-running its checks. Disconnect has no such refusal.
+  IF public._api_key_feeds_strategy(p_api_key_id) THEN
+    RAISE EXCEPTION 'KEY_LINKED_TO_STRATEGY'
+      USING ERRCODE = '23503';
+  END IF;
+
+  PERFORM public._tombstone_api_key(p_api_key_id, p_history_inclusion);
+
+  -- DELETE-ENQUEUE: the recompute commits with the delete, in this transaction, targeting the
+  -- caller's own uid and never a parameter.
+  PERFORM public._enqueue_lifecycle_recompute('derive_allocator_equity', v_uid);
+
+  -- DELETE-RETURN: always 0. The shipped value counted deleted holdings rows, and a delete
+  -- now removes none.
+  RETURN 0;
 END;
 $$;
 
 
-ALTER FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean) OWNER TO "postgres";
+ALTER FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean, "p_history_inclusion" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean, "p_history_inclusion" "text") IS 'Migration 069, re-created by Phase 294 KEYREMOVAL (KEY-02, P-10): the owner''s delete of a key is a TOMBSTONE. The api_keys row stays with its five credential columns NULL and deleted_at set, its identity columns and all its history stay (key-mode daily returns, nav marks, flow prices, clock readings, allocator holdings, the allocator''s derived series), and the caller''s derive_allocator_equity is enqueued in the same transaction. It removes no row and wipes no derived series, including when the key was the last one. p_cascade_holdings is accepted and ignored so the shipped UI''s call still resolves. The optional p_history_inclusion (NULL, include or exclude; anything else raises HISTORY_INCLUSION_INVALID 22023) is stored by the same UPDATE. Returns 0. Idempotent: a key that is already a tombstone changes nothing and enqueues nothing. Ownership comes from auth.uid(); a caller who does not own the key, or no caller, gets 42501. Never refused because a compose is running. EXACTLY ONE OVERLOAD OF THIS FUNCTION MAY EXIST: PostgREST resolves rpc() by named parameters and answers PGRST203 if a second candidate appears. Add parameters by DROP + CREATE WITH RE-ISSUED GRANTS, never by CREATE OR REPLACE.';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_id" "uuid") RETURNS integer
@@ -4568,9 +4848,13 @@ CREATE OR REPLACE FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_
     AS $$
 DECLARE
   v_deleted integer := 0;
+  v_locked  uuid;
+  v_linked  boolean;
 BEGIN
-  DELETE FROM public.api_keys
+  SELECT id INTO v_locked
+    FROM public.api_keys
    WHERE id = p_api_key_id
+     AND deleted_at IS NULL
      -- Dual-mode owner gate (M-0347): the caller owns the key, OR the caller is
      -- a trusted non-end-user service context. auth.uid() IS NULL identifies a
      -- no-`sub` JWT (service_role, whether its claims are populated or bare).
@@ -4584,9 +4868,27 @@ BEGIN
        user_id = auth.uid()
        OR (auth.uid() IS NULL AND auth.role() IS DISTINCT FROM 'anon')
      )
-     AND NOT EXISTS (
-       SELECT 1 FROM public.strategies WHERE api_key_id = p_api_key_id
-     );
+     FOR UPDATE;
+  IF v_locked IS NULL THEN
+    RETURN 0;
+  END IF;
+
+  -- SWEEP-LINKED: a key a strategy reads (single link or composite member) is left alone.
+  v_linked := public._api_key_feeds_strategy(p_api_key_id);
+  IF v_linked THEN
+    RETURN 0;
+  END IF;
+
+  -- SWEEP-HISTORY-BRANCH (single key): a key with history is tombstoned, never erased.
+  IF public._api_key_has_history(p_api_key_id) THEN
+    IF public._tombstone_api_key(p_api_key_id) THEN
+      RETURN 1;
+    END IF;
+    RETURN 0;
+  END IF;
+
+  DELETE FROM public.api_keys
+   WHERE id = p_api_key_id;
   GET DIAGNOSTICS v_deleted = ROW_COUNT;
   RETURN v_deleted;
 END;
@@ -4596,7 +4898,7 @@ $$;
 ALTER FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_id" "uuid") IS 'Atomic orphan-key revoke (audit M-0347): DELETE the api_key IFF no strategy references it, in one statement (no count-then-delete TOCTOU). Dual-mode owner gate — authenticated deletes only its own key (user_id=auth.uid()); a service caller (auth.uid() NULL, role<>anon) sweeps any unreferenced key for the cleanup-wizard-drafts cron. anon is REVOKEd and also blocked at the gate (defense-in-depth).';
+COMMENT ON FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_id" "uuid") IS 'Atomic orphan-key revoke (audit M-0347), re-based by Phase 294 KEYREMOVAL (KEY-02, CONTEXT [C8, OQ-4]). For the key it is allowed to touch, a live key the caller owns (or any live key for a service caller, auth.uid() NULL and role not anon), that feeds no strategy (strategies.api_key_id or any strategy_keys row): a key with history (key-mode csv_daily_returns, api_key_nav_marks, or an allocator_equity_derived key_inputs row) is TOMBSTONED, a key without is hard-deleted. A tombstone is left alone. Returns the number of keys whose credentials were removed, deleted or tombstoned: 1 or 0. Enqueues no compose.';
 
 
 
@@ -4657,14 +4959,14 @@ COMMENT ON FUNCTION "public"."derived_account_return_over"("p_allocator_id" "uui
 
 
 
-CREATE OR REPLACE FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid") RETURNS boolean
+CREATE OR REPLACE FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text" DEFAULT NULL::"text") RETURNS boolean
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
 DECLARE
-  v_owner        UUID;
-  v_already_disc TIMESTAMPTZ;
-  v_uid          UUID := auth.uid();
+  v_owner        uuid;
+  v_already_disc timestamptz;
+  v_uid          uuid := auth.uid();
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'not_authenticated'
@@ -4672,33 +4974,47 @@ BEGIN
   END IF;
 
   SELECT user_id, disconnected_at INTO v_owner, v_already_disc
-    FROM api_keys WHERE id = p_api_key_id;
+    FROM public.api_keys WHERE id = p_api_key_id;
 
   IF v_owner IS NULL OR v_owner <> v_uid THEN
     RAISE EXCEPTION 'disconnect_allocator_api_key: caller does not own api_key %', p_api_key_id
       USING ERRCODE = '42501';  -- insufficient_privilege
   END IF;
 
-  -- Idempotent: if already disconnected, NO-OP.
+  -- NULL leaves the stored choice alone; the two values are stored by the UPDATE below, so
+  -- the choice and the departure commit together. Anything else is refused before any write.
+  IF p_history_inclusion IS NOT NULL AND p_history_inclusion NOT IN ('include', 'exclude') THEN
+    RAISE EXCEPTION 'HISTORY_INCLUSION_INVALID'
+      USING ERRCODE = '22023',
+            DETAIL  = 'p_history_inclusion must be ''include'', ''exclude'' or NULL (leave the default rule).';
+  END IF;
+
+  -- Idempotent: if already disconnected, NO-OP. Nothing is enqueued.
   IF v_already_disc IS NOT NULL THEN
     RETURN false;
   END IF;
 
-  UPDATE api_keys
-    SET disconnected_at = now()
+  -- DISCONNECT-UPDATE: the departure and the history choice are one statement.
+  UPDATE public.api_keys
+    SET disconnected_at = now(),
+        history_inclusion = COALESCE(p_history_inclusion, history_inclusion)
     WHERE id = p_api_key_id
       AND user_id = v_uid
       AND disconnected_at IS NULL;
+
+  -- DISCONNECT-ENQUEUE: the recompute commits with the departure, in this transaction,
+  -- targeting the caller's own uid and never a parameter.
+  PERFORM public._enqueue_lifecycle_recompute('derive_allocator_equity', v_uid);
 
   RETURN true;
 END;
 $$;
 
 
-ALTER FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid") IS 'Migration 075: soft-disconnect an api_keys row. Ownership enforced internally via auth.uid(). Idempotent — returns false if already disconnected. Workers + request_allocator_holdings_sync skip disconnected keys; holdings keep their FK reference.';
+COMMENT ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") IS 'Migration 075, re-created by Phase 294 KEYREMOVAL (KEY-01): soft-disconnect an api_keys row and enqueue the caller''s derive_allocator_equity in the same transaction, so the book recomputes at once instead of at the nightly run. Ownership enforced internally via auth.uid(). Idempotent: returns false, changes nothing and enqueues nothing for an already-departed key. The optional p_history_inclusion (NULL, include or exclude; anything else raises HISTORY_INCLUSION_INVALID 22023) is stored by the same UPDATE that departs the key. Never refused because a compose is running: it folds into the in-flight job. A queue race the enqueue cannot resolve raises LIFECYCLE_RECOMPUTE_RACED (40001) and the disconnect rolls back with it. EXACTLY ONE OVERLOAD OF THIS FUNCTION MAY EXIST: PostgREST resolves rpc() by named parameters and answers PGRST203 if a second candidate appears. Add parameters by DROP + CREATE WITH RE-ISSUED GRANTS (pg_default_acl re-grants anon on DROP), never by CREATE OR REPLACE.';
 
 
 
@@ -5016,8 +5332,13 @@ CREATE OR REPLACE FUNCTION "public"."enforce_strategy_keys_owner_coherence"() RE
 DECLARE
   v_key_owner      UUID;
   v_strategy_owner UUID;
+  v_key_deleted    TIMESTAMPTZ;
 BEGIN
-  SELECT user_id INTO v_key_owner      FROM api_keys   WHERE id = NEW.api_key_id;
+  -- Phase 294 (KEY-03): the key read is a LOCKING read (FOR SHARE) that also returns deleted_at.
+  -- A plain read could pass on the pre-tombstone version of the row, and the foreign key's own
+  -- FOR KEY SHARE does not conflict with the tombstone UPDATE, so without this lock a delete and a
+  -- link racing could leave a member row on a key with no credentials.
+  SELECT user_id, deleted_at INTO v_key_owner, v_key_deleted FROM api_keys WHERE id = NEW.api_key_id FOR SHARE;
   SELECT user_id INTO v_strategy_owner FROM strategies WHERE id = NEW.strategy_id;
   IF v_key_owner IS NULL THEN
     RAISE EXCEPTION
@@ -5044,12 +5365,25 @@ BEGIN
     RAISE EXCEPTION
       'strategy_keys: strategy owner must match api_key owner — cross-tenant attach blocked';
   END IF;
+  -- LINK-TOMBSTONE-SK: Phase 294 (KEY-03). Linking a tombstone is refused; an UPDATE that leaves
+  -- api_key_id alone is NOT newly refused (a member row of a key that was tombstoned behind the
+  -- RPC's back can still be edited). The three owner checks above run first, so their messages
+  -- still win. A constant message: ADR-0020, no id, no owner.
+  IF (TG_OP = 'INSERT' OR NEW.api_key_id IS DISTINCT FROM OLD.api_key_id)
+     AND v_key_deleted IS NOT NULL THEN
+    RAISE EXCEPTION 'KEY_DELETED'
+      USING ERRCODE = '55000';
+  END IF;
   RETURN NEW;
 END;
 $$;
 
 
 ALTER FUNCTION "public"."enforce_strategy_keys_owner_coherence"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."enforce_strategy_keys_owner_coherence"() IS 'Owner coherence of public.strategy_keys (the denormalized owner_id equals the key owner, the strategy owner equals the key owner), fires for service-role writers too. Phase 294 KEYREMOVAL (KEY-03): the key read is a FOR SHARE locking read, and a tombstone is refused with KEY_DELETED (55000) when a member row is inserted or its api_key_id changes.';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."enqueue_compute_job"("p_strategy_id" "uuid", "p_kind" "text", "p_idempotency_key" "text" DEFAULT NULL::"text", "p_parent_job_ids" "uuid"[] DEFAULT '{}'::"uuid"[], "p_exchange" "text" DEFAULT NULL::"text", "p_metadata" "jsonb" DEFAULT NULL::"jsonb", "p_allocator_id" "uuid" DEFAULT NULL::"uuid", "p_api_key_id" "uuid" DEFAULT NULL::"uuid", "p_run_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS "uuid"
@@ -7575,6 +7909,47 @@ ALTER FUNCTION "public"."get_allocator_recommendations"("p_allocator_id" "uuid")
 
 
 COMMENT ON FUNCTION "public"."get_allocator_recommendations"("p_allocator_id" "uuid") IS 'SECURITY DEFINER: returns the top 3 match candidates for the given allocator. Enforces "caller is the allocator OR caller is admin". Replaces the admin-client path in recommendations/page.tsx (migration 019).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_allocator_recompute_state"() RETURNS TABLE("kind" "text", "api_key_id" "uuid", "status" "text", "created_at" timestamp with time zone, "updated_at" timestamp with time zone)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  (SELECT cj.kind, cj.api_key_id, cj.status, cj.created_at, cj.updated_at
+     FROM public.compute_jobs cj
+    WHERE cj.allocator_id = v_uid
+      AND cj.kind = 'derive_allocator_equity'
+    ORDER BY (cj.status IN ('pending', 'running', 'done_pending_children')) DESC, cj.updated_at DESC, cj.id DESC
+    LIMIT 1)
+  UNION ALL
+  (SELECT j.kind, j.api_key_id, j.status, j.created_at, j.updated_at
+     FROM public.api_keys k
+    CROSS JOIN LATERAL (
+            SELECT kj.kind, kj.api_key_id, kj.status, kj.created_at, kj.updated_at
+              FROM public.compute_jobs kj
+             WHERE kj.api_key_id = k.id
+               AND kj.kind = 'derive_broker_dailies'
+             ORDER BY (kj.status IN ('pending', 'running', 'done_pending_children')) DESC, kj.updated_at DESC, kj.id DESC
+             LIMIT 1) j
+    WHERE k.user_id = v_uid
+      AND k.reconnected_at IS NOT NULL);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_allocator_recompute_state"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_allocator_recompute_state"() IS 'Phase 294 KEYREMOVAL (KEY-01): the owner-scoped status read behind the pending note. Returns, for the SIGNED-IN CALLER ONLY (auth.uid(), never a parameter), the caller''s current derive_allocator_equity job and the current derive_broker_dailies job of each of the caller''s keys with reconnected_at set, as (kind, api_key_id, status, created_at, updated_at); api_key_id is NULL on the compose row. Current means the in-flight job (pending, running or done_pending_children) when there is one, else the one last written (updated_at). created_at is when the job was first queued, updated_at its last write (a state transition, or a heartbeat or metadata write on an in-flight job): a lifecycle change folds into an in-flight job and reuses a failed_retry one without moving created_at, so a job carries a change when its updated_at is at or after the change''s time (reconnected_at, or the action''s commit), never by created_at. No last_error, no metadata, no job id. WITHOUT A SUB CLAIM IT RETURNS AN EMPTY SET AND NO ERROR, so a caller must hold a signed-in session. STABLE SECURITY DEFINER, search_path public, pg_catalog; PUBLIC and anon hold no EXECUTE, authenticated does.';
 
 
 
@@ -10338,6 +10713,7 @@ DECLARE
   v_exchange     TEXT;
   v_venue_acct   TEXT;
   v_venue_server TEXT;
+  v_deleted_at   TIMESTAMPTZ;
   v_uid          UUID := auth.uid();
 BEGIN
   IF v_uid IS NULL THEN
@@ -10352,6 +10728,17 @@ BEGIN
   IF v_owner IS NULL OR v_owner <> v_uid THEN
     RAISE EXCEPTION 'reconnect_allocator_api_key: caller does not own api_key %', p_api_key_id
       USING ERRCODE = '42501';  -- insufficient_privilege
+  END IF;
+
+  -- RECONNECT-TOMBSTONE (Phase 294, KEY-02): a deleted key holds no credentials and is never revived.
+  -- SQLSTATE 55000, not 23505: the shipped UI reads 23505 as "already connected". A constant message that
+  -- names no id. Raised before any write and before the refusal below, so nothing changes and nothing is
+  -- enqueued. A delete that commits between this read and the UPDATE below is stopped by
+  -- api_keys_tombstone_is_departed, which refuses the UPDATE that would clear disconnected_at.
+  SELECT deleted_at INTO v_deleted_at FROM api_keys WHERE id = p_api_key_id;
+  IF v_deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'KEY_DELETED'
+      USING ERRCODE = '55000';
   END IF;
 
   -- Idempotent: not disconnected → NO-OP.
@@ -10388,11 +10775,19 @@ BEGIN
   UPDATE api_keys
     SET disconnected_at = NULL,
         sync_error      = NULL,
+        reconnected_at  = now(),
         sync_status     = 'idle',
         history_inclusion = NULL
     WHERE id = p_api_key_id
       AND user_id = v_uid
       AND disconnected_at IS NOT NULL;
+
+  -- RECONNECT-ENQUEUE (Phase 294, KEY-01): the key's own derive commits with the reconnect, in this
+  -- transaction. A fresh insert has created_at equal to reconnected_at above; a fold or a reuse keeps the old
+  -- created_at, and get_allocator_recompute_state reports updated_at for that. The target is the key this call just
+  -- reconnected and the ownership check above has passed. No compose is enqueued here: the key-mode
+  -- derive's epilogue enqueues it.
+  PERFORM public._enqueue_lifecycle_recompute('derive_broker_dailies', p_api_key_id);
 
   RETURN true;
 END;
@@ -10402,7 +10797,7 @@ $$;
 ALTER FUNCTION "public"."reconnect_allocator_api_key"("p_api_key_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."reconnect_allocator_api_key"("p_api_key_id" "uuid") IS 'Migration 075: reverse of disconnect_allocator_api_key. Clears disconnected_at + resets sync_error and sync_status=idle so the next cron tick picks the key up fresh. Returns false if the key was not disconnected. Phase 167.1.2: refuses with SQLSTATE 23505 and message KEY_VENUE_ALREADY_CONNECTED, leaving the key disconnected, when a LIVE key of the same user, exchange and venue_account_id exists; a race that reaches api_keys_user_exchange_venue_account_uniq raises the same SQLSTATE (null-null and equal-server pairs only; the index admits a null server beside a set one, so a race on that pair is not caught there). Phase 225: a live sibling on a DIFFERENT server no longer blocks it; a sibling whose server or this key''s server is NULL (not captured yet) is a wildcard and still blocks it. A successful reconnect also resets history_inclusion to NULL, so an include/exclude choice made for a past departure never applies to a later one.';
+COMMENT ON FUNCTION "public"."reconnect_allocator_api_key"("p_api_key_id" "uuid") IS 'Migration 075: reverse of disconnect_allocator_api_key. Clears disconnected_at + resets sync_error and sync_status=idle so the next cron tick picks the key up fresh. Returns false if the key was not disconnected. Phase 167.1.2: refuses with SQLSTATE 23505 and message KEY_VENUE_ALREADY_CONNECTED, leaving the key disconnected, when a LIVE key of the same user, exchange and venue_account_id exists; a race that reaches api_keys_user_exchange_venue_account_uniq raises the same SQLSTATE (null-null and equal-server pairs only; the index admits a null server beside a set one, so a race on that pair is not caught there). Phase 225: a live sibling on a DIFFERENT server no longer blocks it; a sibling whose server or this key''s server is NULL (not captured yet) is a wildcard and still blocks it. A successful reconnect also resets history_inclusion to NULL, so an include/exclude choice made for a past departure never applies to a later one. Phase 294 KEYREMOVAL: a reconnect stamps api_keys.reconnected_at with the transaction time and enqueues the key''s derive_broker_dailies in the same transaction (its epilogue enqueues the allocator compose; none is enqueued here); a deleted key (tombstone) is refused with SQLSTATE 55000 KEY_DELETED, which changes and enqueues nothing.';
 
 
 
@@ -11440,6 +11835,11 @@ BEGIN
       OR strategy_id  IN (SELECT id FROM strategies WHERE user_id = p_user_id)
       OR portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id)
       OR api_key_id   IN (SELECT id FROM api_keys   WHERE user_id = p_user_id);
+
+  -- Phase 294 (D-02-1): the subject's holdings go BEFORE their keys. The holdings foreign key on api_key_id is ON
+  -- DELETE RESTRICT, and since a key delete became a tombstone that KEEPS the holdings, a user who deleted keys
+  -- can still own holdings here. Without this statement the api_keys delete below raised 23503 and nothing was erased.
+  DELETE FROM allocator_holdings WHERE allocator_id = p_user_id;
 
   DELETE FROM api_keys WHERE user_id = p_user_id;
 
@@ -14702,7 +15102,7 @@ CREATE TABLE IF NOT EXISTS "public"."api_keys" (
     "user_id" "uuid" NOT NULL,
     "exchange" "text" NOT NULL,
     "label" "text" NOT NULL,
-    "api_key_encrypted" "text" NOT NULL,
+    "api_key_encrypted" "text",
     "api_secret_encrypted" "text",
     "passphrase_encrypted" "text",
     "dek_encrypted" "text",
@@ -14727,14 +15127,19 @@ CREATE TABLE IF NOT EXISTS "public"."api_keys" (
     "account_balance_native" numeric,
     "account_balance_usdt_close_date" "date",
     "venue_server" "text",
+    "deleted_at" timestamp with time zone,
+    "reconnected_at" timestamp with time zone,
     CONSTRAINT "api_keys_account_currency_code" CHECK ((("account_currency" IS NULL) OR ("account_currency" ~ '^[A-Z]{2,10}$'::"text"))),
     CONSTRAINT "api_keys_account_share_both_or_neither" CHECK ((("account_shared_with_api_key_id" IS NULL) = ("account_share_kind" IS NULL))),
     CONSTRAINT "api_keys_account_share_kind_valid" CHECK ((("account_share_kind" IS NULL) OR ("account_share_kind" = ANY (ARRAY['duplicate'::"text", 'composite_member'::"text"])))),
     CONSTRAINT "api_keys_account_share_not_self" CHECK ((("account_shared_with_api_key_id" IS NULL) OR ("account_shared_with_api_key_id" <> "id"))),
     CONSTRAINT "api_keys_attested_venue_matches_exchange" CHECK ((("attested_venue" IS NULL) OR ("attested_venue" = "exchange"))),
+    CONSTRAINT "api_keys_credential_required_unless_deleted" CHECK ((("api_key_encrypted" IS NOT NULL) OR ("deleted_at" IS NOT NULL))),
     CONSTRAINT "api_keys_exchange_check" CHECK (("exchange" = ANY (ARRAY['binance'::"text", 'okx'::"text", 'bybit'::"text", 'deribit'::"text", 'sfox'::"text", 'mt5'::"text"]))),
     CONSTRAINT "api_keys_history_inclusion_valid" CHECK ((("history_inclusion" IS NULL) OR ("history_inclusion" = ANY (ARRAY['include'::"text", 'exclude'::"text"])))),
     CONSTRAINT "api_keys_sync_status_check" CHECK (("sync_status" = ANY (ARRAY['idle'::"text", 'syncing'::"text", 'computing'::"text", 'complete'::"text", 'complete_with_warnings'::"text", 'error'::"text", 'revoked'::"text", 'rate_limited'::"text", 'sign_in_failed'::"text"]))),
+    CONSTRAINT "api_keys_tombstone_has_no_credentials" CHECK ((("deleted_at" IS NULL) OR (("api_key_encrypted" IS NULL) AND ("api_secret_encrypted" IS NULL) AND ("passphrase_encrypted" IS NULL) AND ("dek_encrypted" IS NULL) AND ("nonce" IS NULL)))),
+    CONSTRAINT "api_keys_tombstone_is_departed" CHECK ((("deleted_at" IS NULL) OR (("disconnected_at" IS NOT NULL) AND ("is_active" = false)))),
     CONSTRAINT "api_keys_venue_account_id_nonblank" CHECK ((("venue_account_id" IS NULL) OR ("btrim"("venue_account_id") <> ''::"text"))),
     CONSTRAINT "api_keys_venue_server_normal_form" CHECK ((("venue_server" IS NULL) OR ("btrim"("venue_server", ' 	
 '::"text") = ''::"text") OR ("venue_server" = "lower"(("btrim"("venue_server", ' 	
@@ -14816,6 +15221,14 @@ COMMENT ON COLUMN "public"."api_keys"."account_balance_usdt_close_date" IS 'Phas
 
 
 COMMENT ON COLUMN "public"."api_keys"."venue_server" IS 'Phase 225 ONEACCOUNTONCE (CONN-03, founder ruling Q2). The normalised broker server of an MT5 key (trimmed, lower-cased), stored beside the bare login in venue_account_id so the same login on two different brokers is two different accounts. PLAINTEXT by founder ruling: a broker server name is not a credential. NULL means "not captured yet" and every app fence treats NULL as a wildcard that matches any server; a blank or over-128-character value is refused by api_keys_venue_server_valid. MT5 only. READABLE BY authenticated through a column grant (20261125132334, plan 13, founder answer "Owner-only read" 2026-11-25), scoped to the key''s owner by the existing owner-only RLS on api_keys, so the TypeScript identity twin reads the server the way it reads venue_account_id. anon holds NO privilege on it, and no browser role may write it: the analytics worker and the service-role connect writers are its only writers.';
+
+
+
+COMMENT ON COLUMN "public"."api_keys"."deleted_at" IS 'Phase 294 KEYREMOVAL (KEY-02, P-10). Set when the owner deletes the key: the row is a TOMBSTONE. Its five credential columns (api_key_encrypted, api_secret_encrypted, passphrase_encrypted, dek_encrypted, nonce) are NULL, it is also disconnected and inactive, and its identity columns, its history and its allocator holdings are kept. Readers that filter disconnected_at IS NULL need no change, because a tombstone is also departed. NULL for every live and every merely disconnected key. Written only by public._tombstone_api_key; account erasure (sanitize_user, the auth.users cascade) still deletes the row.';
+
+
+
+COMMENT ON COLUMN "public"."api_keys"."reconnected_at" IS 'Phase 294 KEYREMOVAL (KEY-01). The transaction time of the key''s LAST reconnect (reconnect_allocator_api_key stamps it with now(), the created_at of the derive_broker_dailies job it enqueues WHEN that job is a fresh insert; a job the reconnect folded into or reused keeps its older created_at, so compare a job''s updated_at, not its created_at, with this column). A key keeps only its latest change: a later reconnect overwrites it, and a disconnect or a delete does not clear it. NULL for a key that was never reconnected. Read only by the pending note, through get_allocator_recompute_state; written only by the reconnect RPC.';
 
 
 
@@ -20076,6 +20489,14 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "public"."_api_key_feeds_strategy"("p_api_key_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."_api_key_has_history"("p_api_key_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."_assert_no_public_execute"("p_function_signature" "text") FROM PUBLIC;
 
 
@@ -20104,6 +20525,10 @@ GRANT ALL ON FUNCTION "public"."_enqueue_compute_job_internal"("p_strategy_id" "
 
 
 
+REVOKE ALL ON FUNCTION "public"."_enqueue_lifecycle_recompute"("p_kind" "text", "p_target" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."_fan_in_lock_rows"("p_ids" "uuid"[], "p_for_update" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."_fan_in_lock_rows"("p_ids" "uuid"[], "p_for_update" boolean) TO "service_role";
 
@@ -20123,6 +20548,10 @@ GRANT ALL ON FUNCTION "public"."_record_enqueue_dedup"("p_job_id" "uuid", "p_kin
 GRANT ALL ON FUNCTION "public"."_scoring_weight_overrides_is_valid"("p_overrides" "jsonb") TO "anon";
 GRANT ALL ON FUNCTION "public"."_scoring_weight_overrides_is_valid"("p_overrides" "jsonb") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."_scoring_weight_overrides_is_valid"("p_overrides" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."_tombstone_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") FROM PUBLIC;
 
 
 
@@ -20294,9 +20723,9 @@ GRANT ALL ON FUNCTION "public"."defer_compute_job"("p_job_id" "uuid", "p_defer_s
 
 
 
-REVOKE ALL ON FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean) TO "authenticated";
-GRANT ALL ON FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean) TO "service_role";
+REVOKE ALL ON FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean, "p_history_inclusion" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean, "p_history_inclusion" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."delete_allocator_api_key"("p_api_key_id" "uuid", "p_cascade_holdings" boolean, "p_history_inclusion" "text") TO "service_role";
 
 
 
@@ -20311,9 +20740,9 @@ GRANT ALL ON FUNCTION "public"."derived_account_return_over"("p_allocator_id" "u
 
 
 
-REVOKE ALL ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") TO "service_role";
 
 
 
@@ -20453,6 +20882,12 @@ GRANT ALL ON FUNCTION "public"."get_allocator_latest_batch_meta"("p_allocator_id
 REVOKE ALL ON FUNCTION "public"."get_allocator_recommendations"("p_allocator_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_allocator_recommendations"("p_allocator_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_allocator_recommendations"("p_allocator_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_allocator_recompute_state"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_allocator_recompute_state"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_allocator_recompute_state"() TO "service_role";
 
 
 
@@ -20980,8 +21415,8 @@ GRANT ALL ON SEQUENCE "public"."api_key_nav_marks_id_seq" TO "service_role";
 
 
 
-GRANT REFERENCES,DELETE ON TABLE "public"."api_keys" TO "anon";
-GRANT REFERENCES,DELETE ON TABLE "public"."api_keys" TO "authenticated";
+GRANT REFERENCES ON TABLE "public"."api_keys" TO "anon";
+GRANT REFERENCES ON TABLE "public"."api_keys" TO "authenticated";
 GRANT ALL ON TABLE "public"."api_keys" TO "service_role";
 
 
@@ -21063,6 +21498,14 @@ GRANT SELECT("account_balance_usdt_close_date") ON TABLE "public"."api_keys" TO 
 
 
 GRANT SELECT("venue_server") ON TABLE "public"."api_keys" TO "authenticated";
+
+
+
+GRANT SELECT("deleted_at") ON TABLE "public"."api_keys" TO "authenticated";
+
+
+
+GRANT SELECT("reconnected_at") ON TABLE "public"."api_keys" TO "authenticated";
 
 
 
