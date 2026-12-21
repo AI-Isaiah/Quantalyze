@@ -124,3 +124,46 @@ None. New fields are fractions and ids only; the refusal warning carries only a 
 
 - Created/modified files present: `analytics-service/tests/test_allocator_equity_contributions.py`, `analytics-service/services/allocator_equity_compose.py`, `analytics-service/tests/test_allocator_equity_writer_basis.py`.
 - Commits `1b4e65f8f`, `8edf5e53b`, `6aeea1d46` are ancestors of HEAD (`git rev-list --count e61700f08..HEAD` = 3).
+
+## Review fix WR-02
+
+The hole fixture in `analytics-service/tests/test_allocator_equity_contributions.py` now has seven days: key B is priced on days 1-2, has no close on days 3-4, and is priced again on days 5-7, so the re-entered segment `B` has two non-zero return days (6 and 7) after its join day (5). A new arm, `test_a_key_folded_from_two_contributing_segments_carries_both_in_its_contribution`, asserts that `day_contributions` holds non-zero terms for both `B#hole0` (day 2) and `B` (days 6 and 7), none for `B` on its join day, and that B's stored `contribution_ytd` equals a Carino sum written out in the test from the stored `returns` and hand-derived per-day terms (levels rolled back by hand, no call to `_link_ytd_contributions`). No production code changed.
+
+**PROOF-01.** `analytics-service/services/allocator_equity_compose.py` was backed up byte for byte outside the repo before every neuter and restored with `cp`, and `cmp` confirmed it identical each time.
+
+Neuter A, the one the review named, in the 293 fold block:
+
+```
+-            folded.setdefault(parent.get(unit, unit), []).append(term)
++            folded[parent.get(unit, unit)] = [term]
+```
+
+Command: `python3 -m pytest tests/test_allocator_equity_contributions.py -q`. Result: `31 passed in 11.10s`. It stayed GREEN, and it cannot be otherwise: `folded` is rebuilt for each day, and the units of one key never carry a term on the same day (a hole segment is rotated out at its terminal day, the re-entered segment has no level before its join day), so append and overwrite give the same per-day value. It is an equivalent mutant, so the review's "folding by overwrite" regression is not a regression any test can see. The other two regressions the review named (dropping the re-entry unit's terms, keying the fold on the unit) are observable, and the new arm covers the first one.
+
+Neuter B, dropping the terms of a key's re-entered unit (the owner unit of a hole-split key):
+
+```
+         for unit, term in unit_terms:
++            if any(u != p and p == unit for u, p in parent.items()):
++                continue
+             folded.setdefault(parent.get(unit, unit), []).append(term)
+```
+
+Command: `python3 -m pytest tests/test_allocator_equity_contributions.py -q`. RED (2 failed, 29 passed). The new arm:
+
+```
+>       assert got["B"] == pytest.approx(expected_b, rel=1e-9)
+E       assert 0.007926606304571046 == 0.026955503957783823 ± 2.7e-11
+E         Obtained: 0.007926606304571046
+E         Expected: 0.026955503957783823 ± 2.7e-11
+FAILED tests/test_allocator_equity_contributions.py::test_a_key_folded_from_two_contributing_segments_carries_both_in_its_contribution
+```
+
+The existing `test_a_hole_segment_is_folded_into_its_key` also went RED, on `_assert_sums_to_the_stored_ytd` (`0.019028897653212813 <= 1e-09`), because the re-entered segment's terms are now non-zero. Restored with `cp` from the backup, `cmp` identical, then GREEN:
+
+```
+python3 -m pytest tests/test_allocator_equity_contributions.py -q -k two_contributing_segments  ->  1 passed, 30 deselected in 11.52s
+python3 -m pytest tests/test_allocator_equity_contributions.py tests/test_allocator_equity_writer_basis.py -q  ->  208 passed in 12.64s
+```
+
+mypy as CI runs it (`mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py`): `Success: no issues found in 154 source files`. CI's mypy does not cover `tests/`.
