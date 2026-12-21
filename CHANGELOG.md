@@ -19,7 +19,7 @@ PR-A of Phase 293 BOOKPERF (PERF-01, PERF-02) of milestone v1.25 PORTFOLIO. It a
 ### Notes
 - Not held under P-12, on the phase's recommendation: an additive payload field moves no displayed MT5 figure (the 294 PR-1 precedent). Whether a new top-level payload key is inert to the 155.2 recapture harness is a question recorded for the 155.2 owner.
 - Founder-to-confirm defaults recorded in `293-CONTEXT.md`: Carino linking, the roster including departed and carried-only keys, a BTC-denominated MT5 account on the 252 venue rule.
-- Recorded, not fixed: the shared factsheet drawdown starts its running peak at the first point of a range, so a loss on a window's first day is missed (review WR-01). It is the house convention mirrored from the Python metrics, so it is routed to the founder, not changed here.
+- Recorded, not fixed here: the TypeScript factsheet drawdown (`drawdowns` in `src/lib/factsheet/compute.ts`) seeds its running peak at the first point of a range, so a loss on a range's first day is missed (review WR-01). The Python metrics seed the peak at the 1.0 baseline (`cummax().clip(lower=1.0)`) and count it, so this is a TypeScript-only divergence. Fixing it moves displayed drawdowns on every factsheet range, MT5 books included, so it is routed to the held PR-B (plan 05, where the glance's trailing-year window shows it) rather than this PR.
 - No migration (the payload is jsonb). VERSION and package.json 0.133.162.15 → 0.133.162.17 (0.133.162.16 is taken by the open Phase 289 UI PR).
 
 ## [0.133.162.15] - 2026-12-21 — BASELINE: automated re-dump after the PROD apply of 65c49ca2
