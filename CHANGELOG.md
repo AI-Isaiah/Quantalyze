@@ -1,5 +1,107 @@
 # Changelog
 
+## [0.133.162.10] - 2026-12-21 — Phase 289 BOOKAUM backend: each key's AUM terminal is written beside the book curve, with a named equity basis, and the MT5 credit field is stored
+
+Backend PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-02, BAUM-05 and the MT5 credit ruling). It changes `analytics-service/` only: no migration, workflow, router or UI file. The fields it adds are additive, and no displayed figure reads them yet, so it moves no displayed figure, MT5 included. The UI that reads them ships in a later PR. The branch applies the backend diff of 16 phase-branch commits: 4 feature, 6 test, 1 docs and 5 review-fix commits.
+
+### Added
+- **Per-key AUM terminals in the compose (BAUM-01).** `compose_allocator_equity` writes `key_terminals`: one row per counted key, holding `api_key_id`, `level_usd`, `priced_through`, `reading_day` and `basis`, sorted by id. The frozen core records each key's last-day contribution in `AllocatorEquity.last_day_levels`. The compose asserts that the terminals sum to the curve's last point (`math.isclose`, rel 1e-9, abs 1e-6). A disagreement raises `NavReconstructionError`, and the job refuses that compose rather than writing a book whose parts do not add up. For a carried key, `priced_through` is the key's own last replayed day.
+- **`key_omissions`.** Each key left out of AUM for an anchor reason is named once, from the closed set `KEY_OMISSION_REASONS`. The field is written only when it has entries.
+- **A named AUM basis per key (BAUM-05).** The new `services/aum_basis.py` maps each venue and anchor arm to `account_equity` or `wallet_only`: OKX `totalEq`, the Bybit stored mark and MT5 `account_info().equity` are equity, and the Bybit and Binance live wallet reads are wallet-only. The key-mode derive epilogue writes the pair `aum_basis` and `aum_reading_day` into `key_inputs`. The compose job reads it back with `read_aum_basis`, which never raises, for counted and departed keys alike, and puts it on each terminal. A legacy or malformed row reads as not recorded (null), never as a guessed basis.
+- **The MT5 `account_info` credit field is stored** (founder ruling 2026-12-20, "Yes, store it"). `_fetch_mt5_account_rows` adds `credit` to the holdings `raw_payload`. A missing, unparsable or non-finite value is stored as null. No module reads it yet, and a test pins that.
+
+### Fixed
+Defects found in review before release. None of them ever ran:
+- **WR-01.** The docstring now says that `failing_key_exits` and `no_capital_exited_keys` can name a key that still holds a terminal, and a test pins it.
+- **WR-02.** The compose job reads a departed key's stored basis pair too. Before the fix, a departed key's terminal always read as not recorded.
+- **SF-01.** A test pins that a key no list names always blocks the book (`dropped_key`, untrustworthy).
+- **SF-02.** An OKX live anchor under an option-value refusal (`option_value_unverified`, `option_value_unreadable`) gets no basis pair, because its equity figure is not a proven account equity.
+- **SF-03.** A known venue that writes no basis pair logs a counts-only warning that names the venue only.
+- **SF-R2-01.** On OKX, the option read's own refusal token now ranks ahead of `upnl_unreadable` in the basis guard. Before the fix, an account holding an option with an unreadable `upl` kept its `account_equity` name.
+
+### Tests
+- New: `test_allocator_equity_terminals.py`, `test_aum_basis.py` and `test_aum_venue_oracles.py`. The oracles (BAUM-02) run the real balance read on OKX, Bybit and MT5:
+  - oracle A: a leveraged position far above equity still counts as equity, never as notional;
+  - oracle B: no double count of balance and uPnL;
+  - the empty account and key order.
+  A static scan proves the compose path reads no holdings, position size or exposure figure.
+- Updated pins: the writer basis, the compose round trip, the dropped-day P&L, the non-ccxt positions shape (`credit: null`), the derive job and the departed-key test. The basis-writer sha pins are unchanged.
+- PROOF-01: every new gate and each review-fix test was shown RED on a neutered byte copy, restored with `cp` and `cmp`, and run GREEN.
+- The nine 289 test files pass: 813 tests. `mypy --strict` on CI's service surface is clean (154 files).
+
+### Notes
+- **Known limits, recorded rather than fixed:**
+  - Whether `mt5linux` forwards `credit` is unmeasured until a poll runs after the deploy. Until then the stored value may be null on every key.
+  - A no-capital candidate taken back out, or an anchored key with no returns, is named by no list. The book then reads `dropped_key` and untrustworthy, which is pinned by a test rather than changed.
+  - A key excluded as shared has no terminal. Phase 295 owns that case.
+  - Each key's `aum_basis` and `aum_reading_day` read null until its next derive writes them.
+- **Phase 301 coupling.** The Bybit row of `_BASIS_BY_VENUE` describes today's Bybit anchor. Phase 301, which changes that anchor to count BTC, must keep the row in step. This PR leaves Bybit anchor code alone.
+- **FIND-14 is deferred.** Whether the OKX funding account and the Bybit FUND wallet count in AUM needs a founder ruling.
+- No `TODOS.md` entry is opened or closed.
+
+## [0.133.162.9] - 2026-12-20 — records: Phase 300 OUTOFWINDOW shipped (#1550); verification human_needed until Railway deploys it and the next nightly compose is read
+
+Records PR. It brings Phase 300 OUTOFWINDOW's planning, review and verification records onto `main`. No source, test, script, workflow or migration file changes. Before the release commit there is one docs commit on `records/300-outofwindow`, and it touches `.planning/` only. The phase shipped as v0.133.162.6 (#1550, merged as `da6c589d0`).
+
+### Added
+- **The Phase 300 directory** (16 files):
+  - CONTEXT, with the discuss-time measurements, the scope after research and the criterion-3 evidence. The scope is the Bybit pre-mark freeze only; the live-anchor widening is routed to Phase 301 UTAMARK.
+  - The founder ruling of 2026-12-20, verbatim: "Merge, note in changelog (Recommended)".
+  - DISCUSSION-LOG, RESEARCH, PATTERNS and VALIDATION.
+  - The four PLANs and SUMMARYs (waves 01, 04, 02, 03), with the PROOF-01 neuter records N0 to N20.
+  - REVIEW: round 1 found HIGH HR-01 (a flows-only era with a flow on S crashed the csv write), which was fixed. Round 2 was clean.
+  - VERIFICATION.
+
+### Changed
+- **`300-VERIFICATION.md` is `human_needed`, score 4/6**, with `verified_at_sha` and `drift_subjects`. It waits on three things: the Railway deploy of `da6c589d0`, then the next nightly derive and compose, then a read of all six books' `equity_curve` rows over the MCP, compared with the pre-merge reading the phase took. The expected result:
+  - id-17 no longer carries `out_of_window_flow`.
+  - The other five books keep their verdict, reasons and returns.
+  - The linked strategy's rows move only by the same cause.
+  - The Overview leaves "rebuilding".
+- **ROADMAP:** the Phase 300 section lists its four plans in four waves, all ticked, and reads `4/4 plans complete`. The Progress row reads 4/4 with the shipped state and the open item. The overview bullet stays unticked, because the phase is not complete until the verification passes.
+- **STATE:** progress counts are now 54 of 61 plans complete (up from 50 of 57). A Deferred Verification row for 300 resumes with `/gsd-verify-work 300`. Current Position names 300 as shipped with its verification pending. The phase count (4 of 21, 19 %) did not move.
+
+### Notes
+- The security audit returned two warnings, W1 and W2, about tracked phase text: exact amounts and a scratchpad path. Both were fixed in the phase records before this PR. Amounts now appear only as classes, and the path is a `<scratchpad>` placeholder. No `SECURITY.md` was written for this phase.
+- No `TODOS.md` entry is closed by this phase.
+
+## [0.133.162.8] - 2026-12-20 — Phase 301 UTAMARK plan 01: a read-only probe measures why the live Bybit key's nightly mark is refused `uta_wallet_mismatch`
+
+Tooling PR for Phase 301 UTAMARK of milestone v1.25 PORTFOLIO, plan 01 of the phase. It adds one script and its tests. It changes no service, router, model, migration, workflow or UI file, so nothing the analytics service runs in production behaves differently. The branch carries 10 commits before this release commit: 1 feature, 2 test and 7 review-fix commits, all on the two new files.
+
+### Added
+- **`analytics-service/scripts/utamark_probe.py`, the UTA wallet probe.** The live Bybit key id-17-BYBIT-1 has had its nightly NAV mark refused with `uta_wallet_mismatch` since mark day 2026-11-30. The stored holdings show the refusals began on the first mark read after 2.476839 BTC entered its Unified Trading Account wallet, which until then held only USDT. The gate compares Bybit's `totalWalletBalance` with our own wallet priced by `_price_wallet_totals`, and PROD stores only the refusal token. So the probe reads the venue once per eligible Bybit key, on the worker, where the keys decrypt. It reads:
+  - `fetch_balance()` (UNIFIED wallet-balance) and `privateGetV5AccountInfo`, the same reads the gate makes;
+  - `privateGetV5AccountCollateralInfo`, and the public tiered collateral ratio list (`publicGetV5SpotMarginTradeCollateral`);
+  - one ticker per held non-stable coin.
+  It replays the production gate `_read_bybit_uta_mark` on that same memoised snapshot, so it measures exactly what the gate compares.
+- **What it prints.** Ratios and booleans only: signed deviations to 3 significant figures, bounded to ±10, counts bounded to 99 and closed tokens. Per the founder's ruling Q1 ("Yes, probe first (Recommended)", 2026-12-20), the readings are:
+  - `totalWalletBalance` against our priced wallet, over all coins and over collateral-enabled coins only;
+  - per-coin-class `usdValue`/`equity` against ticker last;
+  - `collateralSwitch` and `marginCollateral` per coin class;
+  - Σ `usdValue` against `totalEquity`.
+  It also prints one verdict from a closed set of 11 that tells apart a collateral-value-ratio haircut, a collateral-switch exclusion, a USD-index basis and agreement. Each key record also says whether the gate replay reproduced the stored refusal.
+- **`analytics-service/tests/test_utamark_probe.py`, 70 tests.** They include the verdict table, redaction (planted float, rounded float, int, hostile exception text), the GET-only view and a source pin, one snapshot per key, the replay tripwire, run-layer exit codes, ccxt's real `parse_balance`, and `deploy_fingerprint()` (`utamark 0 1 46 20 11`).
+
+### Fixed
+Defects found in review before release. None of them ever ran:
+- **CR-01.** The verdict models now use wallet-basis USD per coin (`walletBalance × usdValue / equity`). Raw `usdValue` is equity-basis, so before the fix any open profit read as `unexplained`.
+- **WR-01 / SF-H1.** The probe applies the gate's own `_drop_bybit_dust_unpriced`. A pricing disagreement with the gate reads `gate_replay_consistent: false`.
+- **SF-H2.** A key counts as measured only when its verdict has inputs and the replayed gate returned `uta_wallet_mismatch` or a mark. Otherwise the run exits 1.
+- **SF-M3.** An unknown collateral flag leaves the exclusion readings `field-absent` and the verdict `unmeasured`. Before the fix it read as off.
+- **SF-M4.** An unreadable `balance["total"]` is an unread wallet, not a zero wallet.
+- **R2-SF-M1 and R2-SF-M2.** An off coin with no tier row no longer raises in `usd_value_tracks_tier`, and it no longer counts at ratio 1.0 in the all-coin tier readings.
+
+### Tests
+- PROOF-01: every gate (G1..G6, the replay tripwire and each review-fix test) was shown RED on a neutered byte copy with its named arm first, restored with `cp` and `cmp`, and run GREEN. The records live in the phase's plan SUMMARY.
+- The probe-family set reads 361 passed, with one deselect that is red only on a local venv (ccxt 4.5.85 against the 4.5.89 pin). `mypy --strict` is clean on the script and on CI's service surface.
+
+### Notes
+- **Nothing runs until the main session runs it.** After merge and deploy, the main session runs the probe once on the Railway backfill worker through a temporary, fingerprint-gated start command, then restores the worker, per plan 01 Task 3. It never uses `railway ssh` and never reads Railway variables. The output goes into the phase's `301-PROBE-RESULT.md`.
+- **The fix comes after the probe.** It is planned only after the probe output, by founder ruling. The founder also widened the phase ("Yes, count BTC (Recommended)", 2026-12-20): BTC held on Bybit will count in the key's anchor from the change day, with a dated basis-change marker and no rewrite of past marks. That supersedes Phase 231's scope note keeping non-stable collateral out of the anchor. That change is not in this PR.
+- **Fingerprint.** `deploy_fingerprint()` checks the shape (exit codes and vocabulary sizes), not the code, and the review fixes left it unchanged. The run binds the code by requiring the merge commit to be an ancestor of the deployed commit.
+- No `TODOS.md` entry is opened or closed.
+
 ## [0.133.162.7] - 2026-12-20 — records: Phase 297 DOLLARREAD closed; a signed-in user who is neither owner nor approved allocator can no longer read a strategy's dollar figures
 
 Records PR. It closes Phase 297 DOLLARREAD of milestone v1.25 PORTFOLIO (DOLLAR-01). It changes no source, test, script, workflow or migration file. Two commits on `records/297-dollarread`: the phase artifacts with the verification, then the phase close with the security contract and this entry.
