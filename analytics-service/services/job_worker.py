@@ -5591,6 +5591,64 @@ async def _clear_nav_mark_refusal(
         )
 
 
+#: Phase 301 UTAMARK (Q2, P-7 / FX-07): the ``allocator_equity_derived`` row family that dates a
+#: change of basis. ``kind = BASIS_CHANGE_KIND_PREFIX + <rule word>``, one row per allocator. The
+#: ``kind`` column has no CHECK, so this family needs no migration, and the compose's orphan sweep
+#: reads only ``kind LIKE 'key_inputs:%'`` rows, so the row is inert until Phase 296 reads it.
+BASIS_CHANGE_KIND_PREFIX: Final[str] = "basis_change:"
+
+#: The rule word of the Phase 301 change: a Bybit key's BTC counts in its anchor at the stored daily
+#: BTC close, and its open profit is read from the coin rows (not ``totalEquity - totalWalletBalance``).
+BASIS_CHANGE_RULE_BYBIT_BTC_IN_ANCHOR: Final[str] = "bybit_btc_in_anchor"
+
+
+async def _record_basis_change_once(
+    supabase: Any,
+    *,
+    allocator_id: str,
+    rule: str,
+    day: str,
+) -> None:
+    """Date a change of basis once per allocator, keeping the FIRST day (Phase 301 Q2, P-7 / FX-07).
+
+    Q2 (founder, 2026-12-20): BTC held on a Bybit account counts in the key's anchor at the stored
+    daily BTC close from the change day, "with a P-7 / FX-07 dated basis-change marker and no rewrite
+    of past marks". This writes that marker: ``allocator_equity_derived`` ``kind =
+    BASIS_CHANGE_KIND_PREFIX + rule``, payload ``{rule, from_mark_day}`` and nothing else (the rule
+    word and an ISO day: no key id, no amount). The upsert is ``ON CONFLICT (allocator_id, kind) DO
+    NOTHING`` (``ignore_duplicates=True``), so the first writer's day stays and a later night never
+    moves it. There is no select, so the write is one round trip.
+
+    The row is the BOOK's, keyed by the key's owner: whichever derive mode (key or strategy) stores
+    the key's first mark after the change writes it, with that mark's day (marks are one per key per
+    day). The strategy side gets no marker row of its own; the CHANGELOG names its change day (the W3
+    limit, recorded in 301-05). Phase 296 reads the row. The ``kind`` column has no CHECK, so no
+    migration is needed.
+
+    NEVER raises (a refused mark never fails a derive, and neither does the note of it): a failure
+    logs one WARNING carrying the exception class name only."""
+
+    def _persist() -> None:
+        supabase.table("allocator_equity_derived").upsert(
+            {
+                "allocator_id": allocator_id,
+                "kind": BASIS_CHANGE_KIND_PREFIX + rule,
+                "payload": {"rule": rule, "from_mark_day": day},
+                "computed_at": datetime.now(timezone.utc).isoformat(),
+            },
+            on_conflict="allocator_id,kind",
+            ignore_duplicates=True,
+        ).execute()
+
+    try:
+        await db_execute(_persist)
+    except Exception as exc:  # noqa: BLE001 - additive; the derive's outcome must not change
+        logger.warning(
+            "derive_broker_dailies: basis change marker not recorded (error=%s)",
+            type(exc).__name__,
+        )
+
+
 #: Phase 186 D-05: the ``allocator_equity_derived`` row family that names a key whose realized or
 #: funding read came back truncated or failed. ``kind = READ_INCOMPLETE_KIND_PREFIX + <api_key_id>``.
 #: The compose (plan 186-11) reads it so a refused-but-working key leaves the book instead of being
@@ -8930,6 +8988,17 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 venue, _mark_key_id, _stored.mark_day,
                 datetime.fromisoformat(_stored.marked_at) == built.marked_at,
             )
+            if venue == "bybit":
+                # Phase 301 Q2 (P-7 / FX-07): date the change of basis once per allocator, from the
+                # first Bybit mark stored after it. Only a newly stored mark gets here: a refused
+                # mark returned above, the W3 found-stored-mark branch at the top of this function
+                # returned before it, and no other venue is Bybit. First day kept (ignore_duplicates).
+                await _record_basis_change_once(
+                    ctx.supabase,
+                    allocator_id=_mark_owner_id,
+                    rule=BASIS_CHANGE_RULE_BYBIT_BTC_IN_ANCHOR,
+                    day=_stored.mark_day,
+                )
             await _clear_nav_mark_refusal(
                 ctx.supabase, allocator_id=_mark_owner_id, api_key_id=_mark_key_id
             )

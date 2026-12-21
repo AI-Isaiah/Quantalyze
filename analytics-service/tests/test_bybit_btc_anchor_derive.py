@@ -95,9 +95,14 @@ async def _run(
     writer: AsyncMock | None = None,
     now: datetime = T_0010,
     key_mode: bool = True,
+    spy: Any = None,
+    more_patches: list[Any] | None = None,
 ) -> tuple[Any, dict[str, Any], MagicMock, _AnchorRecorder, AsyncMock]:
     anchor = _AnchorRecorder()
     writer = writer if writer is not None else AsyncMock()
+    spy_patches = (
+        [patch("services.job_worker._record_basis_change_once", new=spy)] if spy is not None else []
+    )
     result, capture, combine = await _derive(
         db,
         exchange,
@@ -108,6 +113,8 @@ async def _run(
             patch("services.exchange.fetch_account_equity_and_upnl_usd", new=anchor),
             patch("services.benchmark.read_btc_closes", new=reader),
             patch("services.job_worker._land_latest_switch_close", new=writer),
+            *spy_patches,
+            *(more_patches or []),
         ],
     )
     return result, capture, combine, anchor, writer
@@ -349,3 +356,69 @@ async def test_an_empty_close_store_never_reaches_the_writer() -> None:
     assert result.outcome == DispatchOutcome.DEFERRED
     assert len(_defer_rpcs(capture)) == 1
     writer.assert_not_awaited()
+
+
+# --------------------------------------------------------------------------------------
+# Plan 05 - the dated basis-change marker (Q2: P-7 / FX-07), write-once, and the Phase 300 base
+# --------------------------------------------------------------------------------------
+
+MARKER_KIND = "basis_change:bybit_btc_in_anchor"
+
+
+class _UpsertOptions:
+    """Wraps a supabase client so every ``upsert`` keeps its keyword options. The derive harness's
+    capture records the ``on_conflict`` only, and the marker's whole point is ``ignore_duplicates``."""
+
+    def __init__(self, inner: Any, seen: list[tuple[str, Any, dict[str, Any]]]) -> None:
+        self._inner = inner
+        self._seen = seen
+
+    def table(self, name: str) -> Any:
+        tbl = self._inner.table(name)
+        seen = self._seen
+
+        class _Tbl:
+            def upsert(self, payload: Any, **kw: Any) -> Any:
+                seen.append((name, payload, dict(kw)))
+                return tbl.upsert(payload, **kw)
+
+            def __getattr__(self, attr: str) -> Any:
+                return getattr(tbl, attr)
+
+        return _Tbl()
+
+
+def _marker_upserts(capture: dict[str, Any]) -> list[Any]:
+    return [u for u in capture["upserts"] if _kind(u) == MARKER_KIND]
+
+
+@pytest.mark.asyncio
+async def test_the_tracer_night_writes_the_marker_with_its_mark_day() -> None:
+    """Q2 (P-7 / FX-07): the first Bybit mark stored after the change writes ONE dated basis-change row,
+    through the real derive, the real stored mark and the real writer. Payload: the rule word and the
+    mark's ISO day (2026-03-01, typed), no key id and no amount. Options: ``on_conflict`` on the
+    table's unique key and ``ignore_duplicates`` so a later night never moves the first day. With no
+    writer the capture holds no such upsert and this goes RED."""
+    seen: list[tuple[str, Any, dict[str, Any]]] = []
+    real = job_worker._record_basis_change_once
+
+    async def _spy(supabase: Any, **kw: Any) -> None:
+        await real(_UpsertOptions(supabase, seen), **kw)
+
+    db = FakeDb()
+    result, capture, _combine, _anchor, _writer = await _run(
+        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE), spy=_spy
+    )
+
+    assert result.outcome == DispatchOutcome.DONE
+    rows = _marker_upserts(capture)
+    assert len(rows) == 1, capture["upserts"]
+    assert rows[0][1]["payload"] == {"rule": "bybit_btc_in_anchor", "from_mark_day": "2026-03-01"}
+    assert rows[0][1]["allocator_id"] == "alloc-1"
+    assert rows[0][2] == "allocator_id,kind"
+    assert [(n, o) for n, _p, o in seen] == [
+        ("allocator_equity_derived", {"on_conflict": "allocator_id,kind", "ignore_duplicates": True})
+    ]
+    # No key id and no amount anywhere in the row.
+    text = repr(rows[0][1])
+    assert KEY not in text and "159000" not in text and "149000" not in text and "9000" not in text
