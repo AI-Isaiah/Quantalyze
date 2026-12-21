@@ -351,6 +351,32 @@ describe("289-11 S9: empty, departed and non-bearer rows keep what they showed b
     expect(basisOf("Holder Bybit")).not.toBeNull();
   });
 
+  it("the balance sits on the key that holds the terminal, even when the shipped rank would pick its twin (WR-02)", async () => {
+    // The compose keeps `key-b` (the marked member that has returns) and writes its terminal.
+    // `key-a` is the unmarked, working holder with an api_keys balance, so the shipped rank
+    // alone would print `key-a`'s $480,000 here while S2 prints key-b's $500,000.
+    CURVE_ROW = curveRow([terminalEntry({ api_key_id: "key-b" })]);
+    renderKeys([
+      makeKey({ id: "key-a", label: "Holder Bybit", venue_account_id: "V-1" }),
+      makeKey({
+        id: "key-b",
+        label: "Member Bybit",
+        account_share_kind: "composite_member",
+        account_shared_with_api_key_id: "key-a",
+      }),
+    ]);
+    await waitFor(() =>
+      expect(line("Member Bybit").textContent).toContain("Balance $500,000"),
+    );
+    expect(basisOf("Member Bybit")).not.toBeNull();
+    expect(line("Holder Bybit").textContent).toBe("Bybit · Read-only");
+    expect(
+      within(keyRow("Holder Bybit")).getByTestId("balance-shown-elsewhere").textContent,
+    ).toBe("Balance shown on Member Bybit");
+    expect(basisOf("Holder Bybit")).toBeNull();
+    expect(keyRow("Holder Bybit").textContent).not.toContain("$480,000");
+  });
+
   it("the key list order is unchanged with and without terminals (backstop)", async () => {
     const keys = [
       makeKey({ id: "key-3", label: "Third", venue_account_id: "V-3", account_balance_usdt: 3 }),

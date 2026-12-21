@@ -282,11 +282,17 @@ function formatRelative(iso: string | null): string {
  * working key. A group with no live key has no bearer, so none of its rows
  * shows a balance.
  *
+ * Phase 289 (WR-02): when the stored AUM terminals are known, a key HOLDING a terminal
+ * ranks before every other key of its group, so the row that prints a balance is the
+ * row whose terminal the compose counts (S2 prints that same figure). With no terminals
+ * the order above is unchanged.
+ *
  * Returns the bearer per group; `groupOf` maps a key to its group.
  */
 function balanceBearers(
   activeKeys: readonly ExchangeConnection[],
   identity: ReadonlyMap<string, string | null>,
+  terminalById: ReadonlyMap<string, unknown>,
 ): {
   groupOf: (key: ExchangeConnection) => string;
   bearerByGroup: Map<string, ExchangeConnection>;
@@ -309,7 +315,8 @@ function balanceBearers(
         k.account_balance_native !== null)
     );
   }
-  const rank = (k: ExchangeConnection): [number, number, number, string] => [
+  const rank = (k: ExchangeConnection): [number, number, number, number, string] => [
+    terminalById.has(k.id) ? 0 : 1,
     isWorkingHolder(k) ? 0 : 1,
     hasBalance(k) ? 0 : 1,
     isMarked(k) ? 1 : 0,
@@ -320,7 +327,8 @@ function balanceBearers(
     if (ra[0] !== rb[0]) return ra[0] < rb[0];
     if (ra[1] !== rb[1]) return ra[1] < rb[1];
     if (ra[2] !== rb[2]) return ra[2] < rb[2];
-    return ra[3] < rb[3];
+    if (ra[3] !== rb[3]) return ra[3] < rb[3];
+    return ra[4] < rb[4];
   };
   const bearerByGroup = new Map<string, ExchangeConnection>();
   for (const k of activeKeys) {
@@ -1780,7 +1788,7 @@ export function AllocatorExchangeManager({
   const connectedCount = liveKeys.length;
   // WR-02 / SFH-04, founder D-74: one row per exchange account (the D-16(a)
   // identity above) carries its balance.
-  const { groupOf, bearerByGroup } = balanceBearers(activeKeys, identity);
+  const { groupOf, bearerByGroup } = balanceBearers(activeKeys, identity, terminalById);
 
   // DOGFOOD-2: only assert an active allocation when holdings actually back it.
   // When keys are connected but allocator_holdings is empty, show an honest
