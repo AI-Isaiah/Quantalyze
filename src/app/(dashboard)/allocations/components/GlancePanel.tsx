@@ -150,9 +150,9 @@ function AumRow({
           .join(" · ");
 
   // Precedence: no figure -> the refused caption; a figure without terminals -> the
-  // partial line; one row -> the one-key line; several -> the count line. A figure
-  // with no rows at all (the reader dropped every entry) has no 288 reading, so it
-  // prints no strategy line rather than "0 strategies" (flagged for 289-12).
+  // partial line; one row -> the one-key line; several -> the count line. The reader
+  // returns `null` for an empty or partly-read list, so a figure with no rows at all
+  // is not reachable from it; it would print no strategy line, never "0 strategies".
   let line: string | null = null;
   if (aum === null) {
     line = AUM_REFUSED_CAPTION;

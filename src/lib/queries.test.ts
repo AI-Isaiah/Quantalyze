@@ -2750,3 +2750,63 @@ describe("marksIncludedKeys: the departed-history decision is server-aware (225 
     expect(out.departedIncluded.has("k-gone")).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Phase 289 UI PR round 1 (WR-01, SF-01, SF-02) — the dashboard's terminals are the whole
+// stored list or `null`. A partly-read list would leave a key inside the AUM but out of
+// the S2 rows, so the rows would not add up to the Total they sit under.
+// ---------------------------------------------------------------------------
+describe("keyTerminals: whole list or null (289 WR-01, SF-02)", () => {
+  const key = (id: string) => ({
+    id,
+    is_active: true,
+    exchange: "okx",
+    label: id,
+    sync_status: "complete",
+    last_sync_at: "2026-10-09T00:00:00Z",
+    disconnected_at: null,
+    venue_account_id: `va-${id}`,
+    account_share_kind: null,
+    account_shared_with_api_key_id: null,
+  });
+  const KEYS = [key("K1"), key("K2")];
+  const terminal = (id: string) => ({
+    api_key_id: id,
+    level_usd: 100,
+    priced_through: "2026-10-09",
+    reading_day: "2026-10-09",
+    basis: "account_equity",
+  });
+  const read = (terminals: unknown) =>
+    derivePhase07Fields(KEYS, [], {
+      payload: {
+        version: 2,
+        is_trustworthy: true,
+        curve: [{ date: "2026-10-09", equity_usd: 200 }],
+        returns: [{ date: "2026-10-09", r: 0.01 }],
+        key_terminals: terminals,
+      },
+      computed_at: "2026-10-10T05:30:00Z",
+    });
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => errorSpy.mockRestore());
+
+  it("reads every owned key's terminal on a ready book", () => {
+    const result = read([terminal("K1"), terminal("K2")]);
+    expect(result.equityHistoryState).toBe("ready");
+    expect(result.keyTerminals?.map((t) => t.apiKeyId)).toEqual(["K1", "K2"]);
+  });
+
+  it("is null, not the readable part, when one entry names a key the owner no longer holds", () => {
+    const result = read([terminal("K1"), terminal("K-deleted")]);
+    expect(result.equityHistoryState).toBe("ready");
+    expect(result.keyTerminals).toBeNull();
+  });
+
+  it("is null, not [], for an empty stored list", () => {
+    expect(read([]).keyTerminals).toBeNull();
+  });
+});

@@ -91,14 +91,17 @@ function isBasis(v: unknown): v is AumBasis {
  * The per-key terminals of the stored curve, resolved against the owner's own keys.
  *
  * `null` means the terminals are not known: the payload is not an object, is not a
- * version 2 trustworthy row, or carries no list (a row written before 289). It is
- * never `[]` in those cases, because an absent list and an empty list read differently
- * to the strategy line (the breakdown is "pending" versus "no strategy").
+ * version 2 trustworthy row, carries no list (a row written before 289), carries an
+ * empty list, or carries a list that could not be read WHOLE. It is never `[]` and
+ * never a partial list (BAUM-03: the rows must add up to the AUM they sit under).
+ * Every caller reads `null` as "the breakdown is pending": S1 prints the partial line,
+ * S2 is hidden and S9 keeps the shipped segment.
  *
- * An entry is kept only when its id is a key the owner holds (T-186-18), its level is
- * a finite number, its days are calendar days and its basis is in the closed set or
- * null (T-186-19). Anything else is dropped, counted, and reported once with counts
- * only (T-186-20): no id, label, day or amount reaches the log or Sentry.
+ * An entry is readable only when its id is a key the owner holds (T-186-18), its level
+ * is a finite number, its days are calendar days and its basis is in the closed set or
+ * null (T-186-19), and no key id repeats. One unreadable entry, or one repeated id,
+ * makes the whole list `null`. It is reported once with counts only (T-186-20): no id,
+ * label, day or amount reaches the log or Sentry.
  */
 export function readKeyTerminals(
   payload: unknown,
@@ -110,6 +113,7 @@ export function readKeyTerminals(
   const raw = record[KEY_TERMINALS_FIELD];
   if (!Array.isArray(raw)) return null;
 
+  if (raw.length === 0) return null;
   const owned = new Set(apiKeys.map((k) => k.id));
   const out: KeyTerminal[] = [];
   for (const entry of raw) {
@@ -138,7 +142,7 @@ export function readKeyTerminals(
       basis: recorded ? basis : null,
     });
   }
-  if (out.length < raw.length) {
+  if (out.length < raw.length || new Set(out.map((t) => t.apiKeyId)).size < out.length) {
     const message =
       `[aum-breakdown.readKeyTerminals] the stored curve's terminal list could not ` +
       `all be read: received ${raw.length}, kept ${out.length}`;
@@ -147,6 +151,7 @@ export function readKeyTerminals(
       tags: { op: "readKeyTerminals" },
       level: "warning",
     });
+    return null;
   }
   return out.sort((a, b) => (a.apiKeyId < b.apiKeyId ? -1 : a.apiKeyId > b.apiKeyId ? 1 : 0));
 }

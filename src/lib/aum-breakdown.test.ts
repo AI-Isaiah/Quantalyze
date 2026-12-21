@@ -73,8 +73,8 @@ describe("readKeyTerminals", () => {
     expect(captureToSentry).not.toHaveBeenCalled();
   });
 
-  it("an empty list is an empty list: no strategy, not a pending breakdown", () => {
-    expect(readKeyTerminals(payload([]), KEYS)).toEqual([]);
+  it("an empty list is null (pending), never []: an empty list has no strategy to show and no row to explain the AUM (SF-02)", () => {
+    expect(readKeyTerminals(payload([]), KEYS)).toBeNull();
   });
 
   it("is null for a payload that is not an object", () => {
@@ -103,11 +103,11 @@ describe("readKeyTerminals", () => {
     ["a null priced_through", { priced_through: null }],
     ["a calendar-invalid reading_day", { reading_day: "2026-02-31" }],
     ["a basis outside the closed set", { basis: "equity" }],
-  ])("drops an entry with %s, counts it once, and reports counts only", (_name, over) => {
+  ])("reads the whole list as null for an entry with %s, counts it once, and reports counts only (WR-01)", (_name, over) => {
     const out = readKeyTerminals(payload([entry(), entry({ api_key_id: "key-b", ...over })]), KEYS);
-    // `key-b` carries the defect unless the defect replaces its id.
-    const kept = out!.map((t) => t.apiKeyId);
-    expect(kept).toEqual(["key-a"]);
+    // All-or-nothing: a partly-read list would leave the key inside the AUM but out of S2,
+    // so the rows would not add up to the Total. `key-b` carries the defect.
+    expect(out).toBeNull();
     expect(captureToSentry).toHaveBeenCalledTimes(1);
     const [err, opts] = captureToSentry.mock.calls[0];
     expect(opts).toEqual({ tags: { op: "readKeyTerminals" }, level: "warning" });
@@ -117,6 +117,15 @@ describe("readKeyTerminals", () => {
     expect(message).not.toMatch(/key-|2026|2027|100000|100,000|equity/);
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(String(errorSpy.mock.calls[0][0])).not.toMatch(/key-|2026|2027|100000/);
+  });
+
+  it("reads a list that repeats a key id as null (it would double a row and collide the React key) and reports counts only", () => {
+    const out = readKeyTerminals(payload([entry(), entry()]), KEYS);
+    expect(out).toBeNull();
+    expect(captureToSentry).toHaveBeenCalledTimes(1);
+    const message = (captureToSentry.mock.calls[0][0] as Error).message;
+    expect(message).toContain("received 2, kept 2");
+    expect(message).not.toMatch(/key-|2027|100000/);
   });
 
   it("keeps a null reading_day and a null basis (the writer's honest absent)", () => {
