@@ -222,14 +222,14 @@ describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () 
     const panel = container.querySelector('[data-tab-panel="holdings"]')!;
     const sectionHeadings = Array.from(panel.children)
       .filter((el) => el.tagName === "SECTION")
-      .map((s) => s.querySelector("h3")?.textContent)
+      .map((s) => s.querySelector("h2")?.textContent)
       .filter((t): t is string => typeof t === "string");
     expect(sectionHeadings).toEqual([
       "Positions",
       "Exposure",
       "Outcomes",
       "Watchlist & Optimizer",
-      "Notes", // DashboardNoteCard owns its own h3
+      "Notes", // DashboardNoteCard owns its own h2
     ]);
     // Notes is the last landmark; no element is still called "Exchange Positions".
     const sections = Array.from(panel.children).filter((el) => el.tagName === "SECTION");
@@ -256,8 +256,37 @@ describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () 
     });
     const exposure = container.querySelector('section[aria-label="Exposure"]');
     expect(exposure).not.toBeNull();
-    // Its heading idiom is untouched (h3 "Exposure").
-    expect(exposure!.querySelector("h3")?.textContent).toBe("Exposure");
+    // Its heading is a top-level h2 "Exposure" (the page's h1 is "My allocation").
+    expect(exposure!.querySelector("h2")?.textContent).toBe("Exposure");
+  });
+
+  it("the Holdings tab's headings never skip a level below the page h1 (axe heading-order)", () => {
+    // WHY: PR #1564 e2e-seeded failed axe `heading-order` because the first
+    // heading after the h1 was an h3 and the Exposure cards were h4 under it.
+    // Every section heading is an h2 and every nested heading is at most one
+    // level deeper than the heading before it.
+    const { container } = renderP100({
+      ...P100_BASE,
+      favorites: [],
+      optimizer: EMPTY_OPTIMIZER,
+      note: { initialContent: "", initialLastSavedAt: null },
+    });
+    const panel = container.querySelector('[data-tab-panel="holdings"]')!;
+    const levels = Array.from(panel.querySelectorAll("h1, h2, h3, h4, h5, h6")).map((h) =>
+      Number(h.tagName.slice(1)),
+    );
+    expect(levels.length).toBeGreaterThan(5);
+    // The page h1 sits above the panel, so the first heading must be an h2.
+    expect(levels[0]).toBe(2);
+    levels.forEach((lvl, i) => {
+      const prev = i === 0 ? 1 : levels[i - 1];
+      expect(lvl, `heading #${i} jumps h${prev} -> h${lvl}`).toBeLessThanOrEqual(prev + 1);
+    });
+    // Every section heading the panel owns is an h2.
+    const h2Text = Array.from(panel.querySelectorAll("h2")).map((h) => h.textContent);
+    for (const t of ["Positions", "Exposure", "Outcomes", "Watchlist & Optimizer", "Notes"]) {
+      expect(h2Text, `${t} is an h2`).toContain(t);
+    }
   });
 
   it("renders honest-empty states for all three sections with zero fabricated rows", () => {
@@ -358,7 +387,7 @@ describe("HoldingsTabPanel — grid tracks have a zero minimum (SC-1 H-1, H-2)",
   it.each(["Positions", "Outcomes"])("the %s section grid declares grid-cols-1", (heading) => {
     const { container } = renderEmpty();
     const section = Array.from(container.querySelectorAll("section")).find(
-      (s) => s.querySelector("h3")?.textContent === heading,
+      (s) => s.querySelector("h2")?.textContent === heading,
     );
     expect(section, `${heading} section missing`).toBeDefined();
     expect(classesOf(section!)).toContain("grid");

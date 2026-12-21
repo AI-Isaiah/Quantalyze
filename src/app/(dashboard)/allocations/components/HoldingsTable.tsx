@@ -472,9 +472,9 @@ function StrategyRowsTable({
   return (
     <section className="rounded-sm border border-border bg-surface">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
           Strategies
-        </h3>
+        </h2>
       </div>
 
       {/* D-15 — five arms (COPY-02 added the fourth), in the order they matter (the StrategyTable
@@ -839,7 +839,9 @@ function LegacyHoldingsTable({
               <th className="px-4 py-2 text-right font-semibold">
                 Unrealized P&amp;L
               </th>
-              <th className="w-10 px-2 py-2" aria-label="Notes" />
+              <th className="w-10 px-2 py-2">
+                <span className="sr-only">Notes</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -1167,7 +1169,9 @@ function DesignHoldingsTable({
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-left text-micro uppercase tracking-wider text-text-muted">
-              <th className="w-3 px-2 py-2" aria-label="Status" />
+              <th className="w-3 px-2 py-2">
+                <span className="sr-only">Status</span>
+              </th>
               <SortableHeader
                 label="Strategy"
                 sortKey="strategy"

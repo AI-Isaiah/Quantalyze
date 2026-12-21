@@ -29,6 +29,7 @@ Defects found in review before release. None of them ever ran:
 - **WR-03, SF-04.** Profile read the terminals under a looser gate than My allocation.
 - **WR-04.** On an AUM refusal of a retry, the Add allocation flow dropped its Idempotency-Key, so a send that had landed could be recorded twice. A keyed 422 no longer claims "Nothing was recorded".
 - **SR4-M1.** A key added or reconnected after the page loaded read " · Balance —" until a reload.
+- **Holdings tab accessibility (found by this PR's new seeded axe rows; the markup predates 289).** The Notes and Status header cells in `HoldingsTable` carry screen-reader text instead of an `aria-label` on an empty cell (`empty-table-header`). The Holdings tab's section headings (Strategies, Positions, Exposure, Outcomes, Watchlist & Optimizer, Notes) are `<h2>` and the Exposure card titles `<h3>`, so the outline no longer skips from the page `<h1>` to `<h3>` (`heading-order`). There is no visual change: the classes are unchanged. The axe scan now waits for the Positions table before it runs.
 
 ### Tests
 - New suites for every new surface: `aum-breakdown`, `AumByStrategyTable`, `NotInAumList`, `AllocatorExchangeManager.aum-terminal`, `route.allocation-aum`, plus `aum-source-census` and the cross-language literal pin `aum-breakdown-literal-pin`. GlancePanel, HoldingsTabPanel, AddAllocationFlow, dust, queries, glossary and degrade-warnings were extended.
