@@ -119,7 +119,8 @@ function makeDesignRow(over: Partial<DesignHoldingRow> = {}): DesignHoldingRow {
 
 describe("HoldingsTable all-columns guard — LegacyHoldingsTable (TOTAL_COLUMNS = 7)", () => {
   // VERBATIM material header set from HoldingsTable.tsx:402-410. The 7th column
-  // (Notes icon) has no text label — assert it by its aria-label, not text.
+  // (Notes icon) shows no visible label; its word "Notes" is visually-hidden text
+  // (axe empty-table-header needs real text, an aria-label alone fails it).
   const LEGACY_NAMED_HEADERS = [
     "Venue / Symbol",
     "Type",
@@ -149,12 +150,26 @@ describe("HoldingsTable all-columns guard — LegacyHoldingsTable (TOTAL_COLUMNS
     expect(headers).toHaveLength(7);
 
     // The 6 named material headers, in order (the 7th is the icon-only Notes col).
-    expect(headerLabels(thead)).toEqual(LEGACY_NAMED_HEADERS);
+    expect(headerLabels(thead)).toEqual([...LEGACY_NAMED_HEADERS, "Notes"]);
 
-    // The 7th column is the Notes icon header — no text, identified by aria-label.
+    // The 7th column is the Notes icon header: no visible label, but real
+    // visually-hidden text.
     expect(
       within(thead).getByRole("columnheader", { name: "Notes" }),
     ).toBeInTheDocument();
+  });
+
+  // WHY (292 fix, axe empty-table-header): axe asks every <th> for text "visible to
+  // screen readers", and an aria-label with an empty body does not pass it. This arm
+  // fails on the old `<th aria-label="Notes" />` markup.
+  it("every legacy column header holds real text, none is an empty <th>", () => {
+    const { container } = renderLegacy();
+    const thead = container.querySelector("thead")!;
+    for (const th of Array.from(thead.querySelectorAll("th"))) {
+      expect((th.textContent ?? "").trim(), th.outerHTML).not.toBe("");
+    }
+    const notes = within(thead).getByRole("columnheader", { name: "Notes" });
+    expect(notes.querySelector(".sr-only")?.textContent).toBe("Notes");
   });
 
   it("every named material header is present (drop-one fails loud)", () => {
