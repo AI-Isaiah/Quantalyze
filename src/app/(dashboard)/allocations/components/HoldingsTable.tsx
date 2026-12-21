@@ -480,9 +480,9 @@ function StrategyRowsTable({
   return (
     <section className="rounded-sm border border-border bg-surface">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
           Recorded allocations
-        </h3>
+        </h2>
       </div>
 
       {/* D-15 — five arms (COPY-02 added the fourth), in the order they matter (the StrategyTable

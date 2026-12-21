@@ -93,7 +93,7 @@ export function ExposureByClass({ snapshot }: { snapshot: ExposureSnapshot | nul
   return (
     <Card padding="sm">
       <div className="flex items-center justify-between">
-        <h4 className="text-small font-semibold text-text-primary">Exposure by asset class</h4>
+        <h3 className="text-small font-semibold text-text-primary">Exposure by asset class</h3>
         {stamp !== null && (
           <span className="text-caption font-metric text-text-muted">{stamp}</span>
         )}

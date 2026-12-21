@@ -363,7 +363,7 @@ test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — Holdings Exposure
         await expect(page.getByTestId("key-exposure-row")).toHaveCount(b.keyRowCount, {
           timeout: 15_000,
         });
-        await assertNoReflow(page, 'h4:has-text("Exposure by key")');
+        await assertNoReflow(page, 'h3:has-text("Exposure by key")');
       });
     }
   }

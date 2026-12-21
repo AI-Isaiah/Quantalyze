@@ -49,9 +49,9 @@ export function KeyExposureTable({
   if (rows.length === 0) return null;
   return (
     <div className="grid grid-cols-1 gap-2">
-      <h4 className="font-metric text-micro font-semibold uppercase tracking-[0.18em] text-text-muted">
+      <h3 className="font-metric text-micro font-semibold uppercase tracking-[0.18em] text-text-muted">
         Exposure by key
-      </h4>
+      </h3>
       <div
         data-testid="key-exposure-panel"
         className="border border-border bg-surface"

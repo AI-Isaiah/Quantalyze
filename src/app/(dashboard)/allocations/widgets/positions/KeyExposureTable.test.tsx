@@ -38,7 +38,7 @@ function cellsOf(rowEl: HTMLElement) {
 describe("<KeyExposureTable>", () => {
   it("renders the eyebrow and the six headers", () => {
     render(<KeyExposureTable rows={[row()]} totals={TOTALS} />);
-    expect(screen.getByRole("heading", { level: 4, name: "Exposure by key" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: "Exposure by key" })).toBeTruthy();
     const headers = screen.getAllByRole("columnheader");
     expect(headers.map((h) => h.textContent)).toEqual([
       "Key",

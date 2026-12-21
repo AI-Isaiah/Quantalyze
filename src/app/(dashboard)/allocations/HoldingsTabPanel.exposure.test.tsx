@@ -135,6 +135,35 @@ describe("HoldingsTabPanel — Exposure section (99-04 wiring)", () => {
     expect(section).not.toBeNull();
   });
 
+  // WHY (292 fix, axe heading-order): the page's one h1 ("My allocation") sits above this
+  // panel in AllocationsTabs, so the panel must open at h2 and never jump more than one
+  // level down. With Exposure leading the tab as an h3, a first-heading h1 -> h3 skip put
+  // every populated Holdings page in axe's heading-order violation. The Exposure cards are
+  // h3 under their h2 section. This arm walks the whole rendered panel and fails on the old
+  // h3-led outline, and on a card pushed to h4 under an h2.
+  it.each([
+    ["honest-empty", EMPTY_EXPOSURE, []],
+    ["populated", EMPTY_EXPOSURE, DERIBIT_BOOK],
+  ] as const)("the %s Holdings panel opens at h2 and skips no heading level below the page h1", (_l, exposure, book) => {
+    const { container } = renderPanel(exposure, [...book]);
+    const panel = container.querySelector('[data-tab-panel="holdings"]')!;
+    const levels = Array.from(panel.querySelectorAll("h1, h2, h3, h4, h5, h6")).map((h) =>
+      Number(h.tagName[1]),
+    );
+    expect(levels.length).toBeGreaterThan(0);
+    let previous = 1; // the AllocationsTabs h1
+    for (const [i, level] of levels.entries()) {
+      expect(level, `heading #${i} jumps from h${previous} to h${level}`).toBeLessThanOrEqual(previous + 1);
+      previous = level;
+    }
+    expect(levels[0]).toBe(2);
+    const titles = Array.from(
+      panel.querySelectorAll('section[aria-label="Exposure"] h3'),
+    ).map((h) => h.textContent);
+    // The cards exist only on the populated path; there they are h3 under the h2 section.
+    if (book.length > 0) expect(titles).toContain("Exposure by asset class");
+  });
+
   it("renders the honest-empty trio and NO chart svg when exposure is empty", () => {
     const { container } = renderPanel(EMPTY_EXPOSURE);
     const section = container.querySelector('section[aria-label="Exposure"]')!;
@@ -147,7 +176,7 @@ describe("HoldingsTabPanel — Exposure section (99-04 wiring)", () => {
 
   /** The ExposureByClass card: the element holding the "Exposure by asset class" title. */
   function exposureCard(section: Element): Element {
-    const title = Array.from(section.querySelectorAll("h4")).find(
+    const title = Array.from(section.querySelectorAll("h3")).find(
       (h) => h.textContent === "Exposure by asset class",
     )!;
     return title.parentElement!.parentElement!;
@@ -260,7 +289,7 @@ describe("HoldingsTabPanel — Exposure section (99-04 wiring)", () => {
       DERIBIT_BOOK,
     );
     const section = container.querySelector('section[aria-label="Exposure"]')!;
-    const titles = Array.from(section.querySelectorAll("h4"))
+    const titles = Array.from(section.querySelectorAll("h3"))
       .map((h) => h.textContent)
       .filter((t) =>
         [
@@ -276,8 +305,8 @@ describe("HoldingsTabPanel — Exposure section (99-04 wiring)", () => {
       "Net exposure over time",
       "Allocation over time",
     ]);
-    // The section keeps its h3 and grid-cols-1, and no wrapper puts two blocks side by side.
-    expect(section.querySelector("h3")?.textContent).toBe("Exposure");
+    // The section keeps its h2 and grid-cols-1, and no wrapper puts two blocks side by side.
+    expect(section.querySelector("h2")?.textContent).toBe("Exposure");
     expect(section.className.split(/\s+/)).toContain("grid-cols-1");
     expect(section.innerHTML).not.toContain("lg:grid-cols-2");
     // The card holds no table (LEAN-06); the one table in the section is the per-key one.

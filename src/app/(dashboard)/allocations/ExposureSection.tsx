@@ -35,9 +35,9 @@ export function ExposureSection({
 }) {
   return (
     <section aria-label="Exposure" className="grid grid-cols-1 gap-4">
-      <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+      <h2 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
         Exposure
-      </h3>
+      </h2>
       <ExposureByClass snapshot={snapshot} />
       <KeyExposureTable rows={keyRows} totals={keyExposureTotals(snapshot)} />
       <NetExposureChart {...netSeries} />
