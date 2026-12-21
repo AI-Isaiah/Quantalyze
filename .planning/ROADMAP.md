@@ -392,7 +392,7 @@ Plans:
 - [x] 289-04-PLAN.md — backend: the MT5 credit field stored in the holdings raw payload, read by nothing (BAUM-02)
 - [x] 289-05-PLAN.md — UI (held, P-12): the S1 AUM row from the curve's last point and the G1 Strategies cell (BAUM-01, EXPO-02)
 - [x] 289-06-PLAN.md — UI (held): S2 AUM by strategy with Priced through and the wallet-only caption (BAUM-03, BAUM-05)
-- [x] 289-07-PLAN.md — UI (held): S2 line 2 (venue, unit, feeds) and the seeded reflow and axe fixtures (BAUM-03) — seeded verify and N7-B PENDING (lane was occupied)
+- [x] 289-07-PLAN.md — UI (held): S2 line 2 (venue, unit, feeds) and the seeded reflow and axe fixtures (BAUM-03)
 - [x] 289-08-PLAN.md — UI (held): S3 Not in AUM, and the G7 move of the shipped unpriced and failing-key lines (BAUM-03)
 - [x] 289-09-PLAN.md — UI (held): G5, the Add allocation flow sizes against AUM (EXPO-02)
 - [x] 289-10-PLAN.md — UI (held): G2 Positions header and G4 dust rule on AUM (EXPO-02)
