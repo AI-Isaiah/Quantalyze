@@ -7,6 +7,8 @@
  * the accepted curve's last point and the compose's per-key terminals. The holdings rows
  * are positions, and `bookEquityUsd` / `holdingEquityContribution` sum them, derivative
  * rows included. A file that presents AUM must never call either, in any state.
+ * (Plan 289-12 deleted `bookEquityUsd`; its name stays forbidden so a re-added copy
+ * is caught, and the matcher's non-vacuity is proved on `holdingEquityContribution`.)
  *
  * This census counts both names in the comment-stripped source of the files that present
  * AUM (S1, the glance; the breakdown reader; S9, the Exchanges key row) and requires 0.
@@ -45,10 +47,10 @@ const AUM_SOURCES: ReadonlyArray<{ path: string; anchor: string }> = [
   },
 ];
 
-/** A file that DOES define the holdings sum: the matcher must see it, or the zeros above mean nothing. */
+/** A file that DOES define a holdings-sum function: the matcher must see it, or the zeros above mean nothing. */
 const DEFINER = {
-  path: "src/app/(dashboard)/allocations/lib/book-figures.ts",
-  anchor: "export function bookEquityUsd",
+  path: "src/lib/holding-equity.ts",
+  anchor: "export function holdingEquityContribution",
 };
 
 function read(path: string): string {
@@ -75,7 +77,7 @@ describe("289 EXPO-02: no AUM source reads the holdings sum", () => {
   it("is not vacuous: the matcher sees the definer, and sees a use that a comment does not hide", () => {
     const definer = read(DEFINER.path);
     expect(definer).toContain(DEFINER.anchor);
-    expect(count("bookEquityUsd", stripCommentsPreserveLines(definer, "ts"))).toBeGreaterThan(0);
+    expect(count("holdingEquityContribution", stripCommentsPreserveLines(definer, "ts"))).toBeGreaterThan(0);
     const synthetic = "// bookEquityUsd in a comment\nconst x = bookEquityUsd(rows);\n";
     expect(count("bookEquityUsd", stripCommentsPreserveLines(synthetic, "ts"))).toBe(1);
     const aliased = "import { bookEquityUsd as f } from './book-figures';\n";
