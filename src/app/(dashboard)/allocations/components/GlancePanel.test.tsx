@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 // queries.ts is server-only; the SFH-01 test reads its `emptyLiveBaselineMetrics`
 // builder only, so the guard is replaced with an empty module.
@@ -9,6 +9,7 @@ import { AllocationDashboardV2 } from "../AllocationDashboardV2";
 import { BOOK_FIGURES_SERIES_CAPTION, liveBookFigures } from "../lib/book-figures";
 import { withheldCellTitle, shortTrackMarkerTitle } from "@/lib/figure-gate";
 import { emptyLiveBaselineMetrics } from "@/lib/queries";
+import { termDefinition } from "@/lib/glossary";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 
 // ---------------------------------------------------------------------------
@@ -190,6 +191,28 @@ describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
     );
     // The holdings sum (310,000) is on the page, in the Holdings group, never in the AUM row.
     expect(row.textContent).not.toContain("310,000");
+  });
+
+  it("the AUM eyebrow is a Term on the aum key whose tooltip is the allocation context, not the discovery text (289-12 d1-shorten)", () => {
+    vi.useFakeTimers();
+    try {
+      render(<AllocationDashboardV2 {...aumPayload()} />);
+      const row = screen.getByTestId("glance-aum-row");
+      const trigger = row.querySelector<HTMLElement>('[data-term="aum"]');
+      expect(trigger?.textContent).toBe("AUM");
+      fireEvent.focus(trigger!);
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+      const text = screen.getByRole("tooltip").textContent;
+      expect(text).toBe(
+        "The capital in your allocation's accounts: each counts its balance plus open profit and loss once. A derivative's notional is exposure, not capital, and never counts.",
+      );
+      expect(text).toBe(termDefinition("aum", "allocation"));
+      expect(text).not.toBe(termDefinition("aum", "discovery"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   const OTHER_KEYS = [

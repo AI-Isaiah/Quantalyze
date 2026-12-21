@@ -173,7 +173,7 @@ function AumRow({
       className="grid grid-cols-1 gap-y-1 border-b border-border px-4 py-3 @lg:grid-cols-[1fr_auto]"
     >
       <p className="text-micro font-mono font-semibold uppercase tracking-[0.18em] text-text-muted @lg:col-start-1 @lg:row-start-1">
-        AUM
+        <Term k="aum" context="allocation" />
       </p>
       <p
         data-testid="glance-aum"
