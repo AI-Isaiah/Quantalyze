@@ -93,11 +93,40 @@ GREEN:  Test Files  1 passed (1)
 ```
 The named arm for N7-A is the one that seeds another owner's strategy (and another owner's composite membership) on the same key id and asserts neither name reaches the payload. No git checkout, restore or stash was used.
 
-### N7-B (the fixture does not drive S2) — NOT RUN
+### N7-B (the fixture does not drive S2) — RAN 2026-12-21, RED then restored (the full verify is not green, see below)
 
-It needs the seeded lane. See "Seeded verify PENDING". No record exists, so none is claimed.
+Seeded lane, `e2e-seeded` reproduction (`up`, handoff exported, `seed-demo-data.ts`, `npm run build`, `npm run start`). Same command as the verify, with the CI step's `--timeout 60000`:
 
-## Seeded verify PENDING
+```
+cp e2e/helpers/seed-test-project.ts <scratch>/seed-test-project.ts.bak        (byte backup)
+neuter: e2e/helpers/seed-test-project.ts line 1193, in seedAumBreakdownBook's stored curve
+        -        is_trustworthy: true,
+        +        is_trustworthy: false,
+nice -n 19 npx playwright test e2e/reflow-sweep-authed.spec.ts e2e/axe-app-wide.spec.ts --grep 'one-strategy|several-strategy|profile exchanges' --retries 0 --timeout 60000 --reporter=list
+RED:    15 failed, 6 passed
+        every /allocations overview axe case (6), every reflow case (6), and the 3 profile-exchanges cases failed; the 6 passed are the Holdings axe cases (they anchor on the "My allocation" h1, not S2).
+        named arm (reflow, e.g. "V960 one-strategy /allocations AUM by strategy - no horizontal overflow"):
+          Locator: locator('h2:has-text("AUM by strategy")')   Expected: visible   Timeout: 15000ms   Error: element(s) not found
+restore: cp <scratch>/seed-test-project.ts.bak e2e/helpers/seed-test-project.ts ; cmp <scratch>/seed-test-project.ts.bak e2e/helpers/seed-test-project.ts  -> CMP_OK ; git status clean
+GREEN:  18 passed, 3 failed   (identical to the un-neutered baseline; the 3 failures are the Bybit badge contrast defect below, not the neuter)
+```
+
+So the gate can fail: an untrustworthy stored curve hides S2 and the reflow and overview axe cases go RED naming the `AUM by strategy` heading wait. The restored file is byte-equal to the committed one. N7-B is a real RED/GREEN pair for the 18 cases that can pass; it is NOT a green pair for the whole verify, because 3 cases fail for an unrelated reason.
+
+## Seeded verify RAN 2026-12-21: 18 of 21 pass, 3 FAIL on a defect outside the plan-07 files (status stays `partial`)
+
+The lane was free (`docker ps` showed no `supabase_*_quantalyze` container). Sequence run: `--check-currency` (`carried=364 replay=0 marker-sha=match defects=0`), `up` (exit 0), `--assert-local-handoff` (loopback), the six variables exported from the handoff, `SEED_CONFIRM_STAGING=true npx tsx scripts/seed-demo-data.ts`, `nice -n 19 npm run build` (exit 0; needs a real `node_modules`, a symlinked one is refused by Turbopack's root check), `npm run start` on :3000, then the verify. Torn down afterwards: server killed by PID, `run.sh down`, `run.sh --assert-teardown` printed `surviving quantalyze containers -> 0`.
+
+**Result, with the CI step's `--timeout 60000` (the command in step 3 below omits that flag; without it the six `/allocations` overview axe cases hit Playwright's default 30 s test timeout under the machine's load, 12 passed / 9 failed, and pass with it):** `18 passed, 3 failed, 0 skipped` out of 21.
+- PASS (18): the 6 reflow cases (one-strategy and several-strategy at V390/V640/V960), the 6 `/allocations` Overview axe cases (S2 `AUM by strategy` is on screen: the fixture does drive it, with `aum-strategy-row` counts 1 and 3), the 6 `/allocations` Holdings axe cases.
+- FAIL (3): `zero WCAG-AA violations on profile exchanges (/profile?tab=exchanges, several-strategy)` at Desktop, mobile and ultrawide. The `key-aum-basis` anchor IS visible (the anchor read from 289-11 holds), and axe reports exactly one violation each time: `color-contrast`, serious, 4.27:1 against the 4.5:1 minimum, on the Bybit exchange badge, `<div ... style="background-color:#FFE4D6;color:#C2410C" aria-label="Bybit">BYB</div>`.
+
+**Where the defect lives:** `src/components/exchanges/AllocatorExchangeManager.tsx:228`, `bybit: { label: "BYB", bg: "#FFE4D6", fg: "#C2410C" }`, in place since 2026-04-09 (`git blame` d8c6bb2ed7). It is not a plan-07 file and not plan-07's change: the plan-07 fixture is what first puts a Bybit key (the third of three venues in `seedAumBreakdownBook`) in front of an axe scan on the Exchanges tab. It is a real, user-visible defect for any allocator with a Bybit key. I did NOT fix it (outside the plan-07 files, and it changes a badge color) and did NOT drop Bybit from the fixture (that would hide a real defect to green a gate). It needs a ruling: darken `fg` (or lighten `bg`) of the Bybit badge to reach 4.5:1, a one-line change in plan 11's file, or accept a different fixture. Not booked in `.planning/WINDOWS.md` (this run was told not to edit planning ledgers beyond this SUMMARY); the orchestrator should book it.
+
+Not claimed: the other three exchange badges' contrast passed in this run (Binance, OKX rendered and raised nothing), and no other violation appeared on any scanned page.
+
+Original pending commands, kept as lineage. Note S2 is now `AumByStrategyTable` (renamed from `StrategyBreakdownTable`, Phase 237's retired list) and plan 08 added S3 `NotInAumList`:
+
 
 **The seeded verify was not run because the local lane was occupied.** `docker ps --filter name=^supabase_db_quantalyze$` printed `supabase_db_quantalyze` (up 51 minutes, another session's stack) at the start and again at the end of this plan. I did not touch it, per the brief. What this plan can claim for Task 2 is only: the code is written, `npm run typecheck` is green over it, and Playwright collects the 15 new cases. It cannot claim the cases PASS, that the fixture renders S2, or that `/profile?tab=exchanges` carries a visible `key-aum-basis` line for the seeded keys (that anchor is read from `AllocatorExchangeManager.tsx` and 289-11's SUMMARY, not observed).
 
