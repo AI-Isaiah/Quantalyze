@@ -312,6 +312,9 @@ async function readBook(world: World) {
     null,
     res.partialReads,
     res.accountByKey,
+    // Phase 292-07 (EXPO-01): the reader's empty-read keys, so the Exposure-by-key
+    // table is built from the same evidence the dashboard hands the panel.
+    res.emptyReadKeyIds,
   );
   return { log, apiKeys, phase07 };
 }
@@ -328,6 +331,7 @@ function renderPanel(book: { apiKeys: unknown[]; phase07: DerivedFields }) {
     // under the toggle and no total reads.
     departedHoldings: book.phase07.departedHoldings,
     partialPositionReads: book.phase07.partialPositionReads,
+    emptyReadKeyIds: book.phase07.emptyReadKeyIds,
     hasConnectedKeys: book.phase07.hasConnectedKeys,
     snapshotCount: 30,
     allKeysStale: false,
@@ -1092,5 +1096,86 @@ describe("a same-day clean empty newest poll removes the key from all three surf
     ]);
     // 40000 spot + 185100 of Deribit notional.
     expect(s.gross?.value).toBe(225100);
+  });
+});
+
+describe("292-07 (EXPO-01): the per-key table's Total row equals the card, through the real read", () => {
+  const MORNING = "2026-10-03T04:00:00+00:00";
+  const NOON = "2026-10-03T11:00:00+00:00";
+  const cleanPoll = (keyId: string, createdAt: string, rowCount: number) =>
+    poll(keyId, createdAt, { final_status: "complete", row_count: rowCount, asof: DAY_3 });
+
+  // Three live keys: Beta holds spot, cash and a short swap; Alpha holds spot and
+  // a long swap; Gamma was read clean and empty today (a `$0` row, not an absent one).
+  const BETA = key("key-bin", "binance", "Beta", { venue_account_id: "acct-B" });
+  const ALPHA = key("key-okx", "okx", "Alpha", { venue_account_id: "acct-O" });
+  const GAMMA = key("key-byb", "bybit", "Gamma", { venue_account_id: "acct-G" });
+
+  const world = (): World => ({
+    keys: [ALPHA, BETA, GAMMA],
+    holdings: [
+      spot("key-bin", "binance", DAY_3, MORNING, "BTC", 40000),
+      spot("key-bin", "binance", DAY_3, MORNING, "USDT", 10000),
+      deriv("key-bin", "binance", DAY_3, MORNING, "BTC-USDT-SWAP", "short", 15000),
+      spot("key-okx", "okx", DAY_3, MORNING, "ETH", 7000),
+      deriv("key-okx", "okx", DAY_3, MORNING, "ETH-USDT-SWAP", "long", 30000),
+      // Gamma closed everything this afternoon; its morning rows are superseded.
+      spot("key-byb", "bybit", DAY_3, MORNING, "SOL", 5000),
+    ],
+    audit: [
+      cleanPoll("key-bin", MORNING, 3),
+      cleanPoll("key-okx", MORNING, 2),
+      cleanPoll("key-byb", MORNING, 1),
+      cleanPoll("key-byb", NOON, 0),
+    ],
+  });
+
+  const keyPanel = () => within(exposureSection()).getByTestId("key-exposure-panel");
+  const cells = (scope: string, column: string): string[] =>
+    Array.from(keyPanel().querySelectorAll(`${scope} [data-testid="key-exposure-cell-${column}"]`)).map(
+      (c) => c.textContent ?? "",
+    );
+
+  it("the per-key table's Total row equals the card, and its Gross cells sum to it", async () => {
+    // WHY: the table is the card split by key. If its Total row were its own sum
+    // or the rows were built from another array, the two could print different
+    // books and nobody would see it. Each figure is typed by hand from the fixture:
+    // Alpha 37000 (7000 spot + 30000 long swap), Beta 55000 (40000 spot + 15000
+    // short swap), Gamma 0 (read empty), so Gross 92000; Net 37000 + 25000 + 0 =
+    // 62000; Long 37000 + 40000 = 77000; Short 15000; Cash 10000 (Beta's USDT).
+    const book = await readBook(world());
+    renderPanel(book);
+
+    expect(book.phase07.emptyReadKeyIds).toEqual(["key-byb"]);
+
+    const total = {
+      gross: cells("tfoot", "gross"),
+      net: cells("tfoot", "net"),
+      long: cells("tfoot", "long"),
+      short: cells("tfoot", "short"),
+      cash: cells("tfoot", "cash"),
+    };
+    expect(total).toEqual({
+      gross: ["$92,000"],
+      net: ["$62,000"],
+      long: ["$77,000"],
+      short: ["$15,000"],
+      cash: ["$10,000"],
+    });
+    // The Total cells read the same text as the card's KPI cells.
+    expect(total.gross[0]).toBe(exposureKpi("kpi-gross"));
+    expect(total.net[0]).toBe(exposureKpi("kpi-net"));
+    expect(total.long[0]).toBe(exposureKpi("kpi-long"));
+    expect(total.short[0]).toBe(exposureKpi("kpi-short"));
+    expect(total.cash[0]).toBe(exposureKpi("kpi-cash"));
+
+    // One row per live key, sorted by label, and the Gross cells add up to the card.
+    const keyNames = Array.from(keyPanel().querySelectorAll('[data-testid="key-exposure-key"]')).map(
+      (c) => c.textContent,
+    );
+    expect(keyNames).toEqual(["Binance — Beta", "Bybit — Gamma", "OKX — Alpha"]);
+    expect(cells("tbody", "gross")).toEqual(["$55,000", "$0", "$37,000"]);
+    const grossSum = cells("tbody", "gross").reduce((a, c) => a + parseMoney(c), 0);
+    expect(grossSum).toBe(exposureGross()?.value);
   });
 });

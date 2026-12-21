@@ -209,10 +209,10 @@ function renderP100(props: Record<string, unknown>) {
 }
 
 describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () => {
-  it("mounts Positions → Exposure → Outcomes → Watchlist & Optimizer → Notes in order", () => {
-    // WHY (198 D-02): "what do I hold?" is the Holdings question, so Positions
-    // sits second, right under Strategies, and nothing was deleted: the retired
-    // Outcomes tab's content has its own section after Exposure.
+  it("mounts Exposure → Positions → Outcomes → Watchlist & Optimizer → Notes in order", () => {
+    // WHY (292-07, 288 §S6): Exposure leads the tab, then Positions, and nothing
+    // was deleted: the retired Outcomes tab's content has its own section after
+    // Positions.
     const { container } = renderP100({
       ...P100_BASE,
       favorites: [],
@@ -225,8 +225,8 @@ describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () 
       .map((s) => s.querySelector("h3")?.textContent)
       .filter((t): t is string => typeof t === "string");
     expect(sectionHeadings).toEqual([
-      "Positions",
       "Exposure",
+      "Positions",
       "Outcomes",
       "Watchlist & Optimizer",
       "Notes", // DashboardNoteCard owns its own h3
@@ -235,8 +235,8 @@ describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () 
     const sections = Array.from(panel.children).filter((el) => el.tagName === "SECTION");
     expect(sections[sections.length - 1].getAttribute("aria-label")).toBe("Notes");
     expect(container.textContent ?? "").not.toContain("Exchange Positions");
-    // Strategies (the first child) comes before Positions.
-    expect(panel.children[0].tagName).not.toBe("SECTION");
+    // Exposure is the first child of the root grid.
+    expect(panel.children[0].getAttribute("aria-label")).toBe("Exposure");
 
     // Both new sections are real aria landmarks. (Matched via getAttribute — a
     // literal `&` in a CSS attribute selector trips jsdom's selector parser.)

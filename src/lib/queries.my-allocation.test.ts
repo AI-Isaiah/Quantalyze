@@ -5281,6 +5281,22 @@ describe("getMyAllocationDashboard — Open Positions reads each key's own lates
     expect(got).toEqual(["key-a:ETH:120", "key-b:SOL:40", "key-b:XRP:7"]);
   });
 
+  it("a failed holdings read reaches the route error envelope and publishes no figure", async () => {
+    // WHY (292-07, N7-F): the Exposure card and the per-key table read this one
+    // array. A failed read that resolved as an empty book would print "$0" or "No
+    // current positions." for an allocator who holds money. It must reject, so
+    // `allocations/error.tsx` (pinned by error.test.tsx) is what the user sees.
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("key-a", "binance")];
+    state.allocatorHoldings = [holding("key-a", "binance", "2026-09-27", "ETH", 120)];
+    state.tableErrors["allocator_holdings"] = { message: "connection reset (test)" };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { getMyAllocationDashboard } = await import("./queries");
+
+    await expect(getMyAllocationDashboard("user-1")).rejects.toThrow(/allocator_holdings/);
+    errSpy.mockRestore();
+  });
+
   it("every allocator_holdings read carries the explicit owner filter and a per-key filter (T-167.1.2-56)", async () => {
     state.portfolios = [P7_PORTFOLIO];
     state.apiKeys = [key("key-a", "binance")];

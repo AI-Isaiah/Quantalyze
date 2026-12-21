@@ -53,10 +53,9 @@ import { OutcomesTabPanel } from "./OutcomesTabPanel";
 // Phase 99 / 99-04 — DIRECT imports of the three exposure widgets. NOT routed
 // through the B7b-locked widgets/index.ts WIDGET_COMPONENTS barrel (these are
 // section-mounted, not part of the configurable dashboard grid).
-import { ExposureByClass } from "./widgets/positions/ExposureByClass";
+import { ExposureSection } from "./ExposureSection";
 import { exposureSnapshotFromHoldings } from "./lib/exposure-snapshot";
-import { NetExposureChart } from "./widgets/positions/NetExposureChart";
-import { AllocationOverTime } from "./widgets/allocation/AllocationOverTime";
+import { keyExposureRows } from "./lib/key-exposure";
 import type { ExposureSectionData } from "./lib/exposure-props";
 // Phase 100 / 100-04 (PI-04 + PI-05) — the two demo-hero sections mounted below
 // the exposure trio, fed by the distinct `favorites` / `optimizer` / `note`
@@ -497,6 +496,19 @@ export function HoldingsTabPanel(
     () => exposureSnapshotFromHoldings(holdingsSummary),
     [holdingsSummary],
   );
+  // 292-07 (EXPO-01): the Exposure-by-key rows, the combined card split by key.
+  // The same `holdingsSummary` as the card (so the columns sum to it), plus the
+  // reader's empty-read keys, which get a `$0` row. Departed keys have no row.
+  const emptyReadKeyIds = props.emptyReadKeyIds;
+  const keyRows = useMemo(
+    () =>
+      keyExposureRows({
+        holdings: holdingsSummary,
+        apiKeys,
+        emptyReadKeyIds: emptyReadKeyIds ?? [],
+      }),
+    [holdingsSummary, apiKeys, emptyReadKeyIds],
+  );
 
   // ── Map api_key.id → sync_status. A key PRESENT with a null status maps to
   //    'unknown', which the tables read as trusted (the legitimate no-status
@@ -790,6 +802,12 @@ export function HoldingsTabPanel(
   // table instead of containing it (UI-SPEC scroller rule 4).
   return (
     <div data-tab-panel="holdings" className="grid grid-cols-1 gap-8">
+      <ExposureSection
+        snapshot={exposureSnapshot}
+        keyRows={keyRows}
+        netSeries={props.exposure.netSeries}
+        allocationSeries={props.exposure.allocationSeries}
+      />
       {/* Section 1 — onboarded strategies (renders its own "Strategies" header). */}
       <HoldingsTable
         strategyRows={strategyRows}
@@ -945,23 +963,6 @@ export function HoldingsTabPanel(
             <LiveRegion message={dustAnnounced} />
           </div>
         ) : null}
-      </section>
-
-      {/* Section 3 — Exposure (PI-01/02/03). Follows Positions (D-02); the
-          Outcomes section follows it, then Watchlist & Optimizer and Notes. The current card reads the panel's own
-          holdings (Phase 170.4, D-01); the two over-time charts are fed by the
-          distinct `exposure` prop (D-03) and render honest-empty when empty. */}
-      <section aria-label="Exposure" className="grid grid-cols-1 gap-4">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
-          Exposure
-        </h3>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <ExposureByClass snapshot={exposureSnapshot} />
-          <NetExposureChart {...props.exposure.netSeries} />
-          <div className="lg:col-span-2">
-            <AllocationOverTime {...props.exposure.allocationSeries} />
-          </div>
-        </div>
       </section>
 
       {/* Section 4 — Outcomes (D-02), moved from its retired tab. The content is
