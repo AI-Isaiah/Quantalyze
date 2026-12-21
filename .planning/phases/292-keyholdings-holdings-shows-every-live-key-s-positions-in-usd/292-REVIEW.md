@@ -157,3 +157,20 @@ PROOF-01 (neuter: `"FUTURES"` removed from `_OKX_DERIVATIVE_INST_TYPES` in `anal
 - GREEN: `16 passed, 1 warning`
 
 Gates: `pytest tests/test_okx_inverse_positions.py` 16 passed; strict mypy over `services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py`: `Success: no issues found in 153 source files`.
+
+## Re-review round 2
+
+**Reviewed:** 2026-12-21. Scope: `git diff 45b43d8e7..HEAD -- . ':!.planning'`, which is the one new arm `test_inverse_futures_notional_is_usd_not_coin` in `analytics-service/tests/test_okx_inverse_positions.py` (`99df21e5a`). No product code changed.
+**Verdict: WR-01 CLOSED. New findings at MEDIUM or above: 0** (critical 0, warning 0).
+
+Each WR-01 requirement, checked:
+
+- **It goes through ccxt's real parse path.** The arm calls the file's existing `parse_okx`, which runs `ccxt.okx().parse_market` and `parse_position` on deep copies of the hand-typed rows, then calls the real `_normalize_ccxt_position` with the market ccxt resolved. Measured on this worktree: ccxt parses the instrument as `type: future`, `inverse: True`, symbol `BTC/USD:BTC-261225`, and ccxt's own `notional` is `0.002` (coin). So the arm feeds the exact input the FUTURES member exists to correct.
+- **It goes RED when `"FUTURES"` is dropped.** I re-measured this without touching source. At runtime I set `services.positions._OKX_DERIVATIVE_INST_TYPES = ("SWAP",)`, called the test function, and it raised `AssertionError` on the first assert. I then restored the tuple and it passed. The neutered path falls to the generic row, whose `size_usd` is ccxt's coin `notional` (0.002), and that matches the fixer's recorded `assert 0.002 == 200.0`. Narrowing the instType check to `== "SWAP"`, the other regression WR-01 named, takes the same path, so this arm catches it too.
+- **Its oracles are independent.** `200.0`, `0.002`, `22.2222` and `"BTC"` are literals typed into the test, each with its arithmetic in a comment. None is computed by `positions.py` or by ccxt.
+- **Suite:** `nice -n 10 .venv/bin/python -m pytest tests/test_okx_inverse_positions.py -q -p no:cacheprovider` printed `16 passed, 1 warning`.
+
+The fix adds no new MEDIUM or above. It is test-only and reuses the existing helpers. It builds its fixtures as dict copies (`{**INST, ...}`), so it does not mutate the module-level `INST` / `POS` that other arms share.
+
+_Re-reviewed: 2026-12-21_
+_Reviewer: Claude (gsd-code-reviewer)_
