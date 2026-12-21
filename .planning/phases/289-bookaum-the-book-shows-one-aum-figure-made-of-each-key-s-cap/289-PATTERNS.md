@@ -2,7 +2,7 @@
 
 **Mapped:** 2026-12-20
 **Worktree / HEAD:** `the phase-289 worktree`, `25266f6d1` (branch `phase-289-bookaum`)
-**Code and test files analyzed:** 24 = 10 backend (4 source modified, 2 new tests, 4 existing tests edited) + 14 UI source files (12 modified, 2 new components `StrategyBreakdownTable`, `NotInAumList`; `AumRow` is recommended inside `GlancePanel.tsx`). UI test files (about 13 edited, new reader tests, one new census, one e2e spec) are grouped under B.2 "UI tests", not counted. Rule rows (CHANGELOG, VERSION, TODOS, grep sweep) are not files.
+**Code and test files analyzed:** 24 = 10 backend (4 source modified, 2 new tests, 4 existing tests edited) + 14 UI source files (12 modified, 2 new components `AumByStrategyTable`, `NotInAumList`; `AumRow` is recommended inside `GlancePanel.tsx`). UI test files (about 13 edited, new reader tests, one new census, one e2e spec) are grouped under B.2 "UI tests", not counted. Rule rows (CHANGELOG, VERSION, TODOS, grep sweep) are not files.
 **Analogs found:** 24 / 24 files (20 exact, 4 role-match). Two ELEMENTS inside matched files have no direct analog (`<tfoot>` Total row, the venue-by-arm basis table), listed at the end.
 **Tracked-source gate (#3645):** every path named as an analog was checked in two `git ls-files --error-unmatch` loops covering all of them (including `HoldingsTable.tsx`, `AllocationsTabs.tsx`, `add-allocation.ts`, `exchange.py`, `nav_marks.py`, `equity_reconstruction.py`, the three census tests, `api-key-label.ts`, `ui/Table.tsx`, `e2e/reflow-sweep-authed.spec.ts`, `departed-history.ts`, `account_unit.py`, `nav_twr.py`, `options-cash-basis-literal-pin.test.ts`); all tracked. No capability mirror path is named.
 
@@ -289,7 +289,7 @@ From `analytics-service/`: `mypy --strict --follow-imports=silent --config-file=
 | `src/lib/glossary.ts` (modify: `TermContext` gains `"allocation"`, `aum.contexts.allocation`) | config | n/a | the existing `aum` entry and `termDefinition` | exact |
 | `src/lib/degrade-warnings.ts` (modify: new `allocation.not-in-aum.*` entries, new action ids `A-RECONNECT-TO-COUNT`, `A-INCLUDE-IF-DIFFERENT`, `A-INCLUDE-HISTORY`) | config (copy registry) | n/a | existing entries `allocation.failing-key-sync-failing`, `allocation.unpriced-whole`, and `ACTION_SENTENCES["A-CHECK-IT"]` | exact |
 | `AumRow` (new; or inside `src/app/(dashboard)/allocations/components/GlancePanel.tsx`) | component | request-response (props) | `GlancePanel.tsx` `Cell` / `Group` idiom and header stamp | exact |
-| `StrategyBreakdownTable` (new, `src/app/(dashboard)/allocations/components/`) | component | request-response (props) | `components/HoldingsTable.tsx` strategies table inside `ResponsiveTable` | role-match |
+| `AumByStrategyTable` (new, `src/app/(dashboard)/allocations/components/`) | component | request-response (props) | `components/HoldingsTable.tsx` strategies table inside `ResponsiveTable` | role-match |
 | `NotInAumList` (new) | component | request-response (props) | `FailingKeyExitNote` / `UnpricedAccountNote` in `AllocationDashboardV2.tsx` + `DegradeLine` | role-match |
 | `src/app/(dashboard)/allocations/AllocationDashboardV2.tsx` (modify: mount S2 below `MissingDataMessage`, S3 below S2, remove the old `UnpricedAccountNote` whole-kind and `FailingKeyExitNote` mounts per G7/OI-2) | component | request-response | itself | exact |
 | `src/app/(dashboard)/allocations/components/GlancePanel.tsx` (modify: G1 `Strategies` cell replaces `Allocation equity`) | component | request-response | itself | exact |
@@ -429,7 +429,7 @@ const VALUE = "mt-1 font-mono text-lg font-medium tabular-nums whitespace-nowrap
 
 Becomes a `Strategies` count cell keeping the `Cell` style; `equity`, `unreportedCaption` and the `bookEquityUsd` / `unreportedDerivative*` imports leave the file. Two open items belong to the planner, not this map: OI-1 (the caption has no subject) and OI-8 (the cell's value when S2 is not rendered).
 
-### `StrategyBreakdownTable` / S2 (component)
+### `AumByStrategyTable` / S2 (component)
 
 **Analog:** the strategies table in `components/HoldingsTable.tsx` (~565-600): `ResponsiveTable` with a distinct `label` (axe `landmark-unique`), `<th scope="col">` headers, `border-b border-border` rows, and the dense-header class set.
 
@@ -550,7 +550,7 @@ Amber (`text-warning`) only for `not priced for {day}` and the wallet-only capti
 
 | File / element | Role | Data Flow | Reason |
 |---|---|---|---|
-| `<tfoot>` Total row with `<th scope="row">Total</th>` in `StrategyBreakdownTable` | component | n/a | The strategies table analog has no `<tfoot>`. Use the 288 spec's text and DESIGN.md table rules; check `src/components/ui/Table.tsx` (in the spec's 25-component inventory) for a shipped tfoot-capable primitive before hand-rolling. |
+| `<tfoot>` Total row with `<th scope="row">Total</th>` in `AumByStrategyTable` | component | n/a | The strategies table analog has no `<tfoot>`. Use the 288 spec's text and DESIGN.md table rules; check `src/components/ui/Table.tsx` (in the spec's 25-component inventory) for a shipped tfoot-capable primitive before hand-rolling. |
 | Mapping a venue read -> a basis token per arm (`anchor_basis_for`) | utility | transform | No existing venue-by-arm closed-token table in `job_worker.py`; model the closed-set shape on `MARK_REFUSAL_TOKENS` (`nav_marks.py:102-126`) and test it as a table (RESEARCH Sec 9 "basis table"). |
 
 # Metadata

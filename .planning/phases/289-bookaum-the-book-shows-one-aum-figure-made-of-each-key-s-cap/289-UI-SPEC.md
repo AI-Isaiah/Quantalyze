@@ -114,7 +114,7 @@ This list is **non-exhaustive**: it names the known-good parts 289's screens nee
 | New component | Anatomy [288] | Where |
 |---|---|---|
 | `AumRow` | "The first row inside `GlancePanel`: the eyebrow `AUM` (Term), the figure, the stamp line, the strategy line and at most one amber incomplete line". 289 builds it without the amber line (291). | S1 |
-| `StrategyBreakdownTable` | "A data panel with a header row, one row per strategy, a Total row and the rounding caption" | S2 |
+| `AumByStrategyTable` | "A data panel with a header row, one row per strategy, a Total row and the rounding caption" | S2 |
 | `NotInAumList` | "A section with the mono eyebrow `NOT IN AUM` and one `DegradeLine` `<p>` per key" | S3 |
 
 ---
@@ -134,7 +134,7 @@ Declared values (DESIGN.md 4px base; the subset of [288 § Spacing Scale] that 2
 | 3xl | 64px | Not used |
 
 Exceptions [288]:
-- 12px (`py-3`): "the shipped `GlancePanel` cell vertical padding. It is reused by `AumRow`, `StrategyBreakdownTable` … header cells."
+- 12px (`py-3`): "the shipped `GlancePanel` cell vertical padding. It is reused by `AumRow`, `AumByStrategyTable` … header cells."
 - 44px minimum height for every tappable row and control. In 289 that means the S2 table rows (DESIGN.md table-row height and touch target).
 - `--space-grid-gap` (10px) is not used.
 

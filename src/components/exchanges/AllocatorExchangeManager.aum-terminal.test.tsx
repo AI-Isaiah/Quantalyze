@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 vi.mock("server-only", () => ({}));
 
 import { AllocatorExchangeManager } from "./AllocatorExchangeManager";
-import { StrategyBreakdownTable } from "@/app/(dashboard)/allocations/components/StrategyBreakdownTable";
+import { AumByStrategyTable } from "@/app/(dashboard)/allocations/components/AumByStrategyTable";
 import { buildStrategyRows, readKeyTerminals } from "@/lib/aum-breakdown";
 
 /**
@@ -464,7 +464,7 @@ describe("289-11 BAUM-04 adjacency: S9's balance and S2's Capital are one figure
     exchanges.unmount();
 
     render(
-      <StrategyBreakdownTable
+      <AumByStrategyTable
         aum={{ usd: 750_000, asOfDay: "2027-03-15" }}
         rows={rows ?? []}
         perKeyReturnsByApiKeyId={{}}

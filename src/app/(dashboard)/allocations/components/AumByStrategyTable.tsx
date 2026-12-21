@@ -92,7 +92,7 @@ function ReturnYtdCell({
   );
 }
 
-export function StrategyBreakdownTable({
+export function AumByStrategyTable({
   aum,
   rows,
   perKeyReturnsByApiKeyId,

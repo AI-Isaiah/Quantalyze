@@ -67,9 +67,9 @@ Per-task map (filled by the planner from the 13 PLAN.md files; the command colum
 | 289-05 T1 (tracer) | 3 | BAUM-01 | vitest | `GlancePanel.test.tsx`; typecheck | ⬜ |
 | 289-05 T2 | 3 | BAUM-01, EXPO-02 | vitest | `aum-breakdown.test.ts`, `aum-breakdown-literal-pin.test.ts`, `GlancePanel.test.tsx` | ⬜ |
 | 289-05 T3 | 3 | EXPO-02 | vitest | allocations directory, `aum-source-census.test.ts`, censuses; typecheck | ⬜ |
-| 289-06 T1 (tracer) | 4 | BAUM-03 | vitest | `StrategyBreakdownTable.test.tsx`, `aum-source-census.test.ts`, degrade scan | ⬜ |
+| 289-06 T1 (tracer) | 4 | BAUM-03 | vitest | `AumByStrategyTable.test.tsx`, `aum-source-census.test.ts`, degrade scan | ⬜ |
 | 289-06 T2 | 4 | BAUM-03, BAUM-05 | vitest | allocations directory, `aum-breakdown.test.ts`, `degrade-warnings.test.tsx`, degrade scan; typecheck | ⬜ |
-| 289-07 T1 (tracer) | 5 | BAUM-03 | vitest | `queries.my-allocation.test.ts`, `StrategyBreakdownTable.test.tsx`, unbounded-select census; typecheck | ⬜ |
+| 289-07 T1 (tracer) | 5 | BAUM-03 | vitest | `queries.my-allocation.test.ts`, `AumByStrategyTable.test.tsx`, unbounded-select census; typecheck | ⬜ |
 | 289-07 T2 | 5 | BAUM-03 | Playwright (seeded local lane) | `reflow-sweep-authed.spec.ts`, `axe-app-wide.spec.ts --grep 'one-strategy\|several-strategy\|profile exchanges'` with the seed env asserted; `run.sh --assert-teardown` | ⬜ |
 | 289-08 T1 (tracer) | 6 | BAUM-03 | vitest | `NotInAumList.test.tsx`, `queries.my-allocation.test.ts` | ⬜ |
 | 289-08 T2 | 6 | BAUM-03 | vitest | `NotInAumList.test.tsx`, literal pin, `degrade-warnings.test.tsx` | ⬜ |
@@ -86,7 +86,7 @@ Per-task map (filled by the planner from the 13 PLAN.md files; the command colum
 | 289-12 T3 | 7 | EXPO-02 | vitest | allocations directory, aum-source and copy censuses; typecheck | ⬜ |
 | 289-13 T1 | 7 | (founder checkpoint) | none: `checkpoint:decision` | — | ⬜ |
 | 289-13 T2 | 7 | BAUM-03 | vitest | `NotInAumList.test.tsx`, `degrade-warnings.test.tsx`, degrade scan | ⬜ |
-| 289-13 T3 | 7 | BAUM-04, BAUM-05 | vitest | `StrategyBreakdownTable.test.tsx`, exchanges, copy census; typecheck | ⬜ |
+| 289-13 T3 | 7 | BAUM-04, BAUM-05 | vitest | `AumByStrategyTable.test.tsx`, exchanges, copy census; typecheck | ⬜ |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 

@@ -35,8 +35,8 @@ const AUM_SOURCES: ReadonlyArray<{ path: string; anchor: string }> = [
     anchor: "export function GlancePanel",
   },
   {
-    path: "src/app/(dashboard)/allocations/components/StrategyBreakdownTable.tsx",
-    anchor: "export function StrategyBreakdownTable",
+    path: "src/app/(dashboard)/allocations/components/AumByStrategyTable.tsx",
+    anchor: "export function AumByStrategyTable",
   },
   { path: "src/lib/aum-breakdown.ts", anchor: "export function readKeyTerminals" },
   {

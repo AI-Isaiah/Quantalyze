@@ -147,7 +147,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
   },
   // Phase 289 plan 06 (BAUM-03, BAUM-05; 288 S2): the "AUM by strategy" table prints two registry
   // captions under a key's label, each through DegradeLine in an amber (`text-warning`) <p>.
-  [`${A}/components/StrategyBreakdownTable.tsx`]: {
+  [`${A}/components/AumByStrategyTable.tsx`]: {
     tripHits: 2,
     ids: [
       "allocation.aum-by-strategy.not-priced",

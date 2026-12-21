@@ -24,7 +24,7 @@ import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocat
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import { apiKeyLabelById } from "@/lib/api-key-label";
 import { allocationAum, buildStrategyRows } from "@/lib/aum-breakdown";
-import { StrategyBreakdownTable } from "./components/StrategyBreakdownTable";
+import { AumByStrategyTable } from "./components/AumByStrategyTable";
 import { liveBookFigures } from "./lib/book-figures";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
@@ -342,7 +342,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           the note below" pointer names that message, so nothing sits between them). Not
           rendered when AUM is refused or the payload predates 289 (no rows). */}
       {aum !== null && strategyRows !== null && strategyRows.length > 0 && (
-        <StrategyBreakdownTable
+        <AumByStrategyTable
           aum={aum}
           rows={strategyRows}
           perKeyReturnsByApiKeyId={props.perKeyReturnsByApiKeyId ?? {}}

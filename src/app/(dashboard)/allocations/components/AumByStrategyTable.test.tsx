@@ -5,7 +5,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 vi.mock("server-only", () => ({}));
 
 import { AllocationDashboardV2 } from "../AllocationDashboardV2";
-import { StrategyBreakdownTable } from "./StrategyBreakdownTable";
+import { AumByStrategyTable } from "./AumByStrategyTable";
 import type { StrategyRow } from "@/lib/aum-breakdown";
 import { formatDay } from "@/lib/utils";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
@@ -56,7 +56,7 @@ function renderTable(
   totalYtdTwr: number | null = null,
 ) {
   return render(
-    <StrategyBreakdownTable
+    <AumByStrategyTable
       aum={aum}
       rows={rows}
       perKeyReturnsByApiKeyId={perKey}
@@ -471,7 +471,7 @@ function renderWithLine2(
   feeds: Record<string, Feed[]>,
 ) {
   return render(
-    <StrategyBreakdownTable
+    <AumByStrategyTable
       aum={AUM}
       rows={apiKeys.map((k, i) =>
         row({ apiKeyId: k.id, label: `Key ${i}`, capitalUsd: 1_000 - i }),
@@ -534,7 +534,7 @@ describe("289-07 S2: the Strategy cell's second line (BAUM-03)", () => {
   it("a key the payload's apiKeys does not carry prints no second line, never a guess", () => {
     renderWithLine2([{ id: "k1", exchange: "okx", account_currency: "USDT" }], {});
     const { container } = render(
-      <StrategyBreakdownTable
+      <AumByStrategyTable
         aum={AUM}
         rows={[row({ apiKeyId: "other", label: "Other", capitalUsd: 5 })]}
         perKeyReturnsByApiKeyId={{}}
