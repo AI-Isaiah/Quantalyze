@@ -397,6 +397,9 @@ function AddAllocationPanel({
       "Content-Type": "application/json",
       "X-Correlation-Id": correlationId,
     };
+    // A key still held here was minted by an earlier send, whose response may have been
+    // lost: that send may have landed.
+    const keySentBefore = idempotencyKeyRef.current !== null;
     if (req.idempotent) {
       idempotencyKeyRef.current ??= {
         key: generateIdempotencyKey(),
@@ -433,11 +436,14 @@ function AddAllocationPanel({
       if (refused?.error === IDEMPOTENCY_BODY_MISMATCH_ERROR) {
         return buildEnvelope("DASHBOARD_WRITE_INDETERMINATE", correlationId);
       }
-      // 289-09: the route's AUM is a dash. Nothing was recorded, so the kept key and
-      // body are dropped (a later send is a new request) and the refusal is the
-      // amount field's own.
+      // 289-09: the route's AUM is a dash, and the refusal is the amount field's own.
+      // On a key's FIRST send the refusal precedes the RPC, so nothing was recorded and
+      // the key and body are dropped (a later send is a new request). On a retry the
+      // earlier send may have landed (its response was lost) and the route refuses
+      // before the RPC's replay, so the key and body stay: the next send then replays
+      // the cached outcome and cannot record twice.
       if (refused?.error === AUM_UNAVAILABLE_ERROR) {
-        idempotencyKeyRef.current = null;
+        if (!keySentBefore) idempotencyKeyRef.current = null;
         return AUM_REFUSED;
       }
     }

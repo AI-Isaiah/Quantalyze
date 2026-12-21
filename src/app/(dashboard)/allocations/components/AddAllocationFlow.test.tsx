@@ -923,6 +923,33 @@ describe("step 2: failures and the idempotency key", () => {
     expect(sent[1].headers["Idempotency-Key"]).not.toBe(sent[0].headers["Idempotency-Key"]);
   });
 
+  it("an 'AUM unavailable' refusal on a RETRY keeps the key and body, so the next send replays instead of recording twice (WR-04)", async () => {
+    // WHY: send 1's response is lost (a fetch throw), so it may have landed. The route
+    // refuses AUM-dash BEFORE the RPC's idempotency replay, so on this retry "nothing
+    // was recorded" proves nothing. Dropping the key here would make the send after the
+    // AUM returns a NEW request, and voluntary_add has no per-strategy duplicate guard.
+    let n = 0;
+    const fetchMock = stubFetch(async () => {
+      n += 1;
+      if (n === 1) throw new TypeError("Failed to fetch");
+      if (n === 2) return jsonResponse(422, { error: "AUM unavailable" });
+      return jsonResponse(200, COMMIT_OK);
+    });
+    const { user, amountInput, props } = await atStep2(ID_A);
+    await user.type(amountInput, "25000");
+    await user.click(primary());
+    await screen.findByText(WIZARD_ERROR_COPY.UNKNOWN.title);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("We cannot size this allocation until your AUM is available.");
+    await user.click(primary());
+    await waitFor(() => expect(props.onRecorded).toHaveBeenCalledTimes(1));
+    const sent = calls(fetchMock).map(([, init]) => init as { body: string; headers: Record<string, string> });
+    expect(sent).toHaveLength(3);
+    expect(sent[1].headers["Idempotency-Key"]).toBe(sent[0].headers["Idempotency-Key"]);
+    expect(sent[2].headers["Idempotency-Key"]).toBe(sent[0].headers["Idempotency-Key"]);
+    expect(sent[2].body).toBe(sent[0].body);
+  });
+
   it("a 422 for a key reused with another body is INDETERMINATE, not 'nothing was saved'", async () => {
     // That answer means an earlier send under this key landed. Telling the user to
     // make the change again would record the allocation twice.

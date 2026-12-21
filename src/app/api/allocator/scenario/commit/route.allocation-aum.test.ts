@@ -338,6 +338,27 @@ describe("289-09 refusal: AUM is a dash, so the route refuses 422 before the RPC
     expect(emit).not.toHaveBeenCalled();
   });
 
+  it("a keyed request is never told 'Nothing was recorded' (it may retry a send that landed), an unkeyed one still is (WR-04)", async () => {
+    readyBook();
+    derivedFixture = [];
+    const keyed = await POST(
+      new NextRequest(new URL("http://localhost/api/allocator/scenario/commit"), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "Idempotency-Key": "0123456789abcdef-retry-key",
+        },
+        body: JSON.stringify({ diffs: [ADD_25], sizing_base: "allocation_aum" }),
+      }),
+    );
+    expect(keyed.status).toBe(422);
+    expect((await keyed.json()).detail).not.toMatch(/nothing was recorded/i);
+    const unkeyed = await POST(mkReq({ diffs: [ADD_25], sizing_base: "allocation_aum" }));
+    expect(unkeyed.status).toBe(422);
+    expect((await unkeyed.json()).detail).toMatch(/nothing was recorded/i);
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
   it("the flow maps exactly the string the route answers (one literal on both sides)", async () => {
     const { readFileSync } = await import("node:fs");
     const flow = readFileSync(
