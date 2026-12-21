@@ -10,7 +10,7 @@ created: "2026-12-20"
 
 # Phase 301 — Validation Strategy
 
-> Per-phase validation contract for feedback sampling during execution. This covers plan 01 (the probe) only. The fix plans add their rows when they are planned after the probe output.
+> Per-phase validation contract for feedback sampling during execution. Plan 01 (the probe) rows first; the fix plans 02 to 05 (planned 2026-12-20 from `301-PROBE-RESULT.md`) follow. Plan 02 deletes the probe and its test, so the plan 01 rows and commands are historical after plan 02.
 
 ---
 
@@ -48,6 +48,16 @@ created: "2026-12-20"
 | 301-01-G4 | 01 | 1 | PROOF-01 | — | our wallet prices the non-stable coin; an unpriced coin never yields a comparison | unit | quick run, `-k "prices or unpriced"` | ❌ W0 | ⬜ pending |
 | 301-01-G5 | 01 | 1 | PROOF-01 | — | each venue read goes out once; the gate replay reads the same snapshot | unit | quick run, `-k "once or replay"` | ❌ W0 | ⬜ pending |
 | 301-01-G6 | 01 | 1 | PROOF-01 | wrong code on worker | the fingerprint is one line and moves with the vocabulary | unit | quick run, `-k fingerprint` | ❌ W0 | ⬜ pending |
+| 301-02-G1 | 02 | 2 | PROOF-01 | T-301-10 | a haircut-shaped reply (totalWalletBalance collateral-weighted) no longer refuses | unit | `tests/test_nav_marks_bybit_uta.py::test_a_haircut_totalwalletbalance_no_longer_refuses` | ✅ | ⬜ pending |
+| 301-02-G2 | 02 | 2 | PROOF-01 | T-301-10 | a real price disagreement still refuses `uta_wallet_mismatch`; the tolerance is not widened | unit | `tests/test_nav_marks_bybit_uta.py::test_a_real_price_disagreement_still_refuses_by_name` | ✅ | ⬜ pending |
+| 301-02-G3 | 02 | 2 | PROOF-01 | T-301-11 | open profit equals the venue's totalPerpUPL, not totalPerpUPL plus the haircut | unit | `tests/test_nav_marks_bybit_uta.py::test_open_profit_equals_total_perp_upl_not_the_haircut_gap` | ✅ | ⬜ pending |
+| 301-02-G4 | 02 | 2 | PROOF-01 | T-301-09 | each coin-row guard fails closed as `uta_totals_unreadable` | unit | `tests/test_nav_marks_bybit_uta.py::test_a_coin_row_that_does_not_sum_to_total_equity_is_unreadable`, `::test_a_coin_with_wallet_and_an_undefined_price_is_unreadable`, `::test_a_worthless_coin_at_zero_usd_value_still_marks` (a zero price is a zero leg, so the HEAD dust path keeps marking) | ✅ | ⬜ pending |
+| 301-03-G5 | 03 | 3 | PROOF-01 | T-301-13 | the anchor counts BTC at the stored close and only BTC; garbled BTC is unreadable; no close read without BTC | unit | `tests/test_upnl_venues.py::test_btc_counts_in_the_bybit_anchor_at_the_stored_close` and its siblings | ✅ | ⬜ pending |
+| 301-03-G6 | 03 | 3 | PROOF-01 | T-301-14 | D-04 compares one BTC price on both sides and marks through a BTC move; ETH still refuses | unit | `tests/test_nav_marks_bybit_uta.py::test_btc_priced_at_one_price_on_both_sides_marks_through_a_move` | ✅ | ⬜ pending |
+| 301-04-G7 | 04 | 4 | PROOF-01 | T-301-16, T-301-17 | each close-wait outcome: landed, deferred with no mark venue read, completed with `wallet_unpriced`, never deferred on a marked day, transient FAILED on an unreadable store, empty store never reaches the writer | derive | `tests/test_bybit_btc_anchor_derive.py` (node ids in the plan) | ❌ W0 (plan 04 creates it) | ⬜ pending |
+| 301-04-G8 | 04 | 4 | PROOF-01 | T-301-18 | a stored row that wins the race is never rewritten | derive | `tests/test_bybit_btc_anchor_derive.py::test_a_stored_row_that_wins_the_race_is_never_rewritten` | ❌ W0 | ⬜ pending |
+| 301-04-G9 | 04 | 4 | PROOF-01 | T-301-19, T-301-20 | the basis-change row is written once and keeps its first day; a refused mark writes none | unit, derive | `tests/test_bybit_btc_anchor_derive.py::test_the_basis_change_row_is_written_once_and_keeps_its_first_day` | ❌ W0 | ⬜ pending |
+| 301-04-G10 | 04 | 4 | PROOF-01 | T-301-18 | the first mark holding BTC has nav - open equal to the unweighted wallet (Phase 300's freeze base) | derive | `tests/test_bybit_btc_anchor_derive.py::test_the_first_mark_holding_btc_freezes_its_base_at_the_unweighted_wallet` | ❌ W0 | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -58,7 +68,12 @@ created: "2026-12-20"
 - [ ] `analytics-service/scripts/utamark_probe.py`
 - [ ] `analytics-service/tests/test_utamark_probe.py`
 
-No framework install; no shared fixture changes.
+- [ ] `analytics-service/tests/fixtures/bybit_uta_rows.py` (plan 02; used by plans 03 and 04)
+- [ ] `analytics-service/tests/test_bybit_btc_anchor_derive.py` (plan 04)
+
+No framework install.
+
+Fix-plan commands (cwd the worktree's `analytics-service/`, `PY` derived from `--git-common-dir` as each plan states): quick run `"$PY" -m pytest tests/test_nav_marks_bybit_uta.py tests/test_nav_marks_l4_read.py tests/test_upnl_venues.py tests/test_bybit_first_mark_freeze.py tests/test_price_rule.py -q -p no:cacheprovider` (HEAD 04afc32a3 with the refusal-record and option-value files: 305 passed over seven files); the per-plan wider runs and the CI mypy command are in each plan's `<verify>`.
 
 ---
 
@@ -67,6 +82,7 @@ No framework install; no shared fixture changes.
 | Behavior | Requirement | Why Manual | Test Instructions |
 |----------|-------------|------------|-------------------|
 | The probe's one run on the Railway backfill worker | SC-1 | Keys decrypt only on the worker; the run is a founder-approved production step the main session performs | The plan's run step list: merge, fingerprint, temporary start-command wrapper, read records from the log, restore, paste into `301-PROBE-RESULT.md` |
+| The first post-deploy nightly mark, refusal row, key_inputs, marker row, equity_curve and holdings reads | SC-2 (PROD half), SC-3 | Only PROD holds the night's result; read-only, Supabase MCP, marker query first, one query per call | `301-05-PLAN.md` Task 1, into `301-POSTFIX-RESULT.md` (check prints `POSTFIX_OK`) |
 
 ---
 
