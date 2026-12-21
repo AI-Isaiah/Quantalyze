@@ -43,9 +43,11 @@
 --   4  service_role cannot UPDATE a stored price (42501, pinned text); the row is unchanged.
 --   5  service_role cannot DELETE (identity 5a) or TRUNCATE (identity 5b): 42501, pinned text;
 --      the row is still there.
---   6  erasure, both paths, one table: a key deleted through delete_allocator_api_key
---      as its owner takes its rows with it, an auth user deleted takes its rows with it,
---      and a third user's row stays.
+--   6  erasure, both paths, one table: a key row deleted outright (a true DELETE as the
+--      session owner, which proves the foreign key's CASCADE) takes its rows with it, an
+--      auth user deleted takes its rows with it, and a third user's row stays. Since Phase
+--      294 the APP path (delete_allocator_api_key) is a tombstone that keeps these rows;
+--      that half is held by KD-HISTORY-KEPT in supabase/tests/test_key_lifecycle_tombstone.sql.
 --   7  value CHECKs: a legitimate row is accepted first; then each refusal is 23514 naming
 --      its own constraint, one identity per rule: price NaN and the infinities (7a), price
 --      0 and -1 (7b), minute off the minute grid (7c), a malformed instrument (7d), a
@@ -409,10 +411,13 @@ BEGIN
 
   -- ===== ARM 6 - rows erase with their key and their account (T-177-08) ========
   -- The two erasure paths, one table. service_role holds no DELETE, so the cascade is
-  -- what removes the rows, and it runs with the privileges of the table owner. A is
-  -- deleted through delete_allocator_api_key as the owning user, B through its auth
-  -- user, and C's row must still be there afterwards. A foreign-key error on either
-  -- path is trapped and reported as this arm's failure with its SQLSTATE.
+  -- what removes the rows, and it runs with the privileges of the table owner. A's key
+  -- row is deleted outright by the session owner (a true DELETE: since Phase 294 the app
+  -- path, delete_allocator_api_key, tombstones the key and removes nothing, so this arm
+  -- proves the FOREIGN KEY ACTION and no longer drives it through the RPC; the RPC's
+  -- "rows are kept" half is KD-HISTORY-KEPT in test_key_lifecycle_tombstone.sql), B
+  -- through its auth user, and C's row must still be there afterwards. A foreign-key
+  -- error on either path is trapped and reported as this arm's failure with its SQLSTATE.
   -- RED-UNDER: change the api_key_id foreign key in 20261101120000 from ON DELETE
   --            CASCADE to ON DELETE NO ACTION. Deleting the key is then refused
   --            (23503) while a stored price still names it, and the timing of a
@@ -433,17 +438,12 @@ BEGIN
   IF v_out <> 'OK' OR v_n <> 3 THEN
     RAISE EXCEPTION 'TEST FAILED (6): the seed stored % row(s) (%), expected 3', v_n, v_out;
   END IF;
-  PERFORM set_config('request.jwt.claims',
-    json_build_object('sub', v_a::text, 'role', 'authenticated')::text, true);
-  SET LOCAL ROLE authenticated;
   v_state := NULL; v_msg := NULL;
   BEGIN
-    PERFORM public.delete_allocator_api_key(v_ka, false);
+    DELETE FROM public.api_keys WHERE id = v_ka;
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
   END;
-  RESET ROLE;
-  PERFORM set_config('request.jwt.claims', NULL, true);
   IF v_state IS NOT NULL THEN
     RAISE EXCEPTION 'TEST FAILED (6): deleting the key raised % (%); a key with stored prices must still be deletable', v_state, v_msg;
   END IF;

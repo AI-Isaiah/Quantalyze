@@ -19,7 +19,10 @@
 --       integrity` still carries its `sanitize_in_progress` exemption.
 --   Behavioral (ALL five cases seeded together, ONE sweep call — this simultaneously
 --   proves no 23503 statement-abort):
---     A. orphan key on a doomed 8d draft, no other refs                → SWEPT
+--     A. orphan key on a doomed 8d draft, no other refs and NO history  → SWEPT
+--        (key_h). Phase 294 split this case: the orphan key_a that carries
+--        a key-mode csv_daily_returns row is now TOMBSTONED, never erased
+--        (CONTEXT [C8, OQ-4]); see Case G.
 --     B. key on a doomed composite draft that is ALSO a strategy_keys
 --        member of a SURVIVING strategy                                → SPARED
 --     C. key on a doomed draft that is ALSO a member of a status=
@@ -32,10 +35,18 @@
 --     F. pre-cascade capture: a member key of a doomed composite with NO surviving
 --        refs → SWEPT. Only passes if member ids are captured BEFORE the draft-delete
 --        CASCADE destroys the strategy_keys rows (96-VALIDATION decision 3).
---     G. cascade-on-swept-key: key_a (swept) carries one row in each of its three
---        UNGUARDED ON DELETE CASCADE children (csv_daily_returns, key_permission_audit,
---        compute_jobs) → the sweep SUCCEEDS (no 23503) and CASCADE-deletes them. Would
---        redden if any of those FKs were later flipped to RESTRICT.
+--     B0/D0/E0. (PR1 review round 2, R2-01.) HISTORY-FREE copies of the three reference types B, D and E: a key that is a member of a
+--        SURVIVING draft composite (B0), the single-key link of a surviving draft (D0), and referenced by allocator_holdings (E0)
+--        → SPARED, asserted LIVE. B, C, D and E carry a book history (see below) and therefore never reach step 3's hard delete,
+--        so they hold step 4; only a key WITHOUT a history reaches step 3, and B0/D0/E0 are the keys that hold its three
+--        NOT EXISTS clauses.
+--     G. history and children. Phase 294 (KEYREMOVAL, CONTEXT [C8, OQ-4]) made this a
+--        TOMBSTONE case: key_a carries a key-mode csv_daily_returns row (a book
+--        history), a key_permission_audit row and a compute_jobs row, and is now
+--        TOMBSTONED (row kept, deleted_at set, credentials NULL) with all three
+--        children KEPT. The history-free key_h carries a key_permission_audit and a
+--        compute_jobs row and is SWEPT: the sweep SUCCEEDS (no 23503) and CASCADE-
+--        deletes them, which would redden if either FK were later flipped to RESTRICT.
 --   Behavioral, sanitize-unaffected (MANDATORY — plan-checker Warning-3): a normal
 --   `sanitize_user` run STILL deletes the user's api_keys. The sanitize path is
 --   historically critical — a stray guard here would abort GDPR account deletion.
@@ -142,12 +153,16 @@ DO $$
 DECLARE
   v_user   uuid := gen_random_uuid();
   -- keys
-  v_key_a  uuid := gen_random_uuid();  -- orphan → SWEPT
+  v_key_a  uuid := gen_random_uuid();  -- orphan WITH a csv_daily_returns history → TOMBSTONED (Phase 294)
   v_key_b  uuid := gen_random_uuid();  -- also member of a surviving strategy → SPARED
   v_key_c  uuid := gen_random_uuid();  -- also member of a published composite → SPARED
   v_key_d  uuid := gen_random_uuid();  -- also single-key of a surviving strategy → SPARED
   v_key_e  uuid := gen_random_uuid();  -- also referenced by allocator_holdings → SPARED
   v_key_f  uuid := gen_random_uuid();  -- composite member, no other refs → SWEPT (capture)
+  v_key_h  uuid := gen_random_uuid();  -- orphan, NO history → SWEPT (Phase 294: the old Case A)
+  v_key_b0 uuid := gen_random_uuid();  -- NO history, also member of a surviving draft composite → SPARED (holds step 3 strategy_keys)
+  v_key_d0 uuid := gen_random_uuid();  -- NO history, also single-key of a surviving draft → SPARED (holds step 3 strategies)
+  v_key_e0 uuid := gen_random_uuid();  -- NO history, referenced by allocator_holdings → SPARED (holds step 3 allocator_holdings)
   -- doomed 8d wizard drafts
   v_da     uuid := gen_random_uuid();
   v_db     uuid := gen_random_uuid();
@@ -155,10 +170,16 @@ DECLARE
   v_dd     uuid := gen_random_uuid();
   v_de     uuid := gen_random_uuid();
   v_df     uuid := gen_random_uuid();
+  v_dh     uuid := gen_random_uuid();
+  v_db0    uuid := gen_random_uuid();
+  v_dd0    uuid := gen_random_uuid();
+  v_de0    uuid := gen_random_uuid();
   -- surviving (non-doomed) strategies
   v_sb     uuid := gen_random_uuid();  -- surviving composite for key_b
   v_sc     uuid := gen_random_uuid();  -- published composite for key_c
   v_sd     uuid := gen_random_uuid();  -- published single-key for key_d
+  v_sb0    uuid := gen_random_uuid();  -- surviving draft composite for key_b0
+  v_sd0    uuid := gen_random_uuid();  -- surviving draft single-key for key_d0
   v_cnt    integer;
 BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
@@ -174,13 +195,22 @@ BEGIN
     (v_key_c, v_user, 'binance', 'clean02-c', 'x'),
     (v_key_d, v_user, 'binance', 'clean02-d', 'x'),
     (v_key_e, v_user, 'binance', 'clean02-e', 'x'),
-    (v_key_f, v_user, 'binance', 'clean02-f', 'x');
+    (v_key_f, v_user, 'binance', 'clean02-f', 'x'),
+    (v_key_h, v_user, 'binance', 'clean02-h', 'x'),
+    (v_key_b0, v_user, 'binance', 'clean02-b0', 'x'),
+    (v_key_d0, v_user, 'binance', 'clean02-d0', 'x'),
+    (v_key_e0, v_user, 'binance', 'clean02-e0', 'x');
 
   -- ---- doomed 8-day wizard drafts (source=wizard, status=draft, review_note NULL) --
   -- A: single-key doomed draft linking key_a.
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES (v_da, v_user, v_key_a, 'clean02 A', 'draft', 'wizard',
+    '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
+  -- H: single-key doomed draft linking key_h (no history).
+  INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
+    strategy_types, subtypes, markets, supported_exchanges, created_at)
+  VALUES (v_dh, v_user, v_key_h, 'clean02 H', 'draft', 'wizard',
     '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
   -- B, C, F: composite doomed drafts (api_key_id NULL, membership via strategy_keys).
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
@@ -204,6 +234,31 @@ BEGIN
     (v_db, v_key_b, v_user, DATE '2025-08-01', 0),
     (v_dc, v_key_c, v_user, DATE '2025-08-01', 0),
     (v_df, v_key_f, v_user, DATE '2025-08-01', 0);
+
+  -- ---- R2-01: the history-free copies B0, D0, E0 (no csv_daily_returns row is seeded for them, ever) ------------------
+  -- B0: a doomed composite draft AND a surviving (fresh) draft composite both list key_b0.
+  -- D0: a doomed single-key draft AND a surviving (fresh) single-key draft both link key_d0.
+  -- E0: a doomed single-key draft links key_e0, which allocator_holdings also references.
+  INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
+    strategy_types, subtypes, markets, supported_exchanges, created_at)
+  VALUES
+    (v_db0, v_user, NULL,     'clean02 B0', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days'),
+    (v_dd0, v_user, v_key_d0, 'clean02 D0', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days'),
+    (v_de0, v_user, v_key_e0, 'clean02 E0', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
+  INSERT INTO public.strategy_keys (strategy_id, api_key_id, owner_id, window_start, seq)
+  VALUES (v_db0, v_key_b0, v_user, DATE '2025-08-01', 0);
+  INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
+    strategy_types, subtypes, markets, supported_exchanges)
+  VALUES
+    (v_sb0, v_user, NULL,     'clean02 B0 survivor', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance']),
+    (v_sd0, v_user, v_key_d0, 'clean02 D0 survivor', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance']);
+  INSERT INTO public.strategy_keys (strategy_id, api_key_id, owner_id, window_start, seq)
+  VALUES (v_sb0, v_key_b0, v_user, DATE '2025-08-01', 0);
+  INSERT INTO public.allocator_holdings (
+    allocator_id, api_key_id, venue, symbol, asof, holding_type, side,
+    quantity, value_usd, mark_price)
+  VALUES (v_user, v_key_e0, 'binance', 'ETHUSDT', DATE '2026-01-01', 'derivative', 'long',
+    1, 3000, 3000);
 
   -- ---- surviving (non-doomed) strategies that keep B/C/D referenced ----------------
   -- B survivor: a published composite that also carries key_b.
@@ -251,45 +306,92 @@ BEGIN
   VALUES (v_key_a, '203.0.113.7');
   INSERT INTO public.compute_jobs (api_key_id, kind, status)
   VALUES (v_key_a, 'poll_allocator_positions', 'pending');
+  -- Phase 294: the history-free key_h carries the two bookkeeping children, so the
+  -- cascade-on-swept-key proof is kept on a key that IS erased.
+  INSERT INTO public.key_permission_audit (api_key_id, caller_ip)
+  VALUES (v_key_h, '203.0.113.8');
+  INSERT INTO public.compute_jobs (api_key_id, kind, status)
+  VALUES (v_key_h, 'poll_allocator_positions', 'pending');
+
+  -- Phase 294 (PR1 review WR-02): the four SPARED keys carry a book history too. Without one, step 4 of the sweep never
+  -- selects them (a key with no history is never a tombstone candidate), so no assertion below could tell a key the sweep
+  -- spared from a key it wrongly tombstoned. With one, each key is a tombstone candidate that only a probe can save.
+  INSERT INTO public.csv_daily_returns (api_key_id, allocator_id, date, daily_return) VALUES
+    (v_key_b, v_user, DATE '2026-01-02', 0.0011),
+    (v_key_c, v_user, DATE '2026-01-02', 0.0012),
+    (v_key_d, v_user, DATE '2026-01-02', 0.0013),
+    (v_key_e, v_user, DATE '2026-01-02', 0.0014);
 
   -- ---- ONE sweep call: deletes the doomed drafts + sweeps their orphaned keys -----
   PERFORM public.cleanup_abandoned_wizard_drafts();
 
   -- All six doomed drafts must be gone (CLEAN-01 arm ran).
   SELECT count(*) INTO v_cnt FROM public.strategies
-    WHERE id IN (v_da, v_db, v_dc, v_dd, v_de, v_df);
+    WHERE id IN (v_da, v_db, v_dc, v_dd, v_de, v_df, v_dh, v_db0, v_dd0, v_de0);
   IF v_cnt <> 0 THEN
     RAISE EXCEPTION 'CLEAN-02 Part 2: not all doomed drafts were swept (remaining=%)', v_cnt;
   END IF;
 
-  -- Case A: orphan → SWEPT.
-  SELECT count(*) INTO v_cnt FROM public.api_keys WHERE id = v_key_a;
+  -- Case A: orphan with NO history → SWEPT. (Phase 294: this was key_a; key_a carries a
+  -- csv_daily_returns history and is TOMBSTONED, see Case G.)
+  SELECT count(*) INTO v_cnt FROM public.api_keys WHERE id = v_key_h;
   IF v_cnt <> 0 THEN
-    RAISE EXCEPTION 'CLEAN-02 Case A: orphan key was NOT swept (count=%)', v_cnt;
+    RAISE EXCEPTION 'CLEAN-02 Case A: history-free orphan key was NOT swept (count=%)', v_cnt;
   END IF;
 
-  -- Case B: still a member of a surviving strategy → SPARED.
-  SELECT count(*) INTO v_cnt FROM public.api_keys WHERE id = v_key_b;
+  -- Case B: still a member of a surviving strategy → SPARED. Phase 294: "spared" means LIVE (deleted_at NULL, credentials
+  -- kept), not merely present: a tombstone also leaves its row, and every spared key here carries a history.
+  SELECT count(*) INTO v_cnt FROM public.api_keys
+   WHERE id = v_key_b AND deleted_at IS NULL AND api_key_encrypted IS NOT NULL;
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION 'CLEAN-02 Case B: key of a surviving composite member was swept (count=%)', v_cnt;
+    RAISE EXCEPTION 'CLEAN-02 Case B: key of a surviving composite member was swept or tombstoned (live keys with credentials=%)', v_cnt;
   END IF;
 
   -- Case C: member of a published composite → SPARED.
-  SELECT count(*) INTO v_cnt FROM public.api_keys WHERE id = v_key_c;
+  SELECT count(*) INTO v_cnt FROM public.api_keys
+   WHERE id = v_key_c AND deleted_at IS NULL AND api_key_encrypted IS NOT NULL;
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION 'CLEAN-02 Case C: published-composite member key was swept (guard superset breached, count=%)', v_cnt;
+    RAISE EXCEPTION 'CLEAN-02 Case C: published-composite member key was swept or tombstoned (guard superset breached, live keys with credentials=%)', v_cnt;
   END IF;
 
   -- Case D: single-key of a surviving published strategy → SPARED.
-  SELECT count(*) INTO v_cnt FROM public.api_keys WHERE id = v_key_d;
+  SELECT count(*) INTO v_cnt FROM public.api_keys
+   WHERE id = v_key_d AND deleted_at IS NULL AND api_key_encrypted IS NOT NULL;
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION 'CLEAN-02 Case D: key still linked via strategies.api_key_id was swept (count=%)', v_cnt;
+    RAISE EXCEPTION 'CLEAN-02 Case D: key still linked via strategies.api_key_id was swept or tombstoned (live keys with credentials=%)', v_cnt;
   END IF;
 
   -- Case E: referenced by allocator_holdings (RESTRICT) → SPARED, no 23503 abort.
-  SELECT count(*) INTO v_cnt FROM public.api_keys WHERE id = v_key_e;
+  SELECT count(*) INTO v_cnt FROM public.api_keys
+   WHERE id = v_key_e AND deleted_at IS NULL AND api_key_encrypted IS NOT NULL;
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION 'CLEAN-02 Case E: allocator_holdings-referenced key was swept (count=%)', v_cnt;
+    RAISE EXCEPTION 'CLEAN-02 Case E: allocator_holdings-referenced key was swept or tombstoned (live keys with credentials=%)', v_cnt;
+  END IF;
+
+  -- Cases B0, D0, E0 (R2-01): the history-free copies. Step 3's hard delete is the only thing that can erase them, and its
+  -- three NOT EXISTS clauses are all that stop it; "spared" means LIVE with credentials, and the reference itself still there.
+  SELECT count(*) INTO v_cnt FROM public.api_keys
+   WHERE id = v_key_b0 AND deleted_at IS NULL AND api_key_encrypted IS NOT NULL;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'CLEAN-02 Case B0: history-free key of a surviving composite member was swept or tombstoned (live keys with credentials=%)', v_cnt;
+  END IF;
+  SELECT count(*) INTO v_cnt FROM public.strategy_keys WHERE strategy_id = v_sb0 AND api_key_id = v_key_b0;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'CLEAN-02 Case B0: the surviving composite lost its member row (count=%)', v_cnt;
+  END IF;
+  SELECT count(*) INTO v_cnt FROM public.api_keys
+   WHERE id = v_key_d0 AND deleted_at IS NULL AND api_key_encrypted IS NOT NULL;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'CLEAN-02 Case D0: history-free key still linked via strategies.api_key_id was swept or tombstoned (live keys with credentials=%)', v_cnt;
+  END IF;
+  SELECT count(*) INTO v_cnt FROM public.strategies WHERE id = v_sd0 AND api_key_id = v_key_d0;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'CLEAN-02 Case D0: the surviving strategy lost its api_key_id link (count=%)', v_cnt;
+  END IF;
+  SELECT count(*) INTO v_cnt FROM public.api_keys
+   WHERE id = v_key_e0 AND deleted_at IS NULL AND api_key_encrypted IS NOT NULL;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'CLEAN-02 Case E0: history-free allocator_holdings-referenced key was swept or tombstoned (live keys with credentials=%)', v_cnt;
   END IF;
 
   -- Case F: composite member with no surviving refs → SWEPT (proves pre-cascade
@@ -300,23 +402,44 @@ BEGIN
     RAISE EXCEPTION 'CLEAN-02 Case F: doomed-composite member with no surviving refs was NOT swept — pre-cascade capture missing (count=%)', v_cnt;
   END IF;
 
-  -- Case G: all three ON DELETE CASCADE children of the swept key_a must be gone.
-  -- Proves the sweep did NOT abort (a RESTRICT FK would raise 23503, aborting the
-  -- whole call — Case A would then also survive) AND that the CASCADE fired.
+  -- Case G (Phase 294, CONTEXT [C8, OQ-4]: a draft sweep never erases a book history).
+  -- key_a carries a key-mode csv_daily_returns row, so the sweep TOMBSTONED it through
+  -- the private writer (_tombstone_api_key): the row is kept with deleted_at set,
+  -- disconnected_at stamped and the credential columns NULL, and ALL THREE children
+  -- (csv_daily_returns, key_permission_audit, compute_jobs) are KEPT, because nothing
+  -- was deleted. The history-free key_h, by contrast, is erased and its two
+  -- bookkeeping children are CASCADE-deleted: that proves the sweep did NOT abort (a
+  -- RESTRICT FK would raise 23503 and abort the whole call, so Case A would also
+  -- survive) AND that the CASCADE fired.
+  SELECT count(*) INTO v_cnt FROM public.api_keys
+   WHERE id = v_key_a AND deleted_at IS NOT NULL AND disconnected_at IS NOT NULL
+     AND api_key_encrypted IS NULL AND api_secret_encrypted IS NULL
+     AND passphrase_encrypted IS NULL AND dek_encrypted IS NULL AND nonce IS NULL;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'CLEAN-02 Case G: key_a (csv_daily_returns history) was not TOMBSTONED with its credentials wiped (matching rows=%)', v_cnt;
+  END IF;
   SELECT count(*) INTO v_cnt FROM public.csv_daily_returns WHERE api_key_id = v_key_a;
-  IF v_cnt <> 0 THEN
-    RAISE EXCEPTION 'CLEAN-02 Case G: csv_daily_returns child of swept key_a not CASCADE-deleted (count=%)', v_cnt;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'CLEAN-02 Case G: csv_daily_returns history of the tombstoned key_a was erased (count=%)', v_cnt;
   END IF;
   SELECT count(*) INTO v_cnt FROM public.key_permission_audit WHERE api_key_id = v_key_a;
-  IF v_cnt <> 0 THEN
-    RAISE EXCEPTION 'CLEAN-02 Case G: key_permission_audit child of swept key_a not CASCADE-deleted (count=%)', v_cnt;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'CLEAN-02 Case G: key_permission_audit child of the tombstoned key_a was not kept (count=%)', v_cnt;
   END IF;
   SELECT count(*) INTO v_cnt FROM public.compute_jobs WHERE api_key_id = v_key_a;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'CLEAN-02 Case G: compute_jobs child of the tombstoned key_a was not kept (count=%)', v_cnt;
+  END IF;
+  SELECT count(*) INTO v_cnt FROM public.key_permission_audit WHERE api_key_id = v_key_h;
   IF v_cnt <> 0 THEN
-    RAISE EXCEPTION 'CLEAN-02 Case G: compute_jobs child of swept key_a not CASCADE-deleted (count=%)', v_cnt;
+    RAISE EXCEPTION 'CLEAN-02 Case G: key_permission_audit child of swept key_h not CASCADE-deleted (count=%)', v_cnt;
+  END IF;
+  SELECT count(*) INTO v_cnt FROM public.compute_jobs WHERE api_key_id = v_key_h;
+  IF v_cnt <> 0 THEN
+    RAISE EXCEPTION 'CLEAN-02 Case G: compute_jobs child of swept key_h not CASCADE-deleted (count=%)', v_cnt;
   END IF;
 
-  RAISE NOTICE 'CLEAN-02 Part 2 OK: A/F swept, B/C/D/E spared, no 23503 abort, pre-cascade capture proven, key_a CASCADE children (csv_daily_returns/key_permission_audit/compute_jobs) purged.';
+  RAISE NOTICE 'CLEAN-02 Part 2 OK: A (history-free) and F swept, G key_a (csv history) TOMBSTONED with its three children kept, B/C/D/E (history) and B0/D0/E0 (no history) spared, no 23503 abort, pre-cascade capture proven, key_h CASCADE children (key_permission_audit/compute_jobs) purged.';
 END $$;
 
 -- ==========================================================================

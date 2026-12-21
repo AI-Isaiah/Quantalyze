@@ -2,19 +2,20 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20260410225610_sec005_follow_ups.sql
--- --------------------------------------------------------------------------
--- STEP 3: hardened trigger function. Replaces the migration 028 version.
---
--- Changes vs migration 028:
---   - Short-circuit on no-op api_key_id updates (IS NOT DISTINCT FROM OLD).
---   - Schema-qualified `public.api_keys` so search_path manipulation cannot
---     redirect the EXISTS lookup.
---   - Hardened search_path to `pg_catalog, public`.
---   - `FOR SHARE` lock on the EXISTS row, blocking concurrent DELETE races.
--- --------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION check_strategy_api_key_ownership()
+-- source migration: 20261221120000_key_lifecycle_tombstone.sql
+-- ==========================================================================
+-- STEP 7 (plan 03, KEY-03): check_strategy_api_key_ownership() refuses a tombstone
+-- ==========================================================================
+-- Re-based on the newest definition, 20260410225610 (no later migration redefines it). KEPT: the
+-- NULL api_key_id exit, the no-op UPDATE short-circuit, SECURITY DEFINER, the pinned search_path,
+-- the FOR SHARE lock, the ownership predicate and its 42501 message, byte for byte. NEW: the
+-- locking read returns deleted_at, and a tombstone raises KEY_DELETED (55000). The trigger
+-- check_strategy_api_key_ownership_trigger (BEFORE INSERT OR UPDATE OF api_key_id ON strategies)
+-- is not touched.
+CREATE OR REPLACE FUNCTION public.check_strategy_api_key_ownership()
 RETURNS TRIGGER AS $$
+DECLARE
+  v_key_deleted_at timestamptz;
 BEGIN
   -- Skip the check when the strategy has no linked key (draft + CSV paths).
   IF NEW.api_key_id IS NULL THEN
@@ -37,17 +38,30 @@ BEGIN
   -- prevent any session-level manipulation from redirecting the lookup.
   -- `FOR SHARE` locks the api_keys row for the duration of the transaction
   -- so a concurrent DELETE cannot race between check and commit.
-  IF NOT EXISTS (
-    SELECT 1
-    FROM public.api_keys
-    WHERE id = NEW.api_key_id
-      AND user_id = NEW.user_id
-    FOR SHARE
-  ) THEN
+  --
+  -- Phase 294 (KEY-03): the same locking read, now also returning deleted_at. A SELECT ... FOR
+  -- SHARE that waited on a concurrent tombstone UPDATE re-checks its WHERE against the UPDATED row
+  -- version and returns that version, so a delete that committed first is seen here (PostgreSQL
+  -- docs, transaction isolation, READ COMMITTED), and one still in flight blocks behind this lock.
+  -- Not found keeps the cross-tenant raise and its message byte-identical.
+  SELECT k.deleted_at
+    INTO v_key_deleted_at
+    FROM public.api_keys k
+   WHERE k.id = NEW.api_key_id
+     AND k.user_id = NEW.user_id
+     FOR SHARE;
+  IF NOT FOUND THEN
     RAISE EXCEPTION
       'api_key_id % does not belong to user % (cross-tenant linkage blocked by migration 028/029)',
       NEW.api_key_id, NEW.user_id
       USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
+  -- LINK-TOMBSTONE-STRATEGIES: a tombstone holds no credentials, so no strategy may point at one.
+  -- A constant message: it echoes no key id, owner id or strategy name (ADR-0020).
+  IF v_key_deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'KEY_DELETED'
+      USING ERRCODE = '55000';
   END IF;
 
   RETURN NEW;

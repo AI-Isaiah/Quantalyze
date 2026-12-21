@@ -1,5 +1,179 @@
 # Changelog
 
+## [0.133.162.14] - 2026-12-21 — Phase 294 KEYREMOVAL PR-1: disconnect, delete and reconnect recompute the book in the same transaction, and a delete keeps the key's history as a tombstone
+
+PR-1 of three for Phase 294 KEYREMOVAL (KEY-01, KEY-02, KEY-03) of milestone v1.25 PORTFOLIO. It ships the migration alone: `20261221120000_key_lifecycle_tombstone.sql`, its manual rollback, thirteen regenerated function snapshots, two new SQL gates, re-based existing gates and the census moves. It changes no app, worker or UI code. PR-2 (app backend: the worker's lifecycle re-read, readers that treat a tombstone as departed, the status reader, `database.types.ts`) opens after this is on PROD; PR-3 (the removal dialog and pending note from the 288 UI-SPEC S8) follows PR-2. 39 phase-branch commits apply here: 11 feature, 13 test, 13 fix, 1 chore and 1 docs commit; 16 of them are the review rounds' fixes, census moves and one CI fix.
+
+### Added
+- **Recompute with the action (KEY-01).** `disconnect_allocator_api_key` and `delete_allocator_api_key` enqueue the caller's `derive_allocator_equity` compose, and `reconnect_allocator_api_key` enqueues the key's `derive_broker_dailies` (whose epilogue enqueues the compose), each in the same transaction as the change and after it. They go through one private SECURITY DEFINER helper, `_enqueue_lifecycle_recompute`, that folds into an in-flight job, reuses a sole `failed_retry` job, retries one lost queue race and then raises `LIFECYCLE_RECOMPUTE_RACED` (40001), which rolls the whole action back. No lifecycle action is refused because a compose is running. No trigger on `api_keys` enqueues anything.
+- **The tombstone (KEY-02).** A delete now keeps the `api_keys` row: it sets the new `deleted_at`, marks the key departed (`disconnected_at`, `is_active = false`) and sets all five credential columns NULL in one UPDATE (`_tombstone_api_key`). It deletes no history, holdings or derived rows; `p_cascade_holdings` is accepted and ignored. `api_key_encrypted` drops NOT NULL, and three CHECKs pin the shape both ways: a live row has its credentials, a tombstone has none and is departed. Identity columns stay, so the departed-history rule still bounds and dedupes the history.
+- **Strategy-linked refusal (KEY-03, FQ-10).** Deleting a key that feeds a strategy (`strategies.api_key_id` or a `strategy_keys` row, the predicate `_api_key_feeds_strategy` shared with `/api/keys/feeds`) is refused for every role with `KEY_LINKED_TO_STRATEGY` (23503, constant message, no strategy name), after the key row is locked. Both link triggers (`check_strategy_api_key_ownership`, `enforce_strategy_keys_owner_coherence`) take `FOR SHARE` and refuse to link a tombstone (`KEY_DELETED`, 55000). `REVOKE DELETE ON api_keys FROM authenticated, anon` closes the direct REST delete that skipped both.
+- **Reconnect.** It stamps the new `api_keys.reconnected_at` and refuses a tombstone with `KEY_DELETED` (55000).
+- **Include switch with the removal (P-10, S8.2).** Disconnect and delete take an optional history-inclusion argument applied in the same transaction (DROP + CREATE, first two parameters unchanged, grants re-pinned as shipped).
+- **Owner-scoped status read.** `get_allocator_recompute_state()` (SECURITY DEFINER, `auth.uid()`-scoped, EXECUTE to `authenticated` only) returns the caller's compose and reconnected-key derive jobs: kind, key, status, `created_at` and `updated_at`, the in-flight job first, otherwise the one last written. `GRANT SELECT (deleted_at, reconnected_at) ON api_keys TO authenticated`.
+- **Draft sweeps keep a book history.** `delete_api_key_if_unreferenced` and the `cleanup_abandoned_wizard_drafts` cron still hard-delete a history-free key, tombstone a key with history (key-mode `csv_daily_returns`, `api_key_nav_marks` or a `key_inputs:<id>` row) through the private writer, and leave a strategy-linked or holdings-referenced key alone. The cron re-checks the link and holdings in a fresh statement after its row lock.
+- **SQL gates** `supabase/tests/test_key_lifecycle_recompute.sql` (45 arms) and `supabase/tests/test_key_lifecycle_tombstone.sql` (63 arms), every arm with a biting `RED-UNDER-M` twin and the migration in `RED-UNDER-SETUP`.
+- **Manual rollback** `supabase/migrations/down/20261221120000-rollback.sql` (never auto-applied). It refuses by name while any tombstone exists and restores the shipped bodies and grants.
+
+### Fixed
+- **`sanitize_user` erases a user with holdings (D-02-1).** It ran `DELETE FROM api_keys` with no holdings delete ahead of it, so the RESTRICT foreign key from `allocator_holdings` raised 23503 for any user whose key had a holdings row (measured before this phase). It now deletes the subject's holdings first. Account deletion through `auth.users` stays a true delete, tombstones and their history included, and a gate proves it.
+- Review fixes before merge, round 1: the cron's tombstone step could wipe the credentials of a key a concurrent attach had just linked (it now re-checks after the lock); the spare-probes of that step were held by no arm that could fail; the status read gave no column that could tell whether a job carries the change (it now returns `updated_at` and prefers the in-flight job); the helper's `unique_violation` handler now recognises only the two in-flight indexes and re-raises anything else. Round 2: step 3's link and holdings probes were held again by history-free keys; the status read's fallback orders by `updated_at`, so a reused job that has just ended is not hidden behind a newer one; the cron re-check has an arm that reproduces the attach in one session. Round 3 is clean.
+
+### Tests
+- Re-based without weakening: `test_api_key_delete_atomicity.sql`, `test_cleanup_orphaned_api_keys_sweep.sql`, `test_api_keys_account_identity.sql`, arm 4 of `test_api_keys_exchange_not_user_writable.sql` (inverted), the three FK-cascade erasure arms (`test_api_key_flow_prices.sql`, `test_api_key_nav_marks.sql`, `test_mt5_server_clock_readings.sql`), `delete-allocator-api-key-rpc.test.ts`, `oneaccountonce-delete-sql-exec.test.ts`, pg-lane fixture 49, and arm 4 of `test_api_keys_insert_not_client_writable.sql` (inverted: the owner's direct DELETE is now refused 42501; its stale "authenticated keeps DELETE" assertion is removed and its `RED-UNDER-SETUP` loads this migration). That file was missed by the first PR-1 CI run, which found it red on the local-stack lane.
+- Census moves, each set from a printed figure after being seen RED at the old value: `FILES_FLOOR` 109 → 111 and `ARMS_FLOOR` 1269 → 1378 in `scripts/mutation-floors.mjs` (`WAIVED_CEILING` stays 0); `sql-tests` `SENTINEL_FLOOR` 45 → 47 and `ARMS_FLOOR` 717 → 825 in `ci.yml`; `COMPARED_FLOOR` 155 → 160 in `scripts/baseline-content-drift-check.mjs`; five `snapshot-only` `NAME_SET_RATCHET` rows and eight derived VAC-04 `prod-body-ack`s; the parser, lint, floors, gate-family, drift-check and holdings-reader pins; dated paragraphs in `docs/sql-gate-lineage.md`. A full mutation run on the final gate bytes: `arms: 1378/1378/0`, `biting: 1378`, `No defects`.
+
+### Notes
+- Reviews before merge: `migration-reviewer` and `rls-policy-auditor` clean on the final file (0 findings); `gsd-code-reviewer` and `silent-failure-hunter` clean in round 3 (no MEDIUM or above).
+- **Interim window, recorded.** Between this PR's PROD apply and PR-3, the shipped delete dialog's history-removal copy and holdings checkbox are untrue (a delete keeps history), a tombstone may show a `Reconnect` that now refuses with `KEY_DELETED`, and a change that lands while a compose is already running waits for the next run until PR-2's worker re-read deploys.
+- **P-12.** No valuation, conversion or annualisation rule moves and nothing is backfilled. What changes is what an owner's own removal does to their book, MT5 owners included: a delete now keeps the key's history, and every removal or reconnect recomputes. Whether that counts as moving a displayed MT5 figure under P-12 is for the founder to confirm before the merge.
+- Not closed here: `[164.9.3.2.1-OQ1-DEPARTED-KEY-55006-DEFEATS-RETRY]` (it concerns `set_departed_key_history_inclusion`, which this phase does not touch). D-02-2 (`allocator_equity_derived` outliving `sanitize_user`) is pre-existing and left for the founder. Step 3 of the draft cron keeps its pre-existing one-statement hard DELETE shape (since `20260713120000`).
+- After the PROD apply, the pre-authorised baseline re-dump retires the five ratchet rows.
+
+## [0.133.162.13] - 2026-12-21 — Phase 292 KEYHOLDINGS PR-A: an OKX inverse (coin-margined) position is valued in USD, and its quantity prints in its coin
+
+Phase 292 KEYHOLDINGS of milestone v1.25 PORTFOLIO, PR-A of four (FX-04). It carries plans 292-01, 292-02 and 292-12 and the review fix WR-01: 7 commits before this release commit, 5 feature or fix commits and 2 test-carrying commits, over 14 files (4 analytics-service source files, 5 Python test files, 2 UI source files, 3 UI test files). No migration, workflow or script changes. **This PR moves no MT5 figure** (P-12): `_fetch_mt5_account_rows` is untouched, and the one UI change on the MT5 path keeps the MT5 conversion hover exactly where it was. PR-B (USDT/USDC MT5 accounts, FX-05) and PR-C (departed keys leave holdings and exposure, and the per-key exposure table, EXPO-01/EXPO-04) are held under the 155.2 freeze and follow separately.
+
+### Fixed
+- **An OKX inverse swap or future stored its coin amount as dollars.** For a coin-margined OKX contract (settle equals base, for example `BTC-USD-SWAP` or `BTC-USD-251226`), ccxt's `notional` and `unrealizedPnl` are in the coin, and the poll wrote them into the USD columns: 2 contracts of $100 face stored a value of 0.002 instead of $200. `_normalize_ccxt_position` now sends an OKX `SWAP` or `FUTURES` position whose market is inverse to `_okx_inverse_position`, which takes:
+  - USD value from the venue's `notionalUsd`, falling back to contracts × `ctVal` (a USD face for an inverse contract) when `notionalUsd` is blank;
+  - quantity in the coin (face ÷ mark), with `quantity_unit` set to the settle coin;
+  - open profit as the venue's coin `upl` × the row's mark; a missing `upl` stays `None`, never 0;
+  - the venue `instId` as the symbol.
+  Linear OKX derivatives, OKX options and margin rows, and every other venue keep today's path.
+- **The worker names why an OKX read was refused.** A new `OkxPositionReadRefused` carries one of three static reasons, so no venue text reaches a stored error: no usable instrument record (`OKX_UNKNOWN_INSTRUMENT_REASON`), no usable mark (`OKX_UNUSABLE_MARK_REASON`: missing, zero, negative or not finite), and an unreadable face or profit value (`OKX_UNREADABLE_VALUE_REASON`). A position with no market refuses by name instead of falling to the linear path. `fetch_positions` reads `exchange.markets` after the awaited fetch, when ccxt has loaded it.
+- **`classify_exception` follows the Bybit rule for OKX refusals** (plan 292-12): the unknown-instrument refusal is permanent, because a retry reloads the same market list; the mark and value refusals stay retried.
+- **The stored-close conversion hover no longer appears on rows it does not describe** (plan 292-02). `nativeValueBasis` returns null unless the row's venue is `mt5` and its mark is not exactly 1, so an OKX inverse row in BTC does not claim to be "converted from BTC at the stored daily BTC close". MT5 rows show the same hover as before.
+
+### Added
+- **The Open Positions Quantity cell prints the stored unit** (plan 292-02): an OKX inverse row reads `0.002 BTC`. A missing or malformed stored unit prints the shipped quantity alone, never the raw string. No column is added; the header row stays at 7.
+- **OKX spot holdings carry their asset code as `quantity_unit`** when it passes the same check the column's CHECK applies (`unit_code_or_none`); a code that would fail it writes no unit, so one odd asset cannot fail the key's whole upsert.
+- **`persist_position_snapshots` writes only an allow-listed set of columns** (`POSITION_SNAPSHOT_COLUMNS`), because `position_snapshots` has no `quantity_unit` column.
+- **The price-rule docstring and census name the OKX inverse rule.**
+
+### Tests
+- `analytics-service/tests/test_okx_inverse_positions.py` (new, 16 tests): the swap and future through ccxt's real `parse_market` / `parse_position`, every refusal, the blank-notional fallback, a short, the linear-unit arm, the persist allow-list, and regression guards for OKX options and margin, other venues and Binance.
+- New arms in `test_allocator_positions.py`, `test_price_rule.py` and `test_job_worker.py`, and UI arms in `OpenPositionsTable.all-columns.test.tsx`, `HoldingsTable.test.tsx` and `HoldingsTabPanel.spot-derivative-split.test.tsx`.
+- PROOF-01: every gate went RED on a neutered byte copy with its named arm first, was restored with `cp` and `cmp`, and went GREEN (N1-A..N1-N, N2-A..N2-F, N12-A/B, and WR-01's neuter, which drops `"FUTURES"` and turns the new future arm RED on `assert 0.002 == 200.0`). The records are in the phase's plan SUMMARYs.
+
+### Notes
+- Review: round 1 found one MEDIUM, WR-01 (the FUTURES half of the inverse branch had no test arm), fixed by the future test above; round 2 was clean. The silent-failure hunt found nothing at MEDIUM or above.
+- PROD reading at plan time: no OKX inverse-like row among the strategy-side position snapshots, so no stored figure is rewritten; the fix applies from the next poll.
+- Known limits, recorded rather than fixed: an inverse row's `cost_basis_usd` stays entry price × coin quantity; the `allocator_holdings.quantity_unit` column COMMENT is stale (changing it needs a migration); strategy-side snapshot rows for an OKX inverse leg change shape from the next poll.
+- No `TODOS.md` entry is closed by this PR.
+
+## [0.133.162.12] - 2026-12-21 — records: Phases 290 FXRATES and 300 OUTOFWINDOW closed; the first scheduled FX run answered 200 with the ECB fixing through 2026-12-18, and id-17 reads trustworthy on PROD after the nightly compose
+
+One records PR for two phase closes, combined at merge time so they take a single CI run (the 300 close was prepared as #1561 at v0.133.162.11; that number went to Phase 301 UTAMARK, #1558).
+
+### Phase 290 FXRATES
+
+Records PR. It closes Phase 290 FXRATES of milestone v1.25 PORTFOLIO (FX-01). It changes no source, test, script, workflow or migration file. Two commits on `records/290-close`: the verification moved to `passed`, then the phase close.
+
+### Changed
+- **`290-VERIFICATION.md`: `passed`, 4/4 Success Criteria.** `verified_at_sha` moves to `c4b74f1c8`, the main head the verdict was issued at; the initial verdict at `da2cc5e1c` is named in the body as lineage. It keeps `drift_subjects` and carries no `covered_*` keys. A new "Post-ship readings (2026-12-21)" section records the three held items, all measured by the main session:
+  - **PROD backfill (SC-2).** Run on 2026-12-20 on the Railway worker, exit 0: 7161 rows from 1999-01-04 to 2026-12-18, `compared=7161 mismatched=0 missing=0`, 62 ECB empty days and none of them stored.
+  - **First scheduled run (SC-1).** On 2026-12-21 Railway answered `POST /api/fx-refresh` 200 at 00:21Z in about 35 s. The service logged a refresh from source `ecb` through 2026-12-18. A Monday run whose newest fixing is Friday's is correct, because the ECB publishes no weekend fixings. PROD's newest EUR row in `benchmark_prices` is 2026-12-18 (Supabase MCP, marker query first), and Sentry holds no FX error event.
+  - **Alert (SC-1).** The Sentry issue alert rule "FX refresh failed (290)" matches tag `route` = `cron.refresh-fx` and emails the issue owners, falling back to active members. No FX error has fired, so it has never sent a message. It is recorded as a rule in place, not as proven delivery.
+- **ROADMAP:** Phase 290 is ticked, and its Progress row says complete with the first run read. `phase complete` overwrote that row's prose with `Complete`; it was restored by hand.
+- **REQUIREMENTS:** FX-01 is complete.
+- **STATE:** progress is 5 of 21 phases and 54 of 61 plans (24 %), and the Current Position names Phase 290. `phase complete` also moved STATE to Phase 155.2, rewrote the milestone name and added frontmatter keys; all of that was corrected by hand, because several phases run in parallel.
+
+### Notes
+- **Known limit:** the alert's delivery to a person is unexercised. The first real FX failure is the first test of it.
+- **TODOS:** nothing to delete. Phase 290 owned no `TODOS.md` entry.
+
+### Phase 300 OUTOFWINDOW
+
+Records PR. It closes Phase 300 OUTOFWINDOW, which shipped as v0.133.162.6 (#1550, merge `da6c589d0`). No source, test, script, workflow or migration file changes. The one commit on `records/300-close` changes `.planning/` plus the release files `VERSION`, `package.json` and `CHANGELOG.md`.
+
+### Changed
+- **`300-VERIFICATION.md` is `passed`, score 6/6.** It keeps `verified_at_sha` and `drift_subjects`. A new "Closing readings (2026-12-21)" section records each reading with its time. Every PROD read went through the Supabase MCP, read only, marker query first, and no PROD write was made.
+  - **Deploy.** Railway built `da6c589d0` on the API service and the backfill worker on 2026-12-20. Both ran its descendant `c4b74f1c8` through the whole 2026-12-21 nightly, and `/health` answered that sha at 09:32Z.
+  - **H-2, criterion 2.** After the 2026-12-21 derive (key 01:09Z, linked strategy 00:25Z) and compose (02:05Z), id-17 reads `is_trustworthy` true and `out_of_window_flow` is gone. id-17-BYBIT-1's first stored return day is 2026-01-23 (it was 2026-01-26), and its 2026-10-26 seam row is -2.71 % (it was -82.8 %). `stale_mark_carry` remains, as expected, until Phase 301 UTAMARK. id-17 also gained `classified_rotation`, which is not this phase's doing: one of its MT5 keys hit a read timeout that night, so the compose exited it on 2026-12-19 through the departed path (`failing_key_exits`). That reason is benign and not blocking.
+  - **H-2, criterion 3.** The other five books (id-4, id-7, id-20, id-22, id-23) keep their verdict and reasons. Each book's curve, cut at the pre-merge reading's last day, hashes byte-equal to the pre-merge hash.
+  - **H-3.** The linked strategy's rows match the key's rows on the same 311 days, to within 1.4e-16. `negative_nav_guard` remains from the one 2026-01-22 day, as expected.
+  - **H-4.** The signed-in Overview of id-17, read in the founder's Chrome with no credential typed, is no longer "rebuilding". It draws the equity curve, the factsheet and the Risk section.
+- **ROADMAP:** the Phase 300 overview bullet is ticked `(completed 2026-12-21)`. The Progress row reads Complete with the closing reading. `phase complete` had overwritten that row's prose, and it was restored by hand.
+- **STATE:** completed phases go from 4 to 5 of 21 (24 %), and plans stay at 54 of 61. The Deferred Verification row for 300 is struck through as complete. `phase complete` had moved Current Position to Phase 155.2, which is wrong while phases run in parallel; it was restored by hand to list 300 as complete. The handler also renamed the milestone and added `current_phase` keys to the frontmatter; both were reverted. `state.json` marks 300 complete.
+
+### Notes
+- `phase complete 300` also ticked PROOF-01 in `REQUIREMENTS.md`. That was reverted, because PROOF-01 is closed at the v1.25 milestone audit, not by one phase.
+- The handler warned that `300-VALIDATION.md` is still a draft and that no `SECURITY.md` exists for this phase. Both were already true when the phase shipped (#1554 recorded the security audit's W1 and W2 as fixed, with no `SECURITY.md` written). They are recorded here and not changed.
+- Observation, not a defect of this phase: the Overview glance prints YTD TWR +11.46 % while the factsheet prints +80.94 % year to date. That is the class already recorded as 287 FIND-10 and routed to Phase 293 BOOKPERF.
+- No `TODOS.md` entry is closed by this phase.
+
+## [0.133.162.11] - 2026-12-21 — Phase 301 UTAMARK: the live Bybit key marks again; its BTC counts in the anchor at the stored daily close
+
+Fix PR for Phase 301 UTAMARK of milestone v1.25 PORTFOLIO, plans 02 to 05. It changes the analytics service, plus one count in a frontend census test. There is no migration, workflow, UI or SQL change. The PR carries two source commits and this release commit. The first source commit squashes the phase branch's 18 source commits:
+- 4 feature commits (plans 03, 04 and 05);
+- 1 fix commit (plan 02) and 4 test commits (plans 02, 03 and 05);
+- 9 review-fix commits (three review rounds, the third clean).
+
+The second source commit keeps the Phase 289 BOOKAUM gates (#1555, merged first as v0.133.162.10) in step with this change. See Tests and Notes.
+
+### Root cause
+- **What refused the mark.** The live Bybit key id-17-BYBIT-1 had its nightly NAV mark refused `uta_wallet_mismatch` every night from mark day 2026-11-30, and the book carried a stale mark since then. The plan 01 probe (v0.133.162.8) measured why. Bybit's account-level `totalWalletBalance` is collateral-weighted: BTC enters it at its collateral value ratio, a 2 % haircut, which matches the tier table. The gate compared that weighted figure with our unweighted wallet, so any account holding BTC refused.
+- **The haircut was also in the stored open profit.** The stored open profit, `totalEquity - totalWalletBalance`, carried the haircut as open profit (the probe's `equity_gap_not_perp_upl` was 0.0152 of equity).
+- **The anchor left the BTC out.** The derive anchor counted stable coins only, as the Phase 231 scope note had ruled. So even with the gate fixed, the D-04 `wallet_basis_mismatch` check would have refused the key.
+
+### Fixed
+- **The wallet check compares like with like.** Our wallet is compared with Bybit's own unweighted coin-level wallet, Σ `walletBalance × usdValue / equity` over the coin rows of the same reply. A real price disagreement still refuses `uta_wallet_mismatch` at the unchanged tolerance ($1 or 0.5 %).
+- **The open profit no longer carries the haircut.** It is now `totalEquity` minus that coin-level wallet.
+- **The review rounds made several replies refuse by name instead of marking.** Stored marks are write-once, so each of these would have stored a wrong value that could never be corrected:
+  - a held BTC row that Bybit prices at 0;
+  - a coin-row `usdValue` sum off `totalEquity` by more than a new tight tolerance of its own ($0.01 or 1e-6). The probe measured that sum at -6.59e-14 relative, and the looser shared tolerance let a wallet-based `usdValue` through, storing an open profit about twice Bybit's;
+  - a `totalWalletBalance` above the coin-level wallet by more than the wallet tolerance. A collateral-weighted figure is never above it.
+- **A missing close past 06:00Z no longer takes the book down.** A Bybit key that holds BTC and whose close is still missing past the cutoff used to be judged on its stable-only sum, which labelled it `balance_error` or `dust` and made the whole book untrustworthy for the night. Now a key with stored marks carries its last stored mark. A key with none is left out of the book by name (`native_unpriced`), with no `dropped_key`.
+
+### Changed
+- **BTC on Bybit counts in the key's anchor**, at the stored daily BTC close (`fetch_bybit_anchor_with_btc`). This is the founder's ruling Q2 of 2026-12-20, "Yes, count BTC (Recommended)", and it supersedes the Phase 231 scope note.
+  - The mark's D-04 comparator restates its BTC leg at the same close, so both sides use one BTC price.
+  - It applies in key mode and strategy mode alike, so one key never has two anchors.
+  - Other non-stable coins stay out of the anchor, and Binance and OKX are unchanged.
+  - Past marks are not rewritten (P-7).
+- **The derive waits for a late close.**
+  - An unreadable close store is a transient FAILED.
+  - A close not yet stored before 06:00Z defers the derive by 15 minutes, without a mark venue read, unless the day's mark is already stored.
+  - Past 06:00Z the mark refuses `wallet_unpriced` by name and logs once.
+- **A dated basis-change row.** The first Bybit mark stored after the deploy writes one `allocator_equity_derived` row, kind `basis_change:bybit_btc_in_anchor`, payload `{rule, from_mark_day}`. That is the P-7 / FX-07 dated basis-change marker.
+  - It is per allocator, and the first day is kept (`ON CONFLICT DO NOTHING` on the table's `(allocator_id, kind)` key), so no migration is needed.
+  - A derive that finds the night's mark already stored writes it too, which heals a failed first write the same night.
+  - A failed write logs at ERROR with the rule, day and error code, and goes to Sentry. It never fails the derive.
+  - The change day is the first night the new worker stores a Bybit mark. The records PR after the deploy names the measured day.
+- **Every Bybit mark refusal logs why.** Each refusal exit of the Bybit UTA mark read whose token has more than one cause logs one closed reason word, with no coin symbol, quantity or amount:
+  - `uta_wallet_mismatch` logs `price_disagreement` or `total_wallet_above_coin_level`;
+  - `uta_totals_unreadable` logs `coin_row_unreadable`, `zero_equity`, `invalid_price`, `btc_zero_price`, `usd_sum_vs_total_equity`, `margin_mode_unknown`, `coin_list_shape`, `borrow_amount_unreadable` or `totals_missing`.
+
+### Removed
+- The plan 01 probe, `analytics-service/scripts/utamark_probe.py`, and its test `tests/test_utamark_probe.py`. It ran once on the worker on 2026-12-20, and its result is recorded in the phase.
+
+### Tests
+- **New and changed test files.**
+  - New: `tests/test_bybit_btc_anchor_derive.py`, which runs the real derive, anchor, gate and compose, and the shared fixture `tests/fixtures/bybit_uta_rows.py`.
+  - Changed: `tests/test_nav_marks_bybit_uta.py`, `tests/test_nav_marks_l4_read.py` and `tests/test_upnl_venues.py`.
+- **PROOF-01.** Each gate was neutered and shown RED on its named node, restored from a byte backup with `cp` and `cmp`, and shown GREEN. That covers plan 02's ten, plan 03's seven, plan 04's eight, plan 05's seven and every review-fix gate. The records are in the phase's SUMMARYs and review files.
+- **The `computed_at` reader census counts the new marker.** `src/__tests__/computed-at-reader-census.test.ts` now classifies 18 `computed_at` sites in `job_worker.py`, not 17. The new one is the basis-change marker's `allocator_equity_derived` upsert (other-table, the seventh such upsert). The first CI run of this PR failed `frontend-test (1)` on exactly that count.
+- **The Phase 289 Bybit AUM oracles use coherent coin rows.** `tests/test_aum_venue_oracles.py` (added by #1555) built its Bybit USDT coin row without `equity` or `usdValue`. The fixed mark read refuses such a row by name, so its three Bybit arms failed once the two changes met on `main`. The row is now built with `uta_coin`, Bybit's own shape, and the oracle values are unchanged.
+- **The test that pins the Phase 300 first-mark freeze can now fail.** It reaches the frozen branch and asserts the frozen base.
+- **Results.**
+  - The five phase test files: 256 passed.
+  - CI mypy strict: clean on 153 files.
+  - The local full suite (plan 05, before the review fixes): 22 failures, all outside this change. 18 come from the local venv's quantstats 0.0.81 against the 0.0.86 pin, 1 from local xdist 3.8.0, and 3 are load-timing failures that pass serially. CI's venv carries the pinned versions and is the authority.
+
+### Notes
+- **Known limits, accepted:**
+  1. A Bybit key holding a dust-sized BTC balance now also waits for the close, and on a night with no close past 06:00Z it refuses `wallet_unpriced`.
+  2. If a book's ONLY key is a never-marked Bybit key holding BTC, and its close is still missing past the cutoff, the book shows the rebuilding panel that night with the key unnamed. This is the same handling MT5 has when every key is left out (MR-FR-01), and no such key is on PROD. It is pinned by a one-key compose test.
+  3. The dashboard entry for that omitted key says `day_unknown`, not the close day.
+  4. The strategy side gets no marker row of its own. Its return series moves to the new basis from the same change day.
+  5. If the new code is deployed after the old worker already stored that night's mark, the marker is dated that day. For id-17-BYBIT-1 the old worker refused every night, so this cannot occur for it.
+- **Phase 296's dated-basis text** should say "the first Bybit mark stored after the deploy", because the marker is per allocator, not per key.
+- **Phase 289 coupling, checked.** #1555 asked Phase 301 to keep the Bybit row of `_BASIS_BY_VENUE` in step with the anchor. The live arm is now `fetch_bybit_anchor_with_btc`: the stable coins plus BTC at the stored daily close. That is still wallet balances with no open profit in it, so the row stays `("account_equity", "wallet_only")`. Only the coupling note in `services/aum_basis.py` and that row's comment change.
+- **Overlaps.** Phase 300 OUTOFWINDOW (#1550) edits sit next to this change in `job_worker.py`, and none of its lines changed; its first-mark freeze tests pass. Phase 289 BAUM-02 owns the AUM side of the same key.
+- **No `TODOS.md` entry is closed by this PR.**
+- **Do not merge between 00:00Z and 01:45Z,** the nightly chain window.
+
 ## [0.133.162.10] - 2026-12-21 — Phase 289 BOOKAUM backend: each key's AUM terminal is written beside the book curve, with a named equity basis, and the MT5 credit field is stored
 
 Backend PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-02, BAUM-05 and the MT5 credit ruling). It changes `analytics-service/` only: no migration, workflow, router or UI file. The fields it adds are additive, and no displayed figure reads them yet, so it moves no displayed figure, MT5 included. The UI that reads them ships in a later PR. The branch applies the backend diff of 16 phase-branch commits: 4 feature, 6 test, 1 docs and 5 review-fix commits.

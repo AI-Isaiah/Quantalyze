@@ -8,7 +8,7 @@ import random
 import re
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -4293,6 +4293,67 @@ async def fetch_usdt_balance_with_status(
     return None, False
 
 
+async def _fetch_bybit_stable_sum(
+    exchange: ccxt.Exchange,
+) -> tuple[float, Mapping[Any, Any]] | None:
+    """One ``fetch_balance`` and the signed sum of every stable coin's quantity,
+    shared by ``fetch_bybit_stable_wallet_with_status`` and
+    ``fetch_bybit_anchor_with_btc`` so the two readers cannot disagree on which
+    coins count or on how a malformed stable quantity reads.
+
+    Returns ``(stable_sum, totals)`` on a clean read (``totals`` is ccxt's
+    ``balance['total']`` mapping, for a caller that also reads a non-stable
+    coin), or ``None`` when the read is unreadable: ``fetch_balance`` raised,
+    ``total`` is not a mapping, a stable quantity is malformed or non-finite, or
+    ANY stable quantity is ``None``. The ``None`` return has already been logged.
+    """
+    try:
+        balance = await exchange.fetch_balance()
+    except Exception as e:
+        # Same scrub as fetch_usdt_balance_with_status (NEW-C13-10): a signed
+        # request error can embed the HMAC signature in str(e).
+        logger.warning(
+            "Could not fetch account balance: exc_class=%s scrubbed=%s",
+            type(e).__name__, scrub_freeform_string(str(e)),
+        )
+        return None
+    try:
+        totals = balance.get("total")
+        if not isinstance(totals, Mapping):
+            raise TypeError("balance total is not a mapping")
+        stable_qtys: list[float] = []
+        none_coins: list[str] = []
+        for coin, qty in totals.items():
+            if not is_stable_value(str(coin)):
+                continue
+            if qty is None:
+                none_coins.append(str(coin))
+                continue
+            try:
+                q = float(qty)
+            except (TypeError, ValueError):
+                raise ValueError(f"stable quantity for {coin} is unreadable") from None
+            if not math.isfinite(q):
+                raise ValueError(f"stable quantity for {coin} is unreadable")
+            stable_qtys.append(q)  # signed: a borrowed stable coin reduces the wallet
+        # fsum is exact, so the anchor is identical for any order of coins.
+        stable_sum = math.fsum(stable_qtys)
+    except (TypeError, ValueError, AttributeError) as e:
+        logger.error(
+            "Malformed balance response shape: exc_class=%s scrubbed=%s",
+            type(e).__name__, scrub_freeform_string(str(e)),
+        )
+        return None
+    if none_coins:
+        # A None stable quantity makes the sum partial whether or not another
+        # stable coin parses, so the read is unreadable, never a smaller anchor.
+        logger.warning(
+            "Stable coin quantity is None, read unreadable: coins=%s", ",".join(none_coins),
+        )
+        return None
+    return stable_sum, totals
+
+
 async def fetch_bybit_stable_wallet_with_status(
     exchange: ccxt.Exchange,
 ) -> tuple[float | None, bool]:
@@ -4326,52 +4387,80 @@ async def fetch_bybit_stable_wallet_with_status(
     write ``api_keys.account_balance_usdt`` and strategy capital, which stay
     USDT-only (Phase 231 ruling OQ1 Option A).
     """
-    try:
-        balance = await exchange.fetch_balance()
-    except Exception as e:
-        # Same scrub as fetch_usdt_balance_with_status (NEW-C13-10): a signed
-        # request error can embed the HMAC signature in str(e).
-        logger.warning(
-            "Could not fetch account balance: exc_class=%s scrubbed=%s",
-            type(e).__name__, scrub_freeform_string(str(e)),
-        )
+    read = await _fetch_bybit_stable_sum(exchange)
+    if read is None:
         return None, True
-    try:
-        totals = balance.get("total")
-        if not isinstance(totals, Mapping):
-            raise TypeError("balance total is not a mapping")
-        stable_qtys: list[float] = []
-        none_coins: list[str] = []
-        for coin, qty in totals.items():
-            if not is_stable_value(str(coin)):
-                continue
-            if qty is None:
-                none_coins.append(str(coin))
-                continue
-            try:
-                q = float(qty)
-            except (TypeError, ValueError):
-                raise ValueError(f"stable quantity for {coin} is unreadable") from None
-            if not math.isfinite(q):
-                raise ValueError(f"stable quantity for {coin} is unreadable")
-            stable_qtys.append(q)  # signed: a borrowed stable coin reduces the wallet
-        # fsum is exact, so the anchor is identical for any order of coins.
-        stable_sum = math.fsum(stable_qtys)
-    except (TypeError, ValueError, AttributeError) as e:
-        logger.error(
-            "Malformed balance response shape: exc_class=%s scrubbed=%s",
-            type(e).__name__, scrub_freeform_string(str(e)),
-        )
-        return None, True
-    if none_coins:
-        # A None stable quantity makes the sum partial whether or not another
-        # stable coin parses, so the read is unreadable, never a smaller anchor.
-        logger.warning(
-            "Stable coin quantity is None, read unreadable: coins=%s", ",".join(none_coins),
-        )
-        return None, True
+    stable_sum, _totals = read
     if stable_sum > 0:
         return stable_sum, False
+    return None, False
+
+
+async def fetch_bybit_anchor_with_btc(
+    exchange: ccxt.Exchange,
+    btc_close_reader: Callable[[], Awaitable[float | None]],
+) -> tuple[float | None, bool]:
+    """Phase 301 UTAMARK (CONTEXT Q2, founder 2026-12-20; P-14) — the Bybit derive
+    anchor with BTC counted: the signed stable-coin sum ``fetch_bybit_stable_wallet_with_status``
+    reads, plus the BTC quantity at the stored daily BTC close the caller's reader returns.
+
+    This revisits the Phase 231 scope note (a non-stable coin never enters the
+    anchor). The probe record (``301-PROBE-RESULT.md``) measured the live key
+    holding one stable coin and BTC, and D-04 compares the mark's all-asset wallet
+    with this anchor, so an anchor that left BTC out would refuse the same key every
+    night. Only the coin whose code is exactly ``BTC`` is added: another non-stable
+    coin (ETH, ...) stays out, and D-04 refuses ``wallet_basis_mismatch`` by name for
+    a material one, the basis that truly diverges. The price is the passed close and
+    nothing else: no ticker, no positions read, one ``fetch_balance``.
+
+    ``btc_close_reader`` is a zero-argument coroutine function returning the stored
+    close (a float) or ``None``. It is awaited ONLY when the BTC quantity is not 0,
+    so a USDT-only key makes no database read, and never after an unreadable read.
+
+    Returns ``(balance, balance_error)`` on the same three-state contract:
+
+        * ``(float, False)`` — positive signed total: stable sum, plus BTC quantity
+          x close when BTC is held and the close is a finite positive number.
+        * ``(None, False)`` — a clean read whose total is at or below 0.
+        * ``(None, True)`` — everything the stable reader calls unreadable, and a
+          PRESENT BTC quantity that is ``None``, not a number or not finite (a
+          garbled BTC leg is never read as a smaller anchor).
+
+    A held BTC quantity with a close of ``None`` (or one that is not a finite
+    positive number) leaves today's stable-only anchor with ``balance_error`` False:
+    the derive learns why from its own close source (plan 04), not from this read.
+    """
+    read = await _fetch_bybit_stable_sum(exchange)
+    if read is None:
+        return None, True
+    stable_sum, totals = read
+    btc_qty = 0.0
+    if "BTC" in totals:
+        raw_btc = totals["BTC"]
+        try:
+            if raw_btc is None:
+                raise TypeError("BTC quantity is None")
+            btc_qty = float(raw_btc)
+            if not math.isfinite(btc_qty):
+                raise ValueError("BTC quantity is not finite")
+        except (TypeError, ValueError) as e:
+            # Class name only: no amount and no coin code in the log line.
+            logger.error(
+                "Malformed BTC leg in balance response: exc_class=%s", type(e).__name__,
+            )
+            return None, True
+    total = stable_sum
+    if btc_qty != 0.0:
+        close = await btc_close_reader()
+        if (
+            isinstance(close, (int, float))
+            and not isinstance(close, bool)
+            and math.isfinite(close)
+            and close > 0
+        ):
+            total = stable_sum + btc_qty * float(close)
+    if total > 0:
+        return total, False
     return None, False
 
 
@@ -4561,7 +4650,10 @@ async def fetch_account_equity_usd(
 
 
 async def fetch_account_equity_and_upnl_usd(
-    exchange: ccxt.Exchange, venue: str,
+    exchange: ccxt.Exchange,
+    venue: str,
+    *,
+    btc_close_reader: Callable[[], Awaitable[float | None]] | None = None,
 ) -> tuple[float | None, bool, float, bool]:
     """Venue-dispatched account equity + companion open-uPnL wedge (SC-1).
 
@@ -4579,8 +4671,11 @@ async def fetch_account_equity_and_upnl_usd(
       (ccxt 4.5.88 ``bybit.parse_balance``: ``total`` is the coin ``walletBalance``;
       ``binance.parse_balance_custom``, spot: ``total`` is free + locked). Bybit's
       anchor sums every stable coin's wallet balance
-      (``fetch_bybit_stable_wallet_with_status``, VREAD-01); Binance's is the USDT
-      coin alone. The wedge is
+      (``fetch_bybit_stable_wallet_with_status``, VREAD-01); when the derive passes a
+      ``btc_close_reader`` (Phase 301 UTAMARK, CONTEXT Q2) it also counts the BTC
+      quantity at that stored close (``fetch_bybit_anchor_with_btc``) and another
+      non-stable coin still stays out. Binance's is the USDT coin alone and never
+      reads the reader (P-13). The wedge is
       STRUCTURALLY 0.0 by construction, so a downstream subtract can never
       double-count (Q2 / Pitfall 2). Returning a non-zero wedge here is the
       double-count bug — it is hard-coded 0.0, NOT a read field, so it is never
@@ -4591,7 +4686,8 @@ async def fetch_account_equity_and_upnl_usd(
       (Phase 167.2.1.1).
 
     ``fetch_account_equity_usd`` (the 2-tuple) is left intact for allocator /
-    other callers.
+    other callers. ``btc_close_reader`` defaults to ``None``, which is exactly the
+    stable-only Bybit anchor every other caller reads.
     """
     if venue == "okx":
         eq, upl, upl_unreadable = await fetch_okx_total_equity_and_upl_usd(exchange)
@@ -4602,7 +4698,12 @@ async def fetch_account_equity_and_upnl_usd(
             (upl_unreadable if eq is not None else False),
         )
     if venue == "bybit":
-        equity, balance_error = await fetch_bybit_stable_wallet_with_status(exchange)
+        if btc_close_reader is not None:
+            equity, balance_error = await fetch_bybit_anchor_with_btc(
+                exchange, btc_close_reader,
+            )
+        else:
+            equity, balance_error = await fetch_bybit_stable_wallet_with_status(exchange)
         return equity, balance_error, 0.0, False
     equity, balance_error = await fetch_usdt_balance_with_status(exchange)
     return equity, balance_error, 0.0, False

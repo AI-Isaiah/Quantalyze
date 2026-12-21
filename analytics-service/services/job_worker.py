@@ -170,7 +170,9 @@ from services.unit_switch_series import SWITCH_ANCHOR_UNPRICED, SwitchedSeries, 
 from services.ingestion._timestamps import coerce_to_aware_utc
 from services.positions import (
     BYBIT_LIST_NOT_ENDED_REASON,
+    OKX_UNKNOWN_INSTRUMENT_REASON,
     BybitPositionReadRefused,
+    OkxPositionReadRefused,
     fetch_positions,
     persist_position_snapshots,
 )
@@ -514,6 +516,7 @@ _MT5_CURRENCY_BLANK_MESSAGE: Final[str] = (
 )
 # 164.6.6.2.1 SFH-01 -- the stored BTC closes could not be read, so a key's USD inputs cannot
 # be formed. A read fault, never a verdict on the key: transient, nothing written.
+# Phase 301 also uses it for a Bybit key's BTC leg (`_BybitBtcCloseSource`): the text names no venue.
 _MT5_BTC_CLOSES_UNREADABLE_MESSAGE: Final[str] = (
     "derive_broker_dailies: the stored BTC prices were not readable — retrying"
 )
@@ -1559,12 +1562,17 @@ def classify_exception(exc: Exception) -> tuple[ErrorKind, str]:
     # did not end within the page cap. Every other reason (a cursor that did not advance, a reply
     # with no list, a position row with no size or mark) can be a venue blip, so it stays
     # ``unknown`` and is retried; failing it for good would withhold the allocator's whole Bybit
-    # book with no second attempt.
+    # book with no second attempt. Phase 292 FX-04 applies the same rule to
+    # ``OkxPositionReadRefused``: no instrument record in the markets ccxt loads inside
+    # ``fetch_positions`` (or an instId the symbol grammar rejects) is deterministic, a retry
+    # reloads the same list; the unusable-mark and unreadable-value reasons stay retried.
     if isinstance(exc, BybitTradeWindowIncomplete) and exc.reason in (
         "page_cap", "start_too_old", "unreadable_fill",
     ):
         return ("permanent", str(exc)[:500])
     if isinstance(exc, BybitPositionReadRefused) and str(exc) == BYBIT_LIST_NOT_ENDED_REASON:
+        return ("permanent", str(exc)[:500])
+    if isinstance(exc, OkxPositionReadRefused) and str(exc) == OKX_UNKNOWN_INSTRUMENT_REASON:
         return ("permanent", str(exc)[:500])
 
     # Phase 215 SC-4: the CSV runner's four former HTTP raise sites are worker domain
@@ -5590,6 +5598,69 @@ async def _clear_nav_mark_refusal(
         )
 
 
+#: Phase 301 UTAMARK (Q2, P-7 / FX-07): the ``allocator_equity_derived`` row family that dates a
+#: change of basis. ``kind = BASIS_CHANGE_KIND_PREFIX + <rule word>``, one row per allocator. The
+#: ``kind`` column has no CHECK, so this family needs no migration, and the compose's orphan sweep
+#: reads only ``kind LIKE 'key_inputs:%'`` rows, so the row is inert until Phase 296 reads it.
+BASIS_CHANGE_KIND_PREFIX: Final[str] = "basis_change:"
+
+#: The rule word of the Phase 301 change: a Bybit key's BTC counts in its anchor at the stored daily
+#: BTC close, and its open profit is read from the coin rows (not ``totalEquity - totalWalletBalance``).
+BASIS_CHANGE_RULE_BYBIT_BTC_IN_ANCHOR: Final[str] = "bybit_btc_in_anchor"
+
+
+async def _record_basis_change_once(
+    supabase: Any,
+    *,
+    allocator_id: str,
+    rule: str,
+    day: str,
+    job_id: Any,
+) -> None:
+    """Date a change of basis once per allocator, keeping the FIRST day (Phase 301 Q2, P-7 / FX-07).
+
+    Q2 (founder, 2026-12-20): BTC held on a Bybit account counts in the key's anchor at the stored
+    daily BTC close from the change day, "with a P-7 / FX-07 dated basis-change marker and no rewrite
+    of past marks". This writes that marker: ``allocator_equity_derived`` ``kind =
+    BASIS_CHANGE_KIND_PREFIX + rule``, payload ``{rule, from_mark_day}`` and nothing else (the rule
+    word and an ISO day: no key id, no amount). The upsert is ``ON CONFLICT (allocator_id, kind) DO
+    NOTHING`` (``ignore_duplicates=True``), so the first writer's day stays and a later night never
+    moves it. There is no select, so the write is one round trip.
+
+    The row is the BOOK's, keyed by the key's owner: whichever derive mode (key or strategy) stores
+    the key's first mark after the change writes it, with that mark's day (marks are one per key per
+    day). The strategy side gets no marker row of its own; the CHANGELOG names its change day (the W3
+    limit, recorded in 301-05). Phase 296 reads the row. The ``kind`` column has no CHECK, so no
+    migration is needed.
+
+    NEVER raises (a refused mark never fails a derive, and neither does the note of it): a failure
+    logs one ERROR carrying the rule word, the day and the error's code (``getattr(exc, "code",
+    None)``: a PostgREST or SQLSTATE code, never its text) and goes to Sentry, so a founder can
+    backfill the true day. The found-stored-mark branch of ``_write_nav_mark_for_this_derive`` calls
+    this again on a later derive of the same night, which heals a failed first write (WR-02)."""
+
+    def _persist() -> None:
+        supabase.table("allocator_equity_derived").upsert(
+            {
+                "allocator_id": allocator_id,
+                "kind": BASIS_CHANGE_KIND_PREFIX + rule,
+                "payload": {"rule": rule, "from_mark_day": day},
+                "computed_at": datetime.now(timezone.utc).isoformat(),
+            },
+            on_conflict="allocator_id,kind",
+            ignore_duplicates=True,
+        ).execute()
+
+    try:
+        await db_execute(_persist)
+    except Exception as exc:  # noqa: BLE001 - additive; the derive's outcome must not change
+        logger.error(
+            "derive_broker_dailies: basis change marker not recorded (rule=%s day=%s error=%s code=%s)",
+            rule, day, type(exc).__name__, getattr(exc, "code", None),
+        )
+        _capture_read_failure(exc, job_id=job_id)
+
+
 #: Phase 186 D-05: the ``allocator_equity_derived`` row family that names a key whose realized or
 #: funding read came back truncated or failed. ``kind = READ_INCOMPLETE_KIND_PREFIX + <api_key_id>``.
 #: The compose (plan 186-11) reads it so a refused-but-working key leaves the book instead of being
@@ -5783,6 +5854,69 @@ async def _land_latest_switch_close(latest_close_day: str, *, job_id: Any) -> No
         logger.warning(
             "derive_broker_dailies: switch close writer failed (%s)", type(exc).__name__
         )
+
+
+class _BybitBtcCloseSource:
+    """The stored BTC close for the latest completed UTC day, read once for one Bybit derive.
+
+    Phase 301 UTAMARK (CONTEXT Q2, founder 2026-12-20; P-14): a Bybit key's anchor counts its BTC
+    at the stored daily close, and the mark's comparator uses the SAME close, so the derive builds
+    one source and hands its value to both. It is built by VENUE and never by mode (W3, plan check
+    round 1): key mode and strategy mode share the ccxt branch that reads the anchor and the mark,
+    and a key must never carry two anchors (the 287 inconsistency class).
+
+    ``get`` is the anchor's ``btc_close_reader``. It is memoised (a second call reads nothing) and
+    it never raises a store fault: that becomes a state the derive judges. ``state`` is
+
+    * ``unused``: never asked (the key holds no BTC, so no database read was made);
+    * ``ok``: the close is in ``value``;
+    * ``missing``: the store answered and that day's close is not in it, after ONE request to the
+      benchmark writer (through ``_land_latest_switch_close`` only) and a re-read. An empty store
+      (no usable close at all) never reaches the writer (the Phase 270 D-B rule);
+    * ``unreadable``: the store could not be read. An outage is not an absence (SFH-01 of
+      164.6.6.2.1), so the derive fails transiently instead of storing a refusal nobody checked.
+
+    The close arrives late on about half the nights (RESEARCH 3.5, measured: 00:05Z on 15 of 30
+    nights, 00:10Z to 00:28Z on 13, 01:49Z on 2) while the derive reads the mark at about 00:10Z,
+    so ``missing`` is common and the derive defers on it until ``_switch_close_cutoff``. No log
+    line carries the close, an amount or a key id.
+    """
+
+    def __init__(self, now: datetime, job_id: Any) -> None:
+        from services.native_to_usd import latest_completed_close_day
+
+        self._now = now
+        self._job_id = job_id
+        self.close_day: str = latest_completed_close_day(now).date().isoformat()
+        self.state: Literal["unused", "ok", "missing", "unreadable"] = "unused"
+        self.value: float | None = None
+
+    async def get(self) -> float | None:
+        if self.state != "unused":
+            return self.value
+        from services.benchmark import BtcClosesReadError, read_btc_closes
+        from services.native_to_usd import price_live_balance
+
+        try:
+            closes = await read_btc_closes()
+            if closes is None:
+                # The store answered and holds no usable close at all: the writer is not asked.
+                self.state = "missing"
+                return None
+            priced = price_live_balance(1.0, "BTC", closes, self._now)
+            if priced is None:
+                await _land_latest_switch_close(self.close_day, job_id=self._job_id)
+                priced = price_live_balance(1.0, "BTC", await read_btc_closes(), self._now)
+        except BtcClosesReadError:
+            logger.warning("derive_broker_dailies: bybit btc close store unreadable (reason=unreadable)")
+            self.state = "unreadable"
+            return None
+        if priced is None:
+            self.state = "missing"
+            return None
+        self.state = "ok"
+        self.value = priced[0]
+        return self.value
 
 
 async def _defer_switch_close(supabase: Client, job: dict[str, Any]) -> DispatchResult:
@@ -6919,7 +7053,7 @@ def _realized_era_frozen_at_first_mark(
 
 
 async def _read_marked_equity_once_per_day(
-    ctx: Any, venue: str
+    ctx: Any, venue: str, *, btc_close: float | None = None
 ) -> tuple[StoredMark | None, tuple[float, float, float] | str | None, datetime | None]:
     """The Bybit/Binance mark read, at most once per key per UTC day (L4, D-16, W3).
 
@@ -6937,6 +7071,10 @@ async def _read_marked_equity_once_per_day(
     ``balance_error`` (D-10).
     Venue error text is never logged here: the class name only. A database error from the
     stored-mark read bubbles like every other derive write (the job retries).
+
+    ``btc_close`` (Phase 301) is the stored BTC close the derive priced its Bybit anchor with; the
+    Bybit read forwards it so both sides of the wallet check use one BTC price. Binance never
+    receives it.
     """
     key_id: str = ctx.key_row["id"]
     closed_day = mark_day_for(_utc_now())
@@ -6992,6 +7130,7 @@ async def _read_marked_equity_once_per_day(
             read_marked_equity_usd(
                 ctx.exchange, venue,
                 supabase=ctx.supabase, allocator_id=ctx.key_row["user_id"], api_key_ids=group_ids,
+                **({"btc_close": btc_close} if venue == "bybit" else {}),
             ),
             timeout=_BROKER_CRAWL_TIMEOUT_S,
         )
@@ -8720,6 +8859,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         _moved_flow_price_failure: str | None = None
         _stored_nav_mark: StoredMark | None = None
         _nav_mark_refusal: str | None = None
+        # Phase 301 UTAMARK: the Bybit BTC close source, built in the ccxt branch below. Defined here
+        # so the key_inputs anchor ladder can read its state on every venue (``None`` off Bybit).
+        _btc_close_source: _BybitBtcCloseSource | None = None
         # Plan 15 (L4, D-16): Bybit/Binance only. ``read_marked_equity_usd``'s result, a tuple
         # or a refusal token; ``None`` when the day's mark was already stored (W3: then
         # ``_stored_nav_mark`` is that row from the start and the writer returns it).
@@ -8751,12 +8893,23 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         async def _write_nav_mark_for_this_derive() -> tuple[StoredMark | None, str | None]:
             if venue in _NAV_MARK_MARKED_EQUITY_VENUES and _stored_nav_mark is not None:
                 # W3 (plan 15): the day's mark was already stored when this derive began, so its
-                # read was skipped; that row is the authority and nothing is written.
+                # read was skipped; that row is the authority and no mark is written.
                 await _clear_nav_mark_refusal(
                     ctx.supabase,
                     allocator_id=ctx.key_row["user_id"],
                     api_key_id=ctx.key_row["id"],
                 )
+                if venue == "bybit":
+                    # Phase 301 WR-02 / F4: heal a failed first marker write on the same night. The
+                    # upsert is idempotent (``ignore_duplicates``), so it keeps any earlier day and
+                    # only fills a marker that is missing, with the stored mark's own day.
+                    await _record_basis_change_once(
+                        ctx.supabase,
+                        allocator_id=ctx.key_row["user_id"],
+                        rule=BASIS_CHANGE_RULE_BYBIT_BTC_IN_ANCHOR,
+                        day=_stored_nav_mark.mark_day,
+                        job_id=job.get("id"),
+                    )
                 return _stored_nav_mark, None
             if (
                 venue not in _NAV_MARK_UNIFORM_VENUES
@@ -8861,6 +9014,19 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 venue, _mark_key_id, _stored.mark_day,
                 datetime.fromisoformat(_stored.marked_at) == built.marked_at,
             )
+            if venue == "bybit":
+                # Phase 301 Q2 (P-7 / FX-07): date the change of basis once per allocator, from the
+                # first Bybit mark stored after it. Only a newly stored mark gets here: a refused
+                # mark returned above, and the W3 found-stored-mark branch at the top of this
+                # function writes the same marker with the stored day (WR-02). First day kept
+                # (ignore_duplicates).
+                await _record_basis_change_once(
+                    ctx.supabase,
+                    allocator_id=_mark_owner_id,
+                    rule=BASIS_CHANGE_RULE_BYBIT_BTC_IN_ANCHOR,
+                    day=_stored.mark_day,
+                    job_id=job.get("id"),
+                )
             await _clear_nav_mark_refusal(
                 ctx.supabase, allocator_id=_mark_owner_id, api_key_id=_mark_key_id
             )
@@ -11513,15 +11679,59 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # static text, never logger.exception. The unsupported-venue branch is a
             # PERMANENT classification (a return, not a raise) so the timeout arm
             # never sees it.
+            # Phase 301 UTAMARK (CONTEXT Q2, W3): a Bybit key's anchor counts its BTC at the stored
+            # close and the mark reads the SAME close. The source is built by VENUE, never by
+            # ``is_key_mode``: this branch serves key mode and strategy mode, and one key must carry
+            # one anchor. Every other venue's call carries no new argument.
+            _btc_close_source = (
+                _BybitBtcCloseSource(_utc_now(), job.get("id")) if venue == "bybit" else None
+            )
+            _anchor_kwargs: dict[str, Any] = (
+                {} if _btc_close_source is None else {"btc_close_reader": _btc_close_source.get}
+            )
             try:
                 equity, balance_error, open_unrealized_usd, upnl_unreadable = (
                     await asyncio.wait_for(
-                        fetch_account_equity_and_upnl_usd(ctx.exchange, venue),
+                        fetch_account_equity_and_upnl_usd(ctx.exchange, venue, **_anchor_kwargs),
                         timeout=_BROKER_CRAWL_TIMEOUT_S,
                     )
                 )
                 # 167.2.1.1.1 D-03: the instant this equity read finished is the mark's read time.
                 _mark_read_at = _utc_now()
+                if _btc_close_source is not None:
+                    # Judged BEFORE the mark read, so a deferral costs the venue no mark read (D-16's
+                    # once-a-day budget). An unreadable store is a transient failure, never an
+                    # absence; a missing close defers until the cutoff unless the closed day's mark
+                    # is already stored (the stored row is the authority); at or after the cutoff
+                    # the derive completes and the mark read refuses ``wallet_unpriced`` by name.
+                    if _btc_close_source.state == "unreadable":
+                        return DispatchResult(
+                            outcome=DispatchOutcome.FAILED,
+                            error_message=_MT5_BTC_CLOSES_UNREADABLE_MESSAGE,
+                            error_kind="transient",
+                        )
+                    if (
+                        _btc_close_source.state == "missing"
+                        and _utc_now() < _switch_close_cutoff(_btc_close_source.close_day)
+                    ):
+                        _marked_key_id = ctx.key_row["id"]
+                        _marked_day = mark_day_for(_utc_now())
+                        _already_marked = await db_execute(
+                            lambda: read_stored_mark(ctx.supabase, _marked_key_id, _marked_day)
+                        )
+                        if _already_marked is None:
+                            return await _defer_switch_close(ctx.supabase, job)
+                    if (
+                        _btc_close_source.state == "missing"
+                        and _utc_now() >= _switch_close_cutoff(_btc_close_source.close_day)
+                    ):
+                        # F3 (SFH): the one trace of the close that never came. The derive completes
+                        # (the mark refuses ``wallet_unpriced`` and the anchor is not judged, WR-01).
+                        logger.warning(
+                            "derive_broker_dailies: bybit btc close still missing past the cutoff "
+                            "(state=missing close_day=%s api_key=%s)",
+                            _btc_close_source.close_day, ctx.key_row["id"],
+                        )
                 # Phase 256: drain the live per-coin share the OKX balance response recorded, on the
                 # statement right after the awaited read (a later read on this task would reset it).
                 _okx_ccy_share = get_and_clear_last_okx_ccy_share() if venue == "okx" else None
@@ -11534,7 +11744,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         _stored_nav_mark,
                         _marked_equity_read,
                         _read_done_at,
-                    ) = await _read_marked_equity_once_per_day(ctx, venue)
+                    ) = await _read_marked_equity_once_per_day(
+                        ctx,
+                        venue,
+                        btc_close=None if _btc_close_source is None else _btc_close_source.value,
+                    )
                     if _read_done_at is not None:
                         _mark_read_at = _read_done_at
                 elif venue == "okx":
@@ -13360,6 +13574,17 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             else (float(equity) if equity is not None and not _native_key_usd else None)
         )
         _unpriced_close_day: str | None = None
+        # Phase 301 WR-01 (P-9): a Bybit key holding BTC whose close is missing and whose label-day
+        # mark is not anchored (a day whose mark is already stored anchors on that mark and leaves
+        # this flag off) has a live read that is the STABLE-ONLY sum. That is not the key's capital,
+        # so the ladder below must not judge it (never ``balance_error`` or ``dust``): the stale-mark
+        # carry below supplies the last stored mark, and a key with none is left out of the book by
+        # name.
+        _btc_close_unpriced = (
+            _btc_close_source is not None
+            and _btc_close_source.state == "missing"
+            and _anchor_mark is None
+        )
         if _anchor_mark is None and _native_key_usd and equity is not None:
             from services.native_to_usd import latest_completed_close_day, price_live_balance
 
@@ -13380,6 +13605,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # so this is never ``dust``; it is not a read failure either, so it is named apart
             # from ``balance_error``. ``unpriced_close_day`` below says which close.
             _anchor_null_reason = "native_unpriced"
+        elif _btc_close_unpriced:
+            # WR-01: the same by-name reason a BTC MT5 key takes. The compose omits a null-anchor key
+            # with this reason from the book by name (``native_unpriced_key_omitted``, no
+            # ``DROPPED_KEY``), and the key_inputs row carries no native fields, so the dashboard
+            # names the account as out of the total (``day_unknown``). Never ``balance_error``.
+            _anchor_null_reason = "native_unpriced"
         elif _anchor_basis is None or (_anchor_mark is None and balance_error):
             # (A stored-mark anchor skips the read-failure arms: ``balance_error`` and
             # ``native_unpriced`` describe THIS derive's own read, which is not the anchor. The
@@ -13395,7 +13626,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _anchor_null_reason = "flow_drop"
         if (
             _anchor_mark is None
-            and _anchor_null_reason is None
+            and (_anchor_null_reason is None or _btc_close_unpriced)
             and _applied_marks is not None
             and _applied_marks.terminal is not None
             and _mark_read_at is not None
@@ -13412,6 +13643,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             ):
                 _anchor_mark = _stale_mark
                 _anchor_basis = float(_stale_mark.nav_usd)
+                if _btc_close_unpriced:
+                    _anchor_null_reason = None
         # ``_anchor_basis`` is provably non-None when _anchor_null_reason is None (the
         # ``is None`` branch above stamps "balance_error"); the explicit ``is not None`` is a
         # mypy narrowing that changes no runtime path.

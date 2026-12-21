@@ -19,8 +19,10 @@
 --         from service_role, and the BEFORE UPDATE OR DELETE row trigger refuses every
 --         UPDATE and every DIRECT DELETE from the table owner and BYPASSRLS roles too.
 --   D-20(c) The same trigger lets the api_keys foreign key cascade through (trigger depth
---         greater than one), so delete_allocator_api_key and an auth user delete still
---         erase the readings while an unrelated user's reading stays. Assumption A6
+--         greater than one), so a key row deleted outright and an auth user delete still
+--         erase the readings while an unrelated user's reading stays. (Since Phase 294 the
+--         app path, delete_allocator_api_key, tombstones the key and erases nothing; that
+--         half is KD-HISTORY-KEPT in test_key_lifecycle_tombstone.sql.) Assumption A6
 --         (RI-driven cascades fire the trigger nested) is PROVEN on the lane by arms 7a and 7b.
 --
 -- Arms (LISTED and EXECUTED in this order; the order is LOAD-BEARING because each twin's
@@ -45,8 +47,10 @@
 --   6   a table-OWNER direct DELETE is refused by the trigger at trigger depth 1; the row is
 --       still there.
 --   7a  soft disconnect first: setting api_keys.disconnected_at leaves the key's readings in
---       place (D-16). Then delete_allocator_api_key(key, false), called as the owning user,
---       erases that key's readings through the cascade (the trigger admits depth >= 2).
+--       place (D-16). Then the key row is deleted outright (a true DELETE as the session
+--       owner), which erases that key's readings through the cascade (the trigger admits
+--       depth >= 2). Phase 294 changed what the arm drives: it used to call
+--       delete_allocator_api_key, which now tombstones the key instead.
 --   7b  an auth user deleted takes its key's readings with it, and a third user's reading
 --       stays.
 --   8   deleting a compute_jobs row leaves the readings that carry its id, and the
@@ -71,7 +75,8 @@
 --
 -- ⭐ WHY 7a AND 7b ARE TWO ARMS WITH DIFFERENT MUTATIONS. Both erasure paths reach the readings
 -- at the same trigger depth (measured 2026-11-17 on the lane: direct DELETE depth 1,
--- delete_allocator_api_key depth 2, auth user delete depth 2), so no single depth edit can make
+-- delete_allocator_api_key depth 2, auth user delete depth 2; re-measured for Phase 294
+-- on the lane: a key row deleted outright depth 2, the same as the RPC), so no single depth edit can make
 -- one path fail and not the other, and a twin whose first failure names the OTHER arm is not a
 -- bite. 7a is bitten by refusing the cascade outright (a depth test nothing reaches), 7b by
 -- admitting the cascade only for a signed-in caller: 7a runs with request.jwt.claims set and
@@ -644,11 +649,12 @@ BEGIN
   -- no reading row, and the readings are checked still present BEFORE the key is deleted. The
   -- soft-disconnect half lives here on purpose: no migration edit can make an api_keys column
   -- update reach these rows, so a separate arm for it could never bite, and a vacuous arm is
-  -- worse than none. Then delete_allocator_api_key(key, false), called as the owning user
-  -- under SET LOCAL ROLE authenticated with request.jwt.claims set, deletes the key, and the
-  -- foreign key cascade erases that key's readings through the trigger at depth 2. A third
-  -- key's reading stays. A trigger error on the cascade is trapped and reported as this arm's
-  -- failure with its SQLSTATE.
+  -- worse than none. Then the key row is deleted outright, a true DELETE as the session
+  -- owner (Phase 294: delete_allocator_api_key is now a tombstone that keeps the readings,
+  -- KD-HISTORY-KEPT in test_key_lifecycle_tombstone.sql holds that half, so this arm proves
+  -- the FOREIGN KEY ACTION), and the foreign key cascade erases that key's readings through
+  -- the trigger at depth 2. A third key's reading stays. A trigger error on the cascade is
+  -- trapped and reported as this arm's failure with its SQLSTATE.
   -- RED-UNDER: change the trigger's depth test in 20261117120000 from "greater than one" to
   --            "greater than ninety-nine", so no cascade is ever admitted. Deleting a key
   --            that has readings is then refused (23514) and a user can no longer remove
@@ -676,16 +682,17 @@ BEGIN
   IF v_n <> 2 THEN
     RAISE EXCEPTION 'TEST FAILED (7a): a soft disconnect left % of the key''s 2 readings, expected both to be kept', v_n;
   END IF;
+  -- The claims stay set for this delete (as they were when the RPC was called under
+  -- SET LOCAL ROLE authenticated), because arm 7b's twin admits the cascade only for a
+  -- signed-in caller: 7a must still PASS signed in, or that twin would name 7a first.
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', v_a::text, 'role', 'authenticated')::text, true);
-  SET LOCAL ROLE authenticated;
   v_state := NULL; v_msg := NULL;
   BEGIN
-    PERFORM public.delete_allocator_api_key(v_ka, false);
+    DELETE FROM public.api_keys WHERE id = v_ka;
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
   END;
-  RESET ROLE;
   PERFORM set_config('request.jwt.claims', NULL, true);
   IF v_state IS NOT NULL THEN
     RAISE EXCEPTION 'TEST FAILED (7a): deleting the key raised % (%); a key with stored readings must still be deletable', v_state, v_msg;

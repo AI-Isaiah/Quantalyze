@@ -34,8 +34,10 @@
 --   5  authenticated INSERT and anon INSERT are each refused by a PRIVILEGE error,
 --      not by row-level security: the message is pinned, because FORCE RLS with no
 --      write policy would also answer 42501 and hide a stray INSERT grant.
---   6  deleting the key (through delete_allocator_api_key, the app path) removes
---      its marks although service_role holds no DELETE (A1, D-06 cascade).
+--   6  deleting the key row outright (a true DELETE as the session owner) removes
+--      its marks although service_role holds no DELETE (A1, D-06 cascade). Since Phase
+--      294 the app path (delete_allocator_api_key) is a tombstone that keeps the marks;
+--      that half is KD-HISTORY-KEPT in supabase/tests/test_key_lifecycle_tombstone.sql.
 --   7  deleting the auth user removes the marks (A1, D-06 cascade).
 --   8  owner coherence: a mark whose allocator_id is not the key owner is refused
 --      by the trigger and nothing is written; a mark for a key that does not exist
@@ -399,9 +401,12 @@ BEGIN
   END IF;
 
   -- ===== ARM 6 - deleting the key erases its marks (A1, D-06 cascade) =======
-  -- The key is deleted the way the app does it, through delete_allocator_api_key
-  -- as the owning authenticated user. service_role holds no DELETE on the marks
-  -- (arm 4), so the marks can only go through the foreign key's cascade.
+  -- The key row is deleted outright, as the session owner. Before Phase 294 this arm
+  -- drove it through delete_allocator_api_key; that function now tombstones the key and
+  -- removes nothing (KD-HISTORY-KEPT in test_key_lifecycle_tombstone.sql holds the
+  -- marks-are-kept half), so this arm proves the FOREIGN KEY ACTION by a true delete.
+  -- service_role holds no DELETE on the marks (arm 4), so the marks can only go through
+  -- the foreign key's cascade.
   -- RED-UNDER: change the api_key_id foreign key in 20261029120000 from
   --            ON DELETE CASCADE to ON DELETE RESTRICT. The key delete is then
   --            refused (23503) and the marks outlive their key.
@@ -420,17 +425,12 @@ BEGIN
   IF v_n <> 2 THEN
     RAISE EXCEPTION 'TEST FAILED (6): the seed stored % marks, expected 2', v_n;
   END IF;
-  PERFORM set_config('request.jwt.claims',
-    json_build_object('sub', v_u::text, 'role', 'authenticated')::text, true);
-  SET LOCAL ROLE authenticated;
   v_state := NULL; v_msg := NULL;
   BEGIN
-    PERFORM public.delete_allocator_api_key(v_k, false);
+    DELETE FROM public.api_keys WHERE id = v_k;
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
   END;
-  RESET ROLE;
-  PERFORM set_config('request.jwt.claims', NULL, true);
   IF v_state IS NOT NULL THEN
     RAISE EXCEPTION 'TEST FAILED (6): deleting the key raised % (%); a key with marks must still be deletable', v_state, v_msg;
   END IF;

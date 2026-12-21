@@ -228,15 +228,13 @@ const SQL_CENSUS: CensusMap = {
   "supabase/schema/functions/cleanup_abandoned_wizard_drafts.sql": {
     cls: "existence-or-count",
     calls: 0,
-    names: 1,
-    reason: "a NOT EXISTS probe (select 1 ... where h.api_key_id = k.id) so a key that holds rows is never swept; no level is read",
+    names: 3,
+    reason:
+      "three existence probes (select 1 ... where h.api_key_id = ...): two NOT EXISTS, one on the hard-delete step and one on the tombstone step's cursor (Phase 294), and a third inside the tombstone loop that re-reads the holdings after the row lock (PR1 review WR-01), so a key that holds rows is never swept or tombstoned by the sweep; no level is read",
   },
-  "supabase/schema/functions/delete_allocator_api_key.sql": {
-    cls: "sql-write-or-trigger",
-    calls: 0,
-    names: 1,
-    reason: "DELETE FROM allocator_holdings for one key when p_cascade_holdings is set; it removes stored rows and returns a count, presenting nothing",
-  },
+  // Phase 294 KEYREMOVAL plan 07: the row for supabase/schema/functions/delete_allocator_api_key.sql is GONE on purpose.
+  // The tombstone body no longer names allocator_holdings at all (holdings are kept, the cascade flag is ignored),
+  // and the walk reports a census row for a file it no longer finds reading the table as stale.
   "supabase/schema/functions/enforce_allocator_holdings_owner_coherence.sql": {
     cls: "sql-write-or-trigger",
     calls: 0,
@@ -248,6 +246,13 @@ const SQL_CENSUS: CensusMap = {
     calls: 0,
     names: 1,
     reason: "one masked mention, the function's own name; the RPC enqueues a holdings sync job and never reads allocator_holdings rows",
+  },
+  "supabase/schema/functions/sanitize_user.sql": {
+    cls: "sql-write-or-trigger",
+    calls: 0,
+    names: 1,
+    reason:
+      "Phase 294 D-02-1: one DELETE FROM allocator_holdings WHERE allocator_id = p_user_id, ahead of the api_keys delete, so GDPR erasure no longer raises 23503 on the RESTRICT foreign key; it removes the subject's stored rows and presents nothing",
   },
   "supabase/schema/functions/set_allocator_holdings_updated_at.sql": {
     cls: "sql-write-or-trigger",

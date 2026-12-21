@@ -51,7 +51,7 @@
     {
       "number": "290",
       "name": "FXRATES",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "291",
@@ -101,7 +101,7 @@
     {
       "number": "300",
       "name": "OUTOFWINDOW",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "301",
@@ -112,7 +112,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 7 of 21 · 19% · executing"
+    "reason": "Phase 7 of 21 · 24% · executing"
   },
-  "updated_at": "2026-12-20T16:44:15.309Z"
+  "updated_at": "2026-12-21T01:16:30.613Z"
 }
