@@ -237,3 +237,42 @@ PROOF-01 (verbatim lines):
   ```
 - Restore: `cp` back from `AEM.fixed.tsx`, `cmp` silent, `restored` printed. GREEN: `Test Files  1 passed (1)` / `Tests  32 passed (32)`.
 - Gates at the fix: `npm run typecheck` exit 0, `npm run lint` exit 0, `npx vitest run src/components/exchanges --testTimeout=90000` gave `Test Files  9 passed (9)` / `Tests  317 passed (317)`.
+
+## CI fix (PR #1564 e2e-seeded axe)
+
+CI job `e2e-seeded` (run `50863994146`) failed `e2e/axe-app-wide.spec.ts` "zero WCAG-AA violations on /allocations {one-strategy|several-strategy} (holdings)" (plan 289-07's strict all-impacts scan). Two violations, both in markup that predates Phase 289; the scan only sees them once the lazy Holdings panel has mounted, which is why one viewport passed.
+
+- `empty-table-header` (minor): `HoldingsTable.tsx` had `<th aria-label="Notes" />` (legacy table) and `<th aria-label="Status" />` (design table). axe wants text content. Both now carry `<span className="sr-only">…</span>`; the `<th>` classes are unchanged, so layout is identical.
+- `heading-order` (moderate): after the page `<h1>` "My allocation" the Holdings tab's first heading was an `<h3>` and the Exposure cards were `<h4>`. Fixed minimally, no new prop: the tab's top-level headings are now `<h2>` with identical classes (`HoldingsTable` "Strategies", and in `HoldingsTabPanel.tsx` Positions, Exposure, Outcomes, Watchlist & Optimizer, plus `DashboardNoteCard` "Notes"). The three Exposure card titles (`ExposureByClass`, `NetExposureChart`, `AllocationOverTime`) went `<h4>` -> `<h3>` so they do not skip under the new h2. The Holdings/Open Positions tables' own `<h3>` stay (they sit under h2 Positions); the Watchlist/Optimizer/Outcomes `<h3>` inside their h2 sections already nest correctly. Every consumer was checked: `HoldingsTable` strategy mode, `DashboardNoteCard` and the three Exposure widgets render only from `HoldingsTabPanel`, so no other context gets a skip.
+- Spec anchor (`e2e/axe-app-wide.spec.ts`, holdings branch): after the h1 it now also waits for `#holdings-positions-heading` and `#positions-spot table thead th` (the seeded spot table's header cells) before `analyze()`. The panel is a client-only lazy chunk, so the h1 alone did not prove the table existed. The seeded e2e was NOT run locally (no local stack was started); the proof is the unit arms below, and `npx playwright test e2e/axe-app-wide.spec.ts --list | grep -c holdings` printed `6` (collection only).
+- Unit tests updated without weakening: `HoldingsTable.all-columns.test.tsx` (the Notes and Status header cells must now carry sr-only text content and no `aria-label`; `headerLabels` now lists them), `HoldingsTabPanel.test.tsx` (section headings read as h2; new arm `the Holdings tab's headings never skip a level below the page h1 (axe heading-order)`), `HoldingsTabPanel.key-read-notes.test.tsx` (Positions h2), `HoldingsTabPanel.exposure.test.tsx` (card title h3).
+
+PROOF-01 (verbatim):
+- Backups: `/private/tmp/claude-501/s/545128050954/scratchpad/axe/HoldingsTable.tsx.bak`, `HoldingsTabPanel.tsx.bak`, `ExposureByClass.tsx.bak`.
+- Neuter 1, `HoldingsTable.tsx`: both sr-only `<th>` bodies restored to the empty `<th … aria-label="Notes" />` / `aria-label="Status"`. `npx vitest run 'src/app/(dashboard)/allocations/components/HoldingsTable.all-columns.test.tsx' --testTimeout=90000`:
+  ```
+  × renders EXACTLY 7 columnheaders — the 6 named material headers + the Notes icon 186ms
+  × renders EXACTLY 9 columnheaders — the Status icon + 8 named material headers 23ms
+   Test Files  1 failed (1)
+        Tests  2 failed | 7 passed (9)
+  ```
+  Restore `cp` from the `.bak`, `cmp` silent (`CMP1 ok`).
+- Neuter 2, `HoldingsTabPanel.tsx`: the Exposure section heading `<h2>` -> `<h3>`. `npx vitest run 'src/app/(dashboard)/allocations/HoldingsTabPanel.test.tsx' --testTimeout=90000`:
+  ```
+  × mounts Positions → Exposure → Outcomes → Watchlist & Optimizer → Notes in order 23ms
+  × SC-4: the Phase-99 Exposure section is unchanged and still precedes the new sections 19ms
+  × the Holdings tab's headings never skip a level below the page h1 (axe heading-order) 28ms
+   Test Files  1 failed (1)
+        Tests  3 failed | 13 passed (16)
+  ```
+  Restore `cp`, `cmp` silent (`CMP2 ok`).
+- Neuter 3, `ExposureByClass.tsx`: card title `<h3>` -> `<h4>`. `HoldingsTabPanel.test.tsx` stayed green (its fixture renders the empty card, no title), so the arm that bites is `HoldingsTabPanel.exposure.test.tsx`:
+  ```
+  × builds the Exposure card from holdingsSummary: gross and net in whole dollars, no position rows (D-01, LEAN-06) 46ms
+  × sums two keys' spot rows into one gross, with the card still listing no position (D-08, LEAN-06) 19ms
+   Test Files  1 failed (1)
+        Tests  2 failed | 10 passed (12)
+  ```
+  Restore `cp`, `cmp` silent (`CMP3 ok`). Note this arm fails because its `h3` locator finds nothing, not because it measures the skip itself; the generic outline arm covers the h2 level only.
+- GREEN after all restores: `Test Files  3 passed (3)` / `Tests  37 passed (37)` (exposure + HoldingsTabPanel + all-columns); full `npx vitest run 'src/app/(dashboard)/allocations' --testTimeout=90000`: `Test Files  195 passed (195)` / `Tests  3598 passed (3598)`.
+- Gates: `npm run typecheck` clean (tsc no output); `npm run lint` all checks OK.

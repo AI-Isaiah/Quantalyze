@@ -119,7 +119,8 @@ function makeDesignRow(over: Partial<DesignHoldingRow> = {}): DesignHoldingRow {
 
 describe("HoldingsTable all-columns guard — LegacyHoldingsTable (TOTAL_COLUMNS = 7)", () => {
   // VERBATIM material header set from HoldingsTable.tsx:402-410. The 7th column
-  // (Notes icon) has no text label — assert it by its aria-label, not text.
+  // (Notes icon) carries its label as sr-only TEXT, not aria-label (axe `empty-table-header`
+  // wants visible-to-AT text content; PR #1564 e2e-seeded).
   const LEGACY_NAMED_HEADERS = [
     "Venue / Symbol",
     "Type",
@@ -148,13 +149,15 @@ describe("HoldingsTable all-columns guard — LegacyHoldingsTable (TOTAL_COLUMNS
     // material <th> drops this below 7 → RED.
     expect(headers).toHaveLength(7);
 
-    // The 6 named material headers, in order (the 7th is the icon-only Notes col).
-    expect(headerLabels(thead)).toEqual(LEGACY_NAMED_HEADERS);
+    // The 6 named material headers, in order, then the icon column's sr-only text.
+    expect(headerLabels(thead)).toEqual([...LEGACY_NAMED_HEADERS, "Notes"]);
 
-    // The 7th column is the Notes icon header — no text, identified by aria-label.
-    expect(
-      within(thead).getByRole("columnheader", { name: "Notes" }),
-    ).toBeInTheDocument();
+    // The 7th column is the Notes icon header: its name is TEXT CONTENT (an
+    // sr-only span), never an aria-label on an otherwise empty <th>.
+    const notesTh = within(thead).getByRole("columnheader", { name: "Notes" });
+    expect(notesTh.textContent).toBe("Notes");
+    expect(notesTh.hasAttribute("aria-label")).toBe(false);
+    expect(notesTh.querySelector("span.sr-only")?.textContent).toBe("Notes");
   });
 
   it("every named material header is present (drop-one fails loud)", () => {
@@ -179,7 +182,8 @@ describe("HoldingsTable all-columns guard — LegacyHoldingsTable (TOTAL_COLUMNS
 
 describe("HoldingsTable all-columns guard — DesignHoldingsTable (DESIGN_TOTAL_COLUMNS = 9)", () => {
   // VERBATIM material header set from HoldingsTable.tsx:622-672. The 1st column
-  // (Status dot) has no text label — assert it by its aria-label.
+  // (Status dot) carries its label as sr-only TEXT, not aria-label (axe `empty-table-header`
+  // wants visible-to-AT text content; PR #1564 e2e-seeded).
   const DESIGN_NAMED_HEADERS = [
     "Strategy",
     "Symbol",
@@ -212,13 +216,15 @@ describe("HoldingsTable all-columns guard — DesignHoldingsTable (DESIGN_TOTAL_
     // any material <th> drops this below 9 → RED.
     expect(headers).toHaveLength(9);
 
-    // The 8 named material headers, in order (the 1st is the icon-only Status col).
-    expect(headerLabels(thead)).toEqual(DESIGN_NAMED_HEADERS);
+    // The icon column's sr-only text, then the 8 named material headers, in order.
+    expect(headerLabels(thead)).toEqual(["Status", ...DESIGN_NAMED_HEADERS]);
 
-    // The 1st column is the Status icon header — no text, identified by aria-label.
-    expect(
-      within(thead).getByRole("columnheader", { name: "Status" }),
-    ).toBeInTheDocument();
+    // The 1st column is the Status icon header: its name is TEXT CONTENT (an
+    // sr-only span), never an aria-label on an otherwise empty <th>.
+    const statusTh = within(thead).getByRole("columnheader", { name: "Status" });
+    expect(statusTh.textContent).toBe("Status");
+    expect(statusTh.hasAttribute("aria-label")).toBe(false);
+    expect(statusTh.querySelector("span.sr-only")?.textContent).toBe("Status");
   });
 
   it("every named material header is present (drop-one fails loud)", () => {

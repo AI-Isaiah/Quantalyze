@@ -359,6 +359,17 @@ test.describe("axe app-wide (A11Y-01) — AUM by strategy and the Exchanges key 
             await expect(page.locator('h1:has-text("My allocation")')).toBeVisible({
               timeout: 15_000,
             });
+            // The Holdings panel is a lazy, client-only chunk (AllocationsTabs ssr:false), so
+            // the h1 alone does not prove the table under test exists: a scan taken before it
+            // mounts passes vacuously (one viewport did in PR #1564). Anchor on the panel's own
+            // Positions heading AND the seeded spot table's header cells (the empty-table-header
+            // and heading-order checks live there) before analyzing.
+            await expect(page.locator("#holdings-positions-heading")).toBeVisible({
+              timeout: 15_000,
+            });
+            await expect(page.locator("#positions-spot table thead th").first()).toBeVisible({
+              timeout: 15_000,
+            });
           }
           const results = await buildAxe(page).analyze();
           expect(results.violations).toEqual([]);
