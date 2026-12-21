@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.133.162.13] - 2026-12-21 — Phase 292 KEYHOLDINGS PR-A: an OKX inverse (coin-margined) position is valued in USD, and its quantity prints in its coin
+
+Phase 292 KEYHOLDINGS of milestone v1.25 PORTFOLIO, PR-A of four (FX-04). It carries plans 292-01, 292-02 and 292-12 and the review fix WR-01: 7 commits before this release commit, 5 feature or fix commits and 2 test-carrying commits, over 14 files (4 analytics-service source files, 5 Python test files, 2 UI source files, 3 UI test files). No migration, workflow or script changes. **This PR moves no MT5 figure** (P-12): `_fetch_mt5_account_rows` is untouched, and the one UI change on the MT5 path keeps the MT5 conversion hover exactly where it was. PR-B (USDT/USDC MT5 accounts, FX-05) and PR-C (departed keys leave holdings and exposure, and the per-key exposure table, EXPO-01/EXPO-04) are held under the 155.2 freeze and follow separately.
+
+### Fixed
+- **An OKX inverse swap or future stored its coin amount as dollars.** For a coin-margined OKX contract (settle equals base, for example `BTC-USD-SWAP` or `BTC-USD-251226`), ccxt's `notional` and `unrealizedPnl` are in the coin, and the poll wrote them into the USD columns: 2 contracts of $100 face stored a value of 0.002 instead of $200. `_normalize_ccxt_position` now sends an OKX `SWAP` or `FUTURES` position whose market is inverse to `_okx_inverse_position`, which takes:
+  - USD value from the venue's `notionalUsd`, falling back to contracts × `ctVal` (a USD face for an inverse contract) when `notionalUsd` is blank;
+  - quantity in the coin (face ÷ mark), with `quantity_unit` set to the settle coin;
+  - open profit as the venue's coin `upl` × the row's mark; a missing `upl` stays `None`, never 0;
+  - the venue `instId` as the symbol.
+  Linear OKX derivatives, OKX options and margin rows, and every other venue keep today's path.
+- **The worker names why an OKX read was refused.** A new `OkxPositionReadRefused` carries one of three static reasons, so no venue text reaches a stored error: no usable instrument record (`OKX_UNKNOWN_INSTRUMENT_REASON`), no usable mark (`OKX_UNUSABLE_MARK_REASON`: missing, zero, negative or not finite), and an unreadable face or profit value (`OKX_UNREADABLE_VALUE_REASON`). A position with no market refuses by name instead of falling to the linear path. `fetch_positions` reads `exchange.markets` after the awaited fetch, when ccxt has loaded it.
+- **`classify_exception` follows the Bybit rule for OKX refusals** (plan 292-12): the unknown-instrument refusal is permanent, because a retry reloads the same market list; the mark and value refusals stay retried.
+- **The stored-close conversion hover no longer appears on rows it does not describe** (plan 292-02). `nativeValueBasis` returns null unless the row's venue is `mt5` and its mark is not exactly 1, so an OKX inverse row in BTC does not claim to be "converted from BTC at the stored daily BTC close". MT5 rows show the same hover as before.
+
+### Added
+- **The Open Positions Quantity cell prints the stored unit** (plan 292-02): an OKX inverse row reads `0.002 BTC`. A missing or malformed stored unit prints the shipped quantity alone, never the raw string. No column is added; the header row stays at 7.
+- **OKX spot holdings carry their asset code as `quantity_unit`** when it passes the same check the column's CHECK applies (`unit_code_or_none`); a code that would fail it writes no unit, so one odd asset cannot fail the key's whole upsert.
+- **`persist_position_snapshots` writes only an allow-listed set of columns** (`POSITION_SNAPSHOT_COLUMNS`), because `position_snapshots` has no `quantity_unit` column.
+- **The price-rule docstring and census name the OKX inverse rule.**
+
+### Tests
+- `analytics-service/tests/test_okx_inverse_positions.py` (new, 16 tests): the swap and future through ccxt's real `parse_market` / `parse_position`, every refusal, the blank-notional fallback, a short, the linear-unit arm, the persist allow-list, and regression guards for OKX options and margin, other venues and Binance.
+- New arms in `test_allocator_positions.py`, `test_price_rule.py` and `test_job_worker.py`, and UI arms in `OpenPositionsTable.all-columns.test.tsx`, `HoldingsTable.test.tsx` and `HoldingsTabPanel.spot-derivative-split.test.tsx`.
+- PROOF-01: every gate went RED on a neutered byte copy with its named arm first, was restored with `cp` and `cmp`, and went GREEN (N1-A..N1-N, N2-A..N2-F, N12-A/B, and WR-01's neuter, which drops `"FUTURES"` and turns the new future arm RED on `assert 0.002 == 200.0`). The records are in the phase's plan SUMMARYs.
+
+### Notes
+- Review: round 1 found one MEDIUM, WR-01 (the FUTURES half of the inverse branch had no test arm), fixed by the future test above; round 2 was clean. The silent-failure hunt found nothing at MEDIUM or above.
+- PROD reading at plan time: no OKX inverse-like row among the strategy-side position snapshots, so no stored figure is rewritten; the fix applies from the next poll.
+- Known limits, recorded rather than fixed: an inverse row's `cost_basis_usd` stays entry price × coin quantity; the `allocator_holdings.quantity_unit` column COMMENT is stale (changing it needs a migration); strategy-side snapshot rows for an OKX inverse leg change shape from the next poll.
+- No `TODOS.md` entry is closed by this PR.
+
 ## [0.133.162.12] - 2026-12-21 — records: Phases 290 FXRATES and 300 OUTOFWINDOW closed; the first scheduled FX run answered 200 with the ECB fixing through 2026-12-18, and id-17 reads trustworthy on PROD after the nightly compose
 
 One records PR for two phase closes, combined at merge time so they take a single CI run (the 300 close was prepared as #1561 at v0.133.162.11; that number went to Phase 301 UTAMARK, #1558).
