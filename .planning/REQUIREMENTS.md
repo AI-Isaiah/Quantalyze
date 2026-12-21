@@ -82,7 +82,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### Units and FX — FX
 
-- [ ] **FX-01**: The ECB EUR/USD fixing is stored daily by its own refresh job, with history backfilled, following P-4.
+- [x] **FX-01**: The ECB EUR/USD fixing is stored daily by its own refresh job, with history backfilled, following P-4.
 - [ ] **FX-02**: A non-USD MT5 or exchange account (EUR or BTC denominated) is converted to USD under P-14 and counts in AUM, performance and risk.
 - [ ] **FX-03**: Non-USD balances on exchanges (EUR fiat and euro stablecoins such as EURC and EURI) are converted at the EUR rate, never taken as $1.
 - [ ] **FX-04**: OKX coin-margined (inverse) positions and BTC-native keys are valued in USD, never as coin amounts in USD columns.
@@ -212,7 +212,7 @@ Filled by the roadmap on 2026-12-20. Status cells stay a bare `Pending`, because
 | BAUM-04 | Phase 289 (v1.25) | Pending |
 | BAUM-05 | Phase 289 (v1.25) | Pending |
 | EXPO-02 | Phase 289 (v1.25) | Pending |
-| FX-01 | Phase 290 (v1.25) | Pending |
+| FX-01 | Phase 290 (v1.25) | Complete |
 | FX-02 | Phase 291 (v1.25) | Pending |
 | FX-03 | Phase 291 (v1.25) | Pending |
 | FX-06 | Phase 291 (v1.25) | Pending |

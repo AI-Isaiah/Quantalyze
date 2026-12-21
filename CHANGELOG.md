@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.133.162.12] - 2026-12-21 — records: Phases 290 FXRATES and 300 OUTOFWINDOW closed; the first scheduled FX run answered 200 with the ECB fixing through 2026-12-18, and id-17 reads trustworthy on PROD after the nightly compose
+
+One records PR for two phase closes, combined at merge time so they take a single CI run (the 300 close was prepared as #1561 at v0.133.162.11; that number went to Phase 301 UTAMARK, #1558).
+
+### Phase 290 FXRATES
+
+Records PR. It closes Phase 290 FXRATES of milestone v1.25 PORTFOLIO (FX-01). It changes no source, test, script, workflow or migration file. Two commits on `records/290-close`: the verification moved to `passed`, then the phase close.
+
+### Changed
+- **`290-VERIFICATION.md`: `passed`, 4/4 Success Criteria.** `verified_at_sha` moves to `c4b74f1c8`, the main head the verdict was issued at; the initial verdict at `da2cc5e1c` is named in the body as lineage. It keeps `drift_subjects` and carries no `covered_*` keys. A new "Post-ship readings (2026-12-21)" section records the three held items, all measured by the main session:
+  - **PROD backfill (SC-2).** Run on 2026-12-20 on the Railway worker, exit 0: 7161 rows from 1999-01-04 to 2026-12-18, `compared=7161 mismatched=0 missing=0`, 62 ECB empty days and none of them stored.
+  - **First scheduled run (SC-1).** On 2026-12-21 Railway answered `POST /api/fx-refresh` 200 at 00:21Z in about 35 s. The service logged a refresh from source `ecb` through 2026-12-18. A Monday run whose newest fixing is Friday's is correct, because the ECB publishes no weekend fixings. PROD's newest EUR row in `benchmark_prices` is 2026-12-18 (Supabase MCP, marker query first), and Sentry holds no FX error event.
+  - **Alert (SC-1).** The Sentry issue alert rule "FX refresh failed (290)" matches tag `route` = `cron.refresh-fx` and emails the issue owners, falling back to active members. No FX error has fired, so it has never sent a message. It is recorded as a rule in place, not as proven delivery.
+- **ROADMAP:** Phase 290 is ticked, and its Progress row says complete with the first run read. `phase complete` overwrote that row's prose with `Complete`; it was restored by hand.
+- **REQUIREMENTS:** FX-01 is complete.
+- **STATE:** progress is 5 of 21 phases and 54 of 61 plans (24 %), and the Current Position names Phase 290. `phase complete` also moved STATE to Phase 155.2, rewrote the milestone name and added frontmatter keys; all of that was corrected by hand, because several phases run in parallel.
+
+### Notes
+- **Known limit:** the alert's delivery to a person is unexercised. The first real FX failure is the first test of it.
+- **TODOS:** nothing to delete. Phase 290 owned no `TODOS.md` entry.
+
+### Phase 300 OUTOFWINDOW
+
+Records PR. It closes Phase 300 OUTOFWINDOW, which shipped as v0.133.162.6 (#1550, merge `da6c589d0`). No source, test, script, workflow or migration file changes. The one commit on `records/300-close` changes `.planning/` plus the release files `VERSION`, `package.json` and `CHANGELOG.md`.
+
+### Changed
+- **`300-VERIFICATION.md` is `passed`, score 6/6.** It keeps `verified_at_sha` and `drift_subjects`. A new "Closing readings (2026-12-21)" section records each reading with its time. Every PROD read went through the Supabase MCP, read only, marker query first, and no PROD write was made.
+  - **Deploy.** Railway built `da6c589d0` on the API service and the backfill worker on 2026-12-20. Both ran its descendant `c4b74f1c8` through the whole 2026-12-21 nightly, and `/health` answered that sha at 09:32Z.
+  - **H-2, criterion 2.** After the 2026-12-21 derive (key 01:09Z, linked strategy 00:25Z) and compose (02:05Z), id-17 reads `is_trustworthy` true and `out_of_window_flow` is gone. id-17-BYBIT-1's first stored return day is 2026-01-23 (it was 2026-01-26), and its 2026-10-26 seam row is -2.71 % (it was -82.8 %). `stale_mark_carry` remains, as expected, until Phase 301 UTAMARK. id-17 also gained `classified_rotation`, which is not this phase's doing: one of its MT5 keys hit a read timeout that night, so the compose exited it on 2026-12-19 through the departed path (`failing_key_exits`). That reason is benign and not blocking.
+  - **H-2, criterion 3.** The other five books (id-4, id-7, id-20, id-22, id-23) keep their verdict and reasons. Each book's curve, cut at the pre-merge reading's last day, hashes byte-equal to the pre-merge hash.
+  - **H-3.** The linked strategy's rows match the key's rows on the same 311 days, to within 1.4e-16. `negative_nav_guard` remains from the one 2026-01-22 day, as expected.
+  - **H-4.** The signed-in Overview of id-17, read in the founder's Chrome with no credential typed, is no longer "rebuilding". It draws the equity curve, the factsheet and the Risk section.
+- **ROADMAP:** the Phase 300 overview bullet is ticked `(completed 2026-12-21)`. The Progress row reads Complete with the closing reading. `phase complete` had overwritten that row's prose, and it was restored by hand.
+- **STATE:** completed phases go from 4 to 5 of 21 (24 %), and plans stay at 54 of 61. The Deferred Verification row for 300 is struck through as complete. `phase complete` had moved Current Position to Phase 155.2, which is wrong while phases run in parallel; it was restored by hand to list 300 as complete. The handler also renamed the milestone and added `current_phase` keys to the frontmatter; both were reverted. `state.json` marks 300 complete.
+
+### Notes
+- `phase complete 300` also ticked PROOF-01 in `REQUIREMENTS.md`. That was reverted, because PROOF-01 is closed at the v1.25 milestone audit, not by one phase.
+- The handler warned that `300-VALIDATION.md` is still a draft and that no `SECURITY.md` exists for this phase. Both were already true when the phase shipped (#1554 recorded the security audit's W1 and W2 as fixed, with no `SECURITY.md` written). They are recorded here and not changed.
+- Observation, not a defect of this phase: the Overview glance prints YTD TWR +11.46 % while the factsheet prints +80.94 % year to date. That is the class already recorded as 287 FIND-10 and routed to Phase 293 BOOKPERF.
+- No `TODOS.md` entry is closed by this phase.
+
 ## [0.133.162.11] - 2026-12-21 — Phase 301 UTAMARK: the live Bybit key marks again; its BTC counts in the anchor at the stored daily close
 
 Fix PR for Phase 301 UTAMARK of milestone v1.25 PORTFOLIO, plans 02 to 05. It changes the analytics service, plus one count in a frontend census test. There is no migration, workflow, UI or SQL change. The PR carries two source commits and this release commit. The first source commit squashes the phase branch's 18 source commits:

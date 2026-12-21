@@ -1,8 +1,8 @@
 ---
 phase: 300-outofwindow-a-book-s-out-of-window-flow-untrustworthy-verdic
 verified: 2026-12-20T16:00:00Z
-status: human_needed
-score: 4/6 must-haves verified
+status: passed
+score: 6/6 must-haves verified
 verified_at_sha: fdf556e0d852472a02e4be829a2bd435f1ed0588
 drift_subjects:
   - analytics-service/services/job_worker.py
@@ -30,7 +30,7 @@ human_verification:
 
 **Phase Goal:** The screen book id-17 reads `is_trustworthy` false, caused by `out_of_window_flow`. Find which flow, on which key, falls outside which window and why, then fix the cause so the verdict reflects the book's real history. A fix that only hides or downgrades the reason is not a fix.
 **Verified:** 2026-12-20, worktree `quantalyze-300`, branch `phase-300-outofwindow`, HEAD `fdf556e0d852472a02e4be829a2bd435f1ed0588`
-**Status:** human_needed
+**Status:** passed (closed 2026-12-21 on the PROD readings under "Closing readings" below; it was `human_needed` at verification time)
 **Re-verification:** No, initial verification
 
 ## Verdict in one paragraph
@@ -50,7 +50,7 @@ The cause is fixed at its source and not hidden. The Bybit derive used to roll a
 | 3b | SC-3 (PROD): a before and after reading of all six books' `equity_curve` rows | HUMAN | The before-reading is in hand (orchestrator note). The after-reading is not. See H-2. |
 | 4 | SC-4: PROOF-01, every relied-on gate goes RED on pre-fix code or a neutered copy with its named arm first, is byte-restored and goes GREEN; neuter, command, RED line and GREEN line recorded | VERIFIED (one advisory) | N0 to N19 are recorded verbatim in 300-03-SUMMARY (edit, command, FAILED line, RED summary, `cp`/`cmp` result, GREEN line), with the N15 non-biting gate fixed and re-proved. N20 (the HR-01 review fix) is recorded verbatim in the test module docstring and in 300-REVIEW.md round 2, not in a plan SUMMARY. Independent re-runs by me are below. |
 
-**Score:** 4/6 truths verified; 2 (2b, 3b) are PROD readings that only exist after merge, deploy and the nightly run. `behavior_unverified`: 0. The invariants here (invariance to the live wallet, placement on S and S+1, fallbacks) are all exercised by behavioral tests that run the real derive, not by symbol presence.
+**Score:** 6/6 since the 2026-12-21 closing readings. At verification time it was 4/6 truths verified; 2 (2b, 3b) are PROD readings that only exist after merge, deploy and the nightly run. `behavior_unverified`: 0. The invariants here (invariance to the live wallet, placement on S and S+1, fallbacks) are all exercised by behavioral tests that run the real derive, not by symbol presence.
 
 ### Independent verification runs
 
@@ -119,9 +119,35 @@ None blocking. The debt-marker scan of the two changed source files found no `TB
 
 See the frontmatter `human_verification` list (H-2 for criterion 2, H-2 for criterion 3, H-3, H-4). Each is a PROD reading through the Supabase MCP after merge, the Railway deploy and the next nightly derive and compose, marker query first.
 
+### Closing readings (2026-12-21, phase close)
+
+**Status: passed.** All four `human_verification` items meet their `expected`. Every PROD read went through the Supabase MCP, read only, one query per call, with the marker query first; it answered PRODUCTION. No PROD write was made. Books and keys are named by the 287 pseudonyms only; no UUID, label or dollar figure is recorded here, because this repository is public.
+
+**Deploy (precondition 1).** Railway built merge `da6c589d0` on both the analytics API service and the backfill worker on 2026-12-20 (deployments created 16:50:09Z, both `SUCCESS`). Later deploys of descendants followed; `da6c589d0` is an ancestor of each (`git merge-base --is-ancestor`). Both services ran `c4b74f1c8` (v0.133.162.9) from about 23:11-23:28Z on 2026-12-20 until 09:27Z on 2026-12-21, so the whole nightly below ran on code that contains the fix. At 2026-12-21T09:32:03Z `/health` answered `git_sha` `c4b74f1c89f960445b8dc38b2b8e10861db7f835`, `config_ok` true. (A deploy of `a57be48e5` was `WAITING` on the API service at that time; it does not affect these readings.)
+
+**Nightly derive and compose (precondition 2), all `compute_jobs` rows `done`, attempt 1, no error:**
+
+| Job | Target | Claimed | Done |
+|---|---|---|---|
+| `derive_broker_dailies` | the strategy linked to id-17-BYBIT-1 | 2026-12-21 00:12:40Z | 00:25:48Z |
+| `compute_analytics_from_csv` | the same strategy (`strategy_analytics.computed_at` 00:26:17Z) | 00:26:05Z | 00:26:17Z |
+| `derive_broker_dailies` | id-17-BYBIT-1 (key mode; its `key_inputs` row computed 01:09:45Z) | 00:56:56Z | 01:09:46Z |
+| `derive_allocator_equity` | id-17 (last of three that night) | 02:05:02Z | 02:05:05Z (`equity_curve.computed_at` 02:05:05Z) |
+
+**Readings against `expected`:**
+
+| Item | Reading | State |
+|---|---|---|
+| H-2 / criterion 2 | id-17's `equity_curve` (computed 2026-12-21T02:05:05Z): `is_trustworthy` **true**; `degrade_reasons` `classified_rotation`, `stale_mark_carry`, `window_truncated`. `out_of_window_flow` is gone. `stale_mark_carry` remains as expected (Phase 301; the key's `nav_mark_refusal` row still reads `uta_wallet_mismatch`, first seen 2026-11-30, last seen 2026-12-20). `classified_rotation` is new and is a second, named cause outside this phase: one of id-17's MT5 keys hit a `read_timeout` on 2026-12-21 (its `read_incomplete` row, first seen 2026-12-21), so the compose exited it on its last good day through the departed path (`failing_key_exits`: reason `read_incomplete`, day 2026-12-19; flags gain `failing_key_exited` and `departed_history_included`). A departed key that still overlaps a counted key gets an exit seam (`allocator_equity_compose` `_departure_seams`), and an exit seam's key is rotated out, which raises `CLASSIFIED_ROTATION` (`allocator_equity_derive`). It is not in `_BLOCKING_REASONS`. id-17-BYBIT-1's stored rows: 311 rows, first day **2026-01-23** (was 2026-01-26), last day 2026-11-29, 3 rows before 2026-01-26; the **2026-10-26 seam row is -2.7067 %** (was -82.8 %; the replay band said about -2.71 %); the extreme pre-mark days are gone (min -17.57 %, max +18.78 %); no NaN row. | MET |
+| H-2 / criterion 3 | Composes of 2026-12-21 for the other five books, each re-read against the H-1 before-reading (2026-12-20, same marker). Curve hash = `md5` of the `curve` array's text cut at 2026-12-19, the before-reading's last day; it reproduces the before-reading's hash byte for byte on all five. id-4 (01:56:07Z): true, no reason, 236 returns to 2026-12-19, curve hash equal. id-7 (02:01:18Z): true, `classified_rotation` + `window_truncated`, 945, equal. id-20 (01:56:06Z): true, no reason, 136, equal. id-22 (01:55:35Z): true, no reason, 236, equal. id-23 (02:04:31Z): true, `classified_rotation` + `window_truncated`, 656, equal. Each gains exactly one return day (2026-12-20). id-17 holds the key, so its curve before 2026-12-20 changes by the cause being fixed; its other change is the MT5 exit named under criterion 2. | MET |
+| H-3 | The linked strategy (derive 00:25:48Z): 311 rows, first day 2026-01-23, last 2026-11-29, seam row 2026-10-26 -2.7067 %, the same 311 days as the key's rows. Day by day the strategy and key rows agree to within 1.4e-16 (199 of 311 rows differ only at that float-rounding level, 0 days on one side only), so they moved by the same cause. `data_quality_flags` still carry `negative_nav_guard` (true), as expected from the one 2026-01-22 day; also `marks_since` 2026-10-26 and `marks_trailing_since` 2026-11-30. | MET |
+| H-4 | The founder's signed-in Chrome, new tab, read only, no credential typed, 2026-12-21 about 09:35Z. The Overview of the signed-in book is **not** "rebuilding": it draws the equity curve ("Derived from per-key returns + flows", 6M, updated 8h ago), the factsheet (full history Jun 28, 2023 to Dec 20, 2026, 946 daily observations, factsheet computed Dec 21, 2026, sections Performance, Risk, Style, Terms, Benchmark) and the Risk section (VaR 95, VaR 99, CVaR 95 tiles). The page is id-17's: it carries "Marks paused from Nov 30, 2026" (the Bybit key's refusal start, which only id-17 carries) and a what-is-missing line for one MT5 key's Dec 20 data (the read timeout above); its venues read bybit, deribit and mt5. Screenshots were taken as evidence and kept outside the repository. | MET |
+
+**Observation, not a gap of this phase.** The glance prints YTD TWR +11.46 % while the factsheet prints year-to-date +80.94 % and a cumulative return of several thousand percent over the full history. That is the glance-versus-composed-series class already recorded as 287 FIND-10 and routed to Phase 293 BOOKPERF; it is not caused by this fix.
+
 ### Gaps Summary
 
-None. Every code-level truth holds and was re-run by me. The two remaining items are PROD after-readings that cannot exist before the change is deployed and a nightly run completes.
+None. Every code-level truth holds and was re-run by me. The two PROD after-readings that could not exist before the deploy were taken on 2026-12-21 (closing readings above) and meet their expectations.
 
 ---
 
