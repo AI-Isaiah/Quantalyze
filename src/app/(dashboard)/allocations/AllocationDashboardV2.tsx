@@ -3,7 +3,6 @@
 import { Fragment, useMemo, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type {
-  FailingKeyExit,
   MyAllocationDashboardPayload,
   UnpricedNativeAccount,
 } from "@/lib/queries";
@@ -25,6 +24,7 @@ import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import { apiKeyLabelById } from "@/lib/api-key-label";
 import { allocationAum, buildStrategyRows } from "@/lib/aum-breakdown";
 import { AumByStrategyTable } from "./components/AumByStrategyTable";
+import { NotInAumList } from "./components/NotInAumList";
 import { liveBookFigures } from "./lib/book-figures";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
@@ -129,6 +129,10 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
     // curve, and when it was computed. Absent reads as null (a payload written
     // before 289 carries no terminals).
     keyTerminals = null,
+    // Phase 289 plan 08 (BAUM-03; 288 S3): the keys the compose left out of AUM, and the
+    // keys whose live read found no capital. Absent reads as no key named.
+    keyOmissions = [],
+    noCapitalExitedKeys = [],
     // Phase 289 plan 07: which strategies each key feeds (S2 Strategy cell, line 2).
     // Absent reads as {} (no feeds part).
     keyFeedsByApiKeyId = {},
@@ -212,6 +216,12 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
         apiKeyLabelById(apiKeys ?? []),
       ),
     [keyTerminals, unpricedNativeAccounts, apiKeys],
+  );
+  // Phase 289 plan 08: the keys that ARE in AUM (a terminal, or a S2 row for a key not priced
+  // on the latest day) and so have no "Not in AUM" line. Built from the trust-gated rows.
+  const inAumKeyIds = useMemo(
+    () => new Set((strategyRows ?? []).map((r) => r.apiKeyId)),
+    [strategyRows],
   );
   const unnamedExits = useMemo(() => {
     const named = namedExitKeyIds(keyDataGaps ?? [], apiKeys ?? []);
@@ -353,6 +363,20 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           keyFeedsByApiKeyId={keyFeedsByApiKeyId}
         />
       )}
+      {/* Phase 289 plan 08 (BAUM-03; 288 S3): every key the allocation does not count, named
+          once with its reason, directly under S2 (or under the missing-data message when S2 is
+          not rendered). The shipped whole-unpriced and failing-key lines live here and only
+          here (G7): ready only, as their old mounts were, and an exit the missing-data message
+          names is not named again. */}
+      <NotInAumList
+        apiKeys={apiKeys ?? []}
+        inAumKeyIds={inAumKeyIds}
+        keyOmissions={keyOmissions}
+        noCapitalExitedKeys={noCapitalExitedKeys}
+        failingKeyExits={isRebuilding ? [] : unnamedExits}
+        unpricedNativeAccounts={isRebuilding ? [] : unpricedNativeAccounts}
+        perKeyReturnsByApiKeyId={props.perKeyReturnsByApiKeyId ?? {}}
+      />
       {/* Phase 235 HOLD-04: the dashboard's marker read failed, so the holdings the
           glance prints may include an account's positions from an earlier day. The
           rows are kept; this one sentence is what stops them being shown silently.
@@ -384,15 +408,12 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           account whose BTC close is not stored for a day, so it is named here
           rather than left as an unexplained drop. Ready only, like the note
           above. */}
-      {!isRebuilding && unpricedNativeAccounts.length > 0 && (
-        <UnpricedAccountNote accounts={unpricedNativeAccounts} />
-      )}
-      {/* Phase 186 plan 08 (SC-4): the readers say which key. A key whose
-          exchange read failed or came back incomplete leaves the total at its
-          last complete day, and the note names it. Ready only. */}
-      {!isRebuilding && unnamedExits.length > 0 && (
-        <FailingKeyExitNote exits={unnamedExits} />
-      )}
+      {!isRebuilding &&
+        unpricedNativeAccounts.some((a) => a.kind !== "whole") && (
+          <UnpricedAccountNote accounts={unpricedNativeAccounts} />
+        )}
+      {/* Phase 289 plan 08 (G7): the whole kind of this note and the failing-key note
+          (Phase 186 plan 08) moved to "Not in AUM" above, so one fact prints once. */}
       <InsightStrip
         analytics={analytics}
         portfolioId={portfolio?.id ?? null}
@@ -618,7 +639,8 @@ function DepartedHistoryNote() {
  *     Accounts sharing a day are joined by "and"; when the days differ, each
  *     day's accounts are stated in turn (separated by "; ") so no account is tied
  *     to a date it was not left out on.
- *   - whole: the total leaves the account out entirely, right now.
+ *   - whole: the total leaves the account out entirely, right now. NOT printed here since
+ *     Phase 289 plan 08 (G7): it moved to "Not in AUM" (`NotInAumList`), one line per key.
  *   - history: ONLY the equity history skips the account, on a count of days. The
  *     account is in the current total, so this sentence never says "the total".
  * "BTC close" is the stored daily close, the only fact the data guarantees about
@@ -634,7 +656,6 @@ function UnpricedAccountNote({
     (a, b) => a.label.localeCompare(b.label) || a.apiKeyId.localeCompare(b.apiKeyId),
   );
   const dated = sorted.filter((a) => a.kind === "dated");
-  const whole = sorted.filter((a) => a.kind === "whole");
   const history = sorted.filter((a) => a.kind === "history");
   // Accounts sharing a day are one group; groups keep the order their first
   // account appears in. The sentences themselves live in the degrade registry
@@ -654,19 +675,6 @@ function UnpricedAccountNote({
         key="dated"
         id="allocation.unpriced-dated"
         segments={degradeSegments("allocation.unpriced-dated", { groups })}
-      />,
-    );
-  }
-  if (whole.length > 0) {
-    // The writer could not date this account (an unreadable row): it is out of the total whole.
-    sentences.push(
-      <DegradeLine
-        key="whole"
-        id="allocation.unpriced-whole"
-        segments={degradeSegments("allocation.unpriced-whole", {
-          labels: whole.map((a) => a.label),
-          also: dated.length > 0,
-        })}
       />,
     );
   }
@@ -704,76 +712,4 @@ function spaced(clauses: readonly ReactNode[]): ReactNode {
       {clause}
     </Fragment>
   ));
-}
-
-/**
- * Phase 186 plan 08 (D-03, D-05, D-07, SC-4). One muted note naming each key the
- * total stopped counting, or holds at its last complete read, and the day the
- * total counts it through. Wording approved by the founder (plan 186-08 Task 1).
- * Muted, not a warning: the total shown is right for the keys it covers.
- */
-function FailingKeyExitNote({ exits }: { exits: ReadonlyArray<FailingKeyExit> }) {
-  const sorted = [...exits].sort(
-    (a, b) => a.label.localeCompare(b.label) || a.apiKeyId.localeCompare(b.apiKeyId),
-  );
-  // One clause per (reason, day): keys sharing both are joined; a key with no
-  // day (it never counted) is stated once for either reason. Dated groups run
-  // sync_failing first, then by day; the undated clause comes last. The sentences
-  // live in the degrade registry (Phase 199 plan 03, CD-05), each ending with the
-  // one action its clause kind calls for. A clause names only the keys in it, so a
-  // dead key never blames another (founder rule).
-  const dated = new Map<string, { reason: FailingKeyExit["reason"]; day: string; labels: string[] }>();
-  const undated: string[] = [];
-  for (const e of sorted) {
-    if (e.day === null) {
-      undated.push(e.label);
-      continue;
-    }
-    const key = `${e.reason}|${e.day}`;
-    const group = dated.get(key) ?? { reason: e.reason, day: e.day, labels: [] };
-    group.labels.push(e.label);
-    dated.set(key, group);
-  }
-  const sentences: ReactNode[] = [];
-  const groups = [...dated.values()].sort(
-    (a, b) =>
-      (a.reason === b.reason ? 0 : a.reason === "sync_failing" ? -1 : 1) ||
-      (a.day < b.day ? -1 : a.day > b.day ? 1 : 0),
-  );
-  for (const g of groups) {
-    const args = { labels: g.labels, day: g.day };
-    sentences.push(
-      g.reason === "sync_failing" ? (
-        <DegradeLine
-          key={`${g.reason}|${g.day}`}
-          id="allocation.failing-key-sync-failing"
-          segments={degradeSegments("allocation.failing-key-sync-failing", args)}
-        />
-      ) : (
-        <DegradeLine
-          key={`${g.reason}|${g.day}`}
-          id="allocation.failing-key-read-incomplete"
-          segments={degradeSegments("allocation.failing-key-read-incomplete", args)}
-        />
-      ),
-    );
-  }
-  if (undated.length > 0) {
-    sentences.push(
-      <DegradeLine
-        key="undated"
-        id="allocation.failing-key-undated"
-        segments={degradeSegments("allocation.failing-key-undated", { labels: undated })}
-      />,
-    );
-  }
-  return (
-    <p
-      role="status"
-      data-testid="dashboard-failing-key-note"
-      className="mb-3 px-1 text-sm text-text-secondary"
-    >
-      {spaced(sentences)}
-    </p>
-  );
 }
