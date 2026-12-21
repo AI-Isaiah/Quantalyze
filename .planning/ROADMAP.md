@@ -433,7 +433,7 @@ Plans:
 3. An MT5 account denominated in USDT or USDC appears in the holdings poll with its USD value. (FX-05)
 4. A departed key's holdings count in neither current holdings nor exposure, and the over-time charts apply the same rule; a test with a revoked key's old rows fails first on today's code. (EXPO-04)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 3/12 plans executed
+**Plans:** 8/12 plans executed
 **UI hint**: yes
 
 Plans:
@@ -443,11 +443,11 @@ Plans:
 - [x] 292-04-PLAN.md — PR-C (held under the 155.2 test): one supersession helper drops departed keys' rows from current holdings and exposure; the history gate and dashboard re-pins
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 292-03-PLAN.md — PR-B (held under P-12, moves MT5 figures): USDT and USDC MT5 accounts valued 1:1 in the holdings poll; EURR and DAI stay skipped
-- [ ] 292-05-PLAN.md — PR-C (held): the clean-empty read signal, the per-key exposure derive and the KeyExposureTable whose Total row prints the card's figures
-- [ ] 292-06-PLAN.md — PR-C (held): departed rows shown under the toggle with their chip, in no total, through one toggle predicate
-- [ ] 292-11-PLAN.md — PR-C (held): both over-time series drop departed keys' rows on every day through the same helper
-- [ ] 292-12-PLAN.md — PR-A (not held, moves no MT5 figure): the worker classifies the new OKX refusal by reason, on the Bybit rule
+- [x] 292-03-PLAN.md — PR-B (held under P-12, moves MT5 figures): USDT and USDC MT5 accounts valued 1:1 in the holdings poll; EURR and DAI stay skipped
+- [x] 292-05-PLAN.md — PR-C (held): the clean-empty read signal, the per-key exposure derive and the KeyExposureTable whose Total row prints the card's figures
+- [x] 292-06-PLAN.md — PR-C (held): departed rows shown under the toggle with their chip, in no total, through one toggle predicate
+- [x] 292-11-PLAN.md — PR-C (held): both over-time series drop departed keys' rows on every day through the same helper
+- [x] 292-12-PLAN.md — PR-A (not held, moves no MT5 figure): the worker classifies the new OKX refusal by reason, on the Bybit rule
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 292-07-PLAN.md — PR-C (held): the Exposure section with the per-key table under the card, the section order, and the Recorded allocations heading
@@ -625,7 +625,7 @@ Plans:
 | 289. BOOKAUM | 0/? | Not started | - |
 | 290. FXRATES | 0/? | Not started | - |
 | 291. FXCONVERT | 0/? | Not started | - |
-| 292. KEYHOLDINGS | 3/12 | In Progress | - |
+| 292. KEYHOLDINGS | 8/12 | In Progress | - |
 | 293. BOOKPERF | 0/? | Not started | - |
 | 294. KEYREMOVAL | 0/? | Not started | - |
 | 295. COUNTONCE | 0/? | Not started | - |
