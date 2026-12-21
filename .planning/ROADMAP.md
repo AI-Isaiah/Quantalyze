@@ -460,7 +460,7 @@ Plans:
 3. The factsheet's freshness stamp shows the book's compute time; when no compute time exists it says so instead of showing the load time. (PERF-03)
 4. Risk decomposition and correlation weigh each key by its USD level in the book, so a key with capital and no holdings rows gets its capital weight, with a test that fails first on today's code. (EXPO-03)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 9 plans
+**Plans:** 3/9 plans complete
 **UI hint**: yes
 
 Plans:
