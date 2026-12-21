@@ -75,6 +75,11 @@ The probe (PR #1552) ran once on the Railway backfill worker. For id-17-BYBIT-1 
   - Q2's BTC-in-anchor change at the stored daily BTC close, with its P-7 / FX-07 dated basis-change marker and no rewrite of past marks. The BTC-in-anchor rule change is added to Phase 296 BOOKVIEW's list of basis-change markers through this phase's records.
 - P-12: nothing here moves an MT5 figure; the phase is Bybit-only.
 
+### Phase-agent decision at plan check (2026-12-20, W3; not a founder override)
+- The BTC-in-anchor change applies in BOTH key mode and strategy mode. Q2 rules on "the key's anchor", per key. A key-mode-only change would give one key two anchors, which is the 287 inconsistency class.
+- Measured on PROD 2026-12-20 (Supabase MCP, marker first): exactly one Bybit key is linked to a strategy, and it is id-17-BYBIT-1 itself.
+- The strategy side gets no marker row, because FX-07's marker is the book's. The CHANGELOG names the change day instead.
+
 <code_context>
 ## Existing Code Insights
 
