@@ -851,7 +851,9 @@ function LegacyHoldingsTable({
               <th className="px-4 py-2 text-right font-semibold">
                 Unrealized P&amp;L
               </th>
-              <th className="w-10 px-2 py-2" aria-label="Notes" />
+              <th className="w-10 px-2 py-2">
+                <span className="sr-only">Notes</span>
+              </th>
             </tr>
           </thead>
           <tbody>
