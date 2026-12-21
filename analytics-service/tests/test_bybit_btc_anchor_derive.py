@@ -46,7 +46,13 @@ from services.benchmark import BtcClosesReadError
 from services.job_worker import DispatchOutcome
 from tests.fixtures.bybit_uta_rows import uta_coin, uta_item
 from tests.test_nav_marks_bybit_uta import UtaVenue, _haircut_venue
-from tests.test_nav_marks_l4_read import _REAL_WALLET_READ, CLOSED_DAY, KEY, _derive
+from tests.test_nav_marks_l4_read import (
+    _REAL_WALLET_READ,
+    CLOSED_DAY,
+    KEY,
+    _binance,
+    _derive,
+)
 from tests.test_nav_marks_writer import (  # noqa: F401  (autouse: re-binds the real writer)
     FakeDb,
     T_0010,
@@ -422,3 +428,163 @@ async def test_the_tracer_night_writes_the_marker_with_its_mark_day() -> None:
     # No key id and no amount anywhere in the row.
     text = repr(rows[0][1])
     assert KEY not in text and "159000" not in text and "149000" not in text and "9000" not in text
+
+
+class _HonouringTable:
+    """``allocator_equity_derived`` keyed ``(allocator_id, kind)``, honouring ``ignore_duplicates``
+    as ON CONFLICT DO NOTHING (and overwriting without it). The shared ``AedDb`` swallows the flag, so
+    it cannot prove that the first day is kept."""
+
+    def __init__(self) -> None:
+        self.rows: dict[tuple[str, str], dict[str, Any]] = {}
+        self.calls: list[dict[str, Any]] = []
+        self.raises: Exception | None = None
+
+    def table(self, name: str) -> "_HonouringTable":
+        assert name == "allocator_equity_derived", name
+        return self
+
+    def upsert(
+        self, row: dict[str, Any], on_conflict: str | None = None, ignore_duplicates: bool = False
+    ) -> "_HonouringTable":
+        self._pending = (row, on_conflict, ignore_duplicates)
+        return self
+
+    def execute(self) -> MagicMock:
+        row, on_conflict, ignore_duplicates = self._pending
+        self.calls.append({"on_conflict": on_conflict, "ignore_duplicates": ignore_duplicates})
+        if self.raises is not None:
+            raise self.raises
+        key = (row["allocator_id"], row["kind"])
+        if key in self.rows and ignore_duplicates:
+            return MagicMock(data=[])
+        self.rows[key] = copy.deepcopy(row)
+        return MagicMock(data=[row])
+
+
+@pytest.mark.asyncio
+async def test_the_basis_change_row_is_written_once_and_keeps_its_first_day() -> None:
+    """T-301-20, P-7: the first writer's day stays. Called with 2026-03-01 and then 2026-03-05 the table
+    holds ONE row, still dated 2026-03-01, and every upsert asked for DO NOTHING on the table's unique
+    key. Without ``ignore_duplicates`` the second call moves the day to 2026-03-05 and this goes RED.
+    A table that raises is logged by class name only and never raises out."""
+    table = _HonouringTable()
+    for day in ("2026-03-01", "2026-03-05"):
+        await job_worker._record_basis_change_once(
+            table, allocator_id="alloc-1", rule="bybit_btc_in_anchor", day=day
+        )
+
+    assert [(k, v["payload"]) for k, v in table.rows.items()] == [
+        (("alloc-1", MARKER_KIND), {"rule": "bybit_btc_in_anchor", "from_mark_day": "2026-03-01"})
+    ]
+    assert table.calls == [{"on_conflict": "allocator_id,kind", "ignore_duplicates": True}] * 2
+
+
+@pytest.mark.asyncio
+async def test_a_failing_basis_change_write_logs_the_class_only_and_never_raises(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """NAVMTM L3: the note of a mark never fails the derive. The log line carries the exception class
+    name, never its text (a venue or database message can hold anything) and never an id."""
+    table = _HonouringTable()
+    table.raises = RuntimeError("boom-detail 424242 alloc-1")
+    with caplog.at_level("WARNING", logger=job_worker.logger.name):
+        await job_worker._record_basis_change_once(
+            table, allocator_id="alloc-1", rule="bybit_btc_in_anchor", day="2026-03-01"
+        )
+
+    lines = [r.getMessage() for r in caplog.records if "basis change marker" in r.getMessage()]
+    assert len(lines) == 1 and "RuntimeError" in lines[0]
+    assert "boom-detail" not in lines[0] and "424242" not in lines[0] and "alloc-1" not in lines[0]
+    assert "token=" not in lines[0]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_mark_writes_no_marker() -> None:
+    """P-7: a night with no stored mark dates nothing. At the cutoff with no close the mark refuses
+    ``wallet_unpriced`` and stores no row, so the basis has not changed for this key yet."""
+    db = FakeDb()
+    result, capture, _combine, _anchor, _writer = await _run(
+        db, _haircut_venue(), reader=AsyncMock(return_value=WITHOUT_CLOSE), now=T_CUTOFF
+    )
+
+    assert result.outcome == DispatchOutcome.DONE
+    assert _key_inputs(capture)["nav_mark_refusal"] == "wallet_unpriced"
+    assert db.marks == {}
+    assert _marker_upserts(capture) == []
+
+
+@pytest.mark.asyncio
+async def test_a_found_stored_mark_writes_no_marker() -> None:
+    """P-7 (plan 15's W3): a day whose mark is already stored is consumed, not stored again, so the
+    second derive writes no marker. The first derive wrote exactly one, so this cannot pass by the
+    marker never being written at all."""
+    db = FakeDb()
+    first, first_capture, _c, _a, _w = await _run(
+        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE)
+    )
+    assert first.outcome == DispatchOutcome.DONE and len(_marker_upserts(first_capture)) == 1
+
+    second, second_capture, _c2, _a2, _w2 = await _run(
+        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE)
+    )
+
+    assert second.outcome == DispatchOutcome.DONE
+    assert _marker_upserts(second_capture) == []
+
+
+@pytest.mark.asyncio
+async def test_a_binance_mark_writes_no_marker() -> None:
+    """P-13: the rule is Bybit's. A USDT-only Binance derive stores its mark (1000.0 wallet + 25.0 open
+    profit = 1025.0) and dates nothing."""
+    db = FakeDb()
+    result, capture, _combine = await _derive(db, _binance(), venue="binance")
+
+    assert result.outcome == DispatchOutcome.DONE
+    assert db.marks[(KEY, CLOSED_DAY)]["nav_usd"] == 1025.0
+    assert _marker_upserts(capture) == []
+
+
+@pytest.mark.asyncio
+async def test_a_stored_row_that_wins_the_race_is_never_rewritten() -> None:
+    """T-301-18, P-7: the stored row is the authority. A row for 2026-03-01 written by another derive
+    AFTER this one's pre-read (the pre-read is patched to miss it) is met by the write-once insert: the
+    stored figures stay 158000.0 / 11000.0 (the old rule's shape) and key_inputs carries THEM, not this
+    derive's 159000.0 / 9000.0. A write that updates instead of ignoring the conflict overwrites the row
+    and this goes RED."""
+    donor = FakeDb()
+    await _run(donor, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE))
+    raced = dict(donor.marks[(KEY, CLOSED_DAY)])
+    raced["nav_usd"], raced["open_pnl_usd"] = 158000.0, 11000.0
+
+    db = FakeDb()
+    db.marks[(KEY, CLOSED_DAY)] = dict(raced)
+    with patch("services.job_worker.read_stored_mark", new=MagicMock(return_value=None)):
+        result, capture, _combine, _anchor, _writer = await _run(
+            db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE)
+        )
+
+    assert result.outcome == DispatchOutcome.DONE
+    assert db.marks[(KEY, CLOSED_DAY)] == raced
+    assert db.marks[(KEY, CLOSED_DAY)]["nav_usd"] == 158000.0
+    assert db.marks[(KEY, CLOSED_DAY)]["open_pnl_usd"] == 11000.0
+    nav_mark = _key_inputs(capture)["nav_mark"]
+    assert nav_mark["nav_usd"] == 158000.0 and nav_mark["open_pnl_usd"] == 11000.0
+
+
+@pytest.mark.asyncio
+async def test_the_first_mark_holding_btc_freezes_its_base_at_the_unweighted_wallet() -> None:
+    """Phase 300 base (G10): ``_realized_era_frozen_at_first_mark`` freezes the realized era at the first
+    stored mark's ``nav_usd - open_pnl_usd``. That must be Bybit's UNWEIGHTED wallet, 159000.0 - 9000.0
+    = 150000.0 (25000 + 2.5 x 50000.0 of coin-row value), not the collateral-weighted
+    ``totalWalletBalance`` of 147500.0, which would freeze the base 2500.0 low. An open profit read as
+    ``totalEquity - totalWalletBalance`` (11500.0) gives 147500.0 and this goes RED."""
+    db = FakeDb()
+    result, _capture, _combine, _anchor, _writer = await _run(
+        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE)
+    )
+
+    assert result.outcome == DispatchOutcome.DONE
+    row = db.marks[(KEY, CLOSED_DAY)]
+    assert row["nav_usd"] - row["open_pnl_usd"] == 150000.0
+    assert row["nav_usd"] - row["open_pnl_usd"] != 147500.0
