@@ -1,0 +1,166 @@
+---
+phase: 289-bookaum-the-book-shows-one-aum-figure-made-of-each-key-s-cap
+fixed_at: 2026-12-21T10:30:00Z
+review_path: .planning/phases/289-bookaum-the-book-shows-one-aum-figure-made-of-each-key-s-cap/289-REVIEW-UIPR.md
+iteration: 1
+findings_in_scope: 6
+fixed: 6
+skipped: 0
+status: all_fixed
+---
+
+# Phase 289: UI PR review fix report (round 1, part 1)
+
+**Scope:** WR-01 + SF-01 + SF-02 (one root), WR-02, WR-03 + SF-04 (one root). WR-04 (the commit
+route and `AddAllocationFlow.tsx`) is another fixer's. LOW and Info findings are not fixed, per the
+repo rule. SF-03 is plan 13's founder checkpoint q9.
+
+**Verification ran in:** the main checkout of this worktree (`quantalyze-289`, branch
+`phase-289-bookaum`), not an isolated temp worktree, as the caller instructed. The numbers are
+reproducible from this tree.
+
+Logic fixes, so each is `fixed: requires human verification` for its semantics (the tests below
+prove each arm can fail, not that the chosen reading is the founder's).
+
+## Fixed Issues
+
+### WR-01 + SF-01 + SF-02: `readKeyTerminals` is all-or-nothing
+
+**Files modified:** `src/lib/aum-breakdown.ts`, `src/lib/aum-breakdown.test.ts`,
+`src/lib/queries.test.ts`, `src/app/(dashboard)/allocations/components/GlancePanel.tsx` (one stale
+comment)
+**Commit:** c33e8c99e
+**Applied fix:** the reader returns `null` when any entry is dropped (bad field or unowned id),
+when an `api_key_id` repeats, or when the list is empty. The counts-only console and Sentry report
+on a drop is kept (a repeated id reports `received N, kept N`). The doc comment is rewritten.
+
+Callers checked: `queries.ts` `derivePhase07Fields` (`keyTerminals` is `null` or the whole list),
+`AllocationDashboardV2.tsx` -> `buildStrategyRows(null, ...)` is `null` -> `GlancePanel` prints
+`AUM_PARTIAL_LINE` and the S2 gate (`strategyRows !== null && length > 0`) hides the table;
+`AllocatorExchangeManager.tsx` reads `terminals ?? []`, so `null` keeps the shipped segment.
+
+`[]` as "no strategy": the only writer of an empty list is the compose on an EMPTY curve
+(`allocator_equity_compose.py`: "`[]` when the curve is empty"), and an empty curve has no AUM
+(`allocationAum` is `null`, the refused caption). So no AUM figure sits over an empty list, and
+the "no strategy" reading is not reachable otherwise; `GlancePanel`'s `length === 0` branch is
+kept as it was and its comment now says it is unreachable from the reader.
+
+**Neuter (PROOF-01):** backup `.../scratchpad/aum-breakdown.ts.fixed`; neutered file =
+`git show HEAD:src/lib/aum-breakdown.ts` (the pre-fix reader) written over
+`src/lib/aum-breakdown.ts`.
+
+Command: `npx vitest run src/lib/aum-breakdown.test.ts --testTimeout=90000`
+
+RED (12 arms, named):
+```
+× an empty list is null (pending), never []: an empty list has no strategy to show and no row to explain the AUM (SF-02)
+× reads the whole list as null for an entry with a key the owner does not hold, counts it once, and reports counts only (WR-01)
+  (same arm for: a non-string id, a string level, a boolean level, a NaN level, an infinite level,
+   a calendar-invalid priced_through, a null priced_through, a calendar-invalid reading_day,
+   a basis outside the closed set)
+× reads a list that repeats a key id as null (it would double a row and collide the React key) and reports counts only
+ Test Files  1 failed (1)
+      Tests  12 failed | 21 passed (33)
+```
+Restored with `cp`, then `cmp` printed no difference (`CMP_OK`). GREEN:
+```
+ Test Files  1 passed (1)
+      Tests  33 passed (33)
+```
+
+Query-level arm (`src/lib/queries.test.ts`, `keyTerminals: whole list or null (289 WR-01, SF-02)`),
+same neuter and same restore:
+```
+× is null, not the readable part, when one entry names a key the owner no longer holds
+× is null, not [], for an empty stored list
+ Tests  2 failed | 1 passed | 154 skipped (157)
+```
+GREEN after restore: `Tests  3 passed | 154 skipped (157)`.
+
+### WR-02: S9 ranks a key holding a terminal first
+
+**Files modified:** `src/components/exchanges/AllocatorExchangeManager.tsx`,
+`src/components/exchanges/AllocatorExchangeManager.aum-terminal.test.tsx`
+**Commit:** bcf5fd4fc
+**Applied fix:** `balanceBearers(activeKeys, identity, terminalById)`; `rank` gains a leading
+`terminalById.has(k.id) ? 0 : 1`. An empty map ranks every key equal on that term, so the shipped
+order is unchanged. New arm: the traced holder/member case (terminal on the marked member only):
+the member's row prints `Balance $500,000` and the basis line, the holder says
+`Balance shown on Member Bybit` and prints no `$480,000`.
+
+**Neuter:** backup `.../scratchpad/AEM.wr02.fixed`; `sed` replaced the line
+`    terminalById.has(k.id) ? 0 : 1,` with `    1,`.
+
+Command: `npx vitest run src/components/exchanges/AllocatorExchangeManager.aum-terminal.test.tsx --testTimeout=90000`
+
+RED:
+```
+× the balance sits on the key that holds the terminal, even when the shipped rank would pick its twin (WR-02)
+AssertionError: expected 'Bybit · Read-only' to contain 'Balance $500,000'
+ Test Files  1 failed (1)
+      Tests  1 failed | 21 passed (22)
+```
+Restored, `cmp` clean (`CMP_OK`). GREEN: `Tests  22 passed (22)`.
+
+### WR-03 + SF-04: Profile uses terminals only when the book is `ready`
+
+**Files modified:** `src/lib/equity-history-readiness.ts` (new),
+`src/lib/queries.ts`, `src/components/exchanges/AllocatorExchangeManager.tsx`,
+`src/components/exchanges/AllocatorExchangeManager.aum-terminal.test.tsx`
+**Commit:** 232a4363d
+**Applied fix:** the server page does not hold the readiness (the Profile page loads keys only), so
+the smaller correct change was the move. `equityHistoryReadiness` and what it reads
+(`isPerKeyDailiesEligibleKey`, `ACCOUNT_IDENTITY_EXCHANGES`, `knownVenueAccountId`,
+`identityStillPending`, `failingToSync`, `EquityHistoryKey`, `EquityHistoryRebuildReason`,
+`MissingSeriesReason`) moved byte-for-byte into the client-safe `src/lib/equity-history-readiness.ts`
+(three helpers gained `export`). `queries.ts` imports them and re-exports the five names that were
+exported (`equityHistoryReadiness`, `isPerKeyDailiesEligibleKey`, the three types), so every
+`from "@/lib/queries"` import is unchanged. The manager's mount effect returns before the curve read
+when `equityHistoryReadiness(mountKeysRef.current, { curve: [], returns: [] }).state !== "ready"`.
+No marker and no new copy: the rows keep the shipped segment, as S1 shows its refusal caption.
+
+Test fixture note: `makeKey()` in the test file now defaults `venue_account_id` to `"V-0"` (a key
+with no account id is identity-pending, which is exactly the held case, so the default fixture
+would otherwise be held). New arms: an identity-pending sibling, working and `sign_in_failed`
+(`key_not_syncing`), leaves every row on the shipped segment with no `key-aum-basis`; and a held
+book is not asked for the curve.
+
+**Neuter:** backup `.../scratchpad/AEM.wr03.fixed`; the guard `.state !==\n      "ready"` was
+changed to `.state ===\n      "neutered"` (never true, so the hold never applies).
+
+Command: same file, same flags.
+
+RED:
+```
+× a sibling whose account id is not known yet (working) keeps every row on the shipped segment and prints no basis line
+× a sibling whose account id is not known yet (failing to sync (key_not_syncing)) keeps every row on the shipped segment and prints no basis line
+AssertionError: expected 'Bybit · Read-only · Balance $500,000 …' to be 'Bybit · Read-only · Balance $480,000'
+× a held book is not asked for the curve at all
+AssertionError: expected [ { …(3) } ] to have a length of +0 but got 1
+ Test Files  1 failed (1)
+      Tests  3 failed | 22 passed (25)
+```
+Restored, `cmp` clean (`CMP_OK`). GREEN: `Tests  25 passed (25)`.
+
+## Skipped Issues
+
+None in scope. Out of this fixer's scope: WR-04 (another fixer), SF-03 (plan 13 q9), IN-01..IN-08
+and the LOW list (not fixed, per repo rule).
+
+## Final gates (run after the third commit)
+
+- `npm run typecheck`: `tsc --noEmit` exit 0, no output.
+- `npm run lint`: `0 errors, 4 warnings` (all four pre-existing and in files this round did not
+  touch: `MetricsColumn.tsx`, `composite-read-path.ts`, `queries.stale-analytics-detail.test.ts`),
+  and the five `scripts/check-*` steps OK.
+- `npx vitest run src/lib/aum-breakdown.test.ts 'src/app/(dashboard)/allocations' src/components/exchanges src/lib/queries.test.ts src/lib/queries.my-allocation.test.ts src/__tests__/aum-source-census.test.ts src/__tests__/aum-breakdown-literal-pin.test.ts src/__tests__/degrade-warning-scan.test.ts --testTimeout=90000`:
+  `Test Files  210 passed (210)` / `Tests  4360 passed (4360)`.
+- Extra, because the move touches `queries.ts` (holder-matrix-parity, writer-residual-parity,
+  accounttruth-census, unbounded-select-census, api-key-id-compile-guard, api-key-id-owner-read-pin):
+  `Test Files  6 passed (6)` / `Tests  156 passed (156)`.
+
+---
+
+_Fixed: 2026-12-21T10:30:00Z_
+_Fixer: Claude (gsd-code-fixer)_
+_Iteration: 1_
