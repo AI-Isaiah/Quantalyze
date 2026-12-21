@@ -819,7 +819,9 @@ async def test_realized_series_is_unchanged_by_the_l4_read() -> None:
 
 @pytest.mark.asyncio
 async def test_the_derives_own_realized_read_is_called_exactly_as_before() -> None:
-    """The mark path adds a read; it does not replace or re-sign the derive's own one."""
+    """The mark path adds a read; it does not replace or re-sign the derive's own one. Since Phase
+    301 the Bybit call carries exactly one keyword, the stored-close reader (``btc_close_reader``,
+    CONTEXT Q2), and nothing else; the positional shape is unchanged."""
     spy = AsyncMock(return_value=(1000.0, False, 0.0, False))
     db = FakeDb()
     result, _capture, _combine = await _derive(
@@ -829,6 +831,7 @@ async def test_the_derives_own_realized_read_is_called_exactly_as_before() -> No
     assert result.outcome == DispatchOutcome.DONE
     assert spy.await_count == 1
     assert spy.await_args.args[1] == "bybit" and len(spy.await_args.args) == 2
+    assert set(spy.await_args.kwargs) == {"btc_close_reader"}
 
 
 # --------------------------------------------------------------------------------------
@@ -890,18 +893,30 @@ async def test_the_venue_error_text_never_reaches_the_refusal_log(
 # --------------------------------------------------------------------------------------
 
 
-async def _dry_run_one_key(exchange: Any, venue: str) -> Any:
+async def _dry_run_one_key(exchange: Any, venue: str, *, btc_close: float | None = None) -> Any:
     """EXACTLY the sequence plan 11's pre-merge dry run makes for one key, and the one the
     derive makes: the derive's own USDT wallet read, the anchor-style marked read, and
-    ``build_mark_read`` on both. No ``write_nav_mark``, no database call."""
+    ``build_mark_read`` on both. No ``write_nav_mark``, no database call.
+
+    Phase 301: for Bybit with ``btc_close`` the derive passes the SAME stored close to the anchor
+    (as its reader) and to the mark read, so the dry run does too. Binance carries neither."""
     from services.equity_reconstruction import read_marked_equity_usd
     from services.exchange import fetch_account_equity_and_upnl_usd
     from services.nav_marks import build_mark_read
 
-    usdt_wallet, balance_error, _wedge, upnl_unreadable = await fetch_account_equity_and_upnl_usd(
-        exchange, venue
+    async def _reader() -> float | None:
+        return btc_close
+
+    anchor_kwargs: dict[str, Any] = (
+        {"btc_close_reader": _reader} if venue == "bybit" and btc_close is not None else {}
     )
-    marked = await read_marked_equity_usd(exchange, venue)
+    mark_kwargs: dict[str, Any] = (
+        {"btc_close": btc_close} if venue == "bybit" and btc_close is not None else {}
+    )
+    usdt_wallet, balance_error, _wedge, upnl_unreadable = await fetch_account_equity_and_upnl_usd(
+        exchange, venue, **anchor_kwargs
+    )
+    marked = await read_marked_equity_usd(exchange, venue, **mark_kwargs)
     return build_mark_read(
         venue=venue,
         marked_at=datetime.now(timezone.utc),
@@ -915,41 +930,64 @@ async def _dry_run_one_key(exchange: Any, venue: str) -> Any:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("venue_name", ["bybit", "binance"])
 @pytest.mark.parametrize(
-    "wallet,tickers,token",
+    "venue_name,wallet,tickers,btc_close,expected_nav,token",
     [
-        ({"USDT": 1000.0}, {}, None),
-        ({"USDT": 1000.0, "BTC": 0.1}, {"BTC": 60000.0}, "wallet_basis_mismatch"),
+        ("bybit", {"USDT": 1000.0}, {}, None, 1025.0, None),
+        ("binance", {"USDT": 1000.0}, {}, None, 1025.0, None),
+        # Phase 301 (CONTEXT Q2): a Bybit BTC wallet is markable at the stored close. Anchor
+        # 1000.0 + 0.1 x 60000.0 = 7000.0; nav 7025.0 = that wallet + the fixture's 25.0 open profit.
+        ("bybit", {"USDT": 1000.0, "BTC": 0.1}, {"BTC": 60000.0}, 60000.0, 7025.0, None),
+        # ETH is never in the anchor: wallet 1000.0 + 2.0 x 3000.0 = 7000.0 against an anchor of 1000.0.
+        ("bybit", {"USDT": 1000.0, "ETH": 2.0}, {"ETH": 3000.0}, None, None, "wallet_basis_mismatch"),
+        # Binance keeps the USDT basis: BTC 0.1 x 60000.0 = 6000.0 of holdings the series never held.
+        ("binance", {"USDT": 1000.0, "BTC": 0.1}, {"BTC": 60000.0}, None, None, "wallet_basis_mismatch"),
     ],
-    ids=["markable", "mixed-basis"],
+    ids=["bybit-markable", "binance-markable", "bybit-btc", "bybit-eth", "binance-btc"],
 )
 async def test_the_dry_run_sequence_reaches_the_verdict_the_derive_stores(
-    venue_name: str, wallet: dict[str, float], tickers: dict[str, float], token: str | None
+    venue_name: str,
+    wallet: dict[str, float],
+    tickers: dict[str, float],
+    btc_close: float | None,
+    expected_nav: float | None,
+    token: str | None,
 ) -> None:
     """The operator's dry run and the derive must not be able to disagree: both run through the
-    same three calls, so the dry run's verdict IS what the derive would store or refuse."""
-    dry = await _dry_run_one_key(_MAKE[venue_name](wallet=wallet, tickers=tickers), venue_name)
+    same three calls, so the dry run's verdict IS what the derive would store or refuse.
+
+    Phase 301 plan 04: the derive now hands a Bybit key's stored BTC close to its anchor and to its
+    mark read, and the dry run passes the same close to both, so the two still agree on a BTC wallet
+    (markable at the close) and on an ETH wallet (``wallet_basis_mismatch``)."""
+    import pandas as pd
+
+    dry = await _dry_run_one_key(
+        _MAKE[venue_name](wallet=wallet, tickers=tickers), venue_name, btc_close=btc_close
+    )
     db = FakeDb()
-    # The real derive-side wallet read is a USDT-only read over the same venue; reproduce it by
-    # letting the derive use the real ``fetch_account_equity_and_upnl_usd`` on the fake venue.
+    closes = pd.Series(
+        [btc_close if btc_close is not None else 1.0],
+        index=pd.DatetimeIndex([pd.Timestamp(CLOSED_DAY)]),
+        name="BTC",
+        dtype=float,
+    )
+    # The real derive-side wallet read is over the same venue; reproduce it by letting the derive
+    # use the real ``fetch_account_equity_and_upnl_usd`` on the fake venue, with the stored close.
     result, capture, _combine = await _derive(
         db, _MAKE[venue_name](wallet=wallet, tickers=tickers), venue=venue_name,
-        extra_patches=[patch(
-            "services.exchange.fetch_account_equity_and_upnl_usd",
-            new=_REAL_WALLET_READ,
-        )],
+        extra_patches=[
+            patch("services.exchange.fetch_account_equity_and_upnl_usd", new=_REAL_WALLET_READ),
+            patch("services.benchmark.read_btc_closes", new=AsyncMock(return_value=closes)),
+            patch("services.job_worker._land_latest_switch_close", new=AsyncMock()),
+        ],
     )
     assert result.outcome == DispatchOutcome.DONE
     if token is None:
         assert not isinstance(dry, str)
-        assert db.marks[(KEY, CLOSED_DAY)]["nav_usd"] == dry.nav_usd == 1025.0
+        assert db.marks[(KEY, CLOSED_DAY)]["nav_usd"] == dry.nav_usd == expected_nav
     else:
-        # Phase 301 plan 02: neither the dry run nor the derive passes a close yet, so a Bybit
-        # account holding BTC is ``wallet_unpriced`` on BOTH (plan 04 re-pins this arm).
-        expected = "wallet_unpriced" if venue_name == "bybit" else token
-        assert dry == expected and db.marks == {}
-        assert _key_inputs(capture)["nav_mark_refusal"] == expected
+        assert dry == token and db.marks == {}
+        assert _key_inputs(capture)["nav_mark_refusal"] == token
 
 
 @pytest.mark.asyncio
@@ -957,9 +995,9 @@ async def test_a_stable_mixed_bybit_account_is_markable_while_binance_keeps_the_
     """VREAD-01 / RESEARCH F5: a Bybit account holding USDT 1000 and USDC 200 used to be refused
     daily as ``wallet_basis_mismatch`` (anchor 1000 against a mark wallet of 1200). The anchor now
     sums every stable coin, so it is admitted; Binance's anchor is still the USDT coin alone, so the
-    same wallet is still refused there. A BTC wallet (the ``mixed-basis`` case above) stays refused
-    on both: on Bybit as ``wallet_unpriced`` until a close is wired (Phase 301 plan 04), on
-    Binance as ``wallet_basis_mismatch``."""
+    same wallet is still refused there. A BTC wallet is another matter since Phase 301 (CONTEXT Q2,
+    2026-12-20): a Bybit BTC wallet is markable at the stored close (``bybit-btc`` above), while
+    Binance keeps the USDT basis and refuses it as ``wallet_basis_mismatch``."""
     wallet = {"USDT": 1000.0, "USDC": 200.0}
 
     bybit_dry = await _dry_run_one_key(_bybit(wallet=wallet), "bybit")
