@@ -66,6 +66,21 @@ describe("ScenarioFlaggedHoldingsList", () => {
     expect(screen.getByText("Above max weight")).toBeInTheDocument();
   });
 
+  it("every column header holds real text, so screen readers can name each column (axe empty-table-header)", () => {
+    const { container } = render(
+      <ScenarioFlaggedHoldingsList
+        flaggedHoldings={FLAGGED}
+        matchDecisionsByHoldingRef={{}}
+        existingOutcomesByHoldingRef={{}}
+      />,
+    );
+    const headers = Array.from(container.querySelectorAll("thead th"));
+    expect(headers.length).toBeGreaterThan(0);
+    for (const th of headers) {
+      expect((th.textContent ?? "").trim()).not.toBe("");
+    }
+  });
+
   it("renders the venue and every breach reason as labels, never raw keys", () => {
     render(
       <ScenarioFlaggedHoldingsList

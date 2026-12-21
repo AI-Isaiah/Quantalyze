@@ -206,7 +206,10 @@ export function ScenarioFlaggedHoldingsList({
       <table className="w-full font-sans text-sm">
         <thead>
           <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-text-muted">
-            <th className="pb-2 pr-4 font-medium" />
+            {/* 292 review MEDIUM-01: an empty <th> fails axe empty-table-header; the column holds the review toggle. */}
+            <th className="pb-2 pr-4 font-medium">
+              <span className="sr-only">Review</span>
+            </th>
             <th className="pb-2 pr-4 font-medium">Holding</th>
             <th className="pb-2 pr-4 font-medium">Candidate Strategy</th>
             <th className="pb-2 pr-4 font-medium">Composite</th>
