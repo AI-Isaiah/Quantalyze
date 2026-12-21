@@ -11714,6 +11714,17 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         )
                         if _already_marked is None:
                             return await _defer_switch_close(ctx.supabase, job)
+                    if (
+                        _btc_close_source.state == "missing"
+                        and _utc_now() >= _switch_close_cutoff(_btc_close_source.close_day)
+                    ):
+                        # F3 (SFH): the one trace of the close that never came. The derive completes
+                        # (the mark refuses ``wallet_unpriced`` and the anchor is not judged, WR-01).
+                        logger.warning(
+                            "derive_broker_dailies: bybit btc close still missing past the cutoff "
+                            "(state=missing close_day=%s api_key=%s)",
+                            _btc_close_source.close_day, ctx.key_row["id"],
+                        )
                 # Phase 256: drain the live per-coin share the OKX balance response recorded, on the
                 # statement right after the awaited read (a later read on this task would reset it).
                 _okx_ccy_share = get_and_clear_last_okx_ccy_share() if venue == "okx" else None

@@ -416,6 +416,32 @@ async def test_a_missing_close_past_the_cutoff_with_a_stored_mark_carries_the_la
 
 
 @pytest.mark.asyncio
+async def test_a_close_still_missing_past_the_cutoff_logs_one_warning_and_before_it_none(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """F3 (SFH): the close that never came leaves one WARNING naming the state, with no amount and no
+    secret. Before the cutoff the derive defers and logs no such line (the deferral has its own)."""
+    with caplog.at_level("WARNING", logger=job_worker.logger.name):
+        await _run(
+            FakeDb(), _btc_venue("25000"), reader=AsyncMock(return_value=WITHOUT_CLOSE), now=T_CUTOFF
+        )
+    lines = [r for r in caplog.records if "close still missing past the cutoff" in r.getMessage()]
+    assert len(lines) == 1 and lines[0].levelname == "WARNING"
+    text = lines[0].getMessage()
+    assert "state=missing" in text and "close_day=2026-03-01" in text
+    for amount in ("25000", "125000", "2.5", "50000"):
+        assert amount not in text
+
+    caplog.clear()
+    with caplog.at_level("WARNING", logger=job_worker.logger.name):
+        deferred, _c, _m, _a, _w = await _run(
+            FakeDb(), _btc_venue("25000"), reader=AsyncMock(return_value=WITHOUT_CLOSE)
+        )
+    assert deferred.outcome == DispatchOutcome.DEFERRED
+    assert not [r for r in caplog.records if "close still missing past the cutoff" in r.getMessage()]
+
+
+@pytest.mark.asyncio
 async def test_an_already_marked_day_never_defers() -> None:
     """W3 of plan 15: the stored row is the authority. With the closed day's mark already stored and
     the close missing, the derive does not wait for a close it no longer needs: DONE, no deferral, no
