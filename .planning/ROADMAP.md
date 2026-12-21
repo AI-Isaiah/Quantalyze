@@ -433,7 +433,7 @@ Plans:
 3. An MT5 account denominated in USDT or USDC appears in the holdings poll with its USD value. (FX-05)
 4. A departed key's holdings count in neither current holdings nor exposure, and the over-time charts apply the same rule; a test with a revoked key's old rows fails first on today's code. (EXPO-04)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 8/12 plans executed
+**Plans:** 9/12 plans executed
 **UI hint**: yes
 
 Plans:
@@ -450,7 +450,7 @@ Plans:
 - [x] 292-12-PLAN.md — PR-A (not held, moves no MT5 figure): the worker classifies the new OKX refusal by reason, on the Bybit rule
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 292-07-PLAN.md — PR-C (held): the Exposure section with the per-key table under the card, the section order, and the Recorded allocations heading
+- [x] 292-07-PLAN.md — PR-C (held): the Exposure section with the per-key table under the card, the section order, and the Recorded allocations heading
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 292-08-PLAN.md — PR-C (held): the seeded several-strategy book with a revoked key, reflow and axe on the Holdings tab
@@ -625,7 +625,7 @@ Plans:
 | 289. BOOKAUM | 0/? | Not started | - |
 | 290. FXRATES | 0/? | Not started | - |
 | 291. FXCONVERT | 0/? | Not started | - |
-| 292. KEYHOLDINGS | 8/12 | In Progress | - |
+| 292. KEYHOLDINGS | 9/12 | In Progress | - |
 | 293. BOOKPERF | 0/? | Not started | - |
 | 294. KEYREMOVAL | 0/? | Not started | - |
 | 295. COUNTONCE | 0/? | Not started | - |
