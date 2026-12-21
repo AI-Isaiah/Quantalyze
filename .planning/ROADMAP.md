@@ -158,7 +158,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [x] **Phase 287: BOOKBASELINE — the founder's real book is measured on every surface before anything changes** - Records only: OKX, Bybit and MT5 keys added through Profile → Exchanges by an agent in the founder's browser, a dated reconciliation table per key and for the book, MT5 credit, funded wallets and identity stamping (completed 2026-12-20)
 - [x] **Phase 288: BOOKDESIGN — the portfolio screens have an approved design before any of them is built** - One UI-SPEC under DESIGN.md for every portfolio screen, the USD/EUR toggle and key removal, for a book with one strategy and a book with several; the founder approves it (completed 2026-12-20)
 - [ ] **Phase 289: BOOKAUM — the book shows one AUM figure made of each key's capital, and its breakdown adds up to it** - The compose's per-key terminals, the per-venue equity rule with the leveraged-perp and no-double-count oracles, the "Not in AUM" list, the key-list balance and the named wallet-only basis; after 287 and 288
-- [ ] **Phase 290: FXRATES — the ECB euro fixing is stored every day by its own job** - The ECB reference rate refreshed apart from the BTC closes, backfilled from a script, carried over weekends and TARGET holidays with its fixing date; Railway's reach to the ECB host measured first
+- [x] **Phase 290: FXRATES — the ECB euro fixing is stored every day by its own job** - The ECB reference rate refreshed apart from the BTC closes, backfilled from a script, carried over weekends and TARGET holidays with its fixing date; Railway's reach to the ECB host measured first (completed 2026-12-21)
 - [ ] **Phase 291: FXCONVERT — every non-USD account counts in USD, and a day without a price or rate is named incomplete** - EUR and BTC accounts converted at derive, EUR fiat and euro stablecoins at the EUR rate, the per-key incomplete day and the AUM headline note; after 289 and 290
 - [ ] **Phase 292: KEYHOLDINGS — Holdings shows every live key's positions in USD, per key under the combined exposure** - OKX inverse and BTC-native rows in USD with their unit, USDT and USDC MT5 accounts in the poll, departed keys out of current holdings and the over-time charts; after 287 and 288
 - [ ] **Phase 293: BOOKPERF — the book has one performance series, and its risk weighs each key by its capital** - The glance on the composed series, annualisation from the legs, the true factsheet freshness stamp, risk weights from the per-key terminals; after 289
@@ -663,7 +663,7 @@ Plans:
 | 287. BOOKBASELINE | 7/7 | Complete: the 2026-12-20 PROD baseline is sealed and reconciled, 15 findings routed to 289–295 and 298; verification passed | 2026-12-20 |
 | 288. BOOKDESIGN | 0/0 | Complete: design only, 288-UI-SPEC.md approved by the founder ("Design approved"); FQ-1..FQ-15 and G3 ruled; verification passed | 2026-12-20 |
 | 289. BOOKAUM | 0/? | Not started | - |
-| 290. FXRATES | 4/4 | Shipped v0.133.162.0 (#1542); PROD backfill verified value for value and the FX alert is in place; verification human_needed until the first scheduled 00:20Z PROD cron run is read | - |
+| 290. FXRATES | 4/4 | Complete: shipped v0.133.162.0 (#1542); PROD backfill verified value for value, the FX alert rule is in place (delivery unexercised), and the first scheduled 00:20Z PROD run answered 200 on 2026-12-21; verification passed | 2026-12-21 |
 | 291. FXCONVERT | 0/? | Not started | - |
 | 292. KEYHOLDINGS | 0/? | Not started | - |
 | 293. BOOKPERF | 0/? | Not started | - |

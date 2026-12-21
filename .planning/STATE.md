@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 milestone: v1.25
 milestone_name: PORTFOLIO
 status: executing
-last_updated: "2026-12-20T18:00:00.000Z"
-last_activity: 2026-12-20
+last_updated: "2026-12-21T01:16:30.087Z"
+last_activity: 2026-12-21
 progress:
   total_phases: 21
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 61
   completed_plans: 54
-  percent: 19
+  percent: 24
 ---
 
 ## ⭐ STATE lineage
@@ -422,11 +422,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: 297 DOLLARREAD complete (all three PRs shipped, verification passed, security secured); 288 BOOKDESIGN complete (design only, verification passed); 287 BOOKBASELINE complete (records only, verification passed); 286 WRITERS complete (carried, verification passed 2026-12-20); 300 OUTOFWINDOW shipped (#1550, verification human_needed until the deploy and the next nightly compose); v1.25 PORTFOLIO, the other 11 new phases (289–299) and the five other carried phases not complete
+Phase: 290 FXRATES complete (verification passed 2026-12-21 after the first scheduled PROD run); 297 DOLLARREAD complete (all three PRs shipped, verification passed, security secured); 288 BOOKDESIGN complete (design only, verification passed); 287 BOOKBASELINE complete (records only, verification passed); 286 WRITERS complete (carried, verification passed 2026-12-20); 300 OUTOFWINDOW shipped (#1550, verification human_needed until the deploy and the next nightly compose); v1.25 PORTFOLIO, the other 10 new phases (289, 291–296, 298, 299) and the five other carried phases not complete
 Plan: —
 Status: Executing
-Last activity: 2026-12-20 — Phase 300 OUTOFWINDOW shipped v0.133.162.6 (#1550): the Bybit realized era is rolled from the first stored mark's wallet; verification human_needed
-Progress: [██░░░░░░░░] 19%
+Last activity: 2026-12-21 — Phase 290 FXRATES closed: the first scheduled 00:20Z PROD run answered 200 with fixings through 2026-12-18; verification passed
+Progress: [██░░░░░░░░] 24%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -2108,7 +2108,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 ## Session
 
 **Last Date:** 2026-12-19T23:12:30.000Z
-**Stopped At:** Phase 297 DOLLARREAD complete (2026-12-20)
+**Stopped At:** Phase 290 FXRATES complete (2026-12-21)
 **Resume File:** None
 
 **Last Date:** 2026-11-23T18:28:35.274Z
