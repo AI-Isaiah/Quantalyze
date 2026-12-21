@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import math
 from typing import Any
+from unittest.mock import AsyncMock
 
 import ccxt
 import pytest
@@ -38,6 +39,7 @@ from services.equity_reconstruction import (
     _fetch_current_equity,
     read_marked_equity_usd,
 )
+from services.exchange import fetch_account_equity_and_upnl_usd
 from services.job_worker import DispatchOutcome
 from services.nav_marks import MARK_REFUSAL_TOKENS, build_mark_read
 from tests.fixtures.bybit_uta_rows import uta_coin, uta_item
@@ -900,3 +902,107 @@ async def test_binance_never_reads_the_btc_close() -> None:
     with_close = await read_marked_equity_usd(venue(), "binance", btc_close=50000.0)
     without_close = await read_marked_equity_usd(venue(), "binance")
     assert with_close == without_close == (7025.0, 25.0, 7000.0)
+
+
+# --------------------------------------------------------------------------------------
+# Phase 301 UTAMARK plan 03: D-04 compares ONE BTC price on both sides (the G6 composition arms)
+# --------------------------------------------------------------------------------------
+#
+# The derive anchor (``fetch_bybit_anchor_with_btc``) and the mark (``read_marked_equity_usd``) read
+# one venue; both price BTC at the same stored close, so ``build_mark_read``'s unchanged D-04
+# comparison is a composition check and not a BTC price-drift gate (RESEARCH 3.6, Pre-ship read P2).
+# Every figure is invented and exact in binary floating point.
+
+_CLOSE = 80000.0  # the stored daily BTC close
+_BYBIT_BTC_PRICE = 80640.0  # 0.8% above the close: Bybit's and our ticker's price since the close
+
+
+def _g6_venue(*, with_eth: bool = False) -> UtaVenue:
+    """USDT wallet 20000 (price 1) and BTC wallet 1.0 priced at 80640 (usdValue 80640): totalEquity
+    100640 = 20000 + 80640, totalWalletBalance 99027.2 = 20000 + 0.98 x 80640 (the measured haircut
+    shape), no open profit. ``with_eth`` adds ETH 2.0 at 3000 (usdValue 6000), totalEquity 106640."""
+    coins = [uta_coin("USDT", "20000"), uta_coin("BTC", "1.0", price="80640")]
+    wallet = {"USDT": 20000.0, "BTC": 1.0}
+    tickers = {"BTC": _BYBIT_BTC_PRICE}
+    equity, weighted = "100640", "99027.2"
+    if with_eth:
+        coins.append(uta_coin("ETH", "2.0", price="3000"))
+        wallet["ETH"] = 2.0
+        tickers["ETH"] = 3000.0
+        equity, weighted = "106640", "105027.2"  # + 6000
+    return UtaVenue(
+        item=uta_item(
+            coins, totalWalletBalance=weighted, totalMarginBalance=weighted,
+            totalEquity=equity, totalPerpUPL="0",
+        ),
+        wallet=wallet, tickers=tickers,
+    )
+
+
+async def _compose_bybit(venue: UtaVenue) -> tuple[Any, float | None, AsyncMock]:
+    """The derive's two reads on one venue, then the unchanged ``build_mark_read``."""
+    reader = AsyncMock(return_value=_CLOSE)
+    anchor, err, wedge, unreadable = await fetch_account_equity_and_upnl_usd(
+        venue, "bybit", btc_close_reader=reader
+    )
+    assert (err, wedge, unreadable) == (False, 0.0, False)
+    marked = await read_marked_equity_usd(venue, "bybit", btc_close=_CLOSE)
+    got = build_mark_read(
+        venue="bybit", marked_at=T_0010, equity=None, open_pnl=None,
+        balance_error=False, upnl_unreadable=False,
+        marked_equity=marked, usdt_wallet_usd=anchor,
+    )
+    return got, anchor, reader
+
+
+@pytest.mark.asyncio
+async def test_btc_priced_at_one_price_on_both_sides_marks_through_a_move() -> None:
+    """G6: the anchor is 20000 + 1.0 x 80000 = 100000.0 (the close). Our wallet 100640 = W_u is
+    inside the gate; the comparator restates the BTC leg at the same close, W_cmp = 100640 - 80640 +
+    80000 = 100000, so D-04 reads |100000 - 100000| = 0 and the key marks nav 100640.0 (totalEquity)
+    with open profit 0.0, though BTC moved 0.8% since the close. Left unrestated the comparator would
+    read |100640 - 100000| = 640 > max(1, 0.005 x 100000 = 500): ``wallet_basis_mismatch``."""
+    got, anchor, reader = await _compose_bybit(_g6_venue())
+
+    assert anchor == 100000.0
+    reader.assert_awaited_once()
+    assert not isinstance(got, str), got
+    assert got.nav_usd == 100640.0 and got.open_pnl_usd == 0.0
+
+
+@pytest.mark.asyncio
+async def test_a_material_eth_balance_still_refuses_wallet_basis_mismatch() -> None:
+    """G6, Q2's "a basis that truly diverges still refuses": ETH 2.0 at 3000 (6000) is in the mark's
+    wallet (W_cmp = 106640 - 80640 + 80000 = 106000) and not in the anchor (20000 + 80000 = 100000,
+    ETH out). |106000 - 100000| = 6000 > max(1, 0.005 x 100000 = 500), refused by name, no tolerance
+    moved."""
+    got, anchor, _reader = await _compose_bybit(_g6_venue(with_eth=True))
+
+    assert anchor == 100000.0
+    assert got == "wallet_basis_mismatch"
+
+
+@pytest.mark.asyncio
+async def test_binance_with_btc_still_refuses_wallet_basis_mismatch() -> None:
+    """P-13 at the composition: a Binance wallet holding 0.1 BTC anchors at its USDT alone
+    (1000.0), ignores the reader the Bybit derive passes, and its mark wallet is 1000 + 0.1 x 60000
+    = 7000.0, so |7000 - 1000| = 6000 > max(1, 5) and D-04 refuses it by name, as it did before."""
+    from tests.test_nav_marks_l4_read import _binance
+
+    def venue() -> Any:
+        return _binance(wallet={"USDT": 1000.0, "BTC": 0.1}, tickers={"BTC": 60000.0})
+
+    reader = AsyncMock(return_value=_CLOSE)
+    anchor, err, wedge, unreadable = await fetch_account_equity_and_upnl_usd(
+        venue(), "binance", btc_close_reader=reader
+    )
+    assert (anchor, err, wedge, unreadable) == (1000.0, False, 0.0, False)
+    reader.assert_not_awaited()
+
+    marked = await read_marked_equity_usd(venue(), "binance")
+    got = build_mark_read(
+        venue="binance", marked_at=T_0010, equity=None, open_pnl=None,
+        balance_error=False, upnl_unreadable=False,
+        marked_equity=marked, usdt_wallet_usd=anchor,
+    )
+    assert got == "wallet_basis_mismatch"
