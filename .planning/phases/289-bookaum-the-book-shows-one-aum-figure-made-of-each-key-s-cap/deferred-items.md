@@ -16,3 +16,7 @@
 ## Resolved 2026-12-21 (orchestrator): Bybit exchange badge contrast
 
 Plan 07's seeded axe run was the first to put a Bybit key in front of axe. `/profile?tab=exchanges` failed `color-contrast` (serious) on the `BYB` badge: `#C2410C` on `#FFE4D6` measures 4.27:1, under the 4.5:1 minimum. The badge has used that colour since 2026-04-09, and every allocator with a Bybit key sees it. The fix moves the foreground to orange-800 `#9A3412`, which measures 6.03:1 on the same background. That is the same hue family and the same 800-shade pairing the Binance badge uses (`#92400E`). DESIGN.md does not define the badge colours, so no DESIGN.md token moves. The seeded axe cases are the gate. Their re-run comes with the UI PR's `e2e-seeded` job, or with the next local lane run.
+
+## From plan 289-13 (found, not fixed: outside its scope)
+
+- `src/lib/upstash-ratelimit.pin.test.ts` fails 4 arms (`[upstash host] sends EVALSHA, then EVAL ...`, `[vercel-storage host] ...`, `[localhost] ...`, `[reset] resetUsedTokens ...`) at the 289-13 checkout, alone and in the full `src/lib` run. The installed `node_modules/@upstash/ratelimit` is v2.0.8 while `package.json` pins `^2.2.4`, so the wire form differs. Environmental (a stale install in the worktree), not caused by any 289 file; CI installs from the lockfile.
