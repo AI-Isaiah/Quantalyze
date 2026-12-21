@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.133.162.17] - 2026-12-21 — Phase 293 BOOKPERF PR-A: the compose stores each key's linked YTD contribution and the book's leg roster, and the app gains their readers and the one-series glance and leg-clock helpers
+
+PR-A of Phase 293 BOOKPERF (PERF-01, PERF-02) of milestone v1.25 PORTFOLIO. It adds two payload fields to the allocator book compose and four pure TypeScript modules that nothing renders yet. No displayed figure moves: the stored `returns` and `curve` are byte-identical, and the new modules have no production caller until the held app PRs (PR-B glance, stamp and clock; PR-C risk weights; PR-D the S2 Contribution YTD column), which wait for Phase 289's UI PR and the 155.2 freeze. 8 commits: 4 feature, 4 test.
+
+### Added
+- **Linked YTD contribution per key (PERF-01, 288 UI-SPEC §S2).** `compose_allocator_equity` writes `payload["key_contributions"]`: one `{api_key_id, contribution_ytd}` per owner key with a term on any day of the YTD window (Jan 1 of the last stored return's year, never the clock), departed keys included. Each day's term `E_{k,t-1}·r_{k,t}/Σ E_{·,t-1}` is taken inside `portfolio_returns`, on the branch that emits that day's `r`, so a day's terms sum to the stored `r`; hole segments fold into their key. `_link_ytd_contributions` Carino-links the terms (analytic limit below 1e-12), so the contributions add up to the compounded YTD of `payload.returns`. A window with a return at or below −100% or non-finite is refused: the list is `[]` with one counts-only warning, and nothing else in the payload moves.
+- **Leg roster (PERF-02).** `payload["return_legs"]`: the sorted owner key ids with a prior-level term on at least one emitted return day of the whole record, carried keys included. Ids only, no venue, amount or day.
+- **App readers** `src/lib/book-performance.ts`: `readKeyContributions` and `readReturnLegs`, with field names pinned to the compose source by `src/__tests__/book-performance-literal-pin.test.ts`. Absent stays `null`, a present but malformed list reads `[]` (never partial), an unknown roster id is never dropped, and reports carry counts only.
+- **Leg clock** `src/lib/book-asset-class.ts`: `bookAssetClass` turns the roster into the book's risk clock through the shipped venue rule; any crypto leg means 365, a pure-MT5 book 252, and an empty, absent or unknown roster reads crypto (365), never 252.
+- **One-series glance figures** `src/app/(dashboard)/allocations/lib/book-glance.ts`: `bookGlanceFigures` reads YTD TWR, Sharpe (gated) and Max DD over the trailing year off the one factsheet payload.
+
+### Tests
+- `analytics-service/tests/test_allocator_equity_contributions.py` (31 tests): an independent sum oracle read from `payload["returns"]` alone, a two-day hand literal, the per-day identity on carried, joined, undefined, skipped and hole days, the refusal arms and the roster arms. Review fix WR-02 gives the hole fixture's re-entered segment its own return days and checks the key against a hand-written linked sum.
+- `test_allocator_equity_writer_basis.py`: the two new fields join the `_stable` strip list and `test_the_contribution_fields_are_the_only_new_bytes` proves the stored payload still hashes to the pre-293 sha (`_FIELDLESS_STITCHED_SHA256` unchanged).
+- Vitest for the three new TS modules. Every gate was neutered → RED → byte-restored → GREEN (PROOF-01 records N0–N9 and the WR-02 neuter in the phase SUMMARYs).
+
+### Notes
+- Not held under P-12, on the phase's recommendation: an additive payload field moves no displayed MT5 figure (the 294 PR-1 precedent). Whether a new top-level payload key is inert to the 155.2 recapture harness is a question recorded for the 155.2 owner.
+- Founder-to-confirm defaults recorded in `293-CONTEXT.md`: Carino linking, the roster including departed and carried-only keys, a BTC-denominated MT5 account on the 252 venue rule.
+- Recorded, not fixed: the shared factsheet drawdown starts its running peak at the first point of a range, so a loss on a window's first day is missed (review WR-01). It is the house convention mirrored from the Python metrics, so it is routed to the founder, not changed here.
+- No migration (the payload is jsonb). VERSION and package.json 0.133.162.15 → 0.133.162.17 (0.133.162.16 is taken by the open Phase 289 UI PR).
+
 ## [0.133.162.15] - 2026-12-21 — BASELINE: automated re-dump after the PROD apply of 65c49ca2
 
 ### Changed
