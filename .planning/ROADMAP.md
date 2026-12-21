@@ -634,11 +634,16 @@ Plans:
 2. The cause is fixed at its source. The live Bybit key's next nightly mark is written and not refused, and [id-17]'s `equity_curve` row no longer carries `stale_mark_carry` from this key. A real mismatch still refuses the mark, named, never silently accepted.
 3. The key's anchor and its holdings contribution are re-read after the fix, and their difference is recorded with its cause.
 4. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0/1 plans complete
+**Plans:** 1/6 plans complete
 **UI hint**: no
 
 Plans:
-- [ ] 301-01-PLAN.md — A read-only probe measures, on the live Bybit key, how `totalWalletBalance` and our priced wallet disagree (ratios and booleans only); run once on the Railway worker by the main session
+- [x] 301-01-PLAN.md — A read-only probe measures, on the live Bybit key, how `totalWalletBalance` and our priced wallet disagree (ratios and booleans only); shipped as #1552 and run once on the Railway worker: Bybit's 2% BTC collateral haircut (`301-PROBE-RESULT.md`)
+- [ ] 301-02-PLAN.md — The `uta_wallet_mismatch` gate compares our priced wallet with Bybit's unweighted coin-level wallet, and the stored open profit drops the haircut
+- [ ] 301-03-PLAN.md — The Bybit anchor counts BTC at the stored daily BTC close (founder ruling Q2)
+- [ ] 301-04-PLAN.md — The derive waits for the stored close and forwards it to the mark read, in key and strategy mode
+- [ ] 301-05-PLAN.md — A write-once dated basis-change marker records the day the BTC-in-anchor rule applies from
+- [ ] 301-06-PLAN.md — Post-deploy PROD evidence for SC-2 and SC-3, and the records PR (main session)
 
 ### Progress (PORTFOLIO)
 
@@ -664,7 +669,7 @@ Plans:
 | 298. BOOKUAT | 0/? | Not started | - |
 | 299. CSVBOOK | 0/? | Not started | - |
 | 300. OUTOFWINDOW | 0/? | Not started | - |
-| 301. UTAMARK | 0/1 | In progress: plan 01 (the probe) planned; the fix plans follow the probe output (founder ruling 2026-12-20, "Yes, probe first (Recommended)") | - |
+| 301. UTAMARK | 1/6 | In progress: plan 01 (the probe) shipped (#1552) and ran once, cause measured as Bybit's BTC collateral haircut; fix plans 02–06 planned | - |
 
 
 ---
