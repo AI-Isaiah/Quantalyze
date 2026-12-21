@@ -108,6 +108,22 @@ def test_inverse_swap_notional_is_usd_not_coin() -> None:
     assert out["exchange"] == "okx"
 
 
+def test_inverse_futures_notional_is_usd_not_coin() -> None:
+    """WR-01: the FUTURES half of the inverse branch. A dated inverse future is
+    valued in USD exactly as the perpetual is, never as ccxt's coin notional."""
+    fut_inst = {**INST, "instType": "FUTURES", "instId": "BTC-USD-251226",
+                "alias": "quarter", "expTime": "1798185600000"}
+    fut_pos = {**POS, "instType": "FUTURES", "instId": "BTC-USD-251226"}
+    markets, pos = parse_okx(fut_inst, fut_pos)
+    out = _normalize_ccxt_position(pos, "okx", market=_market_of(markets, pos))
+    assert out is not None
+    assert out["size_usd"] == pytest.approx(200.0)  # 2 contracts x ctVal 100 USD
+    assert out["size_base"] == pytest.approx(0.002)  # 2 x 100 / 100000
+    assert out["unrealized_pnl"] == pytest.approx(22.2222, abs=1e-3)  # 0.000222222222 x 100000
+    assert out["quantity_unit"] == "BTC"
+    assert out["symbol"] == "BTC-USD-251226"
+
+
 def _exchange_whose_markets_load_in_fetch(
     markets: dict[str, Any], positions: list[dict[str, Any]]
 ) -> Any:
