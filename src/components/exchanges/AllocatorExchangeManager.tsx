@@ -355,7 +355,12 @@ function balanceBearers(
 function balanceSegment(
   key: ExchangeConnection,
   terminal?: KeyTerminal,
+  offBook = false,
 ): ReactNode {
+  // Phase 289 plan 13 (q4-dash, founder 2026-12-21): a live key the trusted stored book does
+  // not hold a terminal for reads `Balance —`, never an api_keys figure the book does not
+  // hold (an MT5 USD key outside the book showed one that disagreed with it, FIND-01).
+  if (offBook && terminal === undefined) return " · Balance —";
   const unit = parseReturnsUnit(key.account_currency);
   // The worker writes `account_balance_native` ONLY for a native account (a
   // USD-family account stores its code alone and keeps `account_balance_usdt`),
@@ -816,6 +821,12 @@ export function AllocatorExchangeManager({
   const [terminalById, setTerminalById] = useState<ReadonlyMap<string, KeyTerminal>>(
     () => new Map(),
   );
+  // Phase 289 plan 13 (q4-dash): true once a trusted v2 terminal list was read for a ready
+  // book. Only then is a live key with no terminal known to be outside the book. The compose
+  // counts every key of the allocator that `isLiveKey` names (the one eligibility predicate),
+  // and a manager has no book at all, so no per-key allocation read is needed. Never true on a
+  // failed, untrusted or pre-289 read, so those keep the shipped segment (OI-7).
+  const [terminalsKnown, setTerminalsKnown] = useState(false);
   const mountKeysRef = useRef(keys);
   useEffect(() => {
     // A manager has no allocator book, so there is no curve to read.
@@ -838,6 +849,7 @@ export function AllocatorExchangeManager({
         if (cancelled) return;
         const terminals = readKeyTerminals(row, mountKeysRef.current);
         setTerminalById(new Map((terminals ?? []).map((t) => [t.apiKeyId, t])));
+        setTerminalsKnown(terminals !== null);
       } catch (err) {
         // Counts and the op tag only: no key id, label or amount.
         const code = (err as { code?: unknown } | null)?.code;
@@ -1921,7 +1933,9 @@ export function AllocatorExchangeManager({
                     </p>
                     <p className="text-fixed-10 text-text-muted uppercase tracking-wider mt-0.5">
                       {venueLabel(key.exchange)} · Read-only
-                      {showBalance ? balanceSegment(key, terminal) : null}
+                      {showBalance
+                        ? balanceSegment(key, terminal, terminalsKnown && isLiveKey(key))
+                        : null}
                     </p>
                     {showBalance && terminal !== undefined
                       ? aumBasisLine(terminal)

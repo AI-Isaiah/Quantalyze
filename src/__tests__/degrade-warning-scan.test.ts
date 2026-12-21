@@ -148,9 +148,11 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     ids: [
       "allocation.aum-by-strategy.not-priced",
       "allocation.aum-by-strategy.wallet-only",
+      "allocation.failing-key-read-incomplete",
+      "allocation.failing-key-sync-failing",
     ],
     reason:
-      "provenance: the S2 row captions `not priced for {day}` and `Counted as wallet balance only: ...`, each through DegradeLine; the two hits are the two amber `text-warning` class names",
+      "provenance: the S2 row captions `not priced for {day}` and `Counted as wallet balance only: ...`, each through DegradeLine; the two hits are the two amber `text-warning` class names. A key that holds a terminal and is named by a failing exit also gets the shipped failing-key sentence as a muted line (plan 289-13 q9-s2line), through DegradeLine, no warning styling",
   },
   // Phase 289 plan 08 (BAUM-03; 288 S3): "Not in AUM", one registry line per key through
   // DegradeLine in a muted <p>; the file has no warning styling of its own. It also holds the

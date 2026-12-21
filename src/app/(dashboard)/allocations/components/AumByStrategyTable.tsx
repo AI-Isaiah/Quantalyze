@@ -6,6 +6,7 @@ import { degradePlainText, degradeSegments } from "@/lib/degrade-warnings";
 import { venueLabel } from "@/lib/display-labels";
 import { formatUsd } from "@/lib/dollar-validation";
 import type { KeyFeed } from "@/lib/key-feeds";
+import type { FailingKeyExit } from "@/lib/queries";
 import { signTone } from "@/lib/factsheet/display-sign";
 import { formatDay, formatPercent } from "@/lib/utils";
 
@@ -25,7 +26,16 @@ import { formatDay, formatPercent } from "@/lib/utils";
  *
  * Return YTD is a plain time-weighted return, not annualized, so no record-length gate
  * withholds it. Its tone follows the value as ROUNDED to the 1 decimal it prints.
+ *
+ * Founder rulings 2026-12-21 (plan 289-13): a Return YTD dash carries the sr-only reason
+ * `NO_RETURN_SR` (q6-copy); the Total row's Priced through cell prints the S1 as-of day
+ * (q7-asof); a key named in `failing_key_exits` that also holds a terminal (so S3 says nothing
+ * of it) gets a muted line under its row, the shipped failing-key sentence for its exit
+ * (q9-s2line, no new copy).
  */
+
+/** The founder's sr-only reason for a Return YTD dash (q6-copy). */
+const NO_RETURN_SR = "No return to show for this year yet.";
 
 /** Whole dollars exactly as `formatUsd` prints them, so the printed rows can be summed honestly. */
 const printedDollars = (n: number): number => Number(n.toFixed(0)) + 0;
@@ -73,8 +83,14 @@ function ReturnYtdCell({
   value: number | null;
   fromDay: string | null;
 }) {
-  // A dash is colourless and carries no sr-only text: 288 has no reason string for it.
-  if (value === null) return <>—</>;
+  // A dash is colourless and carries the founder's sr-only reason (q6-copy).
+  if (value === null) {
+    return (
+      <>
+        —<span className="sr-only">{NO_RETURN_SR}</span>
+      </>
+    );
+  }
   return (
     <>
       <span data-testid="aum-return-ytd" className={toneClass(value)}>
@@ -92,6 +108,27 @@ function ReturnYtdCell({
   );
 }
 
+/**
+ * q9-s2line: the shipped failing-key sentence for a key that holds a terminal, muted, under its
+ * row. An undated exit prints nothing: the sentence needs a day, and a key with no return day
+ * holds no terminal (so it is S3's, not S2's).
+ */
+function failingExitLine(exit: FailingKeyExit | undefined, label: string) {
+  if (exit === undefined || exit.day === null) return null;
+  const id =
+    exit.reason === "sync_failing"
+      ? "allocation.failing-key-sync-failing"
+      : "allocation.failing-key-read-incomplete";
+  return (
+    <DegradeLine
+      id={id}
+      segments={degradeSegments(id, { labels: [label], day: exit.day })}
+      element="p"
+      className="mt-1 text-caption text-text-muted"
+    />
+  );
+}
+
 export function AumByStrategyTable({
   aum,
   rows,
@@ -99,6 +136,7 @@ export function AumByStrategyTable({
   totalYtdTwr,
   apiKeys = [],
   keyFeedsByApiKeyId = {},
+  failingKeyExits = [],
 }: {
   aum: { usd: number; asOfDay: string };
   rows: StrategyRow[];
@@ -109,10 +147,16 @@ export function AumByStrategyTable({
   apiKeys?: ReadonlyArray<KeyLineSource>;
   /** The payload's key-to-strategy names; `{}` when the read failed. */
   keyFeedsByApiKeyId?: Readonly<Record<string, ReadonlyArray<KeyFeed>>>;
+  /**
+   * The failing-key exits the missing-data message does not already name (the caller
+   * filters, as for S3). A dated exit for a key with a row here prints its shipped sentence.
+   */
+  failingKeyExits?: ReadonlyArray<FailingKeyExit>;
 }) {
   const headingId = useId();
   if (rows.length === 0) return null;
   const keyById = new Map(apiKeys.map((k) => [k.id, k]));
+  const exitById = new Map(failingKeyExits.map((e) => [e.apiKeyId, e]));
 
   const share = (capital: number): string =>
     aum.usd > 0 ? formatPercent(capital / aum.usd, 1, { signed: false }) : "—";
@@ -187,6 +231,7 @@ export function AumByStrategyTable({
                           )}
                         </div>
                       )}
+                      {failingExitLine(exitById.get(r.apiKeyId), r.label)}
                       {r.incompleteDay !== null && (
                         <DegradeLine
                           id="allocation.aum-by-strategy.not-priced"
@@ -256,7 +301,9 @@ export function AumByStrategyTable({
                 <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
                   <ReturnYtdCell value={totalYtdTwr} fromDay={null} />
                 </td>
-                <td className="px-4 py-3" />
+                <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
+                  {formatDay(aum.asOfDay)}
+                </td>
               </tr>
             </tfoot>
           </table>

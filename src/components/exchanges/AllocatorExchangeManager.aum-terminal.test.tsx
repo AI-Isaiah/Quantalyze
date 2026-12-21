@@ -406,6 +406,93 @@ describe("289-11 S9: empty, departed and non-bearer rows keep what they showed b
   });
 });
 
+describe("289-13 S9 q4-dash: a live key in the book with no terminal reads Balance — (founder 2026-12-21)", () => {
+  const twoAccounts = () => [
+    makeKey({ id: "key-usd", label: "Bybit Main", venue_account_id: "V-1" }),
+    makeKey({
+      id: "key-off",
+      label: "Bybit Off Curve",
+      venue_account_id: "V-2",
+      account_balance_usdt: 123_456,
+    }),
+  ];
+
+  it("a live key absent from a trusted terminal list prints ' · Balance —' with no basis line and not its api_keys figure", async () => {
+    CURVE_ROW = curveRow([terminalEntry()]);
+    renderKeys(twoAccounts());
+    await waitFor(() =>
+      expect(line("Bybit Off Curve").textContent).toBe("Bybit · Read-only · Balance —"),
+    );
+    expect(basisOf("Bybit Off Curve")).toBeNull();
+    expect(keyRow("Bybit Off Curve").textContent).not.toContain("$123,456");
+    // The contributing key still reads its balance from its terminal (BAUM-04).
+    expect(line("Bybit Main").textContent).toBe(
+      "Bybit · Read-only · Balance $500,000 · as of Mar\u00a015,\u00a02027",
+    );
+  });
+
+  it("before the terminal read lands the row keeps the shipped figure (no dash is guessed)", async () => {
+    CURVE_ROW = curveRow([terminalEntry()]);
+    renderKeys(twoAccounts());
+    expect(line("Bybit Off Curve").textContent).toBe("Bybit · Read-only · Balance $123,456");
+    await waitFor(() =>
+      expect(line("Bybit Off Curve").textContent).toBe("Bybit · Read-only · Balance —"),
+    );
+  });
+
+  it("a BTC key with no terminal (never priced on the curve's last day) reads ' · Balance —', not its native amount", async () => {
+    CURVE_ROW = curveRow([terminalEntry()]);
+    renderKeys([
+      makeKey({ id: "key-usd", label: "Bybit Main", venue_account_id: "V-1" }),
+      makeKey({
+        id: "key-btc",
+        exchange: "deribit",
+        label: "Deribit BTC",
+        venue_account_id: "V-3",
+        account_currency: "BTC",
+        account_balance_native: 0.4213,
+        account_balance_usdt: null,
+      }),
+    ]);
+    await waitFor(() =>
+      expect(line("Deribit BTC").textContent).toBe("Deribit · Read-only · Balance —"),
+    );
+    expect(basisOf("Deribit BTC")).toBeNull();
+  });
+
+  it("a departed key still shows no balance, and an account's non-bearer row still names the bearer", async () => {
+    CURVE_ROW = curveRow([terminalEntry({ api_key_id: "key-a" })]);
+    renderKeys([
+      makeKey({ id: "key-a", label: "Holder Bybit", venue_account_id: "V-1" }),
+      makeKey({
+        id: "key-b",
+        label: "Member Bybit",
+        account_share_kind: "composite_member",
+        account_shared_with_api_key_id: "key-a",
+      }),
+      makeKey({ id: "key-gone", label: "Gone Bybit", venue_account_id: "V-9", disconnected_at: "2027-03-01T00:00:00Z" }),
+    ]);
+    await waitFor(() => expect(line("Holder Bybit").textContent).toContain("Balance $500,000"));
+    expect(line("Member Bybit").textContent).toBe("Bybit · Read-only");
+    expect(screen.queryByText("Gone Bybit")?.closest("div.flex")?.textContent).not.toMatch(/Balance/);
+  });
+
+  it("a manager's key and a key under an unreadable or untrusted book keep the shipped segment", async () => {
+    // Untrusted row: no terminal list can be trusted, so no key is known to be off the book.
+    CURVE_ROW = curveRow([terminalEntry()], { is_trustworthy: false });
+    renderKeys(twoAccounts());
+    await waitFor(() => expect(curveReads).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(line("Bybit Off Curve").textContent).toBe("Bybit · Read-only · Balance $123,456");
+    cleanup();
+    render(
+      <AllocatorExchangeManager hasHoldings={true} initialKeys={twoAccounts()} role="manager" />,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(line("Bybit Off Curve").textContent).toBe("Bybit · Read-only · Balance $123,456");
+  });
+});
+
 describe("289-11 S9: trust gates every terminal read (orchestrator amendment, WR-01)", () => {
   it.each([
     ["an untrustworthy row", { is_trustworthy: false }],

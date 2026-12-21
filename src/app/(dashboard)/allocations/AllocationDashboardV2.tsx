@@ -363,6 +363,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           totalYtdTwr={allKeysStale ? null : liveBookFigures(props.liveBaselineMetrics).ytdTwr}
           apiKeys={apiKeys ?? []}
           keyFeedsByApiKeyId={keyFeedsByApiKeyId}
+          failingKeyExits={isRebuilding ? [] : unnamedExits}
         />
       )}
       {/* Phase 289 plan 08 (BAUM-03; 288 S3): every key the allocation does not count, named

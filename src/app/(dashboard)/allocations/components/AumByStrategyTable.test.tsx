@@ -67,6 +67,9 @@ function renderTable(
 
 const cellsOf = (r: HTMLElement) => within(r).getAllByRole("cell");
 
+// The founder's sr-only reason for a Return YTD dash (plan 289-13, q6-copy, 2026-12-21).
+const NO_RETURN_SR = "No return to show for this year yet.";
+
 describe("289-06 S2: the breakdown table (BAUM-03, EXPO-02)", () => {
   afterEach(() => cleanup());
 
@@ -296,7 +299,7 @@ describe("289-06 S2: Return YTD (BAUM-03)", () => {
     expect(b?.className).not.toMatch(/text-(positive|negative)/);
   });
 
-  it("a window holding a NaN prints a toneless dash with no sr-only text; so does a key with no points", () => {
+  it("a window holding a NaN prints a toneless dash with the ruled sr-only text (q6-copy); so does a key with no points", () => {
     renderTable(
       [one("a", "A", 700_000), one("b", "B", 550_000)],
       AUM,
@@ -304,9 +307,9 @@ describe("289-06 S2: Return YTD (BAUM-03)", () => {
     );
     for (const r of screen.getAllByTestId("aum-strategy-row")) {
       const cell = cellsOf(r)[3];
-      expect(cell.textContent).toBe("\u2014");
+      expect(cell.textContent).toBe(`\u2014${NO_RETURN_SR}`);
       expect(cell.className).not.toMatch(/text-(positive|negative|warning)/);
-      expect(cell.querySelector(".sr-only")).toBeNull();
+      expect(cell.querySelector(".sr-only")?.textContent).toBe(NO_RETURN_SR);
     }
   });
 
@@ -325,7 +328,15 @@ describe("289-06 S2: Return YTD (BAUM-03)", () => {
 
   it("the Total row prints a dash when the glance has none", () => {
     renderTable([one("a", "A", 1_250_000)], AUM, {}, null);
-    expect(cellsOf(screen.getByTestId("aum-total-row"))[2].textContent).toBe("\u2014");
+    expect(cellsOf(screen.getByTestId("aum-total-row"))[2].textContent).toBe(`\u2014${NO_RETURN_SR}`);
+  });
+
+  it("q7-asof: the Total row's Priced through cell prints the S1 as-of day, in the Total row's weight", () => {
+    renderTable([one("a", "A", 1_250_000)], AUM, {}, null);
+    const cell = cellsOf(screen.getByTestId("aum-total-row"))[3];
+    expect(cell.textContent).toBe(formatDay("2027-03-15"));
+    expect(cell.className).toContain("font-semibold");
+    expect(cell.className).toContain("tabular-nums");
   });
 });
 
@@ -433,7 +444,7 @@ describe("289-06 S2: the mount under the glance (BAUM-03)", () => {
     render(<AllocationDashboardV2 {...mountPayload({ allKeysStale: true })} />);
     expect(screen.getByTestId("glance-ytd").textContent).toContain("\u2014");
     const total = screen.getByTestId("aum-total-row");
-    expect(cellsOf(total)[2].textContent).toBe("\u2014");
+    expect(cellsOf(total)[2].textContent).toBe(`\u2014${NO_RETURN_SR}`);
   });
 
   it("a key that holds a terminal and is also named by an exit list still renders in S2 (review WR-01)", () => {
@@ -448,6 +459,79 @@ describe("289-06 S2: the mount under the glance (BAUM-03)", () => {
     );
     const rows = screen.getAllByTestId("aum-strategy-row");
     expect(rows.map((r) => r.getAttribute("data-api-key-id"))).toContain("key-bin");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 289 plan 13 (q9-s2line, founder 2026-12-21): a key named in failing_key_exits that
+// also holds a terminal is in AUM, so S3 says nothing about it. Its S2 row carries the shipped
+// failing-key sentence for its exit as a muted line, so the stale-read warning stays next to the
+// figure it qualifies. No new copy: the registry entries the shipped note printed.
+// ---------------------------------------------------------------------------
+
+describe("289-13 S2 q9-s2line: a failing key that holds a terminal gets a muted line under its row", () => {
+  afterEach(() => cleanup());
+
+  const rows2 = () => [
+    row({ apiKeyId: "a", label: "OKX \u2014 Main", capitalUsd: 800_000 }),
+    row({ apiKeyId: "b", label: "Bybit \u2014 Perp", capitalUsd: 450_000 }),
+  ];
+  const withExits = (failingKeyExits: Array<{ apiKeyId: string; label: string; reason: "sync_failing" | "read_incomplete"; day: string | null }>) =>
+    render(
+      <AumByStrategyTable
+        aum={AUM}
+        rows={rows2()}
+        perKeyReturnsByApiKeyId={{}}
+        totalYtdTwr={null}
+        failingKeyExits={failingKeyExits}
+      />,
+    );
+  const lineIn = (keyId: string) =>
+    document.querySelector(`[data-api-key-id="${keyId}"] [data-degrade-id^="allocation.failing-key-"]`);
+
+  it("a read_incomplete exit reuses the shipped failing-key-read-incomplete sentence, muted, under that row only", () => {
+    withExits([{ apiKeyId: "a", label: "OKX \u2014 Main", reason: "read_incomplete", day: "2027-03-15" }]);
+    const el = lineIn("a");
+    expect(el?.getAttribute("data-degrade-id")).toBe("allocation.failing-key-read-incomplete");
+    expect(el?.textContent).toBe(
+      `The total counts OKX \u2014 Main through ${formatDay("2027-03-15")}: the latest read of its exchange history came back incomplete, so the total holds its last complete day. Wait for the next sync, or reconnect the key on the Exchanges page if this persists.`,
+    );
+    expect(el?.tagName).toBe("P");
+    expect(el?.className).toContain("text-caption");
+    expect(el?.className).toContain("text-text-muted");
+    expect(el?.className).not.toMatch(/text-warning/);
+    expect(lineIn("b")).toBeNull();
+  });
+
+  it("a sync_failing exit reuses its own shipped sentence", () => {
+    withExits([{ apiKeyId: "b", label: "Bybit \u2014 Perp", reason: "sync_failing", day: "2027-03-15" }]);
+    expect(lineIn("b")?.getAttribute("data-degrade-id")).toBe("allocation.failing-key-sync-failing");
+  });
+
+  it("an exit with no day prints nothing in S2 (it cannot hold a terminal, and the sentence needs a day)", () => {
+    withExits([{ apiKeyId: "a", label: "OKX \u2014 Main", reason: "sync_failing", day: null }]);
+    expect(document.querySelector('[data-degrade-id^="allocation.failing-key-"]')).toBeNull();
+  });
+
+  it("no exits, no line", () => {
+    withExits([]);
+    expect(document.querySelector('[data-degrade-id^="allocation.failing-key-"]')).toBeNull();
+  });
+
+  it("the mount: a key in both key_terminals and failing_key_exits renders its row, its S2 line, and no S3 line", () => {
+    render(
+      <AllocationDashboardV2
+        {...mountPayload({
+          failingKeyExits: [
+            { apiKeyId: "key-bin", label: "Binance \u2014 Spot", reason: "read_incomplete", day: "2027-03-15" },
+          ] as never,
+        })}
+      />,
+    );
+    const rowEl = document.querySelector('[data-testid="aum-strategy-row"][data-api-key-id="key-bin"]') as HTMLElement;
+    expect(rowEl.querySelector('[data-degrade-id="allocation.failing-key-read-incomplete"]')).not.toBeNull();
+    expect(screen.queryByTestId("aum-not-in-aum")).toBeNull();
+    expect(document.querySelectorAll('[data-degrade-id="allocation.failing-key-read-incomplete"]')).toHaveLength(1);
   });
 });
 
