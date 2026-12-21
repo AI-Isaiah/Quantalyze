@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.19] - 2026-12-22 — one PR for the open dependabot updates (supersedes #1559, #1480, #1479, #1478, #1477, #1474, #1183, #1182)
+## [0.133.162.20] - 2026-12-22 — one PR for the open dependabot updates (supersedes #1559, #1480, #1479, #1478, #1477, #1474, #1183, #1182)
 
 One combined dependency PR, as #1157 did it. Most red checks on the dependabot PRs did not come from the bumps: those runs get no repository secrets (`test-db-drift`, the drift check), carry no VERSION move (`version-gate`), and the older npm ones held a lock that `npm ci` refuses. The causes that were real are fixed below.
 
@@ -13,14 +13,32 @@ One combined dependency PR, as #1157 did it. Most red checks on the dependabot P
 
 ### Fixed
 - **The pip lock carried mypy-extensions 1.1.0, which mypy 2.5.0 refuses** (it needs 1.2.0 or later). That conflict is what failed #1480's `python` job at install. The lock now has 1.2.0.
+- **`snapshot-drift` would have failed on the next change that triggers it.** The re-dump in v0.133.162.15 cleared the five Phase 294 rows in `NAME_SET_RATCHET` (`scripts/dump-sql-functions.ts`), and the gate asks for cleared rows to be deleted. They are deleted, with the dated note the file keeps.
 
 ### Tests
 - **`CCXT_PIN_READ` moves to 4.5.98 after the re-read it asks for.** `bybit.parse_balance` differs in type annotations only. `binance.parse_balance_custom` hands its futures assets to a new `parse_balance_list`, which reads the same fields (`availableBalance`, `initialMargin`, `marginBalance`).
 - `supabase-migrate-test-first.test.ts` names the setup-node pin literally, so it moves with the pin.
+- `test_upnl_venues_binance.py` sends its portfolio margin payload to `parse_balance_list`, as ccxt's own `fetch_balance` now does. The expected figures are unchanged.
+- `RollingMetrics.empty.test.tsx` gives the element a `clientWidth` and `clientHeight`. recharts 3.11 reads the size from the element and uses `ResizeObserver` only to know when to measure again.
+- The StrategyTable byte-identity fixture has one hand edit, `outline: none` to `outline: medium`. The component is unchanged; jsdom 31 writes that declaration back out differently.
 
 ### Notes
 - **posthog-node 6.7.0 (#1476) is not adopted.** Version 6 ignores `fetchRetryDelay` for capture and waits for a `Retry-After` header, up to 30 seconds. Measured against a local server answering 503 with `Retry-After: 20`, with this repo's client options: `captureImmediate` returns in 0.5 s on 5.61.0 and in 20.0 s on 6.7.0. `usage/session-start` awaits that call inside the request. Adopting it needs a new retry setting in `src/lib/analytics.ts` and `src/lib/analytics/usage-events.ts`. The unit tests mock the client, so they would not have shown this.
 - #1182 needs no change: the pytest cap it raises was lifted on 2026-12-14.
+
+## [0.133.162.19] - 2026-12-22 — Sentry triage 2: a factsheet URL whose id is not a uuid answers 404 without a database read or a Sentry error
+
+All 31 unresolved production issues with events in Sentry's retention were read. One was an open defect in this repo that could be fixed now; the BTC refresh cause is measured and recorded below.
+
+### Fixed
+- **A junk factsheet URL no longer raises a production read error (QUANTALYZE-3F, QUANTALYZE-3G).** Scanners request paths such as `/factsheet/Next.Metadata`. `strategies.id` is a uuid column, so Postgres answered 22P02 to both the metadata probe and the trust-signal RPC, and each was reported to Sentry as a failed read. `generateMetadata` and `FactsheetV2Page` in `src/app/factsheet/[id]/v2/page.tsx` now call `notFound()` for an id that is not a uuid, before any read. The visitor got a 404 before and still does. The tear sheet and the share card route already had this guard. A failed read for a well-formed id is still reported.
+
+### Tests
+- `page.malformed-id.test.tsx`: three malformed ids answer the 404 with no Supabase client, no trust-signal read and no capture (red without the guard), and a failed read for a well-formed id is still captured once.
+
+### Notes
+- **`[270-BENCHMARK-REFRESH-HALF-FAILS]` stays open, now with its measurement.** The market-data host added in v0.133.160.3 is banned (418) from Railway like `api.binance.com`. `TODOS.md` carries the nights, the OKX-against-Binance tolerance and the next step, which waits for the 155.2 freeze because it moves stored BTC closes.
+- Three signed-in pages (strategy edit, admin match, admin user) pass a path id to a uuid column the same way. They have no Sentry events and were left alone.
 
 ## [0.133.162.18] - 2026-12-21 — records: Phase 289 BOOKAUM UI shipped held (#1564); 293 BOOKPERF PR-A records; 271 discussed; two follow-up phases booked
 

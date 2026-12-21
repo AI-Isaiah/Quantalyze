@@ -80,6 +80,7 @@ import { backTargetFor, parseOrigin } from "@/lib/factsheet/origin";
 import { resolveFactsheetViewer } from "@/lib/factsheet/viewer";
 import { ContactPointerText } from "@/components/contact/ContactPointerText";
 import { contactHref } from "@/lib/contact";
+import { isUuid } from "@/lib/utils";
 
 /**
  * Phase 167.2 / KCS-09 — the owner state line's colour, by the tone its copy
@@ -383,6 +384,9 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
+  // A malformed id is "no such strategy" (a 404), never an outage: strategies.id is
+  // uuid, so querying it would answer 22P02 and page Sentry on every scanner probe.
+  if (!isUuid(id)) notFound();
   const supabase = await createClient();
   const { data, error } = await withPublishedOnly(
     supabase
@@ -494,6 +498,8 @@ export default async function FactsheetV2Page({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
+  // Same guard as `generateMetadata`; the trust-signal RPC below takes uuids too.
+  if (!isUuid(id)) notFound();
   const backTarget = backTargetFor(parseOrigin((await searchParams) ?? {}));
   const supabase = await createClient();
 
