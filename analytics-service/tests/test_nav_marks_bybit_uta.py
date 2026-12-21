@@ -955,6 +955,58 @@ async def test_each_unreadable_totals_cause_logs_one_closed_reason(
     assert not any(t in lines[0] for t in ("BTC", "USDT", "2.5", "125000", "25000", "160000"))
 
 
+_PRICE_DISAGREEMENT_ITEM = _haircut_item(
+    coin=[uta_coin("USDT", "25000", upl="9000"), uta_coin("BTC", "2.5", price="52500")],
+    totalWalletBalance="150000", totalEquity="165250", totalMarginBalance="159000",
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kw", "token", "reason"),
+    [
+        (
+            {"account_info": _account_info(marginMode="NEW_MODE")},
+            "uta_totals_unreadable", "margin_mode_unknown",
+        ),
+        ({"item": _haircut_item(coin={"USDT": 1})}, "uta_totals_unreadable", "coin_list_shape"),
+        ({"item": _haircut_item(coin=["USDT"])}, "uta_totals_unreadable", "coin_list_shape"),
+        (
+            {"item": _haircut_item(coin=[{"coin": "USDT", "borrowAmount": "x"}])},
+            "uta_totals_unreadable", "borrow_amount_unreadable",
+        ),
+        ({"item": _haircut_item(totalEquity=ABSENT)}, "uta_totals_unreadable", "totals_missing"),
+        ({"item": _PRICE_DISAGREEMENT_ITEM}, "uta_wallet_mismatch", "price_disagreement"),
+        (
+            {"item": _haircut_item(totalWalletBalance="151000")},
+            "uta_wallet_mismatch", "total_wallet_above_coin_level",
+        ),
+        ({"ticker_fails": frozenset({"BTC"})}, "wallet_unpriced", "ticker_unpriced"),
+    ],
+    ids=[
+        "margin-mode-unknown", "coin-list-not-a-list", "coin-row-not-a-dict",
+        "borrow-amount-unreadable", "totals-missing", "price-disagreement",
+        "total-wallet-above-coin-level", "ticker-unpriced",
+    ],
+)
+async def test_every_remaining_refusal_exit_logs_one_closed_reason(
+    caplog: pytest.LogCaptureFixture, kw: dict[str, Any], token: str, reason: str,
+) -> None:
+    """N1 / R2-WR-02: completes F3. Two stored tokens still hid their cause: ``uta_wallet_mismatch``
+    (a real ticker disagreement, or the one-sided ``totalWalletBalance`` cap) and the early
+    ``uta_totals_unreadable`` exits ahead of the coin rows (an unknown margin mode, a coin-list
+    shape, an unreadable borrow amount, a missing total). PROD stores only the token, so the log is
+    the only place the cause survives. Each exit logs ONE WARNING with a closed reason word, and
+    (T-13) no coin symbol, quantity or amount."""
+    ex = _haircut_venue(**kw)
+    with caplog.at_level(logging.WARNING, logger="quantalyze.analytics.equity_reconstruction"):
+        out = await read_marked_equity_usd(ex, "bybit", btc_close=49600.0)
+    assert out == token
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("bybit uta mark:")]
+    assert lines == [f"bybit uta mark: {token} reason={reason}"], caplog.text
+    assert not any(t in lines[0] for t in ("BTC", "USDT", "2.5", "125000", "25000", "151000"))
+
+
 @pytest.mark.asyncio
 async def test_a_zero_balance_coin_row_needs_no_usd_value() -> None:
     """A listed coin with walletBalance and equity both 0 adds nothing to either sum and is not

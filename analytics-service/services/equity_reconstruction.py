@@ -847,8 +847,16 @@ class _BybitCoinLevelWallet(NamedTuple):
 
 #: One WARNING per cause of an unreadable coin-level wallet. The ``reason`` is a closed word
 #: (``coin_row_unreadable``, ``zero_equity``, ``invalid_price``, ``btc_zero_price``,
-#: ``usd_sum_vs_total_equity``): never a coin symbol, a quantity or an amount (T-13).
+#: ``usd_sum_vs_total_equity``) and the exits ahead of the coin rows (``margin_mode_unknown``,
+#: ``coin_list_shape``, ``borrow_amount_unreadable``, ``totals_missing``): never a coin symbol,
+#: a quantity or an amount (T-13).
 _BYBIT_COIN_ROWS_REFUSED: Final[str] = "bybit uta mark: uta_totals_unreadable reason=%s"
+
+#: The two causes of ``uta_wallet_mismatch`` (``price_disagreement``, ``total_wallet_above_coin_level``)
+#: and the one unlogged cause of ``wallet_unpriced`` (``ticker_unpriced``), each one closed word
+#: (T-13: no coin symbol, quantity or amount), so the stored token can be told apart in the log.
+_BYBIT_WALLET_MISMATCH: Final[str] = "bybit uta mark: uta_wallet_mismatch reason=%s"
+_BYBIT_WALLET_UNPRICED: Final[str] = "bybit uta mark: wallet_unpriced reason=%s"
 
 
 def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
@@ -1038,17 +1046,21 @@ async def _read_bybit_uta_mark(
     if margin_mode == "ISOLATED_MARGIN":
         return "isolated_margin_unsupported"
     if margin_mode not in _BYBIT_MARGIN_MODES:
+        logger.warning(_BYBIT_COIN_ROWS_REFUSED, "margin_mode_unknown")
         return "uta_totals_unreadable"
 
     coins = entry.get("coin")
     if not isinstance(coins, list):
+        logger.warning(_BYBIT_COIN_ROWS_REFUSED, "coin_list_shape")
         return "uta_totals_unreadable"
     borrowed = False
     for coin in coins:
         if not isinstance(coin, dict):
+            logger.warning(_BYBIT_COIN_ROWS_REFUSED, "coin_list_shape")
             return "uta_totals_unreadable"
         amount = _finite_float(coin.get("borrowAmount"))
         if amount is None:
+            logger.warning(_BYBIT_COIN_ROWS_REFUSED, "borrow_amount_unreadable")
             return "uta_totals_unreadable"
         if amount != 0.0:
             borrowed = True
@@ -1058,11 +1070,13 @@ async def _read_bybit_uta_mark(
     total_equity = _finite_float(entry.get("totalEquity"))
     total_wallet = _finite_float(entry.get("totalWalletBalance"))
     if total_equity is None or total_wallet is None:
+        logger.warning(_BYBIT_COIN_ROWS_REFUSED, "totals_missing")
         return "uta_totals_unreadable"
 
     our_wallet, partial = await _price_wallet_totals(exchange, wallet_balances)
     _drop_bybit_dust_unpriced(partial, balance)
     if partial:
+        logger.warning(_BYBIT_WALLET_UNPRICED, "ticker_unpriced")
         return "wallet_unpriced"
     coin_level = _bybit_coin_level_wallet(coins)
     if coin_level is None:
@@ -1075,10 +1089,12 @@ async def _read_bybit_uta_mark(
     if abs(coin_level.wallet_usd - our_wallet) > max(
         _BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL * abs(our_wallet),
     ):
+        logger.warning(_BYBIT_WALLET_MISMATCH, "price_disagreement")
         return "uta_wallet_mismatch"
     if total_wallet - coin_level.wallet_usd > max(
         _BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL * abs(coin_level.wallet_usd),
     ):
+        logger.warning(_BYBIT_WALLET_MISMATCH, "total_wallet_above_coin_level")
         return "uta_wallet_mismatch"
     if coin_level.btc_qty != 0.0:
         close = _finite_float(btc_close)
