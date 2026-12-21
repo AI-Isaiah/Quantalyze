@@ -28,7 +28,8 @@ function client(rows: Row[], opts: { readError?: Error; enqueueError?: Error } =
       result = result.filter((r) => r[column] === value);
       return chain;
     },
-    limit: async () => (opts.readError ? { data: null, error: opts.readError } : { data: result, error: null }),
+    limit: async (n: number) =>
+      opts.readError ? { data: null, error: opts.readError } : { data: result.slice(0, n), error: null },
   };
   const admin = {
     from: () => chain,
@@ -75,6 +76,14 @@ describe("recomposeSweptBooks", () => {
     const { admin, enqueued } = client([]);
     await recomposeSweptBooks(admin, { startedAt, userId: "a" });
     expect(enqueued).toEqual([]);
+  });
+
+  it("a sweep that reaches the read limit is reported, and what was read is still queued", async () => {
+    const many = Array.from({ length: 501 }, () => ({ ...rows[0] }));
+    const { admin, enqueued } = client(many);
+    await recomposeSweptBooks(admin, { startedAt });
+    expect(sentry.captureToSentry).toHaveBeenCalledTimes(1);
+    expect(enqueued).toEqual([compose("a")]);
   });
 
   it("a failed read or enqueue is reported and never thrown", async () => {

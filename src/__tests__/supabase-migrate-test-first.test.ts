@@ -653,7 +653,7 @@ describe("164.8-05 — supabase-migrate.yml applies TEST first and gates PROD on
      * the proof set (3, 4), or a script-injection sink (5).
      */
     const SETUP_NODE_PIN =
-      "- uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0";
+      "- uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0";
 
     const checkoutBlock = (text: string): string => {
       const block = jobBlock(text, TEST_JOB);

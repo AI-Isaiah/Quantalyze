@@ -5,6 +5,9 @@ import { holdCapture } from "@/lib/hold-capture";
 /** Covers clock skew between this server and the database. A repeat enqueue is deduplicated. */
 const SKEW_MS = 5 * 60 * 1000;
 
+/** Below PostgREST's 1000-row cap. A sweep that reaches it is reported, never cut short in silence. */
+const SWEPT_KEYS_LIMIT = 500;
+
 /**
  * Phase 294 KEYREMOVAL (KEY-01): queue a recompute for every book a wizard-draft sweep just
  * removed a key from. The sweep RPCs tombstone a key that has history but queue nothing, and
@@ -29,10 +32,13 @@ export async function recomposeSweptBooks(
       .select("user_id")
       .gte("deleted_at", new Date(startedAt.getTime() - SKEW_MS).toISOString());
     if (userId) read = read.eq("user_id", userId);
-    const { data, error } = await read.limit(1000);
+    const { data, error } = await read.limit(SWEPT_KEYS_LIMIT);
     if (error) return fail(error);
+    if (data.length === SWEPT_KEYS_LIMIT) {
+      fail(new Error(`the sweep reached the ${SWEPT_KEYS_LIMIT}-key read limit; some books may be missing`));
+    }
 
-    for (const allocatorId of new Set((data ?? []).map((k) => k.user_id as string))) {
+    for (const allocatorId of new Set(data.map((k) => k.user_id as string))) {
       const { error: enqueueError } = await admin.rpc("enqueue_compute_job", {
         p_strategy_id: null,
         p_allocator_id: allocatorId,
