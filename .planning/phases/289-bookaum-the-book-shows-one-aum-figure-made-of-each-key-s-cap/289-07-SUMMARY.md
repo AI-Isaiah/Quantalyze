@@ -29,7 +29,7 @@ key-decisions:
   - "A key absent from keyFeedsByApiKeyId prints no feeds part (a failed read is {}); a key present with [] prints the venue and unit alone. Never 'feeds nothing' for a read that failed."
   - "A nameless composite feed prints 'a composite strategy'; a nameless single link prints 'Unnamed strategy', the fallback Profile's key card prints. Several feeds join with ', ' in sortFeeds order (interim, 289-13)."
 requirements-completed: [BAUM-03]
-status: partial
+status: complete
 commits: 3
 plan_head_before: 40bf0bb41ceb799d4dcbf2e207ebc400db8ec208
 plan_head_after: 049fa72bf8e15ad3be34fc2ada0756bc45927cb7
@@ -113,6 +113,16 @@ GREEN:  18 passed, 3 failed   (identical to the un-neutered baseline; the 3 fail
 
 So the gate can fail: an untrustworthy stored curve hides S2 and the reflow and overview axe cases go RED naming the `AUM by strategy` heading wait. The restored file is byte-equal to the committed one. N7-B is a real RED/GREEN pair for the 18 cases that can pass; it is NOT a green pair for the whole verify, because 3 cases fail for an unrelated reason.
 
+## Seeded verify RE-RUN on the Bybit badge fix 2026-12-21: 21 of 21 PASS (status: complete)
+
+Base `4fbfc930a` (`fix(289): the Bybit exchange badge meets 4.5:1 contrast`, `AllocatorExchangeManager.tsx:228` foreground `#C2410C` to `#9A3412`, orange-800, 6.03:1 on `#FFE4D6`). Same lane sequence as below (`up` exit 0, loopback handoff, `seed-demo-data.ts`, `npm run build` exit 0, `npm run start`), same command: `npx playwright test e2e/reflow-sweep-authed.spec.ts e2e/axe-app-wide.spec.ts --grep 'one-strategy|several-strategy|profile exchanges' --retries 0 --timeout 60000 --reporter=list`.
+
+**Badge RED to GREEN pair:** RED = the earlier run below on `#C2410C` (4.27:1; the 3 `profile exchanges` cases at Desktop, mobile, ultrawide fail with one serious `color-contrast` violation on the Bybit `BYB` badge). GREEN = this run on `#9A3412`: `21 passed`, EXIT=0, including the 3 `profile exchanges` cases. Nothing else changed between the two runs except the fix commit.
+
+**Two failed attempts before the green one, both environmental, neither a product result:** attempt 1 failed 7 cases with `insert_api_key failed: Could not find the function public.insert_api_key(...) in the schema cache` (PostgREST's schema cache not yet reloaded on a fresh lane); attempt 2 failed 11 with `seedTestAllocator failed: fetch failed` because the lane's containers were gone mid-run (`docker ps -a` empty; removed by something other than this run, cause unknown). I re-booted the lane (`up` exit 0; the handoff file was byte-identical, so the already-built bundle and server were still valid), re-seeded, and re-ran: 21 passed. The first attempt's cache error was not reproduced on the third; it is recorded here rather than hidden.
+
+Teardown: server killed by PID, `run.sh down`, `run.sh --assert-teardown` printed `surviving quantalyze containers -> 0`.
+
 ## Seeded verify RAN 2026-12-21: 18 of 21 pass, 3 FAIL on a defect outside the plan-07 files (status stays `partial`)
 
 The lane was free (`docker ps` showed no `supabase_*_quantalyze` container). Sequence run: `--check-currency` (`carried=364 replay=0 marker-sha=match defects=0`), `up` (exit 0), `--assert-local-handoff` (loopback), the six variables exported from the handoff, `SEED_CONFIRM_STAGING=true npx tsx scripts/seed-demo-data.ts`, `nice -n 19 npm run build` (exit 0; needs a real `node_modules`, a symlinked one is refused by Turbopack's root check), `npm run start` on :3000, then the verify. Torn down afterwards: server killed by PID, `run.sh down`, `run.sh --assert-teardown` printed `surviving quantalyze containers -> 0`.
@@ -134,7 +144,7 @@ Commands that remain, from the plan, in order, once no `supabase_db_quantalyze` 
 
 1. `bash scripts/local-stack/run.sh --check-currency` (precondition, exit 0)
 2. The five CI-step reproduction: `bash scripts/local-stack/run.sh up`; `bash scripts/local-stack/run.sh --assert-local-handoff scripts/local-stack/.stack-env`; export the six variables from the handoff's `API_URL`, `ANON_KEY` and `SERVICE_ROLE_KEY` lines as the `e2e-seeded` step "Lane handoff - assert loopback, then export the URL and keys to later steps" maps them (never print them); `SEED_CONFIRM_STAGING=true npx tsx scripts/seed-demo-data.ts`; `npm run build`; `npm run start &` and wait for `http://localhost:3000`.
-3. The verify: `test -n "$TEST_SUPABASE_URL" && test -n "$TEST_SUPABASE_SERVICE_ROLE_KEY" && npx playwright test e2e/reflow-sweep-authed.spec.ts e2e/axe-app-wide.spec.ts --grep 'one-strategy|several-strategy|profile exchanges' --retries 0 --reporter=list` (every selected case passes, none skipped).
+3. The verify: `test -n "$TEST_SUPABASE_URL" && test -n "$TEST_SUPABASE_SERVICE_ROLE_KEY" && npx playwright test e2e/reflow-sweep-authed.spec.ts e2e/axe-app-wide.spec.ts --grep 'one-strategy|several-strategy|profile exchanges' --retries 0 --timeout 60000 --reporter=list` (every selected case passes, none skipped; `--timeout 60000` is the CI seeded step's flag, without it the Overview axe cases can hit the 30 s default under load).
 4. N7-B PROOF-01: in a byte copy of `e2e/helpers/seed-test-project.ts`, write the seeded row in `seedAumBreakdownBook` with `is_trustworthy: false`; run the verify; first RED expected: the one-strategy `/allocations` reflow case, failing while it waits for the `AUM by strategy` heading; restore with `cp`, `cmp`, run GREEN; record verbatim.
 5. Teardown, pass or fail: stop the `npm run start` process by its PID, `bash scripts/local-stack/run.sh down`, then `bash scripts/local-stack/run.sh --assert-teardown` (exit 0).
 
