@@ -320,7 +320,7 @@ test.describe("axe app-wide (A11Y-01) — authed standalone routes", () => {
     // Every case also pins the table's own row count, so a page that never drew
     // `Exposure by key` cannot scan clean against nothing (W-02).
     const HOLDINGS_TAB = "/allocations?tab=holdings";
-    const EXPOSURE_BY_KEY = 'h4:has-text("Exposure by key")';
+    const EXPOSURE_BY_KEY = 'h3:has-text("Exposure by key")';
     const TOGGLE_LABEL = "Show holdings from keys needing attention";
 
     test(`zero WCAG-AA violations on /allocations?tab=holdings one-strategy book @ ${vp.name}`, async ({

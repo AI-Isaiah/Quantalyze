@@ -823,12 +823,12 @@ export function HoldingsTabPanel(
         className="grid grid-cols-1 gap-4"
       >
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h3
+          <h2
             id="holdings-positions-heading"
             className="text-sm font-semibold uppercase tracking-wider text-text-primary"
           >
             Positions
-          </h3>
+          </h2>
           <span
             data-testid="positions-book-equity"
             className="text-micro font-mono text-text-muted"
@@ -981,12 +981,12 @@ export function HoldingsTabPanel(
         aria-labelledby="holdings-outcomes-heading"
         className="grid grid-cols-1 gap-4"
       >
-        <h3
+        <h2
           id="holdings-outcomes-heading"
           className="text-sm font-semibold uppercase tracking-wider text-text-primary"
         >
           Outcomes
-        </h3>
+        </h2>
         <OutcomesTabPanel {...props} />
       </section>
 
@@ -999,9 +999,9 @@ export function HoldingsTabPanel(
           idiom (DESIGN.md 2026-06-29). The parent grid's gap-8 gives the 32px
           section gap the UI-SPEC pins. */}
       <section aria-label="Watchlist & Optimizer" className="grid grid-cols-1 gap-4">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
           Watchlist &amp; Optimizer
-        </h3>
+        </h2>
         <div className="@container">
           <div className="grid grid-cols-1 gap-6 @5xl:grid-cols-2">
             <WatchlistPanel favorites={favorites} suggestedIds={suggestedIds} />

@@ -222,14 +222,14 @@ describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () 
     const panel = container.querySelector('[data-tab-panel="holdings"]')!;
     const sectionHeadings = Array.from(panel.children)
       .filter((el) => el.tagName === "SECTION")
-      .map((s) => s.querySelector("h3")?.textContent)
+      .map((s) => s.querySelector("h2")?.textContent)
       .filter((t): t is string => typeof t === "string");
     expect(sectionHeadings).toEqual([
       "Exposure",
       "Positions",
       "Outcomes",
       "Watchlist & Optimizer",
-      "Notes", // DashboardNoteCard owns its own h3
+      "Notes", // DashboardNoteCard owns its own h2
     ]);
     // Notes is the last landmark; no element is still called "Exchange Positions".
     const sections = Array.from(panel.children).filter((el) => el.tagName === "SECTION");
@@ -264,8 +264,8 @@ describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () 
     });
     const exposure = container.querySelector('section[aria-label="Exposure"]');
     expect(exposure).not.toBeNull();
-    // Its heading idiom is untouched (h3 "Exposure").
-    expect(exposure!.querySelector("h3")?.textContent).toBe("Exposure");
+    // Its heading idiom is untouched, one level under the page h1 (h2 "Exposure").
+    expect(exposure!.querySelector("h2")?.textContent).toBe("Exposure");
   });
 
   it("renders honest-empty states for all three sections with zero fabricated rows", () => {
@@ -366,7 +366,7 @@ describe("HoldingsTabPanel — grid tracks have a zero minimum (SC-1 H-1, H-2)",
   it.each(["Positions", "Outcomes"])("the %s section grid declares grid-cols-1", (heading) => {
     const { container } = renderEmpty();
     const section = Array.from(container.querySelectorAll("section")).find(
-      (s) => s.querySelector("h3")?.textContent === heading,
+      (s) => s.querySelector("h2")?.textContent === heading,
     );
     expect(section, `${heading} section missing`).toBeDefined();
     expect(classesOf(section!)).toContain("grid");
