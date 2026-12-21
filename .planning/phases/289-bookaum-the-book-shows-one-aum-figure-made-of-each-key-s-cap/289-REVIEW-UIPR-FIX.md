@@ -186,3 +186,35 @@ PROOF-01 (fixer's record, verbatim lines):
 - Restore: `cp` back from the scratchpad backups, `cmp` printed `CMP_OK`. GREEN: `Test Files  2 passed (2)` / `Tests  88 passed (88)`.
 
 SF-03 is not fixed: it follows the 2026-12-20 amendment to rule 1 and is added to plan 13's founder checkpoint as q9.
+
+## Round 2 fix: R2-WR-01 / SR2-01
+
+When AUM is shown but the terminal list could not be read whole (`aum !== null && strategyRows === null`), `AllocationDashboardV2.tsx` passes `membershipUnknown` to `NotInAumList`, and `notInAumLines` skips every key that can also hold a terminal. No new copy, no new abstraction (one boolean, one local predicate `mayHoldTerminal`). With AUM null the flag is false and behaviour is unchanged.
+
+Overlap set, checked against the compose doc (`allocator_equity_compose.py`, the `key_terminals` docstring) and the core (`allocator_equity_derive.py`, `last_day_levels`):
+- Omitted under the flag: the `revoked` and `sign_in_failed` lines, `failing_key_exits`, `no_capital_exited_keys` (the doc says these are NOT disjoint from `key_terminals`, and `NotInAumList.test.tsx` pins the overlap), and the departed (`disconnected_at`) lines. Moved from the brief's "keep" set to "omit": a departed key clipped to an end day equal to the curve's last day, or a lone departed key, is carried by the core (`key_last >= union_days[-1] or k not in rotated_out`) and so sits in `key_terminals`; its line says "Reconnect it ... to count it again", which would contradict the Total.
+- Kept under the flag: `key_omissions` (the doc: "never names a terminal holder") and whole-unpriced keys (`native_unpriced_keys`, out of the curve whole, so no unit and no terminal).
+- Side effect, recorded: a pre-289 row (no `key_terminals`) with a shown AUM now also prints no revoked or sign-in-failed line for the same reason, until the next compose writes the list.
+
+PROOF-01 (verbatim lines):
+- Backups: `/private/tmp/claude-501/s/545128050954/scratchpad/r2fix/V2.tsx` and `NL.tsx`.
+- Neuter 1 (the flag never set), `AllocationDashboardV2.tsx`: `const membershipUnknown = aum !== null && strategyRows === null;` → `const membershipUnknown = false;`
+- Neuter 2 (the guard disabled), `NotInAumList.tsx`: `if (membershipUnknown && mayHoldTerminal(id)) continue;` → `if (false && membershipUnknown && mayHoldTerminal(id)) continue;`
+- Command: `npx vitest run 'src/app/(dashboard)/allocations/components/NotInAumList.test.tsx' --testTimeout=90000`
+- RED, neuter 1:
+  ```
+  × a sign_in_failed key that holds a terminal gets no 'its capital is not counted' line when the list is unreadable
+  × a key_omissions line still renders under the unreadable list, beside the silenced status line
+   Test Files  1 failed (1)
+        Tests  2 failed | 40 passed (42)
+  ```
+- RED, neuter 2:
+  ```
+  × a sign_in_failed key that holds a terminal gets no 'its capital is not counted' line when the list is unreadable
+  × a key_omissions line still renders under the unreadable list, beside the silenced status line
+  × omits only the lines whose keys can overlap a terminal, and keeps key_omissions and whole-unpriced
+   Test Files  1 failed (1)
+        Tests  3 failed | 39 passed (42)
+  ```
+- Restore: `cp` back from the backups after each neuter, `cmp` silent and `restored1` / `restored2` printed. GREEN: `Test Files  1 passed (1)` / `Tests  42 passed (42)`.
+- Gates at the fix: `npm run typecheck` exit 0, `npm run lint` exit 0, `npx vitest run 'src/app/(dashboard)/allocations' src/lib/aum-breakdown.test.ts src/__tests__/degrade-warning-scan.test.ts --testTimeout=90000` gave `Test Files  197 passed (197)` / `Tests  3631 passed (3631)`.
