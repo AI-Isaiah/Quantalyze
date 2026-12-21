@@ -223,8 +223,10 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
     () => new Set((strategyRows ?? []).map((r) => r.apiKeyId)),
     [strategyRows],
   );
-  // AUM is shown but the terminal list is unreadable: no key can be ruled in or out of AUM.
-  const membershipUnknown = aum !== null && strategyRows === null;
+  // AUM is shown but the terminal list is unreadable: no key can be ruled in or out of AUM by
+  // the list. S3 gets the curve's last day, so it can still print what the same stored row
+  // proves out of AUM (plan 289-13 Task 4).
+  const membershipUnknownAsOf = aum !== null && strategyRows === null ? aum.asOfDay : null;
   const unnamedExits = useMemo(() => {
     const named = namedExitKeyIds(keyDataGaps ?? [], apiKeys ?? []);
     return failingKeyExits.filter((e) => !named.has(e.apiKeyId));
@@ -374,7 +376,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
       <NotInAumList
         apiKeys={apiKeys ?? []}
         inAumKeyIds={inAumKeyIds}
-        membershipUnknown={membershipUnknown}
+        membershipUnknownAsOf={membershipUnknownAsOf}
         keyOmissions={keyOmissions}
         noCapitalExitedKeys={noCapitalExitedKeys}
         failingKeyExits={isRebuilding ? [] : unnamedExits}

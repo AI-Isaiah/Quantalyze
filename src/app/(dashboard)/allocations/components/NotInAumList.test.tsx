@@ -778,36 +778,150 @@ describe("289-08 S3: the mount under S2 (BAUM-03)", () => {
       expect(screen.getByTestId("aum-not-in-aum").textContent).toContain("its capital is not counted");
     });
 
-    it("omits only the lines whose keys can overlap a terminal, and keeps key_omissions and whole-unpriced", () => {
+    // Task 4: the pre-289 shape (a ready book, a shown AUM, no terminal list) and the dashboard
+    // mount of the same-row proofs. `mountPayload`'s curve ends on 2027-03-15.
+    describe("a ready pre-289 book (keyTerminals null): the stored row proves some keys out of AUM", () => {
+      const keys = [
+        { id: "k-a", exchange: "okx", label: "Main", is_active: true, sync_status: "ok", disconnected_at: null },
+        { id: "k-f", exchange: "bybit", label: "Desk", is_active: true, sync_status: "ok", disconnected_at: null },
+      ];
+      const exit = (reason: "sync_failing" | "read_incomplete", day: string | null) => ({
+        apiKeyId: "k-f",
+        label: "Bybit \u2014 Desk",
+        reason,
+        day,
+      });
+      const mount = (over: Record<string, unknown>) =>
+        render(
+          <AllocationDashboardV2
+            {...mountPayload({ apiKeys: keys as never, keyTerminals: null, keyOmissions: [], ...over } as never)}
+          />,
+        );
+
+      it("a sync_failing exit before the curve's last day prints the shipped failing-key sentence", () => {
+        mount({ failingKeyExits: [exit("sync_failing", "2027-03-14")] });
+        const s3 = screen.getByTestId("aum-not-in-aum");
+        expect(s3.querySelector('[data-degrade-id="allocation.failing-key-sync-failing"]')).not.toBeNull();
+        expect(s3.textContent).toContain("The total counts Bybit \u2014 Desk through");
+      });
+
+      it("a dated read_incomplete exit on that earlier day prints nothing (the compose carries it, so it may hold a terminal)", () => {
+        mount({ failingKeyExits: [exit("read_incomplete", "2027-03-14")] });
+        expect(screen.queryByTestId("aum-not-in-aum")).toBeNull();
+      });
+
+      it("a sync_failing exit ON the curve's last day prints nothing", () => {
+        mount({ failingKeyExits: [exit("sync_failing", "2027-03-15")] });
+        expect(screen.queryByTestId("aum-not-in-aum")).toBeNull();
+      });
+
+      it("an undated exit prints its sentence (an undated key has no returns, so no terminal)", () => {
+        mount({ failingKeyExits: [exit("read_incomplete", null)] });
+        expect(
+          screen.getByTestId("aum-not-in-aum").querySelector('[data-degrade-id="allocation.failing-key-undated"]'),
+        ).not.toBeNull();
+      });
+
+      it("a revoked key that is also in key_omissions renders (the omission proves it holds no terminal)", () => {
+        mount({
+          apiKeys: [
+            keys[0],
+            { ...keys[1], sync_status: "revoked" },
+          ] as never,
+          keyOmissions: [{ apiKeyId: "k-f", reason: "balance_error" }],
+        });
+        expect(screen.getByTestId("aum-not-in-aum").textContent).toContain(
+          "the exchange no longer accepts this key, so its capital is not counted",
+        );
+      });
+
+      it("a revoked key with no same-row proof prints nothing (it may hold a terminal)", () => {
+        mount({ apiKeys: [keys[0], { ...keys[1], sync_status: "revoked" }] as never });
+        expect(screen.queryByTestId("aum-not-in-aum")).toBeNull();
+      });
+    });
+
+    it("omits only the lines whose keys the stored row cannot rule out of the terminals (Task 4: R3-WR-01, SR3-M1, SR3-M2)", () => {
+      const LAST = "2027-03-15";
+      const BEFORE = "2027-03-10";
       const base = {
         apiKeys: [
           key("signin", { sync_status: "sign_in_failed" }),
           key("revoked", { sync_status: "revoked" }),
-          key("gone", { disconnected_at: "2027-03-15T00:00:00Z", history_inclusion: "exclude" }),
-          key("failing"),
-          key("nocap"),
+          key("gone-incl", { disconnected_at: "2027-03-15T00:00:00Z", history_inclusion: "include" }),
+          key("gone-excl", { disconnected_at: "2027-03-15T00:00:00Z", history_inclusion: "exclude" }),
+          key("fail-before"),
+          key("fail-undated"),
+          key("fail-last"),
+          key("incomplete-before"),
+          key("nocap-before"),
+          key("nocap-last"),
           key("omitted"),
           key("whole"),
+          key("revoked-omitted", { sync_status: "revoked" }),
         ],
-        failingKeyExits: [{ apiKeyId: "failing", label: "failing", reason: "sync_failing" as const, day: "2027-03-15" }],
-        noCapitalExitedKeys: [{ apiKeyId: "nocap", reason: "dust" as const, day: "2027-03-15" }],
-        keyOmissions: [omit("omitted", "balance_error")],
+        failingKeyExits: [
+          { apiKeyId: "fail-before", label: "fail-before", reason: "sync_failing" as const, day: BEFORE },
+          { apiKeyId: "fail-undated", label: "fail-undated", reason: "read_incomplete" as const, day: null },
+          { apiKeyId: "fail-last", label: "fail-last", reason: "sync_failing" as const, day: LAST },
+          { apiKeyId: "incomplete-before", label: "incomplete-before", reason: "read_incomplete" as const, day: BEFORE },
+        ],
+        noCapitalExitedKeys: [
+          { apiKeyId: "nocap-before", reason: "dust" as const, day: BEFORE },
+          { apiKeyId: "nocap-last", reason: "dust" as const, day: LAST },
+        ],
+        keyOmissions: [omit("omitted", "balance_error"), omit("revoked-omitted", "balance_error")],
         unpricedNativeAccounts: [{ apiKeyId: "whole", label: "whole", kind: "whole" as const, day: null }],
-        perKeyReturnsByApiKeyId: { gone: [{ date: "2027-01-02" }, { date: "2027-03-15" }] },
+        perKeyReturnsByApiKeyId: {
+          "gone-incl": [{ date: "2027-01-02" }, { date: LAST }],
+          "gone-excl": [{ date: "2027-01-02" }, { date: LAST }],
+        },
       };
+      // Known membership (no flag): every candidate prints.
       expect(notInAumLines(input({ ...base })).map((l) => l.apiKeyId).sort()).toEqual([
-        "failing",
-        "gone",
-        "nocap",
+        "fail-before",
+        "fail-last",
+        "fail-undated",
+        "gone-excl",
+        "gone-incl",
+        "incomplete-before",
+        "nocap-before",
+        "nocap-last",
         "omitted",
         "revoked",
+        "revoked-omitted",
         "signin",
         "whole",
       ]);
-      expect(notInAumLines(input({ ...base, membershipUnknown: true })).map((l) => l.apiKeyId).sort()).toEqual([
+      // Unknown membership: only a key the SAME stored row proves holds no terminal prints.
+      // Silenced: a revoked / sign-in-failed key with no proof, a dated read_incomplete exit
+      // (the compose carries it), an exit or no-capital exit ON the curve's last day, and a
+      // departed key whose history the decision INCLUDES (its end can be the last day).
+      expect(
+        notInAumLines(input({ ...base, membershipUnknownAsOf: LAST })).map((l) => l.apiKeyId).sort(),
+      ).toEqual([
+        "fail-before",
+        "fail-undated",
+        "gone-excl",
+        "nocap-before",
         "omitted",
+        "revoked-omitted",
         "whole",
       ]);
+    });
+
+    it("the day compare is on the curve's last day: an exit dated after it cannot be proven out, one on it is silenced", () => {
+      const out = (day: string) =>
+        notInAumLines(
+          input({
+            apiKeys: [key("k")],
+            failingKeyExits: [{ apiKeyId: "k", label: "k", reason: "sync_failing", day }],
+            membershipUnknownAsOf: "2027-03-15",
+          }),
+        ).length;
+      expect(out("2027-03-14")).toBe(1);
+      expect(out("2027-03-15")).toBe(0);
+      expect(out("2027-03-16")).toBe(0);
     });
   });
 });

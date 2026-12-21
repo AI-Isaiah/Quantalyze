@@ -39,14 +39,25 @@ import type { FailingKeyExit, UnpricedNativeAccount } from "@/lib/queries";
  *   4. the compose's own record: a failing exit, a no-capital exit, a whole-unpriced key, then
  *      `key_omissions`.
  *
- * When `membershipUnknown` (AUM is shown but the terminal list could not be read whole, so
- * `inAumKeyIds` is empty and says nothing), rule 1 cannot be applied. The compose documents that
- * a departed, revoked or sign-in-failed key and the failing / no-capital exits CAN also hold a
- * terminal (`allocator_equity_compose.py`, `key_terminals` doc: a departed key whose end is the
- * curve's last day, or the only key, still sits in the last point). Those keys get NO line then,
- * because "its capital is not counted" could contradict the Total above. `key_omissions` (never
- * names a terminal holder) and whole-unpriced keys (out of the curve whole) cannot overlap, so
- * they print as usual.
+ * When `membershipUnknownAsOf` is set (AUM is shown, dated on that curve day, but the terminal
+ * list could not be read whole, so `inAumKeyIds` is empty and says nothing), rule 1 cannot be
+ * applied from the list. The compose documents that a departed, revoked or sign-in-failed key and
+ * the failing / no-capital exits CAN also hold a terminal (`allocator_equity_compose.py`,
+ * `key_terminals` doc), and "its capital is not counted" under a Total that counts it would
+ * contradict that Total. So a key gets NO line then, unless the SAME stored row proves it holds
+ * no terminal (plan 289-13 Task 4; review rounds 2 and 3, R2-WR-01, R3-WR-01, SR3-M1, SR3-M2):
+ *   - a `key_omissions` or whole-unpriced key (the compose names no terminal holder in either);
+ *   - a failing exit with `day: null` (the job names only a key with no return day), or a dated
+ *     `sync_failing` exit before the curve's last day (an unmarked key is departed, and a
+ *     departed key that ends before the curve's last day has no last-day level);
+ *   - a no-capital exit before the curve's last day (the same mechanism);
+ *   - a departed key whose history decision EXCLUDES it (the compose does not compose it, so it
+ *     has no level; the `disconnected` line, whose history is included, stays silenced because
+ *     such a key can end on the last day).
+ * Not provable, so silenced: a dated `read_incomplete` exit (the compose carries the key, so it
+ * holds a terminal), an exit or no-capital exit ON the curve's last day, and a revoked,
+ * sign-in-failed or included-departed key with no proof. A proof wins over the key's own
+ * status: a revoked key also in `key_omissions` prints its revoked line (true: it holds none).
  *
  * The label is `apiKeyLabelById` (the one S2 and S9 print), falling back to the entry's own
  * label for a key the list does not hold.
@@ -143,10 +154,12 @@ export type NotInAumInput = {
   /** Keys in AUM: every key of a trusted terminal list, and every S2 row. They get no line. */
   inAumKeyIds: ReadonlySet<string>;
   /**
-   * AUM is shown but which keys hold a terminal is unknown (the list is unreadable), so
-   * `inAumKeyIds` proves nothing. Keys that can hold a terminal then get no line.
+   * AUM is shown, dated on this curve day (`aum.asOfDay`), but which keys hold a terminal is
+   * unknown (the list is unreadable or predates 289), so `inAumKeyIds` proves nothing. A key
+   * the same stored row cannot rule out of the terminals then gets no line. `null` (or absent):
+   * membership is known, or AUM is not shown.
    */
-  membershipUnknown?: boolean;
+  membershipUnknownAsOf?: string | null;
   keyOmissions: ReadonlyArray<KeyOmission>;
   noCapitalExitedKeys: ReadonlyArray<NoCapitalExitedKey>;
   /** The exits the missing-data message does not already name (the caller filters). */
@@ -177,7 +190,7 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
   const {
     apiKeys,
     inAumKeyIds,
-    membershipUnknown = false,
+    membershipUnknownAsOf = null,
     keyOmissions,
     noCapitalExitedKeys,
     failingKeyExits,
@@ -207,7 +220,7 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
   const lines: NotInAumLine[] = [];
   for (const id of candidates) {
     if (inAumKeyIds.has(id)) continue;
-    if (membershipUnknown && mayHoldTerminal(id)) continue;
+    if (membershipUnknownAsOf !== null && mayHoldTerminal(id, membershipUnknownAsOf)) continue;
     const label = labels.get(id) ?? failing.get(id)?.label ?? whole.get(id)?.label;
     if (label === undefined) continue;
     const line = lineFor(id, label);
@@ -217,12 +230,33 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
     (a, b) => a.label.localeCompare(b.label) || (a.apiKeyId < b.apiKeyId ? -1 : a.apiKeyId > b.apiKeyId ? 1 : 0),
   );
 
-  /** The keys the compose lets hold a terminal while also named by a status or an exit list. */
-  function mayHoldTerminal(id: string): boolean {
+  /**
+   * Whether the stored row leaves open that this key holds a terminal. False only on a proof
+   * from the same row as the curve (see the file header); everything else a key can be named
+   * by (an exit on or after the curve's last day, a dated read_incomplete exit, a revoked,
+   * sign-in-failed or included-departed key) stays open.
+   */
+  function mayHoldTerminal(id: string, curveLastDay: string): boolean {
+    if (omitted.has(id) || whole.has(id)) return false;
+    const exit = failing.get(id);
+    if (
+      exit !== undefined &&
+      (exit.day === null || (exit.reason === "sync_failing" && exit.day < curveLastDay))
+    ) {
+      return false;
+    }
+    const noCap = noCapital.get(id);
+    if (noCap !== undefined && noCap.day < curveLastDay) return false;
     const k = keyById.get(id);
+    if (k !== undefined && k.disconnected_at != null) {
+      const historyKey = historyKeys.find((h) => h.id === id);
+      if (historyKey !== undefined && !departedHistoryInclusion(historyKey, historyKeys).included) {
+        return false;
+      }
+    }
     return (
-      failing.has(id) ||
-      noCapital.has(id) ||
+      exit !== undefined ||
+      noCap !== undefined ||
       (k !== undefined &&
         (k.disconnected_at != null || k.sync_status === "revoked" || k.sync_status === "sign_in_failed"))
     );
