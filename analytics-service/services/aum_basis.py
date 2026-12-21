@@ -18,10 +18,13 @@ both absent, and a row written before 289 carries neither (read as "not recorded
 account equity). A key whose anchor is null, and a venue the table below does not name (Deribit,
 sFOX, anything else), writes neither. No basis is invented for a key the table does not cover.
 
-Phase 301 coupling: the Bybit live-read row is ``wallet_only`` because
-``fetch_bybit_stable_wallet_with_status`` reads wallet balances today. If Phase 301 changes that
-arm, its PR edits the one row of ``_BASIS_BY_VENUE`` below, and ``test_basis_table`` fails loudly
-until it does. 289 never edits the Bybit read code.
+Phase 301 coupling: the Bybit live-read row is ``wallet_only`` because the live arm reads wallet
+balances. Phase 301 UTAMARK changed that arm to ``fetch_bybit_anchor_with_btc`` (the stable-coin
+wallet plus the BTC wallet quantity at the stored daily BTC close; ``fetch_bybit_stable_wallet_with_status``
+when no close is passed). Both are wallet balances with no open profit in them, so the row stays
+``wallet_only``. A change that puts open profit into the live arm edits the one row of
+``_BASIS_BY_VENUE`` below, and ``test_basis_table`` fails loudly until it does. 289 never edits
+the Bybit read code.
 
 Pure: no I/O. Imports only the standard library and ``services.nav_marks.mark_day_for``.
 """
@@ -46,8 +49,8 @@ _BASIS_BY_VENUE: Final[Mapping[str, tuple[AumBasis, AumBasis]]] = {
     # named by its own older reading day, never wallet-only.
     "okx": ("account_equity", "account_equity"),
     # Bybit: a stored mark is ``totalEquity`` of the unified account (account equity); the live
-    # read is the stable-coin wallet balances only (``walletBalance``), so open profit and loss
-    # is not in it.
+    # read is wallet balances only (``walletBalance``: the stable coins, plus BTC at the stored
+    # daily close since Phase 301), so open profit and loss is not in it.
     "bybit": ("account_equity", "wallet_only"),
     # MT5: ``account_info().equity`` (the account's equity in its deposit currency, balance plus
     # the floating profit and loss) on both arms; a native-unit key reads the same field and is
