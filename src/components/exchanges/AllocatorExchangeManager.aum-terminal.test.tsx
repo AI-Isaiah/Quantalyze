@@ -440,6 +440,58 @@ describe("289-13 S9 q4-dash: a live key in the book with no terminal reads Balan
     );
   });
 
+  it("SR4-M1: a live key that appears after the trusted read keeps the shipped Balance segment, not the dash", async () => {
+    CURVE_ROW = curveRow([terminalEntry()]);
+    const { rerender } = renderKeys(twoAccounts());
+    await waitFor(() =>
+      expect(line("Bybit Off Curve").textContent).toBe("Bybit · Read-only · Balance —"),
+    );
+    // A key added after mount (the add-key path prepends it; a refresh brings it in the same way).
+    rerender(
+      <AllocatorExchangeManager
+        hasHoldings={true}
+        initialKeys={[
+          ...twoAccounts(),
+          makeKey({
+            id: "key-late",
+            label: "Bybit Late",
+            venue_account_id: "V-4",
+            account_balance_usdt: 77_000,
+          }),
+        ]}
+      />,
+    );
+    await waitFor(() => expect(keyRow("Bybit Late")).toBeTruthy());
+    expect(line("Bybit Late").textContent).toBe("Bybit · Read-only · Balance $77,000");
+    // The key that was live at the read is still off the book.
+    expect(line("Bybit Off Curve").textContent).toBe("Bybit · Read-only · Balance —");
+  });
+
+  it("SR4-M1: a key revoked at mount that becomes live afterwards keeps the shipped Balance segment", async () => {
+    CURVE_ROW = curveRow([terminalEntry()]);
+    const withRevoked = (syncStatus: string) => [
+      makeKey({ id: "key-usd", label: "Bybit Main", venue_account_id: "V-1" }),
+      makeKey({
+        id: "key-revived",
+        label: "Bybit Revived",
+        venue_account_id: "V-5",
+        sync_status: syncStatus,
+        account_balance_usdt: 99_000,
+      }),
+    ];
+    const { rerender } = renderKeys(withRevoked("revoked"));
+    await waitFor(() => expect(curveReads).toHaveLength(1));
+    await waitFor(() =>
+      expect(line("Bybit Main").textContent).toContain("Balance $500,000"),
+    );
+    rerender(
+      <AllocatorExchangeManager hasHoldings={true} initialKeys={withRevoked("complete")} />,
+    );
+    await waitFor(() =>
+      expect(line("Bybit Revived").textContent).toBe("Bybit · Read-only · Balance $99,000"),
+    );
+  });
+
   it("a BTC key with no terminal (never priced on the curve's last day) reads ' · Balance —', not its native amount", async () => {
     CURVE_ROW = curveRow([terminalEntry()]);
     renderKeys([
