@@ -299,14 +299,29 @@ def test_a_key_departed_before_the_last_day_keeps_its_ytd_contribution() -> None
     assert payload["return_legs"] == ["a", "b"]
 
 
+# Seven days: B is priced on days 1-2, has no close on days 3-4 (the hole), and is priced again on
+# days 5-7, so its re-entered segment has two return days (6 and 7) after its join day (5).
+_HOLE_DAYS = [f"2026-06-{d:02d}" for d in range(6, 13)]
+_HOLE_B_RETURNS = {  # B's stored USD return on each priced day
+    _HOLE_DAYS[0]: 0.0,
+    _HOLE_DAYS[1]: 0.02,
+    _HOLE_DAYS[4]: 0.03,
+    _HOLE_DAYS[5]: 0.02,
+    _HOLE_DAYS[6]: 0.03,
+}
+
+
 def _hole_book() -> dict[str, Any]:
-    """B is priced on days 1, 2 and 5 only; days 3 and 4 have no close, so B is replayed in two
-    segments, ``B#hole0`` (days 1-2) and ``B`` (day 5)."""
-    d1, d2, d3, d4, d5 = DAYS
+    """B is priced on days 1, 2 and 5-7 only; days 3 and 4 have no close, so B is replayed in two
+    segments, ``B#hole0`` (days 1-2) and ``B`` (days 5-7)."""
+    d1, d2, d3, d4, d5, d6, d7 = _HOLE_DAYS
     return _compose(
-        {"A": _flat(DAYS, 0.01), "B": _series([0.0, 0.02, 0.03], [d1, d2, d5])},
+        {
+            "A": _flat(_HOLE_DAYS, 0.01),
+            "B": _series(list(_HOLE_B_RETURNS.values()), list(_HOLE_B_RETURNS)),
+        },
         {"A": A_LEVEL, "B": B_LEVEL},
-        realized_terminal_by_key={"B": (d5, B_LEVEL)},
+        realized_terminal_by_key={"B": (d7, B_LEVEL)},
         unpriced_days_by_key={"B": [d3, d4]},
         segment_terminals_by_key={"B": {d2: B_LEVEL}},
     )
@@ -318,6 +333,65 @@ def test_a_hole_segment_is_folded_into_its_key() -> None:
     assert ids == ["A", "B"]
     assert not any("#hole" in i for i in ids + payload["return_legs"])
     assert payload["return_legs"] == ["A", "B"]
+    _assert_sums_to_the_stored_ytd(payload)
+
+
+def test_a_key_folded_from_two_contributing_segments_carries_both_in_its_contribution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """B's pre-hole unit (``B#hole0``, one return day) and its re-entered unit (``B``, two return
+    days after its join day) each carry non-zero terms, and B's stored contribution is the linked
+    sum of BOTH. The oracle is hand-derived: levels are rolled back by hand from the anchors
+    (E_{t-1} = E_t / (1 + r_t), no flows), a day's term is E_{k,t-1} r_{k,t} / sum E_{t-1}, and the
+    linking is written out here from the STORED returns, not by ``_link_ytd_contributions``."""
+    captured: list[Any] = []
+    real = compose_mod.portfolio_returns
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        result = real(*args, **kwargs)
+        captured.append(result)
+        return result
+
+    monkeypatch.setattr(compose_mod, "portfolio_returns", spy)
+    payload = _hole_book()
+
+    (result,) = captured
+    unit_terms = {day: dict(terms) for day, terms in result.day_contributions}
+    _d1, d2, _d3, _d4, d5, d6, d7 = _HOLE_DAYS
+    assert unit_terms[d2]["B#hole0"] != 0.0
+    assert unit_terms[d6]["B"] != 0.0 and unit_terms[d7]["B"] != 0.0
+    assert "B" not in unit_terms[d5], "the join day has no prior level, so no term"
+
+    # Hand-derived PRIOR levels (what a term weighs): A's d(i-1) level is its d7 anchor rolled back
+    # by 1.01 per day; B#hole0's d1 level is its d2 terminal over 1.02; B's d5 and d6 levels are its
+    # d7 terminal over 1.03 * 1.02 and over 1.03.
+    a_prior = {day: A_LEVEL / 1.01 ** (8 - i) for i, day in enumerate(_HOLE_DAYS, 1)}
+    b_prior = {d2: B_LEVEL / 1.02, d6: B_LEVEL / (1.02 * 1.03), d7: B_LEVEL / 1.03}
+    b_return = {d2: 0.02, d6: 0.02, d7: 0.03}
+    hand: dict[str, dict[str, float]] = {}
+    for day in _HOLE_DAYS[1:]:
+        denom = a_prior[day] + b_prior.get(day, 0.0)
+        hand[day] = {"A": a_prior[day] * 0.01 / denom}
+        if day in b_prior:
+            hand[day]["B"] = b_prior[day] * b_return[day] / denom
+
+    stored = {row["date"]: row["r"] for row in payload["returns"]}
+    assert list(stored) == _HOLE_DAYS[1:]
+    for day, terms in hand.items():
+        assert stored[day] == pytest.approx(math.fsum(terms.values()), rel=1e-12)
+
+    big_r = math.prod(1.0 + r for r in stored.values()) - 1.0
+    big_k = math.log1p(big_r) / big_r
+    expected_b = math.fsum(
+        (math.log1p(stored[day]) / stored[day]) / big_k * terms["B"]
+        for day, terms in hand.items()
+        if "B" in terms
+    )
+    got = _by_id(payload)
+    assert got["B"] == pytest.approx(expected_b, rel=1e-9)
+    # Both segments matter: B's value is neither segment alone.
+    only_hole = (math.log1p(stored[d2]) / stored[d2]) / big_k * hand[d2]["B"]
+    assert expected_b != pytest.approx(only_hole, rel=1e-3)
     _assert_sums_to_the_stored_ytd(payload)
 
 
