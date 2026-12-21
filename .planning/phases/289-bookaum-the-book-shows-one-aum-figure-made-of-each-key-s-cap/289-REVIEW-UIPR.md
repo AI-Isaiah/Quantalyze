@@ -61,6 +61,12 @@ round_2_findings:
   critical: 0
   warning: 1
   low: 7
+round_3_reviewed: 2026-12-21T10:38:19Z
+round_3_reviewed_at_sha: 793261866
+round_3_findings:
+  critical: 0
+  warning: 1
+  low: 2
 status: issues_found
 ---
 
@@ -339,3 +345,114 @@ _Reviewer: Claude (gsd-code-reviewer)_
 ### Round 2, silent-failure-hunter (merged by the phase agent)
 
 SR2-01 (MEDIUM) is the same finding as R2-WR-01: with `strategyRows` null, `inAumKeyIds` is empty and S3 can say "its capital is not counted" for a key the Total counts. LOWs SR2-02..08 recorded only (empty-list null with no report under an all-rotated-out edge; partial line on an unknown basis token; Profile gate read once at mount; no "may have saved" hint after an AUM refusal of a retry, and the route's `detail` never reaches the UI; balance flicker on Profile; a failing terminal holder ranks first; key-list and curve read at different moments).
+
+## Round 3
+
+**Reviewed:** 2026-12-21T10:38:19Z, at `793261866` (branch `phase-289-bookaum`)
+**Delta:** `git diff 2d3b64c48..HEAD -- . ':!.planning'`. Commit `466fe6fca` passes `membershipUnknown` from the dashboard to S3. Commit `793261866` adds the R6 pin for `AumByStrategyTable`. 4 files.
+**Reviewer:** Claude (gsd-code-reviewer), standard depth. Traced into:
+- `allocator_equity_compose.py`: the `key_terminals` / `key_omissions` / exit-list docstring, `_departure_seams`, and `already_named`.
+- `allocator_equity_derive.py`: `allocator_equity_curve`'s `last_day_levels` rule and `working_holder_predicate`.
+- `job_worker.py`: `counted_ids`, `_book_last_day`, `failing_key_exit_by_key`, and the departed-history decision.
+- `queries.ts`: the S3 readers and `classifyUnpricedEntry`.
+- The merge-base dashboard (`a57be48e5`).
+
+**Status:** issues_found. One MEDIUM (R3-WR-01). R2-WR-01's contradiction is closed, but the guard is too broad. It also silences lines that the same stored row proves are out of AUM, and one of them is the failing-key sentence that shipped before 289.
+
+### What was run at HEAD
+
+- `npx vitest run 'src/app/(dashboard)/allocations/components/NotInAumList.test.tsx' src/__tests__/display-sign-single-source.test.ts --testTimeout=90000` passed: `Test Files 2 passed (2)`, `Tests 68 passed (68)`.
+- R6 pin: `AumByStrategyTable.tsx` has exactly one `toFixed`, at `:31` (`printedDollars`, which returns a number and is never printed). `count: 1` is right.
+- Not run: tsc, lint, pytest (no Python changed). The fix report records typecheck and lint at exit 0.
+
+### Per question
+
+| Question | Verdict | Evidence |
+|---|---|---|
+| Does it close R2-WR-01 at the root? | **Yes, for the contradiction.** | With `aum !== null && strategyRows === null`, every key whose live status or exit could overlap a terminal is skipped (`NotInAumList.tsx:201,212-220`). No "its capital is not counted" line can sit under a Total that counts the key. |
+| Can a `key_omissions` key hold a terminal? | No | `already_named` contains every `key_terminals` id, and `key_omissions` excludes it (`allocator_equity_compose.py`, the `already_named` / `key_omissions` block). Keeping these lines is right. |
+| Can a whole-unpriced key hold a terminal? | No, on writer data | `whole` means `reason: "day_unknown"`. That is a NULL `native_unpriced` anchor, never in `anchored_keys`, so it has no `last_day_levels` entry. The only exception is `classifyUnpricedEntry`'s damage fallthrough, which needs a malformed entry (L-R3-2). |
+| Is any omitted category one that can never hold a terminal? | **Yes: R3-WR-01.** | Four kinds of key are provably out of AUM from the same stored row the terminals come from: a failing exit with `day: null`; a dated `sync_failing` exit before the curve's last day; a no-capital exit before the curve's last day; a `key_omissions` or whole-unpriced key that now also carries a revoked or sign-in-failed status. |
+| Is a key now in neither S2 nor S3, with only the S1 partial line? | Yes, by design. Acceptable for the lines new in 289. | Revoked, sign-in-failed and departed keys with no same-row proof get no line. None of these lines existed before 289, and S1 says the breakdown is pending. Not acceptable for the failing-key sentence, which shipped before 289 (R3-WR-01). |
+| Pre-289 rows | **Regression: R3-WR-01** | A row with no `key_terminals` makes `readKeyTerminals` return `null` (`aum-breakdown.ts:114`). So every ready book on such a row has `membershipUnknown` true, and its failing-key sentences are silenced. Before 289 they printed unconditionally while ready. |
+
+### Warnings
+
+#### R3-WR-01: Under `membershipUnknown`, S3 also silences keys the stored row proves are out of AUM, including the failing-key sentence that shipped before 289 (MEDIUM, user-facing, regression of shipped behaviour)
+
+**File:** `src/app/(dashboard)/allocations/components/NotInAumList.tsx:201,212-220`; `src/app/(dashboard)/allocations/AllocationDashboardV2.tsx:227,376`; the commit's own arm `NotInAumList.test.tsx:775-778` pins `failing` and `nocap` as omitted.
+
+**Issue:** `mayHoldTerminal` decides by category alone. But `failingKeyExits`, `noCapitalExitedKeys`, `keyOmissions`, `unpricedNativeAccounts` and the curve are all read from the same `derivedPayload` as the terminals (`queries.ts`, the reader calls beside `readKeyTerminals`). For these cases, "no terminal" can be decided without the list:
+
+- **Failing exit, `day: null`.** The job names it only for a key with no return day. If the key had saved inputs, the job removes it from every compose map (`job_worker.py:22324-22344`). It is never in `last_day_levels`.
+- **Failing exit, `reason: "sync_failing"`, `day` before the curve's last day.** `sync_failing` means unmarked (`job_worker.py:22197`). An unmarked key is named only in the departed branch, which sets `departed_end_by_key[k] = day` (`:22199`, `:22202`). Since a later curve day exists, `_departure_seams` adds an exit seam (`allocator_equity_compose.py:447-466`). The core then gives no `last_day_levels` entry to a rotated-out key that ends before the union's last day (`allocator_equity_derive.py:2831`).
+- **No-capital exit, `day` before the curve's last day.** The same mechanism applies (`departed_end_by_key[k] == day`, compose doc). Only "an exit whose day is the curve's last day" can hold a terminal (`allocator_equity_compose.py:665-668`).
+- **`key_omissions` or whole-unpriced key with a revoked or sign-in-failed status.** `mayHoldTerminal` checks the live status first, so the key is silenced even though the row proves it holds no terminal.
+- **NOT provable: a dated `read_incomplete` exit.** The marked `elif` branch names a key with `day = _book_last_day` and does NOT depart it (`job_worker.py:22204-22205`), so it is carried and holds a terminal. `_book_last_day` is the max last return day over `counted_ids` only (`:22168-22170`, `counted_ids = eligible_ids - excluded_shared` at `:21077`). A departed key whose history is included is not in `counted_ids`, yet it is composed with its own days (`departed_history_inclusion`, `:21135`). So the curve's last day can be later than `_book_last_day`, and the carried key's `day` would fall before it. This case must stay silenced.
+
+What this costs the user:
+- **Pre-289 rows.** The merge-base rendered `FailingKeyExitNote` for every `unnamedExits` entry whenever `!isRebuilding` (merge-base `AllocationDashboardV2.tsx:347`). G7 moved that sentence into S3, and this commit silences it whenever `membershipUnknown` is set. That is every ready book on a row written before the 289 compose. A key the Total stopped counting on day D loses "The total counts X through D: its exchange key is failing to sync … Reconnect the key on the Exchanges page", and nothing replaces it. By construction these are the exits the missing-data message does not name (`unnamedExits`).
+- **R2-WR-01's own triggers.** The same loss lasts until the next daily compose after a Profile hard delete, and indefinitely for an unreadable list (L-R2-3).
+- **Failing keys with `sign_in_failed` status.** These are eligible and not working (`working_holder_predicate`), and also hit the status arm. So dropping `failing.has(id)` alone would restore nothing for them.
+
+The fix report records only the revoked and sign-in-failed side effect, and those lines are new in 289. No test pins the shipped shape. `AllocationDashboardV2.failing-key.test.tsx` mounts `equityDailyPoints: []`, so `aum` is `null` and `membershipUnknown` is never true there.
+
+The window is the same class R2-WR-01 was graded on. If PROD's composes have rewritten every row since the backend merge (#1555), the deploy-time half is already closed, and the hard-delete and unreadable-list triggers remain.
+
+**Fix (minimal):** let a same-row proof of "no terminal" win over the live-status guess. Limit the proof to the cases above, and keep a dated `read_incomplete` exit silenced. Pass the curve's last day in place of the boolean:
+
+```tsx
+// AllocationDashboardV2.tsx
+const membershipUnknownAsOf = aum !== null && strategyRows === null ? aum.asOfDay : null;
+<NotInAumList … membershipUnknownAsOf={membershipUnknownAsOf} />
+
+// NotInAumList.tsx
+if (membershipUnknownAsOf !== null && mayHoldTerminal(id, membershipUnknownAsOf)) continue;
+
+function mayHoldTerminal(id: string, curveLastDay: string): boolean {
+  // Proven by the same stored row as the curve (allocator_equity_compose.py key_terminals /
+  // key_omissions doc; job_worker.py failing-key exit: an unmarked exit is always departed).
+  if (omitted.has(id) || whole.has(id)) return false;
+  const exit = failing.get(id);
+  if (exit !== undefined && (exit.day === null || (exit.reason === "sync_failing" && exit.day < curveLastDay))) {
+    return false;
+  }
+  const noCap = noCapital.get(id);
+  if (noCap !== undefined && noCap.day < curveLastDay) return false;
+  const k = keyById.get(id);
+  return (
+    exit !== undefined ||
+    noCap !== undefined ||
+    (k !== undefined &&
+      (k.disconnected_at != null || k.sync_status === "revoked" || k.sync_status === "sign_in_failed"))
+  );
+}
+```
+
+`lineFor`'s precedence is unchanged. A kept `sign_in_failed` key with a proven exit prints the sign-in line, which is true because the key is not in that row's terminals.
+
+Tests to add or change:
+- A dashboard arm with a ready book, a non-empty curve and `keyTerminals: null` (the pre-289 shape), plus one `sync_failing` exit dated before the curve's last day. Assert that the failing-key sentence renders.
+- A second arm with a `read_incomplete` exit on that same earlier day. Assert no line.
+- A third arm with a `sync_failing` exit on the curve's last day. Assert no line.
+- At `:775`, add `failing` (a `sync_failing` exit dated before the curve's last day) and `nocap` (likewise) to the expected kept set.
+
+### LOW (not booked, per repo rule)
+
+- **L-R3-1 (departed and status lines, by design).** A revoked, sign-in-failed or departed key with no same-row proof gets no line while membership is unknown. These lines are new in 289, and S1's partial line says the breakdown is pending, so nothing that shipped before is lost. The "Not in AUM" heading can then sit above only the provable lines and read as the complete list.
+- **L-R3-2 (whole via damage).** `classifyUnpricedEntry`'s last `return { kind: "whole" }` can label a hole-only terminal holder "whole", and that line is kept under `membershipUnknown`. It needs a malformed writer entry.
+
+---
+
+_Round 3 reviewed: 2026-12-21T10:38:19Z at `793261866`_
+_Reviewer: Claude (gsd-code-reviewer)_
+
+### Round 3, silent-failure-hunter (merged by the phase agent)
+
+- SR3-M1 (MEDIUM, same root as R3-WR-01): `mayHoldTerminal` tests the key's status before `omitted.has(id) || whole.has(id)`, so a revoked or sign_in_failed key that the same row proves holds no terminal is silenced. Fix: return false first for `omitted`/`whole`.
+- SR3-M2 (MEDIUM, overlaps R3-WR-01): the silence is wider than the contradiction. The failing-key "counts X through DAY" lines and the departed history-decision lines (A-INCLUDE-IF-DIFFERENT, A-INCLUDE-HISTORY, A-CHECK-IT) do not assert exclusion, yet are silenced; a failing key not named by the missing-data message then has no sentence anywhere.
+- The flag itself is exact (`buildStrategyRows` is null only when `keyTerminals` is null); the unreadable list is already reported once by `readKeyTerminals`, so no extra Sentry signal is wanted.
+
+### Disposition after round 3 (phase agent)
+
+Three review rounds are done. R3-WR-01, SR3-M1 and SR3-M2 are user-facing survivors, so per the repo's review rule they are routed rather than fixed in a fourth round. They go to plan 289-13 as Task 4 (it edits the same file, `NotInAumList.tsx`, and runs before the UI PR can merge). The interim on the branch is safe in direction: it never prints a false "not counted" line; it can leave a true line unprinted while the terminal list is unreadable.
