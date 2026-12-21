@@ -237,6 +237,14 @@ describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () 
     expect(container.textContent ?? "").not.toContain("Exchange Positions");
     // Exposure is the first child of the root grid.
     expect(panel.children[0].getAttribute("aria-label")).toBe("Exposure");
+    // Recorded allocations (the strategy-row table; a marker here, the table is
+    // mocked) sits between Positions and Outcomes, below the Positions section.
+    const positions = panel.querySelector("section#positions")!;
+    const recorded = panel.querySelector('[data-testid="holdings-table-strategies"]')!;
+    const outcomes = panel.querySelector("section#outcomes")!;
+    expect(recorded).not.toBeNull();
+    expect(positions.compareDocumentPosition(recorded) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(recorded.compareDocumentPosition(outcomes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Both new sections are real aria landmarks. (Matched via getAttribute — a
     // literal `&` in a CSS attribute selector trips jsdom's selector parser.)

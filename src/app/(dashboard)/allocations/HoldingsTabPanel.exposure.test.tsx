@@ -113,8 +113,8 @@ function isoDay(i: number): string {
 }
 
 describe("HoldingsTabPanel — Exposure section (99-04 wiring)", () => {
-  it("places the Exposure section BEFORE Positions and Positions BEFORE Outcomes", () => {
-    // WHY (292-07, S6 order): Exposure leads the tab, then Positions, then the rest.
+  it("places Exposure BEFORE Positions, and Recorded allocations between Positions and Outcomes", () => {
+    // WHY (292-07, S6 order): Exposure, Positions, Recorded allocations, Outcomes, then the rest.
     const { container } = renderPanel(EMPTY_EXPOSURE);
     const positions = container.querySelector("section#positions")!;
     const exposureSection = container.querySelector('section[aria-label="Exposure"]')!;
@@ -123,6 +123,12 @@ describe("HoldingsTabPanel — Exposure section (99-04 wiring)", () => {
     expect(outcomes).not.toBeNull();
     expect(exposureSection.compareDocumentPosition(positions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(positions.compareDocumentPosition(outcomes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Recorded allocations (the strategy-row table, a marker here) follows Positions
+    // and precedes Outcomes.
+    const recorded = container.querySelector('[data-testid="strategies-marker"]')!;
+    expect(recorded.textContent).toBe("STRATEGIES_SECTION");
+    expect(positions.compareDocumentPosition(recorded) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(recorded.compareDocumentPosition(outcomes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // The section is a real landmark with the aria-label the UI-SPEC pins.
     const section = container.querySelector('section[aria-label="Exposure"]');
