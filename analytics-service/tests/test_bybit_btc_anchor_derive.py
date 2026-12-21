@@ -471,7 +471,7 @@ async def test_the_basis_change_row_is_written_once_and_keeps_its_first_day() ->
     table = _HonouringTable()
     for day in ("2026-03-01", "2026-03-05"):
         await job_worker._record_basis_change_once(
-            table, allocator_id="alloc-1", rule="bybit_btc_in_anchor", day=day
+            table, allocator_id="alloc-1", rule="bybit_btc_in_anchor", day=day, job_id="job-1"
         )
 
     assert [(k, v["payload"]) for k, v in table.rows.items()] == [
@@ -480,23 +480,37 @@ async def test_the_basis_change_row_is_written_once_and_keeps_its_first_day() ->
     assert table.calls == [{"on_conflict": "allocator_id,kind", "ignore_duplicates": True}] * 2
 
 
+class _CodedError(Exception):
+    """An error carrying a ``code`` attribute, the shape of a PostgREST ``APIError``."""
+
+    code = "42501"
+
+
 @pytest.mark.asyncio
-async def test_a_failing_basis_change_write_logs_the_class_only_and_never_raises(
+async def test_a_failing_basis_change_write_logs_the_rule_day_and_code_and_reaches_sentry(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """NAVMTM L3: the note of a mark never fails the derive. The log line carries the exception class
-    name, never its text (a venue or database message can hold anything) and never an id."""
+    """NAVMTM L3: the note of a mark never fails the derive, but a lost marker must be findable (SFH F4,
+    WR-02). The failure logs ONE ERROR carrying the rule word, the day, the error class and its ``code``
+    (a founder can backfill the true day from it), never the error's text and never an id, and goes to
+    Sentry tagged with the job. A writer that only warns, or never captures, goes RED."""
     table = _HonouringTable()
-    table.raises = RuntimeError("boom-detail 424242 alloc-1")
-    with caplog.at_level("WARNING", logger=job_worker.logger.name):
+    table.raises = _CodedError("boom-detail 424242 alloc-1")
+    with caplog.at_level("WARNING", logger=job_worker.logger.name), patch(
+        "services.job_worker._capture_read_failure"
+    ) as capture:
         await job_worker._record_basis_change_once(
-            table, allocator_id="alloc-1", rule="bybit_btc_in_anchor", day="2026-03-01"
+            table, allocator_id="alloc-1", rule="bybit_btc_in_anchor", day="2026-03-01",
+            job_id="job-1",
         )
 
-    lines = [r.getMessage() for r in caplog.records if "basis change marker" in r.getMessage()]
-    assert len(lines) == 1 and "RuntimeError" in lines[0]
-    assert "boom-detail" not in lines[0] and "424242" not in lines[0] and "alloc-1" not in lines[0]
-    assert "token=" not in lines[0]
+    records = [r for r in caplog.records if "basis change marker" in r.getMessage()]
+    assert len(records) == 1 and records[0].levelname == "ERROR"
+    line = records[0].getMessage()
+    assert "rule=bybit_btc_in_anchor" in line and "day=2026-03-01" in line
+    assert "error=_CodedError" in line and "code=42501" in line
+    assert "boom-detail" not in line and "424242" not in line and "alloc-1" not in line
+    capture.assert_called_once_with(table.raises, job_id="job-1")
 
 
 @pytest.mark.asyncio
@@ -515,22 +529,45 @@ async def test_a_refused_mark_writes_no_marker() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_found_stored_mark_writes_no_marker() -> None:
-    """P-7 (plan 15's W3): a day whose mark is already stored is consumed, not stored again, so the
-    second derive writes no marker. The first derive wrote exactly one, so this cannot pass by the
-    marker never being written at all."""
+async def test_a_found_stored_mark_writes_the_marker_at_its_day_and_keeps_an_earlier_one() -> None:
+    """WR-02 / F4 (supersedes plan 05's "a found stored mark writes none"): the marker is also written
+    from plan 15's W3 branch, with the STORED mark's day, so a first write that failed is healed on the
+    same night. Three derives of one closed day against one honouring table:
+    (1) the mark is stored and the marker write raises: no row;
+    (2) the day's mark is found (W3) and the marker is written, dated 2026-03-01, the stored day;
+    (3) an earlier marker day (2026-02-20) is already there: the found-mark derive keeps it.
+    A W3 branch that writes no marker leaves (2) without a row and this goes RED."""
+    table = _HonouringTable()
+    real = job_worker._record_basis_change_once
+
+    async def _spy(_supabase: Any, **kw: Any) -> None:
+        await real(table, **kw)
+
+    key = ("alloc-1", MARKER_KIND)
     db = FakeDb()
-    first, first_capture, _c, _a, _w = await _run(
-        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE)
+    table.raises = RuntimeError("transient")
+    first, _c, _m, _a, _w = await _run(
+        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE), spy=_spy
     )
-    assert first.outcome == DispatchOutcome.DONE and len(_marker_upserts(first_capture)) == 1
+    assert first.outcome == DispatchOutcome.DONE
+    assert (KEY, CLOSED_DAY) in db.marks and table.rows == {}
 
-    second, second_capture, _c2, _a2, _w2 = await _run(
-        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE)
+    table.raises = None
+    second, _c2, _m2, _a2, _w2 = await _run(
+        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE), spy=_spy
     )
-
     assert second.outcome == DispatchOutcome.DONE
-    assert _marker_upserts(second_capture) == []
+    assert table.rows[key]["payload"] == {
+        "rule": "bybit_btc_in_anchor", "from_mark_day": "2026-03-01"
+    }
+
+    table.rows[key]["payload"]["from_mark_day"] = "2026-02-20"
+    third, _c3, _m3, _a3, _w3 = await _run(
+        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE), spy=_spy
+    )
+    assert third.outcome == DispatchOutcome.DONE
+    assert table.rows[key]["payload"]["from_mark_day"] == "2026-02-20"
+    assert table.calls[-1] == {"on_conflict": "allocator_id,kind", "ignore_duplicates": True}
 
 
 @pytest.mark.asyncio

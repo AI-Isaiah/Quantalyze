@@ -5608,6 +5608,7 @@ async def _record_basis_change_once(
     allocator_id: str,
     rule: str,
     day: str,
+    job_id: Any,
 ) -> None:
     """Date a change of basis once per allocator, keeping the FIRST day (Phase 301 Q2, P-7 / FX-07).
 
@@ -5626,7 +5627,10 @@ async def _record_basis_change_once(
     migration is needed.
 
     NEVER raises (a refused mark never fails a derive, and neither does the note of it): a failure
-    logs one WARNING carrying the exception class name only."""
+    logs one ERROR carrying the rule word, the day and the error's code (``getattr(exc, "code",
+    None)``: a PostgREST or SQLSTATE code, never its text) and goes to Sentry, so a founder can
+    backfill the true day. The found-stored-mark branch of ``_write_nav_mark_for_this_derive`` calls
+    this again on a later derive of the same night, which heals a failed first write (WR-02)."""
 
     def _persist() -> None:
         supabase.table("allocator_equity_derived").upsert(
@@ -5643,10 +5647,11 @@ async def _record_basis_change_once(
     try:
         await db_execute(_persist)
     except Exception as exc:  # noqa: BLE001 - additive; the derive's outcome must not change
-        logger.warning(
-            "derive_broker_dailies: basis change marker not recorded (error=%s)",
-            type(exc).__name__,
+        logger.error(
+            "derive_broker_dailies: basis change marker not recorded (rule=%s day=%s error=%s code=%s)",
+            rule, day, type(exc).__name__, getattr(exc, "code", None),
         )
+        _capture_read_failure(exc, job_id=job_id)
 
 
 #: Phase 186 D-05: the ``allocator_equity_derived`` row family that names a key whose realized or
@@ -8878,12 +8883,23 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         async def _write_nav_mark_for_this_derive() -> tuple[StoredMark | None, str | None]:
             if venue in _NAV_MARK_MARKED_EQUITY_VENUES and _stored_nav_mark is not None:
                 # W3 (plan 15): the day's mark was already stored when this derive began, so its
-                # read was skipped; that row is the authority and nothing is written.
+                # read was skipped; that row is the authority and no mark is written.
                 await _clear_nav_mark_refusal(
                     ctx.supabase,
                     allocator_id=ctx.key_row["user_id"],
                     api_key_id=ctx.key_row["id"],
                 )
+                if venue == "bybit":
+                    # Phase 301 WR-02 / F4: heal a failed first marker write on the same night. The
+                    # upsert is idempotent (``ignore_duplicates``), so it keeps any earlier day and
+                    # only fills a marker that is missing, with the stored mark's own day.
+                    await _record_basis_change_once(
+                        ctx.supabase,
+                        allocator_id=ctx.key_row["user_id"],
+                        rule=BASIS_CHANGE_RULE_BYBIT_BTC_IN_ANCHOR,
+                        day=_stored_nav_mark.mark_day,
+                        job_id=job.get("id"),
+                    )
                 return _stored_nav_mark, None
             if (
                 venue not in _NAV_MARK_UNIFORM_VENUES
@@ -8991,13 +9007,15 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             if venue == "bybit":
                 # Phase 301 Q2 (P-7 / FX-07): date the change of basis once per allocator, from the
                 # first Bybit mark stored after it. Only a newly stored mark gets here: a refused
-                # mark returned above, the W3 found-stored-mark branch at the top of this function
-                # returned before it, and no other venue is Bybit. First day kept (ignore_duplicates).
+                # mark returned above, and the W3 found-stored-mark branch at the top of this
+                # function writes the same marker with the stored day (WR-02). First day kept
+                # (ignore_duplicates).
                 await _record_basis_change_once(
                     ctx.supabase,
                     allocator_id=_mark_owner_id,
                     rule=BASIS_CHANGE_RULE_BYBIT_BTC_IN_ANCHOR,
                     day=_stored.mark_day,
+                    job_id=job.get("id"),
                 )
             await _clear_nav_mark_refusal(
                 ctx.supabase, allocator_id=_mark_owner_id, api_key_id=_mark_key_id
