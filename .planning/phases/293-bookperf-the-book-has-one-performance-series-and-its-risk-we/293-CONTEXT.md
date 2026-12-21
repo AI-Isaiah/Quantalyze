@@ -64,7 +64,7 @@ Every decision below that the ROADMAP or the 288 UI-SPEC did not already settle 
 ### Decided autonomously
 - [One series] Q: "Where is the glance figure computed?" → Selected: "in TypeScript from the shared FactsheetPayload, not stored by Python" — the factsheet engine already computes these windows client/server-side; no stored field to migrate.
 - [Contribution] Q: "Which per-key return feeds the contribution?" → Selected: "the compose's own USD per-key returns and prior-day levels" — internal to the compose; the S2 own-return column (289) keeps its source.
-- [Annualisation] Q: "Where is the leg clock derived?" → Selected: "TypeScript, from the composed key roster and `api_keys.exchange`, through one exported helper used by the factsheet build and AlphaBeta" — a helper swap, no persisted contract.
+- [Annualisation] Q: "Where is the leg clock derived?" → Selected: "TypeScript, through one exported helper used by the factsheet build and AlphaBeta, from a leg roster the compose persists in the payload (an additive sorted list of contributing owner key ids, named by the planner) joined to `api_keys.exchange`" — CORRECTED 2026-12-21 after research: the stored payload holds no full leg roster (`key_terminals` is last-day keys only), so the roster is a new additive payload field written by the analytics PR; an empty, absent or unknown-exchange roster reads as crypto (365), never 252.
 - [Tests] Q: "Test layers?" → Selected: "pytest for the compose field and its oracle; vitest for glance/factsheet parity, leg clock (one test per arm), stamp and weights; each gate neutered → RED → byte restore → GREEN" — test-only.
 
 ### Claude's Discretion
