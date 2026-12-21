@@ -202,6 +202,38 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
       );
     });
 
+    it("q1-copy (founder 2026-12-21): no_returns and same_account_as_connected_key_pending print the ruled lines, each with A-CHECK-IT", () => {
+      const departed = { disconnected_at: "2026-03-05T10:00:00Z" };
+      const noReturns = notInAumLines(
+        input({ apiKeys: [key("k", { label: "Desk", ...departed })], perKeyReturnsByApiKeyId: {} }),
+      );
+      expect(noReturns).toHaveLength(1);
+      expect(noReturns[0].id).toBe("allocation.not-in-aum.history-no-returns");
+      expect(degradePlainText(noReturns[0].segments)).toBe(
+        `${L}: disconnected ${formatDay("2026-03-05")}. Its history is not included, because it has no daily returns to add. ${ACT_CHECK_IT}`,
+      );
+      const pending = notInAumLines(
+        input({
+          apiKeys: [
+            key("k", { label: "Desk", ...departed, venue_account_id: "L1" }),
+            key("live", { venue_account_id: "L1" }),
+          ],
+          perKeyReturnsByApiKeyId: {
+            k: [{ date: "2026-01-02" }, { date: "2026-03-01" }],
+          },
+        }),
+      );
+      // `live` has no returns, so the departed key's decision is the pending one.
+      const own = pending.filter((l) => l.apiKeyId === "k");
+      expect(own).toHaveLength(1);
+      expect(own[0].id).toBe("allocation.not-in-aum.history-same-account-pending");
+      expect(degradePlainText(own[0].segments)).toBe(
+        `${L}: disconnected ${formatDay("2026-03-05")}. Its history is not included yet, while we check whether it read the same exchange account as a key you still have connected. ${ACT_CHECK_IT}`,
+      );
+      const action = own[0].segments.find((s) => typeof s === "object" && s !== null && "action" in s);
+      expect(action).toEqual({ action: "A-CHECK-IT" });
+    });
+
     it("revoked and sign-in failed", () => {
       expect(one({ apiKeys: [key("k", { label: "Desk", sync_status: "revoked" })] })).toEqual([
         `${L}: the exchange no longer accepts this key, so its capital is not counted. ${ACT_READD}`,
@@ -455,8 +487,8 @@ describe("289-08 S3: every reachable reason is a registry line or a named awaiti
     }
   });
 
-  it("test_every_reachable_reason_is_mapped_or_awaiting: the awaiting set is exactly the three the spec names", () => {
-    expect([...S3_AWAITING_RULING.departed].sort()).toEqual(["no_returns", "same_account_as_connected_key_pending"]);
+  it("test_every_reachable_reason_is_mapped_or_awaiting: only the nonpositive omission awaits (q1-copy ruled the two departed reasons; q2-backend holds nonpositive for the backend day)", () => {
+    expect([...S3_AWAITING_RULING.departed]).toEqual([]);
     expect([...S3_AWAITING_RULING.omission]).toEqual(["nonpositive"]);
     for (const reason of PINNED_DEPARTED_REASONS) {
       const target = (S3_REASON_TABLES.departed as Record<string, string>)[reason];
@@ -540,14 +572,14 @@ describe("289-08 S3: every reachable reason is a registry line or a named awaiti
       }
     });
 
-    it("no_returns and same_account_as_connected_key_pending: no line (awaiting the founder's ruling)", () => {
-      expect(run([key("k", D)], {})).toEqual([]);
+    it("no_returns and same_account_as_connected_key_pending: each prints its ruled line (q1-copy), never a blank", () => {
+      expect(run([key("k", D)], {}).map((l) => l.id)).toEqual(["allocation.not-in-aum.history-no-returns"]);
       expect(
         run(
           [key("k", { ...D, venue_account_id: "L1" }), key("live", { venue_account_id: "L1" })],
           own,
-        ),
-      ).toEqual([]);
+        ).map((l) => l.id),
+      ).toEqual(["allocation.not-in-aum.history-same-account-pending"]);
     });
   });
 });

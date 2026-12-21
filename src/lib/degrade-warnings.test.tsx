@@ -126,6 +126,16 @@ const SAMPLES = {
     labels: [KEY_A],
     days: [FIXTURE_DAY],
   },
+  "allocation.not-in-aum.history-no-returns": {
+    args: { label: KEY_A, day: FIXTURE_DAY, verb: "disconnected" },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.not-in-aum.history-same-account-pending": {
+    args: { label: KEY_A, day: FIXTURE_DAY, verb: "disconnected" },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
   "allocation.not-in-aum.revoked": {
     args: { label: KEY_A },
     labels: [KEY_A],

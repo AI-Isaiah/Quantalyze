@@ -57,13 +57,17 @@ type DepartedLineId =
   | "allocation.not-in-aum.disconnected"
   | "allocation.not-in-aum.history-unknown"
   | "allocation.not-in-aum.history-owner-excluded"
-  | "allocation.not-in-aum.history-same-account";
+  | "allocation.not-in-aum.history-same-account"
+  | "allocation.not-in-aum.history-no-returns"
+  | "allocation.not-in-aum.history-same-account-pending";
 
 /**
  * Every reason a departed key's decision can carry, and the S3 line it prints. `awaiting` is the
- * named set 288 maps nothing for (UI-SPEC OI-10): rendered as no line until ruled in plan
- * 289-13. Keyed by the full union, so a reason added to `DepartedHistoryReason` fails to compile
- * here until someone decides it.
+ * named set with no line yet (rendered as no line until ruled). 288 mapped nothing for
+ * `no_returns` and `same_account_as_connected_key_pending` (UI-SPEC OI-10); the founder supplied
+ * both lines on 2026-12-21 (plan 289-13, q1-copy), so no departed reason awaits now. Keyed by the
+ * full union, so a reason added to `DepartedHistoryReason` fails to compile here until someone
+ * decides it.
  */
 const DEPARTED_LINE: Record<DepartedHistoryReason, DepartedLineId | "awaiting"> = {
   distinct_account: "allocation.not-in-aum.disconnected",
@@ -74,11 +78,15 @@ const DEPARTED_LINE: Record<DepartedHistoryReason, DepartedLineId | "awaiting"> 
   same_account_as_connected_key: "allocation.not-in-aum.history-same-account",
   same_account_as_later_key: "allocation.not-in-aum.history-same-account",
   same_account_as_earlier_key: "allocation.not-in-aum.history-same-account",
-  no_returns: "awaiting",
-  same_account_as_connected_key_pending: "awaiting",
+  no_returns: "allocation.not-in-aum.history-no-returns",
+  same_account_as_connected_key_pending: "allocation.not-in-aum.history-same-account-pending",
 };
 
-/** What a `key_omissions` reason prints. `nonpositive` needs a `{day}` the omission does not carry. */
+/**
+ * What a `key_omissions` reason prints. `nonpositive` needs a `{day}` the omission does not carry:
+ * founder ruling q2-backend (2026-12-21) holds it in the awaiting set until the backend writes
+ * that day, then 288's no-capital line is used verbatim. No UI copy is invented for it.
+ */
 type OmissionLine =
   | "allocation.not-in-aum.dust"
   | "allocation.not-in-aum.unit"
@@ -97,8 +105,9 @@ const OMISSION_LINE: Record<KeyOmissionReason, OmissionLine | "awaiting"> = {
 };
 
 /**
- * The reasons a reachable decision or omission can carry that render NO line until the founder
- * rules (plan 289-13): they are named here so a test can enumerate them, never a silent blank.
+ * The reasons a reachable decision or omission can carry that render NO line yet (plan 289-13:
+ * the departed reasons were ruled, only the `nonpositive` omission still awaits the backend's
+ * day): they are named here so a test can enumerate them, never a silent blank.
  * Derived from the two tables above, so the set cannot drift from the mapping.
  */
 export const S3_AWAITING_RULING = {

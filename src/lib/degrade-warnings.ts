@@ -926,6 +926,31 @@ export const DEGRADE_WARNINGS = [
       { action: "A-CHECK-IT" },
     ],
   },
+  // Founder ruling 2026-12-21 (plan 289-13, q1-copy): the two departed reasons 288 had no line for.
+  {
+    id: "allocation.not-in-aum.history-no-returns",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-CHECK-IT",
+    text: (a: { label: string; day: string; verb: "disconnected" | "deleted" }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: ${a.verb} ${formatCloseDay(a.day)}. Its history is not included, because it has no daily returns to add. `,
+      { action: "A-CHECK-IT" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.history-same-account-pending",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-CHECK-IT",
+    text: (a: { label: string; day: string; verb: "disconnected" | "deleted" }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: ${a.verb} ${formatCloseDay(a.day)}. Its history is not included yet, while we check whether it read the same exchange account as a key you still have connected. `,
+      { action: "A-CHECK-IT" },
+    ],
+  },
   {
     id: "allocation.not-in-aum.revoked",
     surface: "my-allocation",
