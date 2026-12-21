@@ -254,6 +254,52 @@ export function accountIdentityTokens(
   );
 }
 
+/**
+ * The key rows `departedHistoryInclusion` reads, built from the dashboard's own key rows and
+ * each key's daily-returns series (its first and last returns day). The one mapping the marks
+ * note (`marksIncludedKeys`) and the S3 "Not in AUM" lines (Phase 289 plan 08) both use, so
+ * the two never decide a departed key's history differently. `anchored` is not known to the
+ * dashboard and is left out (the rule reads absent as anchored).
+ */
+export function departedHistoryKeysOf(
+  apiKeys: ReadonlyArray<{
+    id: string;
+    exchange: string;
+    venue_account_id?: string | null;
+    venue_server?: string | null;
+    account_shared_with_api_key_id?: string | null;
+    account_share_kind?: string | null;
+    is_active?: boolean;
+    disconnected_at?: string | null;
+    sync_status?: string | null;
+    history_inclusion?: string | null;
+  }>,
+  perKeyReturnsByApiKeyId: Readonly<Record<string, ReadonlyArray<{ date: string }>>>,
+): DepartedHistoryKey[] {
+  return apiKeys.map((k) => {
+    let first: string | null = null;
+    let last: string | null = null;
+    for (const point of perKeyReturnsByApiKeyId[k.id] ?? []) {
+      if (first === null || point.date < first) first = point.date;
+      if (last === null || point.date > last) last = point.date;
+    }
+    return {
+      id: k.id,
+      exchange: k.exchange,
+      venue_account_id: k.venue_account_id ?? null,
+      venue_server: k.venue_server ?? null,
+      account_shared_with_api_key_id: k.account_shared_with_api_key_id ?? null,
+      account_share_kind: k.account_share_kind ?? null,
+      is_active: k.is_active,
+      disconnected_at: k.disconnected_at ?? null,
+      sync_status: k.sync_status ?? null,
+      history_inclusion: k.history_inclusion ?? null,
+      first_returns_day: first,
+      last_returns_day: last,
+    };
+  });
+}
+
 /** [first returns day, last day it may count], or null when it has no history. */
 function ownWindow(key: DepartedHistoryKey): [string, string] | null {
   const first = key.first_returns_day;

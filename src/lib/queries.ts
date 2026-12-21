@@ -94,7 +94,18 @@ import {
 import { getOwnPreferences, type AllocatorOwnPreferences } from "./preferences";
 import { displayStrategyName } from "@/lib/strategy-display";
 import { captureToSentry } from "@/lib/sentry-capture";
-import { readKeyTerminals, type KeyTerminal } from "@/lib/aum-breakdown";
+import {
+  KEY_OMISSIONS_FIELD,
+  KEY_OMISSION_REASONS,
+  NO_CAPITAL_EXITED_FIELD,
+  NO_CAPITAL_EXIT_REASONS,
+  readKeyTerminals,
+  type KeyOmission,
+  type KeyOmissionReason,
+  type KeyTerminal,
+  type NoCapitalExitReason,
+  type NoCapitalExitedKey,
+} from "@/lib/aum-breakdown";
 import {
   compositeFeedFromRow,
   errorCodeTag,
@@ -109,6 +120,7 @@ import { readAllPages, type PageResponse } from "./read-all-pages";
 import {
   accountLoginIdentity,
   departedHistoryInclusion,
+  departedHistoryKeysOf,
   isDepartedKey,
   type DepartedHistoryKey,
 } from "./departed-history";
@@ -3117,6 +3129,17 @@ export interface MyAllocationDashboardPayload {
      * `getUserApiKeys`; optional so hand-built fixtures compile.
      */
     history_inclusion?: string | null;
+    /**
+     * Phase 289 plan 08 (BAUM-03; 288 S3): the account-identity columns
+     * `departedHistoryInclusion` reads to decide a departed key's history (the S3
+     * history reasons). Already projected by `getUserApiKeys`
+     * (`API_KEY_USER_COLUMNS`); optional so hand-built fixtures compile. Absent reads as
+     * "no identity", which the rule answers with `account_unknown`.
+     */
+    venue_account_id?: string | null;
+    venue_server?: string | null;
+    account_shared_with_api_key_id?: string | null;
+    account_share_kind?: string | null;
   }>;
   alertCount: {
     critical: number;
@@ -3358,6 +3381,20 @@ export interface MyAllocationDashboardPayload {
    * Optional so legacy fixtures compile; the producer always sets it.
    */
   keyTerminals?: KeyTerminal[] | null;
+  /**
+   * Phase 289 plan 08 (BAUM-03; 288 S3). The keys the compose left out of AUM by their
+   * anchor, with the closed reason (`payload.key_omissions`), read by `readKeyOmissions`.
+   * Needs a version 2 payload but NOT a trustworthy one: a refused book still names its
+   * omissions. `[]` when the payload carries none. Optional so legacy fixtures compile;
+   * the producer always sets it.
+   */
+  keyOmissions?: KeyOmission[];
+  /**
+   * Phase 289 plan 08 (BAUM-03; 288 S3). The keys whose live read found no capital after a
+   * day (`payload.no_capital_exited_keys`), read by `readNoCapitalExitedKeys` under the same
+   * rule as `keyOmissions`. Optional so legacy fixtures compile; the producer always sets it.
+   */
+  noCapitalExitedKeys?: NoCapitalExitedKey[];
   /**
    * Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2). For each key the owner
    * holds, the strategies it feeds, built from the same two reads `GET /api/keys/feeds`
@@ -4204,28 +4241,10 @@ export function marksIncludedKeys(
   perKeyReturnsByApiKeyId: Record<string, DailyPoint[]>,
   allocatorEligibleApiKeyIds: ReadonlyArray<string>,
 ): { included: string[]; departedIncluded: Set<string> } {
-  const historyKeys: DepartedHistoryKey[] = apiKeys.map((k) => {
-    let first: string | null = null;
-    let last: string | null = null;
-    for (const point of perKeyReturnsByApiKeyId[k.id] ?? []) {
-      if (first === null || point.date < first) first = point.date;
-      if (last === null || point.date > last) last = point.date;
-    }
-    return {
-      id: k.id,
-      exchange: k.exchange,
-      venue_account_id: k.venue_account_id ?? null,
-      venue_server: k.venue_server ?? null,
-      account_shared_with_api_key_id: k.account_shared_with_api_key_id ?? null,
-      account_share_kind: k.account_share_kind ?? null,
-      is_active: k.is_active,
-      disconnected_at: k.disconnected_at ?? null,
-      sync_status: k.sync_status ?? null,
-      history_inclusion: k.history_inclusion ?? null,
-      first_returns_day: first,
-      last_returns_day: last,
-    };
-  });
+  const historyKeys: DepartedHistoryKey[] = departedHistoryKeysOf(
+    apiKeys,
+    perKeyReturnsByApiKeyId,
+  );
   const departedIncluded = new Set<string>();
   for (const key of historyKeys) {
     if (isDepartedKey(key) && departedHistoryInclusion(key, historyKeys).included) {
@@ -4614,6 +4633,97 @@ export function readFailingKeyExits(
   return out.sort(
     (a, b) =>
       a.label.localeCompare(b.label) || (a.apiKeyId < b.apiKeyId ? -1 : a.apiKeyId > b.apiKeyId ? 1 : 0),
+  );
+}
+
+/**
+ * Phase 289 plan 08 (BAUM-03, T-289-18). The shared defence of the two S3 readers below: the
+ * stored list under `field`, kept entry by entry. The payload must be a version 2 object (a
+ * row from an older writer carries neither list) and, unlike `readKeyTerminals`, it does NOT
+ * need `is_trustworthy`: both lists name facts of the compose run, and a refused book is
+ * exactly when a "balance read failed" line explains the refusal. An absent field is `[]`
+ * (both lists are written only when non-empty); a field that is not an array is damage.
+ * Owner-held ids only, one entry per key (the first, in id order), and a drop is counted
+ * and reported ONCE with counts only: no id, label, day or reason reaches the log or Sentry.
+ */
+function readStoredKeyList<T extends { apiKeyId: string }>(
+  op: string,
+  field: string,
+  payload: unknown,
+  apiKeys: ReadonlyArray<{ id: string }>,
+  parse: (entry: Record<string, unknown>) => Omit<T, "apiKeyId"> | null,
+): T[] {
+  if (payload === null || typeof payload !== "object") return [];
+  const record = payload as Record<string, unknown>;
+  if (record.version !== 2) return [];
+  const raw = record[field];
+  if (raw === undefined) return [];
+  const entries: unknown[] = Array.isArray(raw) ? raw : [];
+  const owned = new Set(apiKeys.map((k) => k.id));
+  const byId = new Map<string, T>();
+  for (const entry of entries) {
+    if (entry === null || typeof entry !== "object") continue;
+    const rec = entry as Record<string, unknown>;
+    const id = rec.api_key_id;
+    if (typeof id !== "string" || !owned.has(id)) continue;
+    const parsed = parse(rec);
+    if (parsed === null || byId.has(id)) continue;
+    byId.set(id, { apiKeyId: id, ...parsed } as T);
+  }
+  if (!Array.isArray(raw) || byId.size < entries.length) {
+    const message =
+      `[queries.${op}] the stored ${field} list could not all be named: received ` +
+      `${entries.length}, kept ${byId.size}` +
+      (Array.isArray(raw) ? "" : " (the list is not an array)");
+    console.error(message);
+    captureToSentry(new Error(message), { tags: { op }, level: "warning" });
+  }
+  return [...byId.values()].sort((a, b) =>
+    a.apiKeyId < b.apiKeyId ? -1 : a.apiKeyId > b.apiKeyId ? 1 : 0,
+  );
+}
+
+/**
+ * Phase 289 plan 08 (BAUM-03). The keys the compose left out of AUM by their anchor
+ * (`payload.key_omissions`: `{api_key_id, reason}`, the reason one of the closed set).
+ */
+export function readKeyOmissions(
+  payload: unknown,
+  apiKeys: ReadonlyArray<{ id: string }>,
+): KeyOmission[] {
+  return readStoredKeyList<KeyOmission>(
+    "readKeyOmissions",
+    KEY_OMISSIONS_FIELD,
+    payload,
+    apiKeys,
+    (e) =>
+      typeof e.reason === "string" &&
+      (KEY_OMISSION_REASONS as readonly string[]).includes(e.reason)
+        ? { reason: e.reason as KeyOmissionReason }
+        : null,
+  );
+}
+
+/**
+ * Phase 289 plan 08 (BAUM-03). The keys whose live read found no capital after a day
+ * (`payload.no_capital_exited_keys`: `{api_key_id, reason, day}`, `dust` or `nonpositive`,
+ * the day a real calendar day). Same defences as `readKeyOmissions`.
+ */
+export function readNoCapitalExitedKeys(
+  payload: unknown,
+  apiKeys: ReadonlyArray<{ id: string }>,
+): NoCapitalExitedKey[] {
+  return readStoredKeyList<NoCapitalExitedKey>(
+    "readNoCapitalExitedKeys",
+    NO_CAPITAL_EXITED_FIELD,
+    payload,
+    apiKeys,
+    (e) =>
+      typeof e.reason === "string" &&
+      (NO_CAPITAL_EXIT_REASONS as readonly string[]).includes(e.reason) &&
+      isCalendarDay(e.day)
+        ? { reason: e.reason as NoCapitalExitReason, day: e.day }
+        : null,
   );
 }
 
@@ -5256,6 +5366,8 @@ export function derivePhase07Fields(
   | "unpricedNativeAccounts"
   | "failingKeyExits"
   | "keyTerminals"
+  | "keyOmissions"
+  | "noCapitalExitedKeys"
   | "partialPositionReads"
   | "holdingsFingerprintRows"
   | "activeVenues"
@@ -5338,6 +5450,11 @@ export function derivePhase07Fields(
   // the readers above; `null` (not `[]`) when the curve is hidden or predates 289.
   const keyTerminals =
     equityHistoryState === "ready" ? readKeyTerminals(derivedPayload, apiKeys) : null;
+  // Phase 289 plan 08 (BAUM-03): the two S3 lists. NOT behind the `ready` gate and NOT
+  // behind `is_trustworthy`: they name facts of the compose run, and a refused book is
+  // exactly when a "balance read failed" line explains it.
+  const keyOmissions = readKeyOmissions(derivedPayload, apiKeys);
+  const noCapitalExitedKeys = readNoCapitalExitedKeys(derivedPayload, apiKeys);
   const equityDailyPoints: DailyPoint[] =
     equityHistoryState === "ready" && series ? series.curve : [];
   const equityDailyReturns: DailyPoint[] =
@@ -5469,6 +5586,8 @@ export function derivePhase07Fields(
     unpricedNativeAccounts,
     failingKeyExits,
     keyTerminals,
+    keyOmissions,
+    noCapitalExitedKeys,
     partialPositionReads: partialReads
       .filter((p) => shownKeyIds.has(p.api_key_id))
       .map((p) => ({ ...p })),

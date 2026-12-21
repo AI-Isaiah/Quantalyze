@@ -3,8 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AUM_BASIS_TOKENS,
+  DUST_NAV_FLOOR_USD,
   KEY_OMISSIONS_FIELD,
   KEY_TERMINALS_FIELD,
+  NO_CAPITAL_EXITED_FIELD,
 } from "@/lib/aum-breakdown";
 
 /**
@@ -24,6 +26,10 @@ import {
 
 const PINNED_TERMINALS = "key_terminals";
 const PINNED_OMISSIONS = "key_omissions";
+const PINNED_NO_CAPITAL = "no_capital_exited_keys";
+// Phase 289 plan 08: the S3 `.dust` line prints this threshold. The independent literal; the
+// writer's value is `USD_FLOORS = UnitFloors(dust_nav=...)` in account_unit.py.
+const PINNED_DUST_NAV_USD = 100;
 const PINNED_ENTRY_KEYS = ["api_key_id", "level_usd", "priced_through", "reading_day", "basis"];
 const PINNED_BASIS_TOKENS = ["account_equity", "wallet_only"];
 
@@ -31,6 +37,7 @@ const root = process.cwd();
 const composePath = join(root, "analytics-service", "services", "allocator_equity_compose.py");
 const basisPath = join(root, "analytics-service", "services", "aum_basis.py");
 const readerPath = join(root, "src", "lib", "aum-breakdown.ts");
+const unitPath = join(root, "analytics-service", "services", "account_unit.py");
 
 function read(path: string): string {
   expect(existsSync(path), `${path} must exist`).toBe(true);
@@ -84,5 +91,24 @@ describe("289 - the key_terminals names are the same literals in the writer and 
     const writerTokens = [...basis![1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).sort();
     expect(writerTokens).toEqual([...PINNED_BASIS_TOKENS].sort());
     expect([...AUM_BASIS_TOKENS].sort()).toEqual([...PINNED_BASIS_TOKENS].sort());
+  });
+
+  it("289-08: the S3 dust threshold is the writer's USD_FLOORS.dust_nav, in both languages", () => {
+    const unit = read(unitPath);
+    expect(unit).toContain("class UnitFloors");
+    const line = /^USD_FLOORS = UnitFloors\(([^)]*)\)/m.exec(unit);
+    expect(line, "no `USD_FLOORS = UnitFloors(...)` line in account_unit.py").not.toBeNull();
+    const dust = /dust_nav=([0-9.]+)/.exec(line![1]);
+    expect(dust, "no `dust_nav=` in the USD_FLOORS line").not.toBeNull();
+    expect(Number(dust![1])).toBe(DUST_NAV_FLOOR_USD);
+    expect(DUST_NAV_FLOOR_USD).toBe(PINNED_DUST_NAV_USD);
+    expect(/export const DUST_NAV_FLOOR_USD = ([0-9]+);/.exec(read(readerPath))?.[1]).toBe(
+      String(PINNED_DUST_NAV_USD),
+    );
+  });
+
+  it("289-08: the no-capital exit list is written under the pinned name and read under it", () => {
+    expect(NO_CAPITAL_EXITED_FIELD).toBe(PINNED_NO_CAPITAL);
+    expect(read(composePath)).toContain(`payload["${PINNED_NO_CAPITAL}"] = no_capital_exited`);
   });
 });
