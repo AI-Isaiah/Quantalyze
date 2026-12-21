@@ -181,3 +181,7 @@ Run the PROOF-01 neuter once: `folded.setdefault(...).append(term)` changed to `
 _Reviewed: 2026-12-21T19:41:25Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
+
+## WR-01 routing (orchestrator, 2026-12-21)
+
+Measured after the review: the Python metrics seed the running peak at the 1.0 baseline (`_max_drawdown_from_wealth` in `analytics-service/services/metrics.py`, `wealth.cummax().clip(lower=1.0)`), so they count a loss on a range's first day. The TypeScript `drawdowns` in `src/lib/factsheet/compute.ts` seeds the peak at `-Infinity`, so the first point becomes the peak. WR-01 is therefore a TypeScript-only divergence, not a house convention. It is not fixed in PR-A (#1565), because a fix moves displayed drawdowns on every factsheet range, MT5 books included (P-12). It is routed to plan 05 (PR-B, held), where the glance's trailing-year Max DD would show it; the fix is to seed the TS peak at the range's opening level, as Python does, with an arm whose window opens on the loss.

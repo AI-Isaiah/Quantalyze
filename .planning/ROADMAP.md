@@ -465,11 +465,11 @@ Plans:
 
 Plans:
 **Wave 1** *(executable now; PR-A, not held)*
-- [ ] 293-01-PLAN.md — Python compose stores Carino-linked `key_contributions` and the `return_legs` roster on every payload; `returns`/`curve` byte-identical
-- [ ] 293-02-PLAN.md — pure TS helpers: `bookGlanceFigures` (glance figures from one FactsheetPayload) and `bookAssetClass` (leg-derived risk clock)
+- [x] 293-01-PLAN.md — Python compose stores Carino-linked `key_contributions` and the `return_legs` roster on every payload; `returns`/`curve` byte-identical
+- [x] 293-02-PLAN.md — pure TS helpers: `bookGlanceFigures` (glance figures from one FactsheetPayload) and `bookAssetClass` (leg-derived risk clock)
 
 **Wave 2** *(blocked on Wave 1 completion; PR-A, not held)*
-- [ ] 293-03-PLAN.md — defensive readers `readKeyContributions` / `readReturnLegs` and the Python-to-TS literal pin
+- [x] 293-03-PLAN.md — defensive readers `readKeyContributions` / `readReturnLegs` and the Python-to-TS literal pin
 
 **Wave 3** *(gated on 289 UI PR #1564 merging; HELD under P-12 until 155.2 passes)*
 - [ ] 293-04-PLAN.md — PR-B: payload `bookAssetClass` + `keyContributions`; builder and AlphaBeta on the leg clock; factsheet stamp from `derivedCurveComputedAt`
