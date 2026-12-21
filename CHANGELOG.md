@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.133.162.12] - 2026-12-21 — Phase 292 KEYHOLDINGS PR-B: an MT5 account denominated in USDT or USDC appears in the holdings poll, valued 1:1 in USD (HELD until 155.2 passes)
+
+Phase 292 KEYHOLDINGS of milestone v1.25 PORTFOLIO, PR-B of four (FX-05). It carries plan 292-03: 2 commits before this release commit (one feature commit, one test commit) over 2 files (`analytics-service/services/allocator_positions.py` and `analytics-service/tests/test_allocator_positions_non_ccxt.py`). No migration, workflow, script or UI change. ⛔ **HELD under the 155.2 freeze (P-12): this PR moves MT5 holdings figures.** A USDT or USDC MT5 account that the poll skipped before now writes a row, which changes that allocation's holdings total, its card and its glance weights. It must not merge before Phase 155.2 passes. The version is re-picked from `origin/main` at merge time.
+
+### Changed
+- **An MT5 account whose deposit currency is USDT or USDC is no longer skipped by the holdings poll.** `_fetch_mt5_account_rows` used to skip every MT5 account whose currency was not exactly `USD` (or a native unit such as BTC), with the `MT5_NON_USD_NOTE` note. It now admits the two codes in the new `MT5_PAR_VALUED_CODES` (exactly `USDT` and `USDC`) and writes one row valued 1:1 (mark 1.0), with `quantity_unit` set to the deposit currency. A plain `USD` account's row is byte-identical to before (it gets no `quantity_unit` key).
+- **EURR and DAI keep the skip, by name.** `MT5_PAR_VALUED_CODES` is a named two-member set, deliberately not the external-flows stablecoin family `USD_FAMILY` (which also holds EURR and DAI): a euro-pegged coin at $1.00 is a known wrong rate, and FX-05 does not admit DAI.
+
+### Tests
+- `test_allocator_positions_non_ccxt.py`: a USDT account and a USDC account each give one 1:1 row carrying its unit; EURR and DAI still skip with `MT5_NON_USD_NOTE`; `test_par_valued_codes_are_exactly_the_requirement` pins the set to exactly `{USDT, USDC}`.
+- PROOF-01: each gate went RED on a neutered byte copy with its named arm first (N3-A..N3-D, including widening the set to the stablecoin family), was restored with `cp` and `cmp`, and went GREEN. The records are in the phase's plan SUMMARY.
+
+### Notes
+- ⚠️ **Accepted limit (T-292-09): a stablecoin depeg is invisible.** A USDT or USDC account is valued at exactly $1.00 per coin; the equity derive applies the same 1:1, so the two agree, and neither reflects a depeg.
+- PROD reading at plan time (2026-12-20): no MT5 account is denominated in USDT or USDC (8 USD, 2 BTC, 1 NULL), so the change is latent on PROD today.
+- Review: covered by the phase's review (round 2 clean at MEDIUM and above) and security audit (SECURED, 0 open).
+- No `TODOS.md` entry is closed by this PR.
+
 ## [0.133.162.10] - 2026-12-21 — Phase 289 BOOKAUM backend: each key's AUM terminal is written beside the book curve, with a named equity basis, and the MT5 credit field is stored
 
 Backend PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-02, BAUM-05 and the MT5 credit ruling). It changes `analytics-service/` only: no migration, workflow, router or UI file. The fields it adds are additive, and no displayed figure reads them yet, so it moves no displayed figure, MT5 included. The UI that reads them ships in a later PR. The branch applies the backend diff of 16 phase-branch commits: 4 feature, 6 test, 1 docs and 5 review-fix commits.
