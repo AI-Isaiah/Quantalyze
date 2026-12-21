@@ -458,14 +458,15 @@ async def test_wallet_cross_check_tolerance_edges(btc_usd: str, ok: bool) -> Non
     Our wallet is exactly 1000 + 0.0625 x 9600.0 = 1600.0 and the tolerance exactly 8.0. The BTC
     quantity is 1/16 (a power of two), so usdValue / equity x walletBalance returns the usdValue
     bit for bit and the two boundary rows (W_u 1608.0 and 1592.0) sit at exactly 8.0 and stay
-    inside. totalEquity is typed 1100 + the usdValue."""
+    inside. totalEquity is typed 1100 + the usdValue. totalWalletBalance is typed 1590.0, a haircut
+    figure under every W_u here (it is collateral-weighted, so it is never above W_u: review F2)."""
     coins = [
         uta_coin("USDT", "1000", upl="50", option="50"),
         {**uta_coin("BTC", "0.0625"), "usdValue": btc_usd},
     ]
     typed_equity = {"607.9": "1707.9", "608": "1708", "592": "1692", "608.1": "1708.1", "591.9": "1691.9"}
     item = uta_item(
-        coins, totalWalletBalance="1600.0", totalMarginBalance="1650.0",
+        coins, totalWalletBalance="1590.0", totalMarginBalance="1650.0",
         totalEquity=typed_equity[btc_usd], totalPerpUPL="50.0",
     )
     ex = UtaVenue(item=item, wallet={"USDT": 1000.0, "BTC": 0.0625}, tickers={"BTC": 9600.0})
@@ -785,6 +786,29 @@ async def test_a_real_price_disagreement_still_refuses_by_name(btc_close: float 
     )
     out = await read_marked_equity_usd(_haircut_venue(item=item), "bybit", btc_close=btc_close)
     assert out == "uta_wallet_mismatch"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("total_wallet", "marks"),
+    [
+        ("151000", False),  # 1000 above W_u 150000, beyond max(1, 0.005 x 150000 = 750): refuse
+        ("150500", True),   # 500 above W_u, inside the 750 wallet tolerance: allowed
+        ("147500", True),   # the 2 % BTC haircut, below W_u: allowed
+        ("100000", True),   # far below W_u: still the haircut side, never refused
+    ],
+    ids=["above-beyond-tolerance", "above-inside-tolerance", "haircut", "far-below"],
+)
+async def test_total_wallet_balance_is_capped_at_the_unweighted_wallet(
+    total_wallet: str, marks: bool,
+) -> None:
+    """F2: ``totalWalletBalance`` is collateral-weighted, so it is never above Bybit's own unweighted
+    coin-level wallet W_u (150000 on this reply). A stale or stitched account-level block that puts
+    it more than the existing wallet tolerance ABOVE W_u refuses ``uta_wallet_mismatch``; at or below
+    W_u (the haircut) the mark goes through."""
+    ex = _haircut_venue(item=_haircut_item(totalWalletBalance=total_wallet))
+    out = await read_marked_equity_usd(ex, "bybit", btc_close=49600.0)
+    assert out == ((159000.0, 9000.0, 149000.0) if marks else "uta_wallet_mismatch")
 
 
 @pytest.mark.asyncio

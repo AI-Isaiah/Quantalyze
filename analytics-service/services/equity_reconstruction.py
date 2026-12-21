@@ -929,7 +929,9 @@ async def _read_bybit_uta_mark(
     ``totalEquity - totalWalletBalance`` carried the haircut as open profit. The wallet compared and
     the open profit therefore come from the coin rows of the SAME reply: W_u =
     ``_bybit_coin_level_wallet(coins).wallet_usd``. ``totalWalletBalance`` stays a required, finite
-    field and is no longer compared. NAV stays ``totalEquity`` (P-3). The third element returned is
+    field and is only capped (review F2): it is collateral-weighted, so it is never above W_u, and
+    a reply where it exceeds W_u by more than the wallet tolerance below is ``uta_wallet_mismatch``.
+    Below W_u is the haircut and is allowed. NAV stays ``totalEquity`` (P-3). The third element returned is
     the comparator wallet W_cmp: W_u with its BTC leg restated at the caller's ``btc_close`` (the
     stored close the BTC-aware anchor also uses), so ``build_mark_read``'s D-04 compares one BTC
     price on both sides. ``btc_close`` is keyword-only; an account that holds BTC and gets no
@@ -972,7 +974,8 @@ async def _read_bybit_uta_mark(
     ``uta_totals_unreadable``; W_u differing from our wallet by more than
     ``max(_BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL x |our wallet|)`` ->
     ``uta_wallet_mismatch`` (the same tolerance and token as before; a real price disagreement
-    still refuses by name); BTC held without a usable ``btc_close`` -> ``wallet_unpriced`` (judged
+    still refuses by name); ``totalWalletBalance`` above W_u by more than
+    ``max(_BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL x |W_u|)`` -> ``uta_wallet_mismatch``; BTC held without a usable ``btc_close`` -> ``wallet_unpriced`` (judged
     after the mismatch check so a real mismatch still names itself). D-04's
     ``wallet_basis_mismatch`` against the derive's own wallet is judged afterwards, in
     ``nav_marks.build_mark_read``.
@@ -1058,6 +1061,10 @@ async def _read_bybit_uta_mark(
         return "uta_totals_unreadable"
     if abs(coin_level.wallet_usd - our_wallet) > max(
         _BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL * abs(our_wallet),
+    ):
+        return "uta_wallet_mismatch"
+    if total_wallet - coin_level.wallet_usd > max(
+        _BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL * abs(coin_level.wallet_usd),
     ):
         return "uta_wallet_mismatch"
     if coin_level.btc_qty != 0.0:
