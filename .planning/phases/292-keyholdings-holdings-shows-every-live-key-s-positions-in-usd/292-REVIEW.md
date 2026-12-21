@@ -145,3 +145,15 @@ def test_inverse_futures_notional_is_usd_not_coin() -> None:
 _Reviewed: 2026-12-21T02:26:07Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: deep_
+
+## Fix round 1
+
+**WR-01: fixed** in `99df21e5a` (`test(292): WR-01 an OKX inverse future is valued in USD, not coin`). Test-only change: `test_inverse_futures_notional_is_usd_not_coin` in `analytics-service/tests/test_okx_inverse_positions.py`, a hand-typed inverse FUTURES instrument and position (`BTC-USD-251226`) through ccxt's real `parse_market` / `parse_position`, asserting size_usd 200, size_base 0.002, unrealized P&L 22.2222 USD, unit BTC. No product code changed.
+
+PROOF-01 (neuter: `"FUTURES"` removed from `_OKX_DERIVATIVE_INST_TYPES` in `analytics-service/services/positions.py`):
+
+- RED: `FAILED tests/test_okx_inverse_positions.py::test_inverse_futures_notional_is_usd_not_coin` with `E       assert 0.002 == 200.0 ± 2.0e-04` (`1 failed, 15 deselected`)
+- Restore: `cp` from backup, `cmp` printed `CMP_OK`
+- GREEN: `16 passed, 1 warning`
+
+Gates: `pytest tests/test_okx_inverse_positions.py` 16 passed; strict mypy over `services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py`: `Success: no issues found in 153 source files`.
