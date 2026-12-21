@@ -382,11 +382,23 @@ Plans:
 3. A per-key AUM breakdown sums exactly to AUM and has a row for a key with no holdings rows. Departed and excluded keys appear in a separate "Not in AUM" list, each with its reason. The breakdown reads as the UI-SPEC lays out for a one-strategy and a several-strategy book. (BAUM-03)
 4. On Profile → Exchanges, each key's balance agrees with its contribution to the book and carries its date; the research reading of MT5 keys whose key-list balance disagrees with the book is re-measured first. A key whose unrealised-PnL read failed shows its AUM basis by name, never a silent wallet-only figure. (BAUM-04, BAUM-05)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 13/13 plans executed
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 289-01-PLAN.md — backend: per-key terminals in the equity_curve payload, the sum asserted before the write, and key_omissions (BAUM-01, BAUM-03, EXPO-02)
+- [x] 289-02-PLAN.md — backend: each key's AUM basis and reading day from the final anchor arm, carried into its terminal (BAUM-05, BAUM-02)
+- [x] 289-03-PLAN.md — backend: the BAUM-02 oracles through the real OKX, Bybit and MT5 reads (leveraged perp, PnL counted once) (BAUM-02, EXPO-02)
+- [x] 289-04-PLAN.md — backend: the MT5 credit field stored in the holdings raw payload, read by nothing (BAUM-02)
+- [x] 289-05-PLAN.md — UI (held, P-12): the S1 AUM row from the curve's last point and the G1 Strategies cell (BAUM-01, EXPO-02)
+- [x] 289-06-PLAN.md — UI (held): S2 AUM by strategy with Priced through and the wallet-only caption (BAUM-03, BAUM-05)
+- [x] 289-07-PLAN.md — UI (held): S2 line 2 (venue, unit, feeds) and the seeded reflow and axe fixtures (BAUM-03)
+- [x] 289-08-PLAN.md — UI (held): S3 Not in AUM, and the G7 move of the shipped unpriced and failing-key lines (BAUM-03)
+- [x] 289-09-PLAN.md — UI (held): G5, the Add allocation flow sizes against AUM (EXPO-02)
+- [x] 289-10-PLAN.md — UI (held): G2 Positions header and G4 dust rule on AUM (EXPO-02)
+- [x] 289-11-PLAN.md — UI (held): S9, the key-list balance from the per-key terminal and the basis line (BAUM-04, BAUM-05)
+- [x] 289-12-PLAN.md — UI (held): founder rulings on the S1 glossary copy, OI-8 and OI-1, then bookEquityUsd removed (founder checkpoint)
+- [x] 289-13-PLAN.md — UI (held): founder rulings on S2, S3 and S9 open items (founder checkpoint)
 
 ### Phase 290: FXRATES — the ECB euro fixing is stored every day by its own job
 
@@ -662,7 +674,7 @@ Plans:
 | 286. WRITERS | 4/4 | Complete — Shipped v0.133.161.0 (#1536); the analytics service serves it since 2026-12-19; the 2026-12-20 daily recompute wrote trade metrics and both panel series for all 4 strategies with fills, re-measured on PROD and seen on a signed-in factsheet the same day; verification passed | 2026-12-20 |
 | 287. BOOKBASELINE | 7/7 | Complete: the 2026-12-20 PROD baseline is sealed and reconciled, 15 findings routed to 289–295 and 298; verification passed | 2026-12-20 |
 | 288. BOOKDESIGN | 0/0 | Complete: design only, 288-UI-SPEC.md approved by the founder ("Design approved"); FQ-1..FQ-15 and G3 ruled; verification passed | 2026-12-20 |
-| 289. BOOKAUM | 0/? | Not started | - |
+| 289. BOOKAUM | 13/13 | In Progress: backend shipped v0.133.162.10 (#1555); UI PR held under P-12 until 155.2; verification human_needed | - |
 | 290. FXRATES | 4/4 | Complete: shipped v0.133.162.0 (#1542); PROD backfill verified value for value, the FX alert rule is in place (delivery unexercised), and the first scheduled 00:20Z PROD run answered 200 on 2026-12-21; verification passed | 2026-12-21 |
 | 291. FXCONVERT | 0/? | Not started | - |
 | 292. KEYHOLDINGS | 0/? | Not started | - |
