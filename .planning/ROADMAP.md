@@ -170,6 +170,8 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 299: CSVBOOK — a strategy added from uploaded daily returns is part of the portfolio beside the key-based ones** - P-17: a CSV-dailies strategy in the book's performance, risk and per-strategy breakdown, in AUM where it carries capital, named "no capital figure" where it does not; after 288, 289 and 293, before the founder UAT
 - [x] **Phase 300: OUTOFWINDOW — a book's out_of_window_flow untrustworthy verdict is traced to its cause and fixed** - Booked 2026-12-20 from 287 FINDINGS by founder ruling: the blocking reason behind the screen book's "rebuilding" state, traced in code and on PROD and fixed at its cause (completed 2026-12-21)
 - [ ] **Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed** - Booked 2026-12-20 from 287 FINDINGS by founder ruling: the live Bybit key's nightly mark refused since 2026-11-30, traced against the Bybit v5 wallet docs and fixed at its cause
+- [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
+- [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -382,11 +384,23 @@ Plans:
 3. A per-key AUM breakdown sums exactly to AUM and has a row for a key with no holdings rows. Departed and excluded keys appear in a separate "Not in AUM" list, each with its reason. The breakdown reads as the UI-SPEC lays out for a one-strategy and a several-strategy book. (BAUM-03)
 4. On Profile → Exchanges, each key's balance agrees with its contribution to the book and carries its date; the research reading of MT5 keys whose key-list balance disagrees with the book is re-measured first. A key whose unrealised-PnL read failed shows its AUM basis by name, never a silent wallet-only figure. (BAUM-04, BAUM-05)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 13/13 plans executed
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 289-01-PLAN.md — backend: per-key terminals in the equity_curve payload, the sum asserted before the write, and key_omissions (BAUM-01, BAUM-03, EXPO-02)
+- [x] 289-02-PLAN.md — backend: each key's AUM basis and reading day from the final anchor arm, carried into its terminal (BAUM-05, BAUM-02)
+- [x] 289-03-PLAN.md — backend: the BAUM-02 oracles through the real OKX, Bybit and MT5 reads (leveraged perp, PnL counted once) (BAUM-02, EXPO-02)
+- [x] 289-04-PLAN.md — backend: the MT5 credit field stored in the holdings raw payload, read by nothing (BAUM-02)
+- [x] 289-05-PLAN.md — UI (held, P-12): the S1 AUM row from the curve's last point and the G1 Strategies cell (BAUM-01, EXPO-02)
+- [x] 289-06-PLAN.md — UI (held): S2 AUM by strategy with Priced through and the wallet-only caption (BAUM-03, BAUM-05)
+- [x] 289-07-PLAN.md — UI (held): S2 line 2 (venue, unit, feeds) and the seeded reflow and axe fixtures (BAUM-03)
+- [x] 289-08-PLAN.md — UI (held): S3 Not in AUM, and the G7 move of the shipped unpriced and failing-key lines (BAUM-03)
+- [x] 289-09-PLAN.md — UI (held): G5, the Add allocation flow sizes against AUM (EXPO-02)
+- [x] 289-10-PLAN.md — UI (held): G2 Positions header and G4 dust rule on AUM (EXPO-02)
+- [x] 289-11-PLAN.md — UI (held): S9, the key-list balance from the per-key terminal and the basis line (BAUM-04, BAUM-05)
+- [x] 289-12-PLAN.md — UI (held): founder rulings on the S1 glossary copy, OI-8 and OI-1, then bookEquityUsd removed (founder checkpoint)
+- [x] 289-13-PLAN.md — UI (held): founder rulings on S2, S3 and S9 open items (founder checkpoint)
 
 ### Phase 290: FXRATES — the ECB euro fixing is stored every day by its own job
 
@@ -460,11 +474,30 @@ Plans:
 3. The factsheet's freshness stamp shows the book's compute time; when no compute time exists it says so instead of showing the load time. (PERF-03)
 4. Risk decomposition and correlation weigh each key by its USD level in the book, so a key with capital and no holdings rows gets its capital weight, with a test that fails first on today's code. (EXPO-03)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 3/9 plans complete
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+**Wave 1** *(executable now; PR-A, not held)*
+- [x] 293-01-PLAN.md — Python compose stores Carino-linked `key_contributions` and the `return_legs` roster on every payload; `returns`/`curve` byte-identical
+- [x] 293-02-PLAN.md — pure TS helpers: `bookGlanceFigures` (glance figures from one FactsheetPayload) and `bookAssetClass` (leg-derived risk clock)
+
+**Wave 2** *(blocked on Wave 1 completion; PR-A, not held)*
+- [x] 293-03-PLAN.md — defensive readers `readKeyContributions` / `readReturnLegs` and the Python-to-TS literal pin
+
+**Wave 3** *(gated on 289 UI PR #1564 merging; HELD under P-12 until 155.2 passes)*
+- [ ] 293-04-PLAN.md — PR-B: payload `bookAssetClass` + `keyContributions`; builder and AlphaBeta on the leg clock; factsheet stamp from `derivedCurveComputedAt`
+
+**Wave 4** *(gated on #1564; HELD)*
+- [ ] 293-05-PLAN.md — PR-B: glance YTD TWR, Sharpe, Max DD 12m from the one FactsheetPayload; S2 Total Return YTD = glance
+- [ ] 293-07-PLAN.md — PR-C: risk decomposition weighted by capital share from key terminals, weight table, pending state
+
+**Wave 5** *(gated on #1564; HELD)*
+- [ ] 293-06-PLAN.md — PR-B: S4 caption with the compute time, `· USD` eyebrows and the Risk stamp
+- [ ] 293-08-PLAN.md — PR-C: decomposition and correlation key sets by S2 membership, exclusion lines, one-strategy correlation caption
+
+**Wave 6** *(gated on #1564; HELD)*
+- [ ] 293-09-PLAN.md — PR-D: S2 Contribution YTD column, Total = glance YTD TWR, departed-keys caption
 
 ### Phase 294: KEYREMOVAL — disconnecting, deleting or reconnecting a key recomputes the book and keeps its history
 
@@ -650,6 +683,40 @@ Plans:
 Plans:
 - [ ] TBD — plans not listed yet
 
+### Phase 302: NOCAPDAY — the no-capital omission names its day
+
+**Goal:** When the compose leaves a key out of AUM because its account has no capital (`key_omissions` reason `nonpositive`, equity zero or negative), the entry says which day that started, so My allocation's Not in AUM list prints 288's no-capital line for the key, verbatim, instead of printing nothing. Today a `nonpositive` omission carries only `{api_key_id, reason}`, while a `no_capital_exited_keys` entry already carries `{api_key_id, reason, day}` and S3 already prints 288's line for it. The day is written in `analytics-service/services/allocator_equity_compose.py` and by its caller in `analytics-service/services/job_worker.py`, using the field the `no_capital_exited_keys` entry already uses. The UI half is a mapping, not new copy: `src/lib/aum-breakdown.ts` `KeyOmission` gains the day, `NotInAumList.tsx` maps `OMISSION_LINE.nonpositive` to `allocation.not-in-aum.no-capital` and drops it from `S3_AWAITING_RULING.omission`, and the enumeration arm and the degrade-scan ledger move in the same PR. The spec is 289-13-SUMMARY.md, section "Follow-up for the phase agent to book: q2-backend". Booked by founder ruling q2-backend, 2026-12-21 (289-CONTEXT.md, "Founder rulings 2026-12-21").
+**Requirements**: none yet; booked from 289's founder ruling q2-backend (2026-12-21), and PROOF-01 applies
+**Depends on:** Phase 289
+**155.2 freeze:** the UI half rides on 289's UI PR surfaces, which are held under P-12 until 155.2 passes. Re-read `155.2-CONTEXT.md` at plan time; the backend half moves no displayed MT5 figure and is not held by it.
+**Success Criteria** (what must be TRUE):
+1. Every `nonpositive` entry the compose writes into `key_omissions` carries the day the key first had no capital, in the same field and format a `no_capital_exited_keys` entry uses. A day that cannot be determined is written as not known, never invented and never the compose's run day. A test through the real compose and its `job_worker.py` caller proves both.
+2. On My allocation, a key omitted as `nonpositive` prints 288's no-capital line with that day, verbatim, through the existing `allocation.not-in-aum.no-capital` registry entry. No new copy is written, and `S3_AWAITING_RULING.omission` is empty.
+3. Nothing else in the compose moves: AUM, the per-key terminals and their asserted sum, and every other `key_omissions` reason are byte-identical on the existing compose fixtures before and after.
+4. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
+
+### Phase 303: ERASEBOOK — erasing a user also erases their derived book curve
+
+**Goal:** When a user is erased with `sanitize_user`, their derived allocator book curve is erased with them. Today the subject's `allocator_equity_derived` rows survive `sanitize_user` and are removed only when the `auth.users` row is deleted, and since 294 KEYREMOVAL a deleted key's tombstone keeps its history in the book by design (P-10), so the curve now outlives both a key delete and the erasure (294 D-02-2, 294-02-SUMMARY.md and 294-05-SUMMARY.md). The founder kept that behaviour for 294 and booked this follow-up (2026-12-21, AskUserQuestion: "Keep, book a follow-up (Recommended)"). The change is a migration: a `CREATE OR REPLACE FUNCTION public.sanitize_user` re-based byte for byte on the newest definition across all migrations (294's 23503 fix included), with only the curve deletion added, inside the `quantalyze.sanitize_in_progress = 'on'` window, so the deletion-cascade guards keep exempting it. A tombstone outside an erasure keeps its history exactly as 294 shipped it. The plan names, measured at plan time, every stored derivative of the book that carries the subject's data, not only `allocator_equity_derived`.
+**Requirements**: none yet; booked from 294 D-02-2 (founder ruling 2026-12-21), and PROOF-01 applies
+**Depends on:** Phase 294
+**Success Criteria** (what must be TRUE):
+1. After `sanitize_user` on a subject who owns a derived book curve, no `allocator_equity_derived` row, and no other stored book derivative the plan names, carries that subject's data. A SQL gate in `supabase/tests` proves it on a seeded subject, and proves that another allocator's rows are untouched.
+2. Outside an erasure nothing changes: a key disconnect, delete or reconnect keeps the key's history in the book as 294 shipped it, and the same SQL gate proves a delete outside `sanitize_user` leaves the curve in place.
+3. The migration's `sanitize_user` body equals the newest shipped body plus the one deletion, with signature, attributes, `SET search_path`, comments and ACL unchanged, shown by a diff in the plan SUMMARY.
+4. The migration ships with `migration-reviewer` and `rls-policy-auditor` both clean before the merge, because PROD auto-applies once `apply-test` succeeds, and the baseline is re-dumped after the PROD apply.
+5. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
+**Plans:** 0 plans
+**UI hint**: no
+
+Plans:
+- [ ] TBD — plans not listed yet
+
 ### Progress (PORTFOLIO)
 
 | Phase | Plans Complete | Status | Completed |
@@ -662,11 +729,11 @@ Plans:
 | 286. WRITERS | 4/4 | Complete — Shipped v0.133.161.0 (#1536); the analytics service serves it since 2026-12-19; the 2026-12-20 daily recompute wrote trade metrics and both panel series for all 4 strategies with fills, re-measured on PROD and seen on a signed-in factsheet the same day; verification passed | 2026-12-20 |
 | 287. BOOKBASELINE | 7/7 | Complete: the 2026-12-20 PROD baseline is sealed and reconciled, 15 findings routed to 289–295 and 298; verification passed | 2026-12-20 |
 | 288. BOOKDESIGN | 0/0 | Complete: design only, 288-UI-SPEC.md approved by the founder ("Design approved"); FQ-1..FQ-15 and G3 ruled; verification passed | 2026-12-20 |
-| 289. BOOKAUM | 0/? | Not started | - |
+| 289. BOOKAUM | 13/13 | In Progress: backend shipped v0.133.162.10 (#1555); UI PR held under P-12 until 155.2; verification human_needed | - |
 | 290. FXRATES | 4/4 | Complete: shipped v0.133.162.0 (#1542); PROD backfill verified value for value, the FX alert rule is in place (delivery unexercised), and the first scheduled 00:20Z PROD run answered 200 on 2026-12-21; verification passed | 2026-12-21 |
 | 291. FXCONVERT | 0/? | Not started | - |
 | 292. KEYHOLDINGS | 0/? | Not started | - |
-| 293. BOOKPERF | 0/? | Not started | - |
+| 293. BOOKPERF | 3/9 | In Progress: PR-A shipped v0.133.162.17 (#1565); plans 04–09 wait on 289's UI PR #1564, held under P-12 until 155.2 | - |
 | 294. KEYREMOVAL | 0/? | Not started | - |
 | 295. COUNTONCE | 0/? | Not started | - |
 | 296. BOOKVIEW | 0/? | Not started | - |
@@ -675,6 +742,8 @@ Plans:
 | 299. CSVBOOK | 0/? | Not started | - |
 | 300. OUTOFWINDOW | 4/4 | Complete: shipped v0.133.162.6 (#1550); verification passed on the 2026-12-21 PROD readings after the Railway deploy and the nightly derive and compose (id-17 trustworthy, `out_of_window_flow` gone) | 2026-12-21 |
 | 301. UTAMARK | 0/? | Not started | - |
+| 302. NOCAPDAY | 0/? | Not started | - |
+| 303. ERASEBOOK | 0/? | Not started | - |
 
 
 ---
