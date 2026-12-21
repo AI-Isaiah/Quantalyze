@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.133.162.20] - 2026-12-22 — one PR for the open dependabot updates (supersedes #1559, #1480, #1479, #1478, #1477, #1474, #1183, #1182)
+
+One combined dependency PR, as #1157 did it. Most red checks on the dependabot PRs did not come from the bumps: those runs get no repository secrets (`test-db-drift`, the drift check), carry no VERSION move (`version-gate`), and the older npm ones held a lock that `npm ci` refuses. The causes that were real are fixed below.
+
+### Changed
+- **npm, 24 minor and patch updates (#1559),** among them next and eslint-config-next 16.5.3, @sentry/nextjs 11.28.0, @supabase/supabase-js 2.120.1, posthog-js 1.467.0, recharts 3.11.3, lightweight-charts 5.4.0, resend 6.48.0, svix 2.11.2, vitest 5.1.2, @playwright/test 1.66.1, @lhci/cli 0.18.0 and knip 6.56.2.
+- **@sparticuz/chromium 158.0.0 (#1477).** It drops `--single-process` from its default arguments. `puppeteer-core` stays at 25.16.0. Checked by running this repo's `launchBrowser()` in an x64 Lambda Node 24 container: 153 and 158 both launch twice inside the 10 s limit, keep the 1920×1080 viewport and print a PDF.
+- **jsdom 31.0.1 (#1479) and @testing-library/jest-dom 8.0.0 (#1478),** test only. jest-dom 8 only drops vitest below 5.
+- **pip, 11 updates (#1480):** fastapi 0.168.3 (which moves starlette to 1.11.2), uvicorn 0.58.0, ccxt 4.5.98, numpy 2.5.5, pydantic 2.14.4, supabase 2.34.3, pandera 0.37.1, python-multipart 0.0.36, psycopg 3.3.10, pyarrow 26.0.1 and mypy 2.5.0. **vcrpy 9.2.0 (#1183).** The lock is regenerated with `uv`, as `make lock` does.
+- **Actions (#1474):** setup-node v7.2.0, supabase/setup-cli v3.2.0, create-pull-request v8.1.4, each SHA checked against its tag.
+
+### Fixed
+- **The pip lock carried mypy-extensions 1.1.0, which mypy 2.5.0 refuses** (it needs 1.2.0 or later). That conflict is what failed #1480's `python` job at install. The lock now has 1.2.0.
+- **`snapshot-drift` would have failed on the next change that triggers it.** The re-dump in v0.133.162.15 cleared the five Phase 294 rows in `NAME_SET_RATCHET` (`scripts/dump-sql-functions.ts`), and the gate asks for cleared rows to be deleted. They are deleted, with the dated note the file keeps.
+
+### Tests
+- **`CCXT_PIN_READ` moves to 4.5.98 after the re-read it asks for.** `bybit.parse_balance` differs in type annotations only. `binance.parse_balance_custom` hands its futures assets to a new `parse_balance_list`, which reads the same fields (`availableBalance`, `initialMargin`, `marginBalance`).
+- `supabase-migrate-test-first.test.ts` names the setup-node pin literally, so it moves with the pin.
+- `test_upnl_venues_binance.py` sends its portfolio margin payload to `parse_balance_list`, as ccxt's own `fetch_balance` now does. The expected figures are unchanged.
+- `RollingMetrics.empty.test.tsx` gives the element a `clientWidth` and `clientHeight`. recharts 3.11 reads the size from the element and uses `ResizeObserver` only to know when to measure again.
+- The StrategyTable byte-identity fixture has one hand edit, `outline: none` to `outline: medium`. The component is unchanged; jsdom 31 writes that declaration back out differently.
+
+### Notes
+- **posthog-node 6.7.0 (#1476) is not adopted.** Version 6 ignores `fetchRetryDelay` for capture and waits for a `Retry-After` header, up to 30 seconds. Measured against a local server answering 503 with `Retry-After: 20`, with this repo's client options: `captureImmediate` returns in 0.5 s on 5.61.0 and in 20.0 s on 6.7.0. `usage/session-start` awaits that call inside the request. Adopting it needs a new retry setting in `src/lib/analytics.ts` and `src/lib/analytics/usage-events.ts`. The unit tests mock the client, so they would not have shown this.
+- #1182 needs no change: the pytest cap it raises was lifted on 2026-12-14.
+
 ## [0.133.162.19] - 2026-12-22 — Sentry triage 2: a factsheet URL whose id is not a uuid answers 404 without a database read or a Sentry error
 
 All 31 unresolved production issues with events in Sentry's retention were read. One was an open defect in this repo that could be fixed now; the BTC refresh cause is measured and recorded below.
