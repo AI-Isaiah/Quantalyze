@@ -139,3 +139,47 @@ Add a caplog arm with one case per reason. It should assert the exact line and t
 _Reviewed: 2026-12-21T05:55:20Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
+
+## Fix round 2
+
+Fixer: Claude (gsd-code-fixer), 2026-12-21, on branch `phase-301-utamark`. Decisions applied as written in `301-CONTEXT.md`, "Phase-agent decisions at code review round 2". Minimal fixes; the round-2 LOW items were not touched.
+
+### R2-WR-02 and N1 (`uta_wallet_mismatch` has two causes, other refusal exits log nothing): fixed
+
+**Commit:** `b4f006b38`. **Files:** `analytics-service/services/equity_reconstruction.py`, `analytics-service/tests/test_nav_marks_bybit_uta.py`.
+
+Every remaining silent refusal exit of `_read_bybit_uta_mark` now logs one WARNING with a closed reason word and no coin symbol, quantity or amount:
+
+| Stored token | Reason word | Exit it names |
+|---|---|---|
+| `uta_wallet_mismatch` | `price_disagreement` | our ticker-priced wallet disagrees with Bybit's coin-level wallet W_u |
+| `uta_wallet_mismatch` | `total_wallet_above_coin_level` | `totalWalletBalance` above W_u beyond the wallet tolerance (the F2 cap) |
+| `uta_totals_unreadable` | `margin_mode_unknown` | `marginMode` absent or not a known mode |
+| `uta_totals_unreadable` | `coin_list_shape` | `coin` is not a list, or a row is not a dict |
+| `uta_totals_unreadable` | `borrow_amount_unreadable` | a `borrowAmount` missing or not finite |
+| `uta_totals_unreadable` | `totals_missing` | `totalEquity` or `totalWalletBalance` missing or not finite |
+| `wallet_unpriced` | `ticker_unpriced` | a held coin left unpriced after the dust drop. It had no line of its own: `_price_wallet_totals` logs only a raised ticker read, not a ticker that answers without a usable price. |
+
+Formats: the existing `_BYBIT_COIN_ROWS_REFUSED` for the four `uta_totals_unreadable` reasons, plus two siblings `_BYBIT_WALLET_MISMATCH` (`"bybit uta mark: uta_wallet_mismatch reason=%s"`) and `_BYBIT_WALLET_UNPRICED`. The other `uta_totals_unreadable` exits (coin-level causes and `usd_sum_vs_total_equity`) already logged. The `wallet_unpriced` exit for a BTC holding with no usable close was left alone: its caller (`job_worker.py`, the close-missing arm) logs the missing close past the cutoff, and before the cutoff the derive defers and does not read the mark. The tokens `balance_error`, `account_mode_unsupported`, `isolated_margin_unsupported` and `borrow_present` name their cause already and were left alone.
+
+**Test:** `test_every_remaining_refusal_exit_logs_one_closed_reason` (8 parametrised cases, one per exit above, `coin_list_shape` twice for the two shapes), beside `test_each_unreadable_totals_cause_logs_one_closed_reason`. It asserts the exact line and the absence of symbols and amounts.
+
+**PROOF-01** (byte backup `er.fixed1.py` of the fixed source, outside the repo; the eight new calls demoted from `warning` to `debug` with sed):
+
+- RED: `8 failed, 5 passed, 97 deselected in 34.46s` (`pytest tests/test_nav_marks_bybit_uta.py -k closed_reason`; the 8 failures are exactly the new test's 8 cases, the 5 passes are round 1's test)
+- Restore: `cp` from the backup, then `cmp` printed `CMP_OK`
+- GREEN: `13 passed, 97 deselected in 32.83s`
+
+### R2-WR-01 (all-omitted one-key book reads as rebuilding, key unnamed): fixed as option (a), test and comment only
+
+**Commit:** `364349f2f`. **Files:** `analytics-service/tests/test_bybit_btc_anchor_derive.py`, `analytics-service/services/job_worker.py`. No compose or frontend change.
+
+- **Test:** `test_a_one_key_book_whose_only_key_is_left_out_has_no_curve_that_night`. The only key is a never-marked BTC-holding Bybit key ($25,000 USDT beside the BTC) whose close is missing past the cutoff. It is put through the real derive (as fixer B's WR-01 tests do), then the real `compose_allocator_equity`. It asserts the documented limit: `curve == []`, `degrade_reasons == ["no_anchored_keys"]` and the `native_unpriced_key_omitted` flag. The docstring cites the CONTEXT round-2 decision and MR-FR-01.
+- **PROOF-01: not run, by choice.** The test pins an accepted limit, not a gate, and it fails when the limit changes by construction (it asserts the two outcomes the limit consists of). Result: `1 passed` in the targeted run.
+- **Comment:** `job_worker.py` (the `_btc_close_unpriced` block, WR-01) no longer says the flag covers a day whose mark is already stored. It now says the flag is set when the close is missing and the label-day mark is not anchored, and that a stored day mark anchors on that mark and leaves the flag off.
+- **Not done here, by CONTEXT:** the CHANGELOG and SUMMARY lines recording the limit belong to the ship step. The founder may overrule under P-9.
+
+### Verification
+
+- `tests/test_nav_marks_bybit_uta.py`, `tests/test_bybit_btc_anchor_derive.py`, `tests/test_nav_marks_l4_read.py`, `tests/test_upnl_venues.py`, `tests/test_allocator_equity_native_unpriced.py`: `256 passed in 82.81s` (247 before, plus 9 new).
+- CI mypy strict (`--strict --follow-imports=silent`, the CI file list): `Success: no issues found in 153 source files`.
