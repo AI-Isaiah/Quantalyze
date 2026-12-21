@@ -476,17 +476,19 @@ Freeze rule read at source (ROADMAP v1.22 freeze text, quoted): "a change that m
 | A7 | CONTEXT assumptions that stay unconfirmed and are inherited unchanged: window anchor on the series' last day; Carino; departed-key caption copy; legs include departed history; BTC-denominated MT5 stays 252 (founder question); Scenario strip on its own engine; the decomposition not-available line; correlation key set reading | User Constraints | per CONTEXT |
 | A8 | UI-SPEC assumptions OI-1..OI-18 (notably OI-9 column absent on legacy payloads, OI-11 stale values print, OI-17 YTD `—` for a series starting mid-year, which blanks the Contribution column for a new allocation until its first full calendar year) | UI-SPEC | per UI-SPEC |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Roster field name and exact definition.**
+Resolved at planning, 2026-12-21. Each item names the plan or assumption that settles it; items marked "founder to confirm" are planner defaults carried to the phase hand-back.
+
+1. **Roster field name and exact definition.** RESOLVED: plan 293-01 (field `return_legs`, a sorted list of owner key ids with a prior-level term on at least one emitted day, `[]` with no series; assumption A5, founder to confirm) and plan 293-03 (pinned by `book-performance-literal-pin.test.ts`).
    - Known: no stored list names all contributors; terminals, exit lists and `n_keys` do not.
    - Unclear: whether the founder wants the roster to include a key that only ever contributed carried days.
    - Recommendation: separate sorted id list, "any prior-level term on an emitted day", `[]` with no series; planner fixes the name and adds it to the literal pin.
-2. **`r <= -1` / `R <= -1` mapping.** Recommendation: `key_contributions: []` + counts-only warning; UI shows the empty-list row. If the founder prefers a method with no domain limit, the Frongello-style alternative above needs no refusal arm, but it changes per-key shares and the CONTEXT assumption.
-3. **Does PR-A need 155.2 owner sign-off?** The founder is expected to sit 155.2 around 2026-12-21/22, and the freeze starts at plan 12's recapture. If PR-A would deploy during the window the safe reading of "not held" is: ask once; if it lands before the recapture the question is moot.
-4. **Harness surface for the new glance** (`mt5-parity-surfaces.test.ts` `allocations_live_baseline`): after PR-B it no longer describes the Overview glance. Route to the 155.2 owner; not a 293 change.
-5. **Scenario strip's crypto-clock gate record** (`LIVE_BASELINE_PERIODS_PER_YEAR`) vs its 252 engine for pure MT5: pre-existing, Scenario is deferred; record, do not fix.
-6. **Time ordering of PR-A and the nightly:** pure-MT5 books keep 365 until a compose has run on a build with PR-A and the app PR is merged; the 252 arm is not visible earlier. State it in the hand-back.
+2. **`r <= -1` / `R <= -1` mapping.** RESOLVED: plan 293-01 (`_link_ytd_contributions` refuses, the compose stores `key_contributions: []` and logs a count only; plans 293-03 and 293-09 read `[]` as dashes). Carino kept per CONTEXT (founder to confirm). Recommendation: `key_contributions: []` + counts-only warning; UI shows the empty-list row. If the founder prefers a method with no domain limit, the Frongello-style alternative above needs no refusal arm, but it changes per-key shares and the CONTEXT assumption.
+3. **Does PR-A need 155.2 owner sign-off?** RESOLVED (assumption A4, founder to confirm): plan 293-01 recommends PR-A not held under P-12; the question goes to the 155.2 owner in the hand-back. The founder is expected to sit 155.2 around 2026-12-21/22, and the freeze starts at plan 12's recapture. If PR-A would deploy during the window the safe reading of "not held" is: ask once; if it lands before the recapture the question is moot.
+4. **Harness surface for the new glance** (`mt5-parity-surfaces.test.ts` `allocations_live_baseline`): after PR-B it no longer describes the Overview glance. Route to the 155.2 owner; not a 293 change. RESOLVED: routed to the 155.2 owner in the hand-back; plan 293-05 keeps `mt5-parity-surfaces.test.ts` green and records the question in its flagged assumptions.
+5. **Scenario strip's crypto-clock gate record** (`LIVE_BASELINE_PERIODS_PER_YEAR`) vs its 252 engine for pure MT5: pre-existing, Scenario is deferred; record, do not fix. RESOLVED: recorded, not fixed (plan 293-04 flagged assumptions; the Scenario strip stays on its own engine per CONTEXT "One series", founder to confirm).
+6. **Time ordering of PR-A and the nightly:** pure-MT5 books keep 365 until a compose has run on a build with PR-A and the app PR is merged; the 252 arm is not visible earlier. State it in the hand-back. RESOLVED: plan 293-04 flagged assumptions and the phase hand-back state it; wave order puts PR-A (plans 01-03) first.
 
 ## Sources
 

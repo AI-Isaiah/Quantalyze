@@ -56,18 +56,18 @@ Task ids are filled by the planner; rows map requirements to commands.
 
 | Plan | Task | Requirement | Command | PROOF-01 neuters |
 |------|------|-------------|---------|------------------|
-| 293-01 | T1 tracer | PERF-01, PERF-02 | `cd analytics-service && python3 -m pytest tests/test_allocator_equity_contributions.py tests/test_allocator_equity_writer_basis.py -q` + CI mypy | — |
+| 293-01 | T1 tracer | PERF-01, PERF-02 | `cd analytics-service && python3 -m pytest tests/test_allocator_equity_contributions.py tests/test_allocator_equity_writer_basis.py -q` + CI mypy | N0 |
 | 293-01 | T2 | PERF-01 | `cd analytics-service && python3 -m pytest tests/test_allocator_equity_contributions.py -q` | N1-N4 |
 | 293-01 | T3 | PERF-02 | `cd analytics-service && python3 -m pytest tests/test_allocator_equity_contributions.py -k roster -q` | N5 |
 | 293-02 | T1 tracer | PERF-01 | `npx vitest run "src/app/(dashboard)/allocations/lib/book-glance.test.ts"` | N6 |
 | 293-02 | T2 | PERF-02 | `npx vitest run src/lib/book-asset-class.test.ts` | N7a, N7b |
 | 293-03 | T1 tracer, T2 | PERF-01, PERF-02 | `npx vitest run src/__tests__/book-performance-literal-pin.test.ts src/lib/book-performance.test.ts` | N8, N9 |
-| 293-04 | T0 gate, T1 tracer, T2 | PERF-02, PERF-03 | `npx vitest run src/lib/queries.test.ts src/lib/factsheet/allocator-portfolio-payload.test.ts "src/app/(dashboard)/allocations/AllocationDashboardV2.freshness.test.tsx" "src/app/(dashboard)/allocations/widgets/attribution/AlphaBetaDecomposition.book-btc.test.tsx"` | N10-N12 |
+| 293-04 | T0 gate, T1 tracer, T2 | PERF-02, PERF-03 | `npx vitest run src/lib/queries.test.ts src/lib/factsheet/allocator-portfolio-payload.test.ts "src/app/(dashboard)/allocations/AllocationDashboardV2.freshness.test.tsx" "src/app/(dashboard)/allocations/widgets/attribution/AlphaBetaDecomposition.book-btc.test.tsx"` | N10, N10b, N11, N12, N12b |
 | 293-05 | T0 gate, T1 tracer, T2 | PERF-01 | `npx vitest run "src/app/(dashboard)/allocations/components/GlancePanel.factsheet-parity.test.tsx"` | N13-N15 |
 | 293-06 | T0 gate, T1 tracer, T2 | PERF-01, PERF-03 | `npx vitest run "src/app/(dashboard)/allocations/components/GlancePanel.test.tsx" "src/app/(dashboard)/allocations/AllocationDashboardV2.freshness.test.tsx"` | N16, N17 |
 | 293-07 | T0 gate, T1 tracer, T2 | EXPO-03 | `npx vitest run "src/app/(dashboard)/allocations/widgets/lib/book-risk-input.test.ts" "src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.weights.test.tsx"` | N18, N19 (+ pre-fix SC-4 RED) |
 | 293-08 | T0 gate, T1 tracer, T2 | EXPO-03 | `npx vitest run "src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.excluded.test.tsx" "src/app/(dashboard)/allocations/widgets/risk/CorrelationMatrix.one-strategy.test.tsx"` | N20-N22 |
-| 293-09 | T0 gate, T1 tracer, T2 | PERF-01 | `npx vitest run "src/app/(dashboard)/allocations/components/AumByStrategyTable.contribution.test.tsx"` | N23-N25 |
+| 293-09 | T0 gate, T1 tracer, T2 | PERF-01 | `npx vitest run "src/app/(dashboard)/allocations/components/AumByStrategyTable.contribution.test.tsx"` | N23, N23b, N24, N25 |
 
 ---
 
