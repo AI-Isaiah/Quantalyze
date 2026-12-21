@@ -3,8 +3,8 @@ phase: 289-bookaum-the-book-shows-one-aum-figure-made-of-each-key-s-cap
 fixed_at: 2026-12-21T10:30:00Z
 review_path: .planning/phases/289-bookaum-the-book-shows-one-aum-figure-made-of-each-key-s-cap/289-REVIEW-UIPR.md
 iteration: 1
-findings_in_scope: 6
-fixed: 6
+findings_in_scope: 7
+fixed: 7
 skipped: 0
 status: all_fixed
 ---
@@ -164,3 +164,25 @@ and the LOW list (not fixed, per repo rule).
 _Fixed: 2026-12-21T10:30:00Z_
 _Fixer: Claude (gsd-code-fixer)_
 _Iteration: 1_
+
+## Part 2: WR-04 (separate fixer, merged by the phase agent)
+
+Commit `bde9a031b` fix(289): WR-04 keep the Idempotency-Key on an AUM refusal of a retry, and drop 'Nothing was recorded' from a keyed 422.
+
+- `AddAllocationFlow.tsx`: `keySentBefore = idempotencyKeyRef.current !== null` is read before the key is minted; the `AUM unavailable` branch drops the key only when `!keySentBefore`. A retry keeps key and body, so once AUM is back the same key reaches `commit_scenario_batch` and replays the cached outcome.
+- `route.ts`: the 422 `detail` drops "Nothing was recorded." when the request carried a valid Idempotency-Key; the unkeyed text is unchanged. No new copy.
+- Ordering: the AUM refusal still runs before the RPC (the idempotency lookup lives inside the RPC), so a kept key gets the 422 until AUM returns; reordering would need a new DB read in the route and was not minimal.
+
+PROOF-01 (fixer's record, verbatim lines):
+- Neuter, flow: `if (!keySentBefore) idempotencyKeyRef.current = null;` → `idempotencyKeyRef.current = null;`. Neuter, route: the ternary → the unconditional old string.
+- Command: `npx vitest run src/app/api/allocator/scenario/commit/route.allocation-aum.test.ts 'src/app/(dashboard)/allocations/components/AddAllocationFlow.test.tsx' --testTimeout=90000`
+- RED:
+  ```
+  × a keyed request is never told 'Nothing was recorded' (it may retry a send that landed), an unkeyed one still is (WR-04)
+  × an 'AUM unavailable' refusal on a RETRY keeps the key and body, so the next send replays instead of recording twice (WR-04)
+   Test Files  2 failed (2)
+        Tests  2 failed | 86 passed (88)
+  ```
+- Restore: `cp` back from the scratchpad backups, `cmp` printed `CMP_OK`. GREEN: `Test Files  2 passed (2)` / `Tests  88 passed (88)`.
+
+SF-03 is not fixed: it follows the 2026-12-20 amendment to rule 1 and is added to plan 13's founder checkpoint as q9.
