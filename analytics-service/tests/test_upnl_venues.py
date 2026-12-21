@@ -499,10 +499,15 @@ async def test_bybit_anchor_is_independent_of_coin_order() -> None:
     assert anchors[0] == pytest.approx(0.6, abs=1e-12)
 
 
-async def test_non_stable_collateral_stays_out_of_the_bybit_anchor() -> None:
-    """CONTEXT [Anchor] decision, flagged to the founder: BTC held in the account is NOT added to
-    the anchor (pricing it needs a ticker, and the realized basis stays a stable-coin figure). The
-    anchor never asks for a price, and a garbled BTC quantity cannot fail it."""
+async def test_without_a_reader_the_bybit_anchor_is_unchanged() -> None:
+    """The no-reader arm: with no ``btc_close_reader`` passed, BTC held in the account adds nothing
+    to the anchor, the anchor never asks for a price, and a garbled BTC quantity cannot fail it.
+
+    This is the Phase 231 scope note (CONTEXT [Anchor] decision: the realized basis stays a
+    stable-coin figure), SUPERSEDED for the derive by CONTEXT Q2 (founder, 2026-12-20): the derive
+    now passes a reader and counts BTC at the stored close (see the arms below). This arm pins every
+    caller that passes NO reader, which keeps the stable-only anchor: the stitch composite member,
+    ``fetch_account_equity_usd`` and ``scripts/bybit_reconcile.py``."""
     from services.exchange import fetch_account_equity_and_upnl_usd
 
     parsed = await real_bybit_parse_balance(
@@ -520,6 +525,34 @@ async def test_non_stable_collateral_stays_out_of_the_bybit_anchor() -> None:
     garbled = _fake_bybit(parsed, BYBIT_LINEAR_POSITIONS)
     garbled.fetch_balance = AsyncMock(return_value={"total": {"USDT": 1000.0, "BTC": "garbled"}})
     assert await fetch_account_equity_and_upnl_usd(garbled, "bybit") == (1000.0, False, 0.0, False)
+
+
+async def test_btc_counts_in_the_bybit_anchor_at_the_stored_close() -> None:
+    """CONTEXT Q2 (founder, 2026-12-20; P-14): with a BTC close reader passed, the derive anchor is
+    the signed stable-coin sum plus the BTC quantity at the stored close. One ``fetch_balance``, no
+    ticker, no positions read; the reader is awaited once because BTC is held.
+
+    Why it matters: D-04 compares the mark's wallet (BTC included) with this anchor. An anchor that
+    left BTC out would make the same key refuse ``wallet_basis_mismatch`` on every night."""
+    from services.exchange import fetch_account_equity_and_upnl_usd
+
+    parsed = await real_bybit_parse_balance(
+        bybit_wallet_balance(
+            "UNIFIED", [bybit_coin("USDT", "1000", "0"), bybit_coin("BTC", "0.1", "0")]
+        )
+    )
+    fake = _fake_bybit(parsed, BYBIT_LINEAR_POSITIONS)
+    reader = AsyncMock(return_value=60000.0)
+
+    result = await fetch_account_equity_and_upnl_usd(fake, "bybit", btc_close_reader=reader)
+
+    # 1000 USDT + 0.1 BTC x 60000 = 1000 + 6000 = 7000
+    assert result == (7000.0, False, 0.0, False)
+    reader.assert_awaited_once()
+    fake.fetch_balance.assert_awaited_once()
+    fake.fetch_ticker.assert_not_awaited()
+    fake.fetch_tickers.assert_not_awaited()
+    fake.fetch_positions.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
