@@ -869,3 +869,58 @@ in `mutation-runner-floors.test.ts`, the two `KNOWN_THRESHOLD_SITES` keys in `ga
 old value first. This entry is history, not a live constant: read `FILES_FLOOR`, `ARMS_FLOOR` and
 `WAIVED_CEILING` by SYMBOL from `scripts/mutation-floors.mjs`, and the `sql-tests` floors by
 `grep -n 'SENTINEL_FLOOR=' .github/workflows/ci.yml`.
+
+## 2026-12-21 - Phase 294 KEYREMOVAL, plan 08: the key-lifecycle recompute and tombstone gates
+
+Two new gates pin migration `20261221120000_key_lifecycle_tombstone.sql`, PR1 of the phase.
+`supabase/tests/test_key_lifecycle_recompute.sql` pins the recompute side: the private helper
+`public._enqueue_lifecycle_recompute(text, uuid)` (fold into an in-flight compose, reuse a sole failed_retry row, raise
+`LIFECYCLE_RECOMPUTE_RACED` as 40001 after one retry, never refuse), the two-argument
+`public.disconnect_allocator_api_key(uuid, text)`, the reconnect and delete enqueues and the owner-scoped status read
+`public.get_allocator_recompute_state`; 38 arms, each with a prose
+`RED-UNDER` and a `RED-UNDER-M` twin. `supabase/tests/test_key_lifecycle_tombstone.sql` pins the tombstone side:
+`public.delete_allocator_api_key` now wipes the five credential columns and sets `deleted_at` instead of deleting the
+row, refuses a strategy-linked key, the sweeps tombstone a history-bearing orphan without enqueuing, `DELETE` on
+`public.api_keys` is revoked from `authenticated` and `anon`, and a reconnect of a tombstone is refused (`KEY_DELETED`,
+55000); 56 arms with the same twin discipline. One existing gate gained a twin: `test_api_keys_account_identity.sql` 45 -> 46.
+
+A DATED reading, taken on the merged tree (origin/main `c4b74f1c8`, which touches no migration, gate, floor or census
+file of this phase): ONE exit-0 full `node scripts/mutation-runner/run.mjs` run printed
+`scope: FULL 111/111 annotated files`, `coverage: files 111/138`, `lane-blocked: 0 file(s)`,
+`arms: 1364/1364/0`, `biting: 1364`, `lane-invocations: 1364` (the two independent tallies agree) and
+`per-arm lane time: mean 10.7s over 1364 arm run(s)` on a loaded shared machine; the two new files' rows read
+`sections 38 / judged 38 / annotated 38 / waived 0 / biting 38` and
+`sections 56 / judged 56 / annotated 56 / waived 0 / biting 56`. `FILES_FLOOR` 109 -> 111, `ARMS_FLOOR` 1269 -> 1364
+(`WAIVED_CEILING` stays 0). The `sql-tests` anti-skip floors in `.github/workflows/ci.yml` moved with the file set,
+`SENTINEL_FLOOR` 45 -> 47 and `ARMS_FLOOR` 717 -> 811, read off each file's own `ALL 38 ARMS EXECUTED` and
+`ALL 56 ARMS EXECUTED` sentinel and re-derived by `ci-anti-skip-gate.contract.test.ts`. The parser pins in
+`mutation-annotation-parser.test.ts` (`armsSeen` 1364, `stepsSeen` and `needles.length` 1422, `filesTotal` 138,
+`filesAnnotated` 111), the `scanned 138 file` pin in `lint-sql-gates.test.ts`, the synthetic FULL and SUBSET logs in
+`mutation-runner-floors.test.ts`, the two `KNOWN_THRESHOLD_SITES` keys in `gate-family-meta.test.ts` and the
+`SENTINEL_FLOOR` / `ARMS_FLOOR` pin in `drift-check-scripts.test.ts` moved in the same plan, each seen RED at its old
+value first. This entry is history, not a live constant: read `FILES_FLOOR`, `ARMS_FLOOR` and `WAIVED_CEILING` by SYMBOL
+from `scripts/mutation-floors.mjs`, and the `sql-tests` floors by `grep -n 'SENTINEL_FLOOR=' .github/workflows/ci.yml`.
+
+**2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes WR-02, WR-03, SFH-01).** The review of the migration PR added nine
+twinned arms and no file: `test_key_lifecycle_tombstone.sql` 56 -> 59 (`KD-SWEEP-CRON-SPARE-STRATEGIES`, `-SK`, `-HOLDINGS`,
+layered twins that remove a cron step-4 probe together with its in-loop re-check) and `test_key_lifecycle_recompute.sql`
+38 -> 44 (`KR-STATUS-INFLIGHT`, `KR-STATUS-UPDATED`, `FN-LOCK-HELPER`, `KR-RACE-INFLIGHT-ALLOC`, `KR-RACE-INFLIGHT-KEY`,
+`KR-RACE-OTHER-UNIQUE`). A DATED reading: ONE exit-0 full `node scripts/mutation-runner/run.mjs` run on the final bytes printed
+`scope: FULL 111/111 annotated files`, `coverage: files 111/138`, `arms: 1373/1373/0`, `biting: 1373`,
+`lane-invocations: 1373` and `per-arm lane time: mean 7.6s over 1373 arm run(s)`; the two rows read
+`sections 44 / judged 44 / annotated 44 / waived 0 / biting 44` and `sections 59 / judged 59 / annotated 59 / waived 0 / biting 59`.
+`ARMS_FLOOR` 1364 -> 1373 (`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 811 -> 820
+(`SENTINEL_FLOOR` stays 47). Two arm-order lessons are recorded in the gate headers: an arm that reconnects a key must run
+after `KR-RECONNECT` and `KR-RECONNECT-FOLD`, or the runner names it first under their twins. This entry is history, not a live constant.
+
+**2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes round 2: R2-01, R2-02, R2-03).** The second review round added five
+twinned arms and no file: `test_key_lifecycle_tombstone.sql` 59 -> 63 (`KD-SWEEP-CRON-NOHIST-STRATEGIES`, `-SK` and `-HOLDINGS`,
+the history-free twins that hold step 3 of the draft cron once the orphan-sweep gate's spared keys carry a history, and
+`KD-SWEEP-CRON-RECHECK-LINK`, which holds the in-loop strategy-link re-check with a test-local trigger) and
+`test_key_lifecycle_recompute.sql` 44 -> 45 (`KR-STATUS-FINISHED`). A DATED reading: ONE exit-0 full `node scripts/mutation-runner/run.mjs` run on the final bytes printed
+`scope: FULL 111/111 annotated files`, `coverage: files 111/138`, `arms: 1378/1378/0`, `biting: 1378`,
+`lane-invocations: 1378` and `per-arm lane time: mean 2.9s over 1378 arm run(s)` (a lightly loaded machine; an earlier attempt at a load
+average near 90 ran at about 50 s per arm and was stopped); the two rows read
+`sections 45 / judged 45 / annotated 45 / waived 0 / biting 45` and `sections 63 / judged 63 / annotated 63 / waived 0 / biting 63`.
+`ARMS_FLOOR` 1373 -> 1378 (`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 820 -> 825
+(`SENTINEL_FLOOR` stays 47). The run was on the tree at commit `a2a8b6ad3`; the follow-up commit moves comments and one fixture figure only. CI's `sql-mutation` on the PR head runs it again. This entry is history, not a live constant.

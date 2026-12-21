@@ -2,73 +2,79 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261104120000_drop_allocator_equity_snapshots.sql
--- ───────────── 1. Re-base delete_allocator_api_key: Step 4 moves off the snapshot statements.
--- Schema-qualified CREATE: an unqualified CREATE OR REPLACE resolves against the
--- SESSION search_path and can mint a second function with default privileges.
-CREATE OR REPLACE FUNCTION public.delete_allocator_api_key(
-  p_api_key_id uuid,
-  p_cascade_holdings boolean DEFAULT false
+-- source migration: 20261221120000_key_lifecycle_tombstone.sql
+CREATE FUNCTION public.delete_allocator_api_key(
+  p_api_key_id        uuid,
+  p_cascade_holdings  boolean DEFAULT false,
+  p_history_inclusion text    DEFAULT NULL
 )
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
-SET lock_timeout = '3s'                       -- M-1021: now applies to callers
+SET lock_timeout = '3s'
 AS $$
 DECLARE
-  v_owner              uuid;
-  v_holdings_deleted   integer := 0;
+  v_uid        uuid := auth.uid();
+  v_owner      uuid;
+  v_deleted_at timestamptz;
 BEGIN
-  -- H-1186: serialize all per-allocator key-deletion work on one
-  -- transaction-scoped advisory lock (auto-released on commit/rollback).
-  -- Phase 176 D-02: the equity-replace functions that shared this key are gone, so
-  -- the lock now serializes two deletes by the SAME allocator (a delete of the
-  -- last key cannot interleave with a delete of its sibling), and that is why it
-  -- stays. auth.uid() is the allocator id; follows the same
-  -- pg_advisory_xact_lock(hashtext(...)) convention as sync_trades (migration
-  -- 20260406065011).
+  -- Serialises this allocator's key deletions on one transaction-scoped advisory lock, the
+  -- shipped convention (migration 20260406065011, sync_trades).
   PERFORM pg_advisory_xact_lock(hashtext('alloc:' || auth.uid()::text));
 
-  -- Step 1: verify caller owns the key (also covers "key does not exist"
-  -- — SELECT returns NULL which fails the equality check below).
-  SELECT user_id INTO v_owner FROM api_keys WHERE id = p_api_key_id;
+  -- DELETE-LOCK: read the caller's own row and LOCK it. The wait is deliberate, never SKIP
+  -- LOCKED: the strategy-link check that follows (KEY-03) must see a link committed before
+  -- this lock was granted. A NULL caller (no sub claim) finds no row and gets the same
+  -- ownership 42501 as a stranger; the enqueue below needs the caller's id as its target.
+  SELECT user_id, deleted_at INTO v_owner, v_deleted_at
+    FROM public.api_keys
+   WHERE id = p_api_key_id
+     AND user_id = v_uid
+     FOR UPDATE;
 
-  IF v_owner IS NULL OR v_owner <> auth.uid() THEN
+  IF v_owner IS NULL THEN
     RAISE EXCEPTION 'delete_allocator_api_key: caller does not own api_key %', p_api_key_id
       USING ERRCODE = '42501';
   END IF;
 
-  -- Step 2: cascade-delete holdings if requested. Without this, the
-  -- api_keys DELETE below fails on the 23503 FK restrict from
-  -- allocator_holdings (migration 066 STEP 1). Client handles that error.
-  IF p_cascade_holdings THEN
-    DELETE FROM allocator_holdings
-    WHERE api_key_id = p_api_key_id
-      AND allocator_id = auth.uid();
-    GET DIAGNOSTICS v_holdings_deleted = ROW_COUNT;
+  -- DELETE-INCLUDE-CHECK: an optional history choice is validated before any write. It is
+  -- stored by the tombstone's own UPDATE, so the choice and the delete commit together.
+  IF p_history_inclusion IS NOT NULL
+     AND p_history_inclusion NOT IN ('include', 'exclude') THEN
+    RAISE EXCEPTION 'HISTORY_INCLUSION_INVALID'
+      USING ERRCODE = '22023',
+            DETAIL  = 'p_history_inclusion must be ''include'', ''exclude'' or NULL (leave the default rule).';
   END IF;
 
-  -- Step 3: delete the key.
-  DELETE FROM api_keys WHERE id = p_api_key_id AND user_id = auth.uid();
-
-  -- Step 4: last-key derived-history cascade (Phase 176 D-09; migration 077 /
-  -- M-1020 semantics, re-homed from the dropped legacy table onto the derived
-  -- rows). Only when the user explicitly asked for hard delete (cascade=true)
-  -- AND no key is left: the allocator's equity_curve row and this key's
-  -- key_inputs row go. Multi-key users keep their series.
-  --
-  -- M-1020: ONE statement, so the NOT EXISTS key-presence check and the DELETE
-  -- share one statement snapshot (no count-then-delete TOCTOU window).
-  IF p_cascade_holdings THEN
-    DELETE FROM allocator_equity_derived d
-      WHERE d.allocator_id = auth.uid()
-        AND (d.kind = 'equity_curve' OR d.kind = 'key_inputs:' || p_api_key_id::text)
-        AND NOT EXISTS (
-          SELECT 1 FROM api_keys WHERE user_id = auth.uid()
-        );
+  -- DELETE-ALREADY-TOMBSTONE: idempotent. A key that is already a tombstone is left exactly
+  -- as it is: no second credential write, deleted_at keeps its first value, nothing enqueued.
+  IF v_deleted_at IS NOT NULL THEN
+    RETURN 0;
   END IF;
 
-  RETURN v_holdings_deleted;
+  -- DELETE-LINK-REFUSAL: KEY-03 (FQ-10), for EVERY caller role. A key that feeds a strategy
+  -- (a strategies.api_key_id link or any strategy_keys row, whatever the strategy's status;
+  -- the one predicate is STEP 6) is not deleted: its credentials are still the strategy's
+  -- source. The refusal sits AFTER the row lock above, so a link transaction that committed
+  -- first is seen by this statement's fresh READ COMMITTED snapshot, and one that is still
+  -- open holds FOR SHARE and made the lock wait. The message is a CONSTANT with no DETAIL and
+  -- no HINT: a composite's strategy name may belong to another tenant (UI-SPEC S8.3 R9,
+  -- ADR-0020), so the UI names the strategy from its own feeds read. 23503 is the code the
+  -- shipped dialog already answers by re-running its checks. Disconnect has no such refusal.
+  IF public._api_key_feeds_strategy(p_api_key_id) THEN
+    RAISE EXCEPTION 'KEY_LINKED_TO_STRATEGY'
+      USING ERRCODE = '23503';
+  END IF;
+
+  PERFORM public._tombstone_api_key(p_api_key_id, p_history_inclusion);
+
+  -- DELETE-ENQUEUE: the recompute commits with the delete, in this transaction, targeting the
+  -- caller's own uid and never a parameter.
+  PERFORM public._enqueue_lifecycle_recompute('derive_allocator_equity', v_uid);
+
+  -- DELETE-RETURN: always 0. The shipped value counted deleted holdings rows, and a delete
+  -- now removes none.
+  RETURN 0;
 END;
 $$;

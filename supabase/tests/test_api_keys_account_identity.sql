@@ -66,7 +66,7 @@
 -- Usage:
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_api_keys_account_identity.sql
 --
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261221120000_key_lifecycle_tombstone.sql"]}
 
 -- Reap fixtures orphaned by a crashed earlier run. Age-scoped so it can never
 -- touch a concurrent run's users.
@@ -87,6 +87,8 @@ DECLARE
   k_s1       uuid := gen_random_uuid();   -- user A, sanitiser-shape holder
   k_s2       uuid := gen_random_uuid();   -- user A, sanitiser-shape dependent
   k_s3       uuid := gen_random_uuid();   -- user A, sanitiser-shape dependent
+  k_th       uuid := gen_random_uuid();   -- user A, holder deleted through the RPC (a tombstone)
+  k_td       uuid := gen_random_uuid();   -- user A, dependent of the tombstone holder
   v_err      text;
   v_msg      text;
   v_con      text;
@@ -371,20 +373,53 @@ BEGIN
   UPDATE api_keys
      SET account_shared_with_api_key_id = k_h, account_share_kind = 'duplicate'
    WHERE id = k_d;
-  PERFORM set_config('request.jwt.claims',
-    json_build_object('sub', uid_a::text, 'role', 'authenticated')::text, true);
+  -- Phase 294 plan 04: delete_allocator_api_key no longer deletes the row (it writes a tombstone, see
+  -- ACCT-j-TOMB below), so this arm now deletes the holder DIRECTLY as the session owner. That is what it
+  -- always proved: the FK's ON DELETE SET NULL action and the trigger that clears the kind with it. The
+  -- true delete is still reachable by account erasure (sanitize_user, the auth.users cascade).
   v_err := NULL;
   BEGIN
-    PERFORM public.delete_allocator_api_key(k_h, false);
+    DELETE FROM api_keys WHERE id = k_h;
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS v_err = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_con = CONSTRAINT_NAME;
   END;
-  PERFORM set_config('request.jwt.claims', '', true);
   SELECT count(*) INTO v_count FROM api_keys WHERE id = k_h;
   SELECT account_shared_with_api_key_id, account_share_kind INTO v_holder, v_kind
     FROM api_keys WHERE id = k_d;
   IF v_err IS NOT NULL OR v_count <> 0 OR v_holder IS NOT NULL OR v_kind IS NOT NULL THEN
-    RAISE EXCEPTION 'TEST FAILED (ACCT-j): the owner could not hard-delete a key another key names as its holder (SQLSTATE %, %, constraint %; holder rows left %, dependent holder %, kind %). delete_allocator_api_key must succeed and leave the dependent with holder AND kind NULL.', v_err, v_msg, v_con, v_count, v_holder, v_kind;
+    RAISE EXCEPTION 'TEST FAILED (ACCT-j): a true DELETE of a key another key names as its holder was refused or left a marker behind (SQLSTATE %, %, constraint %; holder rows left %, dependent holder %, kind %). The delete must succeed and leave the dependent with holder AND kind NULL.', v_err, v_msg, v_con, v_count, v_holder, v_kind;
+  END IF;
+
+  -- ----- ACCT-j-TOMB: deleting a HOLDER through the RPC leaves the dependent's identity pointing at the tombstone
+  -- Phase 294 plan 04 (KEY-02, CONTEXT "The tombstone"). The RPC no longer deletes the row: it keeps it as a
+  -- tombstone, so the FK's ON DELETE SET NULL action never runs and the dependent keeps BOTH its
+  -- account_shared_with_api_key_id and its account_share_kind, pointing at the tombstone. That is the
+  -- identity the departed-history rule needs. INTERIM WINDOW, named on purpose: a dependent's kept marker (for
+  -- example 'duplicate') now points at a tombstone, and how a tombstone holder is counted once is owned by
+  -- Phase 295 (KEY-04), out of scope here.
+  -- RED-UNDER: turn _tombstone_api_key's UPDATE into a DELETE of the row in migration 20261221120000. The FK
+  --            action then nulls the dependent's holder and kind and the tombstone is gone.
+  -- RED-UNDER-M: {"arm": "ACCT-j-TOMB", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "  UPDATE public.api_keys\n     SET deleted_at           = now(),\n         disconnected_at      = COALESCE(disconnected_at, now()),\n         is_active            = false,\n         api_key_encrypted    = NULL,\n         api_secret_encrypted = NULL,\n         passphrase_encrypted = NULL,\n         dek_encrypted        = NULL,\n         nonce                = NULL,\n         history_inclusion    = COALESCE(p_history_inclusion, history_inclusion)\n   WHERE id = p_api_key_id\n     AND deleted_at IS NULL;", "replace": "  DELETE FROM public.api_keys\n   WHERE id = p_api_key_id\n     AND deleted_at IS NULL;", "occurrences": 1}]}
+  INSERT INTO api_keys (id, user_id, exchange, label, api_key_encrypted, is_active, disconnected_at)
+  VALUES (k_th, uid_a, 'okx', 'acct tomb holder',    'enc', true, NULL),
+         (k_td, uid_a, 'okx', 'acct tomb dependent', 'enc', true, NULL);
+  UPDATE api_keys
+     SET account_shared_with_api_key_id = k_th, account_share_kind = 'duplicate'
+   WHERE id = k_td;
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', uid_a::text, 'role', 'authenticated')::text, true);
+  v_err := NULL;
+  BEGIN
+    PERFORM public.delete_allocator_api_key(k_th, false);
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_err = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT, v_con = CONSTRAINT_NAME;
+  END;
+  PERFORM set_config('request.jwt.claims', '', true);
+  SELECT count(*) INTO v_count FROM api_keys WHERE id = k_th AND deleted_at IS NOT NULL;
+  SELECT account_shared_with_api_key_id, account_share_kind INTO v_holder, v_kind
+    FROM api_keys WHERE id = k_td;
+  IF v_err IS NOT NULL OR v_count <> 1 OR v_holder IS DISTINCT FROM k_th OR v_kind IS DISTINCT FROM 'duplicate' THEN
+    RAISE EXCEPTION 'TEST FAILED (ACCT-j-TOMB): deleting a holder key through delete_allocator_api_key did not leave a tombstone that the dependent still points at (SQLSTATE %, %, constraint %; tombstone rows %, expected 1; dependent holder %, expected %; kind %, expected duplicate). The tombstone must keep the dependent''s account identity.', v_err, v_msg, v_con, v_count, v_holder, k_th, v_kind;
   END IF;
 
   -- ----- ACCT-s: the sanitiser shape — ONE DELETE removing every key of the user
@@ -1022,7 +1057,7 @@ BEGIN
   --            migration 20260925120000 (IF FALSE). The UPDATE then reaches the
   --            unique index and fails 23505 with the INDEX's message, which the
   --            client cannot map to the named copy.
-  -- RED-UNDER-M: {"arm":"RECON-twin","apply":[{"kind":"edit","file":"supabase/migrations/20261126140500_api_keys_venue_server_index.sql","find":"  IF v_venue_acct IS NOT NULL AND EXISTS (","replace":"  IF FALSE AND EXISTS (","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"RECON-twin","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"  IF v_venue_acct IS NOT NULL AND EXISTS (","replace":"  IF FALSE AND EXISTS (","occurrences":1}]}
   v_err := NULL; v_msg := NULL;
   BEGIN
     v_ret := public.reconnect_allocator_api_key(k_old);
@@ -1039,7 +1074,7 @@ BEGIN
   --            sibling test in migration 20260925120000, so a DISCONNECTED
   --            sibling also blocks a reconnect — the predicate no longer tracks
   --            the unique index's live-rows predicate.
-  -- RED-UNDER-M: {"arm":"RECON-ok","apply":[{"kind":"edit","file":"supabase/migrations/20261126140500_api_keys_venue_server_index.sql","find":"       AND s.disconnected_at IS NULL\n       AND s.id <> p_api_key_id","replace":"       AND s.id <> p_api_key_id","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"RECON-ok","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"       AND s.disconnected_at IS NULL\n       AND s.id <> p_api_key_id","replace":"       AND s.id <> p_api_key_id","occurrences":1}]}
   UPDATE api_keys SET disconnected_at = now() WHERE id = k_new;
   UPDATE api_keys SET sync_error = 'acct identity test', sync_status = 'error' WHERE id = k_old;
   v_err := NULL; v_ret := NULL;
@@ -1062,7 +1097,7 @@ BEGIN
   -- and a later disconnect starts from the default rule.
   -- RED-UNDER: drop `history_inclusion = NULL` from the reconnect UPDATE in
   --            migration 20260925120000.
-  -- RED-UNDER-M: {"arm":"RECON-hist","apply":[{"kind":"edit","file":"supabase/migrations/20261126140500_api_keys_venue_server_index.sql","find":"        sync_status     = 'idle',\n        history_inclusion = NULL","replace":"        sync_status     = 'idle'","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"RECON-hist","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"        sync_status     = 'idle',\n        history_inclusion = NULL","replace":"        sync_status     = 'idle'","occurrences":1}]}
   SELECT history_inclusion INTO v_hist FROM api_keys WHERE id = k_old;
   IF v_hist IS NOT NULL THEN
     RAISE EXCEPTION 'TEST FAILED (RECON-hist): after a reconnect the key still carries history_inclusion = % from its past departure; a later disconnect would silently inherit that choice.', v_hist;
@@ -1073,7 +1108,7 @@ BEGIN
   -- must track it, or one tenant's key blocks another tenant's reconnect.
   -- RED-UNDER: drop the `s.user_id = v_uid` conjunct from the refusal's
   --            sibling test in migration 20260925120000.
-  -- RED-UNDER-M: {"arm":"RECON-tenant","apply":[{"kind":"edit","file":"supabase/migrations/20261126140500_api_keys_venue_server_index.sql","find":"     WHERE s.user_id = v_uid\n       AND s.exchange = v_exchange","replace":"     WHERE s.exchange = v_exchange","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"RECON-tenant","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"     WHERE s.user_id = v_uid\n       AND s.exchange = v_exchange","replace":"     WHERE s.exchange = v_exchange","occurrences":1}]}
   UPDATE api_keys SET disconnected_at = now() WHERE id = k_old;
   INSERT INTO api_keys (id, user_id, exchange, label, api_key_encrypted, is_active, venue_account_id, disconnected_at, sync_status)
   VALUES (k_b, uid_b, 'okx', 'recon other tenant', 'enc', true, c_acct, NULL, 'idle');
@@ -1091,7 +1126,7 @@ BEGIN
   -- ----- RECON-other-exchange: the same account id on ANOTHER exchange is NOT a twin
   -- RED-UNDER: drop the `s.exchange = v_exchange` conjunct from the refusal's
   --            sibling test in migration 20260925120000.
-  -- RED-UNDER-M: {"arm":"RECON-other-exchange","apply":[{"kind":"edit","file":"supabase/migrations/20261126140500_api_keys_venue_server_index.sql","find":"       AND s.exchange = v_exchange\n","replace":"\n","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"RECON-other-exchange","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"       AND s.exchange = v_exchange\n","replace":"\n","occurrences":1}]}
   UPDATE api_keys SET disconnected_at = now() WHERE id = k_old;
   INSERT INTO api_keys (id, user_id, exchange, label, api_key_encrypted, is_active, venue_account_id, disconnected_at, sync_status)
   VALUES (k_other, uid_a, 'bybit', 'recon other exchange', 'enc', true, c_acct, NULL, 'idle');
@@ -1113,7 +1148,7 @@ BEGIN
   -- RED-UNDER: delete the server line from the refusal's sibling test in migration
   --            20261126140500, which is the login-only test of 20260925120000: the sibling
   --            on another server blocks the reconnect.
-  -- RED-UNDER-M: {"arm":"RECON-server-other","apply":[{"kind":"edit","file":"supabase/migrations/20261126140500_api_keys_venue_server_index.sql","find":"\n       AND (s.venue_server IS NULL OR v_venue_server IS NULL OR s.venue_server = v_venue_server)","replace":"","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"RECON-server-other","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"\n       AND (s.venue_server IS NULL OR v_venue_server IS NULL OR s.venue_server = v_venue_server)","replace":"","occurrences":1}]}
   k_s_dis := gen_random_uuid(); k_s_live := gen_random_uuid();
   INSERT INTO api_keys (id, user_id, exchange, label, api_key_encrypted, is_active, venue_account_id, venue_server, disconnected_at, sync_status)
   VALUES (k_s_dis,  uid_a, 'okx', 'recon server a', 'enc', true, c_s_other, 'srv-a', now(), 'idle'),
@@ -1135,7 +1170,7 @@ BEGIN
   -- RED-UNDER: rewrite the server line of the refusal's sibling test in migration
   --            20261126140500 as COALESCE(s.venue_server, '') = COALESCE(v_venue_server, ''),
   --            which drops the wildcard: a NULL sibling no longer matches a key with a server.
-  -- RED-UNDER-M: {"arm":"RECON-server-null","apply":[{"kind":"edit","file":"supabase/migrations/20261126140500_api_keys_venue_server_index.sql","find":"\n       AND (s.venue_server IS NULL OR v_venue_server IS NULL OR s.venue_server = v_venue_server)","replace":"\n       AND COALESCE(s.venue_server, '') = COALESCE(v_venue_server, '')","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"RECON-server-null","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"\n       AND (s.venue_server IS NULL OR v_venue_server IS NULL OR s.venue_server = v_venue_server)","replace":"\n       AND COALESCE(s.venue_server, '') = COALESCE(v_venue_server, '')","occurrences":1}]}
   k_s_dis := gen_random_uuid(); k_s_live := gen_random_uuid();
   INSERT INTO api_keys (id, user_id, exchange, label, api_key_encrypted, is_active, venue_account_id, venue_server, disconnected_at, sync_status)
   VALUES (k_s_dis,  uid_a, 'okx', 'recon null sibling a', 'enc', true, c_s_null, 'srv-a', now(), 'idle'),
@@ -1155,7 +1190,7 @@ BEGIN
   -- The wildcard is symmetric: the reconnecting key's own NULL server may be any server too.
   -- RED-UNDER: delete the `v_venue_server IS NULL` leg from the server line of the refusal's
   --            sibling test in migration 20261126140500.
-  -- RED-UNDER-M: {"arm":"RECON-server-keynull","apply":[{"kind":"edit","file":"supabase/migrations/20261126140500_api_keys_venue_server_index.sql","find":"\n       AND (s.venue_server IS NULL OR v_venue_server IS NULL OR s.venue_server = v_venue_server)","replace":"\n       AND (s.venue_server IS NULL OR s.venue_server = v_venue_server)","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"RECON-server-keynull","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"\n       AND (s.venue_server IS NULL OR v_venue_server IS NULL OR s.venue_server = v_venue_server)","replace":"\n       AND (s.venue_server IS NULL OR s.venue_server = v_venue_server)","occurrences":1}]}
   k_s_dis := gen_random_uuid(); k_s_live := gen_random_uuid();
   INSERT INTO api_keys (id, user_id, exchange, label, api_key_encrypted, is_active, venue_account_id, venue_server, disconnected_at, sync_status)
   VALUES (k_s_dis,  uid_a, 'okx', 'recon null key a', 'enc', true, c_s_knull, NULL,    now(), 'idle'),
@@ -1178,7 +1213,7 @@ BEGIN
   -- RED-UNDER: delete the `s.venue_server = v_venue_server` equality leg from the server line of
   --            the refusal's sibling test in migration 20261126140500; the refusal no longer
   --            fires, the UPDATE reaches the index and fails 23505 with the index's message.
-  -- RED-UNDER-M: {"arm":"RECON-server-same","apply":[{"kind":"edit","file":"supabase/migrations/20261126140500_api_keys_venue_server_index.sql","find":"\n       AND (s.venue_server IS NULL OR v_venue_server IS NULL OR s.venue_server = v_venue_server)","replace":"\n       AND (s.venue_server IS NULL OR v_venue_server IS NULL)","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"RECON-server-same","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"\n       AND (s.venue_server IS NULL OR v_venue_server IS NULL OR s.venue_server = v_venue_server)","replace":"\n       AND (s.venue_server IS NULL OR v_venue_server IS NULL)","occurrences":1}]}
   k_s_dis := gen_random_uuid(); k_s_live := gen_random_uuid();
   INSERT INTO api_keys (id, user_id, exchange, label, api_key_encrypted, is_active, venue_account_id, venue_server, disconnected_at, sync_status)
   VALUES (k_s_dis,  uid_a, 'okx', 'recon same server a', 'enc', true, c_s_same, 'srv-a', now(), 'idle'),

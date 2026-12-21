@@ -2,27 +2,20 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20260422101911_api_keys_disconnected_at.sql
--- ---------------------------------------------------------------------------
--- STEP 2: disconnect_allocator_api_key RPC (soft-disconnect)
--- ---------------------------------------------------------------------------
--- SECURITY DEFINER + internal ownership check (same pattern as migration
--- 069's delete_allocator_api_key). Idempotent: re-calling on an already
--- disconnected key returns false without raising. Returns true iff the
--- row transitioned from connected → disconnected in this call.
-
-CREATE OR REPLACE FUNCTION public.disconnect_allocator_api_key(
-  p_api_key_id UUID
+-- source migration: 20261221120000_key_lifecycle_tombstone.sql
+CREATE FUNCTION public.disconnect_allocator_api_key(
+  p_api_key_id       uuid,
+  p_history_inclusion text DEFAULT NULL
 )
-RETURNS BOOLEAN
+RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_owner        UUID;
-  v_already_disc TIMESTAMPTZ;
-  v_uid          UUID := auth.uid();
+  v_owner        uuid;
+  v_already_disc timestamptz;
+  v_uid          uuid := auth.uid();
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'not_authenticated'
@@ -30,23 +23,37 @@ BEGIN
   END IF;
 
   SELECT user_id, disconnected_at INTO v_owner, v_already_disc
-    FROM api_keys WHERE id = p_api_key_id;
+    FROM public.api_keys WHERE id = p_api_key_id;
 
   IF v_owner IS NULL OR v_owner <> v_uid THEN
     RAISE EXCEPTION 'disconnect_allocator_api_key: caller does not own api_key %', p_api_key_id
       USING ERRCODE = '42501';  -- insufficient_privilege
   END IF;
 
-  -- Idempotent: if already disconnected, NO-OP.
+  -- NULL leaves the stored choice alone; the two values are stored by the UPDATE below, so
+  -- the choice and the departure commit together. Anything else is refused before any write.
+  IF p_history_inclusion IS NOT NULL AND p_history_inclusion NOT IN ('include', 'exclude') THEN
+    RAISE EXCEPTION 'HISTORY_INCLUSION_INVALID'
+      USING ERRCODE = '22023',
+            DETAIL  = 'p_history_inclusion must be ''include'', ''exclude'' or NULL (leave the default rule).';
+  END IF;
+
+  -- Idempotent: if already disconnected, NO-OP. Nothing is enqueued.
   IF v_already_disc IS NOT NULL THEN
     RETURN false;
   END IF;
 
-  UPDATE api_keys
-    SET disconnected_at = now()
+  -- DISCONNECT-UPDATE: the departure and the history choice are one statement.
+  UPDATE public.api_keys
+    SET disconnected_at = now(),
+        history_inclusion = COALESCE(p_history_inclusion, history_inclusion)
     WHERE id = p_api_key_id
       AND user_id = v_uid
       AND disconnected_at IS NULL;
+
+  -- DISCONNECT-ENQUEUE: the recompute commits with the departure, in this transaction,
+  -- targeting the caller's own uid and never a parameter.
+  PERFORM public._enqueue_lifecycle_recompute('derive_allocator_equity', v_uid);
 
   RETURN true;
 END;

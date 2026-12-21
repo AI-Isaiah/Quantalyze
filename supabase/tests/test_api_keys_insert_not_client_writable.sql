@@ -84,11 +84,17 @@
 --      silent no-op because current_user becomes the function's owner
 --      (20260811210000:499-506 documents that exact trap, and the identical
 --      one that made prevent_profile_role_change inert).
---   4. POSITIVE (ALWAYS ACTIVE): the owner can still DELETE its own row. THE
---      CANARY for plan 160-05 (D-05): the REVOKE must be INSERT-only. DELETE is
---      a live client path in ApiKeyManager and AllocatorExchangeManager, and an
---      over-broad REVOKE breaks disconnect-a-key for every user. Green before
---      AND after the REVOKE, by design.
+--   4. NEGATIVE (ALWAYS ACTIVE, INVERTED BY PHASE 294): the owner can NOT DELETE its
+--      own row directly. This was the POSITIVE canary for plan 160-05 (D-05, "the REVOKE
+--      must be INSERT-only; DELETE is a live client path in ApiKeyManager and
+--      AllocatorExchangeManager"). Phase 294 (KEYREMOVAL, migration 20261221120000,
+--      CONTEXT [C7, OQ-3]) withdrew DELETE from authenticated and anon on purpose: no
+--      browser code deletes api_keys (disconnect is `disconnect_allocator_api_key`, the two
+--      compensating deletes run on the service client) and a direct REST DELETE would skip
+--      the tombstone and the strategy-linked refusal. The arm now asserts the refusal
+--      (SQLSTATE 42501, a TABLE-permission denial, row kept) and that neither role holds
+--      DELETE in the ACL. The same inversion as arm 4 of
+--      test_api_keys_exchange_not_user_writable.sql.
 --   5. NEGATIVE (STATE-ADAPTIVE — see the gate): `authenticated` cannot INSERT.
 --      Asserted TWO ways, because "an error was raised" is the weaker claim:
 --      the statement must be refused with SQLSTATE 42501 EXACTLY (any other
@@ -96,7 +102,8 @@
 --      not testing the grant), AND the user's api_keys row count must be
 --      unchanged.
 --   6. NEGATIVE (STATE-ADAPTIVE): the ACL itself — neither `authenticated` nor
---      `anon` holds INSERT, while `authenticated` still holds DELETE. Since Phase 243
+--      `anon` holds INSERT. (It used to add "while `authenticated` still holds DELETE";
+--      Phase 294 withdrew DELETE and arm 4 asserts that instead.) Since Phase 243
 --      plan 10 the anti-vacuity positive that distinguishes "the browser's door is
 --      shut" from "connect-a-key is broken for everybody" is arm 2b, which calls the
 --      audited writer. A service_role INSERT grant is NOT asserted here: the fence
@@ -160,13 +167,21 @@
 -- and 4 all run. That migration's pre-flight census refuses to apply on an
 -- unidentified database, hence the seed stand-in
 -- 25-fixture-api-keys-e2e-census-seed.sql just ahead of it.
--- ⚠️ 20260405061912 is in the list because assertions 1 and 4 are ROW-filter
--- claims: `api_keys_owner` is what can make the owner's own row unreachable
--- without raising. Withdrawing SELECT or DELETE instead aborts with a bare
+-- ⚠️ 20260405061912 is in the list because assertion 1 is a ROW-filter
+-- claim: `api_keys_owner` is what can make the owner's own row unreachable
+-- without raising. Withdrawing SELECT instead aborts with a bare
 -- `permission denied for table api_keys` — no `TEST FAILED (…)`, scored
 -- NO-IDENTITY (and assertion 1 wraps that case in its own OUTAGE raise, which
 -- is non-idiom too).
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","supabase/migrations/20260405061912_rls_policies.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260810120000_lock_api_keys_exchange_column.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260813150106_wizard_rpcs_service_role_writer.sql","supabase/migrations/20260814120000_wizard_rpcs_revoke_authenticated.sql","scripts/pg-lane/fixtures/25-fixture-api-keys-e2e-census-seed.sql","supabase/migrations/20260823120000_revoke_api_keys_insert.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261127120100_insert_api_key_rpc_and_user_id_immutable.sql","supabase/migrations/20261127220100_api_keys_insert_fence.sql"]}
+-- ⭐ PHASE 294 KEYREMOVAL: THE APPLY LIST IS NOW THE SIBLING'S (test_api_keys_exchange_not_user_writable.sql,
+-- plan 03), plus migration 20261127120100 (insert_api_key, which arm 2b and the 2w census need and the
+-- sibling's list does not carry). Migration 20261221120000 withdraws DELETE on api_keys, so arm 4 is inverted
+-- and has to run on a lane where that revoke has landed, and it only applies on a lane that carries the
+-- key-lifecycle chain it re-creates; the sibling's list is the measured one (see its header for why fixture 07
+-- follows 02/03, why fixture 49 restores the client ACL, and why fixture 10 sits after fixture 27). Without
+-- 20261221120000 in this list DELETE is still granted on the pg-lane, and arm 4's GRANT DELETE twin would
+-- change nothing.
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","supabase/migrations/20260410225609_strategy_api_key_tenant_check.sql","supabase/migrations/20260410225610_sec005_follow_ups.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/44-fixture-compute-jobs-reclaim-count.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","scripts/pg-lane/fixtures/49-fixture-api-keys-client-grants.sql","supabase/migrations/20260810120000_lock_api_keys_exchange_column.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260813150106_wizard_rpcs_service_role_writer.sql","supabase/migrations/20260814120000_wizard_rpcs_revoke_authenticated.sql","scripts/pg-lane/fixtures/25-fixture-api-keys-e2e-census-seed.sql","supabase/migrations/20260823120000_revoke_api_keys_insert.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","scripts/pg-lane/fixtures/29-fixture-compute-jobs-priority.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927120000_claim_pair_pre_rank_exclusion.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261029120000_api_key_nav_marks.sql","supabase/migrations/20261101120000_api_key_flow_prices.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql","supabase/migrations/20261117120000_mt5_server_clock_readings.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261124120000_jobledger_attempt_failures.sql","supabase/migrations/20261124120100_jobledger_reset_ledger_and_bridge.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql","supabase/migrations/20261124120700_sanitize_user_attempt_failures.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261127120100_insert_api_key_rpc_and_user_id_immutable.sql","supabase/migrations/20261127220100_api_keys_insert_fence.sql","supabase/migrations/20261201150000_sanitize_user_finite_ban.sql","supabase/migrations/20261221120000_key_lifecycle_tombstone.sql"]}
 
 BEGIN;
 
@@ -652,41 +667,68 @@ BEGIN
     -- here: the fence refuses every service_role INSERT and the writers' INSERT runs as
     -- their owner postgres, so that grant enables no path and pinning it would fail CI
     -- on the correct hardening (REVOKE INSERT FROM service_role).
-    IF NOT has_table_privilege('authenticated', 'public.api_keys', 'DELETE') THEN
-      RAISE EXCEPTION
-        'OUTAGE (6): authenticated lost DELETE on api_keys — the REVOKE was meant to be INSERT-ONLY (D-05). Disconnect-a-key is a live client path in ApiKeyManager and AllocatorExchangeManager and is now broken for every user. REMEDY: GRANT DELETE ON public.api_keys TO authenticated;';
-    END IF;
-    RAISE NOTICE 'Assertion 6 OK: the ACL class holds — neither authenticated nor anon holds INSERT, while authenticated keeps DELETE (the INSERT-side positive is arm 2b).';
+    -- ⭐ PHASE 294 (KEYREMOVAL, migration 20261221120000): the DELETE half of this ACL
+    -- check is GONE, and the OUTAGE (6) raise that stood here ("authenticated lost DELETE
+    -- ... GRANT DELETE ...") would now fail the correct state. DELETE is the one grant
+    -- Phase 294 withdraws on purpose (a direct REST DELETE skips the tombstone and the
+    -- strategy-linked refusal), so the INSERT revoke no longer has to be "INSERT-only" in
+    -- that sense. The DELETE side is asserted, inverted, by arm 4 below (behaviour: the
+    -- owner's DELETE is refused 42501 and the row survives; ACL: neither authenticated nor
+    -- anon holds DELETE).
+    RAISE NOTICE 'Assertion 6 OK: the ACL class holds — neither authenticated nor anon holds INSERT (the INSERT-side positive is arm 2b; the DELETE side is arm 4).';
   ELSE
-    RAISE NOTICE 'SKIP (5,6): the plan-05 INSERT revoke is not applied here — api_keys.exchange carries no ''%'' marker in its column comment, and authenticated still holds INSERT (which is CORRECT during the PR-1 soak window, D-06). NOT SKIPPED, and enforcing right now: assertion 1 (owner SELECT), the fence arms 2s, 2a, 2b, 2c, 2w, 2w-q and 2w-m (Phase 243), assertion 3 (scrub trigger live + INVOKER) and assertion 4 (owner DELETE). The two skipped assertions arm themselves the moment the REVOKE migration stamps that marker.',
+    RAISE NOTICE 'SKIP (5,6): the plan-05 INSERT revoke is not applied here — api_keys.exchange carries no ''%'' marker in its column comment, and authenticated still holds INSERT (which is CORRECT during the PR-1 soak window, D-06). NOT SKIPPED, and enforcing right now: assertion 1 (owner SELECT), the fence arms 2s, 2a, 2b, 2c, 2w, 2w-q and 2w-m (Phase 243), assertion 3 (scrub trigger live + INVOKER) and assertion 4 (the owner''s direct DELETE is refused, Phase 294). The two skipped assertions arm themselves the moment the REVOKE migration stamps that marker.',
       v_marker;
   END IF;
 
-  -- ---- (4) POSITIVE: the REVOKE is INSERT-ONLY — DELETE still works ---------
-  -- Runs UNCONDITIONALLY and last, because it removes the fixture row: an
-  -- over-broad REVOKE is caught whether or not the negatives above were gated
-  -- out. This is D-05's canary and it must be green in BOTH states.
-  -- RED-UNDER: narrow `api_keys_owner` from `FOR ALL` to `FOR SELECT` in
-  --            migration 20260405061912, so the owner keeps its read while the
-  --            row filter stops admitting its own DELETE and the
-  --            disconnect-a-key flow breaks. ⚠️ The over-broad REVOKE this arm
-  --            NAMES cannot be the mutation: a withdrawn DELETE privilege
-  --            aborts with a bare `permission denied for table api_keys` and no
-  --            identity (MEASURED 2026-09-04, NO-IDENTITY), and assertion 6's
-  --            own `OUTAGE (6)` branch would claim it first anyway. Assertions
-  --            5 and 6 are unaffected — INSERT is still revoked and the ACL
-  --            class is unchanged — so this is the FIRST failure.
-  -- RED-UNDER-M: {"arm":"4","apply":[{"kind":"edit","file":"supabase/migrations/20260405061912_rls_policies.sql","find":"CREATE POLICY api_keys_owner ON api_keys FOR ALL USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());","replace":"CREATE POLICY api_keys_owner ON api_keys FOR SELECT USING (user_id = auth.uid());","occurrences":1}]}
+  -- ---- (4) NEGATIVE (Phase 294): the owner cannot DELETE its own key row directly --
+  -- INVERTED by Phase 294 (KEYREMOVAL, migration 20261221120000, CONTEXT [C7, OQ-3]). It was
+  -- the POSITIVE canary "the REVOKE is INSERT-ONLY — DELETE still works" (D-05), because
+  -- DELETE was a live client path. No browser code deletes api_keys now (disconnect is the
+  -- `disconnect_allocator_api_key` RPC, the two compensating deletes run on the service
+  -- client), and a direct `DELETE /rest/v1/api_keys` would skip the tombstone and the
+  -- strategy-linked refusal (KEY-02 / KEY-03) and cascade the key's history, so the
+  -- migration withdraws DELETE from authenticated and anon. Same inversion as arm 4 of
+  -- test_api_keys_exchange_not_user_writable.sql (plan 03).
+  -- The statement must be REFUSED with SQLSTATE 42501 and the message of a TABLE-permission
+  -- denial (an RLS filter would delete zero rows without raising, which this arm must not
+  -- mistake for the revoke), the row must survive, and neither authenticated nor anon may
+  -- hold DELETE in the ACL. Runs UNCONDITIONALLY and last, in BOTH marker states: the DELETE
+  -- revoke has no landing window here, and a gate keyed on the privilege it guards would be
+  -- disarmed by the regression. Assertion 1 stays the anti-vacuity control that the owner's
+  -- session reaches its own row at all.
+  -- RED-UNDER: on the live database GRANT DELETE ON public.api_keys TO authenticated (the
+  --            grant migration 20261221120000 withdrew). The owner's DELETE then removes
+  --            the row and the arm names it. (The pg-lane apply list carries that
+  --            migration, otherwise DELETE is still granted there and this arm could not
+  --            be falsified.)
+  -- RED-UNDER-M: {"arm":"4","apply":[{"kind":"sql","stmt":"GRANT DELETE ON public.api_keys TO authenticated"}]}
+  v_sqlstate := NULL;
+  v_err := NULL;
+  v_deleted := 0;
   SET LOCAL ROLE authenticated;
-  DELETE FROM public.api_keys WHERE id = v_key;
-  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  BEGIN
+    DELETE FROM public.api_keys WHERE id = v_key;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  EXCEPTION WHEN OTHERS THEN
+    v_sqlstate := SQLSTATE;
+    v_err := SQLERRM;
+  END;
   RESET ROLE;
-  IF v_deleted <> 1 THEN
+  SELECT count(*)::int INTO v_rows_after FROM public.api_keys WHERE id = v_key;
+  IF v_sqlstate IS DISTINCT FROM '42501'
+     OR v_err NOT LIKE 'permission denied for table api_keys%'
+     OR v_deleted <> 0 OR v_rows_after <> 1 THEN
     RAISE EXCEPTION
-      'TEST FAILED (4): authenticated could not DELETE its own api_keys row (% rows). The INSERT revoke was over-broad and the disconnect-a-key flow is broken for every user.',
-      v_deleted;
+      'TEST FAILED (4): authenticated''s direct DELETE of its own api_keys row was not refused with a 42501 table-permission denial that left the row in place (SQLSTATE %, message %, rows deleted %, rows surviving % expected 1). Migration 20261221120000 withdraws DELETE so the only delete is delete_allocator_api_key (the tombstone, with the strategy-linked refusal).',
+      COALESCE(v_sqlstate, '<none>'), COALESCE(v_err, '<none>'), v_deleted, v_rows_after;
   END IF;
-  RAISE NOTICE 'Assertion 4 OK: owner can still DELETE its own api_keys row (the REVOKE stayed INSERT-only).';
+  IF has_table_privilege('authenticated', 'public.api_keys', 'DELETE')
+     OR has_table_privilege('anon', 'public.api_keys', 'DELETE') THEN
+    RAISE EXCEPTION
+      'TEST FAILED (4): authenticated or anon holds DELETE on public.api_keys in the ACL. Migration 20261221120000 withdrew it so a direct REST DELETE cannot skip the tombstone or the strategy-linked refusal (KEY-02 / KEY-03).';
+  END IF;
+  RAISE NOTICE 'Assertion 4 OK: the owner cannot DELETE its own api_keys row directly (42501 table-permission denial, row kept; neither authenticated nor anon holds DELETE).';
 
   PERFORM set_config('request.jwt.claims', NULL, true);
 END $$;

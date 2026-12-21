@@ -576,8 +576,25 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * does not carry is not drift; cleared by the re-dump taken after the apply). NO allowlist row was
  * added for it. Raising this floor records the function joining the corpus; it does NOT suppress any
  * finding.
+ *
+ * MOVED 2026-12-21 (Phase 294 KEYREMOVAL, plan 07), 155 -> 160: five ADDITIONS, not a parser gain.
+ * `public._enqueue_lifecycle_recompute(text, uuid)`, `public._tombstone_api_key(uuid, text)`,
+ * `public._api_key_feeds_strategy(uuid)`, `public._api_key_has_history(uuid)` and
+ * `public.get_allocator_recompute_state()` enter the chain via forward migration
+ * 20261221120000_key_lifecycle_tombstone.sql. MEASURED by `node scripts/baseline-content-drift-check.mjs`
+ * on this tree: `functions compared 160 - MATCH 144, DRIFT 11, SNAPSHOT_MISSING 5, SNAPSHOT_ONLY 0,
+ * UNCOMPARABLE 0`, `allowlisted rows 3`, `findings 0`, `awaiting-redump 13`. The five SNAPSHOT_MISSING
+ * rows are the five new functions and eight of the DRIFT rows are the eight bodies the same migration
+ * re-bases (disconnect_allocator_api_key/2, delete_allocator_api_key/3, reconnect_allocator_api_key/1,
+ * check_strategy_api_key_ownership/0, enforce_strategy_keys_owner_coherence/0,
+ * delete_api_key_if_unreferenced/1, cleanup_abandoned_wizard_drafts/0, sanitize_user/1); the other three
+ * DRIFT rows are the existing allowlisted ones. All thirteen read as awaiting-redump because the dump does
+ * not carry the migration yet (also recorded as five dated `snapshot-only` rows in NAME_SET_RATCHET in
+ * scripts/dump-sql-functions.ts, cleared by the re-dump taken after the apply). NO allowlist row was added
+ * for any of them. Raising this floor records the functions joining the corpus; it does NOT suppress any
+ * finding.
  */
-export const COMPARED_FLOOR = 155;
+export const COMPARED_FLOOR = 160;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /**

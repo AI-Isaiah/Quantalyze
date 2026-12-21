@@ -2,22 +2,27 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20260602183000_b5b_api_key_delete_atomicity.sql
+-- source migration: 20261221120000_key_lifecycle_tombstone.sql
 -- ==========================================================================
--- 2. delete_api_key_if_unreferenced — atomic orphan-key revoke (M-0347)
+-- STEP 14 (plan 05, KEY-02, CONTEXT [C8, OQ-4]): delete_api_key_if_unreferenced tombstones a key with history
 -- ==========================================================================
--- Single-statement check+delete shared by the user-driven draft DELETE route
--- (authenticated) and the service-role cleanup-wizard-drafts cron. Dual-mode
--- owner gate:
---   * authenticated caller  → auth.uid() is the user id → may delete only
---     their OWN unreferenced key (user_id = auth.uid()).
---   * service caller        → auth.uid() IS NULL AND role <> 'anon' → the cron
---     orphan sweep may delete ANY unreferenced key. An authenticated request
---     always carries a JWT `sub` (auth.uid() non-null), so it can only ever hit
---     the owner arm; anon is REVOKEd AND blocked at the gate (role='anon') as
---     defense-in-depth against a future grant regression.
--- The NOT EXISTS makes the reference check + delete atomic so a concurrent
--- wizard re-attaching the key cannot have its strategy's key revoked.
+-- Re-based on its only definition, 20260602183000 (M-0347). The route that calls it (the wizard-draft delete,
+-- with the signed-in user's client) and the owner gate are unchanged: signature, SECURITY DEFINER, search_path
+-- public, pg_temp, lock_timeout 3s and the ACL are all as shipped.
+-- WHAT CHANGED. (1) The strategies-only NOT EXISTS is now the one link predicate, so a key that is a
+-- strategy_keys member of a composite is left alone too (CONTEXT [C8]). (2) A key with history is TOMBSTONED
+-- through the private writer instead of deleted, so a draft sweep never erases a book history; a key with no
+-- history is still hard-deleted. (3) A tombstone is not touched: it is already departed, and only account
+-- erasure removes it.
+-- The shipped body was ONE statement so a concurrent wizard re-attaching the key could not have its strategy's
+-- key revoked. The owner gate now sits in a SELECT ... FOR UPDATE on the key row: a concurrent attach takes the
+-- foreign key's share lock on that row, so it either commits first (the link predicate below sees it) or waits
+-- and then meets the tombstone refusal of the link triggers. REASONED, NOT MEASURED (two backends).
+-- Returns the number of keys whose credentials were removed (deleted OR tombstoned): 1, or 0 when the key is
+-- not the caller's, is linked to a strategy, or is already a tombstone. The route reads only whether that
+-- number is above zero.
+-- The sweep enqueues NO compose: the cron has no caller identity, KEY-01's contract is the three user lifecycle
+-- RPCs, and the 00:40 UTC recompute reads the departure (phase-agent decision, reversible by a later migration).
 CREATE OR REPLACE FUNCTION public.delete_api_key_if_unreferenced(
   p_api_key_id uuid
 )
@@ -29,9 +34,13 @@ SET lock_timeout = '3s'
 AS $$
 DECLARE
   v_deleted integer := 0;
+  v_locked  uuid;
+  v_linked  boolean;
 BEGIN
-  DELETE FROM public.api_keys
+  SELECT id INTO v_locked
+    FROM public.api_keys
    WHERE id = p_api_key_id
+     AND deleted_at IS NULL
      -- Dual-mode owner gate (M-0347): the caller owns the key, OR the caller is
      -- a trusted non-end-user service context. auth.uid() IS NULL identifies a
      -- no-`sub` JWT (service_role, whether its claims are populated or bare).
@@ -45,9 +54,27 @@ BEGIN
        user_id = auth.uid()
        OR (auth.uid() IS NULL AND auth.role() IS DISTINCT FROM 'anon')
      )
-     AND NOT EXISTS (
-       SELECT 1 FROM public.strategies WHERE api_key_id = p_api_key_id
-     );
+     FOR UPDATE;
+  IF v_locked IS NULL THEN
+    RETURN 0;
+  END IF;
+
+  -- SWEEP-LINKED: a key a strategy reads (single link or composite member) is left alone.
+  v_linked := public._api_key_feeds_strategy(p_api_key_id);
+  IF v_linked THEN
+    RETURN 0;
+  END IF;
+
+  -- SWEEP-HISTORY-BRANCH (single key): a key with history is tombstoned, never erased.
+  IF public._api_key_has_history(p_api_key_id) THEN
+    IF public._tombstone_api_key(p_api_key_id) THEN
+      RETURN 1;
+    END IF;
+    RETURN 0;
+  END IF;
+
+  DELETE FROM public.api_keys
+   WHERE id = p_api_key_id;
   GET DIAGNOSTICS v_deleted = ROW_COUNT;
   RETURN v_deleted;
 END;

@@ -1,24 +1,29 @@
 /**
- * Live-DB integration test — Migration 069 delete_allocator_api_key RPC.
+ * Live-DB integration test — delete_allocator_api_key RPC (migration 069, re-created by
+ * Phase 294 KEYREMOVAL as a TOMBSTONE; KEY-02, KEY-03, P-10).
  *
- * Phase 08 Plan 05 follow-up — close /gsd-verify-work 08 Probe 3 gap.
+ * Phase 08 Plan 05 follow-up closed /gsd-verify-work 08 Probe 3; Phase 294 changed what the
+ * probe proves. The Disconnect/Delete modal route tests in AllocatorExchangeManager.test.tsx
+ * prove the UI → RPC contract. They do NOT prove the RPC's behavior against the live Postgres
+ * function, which is what this file pins deterministically.
  *
- * The Disconnect-modal route tests in AllocatorExchangeManager.test.tsx
- * prove the UI → RPC contract (default UNCHECKED, button enabled with or
- * without check, RPC called with the expected p_cascade_holdings value).
- * They do NOT prove the RPC's behavior against the live Postgres function
- * — which is what Probe 3 asked a human to verify manually.
+ * THE CONTRACT NOW: a delete removes no row. The api_keys row stays as a tombstone
+ * (deleted_at set, the five credential columns NULL) and every row of its history stays,
+ * allocator_holdings included. p_cascade_holdings is accepted and IGNORED, so the shipped
+ * UI's named-argument call still resolves, and the old cascade=false 23503 refusal on a key
+ * with holdings is gone. A key that feeds a strategy is refused (KEY-03).
  *
- * This file pins the RPC's behavior deterministically:
+ *   1. cascade=false + holdings exist  → RPC returns 0, the row is a tombstone, the
+ *                                        holding row is kept (it used to raise 23503).
+ *   2. cascade=true  + holdings exist  → identical outcome: the argument is ignored, all N
+ *                                        holdings rows are kept (it used to delete them).
+ *   3. cross-user attempt              → RPC raises 42501 insufficient privilege, nothing
+ *                                        changed (the key is still live).
+ *   4. key linked to a strategy        → RPC raises 23503 with message
+ *                                        KEY_LINKED_TO_STRATEGY, nothing changed.
  *
- *   1. cascade=false + holdings exist  → RPC raises 23503 FK RESTRICT,
- *                                        key AND holdings still present.
- *   2. cascade=true  + holdings exist  → RPC returns N, both the api_keys
- *                                        row and all N allocator_holdings
- *                                        rows for that key are removed.
- *   3. cross-user attempt              → RPC raises 42501 insufficient
- *                                        privilege, nothing deleted.
- *   4. cascade=false + no holdings     → RPC returns 0, key removed cleanly.
+ * The RPC is called with the two argument names the shipped client sends. The third argument
+ * (p_history_inclusion) is not typed in database.types.ts until PR2 and is not passed here.
  *
  * Structure mirrors `src/__tests__/allocator-holdings-rls.test.ts` verbatim
  * (seed helpers, two-user pattern, dependency-order cleanup).
@@ -27,10 +32,8 @@
  * Skips gracefully (with `advertiseLiveDbSkipReason`) when those are
  * absent (standard CI without live DB).
  *
- * Run locally:
- *   export NEXT_PUBLIC_SUPABASE_URL=...
- *   export SUPABASE_SERVICE_ROLE_KEY=...
- *   npx vitest run src/__tests__/delete-allocator-api-key-rpc.test.ts
+ * Run locally against the local stack (`scripts/local-stack/run.sh up`):
+ *   npx vitest run --config vitest.livedb.config.ts src/__tests__/delete-allocator-api-key-rpc.test.ts
  */
 
 import { describe, it, expect } from "vitest";
@@ -124,25 +127,101 @@ async function createAuthedClient(
 // Tests
 // ---------------------------------------------------------------------------
 
-describe("Migration 069 — delete_allocator_api_key RPC (MANAGE-03 Disconnect cascade)", () => {
+const TOMBSTONE_COLUMNS =
+  "id, deleted_at, api_key_encrypted, api_secret_encrypted, passphrase_encrypted, dek_encrypted, nonce";
+
+type KeyRow = {
+  id: string;
+  deleted_at: string | null;
+  api_key_encrypted: string | null;
+  api_secret_encrypted: string | null;
+  passphrase_encrypted: string | null;
+  dek_encrypted: string | null;
+  nonce: string | null;
+};
+
+async function readKeyRow(
+  admin: ReturnType<typeof createLiveAdminClient>,
+  keyId: string,
+): Promise<KeyRow | null> {
+  const { data, error } = await admin
+    .from("api_keys")
+    .select(TOMBSTONE_COLUMNS)
+    .eq("id", keyId)
+    .maybeSingle();
+  if (error) throw new Error(`readKeyRow(${keyId}): ${error.message}`);
+  return (data as KeyRow | null) ?? null;
+}
+
+/** The row exists, carries deleted_at and every credential column is NULL. */
+function expectTombstone(row: KeyRow | null): void {
+  expect(row).not.toBeNull();
+  expect(row!.deleted_at).not.toBeNull();
+  expect(row!.api_key_encrypted).toBeNull();
+  expect(row!.api_secret_encrypted).toBeNull();
+  expect(row!.passphrase_encrypted).toBeNull();
+  expect(row!.dek_encrypted).toBeNull();
+  expect(row!.nonce).toBeNull();
+}
+
+async function holdingCountForKey(
+  admin: ReturnType<typeof createLiveAdminClient>,
+  keyId: string,
+): Promise<number> {
+  const { count, error } = await admin
+    .from("allocator_holdings")
+    .select("*", { count: "exact", head: true })
+    .eq("api_key_id", keyId);
+  if (error) throw new Error(`holdingCountForKey(${keyId}): ${error.message}`);
+  return count ?? 0;
+}
+
+async function cleanupSeeds(
+  admin: ReturnType<typeof createLiveAdminClient>,
+  seeds: {
+    holdingIds: string[];
+    strategyIds: string[];
+    apiKeyIds: string[];
+    userIds: string[];
+  },
+): Promise<void> {
+  for (const id of seeds.holdingIds) {
+    try {
+      await admin.from("allocator_holdings").delete().eq("id", id);
+    } catch (err) {
+      console.warn(`[rpc069] cleanup holdings ${id}: ${(err as Error).message}`);
+    }
+  }
+  // cleanupLiveDbRow deletes strategies, then api_keys, then the users.
+  await cleanupLiveDbRow(admin, {
+    strategyIds: seeds.strategyIds,
+    apiKeyIds: seeds.apiKeyIds,
+    userIds: seeds.userIds,
+  });
+}
+
+describe("delete_allocator_api_key RPC: the Phase 294 tombstone (migration 069, KEY-02, KEY-03)", () => {
   it.skipIf(!HAS_LIVE_DB)(
-    "cascade=false + holdings present: raises 23503 FK RESTRICT; key and holdings survive",
+    "cascade=false + holdings present: returns 0, the key is a tombstone and its holding is kept (no 23503)",
     async () => {
       const admin = createLiveAdminClient();
       const ts = Date.now();
-      const cleanup: Parameters<typeof cleanupLiveDbRow>[1] = { userIds: [] };
-      const holdingIds: string[] = [];
-      const apiKeyIds: string[] = [];
+      const seeds = {
+        holdingIds: [] as string[],
+        strategyIds: [] as string[],
+        apiKeyIds: [] as string[],
+        userIds: [] as string[],
+      };
       try {
         const password = `RpcOwnerA${ts}!`;
         const email = `rpc069-owner-${ts}@test.sec`;
         const ownerId = await createTestUser(admin, email, password);
-        cleanup.userIds!.push(ownerId);
+        seeds.userIds.push(ownerId);
 
         const keyId = await seedApiKey(admin, ownerId, `owner-${ts}`);
-        apiKeyIds.push(keyId);
+        seeds.apiKeyIds.push(keyId);
         const holdId = await seedHolding(admin, ownerId, keyId);
-        holdingIds.push(holdId);
+        seeds.holdingIds.push(holdId);
 
         const clientOwner = await createAuthedClient(email, password);
         if (!clientOwner) return;
@@ -151,67 +230,41 @@ describe("Migration 069 — delete_allocator_api_key RPC (MANAGE-03 Disconnect c
           "delete_allocator_api_key",
           { p_api_key_id: keyId, p_cascade_holdings: false },
         );
-        // Expect failure — Postgres FK RESTRICT fires inside the txn.
-        expect(data).toBeNull();
-        expect(error).not.toBeNull();
-        // 23503 is the postgres code for foreign_key_violation.
-        expect((error as { code?: string }).code).toBe("23503");
+        // Before Phase 294 this raised 23503 (FK RESTRICT on the holdings). It must not now.
+        expect(error).toBeNull();
+        expect(data).toBe(0);
 
-        // Verify neither side was deleted (txn rolled back).
-        const { count: keyCount } = await admin
-          .from("api_keys")
-          .select("*", { count: "exact", head: true })
-          .eq("id", keyId);
-        expect(keyCount).toBe(1);
-        const { count: holdingCount } = await admin
-          .from("allocator_holdings")
-          .select("*", { count: "exact", head: true })
-          .eq("id", holdId);
-        expect(holdingCount).toBe(1);
+        expectTombstone(await readKeyRow(admin, keyId));
+        expect(await holdingCountForKey(admin, keyId)).toBe(1);
       } finally {
-        for (const id of holdingIds) {
-          try {
-            await admin.from("allocator_holdings").delete().eq("id", id);
-          } catch (err) {
-            console.warn(
-              `[rpc069] cleanup holdings ${id}: ${(err as Error).message}`,
-            );
-          }
-        }
-        for (const id of apiKeyIds) {
-          try {
-            await admin.from("api_keys").delete().eq("id", id);
-          } catch (err) {
-            console.warn(
-              `[rpc069] cleanup api_keys ${id}: ${(err as Error).message}`,
-            );
-          }
-        }
-        await cleanupLiveDbRow(admin, cleanup);
+        await cleanupSeeds(admin, seeds);
       }
     },
     30_000,
   );
 
   it.skipIf(!HAS_LIVE_DB)(
-    "cascade=true + holdings present: returns N, removes key and all N holdings atomically",
+    "cascade=true + holdings present: identical outcome, p_cascade_holdings is ignored and all N holdings are kept",
     async () => {
       const admin = createLiveAdminClient();
       const ts = Date.now();
-      const cleanup: Parameters<typeof cleanupLiveDbRow>[1] = { userIds: [] };
-      const holdingIds: string[] = [];
-      const apiKeyIds: string[] = [];
+      const seeds = {
+        holdingIds: [] as string[],
+        strategyIds: [] as string[],
+        apiKeyIds: [] as string[],
+        userIds: [] as string[],
+      };
       try {
         const password = `RpcOwnerB${ts}!`;
         const email = `rpc069-cascade-${ts}@test.sec`;
         const ownerId = await createTestUser(admin, email, password);
-        cleanup.userIds!.push(ownerId);
+        seeds.userIds.push(ownerId);
 
         const keyId = await seedApiKey(admin, ownerId, `cascade-${ts}`);
-        apiKeyIds.push(keyId);
-        holdingIds.push(await seedHolding(admin, ownerId, keyId, "BTC"));
-        holdingIds.push(await seedHolding(admin, ownerId, keyId, "ETH"));
-        holdingIds.push(await seedHolding(admin, ownerId, keyId, "SOL"));
+        seeds.apiKeyIds.push(keyId);
+        seeds.holdingIds.push(await seedHolding(admin, ownerId, keyId, "BTC"));
+        seeds.holdingIds.push(await seedHolding(admin, ownerId, keyId, "ETH"));
+        seeds.holdingIds.push(await seedHolding(admin, ownerId, keyId, "SOL"));
 
         const clientOwner = await createAuthedClient(email, password);
         if (!clientOwner) return;
@@ -221,54 +274,29 @@ describe("Migration 069 — delete_allocator_api_key RPC (MANAGE-03 Disconnect c
           { p_api_key_id: keyId, p_cascade_holdings: true },
         );
         expect(error).toBeNull();
-        // RPC returns the holdings row count deleted.
-        expect(data).toBe(3);
+        // Before Phase 294 the RPC returned the deleted-holdings count (3). It deletes none now.
+        expect(data).toBe(0);
 
-        // Key is gone.
-        const { count: keyCount } = await admin
-          .from("api_keys")
-          .select("*", { count: "exact", head: true })
-          .eq("id", keyId);
-        expect(keyCount).toBe(0);
-        // Holdings are gone.
-        const { count: holdingCount } = await admin
-          .from("allocator_holdings")
-          .select("*", { count: "exact", head: true })
-          .eq("api_key_id", keyId);
-        expect(holdingCount).toBe(0);
-
-        // Drop trackers — rows already deleted.
-        holdingIds.length = 0;
-        apiKeyIds.length = 0;
+        expectTombstone(await readKeyRow(admin, keyId));
+        expect(await holdingCountForKey(admin, keyId)).toBe(3);
       } finally {
-        for (const id of holdingIds) {
-          try {
-            await admin.from("allocator_holdings").delete().eq("id", id);
-          } catch {
-            /* already gone */
-          }
-        }
-        for (const id of apiKeyIds) {
-          try {
-            await admin.from("api_keys").delete().eq("id", id);
-          } catch {
-            /* already gone */
-          }
-        }
-        await cleanupLiveDbRow(admin, cleanup);
+        await cleanupSeeds(admin, seeds);
       }
     },
     30_000,
   );
 
   it.skipIf(!HAS_LIVE_DB)(
-    "cross-user attempt: allocator B calling with A's api_key_id raises 42501; nothing deleted",
+    "cross-user attempt: allocator B calling with A's api_key_id raises 42501; nothing changed",
     async () => {
       const admin = createLiveAdminClient();
       const ts = Date.now();
-      const cleanup: Parameters<typeof cleanupLiveDbRow>[1] = { userIds: [] };
-      const holdingIds: string[] = [];
-      const apiKeyIds: string[] = [];
+      const seeds = {
+        holdingIds: [] as string[],
+        strategyIds: [] as string[],
+        apiKeyIds: [] as string[],
+        userIds: [] as string[],
+      };
       try {
         const passwordA = `RpcOwnerXA${ts}!`;
         const passwordB = `RpcOwnerXB${ts}!`;
@@ -276,12 +304,12 @@ describe("Migration 069 — delete_allocator_api_key RPC (MANAGE-03 Disconnect c
         const emailB = `rpc069-cross-b-${ts}@test.sec`;
         const aId = await createTestUser(admin, emailA, passwordA);
         const bId = await createTestUser(admin, emailB, passwordB);
-        cleanup.userIds!.push(aId, bId);
+        seeds.userIds.push(aId, bId);
 
         const keyAId = await seedApiKey(admin, aId, `cross-a-${ts}`);
-        apiKeyIds.push(keyAId);
+        seeds.apiKeyIds.push(keyAId);
         const holdAId = await seedHolding(admin, aId, keyAId);
-        holdingIds.push(holdAId);
+        seeds.holdingIds.push(holdAId);
 
         // Authenticate as B, then try to delete A's key with cascade=true.
         const clientB = await createAuthedClient(emailB, passwordB);
@@ -296,53 +324,51 @@ describe("Migration 069 — delete_allocator_api_key RPC (MANAGE-03 Disconnect c
         // 42501 = insufficient_privilege, what the RPC raises on non-owner.
         expect((error as { code?: string }).code).toBe("42501");
 
-        // Nothing was deleted.
-        const { count: keyCount } = await admin
-          .from("api_keys")
-          .select("*", { count: "exact", head: true })
-          .eq("id", keyAId);
-        expect(keyCount).toBe(1);
-        const { count: holdingCount } = await admin
-          .from("allocator_holdings")
-          .select("*", { count: "exact", head: true })
-          .eq("id", holdAId);
-        expect(holdingCount).toBe(1);
+        // Nothing changed: the key is still live with its credentials, the holding is there.
+        const row = await readKeyRow(admin, keyAId);
+        expect(row).not.toBeNull();
+        expect(row!.deleted_at).toBeNull();
+        expect(row!.api_key_encrypted).not.toBeNull();
+        expect(await holdingCountForKey(admin, keyAId)).toBe(1);
       } finally {
-        for (const id of holdingIds) {
-          try {
-            await admin.from("allocator_holdings").delete().eq("id", id);
-          } catch {
-            /* ignore */
-          }
-        }
-        for (const id of apiKeyIds) {
-          try {
-            await admin.from("api_keys").delete().eq("id", id);
-          } catch {
-            /* ignore */
-          }
-        }
-        await cleanupLiveDbRow(admin, cleanup);
+        await cleanupSeeds(admin, seeds);
       }
     },
     30_000,
   );
 
   it.skipIf(!HAS_LIVE_DB)(
-    "cascade=false + no holdings: returns 0 and removes the key cleanly",
+    "a key that feeds a strategy: raises 23503 KEY_LINKED_TO_STRATEGY; nothing changed",
     async () => {
       const admin = createLiveAdminClient();
       const ts = Date.now();
-      const cleanup: Parameters<typeof cleanupLiveDbRow>[1] = { userIds: [] };
-      const apiKeyIds: string[] = [];
+      const seeds = {
+        holdingIds: [] as string[],
+        strategyIds: [] as string[],
+        apiKeyIds: [] as string[],
+        userIds: [] as string[],
+      };
       try {
-        const password = `RpcCleanC${ts}!`;
-        const email = `rpc069-clean-${ts}@test.sec`;
+        const password = `RpcLinkedD${ts}!`;
+        const email = `rpc069-linked-${ts}@test.sec`;
         const ownerId = await createTestUser(admin, email, password);
-        cleanup.userIds!.push(ownerId);
+        seeds.userIds.push(ownerId);
 
-        const keyId = await seedApiKey(admin, ownerId, `clean-${ts}`);
-        apiKeyIds.push(keyId);
+        const keyId = await seedApiKey(admin, ownerId, `linked-${ts}`);
+        seeds.apiKeyIds.push(keyId);
+        const { data: strat, error: stratErr } = await admin
+          .from("strategies")
+          .insert({
+            user_id: ownerId,
+            name: `__test_rpc069_linked_${ts}`,
+            api_key_id: keyId,
+          })
+          .select("id")
+          .single();
+        if (stratErr || !strat) {
+          throw new Error(`strategies seed: ${stratErr?.message}`);
+        }
+        seeds.strategyIds.push((strat as { id: string }).id);
 
         const clientOwner = await createAuthedClient(email, password);
         if (!clientOwner) return;
@@ -351,24 +377,21 @@ describe("Migration 069 — delete_allocator_api_key RPC (MANAGE-03 Disconnect c
           "delete_allocator_api_key",
           { p_api_key_id: keyId, p_cascade_holdings: false },
         );
-        expect(error).toBeNull();
-        expect(data).toBe(0);
+        expect(data).toBeNull();
+        expect(error).not.toBeNull();
+        // 23503 is the code the shipped dialog already answers by re-running its checks;
+        // the message is a constant with no detail (it may not name another tenant's strategy).
+        expect((error as { code?: string }).code).toBe("23503");
+        expect((error as { message?: string }).message).toBe(
+          "KEY_LINKED_TO_STRATEGY",
+        );
 
-        const { count: keyCount } = await admin
-          .from("api_keys")
-          .select("*", { count: "exact", head: true })
-          .eq("id", keyId);
-        expect(keyCount).toBe(0);
-        apiKeyIds.length = 0;
+        const row = await readKeyRow(admin, keyId);
+        expect(row).not.toBeNull();
+        expect(row!.deleted_at).toBeNull();
+        expect(row!.api_key_encrypted).not.toBeNull();
       } finally {
-        for (const id of apiKeyIds) {
-          try {
-            await admin.from("api_keys").delete().eq("id", id);
-          } catch {
-            /* already gone */
-          }
-        }
-        await cleanupLiveDbRow(admin, cleanup);
+        await cleanupSeeds(admin, seeds);
       }
     },
     30_000,
@@ -380,6 +403,6 @@ describe("Migration 069 — delete_allocator_api_key RPC (MANAGE-03 Disconnect c
   });
 });
 
-// Phase 176 LEGACYRETIRE (D-02): the migration 077 last-key equity-snapshot
-// cascade was retired with the dropped snapshot table. The sole-key delete is
-// now pinned by supabase/tests/test_api_key_delete_atomicity.sql Part 3.
+// Phase 176 LEGACYRETIRE (D-02) retired the last-key equity-snapshot cascade with the dropped
+// snapshot table, and Phase 294 removed the last-key wipe of the derived series altogether.
+// The sole-key delete is pinned by supabase/tests/test_api_key_delete_atomicity.sql Part 3.
