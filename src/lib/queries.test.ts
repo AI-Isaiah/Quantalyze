@@ -2197,6 +2197,161 @@ describe("failingKeyExits: the compose's exited-key list reaches the Overview (1
 });
 
 // ---------------------------------------------------------------------------
+// Phase 289 plan 08 (BAUM-03, T-289-18). The compose writes `key_omissions` (a key left out of
+// AUM by its anchor, with a closed reason) and `no_capital_exited_keys` (a key whose live read
+// found no capital after a day). Both name facts of the compose run, so a refused book still
+// names them: they need a version 2 payload and NOT a trustworthy one, and they are not behind
+// the `ready` gate. The JSONB is worker-written and untrusted: read defensively, counts only.
+// ---------------------------------------------------------------------------
+describe("keyOmissions and noCapitalExitedKeys: the compose's out-of-AUM lists reach S3 (289-08)", () => {
+  const key = (id: string) => ({
+    id,
+    is_active: true,
+    exchange: "okx",
+    label: id,
+    sync_status: "complete",
+    last_sync_at: "2026-10-09T00:00:00Z",
+    disconnected_at: null,
+    venue_account_id: `va-${id}`,
+    account_share_kind: null,
+    account_shared_with_api_key_id: null,
+  });
+  const KEYS = [key("K1"), key("K2"), key("K3")];
+  const row = (extra: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    payload: {
+      version: 2,
+      is_trustworthy: true,
+      curve: [{ date: "2026-10-09", equity_usd: 100 }],
+      returns: [{ date: "2026-10-09", r: 0.01 }],
+      flags: [],
+      ...extra,
+      ...over,
+    } as Record<string, unknown>,
+    computed_at: "2026-10-10T05:30:00Z",
+  });
+  const call = (r: Parameters<typeof derivePhase07Fields>[2]) => derivePhase07Fields(KEYS, [], r);
+
+  it("reads both lists, sorted by key id, on a ready book", () => {
+    const result = call(
+      row({
+        key_omissions: [
+          { api_key_id: "K2", reason: "balance_error" },
+          { api_key_id: "K1", reason: "dust" },
+        ],
+        no_capital_exited_keys: [{ api_key_id: "K3", reason: "nonpositive", day: "2026-10-01" }],
+      }),
+    );
+    expect(result.equityHistoryState).toBe("ready");
+    expect(result.keyOmissions).toEqual([
+      { apiKeyId: "K1", reason: "dust" },
+      { apiKeyId: "K2", reason: "balance_error" },
+    ]);
+    expect(result.noCapitalExitedKeys).toEqual([
+      { apiKeyId: "K3", reason: "nonpositive", day: "2026-10-01" },
+    ]);
+  });
+
+  it("a REFUSED book (not trustworthy, rebuilding) still names its omissions: the line explains the refusal", () => {
+    const result = call(
+      row(
+        {
+          key_omissions: [{ api_key_id: "K2", reason: "balance_error" }],
+          no_capital_exited_keys: [{ api_key_id: "K3", reason: "dust", day: "2026-10-01" }],
+        },
+        { is_trustworthy: false },
+      ),
+    );
+    expect(result.equityHistoryState).toBe("rebuilding");
+    expect(result.keyOmissions).toEqual([{ apiKeyId: "K2", reason: "balance_error" }]);
+    expect(result.noCapitalExitedKeys).toEqual([{ apiKeyId: "K3", reason: "dust", day: "2026-10-01" }]);
+  });
+
+  it("is empty for a payload that is not version 2, a null row and an absent field, all silently", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const lists = { key_omissions: [{ api_key_id: "K1", reason: "dust" }] };
+      expect(call(row(lists, { version: 1 })).keyOmissions).toEqual([]);
+      expect(call(row(lists, { version: undefined })).keyOmissions).toEqual([]);
+      expect(call(null).keyOmissions).toEqual([]);
+      expect(call(null).noCapitalExitedKeys).toEqual([]);
+      expect(call(row({})).keyOmissions).toEqual([]);
+      expect(call(row({})).noCapitalExitedKeys).toEqual([]);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  describe("an entry that cannot be trusted is dropped and counted, never named (T-289-18)", () => {
+    let errorSpy: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      recorders.sentryCalls.length = 0;
+    });
+    afterEach(() => errorSpy.mockRestore());
+
+    const goodOmission = { api_key_id: "K1", reason: "dust" };
+    const goodExit = { api_key_id: "K1", reason: "dust", day: "2026-10-01" };
+
+    it("drops a key the owner does not hold, and logs received vs kept with no id or reason", () => {
+      const result = call(
+        row({ key_omissions: [goodOmission, { api_key_id: "not-mine", reason: "balance_error" }] }),
+      );
+      expect(result.keyOmissions?.map((e) => e.apiKeyId)).toEqual(["K1"]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const message = String(errorSpy.mock.calls[0].join(" "));
+      expect(message).toContain("received 2");
+      expect(message).toContain("kept 1");
+      for (const leak of ["not-mine", "K1", "balance_error", "dust"]) expect(message).not.toContain(leak);
+      expect(recorders.sentryCalls).toHaveLength(1);
+      expect(recorders.sentryCalls[0].opts).toMatchObject({
+        tags: { op: "readKeyOmissions" },
+        level: "warning",
+      });
+    });
+
+    it.each([
+      ["an entry that is not an object", null],
+      ["an unknown reason", { api_key_id: "K2", reason: "revoked" }],
+      ["a missing reason", { api_key_id: "K2" }],
+      ["a reason that is not a string", { api_key_id: "K2", reason: 7 }],
+      ["a duplicate of an earlier key", { api_key_id: "K1", reason: "balance_error" }],
+    ])("drops %s from key_omissions and logs it", (_label, bad) => {
+      const result = call(row({ key_omissions: [goodOmission, { api_key_id: "K3", reason: "flow_drop" }, bad] }));
+      expect(result.keyOmissions?.map((e) => e.apiKeyId)).toEqual(["K1", "K3"]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0].join(" "))).toContain("received 3, kept 2");
+    });
+
+    it.each([
+      ["an unknown reason", { api_key_id: "K2", reason: "balance_error", day: "2026-10-01" }],
+      ["a missing day", { api_key_id: "K2", reason: "dust" }],
+      ["a day with the wrong shape", { api_key_id: "K2", reason: "dust", day: "10/01/2026" }],
+      ["a day that is not on the calendar", { api_key_id: "K2", reason: "dust", day: "2026-02-31" }],
+      ["a null day (a no-capital exit always has one)", { api_key_id: "K2", reason: "dust", day: null }],
+    ])("drops %s from no_capital_exited_keys and logs it", (_label, bad) => {
+      const result = call(row({ no_capital_exited_keys: [goodExit, bad] }));
+      expect(result.noCapitalExitedKeys?.map((e) => e.apiKeyId)).toEqual(["K1"]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0].join(" "))).toContain("received 2, kept 1");
+      expect(recorders.sentryCalls[0].opts).toMatchObject({ tags: { op: "readNoCapitalExitedKeys" } });
+    });
+
+    it("logs when the field is present but is not a list", () => {
+      expect(call(row({ key_omissions: goodOmission })).keyOmissions).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0].join(" "))).toContain("not an array");
+    });
+
+    it("does not log when every entry is kept", () => {
+      call(row({ key_omissions: [goodOmission], no_capital_exited_keys: [goodExit] }));
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(recorders.sentryCalls).toHaveLength(0);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Phase 198 plan 03 (D-01, ROUTE-07). The Overview message names the key and the
 // missing days, so the payload carries `keyDataGaps`, computed on the server from
 // data it already reads. The account identity (`venue_account_id`) is read here to

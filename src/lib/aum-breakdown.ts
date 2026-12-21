@@ -30,6 +30,44 @@ export const AUM_BASIS_TOKENS = ["account_equity", "wallet_only"] as const;
 
 export type AumBasis = (typeof AUM_BASIS_TOKENS)[number];
 
+/** Phase 289 plan 08 (BAUM-03): the payload field the compose writes a no-capital exit list under. */
+export const NO_CAPITAL_EXITED_FIELD = "no_capital_exited_keys";
+/**
+ * The closed reasons a key left out of AUM by its anchor can carry in `key_omissions`
+ * (`KEY_OMISSION_REASONS` in `allocator_equity_compose.py`; `NotInAumList.test.tsx` reads the
+ * Python set raw and asserts the two agree, resolving its two constants).
+ */
+export const KEY_OMISSION_REASONS = [
+  "dust",
+  "nonpositive",
+  "balance_error",
+  "nonfinite",
+  "flow_drop",
+  "native_unit",
+  "native_unpriced",
+] as const;
+export type KeyOmissionReason = (typeof KEY_OMISSION_REASONS)[number];
+/** The closed reasons a no-capital exit carries (`no_capital_exit_by_key`: a NULL live anchor, dust or nonpositive). */
+export const NO_CAPITAL_EXIT_REASONS = ["dust", "nonpositive"] as const;
+export type NoCapitalExitReason = (typeof NO_CAPITAL_EXIT_REASONS)[number];
+
+/** One key the compose left out of AUM by its anchor, with the closed reason. No amount ever travels with it. */
+export type KeyOmission = { apiKeyId: string; reason: KeyOmissionReason };
+/** One key whose live read found no capital after `day` (the last day the book counts it). */
+export type NoCapitalExitedKey = {
+  apiKeyId: string;
+  reason: NoCapitalExitReason;
+  day: string;
+};
+
+/**
+ * The dust threshold the S3 `.dust` line prints, in USD. Mirrors Python's
+ * `USD_FLOORS.dust_nav` (`account_unit.py`); `aum-breakdown-literal-pin.test.ts` reads that
+ * file raw and fails when the two differ. It is NOT `DUST_ABS_USD` / `DUST_BOOK_SHARE` in
+ * `allocations/lib/dust.ts`, which are the HOLDINGS dust rule (a different rule).
+ */
+export const DUST_NAV_FLOOR_USD = 100;
+
 export type KeyTerminal = {
   apiKeyId: string;
   levelUsd: number;
