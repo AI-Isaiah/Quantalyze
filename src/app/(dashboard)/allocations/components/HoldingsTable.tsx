@@ -66,12 +66,14 @@ import {
 // reproduces it for the next status.
 import {
   isCashHolding,
-  keyNeedsAttention,
   keyAttentionChipLabel,
   UNTRUSTED_KEY_SET_NOUN,
   UNKNOWN_KEY_STATUS_ROW_LABEL,
 } from "@/lib/closed-sets";
 import { holdingIsPriceGap } from "@/lib/holding-equity";
+// Phase 292-06 (EXPO-04, D-16): the ONE rule for which rows the show-revoked
+// toggle hides. All four filter and counter sites below call it.
+import { rowIsHiddenByToggle } from "../lib/key-toggle";
 import { OWN_CAPITAL } from "@/lib/capital-ownership";
 import { OwnershipTag } from "@/components/strategy/OwnershipTag";
 import { Button } from "@/components/ui/Button";
@@ -178,6 +180,12 @@ export interface HoldingRow {
    *  builder that omits the field is a type error instead of silently reading a
    *  soft-disconnected key as connected. */
   source_key_disconnected_at: string | null;
+  /**
+   * Phase 292-06 (EXPO-04). True for a row of a DEPARTED key (`departedHoldings`):
+   * the key's last read, shown while the show-revoked toggle is on, hidden and
+   * counted when it is off, and in no total. Absent is a live row.
+   */
+  departed?: boolean;
 }
 
 // ──────────────────────────────────────────────────────────────── new-mode types
@@ -755,22 +763,26 @@ function LegacyHoldingsTable({
   // D-16 sites 1 and 2 — filter + hidden counter. They MUST stay in lockstep:
   // a filter that hides a row a counter does not count is a row that vanishes
   // from the surface with no footer telling the reader it was dropped.
+  // Phase 292-06: both read `rowIsHiddenByToggle`, which also hides a departed
+  // key's rows, so the departed rows the panel passes are filtered AND counted.
   const visibleHoldings = showRevoked
     ? holdings
     : holdings.filter(
         (h) =>
-          !keyNeedsAttention({
+          !rowIsHiddenByToggle({
             sync_status: h.source_key_sync_status,
             disconnected_at: h.source_key_disconnected_at,
+            departed: h.departed,
           }),
       );
 
   const hiddenCount = showRevoked
     ? 0
     : holdings.filter((h) =>
-        keyNeedsAttention({
+        rowIsHiddenByToggle({
           sync_status: h.source_key_sync_status,
           disconnected_at: h.source_key_disconnected_at,
+          departed: h.departed,
         }),
       ).length;
 
@@ -876,6 +888,10 @@ function LegacyHoldingsTable({
                 <Fragment key={h.id}>
                   <tr
                     data-position-row={h.id}
+                    // Phase 292-06: a departed key's row. Totals and the
+                    // agreement test's DOM readers skip it; the chip and the
+                    // struck-through figures are the shipped ones.
+                    data-departed={h.departed === true ? "true" : undefined}
                     className="border-b border-border transition-colors last:border-b-0 hover:bg-page/50"
                     style={{ minHeight: 44 }}
                   >
@@ -1101,12 +1117,13 @@ function DesignHoldingsTable({
 
   // D-16 sites 4 and 5 — the design-mode filter + hidden counter, joined
   // against `revokedStatusByHoldingId`. Same lockstep requirement as the
-  // legacy pair above.
+  // legacy pair above. Design rows come from live `holdingsSummary` only, so
+  // `departed` is absent here, but the predicate is the one (292-06).
   const visibleRows = useMemo(() => {
     if (showRevoked) return rows;
     return rows.filter(
       (r) =>
-        !keyNeedsAttention({
+        !rowIsHiddenByToggle({
           sync_status: revokedStatusByHoldingId[r.id],
           disconnected_at: disconnectedAtByHoldingId[r.id],
         }),
@@ -1116,7 +1133,7 @@ function DesignHoldingsTable({
   const hiddenCount = useMemo(() => {
     if (showRevoked) return 0;
     return rows.filter((r) =>
-      keyNeedsAttention({
+      rowIsHiddenByToggle({
         sync_status: revokedStatusByHoldingId[r.id],
         disconnected_at: disconnectedAtByHoldingId[r.id],
       }),

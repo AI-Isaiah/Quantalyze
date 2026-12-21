@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -51,6 +51,7 @@ import {
   summarizeLiveHoldings,
 } from "./lib/live-holdings-summary";
 import { formatUsd } from "@/lib/dollar-validation";
+import { UNTRUSTED_KEY_SET_NOUN } from "@/lib/closed-sets";
 
 // ---------------------------------------------------------------------------
 // The fake database. Copied in shape from latest-holdings-per-key.test.ts
@@ -73,6 +74,9 @@ type KeyFx = {
   /** 167.1.1 SC-1: the key's sync status as the payload carries it. Absent
    *  means "complete", which every describe before SC-1 relies on. */
   sync_status?: string;
+  /** Phase 292-06: absent means active. `false` is an inactive-only departed
+   *  key: no sync status needing attention, so no chip. */
+  is_active?: boolean;
 };
 
 type HoldingFx = {
@@ -292,7 +296,7 @@ async function readBook(world: World) {
     .filter((k) => k.user_id === "user-1")
     .map((k) => ({
       id: k.id,
-      is_active: true,
+      is_active: k.is_active ?? true,
       exchange: k.exchange,
       label: k.label,
       sync_status: k.sync_status ?? "complete",
@@ -320,6 +324,9 @@ function renderPanel(book: { apiKeys: unknown[]; phase07: DerivedFields }) {
     alertCount: { critical: 0, high: 0, medium: 0, low: 0, total: 0 },
     outcomes: [],
     holdingsSummary: book.phase07.holdingsSummary,
+    // Phase 292-06 (EXPO-04): the departed keys' rows, which the tables show
+    // under the toggle and no total reads.
+    departedHoldings: book.phase07.departedHoldings,
     partialPositionReads: book.phase07.partialPositionReads,
     hasConnectedKeys: book.phase07.hasConnectedKeys,
     snapshotCount: 30,
@@ -365,6 +372,22 @@ function bodyRows(root: Element): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>("tbody > tr"));
 }
 
+/**
+ * The rows the totals are stated over. With the toggle on (its default) the
+ * tables also render a departed key's rows, marked `data-departed`, and those
+ * enter no total (EXPO-04). Skipping them here is what keeps "the invariant
+ * holds over live rows" from passing vacuously: the departed row is in the DOM
+ * and the readers still do not count it.
+ */
+function liveBodyRows(root: Element): HTMLElement[] {
+  return bodyRows(root).filter((tr) => !tr.hasAttribute("data-departed"));
+}
+
+/** The departed rows a table renders. */
+function departedBodyRows(root: Element): HTMLElement[] {
+  return bodyRows(root).filter((tr) => tr.hasAttribute("data-departed"));
+}
+
 /** `Okx · ETH` -> venue `okx`, symbol `ETH`. */
 function venueAndSymbol(cell: Element): { venue: string; symbol: string } {
   const label = cell.querySelector("span.font-medium")?.textContent ?? "";
@@ -378,7 +401,7 @@ function captionOf(cell: Element): string {
 
 /** Holdings table rows: spot only. */
 function holdingsTokens(): string[] {
-  return bodyRows(section("Holdings"))
+  return liveBodyRows(section("Holdings"))
     .map((tr) => {
       const cells = tr.querySelectorAll("td");
       const { venue, symbol } = venueAndSymbol(cells[0]);
@@ -389,14 +412,14 @@ function holdingsTokens(): string[] {
 }
 
 function holdingsTotal(): number {
-  return bodyRows(section("Holdings")).reduce(
+  return liveBodyRows(section("Holdings")).reduce(
     (sum, tr) => sum + parseMoney(tr.querySelectorAll("td")[4].textContent ?? ""),
     0,
   );
 }
 
 function openPositionTokens(): string[] {
-  return bodyRows(section("Open Positions"))
+  return liveBodyRows(section("Open Positions"))
     .map((tr) => {
       const first = tr.querySelectorAll("td")[0];
       const { venue, symbol } = venueAndSymbol(first);
@@ -406,7 +429,7 @@ function openPositionTokens(): string[] {
 }
 
 function openPositionsNotional(): number {
-  return bodyRows(section("Open Positions")).reduce((sum, tr) => {
+  return liveBodyRows(section("Open Positions")).reduce((sum, tr) => {
     const cell = tr.querySelector('td[title^="Notional exposure"]');
     return sum + parseMoney(cell?.textContent ?? "");
   }, 0);
@@ -841,6 +864,85 @@ describe("167.1.1 SC-1: two keys, one venue and asset, in the AUM, Open Position
         .map((h) => `${h.api_key_id}|${h.symbol}|${h.value_usd}`)
         .sort(),
     ).toEqual(["key-b|BTC-USDT-SWAP|50000", "key-b|BTC|25000"]);
+  });
+
+  it("with the toggle on, the departed key's spot row renders with its chip and enters no total", async () => {
+    const book = await readBook(world());
+    renderPanel(book);
+
+    // The row is in the DOM, marked, with the shipped chip and key caption, and
+    // its figure is the key's last read (25000).
+    const departed = departedBodyRows(section("Holdings"));
+    expect(departed).toHaveLength(1);
+    expect(within(departed[0]).getByText("Key revoked")).toBeTruthy();
+    expect(within(departed[0]).getByTestId("holding-key-label").textContent).toBe(
+      "Binance — Beta",
+    );
+    expect(parseMoney(departed[0].querySelectorAll("td")[4].textContent ?? "")).toBe(25000);
+
+    // WHY it is not vacuous: the row IS rendered and the live total is still
+    // 40000 (65000 if the marker were missing and the row were summed), and the
+    // card is unchanged.
+    expect(holdingsTotal()).toBe(40000);
+    expect(exposureGross()?.value).toBe(140000);
+  });
+
+  it("with the toggle off, the departed spot row is hidden and counted", async () => {
+    // key-c is departed by being INACTIVE alone: its sync status is healthy, so
+    // it has no chip and `keyNeedsAttention` does not see it. Only the
+    // `departed` term of the toggle predicate hides and counts it (OI-1).
+    const KEY_C = key("key-c", "binance", "Gamma", {
+      venue_account_id: "acct-C1",
+      is_active: false,
+    });
+    const base = world();
+    const book = await readBook({
+      keys: [...base.keys, KEY_C],
+      holdings: [
+        ...base.holdings,
+        spot("key-c", "binance", "2026-10-02", "2026-10-02T04:00:00+00:00", "ETH", 10000),
+      ],
+    });
+    renderPanel(book);
+
+    // With the toggle on (the default) both departed rows are in the table and
+    // the inactive-only one has no chip.
+    const shown = departedBodyRows(section("Holdings"));
+    expect(shown).toHaveLength(2);
+    const inactiveOnly = shown.find((tr) => tr.textContent?.includes("Gamma"));
+    expect(inactiveOnly).toBeDefined();
+    expect(within(inactiveOnly as HTMLElement).queryByText("Key revoked")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText(`Show holdings from ${UNTRUSTED_KEY_SET_NOUN}`));
+
+    // Both leave the table together, and the line counts both.
+    expect(departedBodyRows(section("Holdings"))).toHaveLength(0);
+    expect(
+      within(section("Holdings")).getByText(
+        new RegExp(`2 holdings hidden from ${UNTRUSTED_KEY_SET_NOUN}`),
+      ).textContent,
+    ).toBe(`2 holdings hidden from ${UNTRUSTED_KEY_SET_NOUN} · Show all`);
+    // Hiding them moves no figure.
+    expect(holdingsTotal()).toBe(40000);
+    expect(exposureGross()?.value).toBe(140000);
+  });
+
+  it("with the toggle on, the departed swap renders and the footer is the live key's P&L", async () => {
+    const book = await readBook(world());
+    renderPanel(book);
+
+    const departed = departedBodyRows(section("Open Positions"));
+    expect(departed).toHaveLength(1);
+    expect(within(departed[0]).getByText(/BTC-USDT-SWAP/)).toBeTruthy();
+    expect(within(departed[0]).getByTestId("holding-key-label").textContent).toBe(
+      "Binance — Beta",
+    );
+    // Live notional 100000 (the departed 50000 is in no total), and the footer
+    // is key-a's +1200, not +900 (1200 plus the departed -300).
+    expect(openPositionsNotional()).toBe(100000);
+    const footer = section("Open Positions").querySelector("tfoot")?.textContent ?? "";
+    expect(footer).toContain("+$1,200.00");
+    expect(footer).not.toContain("+$900.00");
   });
 
   it("the 167.1 marker, degrade branch: one row under each ref, a total of 41200, and an empty untrusted part", async () => {
