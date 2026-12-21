@@ -16,26 +16,27 @@ key-files:
   modified:
     - src/lib/portfolio-exposure.ts
     - src/lib/portfolio-exposure.test.ts
+    - src/lib/signed-in-dollar-census.test.ts
 decisions:
   - "SERIES_KEY_COLUMNS is local; the shared KEY_IDENTITY_COLUMNS is not widened"
   - "supersedeHoldings signature matched 292-04's SUMMARY exactly: (rows, keys, accountOf) => { counted, departed }; no deviation"
 metrics:
   completed: 2026-12-21
 status: complete
-commits: 2
+commits: 3
 plan_head_before: 7bce495a559dd4ee3dd14930c879955b42f8ece9
-plan_head_after: 61adafc2a6d5920dfcb6018a117819ccb301e322
+plan_head_after: c6098f26a
 actuals:
   tokens: 9000
   tasks: 2
-  commits: 2
+  commits: 3
 ---
 
 # Phase 292 Plan 11: both over-time series count live keys only Summary
 
 `fetchHoldings` now reads the three liveness columns through a local `SERIES_KEY_COLUMNS` and runs `supersedeHoldings` once per asof day, so a revoked, inactive or disconnected key's rows leave both `getNetExposureSeries` and `getAllocationSeries` on every day, through the same helper the dashboard card uses.
 
-`commits: 2` is measured from the ledger (`7bce495a5..HEAD`) before this SUMMARY's own commit.
+`commits: 3` counts the code commits (`7bce495a5..c6098f26a`) before the SUMMARY commits.
 
 ## Commits
 
@@ -43,6 +44,7 @@ actuals:
 |---|---|---|
 | 1 (tracer) | `53ec69411` | `SERIES_KEY_COLUMNS`, `supersedeHoldings` per asof day, net-series revoked-key arm, exact-union select pin |
 | 2 | `61adafc2a` | allocation-series arm, honest-empty arm, sign-in-failing arm |
+| fix (Rule 3) | `c6098f26a` | signed-in census resolves `SERIES_KEY_COLUMNS` |
 
 ## What changed
 
@@ -92,11 +94,21 @@ Backups under `/private/tmp/claude-501/s/552213121432/scratchpad/292-p11/` (`pe.
 - `npx vitest run src/lib/portfolio-exposure.test.ts src/lib/holdings-supersession.test.ts`: `Test Files  2 passed (2)`, `Tests  51 passed (51)` after Task 1; the Task 2 file alone is `Tests  42 passed (42)`.
 - `npx tsc --noEmit`: exit 0, no output.
 - `npm run lint`: every check printed OK through the last one (`check-demo-credential-digests ... 0 matches`) with no error line and no ELIFECYCLE.
-- WIDER_GATES_PLACEHOLDER
+- Wider gate `npx vitest run src/lib "src/app/(dashboard)/allocations"` (run with `--testTimeout=60000`, machine at load average about 21): 12471 of 12534 tests passed first run, 6 files failed. Re-run alone at a 120 s timeout: 4 of the 6 files passed (load timeouts). `RiskTabPanel.book-series.test.tsx` failed in the 6-file concurrent re-run and passed alone (3/3): a load flake. `src/lib/signed-in-dollar-census.test.ts` failed for a REAL reason caused by this plan (below) and passes after the fix (37/37). A first run at the default 5 s timeout had 179 failures, all load timeouts: the two files sampled (`queries.audit-2026-05-07`, `scenario-backbone-gates`) pass 49/49 at 60 s.
+- `npx tsc --noEmit` after the census fix: exit 0. `npx eslint --no-cache` on the census file: exit 0.
 
 ## Deviations from Plan
 
-None. The plan executed as written. `npm ci` was skipped by the dispatch prompt's instruction, not by choice.
+### Auto-fixed Issues
+
+**1. [Rule 3 - Blocking] The signed-in dollar census could not resolve the series key read's new constant**
+- **Found during:** the wider gate run after Task 2.
+- **Issue:** `src/lib/signed-in-dollar-census.test.ts` listed `portfolio-exposure.ts` under the non-literal select argument `KEY_IDENTITY_COLUMNS`. The read now passes `SERIES_KEY_COLUMNS`, so the census failed by name: "a non-literal select argument on api_keys (SERIES_KEY_COLUMNS) is not in NONLITERAL_READS". The file is not in the plan's `files_modified`; the failure is caused directly by this plan's change.
+- **Fix:** split the shared entry: `latest-holdings-per-key.ts` keeps `KEY_IDENTITY_COLUMNS`; `portfolio-exposure.ts` gets a `SERIES_KEY_COLUMNS` entry that resolves the constant's own template against the identity constant from source, so the full nine-column text is still judged by the census. Neuter (byte backup `census.bak`/`pe3.bak`, `cmp` restore `CMP_OK`): adding an unresolvable `${MYSTERY}` interpolation to `SERIES_KEY_COLUMNS` made `every RESOLVERS and NONLITERAL_READS entry resolves from source` and `no signed-in read of strategies or strategy_analytics names a dollar-valued column, a wildcard or an empty select` fail (`Tests  2 failed | 35 passed (37)`); restored, 37/37.
+- **Files modified:** `src/lib/signed-in-dollar-census.test.ts`
+- **Commit:** see Commits table.
+
+`npm ci` was skipped by the dispatch prompt's instruction, not by choice.
 
 ## Known limits reported (recorded, not fixed here)
 
