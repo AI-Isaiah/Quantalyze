@@ -202,10 +202,14 @@ function renderPositions(positions: PayloadStrategy[]) {
 }
 
 describe("HoldingsTable — strategy-rows render (F4b)", () => {
-  it("renders the Strategies table with all nine column headers", () => {
+  it("renders the Recorded allocations table with all nine column headers", () => {
     renderPositions([makeStrategy({ strategy_id: "a", alias: "Alpha Book" })]);
 
-    expect(screen.getByText("Strategies")).toBeInTheDocument();
+    // 292-07 (G11, FQ-13): "strategy" names the S2 concept now, so the table that
+    // counts recorded allocations is not headed `Strategies` any more. Two different
+    // counts never share one name.
+    expect(screen.getByText("Recorded allocations")).toBeInTheDocument();
+    expect(screen.queryByText("Strategies", { exact: true })).toBeNull();
     const table = screen.getByRole("table");
     expect(table).toHaveAttribute("data-table", "strategies");
 

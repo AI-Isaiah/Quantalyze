@@ -66,12 +66,14 @@ import {
 // reproduces it for the next status.
 import {
   isCashHolding,
-  keyNeedsAttention,
   keyAttentionChipLabel,
   UNTRUSTED_KEY_SET_NOUN,
   UNKNOWN_KEY_STATUS_ROW_LABEL,
 } from "@/lib/closed-sets";
 import { holdingIsPriceGap } from "@/lib/holding-equity";
+// Phase 292-06 (EXPO-04, D-16): the ONE rule for which rows the show-revoked
+// toggle hides. All four filter and counter sites below call it.
+import { rowIsHiddenByToggle } from "../lib/key-toggle";
 import { OWN_CAPITAL } from "@/lib/capital-ownership";
 import { OwnershipTag } from "@/components/strategy/OwnershipTag";
 import { Button } from "@/components/ui/Button";
@@ -111,17 +113,26 @@ function formatQuantity(n: number): string {
 }
 
 /**
- * Phase 164.6.6.2.1 plan 17 (D-17, D-21). How a native-unit account's USD value
- * was reached, stated only from stored fields: the quantity in its stored unit,
- * the mark the row was valued at, and the one thing the data guarantees about
- * that mark (`benchmark_prices` has no source column, so it is "the stored daily
- * close", never a named pair). Null when there is no well-formed stored unit or
- * no mark, so a USD-family row, and a row with nothing to state, say nothing.
+ * Phase 164.6.6.2.1 plan 17 (D-17, D-21); Phase 292 plan 02 (FX-04). How a
+ * native-unit account's USD value was reached, stated only from stored fields:
+ * the quantity in its stored unit, the mark the row was valued at, and the one
+ * thing the data guarantees about that mark (`benchmark_prices` has no source
+ * column, so it is "the stored daily close", never a named pair).
+ *
+ * The sentence is stated ONLY for the one writer that converts at a stored daily
+ * close: the MT5 native account path (venue `mt5`). A ticker-priced row (an OKX
+ * spot BTC holding carries a stored unit too) and a par-valued row (an MT5 USDT
+ * or USDC account is marked at exactly 1) did not undergo that conversion, and
+ * no row states a conversion it did not undergo (292-CONTEXT "Units"). A stored
+ * daily BTC close is never exactly 1, so an MT5 native row never loses its
+ * sentence. Null when there is no well-formed stored unit, no mark, or the row
+ * was not converted at a stored close.
  */
 function nativeValueBasis(h: HoldingRow, unit: string | null): string | null {
   if (unit === null) return null;
+  if (h.venue.trim().toLowerCase() !== "mt5") return null;
   const mark = h.mark_price_usd;
-  if (mark == null || !Number.isFinite(mark)) return null;
+  if (mark == null || !Number.isFinite(mark) || mark === 1) return null;
   return `${nativeAmount(h.quantity, unit)} × ${formatUsdPrice(mark)}, converted from ${unit} at the stored daily ${unit} close`;
 }
 
@@ -169,6 +180,12 @@ export interface HoldingRow {
    *  builder that omits the field is a type error instead of silently reading a
    *  soft-disconnected key as connected. */
   source_key_disconnected_at: string | null;
+  /**
+   * Phase 292-06 (EXPO-04). True for a row of a DEPARTED key (`departedHoldings`):
+   * the key's last read, shown while the show-revoked toggle is on, hidden and
+   * counted when it is off, and in no total. Absent is a live row.
+   */
+  departed?: boolean;
 }
 
 // ──────────────────────────────────────────────────────────────── new-mode types
@@ -463,9 +480,9 @@ function StrategyRowsTable({
   return (
     <section className="rounded-sm border border-border bg-surface">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
-          Strategies
-        </h3>
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+          Recorded allocations
+        </h2>
       </div>
 
       {/* D-15 — five arms (COPY-02 added the fourth), in the order they matter (the StrategyTable
@@ -563,7 +580,7 @@ function StrategyRowsTable({
       )}
 
       {sortedRows.length > 0 && (
-        <ResponsiveTable label="Strategies">
+        <ResponsiveTable label="Recorded allocations">
         <table className="w-full text-sm" data-table="strategies">
           <thead>
             <tr className="border-b border-border text-left text-micro uppercase tracking-wider text-text-muted">
@@ -746,22 +763,26 @@ function LegacyHoldingsTable({
   // D-16 sites 1 and 2 — filter + hidden counter. They MUST stay in lockstep:
   // a filter that hides a row a counter does not count is a row that vanishes
   // from the surface with no footer telling the reader it was dropped.
+  // Phase 292-06: both read `rowIsHiddenByToggle`, which also hides a departed
+  // key's rows, so the departed rows the panel passes are filtered AND counted.
   const visibleHoldings = showRevoked
     ? holdings
     : holdings.filter(
         (h) =>
-          !keyNeedsAttention({
+          !rowIsHiddenByToggle({
             sync_status: h.source_key_sync_status,
             disconnected_at: h.source_key_disconnected_at,
+            departed: h.departed,
           }),
       );
 
   const hiddenCount = showRevoked
     ? 0
     : holdings.filter((h) =>
-        keyNeedsAttention({
+        rowIsHiddenByToggle({
           sync_status: h.source_key_sync_status,
           disconnected_at: h.source_key_disconnected_at,
+          departed: h.departed,
         }),
       ).length;
 
@@ -830,7 +851,9 @@ function LegacyHoldingsTable({
               <th className="px-4 py-2 text-right font-semibold">
                 Unrealized P&amp;L
               </th>
-              <th className="w-10 px-2 py-2" aria-label="Notes" />
+              <th className="w-10 px-2 py-2">
+                <span className="sr-only">Notes</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -867,6 +890,10 @@ function LegacyHoldingsTable({
                 <Fragment key={h.id}>
                   <tr
                     data-position-row={h.id}
+                    // Phase 292-06: a departed key's row. Totals and the
+                    // agreement test's DOM readers skip it; the chip and the
+                    // struck-through figures are the shipped ones.
+                    data-departed={h.departed === true ? "true" : undefined}
                     className="border-b border-border transition-colors last:border-b-0 hover:bg-page/50"
                     style={{ minHeight: 44 }}
                   >
@@ -1092,12 +1119,13 @@ function DesignHoldingsTable({
 
   // D-16 sites 4 and 5 — the design-mode filter + hidden counter, joined
   // against `revokedStatusByHoldingId`. Same lockstep requirement as the
-  // legacy pair above.
+  // legacy pair above. Design rows come from live `holdingsSummary` only, so
+  // `departed` is absent here, but the predicate is the one (292-06).
   const visibleRows = useMemo(() => {
     if (showRevoked) return rows;
     return rows.filter(
       (r) =>
-        !keyNeedsAttention({
+        !rowIsHiddenByToggle({
           sync_status: revokedStatusByHoldingId[r.id],
           disconnected_at: disconnectedAtByHoldingId[r.id],
         }),
@@ -1107,7 +1135,7 @@ function DesignHoldingsTable({
   const hiddenCount = useMemo(() => {
     if (showRevoked) return 0;
     return rows.filter((r) =>
-      keyNeedsAttention({
+      rowIsHiddenByToggle({
         sync_status: revokedStatusByHoldingId[r.id],
         disconnected_at: disconnectedAtByHoldingId[r.id],
       }),

@@ -42,6 +42,22 @@ function signed(side: ExposureSlice["side"], valueUsd: number): number {
   return side === "short" ? -valueUsd : valueUsd;
 }
 
+/**
+ * Phase 292 plan 05 (EXPO-01). The Long and Short figures of a snapshot, derived
+ * from its slices (D-P2 signed math, no invented data): LONG is the sum of the
+ * positive signed values, SHORT the magnitude of the negative ones. The one
+ * rule behind the combined card's Long and Short cells AND the per-key table's,
+ * so the two cannot drift. Moved verbatim out of `ExposureByClass`.
+ */
+export function longShortOf(snapshot: Pick<ExposureSnapshot, "slices">): {
+  long: number;
+  short: number;
+} {
+  const long = snapshot.slices.reduce((a, s) => (s.signedValueUsd > 0 ? a + s.signedValueUsd : a), 0);
+  const short = snapshot.slices.reduce((a, s) => (s.signedValueUsd < 0 ? a - s.signedValueUsd : a), 0);
+  return { long, short };
+}
+
 export function exposureSnapshotFromHoldings(
   rows: ReadonlyArray<ExposureHoldingRow>,
 ): ExposureSnapshot | null {

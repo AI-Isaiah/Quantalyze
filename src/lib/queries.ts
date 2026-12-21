@@ -85,7 +85,7 @@ import type {
 import { SUPPORTED_EXCHANGES, type SupportedExchange } from "./utils";
 import { holdingScopeKey } from "./keys";
 import { holdingEquityContribution } from "@/lib/holding-equity";
-import { oneKeyPerAccountDay } from "./holdings-account-day";
+import { supersedeHoldings } from "./holdings-supersession";
 import {
   fetchLatestHoldingsPerKey,
   latestHoldingsPerKey,
@@ -3407,7 +3407,8 @@ export interface MyAllocationDashboardPayload {
   partialPositionReads?: Array<{ api_key_id: string; asof: string }>;
   /**
    * Phase 170.4 plan 07 (D-10). The row set the Scenario fingerprint is built
-   * from: EVERY live key's rows at its account's newest day, as `symbol`,
+   * from: EVERY key's rows at its account's newest day, departed keys
+   * included, as `symbol`,
    * `venue` and `holding_type` only. It is deliberately NOT narrowed by the
    * one-key-per-account-day rule that `holdingsSummary` carries: the commit
    * RPC (`commit_scenario_batch`, migration 20260929120000) recomputes the
@@ -3421,6 +3422,23 @@ export interface MyAllocationDashboardPayload {
     venue: string;
     holding_type: "spot" | "derivative";
   }>;
+  /**
+   * Phase 292 plan 04 (EXPO-04). The departed keys' last rows (`!isLiveKey`:
+   * inactive, revoked or disconnected), in the shape of `holdingsSummary`. For
+   * the Positions tables under the departed toggle only, never in a total:
+   * `holdingsSummary` holds live keys' rows alone. Optional so legacy fixtures
+   * compile; the dashboard read always sets it.
+   */
+  departedHoldings?: MyAllocationDashboardPayload["holdingsSummary"];
+  /**
+   * Phase 292 plan 05 (EXPO-01). The keys whose newest clean poll, at their
+   * account's newest reading day, read zero positions
+   * (`fetchLatestHoldingsPerKey`'s `emptyReadKeyIds`). The Exposure-by-key table
+   * prints `$0` for them and `—` for a key with no reading. Display only: no
+   * total reads it, and the scenario mode never carries it. Optional so legacy
+   * fixtures compile; the dashboard read always sets it.
+   */
+  emptyReadKeyIds?: string[];
   /**
    * Per VOICES-ACCEPTED f9: sorted, deduped display-cased venue
    * labels from the allocator's active api_keys (e.g., ["Binance",
@@ -5109,6 +5127,10 @@ export function derivePhase07Fields(
   // that pass no holdings rows; a counted row whose key it lacks throws
   // `HoldingsIdentityError` (Phase 235 HOLD-01).
   accountByKey: Readonly<Record<string, string>> = {},
+  // Phase 292 plan 05 (EXPO-01): the keys read with zero positions
+  // (`fetchLatestHoldingsPerKey`'s `emptyReadKeyIds`). Defaulted so callers that
+  // pass no holdings read name no key.
+  emptyReadKeyIds: ReadonlyArray<string> = [],
 ): Pick<
   MyAllocationDashboardPayload,
   | "holdingsSummary"
@@ -5128,6 +5150,8 @@ export function derivePhase07Fields(
   | "failingKeyExits"
   | "partialPositionReads"
   | "holdingsFingerprintRows"
+  | "departedHoldings"
+  | "emptyReadKeyIds"
   | "activeVenues"
   | "hasConnectedKeys"
 > {
@@ -5255,9 +5279,10 @@ export function derivePhase07Fields(
   // alone, so two live keys holding one symbol on one venue lost one key's
   // position (Holdings understated, and under D-01 Exposure would too). The key
   // is now `${api_key_id}|${scope}`: each key's position is its own row and
-  // every total over `holdingsSummary` is the sum over keys. Departed and
-  // superseded keys are already removed by the read, so no cross-key dedup is
-  // needed here.
+  // every total over `holdingsSummary` is the sum over keys. The read keeps
+  // EVERY owned key, departed ones included (a revoked key's last rows still
+  // arrive), and the display filter is `supersedeHoldings` below, applied after
+  // the fingerprint rows are taken.
   //
   // Phase 167.1.2 D-16: the collapse runs only over each key's rows at that
   // key's own latest asof (latestHoldingsPerKey), so a position a key closed
@@ -5290,17 +5315,25 @@ export function derivePhase07Fields(
     holding_type: r.holding_type,
   }));
 
+  // Phase 292 EXPO-04: departed keys (`!isLiveKey`) leave every total. They are
+  // dropped BEFORE the account rule, so a departed key that would win an
+  // account-day tie never takes a live key's rows with it.
+  //
   // Phase 170.4 D-10: keys that share ONE exchange account count once per day
   // in DOLLARS (plan 11's rule, picked per holding type: latest `updated_at`
   // instant over the key's rows of the type, ties by smallest lowercase
   // api_key_id; review WR-01). Holdings, Open Positions, Exposure, the live AUM and
   // the Scenario default weights read `holdingsSummary`, so they carry the
-  // winner's rows only; keys on different accounts all stay (D-08).
-  const dollarRows = oneKeyPerAccountDay(
+  // live winner's rows only; keys on different accounts all stay (D-08). The
+  // departed keys' rows travel in `departedHoldings`, which no total reads.
+  const { counted: dollarRows, departed: departedRows } = supersedeHoldings(
     perKeyRows,
+    apiKeys,
     strictAccountOf(accountByKey),
   );
-  const holdingsSummary = dollarRows.map((r) => ({
+  const toSummaryRow = (
+    r: (typeof perKeyRows)[number],
+  ): MyAllocationDashboardPayload["holdingsSummary"][number] => ({
     symbol: r.symbol,
     quantity: r.quantity,
     mark_price_usd: r.mark_price,
@@ -5313,7 +5346,9 @@ export function derivePhase07Fields(
     unrealized_pnl_usd: r.unrealized_pnl_usd,
     quantity_unit: parseReturnsUnit(r.quantity_unit),
     asof: r.asof,
-  }));
+  });
+  const holdingsSummary = dollarRows.map(toSummaryRow);
+  const departedHoldings = departedRows.map(toSummaryRow);
   // The partial-read note names the poll whose rows are shown: only keys that
   // still hold a row in `holdingsSummary`.
   const shownKeyIds = new Set(holdingsSummary.map((h) => h.api_key_id));
@@ -5338,6 +5373,8 @@ export function derivePhase07Fields(
       .filter((p) => shownKeyIds.has(p.api_key_id))
       .map((p) => ({ ...p })),
     holdingsFingerprintRows,
+    departedHoldings,
+    emptyReadKeyIds: [...emptyReadKeyIds],
     activeVenues,
     hasConnectedKeys,
   };
@@ -5871,6 +5908,8 @@ export const getMyAllocationDashboard = cache(
       // Phase 170.4 D-10: each contributing key's exchange account, so keys that
       // share one account count once per day in the dollar totals.
       phase07HoldingsRes.accountByKey,
+      // Phase 292 plan 05: keys whose newest clean poll read zero positions.
+      phase07HoldingsRes.emptyReadKeyIds,
     );
 
     // Phase 169.4 plan 02 (SC3, D-09, D-69): the Overview's BTC comparator

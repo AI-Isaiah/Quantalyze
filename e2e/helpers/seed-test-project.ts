@@ -1117,6 +1117,114 @@ export async function seedAllocatorBook(opts: {
   return { apiKeyId: keyId };
 }
 
+/**
+ * Phase 292 plan 08 (S6, EXPO-01, EXPO-04) — a SEVERAL-KEY holdings book for an
+ * EXISTING allocator, so the Holdings tab measures its new `Exposure by key`
+ * table over more than one row and its departed-row path under the toggle.
+ *
+ * Built on {@link seedAllocatorBook} (key one: a live binance key, one BTC spot
+ * row, the derived equity curve that clears the EmptyState gate), then adds,
+ * through the same guarded `getAdmin()` client (its `assertNotProductionSupabaseUrl`
+ * fires before any write, so this can only ever touch a TEST or local stack):
+ *   - key two: a live OKX key (a different exchange and its own
+ *     `venue_account_id`, so the account rule keeps both keys) with one spot row
+ *     and one derivative row dated today;
+ *   - key three: a REVOKED key (`sync_status` `revoked`, so `isLiveKey` is false
+ *     and its rows are the page's departed rows) with one spot row dated 30 days
+ *     earlier, which the Holdings table shows under the toggle with its
+ *     `Key revoked` chip and counts in the hidden-count line when the toggle is off.
+ *
+ * Every other caller of `seedAllocatorBook` is byte-identical: this helper only
+ * calls it. Labels and ids are synthetic (`uniqueSuffix`), with the same
+ * placeholder-ciphertext idiom; no real credential, account number or PROD id.
+ *
+ * @returns the three key ids.
+ */
+export async function seedAllocatorKeyBook(opts: {
+  allocatorUserId: string;
+  days?: number;
+}): Promise<{ apiKeyId: string; secondKeyId: string; revokedKeyId: string }> {
+  const admin = getAdmin();
+  const { apiKeyId } = await seedAllocatorBook({
+    allocatorUserId: opts.allocatorUserId,
+    days: opts.days,
+  });
+
+  const asofToday = new Date().toISOString().slice(0, 10);
+  const asofOlder = new Date(Date.now() - 30 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+  // Key two: live, a different exchange, its own account id.
+  const secondKeyId = await insertApiKeyViaRpc(admin, {
+    userId: opts.allocatorUserId,
+    exchange: "okx",
+    label: `e2e-keybook-live-${uniqueSuffix(6)}`,
+    apiKeyEncrypted: "e2e-placeholder-ciphertext",
+    venueAccountId: `e2e-${uniqueSuffix(8)}`,
+  });
+  const { error: sErr } = await admin.from("allocator_holdings").insert([
+    {
+      allocator_id: opts.allocatorUserId,
+      api_key_id: secondKeyId,
+      venue: "okx",
+      symbol: "ETH",
+      asof: asofToday,
+      holding_type: "spot",
+      side: "long",
+      quantity: 10,
+      value_usd: 35_000,
+      mark_price: 3_500,
+    },
+    {
+      allocator_id: opts.allocatorUserId,
+      api_key_id: secondKeyId,
+      venue: "okx",
+      symbol: "BTC-USDT-SWAP",
+      asof: asofToday,
+      holding_type: "derivative",
+      side: "short",
+      quantity: 0.5,
+      value_usd: 50_000,
+      entry_price: 101_000,
+      mark_price: 100_000,
+      unrealized_pnl_usd: 500,
+    },
+  ]);
+  if (sErr) {
+    throw new Error(`seedAllocatorKeyBook (second key holdings) failed: ${sErr.message}`);
+  }
+
+  // Key three: revoked, with one older row. A revoked key is departed
+  // (`isLiveKey` false): its row leaves every total and shows only under the
+  // toggle. The column write goes through the writer's `extras` UPDATE.
+  const revokedKeyId = await insertApiKeyViaRpc(admin, {
+    userId: opts.allocatorUserId,
+    exchange: "bybit",
+    label: `e2e-keybook-revoked-${uniqueSuffix(6)}`,
+    apiKeyEncrypted: "e2e-placeholder-ciphertext",
+    venueAccountId: `e2e-${uniqueSuffix(8)}`,
+    extras: { sync_status: "revoked" },
+  });
+  const { error: rErr } = await admin.from("allocator_holdings").insert({
+    allocator_id: opts.allocatorUserId,
+    api_key_id: revokedKeyId,
+    venue: "bybit",
+    symbol: "SOL",
+    asof: asofOlder,
+    holding_type: "spot",
+    side: "long",
+    quantity: 100,
+    value_usd: 15_000,
+    mark_price: 150,
+  });
+  if (rErr) {
+    throw new Error(`seedAllocatorKeyBook (revoked key holdings) failed: ${rErr.message}`);
+  }
+
+  return { apiKeyId, secondKeyId, revokedKeyId };
+}
+
 // ---------------------------------------------------------------------------
 // Phase 91 / Plan 91-02 (QA-02, QA-03, CONTEXT D2) — the ONE composite fixture.
 // ---------------------------------------------------------------------------

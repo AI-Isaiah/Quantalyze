@@ -52,6 +52,8 @@ import {
   seedTestAllocator,
   seedStrategyWithHistory,
   seedBridgeCandidate,
+  seedAllocatorBook,
+  seedAllocatorKeyBook,
   cleanupStrategiesByNamePrefix,
   insertApiKeyViaRpc,
 } from "./helpers/seed-test-project";
@@ -301,6 +303,90 @@ test.describe("axe app-wide (A11Y-01) — authed standalone routes", () => {
       await expect(
         page.locator('[data-testid="wizard-exchange-binance"]'),
       ).toBeVisible({ timeout: 10_000 });
+      const results = await buildAxe(page).analyze();
+      expect(results.violations).toEqual([]);
+    });
+
+    // Phase 292 plan 08 (S6, EXPO-01, EXPO-04) — the Holdings tab in the USD view, where
+    // the sweep's honest-empty allocator never draws the new `Exposure by key` table.
+    // Three cases, each under the same strict all-impact gate:
+    //   1. a one-strategy book (seedAllocatorBook: one live key);
+    //   2. a several-strategy book (seedAllocatorKeyBook: two live keys, one revoked key
+    //      with an older row) with the toggle on, which is the default, anchored on the
+    //      departed row's `Key revoked` chip so a seed that drew no departed row fails
+    //      by name;
+    //   3. the same book after the `Show holdings from keys needing attention` toggle is
+    //      switched off, anchored on the shipped hidden-count line.
+    // Every case also pins the table's own row count, so a page that never drew
+    // `Exposure by key` cannot scan clean against nothing (W-02).
+    const HOLDINGS_TAB = "/allocations?tab=holdings";
+    const EXPOSURE_BY_KEY = 'h3:has-text("Exposure by key")';
+    const TOGGLE_LABEL = "Show holdings from keys needing attention";
+
+    test(`zero WCAG-AA violations on /allocations?tab=holdings one-strategy book @ ${vp.name}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      const allocator = await seedTestAllocator();
+      await seedAllocatorBook({ allocatorUserId: allocator.userId });
+      await loginViaForm(page, allocator.email, allocator.password);
+
+      const res = await page.goto(HOLDINGS_TAB);
+      if (res && res.status() >= 400) {
+        throw new Error(`${HOLDINGS_TAB} returned HTTP ${res.status()}`);
+      }
+      await expect(page.locator(EXPOSURE_BY_KEY)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId("key-exposure-row")).toHaveCount(1);
+      const results = await buildAxe(page).analyze();
+      expect(results.violations).toEqual([]);
+    });
+
+    test(`zero WCAG-AA violations on /allocations?tab=holdings several-strategy book, toggle on, departed row shown @ ${vp.name}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      const allocator = await seedTestAllocator();
+      await seedAllocatorKeyBook({ allocatorUserId: allocator.userId });
+      await loginViaForm(page, allocator.email, allocator.password);
+
+      const res = await page.goto(HOLDINGS_TAB);
+      if (res && res.status() >= 400) {
+        throw new Error(`${HOLDINGS_TAB} returned HTTP ${res.status()}`);
+      }
+      await expect(page.locator(EXPOSURE_BY_KEY)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId("key-exposure-row")).toHaveCount(2);
+      await expect(page.getByLabel(TOGGLE_LABEL)).toBeChecked();
+      await expect(
+        page
+          .locator('tr[data-departed="true"]')
+          .getByText("Key revoked")
+          .first(),
+      ).toBeVisible({ timeout: 15_000 });
+      const results = await buildAxe(page).analyze();
+      expect(results.violations).toEqual([]);
+    });
+
+    test(`zero WCAG-AA violations on /allocations?tab=holdings several-strategy book, toggle off @ ${vp.name}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      const allocator = await seedTestAllocator();
+      await seedAllocatorKeyBook({ allocatorUserId: allocator.userId });
+      await loginViaForm(page, allocator.email, allocator.password);
+
+      const res = await page.goto(HOLDINGS_TAB);
+      if (res && res.status() >= 400) {
+        throw new Error(`${HOLDINGS_TAB} returned HTTP ${res.status()}`);
+      }
+      await expect(page.locator(EXPOSURE_BY_KEY)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId("key-exposure-row")).toHaveCount(2);
+      await page.getByLabel(TOGGLE_LABEL).uncheck();
+      // The shipped hidden-count line (the Holdings table's, `N holding(s) hidden from
+      // keys needing attention`), and no departed row left on screen.
+      await expect(
+        page.getByText(/hidden from keys needing attention/).first(),
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('tr[data-departed="true"]')).toHaveCount(0);
       const results = await buildAxe(page).analyze();
       expect(results.violations).toEqual([]);
     });

@@ -1700,6 +1700,34 @@ describe("emptyLiveBaselineMetrics — the honest gate=false SSR baseline (ENGIN
 //     (one key with dailies + one active key without must take the FALLBACK,
 //     never a half-per-key/half-snapshot blended curve).
 // =============================================================================
+// Phase 292 EXPO-04: `holdingsSummary` carries live keys' rows only, so a rival
+// "leaked" blend can no longer be built from `result.holdingsSummary` (it has no
+// departed key to weight). The rival blends below take these HAND-TYPED rows
+// instead, so each rival still gives the departed key the real dollar weight a
+// leak would give it and the arm can fail.
+type HandRow = Awaited<
+  ReturnType<(typeof import("./queries"))["getMyAllocationDashboard"]>
+>["holdingsSummary"][number];
+function handRow(
+  api_key_id: string,
+  symbol: string,
+  venue: string,
+  value_usd: number,
+): HandRow {
+  return {
+    symbol,
+    quantity: 1,
+    mark_price_usd: value_usd,
+    value_usd,
+    venue,
+    holding_type: "spot",
+    api_key_id,
+    side: "flat",
+    entry_price: null,
+    unrealized_pnl_usd: null,
+  };
+}
+
 describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () => {
   beforeEach(resetState);
 
@@ -1949,10 +1977,27 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
       "key-A": ASOF.map((date, i) => ({ date, value: PERKEY_A[i] })),
     });
     // The buggy blend that folds in the revoked key-B.
-    const aPlusB = liveBaselineMetricsFromPerKeyDailies(result.holdingsSummary, {
-      "key-A": ASOF.map((date, i) => ({ date, value: PERKEY_A[i] })),
-      "key-B": ASOF.map((date, i) => ({ date, value: PERKEY_B[i] })),
-    });
+    // 292: the rival blend weighs key-B at its hand-typed $20,000 (key-A $30,000),
+    // not from `result.holdingsSummary`, which no longer carries a departed key.
+    const aPlusB = liveBaselineMetricsFromPerKeyDailies(
+      [
+        handRow("key-A", "BTC", "binance", 30_000),
+        handRow("key-B", "ETH", "okx", 20_000),
+      ],
+      {
+        "key-A": ASOF.map((date, i) => ({ date, value: PERKEY_A[i] })),
+        "key-B": ASOF.map((date, i) => ({ date, value: PERKEY_B[i] })),
+      },
+    );
+    // 292 discriminating arm: the live rows are key-A's $30,000 alone and the
+    // departed key-B's $20,000 travels in `departedHoldings`. Remove the filter
+    // and both lines go RED.
+    expect(
+      result.holdingsSummary.reduce((s, h) => s + h.value_usd, 0),
+    ).toBe(30_000); // key-A BTC 30_000
+    expect(
+      (result.departedHoldings ?? []).reduce((s, h) => s + h.value_usd, 0),
+    ).toBe(20_000); // key-B ETH 20_000
 
     // Post-fix: the dashboard equals the eligible-only blend.
     expect(result.liveBaselineMetrics.sharpe).toBe(aOnly.sharpe);
@@ -2072,10 +2117,27 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
     const aOnly = liveBaselineMetricsFromPerKeyDailies(result.holdingsSummary, {
       "key-A": ASOF.map((date, i) => ({ date, value: PERKEY_A[i] })),
     });
-    const aPlusB = liveBaselineMetricsFromPerKeyDailies(result.holdingsSummary, {
-      "key-A": ASOF.map((date, i) => ({ date, value: PERKEY_A[i] })),
-      "key-B": ASOF.map((date, i) => ({ date, value: PERKEY_B[i] })),
-    });
+    // 292: the rival blend weighs key-B at its hand-typed $20,000 (key-A $30,000),
+    // not from `result.holdingsSummary`, which no longer carries a departed key.
+    const aPlusB = liveBaselineMetricsFromPerKeyDailies(
+      [
+        handRow("key-A", "BTC", "binance", 30_000),
+        handRow("key-B", "ETH", "okx", 20_000),
+      ],
+      {
+        "key-A": ASOF.map((date, i) => ({ date, value: PERKEY_A[i] })),
+        "key-B": ASOF.map((date, i) => ({ date, value: PERKEY_B[i] })),
+      },
+    );
+    // 292 discriminating arm: the live rows are key-A's $30,000 alone and the
+    // departed key-B's $20,000 travels in `departedHoldings`. Remove the filter
+    // and both lines go RED.
+    expect(
+      result.holdingsSummary.reduce((s, h) => s + h.value_usd, 0),
+    ).toBe(30_000); // key-A BTC 30_000
+    expect(
+      (result.departedHoldings ?? []).reduce((s, h) => s + h.value_usd, 0),
+    ).toBe(20_000); // key-B ETH 20_000
     expect(result.liveBaselineMetrics.sharpe).toBe(aOnly.sharpe);
     expect(aOnly.sharpe).not.toBe(aPlusB.sharpe);
     expect(result.liveBaselineMetrics.sharpe).not.toBe(aPlusB.sharpe);
@@ -2322,10 +2384,16 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
     // `holdingsSummary` — it is only out of THIS object, which is a statement
     // about a blend it was never part of.
     expect(result.liveBaselineMetrics.aum).toBe(30_000);
-    // Non-vacuity: the custody total really is the other number.
+    // Phase 292 EXPO-04: since the filter, `holdingsSummary` carries the live
+    // key-A's BTC $30,000 alone (it summed to 50_000 with key-B's frozen ETH
+    // $20,000 before). Non-vacuity: key-B's $20,000 travels in `departedHoldings`
+    // and no total reads it, so removing the filter turns both lines RED.
     expect(
       result.holdingsSummary.reduce((s, h) => s + h.value_usd, 0),
-    ).toBe(50_000);
+    ).toBe(30_000); // key-A BTC 30_000
+    expect(
+      (result.departedHoldings ?? []).reduce((s, h) => s + h.value_usd, 0),
+    ).toBe(20_000); // key-B ETH 20_000
   });
 
   it("AUM is unchanged on the per-key branch (D2): summed from holdings equity contribution", async () => {
@@ -4749,8 +4817,16 @@ describe("getMyAllocationDashboard — every eligible key, linked or not, is in 
     // a baseline that quietly re-admitted a key the owner disconnected.
     expect(result.perKeyReturnsByApiKeyId).toHaveProperty("k-gone");
     expect(result.contributingApiKeyIds).not.toContain("k-gone");
+    // 292: the rival gives k-gone its hand-typed $20,000 (it is in
+    // `departedHoldings`, not `holdingsSummary`), so a re-admitted k-gone series
+    // carries the real weight a leak would.
     const rawMap = liveBaselineMetricsFromPerKeyDailies(
-      result.holdingsSummary,
+      [
+        handRow("k-bybit", "BTC", "bybit", 50_000),
+        handRow("k-okx", "ETH", "bybit", 30_000),
+        handRow("k-mt5-1", "SOL", "bybit", 25_000),
+        handRow("k-gone", "DOGE", "bybit", 20_000),
+      ],
       result.perKeyReturnsByApiKeyId,
     );
     expect(rawMap.sharpe).not.toBeNull(); // non-vacuity: a real rival curve
@@ -4761,14 +4837,18 @@ describe("getMyAllocationDashboard — every eligible key, linked or not, is in 
     // fixture's own holdings, NOT re-derived from the helper: the contributing
     // keys are k-bybit ($50,000), k-okx ($30,000) and the strategy-linked
     // k-mt5-1 ($25,000), so the baseline's AUM is 105,000. The disconnected
-    // k-gone's $20,000 is custody's business — `holdingsSummary` still reports
-    // it — but it is not part of the book whose Sharpe this object states.
+    // k-gone's $20,000 is not part of the book whose Sharpe this object states.
     expect(result.liveBaselineMetrics.aum).toBe(105_000);
-    // Non-vacuity + the discriminating negative in one line: the custody total
-    // is a genuinely different number, so this cannot pass under both bases.
+    // Phase 292 EXPO-04: since the filter, `holdingsSummary` holds the three live
+    // keys' rows (50_000 + 30_000 + 25_000 = 105_000) and the disconnected
+    // k-gone's $20,000 travels in `departedHoldings`; it summed to 125_000 before.
+    // Both lines, hand-typed, go RED if the filter is removed.
     expect(
       result.holdingsSummary.reduce((s, h) => s + h.value_usd, 0),
-    ).toBe(125_000);
+    ).toBe(105_000); // 50_000 + 30_000 + 25_000
+    expect(
+      (result.departedHoldings ?? []).reduce((s, h) => s + h.value_usd, 0),
+    ).toBe(20_000); // k-gone DOGE 20_000
     expect(result.liveBaselineMetrics.aum).not.toBe(125_000);
   });
 
@@ -5199,6 +5279,22 @@ describe("getMyAllocationDashboard — Open Positions reads each key's own lates
       .map((h) => `${h.api_key_id}:${h.symbol}:${h.value_usd}`)
       .sort();
     expect(got).toEqual(["key-a:ETH:120", "key-b:SOL:40", "key-b:XRP:7"]);
+  });
+
+  it("a failed holdings read reaches the route error envelope and publishes no figure", async () => {
+    // WHY (292-07, N7-F): the Exposure card and the per-key table read this one
+    // array. A failed read that resolved as an empty book would print "$0" or "No
+    // current positions." for an allocator who holds money. It must reject, so
+    // `allocations/error.tsx` (pinned by error.test.tsx) is what the user sees.
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("key-a", "binance")];
+    state.allocatorHoldings = [holding("key-a", "binance", "2026-09-27", "ETH", 120)];
+    state.tableErrors["allocator_holdings"] = { message: "connection reset (test)" };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { getMyAllocationDashboard } = await import("./queries");
+
+    await expect(getMyAllocationDashboard("user-1")).rejects.toThrow(/allocator_holdings/);
+    errSpy.mockRestore();
   });
 
   it("every allocator_holdings read carries the explicit owner filter and a per-key filter (T-167.1.2-56)", async () => {

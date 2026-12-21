@@ -3,13 +3,11 @@
 /**
  * Phase 09.1 D-06 + D-11 + D-18 / F4b — Holdings tab body.
  *
- * Sections, top to bottom (Phase 198 D-02):
- *   1. **Strategies** — one row per onboarded portfolio strategy
- *      (`props.strategies` → `toStrategyRows` → `HoldingsTable strategyRows`).
- *      This is the primary surface: Strategy / Manager / Weight / Allocation /
- *      MTD / Sharpe / Max DD / Age, each row linking to the strategy factsheet.
- *      Strategy↔analytics data is real (server-projected); there is NO
- *      holding→strategy join, so raw exchange positions live in section 2.
+ * Sections, top to bottom (Phase 198 D-02, reordered by 292-07 / 288 §S6):
+ *   1. **Exposure** — the combined card, the per-key table (Exposure by key),
+ *      then the two over-time charts, in one column (`ExposureSection`). The card
+ *      reads the panel's own holdings (Phase 170.4, D-01); the two charts are fed
+ *      by the distinct `exposure` prop (D-03) and render honest-empty when empty.
  *   2. **Positions** (`#positions`, formerly the last section, moved up and
  *      renamed) — the allocator's raw synced positions, always shown with
  *      position-appropriate columns (no empty strategy columns):
@@ -20,7 +18,13 @@
  *        - spot balances via the legacy `HoldingsTable` (holding columns +
  *          revoked-key handling);
  *        - open derivative positions via `OpenPositionsTable`.
- *   3. **Exposure**.
+ *   3. **Recorded allocations** — one row per onboarded portfolio strategy
+ *      (`props.strategies` → `toStrategyRows` → `HoldingsTable strategyRows`),
+ *      formerly headed `Strategies` (G11, FQ-13: "strategy" names the S2 concept).
+ *      Strategy / Manager / Weight / Allocation / MTD / Sharpe / Max DD / Age, each
+ *      row linking to the strategy factsheet. Strategy↔analytics data is real
+ *      (server-projected); there is NO holding→strategy join, so raw exchange
+ *      positions live in section 2.
  *   4. **Outcomes** (`#outcomes`) — the retired Outcomes tab's content, the
  *      unchanged `OutcomesWidget` with its own empty state.
  *   5. **Watchlist & Optimizer**.
@@ -53,10 +57,9 @@ import { OutcomesTabPanel } from "./OutcomesTabPanel";
 // Phase 99 / 99-04 — DIRECT imports of the three exposure widgets. NOT routed
 // through the B7b-locked widgets/index.ts WIDGET_COMPONENTS barrel (these are
 // section-mounted, not part of the configurable dashboard grid).
-import { ExposureByClass } from "./widgets/positions/ExposureByClass";
+import { ExposureSection } from "./ExposureSection";
 import { exposureSnapshotFromHoldings } from "./lib/exposure-snapshot";
-import { NetExposureChart } from "./widgets/positions/NetExposureChart";
-import { AllocationOverTime } from "./widgets/allocation/AllocationOverTime";
+import { keyExposureRows } from "./lib/key-exposure";
 import type { ExposureSectionData } from "./lib/exposure-props";
 // Phase 100 / 100-04 (PI-04 + PI-05) — the two demo-hero sections mounted below
 // the exposure trio, fed by the distinct `favorites` / `optimizer` / `note`
@@ -71,6 +74,7 @@ import { isLiveKey } from "@/lib/departed-history";
 import { apiKeyLabelById } from "@/lib/api-key-label";
 import { holdingIsPriceGap } from "@/lib/holding-equity";
 import { keyNeedsAttention } from "@/lib/closed-sets";
+import { rowIsHiddenByToggle } from "./lib/key-toggle";
 import { Button } from "@/components/ui/Button";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
@@ -282,6 +286,85 @@ export function partialPositionReadNotes(
   return notes;
 }
 
+type HoldingsSummaryRow = MyAllocationDashboardPayload["holdingsSummary"][number];
+
+/** What both row mappers read about a key. */
+type RowContext = {
+  keyStatusById: ReadonlyMap<string, string>;
+  disconnectedAtByKeyId: ReadonlyMap<string, string | null>;
+  keyLabels: ReadonlyMap<string, string>;
+};
+
+/**
+ * One spot `holdingsSummary` row to a Holdings table row. Shared by the live rows
+ * and the departed keys' rows (`departed: true`, 292-06 / EXPO-04), so the two
+ * can never differ in shape. `departed` only marks the row: the key's status and
+ * `disconnected_at` still come from the key list, so a departed row carries its
+ * shipped chip.
+ */
+function toSpotHoldingRow(h: HoldingsSummaryRow, ctx: RowContext, departed: boolean): HoldingRow {
+  const ref = buildHoldingRef({
+    venue: h.venue,
+    symbol: h.symbol,
+    holding_type: h.holding_type,
+  });
+  const status = h.api_key_id ? ctx.keyStatusById.get(h.api_key_id) ?? "unknown" : "unknown";
+  return {
+    // Phase 170.4 D-08: rows are per key. The ref alone (venue:symbol:type)
+    // is shared by two keys' rows of one symbol, which would share a React
+    // key and one note-expansion state. The note scope ref the table
+    // builds from venue/symbol/type is unchanged: two keys' rows of one
+    // symbol still share one note.
+    id: `${ref}#${h.api_key_id}`,
+    key_label: ctx.keyLabels.get(h.api_key_id) ?? null,
+    venue: h.venue,
+    symbol: h.symbol,
+    holding_type: "spot",
+    quantity: h.quantity,
+    value_usd: h.value_usd,
+    entry_price: h.entry_price ?? null,
+    unrealized_pnl_usd: h.unrealized_pnl_usd ?? null,
+    // Phase 164.6.6.2.1 plan 17: the stored unit and the mark the row
+    // was valued at; the table decides nothing from the symbol.
+    quantity_unit: h.quantity_unit ?? null,
+    mark_price_usd: h.mark_price_usd,
+    api_key_id: h.api_key_id,
+    source_key_sync_status: status,
+    source_key_missing: !ctx.keyStatusById.has(h.api_key_id),
+    source_key_disconnected_at: ctx.disconnectedAtByKeyId.get(h.api_key_id) ?? null,
+    ...(departed ? { departed: true } : {}),
+  };
+}
+
+/** The Open Positions twin of `toSpotHoldingRow`, for a derivative `holdingsSummary` row. */
+function toOpenPositionRow(h: HoldingsSummaryRow, ctx: RowContext, departed: boolean): OpenPositionRow {
+  const ref = buildHoldingRef({
+    venue: h.venue,
+    symbol: h.symbol,
+    holding_type: h.holding_type,
+  });
+  const status = h.api_key_id ? ctx.keyStatusById.get(h.api_key_id) ?? "unknown" : "unknown";
+  return {
+    // Phase 170.4 D-08: one row per key, as for the spot rows above.
+    id: `${ref}#${h.api_key_id}`,
+    key_label: ctx.keyLabels.get(h.api_key_id) ?? null,
+    venue: h.venue,
+    symbol: h.symbol,
+    side: h.side ?? "flat",
+    quantity: h.quantity,
+    quantity_unit: h.quantity_unit ?? null,
+    notional_usd: h.value_usd,
+    entry_price: h.entry_price ?? null,
+    mark_price: h.mark_price_usd,
+    unrealized_pnl_usd: h.unrealized_pnl_usd ?? null,
+    api_key_id: h.api_key_id,
+    source_key_sync_status: status,
+    source_key_missing: !ctx.keyStatusById.has(h.api_key_id),
+    source_key_disconnected_at: ctx.disconnectedAtByKeyId.get(h.api_key_id) ?? null,
+    ...(departed ? { departed: true } : {}),
+  };
+}
+
 const EMPTY_OPTIMIZER: OptimizerPrefetch = {
   portfolios: [],
   defaultPortfolioId: null,
@@ -327,6 +410,13 @@ export function HoldingsTabPanel(
   },
 ) {
   const holdingsSummary = useMemo(() => props.holdingsSummary ?? [], [props.holdingsSummary]);
+  // Phase 292-06 (EXPO-04): the departed keys' last-read rows. The tables show
+  // them while the toggle shows attention rows; NO total, dust set, read day or
+  // exposure figure below reads this array.
+  const departedHoldings = useMemo(
+    () => props.departedHoldings ?? [],
+    [props.departedHoldings],
+  );
   const flaggedHoldings = useMemo(() => props.flaggedHoldings ?? [], [props.flaggedHoldings]);
   const matchDecisionsByHoldingRef = props.matchDecisionsByHoldingRef ?? {};
   const apiKeys = useMemo(() => props.apiKeys ?? [], [props.apiKeys]);
@@ -349,7 +439,7 @@ export function HoldingsTabPanel(
 
   const [showRevoked, setShowRevoked] = useState(true);
 
-  // ── Section 1: the D-12-A UNION row set — own-capital MARKED strategies ∪
+  // ── Recorded allocations (section 3): the D-12-A UNION row set — own-capital MARKED strategies ∪
   //    this book's POSITIONS, joined by strategy id. Both halves are named
   //    explicitly: the marked half is what the allocator clicks `Allocate…` on
   //    (it has no position yet), and the position half is why no allocated
@@ -410,6 +500,19 @@ export function HoldingsTabPanel(
     () => exposureSnapshotFromHoldings(holdingsSummary),
     [holdingsSummary],
   );
+  // 292-07 (EXPO-01): the Exposure-by-key rows, the combined card split by key.
+  // The same `holdingsSummary` as the card (so the columns sum to it), plus the
+  // reader's empty-read keys, which get a `$0` row. Departed keys have no row.
+  const emptyReadKeyIds = props.emptyReadKeyIds;
+  const keyRows = useMemo(
+    () =>
+      keyExposureRows({
+        holdings: holdingsSummary,
+        apiKeys,
+        emptyReadKeyIds: emptyReadKeyIds ?? [],
+      }),
+    [holdingsSummary, apiKeys, emptyReadKeyIds],
+  );
 
   // ── Map api_key.id → sync_status. A key PRESENT with a null status maps to
   //    'unknown', which the tables read as trusted (the legitimate no-status
@@ -440,93 +543,79 @@ export function HoldingsTabPanel(
   }, [apiKeys]);
 
   // ── spot rows for the legacy holding-column table (Positions).
-  //    source_key_sync_status drives the revoked-key chip.
+  //    source_key_sync_status drives the revoked-key chip. The departed keys'
+  //    rows (292-06, EXPO-04) are built by the SAME mapper with `departed: true`,
+  //    so the two sets can never differ in shape; they are passed to the table
+  //    after the live rows and enter no total.
+  const rowContext = useMemo(
+    () => ({ keyStatusById, disconnectedAtByKeyId, keyLabels }),
+    [keyStatusById, disconnectedAtByKeyId, keyLabels],
+  );
   const spotHoldingRows = useMemo<HoldingRow[]>(
-    () =>
-      spotHoldings.map((h) => {
-        const ref = buildHoldingRef({
-          venue: h.venue,
-          symbol: h.symbol,
-          holding_type: h.holding_type,
-        });
-        const status = h.api_key_id
-          ? keyStatusById.get(h.api_key_id) ?? "unknown"
-          : "unknown";
-        return {
-          // Phase 170.4 D-08: rows are per key. The ref alone (venue:symbol:type)
-          // is shared by two keys' rows of one symbol, which would share a React
-          // key and one note-expansion state. The note scope ref the table
-          // builds from venue/symbol/type is unchanged: two keys' rows of one
-          // symbol still share one note.
-          id: `${ref}#${h.api_key_id}`,
-          key_label: keyLabels.get(h.api_key_id) ?? null,
-          venue: h.venue,
-          symbol: h.symbol,
-          holding_type: "spot",
-          quantity: h.quantity,
-          value_usd: h.value_usd,
-          entry_price: h.entry_price ?? null,
-          unrealized_pnl_usd: h.unrealized_pnl_usd ?? null,
-          // Phase 164.6.6.2.1 plan 17: the stored unit and the mark the row
-          // was valued at; the table decides nothing from the symbol.
-          quantity_unit: h.quantity_unit ?? null,
-          mark_price_usd: h.mark_price_usd,
-          api_key_id: h.api_key_id,
-          source_key_sync_status: status,
-          source_key_missing: !keyStatusById.has(h.api_key_id),
-          source_key_disconnected_at:
-            disconnectedAtByKeyId.get(h.api_key_id) ?? null,
-        };
-      }),
-    [spotHoldings, keyStatusById, disconnectedAtByKeyId, keyLabels],
+    () => spotHoldings.map((h) => toSpotHoldingRow(h, rowContext, false)),
+    [spotHoldings, rowContext],
+  );
+  const departedSpotHoldings = useMemo(
+    () => departedHoldings.filter((h) => h.holding_type === "spot"),
+    [departedHoldings],
+  );
+  const departedDerivativeHoldings = useMemo(
+    () => departedHoldings.filter((h) => h.holding_type === "derivative"),
+    [departedHoldings],
+  );
+  const departedSpotRows = useMemo<HoldingRow[]>(
+    () => departedSpotHoldings.map((h) => toSpotHoldingRow(h, rowContext, true)),
+    [departedSpotHoldings, rowContext],
+  );
+  // The Holdings table's rows: live first, then the departed keys' rows.
+  const holdingsTableRows = useMemo(
+    () => [...spotHoldingRows, ...departedSpotRows],
+    [spotHoldingRows, departedSpotRows],
   );
 
   const openPositionRows = useMemo<OpenPositionRow[]>(
-    () =>
-      derivativeHoldings.map((h) => {
-        const ref = buildHoldingRef({
-          venue: h.venue,
-          symbol: h.symbol,
-          holding_type: h.holding_type,
-        });
-        const status = h.api_key_id
-          ? keyStatusById.get(h.api_key_id) ?? "unknown"
-          : "unknown";
-        return {
-          // Phase 170.4 D-08: one row per key, as for the spot rows above.
-          id: `${ref}#${h.api_key_id}`,
-          key_label: keyLabels.get(h.api_key_id) ?? null,
-          venue: h.venue,
-          symbol: h.symbol,
-          side: h.side ?? "flat",
-          quantity: h.quantity,
-          notional_usd: h.value_usd,
-          entry_price: h.entry_price ?? null,
-          mark_price: h.mark_price_usd,
-          unrealized_pnl_usd: h.unrealized_pnl_usd ?? null,
-          api_key_id: h.api_key_id,
-          source_key_sync_status: status,
-          source_key_missing: !keyStatusById.has(h.api_key_id),
-          source_key_disconnected_at:
-            disconnectedAtByKeyId.get(h.api_key_id) ?? null,
-        };
-      }),
-    [derivativeHoldings, keyStatusById, disconnectedAtByKeyId, keyLabels],
+    () => derivativeHoldings.map((h) => toOpenPositionRow(h, rowContext, false)),
+    [derivativeHoldings, rowContext],
+  );
+  // 292-06: the departed keys' derivative rows, by the same mapper. They are
+  // listed under the toggle and enter no footer total.
+  const departedOpenPositionRows = useMemo<OpenPositionRow[]>(
+    () => departedDerivativeHoldings.map((h) => toOpenPositionRow(h, rowContext, true)),
+    [departedDerivativeHoldings, rowContext],
   );
 
   // SFH-R2-03: the UTC day the tab was opened, the absolute reference the
   // read-day note dates rows against. UTC so it matches `asof`, which the poll
   // stamps in UTC.
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  // 292-06 (OI-6): the departed keys' rows are dated too while the tables show
+  // them, so every row on screen is dated. This extends the shipped "computed
+  // over ALL rows" rule to the departed rows: the live rows are always counted,
+  // whatever the toggle says, and the departed rows exactly when the toggle shows
+  // them. The dating reference stays `holdingsSummary` (live rows), so a departed
+  // key's last read is dated against the book's newest read and never moves it.
   const readDayNotes = useMemo(
-    () => openPositionReadDayNotes(derivativeHoldings, holdingsSummary, apiKeys, today),
-    [derivativeHoldings, holdingsSummary, apiKeys, today],
+    () =>
+      openPositionReadDayNotes(
+        showRevoked ? [...derivativeHoldings, ...departedDerivativeHoldings] : derivativeHoldings,
+        holdingsSummary,
+        apiKeys,
+        today,
+      ),
+    [derivativeHoldings, departedDerivativeHoldings, showRevoked, holdingsSummary, apiKeys, today],
   );
-  // D-05 (SC-5): the spot rows' read-day lines. Computed over ALL spot rows,
-  // not the rows after the show-revoked toggle, as the Open Positions note is.
+  // D-05 (SC-5): the spot rows' read-day lines. Computed over ALL live spot
+  // rows, not the rows after the show-revoked toggle, as the Open Positions
+  // note is, plus the departed spot rows while the toggle shows them.
   const spotReadDayNotes = useMemo(
-    () => spotHoldingReadDayNotes(spotHoldings, holdingsSummary, apiKeys, today),
-    [spotHoldings, holdingsSummary, apiKeys, today],
+    () =>
+      spotHoldingReadDayNotes(
+        showRevoked ? [...spotHoldings, ...departedSpotHoldings] : spotHoldings,
+        holdingsSummary,
+        apiKeys,
+        today,
+      ),
+    [spotHoldings, departedSpotHoldings, showRevoked, holdingsSummary, apiKeys, today],
   );
 
   // 167.2.1.1.1.1 D-07 (P3): how many spot rows have no usable stored price.
@@ -621,26 +710,53 @@ export function HoldingsTabPanel(
   // its own row and opens the shipped outcome form inline, so each position is
   // listed once. A flag is per scope ref and rows are per key, so one flag marks
   // every key's row of its ref. `renderedIds` is what the tables actually draw:
-  // dust while it is hidden and, while the untrusted-key filter is on, spot rows
-  // on a key that needs attention are not. A flag whose rows are all absent comes
+  // dust while it is hidden and, while the toggle is off (292-06), rows on a key
+  // that needs attention and a departed key's rows are not, in either table. A
+  // flag whose rows are all absent comes
   // back in `unmatched` and renders through the list, so it is never dropped
   // (D-04 stays literal: dust is not exempted, the flag is carried instead).
   const { flagByRowId, unmatchedFlags } = useMemo(() => {
-    const spotShown = showRevoked
-      ? spotHoldingRows
-      : spotHoldingRows.filter(
-          (r) =>
-            !keyNeedsAttention({
-              sync_status: r.source_key_sync_status,
-              disconnected_at: r.source_key_disconnected_at,
-            }),
-        );
-    const renderedIds = [...spotShown, ...openPositionRows]
+    // The rows the tables draw under the toggle (D-16): with it on, the live rows
+    // and the departed keys' rows; with it off, the rows `rowIsHiddenByToggle`
+    // leaves. Both tables read that one predicate, so this list follows them.
+    const shownByToggle = <
+      R extends {
+        id: string;
+        source_key_sync_status: string;
+        source_key_disconnected_at: string | null;
+        departed?: boolean;
+      },
+    >(
+      rows: readonly R[],
+    ) =>
+      showRevoked
+        ? rows
+        : rows.filter(
+            (r) =>
+              !rowIsHiddenByToggle({
+                sync_status: r.source_key_sync_status,
+                disconnected_at: r.source_key_disconnected_at,
+                departed: r.departed,
+              }),
+          );
+    const renderedIds = [
+      ...shownByToggle([...spotHoldingRows, ...departedSpotRows]),
+      ...shownByToggle([...openPositionRows, ...departedOpenPositionRows]),
+    ]
       .map((r) => r.id)
       .filter((id) => showSmall || !dustIds.has(id));
     const mapped = mapFlagsToRows(flaggedHoldings, renderedIds);
     return { flagByRowId: mapped.flagByRowId, unmatchedFlags: mapped.unmatched };
-  }, [flaggedHoldings, spotHoldingRows, openPositionRows, dustIds, showSmall, showRevoked]);
+  }, [
+    flaggedHoldings,
+    spotHoldingRows,
+    departedSpotRows,
+    openPositionRows,
+    departedOpenPositionRows,
+    dustIds,
+    showSmall,
+    showRevoked,
+  ]);
 
   // One outcome form is open at a time across both tables. The decision and
   // error maps are owned here, as the list owns them, so a decision made from one
@@ -690,30 +806,14 @@ export function HoldingsTabPanel(
   // table instead of containing it (UI-SPEC scroller rule 4).
   return (
     <div data-tab-panel="holdings" className="grid grid-cols-1 gap-8">
-      {/* Section 1 — onboarded strategies (renders its own "Strategies" header). */}
-      <HoldingsTable
-        strategyRows={strategyRows}
-        hasAnyStrategies={props.hasAnyStrategies ?? false}
-        hasConnectedKeys={props.hasConnectedKeys ?? false}
-        strategiesReadFailed={props.strategiesReadFailed ?? false}
-        onAllocate={handleAllocate}
-        onEditAllocation={handleEditAllocation}
+      {/* Section 1 — Exposure (PI-01/02/03, EXPO-01). Leads the tab (292-07, S6
+          order): the card, then Exposure by key, then both charts, one column. */}
+      <ExposureSection
+        snapshot={exposureSnapshot}
+        keyRows={keyRows}
+        netSeries={props.exposure.netSeries}
+        allocationSeries={props.exposure.allocationSeries}
       />
-      {/* Keyed on the row + mode so reopening the dialog for a different row
-          (or flipping allocate↔edit) remounts it with a fresh prefill rather
-          than showing the previous row's amount. */}
-      {dialog && (
-        <AllocateDialog
-          key={`${dialog.mode}:${dialog.strategyId}`}
-          open
-          onClose={() => setDialog(null)}
-          mode={dialog.mode}
-          strategyId={dialog.strategyId}
-          strategyName={dialog.strategyName}
-          currentAmount={dialog.currentAmount}
-        />
-      )}
-
       {/* Section 2 — Positions (D-02, moved up from last and renamed from
           the old last-section heading): the allocator's raw synced positions,
           always shown, the only place a position is listed. */}
@@ -723,12 +823,12 @@ export function HoldingsTabPanel(
         className="grid grid-cols-1 gap-4"
       >
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h3
+          <h2
             id="holdings-positions-heading"
             className="text-sm font-semibold uppercase tracking-wider text-text-primary"
           >
             Positions
-          </h3>
+          </h2>
           <span
             data-testid="positions-book-equity"
             className="text-micro font-mono text-text-muted"
@@ -774,7 +874,7 @@ export function HoldingsTabPanel(
         ) : null}
         <div id="positions-spot">
           <HoldingsTable
-            holdings={spotHoldingRows}
+            holdings={holdingsTableRows}
             // Phase 170.4 D-02: the Open Positions table's own row count, so a
             // derivatives-only book reads "No spot holdings" and not "empty".
             // The FULL count: counts include dust (198 D-04).
@@ -805,6 +905,9 @@ export function HoldingsTabPanel(
         <div id="positions-derivatives">
           <OpenPositionsTable
             rows={openPositionRows}
+            departedRows={departedOpenPositionRows}
+            showRevoked={showRevoked}
+            onShowRevokedChange={setShowRevoked}
             hiddenRowIds={showSmall ? undefined : dustIds}
             flagged={flaggedRows}
           />
@@ -844,22 +947,31 @@ export function HoldingsTabPanel(
         ) : null}
       </section>
 
-      {/* Section 3 — Exposure (PI-01/02/03). Follows Positions (D-02); the
-          Outcomes section follows it, then Watchlist & Optimizer and Notes. The current card reads the panel's own
-          holdings (Phase 170.4, D-01); the two over-time charts are fed by the
-          distinct `exposure` prop (D-03) and render honest-empty when empty. */}
-      <section aria-label="Exposure" className="grid grid-cols-1 gap-4">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
-          Exposure
-        </h3>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <ExposureByClass snapshot={exposureSnapshot} />
-          <NetExposureChart {...props.exposure.netSeries} />
-          <div className="lg:col-span-2">
-            <AllocationOverTime {...props.exposure.allocationSeries} />
-          </div>
-        </div>
-      </section>
+      {/* Section 3 — Recorded allocations (292-07, G11, FQ-13): one row per onboarded
+          portfolio strategy, below Positions. The table renders its own header, and the
+          AllocateDialog host stays with it. */}
+      <HoldingsTable
+        strategyRows={strategyRows}
+        hasAnyStrategies={props.hasAnyStrategies ?? false}
+        hasConnectedKeys={props.hasConnectedKeys ?? false}
+        strategiesReadFailed={props.strategiesReadFailed ?? false}
+        onAllocate={handleAllocate}
+        onEditAllocation={handleEditAllocation}
+      />
+      {/* Keyed on the row + mode so reopening the dialog for a different row
+          (or flipping allocate↔edit) remounts it with a fresh prefill rather
+          than showing the previous row's amount. */}
+      {dialog && (
+        <AllocateDialog
+          key={`${dialog.mode}:${dialog.strategyId}`}
+          open
+          onClose={() => setDialog(null)}
+          mode={dialog.mode}
+          strategyId={dialog.strategyId}
+          strategyName={dialog.strategyName}
+          currentAmount={dialog.currentAmount}
+        />
+      )}
 
       {/* Section 4 — Outcomes (D-02), moved from its retired tab. The content is
           the unchanged OutcomesWidget with its own empty state; a legacy
@@ -869,12 +981,12 @@ export function HoldingsTabPanel(
         aria-labelledby="holdings-outcomes-heading"
         className="grid grid-cols-1 gap-4"
       >
-        <h3
+        <h2
           id="holdings-outcomes-heading"
           className="text-sm font-semibold uppercase tracking-wider text-text-primary"
         >
           Outcomes
-        </h3>
+        </h2>
         <OutcomesTabPanel {...props} />
       </section>
 
@@ -887,9 +999,9 @@ export function HoldingsTabPanel(
           idiom (DESIGN.md 2026-06-29). The parent grid's gap-8 gives the 32px
           section gap the UI-SPEC pins. */}
       <section aria-label="Watchlist & Optimizer" className="grid grid-cols-1 gap-4">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
           Watchlist &amp; Optimizer
-        </h3>
+        </h2>
         <div className="@container">
           <div className="grid grid-cols-1 gap-6 @5xl:grid-cols-2">
             <WatchlistPanel favorites={favorites} suggestedIds={suggestedIds} />

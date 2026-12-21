@@ -53,6 +53,8 @@ import { test, expect } from "./helpers/hydration-guard";
 import {
   seedTestAllocator,
   seedStrategyWithHistory,
+  seedAllocatorBook,
+  seedAllocatorKeyBook,
   cleanupStrategiesByNamePrefix,
   insertApiKeyViaRpc,
 } from "./helpers/seed-test-project";
@@ -288,6 +290,82 @@ test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — /strategies merge
       }
       await assertNoReflow(page, "#strategies-legend-heading");
     });
+  }
+});
+
+// Phase 292 plan 08 (S6, EXPO-01) — the Holdings tab's `Exposure by key` table over a real
+// book, at the supported widths. The sweep's own `allocations Holdings` row seeds an allocator
+// with NO positions (the honest-empty route), so the new table is never drawn there; this
+// describe seeds two books with their own allocators (an owned book changes what the sweep
+// above sees on /allocations):
+//   - one strategy: `seedAllocatorBook`, one live key and one row, so the table has one key row
+//     and its Total row;
+//   - several strategies: `seedAllocatorKeyBook`, two live keys on different venues (a spot
+//     row and a derivative row on the second) plus one REVOKED key with an older row, so the
+//     table has two key rows and the departed row sits under the toggle.
+// Each case is anchored on the table's own visible `Exposure by key` eyebrow (never the
+// page <h1>, which also renders on a book that drew nothing), and asserts the row count the
+// seed implies, so a seed that stopped producing the table fails by name instead of
+// measuring a page without it. 320px is not a supported width (the founder decision above
+// the VIEWPORTS const); the three supported widths are.
+const HOLDINGS_BOOKS: {
+  id: string;
+  label: string;
+  keyRowCount: number;
+  seed: (allocatorUserId: string) => Promise<unknown>;
+}[] = [
+  {
+    id: "one-strategy",
+    label: "one-strategy book",
+    keyRowCount: 1,
+    seed: (allocatorUserId) => seedAllocatorBook({ allocatorUserId }),
+  },
+  {
+    id: "several-strategy",
+    label: "several-strategy book (two live keys, one revoked key)",
+    keyRowCount: 2,
+    seed: (allocatorUserId) => seedAllocatorKeyBook({ allocatorUserId }),
+  },
+];
+
+test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — Holdings Exposure by key, seeded books", () => {
+  test.skip(
+    !HAS_SEED_ENV,
+    "reflow-sweep-authed (Holdings Exposure by key): seed-helper env vars not wired " +
+      "(set TEST_SUPABASE_URL / TEST_SUPABASE_SERVICE_ROLE_KEY) — " +
+      "skipping prevents a false-green on an empty/404/login page (W-02).",
+  );
+
+  const owners: Record<string, Awaited<ReturnType<typeof seedTestAllocator>>> = {};
+
+  test.beforeAll(async () => {
+    for (const b of HOLDINGS_BOOKS) {
+      owners[b.id] = await seedTestAllocator();
+      await b.seed(owners[b.id].userId);
+    }
+  });
+
+  for (const b of HOLDINGS_BOOKS) {
+    for (const v of VIEWPORTS) {
+      test(`${v.id} allocations Holdings, Exposure by key, ${b.label} — no horizontal overflow`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: v.width, height: v.height });
+        await loginViaForm(page, owners[b.id].email, owners[b.id].password);
+        const res = await page.goto("/allocations?tab=holdings");
+        if (res && res.status() >= 400) {
+          throw new Error(
+            `/allocations?tab=holdings returned HTTP ${res.status()} — cannot run the Holdings book reflow row`,
+          );
+        }
+        // The table is a live-keys-only panel: the revoked key's row is departed and is
+        // not one of its rows, so the count is the live keys the seed made.
+        await expect(page.getByTestId("key-exposure-row")).toHaveCount(b.keyRowCount, {
+          timeout: 15_000,
+        });
+        await assertNoReflow(page, 'h3:has-text("Exposure by key")');
+      });
+    }
   }
 });
 

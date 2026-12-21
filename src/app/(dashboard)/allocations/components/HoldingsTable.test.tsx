@@ -185,6 +185,39 @@ describe("HoldingsTable — revoked-key strikethrough + amber chip + toggle (08-
     ).toBeInTheDocument();
   });
 
+  // Phase 292-06 (EXPO-04, D-16). A departed key's rows arrive in the same
+  // `holdings` array, marked `departed`. The filter and the counter both read the
+  // one toggle predicate, so the line's count must equal the rows the body lost,
+  // for every kind of row, including a departed key that has NO chip (inactive
+  // only), which `keyNeedsAttention` alone does not see.
+  it.each([
+    ["a live row", {}, 0],
+    ["a sign-in-failing key's row", { source_key_sync_status: "sign_in_failed" }, 1],
+    ["a revoked departed key's row", { source_key_sync_status: "revoked", departed: true }, 1],
+    ["an inactive-only departed key's row (no chip)", { departed: true }, 1],
+  ] as Array<[string, Partial<HoldingRow>, number]>)(
+    "the filter and the counter agree on departed rows: %s",
+    (_name, over, expectedHidden) => {
+      render(
+        <HoldingsTable
+          holdings={[
+            makeHolding({ id: "h-live", symbol: "BTC" }),
+            makeHolding({ id: "h-other", symbol: "ETH", ...over }),
+          ]}
+          showRevoked={false}
+          onShowRevokedChange={() => {}}
+        />,
+      );
+      const removed = 2 - document.querySelectorAll("[data-position-row]").length;
+      const line = screen.queryByText(new RegExp(`\\d+ holdings? hidden from\\s+${NOUN_PATTERN}`));
+      const counted = line === null ? 0 : Number(/^(\d+)/.exec(line.textContent ?? "")?.[1]);
+      // WHY both: a counter that disagrees with the filter leaves a row gone
+      // with no line saying so (or a line naming a row that is still there).
+      expect(counted).toBe(removed);
+      expect(removed).toBe(expectedHidden);
+    },
+  );
+
   // ⚠️ CHANGED DELIBERATELY 2026-09-22 (Phase 167 CREDTRUST, D-16 follow-up).
   // This pin previously asserted the label read "Show revoked-key holdings"
   // exactly. That string became a LIE when `sign_in_failed` joined the hidden
@@ -700,6 +733,45 @@ describe("HoldingsTable — native-unit account row (164.6.6.2.1 / D-01, D-17, D
     expect(cells[QTY].textContent).toBe("1.50");
     expect(cells[VALUE].textContent).toBe("$90,000");
     expect(cells[VALUE].hasAttribute("title")).toBe(false);
+  });
+
+  // Phase 292 KEYHOLDINGS plan 02 (FX-04, T-292-06). The stored-close sentence is
+  // stated only for the one writer that converts at a stored daily close (the MT5
+  // native account path). A ticker-priced or par-valued row carries a stored unit
+  // too, and must not claim a conversion it did not undergo.
+  it("an OKX spot row has no stored-close hover", () => {
+    const { container } = renderRow(
+      makeHolding({
+        id: "holding-okx-btc",
+        venue: "okx",
+        symbol: "BTC",
+        quantity: 0.05231,
+        quantity_unit: "BTC",
+        mark_price_usd: 100_000,
+        value_usd: 5_231,
+      }),
+    );
+    const cells = cellsOf(container);
+    expect(cells[QTY].textContent).toBe("0.05231 BTC");
+    expect(cells[VALUE].textContent).toBe("$5,231");
+    expect(cells[VALUE].hasAttribute("title")).toBe(false);
+    expect(cells[VALUE].querySelector("span.sr-only")).toBeNull();
+  });
+
+  it("a USDT MT5 row valued 1:1 has no stored-close hover", () => {
+    const { container } = renderRow(
+      accountRow({
+        quantity: 1_000,
+        quantity_unit: "USDT",
+        mark_price_usd: 1,
+        value_usd: 1_000,
+      }),
+    );
+    const cells = cellsOf(container);
+    expect(cells[QTY].textContent).toBe("1,000.00 USDT");
+    expect(cells[VALUE].textContent).toBe("$1,000");
+    expect(cells[VALUE].hasAttribute("title")).toBe(false);
+    expect(cells[VALUE].querySelector("span.sr-only")).toBeNull();
   });
 });
 

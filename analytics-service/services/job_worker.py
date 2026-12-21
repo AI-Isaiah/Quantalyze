@@ -170,7 +170,9 @@ from services.unit_switch_series import SWITCH_ANCHOR_UNPRICED, SwitchedSeries, 
 from services.ingestion._timestamps import coerce_to_aware_utc
 from services.positions import (
     BYBIT_LIST_NOT_ENDED_REASON,
+    OKX_UNKNOWN_INSTRUMENT_REASON,
     BybitPositionReadRefused,
+    OkxPositionReadRefused,
     fetch_positions,
     persist_position_snapshots,
 )
@@ -1559,12 +1561,17 @@ def classify_exception(exc: Exception) -> tuple[ErrorKind, str]:
     # did not end within the page cap. Every other reason (a cursor that did not advance, a reply
     # with no list, a position row with no size or mark) can be a venue blip, so it stays
     # ``unknown`` and is retried; failing it for good would withhold the allocator's whole Bybit
-    # book with no second attempt.
+    # book with no second attempt. Phase 292 FX-04 applies the same rule to
+    # ``OkxPositionReadRefused``: no instrument record in the markets ccxt loads inside
+    # ``fetch_positions`` (or an instId the symbol grammar rejects) is deterministic, a retry
+    # reloads the same list; the unusable-mark and unreadable-value reasons stay retried.
     if isinstance(exc, BybitTradeWindowIncomplete) and exc.reason in (
         "page_cap", "start_too_old", "unreadable_fill",
     ):
         return ("permanent", str(exc)[:500])
     if isinstance(exc, BybitPositionReadRefused) and str(exc) == BYBIT_LIST_NOT_ENDED_REASON:
+        return ("permanent", str(exc)[:500])
+    if isinstance(exc, OkxPositionReadRefused) and str(exc) == OKX_UNKNOWN_INSTRUMENT_REASON:
         return ("permanent", str(exc)[:500])
 
     # Phase 215 SC-4: the CSV runner's four former HTTP raise sites are worker domain

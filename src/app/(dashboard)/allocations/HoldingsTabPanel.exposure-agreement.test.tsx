@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -51,6 +51,7 @@ import {
   summarizeLiveHoldings,
 } from "./lib/live-holdings-summary";
 import { formatUsd } from "@/lib/dollar-validation";
+import { UNTRUSTED_KEY_SET_NOUN } from "@/lib/closed-sets";
 
 // ---------------------------------------------------------------------------
 // The fake database. Copied in shape from latest-holdings-per-key.test.ts
@@ -73,6 +74,9 @@ type KeyFx = {
   /** 167.1.1 SC-1: the key's sync status as the payload carries it. Absent
    *  means "complete", which every describe before SC-1 relies on. */
   sync_status?: string;
+  /** Phase 292-06: absent means active. `false` is an inactive-only departed
+   *  key: no sync status needing attention, so no chip. */
+  is_active?: boolean;
 };
 
 type HoldingFx = {
@@ -292,7 +296,7 @@ async function readBook(world: World) {
     .filter((k) => k.user_id === "user-1")
     .map((k) => ({
       id: k.id,
-      is_active: true,
+      is_active: k.is_active ?? true,
       exchange: k.exchange,
       label: k.label,
       sync_status: k.sync_status ?? "complete",
@@ -308,6 +312,9 @@ async function readBook(world: World) {
     null,
     res.partialReads,
     res.accountByKey,
+    // Phase 292-07 (EXPO-01): the reader's empty-read keys, so the Exposure-by-key
+    // table is built from the same evidence the dashboard hands the panel.
+    res.emptyReadKeyIds,
   );
   return { log, apiKeys, phase07 };
 }
@@ -320,7 +327,11 @@ function renderPanel(book: { apiKeys: unknown[]; phase07: DerivedFields }) {
     alertCount: { critical: 0, high: 0, medium: 0, low: 0, total: 0 },
     outcomes: [],
     holdingsSummary: book.phase07.holdingsSummary,
+    // Phase 292-06 (EXPO-04): the departed keys' rows, which the tables show
+    // under the toggle and no total reads.
+    departedHoldings: book.phase07.departedHoldings,
     partialPositionReads: book.phase07.partialPositionReads,
+    emptyReadKeyIds: book.phase07.emptyReadKeyIds,
     hasConnectedKeys: book.phase07.hasConnectedKeys,
     snapshotCount: 30,
     allKeysStale: false,
@@ -365,6 +376,22 @@ function bodyRows(root: Element): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>("tbody > tr"));
 }
 
+/**
+ * The rows the totals are stated over. With the toggle on (its default) the
+ * tables also render a departed key's rows, marked `data-departed`, and those
+ * enter no total (EXPO-04). Skipping them here is what keeps "the invariant
+ * holds over live rows" from passing vacuously: the departed row is in the DOM
+ * and the readers still do not count it.
+ */
+function liveBodyRows(root: Element): HTMLElement[] {
+  return bodyRows(root).filter((tr) => !tr.hasAttribute("data-departed"));
+}
+
+/** The departed rows a table renders. */
+function departedBodyRows(root: Element): HTMLElement[] {
+  return bodyRows(root).filter((tr) => tr.hasAttribute("data-departed"));
+}
+
 /** `Okx · ETH` -> venue `okx`, symbol `ETH`. */
 function venueAndSymbol(cell: Element): { venue: string; symbol: string } {
   const label = cell.querySelector("span.font-medium")?.textContent ?? "";
@@ -378,7 +405,7 @@ function captionOf(cell: Element): string {
 
 /** Holdings table rows: spot only. */
 function holdingsTokens(): string[] {
-  return bodyRows(section("Holdings"))
+  return liveBodyRows(section("Holdings"))
     .map((tr) => {
       const cells = tr.querySelectorAll("td");
       const { venue, symbol } = venueAndSymbol(cells[0]);
@@ -389,14 +416,14 @@ function holdingsTokens(): string[] {
 }
 
 function holdingsTotal(): number {
-  return bodyRows(section("Holdings")).reduce(
+  return liveBodyRows(section("Holdings")).reduce(
     (sum, tr) => sum + parseMoney(tr.querySelectorAll("td")[4].textContent ?? ""),
     0,
   );
 }
 
 function openPositionTokens(): string[] {
-  return bodyRows(section("Open Positions"))
+  return liveBodyRows(section("Open Positions"))
     .map((tr) => {
       const first = tr.querySelectorAll("td")[0];
       const { venue, symbol } = venueAndSymbol(first);
@@ -406,7 +433,7 @@ function openPositionTokens(): string[] {
 }
 
 function openPositionsNotional(): number {
-  return bodyRows(section("Open Positions")).reduce((sum, tr) => {
+  return liveBodyRows(section("Open Positions")).reduce((sum, tr) => {
     const cell = tr.querySelector('td[title^="Notional exposure"]');
     return sum + parseMoney(cell?.textContent ?? "");
   }, 0);
@@ -802,56 +829,146 @@ describe("167.1.1 SC-1: two keys, one venue and asset, in the AUM, Open Position
     };
   }
 
-  it("Holdings: both keys' BTC spot rows survive and total 65000", async () => {
+  it("Holdings: only the live key's BTC spot row is in the table, total 40000 (EXPO-04)", async () => {
     const book = await readBook(world());
     renderPanel(book);
     const s = readSurfaces();
 
-    expect(s.holdings).toEqual([
-      "Binance — Alpha|binance|BTC|spot",
-      "Binance — Beta|binance|BTC|spot",
-    ]);
-    // 40000 + 25000.
-    expect(s.holdingsTotal).toBe(65000);
+    expect(s.holdings).toEqual(["Binance — Alpha|binance|BTC|spot"]);
+    // key-a's 40000 only. The revoked key-b's 25000 is not added (was 65000).
+    expect(s.holdingsTotal).toBe(40000);
   });
 
-  it("Open Positions: both keys' swap rows survive, and the revoked key's part is disclosed", async () => {
+  it("Open Positions: only the live key's swap row is in the table, no untrusted note (EXPO-04)", async () => {
     const book = await readBook(world());
     renderPanel(book);
     const s = readSurfaces();
 
-    expect(s.positions).toEqual([
-      "Binance — Alpha|binance|BTC-USDT-SWAP|derivative",
-      "Binance — Beta|binance|BTC-USDT-SWAP|derivative",
-    ]);
-    // 100000 + 50000.
-    expect(s.positionsTotal).toBe(150000);
+    expect(s.positions).toEqual(["Binance — Alpha|binance|BTC-USDT-SWAP|derivative"]);
+    // key-a's 100000 only. The revoked key-b's 50000 is not added (was 150000).
+    expect(s.positionsTotal).toBe(100000);
+    // The revoked key's part left the table, so there is nothing left to disclose.
     expect(
-      within(section("Open Positions")).getByTestId("open-positions-untrusted-note"),
-    ).toBeTruthy();
+      within(section("Open Positions")).queryByTestId("open-positions-untrusted-note"),
+    ).toBeNull();
   });
 
-  it("the 167.1 marker, degrade branch: key-b's part is 24700 over 2 rows inside a total of 65900", async () => {
+  it("the departed key's row leaves the card and both table totals", async () => {
+    const book = await readBook(world());
+    renderPanel(book);
+    const s = readSurfaces();
+
+    // Holdings 40000 + Open Positions notional 100000 (was 65000 + 150000 = 215000).
+    expect(s.gross?.value).toBe(140000);
+    expect((s.gross?.value ?? 0) + (s.cash ?? 0)).toBe(s.holdingsTotal + s.positionsTotal);
+    // WHY a discriminating arm: the revoked key's two rows still exist, in the
+    // field no total reads. Removing the filter would empty it and refill the totals.
+    expect(
+      (book.phase07.departedHoldings ?? [])
+        .map((h) => `${h.api_key_id}|${h.symbol}|${h.value_usd}`)
+        .sort(),
+    ).toEqual(["key-b|BTC-USDT-SWAP|50000", "key-b|BTC|25000"]);
+  });
+
+  it("with the toggle on, the departed key's spot row renders with its chip and enters no total", async () => {
+    const book = await readBook(world());
+    renderPanel(book);
+
+    // The row is in the DOM, marked, with the shipped chip and key caption, and
+    // its figure is the key's last read (25000).
+    const departed = departedBodyRows(section("Holdings"));
+    expect(departed).toHaveLength(1);
+    expect(within(departed[0]).getByText("Key revoked")).toBeTruthy();
+    expect(within(departed[0]).getByTestId("holding-key-label").textContent).toBe(
+      "Binance — Beta",
+    );
+    expect(parseMoney(departed[0].querySelectorAll("td")[4].textContent ?? "")).toBe(25000);
+
+    // WHY it is not vacuous: the row IS rendered and the live total is still
+    // 40000 (65000 if the marker were missing and the row were summed), and the
+    // card is unchanged.
+    expect(holdingsTotal()).toBe(40000);
+    expect(exposureGross()?.value).toBe(140000);
+  });
+
+  it("with the toggle off, the departed spot row is hidden and counted", async () => {
+    // key-c is departed by being INACTIVE alone: its sync status is healthy, so
+    // it has no chip and `keyNeedsAttention` does not see it. Only the
+    // `departed` term of the toggle predicate hides and counts it (OI-1).
+    const KEY_C = key("key-c", "binance", "Gamma", {
+      venue_account_id: "acct-C1",
+      is_active: false,
+    });
+    const base = world();
+    const book = await readBook({
+      keys: [...base.keys, KEY_C],
+      holdings: [
+        ...base.holdings,
+        spot("key-c", "binance", "2026-10-02", "2026-10-02T04:00:00+00:00", "ETH", 10000),
+      ],
+    });
+    renderPanel(book);
+
+    // With the toggle on (the default) both departed rows are in the table and
+    // the inactive-only one has no chip.
+    const shown = departedBodyRows(section("Holdings"));
+    expect(shown).toHaveLength(2);
+    const inactiveOnly = shown.find((tr) => tr.textContent?.includes("Gamma"));
+    expect(inactiveOnly).toBeDefined();
+    expect(within(inactiveOnly as HTMLElement).queryByText("Key revoked")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText(`Show holdings from ${UNTRUSTED_KEY_SET_NOUN}`));
+
+    // Both leave the table together, and the line counts both.
+    expect(departedBodyRows(section("Holdings"))).toHaveLength(0);
+    expect(
+      within(section("Holdings")).getByText(
+        new RegExp(`2 holdings hidden from ${UNTRUSTED_KEY_SET_NOUN}`),
+      ).textContent,
+    ).toBe(`2 holdings hidden from ${UNTRUSTED_KEY_SET_NOUN} · Show all`);
+    // Hiding them moves no figure.
+    expect(holdingsTotal()).toBe(40000);
+    expect(exposureGross()?.value).toBe(140000);
+  });
+
+  it("with the toggle on, the departed swap renders and the footer is the live key's P&L", async () => {
+    const book = await readBook(world());
+    renderPanel(book);
+
+    const departed = departedBodyRows(section("Open Positions"));
+    expect(departed).toHaveLength(1);
+    expect(within(departed[0]).getByText(/BTC-USDT-SWAP/)).toBeTruthy();
+    expect(within(departed[0]).getByTestId("holding-key-label").textContent).toBe(
+      "Binance — Beta",
+    );
+    // Live notional 100000 (the departed 50000 is in no total), and the footer
+    // is key-a's +1200, not +900 (1200 plus the departed -300).
+    expect(openPositionsNotional()).toBe(100000);
+    const footer = section("Open Positions").querySelector("tfoot")?.textContent ?? "";
+    expect(footer).toContain("+$1,200.00");
+    expect(footer).not.toContain("+$900.00");
+  });
+
+  it("the 167.1 marker, degrade branch: one row under each ref, a total of 41200, and an empty untrusted part", async () => {
     const book = await readBook(world());
     const byRef = holdingsByRef(book.phase07.holdingsSummary);
-    // Two rows under each ref: one per key.
-    expect(byRef.get(SPOT_REF)?.length).toBe(2);
-    expect(byRef.get(SWAP_REF)?.length).toBe(2);
+    // One row under each ref: key-a's. key-b's two rows are departed.
+    expect(byRef.get(SPOT_REF)?.length).toBe(1);
+    expect(byRef.get(SWAP_REF)?.length).toBe(1);
 
     const m = summarizeLiveHoldings(markerArgs(book, []));
-    // Spot 40000 + 25000, swap equity 1200 + -300.
-    expect(m.total).toBe(65900);
-    // key-b: 25000 + -300.
-    expect(m.untrusted.amount).toBe(24700);
-    expect(m.untrusted.count).toBe(2);
+    // Spot 40000 + swap equity 1200 (was 65900 with key-b's 25000 + -300).
+    expect(m.total).toBe(41200);
+    // key-b is no longer in the summary, so no row of it is untrusted.
+    expect(m.untrusted.amount).toBe(0);
+    expect(m.untrusted.count).toBe(0);
   });
 
-  it("the 167.1 marker, narrowed branch (what production runs): key-a is the total, key-b is excluded and named", async () => {
+  it("the 167.1 marker, narrowed branch (what production runs): key-a is the total and nothing is excluded", async () => {
     // Round-1 WR-02. In production `contributingApiKeyIds` is a subset of the
     // eligible keys, and eligibility excludes a revoked key, so key-b is NEVER
-    // contributing here. Passing ["key-a", "key-b"] asserted a state the payload
-    // cannot produce. The narrowed branch leaves key-b's rows out of `total`
-    // and puts them in `excludedUntrusted`, which is what this arm pins.
+    // contributing here. Since EXPO-04 its rows no longer reach the summarizer
+    // at all, so the excluded part is empty too.
     const book = await readBook(world());
     const m = summarizeLiveHoldings({
       ...markerArgs(book, ["key-a"]),
@@ -862,15 +979,11 @@ describe("167.1.1 SC-1: two keys, one venue and asset, in the AUM, Open Position
     // total = key-a only: spot 40000 + swap equity 1200 (the derivative counts
     // its unrealized P&L, not the 100000 notional) = 41200.
     expect(m.total).toBe(41200);
-    // excludedUntrusted = key-b only: spot 25000 + swap equity -300 = 24700,
-    // over 2 rows (one spot, one swap).
-    expect(m.excludedUntrusted.amount).toBe(24700);
-    expect(m.excludedUntrusted.count).toBe(2);
-    // Nothing of key-b is in the total, so the includes-side part is empty.
+    // Was 24700 over 2 rows (key-b's 25000 + -300): now empty.
+    expect(m.excludedUntrusted.amount).toBe(0);
+    expect(m.excludedUntrusted.count).toBe(0);
     expect(m.untrusted.count).toBe(0);
     expect(m.untrusted.amount).toBe(0);
-    // Under the booked key (scope key without api_key_id) key-b's older rows
-    // are dropped by the derive, so the count above falls 2 -> 0.
   });
 });
 
@@ -983,5 +1096,86 @@ describe("a same-day clean empty newest poll removes the key from all three surf
     ]);
     // 40000 spot + 185100 of Deribit notional.
     expect(s.gross?.value).toBe(225100);
+  });
+});
+
+describe("292-07 (EXPO-01): the per-key table's Total row equals the card, through the real read", () => {
+  const MORNING = "2026-10-03T04:00:00+00:00";
+  const NOON = "2026-10-03T11:00:00+00:00";
+  const cleanPoll = (keyId: string, createdAt: string, rowCount: number) =>
+    poll(keyId, createdAt, { final_status: "complete", row_count: rowCount, asof: DAY_3 });
+
+  // Three live keys: Beta holds spot, cash and a short swap; Alpha holds spot and
+  // a long swap; Gamma was read clean and empty today (a `$0` row, not an absent one).
+  const BETA = key("key-bin", "binance", "Beta", { venue_account_id: "acct-B" });
+  const ALPHA = key("key-okx", "okx", "Alpha", { venue_account_id: "acct-O" });
+  const GAMMA = key("key-byb", "bybit", "Gamma", { venue_account_id: "acct-G" });
+
+  const world = (): World => ({
+    keys: [ALPHA, BETA, GAMMA],
+    holdings: [
+      spot("key-bin", "binance", DAY_3, MORNING, "BTC", 40000),
+      spot("key-bin", "binance", DAY_3, MORNING, "USDT", 10000),
+      deriv("key-bin", "binance", DAY_3, MORNING, "BTC-USDT-SWAP", "short", 15000),
+      spot("key-okx", "okx", DAY_3, MORNING, "ETH", 7000),
+      deriv("key-okx", "okx", DAY_3, MORNING, "ETH-USDT-SWAP", "long", 30000),
+      // Gamma closed everything this afternoon; its morning rows are superseded.
+      spot("key-byb", "bybit", DAY_3, MORNING, "SOL", 5000),
+    ],
+    audit: [
+      cleanPoll("key-bin", MORNING, 3),
+      cleanPoll("key-okx", MORNING, 2),
+      cleanPoll("key-byb", MORNING, 1),
+      cleanPoll("key-byb", NOON, 0),
+    ],
+  });
+
+  const keyPanel = () => within(exposureSection()).getByTestId("key-exposure-panel");
+  const cells = (scope: string, column: string): string[] =>
+    Array.from(keyPanel().querySelectorAll(`${scope} [data-testid="key-exposure-cell-${column}"]`)).map(
+      (c) => c.textContent ?? "",
+    );
+
+  it("the per-key table's Total row equals the card, and its Gross cells sum to it", async () => {
+    // WHY: the table is the card split by key. If its Total row were its own sum
+    // or the rows were built from another array, the two could print different
+    // books and nobody would see it. Each figure is typed by hand from the fixture:
+    // Alpha 37000 (7000 spot + 30000 long swap), Beta 55000 (40000 spot + 15000
+    // short swap), Gamma 0 (read empty), so Gross 92000; Net 37000 + 25000 + 0 =
+    // 62000; Long 37000 + 40000 = 77000; Short 15000; Cash 10000 (Beta's USDT).
+    const book = await readBook(world());
+    renderPanel(book);
+
+    expect(book.phase07.emptyReadKeyIds).toEqual(["key-byb"]);
+
+    const total = {
+      gross: cells("tfoot", "gross"),
+      net: cells("tfoot", "net"),
+      long: cells("tfoot", "long"),
+      short: cells("tfoot", "short"),
+      cash: cells("tfoot", "cash"),
+    };
+    expect(total).toEqual({
+      gross: ["$92,000"],
+      net: ["$62,000"],
+      long: ["$77,000"],
+      short: ["$15,000"],
+      cash: ["$10,000"],
+    });
+    // The Total cells read the same text as the card's KPI cells.
+    expect(total.gross[0]).toBe(exposureKpi("kpi-gross"));
+    expect(total.net[0]).toBe(exposureKpi("kpi-net"));
+    expect(total.long[0]).toBe(exposureKpi("kpi-long"));
+    expect(total.short[0]).toBe(exposureKpi("kpi-short"));
+    expect(total.cash[0]).toBe(exposureKpi("kpi-cash"));
+
+    // One row per live key, sorted by label, and the Gross cells add up to the card.
+    const keyNames = Array.from(keyPanel().querySelectorAll('[data-testid="key-exposure-key"]')).map(
+      (c) => c.textContent,
+    );
+    expect(keyNames).toEqual(["Binance — Beta", "Bybit — Gamma", "OKX — Alpha"]);
+    expect(cells("tbody", "gross")).toEqual(["$55,000", "$0", "$37,000"]);
+    const grossSum = cells("tbody", "gross").reduce((a, c) => a + parseMoney(c), 0);
+    expect(grossSum).toBe(exposureGross()?.value);
   });
 });

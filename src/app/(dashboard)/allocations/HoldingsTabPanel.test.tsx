@@ -209,10 +209,10 @@ function renderP100(props: Record<string, unknown>) {
 }
 
 describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () => {
-  it("mounts Positions → Exposure → Outcomes → Watchlist & Optimizer → Notes in order", () => {
-    // WHY (198 D-02): "what do I hold?" is the Holdings question, so Positions
-    // sits second, right under Strategies, and nothing was deleted: the retired
-    // Outcomes tab's content has its own section after Exposure.
+  it("mounts Exposure → Positions → Outcomes → Watchlist & Optimizer → Notes in order", () => {
+    // WHY (292-07, 288 §S6): Exposure leads the tab, then Positions, and nothing
+    // was deleted: the retired Outcomes tab's content has its own section after
+    // Positions.
     const { container } = renderP100({
       ...P100_BASE,
       favorites: [],
@@ -222,21 +222,29 @@ describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () 
     const panel = container.querySelector('[data-tab-panel="holdings"]')!;
     const sectionHeadings = Array.from(panel.children)
       .filter((el) => el.tagName === "SECTION")
-      .map((s) => s.querySelector("h3")?.textContent)
+      .map((s) => s.querySelector("h2")?.textContent)
       .filter((t): t is string => typeof t === "string");
     expect(sectionHeadings).toEqual([
-      "Positions",
       "Exposure",
+      "Positions",
       "Outcomes",
       "Watchlist & Optimizer",
-      "Notes", // DashboardNoteCard owns its own h3
+      "Notes", // DashboardNoteCard owns its own h2
     ]);
     // Notes is the last landmark; no element is still called "Exchange Positions".
     const sections = Array.from(panel.children).filter((el) => el.tagName === "SECTION");
     expect(sections[sections.length - 1].getAttribute("aria-label")).toBe("Notes");
     expect(container.textContent ?? "").not.toContain("Exchange Positions");
-    // Strategies (the first child) comes before Positions.
-    expect(panel.children[0].tagName).not.toBe("SECTION");
+    // Exposure is the first child of the root grid.
+    expect(panel.children[0].getAttribute("aria-label")).toBe("Exposure");
+    // Recorded allocations (the strategy-row table; a marker here, the table is
+    // mocked) sits between Positions and Outcomes, below the Positions section.
+    const positions = panel.querySelector("section#positions")!;
+    const recorded = panel.querySelector('[data-testid="holdings-table-strategies"]')!;
+    const outcomes = panel.querySelector("section#outcomes")!;
+    expect(recorded).not.toBeNull();
+    expect(positions.compareDocumentPosition(recorded) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(recorded.compareDocumentPosition(outcomes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Both new sections are real aria landmarks. (Matched via getAttribute — a
     // literal `&` in a CSS attribute selector trips jsdom's selector parser.)
@@ -256,8 +264,8 @@ describe("HoldingsTabPanel — Watchlist/Optimizer + Notes (100-04 wiring)", () 
     });
     const exposure = container.querySelector('section[aria-label="Exposure"]');
     expect(exposure).not.toBeNull();
-    // Its heading idiom is untouched (h3 "Exposure").
-    expect(exposure!.querySelector("h3")?.textContent).toBe("Exposure");
+    // Its heading idiom is untouched, one level under the page h1 (h2 "Exposure").
+    expect(exposure!.querySelector("h2")?.textContent).toBe("Exposure");
   });
 
   it("renders honest-empty states for all three sections with zero fabricated rows", () => {
@@ -358,7 +366,7 @@ describe("HoldingsTabPanel — grid tracks have a zero minimum (SC-1 H-1, H-2)",
   it.each(["Positions", "Outcomes"])("the %s section grid declares grid-cols-1", (heading) => {
     const { container } = renderEmpty();
     const section = Array.from(container.querySelectorAll("section")).find(
-      (s) => s.querySelector("h3")?.textContent === heading,
+      (s) => s.querySelector("h2")?.textContent === heading,
     );
     expect(section, `${heading} section missing`).toBeDefined();
     expect(classesOf(section!)).toContain("grid");

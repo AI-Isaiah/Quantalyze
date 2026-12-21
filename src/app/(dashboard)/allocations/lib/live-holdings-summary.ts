@@ -244,8 +244,11 @@ export interface LiveHoldingsSummary {
    *  `eligibleApiKeyIds`: an INACTIVE key (its `disconnected_at` is null) whose
    *  last holdings still arrive. Since 167.1.1 D-02 a soft-disconnected key is
    *  not here: it needs attention and is named in `excludedUntrusted`.
-   *  Its holdings still arrive (`holdingsSummary` is not filtered by key
-   *  eligibility). Until this part they landed in `excludedTrusted` and were
+   *  Phase 292 EXPO-04: since the filter, `holdingsSummary` carries live keys
+   *  only. An inactive key's rows travel in `departedHoldings` and no longer
+   *  reach this summarizer, so this part reads empty for them. The text below
+   *  is the pre-292 lineage. Its holdings used to arrive (`holdingsSummary` was
+   *  not filtered by key eligibility). Until this part they landed in `excludedTrusted` and were
    *  called "connected keys with no return history yet", both halves false.
    *  The composer names them "keys that are not connected". Empty when the
    *  caller passes no eligible set, because then the two cannot be told apart.
