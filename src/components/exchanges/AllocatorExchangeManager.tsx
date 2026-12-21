@@ -60,6 +60,7 @@ import {
 // through the ONE money module in whole dollars (DESIGN.md Currency row).
 import { formatUsd } from "@/lib/dollar-validation";
 import { readKeyTerminals, type KeyTerminal } from "@/lib/aum-breakdown";
+import { equityHistoryReadiness } from "@/lib/equity-history-readiness";
 import { captureToSentry } from "@/lib/sentry-capture";
 import { formatDay } from "@/lib/utils";
 import { venueLabel } from "@/lib/display-labels";
@@ -819,6 +820,17 @@ export function AllocatorExchangeManager({
   useEffect(() => {
     // A manager has no allocator book, so there is no curve to read.
     if (!isAllocatorRole) return;
+    // WR-03: S1 and S2 show terminals only when `equityHistoryReadiness` says `ready`, so
+    // while an account's identity is still unknown (the book reads `rebuilding`) every row
+    // keeps the shipped segment here too, and Profile never says "Counted in AUM" for a
+    // book My allocation withholds. The series argument only has to be present: this
+    // reads the key-list half of the check, and the trusted row is gated by the reader.
+    if (
+      equityHistoryReadiness(mountKeysRef.current, { curve: [], returns: [] }).state !==
+      "ready"
+    ) {
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {

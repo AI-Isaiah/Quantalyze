@@ -101,7 +101,9 @@ function makeKey(overrides: Partial<Record<string, unknown>> = {}) {
     sync_error: null,
     last_429_at: null as string | null,
     disconnected_at: null as string | null,
-    venue_account_id: null as string | null,
+    // A known account id: a key with none is identity-pending, and the book is then held
+    // (WR-03), which is its own arm below.
+    venue_account_id: "V-0" as string | null,
     account_shared_with_api_key_id: null as string | null,
     account_share_kind: null as string | null,
     history_inclusion: null as string | null,
@@ -439,6 +441,39 @@ describe("289-11 S9: trust gates every terminal read (orchestrator amendment, WR
       expect(line("Bybit Main").textContent).toContain("Balance $500,000"),
     );
     expect(basisOf("Bybit Main")).not.toBeNull();
+  });
+});
+
+describe("289-11 S9: the readiness hold gates the terminals like S1 and S2 (WR-03, SF-04)", () => {
+  it.each([
+    ["working", "complete"],
+    ["failing to sync (key_not_syncing)", "sign_in_failed"],
+  ])(
+    "a sibling whose account id is not known yet (%s) keeps every row on the shipped segment and prints no basis line",
+    async (_name, syncStatus) => {
+      CURVE_ROW = curveRow([terminalEntry()]);
+      renderKeys([
+        makeKey(),
+        makeKey({
+          id: "key-new",
+          label: "New Bybit",
+          venue_account_id: null,
+          sync_status: syncStatus,
+          account_balance_usdt: 90_000,
+        }),
+      ]);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(line("Bybit Main").textContent).toBe("Bybit · Read-only · Balance $480,000");
+      expect(line("New Bybit").textContent).toContain("Balance $90,000");
+      expect(screen.queryAllByTestId("key-aum-basis")).toHaveLength(0);
+    },
+  );
+
+  it("a held book is not asked for the curve at all", async () => {
+    CURVE_ROW = curveRow([terminalEntry()]);
+    renderKeys([makeKey({ venue_account_id: null })]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(curveReads).toHaveLength(0);
   });
 });
 
