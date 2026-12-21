@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.133.162.18] - 2026-12-21 — records: Phase 289 BOOKAUM UI shipped held (#1564); 293 BOOKPERF PR-A records; 271 discussed; two follow-up phases booked
+
+Records PR. It changes `.planning/`, one new `TODOS.md` entry and the release files `VERSION`, `package.json` and `CHANGELOG.md`, and no source, test, script, workflow or migration file. Seven records commits on `records/289-ui-shipped` and this release commit.
+
+### Phase 289 BOOKAUM
+- **The phase's planning records reach `main`.** They lived only on the unpushed `phase-289-bookaum` branch (at `8089ced77`), because the ship branches filter `.planning/`. Brought over as one diff, with no conflict against `main`: the 13 PLANs and SUMMARYs, CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS, UI-SPEC, VALIDATION, the backend review and fix reports, the UI PR review rounds 1 to 4 and their fix reports, `deferred-items.md`, `289-SECURITY.md` (SECURED, 29 of 29 threats closed) and `289-VERIFICATION.md`.
+- **Verification stays `human_needed`.** The code meets all five success criteria. Open: the SC-4 live re-measure of MT5 key-list balances against the book, and the founder UAT, both on the deployed UI build. The UI PR #1564 is open with CI green and is HELD under P-12 until 155.2 LIVEPARITY passes, because it moves displayed MT5 figures. A dated "Records update 2026-12-21" section says that human items 3 (q8) and 4 (q2-backend) are now answered or booked.
+- **ROADMAP:** the 13 plan rows are ticked, and the Progress row reads "In Progress: backend shipped v0.133.162.10 (#1555); UI PR held under P-12 until 155.2; verification human_needed". The overview bullet stays unticked.
+- **q8 re-ruled (`289-CONTEXT.md`, "Founder rulings 2026-12-21").** The founder chose "No line when null (Recommended)" on 2026-12-21: a T1 BTC key row with a null AUM basis prints no basis line. This supersedes the earlier q8-288 pick, which rested on a misdescription of the interim: since the 2026-12-20 SF-02 amendment the built code prints no basis line for a null basis, and #1564 keeps that. No code change follows.
+- **`WINDOWS.md` entry 66 is reopened** (status `open`, `resolved_at` cleared, frontmatter `open_count` 51 → 52 and `fixed_count` 20 → 19). 289's ROADMAP goal and #1564's CHANGELOG name this reopen under the founder's AUM ruling: AUM is each key's account equity, never the holdings sum. #1564 moves My allocation off the holdings sum. Still on it, outside 289's G-list: the Scenario composer's `liveBaselineMetrics.aum` fallback and the commit route's `serverAumUsd` for callers that do not send `sizing_base: "allocation_aum"`. The 167.1 resolution is kept in the entry as lineage.
+
+### Phase 293 BOOKPERF
+- **The phase's planning records reach `main`** from `phase-293-bookperf`: CONTEXT, DISCUSSION-LOG, UI-SPEC, RESEARCH, PATTERNS, VALIDATION, the nine PLANs, the SUMMARYs of plans 01–03, REVIEW and REVIEW-FIX. ROADMAP lists the nine plans in six waves with 01–03 ticked (3/9), and the Progress row reads "In Progress: PR-A shipped v0.133.162.17 (#1565); plans 04–09 wait on 289's UI PR #1564, held under P-12 until 155.2".
+- **STATE:** 293 PR-A shipped (#1565, v0.133.162.17); plans 04–09 wait on #1564, which is held until 155.2.
+
+### Phase 271 BALCHG
+- **Discussed.** `271-CONTEXT.md` and `271-DISCUSSION-LOG.md` (cherry-picked from the local `phase-271-balchg` branch): no OKX transfer bill exists in the 93-day reach on 2026-12-21, read only on all 5 OKX keys, so VROB-05 stays open. STATE records that 271 waits on the founder's small BTC funding → trading transfer on the OKX account the four funded keys reach, planned later this week, and that the verdict is read 8 nightly runs after it.
+
+### Booked
+- **Phase 302 NOCAPDAY — the no-capital omission names its day** (founder ruling q2-backend, 2026-12-21; depends on 289). The compose writes the exit day on a `nonpositive` `key_omissions` entry (`allocator_equity_compose.py` and its `job_worker.py` caller), so 289's Not in AUM list maps it to 288's no-capital line verbatim. The spec is 289-13-SUMMARY.md.
+- **Phase 303 ERASEBOOK — erasing a user also erases their derived book curve** (founder ruling "Keep, book a follow-up (Recommended)" on 294 D-02-2, 2026-12-21; depends on 294). `sanitize_user` also removes the subject's `allocator_equity_derived` rows, which today survive it. Migration-bearing, so it takes the V-3 lane.
+- Both were added with `/gsd-phase` (`phase.add`). The handler's collateral was corrected by hand: its overview bullets had no description, its Progress rows carried the full title and `0/0`, it placed the two sections after the Progress table with an empty `[To be planned]` goal, it chained 303's dependency onto 302 and 302's onto 301, and it renamed the milestone in `state.json` and moved 289 to `in_progress` there. The sections now sit after 301, in the ROADMAP voice, with their goals and success criteria; `state.json` keeps its milestone name and only gains the two phases.
+- **STATE:** Current Position names 289 (UI held, verification human_needed), 271 (waits on the transfer) and the two bookings, still one line per field; two Roadmap Evolution entries.
+
+### Added
+- **`TODOS.md` `[BYBIT-STABLE-WALLET-CAPLOG-FLAKE]`** (FIX MID-TERM, CI reliability). `test_bybit_stable_wallet_arms[net-negative-stable-sum-is-none]` asserts an empty capture of every logger, and in run `50888553924` of this PR, which changes no Python, it caught a ccxt "binance requires to release all resources" WARNING left by an unclosed Binance instance on the same xdist worker. Booked with its fix direction and gate, not fixed here.
+
+### Notes
+- #1564's own CHANGELOG entry still lists q8 under "Open founder item". The ruling above answers it; that entry is #1564's to update before it merges.
+- The version is the first one above `main` (0.133.162.17, #1565) that no open PR claims; #1564 holds .16 and is held.
+- No `TODOS.md` entry is closed; one is opened (above).
+
 ## [0.133.162.17] - 2026-12-21 — Phase 293 BOOKPERF PR-A: the compose stores each key's linked YTD contribution and the book's leg roster, and the app gains their readers and the one-series glance and leg-clock helpers
 
 PR-A of Phase 293 BOOKPERF (PERF-01, PERF-02) of milestone v1.25 PORTFOLIO. It adds two payload fields to the allocator book compose and four pure TypeScript modules that nothing renders yet. No displayed figure moves: the stored `returns` and `curve` are byte-identical, and the new modules have no production caller until the held app PRs (PR-B glance, stamp and clock; PR-C risk weights; PR-D the S2 Contribution YTD column), which wait for Phase 289's UI PR and the 155.2 freeze. 8 commits: 4 feature, 4 test.
