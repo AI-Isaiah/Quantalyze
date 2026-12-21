@@ -8852,6 +8852,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         _moved_flow_price_failure: str | None = None
         _stored_nav_mark: StoredMark | None = None
         _nav_mark_refusal: str | None = None
+        # Phase 301 UTAMARK: the Bybit BTC close source, built in the ccxt branch below. Defined here
+        # so the key_inputs anchor ladder can read its state on every venue (``None`` off Bybit).
+        _btc_close_source: _BybitBtcCloseSource | None = None
         # Plan 15 (L4, D-16): Bybit/Binance only. ``read_marked_equity_usd``'s result, a tuple
         # or a refusal token; ``None`` when the day's mark was already stored (W3: then
         # ``_stored_nav_mark`` is that row from the start and the writer returns it).
@@ -13553,6 +13556,16 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             else (float(equity) if equity is not None and not _native_key_usd else None)
         )
         _unpriced_close_day: str | None = None
+        # Phase 301 WR-01 (P-9): a Bybit key holding BTC whose close is still missing (past the cutoff,
+        # or the day's mark is already stored) has a live read that is the STABLE-ONLY sum. That is
+        # not the key's capital, so the ladder below must not judge it (never ``balance_error`` or
+        # ``dust``): the stale-mark carry below supplies the last stored mark, and a key with none is
+        # left out of the book by name.
+        _btc_close_unpriced = (
+            _btc_close_source is not None
+            and _btc_close_source.state == "missing"
+            and _anchor_mark is None
+        )
         if _anchor_mark is None and _native_key_usd and equity is not None:
             from services.native_to_usd import latest_completed_close_day, price_live_balance
 
@@ -13573,6 +13586,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # so this is never ``dust``; it is not a read failure either, so it is named apart
             # from ``balance_error``. ``unpriced_close_day`` below says which close.
             _anchor_null_reason = "native_unpriced"
+        elif _btc_close_unpriced:
+            # WR-01: the same by-name reason a BTC MT5 key takes. The compose omits a null-anchor key
+            # with this reason from the book by name (``native_unpriced_key_omitted``, no
+            # ``DROPPED_KEY``), and the key_inputs row carries no native fields, so the dashboard
+            # names the account as out of the total (``day_unknown``). Never ``balance_error``.
+            _anchor_null_reason = "native_unpriced"
         elif _anchor_basis is None or (_anchor_mark is None and balance_error):
             # (A stored-mark anchor skips the read-failure arms: ``balance_error`` and
             # ``native_unpriced`` describe THIS derive's own read, which is not the anchor. The
@@ -13588,7 +13607,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _anchor_null_reason = "flow_drop"
         if (
             _anchor_mark is None
-            and _anchor_null_reason is None
+            and (_anchor_null_reason is None or _btc_close_unpriced)
             and _applied_marks is not None
             and _applied_marks.terminal is not None
             and _mark_read_at is not None
@@ -13605,6 +13624,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             ):
                 _anchor_mark = _stale_mark
                 _anchor_basis = float(_stale_mark.nav_usd)
+                if _btc_close_unpriced:
+                    _anchor_null_reason = None
         # ``_anchor_basis`` is provably non-None when _anchor_null_reason is None (the
         # ``is None`` branch above stamps "balance_error"); the explicit ``is not None`` is a
         # mypy narrowing that changes no runtime path.

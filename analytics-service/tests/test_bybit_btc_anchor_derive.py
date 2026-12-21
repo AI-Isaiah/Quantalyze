@@ -309,6 +309,112 @@ async def test_a_missing_close_at_the_cutoff_completes_and_refuses_wallet_unpric
     assert _defer_rpcs(capture) == []
 
 
+def _btc_venue(usdt: str | None) -> UtaVenue:
+    """A Bybit wallet of BTC 2.5 (priced by Bybit at 50000, usdValue 125000) with ``usdt`` USDT beside
+    it (None: BTC only). totalEquity = 125000 + usdt; no open profit; totalWalletBalance carries the
+    2% BTC haircut (2500)."""
+    coins = [uta_coin("BTC", "2.5", price="50000")]
+    wallet = {"BTC": 2.5}
+    total_equity = 125000.0
+    if usdt is not None:
+        coins.insert(0, uta_coin("USDT", usdt))
+        wallet["USDT"] = float(usdt)
+        total_equity += float(usdt)
+    item = uta_item(
+        coins,
+        totalWalletBalance=str(total_equity - 2500),
+        totalMarginBalance=str(total_equity - 2500),
+        totalEquity=str(total_equity),
+        totalPerpUPL="0",
+    )
+    return UtaVenue(item=item, wallet=wallet, tickers={"BTC": 50000.0})
+
+
+#: (usdt beside the BTC, the mark a prior night stores = totalEquity, typed: 125000 + usdt)
+_MISSING_CLOSE_SHAPES = [
+    pytest.param(None, 125000.0, id="btc-only"),
+    pytest.param("50", 125050.0, id="usdt-50"),
+    pytest.param("25000", 150000.0, id="usdt-25000"),
+]
+_PREV_NIGHT = datetime(2026, 3, 1, 0, 10, 30, tzinfo=timezone.utc)  # labels 2026-02-28
+_PREV_CLOSES = _closes(("2026-02-27", 48000.0), ("2026-02-28", 49000.0))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("usdt", "prior_nav"), _MISSING_CLOSE_SHAPES)
+async def test_a_missing_close_past_the_cutoff_with_no_stored_mark_leaves_the_key_out_by_name(
+    usdt: str | None, prior_nav: float
+) -> None:
+    """WR-01, P-9: past the cutoff the live read is the STABLE-ONLY sum (BTC only: nothing), which is not
+    the key's capital and is never judged. A key with no stored mark takes the by-name null reason
+    ``native_unpriced``, never ``balance_error`` (a read failure) or ``dust``, and not a stable-only
+    anchor that understates it ($25,000 of a $150,000 key). Fed to the real compose beside a priced USD
+    key, the book stays trustworthy, no ``dropped_key``, and the key is named as out of the total
+    (``day_unknown``, the whole-account fact the dashboard words). The stable-only ladder gives
+    ``balance_error`` / ``dust`` / 25000.0 and this goes RED."""
+    db = FakeDb()
+    result, capture, combine, _anchor, _writer = await _run(
+        db, _btc_venue(usdt), reader=AsyncMock(return_value=WITHOUT_CLOSE), now=T_CUTOFF
+    )
+
+    assert result.outcome == DispatchOutcome.DONE
+    assert db.marks == {}
+    key_inputs = _key_inputs(capture)
+    assert key_inputs["nav_mark_refusal"] == "wallet_unpriced"
+    assert key_inputs["anchor_usd"] is None
+    assert key_inputs["anchor_null_reason"] == "native_unpriced"
+    assert combine.call_args.kwargs["balance_error"] is False
+
+    # The stored key_inputs of a USD key beside it, through the real compose.
+    from services.allocator_equity_compose import compose_allocator_equity
+
+    days = ["2026-02-26", "2026-02-27", "2026-02-28"]
+    flat = pd.Series([0.0] * len(days), index=days)
+    payload = compose_allocator_equity(
+        {"A": flat, "B": flat},
+        {"A": [], "B": []},
+        {"A": 100000.0, "B": key_inputs["anchor_usd"]},
+        {"B": key_inputs["anchor_null_reason"]},
+        realized_terminal_by_key={"A": ("2026-02-28", 100000.0)},
+    )
+    assert payload["is_trustworthy"] is True, payload["degrade_reasons"]
+    for blocked in ("dropped_key", "no_anchor", "missing_series"):
+        assert blocked not in payload["degrade_reasons"]
+    assert "native_unpriced_key_omitted" in payload["flags"]
+    assert payload["unpriced_native_keys"] == [
+        {"api_key_id": "B", "day": None, "reason": "day_unknown"}
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("usdt", "prior_nav"), _MISSING_CLOSE_SHAPES)
+async def test_a_missing_close_past_the_cutoff_with_a_stored_mark_carries_the_last_mark(
+    usdt: str | None, prior_nav: float
+) -> None:
+    """WR-01: a key whose earlier night stored a mark (2026-02-28, the totalEquity typed per shape)
+    takes the existing stale-mark carry past the cutoff, whatever its stable coin: the anchor is that
+    stored mark, not ``balance_error`` / ``dust``. A $50-USDT or BTC-only key had no carry before this
+    fix; the $25,000 shape (the live key's) always had it."""
+    db = FakeDb()
+    first, _c, _m, _a, _w = await _run(
+        db, _btc_venue(usdt), reader=AsyncMock(return_value=_PREV_CLOSES), now=_PREV_NIGHT
+    )
+    assert first.outcome == DispatchOutcome.DONE
+    assert db.marks[(KEY, "2026-02-28")]["nav_usd"] == prior_nav
+
+    result, capture, combine, _anchor, _writer = await _run(
+        db, _btc_venue(usdt), reader=AsyncMock(return_value=WITHOUT_CLOSE), now=T_CUTOFF
+    )
+
+    assert result.outcome == DispatchOutcome.DONE
+    assert (KEY, CLOSED_DAY) not in db.marks
+    key_inputs = _key_inputs(capture)
+    assert key_inputs["nav_mark_refusal"] == "wallet_unpriced"
+    assert key_inputs["anchor_usd"] == prior_nav
+    assert key_inputs["anchor_null_reason"] is None
+    assert combine.call_args.kwargs["balance_error"] is False
+
+
 @pytest.mark.asyncio
 async def test_an_already_marked_day_never_defers() -> None:
     """W3 of plan 15: the stored row is the authority. With the closed day's mark already stored and
