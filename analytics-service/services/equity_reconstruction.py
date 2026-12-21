@@ -849,7 +849,9 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
     row's ``walletBalance``, ``equity`` or ``usdValue`` is missing or not finite, or when a coin
     with a non-zero ``walletBalance`` has an undefined (zero equity), non-finite or negative implied
     price. A price of exactly 0 (usdValue "0" on a worthless token) is a zero leg, not a refusal:
-    ``_drop_bybit_dust_unpriced`` already clears such a coin as dust. A row whose ``walletBalance``
+    ``_drop_bybit_dust_unpriced`` already clears such a coin as dust. The BTC row is the exception:
+    a held BTC at an implied price of 0 is ``None``, because the dust drop would clear it and the
+    D-04 restatement would then add BTC back at the close, marking a NAV that has no BTC in it. A row whose ``walletBalance``
     and ``equity`` both read 0 adds nothing and needs no ``usdValue`` (Bybit sends several coin
     fields as empty strings). The coin is matched by its raw code upper-cased, as the dust join
     does. Logs nothing: a refusal is the token (T-13: no coin symbol, no amount).
@@ -878,9 +880,12 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
         price = usd_value / equity
         if not math.isfinite(price) or price < 0.0:
             return None
+        is_btc = str(row.get("coin")).upper() == "BTC"
+        if is_btc and price == 0.0:
+            return None
         leg = qty * price
         wallet_usd += leg
-        if str(row.get("coin")).upper() == "BTC":
+        if is_btc:
             btc_leg_usd += leg
             btc_qty += qty
     return _BybitCoinLevelWallet(wallet_usd, btc_leg_usd, btc_qty, usd_sum)

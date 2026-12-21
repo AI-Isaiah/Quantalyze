@@ -855,6 +855,24 @@ async def test_a_worthless_coin_at_zero_usd_value_still_marks() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_held_btc_priced_at_zero_is_unreadable_not_a_mark() -> None:
+    """F1, the BTC twin of the DUST test above: Bybit reports usdValue "0" for a held 2.5 BTC (an
+    implied price of 0) and our own BTC ticker read fails, so ``_drop_bybit_dust_unpriced`` sizes
+    the BTC at 0 and clears it as dust. Both wallets then exclude BTC, the usdValue sum (34000)
+    equals the typed totalEquity (34000) and the D-04 restatement would add 2.5 BTC back at the
+    close: a tuple with a NAV that has no BTC in it, written once and never correctable. A held
+    BTC at price 0 is ``uta_totals_unreadable`` instead (the zero-leg rule is for other coins)."""
+    item = _haircut_item(
+        coin=[_USDT_ROW, uta_coin("BTC", "2.5", price="0")],
+        totalWalletBalance="25000", totalMarginBalance="34000",
+        totalEquity="34000", totalPerpUPL="9000",
+    )
+    ex = _haircut_venue(item=item, ticker_fails=frozenset({"BTC"}))
+    out = await read_marked_equity_usd(ex, "bybit", btc_close=49600.0)
+    assert out == "uta_totals_unreadable"
+
+
+@pytest.mark.asyncio
 async def test_a_zero_balance_coin_row_needs_no_usd_value() -> None:
     """A listed coin with walletBalance and equity both 0 adds nothing to either sum and is not
     required to carry a readable usdValue (Bybit sends several coin fields as empty strings): the
