@@ -95,6 +95,82 @@ const SAMPLES = {
     labels: [KEY_A, KEY_B],
     days: [FIXTURE_DAY],
   },
+  "allocation.aum-by-strategy.not-priced": {
+    args: { day: FIXTURE_DAY },
+    labels: [],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.aum-by-strategy.wallet-only": {
+    args: { day: FIXTURE_DAY },
+    labels: [],
+    days: [FIXTURE_DAY],
+  },
+  // Phase 289 plan 08 (BAUM-03): the S3 "Not in AUM" lines, one key each.
+  "allocation.not-in-aum.disconnected": {
+    args: { label: KEY_A, day: FIXTURE_DAY },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.not-in-aum.history-unknown": {
+    args: { label: KEY_A, day: FIXTURE_DAY, verb: "disconnected" },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.not-in-aum.history-owner-excluded": {
+    args: { label: KEY_A, day: FIXTURE_DAY, verb: "disconnected" },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.not-in-aum.history-same-account": {
+    args: { label: KEY_A, day: FIXTURE_DAY, verb: "disconnected" },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.not-in-aum.history-no-returns": {
+    args: { label: KEY_A, day: FIXTURE_DAY, verb: "disconnected" },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.not-in-aum.history-same-account-pending": {
+    args: { label: KEY_A, day: FIXTURE_DAY, verb: "disconnected" },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.not-in-aum.revoked": {
+    args: { label: KEY_A },
+    labels: [KEY_A],
+    days: [],
+  },
+  "allocation.not-in-aum.sign-in-failed": {
+    args: { label: KEY_A },
+    labels: [KEY_A],
+    days: [],
+  },
+  "allocation.not-in-aum.dust": {
+    args: { label: KEY_A, thresholdUsd: 100 },
+    labels: [KEY_A],
+    days: [],
+  },
+  "allocation.not-in-aum.no-capital": {
+    args: { label: KEY_A, day: FIXTURE_DAY },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.not-in-aum.unit": {
+    args: { label: KEY_A, unit: "EUR" },
+    labels: [KEY_A],
+    days: [],
+  },
+  "allocation.not-in-aum.balance-failed": {
+    args: { label: KEY_A },
+    labels: [KEY_A],
+    days: [],
+  },
+  "allocation.not-in-aum.not-computable": {
+    args: { label: KEY_A },
+    labels: [KEY_A],
+    days: [],
+  },
   "allocation.unpriced-whole": {
     args: { labels: [KEY_A], also: false },
     labels: [KEY_A],
@@ -414,7 +490,7 @@ describe("degrade registry: the contract holds for every real entry", () => {
     expect(Object.keys(SAMPLES).sort()).toEqual(DEGRADE_WARNINGS.map((e) => e.id).sort());
   });
 
-  it("the action vocabulary is the UI-SPEC's twelve ids, 199-03's one, the five shipped-origin ids 199-05 records, the one named wait 199-15 records, the eight 199-16 records and the two 199-18 records", () => {
+  it("the action vocabulary is the UI-SPEC's twelve ids, 199-03's one, the five shipped-origin ids 199-05 records, the one named wait 199-15 records, the eight 199-16 records and the two 199-18 records and the three 289-08 records", () => {
     expect(Object.keys(ACTION_SENTENCES).sort()).toEqual(
       [
         "A-RECONNECT",
@@ -454,6 +530,10 @@ describe("degrade registry: the contract holds for every real entry", () => {
         // closing sentence, word for word: the recipient and public views' one action.
         "A-ASK-SHARER",
         "A-ASK-SHARER-RETRY",
+        // 289-08, UI-SPEC target (288 "New action ids", S3 departed-key lines), word for word.
+        "A-RECONNECT-TO-COUNT",
+        "A-INCLUDE-IF-DIFFERENT",
+        "A-INCLUDE-HISTORY",
       ].sort(),
     );
   });

@@ -1,11 +1,13 @@
 /**
- * The dust rule for Holdings (Phase 198, D-04, LEAN-06): a position worth
- * under $50 or under 0.1% of the book is "small", and the tables fold it
- * behind a control. Pure, no React, so the table, the control and its
- * announcement cannot disagree.
+ * The dust rule for Holdings (Phase 198, D-04, LEAN-06; 289 G4, EXPO-02): a
+ * position worth less than $50, or less than 0.1% of AUM, is "small", and the
+ * tables fold it behind a control. AUM is the curve's last point
+ * (`allocationAum`), never the holdings sum; when AUM is a dash only the $50 test
+ * applies. Pure, no React, so the table, the control and its announcement cannot
+ * disagree.
  *
  * Comparisons are strict: D-04 says "under", so exactly $50 or exactly 0.1%
- * of Book equity is not dust.
+ * of AUM is not dust.
  *
  * Rows that are never dust, so they are never hidden as "small":
  * - an unpriced row (`priced: false`),
@@ -22,7 +24,7 @@
  */
 
 export const DUST_ABS_USD = 50;
-export const DUST_BOOK_SHARE = 0.001;
+export const DUST_AUM_SHARE = 0.001;
 
 export interface DustRow {
   valueUsd: number | null;
@@ -30,22 +32,22 @@ export interface DustRow {
   trustedKey: boolean;
 }
 
-export function isDust(row: DustRow, bookEquityUsd: number | null): boolean {
+export function isDust(row: DustRow, aumUsd: number | null): boolean {
   if (!row.priced || !row.trustedKey) return false;
   const v = row.valueUsd;
   if (typeof v !== "number" || !Number.isFinite(v)) return false;
   const magnitude = Math.abs(v);
   if (magnitude < DUST_ABS_USD) return true;
   return (
-    typeof bookEquityUsd === "number" &&
-    Number.isFinite(bookEquityUsd) &&
-    bookEquityUsd > 0 &&
-    magnitude < DUST_BOOK_SHARE * bookEquityUsd
+    typeof aumUsd === "number" &&
+    Number.isFinite(aumUsd) &&
+    aumUsd > 0 &&
+    magnitude < DUST_AUM_SHARE * aumUsd
   );
 }
 
 export const DUST_RULE_CAPTION =
-  "Small positions are under $50 or under 0.1% of allocation equity.";
+  "Small positions are under $50 or under 0.1% of AUM.";
 
 const positions = (n: number): string =>
   n === 1 ? "1 small position" : `${n} small positions`;

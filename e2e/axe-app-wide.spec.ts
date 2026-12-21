@@ -52,6 +52,7 @@ import {
   seedTestAllocator,
   seedStrategyWithHistory,
   seedBridgeCandidate,
+  seedAumBreakdownBook,
   cleanupStrategiesByNamePrefix,
   insertApiKeyViaRpc,
 } from "./helpers/seed-test-project";
@@ -301,6 +302,86 @@ test.describe("axe app-wide (A11Y-01) — authed standalone routes", () => {
       await expect(
         page.locator('[data-testid="wizard-exchange-binance"]'),
       ).toBeVisible({ timeout: 10_000 });
+      const results = await buildAxe(page).analyze();
+      expect(results.violations).toEqual([]);
+    });
+  }
+});
+
+// --- /allocations AUM by strategy + /profile?tab=exchanges (SEEDED, STRICT, all impacts) ---
+// Phase 289 plan 07 (BAUM-03; UI-SPEC "Responsive and accessibility"): S2 "AUM by strategy" for a
+// ONE-strategy and a SEVERAL-strategy book, and the Exchanges tab's key rows (S9: the balance
+// segment from the terminal, and the basis line) for the several-strategy allocator. The anchors
+// are the S2 heading and S9's own `key-aum-basis` line, which render only from a trustworthy
+// stored curve that carries terminals, so a login redirect, the empty card or a pre-289 payload
+// fails loud instead of scanning a page without the markup under test.
+test.describe("axe app-wide (A11Y-01) — AUM by strategy and the Exchanges key rows (289-07)", () => {
+  test.skip(
+    !HAS_SEED_ENV,
+    "axe app-wide (AUM by strategy): seed-helper env vars not wired " +
+      "(set TEST_SUPABASE_URL / TEST_SUPABASE_SERVICE_ROLE_KEY) — " +
+      "Skipping prevents false-green on empty/404/login pages (W-02). " +
+      "Runs in the seeded MA-8 CI job once the env is present.",
+  );
+
+  for (const vp of VIEWPORTS) {
+    for (const fixture of [
+      { name: "one-strategy", keyCount: 1 },
+      { name: "several-strategy", keyCount: 3 },
+    ] as const) {
+      // UI-SPEC: "/allocations (Overview and Holdings, one and several strategies)". The Overview
+      // anchors on S2's own heading and row count; the Holdings tab has no S2, so it anchors on the
+      // "My allocation" <h1> every tab renders (a login redirect or a 404 still fails loud).
+      for (const tab of ["overview", "holdings"] as const) {
+        test(`zero WCAG-AA violations on /allocations ${fixture.name} (${tab}) @ ${vp.name}`, async ({
+          page,
+        }) => {
+          await page.setViewportSize({ width: vp.w, height: vp.h });
+          const allocator = await seedTestAllocator();
+          await seedAumBreakdownBook({
+            allocatorUserId: allocator.userId,
+            keyCount: fixture.keyCount,
+          });
+          await loginViaForm(page, allocator.email, allocator.password);
+
+          const res = await page.goto(`/allocations?tab=${tab}`);
+          if (res && res.status() >= 400) {
+            throw new Error(`/allocations?tab=${tab} returned HTTP ${res.status()}`);
+          }
+          if (tab === "overview") {
+            await expect(page.locator('h2:has-text("AUM by strategy")')).toBeVisible({
+              timeout: 15_000,
+            });
+            await expect(page.locator('[data-testid="aum-strategy-row"]')).toHaveCount(
+              fixture.keyCount,
+            );
+          } else {
+            await expect(page.locator('h1:has-text("My allocation")')).toBeVisible({
+              timeout: 15_000,
+            });
+          }
+          const results = await buildAxe(page).analyze();
+          expect(results.violations).toEqual([]);
+        });
+      }
+    }
+
+    test(`zero WCAG-AA violations on profile exchanges (/profile?tab=exchanges, several-strategy) @ ${vp.name}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      const allocator = await seedTestAllocator();
+      await seedAumBreakdownBook({ allocatorUserId: allocator.userId, keyCount: 3 });
+      await loginViaForm(page, allocator.email, allocator.password);
+
+      const res = await page.goto("/profile?tab=exchanges");
+      if (res && res.status() >= 400) {
+        throw new Error(`/profile?tab=exchanges returned HTTP ${res.status()}`);
+      }
+      // S9's basis line renders under a key row that holds a terminal.
+      await expect(page.locator('[data-testid="key-aum-basis"]').first()).toBeVisible({
+        timeout: 15_000,
+      });
       const results = await buildAxe(page).analyze();
       expect(results.violations).toEqual([]);
     });

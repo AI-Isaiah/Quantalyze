@@ -9,7 +9,7 @@
  * D-05, two routes and no new endpoint:
  *   - a strategy the allocator OWNS (`isOwn === true`) is written to
  *     `ALLOCATION_ROUTE`, which creates a Holdings row (`{ strategy_id,
- *     allocated_amount }`, no date, no Book equity);
+ *     allocated_amount }`, no date, no AUM);
  *   - anyone else's strategy is written as ONE `voluntary_add` diff to
  *     `COMMIT_ROUTE`, which records an Outcomes row, never a Holdings row.
  *
@@ -29,15 +29,22 @@ import { ALLOCATION_ROUTE, parseAmount } from "../components/AllocateDialog";
 /** The scenario commit route a third-party add is recorded through. */
 export const COMMIT_ROUTE = "/api/allocator/scenario/commit";
 
-/** Refused at the amount field when Allocation equity is not a usable divisor. */
-export const BOOK_EQUITY_UNAVAILABLE_MESSAGE =
-  "We cannot size this allocation until your allocation equity is available.";
+/**
+ * Refused at the amount field when AUM is not a usable divisor.
+ *
+ * Phase 289 plan 09 (G5, ruling (e)): this is 288's G5 substitution (the old
+ * equity wording becomes "AUM") applied to the shipped refusal with its structure
+ * kept. It is not in 288's tables. Flagged derived copy.
+ */
+export const AUM_UNAVAILABLE_MESSAGE =
+  "We cannot size this allocation until your AUM is available.";
 
 /** Refused at the date field when the value is empty or not a calendar date. */
 export const ALLOCATION_DATE_REQUIRED_MESSAGE = "Enter the allocation date.";
 
-export function aboveBookEquityMessage(bookEquityUsd: number): string {
-  return `Enter an amount up to your allocation equity (${formatUsd(bookEquityUsd)}).`;
+/** Derived copy (see `AUM_UNAVAILABLE_MESSAGE`): the G5 substitution on the shipped refusal. */
+export function aboveAumMessage(aumUsd: number): string {
+  return `Enter an amount up to your AUM (${formatUsd(aumUsd)}).`;
 }
 
 // ───────────────────────────────────────────────────────────────── dispatch
@@ -67,7 +74,14 @@ export type AllocationRequest =
   | {
       ok: true;
       route: typeof COMMIT_ROUTE;
-      body: { diffs: [VoluntaryAddDiff] };
+      body: {
+        diffs: [VoluntaryAddDiff];
+        /**
+         * Names the base the route sizes this row's audit size on (T-289-27): a
+         * closed-set literal, never a number. The Scenario composer sends none.
+         */
+        sizing_base: "allocation_aum";
+      };
       /** The commit route dedups on `Idempotency-Key`; the caller must send one. */
       idempotent: true;
     }
@@ -77,8 +91,10 @@ export type AllocationRequest =
  * Decide the write for one pick. The amount rule (above $0, under the ticket cap)
  * is `parseAmount`'s on BOTH branches, so it has one source.
  *
- * The share of book is never guessed: it is `amount / bookEquityUsd * 100`, and
- * with no finite, positive Book equity the third-party branch refuses instead of
+ * The share of the allocation is never guessed: it is `amount / aumUsd * 100`, where
+ * `aumUsd` is the AUM the page shows (the accepted curve's last point, never the
+ * holdings sum: EXPO-02), and
+ * with no finite, positive AUM the third-party branch refuses instead of
  * sending a percent. The same refusal holds when every key is stale: the share
  * line is hidden then (UI-SPEC OQ-2), and the stored percent is the only size an
  * Outcomes row keeps, so it must not be built from a figure the UI declined to
@@ -89,10 +105,10 @@ export function buildAllocationRequest(args: {
   row: AllocationRow;
   amountUsd: number;
   dateIso: string;
-  bookEquityUsd: number | null;
+  aumUsd: number | null;
   allKeysStale: boolean;
 }): AllocationRequest {
-  const { row, amountUsd, dateIso, bookEquityUsd, allKeysStale } = args;
+  const { row, amountUsd, dateIso, aumUsd, allKeysStale } = args;
   // String(n) round-trips a finite number exactly, and NaN/Infinity come back as
   // the non-positive refusal, which is what an unparsable amount should say.
   const parsed = parseAmount(String(amountUsd));
@@ -109,21 +125,21 @@ export function buildAllocationRequest(args: {
 
   if (
     allKeysStale ||
-    bookEquityUsd === null ||
-    !Number.isFinite(bookEquityUsd) ||
-    bookEquityUsd <= 0
+    aumUsd === null ||
+    !Number.isFinite(aumUsd) ||
+    aumUsd <= 0
   ) {
     return {
       ok: false,
       field: "amount",
-      message: BOOK_EQUITY_UNAVAILABLE_MESSAGE,
+      message: AUM_UNAVAILABLE_MESSAGE,
     };
   }
-  if (parsed.value > bookEquityUsd) {
+  if (parsed.value > aumUsd) {
     return {
       ok: false,
       field: "amount",
-      message: aboveBookEquityMessage(bookEquityUsd),
+      message: aboveAumMessage(aumUsd),
     };
   }
   return {
@@ -134,11 +150,12 @@ export function buildAllocationRequest(args: {
         {
           kind: "voluntary_add",
           strategy_id: row.id,
-          percent_allocated: (parsed.value / bookEquityUsd) * 100,
+          percent_allocated: (parsed.value / aumUsd) * 100,
           size_at_decision_usd: parsed.value,
           effective_date: dateIso,
         },
       ],
+      sizing_base: "allocation_aum",
     },
     idempotent: true,
   };

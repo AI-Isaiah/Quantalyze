@@ -42,6 +42,7 @@ import { YoursChip } from "./YoursChip";
 import { envelopeForResponse, parseAmount } from "./AllocateDialog";
 import { generateIdempotencyKey } from "./ScenarioCommitDrawer";
 import {
+  AUM_UNAVAILABLE_MESSAGE,
   buildAllocationRequest,
   commitSucceeded,
   earliestAllocationDateIso,
@@ -75,7 +76,8 @@ export interface AddAllocationFlowProps {
    * 409 every time. Omitted when that read failed, so a blip never disables rows.
    */
   ownCapitalStrategyIds?: ReadonlySet<string>;
-  bookEquityUsd: number | null;
+  /** The allocation's AUM in USD (the curve's last point), or null when it is a dash. */
+  aumUsd: number | null;
   allKeysStale: boolean;
   /** Test seam; defaults to `GET /api/strategies/browse`. */
   fetchStrategies?: () => Promise<{
@@ -94,6 +96,11 @@ const AMOUNT_LABEL = "Allocation (USD)";
 // The commit route's 422 `error` for a key reused with another body
 // (src/app/api/allocator/scenario/commit/route.ts); a rolled-back batch has none.
 const IDEMPOTENCY_BODY_MISMATCH_ERROR = "Idempotency-Key reuse with different body";
+// Phase 289 plan 09: the commit route's 422 `error` when the allocation's AUM is a
+// dash. It refuses BEFORE the commit RPC, so nothing was recorded.
+const AUM_UNAVAILABLE_ERROR = "AUM unavailable";
+/** postAllocation's answer for that 422: shown at the amount field, not as an envelope. */
+const AUM_REFUSED = "aum_refused" as const;
 const HELD_ROW_CAPTION = "Already in your allocation. Change its amount on Holdings.";
 const NOT_OWN_CAPITAL_CAPTION =
   "Not marked as your own capital. Mark it on Strategies first.";
@@ -171,7 +178,7 @@ function AddAllocationPanel({
   onInvalidDeepLink,
   heldStrategyIds,
   ownCapitalStrategyIds,
-  bookEquityUsd,
+  aumUsd,
   allKeysStale,
   fetchStrategies,
 }: AddAllocationFlowProps) {
@@ -376,7 +383,7 @@ function AddAllocationPanel({
       row: selected,
       amountUsd: rawAmount.trim() === "" ? Number.NaN : Number(rawAmount),
       dateIso: date,
-      bookEquityUsd,
+      aumUsd,
       allKeysStale,
     });
     return req.ok ? null : req.message;
@@ -385,11 +392,14 @@ function AddAllocationPanel({
   async function postAllocation(
     req: Extract<AllocationRequest, { ok: true }>,
     correlationId: string,
-  ): Promise<ErrorEnvelopeType | null> {
+  ): Promise<ErrorEnvelopeType | typeof AUM_REFUSED | null> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       "X-Correlation-Id": correlationId,
     };
+    // A key still held here was minted by an earlier send, whose response may have been
+    // lost: that send may have landed.
+    const keySentBefore = idempotencyKeyRef.current !== null;
     if (req.idempotent) {
       idempotencyKeyRef.current ??= {
         key: generateIdempotencyKey(),
@@ -425,6 +435,16 @@ function AddAllocationPanel({
       const refused = await res.json().catch(() => null);
       if (refused?.error === IDEMPOTENCY_BODY_MISMATCH_ERROR) {
         return buildEnvelope("DASHBOARD_WRITE_INDETERMINATE", correlationId);
+      }
+      // 289-09: the route's AUM is a dash, and the refusal is the amount field's own.
+      // On a key's FIRST send the refusal precedes the RPC, so nothing was recorded and
+      // the key and body are dropped (a later send is a new request). On a retry the
+      // earlier send may have landed (its response was lost) and the route refuses
+      // before the RPC's replay, so the key and body stay: the next send then replays
+      // the cached outcome and cannot record twice.
+      if (refused?.error === AUM_UNAVAILABLE_ERROR) {
+        if (!keySentBefore) idempotencyKeyRef.current = null;
+        return AUM_REFUSED;
       }
     }
     // The commit route answers 400 (body or key refused), 401/403 (auth) and 422
@@ -463,7 +483,7 @@ function AddAllocationPanel({
       row: selected,
       amountUsd,
       dateIso: date,
-      bookEquityUsd,
+      aumUsd,
       allKeysStale,
     });
     // Only someone else's strategy carries a date (C4); the own route has none.
@@ -485,6 +505,11 @@ function AddAllocationPanel({
     const failure = await postAllocation(req, newCorrelationId("allocation"));
     inFlightRef.current = false;
     setBusy(false);
+    if (failure === AUM_REFUSED) {
+      setAmountError(AUM_UNAVAILABLE_MESSAGE);
+      amountRef.current?.focus();
+      return;
+    }
     if (failure) {
       setEnvelope(failure);
       return;
@@ -496,16 +521,16 @@ function AddAllocationPanel({
     onClose();
   }
 
-  // The share line prints only from a usable Book equity and a parsable amount,
+  // The share line prints only from a usable AUM and a parsable amount,
   // and never under `allKeysStale`: no guess (UI-SPEC OQ-2).
   const parsedAmount = parseAmount(amount);
   const shareLine =
     !allKeysStale &&
-    bookEquityUsd !== null &&
-    Number.isFinite(bookEquityUsd) &&
-    bookEquityUsd > 0 &&
+    aumUsd !== null &&
+    Number.isFinite(aumUsd) &&
+    aumUsd > 0 &&
     parsedAmount.ok
-      ? `≈ ${formatPercent(parsedAmount.value / bookEquityUsd, 1, { signed: false })} of your allocation equity (${formatUsd(bookEquityUsd)}).`
+      ? `≈ ${formatPercent(parsedAmount.value / aumUsd, 1, { signed: false })} of your AUM (${formatUsd(aumUsd)}).`
       : null;
 
   function retryRead() {
