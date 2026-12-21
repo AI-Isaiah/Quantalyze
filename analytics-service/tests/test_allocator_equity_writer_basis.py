@@ -1459,10 +1459,21 @@ def _stable(payload: dict) -> str:
     # 289: ``key_terminals`` and ``key_omissions`` are additive fields (the per-key AUM terminals
     # and the keys left out by name). The reference sha was recorded before they existed, so they
     # are set aside here; ``test_the_new_fields_are_the_only_new_bytes`` pins them separately.
+    # 293: ``key_contributions`` and ``return_legs`` are additive too (the linked YTD contributions
+    # and the leg roster). The reference sha was recorded before they existed, so they are set aside
+    # here; ``test_the_contribution_fields_are_the_only_new_bytes`` pins them separately.
     body = {
         k: v
         for k, v in payload.items()
-        if k not in ("inputs", "flags", "key_terminals", "key_omissions")
+        if k
+        not in (
+            "inputs",
+            "flags",
+            "key_terminals",
+            "key_omissions",
+            "key_contributions",
+            "return_legs",
+        )
     }
     body["flags"] = [t for t in payload["flags"] if t not in visibility]
     body["inputs"] = {
@@ -1528,6 +1539,37 @@ async def test_the_new_fields_are_the_only_new_bytes(
     assert [t["api_key_id"] for t in terminals] == sorted(t["api_key_id"] for t in terminals)
     assert "key_omissions" not in payload
     assert hashlib.sha256(_stable(payload).encode()).hexdigest() == _FIELDLESS_STITCHED_SHA256
+
+
+@pytest.mark.asyncio
+async def test_the_contribution_fields_are_the_only_new_bytes(
+    measured: _Measured, measured_payload: dict
+) -> None:
+    """293: the stitched account carries ``key_contributions`` and ``return_legs`` and nothing else
+    new. The contributions add up to the compounded return of the stored ``returns`` rows of the
+    last row's year (read from ``returns`` alone), and with both fields (and 289's) set aside the
+    payload still hashes to the sha recorded before 293, so no stored return, curve point, flag or
+    anchor moved. The sha is never re-pinned."""
+    import hashlib
+    import math
+
+    strip = frozenset(_STITCH_WINDOWS)
+    rows = _member_rows(measured, measured_payload, strip=strip)
+    payload = await _compose_job(rows)
+
+    # First: the byte pin, so a moved stored return, curve point, flag or anchor is named as such
+    # before the contribution arms below (which read ``returns`` and would move with it).
+    assert hashlib.sha256(_stable(payload).encode()).hexdigest() == _FIELDLESS_STITCHED_SHA256
+
+    legs = payload["return_legs"]
+    assert legs and legs == sorted(legs)
+    returns = payload["returns"]
+    year_start = f"{returns[-1]['date'][:4]}-01-01"
+    ytd = math.prod(1.0 + row["r"] for row in returns if row["date"] >= year_start) - 1.0
+    contributions = payload["key_contributions"]
+    assert contributions
+    assert [c["api_key_id"] for c in contributions] == sorted(c["api_key_id"] for c in contributions)
+    assert abs(math.fsum(c["contribution_ytd"] for c in contributions) - ytd) <= 1e-9 * max(1.0, abs(ytd))
 
 
 @pytest.mark.asyncio
