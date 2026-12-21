@@ -160,3 +160,45 @@ So a freeze that read the wrong figure, for example `totalWalletBalance` or the 
 _Reviewed: 2026-12-21T04:54:44Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
+
+## Fix round 1 (fixer A)
+
+Scope: the Bybit UTA mark gate in `analytics-service/services/equity_reconstruction.py` (`_bybit_coin_level_wallet`, `_read_bybit_uta_mark`) and `tests/test_nav_marks_bybit_uta.py`. Decisions followed: `301-CONTEXT.md`, "Phase-agent decisions at code review round 1". The `job_worker` findings belong to fixer B.
+
+Phase tests after the round: `test_nav_marks_bybit_uta`, `test_nav_marks_l4_read`, `test_bybit_btc_anchor_derive`, `test_upnl_venues`: 215 passed (204 before the round, plus 11 new nodes). CI mypy strict: `Success: no issues found in 153 source files`.
+
+PROOF-01 method for each new gate: neuter the fix in the source, run the node id, restore from a byte backup with `cp`, `cmp` it, run the node id again.
+
+### F1 (SFH): fixed, commit 99e7609b0
+
+A held BTC row with an implied price of exactly 0 returns `None` from `_bybit_coin_level_wallet`, so the read refuses `uta_totals_unreadable`. The zero-leg rule stays for every other coin. New test: `test_a_held_btc_priced_at_zero_is_unreadable_not_a_mark` (the BTC twin of the DUST test, BTC ticker failing).
+
+- RED (guard neutered with `if False and ...`): `E       AssertionError: assert (34000.0, 9000.0, 149000.0) == 'uta_totals_unreadable'` then `1 failed in 34.09s`
+- GREEN (restored, `cmp` clean): `1 passed in 36.69s`
+
+### WR-03: fixed, commit c2359755b
+
+The usdValue-sum vs `totalEquity` check has its own named constants, `_BYBIT_USD_SUM_TOLERANCE_USD = 0.01` and `_BYBIT_USD_SUM_TOLERANCE_REL = 1e-6`, with the probe's measured -6.59e-14 cited in the comment. The docstring no longer says the guard proves the semantics under the wallet tolerance. New test: `test_a_wallet_based_usd_value_with_a_small_open_profit_is_unreadable` (the reviewer's reproduction). Every existing fixture, including `tests/fixtures/bybit_uta_rows.py` and the tolerance-edge arms, passes unchanged under the tight tolerance (206 passed).
+
+- RED (check put back on the wallet tolerance): `E       AssertionError: assert (100400.0, 798.4063745019957, 99601.593625498) == 'uta_totals_unreadable'` then `1 failed in 34.56s`
+- GREEN (restored, `cmp` clean): `1 passed in 33.60s`
+
+### F2 (SFH): fixed, commit c4f0df393
+
+`totalWalletBalance` above W_u by more than the existing wallet tolerance, `max(_BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL x |W_u|)`, refuses `uta_wallet_mismatch`. At or below W_u (the haircut) the mark goes through. New test: `test_total_wallet_balance_is_capped_at_the_unweighted_wallet`, 4 cases (above beyond tolerance, above inside tolerance, haircut, far below).
+
+One existing fixture was adjusted, and the code was not loosened. `test_wallet_cross_check_tolerance_edges` typed `totalWalletBalance` as 1600.0, which is above W_u (1592.0) in its `592` case. That is an impossible state for a collateral-weighted figure. It is now typed 1590.0, a haircut figure under every W_u in the arm.
+
+- RED (cap neutered): `FAILED tests/test_nav_marks_bybit_uta.py::test_total_wallet_balance_is_capped_at_the_unweighted_wallet[above-beyond-tolerance]` with `E       AssertionError: assert (159000.0, 9000.0, 149000.0) == 'uta_wallet_mismatch'` then `1 failed, 3 passed in 33.56s`
+- GREEN (restored, `cmp` clean): `4 passed in 35.07s`
+
+### F3 part 1 (SFH): fixed, commit fd9a2d420
+
+Each cause of an unreadable coin-level wallet logs ONE WARNING, `bybit uta mark: uta_totals_unreadable reason=<word>`, with no coin symbol, quantity or amount. The closed vocabulary is `coin_row_unreadable`, `zero_equity`, `invalid_price`, `btc_zero_price` and `usd_sum_vs_total_equity`. The format string is the module constant `_BYBIT_COIN_ROWS_REFUSED`. New test: `test_each_unreadable_totals_cause_logs_one_closed_reason`, 5 cases, each asserting the exact line and the absence of the symbol and amounts.
+
+Not covered, by scope: the earlier gate-level `uta_totals_unreadable` exits in `_read_bybit_uta_mark` (margin mode, coin list shape, `borrowAmount`, a missing `totalEquity` or `totalWalletBalance`) still log nothing. SFH F3 part 1 named only the coin-level causes and the usdValue sum.
+
+- RED (the five `logger.warning` calls demoted to `logger.debug`): `5 failed in 36.06s` (all five node ids failed)
+- GREEN (restored, `cmp` clean): `5 passed in 35.22s`
+
+F3 parts 2 and 3 (the missing-close log past the cutoff, and the marker write failure) are in `job_worker.py`, so they belong to fixer B.
