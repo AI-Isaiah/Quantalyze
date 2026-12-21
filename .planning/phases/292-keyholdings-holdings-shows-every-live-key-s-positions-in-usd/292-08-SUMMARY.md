@@ -106,3 +106,25 @@ None. The only new write path is `seedAllocatorKeyBook`, which writes through `g
 ## Self-Check: PASSED
 
 Found: the three modified e2e files, commits `648fddbbb` and `bfde9ca4f` (both ancestors of HEAD). No STATE.md or ROADMAP.md edits.
+
+## Addendum 2026-12-21: the e2e cases and the PROOF-01 neuters, run on the local-stack lane
+
+The original N8-A and N8-B lines above stay as lineage. On 2026-12-21 the cases were run on a local-stack lane, private to the machine: `scripts/local-stack/run.sh up`, and `--assert-local-handoff` printed `handoff is loopback`. The run then seeded, built and started the app. The command was `CI=1 npx playwright test e2e/reflow-sweep-authed.spec.ts e2e/axe-app-wide.spec.ts -g "tab=holdings|Exposure by key" --retries 0 --timeout 60000 --reporter=list`. CI's `e2e-seeded` job on PR-C (#1562, head `bf32d239b`) agreed with the first run: `9 failed`, `329 passed`.
+
+- **Clean-tree baseline (PR-C head `bf32d239b`): `9 failed`, `6 passed`.** All 6 reflow cases passed. All 9 axe cases failed on two violations:
+  - `empty-table-header`: the Notes `<th aria-label="Notes" />` in `HoldingsTable.tsx`. It predates this phase, and these are the first axe cases that load a populated Holdings table.
+  - `heading-order`: the Exposure section's `h3` came directly after the page `h1`, because 292-07 made it the tab's first child.
+- **The two fixes:**
+  - `70c623d17` puts sr-only `Notes` text in that header.
+  - `9b3fbefa4` changes the Holdings tab's section headings from h3 to h2 and its exposure cards from h4 to h3. Classes are unchanged, matching the Overview tab's convention.
+  - The UI-SPEC lines that say "h3 on Holdings, h4 for `Exposure by key`" (292-UI-SPEC lines 196 and 300, 288-UI-SPEC line 158) are now out of date. Sections are h2 and cards are h3.
+  - After the fixes: `15 passed`.
+- **N8-A as planned did NOT bite.** The edit was `ExposureSection.tsx` `grid grid-cols-1 gap-4` → `grid grid gap-4`, then a rebuild. Result: `15 passed`, all 6 reflow cases still green. Restored with `cp`, `CMP_OK_N8A`. Why: `KeyExposureTable`'s own wrapper has `grid-cols-1` (`minmax(0,1fr)`), and that clamps the table by itself.
+- **N8-A′, the reflow gate's biting neuter.** The edit was `KeyExposureTable.tsx` outer wrapper `grid grid-cols-1 gap-2` → `grid gap-2`. This phase added that class. RED: `2 failed`, `13 passed`:
+  - `✘ V390 allocations Holdings, Exposure by key, one-strategy book — no horizontal overflow`, `Error: reflow: main=224 doc=0 scroller=main offender=H3.font-metric.text-micro`
+  - `✘ V390 … several-strategy book (two live keys, one revoked key) — no horizontal overflow`, `Error: reflow: main=245 doc=0 scroller=main offender=H3.font-metric.text-micro`
+  - V640 and V960 stayed clean. Restored with `cp`, `CMP_OK`. GREEN after a rebuild: `15 passed`.
+- **N8-B bit as planned.** The edit removed the text `Total` from the `KeyExposureTable` Total row `<th scope="row">`, then rebuilt. RED: `9 failed`, `6 passed`. Every axe case reports `"id": "empty-table-header"` on `<th scope="row" class="px-4 py-3 text-left text-sm font-semibold text-text-primary"></th>`. Restored with `cp`, `CMP_OK_N8B`. GREEN: `15 passed`.
+- **Cleanup:** server stopped by PID, `run.sh down` printed `down complete`, `docker ps -q` returned 0. No PROD or shared-TEST access.
+
+PROOF-01 (V-2) for this plan is now recorded. The reflow gate is proven by N8-A′, and the axe gate by N8-B.

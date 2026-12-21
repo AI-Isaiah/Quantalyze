@@ -463,7 +463,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [x] 292-08-PLAN.md — PR-C (held): the seeded several-strategy book with a revoked key, reflow and axe on the Holdings tab
-- [ ] 292-09-PLAN.md — Capital PR (held, moves MT5 figures): gate on 289's per-key terminal being on main, then the Capital column, the rounding caption and the sort
+- [ ] 292-09-PLAN.md — Capital PR (held, moves MT5 figures): gate on 289's UI-side reader of the per-key terminals (`readKeyTerminals` / `keyTerminals`, 289's UI PR) being on main, or a coordinator-ruled stack on 289's UI branch (corrected 2026-12-21: 289's backend PR alone is Python only), then the Capital column, the rounding caption and the sort
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 292-10-PLAN.md — Capital PR (held): founder copy checkpoint for the unruled dash reasons, unread strategy rows, the one-strategy heading and the badge
