@@ -768,3 +768,135 @@ async def test_open_profit_equals_total_perp_upl_not_the_haircut_gap() -> None:
     assert out[1] == float(item["totalPerpUPL"]) == 9000.0
     assert out[1] != 11500.0
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("btc_close", [49600.0, None], ids=["with-a-close", "no-close"])
+async def test_a_real_price_disagreement_still_refuses_by_name(btc_close: float | None) -> None:
+    """G2 (Q2: "A real mismatch still refuses by name, with no widened tolerance"): Bybit prices
+    the BTC row at 52500 (usdValue 131250, 5% above our 50000 ticker) while the typed
+    totalWalletBalance equals OUR wallet (150000) on purpose, so only the coin rows can disagree.
+    W_u = 25000 + 131250 = 156250; |156250 - 150000| = 6250 > max(1, 0.005 x 150000) = 750:
+    ``uta_wallet_mismatch``, judged before the close is needed (so with or without one)."""
+    item = _haircut_item(
+        coin=[uta_coin("USDT", "25000", upl="9000"), uta_coin("BTC", "2.5", price="52500")],
+        totalWalletBalance="150000", totalEquity="165250", totalMarginBalance="159000",
+    )
+    out = await read_marked_equity_usd(_haircut_venue(item=item), "bybit", btc_close=btc_close)
+    assert out == "uta_wallet_mismatch"
+
+
+@pytest.mark.asyncio
+async def test_a_coin_row_that_does_not_sum_to_total_equity_is_unreadable() -> None:
+    """G4 (a): the base rows' usdValue sums to 159000 (34000 + 125000); a typed totalEquity of
+    160000 is 1000 away, beyond max(1, 0.005 x 160000 = 800): a coin row is missing or the usdValue
+    is not the equity-based figure, so the reply cannot be read."""
+    ex = _haircut_venue(item=_haircut_item(totalEquity="160000"))
+    out = await read_marked_equity_usd(ex, "bybit", btc_close=49600.0)
+    assert out == "uta_totals_unreadable"
+
+
+def _without(row: dict[str, Any], key: str) -> dict[str, Any]:
+    return {k: v for k, v in row.items() if k != key}
+
+
+_BTC_ROW = uta_coin("BTC", "2.5", price="50000")  # equity 2.5, usdValue 125000.0
+_USDT_ROW = uta_coin("USDT", "25000", upl="9000")  # equity 34000, usdValue 34000
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "coins",
+    [
+        # Bybit's equity "0" beside a held 2.5 BTC: the implied price is undefined (usdValue still
+        # 125000, so the usdValue sum holds and the arm reaches the price rule).
+        [_USDT_ROW, {**_BTC_ROW, "equity": "0"}],
+        # A negative usdValue: the sum (34000 - 125000) is far from totalEquity.
+        [_USDT_ROW, {**_BTC_ROW, "usdValue": "-125000"}],
+        # A negative usdValue whose sum DOES hold (284000 - 125000 = 159000 = totalEquity), so the
+        # arm reaches the negative-price rule and not the completeness check.
+        [{**_USDT_ROW, "usdValue": "284000"}, {**_BTC_ROW, "usdValue": "-125000"}],
+        # No usdValue on a coin with a balance.
+        [_USDT_ROW, _without(_BTC_ROW, "usdValue")],
+        # A walletBalance that is not a finite number.
+        [_USDT_ROW, {**_BTC_ROW, "walletBalance": "NaN"}],
+    ],
+    ids=[
+        "zero-equity", "negative-usd-value", "negative-price-sum-holds",
+        "usd-value-absent", "wallet-balance-nan",
+    ],
+)
+async def test_a_coin_with_wallet_and_an_undefined_price_is_unreadable(
+    coins: list[dict[str, Any]],
+) -> None:
+    """G4 (b), (d): a coin with a non-zero walletBalance whose implied price usdValue / equity is
+    undefined (zero equity), non-finite or negative, or whose field is missing, is
+    ``uta_totals_unreadable`` and never a tuple, never a guessed or ticker-filled price."""
+    ex = _haircut_venue(item=_haircut_item(coin=coins))
+    out = await read_marked_equity_usd(ex, "bybit", btc_close=49600.0)
+    assert out == "uta_totals_unreadable"
+
+
+@pytest.mark.asyncio
+async def test_a_worthless_coin_at_zero_usd_value_still_marks() -> None:
+    """G4 (c): Bybit reports usdValue "0" for a worthless DUST token (5 units, price 0). Our ticker
+    read of it fails, so the unpriced set names it and ``_drop_bybit_dust_unpriced`` sizes it at 0
+    and clears it as dust (HEAD behaviour). An implied price of exactly 0 is a zero leg, not a
+    refusal, so the account still marks: W_u = 25000 + 125000 + 5 x 0 = 150000 equals our 150000,
+    open profit 159000 - 150000 = 9000, W_cmp = 150000 - 125000 + 2.5 x 49600 = 149000."""
+    item = _haircut_item(coin=[_USDT_ROW, _BTC_ROW, uta_coin("DUST", "5", price="0")])
+    ex = _haircut_venue(
+        item=item, wallet={"USDT": 25000.0, "BTC": 2.5, "DUST": 5.0},
+        ticker_fails=frozenset({"DUST"}),
+    )
+    out = await read_marked_equity_usd(ex, "bybit", btc_close=49600.0)
+    assert out == (159000.0, 9000.0, 149000.0)
+
+
+@pytest.mark.asyncio
+async def test_a_zero_balance_coin_row_needs_no_usd_value() -> None:
+    """A listed coin with walletBalance and equity both 0 adds nothing to either sum and is not
+    required to carry a readable usdValue (Bybit sends several coin fields as empty strings): the
+    base tuple is unchanged."""
+    empty = {"coin": "ETH", "walletBalance": "0", "equity": "0", "usdValue": "", "borrowAmount": "0"}
+    ex = _haircut_venue(item=_haircut_item(coin=[_USDT_ROW, _BTC_ROW, empty]))
+    out = await read_marked_equity_usd(ex, "bybit", btc_close=49600.0)
+    assert out == (159000.0, 9000.0, 149000.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "btc_close", [None, 0.0, -1.0, float("nan")], ids=["none", "zero", "negative", "nan"],
+)
+async def test_a_btc_holding_with_no_usable_close_refuses_wallet_unpriced(
+    btc_close: float | None,
+) -> None:
+    """P-9: an account that holds BTC and gets no finite, positive close cannot restate its
+    comparator wallet, so it refuses with the existing ``wallet_unpriced`` and never returns a
+    tuple. With no BTC held no close is needed (USDT 1000 + 50 of open profit: nav 1050, open
+    1050 - 1000 = 50, wallet 1000)."""
+    out = await read_marked_equity_usd(_haircut_venue(), "bybit", btc_close=btc_close)
+    assert out == "wallet_unpriced"
+
+    stable = uta_item(
+        [uta_coin("USDT", "1000", upl="50")],
+        totalWalletBalance="1000", totalMarginBalance="1050", totalEquity="1050",
+        totalPerpUPL="50",
+    )
+    ex = UtaVenue(item=stable, wallet={"USDT": 1000.0})
+    assert await read_marked_equity_usd(ex, "bybit", btc_close=btc_close) == (1050.0, 50.0, 1000.0)
+
+
+@pytest.mark.asyncio
+async def test_binance_never_reads_the_btc_close() -> None:
+    """P-13: the Binance arm of ``read_marked_equity_usd`` ignores ``btc_close``. Driven by a
+    Binance wallet that HOLDS BTC, so the outcome would differ if the close were read: the wallet
+    is 1000 + 0.1 x 60000 (the TICKER) = 7000.0 plus the fixture's 25.0 open profit = 7025.0,
+    never 1000 + 0.1 x 50000 = 6000.0 at the passed close."""
+    from tests.test_nav_marks_l4_read import _binance
+
+    def venue() -> Any:
+        return _binance(wallet={"USDT": 1000.0, "BTC": 0.1}, tickers={"BTC": 60000.0})
+
+    with_close = await read_marked_equity_usd(venue(), "binance", btc_close=50000.0)
+    without_close = await read_marked_equity_usd(venue(), "binance")
+    assert with_close == without_close == (7025.0, 25.0, 7000.0)
