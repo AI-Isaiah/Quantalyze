@@ -1,6 +1,11 @@
--- Test: anon cannot read the four dollar-valued columns, authenticated and service_role still can,
--- and the lazy-metrics function no longer serves its exposure panel to anyone (Phase 285.1
+-- Test: anon cannot read the four dollar-valued columns, service_role still can, and the
+-- lazy-metrics function no longer serves its exposure panel to anyone (Phase 285.1
 -- ANONGRANTS, plan 07, SC-2 and D-08).
+--
+-- 2026-12-20 (Phase 297 DOLLARREAD, plan 15): this gate used to say that authenticated ALSO
+-- still reads all four columns (285.1 D-08 (c)). Migration 20261220150000 took that read, so
+-- K1 now asserts service_role only. The authenticated reading moved to
+-- test_authenticated_dollar_columns_revoke.sql, where it is asserted as REFUSALS (CA-*, BA-*).
 -- Guards migration 20261211120000_anon_dollar_columns_revoke.sql.
 --
 -- WHY THIS FILE EXISTS. Row-level security decides WHICH strategies and strategy_analytics rows an
@@ -23,8 +28,10 @@
 --             succeeds, so the refusal is not a whole-table outage. The catalogue arms and the real
 --             statement must agree. A B twin grants the column back, which would trip the matching C
 --             arm first, so each B twin neuters that C arm (GRAMMAR Shape 2).
---   K1        authenticated and service_role both still SELECT all four columns (the owner pages read
---             them as authenticated and the analytics writer writes them as service_role).
+--   K1        service_role still SELECTs all four columns (the analytics writer writes them as
+--             service_role). authenticated is deliberately NOT listed: since Phase 297 migration
+--             20261220150000 it is refused all four, and the gate that says so is
+--             test_authenticated_dollar_columns_revoke.sql.
 --   F3        the function's posture is unchanged: exactly one overload, SECURITY DEFINER, STABLE, a
 --             pinned search_path, and EXECUTE for anon, authenticated and service_role. EXECUTE is
 --             read by catalogue (has_function_privilege), never by a refused call. F3 runs BEFORE F1
@@ -51,8 +58,9 @@
 -- and the revoke migration then has something real to remove. Applied after them, the new columns
 -- carry no anon grant and every refusal arm here would be green with the migration absent.
 -- 46-fixture-strategy-analytics-series-payload.sql adds the payload column the seeded series rows
--- fill. The setup list below ends with the migration under test, so scripts/sql-gate-subset.mjs
--- selects this gate on a push that changes it.
+-- fill. The setup list below ends with migration 20261220150000 (Phase 297, authenticated loses
+-- the four columns), listed after the 285.1 migration it follows, so scripts/sql-gate-subset.mjs
+-- selects this gate on a push that changes either.
 --
 -- ⛔ THE F1 TRAP. The migration's second DO block asserts that the stored function body names no
 -- exposure series kind. An `edit` twin that put the exposure arm back into the migration file would
@@ -80,8 +88,10 @@
 -- compute-jobs fixture (strategy_analytics and the series stand-in), 10 the strategies RLS baseline
 -- and grants, 45 the by-basis column and PROD's client grants on strategy_analytics, 46 the series
 -- payload column, 48 the four dollar-valued columns, the two grant migrations that derive anon's
--- column list, and the migration LAST.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/45-fixture-strategy-analytics-by-basis.sql","scripts/pg-lane/fixtures/46-fixture-strategy-analytics-series-payload.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261127220000_strategy_analytics_anon_column_revoke.sql","supabase/migrations/20261211120000_anon_dollar_columns_revoke.sql"]}
+-- column list, the 285.1 migration, and migration 20261220150000 LAST. K1's twin does not depend
+-- on that last entry (it revokes a service_role table grant the migration never touches), but
+-- listing it keeps this gate's lane the same shape as the local stack, where it is replayed.
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/45-fixture-strategy-analytics-by-basis.sql","scripts/pg-lane/fixtures/46-fixture-strategy-analytics-series-payload.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261127220000_strategy_analytics_anon_column_revoke.sql","supabase/migrations/20261211120000_anon_dollar_columns_revoke.sql","supabase/migrations/20261220150000_authenticated_dollar_columns_revoke.sql"]}
 --
 -- Usage:
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_anon_dollar_columns_revoke.sql
@@ -220,13 +230,12 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (B2): an anon read of public.strategy_analytics (strategy_id, computed_at) was refused (SQLSTATE %), expected it to succeed. The revoke went further than the dollar-valued columns and every anonymous reader of the other columns is down.', v_b2_ok_state;
   END IF;
 
-  -- ===== ARM K1 - authenticated and service_role keep all four columns ==
+  -- ===== ARM K1 - service_role keeps all four columns ==================
+  -- 2026-12-20 (Phase 297 plan 15): the four ('authenticated', ...) rows are gone, because
+  -- migration 20261220150000 revoked authenticated's SELECT on them. Where that reading lives
+  -- now: test_authenticated_dollar_columns_revoke.sql asserts it as refusals.
   SELECT string_agg(r.rolname || '/' || r.tbl || '.' || r.col, ', ' ORDER BY r.rolname, r.tbl, r.col) INTO v_missing
-    FROM (VALUES ('authenticated', 'strategies', 'aum'),
-                 ('authenticated', 'strategy_analytics', 'trade_metrics'),
-                 ('authenticated', 'strategy_analytics', 'volume_metrics'),
-                 ('authenticated', 'strategy_analytics', 'exposure_metrics'),
-                 ('service_role', 'strategies', 'aum'),
+    FROM (VALUES ('service_role', 'strategies', 'aum'),
                  ('service_role', 'strategy_analytics', 'trade_metrics'),
                  ('service_role', 'strategy_analytics', 'volume_metrics'),
                  ('service_role', 'strategy_analytics', 'exposure_metrics')) AS r(rolname, tbl, col)
@@ -237,7 +246,7 @@ BEGIN
   --            its read of the columns it computes.
   -- RED-UNDER-M: {"arm":"K1","apply":[{"kind":"sql","stmt":"REVOKE SELECT ON public.strategy_analytics FROM service_role"}]}
   IF v_missing IS NOT NULL THEN
-    RAISE EXCEPTION 'TEST FAILED (K1): a role lost SELECT on a dollar-valued column it must keep (missing role/table.column: %). The owner pages read these columns as authenticated and the analytics service writes them as service_role; the revoke removes anon''s grants and nobody else''s.', v_missing;
+    RAISE EXCEPTION 'TEST FAILED (K1): service_role lost SELECT on a dollar-valued column it must keep (missing role/table.column: %). The analytics service writes these columns as service_role and the signed-in readers reach them through public.read_strategy_dollar_figures, which runs as its owner; the revokes remove anon''s grants and authenticated''s and service_role''s nothing.', v_missing;
   END IF;
 
   -- ===== ARM F3 - the function's posture is unchanged ===================
@@ -318,7 +327,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (F2): the equity panel answered anon with % for a published strategy that has a log-returns row, expected an object holding the log-returns kind. The revoke emptied more than the exposure panel and the factsheet equity chart is down.', v_f2_anon;
   END IF;
 
-  RAISE NOTICE 'ALL 10 ARMS EXECUTED (C1, C2, C3, C4, B1, B2, K1, F3, F1, F2): anon cannot SELECT strategies.aum or strategy_analytics.trade_metrics, volume_metrics, exposure_metrics (C1 to C4), a real anon read of a revoked column is refused 42501 naming its table while a neighbour column still reads (B1, B2), authenticated and service_role keep all four (K1), the lazy-metrics function keeps its posture (F3), the exposure panel is empty for anon, authenticated and service_role with series rows seeded (F1), and the equity panel still answers (F2).';
+  RAISE NOTICE 'ALL 10 ARMS EXECUTED (C1, C2, C3, C4, B1, B2, K1, F3, F1, F2): anon cannot SELECT strategies.aum or strategy_analytics.trade_metrics, volume_metrics, exposure_metrics (C1 to C4), a real anon read of a revoked column is refused 42501 naming its table while a neighbour column still reads (B1, B2), service_role keeps all four (K1), the lazy-metrics function keeps its posture (F3), the exposure panel is empty for anon, authenticated and service_role with series rows seeded (F1), and the equity panel still answers (F2).';
   RAISE NOTICE 'anon dollar-valued column grants OK.';
 END $$;
 

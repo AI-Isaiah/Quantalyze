@@ -430,6 +430,8 @@ async def test_no_marks_key_inputs_are_unchanged() -> None:
     assert ki["nav_mark_refusal"] == "dust"
     for absent in ("marks_since", "mark_gap_days", "realized_terminal_day"):
         assert absent not in ki
+    # 289: a null anchor names no basis (nothing was persisted to name).
+    assert "aum_basis" not in ki and "aum_reading_day" not in ki
 
     # And a healthy live read with no marks anchors on the live read, as ever.
     base = KeyDb()
@@ -438,10 +440,12 @@ async def test_no_marks_key_inputs_are_unchanged() -> None:
     assert live["anchor_usd"] == pytest.approx(1194.42, abs=1e-9)
     assert live["realized_terminal_usd"] == pytest.approx(OKX_TERMINAL, abs=1e-9)
     assert live["realized_terminal_day"] == "2026-03-05"
-    # The field set is the one this payload always had, plus plan 06's ``nav_mark`` echo.
+    # The field set is the one this payload always had, plus plan 06's ``nav_mark`` echo, plus
+    # 289's basis pair.
     assert set(live) == {
         "flows", "anchor_usd", "anchor_null_reason", "anchor_asof", "venue",
         "realized_terminal_usd", "realized_terminal_day", "nav_mark",
+        "aum_basis", "aum_reading_day",
     }
 
 
