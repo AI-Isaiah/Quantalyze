@@ -746,17 +746,30 @@ async def test_the_first_mark_holding_btc_freezes_its_base_at_the_unweighted_wal
     """Phase 300 base (G10): ``_realized_era_frozen_at_first_mark`` freezes the realized era at the first
     stored mark's ``nav_usd - open_pnl_usd``. That must be Bybit's UNWEIGHTED wallet, 159000.0 - 9000.0
     = 150000.0 (25000 + 2.5 x 50000.0 of coin-row value), not the collateral-weighted
-    ``totalWalletBalance`` of 147500.0, which would freeze the base 2500.0 low. An open profit read as
-    ``totalEquity - totalWalletBalance`` (11500.0) gives 147500.0 and this goes RED."""
+    ``totalWalletBalance`` of 147500.0, which would freeze the base 2500.0 low. The derive is fed a
+    realized record dated before the mark day (2026-02-27), so the freeze takes its FROZEN branch (with
+    no record there is no era to freeze and the live anchor, 149000.0, reaches the combine): the combine
+    gets ``account_balance == 150000.0``. An open profit read as ``totalEquity - totalWalletBalance``
+    (11500.0) gives 147500.0, a freeze that read the live anchor gives 149000.0, and either goes RED."""
     db = FakeDb()
-    result, _capture, _combine, _anchor, _writer = await _run(
-        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE)
+    record = {
+        "exchange": "", "symbol": "BTCUSDT", "side": "buy", "price": 10.0, "quantity": 1,
+        "fee": 0, "fee_currency": "USDT", "timestamp": "2026-02-27T00:00:00+00:00",
+        "order_type": "daily_pnl",
+    }
+    result, _capture, combine, anchor, _writer = await _run(
+        db, _haircut_venue(), reader=AsyncMock(return_value=WITH_CLOSE),
+        more_patches=[patch("services.job_worker.fetch_all_trades", new=AsyncMock(return_value=[record]))],
     )
 
     assert result.outcome == DispatchOutcome.DONE
     row = db.marks[(KEY, CLOSED_DAY)]
     assert row["nav_usd"] - row["open_pnl_usd"] == 150000.0
     assert row["nav_usd"] - row["open_pnl_usd"] != 147500.0
+    assert anchor.results == [(149000.0, False, 0.0, False)]
+    assert combine.call_args.kwargs["account_balance"] == 150000.0
+    assert combine.call_args.kwargs["balance_error"] is False
+    assert combine.call_args.kwargs["open_unrealized_usd"] == 0.0
 
 
 @pytest.mark.asyncio
