@@ -634,8 +634,12 @@ export const POST = withAllocatorAuth(async (req: NextRequest, user: AllocatorUs
       return NextResponse.json(
         {
           error: AUM_UNAVAILABLE_ERROR,
-          detail:
-            "Your AUM is not available, so this allocation cannot be sized. Nothing was recorded.",
+          // "Nothing was recorded" is true only of a request with no Idempotency-Key: a
+          // keyed request may be the retry of a send that landed, so the clause is
+          // dropped there rather than asserting it.
+          detail: idempotencyKeyValid
+            ? "Your AUM is not available, so this allocation cannot be sized."
+            : "Your AUM is not available, so this allocation cannot be sized. Nothing was recorded.",
         },
         { status: 422, headers: NO_STORE_HEADERS },
       );
