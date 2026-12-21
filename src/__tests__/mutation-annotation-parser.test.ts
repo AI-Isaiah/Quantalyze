@@ -1155,7 +1155,10 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04): 1225 -> 1249, +24 twinned arms in the NEW test_read_strategy_dollar_figures.sql. MEASURED: ONE full run printed `arms: 1249/1249/0`, `biting: 1249`; the failing assertion read `expected 1249 to be 1225`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-1 review fix SFH-M2): 1249 -> 1250, +1 twinned arm (NO-ANALYTICS) in test_read_strategy_dollar_figures.sql (24 -> 25 arms). MEASURED: ONE full run printed `arms: 1250/1250/0`, `biting: 1250`; the failing assertion read `expected 1250 to be 1249`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-3, plan 16): 1250 -> 1269, +19 twinned arms in the NEW test_authenticated_dollar_columns_revoke.sql (the three rewritten 285.1 gates kept their arm counts). MEASURED: ONE full run printed `arms: 1269/1269/0`, `biting: 1269`; the failing assertion read `expected 1269 to be 1250`.
-    expect(armsSeen).toBe(1269);
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): 1269 -> 1364, +95 twinned arms: +38 in the NEW test_key_lifecycle_recompute.sql, +56 in the NEW test_key_lifecycle_tombstone.sql and +1 in test_api_keys_account_identity.sql (45 -> 46). MEASURED: ONE full run printed `arms: 1364/1364/0`, `biting: 1364`; the failing assertion read `expected 1364 to be 1269`.
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes WR-02, WR-03, SFH-01): 1364 -> 1373, +9 twinned arms (+3 in test_key_lifecycle_tombstone.sql 56 -> 59, +6 in test_key_lifecycle_recompute.sql 38 -> 44). MEASURED: ONE full run printed `arms: 1373/1373/0`, `biting: 1373`; the failing assertion read `expected 1373 to be 1364`.
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes round 2: R2-01, R2-02, R2-03): 1373 -> 1378, +5 twinned arms (+4 in test_key_lifecycle_tombstone.sql 59 -> 63, +1 in test_key_lifecycle_recompute.sql 44 -> 45). MEASURED off the failing assertion (`expected 1378 to be 1373`); ONE full run on the final bytes printed `arms: 1378/1378/0` and `biting: 1378` (rows `sections 63 / judged 63 / annotated 63 / waived 0 / biting 63` and `sections 45 / judged 45 / annotated 45 / waived 0 / biting 45`).
+    expect(armsSeen).toBe(1378);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `armsSeen` 1100 -> 1109, the 9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) of the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `armsSeen` 1110 -> 1117, the 7 twinned arms of the NEW gate test_strategy_analytics_anon_grants.sql (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1). MEASURED: `--parse-only` printed `arms: 0/1117/0`.
     // ⭐ CURRENCY 2026-10-07 (founder D-09): `stepsSeen` 700 -> 702 (D9 and D10, one file step each). MEASURED: this file's run read `expected 702 to be 700`.
@@ -1246,7 +1249,11 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04): 1347 -> 1365, +18 file steps in test_read_strategy_dollar_figures.sql (its `edit` steps; the `sql` twins are not file steps). MEASURED by the parser over the real corpus: the sibling `needles.length` assertion read `expected 1365 to be 1347`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-1 review fix SFH-M2): 1365 -> 1366, +1 `edit` step (NO-ANALYTICS, the LEFT JOIN -> JOIN twin). MEASURED by the parser over the real corpus.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-3, plan 16): 1366 -> 1372, +6 file steps across the NEW test_authenticated_dollar_columns_revoke.sql and the in-place twin edits of the three rewritten 285.1 gates (test_anon_dollar_columns_revoke.sql, test_strategies_anon_grants.sql, test_strategy_analytics_anon_grants.sql); the split between the four files is not separately measured. MEASURED off the failing assertion (`expected 1372 to be 1366`).
-    expect(stepsSeen).toBe(1372);
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): 1372 -> 1422, +50 file steps across the two NEW key-lifecycle gates and the in-place account-identity twin; the split between the three files is not separately measured. MEASURED off the failing assertion (`expected 1422 to be 1372`); the same figure as `needles.length` below.
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes): 1422 -> 1436, +14 file steps: 6 in the three new KD-SWEEP-CRON-SPARE-* layered twins (two `edit` steps each), 8 in the six new recompute arms (FN-LOCK-HELPER 2, KR-STATUS-INFLIGHT 2, KR-STATUS-UPDATED, KR-RACE-INFLIGHT-ALLOC, KR-RACE-INFLIGHT-KEY, KR-RACE-OTHER-UNIQUE 1 each); the re-written twins of FN-STATUS-SHAPE, KR-STATUS-COLUMNS and KR-STATUS-NEWEST kept their step counts. MEASURED off the failing assertion (`expected 1436 to be 1422`); the same figure as `needles.length` below.
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes round 2): 1436 -> 1442, +6 file steps: KD-SWEEP-CRON-NOHIST-STRATEGIES, -SK and -HOLDINGS 1 `edit` step each, KD-SWEEP-CRON-RECHECK-LINK 1, KR-STATUS-FINISHED 2 (one per half of the read); the re-written finds of KR-STATUS-NEWEST and KR-STATUS-INFLIGHT kept their step counts. MEASURED off the failing assertion (`expected 1442 to be 1436`); the same figure as `needles.length` below.
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, CI fix: insert-fence gate DELETE half): 1442 -> 1441, -1 file step: arm 4 of test_api_keys_insert_not_client_writable.sql was inverted for the DELETE revoke and its twin changed from an `edit` (narrow api_keys_owner to FOR SELECT) to the `sql` step `GRANT DELETE ON public.api_keys TO authenticated`, which is not a file step. The arm count is unchanged. MEASURED off the failing assertion (`expected 1441 to be 1442`).
+    expect(stepsSeen).toBe(1441);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `stepsSeen` 1243 -> 1245, +2 file steps in the NEW gate test_strategy_analytics_unit_segments.sql (the two `edit` twins of arms 2 and 3; the other seven twins are `sql` steps). MEASURED: this file run read `expected 1245 to be 1243` on needles.length.
     // ⚠️ EXPLICIT TIMEOUT, ADDED 2026-09-11 (phase 164.8.6, plan 05) — and it is
     // the FIRST per-test timeout in this suite, so it is a deliberate new shape
@@ -2251,7 +2258,11 @@ describe("GRAMMAR rule 3c — an identity is READ only where the RUNNER's gate r
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04): 1347 -> 1365, +18 needles: the `edit` steps of test_read_strategy_dollar_figures.sql (the post-apply `sql` steps carry no needle). MEASURED off the failing assertion (`expected 1365 to be 1347`).
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-1 review fix SFH-M2): 1365 -> 1366, +1 needle (the NO-ANALYTICS `edit` step). MEASURED off the failing assertion (`expected 1366 to be 1365`).
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-3, plan 16): 1366 -> 1372, the same +6 needles as `stepsSeen` above. MEASURED off the failing assertion (`expected 1372 to be 1366`).
-    expect(needles.length).toBe(1372);
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): 1372 -> 1422, the file steps of the two NEW key-lifecycle gates and the in-place account-identity twin. MEASURED off the failing assertion (`expected 1422 to be 1372`).
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes): 1422 -> 1436, the +14 file steps of `stepsSeen` above. MEASURED off the failing assertion (`expected 1436 to be 1422`).
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes round 2): 1436 -> 1442, the +6 file steps of `stepsSeen` above. MEASURED off the failing assertion (`expected 1442 to be 1436`).
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, CI fix: insert-fence gate DELETE half): 1442 -> 1441, the -1 file step of `stepsSeen` above (the arm 4 twin is a `sql` step now, which carries no needle). MEASURED off the failing assertion (`expected 1441 to be 1442`).
+    expect(needles.length).toBe(1441);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `needles.length` 1243 -> 1245, the same +2 file steps as `stepsSeen`. MEASURED: this file run read `expected 1245 to be 1243`.
     expect(needles.filter((n) => /TEST\s+FAILED\s*\(/i.test(n))).toEqual([]);
   });
@@ -2883,7 +2894,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-14 (Phase 285.1 ANONGRANTS, plan 09): `filesTotal` 133 -> 134, the NEW gate test_anon_dollar_columns_revoke.sql. MEASURED: `--parse-only` printed `coverage: files 107/134`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04): `filesTotal` 134 -> 135, the NEW gate test_read_strategy_dollar_figures.sql. MEASURED: `--parse-only` printed `coverage: files 108/135`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-3, plan 16): `filesTotal` 135 -> 136, the NEW gate test_authenticated_dollar_columns_revoke.sql. MEASURED: `--parse-only` printed `coverage: files 109/136`.
-    expect(corpus.filesTotal).toBe(136);
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): `filesTotal` 136 -> 138, the NEW gates test_key_lifecycle_recompute.sql and test_key_lifecycle_tombstone.sql. MEASURED: `--parse-only` printed `coverage: files 111/138`; the failing assertion read `expected 138 to be 136`.
+    expect(corpus.filesTotal).toBe(138);
     // ⚠️ CURRENCY 2026-09-05 (plan 164.4.1-03, the SECOND file move): MEASURED
     // `files 42/71`, the other 29 still printed by name (`unreachable:` 27 +
     // `lane-blocked:` 2). The one added is
@@ -2996,7 +3008,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-14 (Phase 285.1 ANONGRANTS, plan 09): `filesAnnotated` 106 -> 107, moving WITH `filesTotal`; the by-name list below gained test_anon_dollar_columns_revoke.sql. MEASURED: `--parse-only` printed `coverage: files 107/134`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04): `filesAnnotated` 107 -> 108, moving WITH `filesTotal`; the by-name list below gained test_read_strategy_dollar_figures.sql. MEASURED: `--parse-only` printed `coverage: files 108/135`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-3, plan 16): `filesAnnotated` 108 -> 109, moving WITH `filesTotal`; the by-name list below gained test_authenticated_dollar_columns_revoke.sql. MEASURED: `--parse-only` printed `coverage: files 109/136`.
-    expect(corpus.filesAnnotated).toBe(109);
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): `filesAnnotated` 109 -> 111, moving WITH `filesTotal`; the by-name list below gained test_key_lifecycle_recompute.sql and test_key_lifecycle_tombstone.sql. MEASURED: `--parse-only` printed `coverage: files 111/138`; the failing assertion read `expected 111 to be 109`.
+    expect(corpus.filesAnnotated).toBe(111);
     expect(corpus.annotatedFiles).toEqual([
       "test_allocator_equity_derived_rls.sql",
       // ⭐ ADDED 2026-10-11 (Phase 170.4 ALLOCHOLDINGS, plan 09): the per-key unique-index gate (6 arms) for migration 20261011120000.
@@ -3107,6 +3120,9 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
       "test_guard_wizard_draft_updates_auth_uid.sql",
       // ⭐ ADDED 2026-11-27 (Phase 243 DBBACKSTOP, plan 05): the audited api_keys writer insert_api_key (8 twinned arms), migration 20261127120100.
       "test_insert_api_key_rpc.sql",
+      // ⭐ ADDED 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): the key-lifecycle recompute gate (38 twinned arms) and the tombstone delete gate (56 twinned arms) for migration 20261221120000. PR1 review fixes: 44 and 59, round 2: 45 and 63.
+      "test_key_lifecycle_recompute.sql",
+      "test_key_lifecycle_tombstone.sql",
       "test_ledger_refresh_composite_arm.sql",
       "test_ledger_refresh_fanout.sql",
       "test_ledger_refresh_staleness.sql",
@@ -3648,7 +3664,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-14 (Phase 285.1 ANONGRANTS, plan 09): `filesTotal` 133 -> 134, the NEW gate test_anon_dollar_columns_revoke.sql. MEASURED: `--parse-only` printed `coverage: files 107/134`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04): `filesTotal` 134 -> 135, the NEW gate test_read_strategy_dollar_figures.sql. MEASURED: `--parse-only` printed `coverage: files 108/135`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-3, plan 16): `filesTotal` 135 -> 136, the NEW gate test_authenticated_dollar_columns_revoke.sql. MEASURED: `--parse-only` printed `coverage: files 109/136`.
-    expect(corpus.filesTotal).toBe(136);
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): `filesTotal` 136 -> 138, the NEW gates test_key_lifecycle_recompute.sql and test_key_lifecycle_tombstone.sql. MEASURED: `--parse-only` printed `coverage: files 111/138`; the failing assertion read `expected 138 to be 136`.
+    expect(corpus.filesTotal).toBe(138);
     expect(corpus.laneBlockedFiles).toHaveLength(0);
     // ⛔ A LENGTH beside an AIM, not instead of one. `toHaveLength(0)` on a class
     // that stopped being computed is indistinguishable from `toHaveLength(0)` on
@@ -3717,7 +3734,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-14 (Phase 285.1 ANONGRANTS, plan 09): 106 -> 107, the NEW test_anon_dollar_columns_revoke.sql. MEASURED by `--parse-only`'s `coverage: files 107/134`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04): 107 -> 108, the NEW test_read_strategy_dollar_figures.sql. MEASURED by `--parse-only`'s `coverage: files 108/135`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-3, plan 16): 108 -> 109, the NEW test_authenticated_dollar_columns_revoke.sql. MEASURED by `--parse-only`'s `coverage: files 109/136`.
-    expect(corpus.annotatedFiles).toHaveLength(109);
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): 109 -> 111, the NEW test_key_lifecycle_recompute.sql and test_key_lifecycle_tombstone.sql. MEASURED by `--parse-only`'s `coverage: files 111/138`; the failing assertion read `expected [ …(111) ] to have a length of 109 but got 111`.
+    expect(corpus.annotatedFiles).toHaveLength(111);
   });
 
   it("the five classes PARTITION the corpus, checked against an INDEPENDENT derivation", () => {

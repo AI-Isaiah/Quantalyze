@@ -4818,7 +4818,9 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=45 and ARMS_FLOOR=717 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=47 and ARMS_FLOOR=825 at HEAD", () => {
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes round 2: R2-01, R2-02, R2-03), 47/820 -> 47/825. No file joined, so SENTINEL_FLOOR stays 47. Two sentinels grew: test_key_lifecycle_tombstone.sql `ALL 59 ARMS EXECUTED` -> `ALL 63 ARMS EXECUTED` (+4) and test_key_lifecycle_recompute.sql `ALL 44 ARMS EXECUTED` -> `ALL 45 ARMS EXECUTED` (+1), re-derived by ci-anti-skip-gate.contract.test.ts (failing assertions before the move: `expected 825 to be 820`, `expected 63 to be 59`).
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes WR-02, WR-03, SFH-01), 47/811 -> 47/820. No file joined, so SENTINEL_FLOOR stays 47. TWO sentinels grew: test_key_lifecycle_tombstone.sql `ALL 56 ARMS EXECUTED` -> `ALL 59 ARMS EXECUTED` (+3) and test_key_lifecycle_recompute.sql `ALL 38 ARMS EXECUTED` -> `ALL 44 ARMS EXECUTED` (+6), 811 + 9 = 820, which the anti-skip contract test re-derives from the corpus (the failing assertions before the move read `expected 820 to be 811` and the tombstone row `expected 59 to be 56`).
     // VERIFIED CORRECTION 3: the TODOS entry prescribes a 7->8 / 63->68 raise
     // that is ALREADY DONE (and ARMS is far past it). This pins the measured
     // values so a silent REDUCTION is caught; it is not a raise.
@@ -5160,9 +5162,10 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04, migration 20261220120000_read_strategy_dollar_figures.sql), 43/673 -> 44/697. ONE file JOINED (an ordinary sql-tests gate on a database private to its runner): test_read_strategy_dollar_figures.sql (`ALL 24 ARMS EXECUTED`), read off its own first sentinel. 673 + 24 = 697 is the table's own sum, which the anti-skip contract test re-derives from the corpus (the failing assertion before the move read `expected 44 to be 43`).
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-1 review fix SFH-M2), 44/697 -> 44/698. No file joined, so SENTINEL_FLOOR stays 44. ONE sentinel grew: test_read_strategy_dollar_figures.sql, `ALL 25 ARMS EXECUTED` (24 -> 25, arm NO-ANALYTICS). 697 + 1 = 698 is the table's own sum, which the anti-skip contract test re-derives from the corpus (the failing assertion before the move read `expected 698 to be 697`).
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-3, plan 16, migration 20261220150000_authenticated_dollar_columns_revoke.sql), 44/698 -> 45/717. ONE file JOINED (an ordinary sql-tests gate on a database private to its runner): test_authenticated_dollar_columns_revoke.sql (`ALL 19 ARMS EXECUTED`, read with `grep -a -o -m1 'ALL [0-9]* ARMS EXECUTED'`), so SENTINEL_FLOOR 44 -> 45 and ARMS_FLOOR 698 -> 717 (+19), both re-derived by ci-anti-skip-gate.contract.test.ts. MEASURED off the failing assertion: the first `grep -ac` pin read `expected 1 to be +0` once ci.yml carried 45 and 717. The three rewritten 285.1 gates kept their sentinel counts.
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08, migration 20261221120000_key_lifecycle_tombstone.sql), 45/717 -> 47/811. TWO files JOINED (ordinary sql-tests gates on a database private to its runner): test_key_lifecycle_recompute.sql (`ALL 38 ARMS EXECUTED`) and test_key_lifecycle_tombstone.sql (`ALL 56 ARMS EXECUTED`), each read with `grep -a -o -m1 'ALL [0-9]* ARMS EXECUTED'`, so SENTINEL_FLOOR 45 -> 47 and ARMS_FLOOR 717 -> 811 (+38 +56), both re-derived by ci-anti-skip-gate.contract.test.ts. MEASURED off the failing assertions: that contract read `expected 47 to be 45` and the sentinel-set mismatch before ci.yml moved, and the first `grep -ac` pin here read `expected 1 to be +0` once ci.yml carried 47 and 811. No existing sentinel changed.
     const res = spawnSync(
       "grep",
-      ["-ac", "SENTINEL_FLOOR=45", ".github/workflows/ci.yml"],
+      ["-ac", "SENTINEL_FLOOR=47", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",
@@ -5173,7 +5176,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=717", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=825", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

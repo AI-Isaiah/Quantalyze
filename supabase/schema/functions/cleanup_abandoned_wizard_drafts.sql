@@ -2,18 +2,36 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20260713120000_cleanup_abandoned_wizard_drafts.sql
+-- source migration: 20261221120000_key_lifecycle_tombstone.sql
 -- ==========================================================================
--- 1. cleanup_abandoned_wizard_drafts — atomic 7d draft DELETE (CLEAN-01) +
---    scoped candidate-set api_keys sweep (CLEAN-02), ONE transaction, member
---    keys captured BEFORE the strategy_keys CASCADE.
+-- STEP 15 (plan 05, KEY-02, CONTEXT [C8, OQ-4]): cleanup_abandoned_wizard_drafts tombstones a key with history
 -- ==========================================================================
+-- Re-based on its only definition, 20260713120000 (CLEAN-01 + CLEAN-02): steps 1 and 2 and the three NOT EXISTS
+-- clauses of step 3 are byte-identical; signature, attributes (SECURITY DEFINER, search_path public,
+-- pg_catalog, lock_timeout 3s) and ACL are as shipped. ADDED: (a) step 3's hard delete also excludes keys that
+-- carry a history; (b) a new step 4 tombstones, through the private writer, every candidate that passes the same
+-- three clauses AND carries a history. swept_keys counts both (credentials removed either way). The sweep still
+-- sets no sanitize signal and reuses no other sweep function (test_cleanup_orphaned_api_keys_sweep.sql reads this
+-- body's source for both, so neither name may appear in it, comments included). It enqueues no compose: the cron
+-- has no caller identity and the 00:40 UTC recompute reads the departure.
+-- The tombstone step locks each candidate FOR UPDATE. An attach that arrives AFTER the lock (it takes the foreign
+-- key's share lock) waits and then meets the tombstone refusal of the link triggers. An attach that already held
+-- its share lock BEFORE the cursor reached the row has linked the key by the time the lock is granted, and the
+-- cursor's own probes ran on the older snapshot, so the loop re-reads the link and the holdings in a NEW
+-- statement (a fresh snapshot, taken after the lock) before it tombstones. The attach-after-lock order is REASONED, NOT
+-- MEASURED: one session cannot interleave two backends. The attach-before-lock order IS reproduced in one session, by
+-- KD-SWEEP-CRON-RECHECK-LINK: a test-local trigger links the second candidate when the first is tombstoned, which the
+-- cursor's snapshot cannot see, so only the strategy-link re-check spares it (its twin removes that call alone; the
+-- holdings half of the re-check is pinned by the holdings reader census). KD-SWEEP-CRON-SPARE-* hold the step-4
+-- probes, each with a layered twin that removes the cursor clause and the matching re-check together, and
+-- KD-SWEEP-CRON-NOHIST-* hold step 3's three probes on keys without a history.
 CREATE OR REPLACE FUNCTION public.cleanup_abandoned_wizard_drafts()
   RETURNS TABLE(deleted_drafts int, swept_keys int)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog
   SET lock_timeout = '3s'
 AS $$
 DECLARE v_candidate_keys uuid[];
+  v_tomb_key uuid;
 BEGIN
   -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys.
   SELECT array_agg(DISTINCT sk.api_key_id)
@@ -38,14 +56,41 @@ BEGIN
   -- 3. Reference-complete, RESTRICT-safe sweep (published-composite guard never fires:
   --    the NOT EXISTS strategy_keys clause is a strict superset of the guard's
   --    published-only protected set).
+  --    Phase 294: a key that carries a book history is NOT hard-deleted here; step 4 tombstones it.
   WITH swept AS (
     DELETE FROM api_keys k
      WHERE k.id = ANY(v_candidate_keys)
        AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)
        AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)
        AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)
+       AND NOT public._api_key_has_history(k.id)
      RETURNING 1
   )
   SELECT count(*)::int INTO swept_keys FROM swept;
+
+  -- 4. Phase 294 (KEY-02, CONTEXT [C8, OQ-4]): the candidates that passed the same three clauses but carry a
+  --    history are tombstoned, never erased. The private writer is a no-op on a tombstone, so only keys it
+  --    changed are counted.
+  FOR v_tomb_key IN
+    SELECT k.id
+      FROM api_keys k
+     WHERE k.id = ANY(v_candidate_keys)
+       AND k.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)
+       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)
+       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)
+       AND public._api_key_has_history(k.id)
+       FOR UPDATE OF k
+  LOOP
+    -- Re-probe after the row lock: the cursor's probes ran on the pre-lock snapshot, so a key an attach linked
+    -- while the lock waited is spared here, not tombstoned.
+    IF public._api_key_feeds_strategy(v_tomb_key)
+       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_tomb_key) THEN
+      CONTINUE;
+    END IF;
+    IF public._tombstone_api_key(v_tomb_key) THEN
+      swept_keys := swept_keys + 1;
+    END IF;
+  END LOOP;
   RETURN NEXT;
 END $$;

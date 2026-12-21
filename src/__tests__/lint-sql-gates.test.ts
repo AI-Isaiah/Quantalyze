@@ -1196,7 +1196,8 @@ describe("lint-sql-gates: the CI invocation (mode identity)", () => {
     // ⭐ CURRENCY 2026-12-14 (Phase 285.1 ANONGRANTS, plan 09): 133 -> 134, the NEW test_anon_dollar_columns_revoke.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `scanned 134 file(s)`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04): 134 -> 135, the NEW test_read_strategy_dollar_figures.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `lint-sql-gates: scanned 135 file(s); 0 finding(s), 0 measure-fail(s), 0 allowlist error(s).`; the failing assertion read `expected 'lint-sql-gates: scanned 135 file(s); …' to match /scanned 134 file/`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-3, plan 16): 135 -> 136, the NEW test_authenticated_dollar_columns_revoke.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `lint-sql-gates: scanned 136 file(s); 0 finding(s), 0 measure-fail(s), 0 allowlist error(s).`
-    expect(res.out).toMatch(/scanned 136 file/);
+    // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): 136 -> 138, the NEW test_key_lifecycle_recompute.sql and test_key_lifecycle_tombstone.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `lint-sql-gates: scanned 138 file(s); 0 finding(s), 0 measure-fail(s), 0 allowlist error(s).`; the failing assertion read `expected 'lint-sql-gates: scanned 138 file(s); …' to match /scanned 136 file/`.
+    expect(res.out).toMatch(/scanned 138 file/);
     expect(res.status, res.out).toBe(0);
   });
 

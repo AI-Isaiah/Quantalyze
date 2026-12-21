@@ -2,45 +2,29 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261201150000_sanitize_user_finite_ban.sql
--- Migration: sanitize_user bans an erased account until a FINITE instant, not 'infinity'.
--- Phase 249 (TESTLANES), LANE-01, 2026-12-01.
---
--- THE DEFECT. sanitize_user (GDPR Art. 17) wrote auth.users.banned_until = 'infinity'.
--- GoTrue reads banned_until into a Go time value and cannot read an infinite timestamp. For an
--- erased user the admin get-user read and GET /user fail, and the admin user listing fails for
--- EVERY caller once one such row exists. Measured on the local-stack lane on 2026-12-01: a
--- finite far-future value on the same row was read normally. PROD held no such row at the
--- read-only check of 2026-12-01, but the window between that read and this apply, and every
--- other database, are unguarded, and re-running erasure for an already erased account returns
--- early, so the function cannot heal such a row. One idempotent UPDATE below, outside the
--- function body, repairs any that exist; on a database with none it touches no row.
---
--- THE RULING (CONTEXT "LANE-01 sanitize_user P916", relayed by the main session 2026-12-01,
--- verbatim): "Take option C. This is a root-cause product fix, which is house policy, so it
--- needs no founder escalation."
---
--- Body identical to 20261124120700_sanitize_user_attempt_failures.sql (the latest full
--- definition; no later migration redefines the function, re-grepped on this tree) EXCEPT the
--- banned_until value in the UPDATE auth.users statement, the comment above it, and the reworded
--- comment in the strategy_shares block that described the old value. CREATE OR REPLACE keeps
--- the existing ACL and COMMENT. The quantalyze.sanitize_in_progress line is byte-identical.
---
--- VAC-04 ACKNOWLEDGEMENT. This migration changes ONE existing function body. The pragma below
--- is the `live` column of the row of
---   git show origin/main:supabase/schema/functions/sanitize_user.sql > <scratch>
---   node scripts/sql-body-normalize.mjs --diff-bodies \
---     supabase/schema/functions/sanitize_user.sql <scratch>
--- derived LOCALLY, aiming `live` at the committed snapshot origin/main carries. It is
--- ORIGIN/MAIN'S BODY STANDING IN FOR PROD: the ack is EARNED only if VAC-04 on the PR reports
--- that SAME hash for PROD. If it reports another, fold the difference into this migration and
--- re-derive; never edit a pragma to match a gate log.
---
--- prod-body-ack: 74620c9c3c019ee782ac4c59df81056c13ac670918c4499b11ff494735b199ec
---
--- Rollback: supabase/migrations/down/20261201150000-rollback.sql (manual, never auto-applied).
--- Catalogue-only self-verify at the foot reads no table row.
-
+-- source migration: 20261221120000_key_lifecycle_tombstone.sql
+-- ==========================================================================
+-- STEP 16 (plan 05, orchestrator amendment D-02-1, KEY-02): sanitize_user erases the subject's holdings before
+-- their keys
+-- ==========================================================================
+-- THE DEFECT (measured 2026-12-20 on the pg-lane and the local stack, before any tombstone was involved).
+-- sanitize_user (GDPR Art. 17) deletes the subject's api_keys, and allocator_holdings.api_key_id is a foreign
+-- key ON DELETE RESTRICT. A user whose key has a holdings row therefore made the function raise 23503 and
+-- nothing was erased. Before this phase a user who deleted a key with the holdings box ticked left no holdings
+-- behind; a delete is now a tombstone that KEEPS the holdings (P-10), so the failure reaches every such user.
+-- THE FIX is at its root, in the erasure function and not in the tombstone: one statement, added immediately
+-- before the api_keys delete, removes the subject's holdings, which the holdings table keys on the allocator id.
+-- Account erasure stays a TRUE delete (CONTEXT: "Account deletion and the quantalyze.sanitize_in_progress
+-- path stay a TRUE delete").
+-- The body is the newest definition, 20261201150000 (no later migration redefines it), copied unchanged except
+-- for that statement and its comment. Signature, SECURITY DEFINER, search_path public, pg_catalog and the ACL
+-- (service_role only) are as shipped; the sanitize signal is set at the top of the function exactly as before.
+-- NOT CHANGED, and a founder call: allocator_equity_derived rows of a sanitised user are still kept (they
+-- cascade from auth.users only). That is pre-existing (deferred-items D-02-2); a tombstone keeps them by design
+-- (P-10), so after this phase they also outlive a key delete.
+-- VAC-04 note for the ship step: this re-basing changes an existing function body, so supabase/schema/functions
+-- needs its snapshot regenerated and the migration needs a prod-body-ack for it (plan 07's inventory names the
+-- other re-based functions; this one is added by the amendment).
 CREATE OR REPLACE FUNCTION public.sanitize_user(p_user_id UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -144,6 +128,11 @@ BEGIN
       OR strategy_id  IN (SELECT id FROM strategies WHERE user_id = p_user_id)
       OR portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id)
       OR api_key_id   IN (SELECT id FROM api_keys   WHERE user_id = p_user_id);
+
+  -- Phase 294 (D-02-1): the subject's holdings go BEFORE their keys. The holdings foreign key on api_key_id is ON
+  -- DELETE RESTRICT, and since a key delete became a tombstone that KEEPS the holdings, a user who deleted keys
+  -- can still own holdings here. Without this statement the api_keys delete below raised 23503 and nothing was erased.
+  DELETE FROM allocator_holdings WHERE allocator_id = p_user_id;
 
   DELETE FROM api_keys WHERE user_id = p_user_id;
 

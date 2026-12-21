@@ -2,10 +2,25 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261126140500_api_keys_venue_server_index.sql
--- --------------------------------------------------------------------------
--- STEP 2 - reconnect_allocator_api_key, re-based on 20260925120000, + the wildcard.
--- --------------------------------------------------------------------------
+-- source migration: 20261221120000_key_lifecycle_tombstone.sql
+-- ==========================================================================
+-- STEP 11 (plan 04, KEY-01 / KEY-02): reconnect_allocator_api_key stamps reconnected_at, refuses a
+-- tombstone and enqueues the key's derive
+-- ==========================================================================
+-- Re-based on the newest definition, 20261126140500 (re-grepped across every migration at HEAD: no later
+-- file redefines it). The shipped body is copied BYTE FOR BYTE and only lines are ADDED, so the nine
+-- RECON twins of test_api_keys_account_identity.sql, which edit that body, keep their find strings and
+-- stay unique here. ADDED: the v_deleted_at declaration; the tombstone refusal right after the ownership
+-- check; the reconnected_at line in the UPDATE's SET list (placed ahead of sync_status so the two-line
+-- adjacency of sync_status and history_inclusion that RECON-hist edits is untouched); the key-derive enqueue
+-- after the UPDATE.
+-- ENQUEUE: the key's derive_broker_dailies, never the compose. The key-mode derive's epilogue enqueues the
+-- allocator compose itself on success, on the short exit, on a named refusal and on the outer timeout, so
+-- a compose enqueued here would run first and count the reconnected key as live on stale inputs.
+-- The ownership check above the enqueue is the ONLY one: the api-key branch of enqueue_compute_job checks
+-- no owner.
+-- ⛔ CREATE OR REPLACE on the unchanged signature keeps ONE overload; the ACL pair of 20261126140500 is
+-- re-issued anyway, because this repo re-asserts an ACL whenever it re-creates a function.
 CREATE OR REPLACE FUNCTION public.reconnect_allocator_api_key(
   p_api_key_id UUID
 )
@@ -20,6 +35,7 @@ DECLARE
   v_exchange     TEXT;
   v_venue_acct   TEXT;
   v_venue_server TEXT;
+  v_deleted_at   TIMESTAMPTZ;
   v_uid          UUID := auth.uid();
 BEGIN
   IF v_uid IS NULL THEN
@@ -34,6 +50,17 @@ BEGIN
   IF v_owner IS NULL OR v_owner <> v_uid THEN
     RAISE EXCEPTION 'reconnect_allocator_api_key: caller does not own api_key %', p_api_key_id
       USING ERRCODE = '42501';  -- insufficient_privilege
+  END IF;
+
+  -- RECONNECT-TOMBSTONE (Phase 294, KEY-02): a deleted key holds no credentials and is never revived.
+  -- SQLSTATE 55000, not 23505: the shipped UI reads 23505 as "already connected". A constant message that
+  -- names no id. Raised before any write and before the refusal below, so nothing changes and nothing is
+  -- enqueued. A delete that commits between this read and the UPDATE below is stopped by
+  -- api_keys_tombstone_is_departed, which refuses the UPDATE that would clear disconnected_at.
+  SELECT deleted_at INTO v_deleted_at FROM api_keys WHERE id = p_api_key_id;
+  IF v_deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'KEY_DELETED'
+      USING ERRCODE = '55000';
   END IF;
 
   -- Idempotent: not disconnected → NO-OP.
@@ -70,11 +97,19 @@ BEGIN
   UPDATE api_keys
     SET disconnected_at = NULL,
         sync_error      = NULL,
+        reconnected_at  = now(),
         sync_status     = 'idle',
         history_inclusion = NULL
     WHERE id = p_api_key_id
       AND user_id = v_uid
       AND disconnected_at IS NOT NULL;
+
+  -- RECONNECT-ENQUEUE (Phase 294, KEY-01): the key's own derive commits with the reconnect, in this
+  -- transaction. A fresh insert has created_at equal to reconnected_at above; a fold or a reuse keeps the old
+  -- created_at, and get_allocator_recompute_state reports updated_at for that. The target is the key this call just
+  -- reconnected and the ownership check above has passed. No compose is enqueued here: the key-mode
+  -- derive's epilogue enqueues it.
+  PERFORM public._enqueue_lifecycle_recompute('derive_broker_dailies', p_api_key_id);
 
   RETURN true;
 END;

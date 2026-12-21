@@ -21,10 +21,11 @@
  * allocator_equity_derived are cut verbatim from `supabase/schema/baseline.sql` (a column rename breaks the seed
  * loudly). The foreign keys are hand-written (the baseline's CREATE TABLE blocks carry none) and every one of
  * them that exists in the baseline is cross-checked against the baseline's own ADD CONSTRAINT line for name and
- * ON DELETE action. `delete_allocator_api_key`, `enforce_api_keys_published_composite_integrity` and
- * `enforce_mt5_server_clock_readings_write_once` are the REAL bodies from `supabase/schema/functions`, so the
- * owner-context idiom, the published-composite delete guard and the write-once cascade rule are exercised, not
- * imitated. The small remaining tables are hand-written stand-ins.
+ * ON DELETE action. `enforce_api_keys_published_composite_integrity` and
+ * `enforce_mt5_server_clock_readings_write_once` are the REAL bodies from `supabase/schema/functions`, and
+ * `delete_allocator_api_key` is the FROZEN pre-294 hard-delete body (`PRE_294_DELETE_ALLOCATOR_API_KEY_SQL`, below),
+ * so the owner-context idiom, the published-composite delete guard and the write-once cascade rule are exercised,
+ * not imitated. The small remaining tables are hand-written stand-ins.
  *
  * ISOLATION. The fixture is seeded once into a template database; every test clones it, applies its own
  * deviation, and runs delete.sql in its OWN psql session (so no transaction statistics leak in from a seed).
@@ -213,6 +214,93 @@ function extractDdl(): Record<string, string> {
 
 const fn = (name: string) => readFileSync(join(FUNCS, name), "utf8");
 
+/**
+ * THE PRE-294 HARD-DELETE BODY, FROZEN ON PURPOSE (Phase 294 KEYREMOVAL plan 07).
+ *
+ * `docs/runbooks/oneaccountonce/delete.sql` ran ONCE on PROD under this body of
+ * `delete_allocator_api_key(uuid, boolean)` (source migration 20261104120000_drop_allocator_equity_snapshots.sql),
+ * a true hard delete of the `api_keys` row. This test proves the script's own logic (its manifest, its abort
+ * arms and its `[H-post-write]` checks, which require the key row to be gone) against THAT body, the one the
+ * script was written and run for. It is copied byte for byte from `git show origin/main:supabase/schema/
+ * functions/delete_allocator_api_key.sql` as it stood before Phase 294, minus the generated header.
+ *
+ * Phase 294 re-based the live function into a tombstone (the row stays, credentials NULL, `deleted_at` set) that
+ * calls helpers this fixture does not load, so the live body cannot be loaded here and is NOT what this constant
+ * pins: the live snapshot is pinned separately by `holdings-history-reader-census.test.ts` and the SQL gates under
+ * `supabase/tests/`. A runbook that already ran is history; the fixture does not move with the function.
+ */
+const PRE_294_DELETE_ALLOCATOR_API_KEY_SQL = `-- source migration: 20261104120000_drop_allocator_equity_snapshots.sql
+-- ───────────── 1. Re-base delete_allocator_api_key: Step 4 moves off the snapshot statements.
+-- Schema-qualified CREATE: an unqualified CREATE OR REPLACE resolves against the
+-- SESSION search_path and can mint a second function with default privileges.
+CREATE OR REPLACE FUNCTION public.delete_allocator_api_key(
+  p_api_key_id uuid,
+  p_cascade_holdings boolean DEFAULT false
+)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+SET lock_timeout = '3s'                       -- M-1021: now applies to callers
+AS $$
+DECLARE
+  v_owner              uuid;
+  v_holdings_deleted   integer := 0;
+BEGIN
+  -- H-1186: serialize all per-allocator key-deletion work on one
+  -- transaction-scoped advisory lock (auto-released on commit/rollback).
+  -- Phase 176 D-02: the equity-replace functions that shared this key are gone, so
+  -- the lock now serializes two deletes by the SAME allocator (a delete of the
+  -- last key cannot interleave with a delete of its sibling), and that is why it
+  -- stays. auth.uid() is the allocator id; follows the same
+  -- pg_advisory_xact_lock(hashtext(...)) convention as sync_trades (migration
+  -- 20260406065011).
+  PERFORM pg_advisory_xact_lock(hashtext('alloc:' || auth.uid()::text));
+
+  -- Step 1: verify caller owns the key (also covers "key does not exist"
+  -- — SELECT returns NULL which fails the equality check below).
+  SELECT user_id INTO v_owner FROM api_keys WHERE id = p_api_key_id;
+
+  IF v_owner IS NULL OR v_owner <> auth.uid() THEN
+    RAISE EXCEPTION 'delete_allocator_api_key: caller does not own api_key %', p_api_key_id
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- Step 2: cascade-delete holdings if requested. Without this, the
+  -- api_keys DELETE below fails on the 23503 FK restrict from
+  -- allocator_holdings (migration 066 STEP 1). Client handles that error.
+  IF p_cascade_holdings THEN
+    DELETE FROM allocator_holdings
+    WHERE api_key_id = p_api_key_id
+      AND allocator_id = auth.uid();
+    GET DIAGNOSTICS v_holdings_deleted = ROW_COUNT;
+  END IF;
+
+  -- Step 3: delete the key.
+  DELETE FROM api_keys WHERE id = p_api_key_id AND user_id = auth.uid();
+
+  -- Step 4: last-key derived-history cascade (Phase 176 D-09; migration 077 /
+  -- M-1020 semantics, re-homed from the dropped legacy table onto the derived
+  -- rows). Only when the user explicitly asked for hard delete (cascade=true)
+  -- AND no key is left: the allocator's equity_curve row and this key's
+  -- key_inputs row go. Multi-key users keep their series.
+  --
+  -- M-1020: ONE statement, so the NOT EXISTS key-presence check and the DELETE
+  -- share one statement snapshot (no count-then-delete TOCTOU window).
+  IF p_cascade_holdings THEN
+    DELETE FROM allocator_equity_derived d
+      WHERE d.allocator_id = auth.uid()
+        AND (d.kind = 'equity_curve' OR d.kind = 'key_inputs:' || p_api_key_id::text)
+        AND NOT EXISTS (
+          SELECT 1 FROM api_keys WHERE user_id = auth.uid()
+        );
+  END IF;
+
+  RETURN v_holdings_deleted;
+END;
+$$;
+`;
+
 function schemaSql(ddl: Record<string, string>): string {
   const standIns = `
 CREATE TABLE public.csv_daily_returns (id serial PRIMARY KEY, strategy_id uuid, api_key_id uuid, allocator_id uuid, date date, daily_return numeric);
@@ -257,7 +345,7 @@ CREATE TABLE public.zz_nofk_refs (id serial PRIMARY KEY, api_key_id uuid, strate
     `CREATE POLICY strategies_read ON public.strategies FOR SELECT USING (status = 'published' OR user_id = auth.uid());`,
     "GRANT SELECT, DELETE ON public.strategies TO authenticated;",
     // The REAL bodies.
-    fn("delete_allocator_api_key.sql"),
+    PRE_294_DELETE_ALLOCATOR_API_KEY_SQL,
     fn("enforce_api_keys_published_composite_integrity.sql"),
     "CREATE TRIGGER api_keys_published_composite_delete_guard BEFORE DELETE ON public.api_keys FOR EACH ROW EXECUTE FUNCTION public.enforce_api_keys_published_composite_integrity();",
     fn("enforce_mt5_server_clock_readings_write_once.sql"),
@@ -441,6 +529,13 @@ describe("oneaccountonce delete.sql and census, EXECUTED on a throwaway cluster 
       expect(sql).toContain("delete_allocator_api_key");
       expect(sql).toContain("pg_constraint");
       expect(sql).toContain("pg_stat_xact_user_tables");
+    });
+
+    it("the frozen delete body is still the pre-294 hard delete: the two-argument signature, no tombstone helper", () => {
+      // Why this exists: the constant is a named historical fixture. If someone repoints it at the live
+      // tombstone body, the [H-post-write] arms below stop proving the script against the body it ran under.
+      expect(PRE_294_DELETE_ALLOCATOR_API_KEY_SQL).toContain("p_cascade_holdings boolean DEFAULT false");
+      expect(PRE_294_DELETE_ALLOCATOR_API_KEY_SQL).not.toContain("_tombstone_api_key");
     });
 
     it("delete.sql runs inside ONE explicit transaction and carries no psql meta-command (it is pasted into an MCP call)", () => {

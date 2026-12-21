@@ -2,11 +2,16 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20260710120000_strategy_keys.sql
--- 3. Owner-coherence trigger (parity with enforce_csv_daily_returns_owner_coherence).
---    A user cannot attach ANOTHER tenant's api key: the denormalized owner_id MUST
---    equal api_keys.user_id, and the strategy owner MUST equal the api_key owner.
---    Fires for service-role writers too (BYPASSRLS skips RLS, NOT triggers).
+-- source migration: 20261221120000_key_lifecycle_tombstone.sql
+-- ==========================================================================
+-- STEP 8 (plan 03, KEY-03): enforce_strategy_keys_owner_coherence() refuses a tombstone
+-- ==========================================================================
+-- Re-based on the newest definition, 20260710120000 (no later migration redefines it). KEPT byte
+-- for byte: the strategy read, the two NULL checks, the three owner/coherence blocks with their
+-- messages (test_strategy_keys_rls.sql pins the '%must match%' and '%cross-tenant%' arms), SECURITY
+-- DEFINER, the pinned search_path, the ADR-0020 least-disclosure comment. NEW: the key read is a
+-- FOR SHARE locking read that also returns deleted_at, and after the owner checks a tombstone raises
+-- KEY_DELETED (55000) when the row is inserted or its api_key_id changes.
 CREATE OR REPLACE FUNCTION public.enforce_strategy_keys_owner_coherence()
   RETURNS trigger
   LANGUAGE plpgsql
@@ -16,8 +21,13 @@ AS $function$
 DECLARE
   v_key_owner      UUID;
   v_strategy_owner UUID;
+  v_key_deleted    TIMESTAMPTZ;
 BEGIN
-  SELECT user_id INTO v_key_owner      FROM api_keys   WHERE id = NEW.api_key_id;
+  -- Phase 294 (KEY-03): the key read is a LOCKING read (FOR SHARE) that also returns deleted_at.
+  -- A plain read could pass on the pre-tombstone version of the row, and the foreign key's own
+  -- FOR KEY SHARE does not conflict with the tombstone UPDATE, so without this lock a delete and a
+  -- link racing could leave a member row on a key with no credentials.
+  SELECT user_id, deleted_at INTO v_key_owner, v_key_deleted FROM api_keys WHERE id = NEW.api_key_id FOR SHARE;
   SELECT user_id INTO v_strategy_owner FROM strategies WHERE id = NEW.strategy_id;
   IF v_key_owner IS NULL THEN
     RAISE EXCEPTION
@@ -43,6 +53,15 @@ BEGIN
   IF v_strategy_owner IS DISTINCT FROM v_key_owner THEN
     RAISE EXCEPTION
       'strategy_keys: strategy owner must match api_key owner — cross-tenant attach blocked';
+  END IF;
+  -- LINK-TOMBSTONE-SK: Phase 294 (KEY-03). Linking a tombstone is refused; an UPDATE that leaves
+  -- api_key_id alone is NOT newly refused (a member row of a key that was tombstoned behind the
+  -- RPC's back can still be edited). The three owner checks above run first, so their messages
+  -- still win. A constant message: ADR-0020, no id, no owner.
+  IF (TG_OP = 'INSERT' OR NEW.api_key_id IS DISTINCT FROM OLD.api_key_id)
+     AND v_key_deleted IS NOT NULL THEN
+    RAISE EXCEPTION 'KEY_DELETED'
+      USING ERRCODE = '55000';
   END IF;
   RETURN NEW;
 END;
