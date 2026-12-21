@@ -55,6 +55,12 @@ findings:
   info: 8
   total: 12
   necessity: 1
+round_2_reviewed: 2026-12-21T10:18:39Z
+round_2_reviewed_at_sha: 33b191997
+round_2_findings:
+  critical: 0
+  warning: 1
+  low: 7
 status: issues_found
 ---
 
@@ -239,3 +245,97 @@ Merged by the phase agent. Overlaps with the reviewer's findings are noted; LOWs
 `AllocatorExchangeManager.tsx:810-836,1870`. Fixed together with WR-03. The read-error fallback marker needs copy, so it is not added (OI-7 / q4 own the no-terminal reading).
 
 LOW (not fixed, per repo rule): L1 commit route 422 for an infrastructure failure; L2 `allocationAum` accepts a non-positive last point; L3 dust caption with AUM `—`; L4 per-key Return YTD ending early; L5 feeds-read failure invisible; L6 `disconnected —`; L7 AUM under `allKeysStale`; L8 seeded e2e skip without env.
+
+## Round 2
+
+**Reviewed:** 2026-12-21T10:18:39Z, at `33b191997` (branch `phase-289-bookaum`)
+**Delta:** `git diff 919f014cc..HEAD -- . ':!.planning'`, commits `c33e8c99e`, `bcf5fd4fc`, `232a4363d` and `bde9a031b` (12 files)
+**Reviewer:** Claude (gsd-code-reviewer), standard depth, with traces into every `keyTerminals` / `readKeyTerminals` caller, the compose's `key_terminals` writer and its disjointness doc (`allocator_equity_compose.py`), and `getUserApiKeys`
+**Status:** issues_found. One new MEDIUM (R2-WR-01), a regression of the WR-01 fix. The other fixes close their findings.
+
+### What was run at HEAD
+
+- `npx tsc --noEmit -p .` exited 0.
+- This command passed, `Test Files 9 passed (9)`, `Tests 448 passed (448)`:
+  ```
+  npx vitest run src/lib/aum-breakdown.test.ts \
+    src/components/exchanges/AllocatorExchangeManager.aum-terminal.test.tsx \
+    'src/app/(dashboard)/allocations/components/AddAllocationFlow.test.tsx' \
+    src/app/api/allocator/scenario/commit/route.allocation-aum.test.ts \
+    'src/app/(dashboard)/allocations/components/NotInAumList.test.tsx' \
+    src/__tests__/phase-149-my-strategies-parity.test.ts \
+    src/lib/__tests__/holder-matrix-parity.test.ts \
+    src/lib/__tests__/writer-residual-parity.test.ts \
+    src/lib/queries.test.ts --testTimeout=90000
+  ```
+  It covers the touched files and the source-pin and parity tests that read the moved names. These are the first runs after the WR-04 merge: part 1's gates ran before it.
+- Not run: pytest. No Python changed in the delta.
+
+### Per finding: closed at the root?
+
+| Finding | Verdict | Evidence |
+|---|---|---|
+| WR-01, SF-01 | **Closed for S2.** It regresses S3: see R2-WR-01. | `aum-breakdown.ts:116,145-155` returns `null` for an empty list, any dropped entry, or a repeated id. `buildStrategyRows(null)` returns `null`, so `GlancePanel` prints `AUM_PARTIAL_LINE`, the S2 gate (`AllocationDashboardV2.tsx:354`) hides the table, and no rounding caption can render. |
+| SF-02 | Closed | `raw.length === 0` → `null` (`aum-breakdown.ts:116`). The compose writes `[]` only on an empty curve (`allocator_equity_compose.py:1121`), and an empty curve gives `allocationAum` `null`. So no AUM figure sits over `[]`. |
+| WR-02 | Closed | The `rank` term `terminalById.has(k.id) ? 0 : 1` leads (`AllocatorExchangeManager.tsx:319-325`). The comparator was extended to five terms correctly. An empty map ranks every key equal on that term, so the shipped order is unchanged. Only live keys are bearers (`:336`), and the compose never carries a level for a departed key, so a terminal can never sit on a key that is not a bearer candidate. |
+| WR-03, SF-04 | **Closed** for what round 1 traced. Two LOW residuals are listed below. | The guard is at `AllocatorExchangeManager.tsx:828-833`. Profile's keys come from the same `getUserApiKeys(user.id)` as the dashboard (`profile/page.tsx:50`; dashboard at `queries.ts:5580`). `normalizeInitialKey` carries `venue_account_id`, `venue_server`, `account_share_kind`, `account_shared_with_api_key_id`, `is_active`, `sync_status` and `disconnected_at` through unchanged. So the identity half of `equityHistoryReadiness` sees the same key set My allocation passes. A non-null series argument reduces the call to the key-list half, which is what was intended. |
+| Module move | Byte-equivalent and client-safe | The removed `queries.ts` lines, diffed against `equity-history-readiness.ts:8-183` (blank lines and the `export ` prefix ignored), differ only by the added `import type { DailyPoint }`. The new module imports `@/lib/account-share-note`, which imports only `@/lib/api-key-label` (no imports), plus a type-only import. There is no server-only path. The re-exports cover every importer found by an unfiltered grep: `EquityHistoryRebuildReason` ×4, `isPerKeyDailiesEligibleKey` in two tests, and `equityHistoryReadiness` in the parity tests. `ACCOUNT_IDENTITY_EXCHANGES`, `knownVenueAccountId`, `identityStillPending` and `failingToSync` were never imported from `@/lib/queries`. Prose mentions of `queries.ts` (`scripts/accounttruth-census.mjs:93-97,270-277`, the two Python parity docstrings) are now stale pointers. LOW. |
+| WR-04 | Closed for retry without an edit | `keySentBefore` is read before `??=` (`AddAllocationFlow.tsx:402`). A kept key always re-sends its kept body (`:415`). Every amount and date edit clears the key (`:746`, `:771`), so a kept key never goes out with a changed body, and no `IDEMPOTENCY_BODY_MISMATCH` comes from the client. `requestHash` is the sha256 of the raw body (`route.ts:459`), and the server AUM is not part of it, so a retry after AUM returns replays. `idempotencyKeyValid` in the 422 detail is the same predicate the RPC call uses (`route.ts:496,673`). |
+| SF-03 | Not fixed, by decision (plan 13 q9) | — |
+
+### Warnings
+
+#### R2-WR-01: A partly unreadable terminal list now empties S3's in-AUM set, so a key counted in the shown AUM is listed under "Not in AUM" as "its capital is not counted" (MEDIUM, user-facing, regression of the WR-01 fix)
+
+**File:** `src/app/(dashboard)/allocations/AllocationDashboardV2.tsx:222-225`, `src/app/(dashboard)/allocations/components/NotInAumList.tsx:173-185`, `src/lib/aum-breakdown.ts:145-155`
+
+**Issue:** S3 knows a key is in AUM only through `inAumKeyIds = new Set((strategyRows ?? []).map((r) => r.apiKeyId))`. The compose documents that `key_terminals` is **not** disjoint from `failing_key_exits` or `no_capital_exited_keys` (`allocator_equity_compose.py:665-668`). A key that is `sign_in_failed` or `revoked` today can also still hold a terminal when its returns reach the curve's last day. `NotInAumList.test.tsx:644` and `:658` pin exactly that overlap, and `inAumKeyIds` is the only thing that keeps those keys out of S3.
+
+Before the fix, one unreadable entry dropped only that entry, and every other terminal holder stayed in `inAumKeyIds`. Now the whole list reads `null`, so `inAumKeyIds` is empty, while S1 still prints `aum.usd`, which includes those keys.
+
+Traced case, using round 1's own WR-01 trigger: a three-key ready book.
+- Key B is `sign_in_failed` and holds a carried terminal.
+- The allocator hard-deletes key C on Profile. The RPC enqueues no recompute.
+- C's terminal is now unowned, so `readKeyTerminals` returns `null` and `inAumKeyIds` is `∅`.
+- `notInAumLines` takes B as a candidate (`sync_status === "sign_in_failed"`, `:175`) and does not skip it (`:185`). It prints "B: the exchange refused its credentials, so its capital is not counted." under the "Not in AUM" heading.
+- S1 still prints AUM including B's capital.
+
+The same thing happens for a revoked holder ("…no longer accepts this key, so its capital is not counted.") and for a key on `no_capital_exited_keys` whose exit day is the curve's last day. The figure and the sentence contradict each other until the next daily compose, and indefinitely for a malformed entry. This is the class round 1 graded MEDIUM (WR-03).
+
+The same `null` with a shown AUM already happened for a pre-289 v2 row, but only for one compose cycle after deploy. The fix extends it to any hard delete in a multi-key book.
+
+**Fix (minimal):** keep the all-or-nothing reading for the S2 rows, but do not treat "terminals unknown" as "no key is in AUM" in S3. When the figure is shown and the breakdown is unknown, leave out the S3 candidates that can overlap `key_terminals`. Those are the sync-status lines, `failingKeyExits` and `noCapitalExitedKeys`. Keep the lines that are disjoint by construction: `keyOmissions` (which "never names a terminal holder"), whole-unpriced, and departed.
+
+```tsx
+// AllocationDashboardV2.tsx
+const membershipUnknown = aum !== null && strategyRows === null;
+<NotInAumList
+  …
+  inAumKeyIds={inAumKeyIds}
+  membershipUnknown={membershipUnknown}
+/>
+// NotInAumList.tsx, notInAumLines: when membershipUnknown, build `candidates` from
+// departed keys, whole-unpriced and keyOmissions only (skip the revoked / sign_in_failed
+// status arm, failing and noCapital).
+```
+
+An equivalent alternative: do not render `NotInAumList` while `membershipUnknown`. S1's partial line already says the breakdown is pending. Add an arm built on round 1's WR-01 case (a terminal for an unowned id, plus a `sign_in_failed` terminal holder) that asserts S3 has no line for the holder.
+
+### LOW (not booked, per repo rule)
+
+- **L-R2-1 (WR-03 residual, mount snapshot).** The hold is evaluated once, against `mountKeysRef.current` (effect deps `[isAllocatorRole]`). A ccxt key added on Profile during the session arrives with `venue_account_id` null, so My allocation goes `account_identity_pending`, while Profile keeps the terminals and the "Counted in AUM" lines it already loaded until a remount. This matches plan 11's "read once on mount" design for the terminals themselves.
+- **L-R2-2 (WR-03 residual, the series half).** Profile gates the row on `version === 2 && is_trustworthy === true` only. My allocation also needs `extractTrustworthyDerivedSeries` to accept it (`queries.ts:4755-4779`: a well-formed `curve`, plus a non-empty, strictly increasing, finite `returns`). If a trustworthy v2 row with a malformed or empty `returns` ever exists, S1 prints `—` while Profile says "Counted in AUM". The writer makes this unlikely.
+- **L-R2-3 (WR-01 side effect).** A terminal for a key `getUserApiKeys` drops (an exchange outside `SUPPORTED_EXCHANGE_SET`, `queries.ts:3895-3900`) now nulls the whole breakdown permanently. S1's "appears after the next daily recompute" would then never come true. That needs a typo row, because all six venues are supported. The reader's Sentry capture also fires on every 30-second refresh in the hard-delete window (round 1 IN-03, unchanged).
+- **L-R2-4 (WR-04 residual).** The AUM refusal focuses the amount field (`AddAllocationFlow.tsx:509-510`), and any edit there clears the kept key (`:746`). An edit after a refused retry still opens round 1's duplicate path. So does closing and reopening the panel (`choose()` clears it). This is inherent to "a body change is a new request". A kept body sent after AUM returns at a different value records a size on the new AUM against the old percentage (round 1 IN-02 class).
+- **L-R2-5 (WR-02).** The bearer can move from the shipped pick to the terminal holder once the async terminal read lands, so a "Balance shown on …" caption can flip after the first paint.
+- **L-R2-6 (test fixture).** `makeKey()` now defaults `venue_account_id` to `"V-0"` for every key. Arms that render two default keys on one venue now share a login identity. They still pass, and every multi-key arm reviewed overrides the id, but a future arm could be grouped without meaning to be.
+- **L-R2-7 (stale pointers).** The prose citations of `queries.ts` for the moved predicates: `scripts/accounttruth-census.mjs:93-97,270-277`, `analytics-service/tests/test_holder_matrix_parity.py:4`, and the `writer-residual-parity` / `holder-matrix-parity` test headers.
+
+---
+
+_Round 2 reviewed: 2026-12-21T10:18:39Z at `33b191997`_
+_Reviewer: Claude (gsd-code-reviewer)_
+
+### Round 2, silent-failure-hunter (merged by the phase agent)
+
+SR2-01 (MEDIUM) is the same finding as R2-WR-01: with `strategyRows` null, `inAumKeyIds` is empty and S3 can say "its capital is not counted" for a key the Total counts. LOWs SR2-02..08 recorded only (empty-list null with no report under an all-rotated-out edge; partial line on an unknown basis token; Profile gate read once at mount; no "may have saved" hint after an AUM refusal of a retry, and the route's `detail` never reaches the UI; balance flicker on Profile; a failing terminal holder ranks first; key-list and curve read at different moments).
