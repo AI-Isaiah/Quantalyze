@@ -46,6 +46,7 @@ import pytest
 
 from services.exchange import fetch_account_equity_and_upnl_usd
 from services.job_worker import DispatchOutcome, run_derive_broker_dailies_job
+from tests.fixtures.bybit_uta_rows import uta_coin, uta_item
 from tests.test_nav_marks_writer import (  # noqa: F401  (autouse: re-binds the real writer)
     FakeDb,
     T_0010,
@@ -160,7 +161,10 @@ def _bybit(**kw: Any) -> FakeVenue:
 
     The account totals are the fake venue's own arithmetic from its wallet: a USDT/USDC coin
     counts 1.0 and any other coin its ticker, ``totalPerpUPL`` is ``total_perp_upl`` (25.0) and
-    ``totalEquity`` is wallet + that. The ``positions`` are what the FORCED rebuild path still
+    ``totalEquity`` is wallet + that. The coin rows are coherent Bybit rows (Phase 301 UTAMARK,
+    ``tests/fixtures/bybit_uta_rows.py``): the USDT row carries the 25.0 open profit as its
+    ``unrealisedPnl``, USDC counts 1.0, any other coin its ticker price, so the rows' ``usdValue``
+    sum equals ``totalEquity``. The ``positions`` are what the FORCED rebuild path still
     reads (``_fetch_current_equity``); the Bybit MARK path no longer calls ``fetch_positions``.
     """
     kw.setdefault("wallet", {"USDT": 1000.0})
@@ -170,14 +174,27 @@ def _bybit(**kw: Any) -> FakeVenue:
     )
     upl = float(kw.get("total_perp_upl") or 25.0)
     kw.setdefault("account_info", {"unifiedMarginStatus": 5, "marginMode": "REGULAR_MARGIN"})
+    coin_rows = []
+    for a, q in kw["wallet"].items():
+        row = uta_coin(
+            a,
+            repr(q),
+            upl=repr(upl) if a == "USDT" else "0",
+            price="1" if a in ("USDT", "USDC") else repr(float(kw.get("tickers", {}).get(a, 0.0))),
+        )
+        if a not in ("USDT", "USDC") and a not in kw.get("tickers", {}):
+            # A coin this fake has no ticker for is one Bybit does not size either: its
+            # usdValue is left out, so the dust rule cannot clear it and it stays unpriced.
+            del row["usdValue"]
+        coin_rows.append(row)
     kw.setdefault(
         "uta_totals",
-        {
-            "totalWalletBalance": str(wallet_usd),
-            "totalMarginBalance": str(wallet_usd + upl),
-            "totalEquity": str(wallet_usd + upl),
-            "coin": [{"coin": a, "borrowAmount": "0"} for a in kw["wallet"]],
-        },
+        uta_item(
+            coin_rows,
+            totalWalletBalance=str(wallet_usd),
+            totalMarginBalance=str(wallet_usd + upl),
+            totalEquity=str(wallet_usd + upl),
+        ),
     )
     kw.setdefault(
         "positions",
@@ -346,7 +363,13 @@ async def test_non_usdt_wallet_holdings_refuse_the_mark(
         assert "nav_mark_refusal" not in _key_inputs(capture)
     else:
         assert db.marks == {}
-        assert _key_inputs(capture)["nav_mark_refusal"] == "wallet_basis_mismatch"
+        # Phase 301 plan 02: a Bybit account holding BTC needs the stored close to restate its
+        # comparator wallet, and this harness's anchor mock never asks for one, so no close reaches
+        # the mark read (plan 04 wires it): the honest token is ``wallet_unpriced``. Binance and
+        # every non-BTC Bybit holding keep ``wallet_basis_mismatch``.
+        btc_on_bybit = venue_name == "bybit" and "BTC" in wallet
+        expected = "wallet_unpriced" if btc_on_bybit else "wallet_basis_mismatch"
+        assert _key_inputs(capture)["nav_mark_refusal"] == expected
 
 
 # --------------------------------------------------------------------------------------
@@ -922,8 +945,11 @@ async def test_the_dry_run_sequence_reaches_the_verdict_the_derive_stores(
         assert not isinstance(dry, str)
         assert db.marks[(KEY, CLOSED_DAY)]["nav_usd"] == dry.nav_usd == 1025.0
     else:
-        assert dry == token and db.marks == {}
-        assert _key_inputs(capture)["nav_mark_refusal"] == token
+        # Phase 301 plan 02: neither the dry run nor the derive passes a close yet, so a Bybit
+        # account holding BTC is ``wallet_unpriced`` on BOTH (plan 04 re-pins this arm).
+        expected = "wallet_unpriced" if venue_name == "bybit" else token
+        assert dry == expected and db.marks == {}
+        assert _key_inputs(capture)["nav_mark_refusal"] == expected
 
 
 @pytest.mark.asyncio
@@ -932,7 +958,8 @@ async def test_a_stable_mixed_bybit_account_is_markable_while_binance_keeps_the_
     daily as ``wallet_basis_mismatch`` (anchor 1000 against a mark wallet of 1200). The anchor now
     sums every stable coin, so it is admitted; Binance's anchor is still the USDT coin alone, so the
     same wallet is still refused there. A BTC wallet (the ``mixed-basis`` case above) stays refused
-    on both: non-stable collateral is outside the anchor by decision."""
+    on both: on Bybit as ``wallet_unpriced`` until a close is wired (Phase 301 plan 04), on
+    Binance as ``wallet_basis_mismatch``."""
     wallet = {"USDT": 1000.0, "USDC": 200.0}
 
     bybit_dry = await _dry_run_one_key(_bybit(wallet=wallet), "bybit")

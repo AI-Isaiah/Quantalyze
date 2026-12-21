@@ -22,7 +22,7 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 import ccxt.async_support as ccxt
 import httpx
@@ -828,12 +828,73 @@ def _bybit_uta2_status(raw: Any) -> bool:
     return False
 
 
-async def _read_bybit_uta_mark(exchange: Any) -> tuple[float, float, float] | str:
+class _BybitCoinLevelWallet(NamedTuple):
+    """Bybit's own UNWEIGHTED wallet read from the coin rows of one wallet-balance reply (Phase 301)."""
+
+    wallet_usd: float  #: W_u: sum of walletBalance x (usdValue / equity) over the coin rows
+    btc_leg_usd: float  #: the BTC row's share of ``wallet_usd``
+    btc_qty: float  #: the BTC row's walletBalance (0.0 when BTC is not held)
+    usd_sum: float  #: sum of the rows' usdValue (Bybit's equity-based figure per coin)
+
+
+def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
+    """Bybit's unweighted coin-level wallet W_u from the rows of the reply the gate already reads.
+
+    Phase 301 UTAMARK (``301-PROBE-RESULT.md``): the account-level ``totalWalletBalance`` is
+    collateral-weighted while each coin row's ``usdValue`` is that coin's EQUITY in USD, so with
+    ``price = usdValue / equity`` a row's unweighted wallet is ``walletBalance x price`` and the
+    rows' usdValue sum is ``totalEquity``. Zero new venue calls.
+
+    ``None`` (the caller refuses ``uta_totals_unreadable``) when a row is not a dict, when a held
+    row's ``walletBalance``, ``equity`` or ``usdValue`` is missing or not finite, or when a coin
+    with a non-zero ``walletBalance`` has an undefined (zero equity), non-finite or negative implied
+    price. A price of exactly 0 (usdValue "0" on a worthless token) is a zero leg, not a refusal:
+    ``_drop_bybit_dust_unpriced`` already clears such a coin as dust. A row whose ``walletBalance``
+    and ``equity`` both read 0 adds nothing and needs no ``usdValue`` (Bybit sends several coin
+    fields as empty strings). The coin is matched by its raw code upper-cased, as the dust join
+    does. Logs nothing: a refusal is the token (T-13: no coin symbol, no amount).
+    """
+    wallet_usd = 0.0
+    btc_leg_usd = 0.0
+    btc_qty = 0.0
+    usd_sum = 0.0
+    for row in coins:
+        if not isinstance(row, dict):
+            return None
+        qty = _finite_float(row.get("walletBalance"))
+        equity = _finite_float(row.get("equity"))
+        if qty is None or equity is None:
+            return None
+        if qty == 0.0 and equity == 0.0:
+            continue
+        usd_value = _finite_float(row.get("usdValue"))
+        if usd_value is None:
+            return None
+        usd_sum += usd_value
+        if qty == 0.0:
+            continue
+        if equity == 0.0:
+            return None
+        price = usd_value / equity
+        if not math.isfinite(price) or price < 0.0:
+            return None
+        leg = qty * price
+        wallet_usd += leg
+        if str(row.get("coin")).upper() == "BTC":
+            btc_leg_usd += leg
+            btc_qty += qty
+    return _BybitCoinLevelWallet(wallet_usd, btc_leg_usd, btc_qty, usd_sum)
+
+
+async def _read_bybit_uta_mark(
+    exchange: Any, *, btc_close: float | None = None,
+) -> tuple[float, float, float] | str:
     """The Bybit mark from the Unified Trading Account's own totals (NAVMTM plan 18, D-17, D-18).
 
-    Returns ``(nav_usd, open_pnl_usd, wallet_usd)`` = ``(totalEquity, totalEquity -
-    totalWalletBalance, totalWalletBalance)`` or ONE refusal token from
-    ``nav_marks.MARK_REFUSAL_TOKENS``.
+    Returns ``(nav_usd, open_pnl_usd, wallet_cmp_usd)`` = ``(totalEquity, totalEquity - W_u, W_cmp)``
+    or ONE refusal token from ``nav_marks.MARK_REFUSAL_TOKENS``. W_u is Bybit's own UNWEIGHTED
+    coin-level wallet (``_bybit_coin_level_wallet``) and W_cmp is W_u with its BTC leg restated at
+    the caller's ``btc_close`` (see the Phase 301 paragraph below).
 
     D-17, verbatim: "The Bybit mark takes NAV and open profit from those totals with no position
     walk. It refuses by name when the venue does not itself report UTA 2.0
@@ -846,6 +907,20 @@ async def _read_bybit_uta_mark(exchange: Any) -> tuple[float, float, float] | st
     D-18, verbatim: "The Bybit NAV is ``totalEquity`` (wallet plus perpetual and futures open
     profit plus option value). The stored open profit is ``totalEquity - totalWalletBalance``, so
     the D-04 step books option value with the rest of the open profit."
+
+    Phase 301 UTAMARK (2026-12-20, founder Q2) amends both quotes for the WALLET only. Bybit's
+    account-level ``totalWalletBalance`` was measured collateral-weighted on the live key
+    (``301-PROBE-RESULT.md``: an implied BTC haircut of 0.02, equal to the tier table's) while the
+    coin rows' ``usdValue`` sum equals ``totalEquity``. Comparing our ticker-priced wallet with that
+    weighted figure refused ``uta_wallet_mismatch`` every night once BTC was held, and
+    ``totalEquity - totalWalletBalance`` carried the haircut as open profit. The wallet compared and
+    the open profit therefore come from the coin rows of the SAME reply: W_u =
+    ``_bybit_coin_level_wallet(coins).wallet_usd``. ``totalWalletBalance`` stays a required, finite
+    field and is no longer compared. NAV stays ``totalEquity`` (P-3). The third element returned is
+    the comparator wallet W_cmp: W_u with its BTC leg restated at the caller's ``btc_close`` (the
+    stored close the BTC-aware anchor also uses), so ``build_mark_read``'s D-04 compares one BTC
+    price on both sides. ``btc_close`` is keyword-only; an account that holds BTC and gets no
+    finite, positive close returns ``wallet_unpriced``; with no BTC held it is never read.
 
     Sources (the Bybit V5 documentation, re-read 2026-10-26):
     https://bybit-exchange.github.io/docs/v5/account/wallet-balance (``totalEquity`` is "∑Asset
@@ -876,10 +951,15 @@ async def _read_bybit_uta_mark(exchange: Any) -> tuple[float, float, float] | st
     ``borrowAmount`` -> ``borrow_present``; ``totalEquity`` or ``totalWalletBalance`` missing or
     not finite -> ``uta_totals_unreadable``. Only then is our own wallet priced (a refused account
     costs no ticker read): one of our ticker reads failing -> ``wallet_unpriced`` (judged before
-    the comparison, because our wallet is then a known undercount), and ``totalWalletBalance``
-    differing from our wallet by more than ``max(_BYBIT_UPNL_TOLERANCE_USD,
-    _BYBIT_UPNL_TOLERANCE_REL x |our wallet|)`` -> ``uta_wallet_mismatch``. D-04's
-    ``wallet_basis_mismatch`` against the derive's own USDT wallet is judged afterwards, in
+    the comparison, because our wallet is then a known undercount). Phase 301 then reads the coin
+    rows: a row set the helper cannot read, or whose usdValue sum is off ``totalEquity`` by more than
+    ``max(_BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL x |totalEquity|)`` ->
+    ``uta_totals_unreadable``; W_u differing from our wallet by more than
+    ``max(_BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL x |our wallet|)`` ->
+    ``uta_wallet_mismatch`` (the same tolerance and token as before; a real price disagreement
+    still refuses by name); BTC held without a usable ``btc_close`` -> ``wallet_unpriced`` (judged
+    after the mismatch check so a real mismatch still names itself). D-04's
+    ``wallet_basis_mismatch`` against the derive's own wallet is judged afterwards, in
     ``nav_marks.build_mark_read``.
 
     The ``totalPerpUPL`` cross-check is retired HERE only. The forced history-rebuild path
@@ -954,11 +1034,25 @@ async def _read_bybit_uta_mark(exchange: Any) -> tuple[float, float, float] | st
     _drop_bybit_dust_unpriced(partial, balance)
     if partial:
         return "wallet_unpriced"
-    if abs(total_wallet - our_wallet) > max(
+    coin_level = _bybit_coin_level_wallet(coins)
+    if coin_level is None:
+        return "uta_totals_unreadable"
+    if abs(coin_level.usd_sum - total_equity) > max(
+        _BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL * abs(total_equity),
+    ):
+        return "uta_totals_unreadable"
+    if abs(coin_level.wallet_usd - our_wallet) > max(
         _BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL * abs(our_wallet),
     ):
         return "uta_wallet_mismatch"
-    return total_equity, total_equity - total_wallet, total_wallet
+    if coin_level.btc_qty != 0.0:
+        close = _finite_float(btc_close)
+        if close is None or close <= 0.0:
+            return "wallet_unpriced"
+        wallet_cmp = coin_level.wallet_usd - coin_level.btc_leg_usd + coin_level.btc_qty * close
+    else:
+        wallet_cmp = coin_level.wallet_usd
+    return total_equity, total_equity - coin_level.wallet_usd, wallet_cmp
 
 
 #: The Binance error codes that mean "this key has no access to the European Options account"
@@ -1142,6 +1236,7 @@ async def read_marked_equity_usd(
     supabase: Any = None,
     allocator_id: str | None = None,
     api_key_ids: Sequence[str] | None = None,
+    btc_close: float | None = None,
 ) -> tuple[float, float, float] | str:
     """The NAVMTM mark's Bybit/Binance read (Phase 167.2.1.1.1 plans 15 and 18, L4, D-04, D-16, D-17).
 
@@ -1155,6 +1250,13 @@ async def read_marked_equity_usd(
     isolated margin, borrowing, a missing or non-finite field, a wallet that disagrees with our
     own pricing, an unpriced asset). Calls per key per UTC day: one ``fetch_balance()``, one
     ``/v5/account/info`` read, one ``fetch_ticker("<ASSET>/USDT")`` per held non-stable asset.
+
+    Phase 301 UTAMARK (2026-12-20, founder Q2) amends the Bybit tuple: ``totalWalletBalance`` was
+    measured collateral-weighted (``301-PROBE-RESULT.md``), so the open profit is ``totalEquity -
+    W_u`` and the third element is the comparator wallet W_cmp, W_u (Bybit's unweighted coin-level
+    wallet, read from the same reply) with its BTC leg restated at ``btc_close``. ``btc_close`` is
+    keyword-only, read on the Bybit arm only, and Binance never reads it (P-13); a Bybit account
+    holding BTC with no finite, positive close is ``wallet_unpriced``.
 
     BINANCE (plan 15, L4 as written, verbatim): "Bybit and Binance marked equity is wallet balance
     plus position open profit, read the way the reconstruct anchor reads it, never the derive's
@@ -1216,7 +1318,7 @@ async def read_marked_equity_usd(
     if venue.lower() not in ("bybit", "binance"):
         raise ValueError("read_marked_equity_usd: Bybit and Binance only")
     if venue.lower() == "bybit":
-        return await _read_bybit_uta_mark(exchange)
+        return await _read_bybit_uta_mark(exchange, btc_close=btc_close)
     try:
         total, partial = await _fetch_current_equity(
             exchange, venue, refuse_unread_positions=True,
