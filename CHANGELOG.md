@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.162.19] - 2026-12-22 — Sentry triage 2: a factsheet URL whose id is not a uuid answers 404 without a database read or a Sentry error
+
+All 31 unresolved production issues with events in Sentry's retention were read. One was an open defect in this repo that could be fixed now; the BTC refresh cause is measured and recorded below.
+
+### Fixed
+- **A junk factsheet URL no longer raises a production read error (QUANTALYZE-3F, QUANTALYZE-3G).** Scanners request paths such as `/factsheet/Next.Metadata`. `strategies.id` is a uuid column, so Postgres answered 22P02 to both the metadata probe and the trust-signal RPC, and each was reported to Sentry as a failed read. `generateMetadata` and `FactsheetV2Page` in `src/app/factsheet/[id]/v2/page.tsx` now call `notFound()` for an id that is not a uuid, before any read. The visitor got a 404 before and still does. The tear sheet and the share card route already had this guard. A failed read for a well-formed id is still reported.
+
+### Tests
+- `page.malformed-id.test.tsx`: three malformed ids answer the 404 with no Supabase client, no trust-signal read and no capture (red without the guard), and a failed read for a well-formed id is still captured once.
+
+### Notes
+- **`[270-BENCHMARK-REFRESH-HALF-FAILS]` stays open, now with its measurement.** The market-data host added in v0.133.160.3 is banned (418) from Railway like `api.binance.com`. `TODOS.md` carries the nights, the OKX-against-Binance tolerance and the next step, which waits for the 155.2 freeze because it moves stored BTC closes.
+- Three signed-in pages (strategy edit, admin match, admin user) pass a path id to a uuid column the same way. They have no Sentry events and were left alone.
+
 ## [0.133.162.18] - 2026-12-21 — records: Phase 289 BOOKAUM UI shipped held (#1564); 293 BOOKPERF PR-A records; 271 discussed; two follow-up phases booked
 
 Records PR. It changes `.planning/`, one new `TODOS.md` entry and the release files `VERSION`, `package.json` and `CHANGELOG.md`, and no source, test, script, workflow or migration file. Seven records commits on `records/289-ui-shipped` and this release commit.
