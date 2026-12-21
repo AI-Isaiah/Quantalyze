@@ -13567,11 +13567,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             else (float(equity) if equity is not None and not _native_key_usd else None)
         )
         _unpriced_close_day: str | None = None
-        # Phase 301 WR-01 (P-9): a Bybit key holding BTC whose close is still missing (past the cutoff,
-        # or the day's mark is already stored) has a live read that is the STABLE-ONLY sum. That is
-        # not the key's capital, so the ladder below must not judge it (never ``balance_error`` or
-        # ``dust``): the stale-mark carry below supplies the last stored mark, and a key with none is
-        # left out of the book by name.
+        # Phase 301 WR-01 (P-9): a Bybit key holding BTC whose close is missing and whose label-day
+        # mark is not anchored (a day whose mark is already stored anchors on that mark and leaves
+        # this flag off) has a live read that is the STABLE-ONLY sum. That is not the key's capital,
+        # so the ladder below must not judge it (never ``balance_error`` or ``dust``): the stale-mark
+        # carry below supplies the last stored mark, and a key with none is left out of the book by
+        # name.
         _btc_close_unpriced = (
             _btc_close_source is not None
             and _btc_close_source.state == "missing"

@@ -387,6 +387,40 @@ async def test_a_missing_close_past_the_cutoff_with_no_stored_mark_leaves_the_ke
 
 
 @pytest.mark.asyncio
+async def test_a_one_key_book_whose_only_key_is_left_out_has_no_curve_that_night() -> None:
+    """R2-WR-01, the ACCEPTED limit (CONTEXT, "Phase-agent decisions at code review round 2",
+    option (a); the same handling MT5 accepts as MR-FR-01). The by-name omission above never takes
+    the book down only while the book has another counted key. When the book's ONLY key is a
+    never-marked BTC-holding Bybit key whose close is still missing past the cutoff ($25,000 USDT
+    beside the BTC, the shape that used to anchor stable-only and draw a curve), the real compose
+    has no anchored key: an EMPTY curve with ``no_anchored_keys``, which the job persists as the
+    ``compose_empty`` refusal (the rebuilding panel, the key unnamed) for that one night. The close
+    lands the next night and the key marks. This pins a documented limit, not a gate: it goes RED
+    only if the limit changes (option (b), carrying the key into the refusal payload, or an
+    anchor that draws a curve again), and a change then needs the CONTEXT decision amended."""
+    db = FakeDb()
+    _result, capture, _combine, _anchor, _writer = await _run(
+        db, _btc_venue("25000"), reader=AsyncMock(return_value=WITHOUT_CLOSE), now=T_CUTOFF
+    )
+    key_inputs = _key_inputs(capture)
+    assert key_inputs["anchor_usd"] is None
+    assert key_inputs["anchor_null_reason"] == "native_unpriced"
+
+    from services.allocator_equity_compose import compose_allocator_equity
+
+    days = ["2026-02-26", "2026-02-27", "2026-02-28"]
+    payload = compose_allocator_equity(
+        {"B": pd.Series([0.0] * len(days), index=days)},
+        {"B": []},
+        {"B": key_inputs["anchor_usd"]},
+        {"B": key_inputs["anchor_null_reason"]},
+    )
+    assert payload["curve"] == []
+    assert payload["degrade_reasons"] == ["no_anchored_keys"]
+    assert "native_unpriced_key_omitted" in payload["flags"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("usdt", "prior_nav"), _MISSING_CLOSE_SHAPES)
 async def test_a_missing_close_past_the_cutoff_with_a_stored_mark_carries_the_last_mark(
     usdt: str | None, prior_nav: float
