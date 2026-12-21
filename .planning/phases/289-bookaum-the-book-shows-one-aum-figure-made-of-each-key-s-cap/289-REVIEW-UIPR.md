@@ -67,6 +67,12 @@ round_3_findings:
   critical: 0
   warning: 1
   low: 2
+round_4_reviewed: 2026-12-21T17:27:24Z
+round_4_reviewed_at_sha: b58c3d28a
+round_4_findings:
+  critical: 0
+  warning: 0
+  low: 6
 status: issues_found
 ---
 
@@ -456,3 +462,69 @@ _Reviewer: Claude (gsd-code-reviewer)_
 ### Disposition after round 3 (phase agent)
 
 Three review rounds are done. R3-WR-01, SR3-M1 and SR3-M2 are user-facing survivors, so per the repo's review rule they are routed rather than fixed in a fourth round. They go to plan 289-13 as Task 4 (it edits the same file, `NotInAumList.tsx`, and runs before the UI PR can merge). The interim on the branch is safe in direction: it never prints a false "not counted" line; it can leave a true line unprinted while the terminal list is unreadable.
+
+## Round 4 (plans 12-13 delta)
+
+**Reviewed:** 2026-12-21T17:27:24Z, at `b58c3d28a` (branch `phase-289-bookaum`; the last code commit is `41a2a2413`)
+**Delta:** `git diff 1fac820a6..HEAD -- . ':!.planning'`. Plan 12: `0132b55b8` and `a53c5c920`. Plan 13: `c5c48a006`, `bb57a6ba3` and `41a2a2413`. 17 files.
+**Reviewer:** Claude (gsd-code-reviewer), standard depth. Traced into:
+- `job_worker.py`: the key load and `eligible_key_predicate`, `departed_history_inclusion` and `departed_end_by_key`, the compose-input filter (`k in counted_ids or k in stitch_source_ids or k in departed_end_by_key`), `_book_last_day` and the failing-exit branches, the no-history `day: None` exits, and `_persist_refusal`.
+- `allocator_equity_compose.py`: the `key_terminals`, `key_omissions` and exit-list docstring, `_departure_seams`, and the departed clip.
+- `allocator_equity_derive.py`: the `last_day_levels` membership rule.
+- `queries.ts`: the curve and day readers, and the 730-day per-key returns window.
+- `departed-history.ts`: `isLiveKey` and `departedHistoryInclusion`.
+
+**Status:** clean. No MEDIUM or higher. Round 3's routed MEDIUMs (R3-WR-01, SR3-M1, SR3-M2) are closed by Task 4. The LOWs are listed below.
+
+### What was run at HEAD
+
+- `npx tsc --noEmit -p .` exited 0.
+- `npx vitest run 'src/app/(dashboard)/allocations' src/components/exchanges src/lib/glossary.test.ts src/lib/degrade-warnings.test.tsx src/__tests__/degrade-warning-scan.test.ts src/__tests__/aum-source-census.test.ts src/__tests__/copy-census.test.ts --testTimeout=90000` passed: `Test Files 209 passed (209)`, `Tests 4053 passed (4053)`.
+- Founder copy, checked byte for byte with `grep -cF` of each sentence from `289-CONTEXT.md` "## Founder rulings 2026-12-21". Each sentence is found once, in its file:
+  - d1: `glossary.ts`.
+  - The two q1 sentences: `degrade-warnings.ts`.
+  - q6: `AumByStrategyTable.tsx`.
+- Not run: pytest (no Python changed), lint (the SUMMARY records exit 0).
+
+### Per question
+
+| Question | Verdict | Evidence |
+|---|---|---|
+| Founder copy exact, and rendered where ruled | **Yes** | **d1:** `AUM_ALLOCATION` is the S1 eyebrow's tooltip through `<Term k="aum" context="allocation" />` (`GlancePanel.tsx:176`). The tooltip portals out of the uppercase eyebrow, so it does not inherit the eyebrow's case. The discovery text is unchanged, and a test proves no other key carries `allocation`. **q1:** the two registry entries follow the shape of the sibling departed entries (`labelSegments`, `: ${verb} ${formatCloseDay(day)}. …`, then `A-CHECK-IT`), and `lineFor` passes `verb: "disconnected"`. **q6:** `NO_RETURN_SR` is the sr-only span in the shared `ReturnYtdCell`. **d2, d3, q3, q5:** unchanged, as ruled. **q2-backend:** `nonpositive` stays in `S3_AWAITING_RULING.omission`, and the SUMMARY names the backend follow-up. |
+| q4-dash: ` · Balance —` only for a live key in a trusted ready book with no terminal | **Yes** | `offBook = terminalsKnown && isLiveKey(key)`, and the dash prints only when `terminal === undefined` (`AllocatorExchangeManager.tsx:363,1937`). **A manager:** the effect returns early, so `terminalsKnown` stays false. **A failed read:** the `catch` never sets it. **An untrusted row, a version 1 row, a missing trust flag, no list (pre-289), an empty list, a refusal row** (`refusal_payload`: untrustworthy, empty curve) **or any unreadable entry:** `readKeyTerminals` returns `null`, so `setTerminalsKnown(false)`. **First paint:** the initial state is false. **A non-ready key list:** the readiness pre-check returns before the read. **Departed key:** `isLiveKey` is false, so it never gets the dash (and the shipped row shows no balance for it). **"Live" means "in the book":** the compose loads every `api_keys` row of the user (`.eq("user_id", allocator_id)`), and its eligibility is `eligible_key_predicate`, the same three conditions as `isLiveKey`. **No basis line on a dashed row:** `aumBasisLine` needs a terminal. **BAUM-04:** a key with a terminal still prints `terminal.levelUsd`, and the tracer arm is green. |
+| q7: the Total's Priced through uses the curve's last day | **Yes** | `formatDay(aum.asOfDay)` (`AumByStrategyTable.tsx:305`). `allocationAum` sets `asOfDay` to the last point of the accepted curve. The reader keeps only bare `YYYY-MM-DD` point dates (`DERIVED_DAY`). |
+| q9: S2 muted line, the right registry sentence per exit reason | **Yes** | `failingExitLine` maps `sync_failing` to `failing-key-sync-failing` and everything else to `failing-key-read-incomplete`, and prints nothing for `day: null`. The registry arg shape `{labels, day}` matches S3's use. **Which sentence a terminal holder can get:** the job writes a dated `sync_failing` exit only in the departed branch (`_member_last < _book_last_day`, `job_worker.py` failing-exit block). The carried, marked branch is always `read_incomplete`. So a `sync_failing` holder needs the curve to end on or before the exit day, which happens only when the book-last-day key is omitted. Its sentence ("no longer counted after that day") is then true. Using the read-incomplete text for it would be false, so the per-reason choice is right. **No duplicate:** the line keys on S2 row presence, and S3 skips every S2 row (`inAumKeyIds`), so no exit is printed twice. **Markup:** the `<p>` sits in a `<td>` beside the line-2 `<div>`, not nested in another `<p>`. |
+| Task 4: `membershipUnknownAsOf` prints only on a same-row proof, and never says "not counted" for a counted key | **Yes, with one LOW** (L-R4-1, the departed branch) | **`key_omissions` and whole-unpriced:** no terminal holder (`already_named`; `day_unknown` is never anchored). Checking them first closes SR3-M1. **`day: null` exit:** the no-history branch removes the key from every compose map. **Dated `sync_failing` exit before the last day:** always departed at `_member_last`. The compose clips it there, and `_departure_seams` rotates it out, so it has no `last_day_levels` entry (`key_last[k] < union_days[-1]` and in `rotated_out`). **No-capital exit before the last day:** the same path, since `departed_end_by_key[k] == day`. **Day compares:** ISO strings on both sides (the exit readers use `isCalendarDay`, the curve uses `DERIVED_DAY`). **Still silenced, correctly:** a dated `read_incomplete` exit (a departed `read_incomplete` before `_book_last_day` is indistinguishable from the carried one dated `_book_last_day` when the curve runs later), and an exit or no-capital day on or after the curve's last day. The silenced `read_incomplete` follows round 3's prescribed fix and the plan's own arm, and it errs in the safe direction (a true line unprinted, never a false one). It is recorded as L-R4-4, not raised. |
+| `bookEquityUsd` deletion leaves no reader | **Yes** | `git grep` outside `.planning` finds it only in `book-figures.ts` (doc), `book-figures.test.ts` (comment) and the census's forbidden list and synthetic strings. `holdingEquityContribution` and its consumers are untouched, and tsc is clean. |
+| The aum-source-census definer change keeps the census able to fail | **Yes** | The zero arm still runs both `FORBIDDEN` names over all four AUM sources, through the same word-boundary `count` on comment-stripped code. The non-vacuity arm now proves the matcher on a real definer (`holding-equity.ts`: anchor present, `holdingEquityContribution` counted > 0). The `bookEquityUsd` synthetic and aliased strings are still counted at 1. Re-adding either name to an AUM source fails the census. |
+| q8 | Not a finding | It is left as plan 289-11 built it (no basis line on a basis-null BTC terminal), pending the founder question the SUMMARY flags. |
+
+### LOW (not booked, per repo rule)
+
+- **L-R4-1 (Task 4, the departed-excluded branch is not a same-row proof).**
+  - `mayHoldTerminal` returns false for a disconnected key whose decision excludes it. That decision is `departedHistoryInclusion` over the LIVE key list and the dashboard's 730-day windowed per-key returns. It does not come from the stored row, and it has no `anchored` input. The SUMMARY's "proof from the same stored row" label is inaccurate for this branch only.
+  - The job does compose only included-and-anchored departed keys (`departed_end_by_key`, the compose-input filter). So the branch is sound whenever the client decision equals the compose-time one.
+  - **Where it diverges:** a key disconnected after the latest compose, which then has an excluded decision. Examples are an owner exclusion set right after the disconnect, or a key rotated onto an account a newer live key reads from an earlier first day. That key still holds a terminal in the row. Under `membershipUnknownAsOf`, S3 then prints "Its history is not included …" under a Total that counts it.
+  - **Why LOW:** it needs a null terminal list (a hard delete or an unreadable entry) together with such a disconnect in the same compose interval, and it clears at the next compose.
+  - **Minimal fix, if wanted:** drop that branch, so these keys return to silenced, as they were in round 3.
+- **L-R4-2 (q1 `no_returns` now prints, so the window divergence is visible).**
+  - `departedHistoryKeysOf` reads first and last days from the dashboard's per-key read, which is bounded to 730 days (`queries.ts`, `windowStart`). The job reads full history.
+  - A departed key whose returns all predate the window is `no_returns` in TS. It now prints "Its history is not included, because it has no daily returns to add." even though the compose included its history. Before plan 13 it printed nothing.
+  - It is unreachable today: a key's last return day is about its last sync, and no key's last return is two years old. It becomes reachable as keys age.
+  - First-day clipping can also reorder same-account siblings in the twin. That class predates this delta.
+- **L-R4-3 (S9 flicker and session keys).**
+  - The row paints the `api_keys` figure, then flips to `Balance —` when the read lands (the L-R2-5 class).
+  - A key connected during the session reads `Balance —` until a remount and a compose that includes it. That is the ruling's literal reading.
+- **L-R4-4 (SR3-M2 residual, by plan).** Under an unreadable terminal list, a carried `read_incomplete` key has no sentence anywhere: S2 is hidden and S3 silences it. The plan's arm pins this, and the SUMMARY records it.
+- **L-R4-5 (q6 on the Total).** The Total row's Return YTD dash also reads "No return to show for this year yet." when it is a dash because every key is stale. This is the SUMMARY's recorded judgement on a shared cell.
+- **L-R4-6 (conservative arm).** "A `sync_failing` exit ON the curve's last day stays silenced" is reachable only when the curve ends before `_book_last_day`. It is conservative and harmless.
+
+---
+
+_Round 4 reviewed: 2026-12-21T17:27:24Z at `b58c3d28a`_
+_Reviewer: Claude (gsd-code-reviewer)_
+
+### Round 4, silent-failure-hunter (merged by the phase agent)
+
+- SR4-M1 (MEDIUM, user-facing; the reviewer's L-R4-3 is the same case, rated by the phase agent at the hunter's MEDIUM): `terminalsKnown` in `AllocatorExchangeManager.tsx` (~821-853, used at ~1936) is one boolean set at mount, while "off the book" is judged at render with the current `isLiveKey(key)`. A key added, or a revoked key reconnected, after mount reads " · Balance —" until reload, even after its synced balance arrives. Fix: dash only keys that were live in `mountKeysRef.current` when the terminals were read.
+- LOW: the Total row's sr-only "No return to show for this year yet." under `allKeysStale` (same as L-R4-5); `no_returns` under the 730-day returns window (same as L-R4-2).
