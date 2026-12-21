@@ -1,40 +1,60 @@
 ---
 phase: 301-utamark-the-bybit-uta-wallet-mismatch-mark-refusal-is-traced
-verified: 2026-12-20T16:30:00Z
+verified: 2026-12-21T07:10:00Z
 status: human_needed
-score: 9/11 must-haves verified
-verified_at_sha: 6eb628cd3de9959944cae88dbe0e24c467233c0f
+score: 10/12 must-haves verified
+verified_at_sha: a41ac01cfcd8460d4bfa8d557dac4423c3cd3e49
 drift_subjects:
-  - analytics-service/scripts/utamark_probe.py
-  - analytics-service/tests/test_utamark_probe.py
   - analytics-service/services/equity_reconstruction.py
+  - analytics-service/services/exchange.py
+  - analytics-service/services/job_worker.py
+  - analytics-service/tests/fixtures/bybit_uta_rows.py
+  - analytics-service/tests/test_nav_marks_bybit_uta.py
+  - analytics-service/tests/test_bybit_btc_anchor_derive.py
+  - analytics-service/tests/test_upnl_venues.py
+  - analytics-service/tests/test_nav_marks_l4_read.py
 behavior_unverified: 0
 overrides_applied: 0
 human_verification:
-  - test: "Plan 01 Task 3: the main session runs the merged probe ONCE on the Railway backfill worker (temporary start command, fingerprint check, immediate restore, never railway ssh, Railway variables never read), then writes 301-PROBE-RESULT.md and runs the plan's automated check"
-    expected: "The check prints RUN_OK; worker-restored: yes; import-check equals fingerprint-expected (utamark 0 1 46 20 11 at the deployed commit); one verdict line per key record; label-map and target lines present; no identifying value in the file"
-    why_human: "A key decrypts only inside the worker and the run touches a production worker's start command. It is a founder-approved, orchestrator-owned step (CONTEXT Q1). It has not happened, and the tooling PR is not merged."
-  - test: "SC-1, PROD measurement half: read the target key's record in 301-PROBE-RESULT.md after the run"
-    expected: "The two readings are named by field with the Bybit v5 doc quote (wallet-balance and Get All Coins Balance, re-read on the run day), and the measured disagreement for the live Bybit key (twb_vs_ours_all, gate_outcome, verdict token, per-class components) is on record"
-    why_human: "PROD stores only the refusal token, never Bybit's own totals, so the venue side can only be measured on the worker. Until the run, SC-1 is met in code only."
-  - test: "SC-2: after the fix plans land and deploy, read the live Bybit key's next nightly mark and the screen book's equity_curve row"
-    expected: "The mark is written and not refused, the equity_curve row no longer carries stale_mark_carry from this key, and a real mismatch still refuses the mark by name with no widened tolerance"
-    why_human: "Not covered by plan 01. By founder ruling (CONTEXT Plan order) the fix, the Q2 BTC-in-anchor change with its basis-change marker and the open-profit correction are planned only after the probe output is back, by re-running plan-phase for 301. It needs PROD state to observe."
-  - test: "SC-3: after the fix, re-read the key's anchor and its holdings contribution"
-    expected: "Their difference (about $19,744 on the 2026-12-20 baseline) is recorded with its cause"
-    why_human: "Not covered by plan 01. Carried to the fix plans, and it needs the PROD re-read after the fix."
-  - test: "Judgment-tier prohibitions (unverified-prohibition, human review recommended): the plan's six must_haves.prohibitions carry status unresolved, verification judgment (spec-less fallback)"
-    expected: "On review of the merged diff and the Task 3 run record: no write path, no amount or id in output, no widened tolerance, no services/routers/models change, no fix code, and no railway ssh or variable read"
-    why_human: "These are judgment-tier, so they get a non-authoritative LLM verdict here, never a silent pass. The code-side evidence is below (all hold on the committed code). The run-side ones (the single run, the restore, no variable read) can only be judged after Task 3."
+  - test: "SC-2, PROD half (plan 06 Task 1): after the plan 02-05 ship PR is merged and the analytics worker runs a commit that contains it, read the live Bybit key (id-17-BYBIT-1) after the first post-deploy nightly chain (read from 07:00Z)"
+    expected: "Plan 06's verdict `SC-2: PASS`: exactly one new api_key_nav_marks row after 2026-11-29, at the change day; no nav_mark_refusal row; key_inputs nav_mark_mark_day = the latest closed day, marks_trailing_since NULL, nav_mark_refusal NULL, anchor_usd = that mark's nav_usd, mark_gap_days 2026-11-30 through the day before the change day; the book's equity_curve degrade_reasons without stale_mark_carry (or carried by another key). RETRY tokens: wallet_basis_mismatch, wallet_unpriced (close still missing at 06:00Z), no-row (run J1), compose-before-mark. FINDING: uta_wallet_mismatch, uta_totals_unreadable, the same token two nights running, or stale_mark_carry still named for this key after the mark. Never widen a tolerance, never accept a FINDING."
+    why_human: "Needs PROD state after a deploy that has not happened (code not merged, not deployed). PROD reads only, marker query first (must name PRODUCTION), Supabase MCP, one query per call, key selected by predicate with the live_bybit_keys = 1 count guard, id never printed or written."
+  - test: "W3 on PROD (plan 06 Q6): the strategy-mode derive of the one Bybit-linked strategy (id-17-BYBIT-1's)"
+    expected: "`strategy-side: PASS`: linked_strategies = 1, strategy_analytics.computed_at (never last_sync_at) later than the change-day mark's marked_at, computation_status complete or complete_with_warnings, no computation_error, newest strategy-mode derive done/none or done_pending_children/none. RETRY not-yet-computed if computed_at is earlier; FINDING analytics-failed, analytics-error, derive-failed or strategy-link-changed."
+    why_human: "The code anchors strategy mode at the same close (`test_strategy_mode_anchors_btc_at_the_same_close`); only PROD can show the real job ran after the deploy. Plan 06 Task 2 needs it PASS."
+  - test: "FX-07 / P-7 marker on PROD (plan 06 Q3): the allocator's allocator_equity_derived row of kind basis_change:bybit_btc_in_anchor"
+    expected: "One row, payload {rule: bybit_btc_in_anchor, from_mark_day}, with from_mark_day equal to change-day. A missing marker or a different day is `SC-2: FINDING marker-day-mismatch` (it overrides PASS), routed to the founder, never repaired by a hand write on PROD."
+    why_human: "Write-once, first-day-kept and heal behaviour are proven in code (G8, G9, WR-02). Whether the real PROD derive wrote it, with the right day, needs a PROD read."
+  - test: "SC-3 (plan 06): the newest stored mark (day M) against the holdings at asof M + 1"
+    expected: "`SC-3: RECORDED` when |wallet-gap-usd - btc-move-usd| <= 0.005 x anchor and the P&L gap is within 0.005 x anchor or the BTC price moved (|r| >= 0.001); the record carries the 287 baseline (difference 19744, 0.1178 of the anchor), the wallet-gap and pnl-gap components (their sum must equal difference-usd within $1), the BTC move sized from P2-asof poll_price_vs_close, and a one-sentence cause naming the read-time offset, the ticker-versus-index basis (about 0.0007 per coin) and the same move on the open derivative positions. RETRY asof-mismatch, or deferred-mark when M was read after 01:00Z. FINDING when the residual is above the bar after the price move is removed."
+    why_human: "SC-3 is a PROD measurement after the fix; no code can produce it. The bar applies to the residual, never the raw difference (P2 measured the poll price 0.5% or more off the close on 11 of 20 days)."
+  - test: "Founder decision on R2-WR-01 (CONTEXT, round 2: 'The founder may overrule this under P-9')"
+    expected: "Accept, or overrule. As shipped: a book whose ONLY key is a never-marked BTC-holding Bybit key with its close still missing past 06:00Z shows the rebuilding panel that night with the key unnamed (the compose has no anchored key). This is an exception to P-9 ('never puts the whole book into rebuilding'). It lasts one night, no such key exists on PROD (measured 2026-12-20), and it is pinned by `test_a_one_key_book_whose_only_key_is_left_out_has_no_curve_that_night`. Overruling means option (b): carry the omitted key into the compose_empty refusal payload and render it on the rebuilding panel."
+    why_human: "A phase-agent decision that an earlier founder ruling (P-9) bounds, and that CONTEXT itself marks as overrulable. Verification does not close it. The CHANGELOG at ship must record the limit."
+  - test: "Judgment-tier prohibitions (unverified-prohibition, human review recommended): every plan 02-06 prohibition has status unresolved, verification judgment (spec-less fallback)"
+    expected: "On review of the merged diff: no tolerance widened or restated (see the WR-03 note in the decision table: two new constants, both TIGHTER, a breach of the letter of plan 02's 'never a new constant'), no refusal token added or renamed, no stored mark rewritten, no MT5/Binance/OKX figure moved, no migration, no key id / PROD id / home path in tracked text. Plan 06's own two (no PROD write; no id in 301-POSTFIX-RESULT.md) cannot be judged before it runs. The one recorded exception, the F3 log line's api_key id, is accepted at LOW by `301-SECURITY.md` (T-301-12) and rated LOW by SFH round 2."
+    why_human: "Judgment-tier items get a non-authoritative LLM verdict, never a silent pass. The code-side evidence holds on a41ac01cf."
 ---
 
-# Phase 301: UTAMARK Verification Report (plan 01 only, as executed so far)
+# Phase 301: UTAMARK Verification Report (fix plans 02-05, code and tests)
 
-**Phase Goal:** Find why the stored UTA wallet reading and the mark disagree for the live Bybit key (nightly mark refused with `uta_wallet_mismatch` since 2026-11-30), fix the cause so the key marks every night with no carried mark, and, widened by the founder on 2026-12-20, count its BTC in the anchor.
-**Verified:** 2026-12-20
+Lineage: the earlier verdict in this file (human_needed, 9/11) covered plan 01 only, at 6eb628cd3. This report replaces it and covers plans 01-05 at a41ac01cf. Plan 06 (post-deploy PROD evidence) has not run.
+
+**Phase Goal:** Find why the stored UTA wallet reading and the mark disagree for the live Bybit key, fix the cause so the key marks every night with no carried mark, and, widened by founder ruling Q2 (2026-12-20), count its BTC in the anchor at the stored daily BTC close with a dated basis-change marker, a real mismatch still refusing by name with no widened tolerance.
+**Verified:** 2026-12-21
 **Status:** human_needed
-**Re-verification:** No, initial verification
-**Scope of this verdict:** only what plan 01 claims. Plan 01 Tasks 1 and 2 (the read-only probe and its PROOF-01 gates) are done. Task 3 (the one PROD run) has not happened. SC-2, SC-3 and the Q2 anchor change are carried to unplanned fix plans by founder ruling. The phase is therefore far from complete, and this report never reads `passed`.
+**Re-verification:** No, initial verification of the fix plans (a plan-01-only verdict existed)
+**Scope:** The code is on branch phase-301-utamark, not merged, not deployed. Everything checkable in code and tests is verified below. Everything that needs PROD after deploy is human_needed by design and belongs to plan 06.
+
+### Disposition of the earlier verdict's human items (plan 01)
+
+| Earlier item | Now |
+|---|---|
+| Plan 01 Task 3, the one PROD probe run | CLOSED. `301-PROBE-RESULT.md`: `worker-restored: yes`, `import-check: utamark 0 1 46 20 11` equals `fingerprint-expected`, `deployed-commit` = the merge commit, `label-map: id-17-BYBIT-1 = k5`, the verdict record for the one eligible key (`keys_measured 1`, `keys_not_eligible 4`), the run ends with no `IMPORT301` and no `probe-exit:` line. |
+| SC-1, PROD measurement half | CLOSED. Doc quotes (lines 16-30) and `target: verdict=collateral_ratio_haircut gate_outcome=uta_wallet_mismatch twb_vs_ours_all=-0.0168`; see truth 1. |
+| SC-2 / SC-3 (were "not planned yet") | Planned as plans 02-06; code half verified here, PROD half is human items 1-4. |
+| Plan 01 judgment prohibitions, run-side (single run, restore, no Railway variable read) | CLOSED BY RECORD only: the record states read-only, one run, restored. "No variable read" cannot be re-checked from the repo and rests on the record. |
+| Plan 01's artifacts (the probe script and its test) | SUPERSEDED by plan 02 (deleted on purpose; nothing in `analytics-service`, `.github`, `scripts` or `package.json` references either name, grep prints nothing). `301-PROBE-RESULT.md` is the record. |
 
 ## Goal Achievement
 
@@ -42,84 +62,127 @@ human_verification:
 
 | # | Truth | Status | Evidence |
 |---|-------|--------|----------|
-| 1 | SC-1 code half: `python -m scripts.utamark_probe` prints, per Bybit key, `twb_vs_ours_all`, the replayed gate's `gate_outcome`, `gate_mismatch` with the gate's own imported tolerance constants, and every Q1 component. The two readings are named by field with the doc quote in the module docstring | ✓ VERIFIED | The docstring of `utamark_probe.py` quotes the wallet-balance page ("Account wallet balance (USD): ∑Asset Wallet Balance By USD value of each asset") and names `totalWalletBalance` against ccxt `total` priced by `_price_wallet_totals`. `_read_bybit_uta_mark(view)` is replayed in `take_snapshot` (1 hit). The tolerance is imported (`_BYBIT_UPNL_TOLERANCE_USD` / `_BYBIT_UPNL_TOLERANCE_REL`, line 448 only uses them; no literal 0.005 anywhere in the file). 70 tests pass. |
-| 2 | G4: our wallet prices the non-stable coin through the view's own counted `fetch_ticker`; an unusable ticker reads `our_wallet_unpriced` and comparisons read `field-absent` | ✓ VERIFIED | `UtaReadView.fetch_ticker` is present (line 501) and wired into the gate. `test_our_wallet_prices_the_non_stable_coin` passes. I did not re-run the G4 neuter myself, but the SUMMARY's G4 block names the same arm the test names. |
-| 3 | G5: one snapshot, each venue GET at most once, failures replay, `gate_replay_consistent`, and the disagreement tripwire exits 1 | ✓ VERIFIED | Neuter I re-ran (memo bypass in `UtaReadView._once`): RED with 3 failures, first `test_each_venue_read_goes_out_once_and_a_failure_replays`; restored with `cp`, `cmp` exit 0, GREEN 4 passed. |
-| 4 | G3: the verdict table gives each synthetic snapshot its own token, first match wins | ✓ VERIFIED | Neuter I re-ran (`NEAR_REL` 0.002 to 0.05): RED `4 failed`, first `test_the_verdict_table[collateral_ratio_haircut]`; `cp`, `cmp` exit 0; GREEN `13 passed`. |
-| 5 | G1: redaction. Only the label, run date, bounded counts, booleans, closed tokens and 3-s.f. bounded deviations can print; a planted amount never reaches stdout or stderr | ✓ VERIFIED | Neuter I re-ran (delete `and abs(x) <= DEVIATION_MAX` in `_is_deviation`): RED first `test_the_emitter_refuses_a_planted_amount_by_path[deviation_rounded]`, `1 failed, 5 passed`; `cp`, `cmp` exit 0; GREEN `6 passed`. Grep of both files for home paths and UUIDs: none. |
-| 6 | G2: read-only. Write names raise before the client is touched, the database handle can only select, the module text names no write method | ✓ VERIFIED | Neuter I re-ran (`super().__getattr__(name)` to `getattr(self._inner, name)`): RED, `test_the_view_refuses_write_methods[private_post_v5_order_create]` first (6 failed, per the SUMMARY; my output shows the same first arm); `cp`, `cmp` exit 0; GREEN `8 passed`. `ReadOnlySupabase` wraps the one `api_keys` select; grep finds no `.insert`, `.update(`, `.upsert`, `.delete(`, `create_order` or `privatePost` in the script. |
-| 7 | G6: `deploy_fingerprint()` is one line `utamark 0 1 46 20 11` and moves with the vocabulary | ✓ VERIFIED | Run: `utamark 0 1 46 20 11`. It is unchanged after both fixer rounds, as the SUMMARY claims. |
-| 8 | PROOF-01 / SC-4 for plan 01's gates: each of G1..G6 and each fixer-round test went RED on a neutered byte copy with its named arm first, was restored with `cp` and `cmp`, and went GREEN; the neuter edit, command, RED line and GREEN line are recorded in 301-01-SUMMARY.md | ✓ VERIFIED | The SUMMARY holds a block per gate (G1 a to f, G2 a and b, G3, G4, G5 and its tripwire, G6) and per fixer finding (CR-01, WR-01 a to c, SF-H2, SF-M3, SF-M4, R2-SF-M1, R2-SF-M2). Each block has the neuter edit, a first-RED `FAILED` line with its arm, the `cmp` result and the GREEN count. I reproduced five of them (G1(a), G5, G3, G2(a), SF-M4) and all matched the recorded arm and counts. See the warning below on "verbatim". |
-| 9 | Plan 01 changes no file under `analytics-service/services`, `routers`, `models`, no migration, no UI; no fix code | ✓ VERIFIED | `git diff --stat <merge-base> HEAD -- analytics-service/services analytics-service/routers analytics-service/models supabase src` is empty. The branch changes only the two new analytics-service files, planning docs and ROADMAP. |
-| 10 | SC-1 run half (Task 3): the probe runs once on the Railway worker, `301-PROBE-RESULT.md` carries the records, label map and verdicts, the worker is restored | ⚠️ PENDING (human) | `301-PROBE-RESULT.md` does not exist. The tooling PR is not merged. This is not a gap in plan 01's tasks 1 and 2. It is a pending checkpoint:human-action. |
-| 11 | SC-2 and SC-3: the cause is fixed and the next nightly mark is written without `stale_mark_carry`; anchor and holdings are re-read after the fix; the Q2 BTC-in-anchor change | ⚠️ PENDING (human) | Carried to unplanned fix plans by founder ruling, as the plan states. Nothing in the codebase implements them yet. `test_non_stable_collateral_stays_out_of_the_bybit_anchor` still encodes the old Phase 231 scope, as CONTEXT says it should until the fix plan. |
+| 1 | SC-1: the two readings are named by field with the Bybit v5 doc quote, and the disagreement is measured on PROD for the live key | VERIFIED | `301-PROBE-RESULT.md`: wallet-balance and Get All Coins Balance quoted verbatim (lines 16-30); `verdict=collateral_ratio_haircut`, implied haircut 0.02 = tier table, coin `usdValue` sum = `totalEquity` (about 0). |
+| 2 | Cause fix: the gate compares our priced wallet with Bybit's unweighted coin-level wallet W_u = sum(walletBalance x usdValue/equity) from the same reply, same tolerance, same token | VERIFIED | `equity_reconstruction.py` `_bybit_coin_level_wallet` and the `coin_level.wallet_usd - our_wallet` comparison, using the imported `_BYBIT_UPNL_TOLERANCE_USD/REL` (1.0 / 0.005, untouched by the diff). `test_a_haircut_totalwalletbalance_no_longer_refuses` passes (plan 02 G1 records its neuter RED; my neuters of the same comparison are under truth 3). |
+| 3 | A real mismatch still refuses `uta_wallet_mismatch` by name, no widened tolerance | VERIFIED | My neuter, relative term x20: 4 FAILED (`test_a_real_price_disagreement_still_refuses_by_name[with-a-close]`, `[no-close]`, `test_wallet_cross_check_tolerance_edges[608.1-False]`, `[591.9-False]`). My neuter of the one-sided `totalWalletBalance` cap: `test_total_wallet_balance_is_capped_at_the_unweighted_wallet[above-beyond-tolerance]` FAILED. Both causes log distinct closed reasons. No tolerance was widened; two tighter constants were added (decision table). |
+| 4 | Open profit = totalEquity - W_u (drops the haircut); NAV stays totalEquity | VERIFIED | `return total_equity, total_equity - coin_level.wallet_usd, wallet_cmp`. `test_open_profit_equals_total_perp_upl_not_the_haircut_gap` (independent oracle: Bybit's own totalPerpUPL). My neuter (`total_equity - total_wallet`): that arm and `test_the_first_mark_holding_btc_freezes_its_base_at_the_unweighted_wallet` (G10, Phase 300 base) both FAILED. |
+| 5 | BTC counts in the Bybit anchor at the stored daily close, BTC only, one `fetch_balance`, no ticker; close asked only when BTC is held; garbled BTC is unreadable | VERIFIED | `exchange.py` `fetch_bybit_anchor_with_btc` + shared `_fetch_bybit_stable_sum`. Passing: `test_btc_counts_in_the_bybit_anchor_at_the_stored_close`, `test_eth_stays_out_of_the_bybit_anchor`, `test_a_garbled_btc_quantity_is_unreadable`, `test_a_usdt_only_bybit_anchor_never_asks_for_a_close`, `test_a_missing_close_leaves_the_stable_anchor_and_no_balance_error`, `test_without_a_reader_the_bybit_anchor_is_unchanged`. My neuter (drop `btc_qty * close`): the anchor test and the derive tracer FAILED. |
+| 6 | One BTC price on both sides of D-04: W_cmp = W_u with its BTC leg restated at the same stored close; `nav_marks.py` byte-unchanged | VERIFIED | `wallet_cmp = W_u - btc_leg + btc_qty x close`. `test_btc_priced_at_one_price_on_both_sides_marks_through_a_move` (0.8% move), `test_a_material_eth_balance_still_refuses_wallet_basis_mismatch`. My neuter (W_cmp = unrestated W_u): the one-price arm and the derive tracer FAILED. `git diff 14834266a HEAD -- analytics-service/services/nav_marks.py` is empty. |
+| 7 | Close wait/defer contract: writer asked once, judged by re-read; missing before 06:00Z with no stored mark defers (900 s, claim-fenced, no attempt burned, nothing written, no mark venue read); at or after the cutoff, or an already-marked day, continues; unreadable store is transient FAILED; empty store never reaches the writer; a missing close never becomes `balance_error` | VERIFIED | `_BybitBtcCloseSource` and the judgement block in `run_derive_broker_dailies_job`, driven through the real derive, real anchor and real gate in key and strategy mode: `test_a_missing_close_before_the_cutoff_defers_and_writes_nothing` (one `fetch_balance`, zero account-info reads, no upserts, no marks, `defer_compute_job` `switch_close_pending` / 900), `..._defers_in_strategy_mode`, `test_a_close_the_writer_lands_marks_in_the_same_run`, `test_an_already_marked_day_never_defers`, `test_a_missing_close_at_the_cutoff_completes_and_refuses_wallet_unpriced_with_the_row`, `test_an_unreadable_close_store_is_transient_failed_and_not_balance_error`, `test_an_empty_close_store_never_reaches_the_writer`. My neuter (defer branch `and False`): both defer tests FAILED. WR-01 (past the cutoff the anchor is never judged on the stable-only sum): my neuter of `_btc_close_unpriced` FAILED 5 arms (`..._with_no_stored_mark_leaves_the_key_out_by_name[usdt-50]`, `[usdt-25000]`, `..._with_a_stored_mark_carries_the_last_mark[btc-only]`, `[usdt-50]`, and one more). |
+| 8 | Write-once dated basis-change marker: first stored Bybit mark writes one `allocator_equity_derived` row `basis_change:bybit_btc_in_anchor` {rule, from_mark_day}, first day kept; none on a refusal or a Binance mark; heals from the found-stored-mark branch; never raises; no migration | VERIFIED (code) | `_record_basis_change_once` (`on_conflict="allocator_id,kind"`, `ignore_duplicates=True`), called after `write_nav_mark` stores and from the found-stored-mark branch (WR-02, see decision table). Passing: the tracer, `test_the_basis_change_row_is_written_once_and_keeps_its_first_day`, `test_a_refused_mark_writes_no_marker`, `test_a_found_stored_mark_writes_the_marker_at_its_day_and_keeps_an_earlier_one`, `test_a_binance_mark_writes_no_marker`, `test_a_stored_row_that_wins_the_race_is_never_rewritten`, `test_a_failing_basis_change_write_logs_the_rule_day_and_code_and_reaches_sentry`. My neuters: `ignore_duplicates=False` -> the write-once arm FAILED; removing the WR-02 heal call -> the found-stored-mark arm FAILED. `git diff ... -- supabase src` is empty (no migration). PROD presence is human item 3. |
+| 9 | Binance, OKX and MT5 unchanged | VERIFIED | The Binance arm of `read_marked_equity_usd` never reads `btc_close`; `_anchor_kwargs` is empty and `_btc_close_source` is None off Bybit; OKX/Binance anchor arms never await the reader. Passing: `test_binance_never_reads_the_btc_close`, `test_okx_and_binance_never_await_the_close_reader`, `test_binance_with_btc_is_unchanged_at_derive_level`, `test_binance_with_btc_still_refuses_wallet_basis_mismatch`, `test_binance_is_unchanged_by_plan_18`. My neuter (close source built for Binance too): `test_binance_with_btc_is_unchanged_at_derive_level` FAILED. Files changed outside `.planning` and `tests`: the three services plus the deleted probe, nothing else. |
+| 10 | SC-4 / PROOF-01: every gate relied on goes RED on a neutered byte copy with its named arm first, is restored with cp and cmp, goes GREEN, recorded verbatim | VERIFIED | Plan SUMMARYs 02-05 carry the neuter diff, command, RED, cmp and GREEN per gate (02: 10 gates; 03: G5, G6, P13; 04: G7 a-h; 05: G8, G9 a-d, G10, P13). Several of those blocks are SUPERSEDED by the review fix rounds (decision table); the replacement proof lives in `301-REVIEW-FIX.md`, `301-SFH-FIX.md`, `301-REVIEW-FIX-R2.md`, `301-SFH-FIX-R2.md` and `301-REVIEW-FIX-R3.md`, and I did not take it from those files: I neutered 13 gates myself at a41ac01cf (marker write-once, defer, cap, anchor BTC term, one-price comparator, Binance, tolerance, F1, WR-03, WR-01, WR-02, G10 open profit), each went RED on its named arm, each restored with `cp`, `cmp` identical, working tree clean. Not independently neutered here: N1/R2-WR-02 log arms (round 3's reviewer neutered the `every_remaining_refusal_exit` arm: 8 failed) and F2's sibling cases. |
+| 11 | SC-2, PROD half: the key's next nightly mark is stored, refusal gone, `equity_curve` no longer carries `stale_mark_carry` from this key; a real mismatch still refuses | ? NEEDS HUMAN | Code half verified (truths 2-9). Plan 06 must show it on PROD, human items 1-3. |
+| 12 | SC-3: the key's anchor and holdings contribution are re-read after the fix and their difference is recorded with its cause | ? NEEDS HUMAN | Plan 06 must record it, human item 4. |
 
-**Score:** 9/11 truths verified (rows 1 to 9). Rows 10 (Task 3's run, which also holds SC-1's PROD half) and 11 (SC-2 and SC-3) are pending human items, not failures. 0 are present-but-behavior-unverified.
+**Score:** 10/12 (0 present-but-behavior-unverified). Every behavior-dependent truth (defer, write-once, one price, fail-closed) has a passing behavioral test that I also made fail by neuter.
+
+### Plan must-haves changed by phase-agent decisions (folded in, not silently)
+
+| Plan text | Superseded by (CONTEXT) | State at HEAD |
+|---|---|---|
+| Plan 02: "totalWalletBalance read for finiteness only; no one-sided bound" (known limit I1) | Round 1, WR-03 / F2: one-sided cap, tight usdValue-sum check | Implemented; cap and usdValue-sum arms neutered RED by me. |
+| Plan 02: "no new tolerance constant, never restated" (prohibition) | Round 1, WR-03: the usdValue-sum identity gets its own tolerance | **Letter breached, spirit kept.** Two new constants `_BYBIT_USD_SUM_TOLERANCE_USD = 0.01`, `_BYBIT_USD_SUM_TOLERANCE_REL = 1e-6`. They TIGHTEN a completeness check (probe measured -6.59e-14); the real mismatch tolerance is untouched. The decision is a phase-agent decision on the record (CONTEXT, round 1), not a founder ruling. Listed under the judgment human item. |
+| Plan 02: "an implied price of exactly 0 is a zero leg" | Round 1, F1: not for a held BTC row | Implemented; F1 neutered RED by me. Plan 02 G4(c) block stays valid for non-BTC coins. |
+| Plan 04: judgement of a missing close past the cutoff leaves the anchor to the ladder | Round 1, WR-01 | Implemented (`_btc_close_unpriced`); neutered RED by me. |
+| Plan 05: "a found stored mark writes none" (G9 c) | Round 1, WR-02 / F4: the found-stored-mark branch heals the marker with the stored day | Implemented; G9(c)'s SUMMARY block is the OPPOSITE of HEAD and is superseded by `301-REVIEW-FIX.md`; my WR-02 neuter went RED. |
+| Plan 05: G10 | Round 1, WR-04: realized record on or before the mark day, asserts the frozen base | Implemented; my G10 neuter went RED. |
+| Plan 04 prohibition: "no key id in a new log line" | Round 1, F3 (closed reason, no coin or amount) | The F3 warning logs `api_key=`; matches the eight neighbouring derive lines; rated LOW by SFH round 2 and "Deviation, low, ACCEPTED" in `301-SECURITY.md` (T-301-12). Optional cleanup named there: drop `api_key=` or correct the class docstring. |
+| P-9 "never puts the whole book into rebuilding" | Round 2, R2-WR-01 (a) | Narrow exception for a one-key never-marked BTC book, one night. Needs the founder's ruling, human item 5. |
+| CONTEXT N1 "every refusal exit logs a reason" | Round 3 narrowed to multi-cause tokens | Single-cause tokens and reply-shape `balance_error` exits log nothing (LOW). |
 
 ### Required Artifacts
 
 | Artifact | Expected | Status | Details |
 |----------|----------|--------|---------|
-| `analytics-service/scripts/utamark_probe.py` | the probe, `def deploy_fingerprint` | ✓ VERIFIED | 1260 lines; `UtaReadView`, `take_snapshot`, `measure_key`, `components_from_snapshot`, `uta_verdict`, `revalidate_pasted_record`, `run`, `deploy_fingerprint`, `main` all defined and used. |
-| `analytics-service/tests/test_utamark_probe.py` | tracer and gates G1..G6 | ✓ VERIFIED | 1168 lines; 70 tests pass. |
-| `301-PROBE-RESULT.md` | the run record | ✗ MISSING (expected, Task 3 pending) | Written by the main session after the run. |
+| `analytics-service/services/equity_reconstruction.py` | `_bybit_coin_level_wallet`, W_u comparator, open profit, W_cmp, `btc_close` forwarded on Bybit only | VERIFIED | Wired from `read_marked_equity_usd` and the derive. |
+| `analytics-service/services/exchange.py` | `fetch_bybit_anchor_with_btc`, `_fetch_bybit_stable_sum`, `btc_close_reader` keyword | VERIFIED | Wired from the derive for Bybit only; no-reader path unchanged. |
+| `analytics-service/services/job_worker.py` | `_BybitBtcCloseSource`, defer judgement, `_record_basis_change_once`, `btc_close` forwarding, WR-01 ladder | VERIFIED | Wired in `run_derive_broker_dailies_job` (key and strategy mode share the branch). |
+| `analytics-service/tests/fixtures/bybit_uta_rows.py` | `uta_coin`, `uta_item` | VERIFIED | Imported by both test files. |
+| Plan 01 probe script and test | (plan 01 artifacts) | SUPERSEDED, not missing | See the disposition table. |
+| `301-POSTFIX-RESULT.md` | plan 06 post-deploy record | NOT YET (plan 06 unrun) | Human items 1-4. |
 
 ### Key Link Verification
 
-| From | To | Via | Status | Details |
-|------|----|-----|--------|---------|
-| `utamark_probe.py` | `services/equity_reconstruction.py` | `_price_wallet_totals`, `_read_bybit_uta_mark`, `_drop_bybit_dust_unpriced`, imported tolerance | ✓ WIRED | Imports at lines 85 to 93; the gate is replayed at line 1052. |
-| `utamark_probe.py` | `scripts/derivegaps_probe.py` | `class UtaReadView(ReadOnlyRecordingExchange)` | ✓ WIRED | Line 456. |
-| test file | script | fingerprint literal and source pins | ✓ WIRED | The pin tests pass. |
+| From | To | Via | Status |
+|------|----|-----|--------|
+| derive (`job_worker.py`) | `exchange.fetch_account_equity_and_upnl_usd` | `btc_close_reader=<source>.get`, Bybit only | WIRED |
+| derive | `read_marked_equity_usd` | `_read_marked_equity_once_per_day(..., btc_close=<source>.value)` -> `**({"btc_close": ...} if venue == "bybit" else {})` | WIRED |
+| `read_marked_equity_usd` | `nav_marks.build_mark_read` | (nav, open, W_cmp) tuple; D-04 compares W_cmp with the anchor; `nav_marks.py` unchanged | WIRED |
+| `_write_nav_mark_for_this_derive` | `_record_basis_change_once` | after a stored Bybit mark, and from the found-stored-mark branch | WIRED |
+| close source | benchmark writer | only through `_land_latest_switch_close`, once, then a re-read | WIRED |
 
-### Behavioral Spot-Checks
+### Data-Flow Trace (Level 4)
 
-| Behavior | Command | Result | Status |
-|----------|---------|--------|--------|
-| The probe's tests | `pytest tests/test_utamark_probe.py -q -p no:cacheprovider` (from analytics-service/) | `70 passed in 14.13s` | ✓ PASS |
-| Neighbouring probe suites | utamark, bybit_upnl, bybitreads, derivegaps and ccxt_implicit_contract, pin test deselected | `361 passed, 1 deselected` | ✓ PASS |
-| mypy strict on the script | `mypy --strict --follow-imports=silent --config-file=pyproject.toml scripts/utamark_probe.py` | `Success: no issues found in 1 source file` | ✓ PASS |
-| mypy strict on the CI surface | `mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py` | `Success: no issues found in 152 source files` | ✓ PASS |
-| Fingerprint | `python -c "from scripts.utamark_probe import deploy_fingerprint as d; print(d())"` | `utamark 0 1 46 20 11` | ✓ PASS |
+| Artifact | Data | Source | Real data | Status |
+|----------|------|--------|-----------|--------|
+| anchor BTC leg | stored close | `read_btc_closes()` via `price_live_balance` for the latest completed day | yes; the prior day's close in the `WITHOUT_CLOSE` fixture is proven not to be used | FLOWING |
+| W_u, open profit | coin rows of the one wallet-balance reply | venue reply | yes | FLOWING |
+| marker `from_mark_day` | the stored mark's `mark_day` | `write_nav_mark` result / stored mark | yes | FLOWING |
 
-### Neuters re-run by this verifier (byte backup, `cp` back, `cmp`)
+### Behavioral Spot-Checks and Tests Run
 
-The backup was taken before the first edit. Each neuter was reversed with `cp` and `cmp` printed nothing (exit 0), and a final `git status` showed no change to either tracked file.
+From `analytics-service/`, main checkout's venv, `nice -n 19`, targeted files only. `test_installed_ccxt_is_the_requirements_pin` lives in `test_ccxt_implicit_contract.py`, which I did not select, so it was not run and is not deselected by hand.
 
-| Gate | Neuter | First RED | After `cp` and `cmp` |
-|------|--------|-----------|----------------------|
-| G1 | delete the `abs(x) <= DEVIATION_MAX` line in `_is_deviation` | `FAILED ...::test_the_emitter_refuses_a_planted_amount_by_path[deviation_rounded]`, `1 failed, 5 passed, 64 deselected` | `cmp=0`, `6 passed, 64 deselected` |
-| G5 | add `return await call()` ahead of the memo lookup in `UtaReadView._once` | `FAILED ...::test_each_venue_read_goes_out_once_and_a_failure_replays`, `3 failed, 1 passed, 66 deselected` | `cmp=0`, `4 passed, 66 deselected` |
-| G3 | `NEAR_REL` 0.002 becomes 0.05 | `FAILED ...::test_the_verdict_table[collateral_ratio_haircut]`, `4 failed, 9 passed, 57 deselected` | `cmp=0`, `13 passed, 57 deselected` |
-| G2 | `super().__getattr__(name)` becomes `getattr(self._inner, name)` | `FAILED ...::test_the_view_refuses_write_methods[private_post_v5_order_create]` (four of the write-method arms failed) | `cmp=0`, `8 passed, 62 deselected` |
-| SF-M4 (fixer round 1) | `totals_read=isinstance(raw_totals, Mapping)` becomes `totals_read=True` | `E AssertionError: assert 'haircut_and_index_basis' == 'unmeasured'` | `cmp=0`, `1 passed, 69 deselected` |
+| Check | Result |
+|-------|--------|
+| `test_nav_marks_bybit_uta`, `test_bybit_btc_anchor_derive`, `test_upnl_venues`, `test_nav_marks_l4_read` | 231 passed |
+| 20 further files naming these paths (exchange, first-mark freeze, derive dualmode, MT5 derive, nav-mark refusal venues, composite, derive apply, option value, reads, writer chain base, writer, compose roundtrip, OKX archive/reach/transfer, stitch composite, tiny base, Binance upnl, native_to_usd) | 1346 passed |
+| `test_allocator_equity_native_unpriced`, `test_nullanchor_bound` (the compose side WR-01 relies on for `native_unpriced`) | 121 passed |
+| CI-form mypy: `mypy --strict --follow-imports=silent --config-file=pyproject.toml services/ routers/ models/ main.py main_worker.py main_worker_healthz.py sentry_init.py` | Success, 153 source files |
+| Step 7 debt-marker grep (TBD, FIXME, XXX, TODO, HACK) over the added lines of `git diff 14834266a HEAD -- analytics-service` | none |
+| `grep -rIl "utamark_probe"` over `analytics-service`, `.github`, `scripts`, `package.json` | none |
+| Neuters at a41ac01cf | 13 gates, each RED on its named arm, `cmp` identical after restore, tree clean |
+
+Plan 05's truth "the full analytics suite and the CI mypy command are green on this plan's head" is NOT re-run here, by the rule that a verifier runs targeted files only. The 1700 tests above and the CI-form mypy cover every file the diff touches or names; the full-suite claim rests on 301-05-SUMMARY and the three review rounds' own runs.
+
+### Probe Execution
+
+SKIPPED: the phase declares no `probe-*.sh`. The plan 01 PROD probe ran once and was then deleted.
 
 ### Requirements Coverage
 
-| Requirement | Source | Description | Status | Evidence |
-|-------------|--------|-------------|--------|----------|
-| PROOF-01 | 301-01-PLAN | every gate relied on goes RED when neutered, then GREEN after a byte restore | ✓ SATISFIED for plan 01's gates | Truth 8 and the table above. |
+| Requirement | Source | Status | Evidence |
+|-------------|--------|--------|----------|
+| PROOF-01 | plans 02-05 | SATISFIED for code gates | truth 10; plan 06's PROD readings are read-only evidence, not a neuterable gate |
+| Founder rulings Q1, Q2 | CONTEXT | SATISFIED in code | Q1 probe first (done); Q2 BTC counts at the stored close, dated marker, no rewrite, haircut-corrected open profit, no widened tolerance |
+| P-7, P-9, P-12, P-13, P-14 | REQUIREMENTS | SATISFIED in code, one bounded exception | no stored mark rewritten; no MT5 file touched; Binance/OKX unchanged; BTC at the stored daily close; P-9 holds except the R2-WR-01 one-key edge (human item 5) |
+| FX-07 (marker) | REQUIREMENTS | code half SATISFIED | the marker row is written; its PROD presence is human item 3; Phase 296 naming is plan 06 Task 2 |
 
 ### Anti-Patterns Found
 
-Greps over both new files for write methods, home paths and UUIDs found none. No finding at blocker level.
+| File | Line | Pattern | Severity | Impact |
+|------|------|---------|----------|--------|
+| `analytics-service/services/job_worker.py` | ~11724 | F3 WARNING carries `api_key=%s` (a key id), against plan 04's prohibition | Warning, accepted LOW | Recorded and accepted in `301-SECURITY.md` T-301-12 and SFH round 2; Railway logs, not tracked text. Optional cleanup named there. |
+| `analytics-service/services/equity_reconstruction.py` | ~445 | Two new tolerance constants against plan 02's "never a new constant" | Warning, intentional | They tighten; see the decision table. |
+| `301-SECURITY.md` | n/a | Uncommitted working-tree modification in the worktree, not made by this verification (it carries the plans 02-05 audit: `threats_open: 0`) | Info | Commit it with the phase records, not the ship branch. |
 
-### Warnings (not gaps)
+No debt markers in the added lines.
 
-1. **"Verbatim" in PROOF-01 is satisfied by prose in places.** For some gates the SUMMARY records the neuter as a description (for example "delete the whole `UtaReadView.fetch_ticker` method") and not as a diff. The edit, the first-RED `FAILED` line with its arm, the `cmp` result and the GREEN count are all present, and every neuter I re-ran matched, so I did not treat it as a gap. A reader replaying G4 gets the edit from the description alone.
-2. **SUMMARY bookkeeping is partly stale.** Its Verification table still shows `61 passed`, the plan_head_after commit predates both fixer rounds, and its mypy counts read 152 and 154 (the 154 includes the test file). The fixer sections carry the correct figures (70 tests, the same fingerprint). Review frontmatter counts are round 1's (the file says so), and its status is `clean` after round 3.
-3. **An untracked `301-SECURITY.md` sits in the phase directory.** It is not part of plan 01's claims and I did not read it.
-4. **The probe's reading of the live tier-list shape is untested against Bybit.** The SUMMARY says so itself: if the live reply differs from the shape taken from Bybit's page, the verdict falls to `tier_unread` or `unexplained`, with every deciding input still printed. Only the run settles it.
+### Known limits recorded, not gaps
+
+- R2-WR-01 (human item 5).
+- The one-sided `totalWalletBalance` cap and the "coin `usdValue` is equity-based" premise were measured on one key and one night. Both fail closed by name (`uta_wallet_mismatch` / `uta_totals_unreadable`), never to a wrong write-once mark, so the worst PROD outcome is a named refusal, which plan 06 reads as a FINDING. `301-SECURITY.md` also records one non-blocking observation: an overflowing product reaches `build_mark_read` before refusal.
+- N1 narrowed (LOW).
 
 ### Human Verification Required
 
-See the `human_verification` list in the frontmatter: Task 3's run, SC-1's PROD measurement half, SC-2, SC-3, and the judgment-tier prohibitions that wait on the run.
+Plan 06 is a main-session, post-deploy plan (checkpoint:human-action). It must show, with PROD reads only (marker query first, MCP, one query per call, id never printed, no PROD write), the six frontmatter items above:
+
+1. **SC-2 PASS** line by line against its verdict rules (Q0 to Q4), RETRY/FINDING branches as written.
+2. **`strategy-side: PASS`** (Q6, `strategy_analytics.computed_at`).
+3. **Marker row** `from_mark_day` equals `change-day`, else `SC-2: FINDING marker-day-mismatch`.
+4. **`SC-3: RECORDED`** with the components and the 287 baseline, residual under 0.005 of the anchor.
+5. **Founder ruling on R2-WR-01.**
+6. **Judgment-tier prohibitions** reviewed on the merged diff.
+
+Plan 06 Task 2 (records PR: Phase 296 names the rule, Phase 301 rows ticked, hygiene 6d/6e/7) and the ship PR's hygiene (a CHANGELOG entry by the repo's mechanism naming the change day for the book and for the linked strategy and the R2-WR-01 limit, byte-equal VERSION and package.json, deletion of any TODOS.md entry this phase closed) are not code truths and were not verified.
 
 ### Gaps Summary
 
-No gap was found in what plan 01 Tasks 1 and 2 claim. The probe exists, is wired to the gate it replays, is read-only and redacted by construction, and each gate I re-ran fails when neutered and passes after a byte restore. The phase goal is not yet achieved, and none of it is a defect: the PROD run (Task 3) has not happened, and SC-2, SC-3 and the Q2 BTC-in-anchor change are carried to fix plans that, by founder ruling, are planned only after the probe output is back. The status stays `human_needed` until then, and the phase must not be closed.
+No code gap. Every code and test truth holds at a41ac01cf, and 13 independent neuters each failed on the arm that guards them. The phase cannot read `passed` until plan 06 shows the PROD night, the marker row and the SC-3 re-read, and the founder has ruled on R2-WR-01. Under the repo's "Completion is HISTORICAL" rule this verdict is bound to `verified_at_sha`, and `drift_subjects` feed `scripts/verification-drift-report.mjs` as a separate signal.
 
 ---
 
-_Verified: 2026-12-20_
+_Verified: 2026-12-21T07:10:00Z_
 _Verifier: Claude (gsd-verifier)_
