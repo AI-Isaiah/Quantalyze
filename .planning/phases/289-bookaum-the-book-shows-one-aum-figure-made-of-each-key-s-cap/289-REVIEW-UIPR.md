@@ -73,7 +73,7 @@ round_4_findings:
   critical: 0
   warning: 0
   low: 6
-status: issues_found
+status: clean
 ---
 
 # Phase 289: Code Review Report (UI PR, plans 05-11)
@@ -528,3 +528,7 @@ _Reviewer: Claude (gsd-code-reviewer)_
 
 - SR4-M1 (MEDIUM, user-facing; the reviewer's L-R4-3 is the same case, rated by the phase agent at the hunter's MEDIUM): `terminalsKnown` in `AllocatorExchangeManager.tsx` (~821-853, used at ~1936) is one boolean set at mount, while "off the book" is judged at render with the current `isLiveKey(key)`. A key added, or a revoked key reconnected, after mount reads " · Balance —" until reload, even after its synced balance arrives. Fix: dash only keys that were live in `mountKeysRef.current` when the terminals were read.
 - LOW: the Total row's sr-only "No return to show for this year yet." under `allKeysStale` (same as L-R4-5); `no_returns` under the 730-day returns window (same as L-R4-2).
+
+### Disposition after round 4
+
+SR4-M1 fixed in `c5a53f092` (record in 289-REVIEW-UIPR-FIX.md "## Round 4 fix"); the phase agent read the diff: the dash now needs the key to have been live at the trusted read. No MEDIUM+ open. Status clean.
