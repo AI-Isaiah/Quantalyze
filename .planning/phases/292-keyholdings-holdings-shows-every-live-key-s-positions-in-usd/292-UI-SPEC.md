@@ -193,6 +193,7 @@ New elements use three of 288's four sizes and both of its weights [288 § Typog
 | Body | 14px (`text-sm` / `text-body` min, DM Sans; table figures in Geist Mono tabular-nums) | 400 for figures, 600 for key labels and the Total row label | 1.5 | `KeyExposureTable` cells |
 
 Shipped exceptions, kept byte for byte [288]:
+- ⛔ **CORRECTED 2026-12-21 (axe `heading-order`, fix `9b3fbefa4`) — the heading LEVELS in this spec are superseded; the classes are not.** On the Holdings tab the section headings (`Exposure`, `Positions`, `Recorded allocations`, `Outcomes`, `Watchlist & Optimizer`, Notes) are `<h2>` directly under the page `<h1>`, and the cards under them (`Exposure by asset class`, `Exposure by key`, `Net exposure over time`, `Allocation over time`) are `<h3>`, the Overview tab's convention. Every later mention of `<h3>` / `<h4>` for these headings below (and in 288-UI-SPEC's matching line) reads as h2 / h3. A new heading on this tab, such as 292-10's one-strategy `Exposure · {label}`, takes the card level h3. The text below is kept as lineage.
 - Section headings use the shipped idiom `text-sm font-semibold uppercase tracking-wider text-text-primary`, as an `<h3>` on Holdings (`Exposure`, `Positions`, `Recorded allocations`). "`Exposure by key` is an `<h4>` in the micro-eyebrow style."
 - `ExposureByClass` keeps its shipped classes:
   - heading `<h4 className="text-small font-semibold">`;
