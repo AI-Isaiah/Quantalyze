@@ -223,6 +223,8 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
     () => new Set((strategyRows ?? []).map((r) => r.apiKeyId)),
     [strategyRows],
   );
+  // AUM is shown but the terminal list is unreadable: no key can be ruled in or out of AUM.
+  const membershipUnknown = aum !== null && strategyRows === null;
   const unnamedExits = useMemo(() => {
     const named = namedExitKeyIds(keyDataGaps ?? [], apiKeys ?? []);
     return failingKeyExits.filter((e) => !named.has(e.apiKeyId));
@@ -371,6 +373,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
       <NotInAumList
         apiKeys={apiKeys ?? []}
         inAumKeyIds={inAumKeyIds}
+        membershipUnknown={membershipUnknown}
         keyOmissions={keyOmissions}
         noCapitalExitedKeys={noCapitalExitedKeys}
         failingKeyExits={isRebuilding ? [] : unnamedExits}

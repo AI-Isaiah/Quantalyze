@@ -18,6 +18,7 @@ import {
 import {
   DUST_NAV_FLOOR_USD,
   KEY_OMISSION_REASONS,
+  readKeyTerminals,
   type KeyOmission,
   type NoCapitalExitedKey,
 } from "@/lib/aum-breakdown";
@@ -670,5 +671,111 @@ describe("289-08 S3: the mount under S2 (BAUM-03)", () => {
     );
     expect(screen.getByTestId("aum-by-strategy").textContent).toContain("Desk");
     expect(screen.queryByTestId("aum-not-in-aum")).toBeNull();
+  });
+
+  // Round 2 (R2-WR-01 / SR2-01): the terminal list is all-or-nothing, so one unreadable entry
+  // leaves `inAumKeyIds` empty while S1 still prints the Total those keys sit in.
+  describe("round 2: AUM shown, terminal membership unknown (R2-WR-01 / SR2-01)", () => {
+    const apiKeys = [
+      { id: "k-a", exchange: "okx", label: "Main", is_active: true, sync_status: "ok", disconnected_at: null },
+      { id: "k-b", exchange: "bybit", label: "Desk", is_active: true, sync_status: "sign_in_failed", disconnected_at: null },
+    ];
+    const term = (api_key_id: string, level_usd: number) => ({
+      api_key_id,
+      level_usd,
+      priced_through: "2027-03-15",
+      reading_day: "2027-03-15",
+      basis: "account_equity",
+    });
+    // The WR-01 trigger: the owner hard-deleted key C, so its terminal names an unowned id.
+    const unreadable = () =>
+      readKeyTerminals(
+        {
+          version: 2,
+          is_trustworthy: true,
+          key_terminals: [term("k-a", 1_000_000), term("k-b", 250_000), term("k-deleted", 10)],
+        },
+        apiKeys,
+      );
+
+    it("PROOF-01 the unreadable list really reads null while the AUM figure is shown", () => {
+      expect(unreadable()).toBeNull();
+    });
+
+    it("a sign_in_failed key that holds a terminal gets no 'its capital is not counted' line when the list is unreadable", () => {
+      render(
+        <AllocationDashboardV2
+          {...mountPayload({ apiKeys: apiKeys as never, keyTerminals: unreadable(), keyOmissions: [] })}
+        />,
+      );
+      expect(screen.queryByTestId("aum-by-strategy")).toBeNull();
+      expect(screen.queryByTestId("aum-not-in-aum")).toBeNull();
+      expect(screen.queryByText(/its capital is not counted/)).toBeNull();
+    });
+
+    it("a key_omissions line still renders under the unreadable list, beside the silenced status line", () => {
+      render(
+        <AllocationDashboardV2
+          {...mountPayload({
+            apiKeys: [
+              ...apiKeys,
+              { id: "k-c", exchange: "binance", label: "Spare", is_active: true, sync_status: "ok", disconnected_at: null },
+            ] as never,
+            keyTerminals: unreadable(),
+            keyOmissions: [{ apiKeyId: "k-c", reason: "balance_error" }],
+          })}
+        />,
+      );
+      const s3 = screen.getByTestId("aum-not-in-aum");
+      expect(s3.textContent).toContain("Binance — Spare: its latest balance read failed");
+      expect(s3.textContent).not.toContain("Desk");
+    });
+
+    it("unchanged when AUM is not shown: a refused book with no terminals still names its sign_in_failed key", () => {
+      render(
+        <AllocationDashboardV2
+          {...mountPayload({
+            apiKeys: apiKeys as never,
+            keyTerminals: null,
+            keyOmissions: [],
+            equityHistoryState: "rebuilding",
+            equityDailyPoints: [],
+          })}
+        />,
+      );
+      expect(screen.getByTestId("aum-not-in-aum").textContent).toContain("its capital is not counted");
+    });
+
+    it("omits only the lines whose keys can overlap a terminal, and keeps key_omissions and whole-unpriced", () => {
+      const base = {
+        apiKeys: [
+          key("signin", { sync_status: "sign_in_failed" }),
+          key("revoked", { sync_status: "revoked" }),
+          key("gone", { disconnected_at: "2027-03-15T00:00:00Z", history_inclusion: "exclude" }),
+          key("failing"),
+          key("nocap"),
+          key("omitted"),
+          key("whole"),
+        ],
+        failingKeyExits: [{ apiKeyId: "failing", label: "failing", reason: "sync_failing" as const, day: "2027-03-15" }],
+        noCapitalExitedKeys: [{ apiKeyId: "nocap", reason: "dust" as const, day: "2027-03-15" }],
+        keyOmissions: [omit("omitted", "balance_error")],
+        unpricedNativeAccounts: [{ apiKeyId: "whole", label: "whole", kind: "whole" as const, day: null }],
+        perKeyReturnsByApiKeyId: { gone: [{ date: "2027-01-02" }, { date: "2027-03-15" }] },
+      };
+      expect(notInAumLines(input({ ...base })).map((l) => l.apiKeyId).sort()).toEqual([
+        "failing",
+        "gone",
+        "nocap",
+        "omitted",
+        "revoked",
+        "signin",
+        "whole",
+      ]);
+      expect(notInAumLines(input({ ...base, membershipUnknown: true })).map((l) => l.apiKeyId).sort()).toEqual([
+        "omitted",
+        "whole",
+      ]);
+    });
   });
 });

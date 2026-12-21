@@ -39,6 +39,15 @@ import type { FailingKeyExit, UnpricedNativeAccount } from "@/lib/queries";
  *   4. the compose's own record: a failing exit, a no-capital exit, a whole-unpriced key, then
  *      `key_omissions`.
  *
+ * When `membershipUnknown` (AUM is shown but the terminal list could not be read whole, so
+ * `inAumKeyIds` is empty and says nothing), rule 1 cannot be applied. The compose documents that
+ * a departed, revoked or sign-in-failed key and the failing / no-capital exits CAN also hold a
+ * terminal (`allocator_equity_compose.py`, `key_terminals` doc: a departed key whose end is the
+ * curve's last day, or the only key, still sits in the last point). Those keys get NO line then,
+ * because "its capital is not counted" could contradict the Total above. `key_omissions` (never
+ * names a terminal holder) and whole-unpriced keys (out of the curve whole) cannot overlap, so
+ * they print as usual.
+ *
  * The label is `apiKeyLabelById` (the one S2 and S9 print), falling back to the entry's own
  * label for a key the list does not hold.
  */
@@ -124,6 +133,11 @@ export type NotInAumInput = {
   apiKeys: ReadonlyArray<NotInAumKey>;
   /** Keys in AUM: every key of a trusted terminal list, and every S2 row. They get no line. */
   inAumKeyIds: ReadonlySet<string>;
+  /**
+   * AUM is shown but which keys hold a terminal is unknown (the list is unreadable), so
+   * `inAumKeyIds` proves nothing. Keys that can hold a terminal then get no line.
+   */
+  membershipUnknown?: boolean;
   keyOmissions: ReadonlyArray<KeyOmission>;
   noCapitalExitedKeys: ReadonlyArray<NoCapitalExitedKey>;
   /** The exits the missing-data message does not already name (the caller filters). */
@@ -154,6 +168,7 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
   const {
     apiKeys,
     inAumKeyIds,
+    membershipUnknown = false,
     keyOmissions,
     noCapitalExitedKeys,
     failingKeyExits,
@@ -183,6 +198,7 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
   const lines: NotInAumLine[] = [];
   for (const id of candidates) {
     if (inAumKeyIds.has(id)) continue;
+    if (membershipUnknown && mayHoldTerminal(id)) continue;
     const label = labels.get(id) ?? failing.get(id)?.label ?? whole.get(id)?.label;
     if (label === undefined) continue;
     const line = lineFor(id, label);
@@ -191,6 +207,17 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
   return lines.sort(
     (a, b) => a.label.localeCompare(b.label) || (a.apiKeyId < b.apiKeyId ? -1 : a.apiKeyId > b.apiKeyId ? 1 : 0),
   );
+
+  /** The keys the compose lets hold a terminal while also named by a status or an exit list. */
+  function mayHoldTerminal(id: string): boolean {
+    const k = keyById.get(id);
+    return (
+      failing.has(id) ||
+      noCapital.has(id) ||
+      (k !== undefined &&
+        (k.disconnected_at != null || k.sync_status === "revoked" || k.sync_status === "sign_in_failed"))
+    );
+  }
 
   function lineFor(id: string, label: string): { id: DegradeId; segments: DegradeSegment[] } | null {
     const key = keyById.get(id);
