@@ -267,14 +267,25 @@ const NONLITERAL_READS: NonLiteralRead[] = [
     resolve: () => constantFromSource("src/lib/intro/snapshot.ts", "PORTFOLIO_ANALYTICS_SELECT"),
     reason: "portfolio_analytics: two scalars and two JSON-path aliases off the portfolio's own equity curve.",
   },
-  ...["src/lib/latest-holdings-per-key.ts", "src/lib/portfolio-exposure.ts"].map(
-    (file): NonLiteralRead => ({
-      file,
-      arg: "KEY_IDENTITY_COLUMNS",
-      resolve: () => constantFromSource("src/lib/latest-holdings-per-key.ts", "KEY_IDENTITY_COLUMNS"),
-      reason: "api_keys: the account-identity column list, scalar columns only; one constant imported by both readers.",
-    }),
-  ),
+  {
+    file: "src/lib/latest-holdings-per-key.ts",
+    arg: "KEY_IDENTITY_COLUMNS",
+    resolve: () => constantFromSource("src/lib/latest-holdings-per-key.ts", "KEY_IDENTITY_COLUMNS"),
+    reason: "api_keys: the account-identity column list, scalar columns only.",
+  },
+  {
+    file: "src/lib/portfolio-exposure.ts",
+    arg: "SERIES_KEY_COLUMNS",
+    resolve: () => {
+      const identity = constantFromSource("src/lib/latest-holdings-per-key.ts", "KEY_IDENTITY_COLUMNS");
+      const expr = constantExpression(moduleText("src/lib/portfolio-exposure.ts"), "SERIES_KEY_COLUMNS");
+      const template = expr === null ? null : selectTextOf(expr.trim());
+      if (identity === null || template === null) return null;
+      const out = substituteInterpolations(template, (e) => (e === "KEY_IDENTITY_COLUMNS" ? identity : null));
+      return out.unknown.length > 0 ? null : out.text;
+    },
+    reason: "api_keys: the account-identity columns plus is_active, sync_status and disconnected_at (292-11 EXPO-04 liveness), all scalar; resolved from the series constant's own template.",
+  },
   {
     file: "src/lib/latest-holdings-per-key.ts",
     arg: "columns",
