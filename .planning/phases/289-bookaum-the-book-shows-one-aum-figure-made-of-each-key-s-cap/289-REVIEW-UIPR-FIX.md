@@ -218,3 +218,22 @@ PROOF-01 (verbatim lines):
   ```
 - Restore: `cp` back from the backups after each neuter, `cmp` silent and `restored1` / `restored2` printed. GREEN: `Test Files  1 passed (1)` / `Tests  42 passed (42)`.
 - Gates at the fix: `npm run typecheck` exit 0, `npm run lint` exit 0, `npx vitest run 'src/app/(dashboard)/allocations' src/lib/aum-breakdown.test.ts src/__tests__/degrade-warning-scan.test.ts --testTimeout=90000` gave `Test Files  197 passed (197)` / `Tests  3631 passed (3631)`.
+
+## Round 4 fix
+
+SR4-M1 (MEDIUM, user-facing). `terminalsKnown`, one boolean set at mount in `AllocatorExchangeManager.tsx`, was combined at render with the CURRENT `isLiveKey(key)`, so a key added after mount, or a revoked key reconnected after mount, read " · Balance —" until reload. Fix, minimal: the boolean is replaced by `offBookEligible`, the set of ids of the keys that were live in `mountKeysRef.current` when a trusted terminal list was read (empty set when the read yields null, fails, the role is manager, or the book is not ready). The dash test is now `offBookEligible.has(key.id) && isLiveKey(key)`, and `balanceSegment` still dashes only when `terminal === undefined`. A key that appears or turns live after the read keeps the shipped segment. No new copy, no new read.
+
+PROOF-01 (verbatim lines):
+- Backups: `/private/tmp/claude-501/s/545128050954/scratchpad/sr4/AEM.tsx` (pre-fix source), `AEM.test.tsx` (pre-fix test) and `AEM.fixed.tsx` (the fixed source, restored from after each neuter).
+- New arms, both in the `289-13 S9 q4-dash` describe of `AllocatorExchangeManager.aum-terminal.test.tsx`: `SR4-M1: a live key that appears after the trusted read keeps the shipped Balance segment, not the dash` (a live key added through a re-render with new `initialKeys`) and `SR4-M1: a key revoked at mount that becomes live afterwards keeps the shipped Balance segment`.
+- Neuter (the boolean behaviour restored: any non-empty set dashes every live key), `AllocatorExchangeManager.tsx`: `offBookEligible.has(key.id) && isLiveKey(key)` -> `offBookEligible.size > 0 && isLiveKey(key)`
+- Command: `npx vitest run src/components/exchanges/AllocatorExchangeManager.aum-terminal.test.tsx --testTimeout=90000`
+- RED:
+  ```
+  × SR4-M1: a live key that appears after the trusted read keeps the shipped Balance segment, not the dash
+  × SR4-M1: a key revoked at mount that becomes live afterwards keeps the shipped Balance segment
+   Test Files  1 failed (1)
+        Tests  2 failed | 30 passed (32)
+  ```
+- Restore: `cp` back from `AEM.fixed.tsx`, `cmp` silent, `restored` printed. GREEN: `Test Files  1 passed (1)` / `Tests  32 passed (32)`.
+- Gates at the fix: `npm run typecheck` exit 0, `npm run lint` exit 0, `npx vitest run src/components/exchanges --testTimeout=90000` gave `Test Files  9 passed (9)` / `Tests  317 passed (317)`.
