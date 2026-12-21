@@ -100,6 +100,12 @@ No TBD/FIXME/XXX debt marker check was needed beyond the review rounds; `289-REV
 
 No code gaps against the five success criteria. The phase is not `passed` because (a) the SC-4 live re-measure and founder UAT need the deployed build, which is held until 155.2, and (b) two founder items are open: the unapplied q8 ruling and the unbooked q2-backend follow-up.
 
+## Records update 2026-12-21 (after this report; status unchanged)
+
+- Human item 3 (q8) is answered. The founder re-ruled q8 on 2026-12-21: "No line when null (Recommended)". A T1 BTC row whose AUM basis is null prints no basis line, which is what 289-11 and PR #1564 already do (289-CONTEXT.md, "Founder rulings 2026-12-21"). No code change follows.
+- Human item 4 (q2-backend) is booked as Phase 302 NOCAPDAY, which depends on 289. The interim (a `nonpositive` omission has no S3 line) stands until 302 ships.
+- Still open, so the status stays `human_needed`: the SC-4 live re-measure and the founder UAT, both on the deployed UI build, which is held under P-12 until 155.2 passes.
+
 ---
 
 _Verified: 2026-12-21_
