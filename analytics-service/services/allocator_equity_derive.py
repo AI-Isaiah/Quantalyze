@@ -311,6 +311,7 @@ def refusal_payload(
     composed_at: str,
     extra_reasons: Sequence[str] = (),
     no_capital_exit_refused: Mapping[str, int] | None = None,
+    lifecycle_watermark: str | None = None,
 ) -> dict[str, Any]:
     """167.1.2.1.1 SC-1 (D-04): the ``equity_curve`` row payload for a derive REFUSAL.
 
@@ -327,6 +328,10 @@ def refusal_payload(
     token precedence reads one list. ``refusal`` repeats the token as a string, which is
     also how a test tells a refusal row from a curve row. Counts and closed-enum tokens
     only: no key id, venue id or USD figure (T-167.1.2-22, D-09).
+
+    ``lifecycle_watermark`` (294 [C3]) is the newest disconnect / delete / reconnect
+    stamp over the keys the pass loaded: one timestamp, never a key id or a figure.
+    Absent when no key carries one.
     """
     # An Enum member's ``str()`` is "Class.MEMBER"; the stored token is its value.
     def _value(raw: Any) -> str:
@@ -349,6 +354,8 @@ def refusal_payload(
         field = no_capital_refusal_field(no_capital_exit_refused)
         if field:
             payload["inputs"]["no_capital_exit_refused"] = field
+    if lifecycle_watermark is not None:
+        payload["lifecycle_watermark"] = lifecycle_watermark
     return payload
 
 

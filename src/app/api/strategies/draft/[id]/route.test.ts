@@ -127,6 +127,11 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+// 294 KEYREMOVAL: the recompute after a swept key.
+const recompose = vi.hoisted(() => ({ recomposeSweptBooks: vi.fn(async () => {}) }));
+vi.mock("@/lib/recompose-swept-books", () => recompose);
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => "admin-client" }));
+
 vi.mock("@/lib/ratelimit", () => ({
   userActionLimiter: {},
   checkLimit: vi.fn(async () => ({ success: true })),
@@ -177,6 +182,7 @@ beforeEach(() => {
   STATE.getSelectColumns = null;
   STATE.gatedAnswer = undefined;
   STATE.gatedCalls = [];
+  recompose.recomposeSweptBooks.mockClear();
   sentry.captureToSentry.mockReset();
   sentry.holdCapture.mockReset();
 });
@@ -502,6 +508,11 @@ describe("DELETE /api/strategies/draft/[id] — api_keys cleanup via atomic RPC 
     );
     expect(revokeAudit).toBeDefined();
     expect(revokeAudit!.entity_id).toBe(API_KEY_ID);
+    // 294: the RPC queues no recompute, and a book with no live key left gets no daily one.
+    expect(recompose.recomposeSweptBooks).toHaveBeenCalledExactlyOnceWith("admin-client", {
+      startedAt: expect.any(Date),
+      userId: OWNER_ID,
+    });
   });
 
   it("does NOT audit a revoke when the RPC reports 0 deletions (key still referenced)", async () => {
@@ -521,6 +532,7 @@ describe("DELETE /api/strategies/draft/[id] — api_keys cleanup via atomic RPC 
     expect(res.status).toBe(200);
     expect((await res.json()).deleted).toBe(true);
 
+    expect(recompose.recomposeSweptBooks).not.toHaveBeenCalled();
     // The RPC was still consulted (atomic check), but it deleted nothing —
     // the shared key survives (the NOT EXISTS guard) and no revoke is audited.
     expect(STATE.rpcCalls).toContainEqual({

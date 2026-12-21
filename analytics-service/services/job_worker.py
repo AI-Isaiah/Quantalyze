@@ -21014,6 +21014,7 @@ async def run_derive_allocator_equity_job(
     from services.allocator_equity_derive import (
         FULL_HISTORY_VENUES,
         LEDGER_PROOF_VENUES,
+        NOT_WORKING_SYNC_STATUSES,
         SHARED_ACCOUNT_KINDS,
         _owns_day,
         _stitch_owned_window,
@@ -21069,6 +21070,7 @@ async def run_derive_allocator_equity_job(
                 composed_at=datetime.now(timezone.utc).isoformat(),
                 extra_reasons=extra_reasons,
                 no_capital_exit_refused=no_capital_exit_refused,
+                lifecycle_watermark=_lifecycle_watermark(key_rows),
             ),
             "computed_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -21089,7 +21091,7 @@ async def run_derive_allocator_equity_job(
                 "id,is_active,sync_status,disconnected_at,"
                 "exchange,venue_account_id,venue_server,"
                 "account_shared_with_api_key_id,account_share_kind,"
-                "history_inclusion"
+                "history_inclusion,deleted_at,reconnected_at"
             )
             .eq("user_id", allocator_id)
             .execute()
@@ -21097,13 +21099,90 @@ async def run_derive_allocator_equity_job(
             or [],
         )
 
+    def _lifecycle_state(rows: Sequence[Mapping[str, Any]]) -> set[tuple[Any, ...]]:
+        # What a share stamp or an owner's disconnect / delete / reconnect changes.
+        # sync_status is collapsed to "not working", so sync churn between working
+        # states never recomposes.
+        return {
+            (
+                r["id"],
+                r.get("account_shared_with_api_key_id"),
+                r.get("account_share_kind"),
+                bool(r.get("is_active")),
+                r.get("disconnected_at"),
+                r.get("deleted_at"),
+                r.get("reconnected_at"),
+                r.get("history_inclusion"),
+                r.get("sync_status") in NOT_WORKING_SYNC_STATUSES,
+            )
+            for r in rows
+        }
+
+    def _lifecycle_watermark(rows: Sequence[Mapping[str, Any]]) -> str | None:
+        # 294 [C3]: the newest lifecycle change this key set carries, as a UTC
+        # instant. The pending note compares a change's stamp with it.
+        # An unreadable stamp is left out, not raised: the departed-history rule
+        # composes past one too (departed_history_inclusion.json, case 20).
+        stamps: list[datetime] = []
+        for r in rows:
+            for column in ("disconnected_at", "deleted_at", "reconnected_at"):
+                if not r.get(column):
+                    continue
+                try:
+                    stamps.append(datetime.fromisoformat(r[column]).astimezone(timezone.utc))
+                except ValueError:
+                    logger.warning(
+                        "derive_allocator_equity: unreadable %s on key %s for allocator %s "
+                        "— left out of the lifecycle watermark",
+                        column,
+                        r["id"],
+                        allocator_id,
+                    )
+        return max(stamps).isoformat() if stamps else None
+
     key_rows = await db_execute(_load_keys)
-    # Phase 183 D-05: the share markers this compose was built from, re-read just
-    # before the curve is saved (step 5b).
-    markers_at_load = {
-        (r["id"], r.get("account_shared_with_api_key_id"), r.get("account_share_kind"))
-        for r in key_rows
-    }
+    markers_at_load = _lifecycle_state(key_rows)
+
+    # Phase 183 D-05, widened by Phase 294 KEY-01: a share marker or a lifecycle
+    # change that landed AFTER the keys were read above leaves this compose stale
+    # (an account counted twice, a removed key still live). The stamper's or the
+    # RPC's own recompose enqueue cannot fix that: this job is still running, so
+    # the enqueue dedup absorbs it, and the wrong row would stand until the next
+    # day's derive. So re-read just before a save and, if something changed, redo
+    # the load-and-compose ONCE inside this job (the redo recurses at most once,
+    # so it always ends). The first pass saved nothing; what is saved is built
+    # from the new key set. The redo is still this running job, so a change landing
+    # DURING it is absorbed the same way: the redo re-reads too, and on a second
+    # change ends transient without saving, so the queue's retry (a fresh job)
+    # re-reads. A change that commits between this re-read and the save is folded
+    # into this running job and waits for the next run; accepted and recorded
+    # (CONTEXT [C1, OQ-1]). A failed re-read raises, so nothing is saved.
+    async def _lifecycle_recheck() -> DispatchResult | None:
+        if _lifecycle_state(await db_execute(_load_keys)) == markers_at_load:
+            return None
+        if _markers_rechecked:
+            logger.warning(
+                "derive_allocator_equity: share markers or key lifecycle columns changed "
+                "again while recomposing for allocator %s — ending transient so the retry "
+                "re-reads",
+                allocator_id,
+            )
+            return DispatchResult(
+                outcome=DispatchOutcome.FAILED,
+                error_message=(
+                    "derive_allocator_equity: share markers or key lifecycle columns "
+                    "changed again during the recompose; retrying so the curve is built "
+                    "from the current keys"
+                ),
+                error_kind="transient",
+            )
+        logger.info(
+            "derive_allocator_equity: a share marker or key lifecycle column changed "
+            "while composing for allocator %s — recomposing once before saving",
+            allocator_id,
+        )
+        return await run_derive_allocator_equity_job(job, _markers_rechecked=True)
+
     eligible_ids = {r["id"] for r in key_rows if eligible_key_predicate(r)}
     rows_by_id = {r["id"]: r for r in key_rows}
 
@@ -21221,6 +21300,8 @@ async def run_derive_allocator_equity_job(
             trunc.page_size,
             trunc.hint or "n/a",
         )
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(DeriveRefusal.RETURNS_READ_CAP.value)
         return DispatchResult(
             outcome=DispatchOutcome.FAILED,
@@ -21418,6 +21499,8 @@ async def run_derive_allocator_equity_job(
     ambiguous_keys = ambiguous_server_key_ids(key_rows)
     if ambiguous_keys:
         reason = DeriveRefusal.ACCOUNT_SERVER_AMBIGUOUS.value
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(reason)
         with sentry_sdk.new_scope() as scope:
             scope.set_tag("compute_job_id", str(job.get("id")))
@@ -21462,6 +21545,8 @@ async def run_derive_allocator_equity_job(
     )
     if collisions:
         reason = DeriveRefusal.ACCOUNT_IDENTITY_COLLISION.value
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(reason)
         # Reason token + counts only. No key id, no venue id, no USD (T-167.1.2-22).
         # C2 silent-failure SFH-07: WARNING, not INFO. The refusal replaces the
@@ -21527,6 +21612,8 @@ async def run_derive_allocator_equity_job(
         # F2: replace the stale equity_curve row first (167.1.2.1.1 D-04: with a
         # refusal record, not a delete) so a structurally-failed recompute can
         # never leave a stale trustworthy row rendering as "derived".
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(DeriveRefusal.INPUT_CORRUPT.value)
         import re
 
@@ -22589,6 +22676,8 @@ async def run_derive_allocator_equity_job(
         failing_key_exit_by_key
     )
     if missing_ids:
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(DeriveRefusal.COMPOSE_INCOMPLETE.value)
         logger.info(
             "derive_allocator_equity: INCOMPLETE compose for allocator %s "
@@ -22775,6 +22864,8 @@ async def run_derive_allocator_equity_job(
         # rendering as trustworthy FOREVER; the refusal record (167.1.2.1.1 D-04)
         # holds the row instead and the book shows "rebuilding" with its reason.
         # 234 NOCAP-03: a refusal written after a candidate fallback carries the run's counts.
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(
             DeriveRefusal.COMPOSE_REFUSED.value,
             no_capital_exit_refused=no_capital_refusal_field(no_capital_refusals) or None,
@@ -22949,11 +23040,15 @@ async def run_derive_allocator_equity_job(
                 for k, a in anchors_by_key.items()
             )
         ):
+            if (redo := await _lifecycle_recheck()) is not None:
+                return redo
             await _persist_refusal(
                 DeriveRefusal.COMPOSE_EMPTY.value,
                 no_capital_exit_refused=no_capital_refused_field or None,
             )
         else:
+            if (redo := await _lifecycle_recheck()) is not None:
+                return redo
             await _persist_refusal(
                 DeriveRefusal.COMPOSE_EMPTY_BLOCKED.value,
                 extra_reasons=_blocking,
@@ -22967,45 +23062,15 @@ async def run_derive_allocator_equity_job(
         )
         return DispatchResult(outcome=DispatchOutcome.DONE)
 
-    # ── 5a. Phase 183 D-05: a share marker that landed AFTER the keys were read
-    #      above left this compose counting the account twice. The stamper's own
-    #      recompose enqueue cannot fix that: this job is still running, so the
-    #      enqueue dedup absorbs it, and the wrong curve would stand until the next
-    #      day's derive. So re-read the markers just before the save and, if one
-    #      changed, redo the load-and-compose ONCE inside this job (the redo
-    #      recurses at most once, so it always ends). The first pass saved no
-    #      curve; the curve saved is the one built from the new markers. The redo
-    #      is still this running job, so a marker landing DURING it is absorbed the
-    #      same way: the redo re-reads too, and on a second change ends transient
-    #      without a curve, so the queue's retry (a fresh job) re-reads. ──
-    markers_now = {
-        (r["id"], r.get("account_shared_with_api_key_id"), r.get("account_share_kind"))
-        for r in await db_execute(_load_keys)
-    }
-    if markers_now != markers_at_load:
-        if _markers_rechecked:
-            logger.warning(
-                "derive_allocator_equity: share markers changed again while recomposing "
-                "for allocator %s — ending transient so the retry re-reads",
-                allocator_id,
-            )
-            return DispatchResult(
-                outcome=DispatchOutcome.FAILED,
-                error_message=(
-                    "derive_allocator_equity: share markers changed again during the "
-                    "recompose; retrying so the curve is built from the current markers"
-                ),
-                error_kind="transient",
-            )
-        logger.info(
-            "derive_allocator_equity: a share marker changed while composing for "
-            "allocator %s — recomposing once before saving the curve",
-            allocator_id,
-        )
-        return await run_derive_allocator_equity_job(job, _markers_rechecked=True)
+    # ── 5a. Re-read the keys just before the save (_lifecycle_recheck). ──────
+    if (redo := await _lifecycle_recheck()) is not None:
+        return redo
 
     # ── 5b. Single-row ATOMIC upsert of the NON-EMPTY display row (never the
     #      legacy store — the fake-PostgREST raise pin enforces this forever). ──
+    if (watermark := _lifecycle_watermark(key_rows)) is not None:
+        payload["lifecycle_watermark"] = watermark
+
     def _upsert_curve() -> None:
         supabase.table("allocator_equity_derived").upsert(
             {

@@ -206,11 +206,20 @@ export const API_KEY_USER_COLUMNS_ARR = [
   // ⛔ Code PR only: PROD applied the GRANT before this list gained the column, so
   // no key list selects a column PROD lacks (42501 on every read).
   "venue_server",
+  // Migration 20261221120000 (Phase 294 KEYREMOVAL, KEY-02 / KEY-01) — GRANT
+  // SELECT (deleted_at) and (reconnected_at) ON api_keys TO authenticated,
+  // owner-only through the existing RLS. deleted_at marks a tombstone: the owner
+  // deleted the key, and its row and history stay. A tombstone also has
+  // disconnected_at set. reconnected_at is the reconnect stamp.
+  // ⛔ Code PR only: PROD applied the GRANT before this list gained the columns,
+  // so no key list selects a column PROD lacks (42501 on every read).
+  "deleted_at",
+  "reconnected_at",
 ] as const;
 
 /** PostgREST projection string derived from the allowlist tuple. */
 export const API_KEY_USER_COLUMNS = API_KEY_USER_COLUMNS_ARR.join(", ") as
-  "id, user_id, exchange, label, is_active, sync_status, last_sync_at, account_balance_usdt, created_at, sync_error, last_429_at, disconnected_at, venue_account_id, account_shared_with_api_key_id, account_share_kind, history_inclusion, account_currency, account_balance_native, account_balance_usdt_close_date, venue_server";
+  "id, user_id, exchange, label, is_active, sync_status, last_sync_at, account_balance_usdt, created_at, sync_error, last_429_at, disconnected_at, venue_account_id, account_shared_with_api_key_id, account_share_kind, history_inclusion, account_currency, account_balance_native, account_balance_usdt_close_date, venue_server, deleted_at, reconnected_at";
 
 /** Single api_keys column name as a narrow string literal union type. */
 export type ApiKeyUserColumn = (typeof API_KEY_USER_COLUMNS_ARR)[number];

@@ -765,6 +765,64 @@ describe("ApiKeyManager — D-10 the key card's layout class contract", () => {
 });
 
 /**
+ * Phase 294 KEYREMOVAL — a deleted key is a tombstone: the row stays in
+ * `api_keys` with its credentials removed. This card lists keys a manager can
+ * act on, so a tombstone has no card and is not a `Change key…` candidate. A key
+ * that is only disconnected still has both.
+ */
+describe("ApiKeyManager — 294 a deleted key is not listed", () => {
+  const row = (id: string, label: string, stamps: Record<string, unknown> = {}) => ({
+    id,
+    exchange: "binance",
+    label,
+    last_sync_at: null,
+    is_active: true,
+    disconnected_at: null,
+    deleted_at: null,
+    ...stamps,
+  });
+  const ROWS = [
+    row("key-live", "Live key"),
+    row("key-parked", "Parked key", { is_active: false, disconnected_at: "2026-12-01T00:00:00Z" }),
+    row("key-deleted", "Deleted key", {
+      is_active: false,
+      disconnected_at: "2026-12-20T00:00:00Z",
+      deleted_at: "2026-12-20T00:00:00Z",
+    }),
+  ];
+
+  beforeEach(() => {
+    selectResultMock.mockReset();
+    selectResultMock.mockReturnValue({ data: ROWS, error: null });
+  });
+
+  it("renders a card for the live and the disconnected key, none for the deleted one", async () => {
+    await act(async () => {
+      render(<ApiKeyManager strategyName="Synthetic strategy" strategyId="strat-1" currentKeyId={null} {...LIST_EVERY_KEY} />);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Live key")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Parked key")).toBeInTheDocument();
+    expect(screen.queryByText("Deleted key")).toBeNull();
+  });
+
+  it("does not offer the deleted key in Change key…", async () => {
+    await act(async () => {
+      render(<ApiKeyManager strategyName="Synthetic strategy" strategyId="strat-1" currentKeyId="key-live" />);
+    });
+
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Change key…" }));
+    });
+
+    expect(screen.getByTestId("change-key-option-key-parked")).toBeInTheDocument();
+    expect(screen.queryByTestId("change-key-option-key-deleted")).toBeNull();
+  });
+});
+
+/**
  * M-0456 (audit-2026-05-07) — ApiKeyManager swapped its api_keys read from a
  * broad projection to the `API_KEY_USER_COLUMNS` allowlist. The static
  * sec-005-api-keys-projection regex test catches a `.select("*")` regression,

@@ -40,7 +40,12 @@ const PARSED = {
 type UpdateAnswer = { data: Array<{ id: string }> | null; error: unknown };
 
 interface Recorder {
-  updates: Array<{ payload: Record<string, unknown>; eqs: Array<[string, unknown]>; select: string | null }>;
+  updates: Array<{
+    payload: Record<string, unknown>;
+    eqs: Array<[string, unknown]>;
+    iss: Array<[string, unknown]>;
+    select: string | null;
+  }>;
   holderReads: Array<Array<[string, unknown]>>;
   updateAnswers: UpdateAnswer[];
   holderAnswer: { data: unknown[] | null; error: unknown };
@@ -52,11 +57,20 @@ function makeAdmin(rec: Recorder): SupabaseClient {
       expect(table).toBe("api_keys");
       return {
         update(payload: Record<string, unknown>) {
-          const entry = { payload, eqs: [] as Array<[string, unknown]>, select: null as string | null };
+          const entry = {
+            payload,
+            eqs: [] as Array<[string, unknown]>,
+            iss: [] as Array<[string, unknown]>,
+            select: null as string | null,
+          };
           rec.updates.push(entry);
           const chain = {
             eq(col: string, val: unknown) {
               entry.eqs.push([col, val]);
+              return chain;
+            },
+            is(col: string, val: unknown) {
+              entry.iss.push([col, val]);
               return chain;
             },
             select(cols: string) {
@@ -115,6 +129,18 @@ describe("persistRotatedMt5Secret — the owner-scoped write", () => {
       ["exchange", "mt5"],
     ]);
     expect(rec.updates[0].select).toBe("id");
+  });
+
+  it("never matches a deleted key: deleted_at IS NULL on the first attempt and on the 23505 retry (294 C6)", async () => {
+    rec.updateAnswers = [
+      { data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "api_keys_user_exchange_venue_account_uniq"' } },
+      { data: [{ id: KEY_ID }], error: null },
+    ];
+    await persistRotatedMt5Secret({
+      admin: makeAdmin(rec), supabase: SUPABASE, userId: USER_ID, keyId: KEY_ID,
+      keyRow: liveRow({ venue_account_id: null }), parsed: PARSED,
+    });
+    expect(rec.updates.map((u) => u.iss)).toEqual([[["deleted_at", null]], [["deleted_at", null]]]);
   });
 
   it("writes the six ciphertext columns plus the sync clear, and history_inclusion: null for a key returning to live", async () => {
