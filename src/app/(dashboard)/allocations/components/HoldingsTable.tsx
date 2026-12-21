@@ -111,17 +111,26 @@ function formatQuantity(n: number): string {
 }
 
 /**
- * Phase 164.6.6.2.1 plan 17 (D-17, D-21). How a native-unit account's USD value
- * was reached, stated only from stored fields: the quantity in its stored unit,
- * the mark the row was valued at, and the one thing the data guarantees about
- * that mark (`benchmark_prices` has no source column, so it is "the stored daily
- * close", never a named pair). Null when there is no well-formed stored unit or
- * no mark, so a USD-family row, and a row with nothing to state, say nothing.
+ * Phase 164.6.6.2.1 plan 17 (D-17, D-21); Phase 292 plan 02 (FX-04). How a
+ * native-unit account's USD value was reached, stated only from stored fields:
+ * the quantity in its stored unit, the mark the row was valued at, and the one
+ * thing the data guarantees about that mark (`benchmark_prices` has no source
+ * column, so it is "the stored daily close", never a named pair).
+ *
+ * The sentence is stated ONLY for the one writer that converts at a stored daily
+ * close: the MT5 native account path (venue `mt5`). A ticker-priced row (an OKX
+ * spot BTC holding carries a stored unit too) and a par-valued row (an MT5 USDT
+ * or USDC account is marked at exactly 1) did not undergo that conversion, and
+ * no row states a conversion it did not undergo (292-CONTEXT "Units"). A stored
+ * daily BTC close is never exactly 1, so an MT5 native row never loses its
+ * sentence. Null when there is no well-formed stored unit, no mark, or the row
+ * was not converted at a stored close.
  */
 function nativeValueBasis(h: HoldingRow, unit: string | null): string | null {
   if (unit === null) return null;
+  if (h.venue.trim().toLowerCase() !== "mt5") return null;
   const mark = h.mark_price_usd;
-  if (mark == null || !Number.isFinite(mark)) return null;
+  if (mark == null || !Number.isFinite(mark) || mark === 1) return null;
   return `${nativeAmount(h.quantity, unit)} × ${formatUsdPrice(mark)}, converted from ${unit} at the stored daily ${unit} close`;
 }
 
