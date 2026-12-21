@@ -797,6 +797,23 @@ async def test_a_coin_row_that_does_not_sum_to_total_equity_is_unreadable() -> N
     assert out == "uta_totals_unreadable"
 
 
+@pytest.mark.asyncio
+async def test_a_wallet_based_usd_value_with_a_small_open_profit_is_unreadable() -> None:
+    """WR-03, the reviewer's reproduction: USDT only, wallet 100000, open profit 400, but Bybit's
+    ``usdValue`` is the WALLET-based "100000" while the typed totalEquity is 100400. The rows' usdValue
+    sum is off totalEquity by exactly the open profit, 400, which is under 0.5 % of equity (502) and
+    would pass under the wallet tolerance and store an open profit of about 798. The usdValue sum
+    has its own tight tolerance, max(0.01, 1e-6 x 100400 = 0.1004): ``uta_totals_unreadable``."""
+    coin = {**uta_coin("USDT", "100000", upl="400"), "usdValue": "100000"}
+    item = uta_item(
+        [coin], totalWalletBalance="100000", totalMarginBalance="100400",
+        totalEquity="100400", totalPerpUPL="400",
+    )
+    ex = UtaVenue(item=item, wallet={"USDT": 100000.0})
+    out = await read_marked_equity_usd(ex, "bybit", btc_close=None)
+    assert out == "uta_totals_unreadable"
+
+
 def _without(row: dict[str, Any], key: str) -> dict[str, Any]:
     return {k: v for k, v in row.items() if k != key}
 

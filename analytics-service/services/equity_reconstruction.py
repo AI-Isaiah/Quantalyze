@@ -436,6 +436,14 @@ class _AnchorPartialSet(set[str]):
 
 _BYBIT_UPNL_TOLERANCE_USD: Final[float] = 1.0
 _BYBIT_UPNL_TOLERANCE_REL: Final[float] = 0.005
+# Phase 301 (review WR-03): the completeness check that the coin rows' usdValue sum equals
+# ``totalEquity`` is an IDENTITY on Bybit's side, not a price comparison: the probe measured
+# ``usd_sum_vs_total_equity`` at -6.59e-14 (relative, ``301-PROBE-RESULT.md``). It gets its own tight
+# tolerance. Under the wallet tolerance above, a wallet-based ``usdValue`` (off ``totalEquity`` by
+# exactly the open profit) passed whenever the open profit was under 0.5 % of equity and doubled
+# the stored, write-once open profit.
+_BYBIT_USD_SUM_TOLERANCE_USD: Final[float] = 0.01
+_BYBIT_USD_SUM_TOLERANCE_REL: Final[float] = 1e-6
 
 
 async def _price_wallet_totals(
@@ -958,7 +966,9 @@ async def _read_bybit_uta_mark(
     costs no ticker read): one of our ticker reads failing -> ``wallet_unpriced`` (judged before
     the comparison, because our wallet is then a known undercount). Phase 301 then reads the coin
     rows: a row set the helper cannot read, or whose usdValue sum is off ``totalEquity`` by more than
-    ``max(_BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL x |totalEquity|)`` ->
+    ``max(_BYBIT_USD_SUM_TOLERANCE_USD, _BYBIT_USD_SUM_TOLERANCE_REL x |totalEquity|)`` (a tight
+    tolerance of its own, so that it can tell an equity-based ``usdValue`` from a wallet-based one,
+    which is off ``totalEquity`` by exactly the open profit) ->
     ``uta_totals_unreadable``; W_u differing from our wallet by more than
     ``max(_BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL x |our wallet|)`` ->
     ``uta_wallet_mismatch`` (the same tolerance and token as before; a real price disagreement
@@ -1043,7 +1053,7 @@ async def _read_bybit_uta_mark(
     if coin_level is None:
         return "uta_totals_unreadable"
     if abs(coin_level.usd_sum - total_equity) > max(
-        _BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL * abs(total_equity),
+        _BYBIT_USD_SUM_TOLERANCE_USD, _BYBIT_USD_SUM_TOLERANCE_REL * abs(total_equity),
     ):
         return "uta_totals_unreadable"
     if abs(coin_level.wallet_usd - our_wallet) > max(
