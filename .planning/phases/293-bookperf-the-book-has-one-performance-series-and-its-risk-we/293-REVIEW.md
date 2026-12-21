@@ -126,6 +126,13 @@ The sum oracle cannot catch them, because the units that would be dropped contri
 
 Run the PROOF-01 neuter once: `folded.setdefault(...).append(term)` changed to `folded[parent.get(unit, unit)] = [term]` must go RED.
 
+**Status (re-review 2026-12-21, commits `53e7107d4..e008f403a`): RESOLVED.**
+- **The neuter suggested above was wrong.** The per-day append→overwrite change is an equivalent mutant: it can never change the result. `B#hole0` rotates out at its terminal and has no level after it, and `B` starts after the hole, so no day carries terms from two units of one key. The sum across segments happens across days, in the linking, and the test now covers that.
+- **What the new fixture gives B's re-entered segment.** `_hole_book` now has seven days. `B` has non-zero terms on d6 and d7, its join day d5 has none, and `B#hole0` has a term on d2.
+- **The new test is independent of the compose.** `test_a_key_folded_from_two_contributing_segments_carries_both_in_its_contribution` rolls back the prior levels by hand from the anchors and terminals, builds each day's terms from them, and checks they match each stored `r` to 1e-12. It then writes out the Carino sum from the stored returns without calling `_link_ytd_contributions`, and asserts that B's stored value equals it (rel 1e-9) and differs from the pre-hole segment alone.
+- **Neuter run by the reviewer, outside the tree.** I wrapped `portfolio_returns` to drop unit `B`'s terms. Both `test_a_hole_segment_is_folded_into_its_key` and the new test went RED. With it restored, the file passes (31 tests).
+- **Nothing new at MEDIUM or above.** The diff touches only the test file and docs. Source is unchanged.
+
 ## Info
 
 ### IN-01: `KEY_CONTRIBUTION_ENTRY_KEYS` is pinned but the reader never uses it
