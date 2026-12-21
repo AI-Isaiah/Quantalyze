@@ -24,8 +24,8 @@ The per-venue rule (fetched 2026-12-20, see the 289-03 SUMMARY for the quoted ro
   already contains it, and the stored open profit is ``totalEquity - totalWalletBalance``. Size field
   planted: the position's ``positionValue`` on a positions answer the mark path never calls.
   Scope: these oracles run the stored-mark arm (the mark the derive writes from that read). The
-  live arm with no stored mark reads the stable-coin wallet (``fetch_bybit_stable_wallet_with_status``)
-  and is Phase 301's to change; it is not pinned here.
+  live arm with no stored mark reads wallet balances (``fetch_bybit_anchor_with_btc`` since Phase
+  301: the stable coins plus BTC at the stored daily close) and is not pinned here.
 * MT5 reads ``account_info()["equity"]`` (``ACCOUNT_EQUITY``, "Account equity in the deposit
   currency"); ``ACCOUNT_BALANCE`` is the balance, ``ACCOUNT_PROFIT`` "Current profit of an account"
   and the Python ``account_info`` sample shows ``equity = balance + profit`` (credit 0.0). Equity
@@ -72,6 +72,7 @@ from services.job_worker import (
     run_derive_allocator_equity_job,
     run_derive_broker_dailies_job,
 )
+from tests.fixtures.bybit_uta_rows import uta_coin
 from tests.test_allocator_equity_dropped_day_pnl import _key_inputs_payload
 from tests.test_derive_allocator_equity_job import (
     DERIVED_TABLE,
@@ -353,11 +354,17 @@ async def build_bybit(
 ) -> Book:
     """A Bybit UTA key through the real marked-equity read (``_read_bybit_uta_mark``) and the real
     stable-wallet read: the wallet is ``balance`` of USDT, Bybit's ``totalWalletBalance`` agrees
-    with it, ``totalEquity`` is ``equity`` and ``totalPerpUPL`` is ``equity - balance``."""
+    with it, ``totalEquity`` is ``equity`` and ``totalPerpUPL`` is ``equity - balance``.
+
+    The USDT coin row is coherent in Bybit's own shape (Phase 301 UTAMARK, ``uta_coin``): its
+    ``equity`` is ``balance`` plus the open profit ``equity - balance``, and its ``usdValue`` at a
+    price of 1 is ``equity``. The mark read compares our wallet with Bybit's unweighted coin-level
+    wallet (``walletBalance x usdValue / equity`` = ``balance``) and requires the rows' ``usdValue``
+    sum to match ``totalEquity``, so a row without ``equity`` and ``usdValue`` is refused by name."""
     item = _item(
         totalWalletBalance=_s(balance), totalMarginBalance=_s(equity), totalEquity=_s(equity),
         totalPerpUPL=_s(equity - balance),
-        coin=[{"coin": "USDT", "walletBalance": _s(balance), "borrowAmount": "0"}],
+        coin=[uta_coin("USDT", _s(balance), upl=_s(equity - balance))],
     )
     venue = BybitUta(size=size, item=item, wallet={"USDT": balance}, tickers={})
     db = KeyDb()

@@ -499,10 +499,15 @@ async def test_bybit_anchor_is_independent_of_coin_order() -> None:
     assert anchors[0] == pytest.approx(0.6, abs=1e-12)
 
 
-async def test_non_stable_collateral_stays_out_of_the_bybit_anchor() -> None:
-    """CONTEXT [Anchor] decision, flagged to the founder: BTC held in the account is NOT added to
-    the anchor (pricing it needs a ticker, and the realized basis stays a stable-coin figure). The
-    anchor never asks for a price, and a garbled BTC quantity cannot fail it."""
+async def test_without_a_reader_the_bybit_anchor_is_unchanged() -> None:
+    """The no-reader arm: with no ``btc_close_reader`` passed, BTC held in the account adds nothing
+    to the anchor, the anchor never asks for a price, and a garbled BTC quantity cannot fail it.
+
+    This is the Phase 231 scope note (CONTEXT [Anchor] decision: the realized basis stays a
+    stable-coin figure), SUPERSEDED for the derive by CONTEXT Q2 (founder, 2026-12-20): the derive
+    now passes a reader and counts BTC at the stored close (see the arms below). This arm pins every
+    caller that passes NO reader, which keeps the stable-only anchor: the stitch composite member,
+    ``fetch_account_equity_usd`` and ``scripts/bybit_reconcile.py``."""
     from services.exchange import fetch_account_equity_and_upnl_usd
 
     parsed = await real_bybit_parse_balance(
@@ -520,6 +525,183 @@ async def test_non_stable_collateral_stays_out_of_the_bybit_anchor() -> None:
     garbled = _fake_bybit(parsed, BYBIT_LINEAR_POSITIONS)
     garbled.fetch_balance = AsyncMock(return_value={"total": {"USDT": 1000.0, "BTC": "garbled"}})
     assert await fetch_account_equity_and_upnl_usd(garbled, "bybit") == (1000.0, False, 0.0, False)
+
+
+async def test_btc_counts_in_the_bybit_anchor_at_the_stored_close() -> None:
+    """CONTEXT Q2 (founder, 2026-12-20; P-14): with a BTC close reader passed, the derive anchor is
+    the signed stable-coin sum plus the BTC quantity at the stored close. One ``fetch_balance``, no
+    ticker, no positions read; the reader is awaited once because BTC is held.
+
+    Why it matters: D-04 compares the mark's wallet (BTC included) with this anchor. An anchor that
+    left BTC out would make the same key refuse ``wallet_basis_mismatch`` on every night."""
+    from services.exchange import fetch_account_equity_and_upnl_usd
+
+    parsed = await real_bybit_parse_balance(
+        bybit_wallet_balance(
+            "UNIFIED", [bybit_coin("USDT", "1000", "0"), bybit_coin("BTC", "0.1", "0")]
+        )
+    )
+    fake = _fake_bybit(parsed, BYBIT_LINEAR_POSITIONS)
+    reader = AsyncMock(return_value=60000.0)
+
+    result = await fetch_account_equity_and_upnl_usd(fake, "bybit", btc_close_reader=reader)
+
+    # 1000 USDT + 0.1 BTC x 60000 = 1000 + 6000 = 7000
+    assert result == (7000.0, False, 0.0, False)
+    reader.assert_awaited_once()
+    fake.fetch_balance.assert_awaited_once()
+    fake.fetch_ticker.assert_not_awaited()
+    fake.fetch_tickers.assert_not_awaited()
+    fake.fetch_positions.assert_not_awaited()
+
+
+async def test_eth_stays_out_of_the_bybit_anchor() -> None:
+    """CONTEXT Q2 says BTC, and another non-stable coin is not BTC: ETH 2 beside USDT 1000 and BTC
+    0.1 adds nothing, whatever price the reader's close would give it. A material ETH balance is
+    D-04's ``wallet_basis_mismatch`` to refuse by name (the basis that truly diverges)."""
+    from services.exchange import fetch_account_equity_and_upnl_usd
+
+    parsed = await real_bybit_parse_balance(
+        bybit_wallet_balance(
+            "UNIFIED",
+            [
+                bybit_coin("USDT", "1000", "0"),
+                bybit_coin("BTC", "0.1", "0"),
+                bybit_coin("ETH", "2", "0"),
+            ],
+        )
+    )
+    reader = AsyncMock(return_value=60000.0)
+    result = await fetch_account_equity_and_upnl_usd(
+        _fake_bybit(parsed, BYBIT_LINEAR_POSITIONS), "bybit", btc_close_reader=reader
+    )
+    # 1000 + 0.1 x 60000 = 7000; ETH 2 x anything would make it 7000 + 2 x 60000 = 127000
+    assert result == (7000.0, False, 0.0, False)
+    reader.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "garbled", ["garbled", None, float("nan"), float("inf")], ids=["text", "none", "nan", "inf"]
+)
+async def test_a_garbled_btc_quantity_is_unreadable(garbled: Any) -> None:
+    """T-301-13: a PRESENT BTC quantity that is not a finite number makes the read unreadable
+    ``(None, True)``. It is never 0 (which would read as a smaller anchor and a night of
+    ``wallet_basis_mismatch``), and the reader is not awaited after an unreadable read."""
+    from services.exchange import fetch_account_equity_and_upnl_usd
+
+    fake = _fake_bybit({}, [])
+    fake.fetch_balance = AsyncMock(return_value={"total": {"USDT": 1000.0, "BTC": garbled}})
+    reader = AsyncMock(return_value=60000.0)
+
+    result = await fetch_account_equity_and_upnl_usd(fake, "bybit", btc_close_reader=reader)
+
+    assert result == (None, True, 0.0, False)
+    reader.assert_not_awaited()
+
+
+async def test_a_usdt_only_bybit_anchor_never_asks_for_a_close() -> None:
+    """The close is a database read: a key that holds no BTC must not make one. BTC absent from
+    ``total``, and BTC present at exactly 0, are both q_btc = 0."""
+    from services.exchange import fetch_account_equity_and_upnl_usd
+
+    reader = AsyncMock(return_value=60000.0)
+    only_usdt = await real_bybit_parse_balance(
+        bybit_wallet_balance("UNIFIED", [bybit_coin("USDT", "1000", "0")])
+    )
+    assert await fetch_account_equity_and_upnl_usd(
+        _fake_bybit(only_usdt, BYBIT_LINEAR_POSITIONS), "bybit", btc_close_reader=reader
+    ) == (1000.0, False, 0.0, False)
+
+    zero_btc = await real_bybit_parse_balance(
+        bybit_wallet_balance(
+            "UNIFIED", [bybit_coin("USDT", "1000", "0"), bybit_coin("BTC", "0", "0")]
+        )
+    )
+    assert await fetch_account_equity_and_upnl_usd(
+        _fake_bybit(zero_btc, BYBIT_LINEAR_POSITIONS), "bybit", btc_close_reader=reader
+    ) == (1000.0, False, 0.0, False)
+    reader.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "close", [None, 0.0, -1.0, float("nan")], ids=["none", "zero", "negative", "nan"]
+)
+async def test_a_missing_close_leaves_the_stable_anchor_and_no_balance_error(
+    close: float | None,
+) -> None:
+    """A reader with no usable close leaves today's stable-only anchor and ``balance_error`` False:
+    the derive learns why from its own close source (plan 04), never from a failed balance read."""
+    from services.exchange import fetch_account_equity_and_upnl_usd
+
+    parsed = await real_bybit_parse_balance(
+        bybit_wallet_balance(
+            "UNIFIED", [bybit_coin("USDT", "1000", "0"), bybit_coin("BTC", "0.1", "0")]
+        )
+    )
+    reader = AsyncMock(return_value=close)
+    result = await fetch_account_equity_and_upnl_usd(
+        _fake_bybit(parsed, BYBIT_LINEAR_POSITIONS), "bybit", btc_close_reader=reader
+    )
+    assert result == (1000.0, False, 0.0, False)
+    reader.assert_awaited_once()
+
+
+async def test_a_btc_only_bybit_account_anchors_on_btc() -> None:
+    """An account holding BTC and no stable coin: S = 0, so the anchor is 0.1 x 60000 = 6000."""
+    from services.exchange import fetch_account_equity_and_upnl_usd
+
+    parsed = await real_bybit_parse_balance(
+        bybit_wallet_balance("UNIFIED", [bybit_coin("BTC", "0.1", "0")])
+    )
+    reader = AsyncMock(return_value=60000.0)
+    result = await fetch_account_equity_and_upnl_usd(
+        _fake_bybit(parsed, BYBIT_LINEAR_POSITIONS), "bybit", btc_close_reader=reader
+    )
+    assert result == (6000.0, False, 0.0, False)
+
+
+async def test_a_non_positive_total_is_no_anchor_but_not_an_error() -> None:
+    """A signed total at or below 0 (a stable borrow larger than the BTC leg) is ``(None, False)``:
+    a clean read with nothing to anchor on, the stable reader's own contract."""
+    from services.exchange import fetch_account_equity_and_upnl_usd
+
+    fake = _fake_bybit({}, [])
+    # -7000 (borrowed USDT) + 0.1 x 60000 = -1000
+    fake.fetch_balance = AsyncMock(return_value={"total": {"USDT": -7000.0, "BTC": 0.1}})
+    result = await fetch_account_equity_and_upnl_usd(
+        fake, "bybit", btc_close_reader=AsyncMock(return_value=60000.0)
+    )
+    assert result == (None, False, 0.0, False)
+
+
+async def test_okx_and_binance_never_await_the_close_reader() -> None:
+    """P-13: the keyword is read on the Bybit arm only. OKX and Binance return what they return
+    with no reader, and the reader is never awaited for either."""
+    from services.exchange import fetch_account_equity_and_upnl_usd
+
+    def okx() -> MagicMock:
+        ex = MagicMock()
+        ex.private_get_account_balance = AsyncMock(
+            return_value={"data": [{"totalEq": "5000", "upl": "12.5"}]}
+        )
+        return ex
+
+    def binance() -> MagicMock:
+        ex = MagicMock()
+        ex.fetch_balance = AsyncMock(return_value={"total": {"USDT": 1000.0, "BTC": 0.1}})
+        return ex
+
+    reader = AsyncMock(return_value=60000.0)
+    for make, venue in ((okx, "okx"), (binance, "binance")):
+        without = await fetch_account_equity_and_upnl_usd(make(), venue)
+        with_reader = await fetch_account_equity_and_upnl_usd(
+            make(), venue, btc_close_reader=reader
+        )
+        assert with_reader == without, venue
+    assert await fetch_account_equity_and_upnl_usd(binance(), "binance") == (
+        1000.0, False, 0.0, False,
+    )
+    reader.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
