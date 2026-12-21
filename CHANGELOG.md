@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.162.11] - 2026-12-21 — records: Phase 300 OUTOFWINDOW closed; id-17 reads trustworthy on PROD after the nightly compose, and the other five books are unchanged
+
+Records PR. It closes Phase 300 OUTOFWINDOW, which shipped as v0.133.162.6 (#1550, merge `da6c589d0`). No source, test, script, workflow or migration file changes. The one commit on `records/300-close` changes `.planning/` plus the release files `VERSION`, `package.json` and `CHANGELOG.md`.
+
+### Changed
+- **`300-VERIFICATION.md` is `passed`, score 6/6.** It keeps `verified_at_sha` and `drift_subjects`. A new "Closing readings (2026-12-21)" section records each reading with its time. Every PROD read went through the Supabase MCP, read only, marker query first, and no PROD write was made.
+  - **Deploy.** Railway built `da6c589d0` on the API service and the backfill worker on 2026-12-20. Both ran its descendant `c4b74f1c8` through the whole 2026-12-21 nightly, and `/health` answered that sha at 09:32Z.
+  - **H-2, criterion 2.** After the 2026-12-21 derive (key 01:09Z, linked strategy 00:25Z) and compose (02:05Z), id-17 reads `is_trustworthy` true and `out_of_window_flow` is gone. id-17-BYBIT-1's first stored return day is 2026-01-23 (it was 2026-01-26), and its 2026-10-26 seam row is -2.71 % (it was -82.8 %). `stale_mark_carry` remains, as expected, until Phase 301 UTAMARK. id-17 also gained `classified_rotation`, which is not this phase's doing: one of its MT5 keys hit a read timeout that night, so the compose exited it on 2026-12-19 through the departed path (`failing_key_exits`). That reason is benign and not blocking.
+  - **H-2, criterion 3.** The other five books (id-4, id-7, id-20, id-22, id-23) keep their verdict and reasons. Each book's curve, cut at the pre-merge reading's last day, hashes byte-equal to the pre-merge hash.
+  - **H-3.** The linked strategy's rows match the key's rows on the same 311 days, to within 1.4e-16. `negative_nav_guard` remains from the one 2026-01-22 day, as expected.
+  - **H-4.** The signed-in Overview of id-17, read in the founder's Chrome with no credential typed, is no longer "rebuilding". It draws the equity curve, the factsheet and the Risk section.
+- **ROADMAP:** the Phase 300 overview bullet is ticked `(completed 2026-12-21)`. The Progress row reads Complete with the closing reading. `phase complete` had overwritten that row's prose, and it was restored by hand.
+- **STATE:** completed phases go from 4 to 5 of 21 (24 %), and plans stay at 54 of 61. The Deferred Verification row for 300 is struck through as complete. `phase complete` had moved Current Position to Phase 155.2, which is wrong while phases run in parallel; it was restored by hand to list 300 as complete. The handler also renamed the milestone and added `current_phase` keys to the frontmatter; both were reverted. `state.json` marks 300 complete.
+
+### Notes
+- `phase complete 300` also ticked PROOF-01 in `REQUIREMENTS.md`. That was reverted, because PROOF-01 is closed at the v1.25 milestone audit, not by one phase.
+- The handler warned that `300-VALIDATION.md` is still a draft and that no `SECURITY.md` exists for this phase. Both were already true when the phase shipped (#1554 recorded the security audit's W1 and W2 as fixed, with no `SECURITY.md` written). They are recorded here and not changed.
+- Observation, not a defect of this phase: the Overview glance prints YTD TWR +11.46 % while the factsheet prints +80.94 % year to date. That is the class already recorded as 287 FIND-10 and routed to Phase 293 BOOKPERF.
+- No `TODOS.md` entry is closed by this phase.
+
 ## [0.133.162.10] - 2026-12-21 — Phase 289 BOOKAUM backend: each key's AUM terminal is written beside the book curve, with a named equity basis, and the MT5 credit field is stored
 
 Backend PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-02, BAUM-05 and the MT5 credit ruling). It changes `analytics-service/` only: no migration, workflow, router or UI file. The fields it adds are additive, and no displayed figure reads them yet, so it moves no displayed figure, MT5 included. The UI that reads them ships in a later PR. The branch applies the backend diff of 16 phase-branch commits: 4 feature, 6 test, 1 docs and 5 review-fix commits.
