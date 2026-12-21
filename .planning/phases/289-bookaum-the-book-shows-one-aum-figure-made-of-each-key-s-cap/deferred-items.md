@@ -12,3 +12,7 @@
 ## Resolved 2026-12-21 (orchestrator): S2 component renamed to `AumByStrategyTable`
 
 `recompute-verdict-census.test.ts` lists `StrategyBreakdownTable` as a retired surface (Phase 237), and plan 289-06 reused the name for S2. The retired list is the older pinned invariant, so the 289 component was renamed instead of taking the name off the list (Rule 7). Source, tests, and the forward-facing docs (plans 08 and 13, UI-SPEC, VALIDATION, PATTERNS) now say `AumByStrategyTable`. The SUMMARYs of plans 06 and 07 keep the old name as the historical record.
+
+## Resolved 2026-12-21 (orchestrator): Bybit exchange badge contrast
+
+Plan 07's seeded axe run was the first to put a Bybit key in front of axe. `/profile?tab=exchanges` failed `color-contrast` (serious) on the `BYB` badge: `#C2410C` on `#FFE4D6` measures 4.27:1, under the 4.5:1 minimum. The badge has used that colour since 2026-04-09, and every allocator with a Bybit key sees it. The fix moves the foreground to orange-800 `#9A3412`, which measures 6.03:1 on the same background. That is the same hue family and the same 800-shade pairing the Binance badge uses (`#92400E`). DESIGN.md does not define the badge colours, so no DESIGN.md token moves. The seeded axe cases are the gate. Their re-run comes with the UI PR's `e2e-seeded` job, or with the next local lane run.

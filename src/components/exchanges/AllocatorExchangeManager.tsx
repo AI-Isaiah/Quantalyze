@@ -225,7 +225,7 @@ const EXCHANGE_TAGS: Record<
 > = {
   binance: { label: "BNB", bg: "#FEF3C7", fg: "#92400E" },
   okx: { label: "OKX", bg: "#1F2937", fg: "#F9FAFB" },
-  bybit: { label: "BYB", bg: "#FFE4D6", fg: "#C2410C" },
+  bybit: { label: "BYB", bg: "#FFE4D6", fg: "#9A3412" }, // orange-800: 6.03:1 on its bg (orange-700 was 4.27:1, an axe color-contrast fail found by 289-07)
   kraken: { label: "KRK", bg: "#EDE9FE", fg: "#5B21B6" },
   deribit: { label: "DRB", bg: "#DBEAFE", fg: "#1E3A8A" },
   coinbase: { label: "CBS", bg: "#DBEAFE", fg: "#1D4ED8" },
