@@ -845,6 +845,12 @@ class _BybitCoinLevelWallet(NamedTuple):
     usd_sum: float  #: sum of the rows' usdValue (Bybit's equity-based figure per coin)
 
 
+#: One WARNING per cause of an unreadable coin-level wallet. The ``reason`` is a closed word
+#: (``coin_row_unreadable``, ``zero_equity``, ``invalid_price``, ``btc_zero_price``,
+#: ``usd_sum_vs_total_equity``): never a coin symbol, a quantity or an amount (T-13).
+_BYBIT_COIN_ROWS_REFUSED: Final[str] = "bybit uta mark: uta_totals_unreadable reason=%s"
+
+
 def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
     """Bybit's unweighted coin-level wallet W_u from the rows of the reply the gate already reads.
 
@@ -859,10 +865,10 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
     price. A price of exactly 0 (usdValue "0" on a worthless token) is a zero leg, not a refusal:
     ``_drop_bybit_dust_unpriced`` already clears such a coin as dust. The BTC row is the exception:
     a held BTC at an implied price of 0 is ``None``, because the dust drop would clear it and the
-    D-04 restatement would then add BTC back at the close, marking a NAV that has no BTC in it. A row whose ``walletBalance``
-    and ``equity`` both read 0 adds nothing and needs no ``usdValue`` (Bybit sends several coin
+    D-04 restatement would then add BTC back at the close, marking a NAV that has no BTC in it. A
+    row whose ``walletBalance`` and ``equity`` both read 0 adds nothing and needs no ``usdValue`` (Bybit sends several coin
     fields as empty strings). The coin is matched by its raw code upper-cased, as the dust join
-    does. Logs nothing: a refusal is the token (T-13: no coin symbol, no amount).
+    does. Each ``None`` logs one WARNING with a closed reason word (T-13: no coin symbol, no amount).
     """
     wallet_usd = 0.0
     btc_leg_usd = 0.0
@@ -870,26 +876,32 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
     usd_sum = 0.0
     for row in coins:
         if not isinstance(row, dict):
+            logger.warning(_BYBIT_COIN_ROWS_REFUSED, "coin_row_unreadable")
             return None
         qty = _finite_float(row.get("walletBalance"))
         equity = _finite_float(row.get("equity"))
         if qty is None or equity is None:
+            logger.warning(_BYBIT_COIN_ROWS_REFUSED, "coin_row_unreadable")
             return None
         if qty == 0.0 and equity == 0.0:
             continue
         usd_value = _finite_float(row.get("usdValue"))
         if usd_value is None:
+            logger.warning(_BYBIT_COIN_ROWS_REFUSED, "coin_row_unreadable")
             return None
         usd_sum += usd_value
         if qty == 0.0:
             continue
         if equity == 0.0:
+            logger.warning(_BYBIT_COIN_ROWS_REFUSED, "zero_equity")
             return None
         price = usd_value / equity
         if not math.isfinite(price) or price < 0.0:
+            logger.warning(_BYBIT_COIN_ROWS_REFUSED, "invalid_price")
             return None
         is_btc = str(row.get("coin")).upper() == "BTC"
         if is_btc and price == 0.0:
+            logger.warning(_BYBIT_COIN_ROWS_REFUSED, "btc_zero_price")
             return None
         leg = qty * price
         wallet_usd += leg
@@ -1058,6 +1070,7 @@ async def _read_bybit_uta_mark(
     if abs(coin_level.usd_sum - total_equity) > max(
         _BYBIT_USD_SUM_TOLERANCE_USD, _BYBIT_USD_SUM_TOLERANCE_REL * abs(total_equity),
     ):
+        logger.warning(_BYBIT_COIN_ROWS_REFUSED, "usd_sum_vs_total_equity")
         return "uta_totals_unreadable"
     if abs(coin_level.wallet_usd - our_wallet) > max(
         _BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL * abs(our_wallet),

@@ -914,6 +914,48 @@ async def test_a_held_btc_priced_at_zero_is_unreadable_not_a_mark() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("item_over", "ticker_fails", "reason"),
+    [
+        ({"coin": [_USDT_ROW, _without(_BTC_ROW, "usdValue")]}, frozenset(), "coin_row_unreadable"),
+        ({"coin": [_USDT_ROW, {**_BTC_ROW, "equity": "0"}]}, frozenset(), "zero_equity"),
+        (
+            {"coin": [{**_USDT_ROW, "usdValue": "284000"}, {**_BTC_ROW, "usdValue": "-125000"}]},
+            frozenset(), "invalid_price",
+        ),
+        (
+            {
+                "coin": [_USDT_ROW, uta_coin("BTC", "2.5", price="0")],
+                "totalWalletBalance": "25000", "totalEquity": "34000",
+            },
+            frozenset({"BTC"}), "btc_zero_price",
+        ),
+        ({"totalEquity": "160000"}, frozenset(), "usd_sum_vs_total_equity"),
+    ],
+    ids=[
+        "coin-row-unreadable", "zero-equity", "invalid-price", "btc-zero-price",
+        "usd-sum-vs-total-equity",
+    ],
+)
+async def test_each_unreadable_totals_cause_logs_one_closed_reason(
+    caplog: pytest.LogCaptureFixture,
+    item_over: dict[str, Any],
+    ticker_fails: frozenset[str],
+    reason: str,
+) -> None:
+    """F3: ``uta_totals_unreadable`` used to be one stored token with no log line, so after an
+    unusual Bybit reply nobody could tell which of six causes fired. Each cause now logs ONE
+    WARNING carrying a closed reason word, and (T-13) no coin symbol, quantity or amount."""
+    ex = _haircut_venue(item=_haircut_item(**item_over), ticker_fails=ticker_fails)
+    with caplog.at_level(logging.WARNING, logger="quantalyze.analytics.equity_reconstruction"):
+        out = await read_marked_equity_usd(ex, "bybit", btc_close=49600.0)
+    assert out == "uta_totals_unreadable"
+    lines = [r.getMessage() for r in caplog.records if "uta_totals_unreadable" in r.getMessage()]
+    assert lines == [f"bybit uta mark: uta_totals_unreadable reason={reason}"], caplog.text
+    assert not any(t in lines[0] for t in ("BTC", "USDT", "2.5", "125000", "25000", "160000"))
+
+
+@pytest.mark.asyncio
 async def test_a_zero_balance_coin_row_needs_no_usd_value() -> None:
     """A listed coin with walletBalance and equity both 0 adds nothing to either sum and is not
     required to carry a readable usdValue (Bybit sends several coin fields as empty strings): the
