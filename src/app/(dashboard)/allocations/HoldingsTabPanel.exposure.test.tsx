@@ -86,6 +86,7 @@ function renderPanel(
   exposure: ExposureSectionData,
   holdingsSummary: HoldingsRows = [],
   apiKeys: unknown[] = [],
+  extra: Record<string, unknown> = {},
 ) {
   return render(
     <HoldingsTabPanel
@@ -94,6 +95,7 @@ function renderPanel(
       holdingsSummary={holdingsSummary}
       apiKeys={apiKeys}
       exposure={exposure}
+      {...extra}
     />,
   );
 }
@@ -111,21 +113,22 @@ function isoDay(i: number): string {
 }
 
 describe("HoldingsTabPanel — Exposure section (99-04 wiring)", () => {
-  it("places the Exposure section AFTER Positions and BEFORE Outcomes", () => {
-    // WHY (198 D-02): Strategies, Positions, Exposure, Outcomes. Positions moved
-    // up from last; the retired Outcomes tab lands right after Exposure.
+  it("places Exposure BEFORE Positions, and Recorded allocations between Positions and Outcomes", () => {
+    // WHY (292-07, S6 order): Exposure, Positions, Recorded allocations, Outcomes, then the rest.
     const { container } = renderPanel(EMPTY_EXPOSURE);
-    const text = container.textContent ?? "";
-    const iStrategies = text.indexOf("STRATEGIES_SECTION");
     const positions = container.querySelector("section#positions")!;
     const exposureSection = container.querySelector('section[aria-label="Exposure"]')!;
     const outcomes = container.querySelector("section#outcomes")!;
-    expect(iStrategies).toBeGreaterThanOrEqual(0);
     expect(positions).not.toBeNull();
     expect(outcomes).not.toBeNull();
-    expect(positions.compareDocumentPosition(exposureSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(exposureSection.compareDocumentPosition(outcomes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(text.indexOf("STRATEGIES_SECTION")).toBeLessThan(text.indexOf("Positions"));
+    expect(exposureSection.compareDocumentPosition(positions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(positions.compareDocumentPosition(outcomes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Recorded allocations (the strategy-row table, a marker here) follows Positions
+    // and precedes Outcomes.
+    const recorded = container.querySelector('[data-testid="strategies-marker"]')!;
+    expect(recorded.textContent).toBe("STRATEGIES_SECTION");
+    expect(positions.compareDocumentPosition(recorded) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(recorded.compareDocumentPosition(outcomes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // The section is a real landmark with the aria-label the UI-SPEC pins.
     const section = container.querySelector('section[aria-label="Exposure"]');
@@ -231,6 +234,89 @@ describe("HoldingsTabPanel — Exposure section (99-04 wiring)", () => {
     // section carries no `as of` followed by a raw YYYY-MM-DD day.
     expect(section.textContent).toContain(`as of ${formatDay(isoDay(4))}`);
     expect(section.textContent).not.toMatch(/as of \d{4}-\d{2}-\d{2}/);
+  });
+
+  it("the per-key table sits under the card and above the charts, in one column", () => {
+    // WHY (292-07, S6 order): the card, then Exposure by key, then both charts,
+    // stacked at full width. A table mounted after the charts, or beside the card,
+    // would break the order the design approved.
+    const netPoints: NetExposurePoint[] = Array.from({ length: 5 }, (_, i) => ({
+      asof: isoDay(i),
+      netUsd: 100 + i * 10,
+      grossUsd: 200 + i * 10,
+    }));
+    const allocPoints: AllocationPoint[] = Array.from({ length: 5 }, (_, i) => ({
+      asof: isoDay(i),
+      venues: [
+        { venue: "binance", valueUsd: 60, weight: 0.6 },
+        { venue: "okx", valueUsd: 40, weight: 0.4 },
+      ],
+    }));
+    const { container } = renderPanel(
+      {
+        netSeries: { points: netPoints, gaps: [] },
+        allocationSeries: { points: allocPoints, gaps: [] },
+      },
+      DERIBIT_BOOK,
+    );
+    const section = container.querySelector('section[aria-label="Exposure"]')!;
+    const titles = Array.from(section.querySelectorAll("h4"))
+      .map((h) => h.textContent)
+      .filter((t) =>
+        [
+          "Exposure by asset class",
+          "Exposure by key",
+          "Net exposure over time",
+          "Allocation over time",
+        ].includes(t ?? ""),
+      );
+    expect(titles).toEqual([
+      "Exposure by asset class",
+      "Exposure by key",
+      "Net exposure over time",
+      "Allocation over time",
+    ]);
+    // The section keeps its h3 and grid-cols-1, and no wrapper puts two blocks side by side.
+    expect(section.querySelector("h3")?.textContent).toBe("Exposure");
+    expect(section.className.split(/\s+/)).toContain("grid-cols-1");
+    expect(section.innerHTML).not.toContain("lg:grid-cols-2");
+    // The card holds no table (LEAN-06); the one table in the section is the per-key one.
+    expect(exposureCard(section).querySelector("table")).toBeNull();
+    expect(section.querySelectorAll("table")).toHaveLength(1);
+  });
+
+  it("an allocation whose only rows are a departed key's renders the shipped honest-empty card", () => {
+    // WHY (N7-E): a revoked key's last-read BTC is shown by the tables under the
+    // toggle and enters no exposure figure. The card must not turn it into
+    // exposure, so it still reads "No current positions." and no per-key table.
+    const departedRow = holding({
+      symbol: "BTC",
+      venue: "binance",
+      holding_type: "spot",
+      side: "flat",
+      value_usd: 25000,
+      api_key_id: "key-gone",
+    });
+    const { container } = renderPanel(
+      EMPTY_EXPOSURE,
+      [],
+      [
+        {
+          id: "key-gone",
+          exchange: "binance",
+          label: "Old",
+          is_active: true,
+          sync_status: "revoked",
+          disconnected_at: null,
+        },
+      ],
+      { departedHoldings: [departedRow] },
+    );
+    const section = container.querySelector('section[aria-label="Exposure"]')!;
+    expect(section.textContent).toContain("No current positions.");
+    expect(section.querySelector('[data-testid="kpi-gross"]')).toBeNull();
+    expect(section.textContent).not.toContain("Exposure by key");
+    expect(section.querySelector("table")).toBeNull();
   });
 
   it("renders a >1000-row-backed volume shape without throwing (Phase-98 carry-forward)", () => {

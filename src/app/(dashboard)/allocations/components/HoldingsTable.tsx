@@ -481,7 +481,7 @@ function StrategyRowsTable({
     <section className="rounded-sm border border-border bg-surface">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
-          Strategies
+          Recorded allocations
         </h3>
       </div>
 
@@ -580,7 +580,7 @@ function StrategyRowsTable({
       )}
 
       {sortedRows.length > 0 && (
-        <ResponsiveTable label="Strategies">
+        <ResponsiveTable label="Recorded allocations">
         <table className="w-full text-sm" data-table="strategies">
           <thead>
             <tr className="border-b border-border text-left text-micro uppercase tracking-wider text-text-muted">

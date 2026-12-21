@@ -3,13 +3,11 @@
 /**
  * Phase 09.1 D-06 + D-11 + D-18 / F4b — Holdings tab body.
  *
- * Sections, top to bottom (Phase 198 D-02):
- *   1. **Strategies** — one row per onboarded portfolio strategy
- *      (`props.strategies` → `toStrategyRows` → `HoldingsTable strategyRows`).
- *      This is the primary surface: Strategy / Manager / Weight / Allocation /
- *      MTD / Sharpe / Max DD / Age, each row linking to the strategy factsheet.
- *      Strategy↔analytics data is real (server-projected); there is NO
- *      holding→strategy join, so raw exchange positions live in section 2.
+ * Sections, top to bottom (Phase 198 D-02, reordered by 292-07 / 288 §S6):
+ *   1. **Exposure** — the combined card, the per-key table (Exposure by key),
+ *      then the two over-time charts, in one column (`ExposureSection`). The card
+ *      reads the panel's own holdings (Phase 170.4, D-01); the two charts are fed
+ *      by the distinct `exposure` prop (D-03) and render honest-empty when empty.
  *   2. **Positions** (`#positions`, formerly the last section, moved up and
  *      renamed) — the allocator's raw synced positions, always shown with
  *      position-appropriate columns (no empty strategy columns):
@@ -20,7 +18,13 @@
  *        - spot balances via the legacy `HoldingsTable` (holding columns +
  *          revoked-key handling);
  *        - open derivative positions via `OpenPositionsTable`.
- *   3. **Exposure**.
+ *   3. **Recorded allocations** — one row per onboarded portfolio strategy
+ *      (`props.strategies` → `toStrategyRows` → `HoldingsTable strategyRows`),
+ *      formerly headed `Strategies` (G11, FQ-13: "strategy" names the S2 concept).
+ *      Strategy / Manager / Weight / Allocation / MTD / Sharpe / Max DD / Age, each
+ *      row linking to the strategy factsheet. Strategy↔analytics data is real
+ *      (server-projected); there is NO holding→strategy join, so raw exchange
+ *      positions live in section 2.
  *   4. **Outcomes** (`#outcomes`) — the retired Outcomes tab's content, the
  *      unchanged `OutcomesWidget` with its own empty state.
  *   5. **Watchlist & Optimizer**.
@@ -53,10 +57,9 @@ import { OutcomesTabPanel } from "./OutcomesTabPanel";
 // Phase 99 / 99-04 — DIRECT imports of the three exposure widgets. NOT routed
 // through the B7b-locked widgets/index.ts WIDGET_COMPONENTS barrel (these are
 // section-mounted, not part of the configurable dashboard grid).
-import { ExposureByClass } from "./widgets/positions/ExposureByClass";
+import { ExposureSection } from "./ExposureSection";
 import { exposureSnapshotFromHoldings } from "./lib/exposure-snapshot";
-import { NetExposureChart } from "./widgets/positions/NetExposureChart";
-import { AllocationOverTime } from "./widgets/allocation/AllocationOverTime";
+import { keyExposureRows } from "./lib/key-exposure";
 import type { ExposureSectionData } from "./lib/exposure-props";
 // Phase 100 / 100-04 (PI-04 + PI-05) — the two demo-hero sections mounted below
 // the exposure trio, fed by the distinct `favorites` / `optimizer` / `note`
@@ -436,7 +439,7 @@ export function HoldingsTabPanel(
 
   const [showRevoked, setShowRevoked] = useState(true);
 
-  // ── Section 1: the D-12-A UNION row set — own-capital MARKED strategies ∪
+  // ── Recorded allocations (section 3): the D-12-A UNION row set — own-capital MARKED strategies ∪
   //    this book's POSITIONS, joined by strategy id. Both halves are named
   //    explicitly: the marked half is what the allocator clicks `Allocate…` on
   //    (it has no position yet), and the position half is why no allocated
@@ -496,6 +499,19 @@ export function HoldingsTabPanel(
   const exposureSnapshot = useMemo(
     () => exposureSnapshotFromHoldings(holdingsSummary),
     [holdingsSummary],
+  );
+  // 292-07 (EXPO-01): the Exposure-by-key rows, the combined card split by key.
+  // The same `holdingsSummary` as the card (so the columns sum to it), plus the
+  // reader's empty-read keys, which get a `$0` row. Departed keys have no row.
+  const emptyReadKeyIds = props.emptyReadKeyIds;
+  const keyRows = useMemo(
+    () =>
+      keyExposureRows({
+        holdings: holdingsSummary,
+        apiKeys,
+        emptyReadKeyIds: emptyReadKeyIds ?? [],
+      }),
+    [holdingsSummary, apiKeys, emptyReadKeyIds],
   );
 
   // ── Map api_key.id → sync_status. A key PRESENT with a null status maps to
@@ -790,30 +806,14 @@ export function HoldingsTabPanel(
   // table instead of containing it (UI-SPEC scroller rule 4).
   return (
     <div data-tab-panel="holdings" className="grid grid-cols-1 gap-8">
-      {/* Section 1 — onboarded strategies (renders its own "Strategies" header). */}
-      <HoldingsTable
-        strategyRows={strategyRows}
-        hasAnyStrategies={props.hasAnyStrategies ?? false}
-        hasConnectedKeys={props.hasConnectedKeys ?? false}
-        strategiesReadFailed={props.strategiesReadFailed ?? false}
-        onAllocate={handleAllocate}
-        onEditAllocation={handleEditAllocation}
+      {/* Section 1 — Exposure (PI-01/02/03, EXPO-01). Leads the tab (292-07, S6
+          order): the card, then Exposure by key, then both charts, one column. */}
+      <ExposureSection
+        snapshot={exposureSnapshot}
+        keyRows={keyRows}
+        netSeries={props.exposure.netSeries}
+        allocationSeries={props.exposure.allocationSeries}
       />
-      {/* Keyed on the row + mode so reopening the dialog for a different row
-          (or flipping allocate↔edit) remounts it with a fresh prefill rather
-          than showing the previous row's amount. */}
-      {dialog && (
-        <AllocateDialog
-          key={`${dialog.mode}:${dialog.strategyId}`}
-          open
-          onClose={() => setDialog(null)}
-          mode={dialog.mode}
-          strategyId={dialog.strategyId}
-          strategyName={dialog.strategyName}
-          currentAmount={dialog.currentAmount}
-        />
-      )}
-
       {/* Section 2 — Positions (D-02, moved up from last and renamed from
           the old last-section heading): the allocator's raw synced positions,
           always shown, the only place a position is listed. */}
@@ -947,22 +947,31 @@ export function HoldingsTabPanel(
         ) : null}
       </section>
 
-      {/* Section 3 — Exposure (PI-01/02/03). Follows Positions (D-02); the
-          Outcomes section follows it, then Watchlist & Optimizer and Notes. The current card reads the panel's own
-          holdings (Phase 170.4, D-01); the two over-time charts are fed by the
-          distinct `exposure` prop (D-03) and render honest-empty when empty. */}
-      <section aria-label="Exposure" className="grid grid-cols-1 gap-4">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
-          Exposure
-        </h3>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <ExposureByClass snapshot={exposureSnapshot} />
-          <NetExposureChart {...props.exposure.netSeries} />
-          <div className="lg:col-span-2">
-            <AllocationOverTime {...props.exposure.allocationSeries} />
-          </div>
-        </div>
-      </section>
+      {/* Section 3 — Recorded allocations (292-07, G11, FQ-13): one row per onboarded
+          portfolio strategy, below Positions. The table renders its own header, and the
+          AllocateDialog host stays with it. */}
+      <HoldingsTable
+        strategyRows={strategyRows}
+        hasAnyStrategies={props.hasAnyStrategies ?? false}
+        hasConnectedKeys={props.hasConnectedKeys ?? false}
+        strategiesReadFailed={props.strategiesReadFailed ?? false}
+        onAllocate={handleAllocate}
+        onEditAllocation={handleEditAllocation}
+      />
+      {/* Keyed on the row + mode so reopening the dialog for a different row
+          (or flipping allocate↔edit) remounts it with a fresh prefill rather
+          than showing the previous row's amount. */}
+      {dialog && (
+        <AllocateDialog
+          key={`${dialog.mode}:${dialog.strategyId}`}
+          open
+          onClose={() => setDialog(null)}
+          mode={dialog.mode}
+          strategyId={dialog.strategyId}
+          strategyName={dialog.strategyName}
+          currentAmount={dialog.currentAmount}
+        />
+      )}
 
       {/* Section 4 — Outcomes (D-02), moved from its retired tab. The content is
           the unchanged OutcomesWidget with its own empty state; a legacy
