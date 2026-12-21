@@ -426,3 +426,89 @@ def test_a_near_total_loss_keeps_the_sum_identity() -> None:
     _assert_sums_to_the_stored_ytd(payload)
 
 
+# --------------------------------------------------------------------------------------
+# The leg roster: every key that carried any day of the book's return
+# --------------------------------------------------------------------------------------
+
+
+def test_roster_names_a_key_that_departed_in_an_earlier_year_but_has_no_ytd_contribution() -> None:
+    """B left on 2025-03-05; the book's last row is in 2026. B carried capital on days of the
+    record, so it is on ``return_legs``, but it has no day in the 2026 window, so it is absent from
+    ``key_contributions``."""
+    days = [d.strftime("%Y-%m-%d") for d in pd.date_range("2025-03-01", "2026-01-10")]
+    b_days = days[:5]
+    payload = _compose(
+        {"a": _flat(days, 0.001), "b": _flat(b_days, 0.002)},
+        {"a": A_LEVEL, "b": B_LEVEL},
+        departed_end_by_key={"b": b_days[-1]},
+    )
+    assert payload["returns"][-1]["date"] == "2026-01-10"
+    assert payload["return_legs"] == ["a", "b"]
+    assert [c["api_key_id"] for c in payload["key_contributions"]] == ["a"]
+    _assert_sums_to_the_stored_ytd(payload)
+
+
+def test_roster_names_a_carried_only_key_on_both_lists() -> None:
+    """B's returns are 0 on every day it has a prior level (a stale-mark carry): it earns nothing
+    and weighs on the denominator. It is still a leg of the book, and stores a 0.0 contribution."""
+    payload = _compose(
+        {"a": _flat(DAYS, 0.01), "b": _flat(DAYS[:3])}, {"a": A_LEVEL, "b": B_LEVEL}
+    )
+    assert payload["return_legs"] == ["a", "b"]
+    assert _by_id(payload)["b"] == 0.0
+    assert _by_id(payload)["a"] > 0.0
+
+
+def test_roster_omits_a_key_whose_only_emitted_day_is_its_join_day() -> None:
+    """B's single priced day is the book's last day: it joins there, with no prior level, so it
+    enters no sum on any emitted day and is on neither list."""
+    payload = _compose(
+        {"a": _flat(DAYS, 0.01), "b": _series([0.0], [LAST])}, {"a": A_LEVEL, "b": B_LEVEL}
+    )
+    assert payload["return_legs"] == ["a"]
+    assert [c["api_key_id"] for c in payload["key_contributions"]] == ["a"]
+
+
+def test_roster_omits_a_key_whose_every_level_day_is_an_undefined_return_day() -> None:
+    """Direct on the loop the roster is read from: k holds levels on days 1-3 but each of days 2
+    and 3 is a day its writer left out, so k never has a term; m is the only leg."""
+    days = ["2026-02-01", "2026-02-02", "2026-02-03"]
+    equity = {
+        "k": KeyEquity(pd.Series([100.0, 110.0, 120.0], index=days)),
+        "m": KeyEquity(pd.Series([300.0, 300.0, 330.0], index=days)),
+    }
+    returns = {"k": pd.Series([], dtype="float64"), "m": pd.Series([0.0, 0.1], index=days[1:])}
+    result = portfolio_returns(
+        equity, returns, dropped_days_by_key={"k": {days[1], days[2]}}
+    )
+    assert result.undefined_return_days == 2
+    legs = {unit for _day, terms in result.day_contributions for unit, _c in terms}
+    assert legs == {"m"}
+
+
+def test_roster_omits_a_no_capital_candidate_the_compose_took_back_out() -> None:
+    payload = compose_allocator_equity(
+        {"A": _flat(DAYS), "B": _flat(DAYS[:3])},
+        {"A": [], "B": [ExternalFlow(utc_day_iso=DAYS[2], usd_signed=-1_050.0)]},
+        {"A": A_LEVEL, "B": -50.0},
+        {},
+        realized_terminal_by_key={"A": (LAST, A_LEVEL), "B": (DAYS[2], -50.0)},
+        departed_end_by_key={"B": DAYS[2]},
+        no_capital_exit_by_key={"B": ("nonpositive", DAYS[2])},
+    )
+    assert "dropped_key" in payload["degrade_reasons"]
+    assert payload["return_legs"] == ["A"]
+    assert [c["api_key_id"] for c in payload["key_contributions"]] == ["A"]
+
+
+def test_roster_folds_a_hole_segment_into_its_key_and_stays_sorted_strings() -> None:
+    payload = _hole_book()
+    legs = payload["return_legs"]
+    assert legs == ["A", "B"] == sorted(legs)
+    assert all(isinstance(leg, str) and "#hole" not in leg for leg in legs)
+
+
+def test_roster_carries_only_ids_never_an_amount_a_venue_or_a_day() -> None:
+    payload = _year_boundary_book()
+    assert all(isinstance(leg, str) for leg in payload["return_legs"])
+    assert payload["return_legs"] == ["a", "b"]
