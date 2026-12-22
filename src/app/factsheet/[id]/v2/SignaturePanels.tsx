@@ -433,7 +433,7 @@ function niceTicks(lo: number, hi: number, count: number): { value: number; labe
  */
 function Explainer({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <details className="inline-block relative">
+    <details className="factsheet-v2-no-print inline-block relative">
       <summary
         aria-label={label}
         title={label}

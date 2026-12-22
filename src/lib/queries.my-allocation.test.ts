@@ -117,6 +117,9 @@ const state = vi.hoisted(() => ({
     // Phase 164.6.6.2.1 plan 17 — the stored unit of a native-unit account's
     // row (migration 20261010120000). Optional so existing seeds compile.
     quantity_unit?: string | null;
+    // Phase 291 plan 03 — the aliased JSON path `raw_payload->price_basis` as
+    // PostgREST returns it under the select alias. Optional so seeds compile.
+    price_basis?: unknown;
     // Phase 170.4 plan 07 — allocator_holdings.updated_at is NOT NULL; the
     // dashboard now reads it for the one-key-per-account-day rule.
     updated_at: string;
@@ -5847,6 +5850,86 @@ describe("getMyAllocationDashboard — a native account's Holdings row carries i
     const result = await getMyAllocationDashboard("user-1");
 
     expect(result.holdingsSummary[0].quantity_unit).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 291 FXCONVERT plan 03 (FX-03, T-291-09, T-291-10). A euro-valued row's
+// stored ECB basis (`allocator_holdings.raw_payload.price_basis`) travels from
+// the read to `holdingsSummary`. Only that one JSON path is selected, never the
+// whole `raw_payload`, and it is parsed by `readPriceBasis` at the boundary.
+// ---------------------------------------------------------------------------
+describe("getMyAllocationDashboard - a euro row's stored price basis reaches holdingsSummary (291 plan 03)", () => {
+  beforeEach(resetState);
+
+  const key = (id: string) => ({
+    id,
+    user_id: "user-1",
+    exchange: "okx",
+    label: `Key ${id}`,
+    is_active: true,
+    sync_status: "complete",
+    last_sync_at: "2026-12-18T00:00:00Z",
+    disconnected_at: null,
+    account_balance_usdt: 1084.2,
+    created_at: "2026-04-01T00:00:00Z",
+  });
+  const eurcRow = (price_basis: unknown) => ({
+    allocator_id: "user-1",
+    api_key_id: "key-eurc",
+    symbol: "EURC",
+    quantity: 1000,
+    mark_price: 1.0842,
+    value_usd: 1084.2,
+    venue: "okx",
+    holding_type: "spot" as const,
+    updated_at: "2026-12-18T04:00:00+00:00",
+    asof: "2026-12-18",
+    quantity_unit: "EURC",
+    ...(price_basis === undefined ? {} : { price_basis }),
+  });
+
+  it("selects the one JSON path price_basis, never the whole raw_payload", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("key-eurc")];
+    state.allocatorHoldings = [eurcRow({ unit: "EUR", rate: 1.0842, fixing_day: "2026-12-18" })];
+    const { getMyAllocationDashboard } = await import("./queries");
+    await getMyAllocationDashboard("user-1");
+
+    const rowsRead = chainAudit.entries.filter(
+      (e) => e.table === "allocator_holdings" && (e.select ?? "").includes("symbol"),
+    );
+    expect(rowsRead).toHaveLength(1);
+    expect(rowsRead[0].select).toContain("price_basis:raw_payload->price_basis");
+    expect(rowsRead[0].select).not.toMatch(/(^|[ ,])raw_payload(,|$)/);
+  });
+
+  it("holdingsSummary carries the stored basis, parsed", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("key-eurc")];
+    state.allocatorHoldings = [eurcRow({ unit: "EUR", rate: 1.0842, fixing_day: "2026-12-18" })];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    expect(result.holdingsSummary[0].price_basis).toEqual({
+      unit: "EUR",
+      rate: 1.0842,
+      fixingDay: "2026-12-18",
+    });
+  });
+
+  it.each([
+    ["a row with no stored basis (absent)", undefined],
+    ["a stored null", null],
+    ["a malformed basis (a string rate)", { unit: "EUR", rate: "1.0842", fixing_day: "2026-12-18" }],
+  ])("holdingsSummary reads %s as no basis", async (_label, stored) => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("key-eurc")];
+    state.allocatorHoldings = [eurcRow(stored)];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    expect(result.holdingsSummary[0].price_basis).toBeNull();
   });
 });
 

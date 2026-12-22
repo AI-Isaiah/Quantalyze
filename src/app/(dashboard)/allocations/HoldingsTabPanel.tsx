@@ -471,6 +471,8 @@ export function HoldingsTabPanel(
           // was valued at; the table decides nothing from the symbol.
           quantity_unit: h.quantity_unit ?? null,
           mark_price_usd: h.mark_price_usd,
+          // Phase 291 plan 03 (FX-03): the stored euro basis, or null.
+          price_basis: h.price_basis ?? null,
           api_key_id: h.api_key_id,
           source_key_sync_status: status,
           source_key_missing: !keyStatusById.has(h.api_key_id),

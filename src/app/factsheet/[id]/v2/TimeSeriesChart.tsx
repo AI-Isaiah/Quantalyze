@@ -961,9 +961,10 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
                   onClick={() => setScale(s)}
                   className={
                     "px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider rounded-sm border " +
+                    // On paper the active scale still says how to read the axis; the other is only a button.
                     (scale === s
                       ? "bg-accent text-white border-accent"
-                      : "bg-surface-subtle text-text-2 border-border hover:bg-surface")
+                      : "factsheet-v2-no-print bg-surface-subtle text-text-2 border-border hover:bg-surface")
                   }
                 >
                   {s}
@@ -1554,7 +1555,7 @@ function ExportMenu({
   };
 
   return (
-    <details className="relative">
+    <details className="factsheet-v2-no-print relative">
       <summary
         className="cursor-pointer list-none px-2 py-0.5 pointer-coarse:px-3 pointer-coarse:py-2 pointer-coarse:min-h-[44px] inline-flex items-center text-[10px] font-mono uppercase tracking-wider rounded-sm border bg-surface-subtle text-text-2 border-border hover:bg-surface"
         title="Download chart data or image"

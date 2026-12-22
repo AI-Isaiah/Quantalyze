@@ -61,33 +61,49 @@ _BENCHMARK_MAX_PAGES = 20
 
 
 # The Binance hosts that serve the same public BTCUSDT daily klines, tried in
-# order before the CoinGecko fallback. `data-api.binance.vision` is the base
+# order before OKX and CoinGecko. `data-api.binance.vision` is the base
 # Binance's spot API docs direct public market-data-only callers to ("Market
 # Data Only URLs"); `api.binance.com` stays second. Both serve identical
 # candles, so falling from one to the other mixes no sources.
 #
 # Why (TODOS `[270-BENCHMARK-REFRESH-HALF-FAILS]`, Sentry QUANTALYZE-1M/-1N/
 # -2M/-2N/-3D): `api.binance.com` answers HTTP 418, its IP auto-ban, to the
-# Railway egress on about half the nights at the 00:05Z refresh, and CoinGecko
-# then answers 429 or lacks the newest day, so the run fails "no BTC series"
-# and the night's close is later written from CoinGecko, up to ~0.30% off
-# Binance's. Whether the market-data host escapes the same ban cannot be
-# measured before deploy; if it does not, the chain falls through exactly as
-# before.
+# Railway egress on about half the nights at the 00:05Z refresh, and so does the
+# market-data host (measured on the nights of 2026-12-17, -19 and -20).
+# CoinGecko then answers 429 or lacks the newest day, so before OKX was added
+# the run failed "no BTC series".
 _BINANCE_KLINES_BASES: tuple[str, ...] = (
     "https://data-api.binance.vision",
     "https://api.binance.com",
 )
 
 
+# OKX, tried after the Binance hosts and before CoinGecko. `1Dutc` is the bar
+# that opens at 00:00 UTC (plain `1D` opens at 00:00 UTC+8), so a candle's open
+# time and close carry the same day label and the same close convention as
+# Binance's. Its BTC-USDT closes are within 0.017% of Binance's over the 45 days
+# to 2026-12-20 and within 0.081% over the 999 days to that date. The history
+# endpoint is used because `market/candles` stops at the latest 1,440 candles
+# and a `since` window can be longer; it carries the newest candles too.
+_OKX_CANDLES_URL = "https://www.okx.com/api/v5/market/history-candles"
+_OKX_PAGE_SIZE = 300  # the documented maximum
+
+
 async def fetch_btc_daily_prices(days: int = 1000) -> pd.Series:
-    """Fetch BTC daily closing prices: each Binance host in turn, then CoinGecko."""
+    """Fetch BTC daily closing prices: each Binance host in turn, then OKX, then
+    CoinGecko."""
     for base in _BINANCE_KLINES_BASES:
         try:
             return await _fetch_from_binance(days, base)
         except Exception as e:
             logger.warning("Binance fetch from %s failed: %s", base, str(e))
-    logger.warning("Every Binance host failed. Trying CoinGecko.")
+    logger.warning("Every Binance host failed. Trying OKX.")
+    try:
+        return await _fetch_from_okx(days)
+    except Exception as e:
+        logger.warning(
+            "OKX fetch failed (%s): %s. Trying CoinGecko.", type(e).__name__, str(e)
+        )
     return await _fetch_from_coingecko(days)
 
 
@@ -135,6 +151,51 @@ async def _fetch_from_binance(
     return pd.Series(closes, index=pd.DatetimeIndex(dates), name="BTC")
 
 
+async def _fetch_from_okx(days: int) -> pd.Series:
+    """Fetch confirmed BTC-USDT daily candles from OKX, paged newest first.
+
+    OKX reports an error as HTTP 200 with a non-zero ``code``, so that is raised
+    here. Only a candle OKX marks complete (``confirm`` = "1") with a finite,
+    positive close is kept; a dropped or missing day stays missing. Raises when
+    yesterday's close is not among them, so the caller falls through to
+    CoinGecko rather than taking a series without the newest day.
+    """
+    today = _utc_today()
+    yesterday = today - timedelta(days=1)
+    first_day = today - timedelta(days=days - 1)  # the oldest day Binance returns
+
+    closes: dict[date, float] = {}
+    params = {"instId": "BTC-USDT", "bar": "1Dutc", "limit": str(_OKX_PAGE_SIZE)}
+    async with httpx.AsyncClient(timeout=30) as client:
+        for _page in range(20):  # 6,000 days: more than any window
+            resp = await client.get(_OKX_CANDLES_URL, params=dict(params))
+            resp.raise_for_status()
+            body = resp.json()
+            if body.get("code") != "0":
+                raise ValueError(f"OKX answered code {body.get('code')}")
+            batch = body["data"]
+            if not batch:
+                break
+            for candle in batch:
+                ms, close = int(candle[0]), float(candle[4])
+                day = pd.Timestamp(ms, unit="ms").date()
+                if candle[8] != "1" or ms % 86_400_000 != 0 or day < first_day:
+                    continue
+                if math.isfinite(close) and close > 0:
+                    closes[day] = close
+            oldest_ms = int(batch[-1][0])
+            if pd.Timestamp(oldest_ms, unit="ms").date() <= first_day:
+                break
+            params["after"] = str(oldest_ms)  # OKX: records EARLIER than this ts
+
+    if yesterday not in closes:
+        raise ValueError(f"OKX has no confirmed candle for {yesterday}")
+    ordered = sorted(closes)
+    return pd.Series(
+        [closes[d] for d in ordered], index=pd.DatetimeIndex(ordered), name="BTC"
+    )
+
+
 async def _fetch_from_coingecko(days: int) -> pd.Series:
     """Fallback: CoinGecko free API (handles US geo-restriction on Binance).
 
@@ -175,9 +236,11 @@ async def _fetch_from_coingecko(days: int) -> pd.Series:
             continue
         # A `D 00:00 UTC` stamp is the price at the START of day D, which is
         # Binance's close of day D-1 (measured 2026-10-09: same-date pairing
-        # off by up to 2.6 percent, shifted pairing by about 0.05 percent).
+        # off by up to 2.6 percent). Shifted, it is still a different price:
+        # the 11 CoinGecko closes stored from 2026-11-08 to 2026-12-21 are up
+        # to 0.30 percent off Binance's, so this source is the last resort.
         # CoinGecko publishes it at 00:10 UTC. Store it under D-1, the date
-        # Binance would have used, so the two sources agree in the cache.
+        # Binance would have used, so the two sources agree on the day.
         dates.append((pd.Timestamp(ms, unit="ms") - pd.Timedelta(days=1)).date())
         closes.append(price)
 

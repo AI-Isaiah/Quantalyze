@@ -42,7 +42,7 @@ export function RollingWindowChoice({
   onChange: (next: RollingChoice) => void;
 }) {
   return (
-    <div data-testid="rolling-window-choice">
+    <div data-testid="rolling-window-choice" className="factsheet-v2-no-print">
       <SegmentedControl
         ariaLabel="Rolling window"
         activeId={value}

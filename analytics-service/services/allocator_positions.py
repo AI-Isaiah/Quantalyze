@@ -66,6 +66,7 @@ from services.account_unit import (
     classify_account_currency,
 )
 from services.closed_sets import (
+    EUR_PEGGED,
     MT5_DISABLED_DETAIL,
     NON_CCXT_VENUES,
     SFOX_DISABLED_DETAIL,
@@ -83,6 +84,7 @@ from services.mt5_client import (
     Mt5Session,
 )
 from services.mt5_validation import classify_mt5_login_error, is_mt5_login_refusal
+from services.fx_rates import FxFixingsReadError, FxRate, read_eur_rates
 from services.native_to_usd import latest_completed_close_day, price_live_balance
 from services.price_rule import is_stable_value, usable_price
 # MT5CONC-02 — the ONE terminal-lock registry, imported from the leaf module
@@ -193,6 +195,10 @@ NATIVE_UNPRICED_KIND_PREFIX = "native_unpriced:"
 # well be there. Names the real cause; transient, so the poll retries. At most 60 characters,
 # like the unpriced note it must never be mistaken for.
 MT5_BTC_CLOSES_UNREADABLE_NOTE = "Couldn't read BTC prices — sync will retry automatically."
+# Phase 291 FX-03 -- the EUR rate READ failed, which is not "no fixing stored": the fixing may
+# well be there. Same shape and limit as the BTC note above: rendered verbatim as the key's
+# sync note, 60 characters or fewer; transient, so the poll retries instead of writing gaps.
+EUR_RATES_UNREADABLE_NOTE = "Couldn't read EUR rates — sync will retry automatically."
 MT5_UNREACHABLE_NOTE = "MT5 terminal unreachable — sync will retry automatically."
 MT5_MISSING_ACCOUNT_REF_NOTE = (
     "MT5 holdings sync couldn't identify this account — sync will retry "
@@ -668,6 +674,14 @@ async def _fetch_spot_rows(
     STABLECOIN_SPLIT_SUFFIXES, the rule the reconstruct anchor applies) get
     mark_price=1.0 without a ticker call.
 
+    Euro-pegged assets (``closed_sets.EUR_PEGGED``: EUR, EURC, EURI; 291 FX-03) are
+    valued at the ECB EUR rate ``fx_rates.read_eur_rates`` gives the latest completed UTC
+    day (1 EURC = 1 EURI = 1 EUR), read ONCE per poll and only when such an asset is held,
+    never at $1 and never at the venue ticker, which is not requested for them. The row
+    stores ``raw_payload["price_basis"] = {unit, rate, fixing_day}`` with the fixing's own
+    date. A day with no fixing within ``FX_MAX_CARRY_DAYS`` is the named gap below; a failed
+    read raises ``AllocatorHoldingsSyncTransientError(EUR_RATES_UNREADABLE_NOTE)``.
+
     Any other asset whose ticker gives no usable ``last`` is a NAMED GAP row
     (MARKSOURCE D-02), never a measured $0: ``mark_price`` 0.0, ``value_usd`` 0.0 and
     ``raw_payload["price_gap"] = True``. The columns are NOT NULL, and ``mark_price
@@ -746,10 +760,29 @@ async def _fetch_spot_rows(
     if not non_zero:
         return []
 
-    # Bulk ticker fetch for non-stablecoin assets only.
+    # FX-03: one EUR rate read per poll, only when a euro-pegged asset is held. A failed
+    # read retries; it is never turned into gap rows (that would hide the outage).
+    eur_rate: FxRate | None = None
+    if any(asset in EUR_PEGGED for asset in non_zero):
+        eur_day = latest_completed_close_day(_utc_now()).date()
+        try:
+            eur_rates = await read_eur_rates(eur_day, eur_day)
+        except FxFixingsReadError as exc:
+            if _must_reach_handler_unwrapped(exc):
+                raise
+            logger.warning(
+                "fetch_allocator_holdings: EUR rates unreadable on %s (%s) -- "
+                "retrying rather than writing price gaps",
+                exchange_name,
+                type(exc).__name__,
+            )
+            raise AllocatorHoldingsSyncTransientError(EUR_RATES_UNREADABLE_NOTE) from exc
+        eur_rate = eur_rates.get(eur_day)
+
+    # Bulk ticker fetch for non-stablecoin, non-euro assets only.
     need_tickers = [
         f"{asset}/USDT" for asset in non_zero
-        if not is_stable_value(asset)
+        if not is_stable_value(asset) and asset not in EUR_PEGGED
     ]
     tickers: dict[str, dict[str, Any]] = {}
     if need_tickers:
@@ -794,8 +827,23 @@ async def _fetch_spot_rows(
     rows: list[dict[str, Any]] = []
     for asset, qty in non_zero.items():
         price_gap = False
+        price_basis: dict[str, Any] | None = None
         if is_stable_value(asset):
             mark_price = 1.0
+        elif asset in EUR_PEGGED:
+            # FX-03: the ECB rate for the day, with the fixing's own date. No usable rate
+            # is a gap, never $1 and never the venue ticker.
+            eur_usable = usable_price(eur_rate.rate) if eur_rate is not None else None
+            if eur_rate is None or eur_usable is None:
+                mark_price = 0.0
+                price_gap = True
+            else:
+                mark_price = eur_usable
+                price_basis = {
+                    "unit": "EUR",
+                    "rate": eur_usable,
+                    "fixing_day": eur_rate.fixing_date.isoformat(),
+                }
         else:
             t = tickers.get(f"{asset}/USDT") or {}
             usable = usable_price(t.get("last"))
@@ -815,6 +863,8 @@ async def _fetch_spot_rows(
         }
         if price_gap:
             raw_payload["price_gap"] = True
+        if price_basis is not None:
+            raw_payload["price_basis"] = price_basis
         spot_row: dict[str, Any] = {
             "venue": exchange_name,
             "symbol": asset,              # D-16: raw currency code, no suffix
@@ -1809,6 +1859,8 @@ async def fetch_allocator_holdings(
     # copy and which the handler retries.
     try:
         spot_rows = await _fetch_spot_rows(exchange_name, exchange)
+    except AllocatorHoldingsSyncTransientError:
+        raise  # already end-user copy naming its own cause (the EUR rates read)
     except Exception as exc:  # noqa: BLE001
         if _must_reach_handler_unwrapped(exc):
             raise
@@ -1860,6 +1912,8 @@ async def fetch_allocator_holdings(
                 spot_rows = await _fetch_spot_rows(
                     exchange_name, exchange, okx_cash_bal=False
                 )
+            except AllocatorHoldingsSyncTransientError:
+                raise
             except Exception as spot_exc:  # noqa: BLE001
                 if _must_reach_handler_unwrapped(spot_exc):
                     raise
