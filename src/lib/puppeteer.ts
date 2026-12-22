@@ -1,4 +1,7 @@
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Browser, Page } from "puppeteer-core";
+import { PDF_SYMBOL_FONT_BASE64 } from "@/lib/pdf-symbol-font";
 
 const DEFAULT_MAC_CHROME =
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -81,6 +84,21 @@ export function __resetPdfSemaphoreForTests() {
   waiters.length = 0;
 }
 
+/** Where the `fonts.conf` in `@sparticuz/chromium` looks for fonts at run time (a fixed path there). */
+const SERVERLESS_FONT_DIR = "/tmp/fonts";
+
+/**
+ * Put the symbol font (`pdf-symbol-font.ts`) where Chromium's font lookup finds it. Called after
+ * the package has unpacked its own fonts. Written to a private name and renamed, so a second
+ * launch on the same instance never reads a half-written file.
+ */
+export async function installPdfSymbolFont(dir: string = SERVERLESS_FONT_DIR): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  const partial = join(dir, `.quantalyze-pdf-symbols-${crypto.randomUUID()}`);
+  await writeFile(partial, Buffer.from(PDF_SYMBOL_FONT_BASE64, "base64"));
+  await rename(partial, join(dir, "quantalyze-pdf-symbols.ttf"));
+}
+
 /**
  * Launch a headless Chromium browser that works on both Vercel's serverless
  * runtime and local dev. On serverless it uses @sparticuz/chromium (a
@@ -101,6 +119,8 @@ export async function launchBrowser(): Promise<Browser> {
   const launchPromise: Promise<Browser> = isServerless
     ? (async () => {
         const chromium = (await import("@sparticuz/chromium")).default;
+        const executablePath = await chromium.executablePath();
+        await installPdfSymbolFont();
         return puppeteer.launch({
           args: chromium.args,
           // @sparticuz/chromium v149 removed the `defaultViewport` getter;
@@ -114,7 +134,7 @@ export async function launchBrowser(): Promise<Browser> {
             isMobile: false,
             width: 1920,
           },
-          executablePath: await chromium.executablePath(),
+          executablePath,
           headless: true,
         });
       })()

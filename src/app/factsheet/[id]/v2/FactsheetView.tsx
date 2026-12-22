@@ -107,6 +107,8 @@ import { MasterBrush } from "./MasterBrush";
 import { StressWindowsPanel } from "./StressWindowsPanel";
 import { CollapsibleSection, COLLAPSIBLE_OPEN_ALL_EVENT } from "@/components/ui/CollapsibleSection";
 import { LazyMount } from "./LazyMount";
+import { SignaturesSection } from "./SignaturePanels";
+import { CrossSignaturesSection } from "./CrossSignaturePanels";
 import { AdvancedDisclosure } from "./AdvancedDisclosure";
 import { relativeFiguresShown } from "./benchmark-joint-state";
 import { CHART_HINT_ID, ChartHint, ChartHintContext } from "./chart-hint";
@@ -128,11 +130,9 @@ import {
 } from "@/lib/factsheet/display-sign";
 
 /**
- * Code-split the three heaviest panels off the initial route bundle. These
- * components are below-the-fold and already wrapped in LazyMount, but
- * LazyMount only defers MOUNTING — the JS is still in the initial chunk.
- * next/dynamic creates a separate chunk that the client only fetches when
- * the component is about to render. Saves ~30-50KB gzip from first paint.
+ * Code-split the heatmap panels off the initial route bundle: next/dynamic
+ * creates a separate chunk that the client only fetches when the component is
+ * about to render.
  *
  * ssr:false is safe because the entire factsheet view is "use client" —
  * server-render of these panels is already a no-op via the parent context.
@@ -145,14 +145,8 @@ const DailyReturnsHeatmap = dynamic(
   () => import("./HeatmapPanels").then(m => ({ default: m.DailyReturnsHeatmap })),
   { ssr: false, loading: () => <PanelSkeleton h={600} /> },
 );
-const SignaturesSection = dynamic(
-  () => import("./SignaturePanels").then(m => ({ default: m.SignaturesSection })),
-  { ssr: false, loading: () => <PanelSkeleton h={500} /> },
-);
-const CrossSignaturesSection = dynamic(
-  () => import("./CrossSignaturePanels").then(m => ({ default: m.CrossSignaturesSection })),
-  { ssr: false, loading: () => <PanelSkeleton h={500} /> },
-);
+// The signature panels are NOT dynamic: they sit behind LazyMount, which mounts them inside the
+// `beforeprint` event. A code chunk cannot load in there, so they would print as skeletons.
 
 function PanelSkeleton({ h }: { h: number }) {
   return (
@@ -371,8 +365,12 @@ function UnitSwitchLeverageHold({ held, children }: { held: boolean; children: R
   return <LeverageContext.Provider value={held ? heldValue : real}>{children}</LeverageContext.Provider>;
 }
 
-/** Every details element the print hardening forces open: all of them but the Advanced disclosure. */
-const PRINT_FORCE_OPEN_SELECTOR = "details:not(#factsheet-advanced)";
+/**
+ * Every collapsed SECTION, which the print hardening forces open. Not the Advanced disclosure, and
+ * not a popover (Export, Display, the "?" explainer): those carry `factsheet-v2-no-print`, and an
+ * open popover prints on top of the chart under it.
+ */
+const PRINT_FORCE_OPEN_SELECTOR = "details:not(#factsheet-advanced):not(.factsheet-v2-no-print)";
 
 /**
  * Shell that reads the colorblind toggle from context and applies the FT
@@ -402,7 +400,7 @@ function FactsheetShell({
 
   // Print hardening: collapsed <details> sections are hidden by default
   // browser behavior, so a print would lose any section the user closed.
-  // beforeprint forces every detail open EXCEPT #factsheet-advanced (Phase 196, D-04: it prints in the
+  // beforeprint forces every section open EXCEPT #factsheet-advanced (Phase 196, D-04: it prints in the
   // state the reader left it; closed prints the opening view only). The sections INSIDE an
   // open Advanced are still forced open. afterprint restores prior state.
   React.useEffect(() => {
@@ -2530,7 +2528,7 @@ function KpiStrip({
           border: "1px solid var(--color-border)",
         }}
       >
-      <div className={`grid grid-cols-2 @md:grid-cols-3 ${containerCols} @5xl:divide-y-0`} style={{ }}>
+      <div className={`factsheet-v2-print-grid grid grid-cols-2 @md:grid-cols-3 ${containerCols} @5xl:divide-y-0`} style={{ }}>
         {items.map(it => (
           <div
             key={it.label}
@@ -3539,7 +3537,7 @@ function DisplayMenu() {
   const { colorblind, setColorblind, regimes, setRegimes } = useToggles();
   const activeCount = (colorblind ? 1 : 0) + (regimes ? 1 : 0);
   return (
-    <details className="relative">
+    <details className="factsheet-v2-no-print relative">
       <summary className="list-none cursor-pointer px-2.5 py-1 text-caption rounded-sm border bg-surface-subtle text-text-2 border-border hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent min-h-[28px] pointer-coarse:min-h-[44px] inline-flex items-center gap-1">
         Display
         {activeCount > 0 && (

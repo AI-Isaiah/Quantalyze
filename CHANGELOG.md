@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.26] - 2026-12-22 — the factsheet PDFs print without open menus, with the headline figures on page 1 and Returns Signatures filled in
+
+Layout fixes for `/api/factsheet/[id]/pdf` and `/api/factsheet/[id]/tearsheet.pdf`, and for a reader's own print of the page. No figure, label or calculation changes, and the page on screen is the same. Measured on an invented 700-day strategy: the report goes from 16 to 18 pages (no blank page, and 16 charts that were missing before), the tear sheet from 5 to 4, and a factsheet printed with Advanced closed from 4 to 3.
+
+### Fixed
+- **The Export menu printed open over the top right of every chart.** The print code opens every collapsed `<details>` so that no section is lost, and a popover is a `<details>` too. It now skips the ones marked `factsheet-v2-no-print`: Export, Display and the "?" explainers. Those buttons, the inactive half of LOG / LINEAR, the rolling-window choice and the sections' HIDE label and arrow no longer print. The active scale does, because it says how to read the axis. A section the reader collapsed still prints in full.
+- **The headline figures filled a page of their own and left page 1 mostly empty.** The print stylesheet turns every grid into a stack. The KPI strip now opts out and prints three to a row. Every other grid prints as before.
+- **Returns Signatures printed as its heading and a blank page.** The content was missing, not pushed: the panels mount when they scroll into view, and paper does not scroll. `LazyMount` now also mounts on `beforeprint`, inside the event. The two signature modules are imported statically, because a code chunk cannot load in that event and the print showed grey loading boxes instead. The two sections may now break between charts, so the heading keeps its first chart.
+- **"→" and "⚠" printed as empty boxes,** in the Style Drift and Stress Windows dates and in front of the caveats under the headline figures. The web fonts load the `latin` subset, which has neither, and the only system font on the PDF function is the Open Sans in `@sparticuz/chromium`, which has neither. `launchBrowser` now adds a 1.7 KB font with those two glyphs, cut from DejaVu Sans (licence in `src/lib/pdf-symbol-font.LICENSE.txt`). Chromium uses it only for a character no other font has.
+
+### Tests
+- `FactsheetBody.advanced.test.tsx`: popovers stay closed and unprinted, the active scale prints, and the signature panels are there when the `beforeprint` listeners return.
+- `pdf-symbol-font.test.ts` reads the text the factsheet can print and fails on a character that no font on the server covers. `puppeteer.test.ts` checks that the font is in place before Chromium starts.
+- `composite-factsheet-render.spec.ts` checks the print stylesheet in a real browser: no Export button, and the headline figures three to a row.
+
+### Notes
+- Chromium 158 did not cause the boxes. Its package ships the same three Open Sans files as 153, byte for byte. Checked with this repo's `launchBrowser()` and Chromium 158 in an x64 Lambda Node 24 container: five empty boxes across the two PDFs without the font, none with it.
+- Not changed: the five-number, benchmark-greeks and Terms figures still print one per row, and the rest of the last page still prints in the page's grey.
+
 ## [0.133.162.25] - 2026-12-22 — Phase 291 FXCONVERT PR-A: a euro balance or flow on an exchange is valued at the stored ECB rate, and the native-to-USD converter prices any unit from its own series
 
 PR-A of Phase 291 FXCONVERT (FX-03, and the shared groundwork for FX-02 and FX-06) of milestone v1.25 PORTFOLIO. Not held under P-12: no MT5 path changes and BTC output is unchanged. PROD held no euro balance on any exchange key when the phase was scoped (2026-12-21), so no current figure moves. The MT5 half (a EUR MT5 account converting to USD) is PR-B, and the AUM headline's incomplete-day line is PR-UI. Both are held until 155.2 passes.

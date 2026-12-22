@@ -20,6 +20,36 @@ vi.mock("puppeteer-core", () => ({
   launch: vi.fn(),
 }));
 
+const fsCalls = vi.hoisted(() => ({ rename: vi.fn(async () => {}) }));
+vi.mock("node:fs/promises", () => ({
+  mkdir: vi.fn(async () => undefined),
+  writeFile: vi.fn(async () => {}),
+  rename: fsCalls.rename,
+}));
+vi.mock("@sparticuz/chromium", () => ({
+  default: { args: [], executablePath: vi.fn(async () => "/tmp/chromium") },
+}));
+
+describe("launchBrowser() on the server", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  // Chromium reads its fonts at start, so a font that lands after the launch prints as boxes.
+  it("has the symbol font in place before Chromium starts", async () => {
+    vi.stubEnv("VERCEL", "1");
+    const puppeteer = await import("puppeteer-core");
+    vi.mocked(puppeteer.launch).mockResolvedValue({} as never);
+    const { launchBrowser } = await import("./puppeteer");
+    await launchBrowser();
+    expect(fsCalls.rename).toHaveBeenCalledWith(expect.any(String), "/tmp/fonts/quantalyze-pdf-symbols.ttf");
+    expect(fsCalls.rename.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(puppeteer.launch).mock.invocationCallOrder[0],
+    );
+  });
+});
+
 describe("launchBrowser() timeout guard", () => {
   beforeEach(() => {
     vi.useFakeTimers();
