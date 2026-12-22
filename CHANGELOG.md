@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.23] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 0e921706
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51051781456`, after the PROD apply of merge `0e921706`: sha256 `f6fe9613…` → `b89d9e29…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 160 → 160, distinct function names 158 → 158, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261222010000_draft_sweep_keeps_key_with_holdings.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-22` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.22 → 0.133.162.23.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=366 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 160 — MATCH 157, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51051781456` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51051781456` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.22] - 2026-12-22 — Phase 294 KEYREMOVAL follow-up: a key with holdings is kept when a draft on it is discarded
 
 Migration PR, on its own (V-3). One function body, no table, policy, grant or row change, and no displayed figure moves (P-12).

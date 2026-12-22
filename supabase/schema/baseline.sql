@@ -4879,6 +4879,12 @@ BEGIN
     RETURN 0;
   END IF;
 
+  -- SWEEP-HOLDINGS: a key that carries holdings is a connected account, not a leftover of the draft, so it is left
+  -- alone. The same clause cleanup_abandoned_wizard_drafts has.
+  IF EXISTS (SELECT 1 FROM public.allocator_holdings h WHERE h.api_key_id = p_api_key_id) THEN
+    RETURN 0;
+  END IF;
+
   -- SWEEP-HISTORY-BRANCH (single key): a key with history is tombstoned, never erased.
   IF public._api_key_has_history(p_api_key_id) THEN
     IF public._tombstone_api_key(p_api_key_id) THEN
@@ -4898,7 +4904,7 @@ $$;
 ALTER FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_id" "uuid") IS 'Atomic orphan-key revoke (audit M-0347), re-based by Phase 294 KEYREMOVAL (KEY-02, CONTEXT [C8, OQ-4]). For the key it is allowed to touch, a live key the caller owns (or any live key for a service caller, auth.uid() NULL and role not anon), that feeds no strategy (strategies.api_key_id or any strategy_keys row): a key with history (key-mode csv_daily_returns, api_key_nav_marks, or an allocator_equity_derived key_inputs row) is TOMBSTONED, a key without is hard-deleted. A tombstone is left alone. Returns the number of keys whose credentials were removed, deleted or tombstoned: 1 or 0. Enqueues no compose.';
+COMMENT ON FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_id" "uuid") IS 'Atomic orphan-key revoke (audit M-0347), re-based by Phase 294 KEYREMOVAL (KEY-02, CONTEXT [C8, OQ-4]). For the key it is allowed to touch, a live key the caller owns (or any live key for a service caller, auth.uid() NULL and role not anon), that feeds no strategy (strategies.api_key_id or any strategy_keys row) and carries no allocator_holdings row: a key with history (key-mode csv_daily_returns, api_key_nav_marks, or an allocator_equity_derived key_inputs row) is TOMBSTONED, a key without is hard-deleted. A tombstone, and a key with holdings, is left alone. Returns the number of keys whose credentials were removed, deleted or tombstoned: 1 or 0. Enqueues no compose.';
 
 
 
