@@ -29,10 +29,6 @@ const ALERT = z.discriminatedUnion("kind", [
     total: z.number(),
   }),
   z.object({
-    kind: z.literal("process_key_no_attempts"),
-    last_attempt_at: z.iso.datetime().nullable(),
-  }),
-  z.object({
     kind: z.literal("process_key_failed"),
     flow_type: z.enum(["teaser", "onboard", "resync", "csv"]),
     status: z.number().int(),
@@ -90,10 +86,6 @@ const KINDS: Record<
   process_key_error_rate_warn: {
     level: "warning",
     message: "process-key error rate above the warning threshold",
-  },
-  process_key_no_attempts: {
-    level: "warning",
-    message: "No process-key attempt for more than two windows",
   },
   process_key_failed: {
     level: "error",
@@ -156,8 +148,6 @@ function alertKey(alert: FounderAlert): string {
     case "process_key_error_rate":
     case "process_key_error_rate_warn":
       return new Date().toISOString().slice(0, 13); // the UTC hour
-    case "process_key_no_attempts":
-      return alert.last_attempt_at ?? "never";
     case "process_key_failed":
       return `${alert.flow_type}:${alert.code}:${new Date().toISOString().slice(0, 13)}`;
     case "lp_report_failed":

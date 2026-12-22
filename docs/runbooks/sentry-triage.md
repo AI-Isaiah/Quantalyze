@@ -83,10 +83,29 @@ by `src/lib/founder-alert.ts`.
 | `intro_request` | Act on the introduction (`/admin/intros`) |
 | `process_key_error_rate` | Investigate the `/api/process-key` errors |
 | `process_key_error_rate_warn` | Watch the `/api/process-key` error rate |
-| `process_key_no_attempts` | Check that `/api/process-key` is still being reached |
+| `process_key_failed` | Find out why the attempt failed: `flow_type`, `status` and `code` are in the event |
 | `lp_report_failed` | Find the failed run by its `correlation_id` in the Vercel log |
 
-A stored row that cannot be read is sent as `founder_alert=unreadable`.
+A stored row that cannot be read is sent as `founder_alert=unreadable`. A queued
+row of a kind that has since been removed arrives that way too.
+
+**`process_key_failed`** is raised by `src/lib/process-key-client.ts` when a
+process-key attempt fails and the user did not cause it:
+
+- the analytics service timed out, could not be reached or answered a 5xx, or
+  the circuit breaker was open;
+- our own configuration is wrong, or the service refused our service token (401,
+  or 403 without a code);
+- the exchange or terminal failed (424), or a 200 reply said the failure is
+  temporary (for a CSV only `CSV_UPSTREAM_FAIL` counts).
+
+It is not raised for the user's own input: a refused key, a bad file, a CSV rule
+verdict, a strategy they do not own, a validation error, a rate limit (429) or a
+duplicate. A quiet period raises nothing.
+
+`code` is `UNREADABLE` when the reply carried no usable code. One alert covers
+one flow, code and UTC hour, so later failures of the same kind in that hour are
+not sent. Look for them in the Vercel and Railway logs.
 
 **Who is notified.** The Sentry rule "Founder alert (304)" emails the issue
 owners, or the active members when there are none. It takes first seen,

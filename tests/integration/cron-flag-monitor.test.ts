@@ -10,9 +10,7 @@
  *   5.  test_min_sample_guard                    — total<20, no alert even if errorRate=50%
  *   6.  test_sentry_unreachable_returns_warn     — Sentry 5xx, no alert
  *   7.  test_environment_production_filter       — outbound query carries env filter (Pitfall 8)
- *   8.  test_zero_denominator_alert_after_3_windows  — H-2: streak=3 → founder alert
- *   9.  test_zero_denominator_streak_resets      — H-2: total>0 writes nothing
- *       (the streak is derived from the newest process_key audit row, 2026-12-14)
+ *   8, 9. (removed) the empty-window streak and its alert are gone (Phase 306)
  *   10. (removed) D-3 kill-switch PGRST fallback — auto-rollback retired (Phase 106)
  *   11. test_sentry_environment_smoke_workflow_exists — H-6 CI smoke workflow file presence
  *
@@ -66,8 +64,6 @@ const POSTGREST_MAX_ROWS = 1000;
  *                    upsert({...}, { onConflict }), rejecting any value the
  *                    PROD column CHECK rejects (only 'on' / 'off'), with 23514.
  *                    The route must write neither.
- *   - audit_log: select("created_at").eq(...).order(...).limit(1).maybeSingle()
- *                → the newest attempt (`lastAttemptAt`), for the H-2 streak.
  *   - audit_log: select("id", { count: "exact", head: true }).eq(...).gte(...)
  *                → { count } — a SERVER-SIDE COUNT of the /process-key HTTP
  *                  ATTEMPT rows in the window (D-02, Phase 141.2). The route no
@@ -111,8 +107,6 @@ function makeAdminMock(opts: {
   auditLogTotal: number;
   auditLogCount?: number | null;
   auditLogError?: { message: string; code?: string };
-  /** created_at of the newest process_key audit row; absent/null → none. */
-  lastAttemptAt?: string | null;
 }) {
   const { featureFlagsRows = {}, auditLogTotal, auditLogError } = opts;
   // `??` is wrong here: `auditLogCount: null` is a MEANINGFUL value (the
@@ -166,20 +160,8 @@ function makeAdminMock(opts: {
                 }
               : // Row materialisation: capped, with no truncation signal.
                 { data: rows, count: null, error: null };
-          const newest = {
-            data:
-              opts.lastAttemptAt == null
-                ? null
-                : { created_at: opts.lastAttemptAt },
-            error: null,
-          };
           return {
-            eq: () => ({
-              gte: () => Promise.resolve(answer),
-              order: () => ({
-                limit: () => ({ maybeSingle: () => Promise.resolve(newest) }),
-              }),
-            }),
+            eq: () => ({ gte: () => Promise.resolve(answer) }),
           };
         },
       };
@@ -563,55 +545,6 @@ describe("/api/cron/flag-monitor", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 8. H-2 — zero-denominator streak escalates after 3 windows
-  // -------------------------------------------------------------------------
-  it("test_zero_denominator_alert_after_3_windows: streak=3 raises process_key_no_attempts", async () => {
-    mockSentry(0);
-    // Three whole empty 15-minute windows since the newest attempt, in the
-    // database's `+00:00` shape.
-    const at = new Date(Date.now() - 46 * 60 * 1000);
-    const admin = makeAdminMock({
-      auditLogTotal: 0,
-      lastAttemptAt: at.toISOString().replace(/Z$/, "456+00:00"),
-    });
-    vi.doMock("@/lib/supabase/admin", () => ({
-      createAdminClient: () => admin,
-    }));
-    const handler = await loadHandler();
-    const res = await handler(
-      makeReq({ authorization: `Bearer ${process.env.CRON_SECRET}` }),
-    );
-    const body = await res.json();
-    expect(body.ok).toBe(false);
-    expect(body.reason).toBe("zero_denominator");
-    expect(body.streak).toBe(3);
-    // Derived, not stored: a stored counter would be rejected by the column
-    // CHECK (23514), which is how the old one never persisted on PROD.
-    expect(admin.upsertCalls).toHaveLength(0);
-    expect(sendMock.mock.calls).toStrictEqual([
-      [{ kind: "process_key_no_attempts", last_attempt_at: at.toISOString() }],
-    ]);
-  });
-
-  // -------------------------------------------------------------------------
-  // 9. H-2 — non-zero window resets streak
-  // -------------------------------------------------------------------------
-  it("test_zero_denominator_streak_resets: total>0 writes nothing and does not alert", async () => {
-    mockSentry(0);
-    const admin = makeAdminMock({ auditLogTotal: 100 });
-    vi.doMock("@/lib/supabase/admin", () => ({
-      createAdminClient: () => admin,
-    }));
-    const handler = await loadHandler();
-    await handler(
-      makeReq({ authorization: `Bearer ${process.env.CRON_SECRET}` }),
-    );
-    expect(admin.upsertCalls).toHaveLength(0);
-    // No alert — first non-zero window after a streak does NOT alert
-    expect(sendMock).not.toHaveBeenCalled();
-  });
-
-  // -------------------------------------------------------------------------
   // OPS-07 (Phase 163) — THE DENOMINATOR READ MUST PAGE, AND THIS FILE MUST BE
   // ABLE TO SAY SO.
   //
@@ -628,7 +561,7 @@ describe("/api/cron/flag-monitor", () => {
   //
   // They pin the FULL terminal answer, not just the reason string:
   //   - reason `denominator_read_failed`, which kills M1 and M2 (both would
-  //     answer `zero_denominator` instead), and
+  //     answer ok:true instead), and
   //   - a NON-200 status, which is what makes the run register FAILED in Vercel
   //     cron history. Before this phase both arms returned at the default 200,
   //     so a persistent Supabase read failure logged a green run every 15
@@ -703,20 +636,15 @@ describe("/api/cron/flag-monitor", () => {
         denominator_read_failed: "true",
       });
 
-      // A failed read is NOT a zero window: advancing the H-2 streak would
-      // eventually page with the wrong story (the no-attempts alert asserts "no
-      // attempt for two windows", false here), and the
-      // no-traffic alert must not fire either.
+      // A failed read writes nothing and raises no founder alert.
       expect(admin.upsertCalls).toHaveLength(0);
       expect(sendMock).not.toHaveBeenCalled();
     });
   }
 
-  it("OPS-07 control: a genuinely EMPTY window stays 200 and does NOT page — the streak machinery still owns it", async () => {
+  it("OPS-07 control: an empty window answers ok:true with total 0, stays 200 and sends nothing", async () => {
     // The positive control, and the reason the paging fix is not just "return
-    // 503 more often". A change that reddened every quiet window would satisfy
-    // all three runs above while destroying the H-2 escalation, replacing a
-    // no-page with a permanent page — the same trade 141.2 made in reverse.
+    // 503 more often": a quiet window must not turn the run red.
     mockSentry(0);
     const admin = makeAdminMock({ auditLogTotal: 0 });
     vi.doMock("@/lib/supabase/admin", () => ({
@@ -726,15 +654,16 @@ describe("/api/cron/flag-monitor", () => {
     const res = await handler(
       makeReq({ authorization: `Bearer ${process.env.CRON_SECRET}` }),
     );
-    const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body.reason).toBe("zero_denominator");
-    expect(body.reason).not.toBe("denominator_read_failed");
+    expect(await res.json()).toEqual({
+      ok: true,
+      errorRate: 0,
+      errorCount: 0,
+      total: 0,
+    });
     expect(captureMock).not.toHaveBeenCalled();
-    // The streak is derived here (no attempt on record → past any threshold),
-    // and nothing is written to feature_flags.
-    expect(body.streak).toBeNull();
+    expect(sendMock).not.toHaveBeenCalled();
     expect(admin.upsertCalls).toHaveLength(0);
   });
 
@@ -896,8 +825,7 @@ describe("/api/cron/flag-monitor", () => {
       // for a fault that lives in the Sentry query.
       expect(captureArgs.tags.denominator_read_failed).toBeUndefined();
 
-      // No zero-traffic story, and no founder alert — same reasoning as the
-      // denominator arms above.
+      // No founder alert, same as the denominator arms above.
       expect(
         admin.upsertCalls.filter(
           (c) => c.row.flag_key === "flag_monitor_zero_denominator_streak",

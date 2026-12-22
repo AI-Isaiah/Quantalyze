@@ -14,9 +14,7 @@ import type { NextRequest } from "next/server";
  *
  *   (1) parseSentryCount handles both `data[0]["count()"]` and `data[0].count`.
  *   (3) 429 + x-sentry-rate-limit-remaining → reason "sentry_rate_limited".
- *   (4) zero-denominator streak alerts only AFTER ZERO_DENOMINATOR_ALERT_AFTER
- *       (streak going 2→silent vs 3→alert). The streak is DERIVED from the
- *       newest process_key audit row; the route writes NO feature_flags row.
+ *   (4) an empty window answers ok:true and raises nothing (Phase 306).
  *   (6) WARN threshold raises a founder alert, never touches the kill-switch.
  *   (6b) ALERT threshold raises a founder alert and STILL never touches the
  *       kill-switch.
@@ -47,12 +45,10 @@ vi.mock("@/lib/sentry-capture", () => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Supabase admin mock. The route hits two tables:
+// Supabase admin mock. The route hits one table:
 //   audit_log:
 //     - .select("id", { count: "exact", head: true }).eq(...).gte(...)
 //       → the denominator, as a SERVER-SIDE COUNT. No rows are materialised.
-//     - .select("created_at").eq(...).order(...).limit(1).maybeSingle()
-//       → the newest attempt, from which the H-2 streak is derived.
 //   feature_flags: the route must not touch it. The double still models the
 //     table FAITHFULLY, including its column CHECK (value IN ('on','off')):
 //     an upsert of any other value is rejected with 23514 and stores nothing,
@@ -125,10 +121,6 @@ interface FlagMonitorRecorders {
   /** Persisted feature_flags rows, keyed by flag_key. Only CHECK-valid
    *  upserts land here. */
   flags: Map<string, string>;
-  /** created_at of the newest process_key audit row; null → none on record. */
-  lastAttemptAt: string | null;
-  /** PostgREST error for the newest-attempt read. */
-  lastAttemptError: { message: string; code?: string } | null;
 }
 
 function makeFlagMonitorRecorders(): FlagMonitorRecorders {
@@ -139,18 +131,11 @@ function makeFlagMonitorRecorders(): FlagMonitorRecorders {
     auditRows: null,
     auditSelects: [],
     flags: new Map(),
-    lastAttemptAt: null,
-    lastAttemptError: null,
   };
 }
 
 // The retired kill-switch row key. The monitor must NEVER upsert it now.
 const KILL_SWITCH_KEY = "process_key_unified_backbone";
-
-/** An ISO time `minutes` before now: the newest attempt row's created_at. */
-function minutesAgo(minutes: number): string {
-  return new Date(Date.now() - minutes * 60 * 1000).toISOString();
-}
 
 function createSupabaseMock(rec: FlagMonitorRecorders) {
   return {
@@ -168,13 +153,6 @@ function createSupabaseMock(rec: FlagMonitorRecorders) {
           return chain;
         };
         chain.eq = () => chain;
-        chain.order = () => chain;
-        chain.limit = () => chain;
-        chain.maybeSingle = async () => ({
-          data:
-            rec.lastAttemptAt === null ? null : { created_at: rec.lastAttemptAt },
-          error: rec.lastAttemptError,
-        });
         chain.gte = () =>
           Promise.resolve(
             head
@@ -371,11 +349,8 @@ describe.each([["GET"], ["POST"]] as const)(
     // Findings 2, 3, 4, 7 and 12 are ONE rewrite, so they are pinned together.
 
     it("(D1/SC-I) a PostgREST read error is reported as denominator_read_failed — NEVER as zero traffic", async () => {
-      // Finding 12. `handleZeroDenominator`'s alert asserts ONE diagnosis:
-      // "either no traffic is reaching /process-key OR the audit-write at
-      // /process-key entry is failing". A failed READ is a third state and
-      // belongs to neither, so collapsing it into 0 sends the operator to the
-      // Python audit path for a fault that lives in this query. An empty result
+      // Finding 12. An empty window answers ok:true, so collapsing a failed
+      // READ into 0 would report a blind monitor as healthy. An empty result
       // and a query error are distinct states — src/lib/portfolio-exposure.ts
       // states that rule for this repo, and global Rule 12 is fail loud.
       rec.auditCount = 5000; // irrelevant: the read never succeeds
@@ -406,10 +381,9 @@ describe.each([["GET"], ["POST"]] as const)(
         route: "cron.flag-monitor",
         denominator_read_failed: "true",
       });
-      // The zero-traffic diagnosis must be unreachable from a read failure...
+      // No other reason is reachable from a read failure...
       expect(body.reason).not.toBe("zero_denominator");
-      // ...the H-2 streak path must not run (a failed read is not a zero
-      // window; treating it as one would eventually page with the wrong story)...
+      // ...nothing is written...
       expect(rec.upserts).toHaveLength(0);
       // ...and no founder alert fires for a fault we cannot yet diagnose.
       expect(sendAlertSpy).not.toHaveBeenCalled();
@@ -420,9 +394,7 @@ describe.each([["GET"], ["POST"]] as const)(
       // resolves `count: null` when the `content-range` header does not parse,
       // and `error` is null on that path — so `count ?? 0` restores the exact
       // conflation the docblock above `getDenominator` disclaims: a monitor that
-      // cannot read its denominator reports "no traffic OR the audit-write is
-      // failing" and sends the operator to the Python audit path for a fault
-      // that lives in this query.
+      // cannot read its denominator reports a quiet window, ok:true.
       rec.auditCount = null;
       rec.auditError = null;
       vi.stubGlobal(
@@ -448,7 +420,7 @@ describe.each([["GET"], ["POST"]] as const)(
     it("(D1c/SC-I) a NaN count answers ok:false — it must NOT pass through as a rate", async () => {
       // Worse than the null case and invisible to `?? 0`: postgrest-js derives
       // the count with `parseInt` over the `content-range` tail, so a `*/*`
-      // range yields NaN. NaN fails `total === 0`, so the zero-denominator guard
+      // range yields NaN. NaN fails `total === 0`, so the empty-window check
       // does not catch it either; `errorCount / NaN` is NaN, and NaN is below
       // every threshold. The handler would answer `ok: true` with BOTH alert
       // arms silently disarmed for that window — the failure mode a monitor
@@ -467,7 +439,7 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(body.ok).toBe(false);
       expect(body.reason).toBe("denominator_read_failed");
       // OPS-07: pages. NaN is the arm where a 200 was most dangerous — it is not
-      // `=== 0`, so the streak guard misses it, and `errorCount / NaN` is below
+      // `=== 0`, so the empty-window check misses it, and `errorCount / NaN` is below
       // BOTH thresholds, meaning the handler answered ok with alerting silently
       // disarmed for the window.
       expect(res.status).toBe(503);
@@ -481,13 +453,10 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(sendAlertSpy).not.toHaveBeenCalled();
     });
 
-    it("(D2/SC-I control) a genuinely EMPTY window still routes to the zero-denominator streak", async () => {
-      // The positive control for (D1): the two states must stay distinct in
-      // BOTH directions. A fix that reported everything as denominator_read_
-      // failed would satisfy (D1) alone while destroying the H-2 guard.
+    // The positive control for (D1): the two states stay distinct in BOTH
+    // directions, and a quiet window neither pages nor turns the run red.
+    it("an empty window answers ok:true with total 0 and sends nothing", async () => {
       rec.auditCount = 0;
-      rec.auditError = null;
-      rec.lastAttemptAt = minutesAgo(16); // one empty window since the last attempt
       vi.stubGlobal(
         "fetch",
         vi.fn(async () =>
@@ -496,17 +465,29 @@ describe.each([["GET"], ["POST"]] as const)(
       );
       const handler = await getHandler();
       const res = await handler(authedReq());
-      const body = await res.json();
-      expect(body.reason).toBe("zero_denominator");
-      expect(body.reason).not.toBe("denominator_read_failed");
-      expect(body.streak).toBe(1);
-      // Derived, not stored: nothing is written to feature_flags.
-      expect(rec.upserts).toHaveLength(0);
-      // OPS-07: and this arm does NOT page. The paging fix must not be bought
-      // by turning every quiet window red — the streak machinery owns the
-      // zero-traffic escalation and reaches its own conclusion over 3 windows.
       expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        ok: true,
+        errorRate: 0,
+        errorCount: 0,
+        total: 0,
+      });
+      expect(sendAlertSpy).not.toHaveBeenCalled();
       expect(captureToSentrySpy).not.toHaveBeenCalled();
+      expect(rec.upserts).toHaveLength(0);
+    });
+
+    it("an empty window reads no last attempt", async () => {
+      rec.auditCount = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          sentryResponse({ ok: true, json: { data: [{ "count()": 0 }] } }),
+        ),
+      );
+      const handler = await getHandler();
+      await handler(authedReq());
+      expect(rec.auditSelects).toEqual([{ columns: "id", head: true }]);
     });
 
     it("(D3/SC-F) the denominator is a server-side COUNT: 3000 attempt rows count as 3000, not truncated at PostgREST's 1000-row cap", async () => {
@@ -675,116 +656,6 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(body.reason).toBe("sentry_unreachable");
       // WR-02 (163 review) — see the note on (3) above.
       expect(res.status).toBe(503);
-    });
-
-    // --- (4) zero-denominator streak boundary ------------------------------
-
-    it("(4a) a third silent window raises process_key_no_attempts with the last attempt's time", async () => {
-      // ZERO_DENOMINATOR_ALERT_AFTER = 2 → alert when the streak > 2 (i.e. 3).
-      rec.auditCount = 0;
-      // The database answers `+00:00` with microseconds; the alert takes only
-      // the `Z` form, so the route must convert.
-      const at = new Date(Date.now() - 46 * 60 * 1000); // three empty windows
-      rec.lastAttemptAt = at.toISOString().replace(/Z$/, "456+00:00");
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () =>
-          sentryResponse({ ok: true, json: { data: [{ "count()": 0 }] } }),
-        ),
-      );
-      const handler = await getHandler();
-      const res = await handler(authedReq());
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({
-        ok: false,
-        reason: "zero_denominator",
-        streak: 3,
-      });
-      expect(sendAlertSpy.mock.calls).toStrictEqual([
-        [
-          {
-            kind: "process_key_no_attempts",
-            last_attempt_at: at.toISOString(),
-          },
-        ],
-      ]);
-    });
-
-    it("(4b) two silent windows raise nothing", async () => {
-      rec.auditCount = 0;
-      rec.lastAttemptAt = minutesAgo(31); // two whole empty windows, not yet > 2
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () =>
-          sentryResponse({ ok: true, json: { data: [{ "count()": 0 }] } }),
-        ),
-      );
-      const handler = await getHandler();
-      const res = await handler(authedReq());
-      const body = await res.json();
-      expect(body.reason).toBe("zero_denominator");
-      expect(body.streak).toBe(2);
-      expect(sendAlertSpy).not.toHaveBeenCalled();
-    });
-
-    it("(4c) no attempt on record raises it with null, and the answer does not depend on the send", async () => {
-      // An empty audit trail is past any threshold, never "no streak yet".
-      rec.auditCount = 0;
-      rec.lastAttemptAt = null;
-      sendAlertSpy.mockResolvedValue(false);
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () =>
-          sentryResponse({ ok: true, json: { data: [{ "count()": 0 }] } }),
-        ),
-      );
-      const handler = await getHandler();
-      const res = await handler(authedReq());
-      expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({
-        ok: false,
-        reason: "zero_denominator",
-        streak: null,
-      });
-      expect(sendAlertSpy.mock.calls).toStrictEqual([
-        [{ kind: "process_key_no_attempts", last_attempt_at: null }],
-      ]);
-    });
-
-    it("(4d) a failed newest-attempt read is a failed read (503), not a streak", async () => {
-      rec.auditCount = 0;
-      rec.lastAttemptError = { message: "PGRST301: JWT expired", code: "PGRST301" };
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () =>
-          sentryResponse({ ok: true, json: { data: [{ "count()": 0 }] } }),
-        ),
-      );
-      const handler = await getHandler();
-      const res = await handler(authedReq());
-      const body = await res.json();
-      expect(res.status).toBe(503);
-      expect(body.reason).toBe("denominator_read_failed");
-      expect(captureToSentrySpy).toHaveBeenCalledTimes(1);
-      expect(sendAlertSpy).not.toHaveBeenCalled();
-    });
-
-    it("(4e) the zero-traffic path writes NO feature_flags row: the column CHECK admits only on/off", async () => {
-      // Regression for the dead H-2 guard: the stored counter was upserted as
-      // String(n), PROD rejected every write with 23514, and the unchecked
-      // result hid it. This double enforces that CHECK, so any write of a
-      // counter here is recorded and rejected.
-      rec.auditCount = 0;
-      rec.lastAttemptAt = minutesAgo(46);
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () =>
-          sentryResponse({ ok: true, json: { data: [{ "count()": 0 }] } }),
-        ),
-      );
-      const handler = await getHandler();
-      await handler(authedReq());
-      expect(rec.upserts).toHaveLength(0);
     });
 
     // --- (6) the two error-rate alerts: never touch the kill-switch --------

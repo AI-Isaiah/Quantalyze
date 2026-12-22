@@ -364,14 +364,6 @@ describe("every kind", () => {
       asSent({ kind: "process_key_error_rate_warn", ...RATE }, "2026-12-22T10"),
     ],
     [
-      "warning",
-      "No process-key attempt for more than two windows",
-      asSent(
-        { kind: "process_key_no_attempts", last_attempt_at: "2026-12-22T06:00:00.000Z" },
-        "2026-12-22T06:00:00.000Z",
-      ),
-    ],
-    [
       "error",
       "A process-key attempt failed",
       asSent(
@@ -564,10 +556,6 @@ describe("what never leaves", () => {
       { kind: "lp_report_failed", correlation_id: ID, reason: "FREETEXT-LEAK" },
     ],
     [
-      "a free-text time",
-      { kind: "process_key_no_attempts", last_attempt_at: "FREETEXT-LEAK" },
-    ],
-    [
       "a lower-case code",
       {
         kind: "process_key_failed",
@@ -674,21 +662,6 @@ describe("repeated readings", () => {
     at("2026-12-22T11:05:00.000Z");
     expect(await sendFounderAlert(rate)).toBe(true);
     expect(wire.requests).toHaveLength(3);
-  });
-
-  it("process_key_no_attempts is sent once per last-attempt time", async () => {
-    const silent = (last_attempt_at: string | null): FounderAlert => ({
-      kind: "process_key_no_attempts",
-      last_attempt_at,
-    });
-    await sendFounderAlert(silent("2026-12-22T06:00:00.000Z"));
-    await sendFounderAlert(silent("2026-12-22T06:00:00.000Z"));
-    expect(wire.requests).toHaveLength(1);
-
-    await sendFounderAlert(silent(null));
-    await sendFounderAlert(silent(null));
-    expect(wire.requests).toHaveLength(2);
-    expect(wire.requests[1].event.fingerprint?.[2]).toBe("never");
   });
 
   it("process_key_failed is sent once per flow, code and hour", async () => {
@@ -846,6 +819,20 @@ describe("the retry sweep", () => {
     );
     expect(wire.requests.map((r) => r.raw).join()).not.toContain("FREETEXT-LEAK");
     expect(dispatches().map((r) => r.status)).toEqual(["sent", "sent", "sent"]);
+  });
+
+  it("a stored row of a removed kind is sent as unreadable", async () => {
+    const at = "2026-12-22T06:00:00.000Z";
+    const row = queued("2026-12-22T07:00:00.000Z", {
+      subject: `process_key_no_attempts:${at}`,
+      metadata: { kind: "process_key_no_attempts", last_attempt_at: at },
+    });
+
+    await resendQueuedFounderAlerts();
+
+    expect(onlyEvent().tags).toMatchObject({ founder_alert: "unreadable" });
+    expect(keys()).toEqual([row.id]);
+    expect(row.status).toBe("sent");
   });
 
   it("a refused error-rate alert is re-sent by the sweep after the rate has recovered", async () => {
