@@ -156,6 +156,8 @@ class TestInitSentry:
         assert captured["traces_sample_rate"] == 0.1
         assert captured["send_default_pii"] is False
         assert captured["before_send"] is sentry_init._redact_before_send
+        # Phase 304 D-07: without this transport no send is ever confirmed.
+        assert captured["transport"] is sentry_init.AckingHttpTransport
         integration_types = [type(i).__name__ for i in captured["integrations"]]
         assert "FastApiIntegration" in integration_types
         assert "StarletteIntegration" in integration_types
@@ -171,7 +173,7 @@ class TestInitSentry:
         )
 
     # Phase 245 (ALRT-02, F3). With no DSN there is no Sentry client, so an ops-alert
-    # capture returns no event id and the founder email is the ONLY paging channel.
+    # capture returns no event id and no ops alert reaches a human.
     # In production that must be said once at startup, at ERROR, to the logs.
     def _stub_init(self, monkeypatch):
         called: list[dict] = []

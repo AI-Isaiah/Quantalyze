@@ -49,12 +49,14 @@ function toSeries(raw: OracleCase["series"]): DailyPoint[] {
   return raw.map((p) => ({ date: p.date, value: p.value === null ? Number.NaN : p.value }));
 }
 
-function toBtc(c: OracleCase) {
+// The prices carry their OWN unit tag, which the converter checks against the
+// series' unit (Phase 291, FX-02): a EUR series is never priced with BTC closes.
+function toPrices(c: OracleCase) {
   if (c.closes === null) return null;
   const prices = Object.entries(c.closes)
     .map(([date, close]) => ({ date, close }))
     .sort((a, b) => a.date.localeCompare(b.date));
-  return { prices, dropped: c.dropped };
+  return { prices, dropped: c.dropped, unit: c.unit ?? undefined };
 }
 
 describe("convertNativeReturnsToUsd: the hand-computed oracle (D-18)", () => {
@@ -72,7 +74,7 @@ describe("convertNativeReturnsToUsd: the hand-computed oracle (D-18)", () => {
   });
 
   it.each(ORACLE.cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
-    const out = convertNativeReturnsToUsd(toSeries(c.series), c.unit, toBtc(c));
+    const out = convertNativeReturnsToUsd(toSeries(c.series), c.unit, toPrices(c));
     expect(out.map((p) => p.date)).toEqual(c.expected.map((p) => p.date));
     c.expected.forEach((e, i) => {
       expect(Math.abs(out[i].value - e.value)).toBeLessThanOrEqual(ORACLE.tolerance);
@@ -102,6 +104,40 @@ describe("convertNativeReturnsToUsd: the hand-computed oracle (D-18)", () => {
   });
 });
 
+describe("convertNativeReturnsToUsd: a series is priced only by prices in its own unit (Phase 291)", () => {
+  const eur = ORACLE.cases.find((c) => c.name === "eur_orientation_is_usd_per_eur");
+
+  it("a EUR series given untagged (BTC) closes is not priced at all", () => {
+    expect(eur).toBeDefined();
+    const c = eur as OracleCase;
+    const { prices, dropped } = toPrices(c) as { prices: { date: string; close: number }[]; dropped: string[] };
+    // Same numbers, no unit tag: shipped callers pass BtcCloses, which read as BTC.
+    expect(convertNativeReturnsToUsd(toSeries(c.series), "EUR", { prices, dropped })).toEqual([]);
+  });
+
+  it("the same EUR series with prices tagged EUR returns the oracle value", () => {
+    const c = eur as OracleCase;
+    const out = convertNativeReturnsToUsd(toSeries(c.series), "EUR", toPrices(c));
+    expect(out.map((p) => p.date)).toEqual(["2027-01-05"]);
+    expect(Math.abs(out[0].value - 0.0185185185185186)).toBeLessThanOrEqual(ORACLE.tolerance);
+    // The inverse orientation is the wrong answer, by literal.
+    expect(Math.abs(out[0].value - -0.018181818181818188)).toBeGreaterThan(0.03);
+  });
+
+  it("a BTC series given prices tagged EUR is not priced either", () => {
+    const c = eur as OracleCase;
+    expect(convertNativeReturnsToUsd(toSeries(c.series), "BTC", toPrices(c))).toEqual([]);
+  });
+
+  it("untagged prices still price a BTC series exactly as before", () => {
+    const c = ORACLE.cases.find((x) => x.name === "two_day_blend_is_021_not_raw_btc_010") as OracleCase;
+    const { prices, dropped } = toPrices(c) as { prices: { date: string; close: number }[]; dropped: string[] };
+    const out = convertNativeReturnsToUsd(toSeries(c.series), "BTC", { prices, dropped });
+    expect(out).toHaveLength(1);
+    expect(out[0].value).toBeCloseTo(0.21, 12);
+  });
+});
+
 describe("convertNativeReturnsToUsd: honesty, an unpriced day is absent and never invented", () => {
   it("the fixture carries the honesty cases this suite relies on", () => {
     const names = ORACLE.cases.map((c) => c.name);
@@ -122,7 +158,7 @@ describe("convertNativeReturnsToUsd: honesty, an unpriced day is absent and neve
 
   it("no output value is 0 unless the arithmetic gives 0 (a gap is never filled with 0)", () => {
     for (const c of ORACLE.cases) {
-      const out = convertNativeReturnsToUsd(toSeries(c.series), c.unit, toBtc(c));
+      const out = convertNativeReturnsToUsd(toSeries(c.series), c.unit, toPrices(c));
       const expectedZero = new Set(c.expected.filter((e) => e.value === 0).map((e) => e.date));
       for (const p of out) {
         if (p.value === 0) expect(expectedZero.has(p.date), `${c.name}: ${p.date} is a fabricated 0`).toBe(true);

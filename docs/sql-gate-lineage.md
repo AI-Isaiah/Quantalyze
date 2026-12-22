@@ -924,3 +924,29 @@ average near 90 ran at about 50 s per arm and was stopped); the two rows read
 `sections 45 / judged 45 / annotated 45 / waived 0 / biting 45` and `sections 63 / judged 63 / annotated 63 / waived 0 / biting 63`.
 `ARMS_FLOOR` 1373 -> 1378 (`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 820 -> 825
 (`SENTINEL_FLOOR` stays 47). The run was on the tree at commit `a2a8b6ad3`; the follow-up commit moves comments and one fixture figure only. CI's `sql-mutation` on the PR head runs it again. This entry is history, not a live constant.
+
+**2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000_draft_sweep_keeps_key_with_holdings.sql).** One twinned arm and no file:
+`test_key_lifecycle_tombstone.sql` 63 -> 64 (`KD-SWEEP-IFUNREF-HOLDINGS`: the draft route's sweep leaves a key that carries
+holdings alone). The five other `KD-SWEEP-IFUNREF-*` twins now edit this migration, because it holds the function's newest body.
+A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1379/0`; the `--file` run of the gate printed `arms: 64/64/0`, `biting: 64`. `ARMS_FLOOR` 1378 -> 1379
+(`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 825 -> 826 (`SENTINEL_FLOOR` stays 47).
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+**2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql).** Seven twinned arms and no file:
+`test_ops_staleness_check.sql` 38 -> 45 (`R1` to `R7`: a refused recovered notice is sent again until one is accepted, and a new
+outage pages as before). Every other edit twin of that gate now edits this migration, because it holds the function's newest body.
+A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1386/0`; the `--file` run of the gate printed `arms: 45/45/0`, `biting: 45`. `ARMS_FLOOR` 1379 -> 1386
+(`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 826 -> 833 (`SENTINEL_FLOOR` stays 47).
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+**2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql).** Thirteen twinned arms and no file:
+`test_key_lifecycle_tombstone.sql` 64 -> 77 (`KD-LIFECYCLE-KEEPS-DERIVED`: a disconnect and a reconnect keep the derived book;
+`KD-SANITIZE-DERIVED`, `-FAMILIES`, `-CONTROL`: `sanitize_user` erases every derived row of the subject and no other allocator's;
+`KD-ERASED-WRITE-DROPPED`, `-LIVE-NAME`, `-RENAMED`, `-LOCK`, `KD-SANITIZE-REPEAT`: a late worker write for an erased user is dropped under the
+profile lock, a live user named `[deleted]` keeps theirs, a rename does not lift it, and a repeat call removes a leftover row; `KD-SANITIZE-SCENARIOS`, `-CONTROL`: the subject's scenarios and share links go;
+`KD-ERASED-SCENARIO-DROPPED`: an erased user cannot save a scenario;
+`KD-SANITIZE-REPEAT-SCENARIOS`: a repeat call removes a scenario saved after the first).
+The `KD-SANITIZE-HOLDINGS` twin now edits this migration, because it holds the function's newest body.
+A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1399/0`; the `--file` run of the gate printed `arms: 77/77/0`, `biting: 77`. `ARMS_FLOOR` 1386 -> 1399
+(`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 833 -> 846 (`SENTINEL_FLOOR` stays 47).
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

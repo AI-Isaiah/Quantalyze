@@ -815,6 +815,19 @@ async def test_a_scrubbed_newest_row_with_nothing_paged_sends_nothing(
 _T2 = "2026-10-13T14:00:00+00:00"
 
 
+async def _confirms(_event_id: str, _timeout: float) -> bool:
+    """Stands in for ``sentry_ack.confirmed``: Sentry answered the event 2xx."""
+    return True
+
+
+def _captured(spy: Any) -> list[str]:
+    """The event of every Sentry capture, read off its message."""
+    return [
+        c.args[0].split("[", 1)[1].split("]", 1)[0]
+        for c in spy.capture_message.call_args_list
+    ]
+
+
 class _OpsClock:
     """A monotonic clock the test drives, substituted for `ops_alert.time`."""
 
@@ -858,7 +871,7 @@ async def test_a_second_same_kind_failure_twenty_minutes_later_is_admitted_and_c
     clock = _OpsClock()
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
     monkeypatch.setattr(ops_alert, "time", clock)
-    monkeypatch.setattr(ops_alert, "_schedule_founder_email", lambda _payload: None)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", _confirms)
     monkeypatch.setattr(mt5_validation_liveness, "ops_alert", ops_alert)
     ops_alert._reset_ops_alert_for_tests()
     try:
@@ -870,6 +883,7 @@ async def test_a_second_same_kind_failure_twenty_minutes_later_is_admitted_and_c
             clock.now += 1200.0  # twenty minutes, inside the hourly window
             scrub_sink.rows = [row_a, row_b]
             await _read()
+            await ops_alert._drain_ops_alert_tasks_for_tests()
 
         tags = [dict(scope.tags) for scope in scopes]
         assert [t["ops_alert_event"] for t in tags] == ["outage", "outage"], tags
@@ -884,7 +898,7 @@ async def test_a_second_same_kind_failure_twenty_minutes_later_is_admitted_and_c
             "the second capture was not credited by the Sentry credit logic"
         )
         assert not [
-            r for r in caplog.records if "action interval" in r.getMessage()
+            r for r in caplog.records if "inside_rule_interval" in r.getMessage()
         ], "the second capture fell inside the Sentry rule's interval"
     finally:
         ops_alert._reset_ops_alert_for_tests()
@@ -1075,6 +1089,102 @@ async def test_one_recovered_notice_per_tick_and_the_rest_next_tick(
     ]
 
 
+# -- Phase 304 D-16: an outage page nobody took is sent again --------------------- #
+
+
+async def test_a_scrub_page_that_reached_no_channel_is_sent_again_on_the_next_tick_and_once_delivered_not_repeated(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """The reader ignored the outcome of an outage page, so a page Sentry did not
+    take was never sent again and a client's saved login stayed on the terminal
+    unnoticed."""
+    mt5_outage_alert.ops_alert.page.delivers = False
+    scrub_sink.newest = _row("r1", "refused")
+    await _read()
+    await _read()
+    mt5_outage_alert.ops_alert.page.delivers = True
+    await _read()  # delivered now
+    await _read()  # and not repeated
+
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [_cause("refused", "r1")] * 3
+
+
+async def test_rows_behind_an_undelivered_page_wait_and_drain_in_order_once_it_is_delivered(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """The cursor is held at the undelivered row: the rows after it are neither
+    paged nor skipped."""
+    warm = _row("w0", "scrubbed", _at(0))
+    scrub_sink.rows = [warm]
+    await _read()
+    scrub_sink.rows = [warm, *(_row(f"r{n}", "failed", _at(n)) for n in (1, 2, 3))]
+    first, second, third = (_cause("failed", f"r{n}") for n in (1, 2, 3))
+
+    mt5_outage_alert.ops_alert.page.delivers = False
+    await _read()
+    await _read()
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [first, first]
+
+    mt5_outage_alert.ops_alert.page.delivers = True
+    await _read()
+    await _read()
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [
+        first,
+        first,
+        first,
+        second,
+        third,
+    ]
+
+
+async def test_a_tick_cancelled_while_waiting_on_an_outage_page_pages_the_row_again(
+    scrub_sink: _ScrubSink,
+    mt5_outage_pages: list[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The tick bound can cancel the reader inside the wait for the outage page's
+    outcome. Nothing said Sentry took it, so the next tick pages the row again."""
+    recording_page = mt5_outage_alert.ops_alert.page
+    pending: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+    reached = asyncio.Event()
+
+    async def _unsettled(*args: Any, **kwargs: Any) -> Any:
+        await recording_page(*args, **kwargs)
+        reached.set()
+        return pending
+
+    scrub_sink.newest = _row("r1", "refused")
+    with monkeypatch.context() as patch:
+        patch.setattr(mt5_outage_alert.ops_alert, "page", _unsettled)
+        await expire_budget_when_reached(_read(), reached)
+    await _read()
+
+    assert [p.cause for p in _scrub_pages(mt5_outage_pages)] == [_cause("refused", "r1")] * 2
+
+
+async def test_a_cold_reader_does_not_lose_an_undelivered_row_to_a_later_scrub(
+    scrub_sink: _ScrubSink, mt5_outage_pages: list[Any]
+) -> None:
+    """A process with no cursor drops every row before the newest `scrubbed` one.
+    The undelivered row must be held AT, or a later scrub drops it unpaged and
+    then announces the recovery of a page nobody received."""
+    failed = _row("r1", "failed", _at(0))
+    scrub_sink.rows = [failed]
+    mt5_outage_alert.ops_alert.page.delivers = False
+    await _read()
+
+    mt5_outage_alert.ops_alert.page.delivers = True
+    scrub_sink.rows = [failed, _row("r2", "scrubbed", _at(1))]
+    await _read()
+
+    cause = _cause("failed", "r1")
+    assert [(p.event, p.cause) for p in _scrub_pages(mt5_outage_pages)] == [
+        ("outage", cause),
+        ("outage", cause),
+        ("recovered", "recovered_from_" + cause),
+    ]
+
+
 # -- Review WR-01: the scrub reader's open page survives a restart ---------------- #
 
 
@@ -1168,30 +1278,21 @@ async def test_a_scrub_recovered_notice_that_reached_no_channel_keeps_the_record
     assert len(_scrub_pages(mt5_outage_pages)) == 3, "a delivered notice is not repeated"
 
 
-async def test_d16_a_scrub_recovered_notice_with_a_sentry_event_id_closes_the_record_while_email_fails(
+async def test_d16_a_confirmed_scrub_recovered_notice_closes_the_record_and_later_reads_send_nothing(
     scrub_sink: _ScrubSink,
     ops_alert_open_store: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """D-16, under D-15, through the REAL channel and the scrub reader: the
-    production state while the founder email is unconfigured. CONTEXT D-15: "Sentry is
-    the only live paging channel for now." CONTEXT D-16: a RECOVERED notice counts as
-    delivered once its Sentry capture succeeds. So the read that sees the scrub
-    succeed closes the open-page record, and the reads after it send nothing, even
-    though every email POST fails. Lineage: review WR-R3-01 had pinned a re-send on
-    every read until a 2xx email. Expectations are typed by hand."""
+    """D-16, through the REAL channel and the scrub reader: a RECOVERED notice counts
+    as delivered once Sentry took it. So the read that sees the scrub succeed closes
+    the open-page record, and the reads after it send nothing. Expectations are typed
+    by hand."""
     from unittest.mock import MagicMock
 
     spy = MagicMock()
     spy.capture_message.return_value = "synthetic-event-id"
-    emails: list[str] = []
-
-    async def _post(payload: dict[str, Any]) -> bool:
-        emails.append(payload["event"])
-        return False
-
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
-    monkeypatch.setattr(ops_alert, "_post_founder_email", _post)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", _confirms)
     monkeypatch.setattr(mt5_validation_liveness, "ops_alert", ops_alert)
     ops_alert._reset_ops_alert_for_tests()
     try:
@@ -1201,17 +1302,15 @@ async def test_d16_a_scrub_recovered_notice_with_a_sentry_event_id_closes_the_re
         await _read()
         await ops_alert._drain_ops_alert_tasks_for_tests()
 
-        assert emails == ["outage", "recovered"]
+        assert _captured(spy) == ["outage", "recovered"]
         assert ops_alert_open_store.pages == {}, "the credited recovery left its record open"
         assert ops_alert_open_store.close_calls == 1
-        assert spy.capture_message.call_count == 2
 
         for _ in range(2):
             await _read()
             await ops_alert._drain_ops_alert_tasks_for_tests()
 
-        assert emails == ["outage", "recovered"]
-        assert spy.capture_message.call_count == 2
+        assert _captured(spy) == ["outage", "recovered"]
         assert ops_alert_open_store.close_calls == 1
     finally:
         ops_alert._reset_ops_alert_for_tests()
@@ -1248,7 +1347,7 @@ async def test_a_reader_failed_recovery_does_not_suppress_the_same_batch_row_rec
     spy.new_scope.side_effect = _new_scope
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
     monkeypatch.setattr(ops_alert, "time", _OpsClock())
-    monkeypatch.setattr(ops_alert, "_schedule_founder_email", lambda _payload: None)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", _confirms)
     monkeypatch.setattr(mt5_validation_liveness, "ops_alert", ops_alert)
     ops_alert._reset_ops_alert_for_tests()
     try:
@@ -1331,10 +1430,10 @@ async def test_the_probe_bound_covers_every_open_page_call_a_credited_post_resta
     ops_alert_open_store: Any,
     mt5_outage_pages: list[Any],
 ) -> None:
-    """Phase 245 ALRT-03 / WR-D16-01. Since D-16 a Sentry-credited recovered notice is
-    decided at once, so the tracker closes the durable record INLINE instead of in a
-    held task. A recovery after a restart therefore awaits TWO open-page calls on the
-    probe's path (the read in ``_durable_recovery_request`` and the close in
+    """Phase 245 ALRT-03 / WR-D16-01. A recovered notice whose outcome is already
+    decided when ``page`` returns (the stub's is) has its durable record closed INLINE
+    instead of in a held task. A recovery after a restart then awaits TWO open-page
+    calls on the probe's path (the read in ``_durable_recovery_request`` and the close in
     ``_finish_recovered``), plus the lease release RPC ``mt5_terminal_lease`` awaits in
     its ``finally``. ``PROBE_TICK_BOUND_S`` is the tick's ``wait_for`` around the
     probe: a bound shorter than the sum of those calls cancels the probe mid-close and
@@ -1711,7 +1810,7 @@ async def test_the_page_detail_carries_closed_fields_only_even_for_a_hostile_row
 ) -> None:
     """T-164.6.8-27. The row's metadata is a closed key set, but the page is the
     last line of defence: a string in an open slot (`site`, `relaunch_status`) or an
-    extra key must not reach an email."""
+    extra key must not reach Sentry."""
     scrub_sink.newest = _row(
         "r1",
         "failed",

@@ -22,7 +22,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from services import benchmark as benchmark_mod
 from services.benchmark import (
@@ -34,6 +34,7 @@ from services.benchmark import (
 from services.native_to_usd import (
     convert_native_levels_to_usd,
     convert_native_returns_to_usd,
+    UsdSeriesConverter,
     latest_completed_close_day,
     parse_native_unit,
     price_live_balance,
@@ -101,6 +102,28 @@ def test_the_oracle_is_021_not_the_raw_btc_010() -> None:
     assert len(out) == 1
     assert out.iloc[0] == pytest.approx(0.21, abs=1e-12)
     assert abs(out.iloc[0] - 0.10) > 0.1
+
+
+def test_the_fixture_carries_the_four_eur_cases_both_runtimes_read() -> None:
+    """Phase 291 (FX-02): the EUR cases are in the ONE shared fixture, so a EUR
+    price series is held to the same hand-computed literals in both runtimes."""
+    eur = {c["name"] for c in _CASES if c["unit"] == "EUR"}
+    assert eur == {
+        "eur_weekend_carry_priced",
+        "eur_good_friday_to_easter_monday_carry_priced",
+        "eur_five_day_gap_is_absent",
+        "eur_orientation_is_usd_per_eur",
+    }
+
+
+def test_eur_is_usd_per_eur_not_its_inverse() -> None:
+    """EUR 1 = USD 1.08 -> 1.10 with a flat EUR NAV is a USD GAIN of 1.85%; the
+    inverse orientation would read it as a 1.82% LOSS. Asserted by literal."""
+    case = next(c for c in _CASES if c["name"] == "eur_orientation_is_usd_per_eur")
+    out = convert_native_returns_to_usd(_series(case["series"]), "EUR", _closes(case["closes"]))
+    assert len(out) == 1
+    assert out.iloc[0] == pytest.approx(0.0185185185185186, abs=1e-12)
+    assert out.iloc[0] > 0
 
 
 # --- Python-only identity and honesty cases -------------------------------
@@ -520,3 +543,61 @@ async def test_read_btc_closes_returns_the_same_series_as_get_btc_closes() -> No
         got = await get_btc_closes()
     assert read is not None and got is not None
     pd.testing.assert_series_equal(read, got)
+
+
+# --- UsdSeriesConverter prices only its own unit (Phase 291, A-2) --------------
+
+
+def _two_day(name: str) -> pd.Series:
+    return _series(
+        [{"date": "2026-02-02", "value": 0.05}, {"date": "2026-02-03", "value": 0.1}], name=name
+    )
+
+
+async def test_converter_drops_a_non_btc_series_and_never_reads_btc_for_it() -> None:
+    """A EUR strategy series must never be priced at a BTC close (the D-18 defect
+    at 60,000x). It is dropped and named, and the BTC loader is not even awaited."""
+    loader = AsyncMock(return_value=_closes({"2026-02-02": 60000, "2026-02-03": 66000}))
+    converter = UsdSeriesConverter(loader)
+    out, dropped = await converter.convert({"eur-strategy": _two_day("eur")}, {"eur-strategy": "EUR"})
+    assert out == {}
+    assert dropped == ["eur-strategy"]
+    assert loader.await_count == 0
+
+
+async def test_converter_still_converts_btc_exactly() -> None:
+    closes = _closes({"2026-02-02": 60000, "2026-02-03": 66000})
+    loader = AsyncMock(return_value=closes)
+    converter = UsdSeriesConverter(loader)
+    btc, eur, usd = _two_day("btc"), _two_day("eur"), _two_day("usd")
+    out, dropped = await converter.convert(
+        {"b": btc, "e": eur, "u": usd}, {"b": "BTC", "e": "EUR"}
+    )
+    expected = convert_native_returns_to_usd(btc, "BTC", closes)
+    assert list(out) == ["b", "u"]
+    pd.testing.assert_series_equal(out["b"], expected)
+    assert out["u"] is usd
+    assert dropped == ["e"]
+    assert loader.await_count == 1
+    assert out["b"].iloc[0] == pytest.approx(0.21, abs=1e-12)
+
+
+async def test_converter_with_only_usd_series_reads_nothing() -> None:
+    loader = AsyncMock(return_value=None)
+    series = {"u": _two_day("usd")}
+    out, dropped = await UsdSeriesConverter(loader).convert(series, {})
+    assert out is series and dropped == []
+    assert loader.await_count == 0
+
+
+async def test_converter_unit_parameter_prices_that_unit_only() -> None:
+    """The converter is parameterised by the unit its loader prices: a EUR
+    converter prices EUR series and drops BTC ones."""
+    eur_prices = _closes({"2027-01-04": 1.08, "2027-01-05": 1.10})
+    loader = AsyncMock(return_value=eur_prices)
+    flat = _series([{"date": "2027-01-04", "value": 0.0}, {"date": "2027-01-05", "value": 0.0}])
+    out, dropped = await UsdSeriesConverter(loader, "EUR").convert(
+        {"e": flat, "b": flat}, {"e": "EUR", "b": "BTC"}
+    )
+    assert list(out) == ["e"] and dropped == ["b"]
+    assert out["e"].iloc[0] == pytest.approx(0.0185185185185186, abs=1e-12)

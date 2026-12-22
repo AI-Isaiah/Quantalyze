@@ -5,9 +5,9 @@ logic changes is wrong):
 
 * a flood of Sentry captures gets muted, and a muted channel is no channel;
 * a raise from an alert path becomes a second outage on top of the first;
-* a service key in a log line goes to a public log;
-* a redirect followed by the email POST carries the Bearer key to whatever
-  host the redirect names.
+* a page Sentry did not take, counted as delivered, is an outage nobody hears of;
+* an earlier log line that rides along as a breadcrumb leaves the service in a
+  third party's event.
 
 Each guard below was neutered in ``services/ops_alert.py``, observed RED by
 name, and restored byte-identical. See the plan 01 SUMMARY.
@@ -15,8 +15,9 @@ name, and restored byte-identical. See the plan 01 SUMMARY.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import types
-from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -26,11 +27,6 @@ import pytest
 from routers import cron as cron_mod
 from services import ops_alert
 from tests.app_factory import build_test_app
-
-# Unmistakably synthetic (see the entropy note in test_prober_cadence_alert.py):
-# unique enough to be visible if it leaks, never "key-shaped".
-CANARY_SERVICE_KEY = "CANARY-not-a-real-key-ops-alert-leak-probe"
-
 
 class FakeClock:
     """A monotonic clock the test drives, substituted for ``ops_alert.time``."""
@@ -45,52 +41,34 @@ class FakeClock:
         self.now += seconds
 
 
-class FakeHttp:
-    """Stands in for the ``httpx`` module INSIDE ``ops_alert`` only.
+class FakeAck:
+    """Stands in for ``sentry_ack.confirmed``: did Sentry answer the event 2xx.
 
-    Patching the real ``httpx.AsyncClient`` would also break the ASGI client the
-    tests themselves use to drive the cadence route.
+    ``gate`` holds the answer back, so a test can look before it lands.
     """
 
     def __init__(self) -> None:
-        self.client_kwargs: list[dict[str, Any]] = []
-        self.posts: list[dict[str, Any]] = []
-        self.status = 200
-        self.raises: Exception | None = None
-        outer = self
+        self.answer = True
+        self.gate: asyncio.Event | None = None
+        self.calls: list[tuple[str, float]] = []
 
-        class _Client:
-            def __init__(self, **kwargs: Any) -> None:
-                outer.client_kwargs.append(kwargs)
-
-            async def __aenter__(self) -> "_Client":
-                return self
-
-            async def __aexit__(self, *exc: Any) -> bool:
-                return False
-
-            async def post(
-                self, url: str, *, json: Any = None, headers: Any = None
-            ) -> Any:
-                outer.posts.append({"url": url, "json": json, "headers": headers})
-                if outer.raises is not None:
-                    raise outer.raises
-                return types.SimpleNamespace(status_code=outer.status)
-
-        self.module = types.SimpleNamespace(AsyncClient=_Client)
+    async def __call__(self, event_id: str, timeout: float) -> bool:
+        self.calls.append((event_id, timeout))
+        if self.gate is not None:
+            await self.gate.wait()
+        return self.answer
 
 
 @pytest.fixture
 def chan(monkeypatch: pytest.MonkeyPatch):
-    """A fully faked channel: Sentry spy, httpx fake, clock, env, clean state."""
+    """A fully faked channel: Sentry spy, confirmation stub, clock, clean state."""
     spy = MagicMock()
-    http = FakeHttp()
+    spy.capture_message.return_value = "synthetic-event-id"
+    ack = FakeAck()
     clock = FakeClock()
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
-    monkeypatch.setattr(ops_alert, "httpx", http.module)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", ack)
     monkeypatch.setattr(ops_alert, "time", clock)
-    monkeypatch.setenv("SERVICE_KEY", CANARY_SERVICE_KEY)
-    monkeypatch.delenv("OPS_ALERT_APP_URL", raising=False)
     monkeypatch.delenv("MT5_SERVER", raising=False)
     monkeypatch.delenv("MT5_LOGIN", raising=False)
     ops_alert._reset_ops_alert_for_tests()
@@ -111,7 +89,7 @@ def chan(monkeypatch: pytest.MonkeyPatch):
     yield types.SimpleNamespace(
         spy=spy,
         scopes=scopes,
-        http=http,
+        ack=ack,
         clock=clock,
         tags=lambda: [dict(sc.tags) for sc in scopes],
     )
@@ -123,15 +101,15 @@ def _error_records(caplog: pytest.LogCaptureFixture) -> list[Any]:
 
 
 # ---------------------------------------------------------------------------
-# Tracer (Task 1): one cadence alert reaches Sentry AND the email route
+# Tracer: one cadence alert reaches Sentry and is confirmed
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_a_cadence_alert_reaches_sentry_and_the_founder_email_route(chan):
-    """D-01 end to end: POST /api/prober-cadence-alert -> ops_alert.page ->
-    (a) one tagged Sentry capture and (b) one authenticated POST to the
-    Next.js route. If either half is dropped the founder is not paged by it.
+async def test_a_cadence_alert_reaches_sentry_and_is_confirmed(chan):
+    """D-01 end to end: POST /api/prober-cadence-alert -> ops_alert.page -> one
+    tagged Sentry capture, and the route's 200 rests on that event's own
+    confirmation. Drop either and the founder is not paged by it.
     """
     app = build_test_app(cron_mod.router)
     transport = httpx.ASGITransport(app=app)
@@ -158,31 +136,7 @@ async def test_a_cadence_alert_reaches_sentry_and_the_founder_email_route(chan):
         }
     ]
     assert chan.spy.capture_message.call_args.kwargs["level"] == "error"
-    assert len(chan.http.posts) == 1
-    post = chan.http.posts[0]
-    assert post["url"] == "https://quantalyze.xyz/api/cron/ops-alert"
-    assert post["headers"] == {"Authorization": f"Bearer {CANARY_SERVICE_KEY}"}
-    assert post["json"]["source"] == "prod_prober"
-    assert post["json"]["cause"] == "cadence_gap"
-    assert post["json"]["event"] == "outage"
-    assert post["json"]["since"] is not None
-
-
-@pytest.mark.asyncio
-async def test_page_posts_the_documented_body(chan):
-    """The body is a frozen contract with the Next.js route's zod schema."""
-    since = datetime(2026, 10, 13, 8, 0, tzinfo=timezone.utc)
-    await ops_alert.page(
-        "cron_sync", "stale_heartbeat", event="outage", since=since, detail="d"
-    )
-    await ops_alert._drain_ops_alert_tasks_for_tests()
-
-    body = chan.http.posts[0]["json"]
-    assert set(body) == {
-        "source", "event", "cause", "since", "detected_at", "detail"
-    }
-    assert body["since"] == since.isoformat()
-    assert body["detail"] == "d"
+    assert chan.ack.calls == [("synthetic-event-id", ops_alert._CONFIRM_TIMEOUT_S)]
 
 
 # ---------------------------------------------------------------------------
@@ -199,7 +153,7 @@ async def _page(**over: Any) -> None:
     await ops_alert._drain_ops_alert_tasks_for_tests()
 
 
-async def test_two_pages_inside_the_window_log_twice_but_capture_and_post_once(
+async def test_two_pages_inside_the_window_log_twice_but_capture_once(
     chan, caplog
 ):
     """A sustained outage re-pages at most hourly: an unbounded capture is a
@@ -213,7 +167,7 @@ async def test_two_pages_inside_the_window_log_twice_but_capture_and_post_once(
 
     assert len(_error_records(caplog)) == 2
     assert chan.spy.capture_message.call_count == 1
-    assert len(chan.http.posts) == 1
+    assert len(chan.ack.calls) == 1
 
 
 async def test_the_page_returns_once_the_repeat_horizon_has_passed(chan):
@@ -222,7 +176,7 @@ async def test_the_page_returns_once_the_repeat_horizon_has_passed(chan):
     await _page()
 
     assert chan.spy.capture_message.call_count == 2
-    assert len(chan.http.posts) == 2
+    assert len(chan.ack.calls) == 2
 
 
 async def test_a_repeat_of_the_same_outage_stays_suppressed_until_the_credit_horizon(
@@ -232,7 +186,6 @@ async def test_a_repeat_of_the_same_outage_stays_suppressed_until_the_credit_hor
     an hourly re-post landing in [3600, 3720) used to be admitted, uncredited and
     undelivered: a false 503 for an incident the founder was already paged for. The
     repeat must ride the holder's delivered outcome until the credit horizon."""
-    chan.http.status = 502  # the founder email is not a channel; only Sentry delivers
     horizon = (
         ops_alert.SENTRY_RULE_ACTION_INTERVAL_S + ops_alert._SENTRY_CREDIT_MARGIN_S
     )
@@ -256,7 +209,7 @@ async def test_a_different_cause_inside_the_window_pages_independently(chan):
     await _page(cause="relaunch_debt")
 
     assert chan.spy.capture_message.call_count == 2
-    assert len(chan.http.posts) == 2
+    assert len(chan.ack.calls) == 2
 
 
 async def test_outage_then_recovered_inside_the_window_both_page(chan):
@@ -269,7 +222,7 @@ async def test_outage_then_recovered_inside_the_window_both_page(chan):
     assert [t["ops_alert_event"] for t in chan.tags()] == ["outage", "recovered"]
     levels = [c.kwargs["level"] for c in chan.spy.capture_message.call_args_list]
     assert levels == ["error", "warning"]
-    assert len(chan.http.posts) == 2
+    assert len(chan.ack.calls) == 2
 
 
 async def test_an_outage_that_reopens_inside_the_window_pages_again(chan):
@@ -289,19 +242,20 @@ async def test_an_outage_that_reopens_inside_the_window_pages_again(chan):
         "outage",
     ]
     assert chan.spy.capture_message.call_count == 3
-    assert len(chan.http.posts) == 3
 
 
 async def test_a_sustained_outage_still_pages_once_an_hour_after_a_recovery_cycle(
     chan,
 ):
     """The window is cleared by a RECOVERY, not weakened: once the re-opened
-    outage has paged, its own readings inside the hour are suppressed again."""
+    outage has paged, its own readings inside the hour are suppressed again.
+    The new incident has its own cause, so it is delivered; a same-cause reopen
+    inside the rule's interval is not, and is retried (the relapse test below)."""
     await _page(cause="ipc_fault", event="outage")
     await _page(cause="recovered_from_ipc_fault", event="recovered")
-    await _page(cause="ipc_fault", event="outage")
-    await _page(cause="ipc_fault", event="outage")
-    await _page(cause="ipc_fault", event="outage")
+    await _page(cause="busy_skip", event="outage")
+    await _page(cause="busy_skip", event="outage")
+    await _page(cause="busy_skip", event="outage")
 
     assert chan.spy.capture_message.call_count == 3
 
@@ -346,22 +300,22 @@ async def test_a_recovery_pages_at_most_once_per_incident(chan):
         "outage",
         "recovered",
     ]
-    assert len(chan.http.posts) == 4
+    assert chan.spy.capture_message.call_count == 4
 
 
 async def test_a_suppressed_outage_does_not_re_arm_recovery(chan):
     """Only an outage that actually PAGES starts a new incident. A repeat reading
     of the same open incident (suppressed by its window) must not re-arm the
     recovery window, or one incident could send two 'recovered' notices."""
+    # Each incident has its own causes, so each of its pages is delivered.
     await _page(cause="ipc_fault", event="outage")
     await _page(cause="recovered_from_ipc_fault", event="recovered")
-    await _page(cause="ipc_fault", event="outage")  # new incident, pages
-    await _page(cause="recovered_from_ipc_fault", event="recovered")
-    await _page(cause="ipc_fault", event="outage")  # new incident, pages
-    await _page(cause="ipc_fault", event="outage")  # same incident, suppressed
-    await _page(cause="recovered_from_ipc_fault", event="recovered")
+    await _page(cause="busy_skip", event="outage")  # new incident, pages
+    await _page(cause="recovered_from_busy_skip", event="recovered")
+    await _page(cause="dark", event="outage")  # new incident, pages
+    await _page(cause="dark", event="outage")  # same incident, suppressed
+    await _page(cause="recovered_from_dark", event="recovered")
     await _page(cause="recovered_from_ipc_fault", event="recovered")  # dup
-
     assert [t["ops_alert_event"] for t in chan.tags()] == [
         "outage",
         "recovered",
@@ -372,100 +326,91 @@ async def test_a_suppressed_outage_does_not_re_arm_recovery(chan):
     ]
 
 
+async def test_a_second_recovery_one_hourly_tick_later_is_never_swallowed(chan):
+    """304-SFH-01 review. `ops_staleness_check()` ticks hourly and can send a second
+    recovery, about other keys, on the tick after a delivered one. Arriving a second
+    early it was suppressed and answered "delivered", so the SQL dropped it and nobody
+    was told. Another cause must be sent; the same cause cannot notify inside the
+    rule's interval, so it must read "not delivered", which posts it again."""
+    key = "recovered_from_key_sync_failed"
+    assert await _delivered(cause=key, event="recovered") is True
+    chan.clock.advance(3599)
+    assert await _delivered(cause=key, event="recovered") is False
+    assert await _delivered(cause="recovered_from_run_failed", event="recovered") is True
+    assert chan.spy.capture_message.call_count == 3
+
+
 # ---------------------------------------------------------------------------
-# Delivery spends the window (review SFH-F2): a page that reached NO channel must
-# not silence the retry
+# Delivery spends the window (review SFH-F2): a page Sentry did not take must not
+# silence the retry
 # ---------------------------------------------------------------------------
 
 
-async def test_a_page_that_reached_no_channel_does_not_spend_the_window(chan, caplog):
-    """The founder email fails (502) AND Sentry produced no event id. Nothing
-    reached a human, so the next reading retries instead of waiting an hour, and
-    the failure is logged at ERROR (a level the Sentry LoggingIntegration reports).
+async def test_an_unconfirmed_capture_is_not_delivered_releases_the_window_and_leaves_no_credit(
+    chan,
+):
+    """D-07 / D-08. An event id is not a delivery. Sentry did not confirm, so nothing
+    reached a human: the window is released and no credit stamp is left, so the next
+    reading (the clock has not moved) pages again AND can be credited. A stamp taken
+    at capture time would read that retry as inside the rule's interval for an hour.
     """
-    chan.spy.capture_message.return_value = None
-    chan.http.status = 502
+    chan.ack.answer = False
+    assert await _delivered() is False
+
+    chan.ack.answer = True
+    assert await _delivered() is True, "the retry could not be credited"
+    assert chan.spy.capture_message.call_count == 2
+
+
+async def test_a_page_is_delivered_once_sentry_confirmed_it_and_only_then_credited(
+    chan,
+):
+    chan.ack.gate = asyncio.Event()
+    key = ("mt5_jobs_terminal", "blind_run", "outage")
+    started = chan.clock.now
+
+    delivery = await ops_alert.page("mt5_jobs_terminal", "blind_run")
+    await asyncio.sleep(0)
+
+    assert not delivery.done(), "delivered before Sentry answered"
+    assert key not in ops_alert._sentry_credited_at, "credited before Sentry answered"
+
+    chan.clock.advance(5.0)
+    chan.ack.gate.set()
+
+    assert await ops_alert.await_delivery(delivery) is True
+    assert ops_alert._sentry_credited_at[key] == started, "the page's own start time"
+
+
+async def test_a_capture_that_raises_is_not_delivered_and_releases_the_window(
+    chan, caplog
+):
+    chan.spy.capture_message.side_effect = RuntimeError("sdk down")
 
     with caplog.at_level("ERROR"):
-        await _page()
-        await _page()
+        assert await _delivered() is False
+        assert await _delivered() is False
 
     assert chan.spy.capture_message.call_count == 2
-    assert len(chan.http.posts) == 2
-    assert any(
-        "no channel delivered" in r.getMessage() and r.levelname == "ERROR"
-        for r in caplog.records
-    )
+    assert chan.ack.calls == []
+    lines = _not_delivered(caplog)
+    assert len(lines) == 2, lines
+    assert "reason=capture_failed exc_class=RuntimeError" in lines[0]
 
 
-async def test_a_failed_email_with_a_sentry_event_still_spends_the_window(chan):
-    """Sentry reached the founder's rule, so the page was delivered once: the
-    window holds and a sustained outage is not re-paged every reading."""
-    chan.http.status = 502
-
-    await _page()
-    await _page()
-
-    assert chan.spy.capture_message.call_count == 1
-    assert len(chan.http.posts) == 1
-
-
-async def test_a_delivered_email_with_no_sentry_event_still_spends_the_window(chan):
-    chan.spy.capture_message.return_value = None
-
-    await _page()
-    await _page()
-
-    assert len(chan.http.posts) == 1
-
-
-async def test_a_raising_email_with_no_sentry_event_releases_the_window(chan):
-    chan.spy.capture_message.return_value = None
-    chan.http.raises = httpx.ConnectError("boom")
-
-    await _page()
-    await _page()
-
-    assert len(chan.http.posts) == 2
-
-
-async def test_an_unset_service_key_with_no_sentry_event_releases_the_window(
+async def test_an_unschedulable_confirmation_is_not_delivered_and_releases_the_window(
     chan, monkeypatch
 ):
-    chan.spy.capture_message.return_value = None
-    monkeypatch.delenv("SERVICE_KEY", raising=False)
+    """The confirmation task cannot even be created (page still never raises): the
+    stamp must not stand for an hour over a page nobody can confirm."""
 
-    await _page()
-    await _page()
-
-    assert chan.spy.capture_message.call_count == 2
-
-
-async def test_a_raising_sentry_capture_and_a_failed_email_release_the_window(chan):
-    chan.spy.capture_message.side_effect = RuntimeError("sdk down")
-    chan.http.status = 401
-
-    await _page()
-    await _page()
-
-    assert chan.spy.capture_message.call_count == 2
-    assert len(chan.http.posts) == 2
-
-
-async def test_an_unschedulable_email_with_no_sentry_event_releases_the_window(
-    chan, monkeypatch
-):
-    """The email task cannot even be created (page still never raises), and Sentry
-    took nothing: the stamp must not stand for an hour over a page nobody got."""
-    chan.spy.capture_message.return_value = None
-
-    def boom(_payload: Any) -> None:
+    def boom(*_a: Any) -> None:
         raise RuntimeError("no loop")
 
-    monkeypatch.setattr(ops_alert, "_schedule_founder_email", boom)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", boom)
 
-    await ops_alert.page("mt5_jobs_terminal", "blind_run", event="outage")
-    await ops_alert.page("mt5_jobs_terminal", "blind_run", event="outage")
+    assert await _delivered() is False
+    assert await _delivered() is False
 
     assert chan.spy.capture_message.call_count == 2
 
@@ -473,8 +418,7 @@ async def test_an_unschedulable_email_with_no_sentry_event_releases_the_window(
 async def test_a_released_window_is_not_released_over_a_newer_page(chan):
     """The release is a compare-and-clear: a failed delivery must only free the
     window ITS OWN page spent, never one a later page has since stamped."""
-    chan.spy.capture_message.return_value = None
-    chan.http.status = 502
+    chan.ack.answer = False
     await ops_alert.page("mt5_jobs_terminal", "blind_run", event="outage")
     key = ("mt5_jobs_terminal", "blind_run", "outage")
     spent = ops_alert._last_alert_at[key]
@@ -495,8 +439,7 @@ async def test_unknown_source_and_bad_cause_page_as_unrecognised_never_dropped(
     chan,
 ):
     """An alert is never dropped because its name is unknown; but the value
-    that reaches Sentry tags and the email route is always inside the closed
-    contract, so the route cannot 400 it.
+    that reaches Sentry tags is always inside the closed set.
     """
     await ops_alert.page("some_future_source", "Has Spaces & Caps")
     await ops_alert._drain_ops_alert_tasks_for_tests()
@@ -508,8 +451,6 @@ async def test_unknown_source_and_bad_cause_page_as_unrecognised_never_dropped(
             "ops_alert_event": "outage",
         }
     ]
-    body = chan.http.posts[0]["json"]
-    assert body["source"] == "unrecognised" and body["cause"] == "unrecognised"
 
 
 async def test_the_capture_is_grouped_by_key_not_by_its_varying_text(chan):
@@ -527,27 +468,21 @@ async def test_the_capture_is_grouped_by_key_not_by_its_varying_text(chan):
     ]
 
 
-async def test_the_caller_does_not_wait_on_the_email_post(chan):
-    """page() schedules the POST and returns: a slow Next.js route must never
-    stall the heal or the monitor tick that is reporting an outage.
+async def test_page_returns_before_the_confirmation_and_await_delivery_waits_for_it(
+    chan,
+):
+    """page() holds the wait in a task: a slow Sentry answer must never stall the
+    heal or the monitor tick that is reporting an outage.
     """
-    import asyncio
+    chan.ack.gate = asyncio.Event()
 
-    release = asyncio.Event()
-    original_post = chan.http.module.AsyncClient.post
+    delivery = await ops_alert.page("cron_sync", "stale_heartbeat")
+    waiter = asyncio.create_task(ops_alert.await_delivery(delivery))
+    await asyncio.sleep(0.01)
 
-    async def slow_post(self, url, **kw):
-        await release.wait()
-        return await original_post(self, url, **kw)
-
-    chan.http.module.AsyncClient.post = slow_post
-
-    await ops_alert.page("cron_sync", "stale_heartbeat")
-    assert chan.http.posts == [], "page() returned while the POST is still in flight"
-
-    release.set()
-    await ops_alert._drain_ops_alert_tasks_for_tests()
-    assert len(chan.http.posts) == 1
+    assert not delivery.done() and not waiter.done()
+    chan.ack.gate.set()
+    assert await waiter is True
 
 
 # ---------------------------------------------------------------------------
@@ -555,41 +490,28 @@ async def test_the_caller_does_not_wait_on_the_email_post(chan):
 # ---------------------------------------------------------------------------
 
 
-async def test_a_raising_sentry_capture_leaves_page_returning_and_still_emails(
-    chan, caplog
-):
-    """A Sentry transport failure must not replace the outcome nor starve the
-    other half of the channel.
-    """
+async def test_a_raising_sentry_capture_leaves_page_returning(chan, caplog):
+    """A Sentry transport failure must not replace the outcome."""
     chan.spy.capture_message.side_effect = RuntimeError("sentry transport down")
 
     with caplog.at_level("ERROR"):
         await ops_alert.page("cron_sync", "stale_heartbeat")  # returns, never raises
-        await ops_alert._drain_ops_alert_tasks_for_tests()
 
-    assert len(chan.http.posts) == 1
-    assert any("exc_class=RuntimeError" in r.message for r in caplog.records)
+    assert any("exc_class=RuntimeError" in r.getMessage() for r in caplog.records)
 
 
-async def test_a_raising_http_client_leaves_page_returning(chan, caplog):
-    chan.http.raises = httpx.ConnectError("boom")
+async def test_a_raising_confirmation_is_logged_and_not_delivered(
+    chan, monkeypatch, caplog
+):
+    async def boom(*_a: Any) -> bool:
+        raise RuntimeError("poll exploded")
 
-    with caplog.at_level("ERROR"):
-        await ops_alert.page("cron_sync", "stale_heartbeat")  # returns, never raises
-        await ops_alert._drain_ops_alert_tasks_for_tests()
-
-    assert chan.spy.capture_message.call_count == 1
-    assert any("exc_class=ConnectError" in r.message for r in caplog.records)
-
-
-async def test_a_502_answer_is_logged_by_status_and_page_returns(chan, caplog):
-    chan.http.status = 502
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", boom)
 
     with caplog.at_level("ERROR"):
-        await ops_alert.page("cron_sync", "stale_heartbeat")  # returns, never raises
-        await ops_alert._drain_ops_alert_tasks_for_tests()
+        assert await _delivered() is False
 
-    assert any("status=502" in r.message for r in caplog.records)
+    assert len(_not_delivered(caplog)) == 1
 
 
 async def test_page_never_raises_even_when_its_own_machinery_fails(
@@ -599,10 +521,9 @@ async def test_page_never_raises_even_when_its_own_machinery_fails(
     outcome (not delivered) and never an exception."""
 
     def boom(*a: Any, **k: Any) -> None:
-        raise RuntimeError("scheduler exploded")
+        raise RuntimeError("window exploded")
 
-    monkeypatch.setattr(ops_alert, "_schedule_founder_email", boom)
-    chan.spy.capture_message.return_value = None
+    monkeypatch.setattr(ops_alert, "_admit_through_window", boom)
     delivery = await ops_alert.page("cron_sync", "stale_heartbeat")
     assert await ops_alert.await_delivery(delivery) is False
 
@@ -615,8 +536,8 @@ async def test_page_never_raises_even_when_its_own_machinery_fails(
 def test_scrub_alert_detail_removes_digits_paths_and_configured_mt5_values(
     monkeypatch,
 ):
-    """Alert text reaches Sentry and a founder inbox. An account number, a
-    broker server name or a machine path in it is a leak into third parties.
+    """Alert text reaches Sentry. An account number, a broker server name or a
+    machine path in it is a leak into a third party.
     """
     monkeypatch.setenv("MT5_SERVER", "Broker-Demo12345")
     monkeypatch.setenv("MT5_LOGIN", "7777")
@@ -658,108 +579,12 @@ def test_scrub_alert_detail_caps_length():
     assert len(ops_alert.scrub_alert_detail("a" * 5000)) == 2000
 
 
-async def test_the_scrubbed_detail_is_what_reaches_sentry_and_the_post(chan):
+async def test_the_scrubbed_detail_is_what_reaches_sentry(chan):
     await _page(detail="account 987654321 at /srv/mt5/run/x.log")
 
     message = chan.spy.capture_message.call_args.args[0]
-    body = chan.http.posts[0]["json"]
-    for text in (message, body["detail"]):
-        assert "987654321" not in text and "/srv/mt5" not in text
-
-
-# ---------------------------------------------------------------------------
-# The email POST target (T-164.6.8-02)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "bad_url",
-    [
-        "http://evil.example",
-        "https://x.example",
-        "https://quantalyze.xyz:8443",
-        "https://user@quantalyze.xyz",
-        "https://quantalyze.xyz/path",
-    ],
-)
-async def test_a_non_allow_listed_app_url_refuses_the_post_and_names_only_the_variable(
-    chan, monkeypatch, caplog, bad_url
-):
-    """The Bearer key leaves the service on this POST. The destination is an
-    allow-list in code, never an env value: an env that can name any host is a
-    key-exfiltration switch. The refusal names the variable, never its value.
-    """
-    monkeypatch.setenv("OPS_ALERT_APP_URL", bad_url)
-
-    with caplog.at_level("ERROR"):
-        await _page()
-
-    assert chan.http.posts == [], "the POST must not be attempted"
-    assert chan.spy.capture_message.call_count == 1, "Sentry half is unaffected"
-    rendered = " ".join(r.message for r in caplog.records)
-    assert "OPS_ALERT_APP_URL" in rendered
-    assert bad_url not in rendered and "evil" not in rendered
-
-
-async def test_the_default_and_the_explicit_allow_listed_origin_are_accepted(
-    chan, monkeypatch
-):
-    await _page()
-    monkeypatch.setenv("OPS_ALERT_APP_URL", "https://quantalyze.xyz/")
-    chan.clock.advance(ops_alert._OUTAGE_REPEAT_HORIZON_S + 1)
-    await _page()
-
-    assert [p["url"] for p in chan.http.posts] == [
-        "https://quantalyze.xyz/api/cron/ops-alert"
-    ] * 2
-
-
-async def test_redirects_are_never_followed_and_a_3xx_is_a_logged_failure(
-    chan, caplog
-):
-    """A followed redirect would carry the Bearer key to whatever host it
-    names. follow_redirects=False must be set EXPLICITLY (httpx's default is
-    also False, but an implicit default is one library change from a leak).
-    """
-    chan.http.status = 302
-
-    with caplog.at_level("ERROR"):
-        await _page()
-
-    assert chan.http.client_kwargs[0]["follow_redirects"] is False
-    assert len(chan.http.posts) == 1, "no second request after a 3xx"
-    assert any("status=302" in r.message for r in caplog.records)
-
-
-async def test_an_unset_service_key_skips_the_post_with_an_error(
-    chan, monkeypatch, caplog
-):
-    monkeypatch.delenv("SERVICE_KEY", raising=False)
-
-    with caplog.at_level("ERROR"):
-        await _page()
-
-    assert chan.http.posts == []
-    assert any("SERVICE_KEY is unset" in r.message for r in caplog.records)
-
-
-async def test_the_service_key_is_only_ever_in_the_authorization_header(
-    chan, caplog
-):
-    """A key in a log line goes to a public log; a key in the body goes to the
-    founder's inbox."""
-    with caplog.at_level("DEBUG"):
-        await _page(detail="detail text")
-        chan.http.status = 500
-        chan.clock.advance(ops_alert._OUTAGE_REPEAT_HORIZON_S + 1)
-        await _page(detail="detail text")
-
-    post = chan.http.posts[0]
-    assert post["headers"] == {"Authorization": f"Bearer {CANARY_SERVICE_KEY}"}
-    assert CANARY_SERVICE_KEY not in repr(post["json"])
-    assert CANARY_SERVICE_KEY not in " ".join(r.getMessage() for r in caplog.records)
-    assert CANARY_SERVICE_KEY not in repr(chan.spy.mock_calls)
-    assert CANARY_SERVICE_KEY not in repr([sc.mock_calls for sc in chan.scopes])
+    assert "987654321" not in message and "/srv/mt5" not in message
+    assert "<digits>" in message and "<path>" in message
 
 
 def test_the_window_constant_is_one_hour_and_the_cadence_route_imports_it():
@@ -769,11 +594,10 @@ def test_the_window_constant_is_one_hour_and_the_cadence_route_imports_it():
 
 
 # ---------------------------------------------------------------------------
-# Review WR-R2-01 / SFH-N1 - the caller can learn whether a channel delivered
+# Review WR-R2-01 / SFH-N1 - the caller can learn whether Sentry took the page
 #
 # WHY: a RECOVERED notice is one-shot. If the caller closes its durable record on
-# the strength of "page() returned", a notice that reached no channel is lost for
-# good. The outcome is the SAME `sentry_ok or email_ok` rule `_settle_window` uses.
+# the strength of "page() returned", a notice Sentry never took is lost for good.
 # ---------------------------------------------------------------------------
 
 
@@ -786,210 +610,48 @@ async def _delivered(**over: Any) -> bool:
     return await ops_alert.await_delivery(delivery)
 
 
-async def test_a_page_whose_email_was_accepted_reports_delivered(chan):
-    chan.spy.capture_message.return_value = None
-    assert await _delivered() is True
-
-
-async def test_a_page_with_no_sentry_event_and_a_502_reports_not_delivered(chan):
-    chan.spy.capture_message.return_value = None
-    chan.http.status = 502
-    assert await _delivered(event="recovered", cause="recovered_from_x") is False
-
-
-async def test_a_page_with_no_sentry_event_and_a_401_reports_not_delivered(chan):
-    chan.spy.capture_message.return_value = None
-    chan.http.status = 401
-    assert await _delivered() is False
-
-
-async def test_a_sentry_event_alone_reports_delivered_even_when_the_email_fails(chan):
-    # Since D-16 (under D-15) the same Sentry credit applies to a RECOVERED notice,
-    # pinned by the D-16 tests below. Lineage: round 3 (WR-R3-01) had scoped this
-    # credit to the OUTAGE event, because the live Sentry rule ("Ops alert: outage
-    # (164.6.8)") filters ops_alert_event=outage.
-    chan.http.status = 502
-    assert await _delivered(event="outage") is True
-
-
-async def test_d16_a_recovered_notice_with_a_sentry_event_id_is_credited_and_its_failing_email_is_tried_once(
+async def test_d16_a_confirmed_recovered_notice_is_delivered_and_sent_once(
     chan, caplog
 ):
-    """D-16, under D-15. CONTEXT D-15: "Sentry is the only live paging channel for
-    now." CONTEXT D-16: "a RECOVERED notice counts as delivered once its Sentry
-    capture succeeds", so with the founder email unconfigured (here: 502 on every
-    POST) a recovery is credited on its Sentry event id. The email is still attempted
-    and still logs loud when it fails, but ONCE per window, not once per healthy
-    reading: before D-16 each of these three pages reported False, released the
-    window and sent another email, another Sentry warning and another ERROR.
-    Lineage: review WR-R3-01 had pinned the opposite direction until the founder
-    decided D-16 on 2026-10-14."""
-    chan.spy.capture_message.return_value = "synthetic-event-id"
-    chan.http.status = 502
-
+    """D-16. A RECOVERED notice counts as delivered once Sentry took it, so the
+    healthy readings after it send nothing more and log no error."""
     with caplog.at_level("ERROR", logger="quantalyze.analytics.ops_alert"):
-        assert await _delivered(event="recovered", cause="recovered_from_x") is True
-        assert await _delivered(event="recovered", cause="recovered_from_x") is True
-        assert await _delivered(event="recovered", cause="recovered_from_x") is True
-        await ops_alert._drain_ops_alert_tasks_for_tests()
+        for _ in range(3):
+            assert (
+                await _delivered(event="recovered", cause="recovered_from_x") is True
+            )
 
-    assert [p["json"]["event"] for p in chan.http.posts] == ["recovered"]
     assert chan.spy.capture_message.call_count == 1
-    messages = [r.getMessage() for r in _error_records(caplog)]
-    assert sum("founder email POST was not accepted" in m for m in messages) == 1
-    assert sum("no channel delivered the page" in m for m in messages) == 0
+    assert _error_records(caplog) == []
 
 
-async def test_a_recovered_notice_is_delivered_by_the_founder_email_alone(chan):
-    chan.spy.capture_message.return_value = None
-    chan.http.status = 200
-    assert await _delivered(event="recovered", cause="recovered_from_x") is True
-
-
-async def test_an_outage_taken_by_sentry_is_decided_without_waiting_on_the_email(
-    chan, monkeypatch
-):
-    """Review R3-SFH-01. Sentry already took the OUTAGE, so the outcome is known the
-    moment the capture returns: a caller must not sit behind a slow founder-email
-    POST for a fact that is already decided (and then read a timeout as 'no channel').
-    The POST here never answers; the wait is shortened so a wrong implementation fails
-    fast with False rather than waiting out the real bound."""
-    import asyncio
-
-    monkeypatch.setattr(ops_alert, "_DELIVERY_WAIT_S", 0.5)
-    release = asyncio.Event()
-    original_post = chan.http.module.AsyncClient.post
-
-    async def stuck_post(self, url, **kw):
-        await release.wait()
-        return await original_post(self, url, **kw)
-
-    chan.http.module.AsyncClient.post = stuck_post
-    chan.spy.capture_message.return_value = "event-id"
-
-    delivery = await ops_alert.page("mt5_jobs_terminal", "blind_run", event="outage")
-
-    assert delivery.done(), "the outcome was held back for the email POST"
-    assert await ops_alert.await_delivery(delivery) is True
-    release.set()
-    await ops_alert._drain_ops_alert_tasks_for_tests()
-
-
-async def test_d16_a_recovered_notice_taken_by_sentry_is_decided_without_waiting_on_the_email(
-    chan, monkeypatch
-):
-    """D-16, under D-15. A recovered notice whose Sentry capture returned an event id
-    is credited at capture time, exactly like an outage (CONTEXT D-16: "a RECOVERED
-    notice counts as delivered once its Sentry capture succeeds"). The POST here never
-    answers; the wait is shortened so a wrong implementation fails fast with False
-    rather than waiting out the real bound. Lineage: review WR-R3-01 had held a
-    recovered outcome open until the email answered."""
-    import asyncio
-
-    monkeypatch.setattr(ops_alert, "_DELIVERY_WAIT_S", 0.5)
-    release = asyncio.Event()
-    original_post = chan.http.module.AsyncClient.post
-
-    async def slow_post(self, url, **kw):
-        await release.wait()
-        return await original_post(self, url, **kw)
-
-    chan.http.module.AsyncClient.post = slow_post
-    chan.spy.capture_message.return_value = "event-id"
-
-    try:
-        delivery = await ops_alert.page(
-            "mt5_jobs_terminal", "recovered_from_x", event="recovered"
-        )
-
-        assert delivery.done(), "the outcome was held back for the email POST"
-        assert await ops_alert.await_delivery(delivery) is True
-    finally:
-        release.set()
-        await ops_alert._drain_ops_alert_tasks_for_tests()
-
-
-async def test_a_recovered_notice_with_no_sentry_event_still_waits_for_the_founder_email(
-    chan,
-):
-    """Without a Sentry event only the email can deliver a recovered notice, so its
-    outcome stays open until the email answers rather than guessing."""
-    import asyncio
-
-    release = asyncio.Event()
-    original_post = chan.http.module.AsyncClient.post
-
-    async def slow_post(self, url, **kw):
-        await release.wait()
-        return await original_post(self, url, **kw)
-
-    chan.http.module.AsyncClient.post = slow_post
-    chan.spy.capture_message.return_value = None
-
-    delivery = await ops_alert.page(
-        "mt5_jobs_terminal", "recovered_from_x", event="recovered"
-    )
-
-    assert not delivery.done()
-    release.set()
-    assert await ops_alert.await_delivery(delivery) is True
-
-
-@pytest.mark.parametrize("failure", ["no_event_id", "capture_raises"])
-async def test_wr_r3_01_a_failed_sentry_capture_does_not_credit_a_recovered_notice(
+@pytest.mark.parametrize("failure", ["no_event_id", "capture_raises", "unconfirmed"])
+async def test_wr_r3_01_a_failed_sentry_send_does_not_credit_a_recovered_notice(
     chan, caplog, failure
 ):
-    """D-16 credits a SUCCESSFUL capture only. A capture that produced no event id,
-    or raised, reached nobody, so the WR-R3-01 rule still holds for it: with the
-    email also failing, the page reports not delivered, the window is released and
-    the next healthy reading sends the notice again."""
+    """D-16 credits a CONFIRMED send only. Otherwise the notice reached nobody: the
+    page reports not delivered, the window is released and the next healthy reading
+    sends the notice again."""
     if failure == "no_event_id":
         chan.spy.capture_message.return_value = None
-    else:
+    elif failure == "capture_raises":
         chan.spy.capture_message.side_effect = RuntimeError("sdk down")
-    chan.http.status = 502
+    else:
+        chan.ack.answer = False
 
     with caplog.at_level("ERROR", logger="quantalyze.analytics.ops_alert"):
         assert await _delivered(event="recovered", cause="recovered_from_x") is False
         assert await _delivered(event="recovered", cause="recovered_from_x") is False
-        await ops_alert._drain_ops_alert_tasks_for_tests()
 
-    assert [p["json"]["event"] for p in chan.http.posts] == ["recovered", "recovered"]
-    messages = [r.getMessage() for r in _error_records(caplog)]
-    assert sum("no channel delivered the page" in m for m in messages) == 2
+    assert chan.spy.capture_message.call_count == 2
+    assert len(_not_delivered(caplog)) == 2
 
 
-async def test_the_founder_email_post_has_a_total_deadline(chan, monkeypatch):
-    """Review R3-SFH-01 / WR-R3-03. httpx's timeout is per PHASE (connect, read,
-    write, pool), so a slow route can hold one POST past any single number. The POST
-    carries a TOTAL deadline, which is what makes `_DELIVERY_WAIT_S` a real bound
-    rather than a hope. A client that never answers must come back False."""
-    import asyncio
-
-    monkeypatch.setattr(ops_alert, "_OPS_ALERT_TIMEOUT_S", 0.05)
-
-    async def never_answers(self, url, **kw):
-        await asyncio.sleep(30)
-
-    chan.http.module.AsyncClient.post = never_answers
-
-    ok = await asyncio.wait_for(
-        ops_alert._post_founder_email({"source": "cron_sync"}), timeout=2.0
-    )
-
-    assert ok is False
-
-
-async def test_an_unschedulable_email_reports_by_sentry_alone(chan, monkeypatch):
-    def boom(_payload: Any) -> None:
-        raise RuntimeError("no loop")
-
-    monkeypatch.setattr(ops_alert, "_schedule_founder_email", boom)
-    chan.spy.capture_message.return_value = None
-    assert await _delivered() is False
-    chan.spy.capture_message.return_value = "event-id"
-    ops_alert._reset_ops_alert_for_tests()
-    assert await _delivered() is True
+def test_the_delivery_wait_outlasts_the_confirmation_wait():
+    """A wait that ran out before the confirmation did would read a page that is
+    about to be delivered as lost."""
+    assert ops_alert._CONFIRM_TIMEOUT_S == 10.0
+    assert ops_alert._DELIVERY_WAIT_S == ops_alert._CONFIRM_TIMEOUT_S + 5.0
 
 
 async def test_a_suppressed_repeat_joins_the_outcome_of_the_page_holding_the_window(
@@ -998,21 +660,19 @@ async def test_a_suppressed_repeat_joins_the_outcome_of_the_page_holding_the_win
     """Two pages of one incident, the first still in flight and failing: the second
     is suppressed by the window but must NOT report delivered, or the caller of the
     second would close a record the first page never delivered."""
-    chan.spy.capture_message.return_value = None
-    chan.http.status = 502
+    chan.ack.answer = False
     first = await ops_alert.page("mt5_jobs_terminal", "blind_run", event="outage")
     second = await ops_alert.page("mt5_jobs_terminal", "blind_run", event="outage")
 
     assert await ops_alert.await_delivery(first) is False
     assert await ops_alert.await_delivery(second) is False
-    assert len(chan.http.posts) == 1
+    assert chan.spy.capture_message.call_count == 1
 
 
 async def test_a_suppressed_repeat_of_a_delivered_page_reports_delivered(chan):
-    chan.spy.capture_message.return_value = None
     assert await _delivered() is True
     assert await _delivered() is True
-    assert len(chan.http.posts) == 1
+    assert chan.spy.capture_message.call_count == 1
 
 
 async def test_a_page_that_fails_inside_reports_not_delivered_and_never_raises(
@@ -1034,7 +694,7 @@ async def test_await_delivery_gives_up_after_its_bound_without_cancelling_the_pa
     monkeypatch,
 ):
     """A wait that times out is 'not delivered YET': the outcome future stays
-    alive for a later waiter, so a slow email can still settle."""
+    alive for a later waiter, so a slow confirmation can still settle."""
     import asyncio
 
     monkeypatch.setattr(ops_alert, "_DELIVERY_WAIT_S", 0.01)
@@ -1052,31 +712,31 @@ async def test_await_delivery_gives_up_after_its_bound_without_cancelling_the_pa
 # ---------------------------------------------------------------------------
 
 
-def _inside_interval_errors(caplog: pytest.LogCaptureFixture) -> list[str]:
-    """ERROR lines naming the interval, EXCLUDING the settle line.
-
-    ``_settle_window``'s ``no channel delivered`` line names the same reason in its
-    parenthetical, so a count of the page's own line has to exclude it.
-    """
+def _not_delivered(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The ONE ERROR line of an undelivered page."""
     return [
         r.getMessage()
         for r in _error_records(caplog)
-        if "inside the Sentry rule's action interval" in r.getMessage()
-        and "no channel delivered" not in r.getMessage()
+        if "the page is not delivered and will be retried" in r.getMessage()
     ]
 
 
-async def test_a_relapse_inside_the_rule_interval_is_not_credited_and_a_failed_email_retries(
+def _inside_interval_errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        m for m in _not_delivered(caplog) if "reason=inside_rule_interval" in m
+    ]
+
+
+async def test_a_relapse_inside_the_rule_interval_is_not_credited_and_is_retried(
     chan, caplog
 ):
     """WR-R4-01. The live Sentry rule notifies at most once per
     ``SENTRY_RULE_ACTION_INTERVAL_S`` per issue. A relapse inside it is captured (the
     event is evidence on the issue) but the rule will not notify, so crediting it
     would leave the founder's newest message saying RECOVERED while the terminal is
-    down. With the email failing, the window is released and the next reading
-    retries until the interval has passed.
+    down. The window is released and the next reading retries until the interval
+    has passed. No confirmation is asked for a capture the rule will not act on.
     """
-    chan.http.status = 502
     interval = ops_alert.SENTRY_RULE_ACTION_INTERVAL_S
 
     with caplog.at_level("ERROR", logger="quantalyze.analytics.ops_alert"):
@@ -1087,14 +747,15 @@ async def test_a_relapse_inside_the_rule_interval_is_not_credited_and_a_failed_e
             is True
         )
         chan.clock.advance(600)
+        asked = len(chan.ack.calls)
         credited = await _delivered(cause="ipc_fault", event="outage")
         assert credited is False, "credited, expected not credited"
-        messages = [r.getMessage() for r in _error_records(caplog)]
+        assert len(chan.ack.calls) == asked, "asked Sentry about a throttled capture"
         inside = _inside_interval_errors(caplog)
         assert len(inside) == 1, inside
         for needle in ("source=mt5_jobs_terminal", "event=outage", "cause=ipc_fault"):
             assert needle in inside[0], inside[0]
-        assert sum("no channel delivered the page" in m for m in messages) == 1
+        assert len(_not_delivered(caplog)) == 1
 
         # The window was released: the next reading captures again, still uncredited.
         calls_before = chan.spy.capture_message.call_count
@@ -1113,38 +774,33 @@ async def test_a_relapse_inside_the_rule_interval_is_not_credited_and_a_failed_e
         assert chan.spy.capture_message.call_count == calls
 
 
-async def test_a_capture_with_no_event_id_is_logged_at_ERROR_even_when_the_email_delivers(
+async def test_a_capture_with_no_event_id_is_not_delivered_and_asks_for_no_confirmation(
     chan, caplog
 ):
     """F3. No event id (no ``SENTRY_DSN``, or ``before_send`` dropped it) means Sentry
-    cannot notify. The email delivered, so the page is delivered, but the missing
-    half must not be silent.
+    cannot notify, and that must not be silent.
     """
     chan.spy.capture_message.return_value = None
-    chan.http.status = 200
 
     with caplog.at_level("ERROR", logger="quantalyze.analytics.ops_alert"):
-        assert await _delivered(cause="ipc_fault", event="outage") is True
-        no_id = [
-            r.getMessage()
-            for r in _error_records(caplog)
-            if "no event id" in r.getMessage()
-        ]
-        assert len(no_id) == 1, no_id
-        for needle in ("source=mt5_jobs_terminal", "event=outage", "cause=ipc_fault"):
-            assert needle in no_id[0], no_id[0]
-        assert "no channel delivered" not in no_id[0]
+        assert await _delivered(cause="ipc_fault", event="outage") is False
 
-        calls = chan.spy.capture_message.call_count
-        await _delivered(cause="ipc_fault", event="outage")
-        assert chan.spy.capture_message.call_count == calls, "the window was spent"
+    assert chan.ack.calls == []
+    lines = _not_delivered(caplog)
+    assert len(lines) == 1, lines
+    for needle in (
+        "reason=no_event_id",
+        "source=mt5_jobs_terminal",
+        "event=outage",
+        "cause=ipc_fault",
+    ):
+        assert needle in lines[0], lines[0]
 
 
 async def test_only_a_credited_capture_moves_the_rule_interval(chan):
     """Sentry measures the throttle from the last time the rule's actions RAN, so
     only a credited capture may stamp. An uncredited relapse must not push the next
     credit out another hour."""
-    chan.http.status = 502
     interval = ops_alert.SENTRY_RULE_ACTION_INTERVAL_S
 
     assert await _delivered(cause="ipc_fault", event="outage") is True  # t0
@@ -1169,7 +825,6 @@ async def test_a_repage_an_epsilon_after_the_interval_is_not_credited_until_the_
     later, action time, so that re-page could be throttled yet counted as delivered.
     The repeat is now held until the margin has also passed: no second capture at
     all before ``t0 + interval + margin``, a credited one at it."""
-    chan.http.status = 502
     interval = ops_alert.SENTRY_RULE_ACTION_INTERVAL_S
     margin = ops_alert._SENTRY_CREDIT_MARGIN_S
     assert margin > 0, "the margin is what this test exists to pin"
@@ -1189,8 +844,6 @@ async def test_a_repage_an_epsilon_after_the_interval_is_not_credited_until_the_
 async def test_the_rule_interval_is_per_fingerprint(chan):
     """One Sentry issue per (source, cause, event): a different cause is a different
     issue with its own throttle, so it is credited inside the first one's interval."""
-    chan.http.status = 502
-
     assert await _delivered(cause="ipc_fault", event="outage") is True
     chan.clock.advance(60)
     assert (
@@ -1205,8 +858,6 @@ async def test_a_recovered_notice_inside_the_rule_interval_is_not_credited(
 ):
     """The live rule has ONE throttle over both action groups, so the credit applies
     to a recovered notice the same way as to an outage."""
-    chan.http.status = 502
-
     with caplog.at_level("ERROR", logger="quantalyze.analytics.ops_alert"):
         assert await _delivered(cause="ipc_fault", event="outage") is True
         chan.clock.advance(60)
@@ -1235,58 +886,60 @@ async def test_a_recovered_notice_inside_the_rule_interval_is_not_credited(
 
 @pytest.fixture
 def real_sentry(monkeypatch: pytest.MonkeyPatch):
-    """The REAL ``sentry_sdk`` (default ``LoggingIntegration`` included) with a
-    ``before_send`` that records every event, over a fake clock and a failing founder
-    email. Every other test here swaps ``sentry_sdk`` for a ``MagicMock``, which has
-    no scope inheritance and so cannot see which scope a ``logger.error`` lands in.
+    """The REAL ``sentry_sdk`` (default ``LoggingIntegration`` included) over the real
+    acking transport (only its HTTP request is replaced), with a ``before_send`` that
+    records every event, over a fake clock. Every other test here swaps ``sentry_sdk``
+    for a ``MagicMock``, which has no scope inheritance and so cannot see which scope
+    a ``logger.error`` or a breadcrumb lands in.
     """
     import sentry_sdk
-    from sentry_sdk.transport import Transport
 
     events: list[dict[str, Any]] = []
-    drop = {"captures": False}
+    wire = {"status": 200, "drop_captures": False}
 
-    class _NullTransport(Transport):
-        def capture_envelope(self, envelope: Any) -> None:
-            return None
+    class _Transport(ops_alert.sentry_ack.AckingHttpTransport):
+        def _request(self, *_args: Any, **_kwargs: Any) -> Any:
+            return types.SimpleNamespace(
+                status=wire["status"], headers={}, data=b"", close=lambda: None
+            )
 
     def _before_send(event: Any, hint: Any) -> Any:
-        if drop["captures"] and (event.get("message") or "").startswith("ops alert ["):
+        if wire["drop_captures"] and (event.get("message") or "").startswith(
+            "ops alert ["
+        ):
             return None
         events.append(event)
         return event
 
-    async def _failing_email(payload: dict[str, Any]) -> bool:
-        return False
-
     clock = FakeClock()
     monkeypatch.setattr(ops_alert, "time", clock)
-    monkeypatch.setattr(ops_alert, "_post_founder_email", _failing_email)
     ops_alert._reset_ops_alert_for_tests()
     sentry_sdk.init(
         dsn="https://public@o0.ingest.sentry.io/0",
-        transport=_NullTransport,
+        transport=_Transport,
         before_send=_before_send,
     )
     try:
-        yield types.SimpleNamespace(events=events, drop=drop, clock=clock)
+        yield types.SimpleNamespace(events=events, wire=wire, clock=clock)
     finally:
+        sentry_sdk.get_client().close(timeout=2.0)
         sentry_sdk.get_global_scope().set_client(None)
         ops_alert._reset_ops_alert_for_tests()
 
 
 def _event_text(event: dict[str, Any]) -> str:
-    return event.get("message") or event.get("logentry", {}).get("message", "")
+    logentry = event.get("logentry", {})
+    return (
+        event.get("message")
+        or logentry.get("formatted")
+        or logentry.get("message", "")
+    )
 
 
 def _assert_outside_the_alert_issue(
     events: list[dict[str, Any]], needle: str
 ) -> None:
-    diagnostics = [
-        e
-        for e in events
-        if needle in _event_text(e) and "no channel delivered" not in _event_text(e)
-    ]
+    diagnostics = [e for e in events if needle in _event_text(e)]
     assert diagnostics, f"no Sentry event for the {needle!r} line: the test is vacuous"
     for event in diagnostics:
         assert not any(
@@ -1316,15 +969,47 @@ async def test_the_in_interval_error_line_does_not_inherit_the_alerts_fingerprin
         c["fingerprint"][0] == "ops_alert" for c in captures
     ), "the capture itself must keep its fingerprint, or the scope is not real"
     _assert_outside_the_alert_issue(
-        real_sentry.events, "inside the Sentry rule's action interval"
+        real_sentry.events, "inside_rule_interval"
     )
 
 
 async def test_the_no_event_id_error_line_does_not_inherit_the_alerts_fingerprint_or_tag(
     real_sentry,
 ):
-    real_sentry.drop["captures"] = True
+    real_sentry.wire["drop_captures"] = True
 
     assert await _delivered(cause="ipc_fault", event="outage") is False
 
-    _assert_outside_the_alert_issue(real_sentry.events, "has no event id")
+    _assert_outside_the_alert_issue(real_sentry.events, "no_event_id")
+
+
+async def test_the_not_confirmed_error_line_does_not_inherit_the_alerts_fingerprint_or_tag(
+    real_sentry, monkeypatch
+):
+    """This one is logged from the confirmation task's callback, which copies the
+    context it is created in: created inside the capture's scope, it would join the
+    alert's issue."""
+    monkeypatch.setattr(ops_alert, "_CONFIRM_TIMEOUT_S", 0.3)
+    real_sentry.wire["status"] = 500
+
+    assert await _delivered(cause="ipc_fault", event="outage") is False
+
+    _assert_outside_the_alert_issue(real_sentry.events, "not_confirmed")
+
+
+async def test_earlier_log_lines_do_not_ride_along_as_breadcrumbs(real_sentry, caplog):
+    """D-12. The SDK turns every INFO line into a breadcrumb on the isolation scope,
+    so an alert carried whatever the service logged before it."""
+    import sentry_sdk
+
+    with caplog.at_level(logging.INFO), sentry_sdk.isolation_scope():
+        logging.getLogger("planted").info("PLANTED-breadcrumb")
+        sentry_sdk.capture_message("control")
+        assert await _delivered(cause="ipc_fault", event="outage") is True
+
+    def _crumbs(prefix: str) -> str:
+        (event,) = [e for e in real_sentry.events if _event_text(e).startswith(prefix)]
+        return repr(event.get("breadcrumbs"))
+
+    assert "PLANTED-breadcrumb" in _crumbs("control"), "no breadcrumb: vacuous test"
+    assert "PLANTED-breadcrumb" not in _crumbs("ops alert [outage]")

@@ -3099,10 +3099,10 @@ async def _escalate_prober_cadence_gap(
     The route's own ``logger.error`` fires BEFORE the page and on every
     occurrence — the RATE of these lines is itself the operator's evidence.
     ``ops_alert.page`` then logs its own line, applies the hourly
-    (source, cause, event) window to the Sentry capture and the founder email,
-    and never raises: a Sentry or email failure must never mask or crash the
-    path it is reporting on; here that path is an async ``net.http_post`` on
-    the database side that nothing downstream would otherwise notice failing.
+    (source, cause, event) window to the Sentry capture, and never raises: a
+    Sentry failure must never mask or crash the path it is reporting on; here
+    that path is an async ``net.http_post`` on the database side that nothing
+    downstream would otherwise notice failing.
 
     An ``outage`` event (the default) logs at ERROR; a ``recovered`` event logs at
     INFO with "cleared" wording, because a recovery is not an alarm.
@@ -3178,7 +3178,8 @@ async def prober_cadence_alert(alert: ProberCadenceAlert) -> dict[str, Any]:
 
     Answers 200 once a channel has the page and 503 when none does (Phase 246,
     review WR-03). The status is read by ``ops_staleness_check()``'s delivery
-    check (a 503 is ``non_2xx``, which re-posts an outage episode), so a page that
+    check (a 503 is ``non_2xx``, which re-posts an outage and, since Phase 304, a
+    recovered notice), so a page that
     reached no human is no longer reported as delivered. The structured log line
     is already written by the time this returns, regardless of what happens next. An operator can see whether the
     database's OWN post succeeded via ``net._http_response`` on the PROD

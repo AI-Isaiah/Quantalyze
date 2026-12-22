@@ -715,6 +715,12 @@ export const ALLOWLIST: Allowlist = {
       reason: "Form validation message (`{error}`), a sentence, not a figure.",
     },
   },
+  "src/app/(dashboard)/allocations/components/AumByStrategyTable.tsx": {
+    R6: {
+      count: 1,
+      reason: "`printedDollars` rounds a dollar amount to whole dollars as a NUMBER, to sum the printed rows against the printed Total; it prints nothing (the figures print through formatUsd).",
+    },
+  },
   "src/app/(dashboard)/allocations/components/BridgeDrawer.tsx": {
     R5: {
       count: 1,
@@ -1069,8 +1075,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/lib/dollar-validation.ts": {
     R6: {
-      count: 1,
-      reason: "formatUsd's whole-dollar rounding (`Number(n.toFixed(0)) + 0`): it chooses no sign glyph and no tone, Intl prints the native minus, and the `+ 0` turns a rounded -0 into 0. The signed P&L path (signAtCents / formatUsdSigned) delegates to roundForDisplay (WR-02).",
+      count: 3,
+      reason: "formatUsd's whole-dollar rounding and formatEur's whole-euro rounding (291-03) (`Number(n.toFixed(0)) + 0`): each chooses no sign glyph and no tone, Intl prints the native minus, and the `+ 0` turns a rounded -0 into 0. The signed P&L path (signAtCents / formatUsdSigned) delegates to roundForDisplay (WR-02). The third is formatEurUsdRate's four decimals (291-03): an exchange rate, positive by definition, that carries no sign and no tone.",
     },
   },
   "src/lib/portfolio-insights.ts": {

@@ -13,6 +13,7 @@ matter for correctness:
 import pytest
 
 from services.closed_sets import (
+    EUR_PEGGED,
     POSITION_DIRECTIONS,
     STABLECOIN_SPLIT_SUFFIXES,
     STABLECOINS,
@@ -48,6 +49,16 @@ def test_split_suffixes_are_disjoint_from_stablecoins():
     # Splitter-only suffixes (USDe/PYUSD/USDB) must NOT leak into the
     # price-skip set, or a token like PYUSDETH would be marked as cash.
     assert STABLECOIN_SPLIT_SUFFIXES.isdisjoint(STABLECOINS)
+
+
+def test_eur_pegged_is_exactly_the_three_euro_codes():
+    # FX-03: euro balances are valued at the ECB rate, not marked at $1. EURR is NOT a
+    # member (P-13: it stays where it is), and the set is disjoint from both stable sets so
+    # no path marks a euro balance at 1.0 through the stable-value rule.
+    assert EUR_PEGGED == frozenset({"EUR", "EURC", "EURI"})
+    assert EUR_PEGGED.isdisjoint(STABLECOINS)
+    assert EUR_PEGGED.isdisjoint(STABLECOIN_SPLIT_SUFFIXES)
+    assert "EURR" not in EUR_PEGGED
 
 
 def test_longest_first_is_sorted_descending_and_covers_both_sets():

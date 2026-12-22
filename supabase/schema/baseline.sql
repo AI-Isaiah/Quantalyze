@@ -4879,6 +4879,12 @@ BEGIN
     RETURN 0;
   END IF;
 
+  -- SWEEP-HOLDINGS: a key that carries holdings is a connected account, not a leftover of the draft, so it is left
+  -- alone. The same clause cleanup_abandoned_wizard_drafts has.
+  IF EXISTS (SELECT 1 FROM public.allocator_holdings h WHERE h.api_key_id = p_api_key_id) THEN
+    RETURN 0;
+  END IF;
+
   -- SWEEP-HISTORY-BRANCH (single key): a key with history is tombstoned, never erased.
   IF public._api_key_has_history(p_api_key_id) THEN
     IF public._tombstone_api_key(p_api_key_id) THEN
@@ -4898,7 +4904,7 @@ $$;
 ALTER FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_id" "uuid") IS 'Atomic orphan-key revoke (audit M-0347), re-based by Phase 294 KEYREMOVAL (KEY-02, CONTEXT [C8, OQ-4]). For the key it is allowed to touch, a live key the caller owns (or any live key for a service caller, auth.uid() NULL and role not anon), that feeds no strategy (strategies.api_key_id or any strategy_keys row): a key with history (key-mode csv_daily_returns, api_key_nav_marks, or an allocator_equity_derived key_inputs row) is TOMBSTONED, a key without is hard-deleted. A tombstone is left alone. Returns the number of keys whose credentials were removed, deleted or tombstoned: 1 or 0. Enqueues no compose.';
+COMMENT ON FUNCTION "public"."delete_api_key_if_unreferenced"("p_api_key_id" "uuid") IS 'Atomic orphan-key revoke (audit M-0347), re-based by Phase 294 KEYREMOVAL (KEY-02, CONTEXT [C8, OQ-4]). For the key it is allowed to touch, a live key the caller owns (or any live key for a service caller, auth.uid() NULL and role not anon), that feeds no strategy (strategies.api_key_id or any strategy_keys row) and carries no allocator_holdings row: a key with history (key-mode csv_daily_returns, api_key_nav_marks, or an allocator_equity_derived key_inputs row) is TOMBSTONED, a key without is hard-deleted. A tombstone, and a key with holdings, is left alone. Returns the number of keys whose credentials were removed, deleted or tombstoned: 1 or 0. Enqueues no compose.';
 
 
 
@@ -9464,8 +9470,15 @@ DECLARE
   v_del_noresp    INTEGER := 0;
   v_del_cause     TEXT;
   -- The failed entries of the previous row's posts, kind and subjects intact.
-  -- Kept so a later change can re-post an episode whose own request failed.
+  -- Read below to re-post an outage or a recovery whose own request failed.
   v_prev_failed   JSONB := '[]'::jsonb;
+  -- The recovery the founder has not been told about: a recovered notice whose
+  -- request failed, held until a later tick can send it again (see OWED below).
+  v_owed          JSONB := '[]'::jsonb;
+  v_owed_cohort   BOOLEAN := FALSE;
+  v_owed_keys     TEXT[] := ARRAY[]::TEXT[];
+  v_owed_at       TEXT;
+  v_rec_at        TEXT;
   -- The requests THIS tick's observer row records, {id, kind}: first the previous
   -- row's entries that were still inside the in-flight grace (carried forward so a
   -- later tick judges them), then the ones this tick posts.
@@ -9527,8 +9540,10 @@ BEGIN
   SELECT r.completed_at,
          CASE WHEN jsonb_typeof(r.metadata -> 'posts') = 'array'
               THEN r.metadata -> 'posts' ELSE '[]'::jsonb END,
-         r.metadata -> 'episode'
-    INTO v_prev_at, v_prev_posts, v_p_episode
+         r.metadata -> 'episode',
+         CASE WHEN jsonb_typeof(r.metadata -> 'owed') = 'array'
+              THEN r.metadata -> 'owed' ELSE '[]'::jsonb END
+    INTO v_prev_at, v_prev_posts, v_p_episode, v_owed
     FROM public.cron_runs r
    WHERE r.cron_name = 'ops_staleness_check'
      AND r.completed_at IS NOT NULL
@@ -9537,6 +9552,7 @@ BEGIN
   -- No previous row, or one written before this column existed, holds nothing to
   -- check: zero ids read as zero checked, never as a failure.
   v_prev_posts := COALESCE(v_prev_posts, '[]'::jsonb);
+  v_owed       := COALESCE(v_owed, '[]'::jsonb);
 
   -- The previous episode state, read defensively: an absent or malformed value is
   -- the EMPTY state, and a tag is admitted only in the writer's own shape (eight
@@ -9621,6 +9637,24 @@ BEGIN
       v_del_cause := 'check_unreadable';
     END;
   END IF;
+
+  -- ----- OWED: a recovered notice that was not delivered ----------------
+  -- A recovery closes its episode on the tick that posts it, so the episode state
+  -- cannot say that the notice was lost. The failed entry says it, and the previous
+  -- row's `owed` says it for a notice no tick could send since. Merged into one, because
+  -- one recovery goes out per tick. Outages never read this.
+  v_owed := v_owed || v_prev_failed;
+  SELECT COALESCE(bool_or(o ->> 'kind' = 'cohort_recovered'), FALSE), min(o ->> 'opened_at')
+    INTO v_owed_cohort, v_owed_at
+    FROM jsonb_array_elements(v_owed) AS o
+   WHERE o ->> 'kind' IN ('cohort_recovered', 'key_recovered');
+  v_owed_keys := ARRAY(SELECT DISTINCT s
+                         FROM jsonb_array_elements(v_owed) AS o,
+                              jsonb_array_elements_text(CASE WHEN jsonb_typeof(o -> 'subjects') = 'array'
+                                                             THEN o -> 'subjects' ELSE '[]'::jsonb END) AS s
+                        WHERE o ->> 'kind' IN ('cohort_recovered', 'key_recovered')
+                          AND s ~ '^[0-9a-f]{8}$'
+                        ORDER BY s);
 
   -- ----- ARM 1: the cron_sync heartbeat --------------------------------
   -- Narrowed by cron_name, and by a CLOSED row: a heartbeat is a completed run.
@@ -9738,8 +9772,9 @@ BEGIN
     -- ----- cohort level ------------------------------------------------
     -- Open while BOTH newest rows say the run failed.
     v_c_open := v_hb_new_failed AND v_hb_old_failed;
-    -- Closes only on an explicit run_failed of 0 on the newest row.
-    v_cohort_recovering := v_p_cohort AND NOT v_c_open AND v_hb_new_ok;
+    -- Closes only on an explicit run_failed of 0 on the newest row. A cohort
+    -- recovery that is owed is sent again under the same condition.
+    v_cohort_recovering := (v_p_cohort OR v_owed_cohort) AND NOT v_c_open AND v_hb_new_ok;
     v_n_cohort := v_c_open OR (v_p_cohort AND NOT v_cohort_recovering);
     -- Post once on opening; on a carried tick only when the last post was lost.
     v_post_cohort_out := v_c_open AND (NOT v_p_cohort OR v_prev_cohort_failed);
@@ -9753,8 +9788,10 @@ BEGIN
     -- Minutes since the episode opened, for the recovered notice. The stored text
     -- is this function's own, but an unreadable value must not end the tick.
     IF v_cohort_recovering THEN
+      v_rec_at := COALESCE(v_p_cohort_at, v_owed_at);
+      v_owed_cohort := FALSE;
       BEGIN
-        v_cohort_gap := floor(extract(epoch FROM (now() - v_p_cohort_at::TIMESTAMPTZ)) / 60)::BIGINT;
+        v_cohort_gap := floor(extract(epoch FROM (now() - v_rec_at::TIMESTAMPTZ)) / 60)::BIGINT;
       EXCEPTION WHEN data_exception THEN
         v_cohort_gap := NULL;
       END;
@@ -9793,12 +9830,18 @@ BEGIN
       -- row that HAS the field AND says run_failed = 0 can clear anything: an
       -- aborted run writes no tags, and a failed run (run_failed = 1) can write an
       -- empty list because it synced nothing, which is no evidence that a key
-      -- recovered. Unknown is not cleared.
+      -- recovered. Unknown is not cleared. A tag whose recovery is owed is cleared
+      -- under the same rule; the LIMIT is the route's bound on `subjects`, and a tag
+      -- past it stays held or owed for the next tick.
       v_cleared := CASE WHEN v_hb_new_has AND v_hb_new_ok
-                        THEN ARRAY(SELECT t FROM unnest(v_p_keys) AS t
+                        THEN ARRAY(SELECT DISTINCT t FROM unnest(v_p_keys || v_owed_keys) AS t
                                     WHERE NOT (t = ANY (v_hb_new_tags))
-                                    ORDER BY t)
+                                    ORDER BY t
+                                    LIMIT 20)
                         ELSE ARRAY[]::TEXT[] END;
+      v_owed_keys := ARRAY(SELECT t FROM unnest(v_owed_keys) AS t
+                            WHERE NOT (t = ANY (v_cleared))
+                            ORDER BY t);
 
       -- ONE recovered post per tick for this source. When the cohort episode
       -- closes in this same tick, its recovered post carries the cleared tags and
@@ -9824,8 +9867,9 @@ BEGIN
 
       -- Minutes since the key episode opened, for the recovered notice.
       IF v_post_key_rec THEN
+        v_rec_at := COALESCE(v_p_keys_at, v_owed_at);
         BEGIN
-          v_keys_gap := floor(extract(epoch FROM (now() - v_p_keys_at::TIMESTAMPTZ)) / 60)::BIGINT;
+          v_keys_gap := floor(extract(epoch FROM (now() - v_rec_at::TIMESTAMPTZ)) / 60)::BIGINT;
         EXCEPTION WHEN data_exception THEN
           v_keys_gap := NULL;
         END;
@@ -9871,7 +9915,13 @@ BEGIN
                    'cohort_opened_at', v_n_cohort_at,
                    'keys', to_jsonb(v_n_keys),
                    'keys_opened_at', v_n_keys_at
-                 )
+                 ),
+      'owed', CASE WHEN v_owed_cohort OR cardinality(v_owed_keys) > 0
+                   THEN jsonb_build_array(jsonb_build_object(
+                          'kind', CASE WHEN v_owed_cohort THEN 'cohort_recovered' ELSE 'key_recovered' END,
+                          'subjects', to_jsonb(v_owed_keys),
+                          'opened_at', v_owed_at))
+                   ELSE '[]'::jsonb END
     )
   )
   RETURNING id INTO v_obs_id;
@@ -10015,7 +10065,7 @@ BEGIN
            ) INTO v_req;
     v_posts := v_posts + 1;
     v_posts_meta := v_posts_meta || jsonb_build_array(
-                      jsonb_build_object('id', v_req, 'kind', 'cohort_recovered')
+                      jsonb_build_object('id', v_req, 'kind', 'cohort_recovered', 'opened_at', v_rec_at)
                       || CASE WHEN v_fold_cleared AND cardinality(v_cleared) > 0
                               THEN jsonb_build_object('subjects', to_jsonb(v_cleared))
                               ELSE '{}'::jsonb END);
@@ -10043,7 +10093,9 @@ BEGIN
              timeout_milliseconds := 60000
            ) INTO v_req;
     v_posts := v_posts + 1;
-    v_posts_meta := v_posts_meta || jsonb_build_array(jsonb_build_object('id', v_req, 'kind', 'key_recovered'));
+    v_posts_meta := v_posts_meta || jsonb_build_array(
+                      jsonb_build_object('id', v_req, 'kind', 'key_recovered', 'opened_at', v_rec_at,
+                                         'subjects', to_jsonb(v_cleared)));
   END IF;
 
   IF v_post_key_out THEN

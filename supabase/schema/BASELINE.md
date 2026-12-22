@@ -84,10 +84,10 @@ replay it, and boot green on a schema missing it. A full list cannot make that m
 
 | | |
 |---|---|
-| Taken | 2026-12-21 |
+| Taken | 2026-12-22 |
 | Source | production catalogue, read-only `supabase db dump --linked` |
-| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `50860657535`) |
-| sha256 | `f6fe96135d2b869e80e7a5e803a48cd7a6a21ba0e31544879af72c2e63c642fc` |
+| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `51113095198`) |
+| sha256 | `9d9d57e3748c608b2335ede6ba6741337a7ff1c89b395144cb90728c956aaff6` |
 | Shape | 72 tables, 156 policies, 160 function statements (158 distinct names), **0 data statements** |
 
 Secret-scanned before commit with the exact pattern recorded in
@@ -95,6 +95,46 @@ Secret-scanned before commit with the exact pattern recorded in
 no project ref. The only matches for the words `SECRET` / `PASSWORD` / `api_key` are inside
 documentation comments that already ship publicly in `supabase/migrations/**`, so this file
 discloses nothing that the migration history did not already.
+
+### Regenerated 2026-12-22 — automated re-dump after Supabase Migrate run 51113095198
+
+Taken read-only by the `redump-dump` job of Supabase Migrate run `51113095198`, after that run's `apply` job applied merge `8ed26bc3` to PRODUCTION, and composed and pushed straight to `main` by the `redump-push` job. Every value below is measured.
+
+**Which migrations the new dump now carries** — from the marker diff:
+
+- `20261222180000_ops_staleness_recovery_repost.sql`
+
+**MEASURED:**
+
+| | |
+|---|---|
+| Taken | 2026-12-22 |
+| Supabase CLI | 2.98.2 |
+| Shape | tables 72 → 72, policies 156 → 156, function statements 160 → 160, distinct function names 158 → 158 |
+| Data statements | 0 → 0 |
+| sha256 | `b89d9e29…` → `9d9d57e3…` |
+| Currency gate | `baseline-currency: carried=367 replay=0 marker-sha=match defects=0` |
+| Body drift | `baseline-content-drift: functions compared 160 — MATCH 157, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`; `baseline-content-drift: findings 0` |
+
+### Regenerated 2026-12-22 — automated re-dump after Supabase Migrate run 51051781456
+
+Taken read-only by the `redump-dump` job of Supabase Migrate run `51051781456`, after that run's `apply` job applied merge `0e921706` to PRODUCTION, and composed and pushed straight to `main` by the `redump-push` job. Every value below is measured.
+
+**Which migrations the new dump now carries** — from the marker diff:
+
+- `20261222010000_draft_sweep_keeps_key_with_holdings.sql`
+
+**MEASURED:**
+
+| | |
+|---|---|
+| Taken | 2026-12-22 |
+| Supabase CLI | 2.98.2 |
+| Shape | tables 72 → 72, policies 156 → 156, function statements 160 → 160, distinct function names 158 → 158 |
+| Data statements | 0 → 0 |
+| sha256 | `f6fe9613…` → `b89d9e29…` |
+| Currency gate | `baseline-currency: carried=366 replay=0 marker-sha=match defects=0` |
+| Body drift | `baseline-content-drift: functions compared 160 — MATCH 157, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`; `baseline-content-drift: findings 0` |
 
 ### Regenerated 2026-12-21 — automated re-dump after Supabase Migrate run 50860657535
 

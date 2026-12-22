@@ -118,7 +118,7 @@ export function NetExposureChart({
   return (
     <Card padding="sm">
       <div className="flex items-baseline justify-between">
-        <h4 className="text-small font-semibold text-text-primary">Net exposure over time</h4>
+        <h3 className="text-small font-semibold text-text-primary">Net exposure over time</h3>
         <span className="text-caption font-metric text-text-muted">
           as of {formatDay(points.at(-1)!.asof)}
         </span>

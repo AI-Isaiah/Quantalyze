@@ -34,7 +34,7 @@ export { computeTabStripScroll } from "@/lib/tab-strip-scroll";
 import { AddAllocationFlow } from "./components/AddAllocationFlow";
 import type { DeepLinkInvalidReason } from "./components/AddAllocationFlow";
 import { heldStrategyIdsFrom } from "./lib/add-allocation";
-import { bookEquityUsd } from "./lib/book-figures";
+import { allocationAum } from "@/lib/aum-breakdown";
 // Phase 11 / 11-05 — onboarding nudge surfaces (S1 + S2). Both render
 // above the existing tab nav when apiKeysCount === 0. Light client
 // components — kept as direct imports rather than next/dynamic so they
@@ -654,9 +654,12 @@ export function AllocationsTabs(
         : new Set(props.ownCapitalStrategies.map((s) => s.id)),
     [props.strategiesReadFailed, props.ownCapitalStrategies],
   );
-  const bookEquity = useMemo(
-    () => bookEquityUsd(props.holdingsSummary ?? []),
-    [props.holdingsSummary],
+  // Phase 289 plan 09 (EXPO-02, G5): the Add allocation flow sizes against AUM, the
+  // accepted curve's last point, never the holdings sum. null when AUM is a dash.
+  const aumUsd = useMemo(
+    () =>
+      allocationAum(props.equityHistoryState, props.equityDailyPoints)?.usd ?? null,
+    [props.equityHistoryState, props.equityDailyPoints],
   );
 
   // WAI-ARIA authoring-practices tab pattern: Arrow keys move focus between
@@ -1048,7 +1051,7 @@ export function AllocationsTabs(
         onInvalidDeepLink={handleInvalidDeepLink}
         heldStrategyIds={heldStrategyIds}
         ownCapitalStrategyIds={ownCapitalStrategyIds}
-        bookEquityUsd={bookEquity}
+        aumUsd={aumUsd}
         allKeysStale={props.allKeysStale}
         onRecorded={handleFlowRecorded}
         onClose={handleFlowClose}

@@ -36,10 +36,13 @@ price move over that same single day, never over the whole gap. The output never
 carries a NaN.
 
 ``unit is None`` is a USD row: the SAME object is returned, untouched. A unit
-with no price source (``btc_closes is None``) returns an EMPTY series, since no
-price is invented: the caller must read that as "no BTC price source", never as
-a flat account. BTC is the only native unit this phase admits (D-06), so any
-non-None unit is priced by the BTC closes.
+with no price source (``prices is None``) returns an EMPTY series, since no
+price is invented: the caller must read that as "no price source", never as a
+flat account. The series is priced by the prices it is given, which the CALLER
+must hold in the series' own unit (Phase 291: BTC closes for a BTC series, the
+stored ECB fixings for a EUR series); this function cannot tell them apart, so
+the strategy-side :class:`UsdSeriesConverter` guards the unit and never passes
+a non-BTC series BTC closes.
 
 Levels (Phase 164.6.6.2.1, D-02): :func:`convert_native_levels_to_usd` prices a
 native LEVEL (an equity or balance, not a return) on day ``D`` as
@@ -66,15 +69,18 @@ import logging
 import math
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from datetime import datetime, timedelta, timezone
-from typing import Any
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, NamedTuple
 
 import pandas as pd
 
 logger = logging.getLogger("quantalyze.analytics")
 
 # The TypeScript `RETURNS_UNIT_RE` (src/lib/factsheet/returns-unit.ts), the same
-# rule as the database CHECK on `data_quality_flags.native_unit`.
+# shape rule as the `^[A-Z]{2,10}$` CHECKs on `api_keys.account_currency` and
+# `allocator_holdings.quantity_unit`. No CHECK constrains
+# `data_quality_flags.native_unit`: it is jsonb, parsed here.
 _UNIT_RE = re.compile(r"[A-Z]{2,10}")
 
 
@@ -90,10 +96,10 @@ def parse_native_unit(raw: Any) -> str | None:
     return raw if _UNIT_RE.fullmatch(raw) else None
 
 
-def _usable_closes(btc_closes: pd.Series) -> dict[pd.Timestamp, float]:
+def _usable_closes(prices: pd.Series) -> dict[pd.Timestamp, float]:
     """The closes that can price a return, keyed by their UTC calendar day."""
     out: dict[pd.Timestamp, float] = {}
-    for ts, close in btc_closes.items():
+    for ts, close in prices.items():
         try:
             value = float(close)
         except (TypeError, ValueError):
@@ -107,20 +113,21 @@ def _usable_closes(btc_closes: pd.Series) -> dict[pd.Timestamp, float]:
 def convert_native_returns_to_usd(
     series: pd.Series,
     unit: str | None,
-    btc_closes: pd.Series | None,
+    prices: pd.Series | None,
 ) -> pd.Series:
     """Convert a native-unit daily returns series to USD daily returns.
 
     ``series``: DatetimeIndex -> the account's daily return in its native unit.
-    ``btc_closes``: DatetimeIndex -> BTC USD close, the stored closes only.
+    ``prices``: DatetimeIndex -> the USD price of one native unit (BTC: the stored
+    closes only; EUR: the stored fixings), in the series' own unit.
     See the module docstring for the arithmetic and the honesty rules.
     """
     if unit is None:
         return series
-    if btc_closes is None:
+    if prices is None:
         return pd.Series([], index=pd.DatetimeIndex([]), name=series.name, dtype=float)
 
-    closes = _usable_closes(btc_closes)
+    closes = _usable_closes(prices)
     ordered = series.sort_index()
 
     dates: list[pd.Timestamp] = []
@@ -154,14 +161,14 @@ def convert_native_returns_to_usd(
 def convert_native_levels_to_usd(
     levels: pd.Series,
     unit: str | None,
-    btc_closes: pd.Series | None,
+    prices: pd.Series | None,
 ) -> pd.Series:
     """Convert a native-unit daily LEVEL series to USD levels (D-02).
 
     The USD level on day ``D`` is the native level times the stored close of
     ``D``, for the days that have both; every other day is ABSENT. Entry
     contract mirrors :func:`convert_native_returns_to_usd`: ``unit is None``
-    returns the SAME object; a unit with no price source (``btc_closes is
+    returns the SAME object; a unit with no price source (``prices is
     None``) returns an EMPTY series with a ``DatetimeIndex``.
 
     A price is never forward-filled, never the nearest close, never zero.
@@ -172,10 +179,10 @@ def convert_native_levels_to_usd(
     """
     if unit is None:
         return levels
-    if btc_closes is None:
+    if prices is None:
         return pd.Series([], index=pd.DatetimeIndex([]), name=levels.name, dtype=float)
 
-    closes = _usable_closes(btc_closes)
+    closes = _usable_closes(prices)
     dates: list[pd.Timestamp] = []
     values: list[float] = []
     for ts, level in levels.sort_index().items():
@@ -213,7 +220,7 @@ def latest_completed_close_day(now: datetime) -> pd.Timestamp:
 def price_live_balance(
     native_amount: float,
     unit: str | None,
-    btc_closes: pd.Series | None,
+    prices: pd.Series | None,
     now: datetime,
 ) -> tuple[float, pd.Timestamp] | None:
     """Price a live native balance in USD, or ``None`` (D-17).
@@ -230,7 +237,7 @@ def price_live_balance(
     caller stores the returned day beside the USD value (D-17's label rule; plan
     07 writes it to ``api_keys.account_balance_usdt_close_date``).
     """
-    if unit is None or btc_closes is None:
+    if unit is None or prices is None:
         return None
     try:
         amount = float(native_amount)
@@ -239,10 +246,80 @@ def price_live_balance(
     if not math.isfinite(amount):
         return None
     day = latest_completed_close_day(now)
-    close = _usable_closes(btc_closes).get(day)
+    close = _usable_closes(prices).get(day)
     if close is None:
         return None
     return amount * close, day
+
+
+@dataclass(frozen=True)
+class UnitPrices:
+    """A unit's USD price per 1 unit, one value per usable UTC day.
+
+    ``series``: UTC-midnight ``DatetimeIndex`` -> USD per 1 unit, usable days
+    only. ``stamp_day``: the day each price is stamped with, which is the close
+    day itself for BTC and the ECB fixing's own date (``FxRate.fixing_date``) for
+    EUR, so a carried rate is never labelled with the day it was applied to.
+
+    Defined here, in the pure module, and re-exported by
+    ``services.native_price_sources`` (the registry that builds it): the MT5
+    parity engine's import closure includes this module and must reach no
+    database gateway, so this module cannot import the registry, not even under
+    ``TYPE_CHECKING`` (``tests/test_mt5_parity_purity.py`` scans every import).
+    """
+
+    unit: str
+    series: pd.Series
+    stamp_day: Mapping[pd.Timestamp, date]
+
+
+class PricedBalance(NamedTuple):
+    """A live native balance priced in USD (:func:`price_live_balance_stamped`).
+
+    ``day`` is the valuation day (the latest completed UTC day), ``rate`` the
+    USD price of one native unit used, and ``rate_day`` the day that price is
+    stamped with: the close day for BTC, the ECB fixing's own date for EUR.
+    """
+
+    usd: float
+    day: pd.Timestamp
+    rate: float
+    rate_day: date
+
+
+def price_live_balance_stamped(
+    native_amount: float,
+    unit: str | None,
+    prices: UnitPrices | None,
+    now: datetime,
+) -> PricedBalance | None:
+    """:func:`price_live_balance` for any priced unit, keeping the price's own date.
+
+    The same exact-day rule: the price of :func:`latest_completed_close_day` and
+    no other day, never an older one. For EUR that day's price may be a fixing
+    carried over a weekend by ``fx_rates.read_eur_rates``; ``rate_day`` is then
+    that fixing's date (Monday 2026-12-21 prices Sunday the 20th at the Friday
+    2026-12-18 fixing and stamps ``2026-12-18``), never the valuation day. For
+    BTC ``rate_day`` is the close day, so ``(usd, day)`` equals
+    :func:`price_live_balance`.
+
+    ``None`` for no unit, no prices, a unit other than ``prices.unit``, a
+    non-finite amount, or no usable price (or no stamp) on that one day.
+    """
+    if unit is None or prices is None or unit != prices.unit:
+        return None
+    try:
+        amount = float(native_amount)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(amount):
+        return None
+    day = latest_completed_close_day(now)
+    price = _usable_closes(prices.series).get(day)
+    rate_day = prices.stamp_day.get(day)
+    if price is None or rate_day is None:
+        return None
+    return PricedBalance(usd=amount * price, day=day, rate=price, rate_day=rate_day)
 
 
 def native_units_by_id(
@@ -273,19 +350,31 @@ class UsdSeriesConverter:
     The weighted blends (portfolio analytics, optimizer, bridge, simulator, the
     match engine's personalized series) weight whatever series they are given, so
     every native-unit series is converted BEFORE the weighted sum. This holds the
-    BTC closes for one request: ``load_closes`` is awaited at most once, and only
-    when some series actually carries a unit, so a USD-only request reads nothing
-    extra and behaves exactly as before.
+    price series for one request: ``load_closes`` is awaited at most once, and only
+    when some series actually carries THIS converter's unit, so a USD-only request
+    reads nothing extra and behaves exactly as before.
+
+    The converter prices ONE unit (``unit``, BTC by default, which is what every
+    caller constructs). A series in any other native unit is dropped and named,
+    never priced with this converter's prices (Phase 291, A-2): pricing a EUR
+    series with BTC closes would weight it about 60,000x too high beside USD
+    series. Opening strategy mode to another unit is additive: construct one
+    converter per unit.
 
     ``load_closes`` is passed in (not imported) so this module stays free of I/O.
     """
 
-    def __init__(self, load_closes: Callable[[], Awaitable[pd.Series | None]]) -> None:
+    def __init__(
+        self,
+        load_closes: Callable[[], Awaitable[pd.Series | None]],
+        unit: str = "BTC",
+    ) -> None:
         self._load_closes = load_closes
+        self._unit = unit
         self._closes: pd.Series | None = None
         self._loaded = False
 
-    async def _btc_closes(self) -> pd.Series | None:
+    async def _unit_prices(self) -> pd.Series | None:
         if not self._loaded:
             self._closes = await self._load_closes()
             self._loaded = True
@@ -299,33 +388,49 @@ class UsdSeriesConverter:
         """Return ``(converted map, dropped ids)``.
 
         Series without a unit pass through as the same objects; with no unit at
-        all the input dict itself comes back and no closes are read. A unit whose
-        conversion is EMPTY (no price source, or no priced interval) is dropped
-        from the map and named in ``dropped ids``, logged: the caller routes it
-        through its existing missing-series path rather than weighting a flat or
-        raw-BTC series.
+        all the input dict itself comes back and no prices are read. A series whose
+        unit is not this converter's unit is dropped and named without reading
+        anything for it. A series of this converter's unit whose conversion is
+        EMPTY (no price source, or no priced interval) is dropped from the map and
+        named in ``dropped ids`` too, logged: the caller routes it through its
+        existing missing-series path rather than weighting a flat or raw series.
         """
         if not any(sid in units_by_id for sid in series_by_id):
             return series_by_id, []
-        closes = await self._btc_closes()
+        own = [sid for sid in series_by_id if units_by_id.get(sid) == self._unit]
+        closes = await self._unit_prices() if own else None
         out: dict[str, pd.Series] = {}
         dropped: list[str] = []
+        foreign: list[str] = []
         for sid, series in series_by_id.items():
             unit = units_by_id.get(sid)
             if unit is None:
                 out[sid] = series
+                continue
+            if unit != self._unit:
+                foreign.append(sid)
+                dropped.append(sid)
                 continue
             converted = convert_native_returns_to_usd(series, unit, closes)
             if converted.empty:
                 dropped.append(sid)
                 continue
             out[sid] = converted
-        if dropped:
+        if foreign:
+            logger.warning(
+                "native -> USD conversion dropped %d strategy series (unit has no "
+                "price source in this converter, which prices %s only): %s",
+                len(foreign),
+                self._unit,
+                foreign,
+            )
+        empty = [sid for sid in dropped if sid not in foreign]
+        if empty:
             logger.warning(
                 "native -> USD conversion left %d strategy series empty (%s); "
                 "dropped from the blend: %s",
-                len(dropped),
-                "no BTC price source" if closes is None else "no priced interval",
-                dropped,
+                len(empty),
+                "no price source" if closes is None else "no priced interval",
+                empty,
             )
         return out, dropped

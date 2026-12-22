@@ -105,7 +105,8 @@ Submit.
 
 **Show what happens:**
 - The allocator sees a confirmation: "Intro request received."
-- The founder (you) gets an email in their inbox.
+- The founder (you) gets a Sentry alert (`intro_request`), mailed by the
+  Sentry rule.
 - The manager gets an email with the allocator's mandate.
 - The allocator sees the confirmation email in THEIR inbox with the
   manager identity block (if institutional tier) or the redacted block

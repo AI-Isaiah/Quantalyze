@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 // queries.ts is server-only; the SFH-01 test reads its `emptyLiveBaselineMetrics`
 // builder only, so the guard is replaced with an empty module.
@@ -9,6 +9,7 @@ import { AllocationDashboardV2 } from "../AllocationDashboardV2";
 import { BOOK_FIGURES_SERIES_CAPTION, liveBookFigures } from "../lib/book-figures";
 import { withheldCellTitle, shortTrackMarkerTitle } from "@/lib/figure-gate";
 import { emptyLiveBaselineMetrics } from "@/lib/queries";
+import { termDefinition } from "@/lib/glossary";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 
 // ---------------------------------------------------------------------------
@@ -131,6 +132,195 @@ function glance() {
   return screen.getByRole("region", { name: "Allocation at a glance" });
 }
 
+// ---------------------------------------------------------------------------
+// Phase 289 plan 05 (BAUM-01, EXPO-02; 288 S1). The glance opens with one AUM
+// figure: the accepted curve's last point. The fixtures below put a holdings
+// sum (310,000) beside a curve ending at a different figure (1,250,000), so the
+// source of the printed figure is unambiguous.
+// ---------------------------------------------------------------------------
+
+const OKX_KEY = {
+  id: "key-okx",
+  exchange: "okx",
+  label: "Main",
+  is_active: true,
+};
+
+function terminal(over: Record<string, unknown> = {}) {
+  return {
+    apiKeyId: "key-okx",
+    levelUsd: 1_250_000,
+    pricedThrough: "2027-03-15",
+    readingDay: "2027-03-15",
+    basis: "account_equity",
+    ...over,
+  };
+}
+
+function aumPayload(over: Partial<MyAllocationDashboardPayload> = {}) {
+  return payload({
+    apiKeys: [OKX_KEY] as never,
+    holdingsSummary: [spot(310_000)],
+    equityDailyPoints: [
+      { date: "2027-03-14", value: 1_200_000 },
+      { date: "2027-03-15", value: 1_250_000 },
+    ],
+    derivedCurveComputedAt: "2027-03-16T01:52:00Z",
+    keyTerminals: [terminal()] as never,
+    ...over,
+  });
+}
+
+describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
+  afterEach(() => cleanup());
+
+  it("tracer: the figure is the curve's last point, with its two-part stamp and the one-key line, never the holdings sum", () => {
+    render(<AllocationDashboardV2 {...aumPayload()} />);
+    const row = screen.getByTestId("glance-aum-row");
+    expect(within(row).getByText("AUM")).toBeInTheDocument();
+    const figure = within(row).getByTestId("glance-aum");
+    expect(figure.textContent).toBe("$1,250,000");
+    const stamp = within(row).getByTestId("glance-aum-stamp");
+    expect(stamp.textContent).toBe(
+      "As of Mar\u00a015,\u00a02027 \u00b7 computed Mar\u00a016,\u00a02027, 01:52\u00a0UTC",
+    );
+    expect(figure.getAttribute("aria-describedby")).toBe(stamp.id);
+    expect(stamp.id).not.toBe("");
+    expect(within(row).getByTestId("glance-aum-line").textContent).toBe(
+      "OKX \u2014 Main is the only strategy in your allocation.",
+    );
+    // The holdings sum (310,000) is on the page, in the Holdings group, never in the AUM row.
+    expect(row.textContent).not.toContain("310,000");
+  });
+
+  it("the AUM eyebrow is a Term on the aum key whose tooltip is the allocation context, not the discovery text (289-12 d1-shorten)", () => {
+    vi.useFakeTimers();
+    try {
+      render(<AllocationDashboardV2 {...aumPayload()} />);
+      const row = screen.getByTestId("glance-aum-row");
+      const trigger = row.querySelector<HTMLElement>('[data-term="aum"]');
+      expect(trigger?.textContent).toBe("AUM");
+      fireEvent.focus(trigger!);
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+      const text = screen.getByRole("tooltip").textContent;
+      expect(text).toBe(
+        "The capital in your allocation's accounts: each counts its balance plus open profit and loss once. A derivative's notional is exposure, not capital, and never counts.",
+      );
+      expect(text).toBe(termDefinition("aum", "allocation"));
+      expect(text).not.toBe(termDefinition("aum", "discovery"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  const OTHER_KEYS = [
+    { id: "key-bin", exchange: "binance", label: "Spot", is_active: true },
+    { id: "key-byb", exchange: "bybit", label: "Perp", is_active: true },
+    { id: "key-dbt", exchange: "deribit", label: "Opts", is_active: true },
+  ];
+  const THREE_TERMINALS = [
+    terminal({ apiKeyId: "key-okx", levelUsd: 500_000 }),
+    terminal({ apiKeyId: "key-bin", levelUsd: 450_000 }),
+    terminal({ apiKeyId: "key-byb", levelUsd: 300_000 }),
+  ];
+
+  it("several strategies: the line counts every row and those counted in AUM", () => {
+    render(
+      <AllocationDashboardV2
+        {...aumPayload({
+          apiKeys: [OKX_KEY, ...OTHER_KEYS] as never,
+          keyTerminals: THREE_TERMINALS as never,
+          // A dated-unpriced key that holds no terminal is a fourth row with no capital.
+          unpricedNativeAccounts: [
+            { apiKeyId: "key-dbt", label: "Deribit \u2014 Opts", kind: "dated", day: "2027-03-15", input: "btc_close" },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByTestId("glance-aum-line").textContent).toBe(
+      "4 strategies \u00b7 3 counted in AUM",
+    );
+  });
+
+  it("several strategies, all counted: the line reads the count alone", () => {
+    render(
+      <AllocationDashboardV2
+        {...aumPayload({
+          apiKeys: [OKX_KEY, ...OTHER_KEYS] as never,
+          keyTerminals: THREE_TERMINALS as never,
+        })}
+      />,
+    );
+    expect(screen.getByTestId("glance-aum-line").textContent).toBe("3 strategies");
+  });
+
+  it("a terminal's key that no longer carries a label name is read from the key rule, never the raw id", () => {
+    render(
+      <AllocationDashboardV2
+        {...aumPayload({
+          apiKeys: [{ ...OKX_KEY, label: "" }] as never,
+        })}
+      />,
+    );
+    const line = screen.getByTestId("glance-aum-line").textContent!;
+    expect(line).toContain("OKX \u2014 \u2022\u2022\u2022\u2022");
+    expect(line).not.toContain("key-okx");
+  });
+
+  it.each([
+    ["rebuilding", { equityHistoryState: "rebuilding", equityDailyPoints: [] }],
+    ["ready with an empty curve", { equityHistoryState: "ready", equityDailyPoints: [] }],
+  ] as const)(
+    "refused (%s): the figure is a toneless dash with the note pointer, no stamp, no line, and the holdings sum is not printed",
+    (_name, over) => {
+      render(<AllocationDashboardV2 {...aumPayload(over as never)} />);
+      const row = screen.getByTestId("glance-aum-row");
+      const figure = within(row).getByTestId("glance-aum");
+      expect(figure.textContent).toBe("\u2014");
+      expect(figure.className).not.toMatch(/text-(positive|negative|warning|accent)/);
+      expect(figure.hasAttribute("aria-describedby")).toBe(false);
+      expect(within(row).getByTestId("glance-aum-caption").textContent).toBe(
+        "AUM appears with your allocation's history. See the note below.",
+      );
+      expect(within(row).queryByTestId("glance-aum-stamp")).toBeNull();
+      expect(within(row).queryByTestId("glance-aum-line")).toBeNull();
+      // 310,000 is the holdings sum on this page: it is never the figure.
+      expect(row.textContent).not.toContain("310,000");
+      expect(row.textContent).not.toContain("$");
+    },
+  );
+
+  it("partial: a payload written before 289 still prints the figure and says the breakdown comes with the next recompute", () => {
+    render(<AllocationDashboardV2 {...aumPayload({ keyTerminals: null })} />);
+    expect(screen.getByTestId("glance-aum").textContent).toBe("$1,250,000");
+    expect(screen.getByTestId("glance-aum-line").textContent).toBe(
+      "The breakdown by strategy appears after the next daily recompute.",
+    );
+  });
+
+  it("a figure with no rows (every terminal dropped by the reader) prints no strategy line at all", () => {
+    render(<AllocationDashboardV2 {...aumPayload({ keyTerminals: [] })} />);
+    expect(screen.getByTestId("glance-aum").textContent).toBe("$1,250,000");
+    expect(screen.queryByTestId("glance-aum-line")).toBeNull();
+    expect(screen.getByTestId("glance-aum-row").textContent).not.toMatch(/0 strategies/);
+  });
+
+  it("stamp halves: each half renders only when its value exists", () => {
+    render(<AllocationDashboardV2 {...aumPayload({ derivedCurveComputedAt: null })} />);
+    expect(screen.getByTestId("glance-aum-stamp").textContent).toBe("As of Mar\u00a015,\u00a02027");
+  });
+
+  it("the AUM row sits inside the panel's own container, so its stamp wraps on the panel's width", () => {
+    render(<AllocationDashboardV2 {...aumPayload()} />);
+    const host = glance().querySelector(".\\@container");
+    expect(host).not.toBeNull();
+    expect(host!.contains(screen.getByTestId("glance-aum-row"))).toBe(true);
+    expect(screen.getByTestId("glance-aum-row").outerHTML).not.toMatch(/(^|\s)(sm|md|lg|xl):/);
+  });
+});
+
 describe("GlancePanel on the Overview (198 plan 01)", () => {
   afterEach(() => cleanup());
 
@@ -139,10 +329,9 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.21%");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("1.37");
     expect(screen.getByTestId("glance-maxdd").textContent).toBe("-6.80%");
-    // C5: the sum of the rows (50,000 + 2,000), never the baseline's `aum`.
-    expect(screen.getByTestId("glance-book-equity").textContent).toBe(
-      "$52,000",
-    );
+    // 289 G1: the holdings sum (50,000 + 2,000) no longer prints as capital, and the
+    // baseline's `aum` trap never did. The cell that stood here counts strategies.
+    expect(screen.queryByTestId("glance-book-equity")).toBeNull();
     expect(screen.getByTestId("glance-positions").textContent).toBe("2");
     expect(screen.getByTestId("glance-ytd").className).toContain(
       "text-positive",
@@ -152,7 +341,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     );
   });
 
-  it("Allocation equity is spot value plus each derivative's reported P&L, and Positions counts every row", () => {
+  it("Positions counts every row, and the holdings sum of spot value plus derivative P&L prints nowhere in the glance", () => {
     render(
       <AllocationDashboardV2
         {...payload({
@@ -160,10 +349,9 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
         })}
       />,
     );
-    expect(screen.getByTestId("glance-book-equity").textContent).toBe(
-      "$11,000",
-    );
     expect(screen.getByTestId("glance-positions").textContent).toBe("3");
+    // 10,000 + 1,500 - 500 = 11,000 was the figure the removed cell printed.
+    expect(glance().textContent).not.toContain("11,000");
   });
 
   it("Positions prints thousands separators", () => {
@@ -214,9 +402,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.21%");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("1.37");
     expect(screen.getByTestId("glance-maxdd").textContent).toBe("-6.80%");
-    expect(screen.getByTestId("glance-book-equity").textContent).toBe(
-      "$52,000",
-    );
+    expect(screen.getByTestId("glance-positions").textContent).toBe("2");
   });
 
   it("allKeysStale collapses the three return and risk cells to a dash and keeps Holdings", () => {
@@ -224,42 +410,15 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     expect(screen.getByTestId("glance-ytd").textContent).toBe("—");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("—");
     expect(screen.getByTestId("glance-maxdd").textContent).toBe("—");
-    expect(screen.getByTestId("glance-book-equity").textContent).toBe(
-      "$52,000",
-    );
     expect(screen.getByTestId("glance-positions").textContent).toBe("2");
   });
 
-  it("Allocation equity is a dash, not $0, when every row is a derivative with no reported P&L", () => {
+  it("the glance no longer prints the unreported-derivative caption: it described the figure that left (288 OI-1)", () => {
     render(
       <AllocationDashboardV2
-        {...payload({ holdingsSummary: [deriv(null), deriv(null)] })}
+        {...payload({ holdingsSummary: [spot(1_000), deriv(null), deriv(null)] })}
       />,
     );
-    expect(screen.getByTestId("glance-book-equity").textContent).toContain("—");
-    expect(screen.getByTestId("glance-book-equity").textContent).not.toContain("$0");
-  });
-
-  it("derivatives with no reported P&L are excluded from Allocation equity and counted in a caption", () => {
-    const two = payload({
-      holdingsSummary: [spot(1_000), deriv(null), deriv(null)],
-    });
-    render(<AllocationDashboardV2 {...two} />);
-    expect(screen.getByTestId("glance-book-equity").textContent).toBe("$1,000");
-    expect(glance().textContent).toContain(
-      "Excludes 2 derivative positions with no reported P&L.",
-    );
-    cleanup();
-    render(
-      <AllocationDashboardV2
-        {...payload({ holdingsSummary: [spot(1_000), deriv(null)] })}
-      />,
-    );
-    expect(glance().textContent).toContain(
-      "Excludes 1 derivative position with no reported P&L.",
-    );
-    cleanup();
-    render(<AllocationDashboardV2 {...payload()} />);
     expect(glance().textContent).not.toContain("Excludes");
   });
 
@@ -312,9 +471,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     );
     expect(screen.getByTestId("glance-ytd").textContent).toBe("—");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("—");
-    expect(screen.getByTestId("glance-book-equity").textContent).toBe(
-      "$52,000",
-    );
+    expect(screen.getByTestId("glance-positions").textContent).toBe("2");
   });
 
   it("stacks on its own container's width, never a viewport breakpoint (E2)", () => {
@@ -323,6 +480,63 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     expect(html).toContain("@container");
     expect(html).toContain("@lg:grid-cols-3");
     expect(html).not.toMatch(/(^|\s)(sm|md|lg|xl):grid-cols/);
+  });
+});
+
+describe("289-05 G1: the Strategies cell takes the place of Allocation equity", () => {
+  afterEach(() => cleanup());
+
+  const THREE = [
+    { id: "key-okx", exchange: "okx", label: "Main", is_active: true },
+    { id: "key-bin", exchange: "binance", label: "Spot", is_active: true },
+    { id: "key-byb", exchange: "bybit", label: "Perp", is_active: true },
+  ];
+
+  it("prints the number of strategy rows in the shipped Cell value style", () => {
+    render(
+      <AllocationDashboardV2
+        {...aumPayload({
+          apiKeys: THREE as never,
+          keyTerminals: [
+            terminal({ apiKeyId: "key-okx", levelUsd: 500_000 }),
+            terminal({ apiKeyId: "key-bin", levelUsd: 450_000 }),
+            terminal({ apiKeyId: "key-byb", levelUsd: 300_000 }),
+          ] as never,
+        })}
+      />,
+    );
+    const cell = screen.getByTestId("glance-strategies");
+    expect(cell.textContent).toBe("3");
+    expect(cell.className).toContain("font-mono text-lg font-medium tabular-nums");
+    expect(within(glance()).getByText("Strategies")).toBeInTheDocument();
+    // It sits in the Holdings group beside Positions.
+    expect(cell.closest("div[class*='grid-cols-2']")).toBe(
+      screen.getByTestId("glance-positions").closest("div[class*='grid-cols-2']"),
+    );
+  });
+
+  it("Rule 9: the removed cell, its label and its holdings-sum figure are gone from the glance", () => {
+    render(<AllocationDashboardV2 {...aumPayload()} />);
+    expect(screen.queryByTestId("glance-book-equity")).toBeNull();
+    expect(within(glance()).queryByText("Allocation equity")).toBeNull();
+    expect(glance().textContent).not.toContain("Allocation equity");
+    // The holdings sum on this page is 310,000: no cell of the glance prints it.
+    expect(glance().textContent).not.toContain("310,000");
+  });
+
+  it.each([
+    ["the terminals are not known (a row written before 289)", { keyTerminals: null }],
+    ["the history is rebuilding", { equityHistoryState: "rebuilding", equityDailyPoints: [] }],
+  ] as const)("a dash with no tone when %s (OI-8 interim)", (_name, over) => {
+    render(<AllocationDashboardV2 {...aumPayload(over as never)} />);
+    const cell = screen.getByTestId("glance-strategies");
+    expect(cell.textContent).toBe("\u2014");
+    expect(cell.className).not.toMatch(/text-(positive|negative|warning|accent)/);
+  });
+
+  it("a ready curve whose terminal list is empty has no S2 rows to count: a dash, never a 0 beside a printed AUM", () => {
+    render(<AllocationDashboardV2 {...aumPayload({ keyTerminals: [] })} />);
+    expect(screen.getByTestId("glance-strategies").textContent).toBe("\u2014");
   });
 });
 
@@ -385,7 +599,12 @@ describe("198-UAT-01: the glance and the missing-data note agree on a rebuilding
 
       const note = screen.getByTestId("overview-missing-data");
       expect(namesReturnOrRisk(note.textContent!)).toBe(false);
-      expect(document.body.textContent).not.toMatch(/note below/i);
+      // 289-05: the AUM row's refused-state caption ends "See the note below." by
+      // the approved 288 copy, and it points at this very note about a dash it
+      // prints. 198-UAT-01 (D-10) is about cells that PRINT a value, so the AUM row
+      // is taken out of the text and everything else is held to the original rule.
+      const aumRowText = screen.getByTestId("glance-aum-row").textContent!;
+      expect(document.body.textContent!.replace(aumRowText, "")).not.toMatch(/note below/i);
       // The glance's Risk group prints Sharpe and Max DD without the history
       // (C7), so the Risk section may not claim those figures depend on it.
       const riskLine = document.querySelector("#risk p");

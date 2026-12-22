@@ -24,6 +24,7 @@
  */
 
 import { formatCloseDay, formatUnpricedDays } from "./factsheet/returns-unit";
+import { formatUsd } from "./dollar-validation";
 import type { StrategyShape } from "./strategy-shape";
 import type { UntrustedKeySyncStatus } from "./closed-sets";
 import type { ComputeState } from "./compute-state";
@@ -123,6 +124,11 @@ export const ACTION_SENTENCES = {
   },
   "A-WAIT-CLOSE": {
     sentence: "It is priced once that day's BTC close is stored.",
+    link: "none",
+  },
+  // 291 FX-06: the wait for a euro day. A EUR sentence ends on this, never on A-WAIT-CLOSE.
+  "A-WAIT-FIXING": {
+    sentence: "It is priced once an ECB fixing for that day is stored.",
     link: "none",
   },
   "A-DISCONNECT-DUP": {
@@ -251,6 +257,23 @@ export const ACTION_SENTENCES = {
   "A-UPDATE-CREDENTIALS": {
     sentence: "Update this account's credentials \u2014 they may have changed.",
     link: "none",
+  },
+  // Phase 289 plan 08 (BAUM-03): the three actions a departed key's S3 line ends on. Origin:
+  // 288 UI-SPEC "New action ids", quoted word for word in 289-UI-SPEC section S3.
+  "A-RECONNECT-TO-COUNT": {
+    sentence: "Reconnect it on the Exchanges page to count it again.",
+    link: "exchanges",
+    phrase: "Exchanges page",
+  },
+  "A-INCLUDE-IF-DIFFERENT": {
+    sentence: "Include its history on the Exchanges page if it was a different account.",
+    link: "exchanges",
+    phrase: "Exchanges page",
+  },
+  "A-INCLUDE-HISTORY": {
+    sentence: "Include its history again on the Exchanges page.",
+    link: "exchanges",
+    phrase: "Exchanges page",
   },
   // 199-18 (D-04, UI-SPEC OQ-3): the recipient and public views' one action. A recipient or a
   // visitor cannot reconnect a key or open the owner's contact form with the owner's strategy, so
@@ -576,6 +599,33 @@ export const DEGRADE_WARNINGS = [
       return out;
     },
   },
+  // 291 UI-SPEC § History line: the euro twin of the entry above, one sentence per price input so
+  // each names its own missing figure and action. The clause is 288's short form and does not repeat
+  // the carry limit (OI-3); the pronoun follows the shipped plural rule while the action sentence
+  // stays singular, as approved for BTC (OI-11).
+  {
+    id: "allocation.unpriced-history-eur",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-WAIT-FIXING",
+    /** Interior gaps only, as above: this is about the curve, never the total. */
+    text: (a: {
+      items: ReadonlyArray<{ label: string; holeDays: number }>;
+    }): DegradeSegment[] => {
+      const out: DegradeSegment[] = ["The equity history leaves out "];
+      a.items.forEach((item, i) => {
+        if (i > 0) out.push(i === a.items.length - 1 ? " and " : ", ");
+        out.push({ label: item.label }, ` on ${item.holeDays} ${item.holeDays === 1 ? "day" : "days"}`);
+      });
+      const many = a.items.length > 1 || a.items.some((item) => item.holeDays > 1);
+      out.push(
+        `: no ECB fixing is stored for ${many ? "those days" : "that day"}, so ${a.items.length > 1 ? "they" : "it"} could not be priced in USD. `,
+        { action: "A-WAIT-FIXING" },
+      );
+      return out;
+    },
+  },
   // Review C4 SFH-C4-04 sentence, with the scope phrase and the action added (CD-09,
   // D-05). The payload carries no key id (`departedHistoryUnavailable` is a bare
   // flag), so the entry names no key and is a count-pinned whole_history entry.
@@ -830,6 +880,195 @@ export const DEGRADE_WARNINGS = [
   // tree. Five are MARKER-ONLY: the surface keeps its shipped JSX and carries
   // `data-degrade-id`, and the registry records the warning's class and surface so the
   // scan can account for it (no scope, no action: none of them is a degrade).
+  // Phase 289 plan 06 (BAUM-03, BAUM-05; 288 S2): the two captions a row of "AUM by strategy"
+  // carries under its key label. The key is the row, so neither sentence names it, and the
+  // 288 text carries no action. `judgeEntry` requires a `degrade` entry to name its key in the
+  // text and to end on an action id, so both entries are `provenance` (how the row's figure is
+  // counted or why it is absent), scope `key_day` (a key's row and a day). Recorded as a
+  // deviation in 289-06-SUMMARY for 289-13: the class is the registry's closest honest fit, and
+  // the judge is not loosened.
+  {
+    id: "allocation.aum-by-strategy.not-priced",
+    surface: "my-allocation",
+    class: "provenance",
+    scope: "key_day",
+    action: null,
+    text: (a: { day: string }): DegradeSegment[] => [`not priced for ${formatCloseDay(a.day)}`],
+  },
+  {
+    id: "allocation.aum-by-strategy.wallet-only",
+    surface: "my-allocation",
+    class: "provenance",
+    scope: "key_day",
+    action: null,
+    text: (a: { day: string }): DegradeSegment[] => [
+      `Counted as wallet balance only: open profit and loss could not be read on ${formatCloseDay(a.day)}.`,
+    ],
+  },
+  // Phase 289 plan 08 (BAUM-03; 288 S3 "Not in AUM"): one line per key the allocation does not
+  // count, its sentence word for word from 288 and its one action. Each names ONE key (S3 prints
+  // one <p> per key), so each takes a single `label` and renders it through `labelSegments`.
+  // `day` is an ISO day. The `{disconnected|deleted}` arm is `verb`; only `disconnected` is
+  // reachable in 289 (the `deleted` arm is Phase 294's) and the template is kept whole.
+  {
+    id: "allocation.not-in-aum.disconnected",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-RECONNECT-TO-COUNT",
+    text: (a: { label: string; day: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: disconnected ${formatCloseDay(a.day)}. Its history through that day stays in your allocation's performance. `,
+      { action: "A-RECONNECT-TO-COUNT" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.history-unknown",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-INCLUDE-IF-DIFFERENT",
+    text: (a: { label: string; day: string; verb: "disconnected" | "deleted" }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: ${a.verb} ${formatCloseDay(a.day)}. Its history is not included, because we cannot tell whether it read the same exchange account as a key you still have connected. `,
+      { action: "A-INCLUDE-IF-DIFFERENT" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.history-owner-excluded",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-INCLUDE-HISTORY",
+    text: (a: { label: string; day: string; verb: "disconnected" | "deleted" }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: ${a.verb} ${formatCloseDay(a.day)}. You excluded its history. `,
+      { action: "A-INCLUDE-HISTORY" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.history-same-account",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-CHECK-IT",
+    text: (a: { label: string; day: string; verb: "disconnected" | "deleted" }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: ${a.verb} ${formatCloseDay(a.day)}. Its history is not included over the days another key read the same exchange account. `,
+      { action: "A-CHECK-IT" },
+    ],
+  },
+  // Founder ruling 2026-12-21 (plan 289-13, q1-copy): the two departed reasons 288 had no line for.
+  {
+    id: "allocation.not-in-aum.history-no-returns",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-CHECK-IT",
+    text: (a: { label: string; day: string; verb: "disconnected" | "deleted" }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: ${a.verb} ${formatCloseDay(a.day)}. Its history is not included, because it has no daily returns to add. `,
+      { action: "A-CHECK-IT" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.history-same-account-pending",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-CHECK-IT",
+    text: (a: { label: string; day: string; verb: "disconnected" | "deleted" }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: ${a.verb} ${formatCloseDay(a.day)}. Its history is not included yet, while we check whether it read the same exchange account as a key you still have connected. `,
+      { action: "A-CHECK-IT" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.revoked",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-READD-KEY",
+    text: (a: { label: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      ": the exchange no longer accepts this key, so its capital is not counted. ",
+      { action: "A-READD-KEY" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.sign-in-failed",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-UPDATE-CREDENTIALS",
+    text: (a: { label: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      ": the exchange refused its credentials, so its capital is not counted. ",
+      { action: "A-UPDATE-CREDENTIALS" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.dust",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-CHECK-IT",
+    /** `thresholdUsd` is `DUST_NAV_FLOOR_USD` (pinned to Python's `USD_FLOORS.dust_nav`), never typed into copy. */
+    text: (a: { label: string; thresholdUsd: number }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: holds ${formatUsd(a.thresholdUsd)} or less, so it is left out as dust. `,
+      { action: "A-CHECK-IT" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.no-capital",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-CHECK-IT",
+    text: (a: { label: string; day: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: no capital since ${formatCloseDay(a.day)}: the account's equity is zero or below. `,
+      { action: "A-CHECK-IT" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.unit",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-CONTACT-CHECK",
+    /** `unit` is the key's own `api_keys.account_currency`. */
+    text: (a: { label: string; unit: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: its account is in ${a.unit}, which we cannot price in USD. `,
+      { action: "A-CONTACT-CHECK" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.balance-failed",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-WAIT-SYNC",
+    text: (a: { label: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      ": its latest balance read failed, so its capital is not known. ",
+      { action: "A-WAIT-SYNC" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.not-computable",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-CONTACT-CHECK",
+    text: (a: { label: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      ": its capital could not be computed from its latest read. ",
+      { action: "A-CONTACT-CHECK" },
+    ],
+  },
   {
     id: "allocation.first-sync",
     surface: "my-allocation",

@@ -742,6 +742,135 @@ describe("HoldingsTable — native-unit account row (164.6.6.2.1 / D-01, D-17, D
   });
 });
 
+/**
+ * Phase 291 FXCONVERT plan 03 (FX-03, UI-SPEC S6) — a euro row states how it was
+ * valued: the ECB rate beside its fixing day, read from the STORED `price_basis`
+ * only. The symbol never triggers it, and a rate is never printed without its
+ * own fixing day.
+ */
+describe("HoldingsTable — euro Value cell basis (291 / FX-03, S6)", () => {
+  const QTY = 2;
+  const VALUE = 4;
+  const BASIS = { unit: "EUR" as const, rate: 1.0842, fixingDay: "2026-12-18" };
+
+  function cellsOf(container: HTMLElement): HTMLTableCellElement[] {
+    return Array.from(
+      container.querySelector("tbody")!.querySelectorAll("tr")[0].querySelectorAll("td"),
+    );
+  }
+
+  function euroRow(overrides: Partial<HoldingRow> = {}): HoldingRow {
+    return makeHolding({
+      id: "holding-eurc",
+      venue: "okx",
+      symbol: "EURC",
+      quantity: 1_000,
+      mark_price_usd: 1.0842,
+      value_usd: 1_084.2,
+      entry_price: null,
+      unrealized_pnl_usd: null,
+      quantity_unit: "EURC",
+      price_basis: BASIS,
+      ...overrides,
+    });
+  }
+
+  function renderRow(row: HoldingRow) {
+    return render(
+      <HoldingsTable holdings={[row]} showRevoked={true} onShowRevokedChange={() => {}} />,
+    );
+  }
+
+  function expectNoBasis(cell: HTMLTableCellElement) {
+    expect(cell.hasAttribute("title")).toBe(false);
+    expect(cell.querySelector("span.sr-only")).toBeNull();
+  }
+
+  it("a EURC row valued at the ECB rate states its rate and fixing day", () => {
+    const sentence =
+      "1,000.00 EURC at 1 EUR = 1.0842 USD, ECB fixing of Dec\u00a018,\u00a02026; 1 EURC counts as 1 EUR";
+    const { container } = renderRow(euroRow());
+    const cells = cellsOf(container);
+    expect(cells[VALUE].getAttribute("title")).toBe(sentence);
+    expect(cells[VALUE].querySelector("span.sr-only")!.textContent).toBe(` (${sentence})`);
+    expect(cells[VALUE].textContent).toBe(`$1,084 (${sentence})`);
+  });
+
+  it("a EUR row reads the same without the counts-as clause", () => {
+    const sentence = "1,000.00 EUR at 1 EUR = 1.0842 USD, ECB fixing of Dec\u00a018,\u00a02026";
+    const { container } = renderRow(euroRow({ symbol: "EUR", quantity_unit: "EUR" }));
+    const cell = cellsOf(container)[VALUE];
+    expect(cell.getAttribute("title")).toBe(sentence);
+    expect(cell.querySelector("span.sr-only")!.textContent).toBe(` (${sentence})`);
+  });
+
+  it("an EURI row carries the counts-as clause", () => {
+    const { container } = renderRow(euroRow({ symbol: "EURI", quantity_unit: "EURI" }));
+    expect(cellsOf(container)[VALUE].getAttribute("title")).toBe(
+      "1,000.00 EURI at 1 EUR = 1.0842 USD, ECB fixing of Dec\u00a018,\u00a02026; 1 EURI counts as 1 EUR",
+    );
+  });
+
+  it("a euro price-gap row prints the shipped gap cell and no basis, never $0 or $1", () => {
+    const { container } = renderRow(euroRow({ mark_price_usd: 0, value_usd: 0 }));
+    const cell = cellsOf(container)[VALUE];
+    expect(cell.textContent).toBe("—No price");
+    expectNoBasis(cell);
+  });
+
+  it("a EURC row with no stored price_basis prints no basis (partial: a rate is never printed without its fixing day)", () => {
+    const { container } = renderRow(euroRow({ price_basis: null, mark_price_usd: 1, value_usd: 1_000 }));
+    const cell = cellsOf(container)[VALUE];
+    expect(cell.textContent).toBe("$1,000");
+    expectNoBasis(cell);
+  });
+
+  it("a row whose symbol looks like a euro ticker but stores no basis prints no basis (the symbol never triggers it)", () => {
+    const row = euroRow({ symbol: "EUR", quantity_unit: null });
+    delete row.price_basis;
+    const { container } = renderRow(row);
+    expectNoBasis(cellsOf(container)[VALUE]);
+  });
+
+  it("a stored basis whose rate differs from the row's mark prints no basis", () => {
+    const { container } = renderRow(euroRow({ mark_price_usd: 1.0900, value_usd: 1_090 }));
+    expectNoBasis(cellsOf(container)[VALUE]);
+  });
+
+  it("an MT5 row in EUR with no stored basis prints no BTC-worded close sentence", () => {
+    const { container } = renderRow(
+      euroRow({
+        venue: "mt5",
+        symbol: "ACCOUNT-1a2b3c4d",
+        quantity: 5_000,
+        quantity_unit: "EUR",
+        price_basis: null,
+        mark_price_usd: 1.0842,
+        value_usd: 5_421,
+      }),
+    );
+    const cells = cellsOf(container);
+    expect(cells[QTY].textContent).toBe("5,000.00 EUR");
+    expectNoBasis(cells[VALUE]);
+  });
+
+  it("a stored EUR basis on an MT5 account row states the ECB basis, not the BTC close", () => {
+    const { container } = renderRow(
+      euroRow({
+        venue: "mt5",
+        symbol: "EUR",
+        quantity: 5_000,
+        quantity_unit: "EUR",
+        mark_price_usd: 1.0842,
+        value_usd: 5_421,
+      }),
+    );
+    expect(cellsOf(container)[VALUE].getAttribute("title")).toBe(
+      "5,000.00 EUR at 1 EUR = 1.0842 USD, ECB fixing of Dec\u00a018,\u00a02026",
+    );
+  });
+});
+
 describe("HoldingsTable — venue reads its display name (170.1.2 / D-01)", () => {
   function renderOne(venue: string) {
     render(

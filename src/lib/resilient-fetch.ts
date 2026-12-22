@@ -845,6 +845,8 @@ export const SEAM_BUDGETS: Record<
     // `asyncio.wait_for` with `_BENCHMARK_REFRESH_DEADLINE_S` (80 s, review
     // round 2 IN-01), and `test_deadline_sits_below_the_typescript_seam_budget`
     // pins that deadline at least 10 s under this row's `timeoutMs`.
+    // Since then a second Binance host and OKX joined the chain, so the 90 s
+    // above no longer sums every source; the 80 s deadline is the bound.
     //
     // THE CEILING IT MUST FIT (SC-4b in `seam-budgets.invariant.test.ts`):
     // 100 000 + the failing-state breaker-store worst case (3 commands x

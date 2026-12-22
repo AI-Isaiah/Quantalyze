@@ -36,6 +36,10 @@ import type { NextRequest } from "next/server";
 // `import "server-only"` throws in jsdom. Stubbing it lets the route import.
 vi.mock("server-only", () => ({}));
 
+// 294 KEYREMOVAL: the recompute after a sweep has its own tests (recompose-swept-books.test.ts).
+const recompose = vi.hoisted(() => ({ recomposeSweptBooks: vi.fn(async () => {}) }));
+vi.mock("@/lib/recompose-swept-books", () => recompose);
+
 // ---------------------------------------------------------------------------
 // Types & helpers
 // ---------------------------------------------------------------------------
@@ -117,6 +121,7 @@ describe.each([
   beforeEach(() => {
     process.env.CRON_SECRET = "cron-secret-at-least-16-chars";
     recorders = makeRecorders();
+    recompose.recomposeSweptBooks.mockClear();
     vi.resetModules();
     // Silence the route's bare console.error (Sentry-deferral pattern) plus the
     // success-path console.info/console.warn observability logs (96-FIX-1).
@@ -252,7 +257,11 @@ describe.each([
     expect(recorders.rpcCalls[0].fn).toBe("cleanup_abandoned_wizard_drafts");
     // No args object (or an empty one) — the window/predicate live in SQL.
     expect(recorders.rpcCalls[0].args ?? {}).toEqual({});
-    // Purity: the atomic RPC owns the whole job — no table chains at all.
+    // 294: the sweep queues no recompute, so the route does, once, for the books it touched.
+    expect(recompose.recomposeSweptBooks).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      startedAt: expect.any(Date),
+    });
+    // Purity: the atomic RPC owns the whole sweep — the route builds no table chain itself.
     expect(recorders.fromCalls).toHaveLength(0);
   });
 
@@ -271,6 +280,7 @@ describe.each([
 
     expect(res.status).toBe(200);
     const body = await res.json();
+    expect(recompose.recomposeSweptBooks).not.toHaveBeenCalled();
     // Same keys as a work-present run so a monitor reads key_sweep_errors
     // uniformly across every clean run.
     expect(body).toEqual({

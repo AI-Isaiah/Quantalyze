@@ -264,6 +264,12 @@ const STATE = vi.hoisted(() => ({
   afterPromise: undefined as Promise<unknown> | undefined,
 }));
 
+// Phase 304 D-15 — the scheduled callbacks are run here; the founder alert
+// among them must not reach the real helper.
+vi.mock("@/lib/founder-alert", () => ({
+  sendFounderAlert: async () => true,
+}));
+
 vi.mock("next/server", async () => {
   const actual =
     await vi.importActual<typeof import("next/server")>("next/server");

@@ -70,7 +70,7 @@ function setup(over: Partial<AddAllocationFlowProps> = {}) {
     deepLink: null,
     onInvalidDeepLink: vi.fn(),
     heldStrategyIds: new Set<string>(),
-    bookEquityUsd: 100000,
+    aumUsd: 100000,
     allKeysStale: false,
     fetchStrategies: listOf(ROWS),
     ...over,
@@ -109,7 +109,7 @@ describe("AddAllocationFlow shell", () => {
         onRecorded={() => {}}
         deepLink={null}
         heldStrategyIds={new Set()}
-        bookEquityUsd={null}
+        aumUsd={null}
         allKeysStale={false}
       />,
     );
@@ -540,20 +540,29 @@ describe("step 2: the form", () => {
     expect(screen.queryByLabelText("Allocation date")).toBeNull();
   });
 
-  it("prints the share line from Book equity as the amount is typed", async () => {
+  it("prints the share line from AUM as the amount is typed", async () => {
     const { user, amountInput } = await atStep2(ID_A);
     await user.type(amountInput, "25000");
-    expect(screen.getByText("≈ 25.0% of your allocation equity ($100,000).")).toBeInTheDocument();
+    expect(screen.getByText("≈ 25.0% of your AUM ($100,000).")).toBeInTheDocument();
   });
 
   it.each([
-    ["Book equity is unknown", { bookEquityUsd: null }, "25000"],
-    ["Book equity is zero", { bookEquityUsd: 0 }, "25000"],
+    ["AUM is unknown", { aumUsd: null }, "25000"],
+    ["AUM is zero", { aumUsd: 0 }, "25000"],
     ["every key is stale", { allKeysStale: true }, "25000"],
     ["the amount does not parse", {}, ""],
   ])("prints no share line when %s", async (_why, over, typed) => {
     const { user, amountInput } = await atStep2(ID_A, over);
     if (typed) await user.type(amountInput, typed);
+    expect(screen.queryByText(/of your AUM/)).toBeNull();
+    // Rule 9 (289 G5): the superseded wording never renders.
+    expect(screen.queryByText(/of your allocation equity/)).toBeNull();
+  });
+
+  it("prints no 'of your allocation equity' wording even with a share line showing (Rule 9: the leaving copy)", async () => {
+    const { user, amountInput } = await atStep2(ID_A);
+    await user.type(amountInput, "25000");
+    expect(screen.getByText(/of your AUM/)).toBeInTheDocument();
     expect(screen.queryByText(/of your allocation equity/)).toBeNull();
   });
 
@@ -580,13 +589,13 @@ describe("step 2: refusals send nothing", () => {
     expect(screen.queryByText("Enter an amount above $0.")).toBeNull();
   });
 
-  it("someone else's strategy with no Book equity is refused at the amount, with no request", async () => {
+  it("someone else's strategy with no AUM is refused at the amount, with no request", async () => {
     const fetchMock = stubFetch(async () => jsonResponse(200, COMMIT_OK));
-    const { user, amountInput } = await atStep2(ID_A, { bookEquityUsd: null });
+    const { user, amountInput } = await atStep2(ID_A, { aumUsd: null });
     await user.type(amountInput, "1000");
     await user.click(primary());
     expect(
-      screen.getByText("We cannot size this allocation until your allocation equity is available."),
+      screen.getByText("We cannot size this allocation until your AUM is available."),
     ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -599,7 +608,7 @@ describe("step 2: refusals send nothing", () => {
     await user.type(amountInput, "1000");
     await user.click(primary());
     expect(
-      screen.getByText("We cannot size this allocation until your allocation equity is available."),
+      screen.getByText("We cannot size this allocation until your AUM is available."),
     ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
     cleanup();
@@ -610,20 +619,20 @@ describe("step 2: refusals send nothing", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
   });
 
-  it("an amount above Book equity is refused naming the Book equity, with no request", async () => {
+  it("an amount above AUM is refused naming the AUM, with no request", async () => {
     const fetchMock = stubFetch(async () => jsonResponse(200, COMMIT_OK));
     const { user, amountInput } = await atStep2(ID_A);
     await user.type(amountInput, "150000");
     await user.click(primary());
     expect(
-      screen.getByText("Enter an amount up to your allocation equity ($100,000)."),
+      screen.getByText("Enter an amount up to your AUM ($100,000)."),
     ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("an own strategy needs no Book equity", async () => {
+  it("an own strategy needs no AUM", async () => {
     const fetchMock = stubFetch(async () => jsonResponse(200, {}));
-    const { user, amountInput } = await atStep2(ID_B, { bookEquityUsd: null });
+    const { user, amountInput } = await atStep2(ID_B, { aumUsd: null });
     await user.type(amountInput, "1000");
     await user.click(primary());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -706,6 +715,8 @@ describe("step 2: the two routes", () => {
           effective_date: utcDaysAgo(10),
         },
       ],
+      // 289 G5: the route sizes this row's audit size on the same AUM.
+      sizing_base: "allocation_aum",
     });
     const line = vi.mocked(props.onRecorded).mock.calls[0][0];
     expect(line).toMatch(
@@ -856,8 +867,8 @@ describe("step 2: failures and the idempotency key", () => {
     expect(keys[1]).toBe(keys[0]);
   });
 
-  it("Retry re-sends the exact first body even after the Book equity moved (a key is bound to its body)", async () => {
-    // percent_allocated is a share of the live Book equity, and the Overview's 30s
+  it("Retry re-sends the exact first body even after the AUM moved (a key is bound to its body)", async () => {
+    // percent_allocated is a share of the live AUM, and the Overview's 30s
     // refresh moves it. A rebuilt body under the kept key would be answered 422
     // body-mismatch for a write that had landed, so the first bytes must be reused.
     const fetchMock = stubFetch(async () => jsonResponse(503, { error: "boom" }));
@@ -865,7 +876,7 @@ describe("step 2: failures and the idempotency key", () => {
     await user.type(amountInput, "25000");
     await user.click(primary());
     await screen.findByText(WIZARD_ERROR_COPY.UNKNOWN.title);
-    rerender(<AddAllocationFlow {...props} bookEquityUsd={200000} />);
+    rerender(<AddAllocationFlow {...props} aumUsd={200000} />);
     fetchMock.mockImplementation(async () => jsonResponse(200, COMMIT_OK));
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(props.onRecorded).toHaveBeenCalledTimes(1));
@@ -873,6 +884,70 @@ describe("step 2: failures and the idempotency key", () => {
     expect(bodies).toHaveLength(2);
     expect(JSON.parse(bodies[0]).diffs[0].percent_allocated).toBe(25);
     expect(bodies[1]).toBe(bodies[0]);
+  });
+
+  it("a 422 'AUM unavailable' from the commit route shows the AUM refusal at the amount field, with no error envelope (289-09)", async () => {
+    // WHY: the route refuses before the RPC when the allocation's AUM is a dash, so
+    // nothing was recorded. The allocator is told what the client-side refusal says,
+    // at the field, and not handed a generic "request invalid" envelope.
+    stubFetch(async () =>
+      jsonResponse(422, { error: "AUM unavailable", detail: "Nothing was recorded." }),
+    );
+    const { user, amountInput } = await atStep2(ID_A);
+    await user.type(amountInput, "25000");
+    await user.click(primary());
+    expect(
+      await screen.findByText("We cannot size this allocation until your AUM is available."),
+    ).toBeInTheDocument();
+    expect(amountInput).toHaveFocus();
+    expect(amountInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByText(WIZARD_ERROR_COPY.DASHBOARD_REQUEST_INVALID.title)).toBeNull();
+  });
+
+  it("after an 'AUM unavailable' refusal the next send builds a fresh body under a fresh key (nothing was saved)", async () => {
+    const fetchMock = stubFetch(async () => jsonResponse(422, { error: "AUM unavailable" }));
+    const { user, amountInput, props, rerender } = await atStep2(ID_A);
+    await user.type(amountInput, "25000");
+    await user.click(primary());
+    await screen.findByText("We cannot size this allocation until your AUM is available.");
+    // AUM comes back; the allocator retypes a smaller amount.
+    rerender(<AddAllocationFlow {...props} aumUsd={200000} />);
+    fetchMock.mockImplementation(async () => jsonResponse(200, COMMIT_OK));
+    await user.clear(amountInput);
+    await user.type(amountInput, "50000");
+    await user.click(primary());
+    await waitFor(() => expect(props.onRecorded).toHaveBeenCalledTimes(1));
+    const sent = calls(fetchMock).map(([, init]) => init as { body: string; headers: Record<string, string> });
+    expect(sent).toHaveLength(2);
+    expect(JSON.parse(sent[1].body).diffs[0].percent_allocated).toBe(25);
+    expect(sent[1].headers["Idempotency-Key"]).not.toBe(sent[0].headers["Idempotency-Key"]);
+  });
+
+  it("an 'AUM unavailable' refusal on a RETRY keeps the key and body, so the next send replays instead of recording twice (WR-04)", async () => {
+    // WHY: send 1's response is lost (a fetch throw), so it may have landed. The route
+    // refuses AUM-dash BEFORE the RPC's idempotency replay, so on this retry "nothing
+    // was recorded" proves nothing. Dropping the key here would make the send after the
+    // AUM returns a NEW request, and voluntary_add has no per-strategy duplicate guard.
+    let n = 0;
+    const fetchMock = stubFetch(async () => {
+      n += 1;
+      if (n === 1) throw new TypeError("Failed to fetch");
+      if (n === 2) return jsonResponse(422, { error: "AUM unavailable" });
+      return jsonResponse(200, COMMIT_OK);
+    });
+    const { user, amountInput, props } = await atStep2(ID_A);
+    await user.type(amountInput, "25000");
+    await user.click(primary());
+    await screen.findByText(WIZARD_ERROR_COPY.UNKNOWN.title);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("We cannot size this allocation until your AUM is available.");
+    await user.click(primary());
+    await waitFor(() => expect(props.onRecorded).toHaveBeenCalledTimes(1));
+    const sent = calls(fetchMock).map(([, init]) => init as { body: string; headers: Record<string, string> });
+    expect(sent).toHaveLength(3);
+    expect(sent[1].headers["Idempotency-Key"]).toBe(sent[0].headers["Idempotency-Key"]);
+    expect(sent[2].headers["Idempotency-Key"]).toBe(sent[0].headers["Idempotency-Key"]);
+    expect(sent[2].body).toBe(sent[0].body);
   });
 
   it("a 422 for a key reused with another body is INDETERMINATE, not 'nothing was saved'", async () => {

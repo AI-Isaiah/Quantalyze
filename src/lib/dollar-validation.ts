@@ -62,6 +62,25 @@ export function formatUsd(n: number | null): string {
 }
 
 /**
+ * Phase 291 FXCONVERT plan 03 (FX-03) — whole-euro rendering, symbol first with
+ * en-US separators (`€400,000`, `-€100,000`), the euro twin of `formatUsd`
+ * (UI-SPEC § Number formats, FQ-9). The same rounded-value rule: the value is
+ * rounded to whole euros BEFORE it is formatted and a negative that rounds to
+ * zero is normalised, so -0.4 reads `€0`, never `-€0`. `null` and non-finite
+ * input render the em-dash, never `€0` (no-invented-data).
+ */
+export function formatEur(n: number | null): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  const whole = Number(n.toFixed(0)) + 0;
+  return whole.toLocaleString("en-US", {
+    style: "currency",
+    currency: "EUR",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  });
+}
+
+/**
  * Phase 169 D-50 — the sign of a money value AS IT WILL BE READ, i.e. of the
  * value rounded to cents. This is the ONE rounding decision both the text sign
  * (`formatUsdSigned`) and a P&L colour read, so the two cannot disagree: a
@@ -147,4 +166,15 @@ export function formatUsdPrice(n: number | null): string {
           maximumFractionDigits: 2,
         },
   );
+}
+
+/**
+ * Phase 291 FXCONVERT plan 03 (FX-03) — the ECB reference rate as USD per 1 EUR,
+ * always beside its fixing day (DESIGN.md Numbers Contract, UI-SPEC § Number
+ * formats): `1 EUR = 1.0842 USD`, exactly four decimals. Null or non-finite
+ * renders the em-dash. The one rate formatter; no call site inlines `toFixed`.
+ */
+export function formatEurUsdRate(rate: number | null): string {
+  if (rate == null || !Number.isFinite(rate)) return "—";
+  return `1 EUR = ${rate.toFixed(4)} USD`;
 }

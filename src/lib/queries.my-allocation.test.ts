@@ -117,6 +117,9 @@ const state = vi.hoisted(() => ({
     // Phase 164.6.6.2.1 plan 17 — the stored unit of a native-unit account's
     // row (migration 20261010120000). Optional so existing seeds compile.
     quantity_unit?: string | null;
+    // Phase 291 plan 03 — the aliased JSON path `raw_payload->price_basis` as
+    // PostgREST returns it under the select alias. Optional so seeds compile.
+    price_basis?: unknown;
     // Phase 170.4 plan 07 — allocator_holdings.updated_at is NOT NULL; the
     // dashboard now reads it for the one-key-per-account-day rule.
     updated_at: string;
@@ -141,7 +144,10 @@ const state = vi.hoisted(() => ({
     allocator_id: string;
     kind: string;
     payload: Record<string, unknown>;
+    computed_at?: string;
   }>,
+  // Phase 294 KEYREMOVAL - the user client's rpc calls, in order.
+  rpcCalls: [] as string[],
   // Phase 151 / 151-02 (AUM-04) — the owner's own strategies, read by
   // getMyAllocationDashboard to derive the manager-role discriminator.
   // Scoped `user_id` (NOT owner_id — the columns are asymmetric across the
@@ -160,6 +166,8 @@ const state = vi.hoisted(() => ({
     api_key_id: string | null;
     status: string;
     capital_ownership?: string | null;
+    // Phase 289 plan 07: the name the feeds read projects (`id, name, status, api_key_id`).
+    name?: string;
   }>,
   // Phase 151 / 151-02 (AUM-04) — the composite link table (migration
   // 20260710120000). Rows carry `owner_id`, so a builder that scopes
@@ -169,6 +177,9 @@ const state = vi.hoisted(() => ({
     owner_id: string;
     strategy_id: string;
     api_key_id: string;
+    // Phase 289 plan 07: the to-one embed the feeds read selects as
+    // `strategies ( name, status, user_id )`. Absent = a dangling embed.
+    strategies?: { name: string | null; status: string | null; user_id: string } | null;
   }>,
   // 151 test-analyzer gap 2 — per-table read-error injection. A PostgREST
   // failure (or a `strategy_keys` missing from the schema cache on a
@@ -210,6 +221,7 @@ function resetState() {
   state.maxRows = null;
   state.auditLog = [];
   state.navMarks = [];
+  state.rpcCalls = [];
   chainAudit.entries.length = 0;
 }
 
@@ -233,7 +245,7 @@ const chainAudit = vi.hoisted(() => ({
 type Filter = {
   column: string;
   value: unknown;
-  op: "eq" | "in" | "is" | "not-is" | "gte" | "gt";
+  op: "eq" | "in" | "is" | "not-is" | "gte" | "gt" | "like";
 };
 
 /**
@@ -267,6 +279,9 @@ function buildChain(table: string) {
         const v = row[f.column];
         if (f.op === "eq") return v === f.value;
         if (f.op === "is") return v === f.value;
+        // Phase 294 - only the trailing-% prefix form is used (`key_inputs:%`).
+        if (f.op === "like")
+          return String(v).startsWith(String(f.value).replace(/%$/, ""));
         if (f.op === "not-is") return (v ?? null) !== f.value;
         if (f.op === "in")
           return Array.isArray(f.value) && (f.value as unknown[]).includes(v);
@@ -409,6 +424,10 @@ function buildChain(table: string) {
       filters.push({ column, value, op: "is" });
       return chain;
     },
+    like: (column: string, value: unknown) => {
+      filters.push({ column, value, op: "like" });
+      return chain;
+    },
     // Phase 09 / 09-03 — admin.from("match_decisions")...eq(...).not("original_holding_ref", "is", null)
     // Only the "<col> IS NOT NULL" form is exercised by getMyAllocationDashboard;
     // broader PostgREST .not() semantics intentionally unsupported.
@@ -455,6 +474,12 @@ function buildChain(table: string) {
             f.value.startsWith("native_unpriced:"),
         )
           ? state.tableErrors["allocator_equity_derived:native_unpriced"]
+          : null) ??
+        // Phase 294 - the equity_curve row read is failable on its own, so the
+        // key_inputs reads beside it stay healthy.
+        (table === "allocator_equity_derived" &&
+        filters.some((f) => f.op === "eq" && f.column === "kind" && f.value === "equity_curve")
+          ? state.tableErrors["allocator_equity_derived:equity_curve"]
           : null);
       if (injected) return { data: null, error: injected };
       const row = servedRows()[0];
@@ -517,6 +542,11 @@ function buildChain(table: string) {
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => buildChain(table),
+    rpc: async (name: string) => {
+      state.rpcCalls.push(name);
+      const injected = state.tableErrors[`rpc:${name}`];
+      return injected ? { data: null, error: injected } : { data: [], error: null };
+    },
     auth: {
       getUser: async () => ({
         data: { user: { id: "user-1" } },
@@ -4816,12 +4846,14 @@ describe("getMyAllocationDashboard — every eligible key, linked or not, is in 
   // `strategy_keys`) existed only for the Overview's "history could not be
   // rebuilt" note, which is gone. Since Phase 176 (D-01) book membership never
   // read them, so a dashboard load makes neither read any more (two round-trips
-  // fewer). This pin is what makes the book-membership assertion below able to
-  // fail: with both tables erroring, the book is `eligibleKeyIds` only because
-  // nothing asks them, and a refactor that reads a link table again to decide
-  // membership goes red on the read assertion first.
+  // fewer). ⭐ 2026-12-20 (Phase 289 plan 07): the Strategy cell's line 2 reads both
+  // tables again, ONLY to name the strategies a key feeds (`readKeyFeedsByApiKeyId`).
+  // The pin below now says exactly that: one read of each, keyed by the book's own key
+  // ids, and book membership unchanged with both reads failing. It stays able to
+  // fail: a refactor that lets a link table decide membership goes red on the
+  // membership assertion.
   // -------------------------------------------------------------------------
-  it("the dashboard reads neither link table, and book membership is unchanged when both would fail", async () => {
+  it("book membership is unchanged when both link tables would fail, and the only reads of them are the feeds read (289-07)", async () => {
     state.portfolios = [P7_PORTFOLIO];
     state.apiKeys = AUM04_KEYS;
     state.strategies = AUM04_STRATEGIES;
@@ -4831,15 +4863,24 @@ describe("getMyAllocationDashboard — every eligible key, linked or not, is in 
       message: "PGRST002 schema cache lookup failed (test)",
     };
     state.tableErrors["strategies"] = { message: "connection reset (test)" };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const { getMyAllocationDashboard } = await import("./queries");
     const result = await getMyAllocationDashboard("user-1");
+    errSpy.mockRestore();
 
-    expect(
-      chainAudit.entries.filter(
-        (e) => e.table === "strategy_keys" || e.table === "strategies",
-      ),
-    ).toHaveLength(0);
+    // Phase 289 plan 07 (S2 line 2) reads both tables again, ONLY to name the
+    // strategies a key feeds: one read of each, scoped by the book's own key ids.
+    // Neither read may decide book membership, which this pin still proves by the
+    // membership below surviving both reads failing.
+    const linkReads = chainAudit.entries.filter(
+      (e) => e.table === "strategy_keys" || e.table === "strategies",
+    );
+    expect(linkReads.map((e) => e.table).sort()).toEqual(["strategies", "strategy_keys"]);
+    for (const read of linkReads) {
+      expect(read.ins.map((i) => i.column)).toEqual(["api_key_id"]);
+    }
+    expect(result.keyFeedsByApiKeyId).toEqual({});
     expect(result.allocatorEligibleApiKeyIds).toEqual(AUM04_KEY_IDS);
     expect(result.contributingApiKeyIds).toEqual([
       "k-bybit",
@@ -5825,6 +5866,86 @@ describe("getMyAllocationDashboard — a native account's Holdings row carries i
     const result = await getMyAllocationDashboard("user-1");
 
     expect(result.holdingsSummary[0].quantity_unit).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 291 FXCONVERT plan 03 (FX-03, T-291-09, T-291-10). A euro-valued row's
+// stored ECB basis (`allocator_holdings.raw_payload.price_basis`) travels from
+// the read to `holdingsSummary`. Only that one JSON path is selected, never the
+// whole `raw_payload`, and it is parsed by `readPriceBasis` at the boundary.
+// ---------------------------------------------------------------------------
+describe("getMyAllocationDashboard - a euro row's stored price basis reaches holdingsSummary (291 plan 03)", () => {
+  beforeEach(resetState);
+
+  const key = (id: string) => ({
+    id,
+    user_id: "user-1",
+    exchange: "okx",
+    label: `Key ${id}`,
+    is_active: true,
+    sync_status: "complete",
+    last_sync_at: "2026-12-18T00:00:00Z",
+    disconnected_at: null,
+    account_balance_usdt: 1084.2,
+    created_at: "2026-04-01T00:00:00Z",
+  });
+  const eurcRow = (price_basis: unknown) => ({
+    allocator_id: "user-1",
+    api_key_id: "key-eurc",
+    symbol: "EURC",
+    quantity: 1000,
+    mark_price: 1.0842,
+    value_usd: 1084.2,
+    venue: "okx",
+    holding_type: "spot" as const,
+    updated_at: "2026-12-18T04:00:00+00:00",
+    asof: "2026-12-18",
+    quantity_unit: "EURC",
+    ...(price_basis === undefined ? {} : { price_basis }),
+  });
+
+  it("selects the one JSON path price_basis, never the whole raw_payload", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("key-eurc")];
+    state.allocatorHoldings = [eurcRow({ unit: "EUR", rate: 1.0842, fixing_day: "2026-12-18" })];
+    const { getMyAllocationDashboard } = await import("./queries");
+    await getMyAllocationDashboard("user-1");
+
+    const rowsRead = chainAudit.entries.filter(
+      (e) => e.table === "allocator_holdings" && (e.select ?? "").includes("symbol"),
+    );
+    expect(rowsRead).toHaveLength(1);
+    expect(rowsRead[0].select).toContain("price_basis:raw_payload->price_basis");
+    expect(rowsRead[0].select).not.toMatch(/(^|[ ,])raw_payload(,|$)/);
+  });
+
+  it("holdingsSummary carries the stored basis, parsed", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("key-eurc")];
+    state.allocatorHoldings = [eurcRow({ unit: "EUR", rate: 1.0842, fixing_day: "2026-12-18" })];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    expect(result.holdingsSummary[0].price_basis).toEqual({
+      unit: "EUR",
+      rate: 1.0842,
+      fixingDay: "2026-12-18",
+    });
+  });
+
+  it.each([
+    ["a row with no stored basis (absent)", undefined],
+    ["a stored null", null],
+    ["a malformed basis (a string rate)", { unit: "EUR", rate: "1.0842", fixing_day: "2026-12-18" }],
+  ])("holdingsSummary reads %s as no basis", async (_label, stored) => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("key-eurc")];
+    state.allocatorHoldings = [eurcRow(stored)];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    expect(result.holdingsSummary[0].price_basis).toBeNull();
   });
 });
 
@@ -7158,5 +7279,268 @@ describe("Phase 235 HOLD-04: a failed native-unpriced marker read is flagged and
     expect(extra).not.toContain("key-btc");
     expect(extra).not.toContain("key-usd");
     captureSpy.mockRestore();
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2 and R6). The payload's
+// apiKeys carry the account unit and the history inclusion, and `keyFeedsByApiKeyId`
+// names, per key, the strategies it feeds: the same two reads GET /api/keys/feeds
+// makes, on the service role, with its owner filters.
+// ---------------------------------------------------------------------------
+describe("getMyAllocationDashboard — keyFeedsByApiKeyId (289-07, T-289-16)", () => {
+  beforeEach(resetState);
+  afterEach(() => vi.restoreAllMocks());
+
+  const key = (id: string, extra: Record<string, unknown> = {}) => ({
+    ...aum04Key(id, "okx"),
+    account_currency: "USDT",
+    history_inclusion: null,
+    ...extra,
+  });
+
+  it("the payload's apiKeys carry account_currency and history_inclusion (R6)", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("k1", { history_inclusion: "include" }), key("k2", { account_currency: "BTC" })];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+    const byId = new Map(result.apiKeys.map((k) => [k.id, k]));
+    expect(byId.get("k1")?.account_currency).toBe("USDT");
+    expect(byId.get("k1")?.history_inclusion).toBe("include");
+    expect(byId.get("k2")?.account_currency).toBe("BTC");
+  });
+
+  it("maps every book key to the strategies it feeds, single and composite, in sortFeeds order", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("k1"), key("k2"), key("k3")];
+    state.strategies = [
+      { id: "s-beta", user_id: "user-1", api_key_id: "k1", status: "published", name: "Beta" },
+      { id: "s-gamma", user_id: "user-1", api_key_id: "k2", status: "private", name: "Gamma" },
+    ];
+    state.strategyKeys = [
+      {
+        owner_id: "user-1",
+        strategy_id: "s-alpha",
+        api_key_id: "k1",
+        strategies: { name: "Alpha", status: "published", user_id: "user-1" },
+      },
+    ];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    expect(result.keyFeedsByApiKeyId?.k1?.map((f) => [f.name, f.kind])).toEqual([
+      ["Alpha", "composite"],
+      ["Beta", "single"],
+    ]);
+    expect(result.keyFeedsByApiKeyId?.k2?.map((f) => f.name)).toEqual(["Gamma"]);
+    // Every book key is in the map: [] is "feeds nothing", absence is "could not read".
+    expect(result.keyFeedsByApiKeyId?.k3).toEqual([]);
+  });
+
+  // N7-A (T-289-16): the service role bypasses RLS, so the owner filters are the only wall.
+  it("N7-A: another owner's strategy on the same key id never reaches the payload", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("k1")];
+    state.strategies = [
+      { id: "s-mine", user_id: "user-1", api_key_id: "k1", status: "published", name: "Mine" },
+      { id: "s-theirs", user_id: "user-2", api_key_id: "k1", status: "published", name: "Their Secret Fund" },
+    ];
+    state.strategyKeys = [
+      {
+        owner_id: "user-2",
+        strategy_id: "s-theirs-composite",
+        api_key_id: "k1",
+        strategies: { name: "Their Composite Fund", status: "published", user_id: "user-2" },
+      },
+    ];
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    const wire = JSON.stringify(result.keyFeedsByApiKeyId);
+    expect(wire).not.toContain("Their Secret Fund");
+    expect(wire).not.toContain("Their Composite Fund");
+    expect(wire).not.toContain("s-theirs");
+    // The composite membership is listed, redacted to a nameless composite row.
+    expect(result.keyFeedsByApiKeyId?.k1?.map((f) => [f.name, f.strategy_id, f.kind])).toEqual([
+      ["Mine", "s-mine", "single"],
+      [null, null, "composite"],
+    ]);
+    errSpy.mockRestore();
+  });
+
+  it("the feeds reads ask only for the book's own key ids, and the strategies read carries the owner's id", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("k1"), key("k2")];
+    const { getMyAllocationDashboard } = await import("./queries");
+    await getMyAllocationDashboard("user-1");
+
+    const strategiesRead = chainAudit.entries.find((e) => e.table === "strategies" && e.ins.length > 0);
+    expect(strategiesRead?.eqs).toEqual([{ column: "user_id", value: "user-1" }]);
+    expect(strategiesRead?.ins).toEqual([{ column: "api_key_id", value: ["k1", "k2"] }]);
+    const linksRead = chainAudit.entries.find((e) => e.table === "strategy_keys");
+    expect(linksRead?.ins).toEqual([{ column: "api_key_id", value: ["k1", "k2"] }]);
+  });
+
+  it("a failed feeds read yields {} for every key, the dashboard still returns, and ONE counts-only line is logged", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("k-secret-id-1"), key("k-secret-id-2")];
+    state.strategies = [
+      { id: "s1", user_id: "user-1", api_key_id: "k-secret-id-1", status: "published", name: "Hidden Name" },
+    ];
+    state.tableErrors["strategy_keys"] = { message: "PGRST002 detail with k-secret-id-1" };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const sentry = await import("./sentry-capture");
+    const captureSpy = vi.spyOn(sentry, "captureToSentry").mockImplementation(async () => {});
+
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    expect(result.keyFeedsByApiKeyId).toEqual({});
+    expect(result.apiKeys).toHaveLength(2);
+    const lines = errSpy.mock.calls.filter((c) => String(c[0]).startsWith("[queries.readKeyFeedsByApiKeyId]"));
+    expect(lines).toHaveLength(1);
+    const logged = JSON.stringify(lines);
+    expect(logged).not.toContain("k-secret-id");
+    expect(logged).not.toContain("Hidden Name");
+    const captures = captureSpy.mock.calls.filter(
+      (c) => (c[1] as { tags?: { op?: string } } | undefined)?.tags?.op === "readKeyFeedsByApiKeyId",
+    );
+    expect(captures).toHaveLength(1);
+    expect(JSON.stringify(captures[0][1])).not.toContain("k-secret-id");
+  });
+
+  it("a fresh allocator (no portfolio) still carries the map", async () => {
+    state.apiKeys = [key("k1")];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+    expect(result.portfolio).toBeNull();
+    expect(result.keyFeedsByApiKeyId).toEqual({ k1: [] });
+  });
+
+  it("no keys: no read at all", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+    expect(result.keyFeedsByApiKeyId).toEqual({});
+    expect(chainAudit.entries.filter((e) => e.table === "strategy_keys")).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 294 KEYREMOVAL (KEY-01, UI-SPEC S8.4) - the payload carries the raw time of
+// the derived row and the pending-recompute lines. The note's promise is "the figures
+// on this page are from <time>, before that change": it needs the time of a refusal
+// row too, and a failed lookup must not read as "nothing pending".
+// ---------------------------------------------------------------------------
+describe("294 KEY-01 - derivedRowComputedAt and recomputeNotes", () => {
+  const COMPUTED = "2026-12-20T11:00:00+00:00";
+  const CHANGE = "2026-12-20T10:00:00+00:00";
+  const liveKey = {
+    id: "k-live",
+    user_id: "user-1",
+    exchange: "binance",
+    label: "Binance main",
+    is_active: true,
+    sync_status: "ok",
+    last_sync_at: "2026-12-20T00:00:00Z",
+    disconnected_at: null,
+    account_balance_usdt: 1000,
+    created_at: "2026-04-01T00:00:00Z",
+  };
+  const goneKey = { ...liveKey, id: "k-gone", label: "Old OKX", is_active: false, disconnected_at: CHANGE };
+  const curveRow = (watermark?: string, computedAt: string = COMPUTED) => ({
+    allocator_id: "user-1",
+    kind: "equity_curve",
+    computed_at: computedAt,
+    payload: {
+      ...derivedRow(true).payload,
+      ...(watermark ? { lifecycle_watermark: watermark } : {}),
+    },
+  });
+  const portfolios = [
+    ["with a portfolio", [P1151_PORTFOLIO]],
+    ["fresh allocator", []],
+  ] as const;
+
+  async function dashboard() {
+    const { getMyAllocationDashboard } = await import("./queries");
+    return getMyAllocationDashboard("user-1");
+  }
+
+  beforeEach(async () => {
+    resetState();
+    (await import("./queries")).__resetDerivedRowCaptureThrottleForTests();
+    state.portfolios = [P1151_PORTFOLIO];
+    state.apiKeys = [liveKey, goneKey];
+    state.allocatorEquityDerived = [curveRow("2026-12-20T09:00:00+00:00")];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(portfolios)("%s: a refusal row still exposes its raw computed_at", async (_name, rows) => {
+    state.portfolios = [...rows];
+    state.allocatorEquityDerived = [
+      {
+        ...curveRow(),
+        payload: { version: 2, curve: [], returns: [], is_trustworthy: false, refusal: "compose_empty", degrade_reasons: ["compose_empty"], flags: [] },
+      },
+    ];
+    const result = await dashboard();
+    expect(result.derivedCurveComputedAt).toBeNull();
+    expect(result.derivedRowComputedAt).toBe(COMPUTED);
+  });
+
+  it("with no live key left the line promises no daily run, which skips a book without one", async () => {
+    state.apiKeys = [goneKey];
+    const result = await dashboard();
+    expect(result.recomputeNotes).toMatchObject([{ keyId: "k-gone", state: "pending", nextRunDay: null }]);
+  });
+
+  it.each(portfolios)("%s: a disconnected key newer than the watermark yields one pending line", async (_name, rows) => {
+    state.portfolios = [...rows];
+    const result = await dashboard();
+    expect(result.recomputeNotes).toMatchObject([
+      { keyId: "k-gone", keyLabel: "Old OKX", action: "disconnected", changedAt: CHANGE, state: "pending", figuresComputedAt: COMPUTED },
+    ]);
+    expect(result.recomputeNotes?.[0].nextRunDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(state.rpcCalls).toEqual(["get_allocator_recompute_state"]);
+    // The done-signal comes from the SAME read as the figures: a second curve read could
+    // see a newer save and clear the note over figures that still omit the change.
+    expect(
+      chainAudit.entries.filter(
+        (e) => e.table === "allocator_equity_derived" && e.eqs.some((q) => q.column === "kind" && q.value === "equity_curve"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("a watermark that covers the change yields no line", async () => {
+    state.allocatorEquityDerived = [curveRow(CHANGE)];
+    await expect(dashboard()).resolves.toMatchObject({ recomputeNotes: [] });
+  });
+
+  it("no key with a lifecycle stamp: no line and no status read", async () => {
+    state.apiKeys = [liveKey];
+    await expect(dashboard()).resolves.toMatchObject({ recomputeNotes: [] });
+    expect(state.rpcCalls).toEqual([]);
+  });
+
+  it("a failed status read gives recomputeNotes null and leaves the rest of the payload unchanged", async () => {
+    const ok = await dashboard();
+    state.tableErrors["rpc:get_allocator_recompute_state"] = { message: "denied (test)" };
+    const failed = await dashboard();
+    expect(failed.recomputeNotes).toBeNull();
+    expect({ ...failed, recomputeNotes: undefined }).toEqual({ ...ok, recomputeNotes: undefined });
+  });
+
+  it("a failed derived read gives recomputeNotes null, never an empty list", async () => {
+    // Only the curve row read fails. Failing the whole table would also fail the
+    // note's key_inputs read, which yields null whatever the curve failure does.
+    state.tableErrors["allocator_equity_derived:equity_curve"] = { message: "connection reset (test)" };
+    const result = await dashboard();
+    expect(result.recomputeNotes).toBeNull();
+    expect(result.derivedRowComputedAt).toBeNull();
   });
 });

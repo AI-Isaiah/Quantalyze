@@ -139,6 +139,9 @@ describe("GlancePanel and Scenario's live strip print one set of strings (198 SC
         holdingsSummary={[]}
         allKeysStale={c.allKeysStale}
         noteBelow={false}
+        aum={null}
+        derivedCurveComputedAt={null}
+        strategyRows={null}
       />,
     );
     for (const [key, id] of [
@@ -150,6 +153,39 @@ describe("GlancePanel and Scenario's live strip print one set of strings (198 SC
       expect(printed(cell), `${key} string`).toBe(stripPrinted[key]);
       expect(tone(cell), `${key} tone`).toBe(stripTone[key]);
     }
+  });
+
+  it("289 G1: the glance no longer prints the holdings-sum figure, while return and risk parity above is unchanged", () => {
+    render(
+      <GlancePanel
+        liveBaselineMetrics={baseline(400)}
+        holdingsSummary={
+          [
+            {
+              symbol: "BTC",
+              quantity: 1,
+              mark_price_usd: 52_000,
+              value_usd: 52_000,
+              venue: "okx",
+              holding_type: "spot",
+              api_key_id: "k1",
+              side: null,
+              entry_price: null,
+              unrealized_pnl_usd: null,
+            },
+          ] as never
+        }
+        allKeysStale={false}
+        noteBelow={false}
+        aum={null}
+        derivedCurveComputedAt={null}
+        strategyRows={null}
+      />,
+    );
+    expect(screen.queryByTestId("glance-book-equity")).toBeNull();
+    expect(screen.getByRole("region", { name: "Allocation at a glance" }).textContent).not.toContain(
+      "52,000",
+    );
   });
 
   it("the cases are not vacuous: the 60-day Sharpe really is withheld and the full one is not", () => {

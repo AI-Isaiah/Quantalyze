@@ -48,6 +48,11 @@ codification.
 > job whose registration is made by the phase's go-live runbook
 > (`docs/runbooks/cron-sync-go-live.md`) and never by a migration. Read `scripts/prod-prober/cron-manifest.json` to see whether the job
 > is registered, not this sentence. The original row is kept as lineage.
+>
+> **CORRECTED 2026-12-22 (Phase 304) — mechanism 4's examples.** The
+> `notify-admin` source was deleted in Phase 304. Nothing called it and PROD had
+> no edge function deployed. Founder alerts go through Sentry
+> (`src/lib/founder-alert.ts`). The original row is kept as lineage.
 
 ### Problems
 - `alert-digest` uses `!==` for CRON_SECRET comparison (timing-unsafe).
@@ -79,6 +84,11 @@ Assign each mechanism a workload class:
 
 3. **Event-triggered compute** (post-insert triggers) -> Supabase Edge
    Functions. Already in place for `compute-trigger` and `notify-admin`.
+
+   > **CORRECTED 2026-12-22 (Phase 304):** neither is in place. The
+   > `notify-admin` source was deleted in Phase 304; nothing called it and PROD
+   > had no edge function deployed. Founder alerts go through Sentry
+   > (`src/lib/founder-alert.ts`). The sentence above is kept as lineage.
 
 4. **Time-based Next.js work** (alert digests, scheduled notifications) ->
    Vercel Cron via `vercel.json`.
@@ -118,6 +128,11 @@ Assign each mechanism a workload class:
 > deactivated, so the `revoked` counter would read non-zero forever and poison any
 > alarm built on it. The "Compute trigger" row above is historical: see the
 > correction under Evidence.
+>
+> **CORRECTED 2026-12-22 (Phase 304) — the "Admin notification" row.** It is
+> historical: the `notify-admin` source was deleted in Phase 304, nothing called
+> it and PROD had no edge function deployed. Founder alerts go through Sentry
+> (`src/lib/founder-alert.ts`).
 
 > **CHANGED 2026-10-26 (Phase 167.2.1.1.1 NAVMTM) — the trade-sync schedule and
 > what the tick enqueues.** D-03 moved the daily chain to just after 00:00 UTC so
@@ -194,6 +209,11 @@ Assign each mechanism a workload class:
   > that no longer exists. Only `notify-admin` source remains in the tree. The
   > citation is kept as lineage, and the "Compute trigger" inventory row is
   > historical.
+  >
+  > **CORRECTED 2026-12-22 (Phase 304):** the `notify-admin` source was deleted
+  > in Phase 304, so no edge function source is left in the tree. Nothing called
+  > it and PROD had no edge function deployed. Founder alerts go through Sentry
+  > (`src/lib/founder-alert.ts`). The citation above is kept as lineage.
 - Python cron: `analytics-service/routers/cron.py` (`cron_sync` at lines 297-688).
 - Python cron (corrected 2026-10-10, Phase 167.1.2.2.2): `analytics-service/routers/cron.py`,
   the `cron_sync` route, cited by symbol because the line range above rotted as the

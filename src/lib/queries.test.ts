@@ -1882,7 +1882,7 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
     const result = call(row({ unpriced_native_keys: [{ api_key_id: "K1", day: "2026-10-08" }] }));
     expect(result.equityHistoryState).toBe("ready");
     expect(result.unpricedNativeAccounts).toEqual([
-      { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated" },
+      { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated", input: "btc_close" },
     ]);
   });
 
@@ -1914,7 +1914,7 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
   ])("drops an entry that names no key the owner holds: %s", (_label, entry) => {
     const result = call(row({ unpriced_native_keys: [entry, { api_key_id: "K4", day: "2026-10-07" }] }));
     expect(result.unpricedNativeAccounts).toEqual([
-      { apiKeyId: "K4", label: "Zed", day: "2026-10-07", kind: "dated" },
+      { apiKeyId: "K4", label: "Zed", day: "2026-10-07", kind: "dated", input: "btc_close" },
     ]);
   });
 
@@ -1926,7 +1926,7 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
     it("dated: a day the writer recorded is kept, with kind 'dated'", () => {
       const result = call(row({ unpriced_native_keys: [{ api_key_id: "K1", day: "2026-10-08" }] }));
       expect(result.unpricedNativeAccounts).toEqual([
-        { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated" },
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated", input: "btc_close" },
       ]);
     });
 
@@ -1939,7 +1939,7 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
         }),
       );
       expect(result.unpricedNativeAccounts).toEqual([
-        { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated" },
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated", input: "btc_close" },
       ]);
     });
 
@@ -1967,14 +1967,14 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
         }),
       );
       expect(result.unpricedNativeAccounts).toEqual([
-        { apiKeyId: "K1", label: "BTC desk", day: null, kind: "history", holeDays: 2 },
+        { apiKeyId: "K1", label: "BTC desk", day: null, kind: "history", holeDays: 2, input: "btc_close" },
       ]);
     });
 
     it("history: a hole_days-only entry with the day field absent is history too", () => {
       const result = call(row({ unpriced_native_keys: [{ api_key_id: "K1", hole_days: ["2026-07-14"] }] }));
       expect(result.unpricedNativeAccounts).toEqual([
-        { apiKeyId: "K1", label: "BTC desk", day: null, kind: "history", holeDays: 1 },
+        { apiKeyId: "K1", label: "BTC desk", day: null, kind: "history", holeDays: 1, input: "btc_close" },
       ]);
     });
 
@@ -1987,6 +1987,92 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
       expect(kinds([history, dated])).toEqual(["dated"]);
       expect(kinds([whole, history])).toEqual(["whole"]);
       expect(kinds([history, whole, dated])).toEqual(["dated"]);
+    });
+  });
+
+  // 291 FX-06: the entry names the price its day is missing. A closed set; a payload written before
+  // 291 carries no `input` and was always BTC. An unknown token keeps the key's entry and prints no cause.
+  describe("the missing price input reaches the page by name (291 FX-06)", () => {
+    const read = (entry: Record<string, unknown>) =>
+      call(row({ unpriced_native_keys: [entry] })).unpricedNativeAccounts;
+
+    let errorSpy: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      recorders.sentryCalls.length = 0;
+    });
+    afterEach(() => errorSpy.mockRestore());
+
+    it("dated: input eur_rate reads as eur_rate", () => {
+      expect(read({ api_key_id: "K1", day: "2026-12-18", input: "eur_rate" })).toEqual([
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-12-18", kind: "dated", input: "eur_rate" },
+      ]);
+      expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it("history: hole days with input eur_rate keep the input", () => {
+      expect(read({ api_key_id: "K1", day: null, hole_days: ["2026-12-14"], input: "eur_rate" })).toEqual([
+        { apiKeyId: "K1", label: "BTC desk", day: null, kind: "history", holeDays: 1, input: "eur_rate" },
+      ]);
+    });
+
+    it("absent: an entry with no input reads btc_close (a payload written before 291)", () => {
+      expect(read({ api_key_id: "K1", day: "2026-12-18" })).toEqual([
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-12-18", kind: "dated", input: "btc_close" },
+      ]);
+      expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it("input btc_close reads as btc_close", () => {
+      expect(read({ api_key_id: "K1", day: "2026-12-18", input: "btc_close" })?.map((a) => a.kind !== "whole" && a.input)).toEqual(["btc_close"]);
+    });
+
+    it.each([
+      ["an unknown token", "gbp_rate"],
+      ["a present null", null],
+      ["a non-string", 7],
+    ])("%s keeps the key's entry with input null", (_label, input) => {
+      expect(read({ api_key_id: "K1", day: "2026-12-18", input })).toEqual([
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-12-18", kind: "dated", input: null },
+      ]);
+    });
+
+    it("logs a count of unknown tokens, to the console and Sentry, with no key id, label, day or token in it", () => {
+      call(
+        row({
+          unpriced_native_keys: [
+            { api_key_id: "K1", day: "2026-12-18", input: "gbp_rate" },
+            { api_key_id: "K4", day: null, hole_days: ["2026-12-14"], input: null },
+            { api_key_id: "K2", day: "2026-12-18", input: "eur_rate" },
+          ],
+        }),
+      );
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const message = String(errorSpy.mock.calls[0].join(" "));
+      expect(message).toContain("2 entries name an unknown price input");
+      for (const secret of ["K1", "K4", "BTC desk", "Zed", "2026-12-18", "2026-12-14", "gbp_rate"]) {
+        expect(message).not.toContain(secret);
+      }
+      expect(recorders.sentryCalls).toHaveLength(1);
+      expect(recorders.sentryCalls[0].opts).toMatchObject({
+        tags: { op: "readUnpricedNativeAccounts" },
+        level: "warning",
+      });
+    });
+
+    it("the strongest entry for one key keeps its own input", () => {
+      expect(
+        call(
+          row({
+            unpriced_native_keys: [
+              { api_key_id: "K1", day: null, hole_days: ["2026-12-14"], input: "eur_rate" },
+              { api_key_id: "K1", day: "2026-12-18", input: "eur_rate" },
+            ],
+          }),
+        ).unpricedNativeAccounts,
+      ).toEqual([
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-12-18", kind: "dated", input: "eur_rate" },
+      ]);
     });
   });
 
@@ -2190,6 +2276,161 @@ describe("failingKeyExits: the compose's exited-key list reaches the Overview (1
       ["flags is not a list", { flags: "failing_key_exited", failing_key_exits: [good] }],
     ])("is empty and silent when %s, whatever the list holds", (_label, extra) => {
       expect(call(row(extra)).failingKeyExits).toEqual([]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(recorders.sentryCalls).toHaveLength(0);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 289 plan 08 (BAUM-03, T-289-18). The compose writes `key_omissions` (a key left out of
+// AUM by its anchor, with a closed reason) and `no_capital_exited_keys` (a key whose live read
+// found no capital after a day). Both name facts of the compose run, so a refused book still
+// names them: they need a version 2 payload and NOT a trustworthy one, and they are not behind
+// the `ready` gate. The JSONB is worker-written and untrusted: read defensively, counts only.
+// ---------------------------------------------------------------------------
+describe("keyOmissions and noCapitalExitedKeys: the compose's out-of-AUM lists reach S3 (289-08)", () => {
+  const key = (id: string) => ({
+    id,
+    is_active: true,
+    exchange: "okx",
+    label: id,
+    sync_status: "complete",
+    last_sync_at: "2026-10-09T00:00:00Z",
+    disconnected_at: null,
+    venue_account_id: `va-${id}`,
+    account_share_kind: null,
+    account_shared_with_api_key_id: null,
+  });
+  const KEYS = [key("K1"), key("K2"), key("K3")];
+  const row = (extra: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    payload: {
+      version: 2,
+      is_trustworthy: true,
+      curve: [{ date: "2026-10-09", equity_usd: 100 }],
+      returns: [{ date: "2026-10-09", r: 0.01 }],
+      flags: [],
+      ...extra,
+      ...over,
+    } as Record<string, unknown>,
+    computed_at: "2026-10-10T05:30:00Z",
+  });
+  const call = (r: Parameters<typeof derivePhase07Fields>[2]) => derivePhase07Fields(KEYS, [], r);
+
+  it("reads both lists, sorted by key id, on a ready book", () => {
+    const result = call(
+      row({
+        key_omissions: [
+          { api_key_id: "K2", reason: "balance_error" },
+          { api_key_id: "K1", reason: "dust" },
+        ],
+        no_capital_exited_keys: [{ api_key_id: "K3", reason: "nonpositive", day: "2026-10-01" }],
+      }),
+    );
+    expect(result.equityHistoryState).toBe("ready");
+    expect(result.keyOmissions).toEqual([
+      { apiKeyId: "K1", reason: "dust" },
+      { apiKeyId: "K2", reason: "balance_error" },
+    ]);
+    expect(result.noCapitalExitedKeys).toEqual([
+      { apiKeyId: "K3", reason: "nonpositive", day: "2026-10-01" },
+    ]);
+  });
+
+  it("a REFUSED book (not trustworthy, rebuilding) still names its omissions: the line explains the refusal", () => {
+    const result = call(
+      row(
+        {
+          key_omissions: [{ api_key_id: "K2", reason: "balance_error" }],
+          no_capital_exited_keys: [{ api_key_id: "K3", reason: "dust", day: "2026-10-01" }],
+        },
+        { is_trustworthy: false },
+      ),
+    );
+    expect(result.equityHistoryState).toBe("rebuilding");
+    expect(result.keyOmissions).toEqual([{ apiKeyId: "K2", reason: "balance_error" }]);
+    expect(result.noCapitalExitedKeys).toEqual([{ apiKeyId: "K3", reason: "dust", day: "2026-10-01" }]);
+  });
+
+  it("is empty for a payload that is not version 2, a null row and an absent field, all silently", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const lists = { key_omissions: [{ api_key_id: "K1", reason: "dust" }] };
+      expect(call(row(lists, { version: 1 })).keyOmissions).toEqual([]);
+      expect(call(row(lists, { version: undefined })).keyOmissions).toEqual([]);
+      expect(call(null).keyOmissions).toEqual([]);
+      expect(call(null).noCapitalExitedKeys).toEqual([]);
+      expect(call(row({})).keyOmissions).toEqual([]);
+      expect(call(row({})).noCapitalExitedKeys).toEqual([]);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  describe("an entry that cannot be trusted is dropped and counted, never named (T-289-18)", () => {
+    let errorSpy: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      recorders.sentryCalls.length = 0;
+    });
+    afterEach(() => errorSpy.mockRestore());
+
+    const goodOmission = { api_key_id: "K1", reason: "dust" };
+    const goodExit = { api_key_id: "K1", reason: "dust", day: "2026-10-01" };
+
+    it("drops a key the owner does not hold, and logs received vs kept with no id or reason", () => {
+      const result = call(
+        row({ key_omissions: [goodOmission, { api_key_id: "not-mine", reason: "balance_error" }] }),
+      );
+      expect(result.keyOmissions?.map((e) => e.apiKeyId)).toEqual(["K1"]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const message = String(errorSpy.mock.calls[0].join(" "));
+      expect(message).toContain("received 2");
+      expect(message).toContain("kept 1");
+      for (const leak of ["not-mine", "K1", "balance_error", "dust"]) expect(message).not.toContain(leak);
+      expect(recorders.sentryCalls).toHaveLength(1);
+      expect(recorders.sentryCalls[0].opts).toMatchObject({
+        tags: { op: "readKeyOmissions" },
+        level: "warning",
+      });
+    });
+
+    it.each([
+      ["an entry that is not an object", null],
+      ["an unknown reason", { api_key_id: "K2", reason: "revoked" }],
+      ["a missing reason", { api_key_id: "K2" }],
+      ["a reason that is not a string", { api_key_id: "K2", reason: 7 }],
+      ["a duplicate of an earlier key", { api_key_id: "K1", reason: "balance_error" }],
+    ])("drops %s from key_omissions and logs it", (_label, bad) => {
+      const result = call(row({ key_omissions: [goodOmission, { api_key_id: "K3", reason: "flow_drop" }, bad] }));
+      expect(result.keyOmissions?.map((e) => e.apiKeyId)).toEqual(["K1", "K3"]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0].join(" "))).toContain("received 3, kept 2");
+    });
+
+    it.each([
+      ["an unknown reason", { api_key_id: "K2", reason: "balance_error", day: "2026-10-01" }],
+      ["a missing day", { api_key_id: "K2", reason: "dust" }],
+      ["a day with the wrong shape", { api_key_id: "K2", reason: "dust", day: "10/01/2026" }],
+      ["a day that is not on the calendar", { api_key_id: "K2", reason: "dust", day: "2026-02-31" }],
+      ["a null day (a no-capital exit always has one)", { api_key_id: "K2", reason: "dust", day: null }],
+    ])("drops %s from no_capital_exited_keys and logs it", (_label, bad) => {
+      const result = call(row({ no_capital_exited_keys: [goodExit, bad] }));
+      expect(result.noCapitalExitedKeys?.map((e) => e.apiKeyId)).toEqual(["K1"]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0].join(" "))).toContain("received 2, kept 1");
+      expect(recorders.sentryCalls[0].opts).toMatchObject({ tags: { op: "readNoCapitalExitedKeys" } });
+    });
+
+    it("logs when the field is present but is not a list", () => {
+      expect(call(row({ key_omissions: goodOmission })).keyOmissions).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0].join(" "))).toContain("not an array");
+    });
+
+    it("does not log when every entry is kept", () => {
+      call(row({ key_omissions: [goodOmission], no_capital_exited_keys: [goodExit] }));
       expect(errorSpy).not.toHaveBeenCalled();
       expect(recorders.sentryCalls).toHaveLength(0);
     });
@@ -2593,5 +2834,65 @@ describe("marksIncludedKeys: the departed-history decision is server-aware (225 
     );
     // Login-only would bound it to the day before the live keys and count it.
     expect(out.departedIncluded.has("k-gone")).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 289 UI PR round 1 (WR-01, SF-01, SF-02) — the dashboard's terminals are the whole
+// stored list or `null`. A partly-read list would leave a key inside the AUM but out of
+// the S2 rows, so the rows would not add up to the Total they sit under.
+// ---------------------------------------------------------------------------
+describe("keyTerminals: whole list or null (289 WR-01, SF-02)", () => {
+  const key = (id: string) => ({
+    id,
+    is_active: true,
+    exchange: "okx",
+    label: id,
+    sync_status: "complete",
+    last_sync_at: "2026-10-09T00:00:00Z",
+    disconnected_at: null,
+    venue_account_id: `va-${id}`,
+    account_share_kind: null,
+    account_shared_with_api_key_id: null,
+  });
+  const KEYS = [key("K1"), key("K2")];
+  const terminal = (id: string) => ({
+    api_key_id: id,
+    level_usd: 100,
+    priced_through: "2026-10-09",
+    reading_day: "2026-10-09",
+    basis: "account_equity",
+  });
+  const read = (terminals: unknown) =>
+    derivePhase07Fields(KEYS, [], {
+      payload: {
+        version: 2,
+        is_trustworthy: true,
+        curve: [{ date: "2026-10-09", equity_usd: 200 }],
+        returns: [{ date: "2026-10-09", r: 0.01 }],
+        key_terminals: terminals,
+      },
+      computed_at: "2026-10-10T05:30:00Z",
+    });
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => errorSpy.mockRestore());
+
+  it("reads every owned key's terminal on a ready book", () => {
+    const result = read([terminal("K1"), terminal("K2")]);
+    expect(result.equityHistoryState).toBe("ready");
+    expect(result.keyTerminals?.map((t) => t.apiKeyId)).toEqual(["K1", "K2"]);
+  });
+
+  it("is null, not the readable part, when one entry names a key the owner no longer holds", () => {
+    const result = read([terminal("K1"), terminal("K-deleted")]);
+    expect(result.equityHistoryState).toBe("ready");
+    expect(result.keyTerminals).toBeNull();
+  });
+
+  it("is null, not [], for an empty stored list", () => {
+    expect(read([]).keyTerminals).toBeNull();
   });
 });

@@ -18,7 +18,7 @@ import {
   isCapitalOwnership,
   type CapitalOwnership,
 } from "@/lib/capital-ownership";
-import { notifyFounderNewStrategy, resolveManagerName } from "@/lib/email";
+import { sendFounderAlert } from "@/lib/founder-alert";
 import { isUuid } from "@/lib/utils";
 import { postProcessKey } from "@/lib/process-key-client";
 import { resilientFetch } from "@/lib/resilient-fetch";
@@ -54,8 +54,8 @@ import type { User } from "@supabase/supabase-js";
  * Validates metadata, re-checks the strategy's exchange-key scopes
  * against the live exchange (force-refreshing both cache layers),
  * calls the SECURITY DEFINER `finalize_wizard_strategy` RPC to
- * promote the draft to `pending_review`, and kicks off the admin
- * notification email via `after()`. Migration 031's guard trigger
+ * promote the draft to `pending_review`, and raises the founder alert
+ * (a Sentry event) via `after()`. Migration 031's guard trigger
  * enforces that the RPC is the only promotion path for wizard
  * drafts.
  *
@@ -1744,7 +1744,7 @@ export const POST = withAuth(async (req: NextRequest, user: User) => {
   // reader was deleted in 106-10 (backbone permanent-on).
   // runLegacyFinalize itself STAYS: it is reachable on the composite path via the
   // composite hoist above (:618), where every composite routes through it for
-  // the stitch_composite enqueue + founder-email / last_sync_at / sync_trades
+  // the stitch_composite enqueue + last_sync_at / sync_trades
   // side-effect fan-out the unified arm does NOT replicate (see :1015 comment).
   //
   // API-8: resolve the actual exchange from the linked api_keys row so we
@@ -2034,6 +2034,22 @@ async function callFinalizeWizardRpc(args: {
 }
 
 /**
+ * Phase 304 D-15 — tells the founder a strategy is waiting for review. A
+ * private contribution is never a review candidate (the admin publish queue
+ * keys on status='pending_review'), so it raises nothing. Only the strategy's
+ * id goes out, and the helper never throws.
+ */
+function alertSubmission(finalized: {
+  strategyId: string;
+  status: "pending_review" | "private";
+}): void {
+  if (finalized.status !== "pending_review") return;
+  after(() =>
+    sendFounderAlert({ kind: "strategy_submitted", id: finalized.strategyId }),
+  );
+}
+
+/**
  * M-18 — legacy finalize path. Calls the SECURITY DEFINER RPC, schedules the
  * after() side-effect fan-out, and returns the legacy 200 envelope. Pulled
  * out of POST() so the legacy code path is grep-able as `runLegacyFinalize`
@@ -2062,11 +2078,12 @@ async function runLegacyFinalize(args: {
     fields,
     terminalStatus,
     // The legacy arm keeps its pre-existing replay answer (409
-    // DRAFT_STATE_INVALID): a replay here would re-run the after() fan-out,
-    // founder email included. Only the unified arm opts in.
+    // DRAFT_STATE_INVALID): a replay here would re-run the after() fan-out
+    // and the founder alert. Only the unified arm opts in.
     acceptAlreadyPromoted: false,
   });
   if (finalized instanceof NextResponse) return finalized;
+  alertSubmission(finalized);
 
   const resolvedId = finalized.strategyId;
 
@@ -2158,35 +2175,20 @@ async function runLegacyFinalize(args: {
   // it, and this keeps the value independent of after()'s header semantics.
   const correlationId = await getCorrelationId();
 
-  // Both side effects are fire-and-forget: the row is already in
-  // pending_review, so failures to notify or touch last_sync_at must
-  // not block the response or reverse the finalize.
+  // The side effects are fire-and-forget: the row already has its terminal
+  // status, so a failed key touch or enqueue must not block the response or
+  // reverse the finalize.
   after(async () => {
     const admin = createAdminClient();
     // audit-2026-05-07 H-0322 — capture the api_key_id lookup error so a
     // transient Postgres blip doesn't silently drop the last_sync_at
     // touch (Sprint-2 cleanup would then treat the key as abandoned and
-    // GC it). Failure here logs to Sentry below; the founder email is
-    // independent so it still runs.
-    // audit-2026-05-07 H-0331 — fetch `name` from the DB row so the
-    // founder email matches what the admin UI shows. The validated form
-    // input (fields.name) is the user's intent, but the
-    // finalize_wizard_strategy RPC may sanitize/transform it; pulling
-    // from the row keeps founder email and admin UI on a single source
-    // of truth.
-    const [managerName, keyLinkResult] = await Promise.all([
-      resolveManagerName(admin, user),
-      admin
-        .from("strategies")
-        .select("api_key_id, name")
-        .eq("id", resolvedId)
-        .single(),
-    ]);
-    const { data: keyLink, error: keyLinkErr } = keyLinkResult;
-    const canonicalName =
-      keyLink && typeof keyLink.name === "string" && keyLink.name.length > 0
-        ? keyLink.name
-        : fields.name;
+    // GC it). Failure here logs to Sentry below.
+    const { data: keyLink, error: keyLinkErr } = await admin
+      .from("strategies")
+      .select("api_key_id")
+      .eq("id", resolvedId)
+      .single();
     if (keyLinkErr) {
       console.warn(
         `[strategies/finalize-wizard] api_key_id lookup failed in after(): ${scrubSeamError(keyLinkErr)}`,
@@ -2206,26 +2208,10 @@ async function runLegacyFinalize(args: {
     // Vercel is best-effort log capture, not alertable.
     const sideEffects: Array<{
       label:
-        | "notify_founder_new_strategy"
         | "api_keys_last_sync_at_touch"
         | "enqueue_sync_trades_job";
       run: () => Promise<unknown>;
     }> = [
-      // CONTRIB-02 (Phase 110) — the admin "new strategy pending review"
-      // founder notification is SUPPRESSED for a private contribution: a
-      // 'private' row is never a review candidate (the admin publish queue keys
-      // on status='pending_review'), so signaling a review would be noise and a
-      // false publish cue. Every OTHER side effect (last_sync_at touch + the
-      // analytics enqueue) is KEPT — a contribution is a real track record and
-      // the allocator needs its KPIs in the composer (locked decision).
-      ...(terminalStatus === "private"
-        ? []
-        : [
-            {
-              label: "notify_founder_new_strategy" as const,
-              run: () => notifyFounderNewStrategy(canonicalName, managerName),
-            },
-          ]),
       // @audit-skip: denormalization timestamp. api_keys.last_sync_at
       // is a sync-state hint, not a user-visible state change. The
       // user-intent event for this flow is the finalize_wizard_strategy
@@ -2438,12 +2424,10 @@ async function runLegacyFinalize(args: {
     for (const [i, r] of results.entries()) {
       if (r.status === "rejected") {
         const label = sideEffects[i].label;
-        // notify_founder_new_strategy is the ONLY signal a founder gets
-        // that a new strategy was submitted. Failure here means the
-        // strategy lands in pending_review with nobody told — escalate
-        // to Sentry instead of swallowing on stdout. The cosmetic
-        // last_sync_at touch goes through the same channel for parity
-        // (operators want a single place to read for after()-failures).
+        // A rejection here is the key touch or the enqueue; both go to Sentry
+        // so there is one place to read after()-failures. The founder alert is
+        // not in this list: one Sentry refuses is stored and retried by the
+        // flag-monitor cron.
         // Phase C simplify — scrub the rejection reason before it lands
         // in Vercel logs. Side-effect errors (notably enqueue_compute_job
         // wrappers) may stringify request init into .message.
@@ -2457,7 +2441,6 @@ async function runLegacyFinalize(args: {
           },
           extra: {
             strategy_id: resolvedId,
-            manager_name: managerName,
           },
         });
       }
@@ -2491,23 +2474,19 @@ async function runLegacyFinalize(args: {
  * has already run in the caller (Open Question 1 — RETAINED at this layer).
  *
  * ⚠️  Phase C simplify — side-effect parity gap.
- * The legacy `runLegacyFinalize` after() block fans out THREE side
+ * The legacy `runLegacyFinalize` after() block fans out TWO side
  * effects after the SECURITY DEFINER RPC succeeds:
- *   - `notify_founder_new_strategy` (founder email)
  *   - `api_keys_last_sync_at_touch`  (Sprint-2 GC heartbeat)
  *   - `enqueue_sync_trades_job`      (Round-2 cutover analytics enqueue)
  * The Python unified backbone (analytics-service/routers/process_key.py)
- * only enqueues `process_key_long`. It does NOT fire the founder email,
- * does NOT touch `api_keys.last_sync_at`, and does NOT enqueue
- * `sync_trades`. Routing single-key resync through the unified backbone
- * would silently drop all three — which is why the composite/single-key
- * split above stays.
+ * only enqueues `process_key_long`. It does NOT touch
+ * `api_keys.last_sync_at` and does NOT enqueue `sync_trades`. Routing
+ * single-key resync through the unified backbone would silently drop both
+ * — which is why the composite/single-key split above stays. The founder
+ * alert is not part of the gap: both arms raise it in this route.
  *
  * This is an architectural decision (do these live in the Next route or
- * the Python worker?) and is OUT OF SCOPE for /simplify cleanup. The
- * load-bearing comment + Sentry warning below exist so the gap surfaces
- * on the very first unified-path request after cutover instead of
- * silently breaking the founder-notification SLA.
+ * the Python worker?) and is OUT OF SCOPE for /simplify cleanup.
  */
 /**
  * Phase 86 (COMP-02) / Finding 6 — composite membership probe shared by the
@@ -2737,6 +2716,8 @@ async function unifiedFinalizeWizardHandler(args: {
     acceptAlreadyPromoted: true,
   });
   if (finalized instanceof NextResponse) return finalized;
+  // Before the dispatch: the strategy is already submitted if that fails.
+  alertSubmission(finalized);
 
   const result = await postProcessKey({
     flow_type: "onboard",

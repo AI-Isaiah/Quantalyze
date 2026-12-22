@@ -168,6 +168,26 @@ describe("glossary registry invariants", () => {
     );
   });
 
+  it("aum has the allocation context for the My allocation glance, in the founder's words (289-12 d1-shorten)", () => {
+    // Typed by hand: this is the founder's recorded ruling of 2026-12-21, not a value read back
+    // from the registry. The discovery text (AUM as a manager states it) must not move, because
+    // the two meanings of "AUM" are different claims.
+    expect(termDefinition("aum", "allocation")).toBe(
+      "The capital in your allocation's accounts: each counts its balance plus open profit and loss once. A derivative's notional is exposure, not capital, and never counts.",
+    );
+    expect(termDefinition("aum", "discovery")).toBe(
+      "Assets under management as the manager states it. It is not measured from the exchange.",
+    );
+    expect(termDefinition("aum")).toBe(termDefinition("aum", "discovery"));
+  });
+
+  it("only aum carries the allocation context (a ruling on one key is not a registry-wide pattern)", () => {
+    const carriers = entries
+      .filter(([, e]) => e.contexts !== undefined && "allocation" in e.contexts)
+      .map(([key]) => key);
+    expect(carriers).toEqual(["aum"]);
+  });
+
   it("a context a key does not carry falls back to the generic definition", () => {
     expect(termDefinition("omega", "discovery")).toBe(termDefinition("omega"));
   });

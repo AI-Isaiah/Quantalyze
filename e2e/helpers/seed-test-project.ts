@@ -1117,6 +1117,101 @@ export async function seedAllocatorBook(opts: {
   return { apiKeyId: keyId };
 }
 
+/**
+ * Phase 289 plan 07 (BAUM-03, PROOF-01) — seed a connected BOOK whose stored curve carries the
+ * per-key terminals, so `/allocations` renders S2 "AUM by strategy" (one row per key) and
+ * `/profile?tab=exchanges` renders S9's balance and basis line, for the reflow and axe sweeps.
+ *
+ * `keyCount` keys (1 = the one-strategy fixture, 3 = the several-strategy fixture) on distinct
+ * venues, each with its own `venue_account_id` (so the history readiness does not hold the book
+ * in `account_identity_pending`), one spot holding (clears the EmptyState gate) and
+ * `account_currency = 'USDT'`. The version-2 trustworthy `equity_curve` row carries a short curve
+ * whose LAST point equals the sum of the terminals' levels, which is the property the compose
+ * asserts before it writes a curve, and `key_terminals` (one entry per key, account-equity basis,
+ * priced through and read on the curve's last day). Synthetic values only.
+ *
+ * ⛔ The row MUST stay `is_trustworthy: true` at `version: 2`: `readKeyTerminals` returns null for
+ * anything else, S2 then does not render, and the sweeps' `AUM by strategy` anchor fails loud.
+ */
+export async function seedAumBreakdownBook(opts: {
+  allocatorUserId: string;
+  keyCount: 1 | 3;
+  days?: number;
+}): Promise<{ apiKeyIds: string[]; totalUsd: number }> {
+  const admin = getAdmin();
+  const days = opts.days ?? 30;
+  const venues = ["binance", "okx", "bybit"].slice(0, opts.keyCount);
+  // Whole-dollar levels, largest first; one key holds it all, three split 200,000.
+  const levels = opts.keyCount === 1 ? [250_000] : [100_000, 60_000, 40_000];
+  const totalUsd = levels.reduce((a, b) => a + b, 0);
+  const asofToday = new Date().toISOString().slice(0, 10);
+
+  const apiKeyIds: string[] = [];
+  for (let i = 0; i < venues.length; i += 1) {
+    const keyId = await insertApiKeyViaRpc(admin, {
+      userId: opts.allocatorUserId,
+      exchange: venues[i],
+      label: `e2e-aum-breakdown-${venues[i]}-${uniqueSuffix(6)}`,
+      apiKeyEncrypted: "e2e-placeholder-ciphertext",
+      venueAccountId: `e2e-${uniqueSuffix(8)}`,
+      extras: { account_currency: "USDT", account_balance_usdt: levels[i] },
+    });
+    apiKeyIds.push(keyId);
+    const { error: hErr } = await admin.from("allocator_holdings").insert({
+      allocator_id: opts.allocatorUserId,
+      api_key_id: keyId,
+      venue: venues[i],
+      symbol: "BTC",
+      asof: asofToday,
+      holding_type: "spot",
+      side: "long",
+      quantity: 1,
+      value_usd: levels[i],
+      mark_price: levels[i],
+    });
+    if (hErr) {
+      throw new Error(`seedAumBreakdownBook (holding) failed: ${hErr.message}`);
+    }
+  }
+
+  // The curve ends on today at exactly the terminals' sum (factor 1 on the last day).
+  const curve = Array.from({ length: days }, (_, i) => ({
+    date: new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
+    equity_usd: Math.round(totalUsd * (0.9 + (0.1 * i) / Math.max(1, days - 1))),
+  }));
+  const lastDay = curve[curve.length - 1].date;
+  const returns = curve.slice(1).map((point, i) => ({
+    date: point.date,
+    r: curve[i].equity_usd > 0 ? point.equity_usd / curve[i].equity_usd - 1 : 0,
+  }));
+  const { error: dErr } = await admin.from("allocator_equity_derived").upsert(
+    {
+      allocator_id: opts.allocatorUserId,
+      kind: "equity_curve",
+      payload: {
+        version: 2,
+        is_trustworthy: true,
+        curve,
+        returns,
+        flags: [],
+        degrade_reasons: [],
+        key_terminals: apiKeyIds.map((id, i) => ({
+          api_key_id: id,
+          level_usd: levels[i],
+          priced_through: lastDay,
+          reading_day: lastDay,
+          basis: "account_equity",
+        })),
+      },
+    },
+    { onConflict: "allocator_id,kind" },
+  );
+  if (dErr) {
+    throw new Error(`seedAumBreakdownBook (derived equity) failed: ${dErr.message}`);
+  }
+  return { apiKeyIds, totalUsd };
+}
+
 // ---------------------------------------------------------------------------
 // Phase 91 / Plan 91-02 (QA-02, QA-03, CONTEXT D2) — the ONE composite fixture.
 // ---------------------------------------------------------------------------

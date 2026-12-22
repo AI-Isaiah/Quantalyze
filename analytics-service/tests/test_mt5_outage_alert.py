@@ -400,9 +400,42 @@ async def test_a_page_that_raises_changes_nothing_the_episode_recorder_does(
 # --------------------------------------------------------------------------- #
 
 
+class _Confirm:
+    """Stands in for ``sentry_ack.confirmed``: did Sentry answer the event 2xx.
+
+    Gives the queued ``answers`` first, then True. ``gate`` holds them back.
+    """
+
+    def __init__(self, *answers: bool, gate: "asyncio.Event | None" = None) -> None:
+        self.answers = list(answers)
+        self.gate = gate
+
+    async def __call__(self, _event_id: str, _timeout: float) -> bool:
+        if self.gate is not None:
+            await self.gate.wait()
+        return self.answers.pop(0) if self.answers else True
+
+
+def _captured(spy: Any) -> list[str]:
+    """The event of every Sentry capture, read off its message."""
+    return [
+        c.args[0].split("[", 1)[1].split("]", 1)[0]
+        for c in spy.capture_message.call_args_list
+    ]
+
+
+def _captured_details(spy: Any, event: str) -> list[str]:
+    return [
+        c.args[0].split(" detail=", 1)[1]
+        for c in spy.capture_message.call_args_list
+        if f"[{event}]" in c.args[0]
+    ]
+
+
 @pytest.fixture
 def real_channel(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Put the REAL ``ops_alert.page`` back, with Sentry and the email POST spied."""
+    """Put the REAL ``ops_alert.page`` back, with Sentry spied and every send
+    confirmed."""
     from unittest.mock import MagicMock
 
     spy = MagicMock()
@@ -419,12 +452,11 @@ def real_channel(monkeypatch: pytest.MonkeyPatch) -> Any:
         return cm
 
     spy.new_scope.side_effect = _new_scope
-    posts: list[dict[str, Any]] = []
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
-    monkeypatch.setattr(ops_alert, "_schedule_founder_email", posts.append)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", _Confirm())
     monkeypatch.setattr(mt5_outage_alert, "ops_alert", ops_alert)
     ops_alert._reset_ops_alert_for_tests()
-    yield type("Chan", (), {"spy": spy, "scopes": scopes, "posts": posts})
+    yield type("Chan", (), {"spy": spy, "scopes": scopes})
     ops_alert._reset_ops_alert_for_tests()
 
 
@@ -433,22 +465,19 @@ async def test_through_the_real_channel_a_sustained_outage_captures_once_and_rec
 ) -> None:
     """The tracker calls ``page`` on EVERY qualifying reading and relies on the
     helper's hourly window (D-05). Proven end to end: three qualifying readings in
-    one window are one capture and one email, tagged with the MT5 source (not
-    ``unrecognised``), and the recovery is its own capture and email."""
+    one window are one capture, tagged with the MT5 source (not
+    ``unrecognised``), and the recovery is its own capture."""
     for _ in range(_THRESHOLD + 2):
         await _observe(_IPC_FAULT)
 
     assert real_channel.spy.capture_message.call_count == 1
-    assert len(real_channel.posts) == 1
     tags = real_channel.scopes[0].tags
     assert tags["ops_alert_source"] == _JOBS_SOURCE
     assert tags["ops_alert_cause"] == "ipc_fault"
     assert tags["ops_alert_event"] == "outage"
-    assert real_channel.posts[0]["source"] == _JOBS_SOURCE
 
     await _observe(_AUTHORIZED)
     assert real_channel.spy.capture_message.call_count == 2
-    assert len(real_channel.posts) == 2
     tags = real_channel.scopes[1].tags
     assert tags["ops_alert_event"] == "recovered"
     assert tags["ops_alert_cause"] == "recovered_from_ipc_fault"
@@ -492,14 +521,13 @@ async def test_through_the_real_channel_a_reopened_outage_inside_the_hour_pages_
     events = [s.tags["ops_alert_event"] for s in real_channel.scopes]
     assert events == ["outage", "recovered", "outage"]
     assert real_channel.scopes[2].tags["ops_alert_cause"] == "ipc_fault"
-    assert len(real_channel.posts) == 3
 
 
 async def test_one_incident_with_a_changing_kind_captures_once_through_the_real_channel(
     sink: Any, real_channel: Any
 ) -> None:
-    """Review WR-02 (b), end to end: four reading kinds in one run are ONE capture
-    and ONE email, not three or four."""
+    """Review WR-02 (b), end to end: four reading kinds in one run are ONE
+    capture, not three or four."""
     for _ in range(_THRESHOLD):
         await _observe(_IPC_FAULT)
     await _observe(_BUSY)
@@ -507,7 +535,6 @@ async def test_one_incident_with_a_changing_kind_captures_once_through_the_real_
     await _observe(_DARK)
 
     assert real_channel.spy.capture_message.call_count == 1
-    assert len(real_channel.posts) == 1
 
 
 # --------------------------------------------------------------------------- #
@@ -763,7 +790,7 @@ async def test_a_debt_page_sent_by_this_process_is_not_settled_by_the_restart_ch
 #
 # WHY: every recovery path is one-shot (the run is popped, the debt state cleared).
 # A caller that closes its durable record on the strength of "page() returned" turns
-# "the email route answered 502 and Sentry had no DSN" into a notice nobody re-sends.
+# "Sentry never took the event" into a notice nobody re-sends.
 # --------------------------------------------------------------------------- #
 
 
@@ -798,30 +825,23 @@ async def test_a_recovered_notice_that_reached_no_channel_keeps_the_record_and_i
     assert len(mt5_outage_pages) == 3, "a delivered notice is not repeated"
 
 
-async def test_a_recovered_notice_with_no_sentry_event_and_an_email_502_is_sent_again(
+async def test_a_recovered_notice_sentry_did_not_confirm_keeps_the_record_open_and_is_sent_again(
     sink: Any,
     ops_alert_open_store: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The review's scenario through the REAL channel: Sentry returns no event id
-    (no DSN), the founder-email route answers 502 for the recovered notice, then
-    recovers. Expectations are typed by hand: three emails (outage, recovered that
-    failed, recovered that landed), the record open after the second and gone
-    after the third. This is the caller-level pin of the half of WR-R3-01 that D-16
-    keeps: no Sentry event and no email means no credit."""
+    """The review's scenario through the REAL channel: the capture has an event id,
+    Sentry does not confirm the recovered notice, then does. Expectations are typed
+    by hand: three captures (outage, recovered that failed, recovered that landed),
+    the record open after the second and gone after the third. This is the
+    caller-level pin of the half of WR-R3-01 that D-16 keeps: no confirmation means
+    no credit."""
     from unittest.mock import MagicMock
 
     spy = MagicMock()
-    spy.capture_message.return_value = None
-    emails: list[str] = []
-    answers = iter([True, False, True])
-
-    async def _post(payload: dict[str, Any]) -> bool:
-        emails.append(payload["event"])
-        return next(answers)
-
+    spy.capture_message.return_value = "synthetic-event-id"
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
-    monkeypatch.setattr(ops_alert, "_post_founder_email", _post)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", _Confirm(True, False))
     monkeypatch.setattr(mt5_outage_alert, "ops_alert", ops_alert)
     ops_alert._reset_ops_alert_for_tests()
     try:
@@ -829,14 +849,14 @@ async def test_a_recovered_notice_with_no_sentry_event_and_an_email_502_is_sent_
         await _observe(_AUTHORIZED)
         await mt5_outage_alert._drain_recovery_tasks_for_tests()
 
-        assert emails == ["outage", "recovered"]
+        assert _captured(spy) == ["outage", "recovered"]
         assert _JOBS_SOURCE in ops_alert_open_store.pages
         assert ops_alert_open_store.close_calls == 0
 
         await _observe(_AUTHORIZED)
         await mt5_outage_alert._drain_recovery_tasks_for_tests()
 
-        assert emails == ["outage", "recovered", "recovered"]
+        assert _captured(spy) == ["outage", "recovered", "recovered"]
         assert ops_alert_open_store.pages == {}
     finally:
         ops_alert._reset_ops_alert_for_tests()
@@ -939,31 +959,20 @@ async def test_a_re_sent_relaunch_debt_notice_does_not_claim_a_restart(
     )
 
 
-async def test_d16_a_recovered_notice_with_a_sentry_event_id_closes_the_record_while_email_fails(
+async def test_d16_a_confirmed_recovered_notice_closes_the_record_and_later_readings_send_nothing(
     sink: Any,
     ops_alert_open_store: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """D-16, under D-15, through the REAL channel: the production state while the
-    founder email is unconfigured. CONTEXT D-15: "Sentry is the only live paging
-    channel for now." CONTEXT D-16: a RECOVERED notice counts as delivered once its
-    Sentry capture succeeds. So the first healthy reading closes the open-page record,
-    and the healthy readings after it send nothing, even though every email POST
-    fails. Lineage: review WR-R3-01 had pinned the opposite direction (a re-send on
-    every healthy reading, until a 2xx email) before the founder decided D-16 on
-    2026-10-14. Expectations are typed by hand."""
+    """D-16, through the REAL channel: a RECOVERED notice counts as delivered once
+    Sentry took it. So the first healthy reading closes the open-page record, and the
+    healthy readings after it send nothing. Expectations are typed by hand."""
     from unittest.mock import MagicMock
 
     spy = MagicMock()
     spy.capture_message.return_value = "synthetic-event-id"
-    emails: list[str] = []
-
-    async def _post(payload: dict[str, Any]) -> bool:
-        emails.append(payload["event"])
-        return False
-
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
-    monkeypatch.setattr(ops_alert, "_post_founder_email", _post)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", _Confirm())
     monkeypatch.setattr(mt5_outage_alert, "ops_alert", ops_alert)
     ops_alert._reset_ops_alert_for_tests()
     try:
@@ -972,18 +981,16 @@ async def test_d16_a_recovered_notice_with_a_sentry_event_id_closes_the_record_w
         await mt5_outage_alert._drain_recovery_tasks_for_tests()
         await ops_alert._drain_ops_alert_tasks_for_tests()
 
-        assert emails == ["outage", "recovered"]
+        assert _captured(spy) == ["outage", "recovered"]
         assert ops_alert_open_store.pages == {}, "the credited recovery left its record open"
         assert ops_alert_open_store.close_calls == 1
-        assert spy.capture_message.call_count == 2
 
         for _ in range(2):
             await _observe(_AUTHORIZED)
             await mt5_outage_alert._drain_recovery_tasks_for_tests()
             await ops_alert._drain_ops_alert_tasks_for_tests()
 
-        assert emails == ["outage", "recovered"]
-        assert spy.capture_message.call_count == 2
+        assert _captured(spy) == ["outage", "recovered"]
         assert ops_alert_open_store.close_calls == 1
     finally:
         ops_alert._reset_ops_alert_for_tests()
@@ -1102,8 +1109,8 @@ async def test_a_healthy_reading_is_recorded_while_its_recovered_notice_is_still
 ) -> None:
     """Review R3-SFH-01 / WR-R3-03. The healthy reading that ends an episode is the
     only measurement of the recovery. The tracker used to await the notice's delivery
-    BEFORE `record_mt5_session_reading` wrote the episode row, so a slow founder
-    email held the row back for the whole wait and a bound that cancelled it lost the
+    BEFORE `record_mt5_session_reading` wrote the episode row, so a slow
+    send held the row back for the whole wait and a bound that cancelled it lost the
     measurement. The wait now happens off the reading path: the reading is recorded
     at once and the held task closes the record when the outcome arrives."""
     import asyncio
@@ -1253,7 +1260,7 @@ async def test_a_relaunch_debt_recovered_notice_for_an_undelivered_outage_does_n
 # --------------------------------------------------------------------------- #
 
 
-async def test_a_failed_close_is_retried_by_the_next_healthy_reading_without_a_second_email(
+async def test_a_failed_close_is_retried_by_the_next_healthy_reading_without_a_second_notice(
     sink: Any,
     ops_alert_open_store: Any,
     monkeypatch: pytest.MonkeyPatch,
@@ -1263,19 +1270,13 @@ async def test_a_failed_close_is_retried_by_the_next_healthy_reading_without_a_s
     source still marked the `running` row would outlive the incident until the next
     deploy and send a spurious RECOVERED then. The source is unmarked on a failed
     close, so the next healthy reading closes the row; the window suppresses the
-    duplicate email, so the founder gets exactly one recovered."""
+    duplicate notice, so the founder gets exactly one recovered."""
     from unittest.mock import MagicMock
 
     spy = MagicMock()
-    spy.capture_message.return_value = None
-    emails: list[str] = []
-
-    async def _post(payload: dict[str, Any]) -> bool:
-        emails.append(payload["event"])
-        return True
-
+    spy.capture_message.return_value = "synthetic-event-id"
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
-    monkeypatch.setattr(ops_alert, "_post_founder_email", _post)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", _Confirm())
     monkeypatch.setattr(mt5_outage_alert, "ops_alert", ops_alert)
     ops_alert._reset_ops_alert_for_tests()
     try:
@@ -1285,7 +1286,7 @@ async def test_a_failed_close_is_retried_by_the_next_healthy_reading_without_a_s
         await _observe(_AUTHORIZED)
         await mt5_outage_alert._drain_recovery_tasks_for_tests()
 
-        assert emails == ["outage", "recovered"]
+        assert _captured(spy) == ["outage", "recovered"]
         assert _JOBS_SOURCE in ops_alert_open_store.pages
         assert _JOBS_SOURCE not in mt5_outage_alert._DURABLE_CHECKED
 
@@ -1294,7 +1295,7 @@ async def test_a_failed_close_is_retried_by_the_next_healthy_reading_without_a_s
         await mt5_outage_alert._drain_recovery_tasks_for_tests()
 
         assert ops_alert_open_store.pages == {}
-        assert emails == ["outage", "recovered"], "the duplicate is suppressed"
+        assert _captured(spy) == ["outage", "recovered"], "the duplicate is suppressed"
         reads = ops_alert_open_store.read_calls
         await _observe(_AUTHORIZED)
         await mt5_outage_alert._drain_recovery_tasks_for_tests()
@@ -1303,7 +1304,7 @@ async def test_a_failed_close_is_retried_by_the_next_healthy_reading_without_a_s
         ops_alert._reset_ops_alert_for_tests()
 
 
-async def test_a_recovered_notice_inside_the_rule_interval_is_held_and_a_second_healthy_reading_adds_no_duplicate(
+async def test_a_recovered_notice_awaiting_confirmation_is_held_and_a_second_healthy_reading_adds_no_duplicate(
     sink: Any,
     clock: _Clock,
     ops_alert_open_store: Any,
@@ -1311,24 +1312,17 @@ async def test_a_recovered_notice_inside_the_rule_interval_is_held_and_a_second_
 ) -> None:
     """Phase 245 Pitfall 3 (ALRT-01 x ALRT-02), through the REAL channel.
 
-    With the credit tied to the Sentry rule's action interval, a recovered notice
-    whose fingerprint was credited inside the last interval is NOT credited, so
-    ``page`` returns an undecided outcome and ``_send_recovered`` holds the close in a
-    task. The plan 01 guard (``_RECOVERED_IN_FLIGHT``) is what stops a second healthy
-    reading from reading the still-open record, taking it for a previous process's
-    page, and sending a duplicate whose text says the service restarted.
+    Until Sentry answers, ``page`` returns an undecided outcome and
+    ``_send_recovered`` holds the close in a task. The plan 01 guard
+    (``_RECOVERED_IN_FLIGHT``) is what stops a second healthy reading from reading the
+    still-open record, taking it for a previous process's page, and sending a
+    duplicate whose text says the service restarted.
 
-    The pin counts ``page`` CALLS, not captures or emails: through the real channel a
-    second recovered inside ``OPS_ALERT_WINDOW_S`` is swallowed by the window and joins
-    the held outcome, so the duplicate leaves no capture or email to count. Its visible
-    harm is a second page call carrying the false wording, a second held task and a
-    spurious close failure.
-
-    The SEED stands in for an earlier episode whose recovered notice was credited but
-    whose record close failed. A first episode that closed cleanly would add the source
-    to ``_DURABLE_CHECKED``, which on its own stops the second durable read, so a test
-    built on it could never fail."""
-    import types
+    The pin counts ``page`` CALLS, not captures: through the real channel a second
+    recovered inside ``OPS_ALERT_WINDOW_S`` is swallowed by the window and joins the
+    held outcome, so the duplicate leaves no capture to count. Its visible harm is a
+    second page call carrying the false wording, a second held task and a spurious
+    close failure."""
     from unittest.mock import MagicMock
 
     spy = MagicMock()
@@ -1336,15 +1330,7 @@ async def test_a_recovered_notice_inside_the_rule_interval_is_held_and_a_second_
     scope_cm = MagicMock()
     scope_cm.__exit__.return_value = False
     spy.new_scope.return_value = scope_cm
-    ops_clock = types.SimpleNamespace(now=1000.0)
-    ops_clock.monotonic = lambda: ops_clock.now  # type: ignore[attr-defined]
     gate = asyncio.Event()
-    emails: list[str] = []
-
-    async def _post(payload: dict[str, Any]) -> bool:
-        emails.append(payload["event"])
-        await gate.wait()
-        return False  # the 502 under D-15
 
     real_page = ops_alert.page
     calls: list[tuple[str, str, str]] = []
@@ -1356,26 +1342,23 @@ async def test_a_recovered_notice_inside_the_rule_interval_is_held_and_a_second_
         return await real_page(source, cause, event=event, **kwargs)
 
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
-    monkeypatch.setattr(ops_alert, "time", ops_clock)
-    monkeypatch.setattr(ops_alert, "_post_founder_email", _post)
     monkeypatch.setattr(mt5_outage_alert, "ops_alert", ops_alert)
     monkeypatch.setattr(ops_alert, "page", _counting_page)
     ops_alert._reset_ops_alert_for_tests()
     try:
-        # SEED: credited, so this recovered fingerprint is inside the rule interval.
-        seeded = await real_page(
-            _JOBS_SOURCE, "recovered_from_ipc_fault", event="recovered"
-        )
-        assert await ops_alert.await_delivery(seeded) is True
-
+        # The outage is confirmed; the recovered notice's answer is held, then "no".
+        monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", _Confirm())
         await _fault_until_paged()
-        ops_clock.now += 600
+        await ops_alert._drain_ops_alert_tasks_for_tests()
+        monkeypatch.setattr(
+            ops_alert.sentry_ack, "confirmed", _Confirm(False, False, gate=gate)
+        )
+
         clock.advance(minutes=10)
         await _observe(_AUTHORIZED)
         assert len(mt5_outage_alert._RECOVERY_TASKS) == 1, "the recovered close was not held"
         assert _JOBS_SOURCE in mt5_outage_alert._RECOVERED_IN_FLIGHT
 
-        ops_clock.now += 60
         clock.advance(minutes=1)
         await _observe(_AUTHORIZED)
 
@@ -1396,7 +1379,6 @@ async def test_a_recovered_notice_inside_the_rule_interval_is_held_and_a_second_
         assert len(resent) == 2, f"paged {len(resent)} times, expected 2"
         assert "reached no channel" in resent[-1][2], resent[-1][2]
         assert "restarted" not in resent[-1][2], resent[-1][2]
-        gate.set()
         await ops_alert._drain_ops_alert_tasks_for_tests()
         await mt5_outage_alert._drain_recovery_tasks_for_tests()
     finally:
@@ -1750,7 +1732,7 @@ async def test_file_versions_is_its_own_field_that_keeps_the_latest_value(
 async def test_the_evidence_reaching_the_page_is_scrubbed_of_digits_server_and_paths(
     sink: Any, monkeypatch: pytest.MonkeyPatch, mt5_outage_pages: list[Any]
 ) -> None:
-    """T-164.6.8-17 / D-13. The page goes to email and Sentry. A 9-digit run is
+    """T-164.6.8-17 / D-13. The page goes to Sentry. A 9-digit run is
     an account number, the configured broker server is private, and a Windows
     path names the machine. file_versions can carry a path too."""
     monkeypatch.setenv("MT5_SERVER", "Acme-Prime-Live")
@@ -1909,11 +1891,11 @@ async def test_a_same_cause_relapse_inside_the_rule_interval_is_never_paged_and_
     ops_alert_open_store: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """WR-02 (a), through the REAL channel with the founder email answering 502.
+    """WR-02 (a), through the REAL channel.
 
     THE LIMIT, stated in ``ops_alert``'s module docstring: a same-cause relapse that
     opens AND ends inside the rule interval is never paged as an outage, because the
-    live rule throttles its capture and the email is down. Its recovered notice
+    live rule throttles its capture. Its recovered notice
     arrives once the interval has passed. The SC1 relapse pin uses a stub that delivers
     every page and a different cause for episode two, so it cannot see this.
 
@@ -1925,15 +1907,9 @@ async def test_a_same_cause_relapse_inside_the_rule_interval_is_never_paged_and_
     mono = _MonoClock()
     spy = MagicMock()
     spy.capture_message.side_effect = lambda *a, **k: f"event-{spy.capture_message.call_count}"
-    details: dict[str, list[str]] = {"outage": [], "recovered": []}
-
-    async def _post(payload: dict[str, Any]) -> bool:
-        details[payload["event"]].append(payload["detail"])
-        return False  # the 502
-
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
     monkeypatch.setattr(ops_alert, "time", mono)
-    monkeypatch.setattr(ops_alert, "_post_founder_email", _post)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", _Confirm())
     monkeypatch.setattr(mt5_outage_alert, "ops_alert", ops_alert)
     ops_alert._reset_ops_alert_for_tests()
     outage_key = (_JOBS_SOURCE, "ipc_fault", "outage")
@@ -1970,7 +1946,6 @@ async def test_a_same_cause_relapse_inside_the_rule_interval_is_never_paged_and_
             "episode 2's outage was credited: the founder was told a throttled "
             "capture reached them"
         )
-        assert len(details["outage"]) == 2
 
         # Held, undelivered, and re-sent on every healthy reading until the interval
         # (plus the credit margin) has passed since the first recovered credit.
@@ -1990,12 +1965,13 @@ async def test_a_same_cause_relapse_inside_the_rule_interval_is_never_paged_and_
 
         # What the founder reads: the late recovered notice describes an outage they
         # were never paged on, and does not call itself a re-send of one they saw.
-        assert len(details["recovered"]) >= 3
-        for detail in details["recovered"][1:]:
+        recovered_details = _captured_details(spy, "recovered")
+        assert len(recovered_details) >= 3
+        for detail in recovered_details[1:]:
             assert "this is a re-send" not in detail, detail
         assert (
             "no channel confirmed the outage page for this incident"
-            in details["recovered"][-1]
+            in recovered_details[-1]
         )
         assert ops_alert_open_store.pages == {}, "the late recovery left its record open"
     finally:
@@ -2008,7 +1984,7 @@ async def test_a_fresh_process_with_an_open_record_recovers_once_and_closes_on_t
     ops_alert_open_store: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CR-R2-01, through the REAL channel with the founder email answering 502 (D-15).
+    """CR-R2-01, through the REAL channel.
 
     A deploy ends an MT5 incident: the previous process paged the outage and left its
     durable record open, and this process has an empty credit map and a young clock.
@@ -2027,12 +2003,9 @@ async def test_a_fresh_process_with_an_open_record_recovers_once_and_closes_on_t
     spy = MagicMock()
     spy.capture_message.side_effect = lambda *a, **k: f"event-{spy.capture_message.call_count}"
 
-    async def _post(payload: dict[str, Any]) -> bool:
-        return False  # the 502
-
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
     monkeypatch.setattr(ops_alert, "time", mono)
-    monkeypatch.setattr(ops_alert, "_post_founder_email", _post)
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", _Confirm())
     monkeypatch.setattr(mt5_outage_alert, "ops_alert", ops_alert)
     ops_alert._reset_ops_alert_for_tests()
     try:

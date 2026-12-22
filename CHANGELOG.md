@@ -1,5 +1,428 @@
 # Changelog
 
+## [0.133.162.37] - 2026-12-23 — Phase 289 BOOKAUM UI: My allocation shows one AUM figure, its per-strategy breakdown adds up to it, and every key left out is named with its reason
+
+UI PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-03, BAUM-04, BAUM-05, EXPO-02, PROOF-01). It reads the per-key AUM terminals, basis pairs and out-of-AUM lists that v0.133.162.10 (#1555) writes. It changes `src/` and `e2e/` only, with no migration, workflow or analytics-service file. ⛔ **HELD under P-12:** this PR moves displayed MT5 figures (the AUM headline, the breakdown and the Profile key-list balance), so it is not merged until Phase 155.2 LIVEPARITY passes.
+
+### Added
+- **The AUM headline (S1, BAUM-01, EXPO-02).** The glance opens with one AUM figure: the accepted book equity curve's last point, the sum of each key's account equity in USD. It is stamped "As of {day} · computed {computed_at}" from the compose row, never `last_sync_at` or the page load. Every non-ready state reads `—` with its reason. Its eyebrow is a glossary term with the founder's allocation context (2026-12-21, verbatim): "The capital in your allocation's accounts: each counts its balance plus open profit and loss once. A derivative's notional is exposure, not capital, and never counts."
+- **AUM by strategy (S2, BAUM-03, new `AumByStrategyTable`).** One row per key terminal: Capital, Share of AUM, Return YTD, Priced through, sorted by capital. Line 2 names the venue, the account unit and the strategies the key feeds. The Total row is the S1 figure itself, with its Priced through cell set to the S1 as-of day. Captions cover an incomplete key, a wallet-only basis and the whole-dollar rounding bound. A Return YTD `—` carries the screen-reader text "No return to show for this year yet." A failing key that is still in AUM gets a muted line under its row, reusing the shipped failing-key sentence for its reason.
+- **Not in AUM (S3, BAUM-03, new `NotInAumList`).** Every key the allocation does not count is named once, with the 288 sentence from the degrade registry. That covers departed, revoked, sign-in failed, no capital, the compose's key omissions, whole-unpriced and failing exits, in one precedence order. Two founder lines are new (2026-12-21, verbatim): "{label}: {disconnected|deleted} {day}. Its history is not included, because it has no daily returns to add." and "{label}: {disconnected|deleted} {day}. Its history is not included yet, while we check whether it read the same exchange account as a key you still have connected.", each with the Check it action.
+- **The key-list balance (S9, BAUM-04, BAUM-05).** On Profile → Exchanges, a contributing key's balance comes from the same terminal S2 prints, with its reading day, and the row names its AUM basis (account equity or wallet only). A live key that is outside a ready book reads " · Balance —". The terminals are read only when My allocation would show the book as ready. On a shared account, the balance sits on the key that holds the terminal.
+- `src/lib/aum-breakdown.ts`, a client-safe reader for the terminals, the AUM figure, the strategy rows and the stored key lists. `src/lib/equity-history-readiness.ts`: `equityHistoryReadiness` and its predicates, moved unchanged out of `queries.ts`, which re-exports them.
+
+### Changed
+- **Holdings is exposure only (EXPO-02, reopens WINDOWS #66 under the founder's AUM ruling).**
+  - The glance's holdings-sum "Allocation equity" cell is replaced by a Strategies count, which reads `—` when there is no breakdown.
+  - The Positions header reads "Positions · read {day}" and prints no sum.
+  - The dust rule's 0.1% test divides by AUM, and only the $50 test applies when AUM is `—`.
+  - `bookEquityUsd`, the holdings-sum helper, is deleted. An import census forbids it in every AUM file.
+- **Add allocation is sized against AUM (EXPO-02).** The share line, the two refusals and the stored `percent_allocated` use AUM. The commit route sizes the audit row on the same figure and refuses with 422 when AUM is `—`.
+- The shipped whole-unpriced and failing-key notes moved into S3 (G7); `FailingKeyExitNote` is gone. The note that stays keeps Phase 291's per-price-input sentences: a euro history gap names the ECB fixing, and the "no BTC close" sentence still names BTC accounts only. A whole-unpriced account beside a euro gap prints in S3 alone.
+- The Bybit exchange badge foreground moves to orange-800 (`#9A3412`), which is 6.03:1 on its background. The old colour was 4.27:1, under 4.5:1, and failed axe `color-contrast` on `/profile?tab=exchanges`.
+
+### Fixed
+Defects found in review before release. None of them ever ran:
+- **WR-01, SF-01, SF-02.** A partly readable terminal list was shown as the full breakdown, so the rows could stop adding up to the Total, for example after a hard delete. `readKeyTerminals` now reads the whole list or `null` (pending).
+- **R2-WR-01, R3-WR-01.** While the list is unreadable, S3 never says "not counted" for a key the Total counts. It still prints each line the stored row proves true.
+- **WR-02.** On a shared account, the S9 balance could sit on a key the compose does not count.
+- **WR-03, SF-04.** Profile read the terminals under a looser gate than My allocation.
+- **WR-04.** On an AUM refusal of a retry, the Add allocation flow dropped its Idempotency-Key, so a send that had landed could be recorded twice. A keyed 422 no longer claims "Nothing was recorded".
+- **SR4-M1.** A key added or reconnected after the page loaded read " · Balance —" until a reload.
+- **Holdings tab accessibility (found by this PR's new seeded axe rows; the markup predates 289).** The Notes and Status header cells in `HoldingsTable` carry screen-reader text instead of an `aria-label` on an empty cell (`empty-table-header`). The Holdings tab's section headings (Strategies, Positions, Exposure, Outcomes, Watchlist & Optimizer, Notes) are `<h2>` and the Exposure card titles `<h3>`, so the outline no longer skips from the page `<h1>` to `<h3>` (`heading-order`). There is no visual change: the classes are unchanged. The axe scan now waits for the Positions table before it runs.
+
+### Tests
+- New suites for every new surface: `aum-breakdown`, `AumByStrategyTable`, `NotInAumList`, `AllocatorExchangeManager.aum-terminal`, `route.allocation-aum`, plus `aum-source-census` and the cross-language literal pin `aum-breakdown-literal-pin`. GlancePanel, HoldingsTabPanel, AddAllocationFlow, dust, queries, glossary and degrade-warnings were extended.
+- The seeded e2e reflow sweep and the app-wide axe spec gained one-strategy and several-strategy S2 fixtures. The 289-07 seeded run passed 21 of 21 after the badge fix.
+- The census ledgers that moved: `unbounded-select-census` (the key-feeds reads), the degrade-warning scan ids, and the display-sign R6 pin for `printedDollars` (a rounding used for the sum check, never printed).
+- PROOF-01: every new gate and every review-fix test was shown RED on a neutered byte copy, restored with `cp` and `cmp`, and run GREEN. The records are in the plan SUMMARYs and the review fix report.
+
+### Notes
+- **Reviews:** gsd-code-reviewer and silent-failure-hunter ran four rounds on the UI half. Round 3's survivors went into plan 13, and round 4 is clean once SR4-M1 is fixed. Secure-phase: SECURED, 29 of 29 threats closed.
+- **Verification: human_needed.** The code meets all five success criteria. Still open: the SC-4 live re-measure of MT5 key-list balances against the book, which needs this build deployed (after 155.2), and the founder UAT.
+- **Open founder item, q8.** The founder chose "a T1 BTC row (basis null) prints the muted account-equity line", on the premise that plan 11 prints it. Plan 11 prints no basis line for a null basis (the 2026-12-20 SF-02 amendment), and this PR keeps that until the founder decides.
+- **Not built here (q2-backend):** a backend follow-up must write the exit day on a `nonpositive` key omission. Until then, such a key prints no S3 line (the enumeration test names it).
+- **Known limits, recorded rather than fixed (LOW):**
+  - The Total row's "No return to show for this year yet." also shows when every key is stale.
+  - The `no_returns` line uses the dashboard's 730-day returns window.
+  - The Profile balance can briefly flicker when the terminal read lands.
+  - While the terminal list is unreadable, a carried `read_incomplete` key has no sentence.
+- No `TODOS.md` entry is opened or closed.
+
+## [0.133.162.35] - 2026-12-22 — Phase 303 ERASEBOOK: erasing a user also erases their derived book and their saved scenarios
+
+Books the founder ruling of 2026-12-21 on 294's D-02-2 ("Keep, book a follow-up"). `sanitize_user` left the subject's derived equity curve in place, and an automated review of the change found the same gap in saved scenarios, with live share links.
+
+**Merging applies one migration to TEST and then to PROD.** It replaces `sanitize_user` and adds one trigger function on two tables. The apply erases nothing: the deletions run only when an admin approves an erasure. PROD held no erased user on 2026-12-22, so there is nothing to clean up.
+
+### Fixed
+- **An erasure removes the derived book** (`20261222230000_sanitize_user_erases_derived_book.sql`). Every `allocator_equity_derived` row of the subject goes, whatever its kind: the equity curve, the per-key flows and anchors, and the refusal records. The table's only foreign key is `auth.users`, which an erasure keeps, so nothing removed the rows before.
+- **An erased user's scenario share links stop working.** `scenarios` and `scenario_shares` reference `profiles`, which is also kept, and `get_shared_scenario` checks only whether the link was revoked. Anyone holding a link could still open the draft. The scenarios are now deleted and their links go with them.
+- **Nothing writes the erased data back.** One trigger function on `allocator_equity_derived` and `scenarios` drops an insert for an erased user and writes a server log line without an id. It covers a worker job that was queued or running during the erasure, and a scenario saved with an access token that has not expired yet. Measured with two sessions for the worker: one row was left without the trigger, none with it. The trigger reads the ban an erasure writes to `auth.users`, which no user can edit, so an erased user cannot rename themselves past it and a live user named `[deleted]` keeps their writes.
+- **A second erasure call cleans up** any scenario or derived row that got in after the first.
+
+### Changed
+- The GDPR export hook no longer lists `allocator_equity_derived`, `scenarios` and `scenario_shares` as erased by a cascade. The cascade never fired; the deletes are the policy now. The reason given for `api_key_nav_marks` names the cascade that does fire.
+- The two function censuses (`COMPARED_FLOOR` 160 → 161 and one dated `NAME_SET_RATCHET` row) carry the new trigger function until the re-dump after the apply.
+
+### Tests
+- Thirteen arms in `test_key_lifecycle_tombstone.sql` (64 to 77): the derived book by kind and with a control allocator, a disconnect and a reconnect that keep it, the dropped late write, the live user named `[deleted]`, the renamed erased user, the row lock, the scenarios with a control user, the scenario an erased user cannot save, and the two repeat calls. The curve arm is red on the shipped body, and each arm is red on its own neutered copy. `ARMS_FLOOR` 1386 → 1399; the `sql-tests` floor 833 → 846.
+- The Phase 29 gate that refuses a migration naming `scenarios` allows this one file by its exact path, as a dated reviewed act. Any other such migration is still refused; a planted `ALTER TABLE scenarios` migration turned it red.
+- The `KD-SANITIZE-HOLDINGS` twin now edits this migration, because it holds the newest body of `sanitize_user`.
+
+### Notes
+- Outside an erasure nothing changes: a key disconnect, delete or reconnect keeps its history as 294 shipped it.
+- **Known limits, not changed here.** An erased user's access token stays valid until it expires, an hour by default, and still writes their own rows in other tables (notes, favorites, preferences, their profile). A user who signed up under the display name `[deleted]` is read as already erased, so an erasure removes only their derived book and scenarios. An erasure can fail when an admin's match decision still points at one of the subject's match candidates. `bridge_outcomes` keeps its 30, 90 and 180 day figures, as the export hook records. Data-export bundles already stored in `gdpr-exports` stay.
+- The first three limits and the bundles are booked in `TODOS.md`: `[303-ERASED-TOKEN-OUTLIVES-ERASURE]`, `[303-DELETED-NAME-SKIPS-ERASURE]`, `[303-ERASURE-MATCH-CANDIDATE-FK]`, `[303-EXPORT-BUNDLES-SURVIVE-ERASURE]`.
+- The rollback is `supabase/migrations/down/20261222230000-rollback.sql`. It cannot restore erased rows.
+
+## [0.133.162.34] - 2026-12-22 — records: Phase 155.2 LIVEPARITY plan 11 done from the November broker statements, plan 12 re-planned
+
+Planning records only. No code, migration or product change, and MT5 stays unadvertised: the phase has no verdict yet.
+
+### Added
+- **The Gate B window is decided from the statements** (`155.2-RULINGS.md`, an agent default awaiting the founder). MM2 and FX-AI_V run from 2026-10-31 (the statement's printed Previous Equity) to the founder-ruled 2026-11-20. No window can reach the statement's own period end, because every account has a transfer out on 2026-11-25.
+- **Why MM3 cannot use that window.** Its key was connected on 2026-11-02 and its first mark was read at 21:03Z that day, after a losing close, but a mark is labelled the day before it is read. So it is a date label and not a money error. MM3 needs the founder's answer on a 2026-11-06 start.
+- **Plan 11 is done** (`155.2-11-SUMMARY.md`, `155.2-GATE-A.md`): the worksheet is complete. A preliminary dry run on the 2026-11-23 capture passes Gate A and instant-T on all three accounts and Gate B on MM2 and FX-AI_V, and refuses MM3's Gate B by name.
+
+### Changed
+- Plans 155.2-11 and 155.2-12 are re-planned. Plan 12 now waits on a fresh capture after the MT5 login, compares its record with the engine line by line, and stays provisional while a founder question is open.
+
+### Notes
+- Three founder questions are open in `155.2-RULINGS.md`. `155.2-13-PLAN.md` still names the November capture path and must be changed before it runs.
+
+## [0.133.162.33] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 8ed26bc3
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51113095198`, after the PROD apply of merge `8ed26bc3`: sha256 `b89d9e29…` → `9d9d57e3…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 160 → 160, distinct function names 158 → 158, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261222180000_ops_staleness_recovery_repost.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-22` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.32 → 0.133.162.33.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=367 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 160 — MATCH 157, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51113095198` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51113095198` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.32] - 2026-12-22 — Phase 304 SENTRYALERTS follow-up: a recovered notice Sentry refused is posted again until one is accepted
+
+Closes `304-SFH-01`. The staleness check posted "recovered" once, when a trade-sync episode ended. If Sentry did not take that notice, the analytics route answered 503 and nobody posted it again, so the founder's last message stayed OUTAGE after trade sync had recovered.
+
+**Merging applies one migration to TEST and then to PROD.** It replaces one function. No table, row, policy, grant or schedule changes, and no notice is sent by the apply itself.
+
+### Fixed
+- **A refused recovered notice is posted again on the next hourly tick, until one is delivered** (`20261222180000_ops_staleness_recovery_repost.sql`, `ops_staleness_check()` re-based on `20261202160000`). Refused means what it means for an outage: an answer outside 2xx, a transport error, or no answer. A delivered notice is not repeated.
+- **It never says "recovered" while something is failing.** While the heartbeat is stale, the newest run failed or the key is failing again, the notice waits in the check's own row under `metadata.owed`. New outages page exactly as before.
+- **A second recovery an hour after a delivered one is no longer answered "delivered" without being sent** (`ops_alert.py`). A delivered recovery held back the next one of its source for exactly the hour between two ticks. The hold is now 58 minutes. The same cause inside the Sentry rule's interval answers 503, so it is posted again.
+
+### Changed
+- This replaces a choice Phase 246 made on purpose ("an unannounced recovery costs less than a second page about nothing"). Phase 304's second criterion requires a retry.
+- A recovered entry in `metadata.posts` now records `opened_at` and, for a key, its tags. One notice names at most 20 keys, the route's limit; the rest follow on the next tick.
+
+### Tests
+- Seven arms, R1 to R7, in `test_ops_staleness_check.sql` (38 to 45): refused twice and sent each time, accepted and not repeated, a key notice by name, held over a stale heartbeat, a new cohort outage and a new key outage unchanged, and the 20-key limit. R1 is red on the previous definition, and each arm is red on its own neutered copy. `ARMS_FLOOR` 1379 → 1386; the `sql-tests` floor 826 → 833.
+- The route test that a refused page is sent again now covers the recovered event, and a new test covers the hourly case above.
+
+### Notes
+- **Known limits.** A notice whose answer was lost can arrive twice. A request pg_net pruned after its six hours, or a response table that cannot be read, is not a refusal and is not posted again. A key notice refused in the hour around the apply is not sent again, because the old row does not name the key.
+- **`TODOS.md`:** `304-SFH-01-STALENESS-RECOVERY-NOT-REPOSTED` is deleted. The phase's VERIFICATION has a dated note and stays `gaps_found`: its other gaps and human items are unchanged.
+- The runbook `ops-staleness-go-live.md` describes `owed`. The rollback is `supabase/migrations/down/20261222180000-rollback.sql`.
+
+## [0.133.162.31] - 2026-12-22 — records: 291 FXCONVERT PR-A shipped and PR-B held, 294 KEYREMOVAL PR-1 and PR-2 shipped, 304 SENTRYALERTS shipped
+
+Records PR. It changes `.planning/` and the release files `VERSION`, `package.json` and `CHANGELOG.md`, and no source, test, script, workflow or migration file. The three phases' records lived only on their unpushed phase branches, because the ship branches filter `.planning/`. No phase is complete: no overview bullet or requirement is ticked and no verification status is raised.
+
+### Phase 291 FXCONVERT (12 of 14 plans)
+- **The phase's planning records reach `main`:** CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS, UI-SPEC, VALIDATION, 14 PLANs, the SUMMARYs of plans 01 to 12, three review reports, SECURITY (secured, plans 01 to 12) and VERIFICATION.
+- **PR-A shipped as v0.133.162.25 (#1571). PR-B (#1576, plans 07 to 12) is open and HELD:** it merges only after 155.2 passes and after PR-UI is on `main`. PR-UI (plans 13 and 14) waits for 289's UI PR #1564.
+- **Verification is `gaps_found`, 2 of 4.** The AUM headline does not yet say when the latest day is incomplete, the per-key native amount and rate are not shown, and a Bybit euro balance without a fixing does not follow the "that day only" rule.
+
+### Phase 294 KEYREMOVAL (15 of 15 plans built)
+- **The phase's planning records reach `main`:** CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS, UI-SPEC, VALIDATION, 15 PLANs and SUMMARYs, the reviews of the three PRs, SECURITY and VERIFICATION. ROADMAP now lists the 15 plans.
+- **Shipped:** PR-1 v0.133.162.14 (#1563), the follow-up that keeps a key with holdings when a draft is discarded v0.133.162.22 (#1573), and PR-2 v0.133.162.27 (#1569). **PR-3 (plans 13 to 15: the note and the removal dialog) is built, not opened,** and waits for the founder's wording answers.
+- **Verification is `gaps_found`, 4 of 7, and was not run again after #1573,** which ships the guard its main gap asks for.
+
+### Phase 304 SENTRYALERTS (7 of 7 plans)
+- **The phase is booked in ROADMAP and STATE and its planning records reach `main`:** CONTEXT, RESEARCH, PATTERNS, VALIDATION, 7 PLANs and SUMMARYs, REVIEW, SECURITY and VERIFICATION. It shipped as v0.133.162.28 (#1574).
+- **Delivery test on production, 2026-12-22 15:05Z.** Sentry accepted a marked test lead in under a second, its row went to `sent`, and the rule "Founder alert (304)" fired at 15:05:37Z. Arrival in the founder's inbox is not confirmed, and the ops drill through `/api/prober-cadence-alert` was not run.
+- **Verification is `gaps_found`, 5 of 6.** The open item is `304-SFH-01-STALENESS-RECOVERY-NOT-REPOSTED`, already in `TODOS.md`; it needs a migration in its own PR.
+
+### Notes
+- Each VERIFICATION carries a dated "Records update 2026-12-22" section with what happened after the report.
+- **STATE** also names the three PRs merged today outside a phase: #1570 (the nightly BTC close refresh tries OKX before CoinGecko), #1572 and #1575 (factsheet PDF fixes; an open drawdown reads "Unrecovered"). Its progress block is counted again from disk: 24 phases, 6 complete, 104 of 119 plans.
+- `TODOS.md` is unchanged. The entries 291 and 304 booked or closed reached `main` with #1571 and #1574, and 294 booked and closed none.
+- VERSION and package.json 0.133.162.29 → 0.133.162.31; #1576 names 0.133.162.30.
+
+## [0.133.162.29] - 2026-12-22 — a drawdown that has not recovered no longer shows a recovery date, and the factsheet PDF keeps headings with their content
+
+Follow-up to #1572, from reading the production PDFs. No computed figure moves: on two invented strategies (236 and 700 days) the text of the report before and after differs only in the open drawdown's three cells, the calendar's December label and the page stamp. The tear sheet's text is identical.
+
+### Fixed
+- **Worst 10 Drawdowns gave an open drawdown the record's last day as its recovery date**, plus a days-to-recovery and a total built on it. `findDrawdownPeriods` ends an open period on the last index because the chart's shaded band needs an end, and the table read that index as a recovery. The row now reads "Unrecovered" under Recov. and an em-dash under Rec d and Total, on screen and on paper. Peak, trough, depth and days to trough are unchanged, and a drawdown that recovers exactly on the last day keeps its date. The state is read from the drawdown series already in the payload, so cached payloads are right without a cache-key change. Inside a selected range it means unrecovered by the end of that range.
+- **Printed headings were left at the bottom of a page with their content on the next.** This hit the four Returns Signatures headings, Streaks, Trades & Positions and Detailed Metrics. Every factsheet section and panel heading now stays whole and with what follows it. The report keeps its page count.
+- **The printed Daily Returns Calendar stopped in November.** Its pixel size was fixed for the screen and is wider than the paper. It now shrinks to the column in print, with all twelve months.
+- **The report's footer said "Page 1 / 1" on a 19-page PDF.** The stamp is hidden in print. The page cannot know its page count, so the PDF carries no page numbers.
+
+### Tests
+- The open drawdown, and the one that recovers on the last day, are rendered from a payload read back through JSON. The seeded Playwright run checks on paper that the calendar fits its column and that the stamp is gone.
+
+## [0.133.162.28] - 2026-12-22 — Phase 304 SENTRYALERTS: every founder alert goes through Sentry, and the founder-alert email path is gone
+
+Founder rulings: "I will not use resend" (2026-12-14) and "sentry" (2026-12-22). Every founder alert that was still written as an email reached nobody and filled Sentry with email failures (QUANTALYZE-28, 29, 36, 37 and 2T). Milestone v1.25 PORTFOLIO.
+
+**Before the merge: the Sentry rule "Founder alert (304)" must exist.** An alert Sentry accepts is marked as sent and is never sent again, so one that arrives without a rule notifies nobody. The rule is in `docs/runbooks/sentry-triage.md`, "Founder alerts".
+
+### Added
+- **`src/lib/founder-alert.ts`: one tagged Sentry event per founder alert.** The kinds are a request-a-call lead, a contact message, an account-deletion request, a strategy submitted for review, an introduction request, the two /process-key error-rate bands, a silent /process-key, and a failed LP report. An event carries the tag `founder_alert`, a fixed message, ids, numbers and an admin path. It carries no name, email address, message text, database error, request, user or breadcrumbs.
+- **An alert counts as delivered only when Sentry answered 2xx for that event.** The SDK returns an event id even when nothing was sent. Each alert is stored in `notification_dispatches` as `queued` before the send and marked `sent` afterwards. The 15-minute flag-monitor cron sends queued alerts again, before anything else it does. An alert sent outside production stays queued, because the rule notifies on production events only.
+- **A single-key wizard submission and a CSV submission alert the founder.** Neither told anyone before: the single-key path lost its notice in Phase 106 and the CSV path never had one. A private contribution still raises nothing, and "Submit for review" raises the alert only when the strategy is waiting for review.
+- **`analytics-service/services/sentry_ack.py`** records which events Sentry answered 2xx, so the Python service can confirm a page.
+
+### Changed
+- **An ops page is credited only after Sentry confirmed it.** A refused, dropped or unconfirmed page, and one inside the rule's 60-minute interval, stays unspent and is sent again at the next reading. The two error lines behind QUANTALYZE-36 and QUANTALYZE-37 are now one line. A page's event no longer carries earlier log lines as breadcrumbs.
+- **An outage page about a login left on the validation terminal is retried.** Its outcome was ignored, so a refused page was lost.
+- **flag-monitor answers 503 while Sentry has not accepted an error-rate alert.** The error-rate alerts go out once per hour, the silence alert once per silent episode.
+- **A failed LP report raises one alert with a fixed reason.** The raw error stays in the log. The route's time limit goes from 60 to 120 seconds, because its own fetch and retry waits add up to 70.
+- The lead markers `notify_succeeded_at` and `notify_error` describe the Sentry alert. A lead's alert no longer depends on `ADMIN_EMAIL`.
+
+### Removed
+- The founder mails in `src/lib/email.ts`, `src/lib/email-skip.ts`, the route `/api/cron/ops-alert` with its contract file and parity test, the POST to it from the analytics service, and the source of the `notify-admin` edge function. Nothing called that function and PROD had none deployed.
+- `RESEND_ALERT_FROM` from `.env.example`. `RESEND_ALERT_FROM` in Vercel and `OPS_ALERT_APP_URL` in Railway are no longer read.
+
+### Tests
+- `founder-alert.test.ts` and `test_sentry_ack.py` drive the real SDKs over a stubbed transport, because a mocked SDK hides its duplicate filter, its scopes and its rate limits.
+- PROOF-01: each gate was neutered, seen RED, restored from a byte copy and seen GREEN; the records are in the phase SUMMARYs.
+
+### Notes
+- **Mail to managers, allocators and approved users is unchanged**, and so is the LP report's own mail. None of it is delivered while Resend is unset. What becomes of it, and of the monthly LP report that fails for the same reason (next on 1 January 09:15Z), is an open founder decision in `TODOS.md` under "FOUNDER OPS".
+- **Closed in `TODOS.md`:** `[164.6.8-OPS-ALERT-EMAIL-UNCONFIGURED]` and `164.6.8-SFH-D16-01-SENTRY-ID-IS-QUEUED-NOT-SENT`. **Booked:** `304-SFH-01-STALENESS-RECOVERY-NOT-REPOSTED`, an older gap in `ops_staleness_check()` that needs a migration.
+- **Known limits, recorded and not fixed:** if the row cannot be stored and Sentry also refuses, the alert is only logged. A strategy that is rejected and submitted again inside the same UTC hour joins the same Sentry issue and may send no second mail. Three `mt5_server_clock` pages still ignore their outcome; the next derive that meets the condition pages again.
+- Until Railway has deployed, the old analytics service posts to the deleted route and logs a 404. Its Sentry pages are unaffected.
+- No migration. The phase's planning records follow in a records PR.
+- VERSION and package.json 0.133.162.27 → 0.133.162.28.
+
+## [0.133.162.27] - 2026-12-22 — Phase 294 KEYREMOVAL PR-2: the book worker re-reads a key's removal before it saves, the dashboard payload says which removals the figures still omit, and no app path treats a deleted key as live
+
+PR-2 of Phase 294 (KEY-01, KEY-02, KEY-03), the app half of the migration shipped in 0.133.162.14 (#1563). The visible note and the new removal dialog are PR-3. 18 commits on the phase branch, grouped below.
+
+### Added
+- **The pending-recompute read (KEY-01).** `readRecomputeState` and `buildRecomputeNotes` (`src/lib/recompute-state.ts`) turn the owner's job states and the stored curve row into one line per key whose disconnect, delete or reconnect the figures do not include yet: pending, or failed when its recompute ended `failed_final`. A failed read gives `null`, never "nothing pending". `getMyAllocationDashboard` carries the lines as `recomputeNotes`, and `derivedRowComputedAt`, the raw time of the figures. Nothing renders them until PR-3.
+- **`lifecycle_watermark` in the stored book curve.** Both payload writers (curve and refusal) record the newest disconnect, delete or reconnect stamp they were built from. That is the note's done-signal; the save time alone would clear it over a stale curve. Absent when no key has a stamp.
+- **The daily run time as one constant** (`src/lib/recompute-schedule.ts`), pinned by a test to the `derive-allocator-key-dailies` schedule in `scripts/prod-prober/cron-manifest.json`.
+- **Deleted and reconnected stamps in the app's key lists and types:** `deleted_at` and `reconnected_at` in the user-scoped column list, `ApiKey` and the strict row schema; `database.types.ts` describes the 0.133.162.14 surface.
+
+### Changed
+- **The allocator compose re-reads each key's lifecycle columns before every save,** the eight refusal saves and the curve save alike. A change that landed meanwhile is recomposed once inside the job; a second change ends the job transient, so the retry starts from the current keys. Sync-status churn between working states does not recompose. A failed re-read saves nothing. Accepted and recorded: a change that commits between that re-read and the save waits for the next run.
+- **Rotating a password on a deleted key is refused** with a 409 before the broker is contacted, and the credential write itself requires `deleted_at IS NULL`.
+- **The manager's key list no longer shows a deleted key.** A disconnected key is still listed.
+
+### Fixed
+- **A draft sweep recomputes the book it took a key from.** Discarding a wizard draft, and the nightly cleanup of abandoned ones, delete the draft's unused key but queued no recompute, on the reasoning that the daily run would pick it up. The daily run reaches a book only through its live keys, so a book that lost its last key kept counting it. Both callers now queue the recompute (`src/lib/recompose-swept-books.ts`); a sweep of 500 keys or more is reported instead of being cut short in silence. For the same reason a note's next run day is null when the book has no live key.
+- **A key with holdings is kept when a draft on it is discarded.** The draft route checks before it calls the sweep, as the sweep itself does since #1573; a check that fails also keeps the key.
+- **A key revoked after its reconnect no longer holds its note open for good:** such a key gets no further derive, so the watermark alone clears the line.
+- An unreadable lifecycle stamp is logged and left out of the watermark instead of failing the compose.
+
+### Tests
+- `src/__tests__/key-feeds-sql-parity.test.ts` runs `GET /api/keys/feeds` over the 13 rows of the SQL gate's PARITY-TABLE, so the strategy-link rule the dialog reads and the one the delete refuses on cannot drift apart.
+- 20 lifecycle cases for the compose, one per refusal exit; the note rule, reader, schedule, sweep and dashboard cases. Each gate was seen red on the old code or a neutered copy. The computed-at reader census and the dialog envelope site count moved with the code.
+
+### Notes
+- **No displayed figure moves and no valuation, conversion or annualisation rule changes** (P-12): the worker change decides when a recompose runs, not how a figure is computed. A stored curve row gains one timestamp field when the book has a removed or reconnected key.
+- Until PR-3 the shipped delete dialog still says a delete removes history, which has been untrue since 0.133.162.14.
+- Not repaired here: a book that lost its last key before this deploys, if one exists, needs one recompute queued by hand.
+- The GDPR export already carries the two new stamps and still redacts every credential column; only its comment changed.
+
+## [0.133.162.26] - 2026-12-22 — the factsheet PDFs print without open menus, with the headline figures on page 1 and Returns Signatures filled in
+
+Layout fixes for `/api/factsheet/[id]/pdf` and `/api/factsheet/[id]/tearsheet.pdf`, and for a reader's own print of the page. No figure, label or calculation changes, and the page on screen is the same. Measured on an invented 700-day strategy: the report goes from 16 to 18 pages (no blank page, and 16 charts that were missing before), the tear sheet from 5 to 4, and a factsheet printed with Advanced closed from 4 to 3.
+
+### Fixed
+- **The Export menu printed open over the top right of every chart.** The print code opens every collapsed `<details>` so that no section is lost, and a popover is a `<details>` too. It now skips the ones marked `factsheet-v2-no-print`: Export, Display and the "?" explainers. Those buttons, the inactive half of LOG / LINEAR, the rolling-window choice and the sections' HIDE label and arrow no longer print. The active scale does, because it says how to read the axis. A section the reader collapsed still prints in full.
+- **The headline figures filled a page of their own and left page 1 mostly empty.** The print stylesheet turns every grid into a stack. The KPI strip now opts out and prints three to a row. Every other grid prints as before.
+- **Returns Signatures printed as its heading and a blank page.** The content was missing, not pushed: the panels mount when they scroll into view, and paper does not scroll. `LazyMount` now also mounts on `beforeprint`, inside the event. The two signature modules are imported statically, because a code chunk cannot load in that event and the print showed grey loading boxes instead. The two sections may now break between charts, so the heading keeps its first chart.
+- **"→" and "⚠" printed as empty boxes,** in the Style Drift and Stress Windows dates and in front of the caveats under the headline figures. The web fonts load the `latin` subset, which has neither, and the only system font on the PDF function is the Open Sans in `@sparticuz/chromium`, which has neither. `launchBrowser` now adds a 1.7 KB font with those two glyphs, cut from DejaVu Sans (licence in `src/lib/pdf-symbol-font.LICENSE.txt`). Chromium uses it only for a character no other font has.
+
+### Tests
+- `FactsheetBody.advanced.test.tsx`: popovers stay closed and unprinted, the active scale prints, and the signature panels are there when the `beforeprint` listeners return.
+- `pdf-symbol-font.test.ts` reads the text the factsheet can print and fails on a character that no font on the server covers. `puppeteer.test.ts` checks that the font is in place before Chromium starts.
+- `composite-factsheet-render.spec.ts` checks the print stylesheet in a real browser: no Export button, and the headline figures three to a row.
+
+### Notes
+- Chromium 158 did not cause the boxes. Its package ships the same three Open Sans files as 153, byte for byte. Checked with this repo's `launchBrowser()` and Chromium 158 in an x64 Lambda Node 24 container: five empty boxes across the two PDFs without the font, none with it.
+- Not changed: the five-number, benchmark-greeks and Terms figures still print one per row, and the rest of the last page still prints in the page's grey.
+
+## [0.133.162.25] - 2026-12-22 — Phase 291 FXCONVERT PR-A: a euro balance or flow on an exchange is valued at the stored ECB rate, and the native-to-USD converter prices any unit from its own series
+
+PR-A of Phase 291 FXCONVERT (FX-03, and the shared groundwork for FX-02 and FX-06) of milestone v1.25 PORTFOLIO. Not held under P-12: no MT5 path changes and BTC output is unchanged. PROD held no euro balance on any exchange key when the phase was scoped (2026-12-21), so no current figure moves. The MT5 half (a EUR MT5 account converting to USD) is PR-B, and the AUM headline's incomplete-day line is PR-UI. Both are held until 155.2 passes.
+
+### Added
+- **One price source per unit.** `analytics-service/services/native_price_sources.py` maps a unit to its own daily USD prices: BTC to the stored closes, EUR to the stored ECB fixings (Phase 290). The carry over weekends and holidays lives only in the rate read. A day without a price stays absent and a failed read raises.
+- **`price_live_balance_stamped`** prices a live balance and keeps the price's own date, so a Friday fixing used on a Monday is stamped Friday. It has no production caller until PR-B.
+- **The Holdings value of a euro row states its basis:** `… at 1 EUR = 1.0842 USD, ECB fixing of …`, read only from the stored `price_basis` and never inferred from the symbol.
+- **A history sentence for a missing euro rate** (`allocation.unpriced-history-eur`) and a reader for the price an unpriced account is waiting for. No writer sends that field yet; an entry without it reads as BTC, as before.
+
+### Changed
+- **EUR, EURC and EURI on an exchange are valued at the ECB rate of the day, never at $1 and never at the venue's ticker** (1 EURC = 1 EURI = 1 EUR): in the holdings poll, the reconstruct anchor, deposits and withdrawals, and the Bybit derive anchor with its mark comparator. A day with no fixing within 4 days is a named gap, and a failed read is retried. Bybit's own wallet cross-check keeps venue tickers on purpose. OKX `totalEq` is already in USD and is not converted again; a test pins it.
+- **The converters price a series only with prices in its own unit**, in Python and TypeScript. A euro series can no longer be priced at BTC closes. Both runtimes read the same oracle file, which gained the EUR cases.
+
+### Fixed
+Found in this PR's own review, before it shipped:
+- A failed EUR rate read in the holdings poll was reworded as "Couldn't read balances from {venue}". It now keeps its own note.
+- A composite Bybit member counted a euro deposit but not the euro balance, which turned a visible refusal into an inflated return. The balance now joins its anchor.
+- A strategy derive on Bybit with no recent fixing published returns on a balance without its euro. It now retries. The Bybit derive also logs the missing fixing with the day and key id.
+- A euro flow whose day has no fixing yet failed the derive permanently. It is now retried.
+
+### Tests
+- New: `test_native_price_sources.py`, `test_native_price_census.py` (fails on any price read that nobody reviewed), `test_fx03_eur_valuation.py`, `test_bybit_eur_anchor.py`, `native-price-inputs-literal-pin.test.ts` (the TypeScript carry limit and tokens equal Python's), `price-basis.test.ts`. Existing converter, holdings, dashboard and composite suites extended.
+- Two shipped assertions that list the anchor call's argument names gained `eur_rate_reader`; no asserted figure changed. The `toFixed` census pins the two new euro formatters.
+- PROOF-01: each gate was neutered, seen RED, restored from a byte copy and seen GREEN; the records are in the phase SUMMARYs.
+
+### Notes
+- **Known limits, recorded and not fixed:** with no fixing for 5 or more days, a composite publishes without its Bybit euro leg and names the missing leg. In the same outage a departed Bybit key with no stored mark reads "no BTC close" although the euro rate is what is missing. A failed EUR read during the Binance mark refuses that day's mark instead of retrying.
+- **Booked:** `TODOS.md` `[291-BINANCE-ANCHOR-USDT-ONLY]`, a Binance defect that was already on `main`. No `TODOS.md` entry is closed.
+- **Founder to confirm** (recorded in `291-CONTEXT.md`): euro coins join the Bybit derive anchor at the ECB rate (A-5).
+- No migration. The phase's planning records follow in a records PR.
+- VERSION and package.json 0.133.162.24 → 0.133.162.25.
+
+## [0.133.162.24] - 2026-12-22 — The nightly BTC close refresh tries OKX before CoinGecko
+
+`[270-BENCHMARK-REFRESH-HALF-FAILS]`: on about half the nights both Binance hosts refuse Railway (HTTP 418) and CoinGecko is rate-limited or lacks the newest day at 00:05Z, so the refresh failed and a later compute stored a CoinGecko close.
+
+### Added
+- **OKX `BTC-USDT` daily candles are a BTC close source, after the two Binance hosts and before CoinGecko** (`_fetch_from_okx` in `analytics-service/services/benchmark.py`). It reads the `1Dutc` bar, which opens at 00:00 UTC, so day labels and closes follow the same convention as Binance's. Only a candle OKX marks confirmed, stamped on a whole UTC day and with a finite, positive close is kept. An OKX error, including the HTTP 200 answers that carry an error code, or a newest day that is not confirmed falls through to CoinGecko. A day OKX lacks stays missing. Closes already stored are not rewritten.
+
+### Changed
+- **The source tolerances in `benchmark.py` are the measured ones.** The comment said a CoinGecko close is about 0.05% off Binance's; the 11 stored since 2026-11-08 are up to 0.30% off. OKX is within 0.017% over the 45 days to 2026-12-20 and within 0.081% over 999 days.
+- The `benchmark-refresh` budget comment in `src/lib/resilient-fetch.ts` says that the service's 80 s deadline, not the sum of the sources' timeouts, is the bound now that there are four sources. No budget changed.
+
+### Tests
+- `test_benchmark_refresh.py`: a night on which both Binance hosts answer 418 and CoinGecko 429 still stores yesterday's close, from an OKX candle, and moves no stored close (red without OKX in the chain). Further arms cover paging over the whole window, the fall-through for an unconfirmed, absent, zero, NaN or wrongly stamped newest candle and for an OKX error code, nothing stored when no source has the day, and a hole that stays a hole. Each was shown red on a neutered copy.
+
+### Notes
+- **Founder ruling, 2026-12-22: this change is an exception to the 155.2 freeze (P-12), and the only one.** It is recorded with its reason in `155.2-CONTEXT.md` and `ROADMAP.md`. `155.2-12-PLAN.md` notes that BTC closes stored from here on can differ slightly, so the recapture takes every BTC-dependent input from itself.
+- **`[270-BENCHMARK-REFRESH-HALF-FAILS]` stays open.** Whether OKX answers Railway can be seen only after the deploy. `TODOS.md` says what to check over the next 7 nights and what closes it.
+
+## [0.133.162.23] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 0e921706
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51051781456`, after the PROD apply of merge `0e921706`: sha256 `f6fe9613…` → `b89d9e29…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 160 → 160, distinct function names 158 → 158, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261222010000_draft_sweep_keeps_key_with_holdings.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-22` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.22 → 0.133.162.23.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=366 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 160 — MATCH 157, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51051781456` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51051781456` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.22] - 2026-12-22 — Phase 294 KEYREMOVAL follow-up: a key with holdings is kept when a draft on it is discarded
+
+Migration PR, on its own (V-3). One function body, no table, policy, grant or row change, and no displayed figure moves (P-12).
+
+### Fixed
+- **A key with holdings is kept when a wizard draft on it is discarded** (KEY-02). `delete_api_key_if_unreferenced` now leaves a key that has `allocator_holdings` rows alone and returns 0, with the clause its nightly sibling `cleanup_abandoned_wizard_drafts` already had. Migration `20261222010000_draft_sweep_keeps_key_with_holdings.sql`, re-based on the newest definition across all migrations, with a manual rollback that restores the previous body byte for byte. The third caller of the private tombstone writer, `delete_allocator_api_key`, is the owner's own confirmed delete and is unchanged.
+
+### Tests
+- `KD-SWEEP-IFUNREF-HOLDINGS` in `test_key_lifecycle_tombstone.sql`: a key with holdings, with a history or without, stays live with its credentials and holdings. Red on the previous body, green on the new one; the file's 64 arms all bite. The five other arms of this function edit the new migration, which holds its newest body. `ARMS_FLOOR` 1378 to 1379, the `sql-tests` arm floor 825 to 826, and the holdings reader census gains the function.
+
+### Notes
+- After the PROD apply the baseline needs its pre-authorized re-dump; until then the content-drift gate prints this function as `awaiting-redump`.
+- The draft dialog still says the draft's linked API key will be removed, which is not so for a key that is still in use. Recorded, not changed here.
+
+## [0.133.162.20] - 2026-12-22 — one PR for the open dependabot updates (supersedes #1559, #1480, #1479, #1478, #1477, #1474, #1183, #1182)
+
+One combined dependency PR, as #1157 did it. Most red checks on the dependabot PRs did not come from the bumps: those runs get no repository secrets (`test-db-drift`, the drift check), carry no VERSION move (`version-gate`), and the older npm ones held a lock that `npm ci` refuses. The causes that were real are fixed below.
+
+### Changed
+- **npm, 24 minor and patch updates (#1559),** among them next and eslint-config-next 16.5.3, @sentry/nextjs 11.28.0, @supabase/supabase-js 2.120.1, posthog-js 1.467.0, recharts 3.11.3, lightweight-charts 5.4.0, resend 6.48.0, svix 2.11.2, vitest 5.1.2, @playwright/test 1.66.1, @lhci/cli 0.18.0 and knip 6.56.2.
+- **@sparticuz/chromium 158.0.0 (#1477).** It drops `--single-process` from its default arguments. `puppeteer-core` stays at 25.16.0. Checked by running this repo's `launchBrowser()` in an x64 Lambda Node 24 container: 153 and 158 both launch twice inside the 10 s limit, keep the 1920×1080 viewport and print a PDF.
+- **jsdom 31.0.1 (#1479) and @testing-library/jest-dom 8.0.0 (#1478),** test only. jest-dom 8 only drops vitest below 5.
+- **pip, 11 updates (#1480):** fastapi 0.168.3 (which moves starlette to 1.11.2), uvicorn 0.58.0, ccxt 4.5.98, numpy 2.5.5, pydantic 2.14.4, supabase 2.34.3, pandera 0.37.1, python-multipart 0.0.36, psycopg 3.3.10, pyarrow 26.0.1 and mypy 2.5.0. **vcrpy 9.2.0 (#1183).** The lock is regenerated with `uv`, as `make lock` does.
+- **Actions (#1474):** setup-node v7.2.0, supabase/setup-cli v3.2.0, create-pull-request v8.1.4, each SHA checked against its tag.
+
+### Fixed
+- **The pip lock carried mypy-extensions 1.1.0, which mypy 2.5.0 refuses** (it needs 1.2.0 or later). That conflict is what failed #1480's `python` job at install. The lock now has 1.2.0.
+- **`snapshot-drift` would have failed on the next change that triggers it.** The re-dump in v0.133.162.15 cleared the five Phase 294 rows in `NAME_SET_RATCHET` (`scripts/dump-sql-functions.ts`), and the gate asks for cleared rows to be deleted. They are deleted, with the dated note the file keeps.
+
+### Tests
+- **`CCXT_PIN_READ` moves to 4.5.98 after the re-read it asks for.** `bybit.parse_balance` differs in type annotations only. `binance.parse_balance_custom` hands its futures assets to a new `parse_balance_list`, which reads the same fields (`availableBalance`, `initialMargin`, `marginBalance`).
+- `supabase-migrate-test-first.test.ts` names the setup-node pin literally, so it moves with the pin.
+- `test_upnl_venues_binance.py` sends its portfolio margin payload to `parse_balance_list`, as ccxt's own `fetch_balance` now does. The expected figures are unchanged.
+- `RollingMetrics.empty.test.tsx` gives the element a `clientWidth` and `clientHeight`. recharts 3.11 reads the size from the element and uses `ResizeObserver` only to know when to measure again.
+- The StrategyTable byte-identity fixture has one hand edit, `outline: none` to `outline: medium`. The component is unchanged; jsdom 31 writes that declaration back out differently.
+
+### Notes
+- **posthog-node 6.7.0 (#1476) is not adopted.** Version 6 ignores `fetchRetryDelay` for capture and waits for a `Retry-After` header, up to 30 seconds. Measured against a local server answering 503 with `Retry-After: 20`, with this repo's client options: `captureImmediate` returns in 0.5 s on 5.61.0 and in 20.0 s on 6.7.0. `usage/session-start` awaits that call inside the request. Adopting it needs a new retry setting in `src/lib/analytics.ts` and `src/lib/analytics/usage-events.ts`. The unit tests mock the client, so they would not have shown this.
+- #1182 needs no change: the pytest cap it raises was lifted on 2026-12-14.
+
+## [0.133.162.19] - 2026-12-22 — Sentry triage 2: a factsheet URL whose id is not a uuid answers 404 without a database read or a Sentry error
+
+All 31 unresolved production issues with events in Sentry's retention were read. One was an open defect in this repo that could be fixed now; the BTC refresh cause is measured and recorded below.
+
+### Fixed
+- **A junk factsheet URL no longer raises a production read error (QUANTALYZE-3F, QUANTALYZE-3G).** Scanners request paths such as `/factsheet/Next.Metadata`. `strategies.id` is a uuid column, so Postgres answered 22P02 to both the metadata probe and the trust-signal RPC, and each was reported to Sentry as a failed read. `generateMetadata` and `FactsheetV2Page` in `src/app/factsheet/[id]/v2/page.tsx` now call `notFound()` for an id that is not a uuid, before any read. The visitor got a 404 before and still does. The tear sheet and the share card route already had this guard. A failed read for a well-formed id is still reported.
+
+### Tests
+- `page.malformed-id.test.tsx`: three malformed ids answer the 404 with no Supabase client, no trust-signal read and no capture (red without the guard), and a failed read for a well-formed id is still captured once.
+
+### Notes
+- **`[270-BENCHMARK-REFRESH-HALF-FAILS]` stays open, now with its measurement.** The market-data host added in v0.133.160.3 is banned (418) from Railway like `api.binance.com`. `TODOS.md` carries the nights, the OKX-against-Binance tolerance and the next step, which waits for the 155.2 freeze because it moves stored BTC closes.
+- Three signed-in pages (strategy edit, admin match, admin user) pass a path id to a uuid column the same way. They have no Sentry events and were left alone.
+
+## [0.133.162.18] - 2026-12-21 — records: Phase 289 BOOKAUM UI shipped held (#1564); 293 BOOKPERF PR-A records; 271 discussed; two follow-up phases booked
+
+Records PR. It changes `.planning/`, one new `TODOS.md` entry and the release files `VERSION`, `package.json` and `CHANGELOG.md`, and no source, test, script, workflow or migration file. Seven records commits on `records/289-ui-shipped` and this release commit.
+
+### Phase 289 BOOKAUM
+- **The phase's planning records reach `main`.** They lived only on the unpushed `phase-289-bookaum` branch (at `8089ced77`), because the ship branches filter `.planning/`. Brought over as one diff, with no conflict against `main`: the 13 PLANs and SUMMARYs, CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS, UI-SPEC, VALIDATION, the backend review and fix reports, the UI PR review rounds 1 to 4 and their fix reports, `deferred-items.md`, `289-SECURITY.md` (SECURED, 29 of 29 threats closed) and `289-VERIFICATION.md`.
+- **Verification stays `human_needed`.** The code meets all five success criteria. Open: the SC-4 live re-measure of MT5 key-list balances against the book, and the founder UAT, both on the deployed UI build. The UI PR #1564 is open with CI green and is HELD under P-12 until 155.2 LIVEPARITY passes, because it moves displayed MT5 figures. A dated "Records update 2026-12-21" section says that human items 3 (q8) and 4 (q2-backend) are now answered or booked.
+- **ROADMAP:** the 13 plan rows are ticked, and the Progress row reads "In Progress: backend shipped v0.133.162.10 (#1555); UI PR held under P-12 until 155.2; verification human_needed". The overview bullet stays unticked.
+- **q8 re-ruled (`289-CONTEXT.md`, "Founder rulings 2026-12-21").** The founder chose "No line when null (Recommended)" on 2026-12-21: a T1 BTC key row with a null AUM basis prints no basis line. This supersedes the earlier q8-288 pick, which rested on a misdescription of the interim: since the 2026-12-20 SF-02 amendment the built code prints no basis line for a null basis, and #1564 keeps that. No code change follows.
+- **`WINDOWS.md` entry 66 is reopened** (status `open`, `resolved_at` cleared, frontmatter `open_count` 51 → 52 and `fixed_count` 20 → 19). 289's ROADMAP goal and #1564's CHANGELOG name this reopen under the founder's AUM ruling: AUM is each key's account equity, never the holdings sum. #1564 moves My allocation off the holdings sum. Still on it, outside 289's G-list: the Scenario composer's `liveBaselineMetrics.aum` fallback and the commit route's `serverAumUsd` for callers that do not send `sizing_base: "allocation_aum"`. The 167.1 resolution is kept in the entry as lineage.
+
+### Phase 293 BOOKPERF
+- **The phase's planning records reach `main`** from `phase-293-bookperf`: CONTEXT, DISCUSSION-LOG, UI-SPEC, RESEARCH, PATTERNS, VALIDATION, the nine PLANs, the SUMMARYs of plans 01–03, REVIEW and REVIEW-FIX. ROADMAP lists the nine plans in six waves with 01–03 ticked (3/9), and the Progress row reads "In Progress: PR-A shipped v0.133.162.17 (#1565); plans 04–09 wait on 289's UI PR #1564, held under P-12 until 155.2".
+- **STATE:** 293 PR-A shipped (#1565, v0.133.162.17); plans 04–09 wait on #1564, which is held until 155.2.
+
+### Phase 271 BALCHG
+- **Discussed.** `271-CONTEXT.md` and `271-DISCUSSION-LOG.md` (cherry-picked from the local `phase-271-balchg` branch): no OKX transfer bill exists in the 93-day reach on 2026-12-21, read only on all 5 OKX keys, so VROB-05 stays open. STATE records that 271 waits on the founder's small BTC funding → trading transfer on the OKX account the four funded keys reach, planned later this week, and that the verdict is read 8 nightly runs after it.
+
+### Booked
+- **Phase 302 NOCAPDAY — the no-capital omission names its day** (founder ruling q2-backend, 2026-12-21; depends on 289). The compose writes the exit day on a `nonpositive` `key_omissions` entry (`allocator_equity_compose.py` and its `job_worker.py` caller), so 289's Not in AUM list maps it to 288's no-capital line verbatim. The spec is 289-13-SUMMARY.md.
+- **Phase 303 ERASEBOOK — erasing a user also erases their derived book curve** (founder ruling "Keep, book a follow-up (Recommended)" on 294 D-02-2, 2026-12-21; depends on 294). `sanitize_user` also removes the subject's `allocator_equity_derived` rows, which today survive it. Migration-bearing, so it takes the V-3 lane.
+- Both were added with `/gsd-phase` (`phase.add`). The handler's collateral was corrected by hand: its overview bullets had no description, its Progress rows carried the full title and `0/0`, it placed the two sections after the Progress table with an empty `[To be planned]` goal, it chained 303's dependency onto 302 and 302's onto 301, and it renamed the milestone in `state.json` and moved 289 to `in_progress` there. The sections now sit after 301, in the ROADMAP voice, with their goals and success criteria; `state.json` keeps its milestone name and only gains the two phases.
+- **STATE:** Current Position names 289 (UI held, verification human_needed), 271 (waits on the transfer) and the two bookings, still one line per field; two Roadmap Evolution entries.
+
+### Added
+- **`TODOS.md` `[BYBIT-STABLE-WALLET-CAPLOG-FLAKE]`** (FIX MID-TERM, CI reliability). `test_bybit_stable_wallet_arms[net-negative-stable-sum-is-none]` asserts an empty capture of every logger, and in run `50888553924` of this PR, which changes no Python, it caught a ccxt "binance requires to release all resources" WARNING left by an unclosed Binance instance on the same xdist worker. Booked with its fix direction and gate, not fixed here.
+
+### Notes
+- #1564's own CHANGELOG entry still lists q8 under "Open founder item". The ruling above answers it; that entry is #1564's to update before it merges.
+- The version is the first one above `main` (0.133.162.17, #1565) that no open PR claims; #1564 holds .16 and is held.
+- No `TODOS.md` entry is closed; one is opened (above).
+
+## [0.133.162.17] - 2026-12-21 — Phase 293 BOOKPERF PR-A: the compose stores each key's linked YTD contribution and the book's leg roster, and the app gains their readers and the one-series glance and leg-clock helpers
+
+PR-A of Phase 293 BOOKPERF (PERF-01, PERF-02) of milestone v1.25 PORTFOLIO. It adds two payload fields to the allocator book compose and four pure TypeScript modules that nothing renders yet. No displayed figure moves: the stored `returns` and `curve` are byte-identical, and the new modules have no production caller until the held app PRs (PR-B glance, stamp and clock; PR-C risk weights; PR-D the S2 Contribution YTD column), which wait for Phase 289's UI PR and the 155.2 freeze. 8 commits: 4 feature, 4 test.
+
+### Added
+- **Linked YTD contribution per key (PERF-01, 288 UI-SPEC §S2).** `compose_allocator_equity` writes `payload["key_contributions"]`: one `{api_key_id, contribution_ytd}` per owner key with a term on any day of the YTD window (Jan 1 of the last stored return's year, never the clock), departed keys included. Each day's term `E_{k,t-1}·r_{k,t}/Σ E_{·,t-1}` is taken inside `portfolio_returns`, on the branch that emits that day's `r`, so a day's terms sum to the stored `r`; hole segments fold into their key. `_link_ytd_contributions` Carino-links the terms (analytic limit below 1e-12), so the contributions add up to the compounded YTD of `payload.returns`. A window with a return at or below −100% or non-finite is refused: the list is `[]` with one counts-only warning, and nothing else in the payload moves.
+- **Leg roster (PERF-02).** `payload["return_legs"]`: the sorted owner key ids with a prior-level term on at least one emitted return day of the whole record, carried keys included. Ids only, no venue, amount or day.
+- **App readers** `src/lib/book-performance.ts`: `readKeyContributions` and `readReturnLegs`, with field names pinned to the compose source by `src/__tests__/book-performance-literal-pin.test.ts`. Absent stays `null`, a present but malformed list reads `[]` (never partial), an unknown roster id is never dropped, and reports carry counts only.
+- **Leg clock** `src/lib/book-asset-class.ts`: `bookAssetClass` turns the roster into the book's risk clock through the shipped venue rule; any crypto leg means 365, a pure-MT5 book 252, and an empty, absent or unknown roster reads crypto (365), never 252.
+- **One-series glance figures** `src/app/(dashboard)/allocations/lib/book-glance.ts`: `bookGlanceFigures` reads YTD TWR, Sharpe (gated) and Max DD over the trailing year off the one factsheet payload.
+
+### Tests
+- `analytics-service/tests/test_allocator_equity_contributions.py` (31 tests): an independent sum oracle read from `payload["returns"]` alone, a two-day hand literal, the per-day identity on carried, joined, undefined, skipped and hole days, the refusal arms and the roster arms. Review fix WR-02 gives the hole fixture's re-entered segment its own return days and checks the key against a hand-written linked sum.
+- `test_allocator_equity_writer_basis.py`: the two new fields join the `_stable` strip list and `test_the_contribution_fields_are_the_only_new_bytes` proves the stored payload still hashes to the pre-293 sha (`_FIELDLESS_STITCHED_SHA256` unchanged).
+- Vitest for the three new TS modules. Every gate was neutered → RED → byte-restored → GREEN (PROOF-01 records N0–N9 and the WR-02 neuter in the phase SUMMARYs).
+
+### Notes
+- Not held under P-12, on the phase's recommendation: an additive payload field moves no displayed MT5 figure (the 294 PR-1 precedent). Whether a new top-level payload key is inert to the 155.2 recapture harness is a question recorded for the 155.2 owner.
+- Founder-to-confirm defaults recorded in `293-CONTEXT.md`: Carino linking, the roster including departed and carried-only keys, a BTC-denominated MT5 account on the 252 venue rule.
+- Recorded, not fixed here: the TypeScript factsheet drawdown (`drawdowns` in `src/lib/factsheet/compute.ts`) seeds its running peak at the first point of a range, so a loss on a range's first day is missed (review WR-01). The Python metrics seed the peak at the 1.0 baseline (`cummax().clip(lower=1.0)`) and count it, so this is a TypeScript-only divergence. Fixing it moves displayed drawdowns on every factsheet range, MT5 books included, so it is routed to the held PR-B (plan 05, where the glance's trailing-year window shows it) rather than this PR.
+- No migration (the payload is jsonb). VERSION and package.json 0.133.162.15 → 0.133.162.17 (0.133.162.16 is taken by the open Phase 289 UI PR).
+
 ## [0.133.162.15] - 2026-12-21 — BASELINE: automated re-dump after the PROD apply of 65c49ca2
 
 ### Changed

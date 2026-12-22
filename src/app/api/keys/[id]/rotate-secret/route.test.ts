@@ -51,6 +51,8 @@ const FOREIGN_USER_ID = "00000000-0000-0000-0000-000000000bbb";
 interface UpdateQuery {
   payload: Record<string, unknown>;
   filters: Array<{ column: string; value: unknown }>;
+  /** `.is()` filters, kept apart so the exact `.eq` pins above stay exact. */
+  isFilters: Array<{ column: string; value: unknown }>;
   columns: string | null;
 }
 
@@ -190,14 +192,20 @@ vi.mock("@/lib/supabase/server", () => {
 vi.mock("@/lib/supabase/admin", () => {
   interface Builder extends PromiseLike<{ data: unknown; error: unknown }> {
     eq(column: string, value: unknown): Builder;
+    is(column: string, value: unknown): Builder;
     select(columns: string): Builder;
   }
   function makeBuilder(payload: Record<string, unknown>): Builder {
     const filters: Array<{ column: string; value: unknown }> = [];
+    const isFilters: Array<{ column: string; value: unknown }> = [];
     let columns: string | null = null;
     const builder: Builder = {
       eq(column: string, value: unknown) {
         filters.push({ column, value });
+        return builder;
+      },
+      is(column: string, value: unknown) {
+        isFilters.push({ column, value });
         return builder;
       },
       select(cols: string) {
@@ -208,6 +216,7 @@ vi.mock("@/lib/supabase/admin", () => {
         ADMIN_STATE.updates.push({
           payload: { ...payload },
           filters: [...filters],
+          isFilters: [...isFilters],
           columns,
         });
         const outcome =
@@ -360,6 +369,7 @@ beforeEach(() => {
     // revoked-but-connected key: this write returns it to live.
     disconnected_at: null,
     is_active: true,
+    deleted_at: null,
   };
   READ_STATE.error = null;
   READ_STATE.queries = [];
@@ -457,6 +467,28 @@ describe("PATCH /api/keys/[id]/rotate-secret — ownership + venue gate (never a
     expect(rateLimitCalls).toHaveLength(0);
     expect(mockResilientFetch).not.toHaveBeenCalled();
     expect(ADMIN_STATE.updates).toHaveLength(0);
+  });
+
+  it("answers 409 for a deleted (tombstoned) key BEFORE any rate limit, seam call or write (294 C6)", async () => {
+    READ_STATE.row = {
+      ...READ_STATE.row,
+      is_active: false,
+      disconnected_at: "2026-12-20T10:00:00Z",
+      deleted_at: "2026-12-20T10:00:00Z",
+    };
+    const res = await PATCH(makeReq({ new_secret: SYNTHETIC_NEW_SECRET }), makeCtx());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      code: "DASHBOARD_ROW_STALE",
+      error: "This key was deleted and its credentials were removed.",
+    });
+    expect(mockResilientFetch).not.toHaveBeenCalled();
+    expect(rateLimitCalls).toEqual([]);
+    expect(ADMIN_STATE.updates).toEqual([]);
+    // The row double answers whatever it holds, so pin that the column is asked
+    // for: without it the real read returns no `deleted_at` and the arm is dead.
+    const columns = (READ_STATE.queries[0]?.columns ?? "").split(",").map((c) => c.trim());
+    expect(columns).toContain("deleted_at");
   });
 
   it("scopes the rate-limit key to keys-rotate-secret:{user.id}, AFTER ownership validation", async () => {

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 
 /**
  * GDPR Art. 17 account-deletion request. Writes a row to
- * `data_deletion_requests` and emails the founder. Deletion itself is handled
+ * `data_deletion_requests` and alerts the founder. Deletion itself is handled
  * manually within 30 days — this is an intake surface, not an automated
  * destructive action. See /legal/privacy for the documented SLA.
  */

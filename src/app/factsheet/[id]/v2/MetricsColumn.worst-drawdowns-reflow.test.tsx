@@ -96,3 +96,43 @@ describe("MetricsColumn — Worst Drawdowns 320px reflow regression (F1 follow-u
     expect(isoToMonthDay("not a date")).toBe("—");
   });
 });
+
+// An open drawdown's `recover` is only the last index (the chart's band needs an end), so the
+// table printed the record's last day as a recovery date for a drawdown that had not recovered.
+describe("MetricsColumn: Worst 10 Drawdowns, a drawdown open at the end of the record", () => {
+  /** 40 days: +1% a day, a -10% day at index 30, then `after` on each of the 9 days that follow. */
+  function worstRow(after: number[]) {
+    const dailyReturns = Array.from({ length: 40 }, (_, i) => ({
+      date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+      value: i < 30 ? 0.01 : i === 30 ? -0.1 : after[i - 31],
+    }));
+    const payload = buildFactsheetPayload(
+      { id: "wd-open", name: "WD Open", types: ["test"], markets: ["crypto"], computedAt: "2026-06-27T00:00:00Z", trustTier: null, ingestSource: "api" },
+      dailyReturns,
+    )!;
+    // Through JSON, as a cached payload arrives: the state must be readable from stored fields.
+    const stored = JSON.parse(JSON.stringify(payload)) as FactsheetPayload;
+    const { container } = render(
+      <FactsheetProvider payload={stored}>
+        <MetricsColumn />
+      </FactsheetProvider>,
+    );
+    const table = [...container.querySelectorAll("table")].find(t => /0\.65625rem/.test(t.className))!;
+    return {
+      stored,
+      cells: [...table.querySelector("tbody tr")!.querySelectorAll("td")].map(td => td.textContent),
+    };
+  }
+
+  it("states no recovery date and no recovery or total duration; peak, trough and depth stay", () => {
+    const { stored, cells } = worstRow(Array(9).fill(0.001));
+    expect(stored.strategyWorst10[0], "premise: open, ending on the last index").toMatchObject({ start: 29, trough: 30, recover: 39 });
+    expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), isoToMonthDay("2026-01-31"), "Unrecovered", "-10.00%", "1d", "—", "—"]);
+  });
+
+  it("a drawdown that recovers exactly on the last day keeps its date and durations", () => {
+    const { stored, cells } = worstRow([...Array(8).fill(0.001), 0.2]);
+    expect(stored.strategyWorst10[0], "premise: closed, on the same last index").toMatchObject({ start: 29, trough: 30, recover: 39 });
+    expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), isoToMonthDay("2026-01-31"), isoToMonthDay("2026-02-09"), "-10.00%", "1d", "9d", "10"]);
+  });
+});

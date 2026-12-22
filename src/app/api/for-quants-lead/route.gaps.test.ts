@@ -71,16 +71,12 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-vi.mock("@/lib/email", () => ({
-  escapeHtml: (s: string) => s,
-  notifyFounderGeneric: vi.fn(async () => {
-    /* clean send */
-  }),
+vi.mock("@/lib/founder-alert", () => ({
+  sendFounderAlert: vi.fn(async () => true),
 }));
 
 vi.mock("@sentry/nextjs", () => ({
   captureException: () => {},
-  captureMessage: () => {},
 }));
 
 /**
@@ -136,7 +132,6 @@ describe("POST /api/for-quants-lead — gap coverage", () => {
     dbState.inserted = [];
     dbState.updates = [];
     rlState.identifiers = [];
-    process.env.ADMIN_EMAIL = "founder-stub@example.test";
     vi.resetModules();
   });
 

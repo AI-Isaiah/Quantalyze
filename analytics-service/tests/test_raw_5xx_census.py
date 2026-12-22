@@ -198,14 +198,14 @@ NON_500_REASONS: dict[CensusKey, str] = {
     ),
     ("cron.py", "prober_cadence_alert", 503): (
         "Phase 246 (review WR-03): /api/prober-cadence-alert answers 503 when no "
-        "alert channel (Sentry, email) took the page. The caller is the "
+        "alert channel (Sentry) took the page. The caller is the "
         "database's own pg_net post, which records the status and whose "
         "ops_staleness_check() delivery read treats it as non_2xx, re-posting the "
-        "outage episode; a 200 would report a page that reached no human as "
+        "outage or the recovered notice; a 200 would report a page that reached no human as "
         "delivered. service_error() cannot carry it: _validate requires a 503 to "
         "name a SERVICE_DEPENDENCIES entry with a RETRY_AFTER_SECONDS wait, and "
         "an undelivered page is a fault of no dependency this service retries "
-        "(sentry/email are not breaker-keyed), so inventing one would corrupt "
+        "(Sentry is not breaker-keyed), so inventing one would corrupt "
         "the TypeScript seam's breaker keying. The only reader is that SQL "
         "status check; no TypeScript seam consumes this route's body."
     ),

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeCompare } from "@/lib/timing-safe-compare";
+import { recomposeSweptBooks } from "@/lib/recompose-swept-books";
 
 /**
  * Vercel Cron — daily (02:00 UTC). Deletes ABANDONED wizard-draft strategies
@@ -70,6 +71,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   const admin = createAdminClient();
+  const startedAt = new Date();
 
   // One atomic transaction owns the whole job (draft sweep + scoped orphaned-
   // key revoke). RETURNS TABLE(deleted_drafts int, swept_keys int) → supabase-js
@@ -96,6 +98,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   const deleted = row?.deleted_drafts ?? 0;
   const orphanedKeysRevoked = row?.swept_keys ?? 0;
+
+  // 294 KEYREMOVAL: a swept key with history was tombstoned, and the RPC queues no recompute.
+  // @audit-skip: queues a derived-figures recompute; the key removal itself is swept by the cron.
+  if (orphanedKeysRevoked > 0) await recomposeSweptBooks(admin, { startedAt });
 
   // Observability for a DESTRUCTIVE cron: Vercel Cron only alerts on non-2xx, so a
   // large SUCCESSFUL deletion would otherwise be invisible. Always log the

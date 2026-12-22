@@ -6,9 +6,9 @@ import { assertSameOrigin } from "@/lib/csrf";
 import { assertProfileApproved } from "@/lib/api/approval-gate";
 import {
   notifyManagerIntroRequest,
-  notifyFounderIntroRequest,
   notifyAllocatorOfIntroRequest,
 } from "@/lib/email";
+import { sendFounderAlert } from "@/lib/founder-alert";
 import { loadManagerIdentity } from "@/lib/manager-identity";
 import { userActionLimiter, checkLimit } from "@/lib/ratelimit";
 import type { DisclosureTier, ManagerIdentity } from "@/lib/types";
@@ -328,6 +328,9 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Its own after(), so a failed lookup in the mail block cannot swallow it.
+  after(() => sendFounderAlert({ kind: "intro_request", id: inserted.id }));
+
   const userEmail = user.email;
   const userId = user.id;
   // Use Next 16's `after` (≈ Vercel waitUntil) so the runtime doesn't
@@ -398,15 +401,6 @@ export async function POST(req: NextRequest) {
             { strategy_id, user_id: userId, err },
           );
         }
-      }
-
-      try {
-        notifyFounderIntroRequest(allocatorName, strategy.name);
-      } catch (err) {
-        console.error(
-          "[intro] notifyFounderIntroRequest failed",
-          { strategy_id, user_id: userId, err },
-        );
       }
     } catch (err) {
       console.error(

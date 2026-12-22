@@ -21,6 +21,7 @@ annotated-types==0.7.0
     # via pydantic
 anyio==4.14.0
     # via
+    #   fastapi
     #   httpx
     #   starlette
     #   watchfiles
@@ -30,9 +31,9 @@ attrs==26.1.0
     #   ccxt
 beautifulsoup4==4.15.0
     # via yfinance
-ccxt==4.5.89
+ccxt==4.5.98
     # via -r requirements.in
-certifi==2026.6.17
+certifi==2026.11.20
     # via
     #   ccxt
     #   curl-cffi
@@ -40,7 +41,7 @@ certifi==2026.6.17
     #   httpx
     #   requests
     #   sentry-sdk
-cffi==2.0.0
+cffi==2.1.1
     # via
     #   ccxt
     #   cryptography
@@ -72,7 +73,7 @@ deprecation==2.1.0
     # via
     #   postgrest
     #   storage3
-fastapi==0.161.1
+fastapi==0.168.3
     # via
     #   -r requirements.in
     #   sentry-sdk
@@ -99,6 +100,7 @@ httpx==0.28.1
     # via
     #   -r requirements.in
     #   postgrest
+    #   realtime
     #   storage3
     #   supabase
     #   supabase-auth
@@ -131,9 +133,9 @@ multidict==6.9.1
     #   yarl
 multitasking==0.0.13
     # via yfinance
-mypy-extensions==1.1.0
+mypy-extensions==1.2.0
     # via typing-inspect
-numpy==2.5.4
+numpy==2.5.5
     # via
     #   -r requirements.in
     #   contourpy
@@ -145,8 +147,6 @@ numpy==2.5.4
     #   yfinance
 opentelemetry-api==1.45.0
     # via fastapi
-orjson==3.11.9 ; python_full_version < '3.15' and implementation_name == 'cpython' and platform_machine in 'x86_64 AMD64 aarch64 arm64 armv7l i686 ppc64le s390x'
-    # via ccxt
 packaging==26.2
     # via
     #   deprecation
@@ -159,7 +159,7 @@ pandas==3.0.3
     #   quantstats
     #   seaborn
     #   yfinance
-pandera==0.34.1
+pandera==0.37.1
     # via -r requirements.in
 peewee==4.1.0
     # via yfinance
@@ -169,7 +169,7 @@ platformdirs==4.10.0
     # via yfinance
 plumbum==2.0.2
     # via rpyc
-postgrest==2.33.0
+postgrest==2.34.3
     # via supabase
 propcache==0.5.2
     # via
@@ -178,15 +178,15 @@ propcache==0.5.2
     #   yarl
 protobuf==7.35.1
     # via yfinance
-psycopg==3.3.6
+psycopg==3.3.10
     # via -r requirements.in
-psycopg-binary==3.3.6 ; implementation_name != 'pypy'
+psycopg-binary==3.3.10 ; implementation_name != 'pypy'
     # via psycopg
 pycparser==3.0
     # via
     #   ccxt
     #   cffi
-pydantic==2.14.1
+pydantic==2.14.4
     # via
     #   -r requirements.in
     #   fastapi
@@ -195,11 +195,11 @@ pydantic==2.14.1
     #   realtime
     #   storage3
     #   supabase-auth
-pydantic-core==2.50.1
+pydantic-core==2.50.5
     # via pydantic
 pygments==2.20.0
     # via rich
-pyjwt==2.13.0
+pyjwt==2.15.1
     # via supabase-auth
 pyparsing==3.3.2
     # via matplotlib
@@ -212,7 +212,7 @@ python-dotenv==1.2.4
     # via
     #   -r requirements.in
     #   uvicorn
-python-multipart==0.0.32
+python-multipart==0.0.36
     # via -r requirements.in
 pytz==2026.2
     # via yfinance
@@ -222,7 +222,7 @@ pyyaml==6.0.3
     #   vcrpy
 quantstats==0.0.86
     # via -r requirements.in
-realtime==2.33.0
+realtime==2.34.3
     # via supabase
 requests==2.34.2
     # via
@@ -244,19 +244,17 @@ slowapi==0.1.10
     # via -r requirements.in
 soupsieve==2.8.4
     # via beautifulsoup4
-starlette==0.46.2
+starlette==1.11.2
     # via fastapi
-storage3==2.33.0
+storage3==2.34.3
     # via supabase
-strenum==0.4.15
-    # via supabase-functions
 structlog==26.1.0
     # via -r requirements.in
-supabase==2.33.0
+supabase==2.34.3
     # via -r requirements.in
-supabase-auth==2.33.0
+supabase-auth==2.34.3
     # via supabase
-supabase-functions==2.33.0
+supabase-functions==2.34.3
     # via supabase
 tabulate==0.10.0
     # via quantstats
@@ -278,6 +276,7 @@ typing-extensions==4.16.0
     #   pydantic
     #   pydantic-core
     #   realtime
+    #   starlette
     #   typeguard
     #   typing-inspect
     #   typing-inspection
@@ -296,13 +295,13 @@ urllib3==2.8.0
     #   ccxt
     #   requests
     #   sentry-sdk
-uvicorn==0.54.0
+uvicorn==0.58.0
     # via -r requirements.in
-uvloop==0.22.1 ; (implementation_name == 'cpython' and platform_python_implementation == 'PyPy' and sys_platform != 'win32') or (implementation_name == 'cpython' and sys_platform == 'cygwin') or (platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32')
+uvloop==0.23.0 ; (implementation_name == 'cpython' and platform_python_implementation == 'PyPy' and sys_platform != 'win32') or (implementation_name == 'cpython' and sys_platform == 'cygwin') or (platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32')
     # via
     #   ccxt
     #   uvicorn
-vcrpy==8.3.0
+vcrpy==9.2.0
     # via -r requirements.in
 watchfiles==1.2.0
     # via uvicorn
@@ -311,7 +310,7 @@ websockets==14.2
     #   realtime
     #   uvicorn
     #   yfinance
-winloop==0.6.3 ; python_full_version < '3.15' and implementation_name == 'cpython' and platform_machine in 'AMD64 ARM64' and sys_platform == 'win32'
+winloop==0.8.2 ; python_full_version < '3.16' and implementation_name == 'cpython' and platform_machine in 'AMD64 ARM64' and sys_platform == 'win32'
     # via ccxt
 wrapt==2.2.2
     # via
@@ -327,5 +326,5 @@ yarl==1.25.1
     #   supabase-functions
 yfinance==1.4.1
     # via quantstats
-zlib-ng==1.0.0
+zlib-ng==1.1.0
     # via ccxt

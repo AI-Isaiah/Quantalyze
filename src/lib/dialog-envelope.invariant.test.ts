@@ -452,13 +452,15 @@ const DIALOGS: readonly DialogUnderTest[] = [
       "KEY_VENUE_ALREADY_CONNECTED",
       "UNKNOWN",
     ],
+    // 13 sites (12 -> 13 at Phase 294 C6: a deleted key is refused 409 with the
+    // already-rostered DASHBOARD_ROW_STALE, so row-stale is now ×2).
     // 12 sites (11 -> 12 at Phase 225 PR-2 review SF-M1: the same-account
     // holder read fails closed with a retryable 503 UNKNOWN). 11 sites, counted by hand off the route at HEAD: signed-out ×1,
     // request-invalid ×2 (bad uuid, unparseable json), NEW_SECRET_REQUIRED
     // ×1, write-indeterminate ×3 (ownership-lookup error, zero-rows TOCTOU,
     // genuine updateErr), row-stale ×1, unsupported-venue ×1,
     // seam-misconfigured ×1, venue-already-connected ×1.
-    expectedEmitterSites: 12,
+    expectedEmitterSites: 13,
     deliberatelyNotEnvelope: {
       UNKNOWN:
         "Phase 225 SF-M1: the same-account holder read failed, so the route " +

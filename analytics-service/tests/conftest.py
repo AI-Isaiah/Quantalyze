@@ -298,10 +298,10 @@ def _validation_scrub_never_reaches_a_real_terminal_or_project(monkeypatch):
 
 
 # Phase 164.6.8 plan 04 (D-04): `record_mt5_session_reading` now feeds the outage
-# tracker, which PAGES (a Sentry capture and a scheduled founder-email POST) once a
+# tracker, which PAGES (a Sentry capture) once a
 # run of non-authorized readings reaches the escalation threshold. Many existing
-# tests drive well past that threshold, so unpatched they would capture to Sentry
-# and schedule a real POST. The default here swaps the tracker's `ops_alert` for a
+# tests drive well past that threshold, so unpatched they would capture to Sentry.
+# The default here swaps the tracker's `ops_alert` for a
 # recording stub, and the fixture yields the list of pages it received so a test can
 # assert on them. A test that wants the real channel puts `ops_alert` back on
 # `mt5_outage_alert` itself (this fixture runs first, so its patch wins). The
