@@ -1759,8 +1759,10 @@ export function AllocatorExchangeManager({
             ? `${connectedCount} connected · first sync in progress`
             : `${connectedCount} connected · no open positions yet`;
 
+  // A manager has no allocation to recompute, though the daily run composes one for any
+  // key owner and the page can hand its lines here.
   const notesFor = (keyId: string): RecomputeNoteLine[] | null =>
-    recomputeNotes?.filter((line) => line.keyId === keyId) ?? null;
+    (isAllocatorRole && recomputeNotes?.filter((line) => line.keyId === keyId)) || null;
 
   return (
     <div className="mt-6 space-y-4">
@@ -2241,7 +2243,9 @@ export function AllocatorExchangeManager({
                           : "text-text-muted"
                     }`}
                   >
-                    {feedsNote.text}
+                    {refusedByServer && !refusal
+                      ? `Could not delete this key. ${feedsNote.text}`
+                      : feedsNote.text}
                   </p>
                 ) : null}
 

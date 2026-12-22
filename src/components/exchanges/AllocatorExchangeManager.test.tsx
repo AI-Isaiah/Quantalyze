@@ -1169,8 +1169,9 @@ describe("AllocatorExchangeManager — a strategy-linked key (294-14, S8.3, FQ-1
         fireEvent.click(within(dialog).getByRole("button", { name: "Delete key" }));
       });
       const retry = await within(dialog).findByRole("button", { name: "Retry check" });
-      expect(within(dialog).getByRole("alert")).toHaveTextContent(
-        "Could not check which strategies this key feeds.",
+      // The refusal is said too: the check's own failure is not the outcome of the click.
+      expect(within(dialog).getByRole("alert").textContent).toBe(
+        "Could not delete this key. Could not check which strategies this key feeds.",
       );
       expect(within(dialog).getByRole("button", { name: "Delete key" })).toBeDisabled();
       await act(async () => {
@@ -3727,6 +3728,22 @@ describe("AllocatorExchangeManager — the pending-recompute note on a key row (
       /The recompute after Key B was reconnected on .* did not finish\./,
     );
     expect(screen.getAllByTestId("recompute-note")).toHaveLength(1);
+  });
+
+  // A manager has no allocation, but the daily run composes a row for any key owner,
+  // so the page can hand a manager a line.
+  it("a manager, who has no allocation, is told of no recompute on any row", () => {
+    render(
+      <AllocatorExchangeManager
+        hasHoldings={null}
+        role="manager"
+        initialKeys={rowKeys()}
+        recomputeNotes={[noteLine("key-a", "pending"), noteLine("key-c", "failed", "disconnected")]}
+      />,
+    );
+    expect(activeRow("Key A")).toBeInTheDocument();
+    expect(disconnectedRow("Key C")).toBeInTheDocument();
+    expect(screen.queryByTestId("recompute-note")).toBeNull();
   });
 
   it("a failed status read (null) renders no note", () => {
