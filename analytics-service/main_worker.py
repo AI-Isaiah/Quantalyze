@@ -112,9 +112,11 @@ import main_worker_healthz  # top-level module (not in services/); stdlib-only, 
 from sentry_init import init_sentry
 from services.db import db_execute, db_read_with_retry, get_supabase
 from services.encryption import validate_kek_on_startup
+from services.job_failure_alert import page_final_job_failure
 from services.readmit_ceiling_alert import page_readmit_exhaustions
 from services.job_worker import (
     DispatchOutcome,
+    DispatchResult,
     ErrorKind,
     JobStatus,
     Priority,
@@ -1567,6 +1569,8 @@ async def dispatch_tick(worker_id: str) -> None:
                         await _run_after_final_failure(
                             job["id"], result.after_final_failure
                         )
+                    if not late_failed_mark:
+                        await page_final_job_failure(job, result)
 
             elif result.outcome == DispatchOutcome.DEFERRED:
                 logger.info("Job %s deferred (handler already called defer_compute_job)", job["id"])
@@ -1623,6 +1627,14 @@ async def dispatch_tick(worker_id: str) -> None:
                         job.get("id"),
                         exc,
                         exc_info=exc,
+                    )
+                    await page_final_job_failure(
+                        job,
+                        DispatchResult(
+                            outcome=DispatchOutcome.FAILED,
+                            error_message=str(exc)[:500],
+                            error_kind="unknown",
+                        ),
                     )
                     if restore_hook is not None:
                         # Phase 269 (review M2): the FAILED branch's own mark raised
