@@ -1360,6 +1360,11 @@ export interface ApiKey {
   // AllocatorExchangeManager — schema must include it to avoid silent
   // row-drops.
   disconnected_at: string | null;
+  // Migration 20261221120000 (Phase 294 KEYREMOVAL, KEY-02). Non-null = the
+  // owner deleted the key: a tombstone with no credential, its history kept.
+  deleted_at: string | null;
+  // Same migration (KEY-01). Stamped when the owner reconnects the key.
+  reconnected_at: string | null;
   // Migration 20260920120000 (Phase 164.5.3 / MT5CREDS), exposing the
   // column added by migration 20260812083206 (Phase 154/WIZCONT-02). The
   // non-secret account identity the credential in this row was connected
@@ -1427,6 +1432,9 @@ export const ApiKeyRowSchema = z
     sync_error: z.string().nullable(),
     last_429_at: _isoTimestampNullable,
     disconnected_at: _isoTimestampNullable,
+    // Phase 294: owner-readable since migration 20261221120000's GRANT.
+    deleted_at: _isoTimestampNullable,
+    reconnected_at: _isoTimestampNullable,
     venue_account_id: z.string().nullable(),
     // Phase 225 (CONN-03): owner-readable since plan 13's GRANT.
     venue_server: z.string().nullable(),

@@ -171,6 +171,11 @@
  * to the fork point) and the default mount keeps its AUM column. The fixture was NOT regenerated and
  * the test still has no write or update path: the passing run is the proof that the hand edit equals
  * the real render.
+ *
+ * NEXT SURGICAL EDIT 2026-12-22 (jsdom 30.1.3 to 31.0.1): one hunk in the DISCOVERY string, and
+ * nothing else moved. The tab list still sets `outline: none`; jsdom 31 writes that declaration back
+ * out as `outline: medium` (both are the initial value, style `none`). Edited BY HAND, 1 occurrence.
+ * The fixture was NOT regenerated.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

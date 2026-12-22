@@ -191,6 +191,17 @@ describe("SEC-005: api_keys column projection", () => {
     expect(API_KEY_USER_COLUMNS.split(", ")).toContain("venue_server");
   });
 
+  // Phase 294 (KEY-02 / KEY-01). Migration 20261221120000 GRANTs SELECT on
+  // api_keys.deleted_at (the tombstone) and reconnected_at (the reconnect stamp)
+  // to authenticated. A key list that omits deleted_at cannot tell a deleted key
+  // from a disconnected one and offers Reconnect on it.
+  it("projects the tombstone state and the reconnect stamp", () => {
+    const cols = API_KEY_USER_COLUMNS.split(", ");
+    expect(cols).toContain("deleted_at");
+    expect(cols).toContain("reconnected_at");
+    expect(API_KEY_USER_COLUMNS).toBe(API_KEY_USER_COLUMNS_ARR.join(", "));
+  });
+
   it("no source file uses .from(\"api_keys\").select(\"*\") or api_keys(*) embed", () => {
     const files = walk(SRC_ROOT);
     const offenders: Array<{ file: string; snippet: string; kind: string }> = [];

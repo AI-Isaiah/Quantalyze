@@ -61,15 +61,54 @@ at `de.sentry.io`. Verify response shape before trusting a query:
 
 ## Related automated paths
 
-- `/api/cron/flag-monitor` polls Sentry every 15 min and can auto-flip the
-  `process_key_unified_backbone` kill-switch on a sustained
-  `/api/process-key` error rate (and emails the founder). If you're triaging a
-  process-key incident, check whether the kill-switch already fired (Supabase
-  `feature_flags`).
+- `/api/cron/flag-monitor` polls Sentry every 15 min and raises a founder alert
+  on a `/api/process-key` error rate above its thresholds. It never flips the
+  `process_key_unified_backbone` kill-switch.
 - A `environment:production` filter regression (e.g. CI/preview events leaking
   into the prod query) shows as a high error rate while the deployed `git_sha`
   matches main — suspect the environment filter / a preview deploy, not prod
   code.
+
+## Founder alerts
+
+An alert to the founder is one Sentry event with the tag `founder_alert`, sent
+by `src/lib/founder-alert.ts`.
+
+| `founder_alert` | What it asks for |
+|---|---|
+| `lead_request_call` | Contact the lead (`/admin/for-quants-leads`) |
+| `lead_contact_form` | Answer the message (`/admin/for-quants-leads`) |
+| `deletion_request` | Handle the account deletion (`/admin/deletion-requests`) |
+| `strategy_submitted` | Review the strategy (`/admin`) |
+| `intro_request` | Act on the introduction (`/admin/intros`) |
+| `process_key_error_rate` | Investigate the `/api/process-key` errors |
+| `process_key_error_rate_warn` | Watch the `/api/process-key` error rate |
+| `process_key_no_attempts` | Check that `/api/process-key` is still being reached |
+| `lp_report_failed` | Find the failed run by its `correlation_id` in the Vercel log |
+
+A stored row that cannot be read is sent as `founder_alert=unreadable`.
+
+**Who is notified.** The Sentry rule "Founder alert (304)" emails the issue
+owners, or the active members when there are none. It takes first seen,
+regression and every event, filtered to "tag `founder_alert` is set" in the
+production environment, at frequency 60. Without the rule the event is stored in
+Sentry and nobody is notified.
+
+**Retry.** Each alert is stored in `notification_dispatches` with type
+`founder_alert` before it is sent. It is marked `sent` only after Sentry answers
+2xx, and is never sent again after that. A row still `queued` is re-sent by the
+15-minute flag-monitor cron, oldest first. List the rows that are waiting
+(read-only):
+
+```sql
+SELECT id, subject, created_at
+  FROM public.notification_dispatches
+ WHERE notification_type = 'founder_alert' AND status = 'queued'
+ ORDER BY created_at;
+```
+
+The Python service's ops alerts are separate. They carry `ops_alert_event` and
+have their own rule, "Ops alert: outage (164.6.8)".
 
 ## Unverified — confirm in the Sentry UI
 

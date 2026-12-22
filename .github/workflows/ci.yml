@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -110,7 +110,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0   # the classifier diffs against the base branch
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
       # The red path first: a gate whose failure modes have never been observed
@@ -187,7 +187,7 @@ jobs:
           # this job pushes back to the repo; the cred is pure attack
           # surface for any third-party action that lands later.
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -254,7 +254,7 @@ jobs:
           # this job pushes back to the repo; the cred is pure attack
           # surface for any third-party action that lands later.
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -331,7 +331,7 @@ jobs:
           # this job pushes back to the repo; the cred is pure attack
           # surface for any third-party action that lands later.
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -443,7 +443,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -549,7 +549,7 @@ jobs:
           # No fetch-depth: 0 — the phase-29/30 frozen-spine guards resolve a
           # merge-base and run in the SHARDS, not here.
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -642,7 +642,7 @@ jobs:
           # spawns one. So the default shallow clone is enough, and full history was
           # dropped. `local-stack-lane-wiring.test.ts` pins that the lane's gate reads
           # no git history, which is what keeps a shallow clone safe here.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -679,7 +679,7 @@ jobs:
             echo "npm ci attempt $n failed (transient?); retrying in $((n*5))s"
             sleep $((n*5))
           done
-      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359  # v3.0.1
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
         with:
           # ⚠️ SKEW, STATED RATHER THAN HIDDEN. This is the SAME pin every other
           # workflow here uses (migration-drift-check, supabase-migrate and
@@ -875,7 +875,7 @@ jobs:
           # migrations THIS job's lane is about to replay on top of the dump, which is
           # a per-job printout: a reader of this job's log should not have to open
           # another job to learn what schema its 49 specs ran against.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -907,7 +907,7 @@ jobs:
         # only by order of the job's preamble — the seam itself runs `node` with
         # built-ins and needs neither node_modules nor git history.
         run: bash scripts/local-stack/run.sh --check-currency
-      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359  # v3.0.1
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
         with:
           # The SAME pin `frontend-local-stack` uses, so this file keeps ONE answer to
           # "which CLI". ⛔ The fourth workflow that shares this pin is deliberately
@@ -1052,7 +1052,7 @@ jobs:
           # this job pushes back to the repo; the cred is pure attack
           # surface for any third-party action that lands later.
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -1151,7 +1151,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -1223,7 +1223,7 @@ jobs:
           # this job pushes back to the repo; the cred is pure attack
           # surface for any third-party action that lands later.
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -1318,7 +1318,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -1703,7 +1703,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           # No `cache: npm` on purpose — see the job header above: this job runs
           # no `npm ci` and no `npx`, so a restored `~/.npm` is a cache nothing
@@ -2629,7 +2629,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -3213,7 +3213,7 @@ jobs:
           # step here runs `git`, and neither `run.sh` (with the currency gate and the
           # reference-data extractor it calls) nor the capability probe spawns one.
           # The default shallow clone is enough; full history was dropped.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           # ⚠️ NO `cache: npm`, and NO node_modules restore / `npm ci`, unlike the
@@ -3232,7 +3232,7 @@ jobs:
         # and FAILS LOUD when it cannot. Needs node built-ins only — no
         # node_modules, no git history.
         run: bash scripts/local-stack/run.sh --check-currency
-      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359  # v3.0.1
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
         with:
           # The SAME pin `frontend-local-stack` uses — the repo keeps ONE answer to
           # "which CLI". The skew note on that job's setup-cli step applies here
@@ -4080,7 +4080,7 @@ jobs:
           #   test_mt5_server_clock_readings.sql             24
           #   test_mt5_terminal_lease.sql                     8
           #   test_okx_archive_rebuild.sql                   15
-          #   test_ops_staleness_check.sql                   38
+          #   test_ops_staleness_check.sql                   45
           #   test_orphan_reaped_attempt_record.sql            4
           #   test_prod_prober_cadence.sql                    9
           #   test_reconcile_readmit_exhaustions.sql           8
@@ -4536,8 +4536,15 @@ jobs:
           #   each read with `grep -a -o -m1 'ALL [0-9]* ARMS EXECUTED'`, so SENTINEL_FLOOR stays 47 and ARMS_FLOOR 820 -> 825
           #   (+4 +1), re-derived by ci-anti-skip-gate.contract.test.ts (the failing assertions before the move read
           #   `expected 825 to be 820` and the tombstone row `expected 63 to be 59`).
+          # Re-measured 2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000), no file joined:
+          #   test_key_lifecycle_tombstone.sql 63 -> 64 (`ALL 64 ARMS EXECUTED`: KD-SWEEP-IFUNREF-HOLDINGS), so ARMS_FLOOR 825 -> 826.
+          # Re-measured 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000), no file joined:
+          #   test_ops_staleness_check.sql 38 -> 45 (`ALL 45 ARMS EXECUTED`: R1 to R7), so ARMS_FLOOR 826 -> 833.
+          # Re-measured 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000), no file joined:
+          #   test_key_lifecycle_tombstone.sql 64 -> 77 (`ALL 77 ARMS EXECUTED`: KD-LIFECYCLE-KEEPS-DERIVED, KD-SANITIZE-DERIVED, -FAMILIES, -CONTROL, KD-ERASED-WRITE-DROPPED, -LIVE-NAME, -RENAMED, -LOCK, KD-SANITIZE-REPEAT, KD-SANITIZE-SCENARIOS, -CONTROL, KD-ERASED-SCENARIO-DROPPED, KD-SANITIZE-REPEAT-SCENARIOS),
+          #   so ARMS_FLOOR 833 -> 846.
           # Read off each file's own sentinel, never off this table.
-          #   test_key_lifecycle_tombstone.sql                63
+          #   test_key_lifecycle_tombstone.sql                77
           #   test_key_lifecycle_recompute.sql                45
           #   test_authenticated_dollar_columns_revoke.sql    19
           #   test_read_strategy_dollar_figures.sql           25
@@ -4555,7 +4562,7 @@ jobs:
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
           SENTINEL_FLOOR=47  # files declaring a sentinel
-          ARMS_FLOOR=825     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 63 + 45
+          ARMS_FLOOR=846     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 77 + 45
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
@@ -4721,7 +4728,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0   # the gate diffs against the base branch
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
       # The red path first: a gate whose failure modes have never been observed
@@ -4888,7 +4895,7 @@ jobs:
       # reads it), so every lane `run:` step carries a workspace-rooted
       # `working-directory:`; a bare relative `scripts/…` path from
       # analytics-service exits 127. `uses:` steps take none.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           # ⚠️ NO `cache: npm`, and NO node_modules restore / `npm ci`, the same
@@ -4903,7 +4910,7 @@ jobs:
         # container starts, and it FAILS LOUD when the set cannot be determined.
         working-directory: ${{ github.workspace }}
         run: bash scripts/local-stack/run.sh --check-currency
-      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359  # v3.0.1
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
         with:
           # The SAME pin `frontend-local-stack` uses — the repo keeps ONE answer to
           # "which CLI". The skew note on that job's setup-cli step applies here
@@ -5120,7 +5127,7 @@ jobs:
       # Measured 2026-08-28: the ledger re-stamps `version` at apply time, so a
       # version-join reported 12 of 12 recent migrations missing when all 12
       # were present. That check would itself have been a vacuous control.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
       - name: VAC-08 - repo-vs-TEST ledger and function body drift
@@ -5180,7 +5187,7 @@ jobs:
           # this job pushes back to the repo; the cred is pure attack
           # surface for any third-party action that lands later.
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -5482,7 +5489,7 @@ jobs:
           # GITHUB_TOKEN cred from .git/config (same rationale as the e2e
           # smoke job above).
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -5556,7 +5563,7 @@ jobs:
         # run: the replay set gets its own `baseline-replay:` line before any
         # container starts, and it FAILS LOUD when the set cannot be determined.
         run: bash scripts/local-stack/run.sh --check-currency
-      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359  # v3.0.1
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
         with:
           # The SAME pin `frontend-local-stack` uses — the repo keeps ONE answer to
           # "which CLI". The skew note on that job's setup-cli step applies here
@@ -6085,7 +6092,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
           cache: npm

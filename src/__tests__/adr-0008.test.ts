@@ -118,6 +118,11 @@ const FALSE_STATEMENTS: ReadonlyArray<{
     why: "the file was removed in v0.42.1.0 (Phase 106); the evidence line cites a path that does not exist",
     noteMustMention: [/removed|deleted/, /v0\.42\.1\.0/],
   },
+  {
+    needle: "supabase/functions/notify-admin/index.ts",
+    why: "the file was deleted in Phase 304; founder alerts go through Sentry",
+    noteMustMention: [/removed|deleted/, /Phase 304/],
+  },
 ];
 
 describe("ADR-0008 reads (guard the guard)", () => {

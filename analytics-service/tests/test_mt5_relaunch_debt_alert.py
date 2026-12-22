@@ -21,7 +21,7 @@ were still open, and they are this file's subject:
   one recovered notice (D-06).
 
 The autouse `mt5_outage_pages` fixture (conftest) records every page the tracker
-module sends, so no test here reaches Sentry or the founder-email route.
+module sends, so no test here reaches Sentry.
 """
 
 from __future__ import annotations

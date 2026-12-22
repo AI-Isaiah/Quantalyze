@@ -8,8 +8,13 @@ import { RollingMetrics } from "./RollingMetrics";
 // analytics-service sends `{sharpe_30d: [], sharpe_90d: [], sharpe_365d: []}` for a strategy with
 // fewer than 30 return days, and the strategy page mounts RollingMetrics for it.
 
-/** Report a real size to ResponsiveContainer's observer, as the browser does after hydration. */
+/**
+ * Give ResponsiveContainer a real size, as the browser does after hydration. recharts 3.11 reads
+ * `clientWidth`/`clientHeight` (0 in jsdom) and uses the observer only to know when to measure again.
+ */
 function stubObservedSize(width: number, height: number) {
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(width);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(height);
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -29,7 +34,10 @@ function stubObservedSize(width: number, height: number) {
   );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("RollingMetrics with an empty series, real recharts in a sized container", () => {
   it("renders the chart without throwing", () => {

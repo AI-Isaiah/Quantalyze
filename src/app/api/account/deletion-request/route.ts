@@ -1,19 +1,17 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { escapeHtml, notifyFounderGeneric } from "@/lib/email";
+import { sendFounderAlert } from "@/lib/founder-alert";
 import { userActionLimiter, checkLimit } from "@/lib/ratelimit";
 import { assertSameOrigin } from "@/lib/csrf";
 import { logAuditEventAsUser } from "@/lib/audit";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://quantalyze.xyz";
-
 /**
  * POST /api/account/deletion-request
  *
  * GDPR Art. 17 intake surface. Inserts a row into `data_deletion_requests`
- * and emails the founder. Deletion is then handled manually within the
+ * and raises a founder alert. Deletion is then handled manually within the
  * 30-day SLA documented in the privacy policy. This route does NOT destroy
  * any user data on its own.
  *
@@ -56,8 +54,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  // Cross-lambda rate limit so a runaway client cannot spam the founder's
-  // inbox via the deletion-request notification path.
+  // Cross-lambda rate limit so a runaway client cannot flood the founder with
+  // deletion-request alerts.
   const rl = await checkLimit(userActionLimiter, `deletion:${user.id}`);
   if (!rl.success) {
     return NextResponse.json(
@@ -72,7 +70,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // DB-level dedup: if this user already has a pending deletion request from
   // the last 24 hours, return that one instead of inserting a duplicate row.
   // The rate limit above stops abusive bursts, but a single legitimate user
-  // who clicks the button twice should not generate two founder emails.
+  // who clicks the button twice should not generate two founder alerts.
   //
   // Schema reminder (migration 012): there is no `status` column — pending
   // means `completed_at IS NULL` — and there is no `created_at` — the
@@ -167,21 +165,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     },
   });
 
-  // Fire-and-forget founder notification so the founder can begin manual
-  // processing. Email failure is not fatal — the row is already persisted.
-  // user.email and user.id come from auth.getUser() but escape defensively.
-  const safeUserLabel = escapeHtml(user.email ?? user.id);
-  const safeRequestedAt = escapeHtml(inserted.requested_at ?? "(unknown)");
-  const safeRequestId = escapeHtml(inserted.id);
-  void notifyFounderGeneric(
-    `Account deletion requested: ${user.email ?? user.id}`,
-    `<p>A user has requested account deletion.</p>
-     <p><strong>User:</strong> ${safeUserLabel}<br/>
-     <strong>Requested:</strong> ${safeRequestedAt}<br/>
-     <strong>Request id:</strong> ${safeRequestId}</p>
-     <p><a href="${APP_URL}/admin">Open admin dashboard</a></p>
-     <p style="color:#666;font-size:12px;">Complete deletion within 30 days per GDPR Art. 17. Update the completed_at column when done.</p>`,
-  );
+  // Founder alert so manual processing can begin. It runs after the response
+  // and never throws; the row is already persisted.
+  after(() => sendFounderAlert({ kind: "deletion_request", id: inserted.id }));
 
   return NextResponse.json(
     {

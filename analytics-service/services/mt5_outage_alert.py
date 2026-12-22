@@ -14,7 +14,7 @@ THE RULES, one line each:
 * D-04 -- page when the run reaches ``blind_run_escalation_threshold(
   poll_interval_s)``, the EXISTING threshold. No new number is invented here.
 * D-05 -- ``page`` is called on every qualifying reading and the helper's hourly
-  window per ``(source, cause, event)`` bounds the captures and emails. A kind in
+  window per ``(source, cause, event)`` bounds the captures. A kind in
   ``_DECIDED_BLIND_KINDS`` (the deliberate kill switch) is counted but never pages.
   The page's cause is PINNED for the run at the threshold crossing (``_Run.
   page_cause``), so one wedge is one fingerprint however the reading kind changes
@@ -40,8 +40,8 @@ escalates.
 
 ⭐ THE OPEN PAGE IS NOT (review WR-01). A redeploy is the most likely way an MT5
 incident ends, and a run that lived only in memory made the recovery vanish with it:
-the new process saw a healthy reading with no run, and the founder's inbox ended on
-OUTAGE. So a page that goes out is also recorded in ``services.ops_alert_open`` (a
+the new process saw a healthy reading with no run, and the founder's last message
+stayed OUTAGE. So a page that goes out is also recorded in ``services.ops_alert_open`` (a
 ``cron_runs`` row per open source, no migration), and the first MEASURED authorized
 reading of a process consults that record once per source and sends the recovered
 notice for a page the previous process left open. The relaunch-debt set is
@@ -501,12 +501,12 @@ async def _send_recovered(
 ) -> None:
     """Send ONE RECOVERED notice, then close the durable record IF a channel has it.
 
-    ``page`` returns at once (a Sentry capture and a scheduled POST), so this sends the
-    notice inline. The WAIT for its outcome and the close (``_finish_recovered``) run
+    ``page`` returns at once (a Sentry capture, confirmed by a held task), so this sends
+    the notice inline. The WAIT for its outcome and the close (``_finish_recovered``) run
     as a held task when the outcome is still open, NOT on the caller's path: this is
     awaited from ``record_mt5_session_reading`` BEFORE it writes the healthy episode
     row and from the heal after its work, both inside bounds that cancel, and a slow
-    founder email must never cost the reading that ends the episode (review
+    Sentry answer must never cost the reading that ends the episode (review
     R3-SFH-01). An outcome that is already decided is acted on inline.
 
     The source enters ``_RECOVERED_IN_FLIGHT`` the moment ``page`` returns, before the
@@ -706,7 +706,7 @@ async def note_relaunch_debt_lease_busy(*, detail: str) -> None:
     Plan 07 (SC-2, D-14). The ERROR log line the busy arm already writes reaches a
     human only through an unverified Sentry rule; this is the page that does. It is
     called on EVERY such tick and the helper's hourly window per ``(source, cause,
-    event)`` bounds the captures and emails (D-05), exactly as the outage tracker
+    event)`` bounds the captures (D-05), exactly as the outage tracker
     relies on it. ``since`` is the first such tick of this run, kept so the page
     names the incident and not the latest tick. ``detail`` is closed text: the
     caller passes no host, port, account or credential, and ``ops_alert`` scrubs it

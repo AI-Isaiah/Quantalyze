@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { ReactNode } from "react";
 
 /**
@@ -13,6 +14,9 @@ import type { ReactNode } from "react";
  * doesn't jump as content arrives. Once mounted, the LazyMount becomes
  * permanent — we don't re-tear-down to avoid the cascade of expensive
  * recomputes that pan/zoom would trigger.
+ *
+ * Printing mounts it too: paper has no viewport to scroll into, so an
+ * unmounted panel printed as its empty placeholder (a blank page).
  */
 export function LazyMount({
   minHeight = 400,
@@ -55,6 +59,15 @@ export function LazyMount({
     obs.observe(el);
     return () => obs.disconnect();
   }, [mounted, rootMargin]);
+
+  // `flushSync` because the browser lays out the print as soon as the
+  // `beforeprint` listeners return; an ordinary update would land too late.
+  useEffect(() => {
+    if (mounted) return;
+    const onBeforePrint = () => flushSync(() => setMounted(true));
+    window.addEventListener("beforeprint", onBeforePrint);
+    return () => window.removeEventListener("beforeprint", onBeforePrint);
+  }, [mounted]);
 
   return (
     <div ref={ref} style={mounted ? undefined : { minHeight }}>

@@ -3,7 +3,6 @@ import { Resend } from "resend";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCorrelationId } from "@/lib/correlation-id";
 import { getPlatformEmail, getPlatformName } from "@/lib/platform";
-import { EmailSkippedError } from "@/lib/email-skip";
 import { SEVERITY_HEX, type AlertSeverity } from "./utils";
 import type { ManagerIdentity } from "@/lib/types";
 
@@ -21,9 +20,6 @@ export type NotificationType =
   | "allocator_intro_request"
   | "allocator_admin_intro"
   | "manager_admin_intro"
-  | "founder_new_strategy"
-  | "founder_intro_request"
-  | "founder_generic"
   | "alert_digest"
   | "signup_approved";
 
@@ -59,15 +55,8 @@ function getAuditAdminClient(): ReturnType<typeof createAdminClient> | null {
 // skipped with a logged warning and an audited 'failed' row.
 const PLATFORM_NAME = process.env.PLATFORM_NAME ?? "Quantalyze";
 /**
- * Runtime read of the founder/admin email so a delayed env-var injection
- * (a race between Vercel's runtime-env wiring and module init, or a test
- * that sets ADMIN_EMAIL between imports) is observed by every caller —
- * NOT the module-import-time snapshot. Pre-fix the module captured this
- * once at import; the for-quants-lead route's `if (!process.env.ADMIN_EMAIL)`
- * gate would pass on a re-read, but `notifyFounderGeneric` would then
- * silently early-return on the stale empty value, recreating the exact
- * silent-failure G9.B.7 was meant to prevent. Red-team specialist
- * regression.
+ * The founder's address for the copy the two admin-facilitated intro mails send.
+ * Read at call time, so an env var set after this module was imported is seen.
  */
 export function founderEmail(): string {
   return process.env.ADMIN_EMAIL ?? "";
@@ -141,13 +130,6 @@ async function insertCorrelationMapping(
  * returns 200 even when the approval email permanently failed — the docstring
  * claimed a 500 the implementation could not produce.
  *
- * WR-01: pass `throwOnSkip: true` to learn that a send was SKIPPED for want of
- * configuration (no Resend client, or no PLATFORM_EMAIL sender): send() then
- * throws EmailSkippedError instead of returning as if the message went out.
- * Unlike `throwOnFailure` it does NOT make a rejected Resend send throw, so a
- * caller can record "not sent, not configured" apart from "tried and failed".
- * Both flags default to false; no existing caller changes behaviour.
- *
  * The `notificationType` parameter is required so operators can filter the
  * audit trail by category (e.g., "manager_intro_request" vs "alert_digest").
  *
@@ -162,10 +144,7 @@ async function send(
   html: string,
   notificationType: NotificationType,
   cc?: string | string[],
-  {
-    throwOnFailure = false,
-    throwOnSkip = false,
-  }: { throwOnFailure?: boolean; throwOnSkip?: boolean } = {},
+  { throwOnFailure = false }: { throwOnFailure?: boolean } = {},
 ): Promise<void> {
   if (!to) {
     // H1 (red-team): honour throwOnFailure at the empty-recipient guard.
@@ -189,18 +168,6 @@ async function send(
       "[email] recipient rejected by sanitizeEmailRecipient (header-injection guard):",
       JSON.stringify(to),
     );
-    // A set-but-malformed recipient (e.g. a mistyped ADMIN_EMAIL) is a
-    // configuration skip: the send was never attempted. Callers that opt into
-    // `throwOnSkip` get a fixed-message EmailSkippedError that does NOT echo
-    // the address, so the route can record it as not sent without storing or
-    // reporting the value. Takes precedence over throwOnFailure's echoing
-    // message because the recorded text lands in a CRM column.
-    if (throwOnSkip) {
-      throw new EmailSkippedError(
-        "recipient_invalid",
-        "[email] Recipient address rejected by sanitization guard — send skipped",
-      );
-    }
     // SF-F2: honour throwOnFailure here too — a rejected address is a
     // delivery failure from the caller's perspective. Without this, callers
     // that pass throwOnFailure=true (e.g. approve routes) silently received
@@ -301,15 +268,12 @@ async function send(
     // propagates. Without this, a void fire-and-forget leaves the row in
     // 'queued' when the throw races ahead of the update, and operators
     // querying queued+age>threshold find phantom rows that were never sent.
-    if (throwOnFailure || throwOnSkip) {
+    if (throwOnFailure) {
       await markDispatch(admin, dispatchId, {
         status: "failed",
         error: "Resend not configured",
       });
-      throw new EmailSkippedError(
-        "resend_not_configured",
-        "[email] Resend not configured — send failed",
-      );
+      throw new Error("[email] Resend not configured — send failed");
     }
     // Fire-and-forget: on the non-throwing path, audit trail updates must
     // never block the caller — but schedule via `after()` so the write
@@ -330,15 +294,12 @@ async function send(
   const senderEmail = getPlatformEmail();
   if (!senderEmail) {
     console.warn("[email] PLATFORM_EMAIL not configured — skipping send to", safeTo);
-    if (throwOnFailure || throwOnSkip) {
+    if (throwOnFailure) {
       await markDispatch(admin, dispatchId, {
         status: "failed",
         error: "PLATFORM_EMAIL not configured",
       });
-      throw new EmailSkippedError(
-        "platform_email_not_configured",
-        "[email] PLATFORM_EMAIL not configured — send failed",
-      );
+      throw new Error("[email] PLATFORM_EMAIL not configured — send failed");
     }
     scheduleDispatchAudit(() =>
       markDispatch(admin, dispatchId, {
@@ -754,65 +715,6 @@ export async function notifyAllocatorIntroStatus(
   );
 }
 
-// --- Founder notifications ---
-
-/**
- * Shared fallback ladder for "who submitted this" labels in founder
- * emails and admin UIs. Prefers the profile display name, falls back
- * to the firm/company, then the auth email, then a hard-coded
- * sentinel. Used by the wizard finalize path and the legacy
- * notify-submission route so both produce identical manager strings.
- */
-export async function resolveManagerName(
-  admin: ReturnType<typeof createAdminClient>,
-  user: { id: string; email?: string | null },
-): Promise<string> {
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("display_name, company")
-    .eq("id", user.id)
-    .single();
-  return profile?.display_name ?? profile?.company ?? user.email ?? "Unknown";
-}
-
-export async function notifyFounderNewStrategy(
-  strategyName: string,
-  managerName: string,
-) {
-  const founder = founderEmail();
-  if (!founder) return;
-  const safeStrategy = escapeHtml(strategyName);
-  const safeManager = escapeHtml(managerName);
-  await send(
-    founder,
-    safeSubject(`New strategy submitted: ${strategyName}`),
-    `<p>A new strategy has been submitted for review.</p>
-     <p><strong>Strategy:</strong> ${safeStrategy}<br/>
-     <strong>Manager:</strong> ${safeManager}</p>
-     <p><a href="${APP_URL}/admin" style="color:${BRAND_COLOR};">Review in admin dashboard</a></p>`,
-    "founder_new_strategy",
-  );
-}
-
-export async function notifyFounderIntroRequest(
-  allocatorName: string,
-  strategyName: string,
-) {
-  const founder = founderEmail();
-  if (!founder) return;
-  const safeAllocator = escapeHtml(allocatorName);
-  const safeStrategy = escapeHtml(strategyName);
-  await send(
-    founder,
-    safeSubject(`New intro request: ${allocatorName} → ${strategyName}`),
-    `<p>A new introduction has been requested.</p>
-     <p><strong>Allocator:</strong> ${safeAllocator}<br/>
-     <strong>Strategy:</strong> ${safeStrategy}</p>
-     <p><a href="${APP_URL}/admin" style="color:${BRAND_COLOR};">Manage in admin dashboard</a></p>`,
-    "founder_intro_request",
-  );
-}
-
 // --- Self-serve intro confirmation (POST /api/intro) ---
 
 /**
@@ -1007,42 +909,5 @@ export async function sendAlertDigest(
     </div>
   `,
     "alert_digest",
-  );
-}
-
-/**
- * Generic founder notification — used for account deletion requests and other
- * admin-side signals that don't fit the purpose-built helpers above.
- *
- * The caller is responsible for HTML-escaping any user-supplied fields they
- * interpolate into bodyHtml. The subject is sanitized here for header safety.
- *
- * WR-01: `throwOnSkip: true` makes a configuration skip (no Resend client, no
- * PLATFORM_EMAIL sender) throw EmailSkippedError, so a caller that records a
- * delivery outcome (the for-quants-lead route) never reads a skip as a send.
- * A malformed recipient (a set-but-invalid ADMIN_EMAIL) is a skip too and
- * throws EmailSkippedError("recipient_invalid") with a fixed message.
- * `throwOnFailure: true` additionally surfaces a REAL Resend rejection (after
- * the 3 attempts) as a thrown Error, so the caller does not stamp a rejected
- * send as delivered. The defaults keep the swallow-everything behaviour the
- * other callers rely on.
- */
-export async function notifyFounderGeneric(
-  subject: string,
-  bodyHtml: string,
-  {
-    throwOnSkip = false,
-    throwOnFailure = false,
-  }: { throwOnSkip?: boolean; throwOnFailure?: boolean } = {},
-) {
-  const founder = founderEmail();
-  if (!founder) return;
-  await send(
-    founder,
-    safeSubject(subject),
-    `<div style="font-family:'DM Sans',sans-serif;max-width:600px;">${bodyHtml}${SIGNATURE}</div>`,
-    "founder_generic",
-    undefined,
-    { throwOnSkip, throwOnFailure },
   );
 }

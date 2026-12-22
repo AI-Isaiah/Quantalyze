@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { assertSameOrigin } from "@/lib/csrf";
 import { assertProfileApproved } from "@/lib/api/approval-gate";
 import { userActionLimiter, checkLimit, isRateLimitMisconfigured } from "@/lib/ratelimit";
@@ -8,6 +9,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 import { readViewerAum } from "@/lib/dollar-figures";
 import { holdCapture } from "@/lib/hold-capture";
+import { recomposeSweptBooks } from "@/lib/recompose-swept-books";
 
 /**
  * GET  /api/strategies/draft/[id] — fetch a specific wizard draft for
@@ -232,8 +234,26 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
   // Hard-delete the linked api_keys row ONLY if no other strategy still
   // references it. Otherwise the FK's ON DELETE SET NULL would silently break
   // another strategy that happened to share the same key.
+  //
+  // 294 KEYREMOVAL: a draft can sit on a key that is already connected ("Finish setup" on a
+  // stored key). A key with holdings is that owner's connected account, not a leftover of this
+  // draft, so it is never swept. The RPC holds the same rule; here a failed check also keeps
+  // the key.
+  let keepKey = false;
   if (draft.api_key_id) {
+    const { data: held, error: heldErr } = await supabase
+      .from("allocator_holdings")
+      .select("id")
+      .eq("api_key_id", draft.api_key_id)
+      .limit(1);
+    if (heldErr) {
+      console.warn("[strategies/draft DELETE] holdings check failed (key kept):", heldErr);
+    }
+    keepKey = heldErr !== null || held.length > 0;
+  }
+  if (draft.api_key_id && !keepKey) {
     const keyToRevoke = draft.api_key_id;
+    const startedAt = new Date();
     // M-0347: the check + delete is ONE atomic statement inside the
     // delete_api_key_if_unreferenced RPC:
     //   DELETE FROM api_keys WHERE id=$1 AND user_id=auth.uid()
@@ -265,6 +285,9 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
         entity_id: keyToRevoke,
         metadata: { reason: "wizard_draft_cleanup", strategy_id: id },
       });
+      // 294 KEYREMOVAL: a key with history was tombstoned, and the RPC queues no recompute.
+      // @audit-skip: queues a derived-figures recompute; the key removal itself is audited above.
+      await recomposeSweptBooks(createAdminClient(), { startedAt, userId });
     }
   }
 

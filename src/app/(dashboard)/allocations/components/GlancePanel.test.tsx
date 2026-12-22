@@ -234,7 +234,7 @@ describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
           keyTerminals: THREE_TERMINALS as never,
           // A dated-unpriced key that holds no terminal is a fourth row with no capital.
           unpricedNativeAccounts: [
-            { apiKeyId: "key-dbt", label: "Deribit \u2014 Opts", kind: "dated", day: "2027-03-15" },
+            { apiKeyId: "key-dbt", label: "Deribit \u2014 Opts", kind: "dated", day: "2027-03-15", input: "btc_close" },
           ],
         })}
       />,

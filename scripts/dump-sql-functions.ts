@@ -392,53 +392,20 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
-  // ⭐ 2026-12-21: the five Phase 294 KEYREMOVAL plan 07 rows below (`snapshot-only`) clear on the re-dump taken
-  // after 20261221120000_key_lifecycle_tombstone.sql applied to PROD, the same act every row above cleared by.
   {
-    name: "_enqueue_lifecycle_recompute",
+    name: "drop_erased_allocator_write",
     side: "snapshot-only",
-    capturedAt: "2026-12-21",
+    capturedAt: "2026-12-22",
     clearedBy:
-      "a re-dump of supabase/schema/baseline.sql taken after 20261221120000_key_lifecycle_tombstone.sql applied to PROD",
+      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
     reason:
-      "Phase 294 KEYREMOVAL plan 07: the private helper that enqueues the caller's allocator compose in the same transaction as a key disconnect, delete or reconnect (KEY-01). It lands in a forward migration while supabase/schema/baseline.sql still predates it.",
+      "Phase 303 ERASEBOOK defines the erased-user trigger function in migration 20261222230000_sanitize_user_erases_derived_book.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
   },
-  {
-    name: "_tombstone_api_key",
-    side: "snapshot-only",
-    capturedAt: "2026-12-21",
-    clearedBy:
-      "a re-dump of supabase/schema/baseline.sql taken after 20261221120000_key_lifecycle_tombstone.sql applied to PROD",
-    reason:
-      "Phase 294 KEYREMOVAL plan 07: the one private writer of an api_keys tombstone: credentials NULL, deleted_at set, history kept (KEY-02). It lands in a forward migration while supabase/schema/baseline.sql still predates it.",
-  },
-  {
-    name: "_api_key_feeds_strategy",
-    side: "snapshot-only",
-    capturedAt: "2026-12-21",
-    clearedBy:
-      "a re-dump of supabase/schema/baseline.sql taken after 20261221120000_key_lifecycle_tombstone.sql applied to PROD",
-    reason:
-      "Phase 294 KEYREMOVAL plan 07: the one private predicate that says a key feeds a strategy, used by the delete refusal and the link triggers (KEY-03). It lands in a forward migration while supabase/schema/baseline.sql still predates it.",
-  },
-  {
-    name: "_api_key_has_history",
-    side: "snapshot-only",
-    capturedAt: "2026-12-21",
-    clearedBy:
-      "a re-dump of supabase/schema/baseline.sql taken after 20261221120000_key_lifecycle_tombstone.sql applied to PROD",
-    reason:
-      "Phase 294 KEYREMOVAL plan 07: the private predicate that says a key carries book history, used by the two draft sweeps (KEY-02). It lands in a forward migration while supabase/schema/baseline.sql still predates it.",
-  },
-  {
-    name: "get_allocator_recompute_state",
-    side: "snapshot-only",
-    capturedAt: "2026-12-21",
-    clearedBy:
-      "a re-dump of supabase/schema/baseline.sql taken after 20261221120000_key_lifecycle_tombstone.sql applied to PROD",
-    reason:
-      "Phase 294 KEYREMOVAL plan 07: the owner-scoped read of the allocator's recompute status, shown after a key lifecycle action (KEY-01). It lands in a forward migration while supabase/schema/baseline.sql still predates it.",
-  },
+  // ⭐ 2026-12-22: the five Phase 294 KEYREMOVAL plan 07 rows (`_enqueue_lifecycle_recompute`,
+  // `_tombstone_api_key`, `_api_key_feeds_strategy`, `_api_key_has_history` and
+  // `get_allocator_recompute_state`, `snapshot-only`, captured 2026-12-21) are DELETED: the re-dump
+  // taken after 20261221120000_key_lifecycle_tombstone.sql applied to PROD landed as v0.133.162.15,
+  // and the gate then reported each one `ratchet-stale`.
   // ⭐ 2026-12-20: the Phase 297 DOLLARREAD plan 01 row (`read_strategy_dollar_figures`,
   // `snapshot-only`, captured 2026-12-20) is DELETED: the re-dump taken after
   // 20261220120000_read_strategy_dollar_figures.sql applied to PROD landed as v0.133.161.7, and the

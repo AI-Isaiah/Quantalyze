@@ -72,12 +72,9 @@ vi.mock("@/lib/admin", () => ({
 
 vi.mock("@/lib/email", () => ({
   notifyManagerApproved: vi.fn(),
-  notifyFounderIntroRequest: vi.fn(),
   notifyAllocatorIntroStatus: vi.fn(),
-  notifyFounderGeneric: vi.fn(),
   sendAlertDigest: vi.fn(),
   escapeHtml: (s: string) => s,
-  resolveManagerName: async () => "Manager",
 }));
 
 vi.mock("@/lib/analytics/usage-events", () => ({

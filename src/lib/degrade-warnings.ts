@@ -126,6 +126,11 @@ export const ACTION_SENTENCES = {
     sentence: "It is priced once that day's BTC close is stored.",
     link: "none",
   },
+  // 291 FX-06: the wait for a euro day. A EUR sentence ends on this, never on A-WAIT-CLOSE.
+  "A-WAIT-FIXING": {
+    sentence: "It is priced once an ECB fixing for that day is stored.",
+    link: "none",
+  },
   "A-DISCONNECT-DUP": {
     sentence: "Disconnect one of them on the Exchanges page and the history rebuilds.",
     link: "exchanges",
@@ -590,6 +595,33 @@ export const DEGRADE_WARNINGS = [
       out.push(
         `: no BTC close is stored for ${many ? "those days" : "that day"}, so ${a.items.length > 1 ? "they" : "it"} could not be priced in USD. `,
         { action: "A-WAIT-CLOSE" },
+      );
+      return out;
+    },
+  },
+  // 291 UI-SPEC § History line: the euro twin of the entry above, one sentence per price input so
+  // each names its own missing figure and action. The clause is 288's short form and does not repeat
+  // the carry limit (OI-3); the pronoun follows the shipped plural rule while the action sentence
+  // stays singular, as approved for BTC (OI-11).
+  {
+    id: "allocation.unpriced-history-eur",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-WAIT-FIXING",
+    /** Interior gaps only, as above: this is about the curve, never the total. */
+    text: (a: {
+      items: ReadonlyArray<{ label: string; holeDays: number }>;
+    }): DegradeSegment[] => {
+      const out: DegradeSegment[] = ["The equity history leaves out "];
+      a.items.forEach((item, i) => {
+        if (i > 0) out.push(i === a.items.length - 1 ? " and " : ", ");
+        out.push({ label: item.label }, ` on ${item.holeDays} ${item.holeDays === 1 ? "day" : "days"}`);
+      });
+      const many = a.items.length > 1 || a.items.some((item) => item.holeDays > 1);
+      out.push(
+        `: no ECB fixing is stored for ${many ? "those days" : "that day"}, so ${a.items.length > 1 ? "they" : "it"} could not be priced in USD. `,
+        { action: "A-WAIT-FIXING" },
       );
       return out;
     },

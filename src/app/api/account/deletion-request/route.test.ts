@@ -18,7 +18,7 @@ vi.mock("server-only", () => ({}));
  *   4. Dedups against `data_deletion_requests` rows from the same user in
  *      the last 24 hours where `completed_at IS NULL`. If one exists,
  *      returns 200 with the EXISTING row's id and never inserts a new row
- *      and never sends a duplicate founder email.
+ *      and never raises a duplicate founder alert.
  *
  * The tests assert (4) by recording every `.from(...).insert(...)` call on
  * the supabase stub. Test 1 ("first POST") must call insert once. Test 2
@@ -175,11 +175,19 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: createAdminClientMock,
 }));
 
-// notifyFounderGeneric is fire-and-forget — stub so tests don't try to
-// actually send Resend mail.
-vi.mock("@/lib/email", () => ({
-  escapeHtml: (s: string) => s,
-  notifyFounderGeneric: vi.fn(async () => undefined),
+// The founder alert is stubbed here; src/lib/founder-alert.test.ts drives the
+// real helper through this route.
+const sendFounderAlertMock = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("@/lib/founder-alert", () => ({
+  sendFounderAlert: sendFounderAlertMock,
+}));
+
+// after() needs a request scope; run the callback at once.
+vi.mock("next/server", async () => ({
+  ...(await vi.importActual<typeof import("next/server")>("next/server")),
+  after: (callback: () => unknown) => {
+    void callback();
+  },
 }));
 
 describe("POST /api/account/deletion-request", () => {
@@ -190,6 +198,7 @@ describe("POST /api/account/deletion-request", () => {
     supabaseState.rpcCalls = [];
     supabaseState.auditRpcThrows = false;
     createAdminClientMock.mockClear();
+    sendFounderAlertMock.mockClear();
   });
 
   /**
@@ -293,6 +302,18 @@ describe("POST /api/account/deletion-request", () => {
     expect(body.request_id).toBe("req-2");
     expect(supabaseState.insertCalls).toBe(2);
     expect(supabaseState.rows).toHaveLength(2);
+  });
+
+  it("alerts the founder once, with the new row's id, and not again on the dedup path", async () => {
+    const { POST } = await import("./route");
+
+    await POST(makeRequest());
+    expect(sendFounderAlertMock.mock.calls).toEqual([
+      [{ kind: "deletion_request", id: "req-1" }],
+    ]);
+
+    await POST(makeRequest());
+    expect(sendFounderAlertMock).toHaveBeenCalledTimes(1);
   });
 
   // PR 3 — CSRF Origin/Referer integration coverage. Each rejection asserts

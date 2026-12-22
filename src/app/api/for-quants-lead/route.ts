@@ -8,48 +8,20 @@ import {
   getClientIp,
   sanitizeInetForDb,
 } from "@/lib/ratelimit";
-import { notifyFounderGeneric, escapeHtml } from "@/lib/email";
-import { EmailSkippedError } from "@/lib/email-skip";
+import { sendFounderAlert } from "@/lib/founder-alert";
 import type { WizardStepKey } from "@/lib/wizard/localStorage";
 import {
   CONTACT_SOURCES,
   CONTACT_TOPICS,
-  CONTACT_TOPIC_LABELS,
   CONTACT_REFERENCE_MAX,
 } from "@/lib/contact";
 
 /**
- * Once-per-process flag for the missing-FOUNDER_EMAIL warning. We only
- * want to notify Sentry once per cold start, not once per request, so
- * a silent misconfig still surfaces but doesn't spam the issue tracker.
- * Module-scope so the flag is shared across all in-flight requests on
- * the same warm instance. G9.B.7.
- *
- * Tests reset this via `vi.resetModules()` + a fresh `await import('./route')`
- * — Next.js route files MUST only export the HTTP-method handlers and
- * route segment config (no test-only exports).
+ * Fixed `notify_error` text for an alert Sentry did not confirm. The founder CRM
+ * shows it, so it carries no detail, and it promises no retry: the alert's own
+ * row insert can fail too.
  */
-let founderEmailMissingWarned = false;
-
-/**
- * Once-per-process flag for the "founder email skipped" Sentry report (WR-01).
- * Resend or PLATFORM_EMAIL being unset is a standing configuration state, not
- * a per-lead event, so Sentry hears about it once per cold start while every
- * lead still gets its own `notify_error` marker. Same reset story as above.
- */
-let founderNotifySkipWarned = false;
-
-/**
- * Fixed `notify_error` text for a founder email that was never attempted
- * because Resend or the sender address is not configured. Fixed on purpose:
- * the CRM shows it to the founder, and no configuration detail belongs there.
- */
-const FOUNDER_NOTIFY_SKIPPED_REASON =
-  "Founder email not sent: Resend or PLATFORM_EMAIL not configured";
-
-/** Same, for an ADMIN_EMAIL that is set but not a usable address. Never echoes the value. */
-const FOUNDER_NOTIFY_RECIPIENT_INVALID_REASON =
-  "Founder email not sent: ADMIN_EMAIL is not a valid address";
+const NOTIFY_REFUSED_REASON = "Sentry did not confirm the alert";
 
 /**
  * Cheap stable hash for user-agent strings, used to scope the
@@ -80,38 +52,11 @@ function hashUserAgent(ua: string | null): string {
  */
 function captureFailure(
   err: unknown,
-  stage:
-    | "admin_init"
-    | "db_insert"
-    | "founder_notify"
-    | "founder_email_unset"
-    | "founder_notify_skipped",
+  stage: "admin_init" | "db_insert",
   extra: Record<string, unknown> = {},
 ): void {
   void import("@sentry/nextjs")
     .then((Sentry) => {
-      if (stage === "founder_email_unset") {
-        Sentry.captureMessage(
-          "[for-quants-lead] ADMIN_EMAIL is unset — founder will not be notified",
-          {
-            level: "error",
-            tags: { route: "for-quants-lead", stage },
-            extra,
-          },
-        );
-        return;
-      }
-      if (stage === "founder_notify_skipped") {
-        Sentry.captureMessage(
-          "[for-quants-lead] Resend, PLATFORM_EMAIL or ADMIN_EMAIL is not usable — founder email skipped",
-          {
-            level: "error",
-            tags: { route: "for-quants-lead", stage },
-            extra,
-          },
-        );
-        return;
-      }
       Sentry.captureException(err, {
         tags: { route: "for-quants-lead", stage },
         extra,
@@ -135,7 +80,7 @@ function captureFailure(
  * already on record today). Clients render success only on `stored`.
  *
  * Writes a lead to `for_quants_leads` via the service-role client and
- * emails the founder. Cannot reuse `/api/intro` — that route requires
+ * raises a founder alert in Sentry. Cannot reuse `/api/intro` — that route requires
  * an authenticated allocator and a `strategy_id`.
  *
  * Defense layers:
@@ -150,13 +95,14 @@ function captureFailure(
  *   3. Zod validation of the body.
  *   4. Service-role insert only. The table has RLS enabled with zero
  *      policies, so an anon JWT can't reach it.
- *   5. Side effects (founder email, analytics) run inside `after()` so
+ *   5. Side effects (founder alert, analytics) run inside `after()` so
  *      Vercel's Fluid Compute keeps the function alive until they
  *      complete, instead of abandoning the promise mid-flight.
  *
  * Graceful degradation:
  *   - Upstash unconfigured → requests pass.
- *   - Resend unconfigured → lead still writes, response is 200.
+ *   - Sentry refuses the alert → lead still writes, response is 200, the row
+ *     is marked.
  *   - PostHog unconfigured → event silently dropped, lead still lands.
  */
 
@@ -527,7 +473,7 @@ export async function POST(req: NextRequest) {
   // Layer 3b — H-0270 honeypot short-circuit. `website` is a hidden
   // field (see RequestCallModal) that a human form-filler never sees or
   // touches; a non-empty value is a strong automated-submitter signal.
-  // Drop the lead with a SUCCESS-shaped 200 — insert nothing, email no
+  // Drop the lead with a SUCCESS-shaped 200 — insert nothing, alert no
   // one — so the bot believes it succeeded and does not escalate, while
   // the operator still sees the trip in logs. Returning a 400 would tell
   // the bot exactly which field to leave blank next time. This is the
@@ -618,7 +564,7 @@ export async function POST(req: NextRequest) {
   // requires a user_id; this caller has no user session. Lead-capture
   // funnel metrics live in PostHog (client-side trackForQuantsEventClient
   // — server-side capture was removed in G9.B.1). Per ADR-0023 §3.
-  // The 4 marker-write @audit-skips inside the after() callback below
+  // The marker-write @audit-skips inside the after() callback below
   // share this rationale; they reference @audit-skip-anchor:lead-insert
   // by anchor name so a future refactor that reorders this file does
   // not silently desync the back-references.
@@ -633,7 +579,7 @@ export async function POST(req: NextRequest) {
   // day. A 23505 unique-violation here means "this lead was already captured
   // today" — return the SAME idempotent success the original POST returned, and
   // fall through BEFORE the after() block so we do NOT fire a second founder
-  // email for the duplicate. Distinct days still insert normally.
+  // alert for the duplicate. Distinct days still insert normally.
   //
   // `duplicate` is answered ONLY for request-a-call. A contact message is never
   // deduplicated (the index is partial, WHERE source = 'request_call'), so a
@@ -677,22 +623,11 @@ export async function POST(req: NextRequest) {
   // successful POST (RequestCallModal handleSubmit) using its own
   // distinctId, mirroring how the click and view events are captured.
   after(async () => {
-    // audit-2026-05-07 G9.B.7 (PR-1b extension, migration 115):
-    // record the notify-attempt timestamp the moment we begin the
-    // founder-notify path. Pre-fix the founder CRM had no way to
-    // distinguish "lead inserted, founder never told (transient
-    // Resend outage / ADMIN_EMAIL unset)" from "lead inserted,
-    // founder notified" — a stuck queue rendered as "All caught
-    // up". The marker write itself is wrapped in try/catch because
-    // a marker-write failure must NEVER block the actual email send;
-    // worst case the operator sees a clean send with no marker (same
-    // pre-migration shape).
-    // supabase-js returns Postgres errors (42703 column missing,
-    // 42501 RLS denied, etc.) as `{ error }` on the response — it
-    // does NOT throw. Capture both response-level errors and the
-    // network-level throw so a genuinely failed marker write is
-    // visible to operators (the founder CRM will still render the
-    // row, just without the badge).
+    // audit-2026-05-07 G9.B.7 (migration 115): record the attempt before the
+    // alert goes out, so the founder CRM can tell "never confirmed" from "never
+    // tried". A failed marker write must not stop the alert. supabase-js returns
+    // Postgres errors (42703, 42501, …) as `{ error }` and does not throw, so
+    // both shapes are warned about.
     // @audit-skip: founder-CRM internal state marker on unauthenticated
     // lead row. See @audit-skip-anchor:lead-insert.
     try {
@@ -713,146 +648,35 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // G9.B.7: notifyFounderGeneric silently returns early when
-    // ADMIN_EMAIL is unset (see src/lib/email.ts:55,685). A misconfig
-    // would land every lead in the DB but never alert the founder, and
-    // the inner try/catch would not fire (the helper doesn't throw).
-    // Detect the misconfig once per process and surface it via Sentry
-    // so the silent path stops being invisible.
-    if (!process.env.ADMIN_EMAIL) {
-      console.warn(
-        "[for-quants-lead] ADMIN_EMAIL is unset — founder notification skipped",
-      );
-      if (!founderEmailMissingWarned) {
-        founderEmailMissingWarned = true;
-        captureFailure(null, "founder_email_unset", { lead_id: leadId });
-      }
-      // Record the configuration error in notify_error so the founder
-      // CRM "stuck pending notify" badge fires on this row even though
-      // notifyFounderGeneric didn't throw. notify_succeeded_at stays
-      // NULL — the email never went out.
-      // @audit-skip: founder-CRM internal state marker on unauthenticated
-      // lead row. See @audit-skip-anchor:lead-insert.
-      try {
-        const { error: markerErr } = await admin
-          .from("for_quants_leads")
-          .update({ notify_error: "ADMIN_EMAIL unset" })
-          .eq("id", leadId);
-        if (markerErr) {
-          console.warn(
-            "[for-quants-lead] notify_error (ADMIN_EMAIL unset) marker write failed (non-blocking):",
-            markerErr,
-          );
-        }
-      } catch (markerErr) {
-        console.warn(
-          "[for-quants-lead] notify_error (ADMIN_EMAIL unset) marker write threw (non-blocking):",
-          markerErr,
-        );
-      }
-      return;
-    }
+    // D-11: the helper stamps `notify_succeeded_at` once Sentry takes the alert,
+    // also when its sweep delivers it later. Only a refusal is written here.
+    const accepted = await sendFounderAlert({
+      kind:
+        parsed.source === "contact_form"
+          ? "lead_contact_form"
+          : "lead_request_call",
+      id: leadId,
+    });
+    if (accepted) return;
 
+    // @audit-skip: founder-CRM internal state marker on unauthenticated
+    // lead row. See @audit-skip-anchor:lead-insert.
     try {
-      if (parsed.source === "contact_form") {
-        const topicLabel = CONTACT_TOPIC_LABELS[parsed.topic];
-        await notifyFounderGeneric(
-          `Contact form (${topicLabel}): ${parsed.name}`,
-          `<p>A new /contact form message was submitted.</p>
-         <p>
-           <strong>Topic:</strong> ${escapeHtml(topicLabel)}<br/>
-           <strong>Name:</strong> ${escapeHtml(parsed.name)}<br/>
-           ${parsed.firm ? `<strong>Firm:</strong> ${escapeHtml(parsed.firm)}<br/>` : ""}
-           <strong>Email:</strong> ${escapeHtml(parsed.email)}<br/>
-           ${parsed.reference ? `<strong>Reference:</strong> ${escapeHtml(parsed.reference)}<br/>` : ""}
-         </p>
-         <p><strong>Message:</strong><br/>${escapeHtml(parsed.message)}</p>
-         <p style="color:#666;font-size:12px;">Lead id: ${leadId}</p>`,
-          { throwOnSkip: true, throwOnFailure: true },
-        );
-      } else {
-        await notifyFounderGeneric(
-          `Request a Call: ${parsed.name} at ${parsed.firm}`,
-          `<p>A new /for-quants Request a Call lead was submitted.</p>
-         <p>
-           <strong>Name:</strong> ${escapeHtml(parsed.name)}<br/>
-           <strong>Firm:</strong> ${escapeHtml(parsed.firm)}<br/>
-           <strong>Email:</strong> ${escapeHtml(parsed.email)}<br/>
-           ${parsed.preferred_time ? `<strong>Preferred time:</strong> ${escapeHtml(parsed.preferred_time)}<br/>` : ""}
-         </p>
-         ${parsed.notes ? `<p><strong>Notes:</strong><br/>${escapeHtml(parsed.notes)}</p>` : ""}
-         <p style="color:#666;font-size:12px;">Lead id: ${leadId}</p>`,
-          { throwOnSkip: true, throwOnFailure: true },
-        );
-      }
-      // Clean send — pair the attempt timestamp with a success
-      // timestamp so the CRM's "stuck pending notify" predicate
-      // (attempted IS NOT NULL AND succeeded IS NULL) flips false.
-      // @audit-skip: founder-CRM internal state marker on unauthenticated
-      // lead row. See @audit-skip-anchor:lead-insert.
-      try {
-        const { error: markerErr } = await admin
-          .from("for_quants_leads")
-          .update({ notify_succeeded_at: new Date().toISOString() })
-          .eq("id", leadId);
-        if (markerErr) {
-          console.warn(
-            "[for-quants-lead] notify_succeeded_at marker write failed (non-blocking):",
-            markerErr,
-          );
-        }
-      } catch (markerErr) {
+      const { error: markerErr } = await admin
+        .from("for_quants_leads")
+        .update({ notify_error: NOTIFY_REFUSED_REASON })
+        .eq("id", leadId);
+      if (markerErr) {
         console.warn(
-          "[for-quants-lead] notify_succeeded_at marker write threw (non-blocking):",
+          "[for-quants-lead] notify_error marker write failed (non-blocking):",
           markerErr,
         );
       }
-    } catch (err) {
-      console.warn("[for-quants-lead] founder notify failed (non-blocking):", err);
-      // WR-01: a SKIPPED send (Resend or PLATFORM_EMAIL unset) is recorded as
-      // not sent, with a fixed reason, and reported to Sentry once per
-      // process. It is a standing configuration state, so a per-lead
-      // exception would only bury the real send failures below.
-      const skipped = err instanceof EmailSkippedError;
-      if (skipped) {
-        if (!founderNotifySkipWarned) {
-          founderNotifySkipWarned = true;
-          captureFailure(null, "founder_notify_skipped", {
-            lead_id: leadId,
-            reason: err.reason,
-          });
-        }
-      } else {
-        captureFailure(err, "founder_notify", { lead_id: leadId });
-      }
-      // Persist a sanitized error string so the founder CRM can show
-      // why the send failed (auth vs network vs body validation)
-      // without forcing operators into Sentry archaeology. Truncated
-      // to 500 chars to keep the column from absorbing a huge stack.
-      const sanitized = skipped
-        ? err.reason === "recipient_invalid"
-          ? FOUNDER_NOTIFY_RECIPIENT_INVALID_REASON
-          : FOUNDER_NOTIFY_SKIPPED_REASON
-        : (err instanceof Error ? err.message : String(err)).slice(0, 500);
-      // @audit-skip: founder-CRM internal state marker on unauthenticated
-      // lead row. See @audit-skip-anchor:lead-insert.
-      try {
-        const { error: markerErr } = await admin
-          .from("for_quants_leads")
-          .update({ notify_error: sanitized })
-          .eq("id", leadId);
-        if (markerErr) {
-          console.warn(
-            "[for-quants-lead] notify_error (send threw) marker write failed (non-blocking):",
-            markerErr,
-          );
-        }
-      } catch (markerErr) {
-        console.warn(
-          "[for-quants-lead] notify_error (send threw) marker write threw (non-blocking):",
-          markerErr,
-        );
-      }
+    } catch (markerErr) {
+      console.warn(
+        "[for-quants-lead] notify_error marker write threw (non-blocking):",
+        markerErr,
+      );
     }
   });
 
@@ -865,7 +689,7 @@ export async function POST(req: NextRequest) {
   // without a server-side UNIQUE constraint on (lower(email),
   // date_trunc('day', created_at)) — which lives in a migration owned
   // by PR-5 — two concurrent same-email retries BOTH insert separate
-  // rows AND BOTH fire founder emails AND BOTH receive the same token.
+  // rows AND BOTH fire founder alerts AND BOTH receive the same token.
   // A client trusting the token would silently discard real leads from
   // its retry buffer while the founder still received duplicates. The
   // token thus did the OPPOSITE of what its docblock claimed for the

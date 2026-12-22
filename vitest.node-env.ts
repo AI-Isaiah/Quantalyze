@@ -241,6 +241,7 @@ export const NODE_ENV_TEST_FILES: string[] = [
   "src/lib/factsheet/period-buckets.test.ts",
   "src/lib/factsheet/quantiles.test.ts",
   "src/lib/for-quants-leads-projection.test.ts",
+  "src/lib/founder-alert.test.ts",
   "src/lib/founder-lp/email-templates.test.ts",
   "src/lib/founder-lp/readiness.test.ts",
   "src/lib/freshness.test.ts",

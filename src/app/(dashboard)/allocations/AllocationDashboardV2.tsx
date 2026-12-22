@@ -21,6 +21,7 @@ import { MandateTabPanel } from "./MandateTabPanel";
 import { historyGate, resolveNotSyncingKeys } from "./lib/history-gate";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
+import type { PriceInput } from "@/lib/native-price-inputs";
 import { apiKeyLabelById } from "@/lib/api-key-label";
 import { allocationAum, buildStrategyRows } from "@/lib/aum-breakdown";
 import { AumByStrategyTable } from "./components/AumByStrategyTable";
@@ -411,7 +412,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           of 167.1.2.1 is not rendered. The reconstruct job is retired, so a
           capped key can never clear and the derived series is the curve. */}
       {/* Phase 164.6.6.2.1 plan 17 (D-09, D-20): the total in dollars drops an
-          account whose BTC close is not stored for a day, so it is named here
+          account whose BTC close or ECB fixing is not stored for a day, so it is named here
           rather than left as an unexplained drop. Ready only, like the note
           above. */}
       {!isRebuilding &&
@@ -652,6 +653,14 @@ function DepartedHistoryNote() {
  * "BTC close" is the stored daily close, the only fact the data guarantees about
  * the price. Muted, not a warning: the total shown is right for the accounts it
  * covers.
+ *
+ * 291 FX-06: each dated or history account names the price it is missing
+ * (`input`). The history skips are one sentence per input, the euro one first.
+ * The dated sentence says "no BTC close", so only BTC accounts enter it: a euro
+ * day is stated by the S1 line of the UI change (UI-SPEC OI-10), and R-8's merge
+ * order (the reader, then that line, then the `input` writer) keeps a euro dated
+ * entry from reaching this page before the line exists. An input outside the
+ * closed set (null) has no sentence that names its cause, so it has none.
  */
 function UnpricedAccountNote({
   accounts,
@@ -661,7 +670,7 @@ function UnpricedAccountNote({
   const sorted = [...accounts].sort(
     (a, b) => a.label.localeCompare(b.label) || a.apiKeyId.localeCompare(b.apiKeyId),
   );
-  const dated = sorted.filter((a) => a.kind === "dated");
+  const dated = sorted.filter((a) => a.kind === "dated" && a.input === "btc_close");
   const history = sorted.filter((a) => a.kind === "history");
   // Accounts sharing a day are one group; groups keep the order their first
   // account appears in. The sentences themselves live in the degrade registry
@@ -684,21 +693,33 @@ function UnpricedAccountNote({
       />,
     );
   }
-  if (history.length > 0) {
-    // Interior gaps only: the account IS in the current total, so this is about the curve.
+  // Interior gaps only: the account IS in the current total, so this is about the curve.
+  const historyItems = (input: PriceInput) =>
+    history.flatMap((a) =>
+      a.kind === "history" && a.input === input ? [{ label: a.label, holeDays: a.holeDays }] : [],
+    );
+  const eurHistory = historyItems("eur_rate");
+  if (eurHistory.length > 0) {
+    sentences.push(
+      <DegradeLine
+        key="history-eur"
+        id="allocation.unpriced-history-eur"
+        segments={degradeSegments("allocation.unpriced-history-eur", { items: eurHistory })}
+      />,
+    );
+  }
+  const btcHistory = historyItems("btc_close");
+  if (btcHistory.length > 0) {
     sentences.push(
       <DegradeLine
         key="history"
         id="allocation.unpriced-history"
-        segments={degradeSegments("allocation.unpriced-history", {
-          items: history.map((a) => ({
-            label: a.label,
-            holeDays: a.kind === "history" ? a.holeDays : 0,
-          })),
-        })}
+        segments={degradeSegments("allocation.unpriced-history", { items: btcHistory })}
       />,
     );
   }
+  // Every account named may be one no sentence speaks for: no empty note then.
+  if (sentences.length === 0) return null;
   return (
     <p
       role="status"

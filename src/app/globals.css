@@ -481,7 +481,34 @@ svg text {
     break-inside: avoid;
     page-break-inside: avoid;
   }
-  .factsheet-v2-shell .grid {
+  /* The two signature sections are taller than a page, so "never break inside"
+     only pushed them off the page their heading was on. Their charts still
+     never split. */
+  .factsheet-v2-shell #factsheet-signatures section {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+  /* A heading stays whole and on the page of what follows it. */
+  .factsheet-v2-shell summary,
+  .factsheet-v2-shell header {
+    break-inside: avoid;
+    break-after: avoid;
+  }
+  /* The daily calendar's pixel size was fixed for the screen, so paper cut off
+     its last weeks. It shrinks to the column; the canvas keeps its own ratio
+     and gives the box its height, which the label overlay fills. */
+  .factsheet-v2-shell .factsheet-v2-calendar {
+    height: auto !important;
+    min-width: 0 !important;
+  }
+  .factsheet-v2-shell .factsheet-v2-calendar canvas {
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+  }
+  /* Layout grids stack on paper. The headline KPI strip opts out: stacked, its
+     nine figures filled a page and pushed everything off the first one. */
+  .factsheet-v2-shell .grid:not(.factsheet-v2-print-grid) {
     display: block !important;
   }
   .factsheet-v2-shell aside {

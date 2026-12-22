@@ -693,7 +693,7 @@ describe("289-08 S3: the mount under S2 (BAUM-03)", () => {
       <AllocationDashboardV2
         {...mountPayload({
           keyOmissions: [],
-          unpricedNativeAccounts: [{ apiKeyId: "k2", label: "Desk", kind: "dated", day: "2027-03-15" }],
+          unpricedNativeAccounts: [{ apiKeyId: "k2", label: "Desk", kind: "dated", day: "2027-03-15", input: "btc_close" }],
           apiKeys: [
             { id: "k-okx", exchange: "okx", label: "Main", is_active: true, sync_status: "ok", disconnected_at: null },
             { id: "k2", exchange: "bybit", label: "Desk", is_active: true, sync_status: "sign_in_failed", disconnected_at: null },

@@ -58,6 +58,8 @@ import {
   isNativeLegUnpriced,
 } from "@/lib/factsheet/native-to-usd";
 import { formatCloseDay, parseReturnsUnit } from "@/lib/factsheet/returns-unit";
+import { readPriceInput, type PriceInput } from "@/lib/native-price-inputs";
+import { readPriceBasis, type PriceBasis } from "@/lib/price-basis";
 import { parseUnitSwitch } from "@/lib/factsheet/unit-segments";
 import type { BenchmarkPricesOpt } from "@/lib/factsheet/types";
 import {
@@ -145,6 +147,12 @@ import { MARKS_SINCE_FLAG, MARKS_TRAILING_SINCE_FLAG, parseMarksStart } from "./
 import { OPTIONS_ACTIVITY_FLAG, OPTIONS_CASH_BASIS_FLAG, isOptionsCashBasis } from "./options-cash-basis-flag";
 import { TINY_BASE_DAYS_FLAG, readTinyBaseDays } from "@/lib/tiny-base-flag";
 import { analyticsHold } from "@/lib/analytics-hold";
+import { holdCapture } from "@/lib/hold-capture";
+import {
+  buildRecomputeNotes,
+  readRecomputeState,
+  type RecomputeNoteLine,
+} from "@/lib/recompute-state";
 import {
   PERCENTILE_METRICS,
   scoreAgainstPopulation,
@@ -3221,6 +3229,16 @@ export interface MyAllocationDashboardPayload {
      */
     quantity_unit?: string | null;
     /**
+     * Phase 291 plan 03 (FX-03). How a euro-valued row was valued: the ECB rate
+     * and its fixing day, as plan 291-02 stored them in
+     * `allocator_holdings.raw_payload.price_basis`. Read through `readPriceBasis`,
+     * so anything malformed is NULL. NULL for every row the backend did not mark
+     * (a row written before 291 included): the Holdings tab then prints no basis.
+     * The basis is never inferred from the symbol. Optional so legacy fixtures
+     * compile (the reason `quantity_unit` gives).
+     */
+    price_basis?: PriceBasis | null;
+    /**
      * Review C4 SFH-C4-08: the day this row's key read it (`allocator_holdings.asof`,
      * the key's own latest read under D-16). Open Positions dates a key's rows
      * when that day is older than the newest read. Optional so legacy fixtures
@@ -3305,6 +3323,19 @@ export interface MyAllocationDashboardPayload {
    * provenance indicator (a muted freshness stamp); null without a derived curve.
    */
   derivedCurveComputedAt: string | null;
+  /**
+   * Phase 294 KEYREMOVAL (KEY-01, UI-SPEC S8.4). The raw `computed_at` of the
+   * derived equity_curve row, refusal rows included (`derivedCurveComputedAt`
+   * is null on those). Null with no row or a failed read. Optional only so
+   * hand-built fixtures compile.
+   */
+  derivedRowComputedAt?: string | null;
+  /**
+   * Phase 294 (KEY-01). One line per disconnected, deleted or reconnected key
+   * the figures do not include yet. `[]`: nothing pending. `null` (or absent):
+   * a read failed, so the page says nothing. Optional for the same fixtures.
+   */
+  recomputeNotes?: RecomputeNoteLine[] | null;
   /**
    * Phase 167.1.2 / D-02 ("Hide it until correct"). Whether the allocator's
    * $-equity history may be shown. `"rebuilding"`: `equityDailyPoints` is
@@ -4440,17 +4471,21 @@ const NATIVE_UNPRICED_KEY_OMITTED_FLAG = "native_unpriced_key_omitted";
  *   - "history": the account has interior unpriced days (`hole_days`) and no
  *     missing last day, so it IS in the current total and only the equity
  *     history skips it on `holeDays` days.
+ *
+ * 291 FX-06: a "dated" or "history" fact also carries the price its days are
+ * missing (`input`, see `readPriceInput`); null is a token outside the closed
+ * set, which prints no per-input sentence. A "whole" fact names no input.
  */
 export type UnpricedNativeAccount = { apiKeyId: string; label: string } & (
-  | { kind: "dated"; day: string }
+  | { kind: "dated"; day: string; input: PriceInput | null }
   | { kind: "whole"; day: null }
-  | { kind: "history"; day: null; holeDays: number }
+  | { kind: "history"; day: null; holeDays: number; input: PriceInput | null }
 );
 
 type UnpricedFact =
-  | { kind: "dated"; day: string }
+  | { kind: "dated"; day: string; input: PriceInput | null }
   | { kind: "whole" }
-  | { kind: "history"; holeDays: number };
+  | { kind: "history"; holeDays: number; input: PriceInput | null };
 
 /** A valid calendar `YYYY-MM-DD` (2026-02-31 passes the shape only; formatCloseDay is the calendar check). */
 function isCalendarDay(v: unknown): v is string {
@@ -4460,13 +4495,14 @@ function isCalendarDay(v: unknown): v is string {
 /** Classify one writer entry; the key is already known to be the owner's. */
 function classifyUnpricedEntry(entry: Record<string, unknown>): UnpricedFact {
   const { day, reason, hole_days: holeDays } = entry;
-  if (isCalendarDay(day)) return { kind: "dated", day }; // hole_days beside it are subordinate
+  const input = readPriceInput(entry.input);
+  if (isCalendarDay(day)) return { kind: "dated", day, input }; // hole_days beside it are subordinate
   if (reason === "day_unknown") return { kind: "whole" };
   // History needs an honestly absent last day AND at least one readable interior day. A day that
   // is present but unreadable, or unreadable hole_days, is damage: claim the stronger fact.
   if ((day === null || day === undefined) && Array.isArray(holeDays)) {
     const valid = new Set(holeDays.filter(isCalendarDay));
-    if (valid.size > 0) return { kind: "history", holeDays: valid.size };
+    if (valid.size > 0) return { kind: "history", holeDays: valid.size, input };
   }
   return { kind: "whole" };
 }
@@ -4521,11 +4557,12 @@ function readUnpricedNativeAccounts(
     const seen = named.get(id);
     named.set(id, seen === undefined ? fact : strongerUnpricedFact(seen, fact));
   }
-  const kept = entries.filter((entry) => {
+  const ownEntries = entries.filter((entry): entry is Record<string, unknown> => {
     if (entry === null || typeof entry !== "object") return false;
     const id = (entry as Record<string, unknown>).api_key_id;
     return typeof id === "string" && byId.has(id);
-  }).length;
+  });
+  const kept = ownEntries.length;
   if (!Array.isArray(raw) || kept < entries.length) {
     const message =
       `[queries.readUnpricedNativeAccounts] the derive flagged ${NATIVE_UNPRICED_KEY_OMITTED_FLAG} ` +
@@ -4537,13 +4574,29 @@ function readUnpricedNativeAccounts(
       level: "warning",
     });
   }
+  // OI-6: the same compose writes the token and defines the closed set, so an unknown one is a
+  // writer defect. The entry is kept; only its cause goes unsaid, and this line says so.
+  const unknownInputs = ownEntries.filter((entry) => readPriceInput(entry.input) === null).length;
+  if (unknownInputs > 0) {
+    const message =
+      `[queries.readUnpricedNativeAccounts] ${unknownInputs} ` +
+      `${unknownInputs === 1 ? "entry names" : "entries name"} an unknown price input, ` +
+      "so no cause is shown for it";
+    console.error(message);
+    captureToSentry(new Error(message), {
+      tags: { op: "readUnpricedNativeAccounts" },
+      level: "warning",
+    });
+  }
   return Array.from(named, ([apiKeyId, fact]): UnpricedNativeAccount => {
     const k = byId.get(apiKeyId)!;
     const trimmed = typeof k.label === "string" ? k.label.trim() : "";
     const label = trimmed !== "" ? trimmed : k.exchange;
-    if (fact.kind === "dated") return { apiKeyId, label, kind: "dated", day: fact.day };
+    if (fact.kind === "dated") {
+      return { apiKeyId, label, kind: "dated", day: fact.day, input: fact.input };
+    }
     if (fact.kind === "history") {
-      return { apiKeyId, label, kind: "history", day: null, holeDays: fact.holeDays };
+      return { apiKeyId, label, kind: "history", day: null, holeDays: fact.holeDays, input: fact.input };
     }
     return { apiKeyId, label, kind: "whole", day: null };
   }).sort(
@@ -5174,6 +5227,9 @@ export function derivePhase07Fields(
     // Phase 164.6.6.2.1 plan 17: optional here so a fixture that predates the
     // column compiles; the dashboard read projects it on every row.
     quantity_unit?: string | null;
+    // Phase 291 plan 03: the stored price_basis JSON path of raw_payload, untrusted until
+    // `readPriceBasis` parses it. Optional for the same reason as `quantity_unit`.
+    price_basis?: unknown;
     // Phase 170.4 plan 07 (D-10): required. allocator_holdings.updated_at is
     // NOT NULL DEFAULT now(); the one-key-per-account-day rule compares it, and
     // a row without one is a contract violation (HoldingsUpdatedAtError).
@@ -5410,6 +5466,7 @@ export function derivePhase07Fields(
     entry_price: r.entry_price,
     unrealized_pnl_usd: r.unrealized_pnl_usd,
     quantity_unit: parseReturnsUnit(r.quantity_unit),
+    price_basis: readPriceBasis(r.price_basis),
     asof: r.asof,
   }));
   // The partial-read note names the poll whose rows are shown: only keys that
@@ -5575,7 +5632,7 @@ export const getMyAllocationDashboard = cache(
         // Positions section without conflating notional `value_usd`
         // with equity contribution (only `unrealized_pnl_usd` counts
         // toward the equity curve for derivatives).
-        "symbol, quantity, mark_price, value_usd, venue, holding_type, asof, api_key_id, side, entry_price, unrealized_pnl_usd, quantity_unit, updated_at",
+        "symbol, quantity, mark_price, value_usd, venue, holding_type, asof, api_key_id, side, entry_price, unrealized_pnl_usd, quantity_unit, updated_at, price_basis:raw_payload->price_basis",
       ),
       getUserApiKeys(userId),
       admin
@@ -5958,6 +6015,9 @@ export const getMyAllocationDashboard = cache(
       entry_price: number | null;
       unrealized_pnl_usd: number | null;
       quantity_unit: string | null;
+      // Phase 291 plan 03: the one price_basis JSON path of raw_payload, untrusted
+      // until `readPriceBasis` parses it in `derivePhase07Fields`.
+      price_basis: unknown;
       updated_at: string;
     }>;
 
@@ -6305,6 +6365,30 @@ export const getMyAllocationDashboard = cache(
     // (.eq("allocator_id", userId)) below still gate every read.
     const allocator_id = userId;
 
+    // Phase 294 KEYREMOVAL (KEY-01): the pending-recompute note. A key with no
+    // lifecycle stamp can produce no line, so a book that never removed a key
+    // reads nothing extra. The curve row handed on is the one read above, so
+    // the note's done-signal and the figures on screen are one read.
+    // `undefined` here is the failed read; `null` is no row.
+    const figuresRow =
+      phase115DerivedRow === DERIVED_ROW_READ_FAILED ? undefined : phase115DerivedRow;
+    const derivedRowComputedAt = figuresRow?.computed_at ?? null;
+    let recomputeNotes: RecomputeNoteLine[] | null = [];
+    if (apiKeys.some((k) => k.disconnected_at || k.deleted_at || k.reconnected_at)) {
+      const state =
+        figuresRow === undefined
+          ? null
+          : await readRecomputeState(supabase, { curve: figuresRow, hold: holdCapture });
+      recomputeNotes =
+        state &&
+        buildRecomputeNotes({
+          keys: apiKeys,
+          eligibleKeyIds: new Set(apiKeys.filter(isPerKeyDailiesEligibleKey).map((k) => k.id)),
+          state,
+          now: new Date(),
+        });
+    }
+
     if (!portfolio) {
       // No real portfolio yet — still return a full Phase 07 payload so
       // fresh allocators with api_keys + snapshots see real equity. Legacy
@@ -6354,6 +6438,8 @@ export const getMyAllocationDashboard = cache(
         marksStart,
         marksTrailingSince,
         optionsCashBasis,
+        derivedRowComputedAt,
+        recomputeNotes,
         ...(tinyBaseDays.length > 0 ? { tinyBaseDays } : {}),
         ...(Object.keys(tinyBaseDaysByKeyId).length > 0
           ? { tinyBaseDaysByApiKeyId: tinyBaseDaysByKeyId }
@@ -6944,6 +7030,8 @@ export const getMyAllocationDashboard = cache(
       marksStart,
       marksTrailingSince,
       optionsCashBasis,
+      derivedRowComputedAt,
+      recomputeNotes,
       ...(tinyBaseDays.length > 0 ? { tinyBaseDays } : {}),
       ...(Object.keys(tinyBaseDaysByKeyId).length > 0
         ? { tinyBaseDaysByApiKeyId: tinyBaseDaysByKeyId }

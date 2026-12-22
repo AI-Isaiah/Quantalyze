@@ -165,7 +165,7 @@ from services.unit_switch import (
     split_daily_pnl_at_switch,
     unusable_holdings_rows,
 )
-from services.price_rule import is_stable_value
+from services.price_rule import is_stable_value, usable_price
 from services.unit_switch_series import SWITCH_ANCHOR_UNPRICED, SwitchedSeries, build_switched_series
 from services.ingestion._timestamps import coerce_to_aware_utc
 from services.positions import (
@@ -519,6 +519,17 @@ _MT5_CURRENCY_BLANK_MESSAGE: Final[str] = (
 # Phase 301 also uses it for a Bybit key's BTC leg (`_BybitBtcCloseSource`): the text names no venue.
 _MT5_BTC_CLOSES_UNREADABLE_MESSAGE: Final[str] = (
     "derive_broker_dailies: the stored BTC prices were not readable — retrying"
+)
+# Phase 291 FX-03 -- the stored ECB fixings could not be read, so a key's euro legs cannot be
+# valued. A read fault, never a verdict on the key: transient, nothing written. Plan 291-07
+# reuses it for an MT5 EUR key.
+_EUR_RATES_UNREADABLE_MESSAGE: Final[str] = (
+    "derive_broker_dailies: the stored EUR rates were not readable — retrying"
+)
+# Phase 291 FX-03 -- the store answered and lacks a fixing this derive needs before it can
+# publish. Transient, never a price of its own and nothing stamped.
+_EUR_FIXING_PENDING_MESSAGE: Final[str] = (
+    "derive_broker_dailies: the ECB fixing for a euro balance or flow is not stored yet — retrying"
 )
 # Phase 155.1 / criterion 3 of MT5-06 — the server-clock reading could not be written. A
 # fault of OUR database, never a verdict on the key: transient, nothing else written. The text
@@ -4660,8 +4671,14 @@ async def _resolve_ccxt_flow_price_index(
     detection → CoinGecko fallback). A transient network error on ``fetch_ohlcv``
     BUBBLES to the outer dispatcher (retryable), never silently degrading to an
     unpriced flow that would fail loud permanent.
+
+    FX-03 (Phase 291): a euro code (``EUR_PEGGED``) is valued at the ECB EUR rate
+    of the flow's own UTC day under the stored-fixing day rule (``read_eur_rates``,
+    one read over the euro days), never at a venue OHLCV close, a CoinGecko price
+    or 1.0. A day with no rate is left out of the index, so the valuer refuses it
+    by name. A failed read (``FxFixingsReadError``) propagates, retryable.
     """
-    from services.closed_sets import STABLECOINS
+    from services.closed_sets import EUR_PEGGED, STABLECOINS
     from services.dateday import epoch_ms_to_iso_day
     from services.deribit_txn import _row_utc_day
     from services.equity_reconstruction import (
@@ -4670,6 +4687,8 @@ async def _resolve_ccxt_flow_price_index(
         _fetch_ohlcv_daily,
         _read_cached_prices,
     )
+    from services.fx_rates import read_eur_rates
+    from services.price_rule import usable_price
 
     # Collect the set of UTC days needed per NON-STABLE currency.
     needed_days: dict[str, set[str]] = {}
@@ -4688,6 +4707,22 @@ async def _resolve_ccxt_flow_price_index(
         needed_days.setdefault(ccy, set()).add(day)
 
     price_index: dict[tuple[str, str], float] = {}
+
+    # FX-03: the euro codes leave ``needed_days`` here, so no venue or CoinGecko
+    # source is asked for them below.
+    euro_days = {
+        ccy: needed_days.pop(ccy) for ccy in sorted(needed_days.keys() & EUR_PEGGED)
+    }
+    if euro_days:
+        fx_days = sorted({d for days in euro_days.values() for d in days})
+        rates = await read_eur_rates(
+            date.fromisoformat(fx_days[0]), date.fromisoformat(fx_days[-1])
+        )
+        for ccy, days in euro_days.items():
+            for d in days:
+                rate = rates.get(date.fromisoformat(d))
+                if rate is not None and usable_price(rate.rate) is not None:
+                    price_index[(d, ccy)] = rate.rate
     if not needed_days:
         return price_index
 
@@ -5919,6 +5954,58 @@ class _BybitBtcCloseSource:
         return self.value
 
 
+class _BybitEurRateSource:
+    """The ECB EUR rate for the latest completed UTC day, read once for one Bybit derive.
+
+    Phase 291 FX-03 (R-4, assumption A-5): a Bybit key's anchor counts its euro legs at this rate
+    and the mark's comparator uses the SAME rate, so the derive builds one source and hands its
+    value to both. Built by VENUE and never by mode, as the BTC close source is.
+
+    ``get`` is the anchor's ``eur_rate_reader``. It is memoised and never raises a store fault:
+    that becomes a state the derive judges. ``state`` is
+
+    * ``unused``: never asked (the key holds no euro, so no database read was made);
+    * ``ok``: the rate (USD per EUR) is in ``value``;
+    * ``missing``: the store answered and holds no fixing within the carry limit of that day. The
+      derive never defers on it: the fixings are refreshed before the derive runs, so a missing
+      one does not arrive later that night;
+    * ``unreadable``: the store could not be read. An outage is not an absence, so the derive
+      fails transiently.
+
+    No log line carries the rate or an amount. ``missing`` logs one WARNING naming the rate day
+    and the api key id, as the missing BTC close does.
+    """
+
+    def __init__(self, now: datetime, api_key_id: str) -> None:
+        from services.native_to_usd import latest_completed_close_day
+
+        self.rate_day: date = latest_completed_close_day(now).date()
+        self._api_key_id = api_key_id
+        self.state: Literal["unused", "ok", "missing", "unreadable"] = "unused"
+        self.value: float | None = None
+
+    async def get(self) -> float | None:
+        if self.state != "unused":
+            return self.value
+        from services.fx_rates import FxFixingsReadError, read_eur_rates
+
+        try:
+            fixing = (await read_eur_rates(self.rate_day, self.rate_day)).get(self.rate_day)
+        except FxFixingsReadError:
+            logger.warning("derive_broker_dailies: bybit eur rate store unreadable (reason=unreadable)")
+            self.state = "unreadable"
+            return None
+        self.value = usable_price(fixing.rate) if fixing is not None else None
+        self.state = "missing" if self.value is None else "ok"
+        if self.state == "missing":
+            logger.warning(
+                "derive_broker_dailies: bybit eur fixing missing "
+                "(state=missing rate_day=%s api_key_id=%s)",
+                self.rate_day, self._api_key_id,
+            )
+        return self.value
+
+
 async def _defer_switch_close(supabase: Client, job: dict[str, Any]) -> DispatchResult:
     """Defer the claimed job ``_SWITCH_CLOSE_DEFER_SECONDS`` through ``defer_compute_job``: claim-token
     fenced, and it does not burn an attempt. Mirrors ``_check_circuit_breaker``'s defer: a worker that
@@ -7053,7 +7140,7 @@ def _realized_era_frozen_at_first_mark(
 
 
 async def _read_marked_equity_once_per_day(
-    ctx: Any, venue: str, *, btc_close: float | None = None
+    ctx: Any, venue: str, *, btc_close: float | None = None, eur_rate: float | None = None
 ) -> tuple[StoredMark | None, tuple[float, float, float] | str | None, datetime | None]:
     """The Bybit/Binance mark read, at most once per key per UTC day (L4, D-16, W3).
 
@@ -7074,7 +7161,8 @@ async def _read_marked_equity_once_per_day(
 
     ``btc_close`` (Phase 301) is the stored BTC close the derive priced its Bybit anchor with; the
     Bybit read forwards it so both sides of the wallet check use one BTC price. Binance never
-    receives it.
+    receives it. ``eur_rate`` (Phase 291 FX-03) is the ECB rate of the same anchor's euro legs,
+    forwarded the same way.
     """
     key_id: str = ctx.key_row["id"]
     closed_day = mark_day_for(_utc_now())
@@ -7130,7 +7218,7 @@ async def _read_marked_equity_once_per_day(
             read_marked_equity_usd(
                 ctx.exchange, venue,
                 supabase=ctx.supabase, allocator_id=ctx.key_row["user_id"], api_key_ids=group_ids,
-                **({"btc_close": btc_close} if venue == "bybit" else {}),
+                **({"btc_close": btc_close, "eur_rate": eur_rate} if venue == "bybit" else {}),
             ),
             timeout=_BROKER_CRAWL_TIMEOUT_S,
         )
@@ -8862,6 +8950,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # Phase 301 UTAMARK: the Bybit BTC close source, built in the ccxt branch below. Defined here
         # so the key_inputs anchor ladder can read its state on every venue (``None`` off Bybit).
         _btc_close_source: _BybitBtcCloseSource | None = None
+        # Phase 291 FX-03: the Bybit EUR rate source, built beside it (``None`` off Bybit).
+        _eur_rate_source: _BybitEurRateSource | None = None
         # Plan 15 (L4, D-16): Bybit/Binance only. ``read_marked_equity_usd``'s result, a tuple
         # or a refusal token; ``None`` when the day's mark was already stored (W3: then
         # ``_stored_nav_mark`` is that row from the start and the writer returns it).
@@ -11689,6 +11779,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _anchor_kwargs: dict[str, Any] = (
                 {} if _btc_close_source is None else {"btc_close_reader": _btc_close_source.get}
             )
+            # Phase 291 FX-03: the anchor's euro legs count at the ECB rate; the mark reads the
+            # SAME rate. Built by venue, like the close source.
+            _eur_rate_source = _BybitEurRateSource(_utc_now(), ctx.key_row["id"]) if venue == "bybit" else None
+            if _eur_rate_source is not None:
+                _anchor_kwargs["eur_rate_reader"] = _eur_rate_source.get
             try:
                 equity, balance_error, open_unrealized_usd, upnl_unreadable = (
                     await asyncio.wait_for(
@@ -11698,6 +11793,15 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 )
                 # 167.2.1.1.1 D-03: the instant this equity read finished is the mark's read time.
                 _mark_read_at = _utc_now()
+                if _eur_rate_source is not None and _eur_rate_source.state == "unreadable":
+                    # Phase 291 FX-03: judged BEFORE the mark read. An outage is not an absence, so
+                    # nothing is written and no anchor without its euro leg is stored. A missing
+                    # fixing never defers: the flag beside the anchor ladder judges it.
+                    return DispatchResult(
+                        outcome=DispatchOutcome.FAILED,
+                        error_message=_EUR_RATES_UNREADABLE_MESSAGE,
+                        error_kind="transient",
+                    )
                 if _btc_close_source is not None:
                     # Judged BEFORE the mark read, so a deferral costs the venue no mark read (D-16's
                     # once-a-day budget). An unreadable store is a transient failure, never an
@@ -11748,6 +11852,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         ctx,
                         venue,
                         btc_close=None if _btc_close_source is None else _btc_close_source.value,
+                        eur_rate=None if _eur_rate_source is None else _eur_rate_source.value,
                     )
                     if _read_done_at is not None:
                         _mark_read_at = _read_done_at
@@ -12208,6 +12313,37 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     instants=_event_flow_instants,
                 )
             except NavReconstructionError as exc:
+                # Phase 291 FX-03: a euro flow whose day has no fixing yet is not a structural
+                # input. If the other rows value cleanly, that missing fixing is the whole
+                # refusal: retry and stamp nothing. Any other refusal stays permanent.
+                from services.closed_sets import EUR_PEGGED
+                from services.deribit_txn import _row_utc_day
+
+                _other_rows: list[dict[str, Any]] = []
+                for _row in _flow_rows:
+                    _ccy = str(_row.get("currency", "")).upper()
+                    if _ccy in EUR_PEGGED:
+                        try:
+                            _day = _row_utc_day(_row.get("timestamp"))
+                        except (ValueError, TypeError, OverflowError):
+                            pass  # undatable: the valuer refuses it as structural
+                        else:
+                            if (_day, _ccy) not in _price_index:
+                                continue
+                    _other_rows.append(_row)
+                if len(_other_rows) < len(_flow_rows):
+                    try:
+                        ccxt_rows_to_dated_flows(
+                            _other_rows, venue=venue, price_index=_price_index
+                        )
+                    except NavReconstructionError:
+                        pass  # another row is refused too: permanent, below
+                    else:
+                        return DispatchResult(
+                            outcome=DispatchOutcome.FAILED,
+                            error_message=_EUR_FIXING_PENDING_MESSAGE,
+                            error_kind="transient",
+                        )
                 return await _dispose_broker_nav_error(
                     exc,
                     stamp_detail=(
@@ -12631,6 +12767,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 _combine_balance = equity
                 _combine_balance_error = balance_error
                 _combine_upnl = open_unrealized_usd
+                _era_frozen = False
                 if venue == "bybit":
                     # Once a Bybit key has a stored mark, ``nav_marks_apply`` rule 3 says the first
                     # marked day's base is final and cannot move between derives, so the realized
@@ -12661,6 +12798,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                                 _freeze_era, _freeze_first.day,
                             )
                         else:
+                            _era_frozen = True
                             _combine_realized = _freeze_era.realized
                             _combine_funding = _freeze_era.funding
                             _combine_flows = _freeze_era.external_flows
@@ -12687,6 +12825,20 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                                 ),
                                 len(_freeze_era.external_flows),
                             )
+                if (
+                    not is_key_mode
+                    and _eur_rate_source is not None
+                    and _eur_rate_source.state == "missing"
+                    and not _era_frozen
+                ):
+                    # Phase 291 FX-03: the live balance lacks its euro leg while an older euro
+                    # flow has its own fixing, so combining would publish an inflated series.
+                    # Key mode goes on: its anchor ladder names or carries the key.
+                    return DispatchResult(
+                        outcome=DispatchOutcome.FAILED,
+                        error_message=_EUR_FIXING_PENDING_MESSAGE,
+                        error_kind="transient",
+                    )
                 returns, meta = combine_realized_and_funding(
                     _combine_realized, _combine_funding, account_balance=_combine_balance,
                     balance_error=_combine_balance_error,
@@ -13585,6 +13737,14 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             and _btc_close_source.state == "missing"
             and _anchor_mark is None
         )
+        # Phase 291 FX-03 (R-4, A-5): WR-01 for the euro leg. With no fixing the live read lacks
+        # its euro legs, so it is not the key's capital either. False for every venue but Bybit
+        # and for a Bybit key holding no euro (the source is then absent or ``unused``).
+        _eur_rate_unpriced = (
+            _eur_rate_source is not None
+            and _eur_rate_source.state == "missing"
+            and _anchor_mark is None
+        )
         if _anchor_mark is None and _native_key_usd and equity is not None:
             from services.native_to_usd import latest_completed_close_day, price_live_balance
 
@@ -13605,7 +13765,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # so this is never ``dust``; it is not a read failure either, so it is named apart
             # from ``balance_error``. ``unpriced_close_day`` below says which close.
             _anchor_null_reason = "native_unpriced"
-        elif _btc_close_unpriced:
+        elif _btc_close_unpriced or _eur_rate_unpriced:
             # WR-01: the same by-name reason a BTC MT5 key takes. The compose omits a null-anchor key
             # with this reason from the book by name (``native_unpriced_key_omitted``, no
             # ``DROPPED_KEY``), and the key_inputs row carries no native fields, so the dashboard
@@ -13626,7 +13786,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _anchor_null_reason = "flow_drop"
         if (
             _anchor_mark is None
-            and (_anchor_null_reason is None or _btc_close_unpriced)
+            and (_anchor_null_reason is None or _btc_close_unpriced or _eur_rate_unpriced)
             and _applied_marks is not None
             and _applied_marks.terminal is not None
             and _mark_read_at is not None
@@ -13643,7 +13803,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             ):
                 _anchor_mark = _stale_mark
                 _anchor_basis = float(_stale_mark.nav_usd)
-                if _btc_close_unpriced:
+                if _btc_close_unpriced or _eur_rate_unpriced:
                     _anchor_null_reason = None
         # ``_anchor_basis`` is provably non-None when _anchor_null_reason is None (the
         # ``is None`` branch above stamps "balance_error"); the explicit ``is not None`` is a
@@ -16934,6 +17094,7 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         from services.exchange import fetch_account_equity_and_upnl_usd
         from services.ccxt_flow_fetch import fetch_ccxt_transfers
         from services.ccxt_flows import ccxt_rows_to_dated_flows
+        from services.fx_rates import FxFixingsReadError
         from services.funding_fetch import (
             FundingRowsMalformed,
             fetch_funding_binance,
@@ -16946,9 +17107,20 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         # ccxt 4.5.88 ``bybit.parse_balance`` / ``binance.parse_balance_custom`` (spot):
         # ``total`` is the wallet figure, no uPnL; the reconstruct anchor is the
         # separate mark-to-market basis (Phase 167.2.1.1).
-        equity, balance_error, open_unrealized_usd, upnl_unreadable = (
-            await fetch_account_equity_and_upnl_usd(ctx.exchange, venue)
+        # Phase 291 FX-03: a euro flow is booked at the ECB rate (the price index below), so a
+        # Bybit member's held euro joins its anchor at the ECB rate too. No close reader: BTC
+        # stays outside this anchor.
+        _eur_source = _BybitEurRateSource(_utc_now(), ctx.key_row["id"]) if venue == "bybit" else None
+        _anchor_kwargs: dict[str, Any] = (
+            {} if _eur_source is None else {"eur_rate_reader": _eur_source.get}
         )
+        equity, balance_error, open_unrealized_usd, upnl_unreadable = (
+            await fetch_account_equity_and_upnl_usd(ctx.exchange, venue, **_anchor_kwargs)
+        )
+        if _eur_source is not None and _eur_source.state == "unreadable":
+            raise FxFixingsReadError("stitch_composite: the stored EUR rates were not readable")
+        if _eur_source is not None and _eur_source.state == "missing":
+            raise _CcxtMemberDegrade("reconstruction_failed")
         # since_ms=None ⇒ ENTIRE account history (mirrors the derive block).
         realized = await fetch_all_trades(ctx.exchange, since_ms=None)
         # 274 review WR-03 / SF-M1: drain the realized read's DQ flags on the next statement, as the
@@ -21014,6 +21186,7 @@ async def run_derive_allocator_equity_job(
     from services.allocator_equity_derive import (
         FULL_HISTORY_VENUES,
         LEDGER_PROOF_VENUES,
+        NOT_WORKING_SYNC_STATUSES,
         SHARED_ACCOUNT_KINDS,
         _owns_day,
         _stitch_owned_window,
@@ -21069,6 +21242,7 @@ async def run_derive_allocator_equity_job(
                 composed_at=datetime.now(timezone.utc).isoformat(),
                 extra_reasons=extra_reasons,
                 no_capital_exit_refused=no_capital_exit_refused,
+                lifecycle_watermark=_lifecycle_watermark(key_rows),
             ),
             "computed_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -21089,7 +21263,7 @@ async def run_derive_allocator_equity_job(
                 "id,is_active,sync_status,disconnected_at,"
                 "exchange,venue_account_id,venue_server,"
                 "account_shared_with_api_key_id,account_share_kind,"
-                "history_inclusion"
+                "history_inclusion,deleted_at,reconnected_at"
             )
             .eq("user_id", allocator_id)
             .execute()
@@ -21097,13 +21271,90 @@ async def run_derive_allocator_equity_job(
             or [],
         )
 
+    def _lifecycle_state(rows: Sequence[Mapping[str, Any]]) -> set[tuple[Any, ...]]:
+        # What a share stamp or an owner's disconnect / delete / reconnect changes.
+        # sync_status is collapsed to "not working", so sync churn between working
+        # states never recomposes.
+        return {
+            (
+                r["id"],
+                r.get("account_shared_with_api_key_id"),
+                r.get("account_share_kind"),
+                bool(r.get("is_active")),
+                r.get("disconnected_at"),
+                r.get("deleted_at"),
+                r.get("reconnected_at"),
+                r.get("history_inclusion"),
+                r.get("sync_status") in NOT_WORKING_SYNC_STATUSES,
+            )
+            for r in rows
+        }
+
+    def _lifecycle_watermark(rows: Sequence[Mapping[str, Any]]) -> str | None:
+        # 294 [C3]: the newest lifecycle change this key set carries, as a UTC
+        # instant. The pending note compares a change's stamp with it.
+        # An unreadable stamp is left out, not raised: the departed-history rule
+        # composes past one too (departed_history_inclusion.json, case 20).
+        stamps: list[datetime] = []
+        for r in rows:
+            for column in ("disconnected_at", "deleted_at", "reconnected_at"):
+                if not r.get(column):
+                    continue
+                try:
+                    stamps.append(datetime.fromisoformat(r[column]).astimezone(timezone.utc))
+                except ValueError:
+                    logger.warning(
+                        "derive_allocator_equity: unreadable %s on key %s for allocator %s "
+                        "— left out of the lifecycle watermark",
+                        column,
+                        r["id"],
+                        allocator_id,
+                    )
+        return max(stamps).isoformat() if stamps else None
+
     key_rows = await db_execute(_load_keys)
-    # Phase 183 D-05: the share markers this compose was built from, re-read just
-    # before the curve is saved (step 5b).
-    markers_at_load = {
-        (r["id"], r.get("account_shared_with_api_key_id"), r.get("account_share_kind"))
-        for r in key_rows
-    }
+    markers_at_load = _lifecycle_state(key_rows)
+
+    # Phase 183 D-05, widened by Phase 294 KEY-01: a share marker or a lifecycle
+    # change that landed AFTER the keys were read above leaves this compose stale
+    # (an account counted twice, a removed key still live). The stamper's or the
+    # RPC's own recompose enqueue cannot fix that: this job is still running, so
+    # the enqueue dedup absorbs it, and the wrong row would stand until the next
+    # day's derive. So re-read just before a save and, if something changed, redo
+    # the load-and-compose ONCE inside this job (the redo recurses at most once,
+    # so it always ends). The first pass saved nothing; what is saved is built
+    # from the new key set. The redo is still this running job, so a change landing
+    # DURING it is absorbed the same way: the redo re-reads too, and on a second
+    # change ends transient without saving, so the queue's retry (a fresh job)
+    # re-reads. A change that commits between this re-read and the save is folded
+    # into this running job and waits for the next run; accepted and recorded
+    # (CONTEXT [C1, OQ-1]). A failed re-read raises, so nothing is saved.
+    async def _lifecycle_recheck() -> DispatchResult | None:
+        if _lifecycle_state(await db_execute(_load_keys)) == markers_at_load:
+            return None
+        if _markers_rechecked:
+            logger.warning(
+                "derive_allocator_equity: share markers or key lifecycle columns changed "
+                "again while recomposing for allocator %s — ending transient so the retry "
+                "re-reads",
+                allocator_id,
+            )
+            return DispatchResult(
+                outcome=DispatchOutcome.FAILED,
+                error_message=(
+                    "derive_allocator_equity: share markers or key lifecycle columns "
+                    "changed again during the recompose; retrying so the curve is built "
+                    "from the current keys"
+                ),
+                error_kind="transient",
+            )
+        logger.info(
+            "derive_allocator_equity: a share marker or key lifecycle column changed "
+            "while composing for allocator %s — recomposing once before saving",
+            allocator_id,
+        )
+        return await run_derive_allocator_equity_job(job, _markers_rechecked=True)
+
     eligible_ids = {r["id"] for r in key_rows if eligible_key_predicate(r)}
     rows_by_id = {r["id"]: r for r in key_rows}
 
@@ -21221,6 +21472,8 @@ async def run_derive_allocator_equity_job(
             trunc.page_size,
             trunc.hint or "n/a",
         )
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(DeriveRefusal.RETURNS_READ_CAP.value)
         return DispatchResult(
             outcome=DispatchOutcome.FAILED,
@@ -21418,6 +21671,8 @@ async def run_derive_allocator_equity_job(
     ambiguous_keys = ambiguous_server_key_ids(key_rows)
     if ambiguous_keys:
         reason = DeriveRefusal.ACCOUNT_SERVER_AMBIGUOUS.value
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(reason)
         with sentry_sdk.new_scope() as scope:
             scope.set_tag("compute_job_id", str(job.get("id")))
@@ -21462,6 +21717,8 @@ async def run_derive_allocator_equity_job(
     )
     if collisions:
         reason = DeriveRefusal.ACCOUNT_IDENTITY_COLLISION.value
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(reason)
         # Reason token + counts only. No key id, no venue id, no USD (T-167.1.2-22).
         # C2 silent-failure SFH-07: WARNING, not INFO. The refusal replaces the
@@ -21527,6 +21784,8 @@ async def run_derive_allocator_equity_job(
         # F2: replace the stale equity_curve row first (167.1.2.1.1 D-04: with a
         # refusal record, not a delete) so a structurally-failed recompute can
         # never leave a stale trustworthy row rendering as "derived".
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(DeriveRefusal.INPUT_CORRUPT.value)
         import re
 
@@ -22589,6 +22848,8 @@ async def run_derive_allocator_equity_job(
         failing_key_exit_by_key
     )
     if missing_ids:
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(DeriveRefusal.COMPOSE_INCOMPLETE.value)
         logger.info(
             "derive_allocator_equity: INCOMPLETE compose for allocator %s "
@@ -22775,6 +23036,8 @@ async def run_derive_allocator_equity_job(
         # rendering as trustworthy FOREVER; the refusal record (167.1.2.1.1 D-04)
         # holds the row instead and the book shows "rebuilding" with its reason.
         # 234 NOCAP-03: a refusal written after a candidate fallback carries the run's counts.
+        if (redo := await _lifecycle_recheck()) is not None:
+            return redo
         await _persist_refusal(
             DeriveRefusal.COMPOSE_REFUSED.value,
             no_capital_exit_refused=no_capital_refusal_field(no_capital_refusals) or None,
@@ -22949,11 +23212,15 @@ async def run_derive_allocator_equity_job(
                 for k, a in anchors_by_key.items()
             )
         ):
+            if (redo := await _lifecycle_recheck()) is not None:
+                return redo
             await _persist_refusal(
                 DeriveRefusal.COMPOSE_EMPTY.value,
                 no_capital_exit_refused=no_capital_refused_field or None,
             )
         else:
+            if (redo := await _lifecycle_recheck()) is not None:
+                return redo
             await _persist_refusal(
                 DeriveRefusal.COMPOSE_EMPTY_BLOCKED.value,
                 extra_reasons=_blocking,
@@ -22967,45 +23234,15 @@ async def run_derive_allocator_equity_job(
         )
         return DispatchResult(outcome=DispatchOutcome.DONE)
 
-    # ── 5a. Phase 183 D-05: a share marker that landed AFTER the keys were read
-    #      above left this compose counting the account twice. The stamper's own
-    #      recompose enqueue cannot fix that: this job is still running, so the
-    #      enqueue dedup absorbs it, and the wrong curve would stand until the next
-    #      day's derive. So re-read the markers just before the save and, if one
-    #      changed, redo the load-and-compose ONCE inside this job (the redo
-    #      recurses at most once, so it always ends). The first pass saved no
-    #      curve; the curve saved is the one built from the new markers. The redo
-    #      is still this running job, so a marker landing DURING it is absorbed the
-    #      same way: the redo re-reads too, and on a second change ends transient
-    #      without a curve, so the queue's retry (a fresh job) re-reads. ──
-    markers_now = {
-        (r["id"], r.get("account_shared_with_api_key_id"), r.get("account_share_kind"))
-        for r in await db_execute(_load_keys)
-    }
-    if markers_now != markers_at_load:
-        if _markers_rechecked:
-            logger.warning(
-                "derive_allocator_equity: share markers changed again while recomposing "
-                "for allocator %s — ending transient so the retry re-reads",
-                allocator_id,
-            )
-            return DispatchResult(
-                outcome=DispatchOutcome.FAILED,
-                error_message=(
-                    "derive_allocator_equity: share markers changed again during the "
-                    "recompose; retrying so the curve is built from the current markers"
-                ),
-                error_kind="transient",
-            )
-        logger.info(
-            "derive_allocator_equity: a share marker changed while composing for "
-            "allocator %s — recomposing once before saving the curve",
-            allocator_id,
-        )
-        return await run_derive_allocator_equity_job(job, _markers_rechecked=True)
+    # ── 5a. Re-read the keys just before the save (_lifecycle_recheck). ──────
+    if (redo := await _lifecycle_recheck()) is not None:
+        return redo
 
     # ── 5b. Single-row ATOMIC upsert of the NON-EMPTY display row (never the
     #      legacy store — the fake-PostgREST raise pin enforces this forever). ──
+    if (watermark := _lifecycle_watermark(key_rows)) is not None:
+        payload["lifecycle_watermark"] = watermark
+
     def _upsert_curve() -> None:
         supabase.table("allocator_equity_derived").upsert(
             {

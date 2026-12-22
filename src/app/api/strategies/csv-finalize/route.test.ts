@@ -204,6 +204,14 @@ vi.mock("@/lib/audit", () => ({
   logAuditEventAsUser: logAuditEventAsUserMock,
 }));
 
+// Phase 304 D-15 — the founder alert, recorded on call.
+const sendFounderAlertMock = vi.hoisted(() =>
+  vi.fn(async (_alert: unknown) => true),
+);
+vi.mock("@/lib/founder-alert", () => ({
+  sendFounderAlert: sendFounderAlertMock,
+}));
+
 // Capture after() scheduling so we can assert the analytics enqueue is queued.
 const afterMock = vi.hoisted(() => vi.fn());
 vi.mock("next/server", async () => {
@@ -234,6 +242,13 @@ function validBody(overrides: Record<string, unknown> = {}): Record<string, unkn
     daily_returns_series: VALID_SERIES,
     ...overrides,
   };
+}
+
+/** Runs everything the route handed to after(), in the order it was scheduled. */
+async function runAllScheduled(): Promise<void> {
+  for (const [callback] of afterMock.mock.calls) {
+    await (callback as () => unknown)();
+  }
 }
 
 function rpcCall(name: string) {
@@ -402,6 +417,59 @@ describe("POST /api/strategies/csv-finalize — CONTRIB-02 private-by-default co
       action: "strategy.csv_finalize",
       entity_type: "strategy",
       entity_id: NEW_STRATEGY_ID,
+    });
+  });
+
+  describe("[304 D-15] the founder alert", () => {
+    const ALERT = { kind: "strategy_submitted", id: NEW_STRATEGY_ID };
+
+    it("a manager CSV submission raises strategy_submitted with the new strategy's id", async () => {
+      const res = await POST(makeRequest(validBody()));
+      expect(res.status).toBe(200);
+      await runAllScheduled();
+      expect(sendFounderAlertMock.mock.calls).toStrictEqual([[ALERT]]);
+    });
+
+    it("a CSV contribution raises none", async () => {
+      const res = await POST(
+        makeRequest(validBody({ entry_context: "contribution" })),
+      );
+      expect(res.status).toBe(200);
+      await runAllScheduled();
+      expect(sendFounderAlertMock).not.toHaveBeenCalled();
+    });
+
+    it("a refused fold raises none", async () => {
+      rpcMock.mockResolvedValueOnce({
+        data: null,
+        error: { code: "22023", message: "boom" },
+      });
+      const consoleErr = vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await POST(makeRequest(validBody()));
+      expect(res.status).toBe(500);
+      await runAllScheduled();
+      expect(sendFounderAlertMock).not.toHaveBeenCalled();
+      consoleErr.mockRestore();
+    });
+
+    it("the alert goes out even when the classification write after the fold answers 503", async () => {
+      // The compare-and-set matches no row: the fresh arm's 'raced' refusal.
+      updateMock.mockReturnValueOnce({
+        is: () => ({ select: async () => ({ data: [], error: null }) }),
+      } as never);
+      const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const res = await POST(
+        makeRequest(
+          validBody({
+            metadata: { category_id: "33333333-3333-4333-8333-333333333333" },
+          }),
+        ),
+      );
+      expect(res.status).toBe(503);
+      expect((await res.json()).code).toBe("CSV_PERSIST_FAIL");
+      await runAllScheduled();
+      expect(sendFounderAlertMock.mock.calls).toStrictEqual([[ALERT]]);
+      consoleWarn.mockRestore();
     });
   });
 
@@ -854,9 +922,11 @@ describe("[WR-07] csv-finalize: a lost enqueue race tells the OWNER something tr
    * placeholder chain intact, which is where the defect lived.
    */
   async function runScheduledEnqueue(): Promise<void> {
-    expect(afterMock, "the analytics enqueue was never scheduled").toHaveBeenCalledTimes(1);
-    const scheduled = (afterMock.mock.calls[0] as unknown[])[0] as () => Promise<void>;
-    await scheduled();
+    await runAllScheduled();
+    expect(
+      adminRpcMock,
+      "the analytics enqueue was never scheduled",
+    ).toHaveBeenCalledWith("enqueue_compute_job", expect.anything());
   }
 
   /**

@@ -136,6 +136,12 @@ const TS_CENSUS: CensusMap = {
     names: 0,
     reason: "ownership gate: selects id with limit 1 to prove the holding belongs to the allocator; no level is read or shown",
   },
+  "src/app/api/strategies/draft/[id]/route.ts": {
+    cls: "existence-or-count",
+    calls: 1,
+    names: 0,
+    reason: "discarding a wizard draft: selects id with limit 1 to leave a key that has holdings alone (Phase 294); no level is read or shown",
+  },
   "src/lib/notes/ownership.ts": {
     cls: "existence-or-count",
     calls: 1,
@@ -231,6 +237,13 @@ const SQL_CENSUS: CensusMap = {
     names: 3,
     reason:
       "three existence probes (select 1 ... where h.api_key_id = ...): two NOT EXISTS, one on the hard-delete step and one on the tombstone step's cursor (Phase 294), and a third inside the tombstone loop that re-reads the holdings after the row lock (PR1 review WR-01), so a key that holds rows is never swept or tombstoned by the sweep; no level is read",
+  },
+  "supabase/schema/functions/delete_api_key_if_unreferenced.sql": {
+    cls: "existence-or-count",
+    calls: 0,
+    names: 1,
+    reason:
+      "one existence probe (select 1 ... where h.api_key_id = ...), so a key that holds rows is left alone when a wizard draft on it is discarded; no level is read",
   },
   // Phase 294 KEYREMOVAL plan 07: the row for supabase/schema/functions/delete_allocator_api_key.sql is GONE on purpose.
   // The tombstone body no longer names allocator_holdings at all (holdings are kept, the cascade flag is ignored),

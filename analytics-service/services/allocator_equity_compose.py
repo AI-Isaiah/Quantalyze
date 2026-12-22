@@ -117,13 +117,19 @@ class PortfolioReturns(NamedTuple):
     ``undefined_return_days``: key-days the TWR writer left out of the stored
     returns (167.1.2.2 D-15 gives them a level, from their stored P&L), left out of
     that day's sums too (round-1 WR-01). Not r = 0: that day's return is undefined,
-    and 0 would be a fabricated flat day in the KPIs."""
+    and 0 would be a fabricated flat day in the KPIs.
+
+    ``day_contributions`` (293 PERF-01 / PERF-02): for each emitted row, in row order, the day and
+    that day's per-unit terms ``(unit, E_{unit,t-1} * r_{unit,t} / Σ E_{·,t-1})`` sorted by unit
+    id. The terms of a day sum to that day's ``r``; a unit that sat the day out (a join, an
+    undefined-return day, a rotated-out unit) has none. Fractions only, never an amount."""
 
     rows: list[dict[str, Any]]
     skipped_nonpositive_days: int
     nonfinite_days: int
     missing_return_days: int
     undefined_return_days: int = 0
+    day_contributions: tuple[tuple[str, tuple[tuple[str, float], ...]], ...] = ()
 
 
 class NativeKeyInputs(NamedTuple):
@@ -366,6 +372,7 @@ def portfolio_returns(
     }
     union = sorted({day for day_map in level_by_key.values() for day in day_map})
     rows: list[dict[str, Any]] = []
+    contributions: list[tuple[str, tuple[tuple[str, float], ...]]] = []
     skipped = 0
     nonfinite = 0
     missing = 0
@@ -376,6 +383,7 @@ def portfolio_returns(
         denom = 0.0
         poison = False
         excluded = 0
+        day_terms: dict[str, float] = {}
         for key in level_by_key:
             equity_prev = _level_on(key, prev)
             equity_day = _level_on(key, day)
@@ -397,6 +405,7 @@ def portfolio_returns(
                 break
             numer += equity_prev * ret
             denom += equity_prev
+            day_terms[key] = equity_prev * ret
         if poison or not math.isfinite(denom) or not math.isfinite(numer):
             nonfinite += 1
             continue
@@ -412,7 +421,60 @@ def portfolio_returns(
             nonfinite += 1
             continue
         rows.append({"date": day, "r": value})
-    return PortfolioReturns(rows, skipped, nonfinite, missing, undefined)
+        contributions.append(
+            (day, tuple(sorted((unit, term / denom) for unit, term in day_terms.items())))
+        )
+    return PortfolioReturns(rows, skipped, nonfinite, missing, undefined, tuple(contributions))
+
+
+class _LinkRefused(NamedTuple):
+    """``_link_ytd_contributions`` left its domain: the count of window days whose return is
+    non-finite or at or below -100% (a count, never a day or an amount)."""
+
+    out_of_domain_days: int
+
+
+# Below this absolute value ``ln(1 + x) / x`` is read by its series ``1 - x/2 + x*x/3`` (the
+# analytic limit is 1 at x = 0). [ASSUMED] threshold, 293 RESEARCH Pitfall 3 / A2.
+_LINK_SERIES_BELOW = 1e-12
+
+
+def _log_ratio(x: float) -> float:
+    """``ln(1 + x) / x`` with its analytic limit at 0. Pure; the caller guarantees ``1 + x > 0``."""
+    if abs(x) < _LINK_SERIES_BELOW:
+        return 1.0 - x / 2.0 + x * x / 3.0
+    return math.log1p(x) / x
+
+
+def _link_ytd_contributions(
+    window: Sequence[tuple[float, Mapping[str, float]]],
+) -> dict[str, float] | _LinkRefused:
+    """Carino-link a window's per-day owner terms so they sum to the window's compounded return.
+
+    ``window`` is one ``(r_t, {owner: c_{owner,t}})`` per stored return day, ``Σ_owner c = r_t``.
+    ``R = Π(1 + r_t) - 1``, ``k_t = ln(1 + r_t) / r_t``, ``K = ln(1 + R) / R`` and an owner's
+    contribution is ``Σ_t (k_t / K) * c_{owner,t}``; since ``Σ_t k_t r_t = ln(1 + R) = K R`` the
+    contributions add up to ``R`` exactly. A window holding a return that is non-finite or at or
+    below -100%, or whose ``R`` is non-finite or at or below -100%, is outside the linking domain:
+    the result is a ``_LinkRefused`` carrying the count of such days, never a partial map. Pure."""
+    bad_days = sum(1 for r_t, _terms in window if not math.isfinite(r_t) or 1.0 + r_t <= 0.0)
+    if bad_days:
+        return _LinkRefused(bad_days)
+    # R = Π(1 + r_t) - 1 read as expm1(Σ log1p(r_t)): the same number, without the cancellation of
+    # a product that rounds to 1 when every r_t is tiny.
+    try:
+        total = math.expm1(math.fsum(math.log1p(r_t) for r_t, _terms in window))
+    except OverflowError:
+        return _LinkRefused(0)
+    if not math.isfinite(total) or 1.0 + total <= 0.0:
+        return _LinkRefused(0)
+    link_total = _log_ratio(total)
+    owner_terms: dict[str, list[float]] = {}
+    for r_t, terms in window:
+        scale = _log_ratio(r_t) / link_total
+        for owner, term in terms.items():
+            owner_terms.setdefault(owner, []).append(scale * term)
+    return {owner: math.fsum(parts) for owner, parts in owner_terms.items()}
 
 
 def _clip_through(series: pd.Series, end_day: str) -> pd.Series:
@@ -654,6 +716,23 @@ def compose_allocator_equity(
     payload is returned: a disagreement raises ``NavReconstructionError`` (counts only), which the
     job turns into the compose-refused record, so a breakdown that disagrees with its curve is
     never stored.
+
+    ``payload["key_contributions"]`` (293 PERF-01) is present on EVERY payload (``[]`` when the
+    book has no return rows; a stored row without it was written before 293). One entry per owner
+    key with a term on at least one day of the YTD window, departed keys included, sorted by
+    ``api_key_id``: ``{"api_key_id", "contribution_ytd"}``. The window is the stored ``returns``
+    rows dated on or after Jan 1 of the LAST row's year (never the clock). A day's term for a key
+    is ``E_{k,t-1} * r_{k,t} / Σ E_{·,t-1}`` taken inside the loop that emits that day's ``r``, a
+    hole segment ``k#holeN`` is folded into ``k``, and the terms are Carino-linked, so the
+    contributions sum to the compounded YTD return of ``returns`` (abs error within
+    ``1e-9 * max(1, |R|)``). A window with a return at or below -100% or non-finite leaves the
+    linking domain: the list is ``[]`` and one counts-only warning is logged; ``returns``, ``curve``,
+    flags and degrade reasons do not move. Only fractions enter it, no amount.
+
+    ``payload["return_legs"]`` (293 PERF-02) is present on EVERY payload (``[]`` when there are no
+    return rows): the sorted owner ids with a prior-level term on at least one emitted return day
+    of the WHOLE record. A carried key (r = 0) counts; a key whose only days were joins or
+    undefined-return days does not; a hole segment is never named. Ids only: no amount, venue or day.
 
     ``payload["key_omissions"]`` (289) is present only when non-empty: a list sorted by key id of
     ``{"api_key_id", "reason"}`` for each key the compose received with a NULL anchor and a reason
@@ -1195,6 +1274,38 @@ def compose_allocator_equity(
         departed_keys=departed_present,
         dropped_days_by_key=dropped_days,
     )
+    # 293 PERF-01 / PERF-02: fold each day's per-unit terms to owners (a hole segment ``k#holeN``
+    # into ``k``, the fold the terminals above use), then read the leg roster off the whole record
+    # and the Carino-linked contributions off the YTD window of the last stored return's year.
+    owner_days: list[tuple[str, dict[str, float]]] = []
+    for contribution_day, unit_terms in book_returns.day_contributions:
+        folded: dict[str, list[float]] = {}
+        for unit, term in unit_terms:
+            folded.setdefault(parent.get(unit, unit), []).append(term)
+        owner_days.append(
+            (contribution_day, {o: math.fsum(parts) for o, parts in folded.items()})
+        )
+    return_legs: list[str] = sorted({owner for _day, terms in owner_days for owner in terms})
+    key_contributions: list[dict[str, Any]] = []
+    if book_returns.rows:
+        ytd_start = f"{book_returns.rows[-1]['date'][:4]}-01-01"
+        stored_r = {row["date"]: row["r"] for row in book_returns.rows}
+        linked = _link_ytd_contributions(
+            [(stored_r[d], terms) for d, terms in owner_days if d >= ytd_start]
+        )
+        if isinstance(linked, _LinkRefused):
+            # Counts only (T-115-05): no key id, day or amount. The list stays [] and the reader
+            # shows a dash; nothing else about the payload moves.
+            logger.warning(
+                "compose: key contributions left empty, the YTD window left the linking "
+                "domain (out_of_domain_days=%d)",
+                linked.out_of_domain_days,
+            )
+        else:
+            key_contributions = [
+                {"api_key_id": owner, "contribution_ytd": linked[owner]}
+                for owner in sorted(linked)
+            ]
     if any(k not in hole_exit_units for k in departed_present):
         # A segment rotated out before a hole is not a departed key.
         flag_tokens.add(_DEPARTED_HISTORY_INCLUDED)
@@ -1314,6 +1425,9 @@ def compose_allocator_equity(
         },
         # Top level, never under ``inputs``: a row written before 289 has no such field.
         "key_terminals": key_terminals,
+        # Top level, never under ``inputs``: a row written before 293 has neither field.
+        "key_contributions": key_contributions,
+        "return_legs": return_legs,
         "inputs": {
             "n_keys": len({parent[k] for k in anchored_keys}),
             "anchor_asof": anchor_asof,

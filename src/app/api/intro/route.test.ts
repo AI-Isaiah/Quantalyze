@@ -72,7 +72,16 @@ const STATE = vi.hoisted(() => ({
     } | null,
   },
   checkLimitCalls: 0,
+  // What the admin client reads inside after(), keyed `<table>:<id>`. Empty by
+  // default: no strategy row, so the manager and allocator mails are not reached.
+  adminRows: {} as Record<string, unknown>,
+  managerIdentity: null as unknown,
 }));
+
+const sendFounderAlert = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => true),
+);
+vi.mock("@/lib/founder-alert", () => ({ sendFounderAlert }));
 
 const captureToSentry = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry }));
@@ -139,10 +148,13 @@ vi.mock("@/lib/supabase/admin", () => ({
       STATE.adminRpcCalls.push({ name, args });
       return { data: null, error: null };
     },
-    from: () => ({
+    from: (table: string) => ({
       select: () => ({
-        eq: () => ({
-          single: async () => ({ data: null, error: null }),
+        eq: (_col: string, id: string) => ({
+          single: async () => ({
+            data: STATE.adminRows[`${table}:${id}`] ?? null,
+            error: null,
+          }),
         }),
       }),
       update: () => ({
@@ -190,12 +202,11 @@ vi.mock("@/lib/intro/snapshot", () => ({
 
 vi.mock("@/lib/email", () => ({
   notifyManagerIntroRequest: vi.fn(),
-  notifyFounderIntroRequest: vi.fn(),
   notifyAllocatorOfIntroRequest: vi.fn(),
 }));
 
 vi.mock("@/lib/manager-identity", () => ({
-  loadManagerIdentity: async () => null,
+  loadManagerIdentity: async () => STATE.managerIdentity,
 }));
 
 function makeRequest(body: Record<string, unknown>): NextRequest {
@@ -233,6 +244,8 @@ beforeEach(() => {
     error: null,
   };
   STATE.checkLimitCalls = 0;
+  STATE.adminRows = {};
+  STATE.managerIdentity = null;
 });
 
 afterEach(() => {
@@ -626,5 +639,77 @@ describe("POST /api/intro — the route enforces the accredited-investor attesta
     const body = await res.json();
     expect(body.error).toBe("Only allocators can request introductions");
     expect(body).not.toHaveProperty("code");
+  });
+});
+
+describe("POST /api/intro — the notices an introduction request sends", () => {
+  const MANAGER_ID = "44444444-4444-4444-8444-444444444444";
+
+  async function drainAfter() {
+    for (let i = 0; i < 6; i += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  // Every name differs from every id, so a swapped argument cannot pass.
+  function seedStrategy() {
+    STATE.adminRows = {
+      [`strategies:${STRAT_ID}`]: {
+        id: STRAT_ID,
+        name: "Aurora Basis",
+        user_id: MANAGER_ID,
+        disclosure_tier: "institutional",
+      },
+      [`profiles:${STATE.authUser.id}`]: {
+        display_name: "Harbor Capital",
+        company: null,
+      },
+      [`profiles:${MANAGER_ID}`]: { email: "manager@test.sec" },
+    };
+    STATE.managerIdentity = { display_name: "Identity sentinel" };
+  }
+
+  it("the manager and the allocator mails keep their arguments", async () => {
+    seedStrategy();
+    const email = await import("@/lib/email");
+    const { POST } = await import("./route");
+    await POST(makeRequest({ strategy_id: STRAT_ID }));
+    await drainAfter();
+
+    expect(vi.mocked(email.notifyManagerIntroRequest).mock.calls).toStrictEqual([
+      ["manager@test.sec", "Harbor Capital", "Aurora Basis"],
+    ]);
+    expect(
+      vi.mocked(email.notifyAllocatorOfIntroRequest).mock.calls,
+    ).toStrictEqual([
+      [
+        "alloc@test.sec",
+        "Aurora Basis",
+        STRAT_ID,
+        { display_name: "Identity sentinel" },
+      ],
+    ]);
+  });
+
+  it("an introduction request raises intro_request with the request row's id", async () => {
+    seedStrategy();
+    const { POST } = await import("./route");
+    await POST(makeRequest({ strategy_id: STRAT_ID, message: "private words" }));
+    await drainAfter();
+
+    // Strict and whole: an extra key would be a leak to a third party.
+    expect(sendFounderAlert.mock.calls).toStrictEqual([
+      [{ kind: "intro_request", id: CONTACT_ROW_ID }],
+    ]);
+  });
+
+  it("the alert goes out even when the strategy row is not found", async () => {
+    const { POST } = await import("./route");
+    await POST(makeRequest({ strategy_id: STRAT_ID }));
+    await drainAfter();
+
+    expect(sendFounderAlert.mock.calls).toStrictEqual([
+      [{ kind: "intro_request", id: CONTACT_ROW_ID }],
+    ]);
   });
 });

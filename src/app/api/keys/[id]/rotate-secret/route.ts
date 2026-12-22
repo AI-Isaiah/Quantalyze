@@ -232,10 +232,11 @@ export async function PATCH(
   // Ownership + venue-shape read, via the USER-SCOPED client (RLS applies,
   // safe to use for a read). `disconnected_at` and `is_active` are read ONLY
   // to decide whether the persist write below returns the key to live (167.1.2
-  // C4 review CR-01); neither is ever written by this route.
+  // C4 review CR-01), and `deleted_at` only to refuse a tombstone below; none of
+  // the three is ever written by this route.
   const { data: keyRow, error: keyErr } = await supabase
     .from("api_keys")
-    .select("id, user_id, exchange, venue_account_id, disconnected_at, is_active")
+    .select("id, user_id, exchange, venue_account_id, disconnected_at, is_active, deleted_at")
     .eq("id", id)
     .maybeSingle();
 
@@ -265,6 +266,21 @@ export async function PATCH(
         error: "Only MT5 keys support password rotation.",
       },
       { status: 400, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  if (keyRow.deleted_at) {
+    // 294 KEYREMOVAL (C6): a tombstone holds no credential and must never get
+    // one back, so refuse before the limiter and the seam. The code is the
+    // rostered "this page is out of date" one: its copy is true here ("removed
+    // ... Nothing was saved") and offers no Retry, where a code the dialog does
+    // not roster renders UNKNOWN, which says the action may have taken effect.
+    return NextResponse.json(
+      {
+        code: "DASHBOARD_ROW_STALE",
+        error: "This key was deleted and its credentials were removed.",
+      },
+      { status: 409, headers: NO_STORE_HEADERS },
     );
   }
 

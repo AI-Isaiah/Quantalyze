@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /**
@@ -24,7 +24,7 @@ import { join, relative } from "node:path";
  *    proximity so it cannot be trivially evaded) ─────────────────────────────
  *
  * Scan A (TypeScript, src/**.ts[x] AND supabase/functions/**.ts[x] — the
- *    Deno edge functions, e.g. notify-admin) — a file is an
+ *    Deno edge functions, when the directory exists) — a file is an
  *    OFFENDER when it BOTH:
  *   (1) writes to the strategies table — `from("strategies")` AND a
  *       `.update(` / `.upsert(` call somewhere in the file; AND
@@ -154,7 +154,8 @@ describe("Phase 87 PUB-01 / W-1 — strategies.status='published' sole-writer gu
   // ── Scan A: TypeScript (src/** + supabase/functions/** edge functions) ─────
   const tsFiles = [
     ...walk(SRC_DIR, [".ts", ".tsx"]),
-    ...walk(FUNCTIONS_DIR, [".ts", ".tsx"]),
+    // No edge function is in the tree today; a later one is still scanned.
+    ...(existsSync(FUNCTIONS_DIR) ? walk(FUNCTIONS_DIR, [".ts", ".tsx"]) : []),
   ].filter((f) => !isTestPath(relative(REPO_ROOT, f)));
 
   it("sanity: the allow-listed admin route IS detected by the heuristic (guard is live)", () => {

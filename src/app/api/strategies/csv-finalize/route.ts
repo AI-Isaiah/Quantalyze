@@ -7,6 +7,7 @@ import { csvFinalizeLimiter, checkLimit, rateLimitDenyJson } from "@/lib/ratelim
 import { isUuid } from "@/lib/utils";
 import { isComputedAnalytics, PERCENTILE_GATE_COLUMN } from "@/lib/closed-sets";
 import { canonicalizeExchangeList } from "@/lib/constants";
+import { sendFounderAlert } from "@/lib/founder-alert";
 import { MAGNITUDE_CAPS } from "@/lib/closed-sets";
 import { PERCENTILE_METRICS } from "@/lib/percentile-core";
 import { captureToSentry } from "@/lib/sentry-capture";
@@ -2684,8 +2685,9 @@ export const POST = withAuth(async (req: NextRequest, user: User) => {
  *   - The fold RAISEs on any `p_terminal_status` outside
  *     ('pending_review','private') — server-side enforcement of the
  *     never-published invariant.
- *   - There is NO publish-review notification on the CSV path to suppress
- *     (unlike finalize-wizard's founder email); the CSV route never notified.
+ *   - A submission that lands in 'pending_review' raises the founder alert
+ *     (Phase 304 D-15; the CSV route told nobody before it). A contribution
+ *     lands in 'private' and raises none.
  *   - The analytics enqueue is KEPT for a contribution: it is a real track
  *     record and the allocator needs its daily series + KPIs in the composer.
  *
@@ -2771,6 +2773,15 @@ async function unifiedCsvFinalizeHandler(args: {
     },
   );
   if (!outcome.ok) return outcome.response;
+
+  // Phase 304 D-15 — scheduled here and nowhere later: the strategy is already
+  // committed, so a 503 below must not skip the alert, and the analytics
+  // enqueue stays the last scheduled callback.
+  if (outcome.status === "pending_review") {
+    after(() =>
+      sendFounderAlert({ kind: "strategy_submitted", id: outcome.strategyId }),
+    );
+  }
 
   // QA ISSUE-010: persist classification metadata via an authenticated
   // UPDATE. NEW-C14-03/C14-04/C14-05: handle validation error from

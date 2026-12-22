@@ -3626,7 +3626,7 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
   SUBMIT_NOTIFY_FAILED: {
     title: "Strategy submitted — founder notification delayed.",
     cause:
-      "We saved your submission with status pending_review, but the founder email did not deliver. Review may take longer than usual.",
+      "We saved your submission with status pending_review, but the notice to the founder did not go through. Review may take longer than usual.",
     fix: [
       "You do not need to take any action — the founder checks pending_review manually within 48 hours.",
       "If you need a faster response, use Request a Call below.",

@@ -16,6 +16,14 @@ The rule (founder 2026-10-27, "UTC-day close, gaps named"):
   mark only for a non-option. OKX inverse (coin-margined) takes the venue's USD notional
   (``notionalUsd``) and converts its coin open profit at the row's mark.
 * Stable-value assets (``STABLECOINS`` plus ``STABLECOIN_SPLIT_SUFFIXES``) are 1.0.
+* Euro-pegged assets (``EUR_PEGGED``: EUR, EURC, EURI; Phase 291 FX-03) are valued at the ECB
+  EUR rate ``fx_rates.read_eur_rates`` gives the day (a live read: the latest completed UTC
+  day; 1 EURC = 1 EURI = 1 EUR), never 1.0 and never the venue ticker. A day with no fixing
+  within ``FX_MAX_CARRY_DAYS`` is a named gap. EURR is out of v1.25 (P-13) and keeps its
+  shipped treatment. The spot poll (``allocator_positions._fetch_spot_rows``) is the first
+  path that applies it; ``tests/test_fx03_eur_valuation.py`` pins it and
+  ``test_price_rule_euro_pegged_assets_are_not_stable_value`` pins that ``is_stable_value``
+  stays False for these codes.
 * A missing or unusable price (not a finite number, or <= 0, or a bool) is a NAMED GAP,
   never $0: ``usable_price`` answers ``None`` and the caller names the gap.
 * A live read never carries a price: there is no earlier close to carry. (The helper that

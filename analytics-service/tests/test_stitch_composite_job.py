@@ -2690,6 +2690,7 @@ def _combine_spy(seen: dict[str, Any]) -> Any:
     def _spy(*args: Any, **kwargs: Any) -> Any:
         returns, meta = real(*args, **kwargs)
         seen["full_history"] = kwargs.get("full_history", "ABSENT")
+        seen["account_balance"] = kwargs.get("account_balance")
         seen["external_flows"] = list(kwargs.get("external_flows") or [])
         seen["returns"] = returns
         seen["meta"] = meta
@@ -6750,3 +6751,86 @@ async def test_a_stitch_drops_a_stale_single_key_mtm_degrade_reason(
     assert result.outcome == DispatchOutcome.DONE
     dq = _headline_row(fake)["data_quality_flags"]  # type: ignore[index]
     assert "mtm_degrade_reason" not in dq
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arm", ["rate-stored", "unreadable", "missing"])
+async def test_ccxt_bybit_member_anchor_counts_the_euro_balance(arm: str) -> None:
+    """Phase 291 FX-03: a Bybit member books a euro deposit at the ECB rate, so its anchor
+    counts the held euro at the same rate: USDT 20950 + EUR 10000 x 1.0842 = 31792. An anchor
+    without the euro leg under the booked flow inflates the member's returns. A failed rate
+    read fails the job (retried); with no fixing for the latest day the member degrades by
+    name. The anchor, the flow price resolver and the combine run REAL. A garbled BTC quantity
+    beside them stays unread, as before: this anchor takes no close reader."""
+    from datetime import timedelta, timezone
+
+    from services.fx_rates import FxFixingsReadError, FxRate
+    from services.job_worker import classify_exception
+    from services.native_to_usd import latest_completed_close_day
+
+    now = datetime.now(timezone.utc)
+    day = lambda n: (now - timedelta(days=n)).date()  # noqa: E731
+    rate_day = latest_completed_close_day(now).date()
+
+    async def _rates(first: Any, last: Any) -> dict[Any, Any]:
+        if arm == "unreadable":
+            raise FxFixingsReadError("benchmark_prices unreadable")
+        days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+        return {
+            d: None if arm == "missing" and d == rate_day else FxRate(rate=1.0842, fixing_date=d)
+            for d in days
+        }
+
+    bybit = _ctx("bybit")
+    totals: dict[str, Any] = {"USDT": 20_950.0, "EUR": 10_000.0}
+    if arm == "rate-stored":
+        totals["BTC"] = "garbled"
+    bybit.exchange.fetch_balance = AsyncMock(return_value={"total": totals})
+    fake = _FakeSupabase(members=[
+        _member(1, "2024-01-01", "2024-02-01"),       # deribit
+        _member(2, day(20).isoformat(), None),        # bybit with euro
+    ])
+    m1 = _returns([("2024-01-01", 0.10), ("2024-01-02", 0.05)])
+    deposit = {
+        "id": "d1", "type": "deposit", "currency": "EUR", "amount": 10_000.0,
+        "timestamp": int(datetime.combine(day(10), datetime.min.time(), timezone.utc).timestamp() * 1000),
+    }
+    # Drop the harness's anchor mock (first) and price-resolver mock (last): both run real.
+    ccxt_patches = _ccxt_fetch_patches(
+        realized=[_ccxt_realized(day(n).isoformat(), 50.0) for n in (12, 11, 10, 9, 8)],
+        # No flow in the unreadable arm: the flow resolver reads rates too and would raise.
+        deposits=[] if arm == "unreadable" else [deposit],
+    )[1:-1]
+    seen: dict[str, Any] = {}
+
+    def _run_job() -> Any:
+        return run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+
+    with _apply(_deribit_patches(
+        fake,
+        combine_returns=[(m1, {})],
+        has_option_activity=True,
+        preflight_side_effect=[_ctx("deribit"), bybit],
+    ) + ccxt_patches + [
+        patch("services.fx_rates.read_eur_rates", new=_rates),
+        patch("services.job_worker._utc_now", new=MagicMock(return_value=now)),
+        _combine_spy(seen),
+    ]):
+        if arm == "unreadable":
+            with pytest.raises(FxFixingsReadError) as raised:
+                await _run_job()
+            assert classify_exception(raised.value)[0] != "permanent"
+            assert _headline_row(fake) is None
+            return
+        result = await _run_job()
+
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    if arm == "missing":
+        assert _degraded_members(fake) == [
+            {"seq": 2, "venue": "bybit", "reason": "reconstruction_failed"},
+        ]
+        assert seen == {}
+    else:
+        assert _degraded_members(fake) is None
+        assert seen["account_balance"] == 31_792.0
+        assert [f.usd_signed for f in seen["external_flows"]] == [pytest.approx(10_842.0)]

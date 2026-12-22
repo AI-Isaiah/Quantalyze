@@ -4,7 +4,7 @@ WHY THIS EXISTS. The MT5 outage tracker, the relaunch-debt page and the scrub-ro
 reader each remember "I paged, so a RECOVERED notice is owed" in process memory. A
 redeploy is the most likely way an MT5 incident ends, and it forgets that memory:
 the new process sees its first healthy reading with no open page, sends nothing, and
-the founder's inbox ends on OUTAGE. This module is the memory that survives.
+the founder's last message stays OUTAGE. This module is the memory that survives.
 
 THE SINK, AND WHY THIS ONE. ``public.cron_runs`` under a NEW ``cron_name``,
 ``ops_alert_open``, with NO MIGRATION -- the same reasoning, verified rather than
@@ -44,12 +44,11 @@ THE CONTRACT with the callers (``mt5_outage_alert``, ``mt5_validation_liveness``
   reading, and RAISES when the sink cannot be read: "nothing open" and "could not
   look" are different answers, and only the first may stop the caller looking again.
 * ``close_open_page`` closes every open row of the source. The callers call it only
-  once a channel HAS the RECOVERED notice (``ops_alert.await_delivery``: a Sentry
-  event id or a 2xx from the founder email), because the notice is one-shot and the
-  open row is the only thing that can make it be sent again (review WR-R2-01). For
-  a recovered notice a Sentry event id is a delivery since D-16 (founder
-  2026-10-14, under D-15: "Sentry is the only live paging channel for now"); review
-  WR-R3-01 had credited the email alone before that.
+  once the RECOVERED notice is delivered (``ops_alert.await_delivery``), because the
+  notice is one-shot and the open row is the only thing that can make it be sent
+  again (review WR-R2-01). Delivered means Sentry confirmed the event (Phase 304
+  D-06). Phase 164.6.8's D-16 (founder 2026-10-14, under D-15: "Sentry is the only
+  live paging channel for now") had counted an event id alone.
 
 THE REAL GUARANTEE, and its limits. A recovered notice that reached no channel, and a
 crash between the notice and the close, both leave the row open. The caller then

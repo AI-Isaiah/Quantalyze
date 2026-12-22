@@ -129,10 +129,11 @@ _PROBE_THREAD_BOUND_S: Final[float] = (
 )
 
 #: The most ``ops_alert_open`` calls the tracker awaits inline on ONE probe reading. A
-#: Sentry-credited recovery after a restart reads the record
-#: (``mt5_outage_alert._durable_recovery_request``) and then closes it inline
-#: (``_finish_recovered``, run from ``_send_recovered``'s ``delivery.done()`` branch
-#: since D-16). An outage reading writes once, and a normal recovery closes once.
+#: recovery after a restart reads the record
+#: (``mt5_outage_alert._durable_recovery_request``) and, when the notice's outcome is
+#: already decided as ``page`` returns, closes it inline (``_finish_recovered``, from
+#: ``_send_recovered``'s ``delivery.done()`` branch). An outage reading writes once,
+#: and a normal recovery closes once.
 #: ``tests/test_mt5_validation_liveness.py`` MEASURES this count and fails when the
 #: probe makes more.
 _PROBE_TRACKER_OPEN_PAGE_CALLS: Final[int] = 2
@@ -147,11 +148,9 @@ _PROBE_TRACKER_OPEN_PAGE_CALLS: Final[int] = 2
 #: * ``_MT5_XLEASE_RPC_TIMEOUT_S``: the Phase 230 lease release RPC, which
 #:   ``mt5_terminal_lease`` awaits in its ``finally`` INSIDE the probe's ``async with``;
 #: * ``_PROBE_TRACKER_OPEN_PAGE_CALLS`` times ``ops_alert_open._OPEN_PAGE_TIMEOUT_S``:
-#:   the tracker's inline open-page calls. They are inline, not in a held task, because
-#:   a Sentry-credited recovered notice is decided at once (D-16), so
-#:   ``_send_recovered`` closes the record in its ``delivery.done()`` branch while the
-#:   probe is still awaiting it. ``page`` itself returns at once (a Sentry capture and a
-#:   scheduled POST).
+#:   the tracker's inline open-page calls. A notice still awaiting Sentry's
+#:   confirmation is closed by a held task instead, so this is the upper case.
+#:   ``page`` itself returns at once (a Sentry capture, confirmed by a held task).
 #:
 #: A bound below that sum cancels the probe mid-close and leaves the record open. A
 #: longer bound cannot overlap two ticks: the monitor loop is sequential.
@@ -293,10 +292,12 @@ _READ_TIMEOUT_S: Final[float] = _SCRUB_RECORD_TIMEOUT_S
 
 #: The monitor tick's bound on the whole reader call. The worst case is a recovery:
 #: the batch read, the open-page read of the restart check, the wait for the
-#: recovered notice's outcome (the founder email's total deadline plus slack) and the
-#: close. An outage is the shorter path (the read and one record write). The reader
-#: awaits its own recovery, unlike the tracker, because it records no reading that a
-#: slow notice could cost.
+#: recovered notice's outcome (``_DELIVERY_WAIT_S``: the bound of the Sentry
+#: confirmation plus slack) and the close. An outage page is awaited too, one wait per
+#: row (Phase 304 D-16), so several slow answers in one batch can be cut short; the
+#: delivered rows are behind the cursor and the next tick resumes at the next one. The
+#: reader awaits its own recovery, unlike the tracker, because it records no reading
+#: that a slow notice could cost.
 READ_TICK_BOUND_S: Final[float] = (
     _READ_TIMEOUT_S
     + ops_alert_open._OPEN_PAGE_TIMEOUT_S
@@ -762,7 +763,10 @@ def _advance_cursor(row: dict[str, Any]) -> None:
 async def _send_scrub_page(request: dict[str, Any]) -> bool:
     """Page one request; a recovered notice also closes its durable record.
 
-    Returns True when the request was a recovered notice (sent and closed).
+    Returns whether the reader may move past the row. For an outage page that is the
+    delivery outcome (Phase 304 D-16): a page Sentry did not take, or a wait the
+    tick bound cancelled, forgets the paged row so the next tick pages it again. For
+    a recovered notice it is True: its retry lives in the durable record.
     """
     delivery = await ops_alert.page(
         request["source"],
@@ -771,10 +775,16 @@ async def _send_scrub_page(request: dict[str, Any]) -> bool:
         since=request["since"],
         detail=request["detail"],
     )
-    if request["event"] != "recovered":
-        return False
-    await _close_after_recovered(delivery)
-    return True
+    if request["event"] == "recovered":
+        await _close_after_recovered(delivery)
+        return True
+    delivered = False
+    try:
+        delivered = await await_delivery(delivery)
+    finally:
+        if not delivered:
+            _SCRUB_STATE.last_paged_identity = None
+    return delivered
 
 
 async def read_unscrubbed_validation_terminal() -> None:
@@ -789,7 +799,9 @@ async def read_unscrubbed_validation_terminal() -> None:
     means a client's saved login or deal history may still be on the validation terminal.
     The first ``scrubbed`` row after a page sends one recovered notice, and the batch
     STOPS there (one recovery a tick keeps the tick inside ``READ_TICK_BOUND_S``; the
-    rest is read next tick). A process with no cursor reads only the last
+    rest is read next tick). An outage page Sentry did not take holds the cursor at its
+    row (Phase 304 D-16): the batch stops there, and the next tick pages that row again
+    before the rows after it. A process with no cursor reads only the last
     ``_COLD_LOOKBACK_S`` and keeps the tail after the newest ``scrubbed`` row (see
     ``_read_scrub_rows``). A read that raises or times out is logged at ERROR and counted
     (SCRUB-F6): three in a row page ``reader_failed``, and the first good read after that
@@ -809,7 +821,14 @@ async def read_unscrubbed_validation_terminal() -> None:
         for row in batch:
             request = _advance_scrub_state(row)
             if request is not None:
-                recovered = await _send_scrub_page(request)
+                # A cold reader has no cursor to hold, and its next cold read drops
+                # this row once a later `scrubbed` one exists (Phase 304 D-16). Set
+                # before the wait, so a cancelled tick keeps the position too.
+                if state.cursor_completed_at is None:
+                    state.cursor_completed_at = row.get("completed_at")
+                if not await _send_scrub_page(request):
+                    break
+                recovered = request["event"] == "recovered"
             _advance_cursor(row)
             if recovered:
                 break

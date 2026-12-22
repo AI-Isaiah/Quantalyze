@@ -109,11 +109,15 @@ async def real_binance_parse_balance(
     margin_mode: str | None = None,
     portfolio_margin: bool = False,
 ) -> dict[str, Any]:
-    """Run ccxt's REAL ``binance.parse_balance_custom`` on ``payload`` (no network)."""
+    """Run ccxt's REAL Binance balance parser on ``payload`` (no network)."""
     exchange = ccxt_async.binance({})
     try:
-        parsed: dict[str, Any] = exchange.parse_balance_custom(
-            payload, type_, margin_mode, portfolio_margin
+        # Since ccxt 4.5.98 ``fetch_balance`` sends a portfolio margin payload to
+        # ``parse_balance_list``; every other payload still goes to ``parse_balance_custom``.
+        parsed: dict[str, Any] = (
+            exchange.parse_balance_list(payload, type_, margin_mode, True)
+            if portfolio_margin
+            else exchange.parse_balance_custom(payload, type_, margin_mode)
         )
         return parsed
     finally:

@@ -10,34 +10,31 @@ import type { NextRequest } from "next/server";
  * the kill-switch row is inert, so a flip would be an outage, not a rollback.
  * Wrong threshold math or a wrong Sentry env filter would either page the
  * founder needlessly OR miss a real incident. This suite drives the exported
- * handler with mocked fetch/Supabase/Resend to hit the branching:
+ * handler with mocked fetch/Supabase/founder-alert to hit the branching:
  *
  *   (1) parseSentryCount handles both `data[0]["count()"]` and `data[0].count`.
  *   (3) 429 + x-sentry-rate-limit-remaining → reason "sentry_rate_limited".
  *   (4) zero-denominator streak alerts only AFTER ZERO_DENOMINATOR_ALERT_AFTER
  *       (streak going 2→silent vs 3→alert). The streak is DERIVED from the
  *       newest process_key audit row; the route writes NO feature_flags row.
- *   (6) WARN threshold sends an email but never touches the kill-switch.
- *   (6b) ALERT threshold sends an [ALERT] email (reworded: auto-rollback
- *       retired, investigate manually) and STILL never touches the kill-switch.
+ *   (6) WARN threshold raises a founder alert, never touches the kill-switch.
+ *   (6b) ALERT threshold raises a founder alert and STILL never touches the
+ *       kill-switch.
+ *   (7) every authorised run first re-sends the pending founder alerts.
  *
- * `import "server-only"` throws under jsdom; stub it. `resend` is mocked so we
- * can assert on outbound email subjects. `fetch` is stubbed per-test.
+ * `import "server-only"` throws under jsdom; stub it. The two founder-alert
+ * functions are stubbed so we can assert on kinds and fields; their own tests
+ * live beside the helper. `fetch` is stubbed per-test.
  */
 
 vi.mock("server-only", () => ({}));
 
-// Resend mock — capture every emails.send({subject,...}) call.
-const sendEmailSpy = vi.fn<
-  (args: { from: string; to: string; subject: string; html: string }) => Promise<{
-    data: { id: string };
-    error: null;
-  }>
->(async () => ({ data: { id: "email-1" }, error: null }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: sendEmailSpy };
-  },
+// The two founder-alert functions the route calls. `true` is Sentry's 2xx.
+const sendAlertSpy = vi.fn<(alert: unknown) => Promise<boolean>>();
+const sweepSpy = vi.fn(async () => undefined);
+vi.mock("@/lib/founder-alert", () => ({
+  sendFounderAlert: (alert: unknown) => sendAlertSpy(alert),
+  resendQueuedFounderAlerts: () => sweepSpy(),
 }));
 
 // OPS-07 (Phase 163): the terminal denominator arms now capture to Sentry as
@@ -269,11 +266,9 @@ describe.each([["GET"], ["POST"]] as const)(
       process.env.CRON_SECRET = "cron-secret-at-least-16-chars";
       process.env.SENTRY_ORG_SLUG = "quantalyze";
       process.env.SENTRY_AUTH_TOKEN = "sentry-token";
-      process.env.FOUNDER_LP_REPORT_TO = "founder@example.com";
-      process.env.RESEND_API_KEY = "resend-key";
-      // D-12: no sender fallback, so every send case needs a configured sender.
-      process.env.RESEND_ALERT_FROM = "Alerts <alerts@example.com>";
-      sendEmailSpy.mockClear();
+      sendAlertSpy.mockReset();
+      sendAlertSpy.mockResolvedValue(true);
+      sweepSpy.mockClear();
       captureToSentrySpy.mockClear();
       vi.resetModules();
       vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -376,7 +371,7 @@ describe.each([["GET"], ["POST"]] as const)(
     // Findings 2, 3, 4, 7 and 12 are ONE rewrite, so they are pinned together.
 
     it("(D1/SC-I) a PostgREST read error is reported as denominator_read_failed — NEVER as zero traffic", async () => {
-      // Finding 12. `handleZeroDenominator`'s email asserts ONE diagnosis:
+      // Finding 12. `handleZeroDenominator`'s alert asserts ONE diagnosis:
       // "either no traffic is reaching /process-key OR the audit-write at
       // /process-key entry is failing". A failed READ is a third state and
       // belongs to neither, so collapsing it into 0 sends the operator to the
@@ -416,8 +411,8 @@ describe.each([["GET"], ["POST"]] as const)(
       // ...the H-2 streak path must not run (a failed read is not a zero
       // window; treating it as one would eventually page with the wrong story)...
       expect(rec.upserts).toHaveLength(0);
-      // ...and no email fires for a fault we cannot yet diagnose.
-      expect(sendEmailSpy).not.toHaveBeenCalled();
+      // ...and no founder alert fires for a fault we cannot yet diagnose.
+      expect(sendAlertSpy).not.toHaveBeenCalled();
     });
 
     it("(D1b/SC-I) an ABSENT count with NO error is a failed read too — not zero traffic", async () => {
@@ -425,7 +420,7 @@ describe.each([["GET"], ["POST"]] as const)(
       // resolves `count: null` when the `content-range` header does not parse,
       // and `error` is null on that path — so `count ?? 0` restores the exact
       // conflation the docblock above `getDenominator` disclaims: a monitor that
-      // cannot read its denominator emails "no traffic OR the audit-write is
+      // cannot read its denominator reports "no traffic OR the audit-write is
       // failing" and sends the operator to the Python audit path for a fault
       // that lives in this query.
       rec.auditCount = null;
@@ -447,7 +442,7 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(res.status).toBe(503);
       expect(captureToSentrySpy).toHaveBeenCalledTimes(1);
       expect(rec.upserts).toHaveLength(0);
-      expect(sendEmailSpy).not.toHaveBeenCalled();
+      expect(sendAlertSpy).not.toHaveBeenCalled();
     });
 
     it("(D1c/SC-I) a NaN count answers ok:false — it must NOT pass through as a rate", async () => {
@@ -483,7 +478,7 @@ describe.each([["GET"], ["POST"]] as const)(
         extra: Record<string, unknown>;
       };
       expect(nanExtra.extra.count).toBe("NaN");
-      expect(sendEmailSpy).not.toHaveBeenCalled();
+      expect(sendAlertSpy).not.toHaveBeenCalled();
     });
 
     it("(D2/SC-I control) a genuinely EMPTY window still routes to the zero-denominator streak", async () => {
@@ -684,10 +679,13 @@ describe.each([["GET"], ["POST"]] as const)(
 
     // --- (4) zero-denominator streak boundary ------------------------------
 
-    it("(4a) zero denominator, last attempt 46 min ago → streak 3 and DOES alert (boundary)", async () => {
+    it("(4a) a third silent window raises process_key_no_attempts with the last attempt's time", async () => {
       // ZERO_DENOMINATOR_ALERT_AFTER = 2 → alert when the streak > 2 (i.e. 3).
       rec.auditCount = 0;
-      rec.lastAttemptAt = minutesAgo(46); // three whole empty windows
+      // The database answers `+00:00` with microseconds; the alert takes only
+      // the `Z` form, so the route must convert.
+      const at = new Date(Date.now() - 46 * 60 * 1000); // three empty windows
+      rec.lastAttemptAt = at.toISOString().replace(/Z$/, "456+00:00");
       vi.stubGlobal(
         "fetch",
         vi.fn(async () =>
@@ -696,15 +694,23 @@ describe.each([["GET"], ["POST"]] as const)(
       );
       const handler = await getHandler();
       const res = await handler(authedReq());
-      const body = await res.json();
-      expect(body.reason).toBe("zero_denominator");
-      expect(body.streak).toBe(3);
-      // Streak crossed the threshold → SEV-2 H-2 email fires.
-      expect(sendEmailSpy).toHaveBeenCalledTimes(1);
-      expect(String(sendEmailSpy.mock.calls[0][0].subject)).toContain("H-2 SEV-2");
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        ok: false,
+        reason: "zero_denominator",
+        streak: 3,
+      });
+      expect(sendAlertSpy.mock.calls).toStrictEqual([
+        [
+          {
+            kind: "process_key_no_attempts",
+            last_attempt_at: at.toISOString(),
+          },
+        ],
+      ]);
     });
 
-    it("(4b) zero denominator, last attempt 31 min ago → streak 2 and STAYS SILENT (boundary)", async () => {
+    it("(4b) two silent windows raise nothing", async () => {
       rec.auditCount = 0;
       rec.lastAttemptAt = minutesAgo(31); // two whole empty windows, not yet > 2
       vi.stubGlobal(
@@ -718,14 +724,14 @@ describe.each([["GET"], ["POST"]] as const)(
       const body = await res.json();
       expect(body.reason).toBe("zero_denominator");
       expect(body.streak).toBe(2);
-      // Below the boundary → no email.
-      expect(sendEmailSpy).not.toHaveBeenCalled();
+      expect(sendAlertSpy).not.toHaveBeenCalled();
     });
 
-    it("(4c) no process_key attempt on record at all → alerts, streak null", async () => {
+    it("(4c) no attempt on record raises it with null, and the answer does not depend on the send", async () => {
       // An empty audit trail is past any threshold, never "no streak yet".
       rec.auditCount = 0;
       rec.lastAttemptAt = null;
+      sendAlertSpy.mockResolvedValue(false);
       vi.stubGlobal(
         "fetch",
         vi.fn(async () =>
@@ -734,11 +740,15 @@ describe.each([["GET"], ["POST"]] as const)(
       );
       const handler = await getHandler();
       const res = await handler(authedReq());
-      const body = await res.json();
-      expect(body.reason).toBe("zero_denominator");
-      expect(body.streak).toBeNull();
-      expect(sendEmailSpy).toHaveBeenCalledTimes(1);
-      expect(String(sendEmailSpy.mock.calls[0][0].subject)).toContain("H-2 SEV-2");
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        ok: false,
+        reason: "zero_denominator",
+        streak: null,
+      });
+      expect(sendAlertSpy.mock.calls).toStrictEqual([
+        [{ kind: "process_key_no_attempts", last_attempt_at: null }],
+      ]);
     });
 
     it("(4d) a failed newest-attempt read is a failed read (503), not a streak", async () => {
@@ -756,7 +766,7 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(res.status).toBe(503);
       expect(body.reason).toBe("denominator_read_failed");
       expect(captureToSentrySpy).toHaveBeenCalledTimes(1);
-      expect(sendEmailSpy).not.toHaveBeenCalled();
+      expect(sendAlertSpy).not.toHaveBeenCalled();
     });
 
     it("(4e) the zero-traffic path writes NO feature_flags row: the column CHECK admits only on/off", async () => {
@@ -777,126 +787,134 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(rec.upserts).toHaveLength(0);
     });
 
-    // --- (6) WARN threshold: email, never touches the kill-switch ----------
+    // --- (6) the two error-rate alerts: never touch the kill-switch --------
 
-    it("(6) WARN threshold sends an email but never touches the kill-switch", async () => {
-      // total=1000, errorCount=4 → rate=0.4% > WARN(0.25%) but < ALERT(0.5%).
+    /** 1000 attempts and `errors` error events: 4 is the WARN band (0.4%),
+     *  10 the ALERT band (1%). */
+    function stubRate(errors: number) {
       rec.auditCount = 1000;
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () =>
-          sentryResponse({ ok: true, json: { data: [{ "count()": 4 }] } }),
-        ),
+      const fetchSpy = vi.fn(async (_url: string) =>
+        sentryResponse({ ok: true, json: { data: [{ "count()": errors }] } }),
       );
-      const handler = await getHandler();
-      const res = await handler(authedReq());
-      const body = await res.json();
-      expect(body.action).toBe("warn_sent");
-      // A WARN email is sent...
-      expect(sendEmailSpy).toHaveBeenCalledTimes(1);
-      expect(String(sendEmailSpy.mock.calls[0][0].subject)).toContain("WARN");
-      // ...but the kill-switch row must NEVER be upserted.
-      const killFlips = rec.upserts.filter(
-        (u) => u.flag_key === KILL_SWITCH_KEY,
-      );
-      expect(killFlips).toHaveLength(0);
-    });
+      vi.stubGlobal("fetch", fetchSpy);
+      return fetchSpy;
+    }
 
-    // --- (6b) ALERT threshold: alert-only, NEVER flips the kill-switch ------
+    const killWrites = () =>
+      rec.upserts.filter((u) => u.flag_key === KILL_SWITCH_KEY);
 
-    it("(6b) ALERT threshold sends an [ALERT] email but NEVER flips the kill-switch (auto-rollback retired, Phase 106)", async () => {
-      // total=1000, errorCount=10 → 1.0% > ALERT(0.5%), total >= MIN_SAMPLE.
-      // Pre-106 this flipped the kill-switch to "off". Phase 106 retired the
-      // auto-rollback: the monitor alerts but can never write the row.
-      rec.auditCount = 1000;
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () =>
-          sentryResponse({ ok: true, json: { data: [{ "count()": 10 }] } }),
-        ),
-      );
-      const handler = await getHandler();
-      const res = await handler(authedReq());
-      const body = await res.json();
-      // The monitor alerts (does not "roll back") — action reflects alert-only.
-      expect(body.action).toBe("alerted");
-      // The kill-switch row is NEVER upserted — not to "off", not at all.
-      const killWrites = rec.upserts.filter(
-        (u) => u.flag_key === KILL_SWITCH_KEY,
-      );
-      expect(killWrites).toHaveLength(0);
-      // An [ALERT] email still fires so the founder investigates manually.
-      expect(sendEmailSpy).toHaveBeenCalledTimes(1);
-      const alert = sendEmailSpy.mock.calls[0][0];
-      expect(String(alert.subject)).toContain("ALERT");
-      // The email must NOT claim a rollback happened — the old subject lied.
-      expect(String(alert.subject)).not.toContain("auto-rolled-back");
-      // Body directs to manual investigation (auto-rollback is retired).
-      expect(String(alert.html).toLowerCase()).toContain("retired");
-    });
+    const BANDS = [
+      {
+        over: "0.5%",
+        kind: "process_key_error_rate",
+        errors: 10,
+        rate: 0.01,
+        action: "alerted",
+      },
+      {
+        over: "0.25%",
+        kind: "process_key_error_rate_warn",
+        errors: 4,
+        rate: 0.004,
+        action: "warn_sent",
+      },
+    ] as const;
 
-    // --- D-12: the alert sender is RESEND_ALERT_FROM, else none -------------
-
-    describe("D-12 alert sender", () => {
-      const sites: Array<{ name: string; auditCount: number; count: number; lastAttemptMin?: number }> = [
-        { name: "WARN", auditCount: 1000, count: 4 },
-        { name: "ALERT", auditCount: 1000, count: 10 },
-        { name: "zero-denominator SEV-2", auditCount: 0, count: 0, lastAttemptMin: 46 },
-      ];
-
-      it.each(sites)(
-        "$name site uses RESEND_ALERT_FROM as the from",
-        async ({ auditCount, count, lastAttemptMin }) => {
-          rec.auditCount = auditCount;
-          if (lastAttemptMin) rec.lastAttemptAt = minutesAgo(lastAttemptMin);
-          vi.stubGlobal(
-            "fetch",
-            vi.fn(async () =>
-              sentryResponse({ ok: true, json: { data: [{ "count()": count }] } }),
-            ),
-          );
-          const handler = await getHandler();
-          await handler(authedReq());
-          expect(sendEmailSpy).toHaveBeenCalledTimes(1);
-          expect(sendEmailSpy.mock.calls[0][0].from).toBe("Alerts <alerts@example.com>");
-        },
-      );
-
-      it.each(sites)(
-        "$name site with RESEND_ALERT_FROM unset sends nothing and warns, even with PLATFORM_EMAIL set",
-        async ({ auditCount, count, lastAttemptMin }) => {
-          delete process.env.RESEND_ALERT_FROM;
-          process.env.PLATFORM_EMAIL = "platform@example.com";
-          rec.auditCount = auditCount;
-          if (lastAttemptMin) rec.lastAttemptAt = minutesAgo(lastAttemptMin);
-          vi.stubGlobal(
-            "fetch",
-            vi.fn(async () =>
-              sentryResponse({ ok: true, json: { data: [{ "count()": count }] } }),
-            ),
-          );
-          const handler = await getHandler();
-          await handler(authedReq());
-          expect(sendEmailSpy).not.toHaveBeenCalled();
-          expect(console.warn).toHaveBeenCalledWith(
-            expect.stringContaining("RESEND_ALERT_FROM not configured"),
-          );
-        },
-      );
-
-      it("a blank RESEND_ALERT_FROM counts as unset", async () => {
-        process.env.RESEND_ALERT_FROM = "   ";
-        rec.auditCount = 1000;
-        vi.stubGlobal(
-          "fetch",
-          vi.fn(async () =>
-            sentryResponse({ ok: true, json: { data: [{ "count()": 10 }] } }),
-          ),
-        );
+    it.each(BANDS)(
+      "over $over raises $kind with the three numbers and answers $action",
+      async ({ kind, errors, rate, action }) => {
+        stubRate(errors);
         const handler = await getHandler();
-        await handler(authedReq());
-        expect(sendEmailSpy).not.toHaveBeenCalled();
-      });
+        const res = await handler(authedReq());
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({
+          ok: true,
+          action,
+          errorRate: rate,
+          errorCount: errors,
+          total: 1000,
+        });
+        expect(sendAlertSpy.mock.calls).toStrictEqual([
+          [{ kind, error_rate: rate, error_count: errors, total: 1000 }],
+        ]);
+        expect(killWrites()).toHaveLength(0);
+      },
+    );
+
+    it.each(BANDS)(
+      "a refused error-rate alert answers 503 alert_not_accepted, never $action",
+      async ({ errors, rate }) => {
+        stubRate(errors);
+        sendAlertSpy.mockResolvedValue(false);
+        const handler = await getHandler();
+        const res = await handler(authedReq());
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({
+          ok: false,
+          reason: "alert_not_accepted",
+          errorRate: rate,
+          errorCount: errors,
+          total: 1000,
+        });
+        // Not reported through the channel that just refused.
+        expect(captureToSentrySpy).not.toHaveBeenCalled();
+        expect(killWrites()).toHaveLength(0);
+      },
+    );
+
+    // --- (7) the sweep: every authorised run retries pending alerts --------
+
+    it("an authorised run sweeps pending alerts before anything else", async () => {
+      const fetchSpy = stubRate(10);
+      const handler = await getHandler();
+      await handler(authedReq());
+      expect(sweepSpy).toHaveBeenCalledTimes(1);
+      expect(sweepSpy.mock.invocationCallOrder[0]).toBeLessThan(
+        fetchSpy.mock.invocationCallOrder[0],
+      );
+      expect(sweepSpy.mock.invocationCallOrder[0]).toBeLessThan(
+        sendAlertSpy.mock.invocationCallOrder[0],
+      );
+    });
+
+    it.each(["SENTRY_ORG_SLUG", "SENTRY_AUTH_TOKEN"])(
+      "an authorised run sweeps pending alerts also when %s is missing",
+      async (name) => {
+        delete process.env[name];
+        const handler = await getHandler();
+        const res = await handler(authedReq());
+        expect(res.status).toBe(503);
+        expect(sweepSpy).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("an authorised run sweeps pending alerts also when the numerator read fails", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => sentryResponse({ ok: false, status: 500 })),
+      );
+      const handler = await getHandler();
+      const res = await handler(authedReq());
+      expect(res.status).toBe(503);
+      expect(sweepSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("an authorised run sweeps pending alerts also when the error rate is back to normal", async () => {
+      // This is what delivers a refused error-rate alert late instead of never.
+      stubRate(0);
+      const handler = await getHandler();
+      const res = await handler(authedReq());
+      expect(res.status).toBe(200);
+      expect(sweepSpy).toHaveBeenCalledTimes(1);
+      expect(sendAlertSpy).not.toHaveBeenCalled();
+    });
+
+    it("an unauthorised call sweeps nothing", async () => {
+      const handler = await getHandler();
+      const res = await handler(makeReq({ authorization: "Bearer nope-pad-16x" }));
+      expect(res.status).toBe(401);
+      expect(sweepSpy).not.toHaveBeenCalled();
+      expect(sendAlertSpy).not.toHaveBeenCalled();
     });
 
     // --- (3) SENTRY_API_BASE region override (regression: silent false-clean) -
