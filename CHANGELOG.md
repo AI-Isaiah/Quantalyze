@@ -28,6 +28,8 @@ Defects found in review before release. None of them ever ran:
 - **WR-02.** On a shared account, the S9 balance could sit on a key the compose does not count.
 - **WR-03, SF-04.** Profile read the terminals under a looser gate than My allocation.
 - **WR-04.** On an AUM refusal of a retry, the Add allocation flow dropped its Idempotency-Key, so a send that had landed could be recorded twice. A keyed 422 no longer claims "Nothing was recorded".
+- **A deleted key reads as deleted.** "Not in AUM" called a deleted key "disconnected" and asked its owner to reconnect it, but a deleted key has no Reconnect button. It now prints the 288 line: "{label}: deleted {day}, and its credentials are removed. …", ending "Add the key again on the Exchanges page to count it again." The history lines say "deleted" too.
+- **A dust exit no longer says the account is empty.** A key that left AUM as dust can still hold up to $100. It now prints the dust line instead of "the account's equity is zero or below".
 - **SR4-M1.** A key added or reconnected after the page loaded read " · Balance —" until a reload.
 - **Holdings tab accessibility (found by this PR's new seeded axe rows; the markup predates 289).** The Notes and Status header cells in `HoldingsTable` carry screen-reader text instead of an `aria-label` on an empty cell (`empty-table-header`). The Holdings tab's section headings (Strategies, Positions, Exposure, Outcomes, Watchlist & Optimizer, Notes) are `<h2>` and the Exposure card titles `<h3>`, so the outline no longer skips from the page `<h1>` to `<h3>` (`heading-order`). There is no visual change: the classes are unchanged. The axe scan now waits for the Positions table before it runs.
 

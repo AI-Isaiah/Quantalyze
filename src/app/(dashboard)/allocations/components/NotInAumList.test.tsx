@@ -59,6 +59,7 @@ const ACT_CONTACT = "Use the contact form to have it checked.";
 const ACT_READD = "Re-add a read-only key from your exchange.";
 const ACT_CREDENTIALS = "Update this account's credentials \u2014 they may have changed.";
 const ACT_RECONNECT_TO_COUNT = "Reconnect it on the Exchanges page to count it again.";
+const ACT_READD_TO_COUNT = "Add the key again on the Exchanges page to count it again.";
 const ACT_INCLUDE_IF_DIFFERENT =
   "Include its history on the Exchanges page if it was a different account.";
 const ACT_INCLUDE_HISTORY = "Include its history again on the Exchanges page.";
@@ -243,6 +244,23 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
       ]);
     });
 
+    // A deleted key keeps both stamps and has no Reconnect button, so "Reconnect it" would be advice nobody can follow.
+    it("deleted, history counted: says deleted on the deletion day and asks to add the key again", () => {
+      const gone = key("k", {
+        label: "Desk",
+        disconnected_at: "2026-03-05T10:00:00Z",
+        deleted_at: "2026-03-07T10:00:00Z",
+        venue_account_id: "L1",
+      });
+      const returns = { k: [{ date: "2026-01-02" }, { date: "2026-03-01" }] };
+      expect(one({ apiKeys: [gone], perKeyReturnsByApiKeyId: returns })).toEqual([
+        `${L}: deleted ${formatDay("2026-03-07")}, and its credentials are removed. Its history through that day stays in your allocation's performance. ${ACT_READD_TO_COUNT}`,
+      ]);
+      expect(one({ apiKeys: [{ ...gone, history_inclusion: "exclude" }], perKeyReturnsByApiKeyId: returns })).toEqual([
+        `${L}: deleted ${formatDay("2026-03-07")}. You excluded its history. ${ACT_INCLUDE_HISTORY}`,
+      ]);
+    });
+
     it("dust prints its threshold from the constant, never typed into copy", () => {
       expect(DUST_NAV_FLOOR_USD).toBe(100);
       expect(one({ keyOmissions: [omit("k", "dust")] })).toEqual([
@@ -254,6 +272,13 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
       const exit: NoCapitalExitedKey = { apiKeyId: "k", reason: "nonpositive", day: "2026-03-09" };
       expect(one({ noCapitalExitedKeys: [exit] })).toEqual([
         `${L}: no capital since ${formatDay("2026-03-09")}: the account's equity is zero or below. ${ACT_CHECK_IT}`,
+      ]);
+    });
+
+    // A dust exit still holds up to $100, so "zero or below" would be false for it.
+    it("a dust no_capital_exited_keys entry prints the dust line, never 'zero or below'", () => {
+      expect(one({ noCapitalExitedKeys: [{ apiKeyId: "k", reason: "dust", day: "2026-03-09" }] })).toEqual([
+        `${L}: holds $100 or less, so it is left out as dust. ${ACT_CHECK_IT}`,
       ]);
     });
 
@@ -376,7 +401,7 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
     it("the compose's record: a failing exit beats a no-capital exit beats a whole-unpriced key beats an omission", () => {
       const k = key("k");
       const exit = { apiKeyId: "k", label: "k", reason: "sync_failing" as const, day: "2026-06-03" };
-      const noCap: NoCapitalExitedKey = { apiKeyId: "k", reason: "dust", day: "2026-03-09" };
+      const noCap: NoCapitalExitedKey = { apiKeyId: "k", reason: "nonpositive", day: "2026-03-09" };
       const whole = { apiKeyId: "k", label: "k", kind: "whole" as const, day: null };
       const ids = (over: Partial<NotInAumInput>) =>
         notInAumLines(input({ apiKeys: [k], keyOmissions: [omit("k", "balance_error")], ...over })).map((l) => l.id);
