@@ -17,10 +17,12 @@ Asserted invariants:
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from collections.abc import Callable
 from contextvars import ContextVar
+from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -296,6 +298,59 @@ def _redact_log_record_factory(*args: Any, **kwargs: Any) -> logging.LogRecord:
     record = base(*args, **kwargs)
     _scrub_record_in_place(record)
     return record
+
+
+def _railway_level(levelno: int) -> str:
+    """The four level names Railway reads (D-15)."""
+    if levelno >= logging.ERROR:
+        return "error"
+    if levelno >= logging.WARNING:
+        return "warn"
+    if levelno >= logging.INFO:
+        return "info"
+    return "debug"
+
+
+class _JsonLineFormatter(logging.Formatter):
+    """One record is one line of JSON; a traceback stays inside `message`.
+
+    Uses `getMessage()` and never `record.args`: the redaction above sets the
+    args of a scrubbed record to None.
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        parts = [record.getMessage()]
+        if record.exc_text:
+            parts.append(record.exc_text)
+        elif record.exc_info:
+            parts.append(scrub_freeform_string(self.formatException(record.exc_info)))
+        if record.stack_info:
+            parts.append(record.stack_info)
+        return json.dumps(
+            {
+                "level": _railway_level(record.levelno),
+                "message": "\n".join(parts),
+                "logger": record.name,
+                "time": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
+            }
+        )
+
+
+def configure_stdlib_logging(level: int | str) -> None:
+    """Send stdlib log lines to stdout as JSON. Safe to call twice.
+
+    `basicConfig` leaves a root logger that already has handlers alone (pytest).
+    """
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(_JsonLineFormatter())
+    logging.basicConfig(level=level, handlers=[handler])
+    # uvicorn installs its own plain-text handlers before it imports the app.
+    for name in ("uvicorn", "uvicorn.access"):
+        uvicorn_logger = logging.getLogger(name)
+        uvicorn_logger.handlers.clear()
+        uvicorn_logger.propagate = True
+    # httpx writes one INFO line per request.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def configure_logging() -> None:

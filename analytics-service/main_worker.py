@@ -105,6 +105,7 @@ load_dotenv()
 # call ever sinks below the imports again. Idempotent (services/logging_config.py
 # install-state gate), so a later call from a test or a re-entry is harmless.
 from services.logging_config import configure_logging
+from services.logging_config import configure_stdlib_logging
 
 configure_logging()
 
@@ -1943,10 +1944,7 @@ async def daily_enqueue_loop(interval: float = 86400.0) -> None:
 
 async def main() -> None:
     """Entry point. Validates KEK, sets signal handlers, runs all loops."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(name)s %(levelname)s %(message)s",
-    )
+    configure_stdlib_logging(logging.INFO)
 
     # JOB-04 (Phase 143): main_worker.py carried zero Sentry references, so this
     # module had no Sentry client when run STANDALONE (`python -m main_worker`,
@@ -1970,7 +1968,7 @@ async def main() -> None:
     # it is what makes a re-split, or a local `python -m main_worker` run,
     # observable — but it is not the production path.
     #
-    # Placed AFTER logging.basicConfig (so logging is wired before any sentry
+    # Placed AFTER configure_stdlib_logging (so logging is wired before any sentry
     # import side effects, matching main.py:60-69) and BEFORE the KEK check, so
     # a KEK failure at boot is itself reportable. No-ops when SENTRY_DSN is
     # unset (sentry_init.py:347-350), which keeps local dev and CI unchanged.
