@@ -788,11 +788,12 @@ Plans:
 5. One missed answer from the lease database is a WARNING; the second in a row at the same site is an ERROR.
 6. A run that meets no timeout makes the same calls in the same order and writes the same values as before this phase, shown by a test that compares the recorded calls.
 7. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup and goes GREEN, recorded in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 2 plans
 **UI hint**: no
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 307-01-PLAN.md — jobs connect inside the lease, wait out a silent gateway, read once more, and defer without spending an attempt
+- [x] 307-02-PLAN.md — the session check recycles on two unanswered readings, logs the terminal build, and warns before it errors on a lease-database miss
 
 ### Progress (PORTFOLIO)
 
@@ -822,7 +823,7 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
-| 307. MT5RESIL | 0/0 | Not started | - |
+| 307. MT5RESIL | 2/2 | In Progress: built and in review; merge HELD until the Phase 155.2 data capture is taken | - |
 
 ---
 
