@@ -17,7 +17,7 @@ Published factsheets printed correlations from price files that ended in May 202
 | Phoenix Protocol, after | +0.29 (299) | +0.04 (164) | -0.11 (164) |
 
 ### Added
-- **Each strip row names its days and its last price day**, for example "233 days through Dec 21, 2026". Both panels say when a dash means too few days.
+- **A list under the strip names each row's days and its last price day**, for example "233 days through Dec 21, 2026". It is outside the drawing, which is shown at under half its own size on a desktop. Both panels say when a dash means too few days.
 - **`scripts/refresh-factsheet-prices.mjs`** extends the files. It only appends, and it writes nothing if Yahoo no longer agrees with a stored close.
 - **The founder is alerted when the ETH, gold or US 10Y file's last close is more than 35 days old** (`factsheet_prices_stale`, from the 15-minute flag-monitor cron, once a month until the files are refreshed). There is still no live feed (Phase 169.5).
 

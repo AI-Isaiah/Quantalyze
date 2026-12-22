@@ -51,7 +51,7 @@ const textOf = (payload: FactsheetPayload, panel: React.ReactElement) => {
       {panel}
     </FactsheetProvider>,
   );
-  const texts = [...container.querySelectorAll("svg text")].map((t) => (t.textContent ?? "").replace(/\u00a0/g, " "));
+  const texts = [...container.querySelectorAll("svg text, dd")].map((t) => (t.textContent ?? "").replace(/\u00a0/g, " "));
   unmount();
   return texts;
 };

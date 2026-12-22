@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo } from "react";
+import { useMemo } from "react";
 import { usePayload, useActiveComparator } from "./factsheet-context";
 import { useBasisOrCash, useBasisSeriesView } from "./basis-context";
 import { ResponsiveChartFrame } from "@/components/ResponsiveChartFrame";
@@ -452,9 +452,7 @@ export function CorrelationStripPanel() {
   const VB_W = 880;
   // CHART-03 portrait: taller mobile rows; desktop ROW_H = today's literal (26).
   const ROW_H = isMobile ? 40 : 26;
-  // The right gutter holds ρ and, after it, the row's coverage ("1,336 days through Dec 22, 2026" at most).
-  const RHO_W = isMobile ? 62 : 46;
-  const PAD = { top: 30, right: isMobile ? 386 : 264, bottom: 18, left: 110 };
+  const PAD = { top: 30, right: 70, bottom: 18, left: 110 };
   const plotW = VB_W - PAD.left - PAD.right;
   const VB_H = PAD.top + rows.length * ROW_H + PAD.bottom;
   const zeroX = PAD.left + plotW / 2;
@@ -515,10 +513,8 @@ export function CorrelationStripPanel() {
           const isPos = r.rho >= 0;
           const x = isPos ? zeroX : zeroX - halfW;
           const fill = Math.abs(r.rho) > 0.2 ? "var(--color-accent)" : "var(--color-text-muted)";
-          const coverage = correlationCoverage(r);
           return (
-            <Fragment key={r.name}>
-            <g>
+            <g key={r.name}>
               <text
                 x={PAD.left - 8}
                 y={cy + 4}
@@ -541,22 +537,21 @@ export function CorrelationStripPanel() {
                 {signed(r.rho)}
               </text>
             </g>
-            {coverage !== null && (
-              <text
-                x={PAD.left + plotW + 6 + RHO_W}
-                y={cy + 4}
-                textAnchor="start"
-                fontSize={rhoFont}
-                fontFamily="var(--font-mono)"
-                fill="var(--color-text-muted)"
-              >
-                {coverage}
-              </text>
-            )}
-            </Fragment>
           );
         })}
       </ResponsiveChartFrame>
+      {/* Phase 308: outside the svg, which is drawn at under half its own size beside another panel. */}
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 font-mono text-micro tabular-nums text-text-muted">
+        {rows.map((r) => {
+          const coverage = correlationCoverage(r);
+          return coverage === null ? null : (
+            <div key={r.name} className="contents">
+              <dt>{r.name}</dt>
+              <dd>{coverage}</dd>
+            </div>
+          );
+        })}
+      </dl>
       <p className="text-micro italic text-text-muted">
         ρ measured over the strategy&apos;s own intervals, using only those each benchmark has every close for.
         {` Below ${MIN_PAIRED_OBSERVATIONS} such days ρ reads "—".`}
