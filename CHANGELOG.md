@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.21] - 2026-12-22 — Phase 294 KEYREMOVAL PR-2: the book worker re-reads a key's removal before it saves, the dashboard payload says which removals the figures still omit, and no app path treats a deleted key as live
+## [0.133.162.22] - 2026-12-22 — Phase 294 KEYREMOVAL PR-2: the book worker re-reads a key's removal before it saves, the dashboard payload says which removals the figures still omit, and no app path treats a deleted key as live
 
 PR-2 of Phase 294 (KEY-01, KEY-02, KEY-03), the app half of the migration shipped in 0.133.162.14 (#1563). The visible note and the new removal dialog are PR-3. 17 commits on the phase branch, grouped below.
 

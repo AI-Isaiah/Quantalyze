@@ -35,7 +35,7 @@ export async function recomposeSweptBooks(
     const { data, error } = await read.limit(SWEPT_KEYS_LIMIT);
     if (error) return fail(error);
     if (data.length === SWEPT_KEYS_LIMIT) {
-      fail(new Error(`the sweep reached the ${SWEPT_KEYS_LIMIT}-key read limit; some books may be missing`));
+      fail(new Error("the sweep reached the read limit, so some allocators are not queued"));
     }
 
     for (const allocatorId of new Set(data.map((k) => k.user_id as string))) {
