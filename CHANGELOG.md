@@ -18,6 +18,7 @@ Books the founder ruling of 2026-12-21 on 294's D-02-2 ("Keep, book a follow-up"
 
 ### Tests
 - Thirteen arms in `test_key_lifecycle_tombstone.sql` (64 to 77): the derived book by kind and with a control allocator, a disconnect and a reconnect that keep it, the dropped late write, the live user named `[deleted]`, the renamed erased user, the row lock, the scenarios with a control user, the scenario an erased user cannot save, and the two repeat calls. The curve arm is red on the shipped body, and each arm is red on its own neutered copy. `ARMS_FLOOR` 1386 → 1399; the `sql-tests` floor 833 → 846.
+- The Phase 29 gate that refuses a migration naming `scenarios` allows this one file by its exact path, as a dated reviewed act. Any other such migration is still refused; a planted `ALTER TABLE scenarios` migration turned it red.
 - The `KD-SANITIZE-HOLDINGS` twin now edits this migration, because it holds the newest body of `sanitize_user`.
 
 ### Notes
