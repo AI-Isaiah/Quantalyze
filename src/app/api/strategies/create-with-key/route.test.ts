@@ -576,6 +576,9 @@ function makeAdminUpdate(table: string, payload: unknown) {
       rec.eqs.push([col, val]);
       return chain;
     },
+    // 294 C6: the rotate write adds `.is("deleted_at", null)`, pinned in
+    // src/lib/api/rotate-key-secret.test.ts.
+    is: () => chain,
     select: (cols: string) => {
       rec.selected = cols;
       return chain;

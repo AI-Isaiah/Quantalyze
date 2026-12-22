@@ -144,7 +144,10 @@ const state = vi.hoisted(() => ({
     allocator_id: string;
     kind: string;
     payload: Record<string, unknown>;
+    computed_at?: string;
   }>,
+  // Phase 294 KEYREMOVAL - the user client's rpc calls, in order.
+  rpcCalls: [] as string[],
   // Phase 151 / 151-02 (AUM-04) — the owner's own strategies, read by
   // getMyAllocationDashboard to derive the manager-role discriminator.
   // Scoped `user_id` (NOT owner_id — the columns are asymmetric across the
@@ -213,6 +216,7 @@ function resetState() {
   state.maxRows = null;
   state.auditLog = [];
   state.navMarks = [];
+  state.rpcCalls = [];
   chainAudit.entries.length = 0;
 }
 
@@ -236,7 +240,7 @@ const chainAudit = vi.hoisted(() => ({
 type Filter = {
   column: string;
   value: unknown;
-  op: "eq" | "in" | "is" | "not-is" | "gte" | "gt";
+  op: "eq" | "in" | "is" | "not-is" | "gte" | "gt" | "like";
 };
 
 /**
@@ -270,6 +274,9 @@ function buildChain(table: string) {
         const v = row[f.column];
         if (f.op === "eq") return v === f.value;
         if (f.op === "is") return v === f.value;
+        // Phase 294 - only the trailing-% prefix form is used (`key_inputs:%`).
+        if (f.op === "like")
+          return String(v).startsWith(String(f.value).replace(/%$/, ""));
         if (f.op === "not-is") return (v ?? null) !== f.value;
         if (f.op === "in")
           return Array.isArray(f.value) && (f.value as unknown[]).includes(v);
@@ -412,6 +419,10 @@ function buildChain(table: string) {
       filters.push({ column, value, op: "is" });
       return chain;
     },
+    like: (column: string, value: unknown) => {
+      filters.push({ column, value, op: "like" });
+      return chain;
+    },
     // Phase 09 / 09-03 — admin.from("match_decisions")...eq(...).not("original_holding_ref", "is", null)
     // Only the "<col> IS NOT NULL" form is exercised by getMyAllocationDashboard;
     // broader PostgREST .not() semantics intentionally unsupported.
@@ -458,6 +469,12 @@ function buildChain(table: string) {
             f.value.startsWith("native_unpriced:"),
         )
           ? state.tableErrors["allocator_equity_derived:native_unpriced"]
+          : null) ??
+        // Phase 294 - the equity_curve row read is failable on its own, so the
+        // key_inputs reads beside it stay healthy.
+        (table === "allocator_equity_derived" &&
+        filters.some((f) => f.op === "eq" && f.column === "kind" && f.value === "equity_curve")
+          ? state.tableErrors["allocator_equity_derived:equity_curve"]
           : null);
       if (injected) return { data: null, error: injected };
       const row = servedRows()[0];
@@ -520,6 +537,11 @@ function buildChain(table: string) {
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => buildChain(table),
+    rpc: async (name: string) => {
+      state.rpcCalls.push(name);
+      const injected = state.tableErrors[`rpc:${name}`];
+      return injected ? { data: null, error: injected } : { data: [], error: null };
+    },
     auth: {
       getUser: async () => ({
         data: { user: { id: "user-1" } },
@@ -7241,5 +7263,122 @@ describe("Phase 235 HOLD-04: a failed native-unpriced marker read is flagged and
     expect(extra).not.toContain("key-btc");
     expect(extra).not.toContain("key-usd");
     captureSpy.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 294 KEYREMOVAL (KEY-01, UI-SPEC S8.4) - the payload carries the raw time of
+// the derived row and the pending-recompute lines. The note's promise is "the figures
+// on this page are from <time>, before that change": it needs the time of a refusal
+// row too, and a failed lookup must not read as "nothing pending".
+// ---------------------------------------------------------------------------
+describe("294 KEY-01 - derivedRowComputedAt and recomputeNotes", () => {
+  const COMPUTED = "2026-12-20T11:00:00+00:00";
+  const CHANGE = "2026-12-20T10:00:00+00:00";
+  const liveKey = {
+    id: "k-live",
+    user_id: "user-1",
+    exchange: "binance",
+    label: "Binance main",
+    is_active: true,
+    sync_status: "ok",
+    last_sync_at: "2026-12-20T00:00:00Z",
+    disconnected_at: null,
+    account_balance_usdt: 1000,
+    created_at: "2026-04-01T00:00:00Z",
+  };
+  const goneKey = { ...liveKey, id: "k-gone", label: "Old OKX", is_active: false, disconnected_at: CHANGE };
+  const curveRow = (watermark?: string, computedAt: string = COMPUTED) => ({
+    allocator_id: "user-1",
+    kind: "equity_curve",
+    computed_at: computedAt,
+    payload: {
+      ...derivedRow(true).payload,
+      ...(watermark ? { lifecycle_watermark: watermark } : {}),
+    },
+  });
+  const portfolios = [
+    ["with a portfolio", [P1151_PORTFOLIO]],
+    ["fresh allocator", []],
+  ] as const;
+
+  async function dashboard() {
+    const { getMyAllocationDashboard } = await import("./queries");
+    return getMyAllocationDashboard("user-1");
+  }
+
+  beforeEach(async () => {
+    resetState();
+    (await import("./queries")).__resetDerivedRowCaptureThrottleForTests();
+    state.portfolios = [P1151_PORTFOLIO];
+    state.apiKeys = [liveKey, goneKey];
+    state.allocatorEquityDerived = [curveRow("2026-12-20T09:00:00+00:00")];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(portfolios)("%s: a refusal row still exposes its raw computed_at", async (_name, rows) => {
+    state.portfolios = [...rows];
+    state.allocatorEquityDerived = [
+      {
+        ...curveRow(),
+        payload: { version: 2, curve: [], returns: [], is_trustworthy: false, refusal: "compose_empty", degrade_reasons: ["compose_empty"], flags: [] },
+      },
+    ];
+    const result = await dashboard();
+    expect(result.derivedCurveComputedAt).toBeNull();
+    expect(result.derivedRowComputedAt).toBe(COMPUTED);
+  });
+
+  it("with no live key left the line promises no daily run, which skips a book without one", async () => {
+    state.apiKeys = [goneKey];
+    const result = await dashboard();
+    expect(result.recomputeNotes).toMatchObject([{ keyId: "k-gone", state: "pending", nextRunDay: null }]);
+  });
+
+  it.each(portfolios)("%s: a disconnected key newer than the watermark yields one pending line", async (_name, rows) => {
+    state.portfolios = [...rows];
+    const result = await dashboard();
+    expect(result.recomputeNotes).toMatchObject([
+      { keyId: "k-gone", keyLabel: "Old OKX", action: "disconnected", changedAt: CHANGE, state: "pending", figuresComputedAt: COMPUTED },
+    ]);
+    expect(result.recomputeNotes?.[0].nextRunDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(state.rpcCalls).toEqual(["get_allocator_recompute_state"]);
+    // The done-signal comes from the SAME read as the figures: a second curve read could
+    // see a newer save and clear the note over figures that still omit the change.
+    expect(
+      chainAudit.entries.filter(
+        (e) => e.table === "allocator_equity_derived" && e.eqs.some((q) => q.column === "kind" && q.value === "equity_curve"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("a watermark that covers the change yields no line", async () => {
+    state.allocatorEquityDerived = [curveRow(CHANGE)];
+    await expect(dashboard()).resolves.toMatchObject({ recomputeNotes: [] });
+  });
+
+  it("no key with a lifecycle stamp: no line and no status read", async () => {
+    state.apiKeys = [liveKey];
+    await expect(dashboard()).resolves.toMatchObject({ recomputeNotes: [] });
+    expect(state.rpcCalls).toEqual([]);
+  });
+
+  it("a failed status read gives recomputeNotes null and leaves the rest of the payload unchanged", async () => {
+    const ok = await dashboard();
+    state.tableErrors["rpc:get_allocator_recompute_state"] = { message: "denied (test)" };
+    const failed = await dashboard();
+    expect(failed.recomputeNotes).toBeNull();
+    expect({ ...failed, recomputeNotes: undefined }).toEqual({ ...ok, recomputeNotes: undefined });
+  });
+
+  it("a failed derived read gives recomputeNotes null, never an empty list", async () => {
+    // Only the curve row read fails. Failing the whole table would also fail the
+    // note's key_inputs read, which yields null whatever the curve failure does.
+    state.tableErrors["allocator_equity_derived:equity_curve"] = { message: "connection reset (test)" };
+    const result = await dashboard();
+    expect(result.recomputeNotes).toBeNull();
+    expect(result.derivedRowComputedAt).toBeNull();
   });
 });

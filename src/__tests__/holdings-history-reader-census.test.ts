@@ -136,6 +136,12 @@ const TS_CENSUS: CensusMap = {
     names: 0,
     reason: "ownership gate: selects id with limit 1 to prove the holding belongs to the allocator; no level is read or shown",
   },
+  "src/app/api/strategies/draft/[id]/route.ts": {
+    cls: "existence-or-count",
+    calls: 1,
+    names: 0,
+    reason: "discarding a wizard draft: selects id with limit 1 to leave a key that has holdings alone (Phase 294); no level is read or shown",
+  },
   "src/lib/notes/ownership.ts": {
     cls: "existence-or-count",
     calls: 1,

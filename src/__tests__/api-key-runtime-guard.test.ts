@@ -49,6 +49,11 @@ const baseRow = {
   account_currency: null,
   account_balance_native: null,
   account_balance_usdt_close_date: null,
+  // Phase 294 (KEY-02 / KEY-01) — the tombstone state and the reconnect stamp
+  // joined the projection (migration 20261221120000 GRANTs them), so the
+  // fixture carries them for `.strict()` to accept the row.
+  deleted_at: null,
+  reconnected_at: null,
 };
 
 describe("ApiKeyRowSchema — M-0583 trust-boundary guard", () => {
@@ -167,6 +172,27 @@ describe("ApiKeyRowSchema — M-0583 trust-boundary guard", () => {
     const { venue_server: _omit, ...rowWithoutVenueServer } = baseRow;
     expect(parseApiKeyRows([rowWithoutVenueServer])).toHaveLength(0);
   });
+
+  // Phase 294 (KEY-02 / KEY-01): the same pins for the tombstone state and the
+  // reconnect stamp. A schema without them would drop EVERY key row, and one
+  // that dropped the value would read a deleted key as merely disconnected.
+  it.each(["deleted_at", "reconnected_at"] as const)(
+    "preserves a stored %s in the parsed output",
+    (column) => {
+      const stamp = "2026-12-21T00:00:00Z";
+      const out = parseApiKeyRows([{ ...baseRow, [column]: stamp }]);
+      expect(out).toHaveLength(1);
+      expect(out[0][column]).toBe(stamp);
+    },
+  );
+
+  it.each(["deleted_at", "reconnected_at"] as const)(
+    "rejects rows missing %s (strict schema)",
+    (column) => {
+      const { [column]: _omit, ...rowWithoutColumn } = baseRow;
+      expect(parseApiKeyRows([rowWithoutColumn])).toHaveLength(0);
+    },
+  );
 
   // audit-2026-05-07 RT silent-failure HIGH regression: account_balance_usdt
   // must NOT silently coerce empty string / false / null to 0. These tests

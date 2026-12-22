@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.133.162.27] - 2026-12-22 — Phase 294 KEYREMOVAL PR-2: the book worker re-reads a key's removal before it saves, the dashboard payload says which removals the figures still omit, and no app path treats a deleted key as live
+
+PR-2 of Phase 294 (KEY-01, KEY-02, KEY-03), the app half of the migration shipped in 0.133.162.14 (#1563). The visible note and the new removal dialog are PR-3. 18 commits on the phase branch, grouped below.
+
+### Added
+- **The pending-recompute read (KEY-01).** `readRecomputeState` and `buildRecomputeNotes` (`src/lib/recompute-state.ts`) turn the owner's job states and the stored curve row into one line per key whose disconnect, delete or reconnect the figures do not include yet: pending, or failed when its recompute ended `failed_final`. A failed read gives `null`, never "nothing pending". `getMyAllocationDashboard` carries the lines as `recomputeNotes`, and `derivedRowComputedAt`, the raw time of the figures. Nothing renders them until PR-3.
+- **`lifecycle_watermark` in the stored book curve.** Both payload writers (curve and refusal) record the newest disconnect, delete or reconnect stamp they were built from. That is the note's done-signal; the save time alone would clear it over a stale curve. Absent when no key has a stamp.
+- **The daily run time as one constant** (`src/lib/recompute-schedule.ts`), pinned by a test to the `derive-allocator-key-dailies` schedule in `scripts/prod-prober/cron-manifest.json`.
+- **Deleted and reconnected stamps in the app's key lists and types:** `deleted_at` and `reconnected_at` in the user-scoped column list, `ApiKey` and the strict row schema; `database.types.ts` describes the 0.133.162.14 surface.
+
+### Changed
+- **The allocator compose re-reads each key's lifecycle columns before every save,** the eight refusal saves and the curve save alike. A change that landed meanwhile is recomposed once inside the job; a second change ends the job transient, so the retry starts from the current keys. Sync-status churn between working states does not recompose. A failed re-read saves nothing. Accepted and recorded: a change that commits between that re-read and the save waits for the next run.
+- **Rotating a password on a deleted key is refused** with a 409 before the broker is contacted, and the credential write itself requires `deleted_at IS NULL`.
+- **The manager's key list no longer shows a deleted key.** A disconnected key is still listed.
+
+### Fixed
+- **A draft sweep recomputes the book it took a key from.** Discarding a wizard draft, and the nightly cleanup of abandoned ones, delete the draft's unused key but queued no recompute, on the reasoning that the daily run would pick it up. The daily run reaches a book only through its live keys, so a book that lost its last key kept counting it. Both callers now queue the recompute (`src/lib/recompose-swept-books.ts`); a sweep of 500 keys or more is reported instead of being cut short in silence. For the same reason a note's next run day is null when the book has no live key.
+- **A key with holdings is kept when a draft on it is discarded.** The draft route checks before it calls the sweep, as the sweep itself does since #1573; a check that fails also keeps the key.
+- **A key revoked after its reconnect no longer holds its note open for good:** such a key gets no further derive, so the watermark alone clears the line.
+- An unreadable lifecycle stamp is logged and left out of the watermark instead of failing the compose.
+
+### Tests
+- `src/__tests__/key-feeds-sql-parity.test.ts` runs `GET /api/keys/feeds` over the 13 rows of the SQL gate's PARITY-TABLE, so the strategy-link rule the dialog reads and the one the delete refuses on cannot drift apart.
+- 20 lifecycle cases for the compose, one per refusal exit; the note rule, reader, schedule, sweep and dashboard cases. Each gate was seen red on the old code or a neutered copy. The computed-at reader census and the dialog envelope site count moved with the code.
+
+### Notes
+- **No displayed figure moves and no valuation, conversion or annualisation rule changes** (P-12): the worker change decides when a recompose runs, not how a figure is computed. A stored curve row gains one timestamp field when the book has a removed or reconnected key.
+- Until PR-3 the shipped delete dialog still says a delete removes history, which has been untrue since 0.133.162.14.
+- Not repaired here: a book that lost its last key before this deploys, if one exists, needs one recompute queued by hand.
+- The GDPR export already carries the two new stamps and still redacts every credential column; only its comment changed.
+
 ## [0.133.162.26] - 2026-12-22 — the factsheet PDFs print without open menus, with the headline figures on page 1 and Returns Signatures filled in
 
 Layout fixes for `/api/factsheet/[id]/pdf` and `/api/factsheet/[id]/tearsheet.pdf`, and for a reader's own print of the page. No figure, label or calculation changes, and the page on screen is the same. Measured on an invented 700-day strategy: the report goes from 16 to 18 pages (no blank page, and 16 charts that were missing before), the tear sheet from 5 to 4, and a factsheet printed with Advanced closed from 4 to 3.

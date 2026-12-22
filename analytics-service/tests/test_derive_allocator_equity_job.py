@@ -1716,6 +1716,66 @@ async def test_a_marker_that_lands_during_the_redo_ends_transient_without_a_curv
     )
 
 
+def _live_pair(alloc: str, *extra_keys: str) -> _FakeSupabase:
+    """Two live keys H (1000) and B (500) on different accounts, each with a
+    series, plus any ``extra_keys`` rows without one."""
+    csv_h, ki_h = _series_rows(alloc, "key-H", 1_000.0)
+    csv_b, ki_b = _series_rows(alloc, "key-B", 500.0)
+    return _FakeSupabase({
+        "api_keys": [
+            _gate_key("key-H", alloc, venue_account_id="venue-h"),
+            _gate_key("key-B", alloc, venue_account_id="venue-b"),
+            *(_gate_key(k, alloc) for k in extra_keys),
+        ],
+        "csv_daily_returns": csv_h + csv_b,
+        DERIVED_TABLE: [ki_h, ki_b],
+    })
+
+
+def _change_key_mid_compose(
+    fake: _FakeSupabase, key_id: str, **changes: Any
+) -> list[int]:
+    """Apply ``changes`` to one api_keys row once, after the first pass's returns
+    read (the last read the compose makes after its key load). Returns the list
+    that grows by one per ``api_keys`` read."""
+    api_key_reads: list[int] = []
+    done = False
+
+    def _hook(table: str) -> None:
+        nonlocal done
+        if table == "api_keys":
+            api_key_reads.append(1)
+        elif table == "csv_daily_returns" and not done:
+            done = True
+            for row in fake.rows["api_keys"]:
+                if row["id"] == key_id:
+                    row.update(changes)
+
+    fake.on_read = _hook
+    return api_key_reads
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_disconnect_landing_mid_compose_is_recomposed() -> None:
+    """Phase 294 KEY-01: key B is disconnected after the compose loaded the keys.
+    Saved as loaded, the curve would still count B as a live key. The job re-reads
+    before the save and redoes the compose once, so B is composed as a departed
+    key (its history stays, flagged)."""
+    alloc = "alloc-lc-disconnect"
+    fake = _live_pair(alloc)
+    reads = _change_key_mid_compose(
+        fake, "key-B",
+        disconnected_at="2026-12-21T10:00:00+00:00", is_active=False,
+    )
+
+    result = await _run_gate(fake, alloc)
+
+    assert result.outcome.name == "DONE"
+    payload = _composed_payload(fake)
+    assert "departed_history_included" in payload["flags"], "B is not a live key"
+    assert len(reads) == 4, "load, re-read that sees it, redo load, redo re-read"
+
+
 @pytest.mark.asyncio
 async def test_duplicate_with_revoked_holder_is_a_collision(caplog: pytest.LogCaptureFixture) -> None:
     """A revoked holder is not working, so the marked key counts on its own. The
@@ -6614,3 +6674,247 @@ async def test_a_disconnected_key_with_no_server_beside_one_live_server_composes
     assert _composed_payload(fake)["inputs"]["n_keys"] == 1
     tokens = account_identity_tokens(keys)
     assert tokens["key-N"] == tokens["key-A"] == "account:key-A"
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_delete_landing_mid_compose_is_recomposed() -> None:
+    alloc = "alloc-lc-delete"
+    fake = _live_pair(alloc)
+    reads = _change_key_mid_compose(
+        fake, "key-B",
+        deleted_at="2026-12-21T10:00:00+00:00",
+        disconnected_at="2026-12-21T10:00:00+00:00",
+        is_active=False,
+    )
+
+    result = await _run_gate(fake, alloc)
+
+    assert result.outcome.name == "DONE"
+    assert "departed_history_included" in _composed_payload(fake)["flags"]
+    assert len(reads) == 4
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_change_before_a_refusal_saves_the_redo_not_the_refusal() -> None:
+    """CONTEXT [C2]: key B has no inputs yet, so the first pass would save
+    ``compose_incomplete``. It is disconnected mid-compose, so that refusal names a
+    wait that is over. The redo leaves B out and saves A's curve."""
+    alloc = "alloc-partial"
+    fake = _FakeSupabase(_seed_partial_backfill())
+    reads = _change_key_mid_compose(
+        fake, "key-B",
+        disconnected_at="2026-12-21T10:00:00+00:00", is_active=False,
+    )
+
+    result = await _run_gate(fake, alloc)
+
+    assert result.outcome.name == "DONE"
+    assert _refusal_upserts(fake) == [], "no refusal from the stale key set"
+    assert len(_curve_upserts(fake)) == 1, fake.upserts
+    assert len(reads) == 4
+
+
+def _refusal_case_identity_collision() -> dict[str, Any]:
+    alloc = "alloc-lc-collision"
+    csv_h, ki_h = _series_rows(alloc, "key-H", 1_000.0)
+    csv_b, ki_b = _series_rows(alloc, "key-B", 500.0)
+    fake = _FakeSupabase({
+        "api_keys": [
+            _gate_key("key-H", alloc, venue_account_id="venue-shared"),
+            _gate_key("key-B", alloc, venue_account_id="venue-shared"),
+        ],
+        "csv_daily_returns": csv_h + csv_b,
+        DERIVED_TABLE: [ki_h, ki_b],
+    })
+    return {"fake": fake, "alloc": alloc, "token": "account_identity_collision"}
+
+
+def _refusal_case_server_ambiguous() -> dict[str, Any]:
+    alloc = "alloc-lc-ambiguous"
+    return {
+        "fake": _ambiguous_book(alloc, null_key_disconnected=False),
+        "alloc": alloc,
+        "token": "account_server_ambiguous",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "build",
+    # One case per ``_persist_refusal`` call in the job.
+    [
+        _refusal_case_returns_read_cap,
+        _refusal_case_server_ambiguous,
+        _refusal_case_identity_collision,
+        _refusal_case_input_corrupt,
+        _refusal_case_compose_incomplete,
+        _refusal_case_compose_refused,
+        _refusal_case_compose_empty,
+        _refusal_case_compose_empty_blocked,
+    ],
+    ids=lambda b: b.__name__.removeprefix("_refusal_case_"),
+)
+async def test_lifecycle_every_refusal_exit_re_reads_before_it_saves(build: Any) -> None:
+    """CONTEXT [C2]: a stamp lands right after the first key load. The first pass
+    must save nothing; the one refusal saved is the redo's."""
+    from contextlib import ExitStack
+    from unittest.mock import patch
+
+    from services.db import PaginatedSelectTruncated
+
+    case = build()
+    fake = case["fake"]
+    reads: list[int] = []
+    saved_at_read: list[int] = []
+
+    def _hook(table: str) -> None:
+        if table != "api_keys":
+            return
+        reads.append(1)
+        saved_at_read.append(len(_refusal_upserts(fake)))
+        if len(reads) == 1:
+            fake.rows["api_keys"][0]["reconnected_at"] = "2026-12-21T10:00:00+00:00"
+
+    fake.on_read = _hook
+    with ExitStack() as stack:
+        if case.get("truncate_returns"):
+            def _boom(*_a: Any, **_kw: Any) -> list[dict]:
+                raise PaginatedSelectTruncated(page_count=1000, page_size=1000, hint="probe")
+
+            stack.enter_context(
+                patch("services.job_worker._load_allocator_daily_returns", side_effect=_boom)
+            )
+        await _run_gate(fake, case["alloc"])
+
+    assert len(reads) == 4, "load, re-read, redo load, redo re-read"
+    assert saved_at_read == [0, 0, 0, 0], "nothing is saved ahead of the last re-read"
+    _assert_refusal_recorded(fake, case["alloc"], case["token"])
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_sync_churn_between_working_states_does_not_recompose() -> None:
+    alloc = "alloc-lc-churn"
+    fake = _live_pair(alloc)
+    fake.rows["api_keys"][1]["sync_status"] = "idle"
+    reads = _change_key_mid_compose(fake, "key-B", sync_status="syncing")
+
+    result = await _run_gate(fake, alloc)
+
+    assert result.outcome.name == "DONE"
+    assert len(_curve_upserts(fake)) == 1
+    assert len(reads) == 2, "the load and the one re-read"
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_a_key_going_revoked_mid_compose_is_recomposed() -> None:
+    alloc = "alloc-lc-revoked"
+    fake = _live_pair(alloc)
+    reads = _change_key_mid_compose(fake, "key-B", sync_status="revoked")
+
+    await _run_gate(fake, alloc)
+
+    assert len(reads) == 4
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_second_change_during_the_redo_ends_transient() -> None:
+    alloc = "alloc-lc-twice"
+    fake = _live_pair(alloc)
+    reads = 0
+
+    def _hook(table: str) -> None:
+        nonlocal reads
+        if table == "api_keys":
+            reads += 1
+        elif table == "csv_daily_returns":
+            # A different stamp on each pass, after that pass loaded its keys.
+            fake.rows["api_keys"][1]["reconnected_at"] = f"2026-12-21T10:00:0{reads}+00:00"
+
+    fake.on_read = _hook
+
+    result = await _run_gate(fake, alloc)
+
+    assert result.outcome.name == "FAILED"
+    assert result.error_kind == "transient"
+    assert _curve_upserts(fake) == [] and _refusal_upserts(fake) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("seed", ["curve", "refusal"])
+async def test_lifecycle_a_failed_re_read_fails_the_job_and_saves_nothing(seed: str) -> None:
+    """An unanswered re-read is not "nothing changed": the job raises for the queue
+    to classify and retry."""
+    if seed == "curve":
+        alloc = "alloc-lc-readfail"
+        fake = _live_pair(alloc)
+    else:
+        alloc = "alloc-partial"
+        fake = _FakeSupabase(_seed_partial_backfill())
+    reads: list[int] = []
+
+    def _hook(table: str) -> None:
+        if table == "api_keys":
+            reads.append(1)
+            if len(reads) == 2:
+                raise RuntimeError("re-read failed")
+
+    fake.on_read = _hook
+
+    with pytest.raises(RuntimeError, match="re-read failed"):
+        await _run_gate(fake, alloc)
+
+    assert _curve_upserts(fake) == [] and _refusal_upserts(fake) == []
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_the_curve_records_the_newest_stamp_it_was_built_from() -> None:
+    """CONTEXT [C3]: the pending note compares a change's stamp with this
+    watermark, so it must be the newest of the three stamps over every loaded key,
+    in UTC."""
+    alloc = "alloc-lc-watermark"
+    fake = _live_pair(alloc)
+    fake.rows["api_keys"][0]["reconnected_at"] = "2026-12-20T09:00:00+00:00"
+    fake.rows["api_keys"][1].update(
+        disconnected_at="2026-12-21T12:00:00+02:00", is_active=False
+    )
+
+    await _run_gate(fake, alloc)
+
+    assert _composed_payload(fake)["lifecycle_watermark"] == "2026-12-21T10:00:00+00:00"
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_a_refusal_row_records_the_delete_stamp() -> None:
+    alloc = "alloc-partial"
+    seed = _seed_partial_backfill()
+    seed["api_keys"].append({
+        "id": "key-D", "user_id": alloc, "is_active": False,
+        "sync_status": "connected",
+        "disconnected_at": "2026-12-21T10:00:00+00:00",
+        "deleted_at": "2026-12-21T10:00:01.500000+00:00",
+    })
+    fake = _FakeSupabase(seed)
+
+    await _run_gate(fake, alloc)
+
+    _assert_refusal_recorded(fake, alloc, "compose_incomplete")
+    payload = _refusal_upserts(fake)[0][1]["payload"]
+    assert payload["lifecycle_watermark"] == "2026-12-21T10:00:01.500000+00:00"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("seed", ["curve", "refusal"])
+async def test_lifecycle_a_book_with_no_stamp_writes_no_watermark(seed: str) -> None:
+    if seed == "curve":
+        alloc = "alloc-lc-unstamped"
+        fake = _live_pair(alloc)
+    else:
+        alloc = "alloc-partial"
+        fake = _FakeSupabase(_seed_partial_backfill())
+
+    await _run_gate(fake, alloc)
+
+    upserts = _curve_upserts(fake) if seed == "curve" else _refusal_upserts(fake)
+    assert len(upserts) == 1
+    row = upserts[0][1]
+    assert "lifecycle_watermark" not in row["payload"]

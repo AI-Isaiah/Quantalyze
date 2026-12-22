@@ -22,6 +22,7 @@ import { pickSameAccountHolder, readLiveSameLoginKeys } from "@/lib/venue-identi
  * ⛔ The UPDATE is filtered on `id` + `user_id` + `exchange = 'mt5'`. The admin
  * client crosses RLS, so the explicit `user_id` filter is the tenant boundary;
  * every caller has ALSO proven ownership with its own owner-scoped read first.
+ * It is also filtered on `deleted_at IS NULL` (294 C6).
  *
  * Known limit (recorded, not fixed here; Phase 228 CONTEXT): the write sets
  * `sync_status: 'idle'` and `sync_error: null` unconditionally, with no
@@ -126,6 +127,9 @@ export async function persistRotatedMt5Secret(args: {
       .eq("id", keyId)
       .eq("user_id", userId)
       .eq("exchange", "mt5")
+      // 294 KEYREMOVAL (C6): never write a credential onto a tombstone. A delete
+      // that lands during the broker probe leaves zero rows (`write_zero_rows`).
+      .is("deleted_at", null)
       .select("id");
 
   let shouldBackfillVenueAccountId = keyRow.venue_account_id === null;

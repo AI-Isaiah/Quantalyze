@@ -629,7 +629,11 @@ export function ApiKeyManager({
       setFirstReadSettled(true);
       return { ok: false, subjectStatus: prevStatus, subjectPresent: prevPresent };
     }
-    const subjectRow = data.find((k) => k.id === lastAttemptedKeyIdRef.current);
+    // 294 KEYREMOVAL: a deleted key stays in the table as a tombstone with its
+    // credentials removed, so this card does not list it, offer it in `Change
+    // key…` or treat it as the sync subject. A disconnected key is still listed.
+    const rows = data.filter((k) => !k.deleted_at);
+    const subjectRow = rows.find((k) => k.id === lastAttemptedKeyIdRef.current);
     const subjectStatus = subjectRow?.sync_status ?? null;
     const subjectPresent = subjectRow !== undefined;
     appliedKeysReadRef.current = { seq, ok: true, subjectStatus, subjectPresent };
@@ -639,7 +643,7 @@ export function ApiKeyManager({
     // D-03: a clean read, empty or not, settles the first read.
     setFirstReadSettled(true);
     if (data) {
-      setKeys(data);
+      setKeys(rows);
       // NEW-C37-04: derive lastSyncAt from the key that was actually synced
       // (opts.lastSyncedKeyId) rather than always from currentKeyId. When the
       // user clicks "Use & Sync" on a not-yet-current key, currentKeyId (a
@@ -647,7 +651,7 @@ export function ApiKeyManager({
       // it here would show the previously-linked key's timestamp immediately
       // after a successful sync of a different key.
       const targetKeyId = opts?.lastSyncedKeyId ?? currentKeyId;
-      const targetKey = data.find((k) => k.id === targetKeyId);
+      const targetKey = rows.find((k) => k.id === targetKeyId);
       if (targetKey?.last_sync_at) setLastSyncAt(targetKey.last_sync_at);
     }
     // KCS-04: the new call site of the one retirement helper. It judges by

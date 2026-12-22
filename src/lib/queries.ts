@@ -111,6 +111,12 @@ import { MARKS_SINCE_FLAG, MARKS_TRAILING_SINCE_FLAG, parseMarksStart } from "./
 import { OPTIONS_ACTIVITY_FLAG, OPTIONS_CASH_BASIS_FLAG, isOptionsCashBasis } from "./options-cash-basis-flag";
 import { TINY_BASE_DAYS_FLAG, readTinyBaseDays } from "@/lib/tiny-base-flag";
 import { analyticsHold } from "@/lib/analytics-hold";
+import { holdCapture } from "@/lib/hold-capture";
+import {
+  buildRecomputeNotes,
+  readRecomputeState,
+  type RecomputeNoteLine,
+} from "@/lib/recompute-state";
 import {
   PERCENTILE_METRICS,
   scoreAgainstPopulation,
@@ -3259,6 +3265,19 @@ export interface MyAllocationDashboardPayload {
    */
   derivedCurveComputedAt: string | null;
   /**
+   * Phase 294 KEYREMOVAL (KEY-01, UI-SPEC S8.4). The raw `computed_at` of the
+   * derived equity_curve row, refusal rows included (`derivedCurveComputedAt`
+   * is null on those). Null with no row or a failed read. Optional only so
+   * hand-built fixtures compile.
+   */
+  derivedRowComputedAt?: string | null;
+  /**
+   * Phase 294 (KEY-01). One line per disconnected, deleted or reconnected key
+   * the figures do not include yet. `[]`: nothing pending. `null` (or absent):
+   * a read failed, so the page says nothing. Optional for the same fixtures.
+   */
+  recomputeNotes?: RecomputeNoteLine[] | null;
+  /**
    * Phase 167.1.2 / D-02 ("Hide it until correct"). Whether the allocator's
    * $-equity history may be shown. `"rebuilding"`: `equityDailyPoints` is
    * withheld (always `[]`) because both the legacy snapshot sum and the derived
@@ -6238,6 +6257,30 @@ export const getMyAllocationDashboard = cache(
     // (.eq("allocator_id", userId)) below still gate every read.
     const allocator_id = userId;
 
+    // Phase 294 KEYREMOVAL (KEY-01): the pending-recompute note. A key with no
+    // lifecycle stamp can produce no line, so a book that never removed a key
+    // reads nothing extra. The curve row handed on is the one read above, so
+    // the note's done-signal and the figures on screen are one read.
+    // `undefined` here is the failed read; `null` is no row.
+    const figuresRow =
+      phase115DerivedRow === DERIVED_ROW_READ_FAILED ? undefined : phase115DerivedRow;
+    const derivedRowComputedAt = figuresRow?.computed_at ?? null;
+    let recomputeNotes: RecomputeNoteLine[] | null = [];
+    if (apiKeys.some((k) => k.disconnected_at || k.deleted_at || k.reconnected_at)) {
+      const state =
+        figuresRow === undefined
+          ? null
+          : await readRecomputeState(supabase, { curve: figuresRow, hold: holdCapture });
+      recomputeNotes =
+        state &&
+        buildRecomputeNotes({
+          keys: apiKeys,
+          eligibleKeyIds: new Set(apiKeys.filter(isPerKeyDailiesEligibleKey).map((k) => k.id)),
+          state,
+          now: new Date(),
+        });
+    }
+
     if (!portfolio) {
       // No real portfolio yet — still return a full Phase 07 payload so
       // fresh allocators with api_keys + snapshots see real equity. Legacy
@@ -6286,6 +6329,8 @@ export const getMyAllocationDashboard = cache(
         marksStart,
         marksTrailingSince,
         optionsCashBasis,
+        derivedRowComputedAt,
+        recomputeNotes,
         ...(tinyBaseDays.length > 0 ? { tinyBaseDays } : {}),
         ...(Object.keys(tinyBaseDaysByKeyId).length > 0
           ? { tinyBaseDaysByApiKeyId: tinyBaseDaysByKeyId }
@@ -6875,6 +6920,8 @@ export const getMyAllocationDashboard = cache(
       marksStart,
       marksTrailingSince,
       optionsCashBasis,
+      derivedRowComputedAt,
+      recomputeNotes,
       ...(tinyBaseDays.length > 0 ? { tinyBaseDays } : {}),
       ...(Object.keys(tinyBaseDaysByKeyId).length > 0
         ? { tinyBaseDaysByApiKeyId: tinyBaseDaysByKeyId }

@@ -508,6 +508,11 @@ export function redactAllocatorMatchForUser(
  *   columns and keeps only the safe metadata the user genuinely needs
  *   to recognize the key (exchange, label, timestamps, status).
  *
+ * Phase 294 KEYREMOVAL: `deleted_at` and `reconnected_at` are exported by
+ * design (they are timestamps, not secrets). A deleted key's row is kept as
+ * a tombstone whose five ciphertext columns are NULL; they are still
+ * redacted, so the export carries none of those keys for it either.
+ *
  * Exported for unit-test pinning.
  */
 export const API_KEYS_REDACTED_COLUMNS: ReadonlySet<string> = new Set<string>([
