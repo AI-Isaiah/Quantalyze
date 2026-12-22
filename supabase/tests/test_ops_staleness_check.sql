@@ -129,8 +129,8 @@
 --   R3  key refused     — a refused key recovery is sent again with the same subjects.
 --   R4  recovery held   — refused, then a stale heartbeat: only heartbeat_stale posts;
 --                         the notice goes out with the next fresh run_failed 0 row.
---   R5  cohort again    — refused, then the run fails twice: the outage pages as before
---                         and no recovery is sent.
+--   R5  cohort again    — refused, then the run fails once: nothing posts and the notice
+--                         stays owed; it fails twice: the outage pages as before.
 --   R6  key again       — refused, then the same key fails twice: one key_outage as
 --                         before and no recovery for it.
 --   R7  bounded         — 20 cleared and 5 owed tags: 20 in one post, 5 in the next.
@@ -2987,9 +2987,10 @@ BEGIN
   END IF;
 
   -- ===== ARM R5 — a refused recovery changes nothing about a NEW cohort outage =====
-  -- The run failed twice again before the notice was accepted. The outage opens and
-  -- pages exactly as it did before (one post, a new opening time) and nobody is told
-  -- "recovered" while the run is failing.
+  -- The run fails again before the notice was accepted. After ONE failed run nothing is
+  -- posted, neither an outage nor "recovered" while the newest run is failing, and the
+  -- notice stays owed. After the second the outage opens and pages exactly as it did
+  -- before (one post, a new opening time).
   -- ----- R5-SETUP --------------------------------------------------------
   DELETE FROM public.compute_jobs WHERE id = ANY (v_seed_cj);
   DELETE FROM public.cron_runs WHERE id = ANY (v_seed_cr);
@@ -3012,8 +3013,8 @@ BEGIN
     RETURNING id INTO v_id;
     v_seed_cr := v_seed_cr || v_id;
     INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
-    VALUES ('cron_sync', now() - interval '65 minutes', now() - interval '65 minutes', 'error',
-            jsonb_build_object('run_failed', 1))
+    VALUES ('cron_sync', now() - interval '65 minutes', now() - interval '65 minutes', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', '[]'::jsonb))
     RETURNING id INTO v_id;
     v_seed_cr := v_seed_cr || v_id;
   EXCEPTION WHEN OTHERS THEN
@@ -3023,9 +3024,37 @@ BEGIN
   IF v_setup IS NOT NULL THEN
     RAISE EXCEPTION 'TEST FAILED (R5-SETUP): could not plant the previous observer row, its answer and the heartbeats (%), so R5 below would be asking its question of an empty history.', v_setup;
   END IF;
-  -- RED-UNDER: send an owed recovery whatever the newest heartbeats say. The tick then
-  --            posts OUTAGE and RECOVERED for the same source at once.
-  -- RED-UNDER-M: {"arm":"R5","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"(v_p_cohort OR v_owed_cohort) AND NOT v_c_open AND v_hb_new_ok;","replace":"v_owed_cohort OR (v_p_cohort AND NOT v_c_open AND v_hb_new_ok);","occurrences":1}]}
+  -- RED-UNDER: send an owed recovery whatever the newest heartbeat says. The tick then
+  --            tells the founder RECOVERED while the newest run failed.
+  -- RED-UNDER-M: {"arm":"R5","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"(v_p_cohort OR v_owed_cohort) AND NOT v_c_open AND v_hb_new_ok;","replace":"((v_p_cohort AND v_hb_new_ok) OR v_owed_cohort) AND NOT v_c_open;","occurrences":1}]}
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R5): the one-failure tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 0 OR v_ret IS DISTINCT FROM 0
+     OR (v_obs_meta -> 'owed' -> 0 ->> 'kind') IS DISTINCT FROM 'cohort_recovered' THEN
+    RAISE EXCEPTION 'TEST FAILED (R5): one failed heartbeat after a refused recovery made % post(s), returned %, sent % and wrote %, expected ZERO posts and the recovery still owed.', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL'), COALESCE(v_obs_meta::text, 'NULL');
+  END IF;
+  DELETE FROM public.cron_runs WHERE id = ANY (v_obs_before);
+  UPDATE public.cron_runs SET started_at = now() - interval '1 hour', completed_at = now() - interval '1 hour' WHERE id = v_id;
+  -- The older heartbeat becomes a failed one, so the two newest both failed.
+  UPDATE public.cron_runs SET metadata = jsonb_build_object('run_failed', 1)
+   WHERE id = ANY (v_seed_cr) AND completed_at < now() - interval '1 hour';
   DELETE FROM net._lane_posts;
   SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
     FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';

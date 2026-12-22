@@ -326,6 +326,20 @@ async def test_a_suppressed_outage_does_not_re_arm_recovery(chan):
     ]
 
 
+async def test_a_second_recovery_one_hourly_tick_later_is_never_swallowed(chan):
+    """304-SFH-01 review. `ops_staleness_check()` ticks hourly and can send a second
+    recovery, about other keys, on the tick after a delivered one. Arriving a second
+    early it was suppressed and answered "delivered", so the SQL dropped it and nobody
+    was told. Another cause must be sent; the same cause cannot notify inside the
+    rule's interval, so it must read "not delivered", which posts it again."""
+    key = "recovered_from_key_sync_failed"
+    assert await _delivered(cause=key, event="recovered") is True
+    chan.clock.advance(3599)
+    assert await _delivered(cause=key, event="recovered") is False
+    assert await _delivered(cause="recovered_from_run_failed", event="recovered") is True
+    assert chan.spy.capture_message.call_count == 3
+
+
 # ---------------------------------------------------------------------------
 # Delivery spends the window (review SFH-F2): a page Sentry did not take must not
 # silence the retry

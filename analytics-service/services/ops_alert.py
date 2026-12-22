@@ -133,11 +133,16 @@ _SENTRY_CREDIT_MARGIN_S: Final = 120.0
 #: credited, so an hourly re-post landing in that band was admitted, not credited, and
 #: came back undelivered: a false 503 for an incident the founder was already paged for. Holding the repeat until the credit
 #: horizon makes it ride the holder's delivered outcome, or be credited. A recovered
-#: notice keeps ``OPS_ALERT_WINDOW_S``: it is posted again only when it was not
-#: delivered, and an undelivered page releases its window.
+#: notice has its own, shorter hold, ``_RECOVERY_REPEAT_WINDOW_S``.
 _OUTAGE_REPEAT_HORIZON_S: Final = max(
     OPS_ALERT_WINDOW_S, SENTRY_RULE_ACTION_INTERVAL_S + _SENTRY_CREDIT_MARGIN_S
 )
+
+#: How long a delivered recovery suppresses the next one of its source. Shorter than the
+#: hourly tick of ``ops_staleness_check()``: at exactly an hour, a second notice about
+#: OTHER keys that arrived a moment early was answered "delivered" and never sent
+#: (304-SFH-01 review). Outside this hold it is sent, or answered 503 and posted again.
+_RECOVERY_REPEAT_WINDOW_S: Final = OPS_ALERT_WINDOW_S - _SENTRY_CREDIT_MARGIN_S
 
 _OPS_ALERT_DETAIL_MAX: Final = 2000
 _OPS_ALERT_TAG_MAX: Final = 200
@@ -273,7 +278,7 @@ def _admit_through_window(
     if event == "recovered":
         _drop_window_entries(source, "outage")
         for k, at in _last_alert_at.items():
-            if k[0] == source and k[2] == "recovered" and (now - at) < OPS_ALERT_WINDOW_S:
+            if k[0] == source and k[2] == "recovered" and (now - at) < _RECOVERY_REPEAT_WINDOW_S:
                 return False, k
     else:
         last = _last_alert_at.get(key)

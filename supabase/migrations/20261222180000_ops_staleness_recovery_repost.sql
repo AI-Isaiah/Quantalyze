@@ -33,7 +33,8 @@
 --      failing again) writes it into its own observer row under metadata.owed, and the next tick
 --      reads it from there. The key is present on every row, [] when nothing is owed.
 --   3. A recovered entry in metadata.posts also records opened_at, and key_recovered its subjects,
---      so the notice sent again names the same keys and the same start. An entry written by the
+--      so the notice sent again names the same keys and the same start (while another key
+--      episode is open, that episode's start). An entry written by the
 --      previous definition has neither: its cohort notice goes out with a null gap (the route
 --      accepts one), and a key notice refused in the one hour around the apply is not sent again.
 --   4. The cleared tags are capped at 20, the route's bound: held and owed tags together could
