@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.29] - 2026-12-22 — a drawdown that has not recovered no longer shows a recovery date, and the factsheet PDF keeps headings with their content
+
+Follow-up to #1572, from reading the production PDFs. No computed figure moves: on two invented strategies (236 and 700 days) the text of the report before and after differs only in the open drawdown's three cells, the calendar's December label and the page stamp. The tear sheet's text is identical.
+
+### Fixed
+- **Worst 10 Drawdowns gave an open drawdown the record's last day as its recovery date**, plus a days-to-recovery and a total built on it. `findDrawdownPeriods` ends an open period on the last index because the chart's shaded band needs an end, and the table read that index as a recovery. The row now reads "Unrecovered" under Recov. and an em-dash under Rec d and Total, on screen and on paper. Peak, trough, depth and days to trough are unchanged, and a drawdown that recovers exactly on the last day keeps its date. The state is read from the drawdown series already in the payload, so cached payloads are right without a cache-key change. Inside a selected range it means unrecovered by the end of that range.
+- **Printed headings were left at the bottom of a page with their content on the next.** This hit the four Returns Signatures headings, Streaks, Trades & Positions and Detailed Metrics. Every factsheet section and panel heading now stays whole and with what follows it. The report keeps its page count.
+- **The printed Daily Returns Calendar stopped in November.** Its pixel size was fixed for the screen and is wider than the paper. It now shrinks to the column in print, with all twelve months.
+- **The report's footer said "Page 1 / 1" on a 19-page PDF.** The stamp is hidden in print. The page cannot know its page count, so the PDF carries no page numbers.
+
+### Tests
+- The open drawdown, and the one that recovers on the last day, are rendered from a payload read back through JSON. The seeded Playwright run checks on paper that the calendar fits its column and that the stamp is gone.
+
 ## [0.133.162.28] - 2026-12-22 — Phase 304 SENTRYALERTS: every founder alert goes through Sentry, and the founder-alert email path is gone
 
 Founder rulings: "I will not use resend" (2026-12-14) and "sentry" (2026-12-22). Every founder alert that was still written as an email reached nobody and filled Sentry with email failures (QUANTALYZE-28, 29, 36, 37 and 2T). Milestone v1.25 PORTFOLIO.
