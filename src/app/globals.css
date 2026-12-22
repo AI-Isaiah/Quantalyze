@@ -481,7 +481,20 @@ svg text {
     break-inside: avoid;
     page-break-inside: avoid;
   }
-  .factsheet-v2-shell .grid {
+  /* The two signature sections are taller than a page, so "never break inside"
+     only pushed them off the page their heading was on. Their charts still
+     never split, and a heading keeps to what follows it. */
+  .factsheet-v2-shell #factsheet-signatures section {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+  .factsheet-v2-shell #factsheet-signatures summary,
+  .factsheet-v2-shell #factsheet-signatures header {
+    break-after: avoid;
+  }
+  /* Layout grids stack on paper. The headline KPI strip opts out: stacked, its
+     nine figures filled a page and pushed everything off the first one. */
+  .factsheet-v2-shell .grid:not(.factsheet-v2-print-grid) {
     display: block !important;
   }
   .factsheet-v2-shell aside {

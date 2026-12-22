@@ -193,6 +193,28 @@ test.describe("Phase 91 — composite factsheet render + axe (QA-02/QA-03)", () 
     await expect(kpiValue(page, "Cum. Return")).toHaveText(EXPECT_CUM_CASH);
   });
 
+  // The PDF routes print this page. jsdom applies no print stylesheet, so this is the one place
+  // CI checks what paper shows: no menu over a chart, and the nine headline figures side by side
+  // (stacked, they filled a page of their own).
+  test("on paper the chart menus are gone and the headline figures sit in a grid", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 680, height: 960 }); // A4 less the PDF route's margins
+    await gotoFactsheet(page, compositeStrategyId);
+    const exportButtons = page.locator("#factsheet-main summary", { hasText: /^Export$/ });
+    await expect(exportButtons.first()).toBeVisible();
+
+    await page.emulateMedia({ media: "print" });
+    await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+
+    await expect(exportButtons.filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "CSV", exact: true })).toHaveCount(0);
+    const cells = page.getByTestId("factsheet-kpi-label");
+    const tops = await cells.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+    expect(tops.length).toBeGreaterThanOrEqual(7);
+    expect(new Set(tops.map(Math.round)).size).toBe(Math.ceil(tops.length / 3));
+  });
+
   test("composite factsheet: zero axe violations (cash basis)", async ({
     page,
   }) => {

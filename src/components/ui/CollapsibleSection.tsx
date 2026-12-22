@@ -158,7 +158,7 @@ export function CollapsibleSection({
         <div className="flex items-baseline gap-3">
           <span
             aria-hidden
-            className="inline-block w-2 h-2 transition-transform group-open:rotate-90"
+            className="inline-block w-2 h-2 transition-transform group-open:rotate-90 print:hidden"
             style={{
               borderTop: "4px solid transparent",
               borderBottom: "4px solid transparent",
@@ -186,7 +186,7 @@ export function CollapsibleSection({
             </span>
           )}
         </div>
-        <span className="text-fixed-10 font-mono uppercase tracking-[0.18em] text-text-muted">
+        <span className="text-fixed-10 font-mono uppercase tracking-[0.18em] text-text-muted print:hidden">
           {open ? "Hide" : "Show"}
         </span>
       </summary>
