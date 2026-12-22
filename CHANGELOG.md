@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.133.162.30] - 2026-12-22 — Phase 291 FXCONVERT PR-B: a EUR MT5 account counts in the book in USD at the ECB fixing
+
+PR-B of Phase 291 FXCONVERT (FX-02 and FX-06) of milestone v1.25 PORTFOLIO. **HELD: it moves MT5 figures, so it merges only after Phase 155.2 passes (P-12), and only after Phase 291's PR-UI is on `main` (R-8).** Until PR-UI adds the headline sentence, a EUR account missing from the latest day's total would be named by no sentence. PROD held no EUR account when the phase was scoped (2026-12-21), so the EUR half is proven on fixtures only. For the two BTC MT5 accounts on PROD no dollar figure changes; their stored book rows gain four fields.
+
+### Added
+- **EUR is an MT5 account unit** (`_NATIVE_FLOORS` in `services/account_unit.py`), with the USD row's thresholds read as euros. The floors table and the price registry must name the same units; a test fails if they differ.
+- **A native account's terminal in the book states its own level and the rate it was priced at:** `native_unit`, `native_level`, `rate_usd`, `rate_day`, for BTC and EUR. They are stored only when level times rate gives the dollar figure beside them. Nothing on the page reads them yet.
+- **An account left out for want of a price names the input it waits for.** A EUR entry carries `input: "eur_rate"`; a BTC entry is unchanged.
+
+### Changed
+- **The MT5 book derive, the holdings poll and the nightly NAV marks price an account from its own unit's series**, through the price registry of PR-A. A EUR account uses the ECB fixing and stores the fixing's own date, so a Friday rate used on a Monday says Friday. A day with no fixing within 4 days leaves out that account and that day only. A failed read is retried and never stored as "no rate".
+- **A strategy on a EUR account is still refused by name**, by an explicit gate that runs before any mark, account update or return row is written. The unit-switch builder refuses a EUR coin too. The same EUR account therefore counts in the book while a strategy on it shows "Returns in EUR are not supported yet".
+- **The Profile key row, the departed-account card and the Holdings value basis describe a EUR account in euro words**, never with a BTC close.
+
+### Tests
+- `test_fx02_mixed_book_oracle.py`: 100,000 USD + 1 BTC at 60,000 + 50,000 EUR at 1.08 = 214,000, typed by hand, through the real derive and compose, with a GBP account left out by name.
+- `test_native_price_census.py`: no price read is left that assumes a native account is a BTC account.
+- Tests that pinned the EUR refusal now prove EUR converts and keep GBP or ETH refused. The strategy refusal test in `test_mt5_derive_branch.py` is not edited.
+- `test_one_clock_per_derive` counts seven clock calls, not six: the price window's first day reads the same clock.
+- New seeded axe spec `e2e/profile-eur-key-axe.spec.ts`; it runs in CI only.
+- PROOF-01: each gate was neutered, seen RED, restored from a byte copy and seen GREEN; the records are in the phase SUMMARYs.
+
+### Notes
+- **Known limits, recorded and not fixed:** a EUR strategy waits for its MT5 history before it is refused. A EUR account below 100 EUR has no realized return for that day. A mark written before that weekday's fixing is stored keeps the previous fixing and its date. A EUR derive that crosses 00:00 UTC between its price read and its anchor has no anchor for that run. A departed Bybit account missing the euro rate is still told that a BTC close is missing.
+- **Founder to confirm** (recorded in `291-CONTEXT.md`): the EUR thresholds (A-1), EUR strategies staying refused (A-2) and the holdings poll valuing EUR accounts (A-4).
+- **Merge conflicts to expect:** #1560 (Phase 292 PR-B) edits the same holdings poll. Whichever merges second rebases.
+- No migration, no package. No `TODOS.md` entry is closed. The phase's planning records follow in a records PR.
+- VERSION and package.json 0.133.162.28 → 0.133.162.30; 0.133.162.29 is taken by the open #1575. Re-picked at merge.
+
 ## [0.133.162.28] - 2026-12-22 — Phase 304 SENTRYALERTS: every founder alert goes through Sentry, and the founder-alert email path is gone
 
 Founder rulings: "I will not use resend" (2026-12-14) and "sentry" (2026-12-22). Every founder alert that was still written as an email reached nobody and filled Sentry with email failures (QUANTALYZE-28, 29, 36, 37 and 2T). Milestone v1.25 PORTFOLIO.
