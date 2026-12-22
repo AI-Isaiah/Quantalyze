@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.162.22] - 2026-12-22 — Phase 294 KEYREMOVAL follow-up: a key with holdings is kept when a draft on it is discarded
+
+Migration PR, on its own (V-3). One function body, no table, policy, grant or row change, and no displayed figure moves (P-12).
+
+### Fixed
+- **A key with holdings is kept when a wizard draft on it is discarded** (KEY-02). `delete_api_key_if_unreferenced` now leaves a key that has `allocator_holdings` rows alone and returns 0, with the clause its nightly sibling `cleanup_abandoned_wizard_drafts` already had. Migration `20261222010000_draft_sweep_keeps_key_with_holdings.sql`, re-based on the newest definition across all migrations, with a manual rollback that restores the previous body byte for byte. The third caller of the private tombstone writer, `delete_allocator_api_key`, is the owner's own confirmed delete and is unchanged.
+
+### Tests
+- `KD-SWEEP-IFUNREF-HOLDINGS` in `test_key_lifecycle_tombstone.sql`: a key with holdings, with a history or without, stays live with its credentials and holdings. Red on the previous body, green on the new one; the file's 64 arms all bite. The five other arms of this function edit the new migration, which holds its newest body. `ARMS_FLOOR` 1378 to 1379, the `sql-tests` arm floor 825 to 826, and the holdings reader census gains the function.
+
+### Notes
+- After the PROD apply the baseline needs its pre-authorized re-dump; until then the content-drift gate prints this function as `awaiting-redump`.
+- The draft dialog still says the draft's linked API key will be removed, which is not so for a key that is still in use. Recorded, not changed here.
+
 ## [0.133.162.20] - 2026-12-22 — one PR for the open dependabot updates (supersedes #1559, #1480, #1479, #1478, #1477, #1474, #1183, #1182)
 
 One combined dependency PR, as #1157 did it. Most red checks on the dependabot PRs did not come from the bumps: those runs get no repository secrets (`test-db-drift`, the drift check), carry no VERSION move (`version-gate`), and the older npm ones held a lock that `npm ci` refuses. The causes that were real are fixed below.
