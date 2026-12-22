@@ -938,3 +938,15 @@ outage pages as before). Every other edit twin of that gate now edits this migra
 A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1386/0`; the `--file` run of the gate printed `arms: 45/45/0`, `biting: 45`. `ARMS_FLOOR` 1379 -> 1386
 (`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 826 -> 833 (`SENTINEL_FLOOR` stays 47).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+**2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql).** Thirteen twinned arms and no file:
+`test_key_lifecycle_tombstone.sql` 64 -> 77 (`KD-LIFECYCLE-KEEPS-DERIVED`: a disconnect and a reconnect keep the derived book;
+`KD-SANITIZE-DERIVED`, `-FAMILIES`, `-CONTROL`: `sanitize_user` erases every derived row of the subject and no other allocator's;
+`KD-ERASED-WRITE-DROPPED`, `-LIVE-NAME`, `-RENAMED`, `-LOCK`, `KD-SANITIZE-REPEAT`: a late worker write for an erased user is dropped under the
+profile lock, a live user named `[deleted]` keeps theirs, a rename does not lift it, and a repeat call removes a leftover row; `KD-SANITIZE-SCENARIOS`, `-CONTROL`: the subject's scenarios and share links go;
+`KD-ERASED-SCENARIO-DROPPED`: an erased user cannot save a scenario;
+`KD-SANITIZE-REPEAT-SCENARIOS`: a repeat call removes a scenario saved after the first).
+The `KD-SANITIZE-HOLDINGS` twin now edits this migration, because it holds the function's newest body.
+A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1399/0`; the `--file` run of the gate printed `arms: 77/77/0`, `biting: 77`. `ARMS_FLOOR` 1386 -> 1399
+(`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 833 -> 846 (`SENTINEL_FLOOR` stays 47).
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

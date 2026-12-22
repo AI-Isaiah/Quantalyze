@@ -593,8 +593,15 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * scripts/dump-sql-functions.ts, cleared by the re-dump taken after the apply). NO allowlist row was added
  * for any of them. Raising this floor records the functions joining the corpus; it does NOT suppress any
  * finding.
+ * MOVED 2026-12-22 (Phase 303 ERASEBOOK), 160 -> 161: one ADDITION, not a parser gain.
+ * `public.drop_erased_allocator_write()` enters the chain via forward migration
+ * 20261222230000_sanitize_user_erases_derived_book.sql. MEASURED by `node scripts/baseline-content-drift-check.mjs`
+ * on this tree: `functions compared 161 - MATCH 156, DRIFT 4, SNAPSHOT_MISSING 1, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `allowlisted rows 3`, `findings 0`, `awaiting-redump 2`. The SNAPSHOT_MISSING row is the new
+ * function and the added DRIFT row is sanitize_user/1, which the same migration re-bases; both read as
+ * awaiting-redump (also one dated `snapshot-only` row in NAME_SET_RATCHET in scripts/dump-sql-functions.ts, cleared by
+ * the re-dump taken after the apply). NO allowlist row was added.
  */
-export const COMPARED_FLOOR = 160;
+export const COMPARED_FLOOR = 161;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /**
