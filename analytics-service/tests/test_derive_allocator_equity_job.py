@@ -6115,9 +6115,12 @@ async def test_a_nonpositive_omission_names_the_last_time_the_capital_ended() ->
     )
     assert [e["day"] for e in payload["key_omissions"]] == [d[3]]
 
-    residue = {d[0]: 0.0, d[1]: 0.0, d[2]: -20_000.0 + 0.004, d[3]: -500.004}
+    residue = {d[0]: 0.0, d[1]: 0.0, d[2]: -20_000.0 + 0.004, d[3]: -0.004}
     payload = await _compose_no_capital_book(
-        _nc_loss_book(dropped_day_pnl=None, composed_day_pnl=_nc_pnl_rows(residue))
+        _nc_loss_book(
+            return_days=[], realized_terminal_usd=0.0, dropped_day_pnl=None,
+            composed_day_pnl=_nc_pnl_rows(residue),
+        )
     )
     assert [e["day"] for e in payload["key_omissions"]] == [d[2]]
 
@@ -6167,6 +6170,32 @@ _D = _BTC_DAYS
         pytest.param(
             {"composed_flows": _nc_flow_rows({_D[0]: 20_000.02})}, id="mt5_ledger_disagrees"
         ),
+        # A P&L after the balance reached zero needs a position that was still open.
+        pytest.param(
+            {
+                "realized_terminal_usd": -100.01,
+                "composed_day_pnl": _nc_pnl_rows({**_NC_LOSS_PNL, _D[3]: 399.99}),
+            },
+            id="position_still_open_after_the_balance_was_gone",
+        ),
+        # End-of-day levels: 20000.0, 0.0, 0.0, -500.0. Day 4 held 5000.0 before it was lost.
+        pytest.param(
+            {
+                "flows": [],
+                "composed_flows": _nc_flow_rows({_D[0]: 20_000.0, _D[1]: -20_000.0, _D[3]: 5_000.0}),
+                "composed_day_pnl": _nc_pnl_rows({_D[0]: 0.0, _D[1]: 0.0, _D[2]: 0.0, _D[3]: -5_500.0}),
+            },
+            id="funded_again_and_lost_within_one_day",
+        ),
+        # Levels 20000.0, 20000.0, 0.0, -500.0: a withdrawal on day 4 needs money on day 3.
+        pytest.param(
+            {
+                "flows": [],
+                "composed_flows": _nc_flow_rows({_D[0]: 20_000.0, _D[3]: -500.0}),
+                "composed_day_pnl": _nc_pnl_rows({**_NC_LOSS_PNL, _D[2]: -20_000.0}),
+            },
+            id="withdrawal_after_the_balance_was_gone",
+        ),
     ],
 )
 async def test_a_nonpositive_omission_whose_day_is_not_proven_says_so(over: dict[str, Any]) -> None:
@@ -6186,6 +6215,20 @@ async def test_a_ledger_that_disagrees_only_blanks_the_day_where_the_terminal_is
     history may start after the account did, so a ledger that does not sum to it proves nothing."""
     payload = await _compose_no_capital_book(
         _nc_loss_book(venue="deribit", composed_flows=_nc_flow_rows({_D[0]: 20_000.02}))
+    )
+    assert [e["day"] for e in payload["key_omissions"]] == [_D[2]]
+
+
+@pytest.mark.asyncio
+async def test_a_broker_clearing_a_debit_does_not_hide_the_day() -> None:
+    """The broker credits the 500.0 debit on day 4: the balance goes from -500.0 to 0.0, so the
+    account has had no capital since day 3. No return series, so the key is no exit candidate."""
+    flows = {_D[0]: 20_000.0, _D[3]: 500.0}
+    payload = await _compose_no_capital_book(
+        _nc_loss_book(
+            return_days=[], realized_terminal_usd=0.0,
+            flows=_nc_flow_rows(flows, "usd_signed"), composed_flows=_nc_flow_rows(flows),
+        )
     )
     assert [e["day"] for e in payload["key_omissions"]] == [_D[2]]
 

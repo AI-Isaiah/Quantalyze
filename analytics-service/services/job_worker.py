@@ -21171,7 +21171,9 @@ def _no_capital_since(
     None when there is no terminal or no basis; the terminal still shows capital (the writer never
     saw the account empty); something is dated after the terminal (``later_days``: the row's own
     event flows, dropped-day P&L and last return day); the terminal day or a flow day has no stored
-    P&L (the roll-back is not the writer's); no stored day shows capital before the run; or
+    P&L (the roll-back is not the writer's); a later day of the run booked a withdrawal or a
+    P&L (the levels are realized balances at the end of a day, so the account still held something;
+    a deposit that leaves the level at or below zero, a broker clearing a debit, does not); no stored day shows capital before the run; or
     ``terminal_is_live_read`` (``LEDGER_PROOF_VENUES``) and the key's own ledger does not sum to
     the terminal, which is then no evidence. Pure over values the readers already validated."""
     if terminal is None or basis is None or terminal[1] >= _NO_CAPITAL_LEVEL_USD:
@@ -21187,9 +21189,12 @@ def _no_capital_since(
         if ledger_level is None or abs(ledger_level - level) >= _NO_CAPITAL_LEVEL_USD:
             return None
     for day in sorted(pnl, reverse=True):
-        level = level - flows.get(day, 0.0) - pnl[day]
+        flow = flows.get(day, 0.0)
+        level = level - flow - pnl[day]
         if level >= _NO_CAPITAL_LEVEL_USD:
             return day
+        if -flow >= _NO_CAPITAL_LEVEL_USD or abs(pnl[day]) >= _NO_CAPITAL_LEVEL_USD:
+            return None
     return None
 
 
