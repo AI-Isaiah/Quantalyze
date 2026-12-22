@@ -6,8 +6,13 @@
  * ATTEMPTS in the same tumbling window. Both sides are ATTEMPT-grained (D-02,
  * Phase 141.2; see getDenominator for why, and for the downward bias that
  * grain carries under retry). Threshold: errorRate > 0.5% with total >= 20 →
- * sends a Resend [ALERT] email to the founder. Sub-threshold (errorRate >
- * 0.25%) sends a WARN email.
+ * a `process_key_error_rate` founder alert, a tagged Sentry event (Phase 304,
+ * `@/lib/founder-alert`). Sub-threshold (errorRate > 0.25%) raises
+ * `process_key_error_rate_warn`. While Sentry has not accepted it, the run
+ * answers 503.
+ *
+ * Every authorised run first re-sends the founder alerts Sentry has not taken,
+ * from every route, not only this one.
  *
  * Phase 106 (Stage B) RETIRED the auto-rollback. The unified backbone is now
  * the only path — the feature_flags kill-switch row (`process_key_unified_backbone`)
@@ -26,8 +31,8 @@
  * tests/integration/sentry-environment.test.ts (H-6).
  *
  * H-2: when audit_log denominator is 0 for >2 consecutive 15-min windows,
- * the cron is a silent no-op, so a SEV-2 alert email fires from the 3rd zero
- * window on. The streak is DERIVED from the newest `process_key` audit row (see
+ * the cron is a silent no-op, so a `process_key_no_attempts` founder alert is
+ * raised from the 3rd zero window on. The streak is DERIVED from the newest `process_key` audit row (see
  * `handleZeroDenominator`), not stored: the stored counter it replaces could
  * never persist (see there).
  */
@@ -36,7 +41,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { safeCompare } from "@/lib/timing-safe-compare";
 import { captureToSentry } from "@/lib/sentry-capture";
 import { scrubSeamError } from "@/lib/seam-redaction";
-import { Resend } from "resend";
+import {
+  resendQueuedFounderAlerts,
+  sendFounderAlert,
+} from "@/lib/founder-alert";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -57,22 +65,6 @@ const MIN_SAMPLE = 20;
 const ZERO_DENOMINATOR_ALERT_AFTER = 2; // alert when streak exceeds this (i.e. >=3)
 
 const WINDOW_MS = 15 * 60 * 1000;
-
-// M-7: alert From: header, read at call time from RESEND_ALERT_FROM. D-12
-// (DOMAINONE, founder): there is NO sender fallback. A default naming a domain
-// we do not own would spoof it, so unset or blank means no alert email is
-// sent and a warning is logged (the alert is still visible in the response
-// body and the logs). One accessor, so every send site follows the same rule.
-function getAlertFrom(): string | null {
-  const value = process.env.RESEND_ALERT_FROM?.trim();
-  return value ? value : null;
-}
-
-function warnNoAlertSender(kind: string): void {
-  console.warn(
-    `[cron/flag-monitor] RESEND_ALERT_FROM not configured — skipping ${kind} alert email`,
-  );
-}
 
 /** Resilient parse for Sentry events API response. Probe-verified shape is
  *  `data[0]["count()"]` but Sentry has rotated this twice — also accept
@@ -134,15 +126,17 @@ type SentryFetchResult =
  * health": that is a property of the MONITOR, so the helper is keyed on the
  * monitor rather than on one of its two terms.
  *
- * Every terminal arm in this file now routes through here. A new read added to
+ * Every terminal arm in this file now routes through here (a refused founder
+ * alert is no read: its 503 skips this, which would capture through the channel
+ * that just refused). A new read added to
  * this cron that answers its own `NextResponse.json({ ok: false, … })` re-opens
  * the class — route it here instead.
  *
- * ⚠️ Email deliberately stays with the existing streak machinery
- * (`handleZeroDenominator`). A failed read is not a zero window and must not
- * advance that streak — its email asserts a diagnosis ("no traffic OR the
- * audit-write is failing") that is FALSE here and would send the operator to
- * the Python audit path for a fault that lives in this query.
+ * ⚠️ The no-attempts founder alert deliberately stays with the existing streak
+ * machinery (`handleZeroDenominator`). A failed read is not a zero window and
+ * must not advance that streak — that alert asserts a diagnosis ("no attempt for
+ * more than two windows") that is FALSE here and would send the operator to the
+ * Python audit path for a fault that lives in this query.
  */
 
 /** The denominator arms' shared machine reason. Named so the two of them cannot
@@ -426,8 +420,8 @@ async function getNumerator(args: {
  * metadata shape — the same answer that branch was engineering toward.
  *
  * FAIL LOUD (finding 12 / D-05): a read error returns a DISTINCT terminal
- * outcome, never 0. `0` is `handleZeroDenominator`'s meaning, and its email
- * asserts a specific diagnosis ("no traffic OR the audit-write is failing")
+ * outcome, never 0. `0` is `handleZeroDenominator`'s meaning, and its alert
+ * asserts a specific diagnosis (no attempt for more than two windows)
  * that is false for a failed read and sends the operator to the wrong system.
  * "An empty result and a query error are distinct states; never collapse an
  * error into `[]`" — src/lib/portfolio-exposure.ts, plus global Rule 12. Note
@@ -510,8 +504,6 @@ async function getDenominator(args: {
 async function handleZeroDenominator(args: {
   admin: ReturnType<typeof createAdminClient>;
   now: Date;
-  resend: Resend | null;
-  founderEmail: string | undefined;
 }): Promise<NextResponse> {
   const { data: lastAttempt, error } = await args.admin
     .from("audit_log")
@@ -541,24 +533,14 @@ async function handleZeroDenominator(args: {
     lastAttemptAt === null
       ? null
       : Math.floor((args.now.getTime() - lastAttemptAt) / WINDOW_MS);
-  if (
-    (newStreak === null || newStreak > ZERO_DENOMINATOR_ALERT_AFTER) &&
-    args.resend &&
-    args.founderEmail
-  ) {
-    const windows =
-      newStreak === null ? "all recorded" : String(newStreak);
-    const from = getAlertFrom();
-    if (!from) {
-      warnNoAlertSender("zero-denominator");
-    } else {
-      await args.resend.emails.send({
-        from,
-        to: args.founderEmail,
-        subject: `[H-2 SEV-2] Phase 19 flag-monitor denominator stuck at 0 for ${windows} windows`,
-        html: `<p>The /process-key audit_log denominator has been 0 for ${windows} consecutive 15-min windows. Either no traffic is reaching /process-key OR the audit-write at /process-key entry is failing. Auto-rollback cannot trip in this state — investigate before traffic resumes.</p><p>Manual rollback runbook: <code>.planning/phase-19/rollback-runbook.md</code>.</p>`,
-      });
-    }
+  if (newStreak === null || newStreak > ZERO_DENOMINATOR_ALERT_AFTER) {
+    // Sent once per value, so once per silent episode. The database answers
+    // `+00:00`; the alert takes the `Z` form only.
+    await sendFounderAlert({
+      kind: "process_key_no_attempts",
+      last_attempt_at:
+        lastAttemptAt === null ? null : new Date(lastAttemptAt).toISOString(),
+    });
   }
   return NextResponse.json({
     ok: false,
@@ -567,40 +549,34 @@ async function handleZeroDenominator(args: {
   });
 }
 
-async function sendErrorRateAlert(args: {
-  resend: Resend | null;
-  founderEmail: string | undefined;
-  errorRate: number;
-  errorCount: number;
-  total: number;
-}): Promise<NextResponse> {
-  // Phase 106 (Stage B): ALERT-ONLY. The auto-rollback was retired — this
-  // never writes the feature_flags kill-switch row (flipping it would be an
-  // outage, not a rollback: the unified backbone is the only path). The email
-  // directs the founder to investigate manually; rollback = git revert +
-  // redeploy.
-  const from = getAlertFrom();
-  if (args.resend && args.founderEmail && !from) {
-    warnNoAlertSender("error-rate");
-  } else if (args.resend && args.founderEmail && from) {
-    await args.resend.emails.send({
-      from,
-      to: args.founderEmail,
-      subject: `[ALERT] Phase 19 backbone error rate ${(args.errorRate * 100).toFixed(2)}% — auto-rollback retired (Phase 106), investigate manually`,
-      html: `<p>Error envelope rate <code>${(args.errorRate * 100).toFixed(2)}%</code> exceeded ${(ALERT_THRESHOLD * 100).toFixed(2)}% threshold over the past 15 minutes (${args.errorCount}/${args.total}).</p><p><strong>Auto-rollback was retired in Phase 106.</strong> The unified backbone is the only path and the kill-switch row is inert — this alert is informational. Investigate the error source manually; post-Stage-B rollback is <code>git revert + redeploy</code>. Runbook: <code>.planning/phase-19/rollback-runbook.md</code>.</p>`,
-    });
-  }
-
+/**
+ * One of the two error-rate bands, raised on every run over its threshold: the
+ * helper sends once per kind and hour and answers true once that hour's alert is
+ * accepted. Phase 106 (Stage B): ALERT-ONLY, the kill-switch row is never
+ * written.
+ */
+async function raiseErrorRateAlert(
+  kind: "process_key_error_rate" | "process_key_error_rate_warn",
+  action: "alerted" | "warn_sent",
+  rate: { errorRate: number; errorCount: number; total: number },
+): Promise<NextResponse> {
   console.warn(
-    `[cron/flag-monitor] ERROR-RATE ALERT: errorRate=${args.errorRate} total=${args.total}`,
+    `[cron/flag-monitor] ${kind}: errorRate=${rate.errorRate} total=${rate.total}`,
   );
-  return NextResponse.json({
-    ok: true,
-    action: "alerted",
-    errorRate: args.errorRate,
-    errorCount: args.errorCount,
-    total: args.total,
+  const accepted = await sendFounderAlert({
+    kind,
+    error_rate: rate.errorRate,
+    error_count: rate.errorCount,
+    total: rate.total,
   });
+  if (!accepted) {
+    // Not `monitorReadFailed`: that captures through the refusing channel.
+    return NextResponse.json(
+      { ok: false, reason: "alert_not_accepted", ...rate },
+      { status: MONITOR_FAILURE_STATUS },
+    );
+  }
+  return NextResponse.json({ ok: true, action, ...rate });
 }
 
 async function handle(req: NextRequest): Promise<NextResponse> {
@@ -611,10 +587,12 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // D-04: the retry of every alert Sentry did not take. Ahead of every early
+  // return, so a broken monitor still delivers. It never throws.
+  await resendQueuedFounderAlerts();
+
   const orgSlug = process.env.SENTRY_ORG_SLUG;
   const sentryToken = process.env.SENTRY_AUTH_TOKEN;
-  const founderEmail = process.env.FOUNDER_LP_REPORT_TO;
-  const resendKey = process.env.RESEND_API_KEY;
 
   if (!orgSlug || !sentryToken) {
     console.warn(
@@ -642,7 +620,6 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const admin = createAdminClient();
   const now = new Date();
   const windowStart = new Date(now.getTime() - 15 * 60 * 1000);
-  const resend = resendKey ? new Resend(resendKey) : null;
 
   // 1) Numerator — Sentry error event count for /process-key in the last
   //    15 minutes, scoped on INDEXED fields only (D-16). Pitfall 8: the
@@ -664,46 +641,29 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   // 3) H-2 — denominator streak guard. If the attempt count stays 0 for
   //    >2 consecutive 15-min windows the denominator is silently broken and
-  //    the cron is a no-op. Fail-open by sending a SEV-2 alert. A FAILED READ
+  //    the cron is a no-op. Fail-open by raising a founder alert. A FAILED READ
   //    never reaches here — it terminated above with its own reason, so this
   //    branch keeps meaning exactly one thing.
   if (total === 0) {
-    return await handleZeroDenominator({ admin, now, resend, founderEmail });
+    return await handleZeroDenominator({ admin, now });
   }
 
   const errorRate = errorCount / total;
 
   // 4) Threshold logic — order matters: ALERT first, then WARN. Phase 106:
   //    the ALERT branch alerts only — it never flips the (retired) kill-switch.
+  const rate = { errorRate, errorCount, total };
+
   if (errorRate > ALERT_THRESHOLD && total >= MIN_SAMPLE) {
-    return await sendErrorRateAlert({
-      resend,
-      founderEmail,
-      errorRate,
-      errorCount,
-      total,
-    });
+    return await raiseErrorRateAlert("process_key_error_rate", "alerted", rate);
   }
 
   if (errorRate > WARN_THRESHOLD && total >= MIN_SAMPLE) {
-    const from = getAlertFrom();
-    if (resend && founderEmail && !from) {
-      warnNoAlertSender("warn");
-    } else if (resend && founderEmail && from) {
-      await resend.emails.send({
-        from,
-        to: founderEmail,
-        subject: `[WARN] Phase 19 error rate ${(errorRate * 100).toFixed(2)}% — below alert threshold`,
-        html: `<p>Error rate ${errorCount}/${total} = ${(errorRate * 100).toFixed(2)}% — below the ${(ALERT_THRESHOLD * 100).toFixed(2)}% alert threshold but worth a look.</p>`,
-      });
-    }
-    return NextResponse.json({
-      ok: true,
-      action: "warn_sent",
-      errorRate,
-      errorCount,
-      total,
-    });
+    return await raiseErrorRateAlert(
+      "process_key_error_rate_warn",
+      "warn_sent",
+      rate,
+    );
   }
 
   return NextResponse.json({ ok: true, errorRate, errorCount, total });

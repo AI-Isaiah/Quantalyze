@@ -1412,18 +1412,6 @@ describe("[164.9.4 WR-01 / CR-01] TEST_READ_PLANNING_PATHS matches the planning 
       ],
     ],
     [
-      "src/lib/founder-lp/email-templates.ts",
-      [
-        [".planning/phase-18/founder-lp-runbook.md", "operator-facing email copy pointing at the runbook; the app never opens it"],
-      ],
-    ],
-    [
-      "src/app/api/cron/flag-monitor/route.ts",
-      [
-        [".planning/phase-19/rollback-runbook.md", "alert-email copy pointing at the runbook; the route never opens it"],
-      ],
-    ],
-    [
       "scripts/check-version-bump.mjs",
       [
         [".planning/", "the planning-only exemption predicate (startsWith) and its messages; a prefix, not a file read"],

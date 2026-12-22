@@ -37,16 +37,14 @@ export interface ForQuantsLeadRow {
   created_at: string;
   processed_at: string | null;
   processed_by: string | null;
-  /** audit-2026-05-07 G9.B.7 / migration 115 — set when after()
-   *  begins the founder-notify path. NULL pre-attempt or for legacy
-   *  rows. */
+  /** audit-2026-05-07 G9.B.7 / migration 115 — set when after() begins
+   *  the founder alert in Sentry. NULL pre-attempt or for legacy rows. */
   notify_attempted_at: string | null;
-  /** Set when notifyFounderGeneric returned without throwing. NULL
-   *  while the send is in flight, the helper threw, or ADMIN_EMAIL
-   *  was unset. Pair-with-attempted indicates a clean send. */
+  /** Set by the founder-alert helper once Sentry took the alert, also when
+   *  its sweep re-sends it later. NULL until then. */
   notify_succeeded_at: string | null;
-  /** Sanitized error message (max 500 chars) when the send failed
-   *  OR ADMIN_EMAIL was unset. NULL on clean sends. */
+  /** Fixed reason when Sentry did not confirm the alert; cleared by a later
+   *  accepted send. Rows from before Phase 304 hold email error text. */
   notify_error: string | null;
   /** Which form wrote the row (migration 20261008120000): `request_call`
    *  or `contact_form`. NOT NULL, DEFAULT 'request_call'. */

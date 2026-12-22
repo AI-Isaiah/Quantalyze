@@ -244,7 +244,7 @@ def test_cron_sync_ceiling_is_two_days() -> None:
     ["ops_staleness_check", "prober-cadence-alert"],
 )
 def test_the_reader_names_the_function_and_the_existing_alert_route(needle: str) -> None:
-    """The migration still posts to the route plan 01 wires to Sentry and email."""
+    """The migration still posts to the route plan 01 wires to the ops alert channel."""
     assert needle in _migration_text()
 
 

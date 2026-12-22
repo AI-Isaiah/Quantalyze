@@ -6,10 +6,7 @@
  * and the brand-strip color contract.
  */
 import { describe, it, expect } from "vitest";
-import {
-  renderSuccessEmailHtml,
-  renderFailureAlertHtml,
-} from "./email-templates";
+import { renderSuccessEmailHtml } from "./email-templates";
 
 const HAPPY_INPUTS = {
   correlationId: "11111111-1111-1111-1111-111111111111",
@@ -21,7 +18,7 @@ const HAPPY_INPUTS = {
 describe("renderSuccessEmailHtml", () => {
   it("renders the brand strip in the DESIGN.md accent color (#1B6B5A)", () => {
     const html = renderSuccessEmailHtml(HAPPY_INPUTS);
-    // The thin top stripe is the brand mark; failure alerts use #DC2626.
+    // The thin top stripe is the brand mark; #DC2626 is DESIGN.md's negative.
     expect(html).toContain("background:#1B6B5A");
     expect(html).not.toContain("background:#DC2626");
   });
@@ -92,63 +89,5 @@ describe("renderSuccessEmailHtml", () => {
     expect(html).toContain('role="presentation"');
     // Inline styles only — no <style> blocks (Gmail web strips them).
     expect(html).not.toContain("<style");
-  });
-});
-
-describe("renderFailureAlertHtml", () => {
-  it("renders the brand strip in the DESIGN.md negative color (#DC2626)", () => {
-    const html = renderFailureAlertHtml({
-      correlationId: "trace-1",
-      monthLabel: "May 2026",
-      errorClass: "PdfTooSmall",
-      errorMessage: "factsheet PDF too small: 512 bytes (min 1024)",
-    });
-    expect(html).toContain("background:#DC2626");
-    expect(html).not.toContain("background:#1B6B5A");
-  });
-
-  it("HTML-escapes the error_message (defense against future caller wrapping user-controlled string)", () => {
-    const html = renderFailureAlertHtml({
-      correlationId: "trace-1",
-      monthLabel: "May 2026",
-      errorClass: "Error",
-      errorMessage: '<script>alert("evil")</script>',
-    });
-    expect(html).not.toContain("<script>alert");
-    expect(html).toContain("&lt;script&gt;alert");
-  });
-
-  it("renders error_class in the negative color block", () => {
-    const html = renderFailureAlertHtml({
-      correlationId: "trace-1",
-      monthLabel: "May 2026",
-      errorClass: "AlertTimeout",
-      errorMessage: "successSend timed out after 15000ms",
-    });
-    expect(html).toContain("AlertTimeout");
-    expect(html).toContain("successSend timed out after 15000ms");
-    // Negative-50 fill (#FEF2F2) on the error block.
-    expect(html).toContain("#FEF2F2");
-  });
-
-  it("references the runbook link", () => {
-    const html = renderFailureAlertHtml({
-      correlationId: "trace-1",
-      monthLabel: "May 2026",
-      errorClass: "PdfTooSmall",
-      errorMessage: "factsheet PDF too small",
-    });
-    expect(html).toContain("founder-lp-runbook.md");
-  });
-
-  it("preserves whitespace and newlines in error_message via white-space:pre-wrap", () => {
-    const html = renderFailureAlertHtml({
-      correlationId: "trace-1",
-      monthLabel: "May 2026",
-      errorClass: "Error",
-      errorMessage: "line one\nline two",
-    });
-    expect(html).toContain("white-space:pre-wrap");
-    expect(html).toContain("line one\nline two");
   });
 });

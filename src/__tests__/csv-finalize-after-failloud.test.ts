@@ -113,6 +113,12 @@ vi.mock("@/lib/sentry-capture", () => ({
   captureToSentry: vi.fn(),
 }));
 
+// Phase 304 D-15 — the scheduled callbacks are run here; the founder alert
+// among them must not reach the real helper.
+vi.mock("@/lib/founder-alert", () => ({
+  sendFounderAlert: async () => true,
+}));
+
 // Capture after() callbacks so the enqueue epilogue can be driven explicitly.
 const afterCallbacks = vi.hoisted(() => [] as Array<() => unknown>);
 vi.mock("next/server", async () => {

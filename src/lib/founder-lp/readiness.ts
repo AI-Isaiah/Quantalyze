@@ -9,7 +9,8 @@
  *
  * Behavior contract:
  *   ok=true  → strategy.status='published' AND analytics.computation_status='complete'
- *   ok=false → reason string suitable for Sentry tagging + Resend body.
+ *   ok=false → reason string for the log and the response. It can carry a
+ *              database message, so it never goes into the founder alert.
  *
  * WARNED MONTHS ARE INTENTIONALLY WITHHELD (2026-07-07). This gate is a strict
  * exact-match on 'complete' — it deliberately does NOT admit
@@ -18,8 +19,8 @@
  * migration now persists it. We keep the strict bar for LP-facing artifacts: a
  * DQ guard (NAV-denominator, flow-coverage, unrealized-pnl wedge) means the
  * factsheet numbers may be unreliable, so the monthly cron withholds the PDF and
- * sends the founder a fail-LOUD alert (reason names the warned status) rather
- * than mailing LPs guard-flagged returns. This is a STRICTER bar than the
+ * raises a fail-LOUD Sentry founder alert (the logged reason names the warned
+ * status) rather than mailing LPs guard-flagged returns. This is a STRICTER bar than the
  * factsheet PDF routes (which render 'complete_with_warnings'): LP reporting is
  * higher-stakes than on-request viewing. To send warned months instead, admit
  * via isComputedAnalytics() and surface the warning in the email body — a

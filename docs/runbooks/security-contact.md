@@ -37,9 +37,9 @@ on call checks the right inbox.
 
 - Read it at `/admin/for-quants-leads` (admin sign-in required). Security
   reports are the rows whose topic is `security`.
-- **No email notification is sent** while Resend is not configured (D-04): the
-  route still writes the row and answers success, and skips the founder
-  notification. The CRM is the inbox. Check it at least once per business day.
+- **The route raises a `lead_contact_form` founder alert in Sentry** after it
+  writes the row (see [sentry-triage.md](./sentry-triage.md), "Founder
+  alerts"). The CRM is still the inbox. Check it at least once per business day.
 - Reply to the email address the reporter entered in the form, from whatever
   address the founder uses personally. There is no company mailbox to reply
   from, so say in the first reply who you are and that the report was received.

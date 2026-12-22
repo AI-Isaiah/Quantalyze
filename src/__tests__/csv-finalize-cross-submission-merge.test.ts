@@ -322,6 +322,12 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
 
+// Phase 304 D-15 — the scheduled callbacks are run here; the founder alert
+// among them must not reach the real helper.
+vi.mock("@/lib/founder-alert", () => ({
+  sendFounderAlert: async () => true,
+}));
+
 /**
  * 146.1-05 / A4 — `after()` callbacks are RECORDED rather than dropped. This
  * mock was a no-op, which made the enqueue side effect invisible to every

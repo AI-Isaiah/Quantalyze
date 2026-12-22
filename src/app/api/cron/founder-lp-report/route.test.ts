@@ -4,22 +4,16 @@ import { NextRequest } from "next/server";
 /**
  * Phase 18 / LP-01 + LP-02 — Vitest test scaffold for the founder LP report cron.
  *
- * Coverage (10+ test cases per Adversarial revisions B1/B4/W1/W5/W7/Grok-W4/Grok-W5):
+ * Coverage (10+ test cases per Adversarial revisions B1/B4/W1/W5/Grok-W4/Grok-W5):
  *
  *   1.  401 on missing Authorization (W5: auth FIRST, before any side effect)
  *   2.  401 on wrong CRON_SECRET
  *   3.  Happy path — fetches PDF with x-internal-token + AbortSignal,
  *       sends Resend email with PDF attachment (B4 + Grok W4)
  *   4.  Grok W5 — Supabase publication precheck short-circuits when status='active'
- *   5.  PDF 4xx response triggers BOTH Sentry capture + Resend ALERT email
- *   6.  W1 — 503 retry-once with Retry-After honor, then dual-alert on 2nd 503
- *   7.  Pitfall 7 — Resend success-path throw still triggers Sentry + Resend alert
- *       (alert email fires after success-email throws; both via separate try/catch)
- *   8.  W7 — Sentry mockImplementation throw doesn't suppress Resend alert
- *       (SENTRY_DSN remains set so captureSentry doesn't early-return)
- *   9.  B4 — double-failure escalation: BOTH alerts throw → console.error
- *       prefixed with [CRON_DOUBLE_FAILURE]
- *   10. ConfigError — missing FOUNDER_LP_STRATEGY_ID returns 500 with dual-alert
+ *   5.  Every failure raises one `lp_report_failed` founder alert with a fixed
+ *       reason and sends no mail (Phase 304)
+ *   6.  W1 — 503 retry-once with Retry-After honor, then alert on 2nd 503
  *
  * The route module also expects to handle:
  *   - Vercel cron does NOT pass x-correlation-id → fresh UUID per tick (W2)
@@ -34,13 +28,21 @@ vi.mock("@/lib/correlation-id", () => ({
   getCorrelationId: vi.fn().mockResolvedValue("11111111-1111-1111-1111-111111111111"),
 }));
 
-// Sentry — captureException is the mock target for W7 (mockImplementation throw)
-// and B4 (double-failure escalation). Lazy-imported in the route, so we mock at
-// the module surface.
+// Sentry — the route must not capture on its own: the founder alert is the only
+// report of a failure.
 const captureExceptionMock = vi.fn();
 vi.mock("@sentry/nextjs", () => ({
   captureException: captureExceptionMock,
 }));
+
+// The founder-alert helper. `true` is Sentry's 2xx.
+const sendAlertMock = vi.fn<(alert: unknown) => Promise<boolean>>();
+vi.mock("@/lib/founder-alert", () => ({
+  sendFounderAlert: (alert: unknown) => sendAlertMock(alert),
+}));
+
+/** The mocked `getCorrelationId` value. */
+const CID = "11111111-1111-1111-1111-111111111111";
 
 // Resend SDK — the route instantiates `new Resend(KEY)` and calls `.emails.send`.
 // `sendMock` is shared across all instantiations so each test can configure
@@ -162,6 +164,8 @@ describe("GET /api/cron/founder-lp-report", () => {
     captureExceptionMock.mockReset();
     sendMock.mockReset();
     sendMock.mockResolvedValue({ data: { id: "msg_test" } });
+    sendAlertMock.mockReset();
+    sendAlertMock.mockResolvedValue(true);
     vi.mocked(createAdminClient).mockReset();
 
     process.env.CRON_SECRET = "test-secret";
@@ -169,7 +173,6 @@ describe("GET /api/cron/founder-lp-report", () => {
     process.env.FOUNDER_LP_STRATEGY_ID = "00000000-0000-0000-0000-000000000001";
     process.env.FOUNDER_LP_REPORT_TO = "founder@example.com";
     process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
-    process.env.SENTRY_DSN = "test-dsn";
     process.env.PLATFORM_NAME = "Quantalyze";
     process.env.PLATFORM_EMAIL = "noreply@example.com";
     process.env.INTERNAL_API_TOKEN = "test-internal-token";
@@ -269,26 +272,7 @@ describe("GET /api/cron/founder-lp-report", () => {
     }
   });
 
-  it("D-11: the failure alert's month label is the helper's `Oct 2026`", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-10-21T09:15:00Z"));
-    try {
-      mockSupabaseStillActive();
-      const { GET } = await import("./route");
-
-      const res = await GET(buildAuthorizedRequest());
-      expect(res.status).toBe(500);
-
-      expect(sendMock).toHaveBeenCalledTimes(1);
-      const alertArgs = sendMock.mock.calls[0][0] as Record<string, unknown>;
-      expect(String(alertArgs.html)).toContain("Oct\u00a02026");
-      expect(String(alertArgs.html)).not.toContain("October 2026");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("Grok W5: Supabase precheck short-circuits when status='active' (no fetch, dual-alert fires)", async () => {
+  it("Grok W5: Supabase precheck short-circuits when status='active' (no fetch, founder alert raised)", async () => {
     mockSupabaseStillActive();
     const { GET } = await import("./route");
     const fetchSpy = globalThis.fetch as ReturnType<typeof vi.fn>;
@@ -304,39 +288,172 @@ describe("GET /api/cron/founder-lp-report", () => {
     // Precheck short-circuits BEFORE the factsheet fetch.
     expect(fetchSpy).not.toHaveBeenCalled();
 
-    // Both alerts fire (dual-alert pattern).
-    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    const alertArgs = sendMock.mock.calls[0][0] as Record<string, unknown>;
-    expect(String(alertArgs.subject)).toContain("[ALERT]");
+    expect(sendAlertMock).toHaveBeenCalledTimes(1);
+    expect(sendMock).not.toHaveBeenCalled();
   });
 
-  it("PDF 4xx response triggers BOTH Sentry capture + Resend ALERT email", async () => {
+  // -------------------------------------------------------------------
+  // Phase 304 — a failure is one founder alert and no mail
+  // -------------------------------------------------------------------
+
+  const stubFetch = (res: Response) =>
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(res);
+
+  it.each([
+    {
+      name: "a config error",
+      reason: "ConfigError",
+      setup: () => {
+        delete process.env.FOUNDER_LP_STRATEGY_ID;
+      },
+    },
+    {
+      name: "an unready strategy",
+      reason: "StrategyNotReady",
+      setup: () => {
+        mockSupabaseStillActive();
+      },
+    },
+    {
+      name: "a failed fetch",
+      reason: "UnknownError",
+      setup: () => {
+        stubFetch(pdfResponseStatus(404, "Not Found"));
+      },
+    },
+    {
+      name: "an empty PDF",
+      reason: "PdfTooSmall",
+      setup: () => {
+        stubFetch(pdfResponseTooSmall());
+      },
+    },
+    {
+      name: "an outsize PDF",
+      reason: "PdfTooLarge",
+      setup: () => {
+        stubFetch(pdfResponseTooLarge());
+      },
+    },
+  ])(
+    "$name raises lp_report_failed with the run's correlation id and $reason",
+    async ({ reason, setup }) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      setup();
+      const { GET } = await import("./route");
+
+      const res = await GET(buildAuthorizedRequest());
+
+      expect(res.status).toBe(500);
+      expect(sendAlertMock.mock.calls).toStrictEqual([
+        [{ kind: "lp_report_failed", correlation_id: CID, reason }],
+      ]);
+      expect(sendMock).not.toHaveBeenCalled();
+      expect(captureExceptionMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a success send that hangs raises lp_report_failed with AlertTimeout", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      stubFetch(pdfResponseOk());
+      sendMock.mockReturnValueOnce(new Promise(() => {}));
+      const { GET } = await import("./route");
+
+      const pending = GET(buildAuthorizedRequest());
+      await vi.advanceTimersByTimeAsync(16_000);
+      const res = await pending;
+
+      expect(res.status).toBe(500);
+      expect(sendAlertMock.mock.calls).toStrictEqual([
+        [{ kind: "lp_report_failed", correlation_id: CID, reason: "AlertTimeout" }],
+      ]);
+      // The one send is the report itself.
+      expect(sendMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an error class outside the fixed set is reported as UnknownError", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new TypeError("fetch failed"),
+    );
     const { GET } = await import("./route");
-    const fetchSpy = globalThis.fetch as ReturnType<typeof vi.fn>;
-    fetchSpy.mockResolvedValueOnce(pdfResponseStatus(404, "Not Found"));
 
     const res = await GET(buildAuthorizedRequest());
     const json = (await res.json()) as Record<string, unknown>;
 
-    expect(res.status).toBe(500);
-    expect(json.ok).toBe(false);
-    expect(String(json.error_message)).toContain("404");
-
-    // Sentry tag includes cron-failure + correlation_id.
-    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    const sentryArgs = captureExceptionMock.mock.calls[0][1] as { tags: Record<string, string> };
-    expect(sentryArgs.tags["cron-failure"]).toBe("founder-lp-report");
-    expect(sentryArgs.tags.correlation_id).toBe("11111111-1111-1111-1111-111111111111");
-
-    // Resend ALERT email.
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    const alertArgs = sendMock.mock.calls[0][0] as Record<string, unknown>;
-    expect(String(alertArgs.subject)).toContain("[ALERT]");
-    expect(String(alertArgs.html)).toContain("404");
+    // The response keeps the raw class; only the alert is narrowed.
+    expect(json.error_class).toBe("TypeError");
+    expect(sendAlertMock.mock.calls).toStrictEqual([
+      [{ kind: "lp_report_failed", correlation_id: CID, reason: "UnknownError" }],
+    ]);
   });
 
-  it("W1: 503 retry — cron retries once with Retry-After honor, then dual-alerts on 2nd 503", async () => {
+  it("a database message in the failure never reaches the alert", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const single = vi.fn().mockResolvedValue({
+      data: null,
+      error: { message: "PLANTED-DB-MESSAGE permission denied for table x" },
+    });
+    const eq = vi.fn().mockReturnValue({ single });
+    const select = vi.fn().mockReturnValue({ eq });
+    const from = vi.fn().mockReturnValue({ select });
+    vi.mocked(createAdminClient).mockReturnValue({ from } as never);
+    const { GET } = await import("./route");
+
+    const res = await GET(buildAuthorizedRequest());
+    const json = (await res.json()) as Record<string, unknown>;
+
+    // The response still carries it, so the plant did reach the route.
+    expect(String(json.error_message)).toContain("PLANTED-DB-MESSAGE");
+    expect(sendAlertMock.mock.calls).toStrictEqual([
+      [
+        {
+          kind: "lp_report_failed",
+          correlation_id: CID,
+          reason: "StrategyNotReady",
+        },
+      ],
+    ]);
+  });
+
+  it("an inbound correlation id that is not a uuid is replaced, in the response and the alert alike", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // `getCorrelationId` passes any well-formed inbound header through, and the
+    // alert accepts a uuid only.
+    const { getCorrelationId } = await import("@/lib/correlation-id");
+    vi.mocked(getCorrelationId).mockResolvedValueOnce("manual:rerun-1");
+    mockSupabaseStillActive();
+    const { GET } = await import("./route");
+
+    const res = await GET(buildAuthorizedRequest());
+    const json = (await res.json()) as Record<string, unknown>;
+
+    const sent = sendAlertMock.mock.calls[0][0] as { correlation_id: string };
+    expect(sent.correlation_id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    expect(json.correlation_id).toBe(sent.correlation_id);
+  });
+
+  it("a refused alert still answers 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    sendAlertMock.mockResolvedValue(false);
+    mockSupabaseStillActive();
+    const { GET } = await import("./route");
+
+    const res = await GET(buildAuthorizedRequest());
+
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { ok: boolean }).ok).toBe(false);
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("W1: 503 retry — cron retries once with Retry-After honor, then alerts on 2nd 503", async () => {
     const { GET } = await import("./route");
     const fetchSpy = globalThis.fetch as ReturnType<typeof vi.fn>;
     vi.useFakeTimers();
@@ -354,31 +471,25 @@ describe("GET /api/cron/founder-lp-report", () => {
       expect(json.ok).toBe(false);
       // W1: fetch called TWICE (initial + 1 retry).
       expect(fetchSpy).toHaveBeenCalledTimes(2);
-      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-      expect(sendMock).toHaveBeenCalledTimes(1);
-      const alertArgs = sendMock.mock.calls[0][0] as Record<string, unknown>;
-      expect(String(alertArgs.subject)).toContain("[ALERT]");
+      expect(sendAlertMock).toHaveBeenCalledTimes(1);
+      expect(sendMock).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("Pitfall 7: Resend success-path throw still triggers Sentry capture + Resend alert", async () => {
+  it("Pitfall 7: a success-send throw raises the alert and sends no second mail", async () => {
     const { GET } = await import("./route");
     const fetchSpy = globalThis.fetch as ReturnType<typeof vi.fn>;
     fetchSpy.mockResolvedValueOnce(pdfResponseOk());
 
     sendMock.mockReset();
     // Success email throws with a multi-KB body — pre-fix the unbounded
-    // error_message would have flowed unbounded into Sentry capture, the
-    // Resend alert HTML, AND the NextResponse.json body. Round-2 R10
-    // truncation pins error_message to 2KB at the failure-site, so all
-    // three sinks (response body, alert email, [CRON_DOUBLE_FAILURE] log)
-    // see the truncated value.
+    // error_message would have flowed unbounded into the log AND the
+    // NextResponse.json body. Round-2 R10 truncation pins error_message to 2KB
+    // at the failure-site, so both sinks see the truncated value.
     const longLeak = "network down: " + "x".repeat(5000);
     sendMock.mockRejectedValueOnce(new Error(longLeak));
-    // Alert email succeeds.
-    sendMock.mockResolvedValueOnce({ data: { id: "msg_alert" } });
 
     const res = await GET(buildAuthorizedRequest());
     const json = (await res.json()) as Record<string, unknown>;
@@ -393,59 +504,12 @@ describe("GET /api/cron/founder-lp-report", () => {
     // R10: response body's error_message is truncated.
     expect(String(json.error_message).length).toBeLessThanOrEqual(2100);
     expect(String(json.error_message)).toContain("...[truncated]");
-    // Both Resend calls happened — success attempt then alert.
-    expect(sendMock).toHaveBeenCalledTimes(2);
-    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    // Alert email body also carries the truncated copy (no full-leak escape).
-    const alertArgs = sendMock.mock.calls[1][0] as Record<string, unknown>;
-    expect(String(alertArgs.html)).toContain("...[truncated]");
-    expect(String(alertArgs.html)).not.toContain("x".repeat(3000));
-  });
-
-  it("W7: Sentry mockImplementation throw doesn't suppress Resend alert (SENTRY_DSN remains set)", async () => {
-    expect(process.env.SENTRY_DSN).toBe("test-dsn");
-    const { GET } = await import("./route");
-    const fetchSpy = globalThis.fetch as ReturnType<typeof vi.fn>;
-    fetchSpy.mockResolvedValueOnce(pdfResponseStatus(500, "Server Error"));
-
-    captureExceptionMock.mockImplementation(() => {
-      throw new Error("sentry down");
-    });
-
-    const res = await GET(buildAuthorizedRequest());
-    expect(res.status).toBe(500);
-
-    // Sentry threw, but Resend ALERT still fired (Pitfall 7).
-    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    // The success attempt only.
     expect(sendMock).toHaveBeenCalledTimes(1);
-    const alertArgs = sendMock.mock.calls[0][0] as Record<string, unknown>;
-    expect(String(alertArgs.subject)).toContain("[ALERT]");
+    expect(sendAlertMock).toHaveBeenCalledTimes(1);
   });
 
-  it("B4: double-failure escalation — BOTH alerts throw → console.error '[CRON_DOUBLE_FAILURE]'", async () => {
-    const { GET } = await import("./route");
-    const fetchSpy = globalThis.fetch as ReturnType<typeof vi.fn>;
-    fetchSpy.mockResolvedValueOnce(pdfResponseStatus(500, "Server Error"));
-
-    captureExceptionMock.mockImplementation(() => {
-      throw new Error("sentry down");
-    });
-    sendMock.mockReset();
-    sendMock.mockRejectedValue(new Error("resend down"));
-
-    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-    const res = await GET(buildAuthorizedRequest());
-    expect(res.status).toBe(500);
-
-    // [CRON_DOUBLE_FAILURE] surfaced in console.error.
-    const calls = consoleErrorSpy.mock.calls.flat().map((c) => String(c));
-    expect(calls.some((c) => c.includes("[CRON_DOUBLE_FAILURE]"))).toBe(true);
-
-    consoleErrorSpy.mockRestore();
-  });
-
-  it("ConfigError: missing FOUNDER_LP_STRATEGY_ID returns 500 with Sentry+Resend alert", async () => {
+  it("ConfigError: missing FOUNDER_LP_STRATEGY_ID returns 500 with one founder alert", async () => {
     delete process.env.FOUNDER_LP_STRATEGY_ID;
 
     const { GET } = await import("./route");
@@ -456,14 +520,12 @@ describe("GET /api/cron/founder-lp-report", () => {
     expect(json.ok).toBe(false);
     expect(json.error_class).toBe("ConfigError");
 
-    // Both alerts fired.
-    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(sendAlertMock).toHaveBeenCalledTimes(1);
+    expect(sendMock).not.toHaveBeenCalled();
   });
 
-  it("D-12 ConfigError: PLATFORM_EMAIL unset reports PLATFORM_EMAIL=false, sends nothing, and warns the failure alert was skipped", async () => {
+  it("D-12 ConfigError: PLATFORM_EMAIL unset reports PLATFORM_EMAIL=false, sends nothing, and raises the founder alert", async () => {
     delete process.env.PLATFORM_EMAIL;
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const { GET } = await import("./route");
@@ -477,12 +539,8 @@ describe("GET /api/cron/founder-lp-report", () => {
     // Never sent from an invented address: neither the report nor the alert.
     expect(sendMock).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
-    // The other alert channel still fires.
-    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("PLATFORM_EMAIL not configured"),
-    );
-    warnSpy.mockRestore();
+    // The alert does not need a sender.
+    expect(sendAlertMock).toHaveBeenCalledTimes(1);
     errSpy.mockRestore();
   });
 
@@ -500,9 +558,6 @@ describe("GET /api/cron/founder-lp-report", () => {
     const res2 = await GET(buildAuthorizedRequest());
     const json2 = (await res2.json()) as Record<string, unknown>;
     expect(String(json2.error_message)).toContain("PLATFORM_EMAIL=true");
-    expect((sendMock.mock.calls[0][0] as Record<string, unknown>).from).toBe(
-      "Quantalyze <noreply@example.com>",
-    );
   });
 
   // -------------------------------------------------------------------
@@ -520,11 +575,9 @@ describe("GET /api/cron/founder-lp-report", () => {
     expect(res.status).toBe(500);
     expect(json.ok).toBe(false);
     expect(json.error_class).toBe("PdfTooSmall");
-    // Success-email path NEVER fires; only the alert path does.
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    const alertArgs = sendMock.mock.calls[0][0] as Record<string, unknown>;
-    expect(String(alertArgs.subject)).toContain("[ALERT]");
-    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    // Success-email path NEVER fires.
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(sendAlertMock).toHaveBeenCalledTimes(1);
   });
 
   it("R7: over-25MB PDF body fails with PdfTooLarge — never emails outsize PDF", async () => {
@@ -538,8 +591,9 @@ describe("GET /api/cron/founder-lp-report", () => {
     expect(res.status).toBe(500);
     expect(json.ok).toBe(false);
     expect(json.error_class).toBe("PdfTooLarge");
-    // Success-email path NEVER fires; only the alert path does.
-    expect(sendMock).toHaveBeenCalledTimes(1);
+    // Success-email path NEVER fires.
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(sendAlertMock).toHaveBeenCalledTimes(1);
   });
 
   it("R1: VERCEL_ENV='preview' short-circuits with 200 + skipped='non-production' (no fetch, no email)", async () => {
@@ -564,9 +618,10 @@ describe("GET /api/cron/founder-lp-report", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(sendMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).not.toHaveBeenCalled();
+    expect(sendAlertMock).not.toHaveBeenCalled();
   });
 
-  it("T3: Supabase select error branch (RLS denial / network) → StrategyNotReady + dual-alert", async () => {
+  it("T3: Supabase select error branch (RLS denial / network) → StrategyNotReady + founder alert", async () => {
     // Mock the SELECT to error rather than returning a wrong status. Covers
     // the `error || !data` branch in checkFounderStrategyReadiness — without
     // this test, a regression that swallowed the error would land silently.
@@ -591,8 +646,8 @@ describe("GET /api/cron/founder-lp-report", () => {
     expect(String(json.error_message)).toContain("PGRST116");
     // Network never touched — readiness short-circuit.
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(sendAlertMock).toHaveBeenCalledTimes(1);
+    expect(sendMock).not.toHaveBeenCalled();
   });
 
   it("R8 boundary: HTTP-date Retry-After header (parseInt → NaN) falls back to default cap, not infinite wait", async () => {
@@ -637,7 +692,7 @@ describe("GET /api/cron/founder-lp-report", () => {
     expect(tooSmall.status).toBe(500);
     expect(tooSmallJson.error_class).toBe("PdfTooSmall");
 
-    // Reset state for the second arm — fresh Resend mock since the alert path consumed one.
+    // Reset state for the second arm.
     sendMock.mockReset();
     sendMock.mockResolvedValue({ data: { id: "msg_test" } });
     captureExceptionMock.mockReset();
@@ -732,7 +787,7 @@ describe("GET /api/cron/founder-lp-report", () => {
     // Run the handler several times — each invocation registers + removes
     // its own listener. Pre-fix this leaked one listener per invocation,
     // tripping Node's MaxListeners default at 10 and pasting
-    // [CRON_DOUBLE_FAILURE] across all unrelated unhandled rejections in
+    // this log prefix across all unrelated unhandled rejections in
     // the same Node process.
     for (let i = 0; i < 5; i++) {
       const res = await GET(buildAuthorizedRequest());
@@ -741,23 +796,5 @@ describe("GET /api/cron/founder-lp-report", () => {
 
     const after = process.listenerCount("unhandledRejection");
     expect(after).toBe(baseline);
-  });
-
-  it("S2: alert email HTML-escapes error_class and error_message (no XSS via upstream string)", async () => {
-    const { GET } = await import("./route");
-    const fetchSpy = globalThis.fetch as ReturnType<typeof vi.fn>;
-    fetchSpy.mockResolvedValueOnce(
-      pdfResponseStatus(500, "<script>alert('xss')</script>"),
-    );
-
-    const res = await GET(buildAuthorizedRequest());
-    expect(res.status).toBe(500);
-
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    const alertArgs = sendMock.mock.calls[0][0] as Record<string, unknown>;
-    const html = String(alertArgs.html);
-    // Raw `<script>` must not appear; the escaped form must.
-    expect(html).not.toContain("<script>");
-    expect(html).toContain("&lt;script&gt;");
   });
 });

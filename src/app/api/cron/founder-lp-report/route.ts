@@ -17,25 +17,21 @@
  *   - B1:     Supabase precheck on strategies.status='published' +
  *             strategy_analytics.computation_status='complete'
  *   - B4:     x-internal-token header on internal fetch (factsheet bypass);
- *             schedule moved to 15 9 1 * *; double-failure
- *             [CRON_DOUBLE_FAILURE] escalation on console.error
+ *             schedule moved to 15 9 1 * *
  *   - W1:     503 retry once after Retry-After: <n>s, then fall through
- *             to dual-alert
+ *             to the failure alert
  *   - W2:     cron always generates fresh UUID via getCorrelationId
  *             (Vercel cron does not pass x-correlation-id)
  *   - W5:     auth header validated FIRST, then getCorrelationId
  *             (matches sync-funding pattern)
- *   - W7:     captureSentry try/catch covers Sentry SDK throws —
- *             alert email still fires
  *   - Grok W4: AbortSignal with 25s timeout on internal fetch
- *             (well under Vercel's 60s lambda ceiling)
+ *             (per attempt)
  *   - Grok W5: strategy publication precheck via createAdminClient +
  *             select status + analytics
  *
  * Phase 18 / Pre-landing review fixes (2026-05-07):
  *   - M5: magic numbers hoisted to named constants below
- *   - M6: log prefixes split — `[CRON_DOUBLE_FAILURE]` only for double-alert
- *         failure; `[CRON_UNHANDLED_REJECTION]` for the listener path
+ *   - M6: `[CRON_UNHANDLED_REJECTION]` log prefix for the listener path
  *   - M7: readiness check delegated to `@/lib/founder-lp/readiness` so the
  *         cron and `scripts/check-founder-lp-readiness.ts` cannot drift
  *   - M11: platform branding defaults centralized in `@/lib/platform`
@@ -47,17 +43,18 @@
  *   - R6: empty-PDF guard (sub-1KB response treated as failure)
  *   - R7: max-PDF guard (Resend rejects >40MB; we cap at 25MB)
  *   - R8: Retry-After upper bound so a malicious 999999s value can't hang
- *         the lambda past its 60s ceiling
- *   - S2: HTML-escape error_class/error_message in the alert email body
+ *         the lambda past its function limit
  *
  * Auth: `Authorization: Bearer ${CRON_SECRET}` via `safeCompare`
  * (constant-time). Vercel Cron dispatches GET; manual POST also
  * works for incident response.
  *
- * Failure handling (LP-02 / Pitfall 7): each alert in its OWN try/catch
- * so a Sentry outage doesn't suppress the Resend alert and vice versa.
- * If BOTH fail, escalate via console.error with `[CRON_DOUBLE_FAILURE]`
- * prefix per B4. Silent failure prohibited.
+ * Failure handling (LP-02, Phase 304): every failure raises one
+ * `lp_report_failed` founder alert, a tagged Sentry event
+ * (`@/lib/founder-alert`), with the run's correlation id and a fixed reason
+ * token. The raw error text stays in the log and the response. An alert Sentry
+ * does not take is stored and re-sent by the flag-monitor cron. Silent failure
+ * prohibited.
  *
  * Schedule + env-vars: see `vercel.json` and `.env.example`.
  *
@@ -73,31 +70,28 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { checkFounderStrategyReadiness } from "@/lib/founder-lp/readiness";
 import { getPlatformName, getPlatformEmail } from "@/lib/platform";
 import { parseRetryAfterSeconds } from "@/lib/retry";
-import { formatMonth } from "@/lib/utils";
-import {
-  renderSuccessEmailHtml,
-  renderFailureAlertHtml,
-} from "@/lib/founder-lp/email-templates";
+import { formatMonth, isUuid } from "@/lib/utils";
+import { renderSuccessEmailHtml } from "@/lib/founder-lp/email-templates";
+import { sendFounderAlert } from "@/lib/founder-alert";
 
 export const dynamic = "force-dynamic";
-// Vercel Pro lambda ceiling for cron handlers is 60s. The internal fetch
-// caps at 25s (Grok W4) so we leave plenty of headroom for Resend (15s
-// per send, R3) plus a small buffer.
-export const maxDuration = 60;
+// Two 25s factsheet fetches with a 20s wait between them, the 15s send and the
+// failure alert must all fit, or the run is killed before the alert exists.
+export const maxDuration = 120;
 
 // -----------------------------------------------------------------------
 // Magic-number hoisting (Phase 18 / M5)
 // -----------------------------------------------------------------------
 
-/** Internal factsheet fetch ceiling (well under Vercel's 60s lambda budget). */
+/** Internal factsheet fetch ceiling, per attempt. */
 const FETCH_TIMEOUT_MS = 25_000;
 /** Per-Resend-send ceiling — prevents the lambda from dying mid-send if
- *  Resend's API hangs. Two sends total fit inside the 60s budget. */
+ *  Resend's API hangs. */
 const RESEND_TIMEOUT_MS = 15_000;
 /** Default Retry-After when the upstream omits the header. */
 const DEFAULT_RETRY_AFTER_S = 10;
 /** Phase 18 / R8 — upper bound on Retry-After: prevents a malicious or
- *  buggy upstream from pinning the lambda past its 60s ceiling. */
+ *  buggy upstream from pinning the lambda past its function limit. */
 const MAX_RETRY_AFTER_S = 20;
 /** Phase 18 / R6 — minimum acceptable PDF size. A real factsheet is at
  *  least tens of KB; sub-1KB responses are treated as upstream failures
@@ -105,16 +99,14 @@ const MAX_RETRY_AFTER_S = 20;
 const MIN_PDF_BYTES = 1024;
 /** Phase 18 / R7 — Resend stable attachment ceiling is 40MB. Cap at 25MB
  *  so a regression in the factsheet renderer surfaces as a clear alert
- *  rather than a Resend 4xx that the dual-alert path would mis-attribute. */
+ *  rather than a Resend 4xx that the alert would mis-attribute. */
 const MAX_PDF_BYTES = 25_000_000;
 
-/** Log prefix for the BOTH-alerts-failed escalation (the hard runbook trigger). */
-const CRON_DOUBLE_FAILURE_PREFIX = "[CRON_DOUBLE_FAILURE]";
 /** Phase 18 / M6 — distinct prefix for the unhandledRejection listener so
  *  log-based alerts can target each path independently. */
 const CRON_UNHANDLED_REJECTION_PREFIX = "[CRON_UNHANDLED_REJECTION]";
 
-/** Stable error_class strings (becomes a Sentry tag and a log filter). */
+/** Stable error_class strings (the alert's reason token and a log filter). */
 const ERROR_CLASS = {
   CONFIG: "ConfigError",
   NOT_READY: "StrategyNotReady",
@@ -199,10 +191,8 @@ function isAppUrlAllowed(url: string): boolean {
 }
 
 /** Cap on `error_message` length at the failure-site so the bound applies
- *  to ALL sinks: console.error, NextResponse.json body, AND the dualAlert
- *  path. Pre-fix the truncation only happened inside dualAlert, leaving
- *  the response body + primary failure log unbounded. (Claude adv round-2
- *  conf 7.) */
+ *  to both sinks: console.error and the NextResponse.json body. (Claude adv
+ *  round-2 conf 7.) */
 const MAX_ERROR_MESSAGE_BYTES = 2048;
 function buildBoundedCtx<T extends { error_message: string }>(ctx: T): T {
   if (ctx.error_message.length <= MAX_ERROR_MESSAGE_BYTES) return ctx;
@@ -213,103 +203,10 @@ function buildBoundedCtx<T extends { error_message: string }>(ctx: T): T {
   };
 }
 
-async function captureSentry(
-  error: unknown,
-  ctx: Record<string, unknown>,
-): Promise<void> {
-  if (!process.env.SENTRY_DSN) return;
-  const Sentry = await import("@sentry/nextjs");
-  Sentry.captureException(error, {
-    tags: {
-      "cron-failure": "founder-lp-report",
-      correlation_id: ctx.correlation_id as string,
-    },
-    extra: ctx,
-  });
-}
-
-async function sendFailureAlert(
-  resend: Resend | null,
-  sender: string | null,
-  to: string,
-  ctx: { correlation_id: string; error_class: string; error_message: string },
-): Promise<void> {
-  if (!resend || !to) return;
-  // D-12: no sender fallback. With PLATFORM_EMAIL unset the alert email is
-  // skipped (Sentry still fires from dualAlert) rather than sent from an
-  // address we did not configure.
-  if (!sender) {
-    console.warn(
-      "[cron/founder-lp-report] PLATFORM_EMAIL not configured — skipping failure alert email",
-    );
-    return;
-  }
-  // Phase 18 / round-2 polish — render the alert HTML via the templated
-  // email module so escape-on-interpolation, brand strip, hairline
-  // dividers, and the FactSet-aligned typography all live in one place
-  // and stay aligned with DESIGN.md.
-  const monthLabel = formatMonth(new Date().toISOString());
-  const html = renderFailureAlertHtml({
-    correlationId: ctx.correlation_id,
-    monthLabel,
-    errorClass: ctx.error_class,
-    errorMessage: ctx.error_message,
-  });
-  const send = resend.emails.send({
-    from: `${getPlatformName()} <${sender}>`,
-    to,
-    subject: `[ALERT] Founder LP cron FAILED — ${new Date().toISOString().slice(0, 10)}`,
-    html,
-    tags: [
-      { name: "correlation_id", value: ctx.correlation_id },
-      { name: "kind", value: "cron_failure_alert" },
-    ],
-  });
-  await withTimeout(send, RESEND_TIMEOUT_MS, "sendFailureAlert");
-}
-
-/**
- * Adversarial revision 2026-05-06: B4 + Pitfall 7 — each alert in its own
- * try/catch; if both throw, escalate via console.error.
- */
-async function dualAlert(
-  resend: Resend | null,
-  sender: string | null,
-  to: string,
-  err: unknown,
-  ctx: { correlation_id: string; error_class: string; error_message: string },
-): Promise<void> {
-  // Phase 18 / R10 — error_message is already bounded by the caller via
-  // buildBoundedCtx at every failure site (config-error, not-ready, catch).
-  // Trust the caller's contract here so the same bound applies to console
-  // .error, NextResponse.json body, AND the alert pair.
-  let sentryThrew = false;
-  let resendThrew = false;
-  try {
-    await captureSentry(err, ctx);
-  } catch (sentryErr) {
-    sentryThrew = true;
-    console.error("[cron/founder-lp-report] captureSentry threw:", sentryErr);
-  }
-  try {
-    await sendFailureAlert(resend, sender, to, ctx);
-  } catch (resendErr) {
-    resendThrew = true;
-    console.error("[cron/founder-lp-report] sendFailureAlert threw:", resendErr);
-  }
-  if (sentryThrew && resendThrew) {
-    console.error(
-      `${CRON_DOUBLE_FAILURE_PREFIX} founder-lp-report: BOTH alerts failed. ` +
-        `correlation_id=${ctx.correlation_id} ` +
-        `error_class=${ctx.error_class} error_message=${ctx.error_message}`,
-    );
-  }
-}
-
 /**
  * Adversarial revision 2026-05-06: W1 — single 503 retry honoring
- * Retry-After. Grok W4 — 25s AbortSignal (Vercel lambda ceiling 60s,
- * factsheet endpoint maxDuration is 30s — 25s leaves a buffer).
+ * Retry-After. Grok W4 — 25s AbortSignal (the factsheet endpoint's
+ * maxDuration is 30s).
  * B4 — passes `x-internal-token` to bypass `publicIpLimiter` on the
  * factsheet endpoint. R8 — Retry-After capped to MAX_RETRY_AFTER_S.
  */
@@ -326,7 +223,7 @@ async function fetchFactsheetPdfWithRetry(
   // rate limiting against the shared Vercel egress IP, so the cron can
   // be starved by alert-digest bursts on the same region. Omitting the
   // header makes the bypass path engaged-or-not deterministic across
-  // deploys; the dual-alert path will surface the resulting 429s
+  // deploys; the failure alert will surface the resulting 429s
   // consistently instead of intermittently.
   //
   // Phase 18 / R5 — additionally REFUSE to forward the token if APP_URL
@@ -371,7 +268,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (!process.env.CRON_SECRET || !safeCompare(auth, expected)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const correlation_id = await getCorrelationId();
+  // The founder alert takes a uuid only, and `getCorrelationId` passes any
+  // well-formed inbound header through.
+  const inbound = await getCorrelationId();
+  const correlation_id = isUuid(inbound) ? inbound : crypto.randomUUID();
 
   // Phase 18 / R1 — preview/deploy environment guard. Vercel cron only
   // fires on production by default, but a manual POST against a preview
@@ -429,7 +329,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     // Phase 18 / silent-prod-misconfig (Claude adversarial 2026-05-07) —
     // when running in production VERCEL_ENV, fall through to localhost is
     // never the right behavior. Catch the unset NEXT_PUBLIC_APP_URL early
-    // so the dual-alert ctx tags it precisely instead of surfacing as a
+    // so the failure ctx tags it precisely instead of surfacing as a
     // generic ECONNREFUSED 30 days later.
     const appUrlIsSet =
       typeof process.env.NEXT_PUBLIC_APP_URL === "string" &&
@@ -437,7 +337,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     // Phase 18 / round-2 (Claude adv conf 6) — additionally fail-fast when
     // NEXT_PUBLIC_APP_URL host is not in the production allowlist. Pre-fix,
     // the bad-host case forwarded fetch (without the internal token) and
-    // surfaced as a misleading 4xx + dual-alert; tagging it as ConfigError
+    // surfaced as a misleading 4xx; tagging it as ConfigError
     // makes the misconfig actionable from the runbook.
     const appUrlAllowed = appUrlIsSet && isAppUrlAllowed(process.env.NEXT_PUBLIC_APP_URL!);
 
@@ -460,7 +360,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           `APP_URL_ALLOWED=${appUrlAllowed}`,
       });
       console.error("[cron/founder-lp-report] config error:", ctx);
-      await dualAlert(resend, sender, recipient, new Error(ctx.error_message), ctx);
+      await sendFounderAlert({
+        kind: "lp_report_failed",
+        correlation_id,
+        reason: ERROR_CLASS.CONFIG,
+      });
       return NextResponse.json({ ok: false, ...ctx }, { status: 500 });
     }
 
@@ -477,7 +381,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         error_message: readiness.reason,
       });
       console.error("[cron/founder-lp-report] strategy not ready:", ctx);
-      await dualAlert(resend, sender, recipient, new Error(ctx.error_message), ctx);
+      await sendFounderAlert({
+        kind: "lp_report_failed",
+        correlation_id,
+        reason: ERROR_CLASS.NOT_READY,
+      });
       return NextResponse.json({ ok: false, ...ctx }, { status: 500 });
     }
 
@@ -504,8 +412,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       }
       // Phase 18 / R7 — max-PDF guard. Resend's stable attachment limit
       // is ~40MB; we cap at 25MB so the alert path tags the failure
-      // cleanly rather than relying on Resend's own 4xx + the dual-alert
-      // path's coarser error-class attribution.
+      // cleanly rather than relying on Resend's own 4xx and its coarser
+      // error-class attribution.
       if (pdfBuffer.length > MAX_PDF_BYTES) {
         const err = new Error(
           `factsheet PDF too large: ${pdfBuffer.length} bytes ` +
@@ -545,7 +453,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         ],
       });
       // Phase 18 / R3 — bound the Resend send so a hung API call cannot
-      // exhaust the lambda's 60s budget without writing a response.
+      // exhaust the function limit without writing a response.
       await withTimeout(successSend, RESEND_TIMEOUT_MS, "successSend");
 
       return NextResponse.json({
@@ -569,7 +477,14 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         error_message: err instanceof Error ? err.message : String(err),
       });
       console.error("[cron/founder-lp-report] failure:", ctx);
-      await dualAlert(resend, sender, recipient, err, ctx);
+      // The class can be any constructor name; the alert takes a fixed token.
+      await sendFounderAlert({
+        kind: "lp_report_failed",
+        correlation_id,
+        reason:
+          Object.values(ERROR_CLASS).find((c) => c === ctx.error_class) ??
+          ERROR_CLASS.UNKNOWN,
+      });
       return NextResponse.json({ ok: false, ...ctx }, { status: 500 });
     }
   } finally {

@@ -3099,10 +3099,10 @@ async def _escalate_prober_cadence_gap(
     The route's own ``logger.error`` fires BEFORE the page and on every
     occurrence — the RATE of these lines is itself the operator's evidence.
     ``ops_alert.page`` then logs its own line, applies the hourly
-    (source, cause, event) window to the Sentry capture and the founder email,
-    and never raises: a Sentry or email failure must never mask or crash the
-    path it is reporting on; here that path is an async ``net.http_post`` on
-    the database side that nothing downstream would otherwise notice failing.
+    (source, cause, event) window to the Sentry capture, and never raises: a
+    Sentry failure must never mask or crash the path it is reporting on; here
+    that path is an async ``net.http_post`` on the database side that nothing
+    downstream would otherwise notice failing.
 
     An ``outage`` event (the default) logs at ERROR; a ``recovered`` event logs at
     INFO with "cleared" wording, because a recovery is not an alarm.

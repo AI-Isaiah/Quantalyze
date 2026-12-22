@@ -211,19 +211,11 @@ flipping `SMOOTHED_MTM_ENABLED` ON can never sink a healthy book's cash+MTM fact
 Moved here from FIX NOW on 2026-11-14 (founder: "Yes, do all three"). Each is an action only the
 founder can take.
 
-1. **`RESEND_API_KEY` unset in Vercel prod** — founder-LP report cron + all transactional
-   email are dead (code soft-skips, only Sentry fires). **Founder action:** set the key in
-   Vercel prod. Do before the first warned founder month. (Note: portfolio email *alerts*
-   are out of the pipeline as of 2026-07-25 — the `alert-digest` cron was removed; alerts
-   surface in-app + engineering failures via Sentry. This item is now only about the
-   founder-LP report + transactional email.)
-   **Widened 2026-07-31 (phase 141.1-08):** the flag-monitor error-rate alert now also
-   depends on this key. `sendErrorRateAlert` only emails when `resend && founderEmail` are
-   truthy; otherwise it returns `action: "alerted"`, logs, and sends nothing — founder-facing
-   silence one layer *below* the numerator 141.1-08 just repaired. Test `I-T6` pins the
-   soft-skip as intended code behaviour, but the operational gap is unverified. **Founder
-   action:** confirm `RESEND_API_KEY` *and* `FOUNDER_LP_REPORT_TO` in Vercel prod before
-   treating this alert as live.
+1. **Two decisions on mail that Resend alone can deliver.** The founder ruled on 2026-12-14 that they
+   will not use Resend. Alerts to the founder go through Sentry since Phase 304. **Founder
+   decisions, still open:** (a) what becomes of the monthly LP report, which only Resend can
+   deliver and which therefore fails every month (next on 1 January 09:15Z); (b) whether the mail
+   to managers and allocators moves in-app or is removed.
 2. **Deribit / Zavara mandate reconciliation (go-live).** Performance reconstructs from the
    API alone (green: cum 62.66% / maxDD −4.13%). The reported capital **4M/10M/1M/2M is
    custodied at Matrixport (keys 1&2) / LiquidityTech (key3), NOT in the Deribit keys** —
@@ -282,7 +274,6 @@ founder can take.
 
 - **[166.5-STALE01-PREMISE]** (logged 2026-10-15, Phase 166.5 COMPUTEDATSTAMP plan 07; owner: Phase 166.5 follow-up, a FOUNDER decision; trigger: a failed row now carries an honest last-good date). STALE-01 (`src/lib/queries.ts`, `isComputedAnalytics` and the `failed` / `pending` / `computing` arm below it) hides every figure on a ranked-list row whose analytics status is not a computed one. Its stated reason was that the date beside those figures dated the FAILURE, not the numbers (the status bridge re-stamped `computed_at` on every transition). Since Phase 166.5 the bridge writes no date and the analytics runner stamps it on its success write only, so a failed or computing row carries the date of its LAST GOOD compute, and the premise the gate rests on has changed. **Question for the founder:** should a failed or computing row now show its last good figures beside that honest date, instead of hiding them? **If yes:** the arm returns the stored figures (with the badge reading the last good date, and a visible "last run failed" cue so a dead figure is never presented as current), `isRankableAnalyticsRow` and the percentile cohort gate must be re-decided in the same change so the cell and the cohort cannot disagree (RANK-01), and the `computing` arm stops costing a published row its figures for the ~10-15 minutes a job runs. **If no:** the arm is kept as it is and only its comment changes; hiding stays the product rule. **Behaviour today:** unchanged by Phase 166.5. The comments in `queries.ts` were rewritten to the new truth and point here. **Closed when:** the founder answers, and either the arm changes with a test that fails on today's behaviour or this entry is struck with the decision recorded.
 
-- **[164.6.8-OPS-ALERT-EMAIL-UNCONFIGURED]** (logged 2026-10-14, OUTAGEALERT plan 09 drill, founder decision D-15; owner: the founder). The founder-email paging channel cannot send, because production has no Resend key configured in Vercel. The 2026-10-14 drill (19:50 UTC, `source=drill`) reached the analytics side and Sentry, and then `POST /api/cron/ops-alert` answered 502 with `EmailSkippedError: [email] Resend not configured`. It failed loud, as designed: the Next.js route logged the error to Sentry and the Python side logged `ops_alert: the founder email POST was not accepted (status=502)`. Founder decision D-15 (2026-10-14): Sentry is the only live paging channel for now ("Sentry only for now"); the email code stays shipped and loud, and this is not a defect in it. Until this closes, an outage page reaches a human only through the Sentry rule "Ops alert: outage (164.6.8)", and the closures of the entries listed in the Phase 164.6.8 plan 09 SUMMARY rest on that Sentry delivery alone. Done when Resend is configured in Vercel production, the plan 09 drill is re-sent, and the founder confirms the email arrives (the route answers 200 instead of 502). Not a close: a green deploy, or a unit test of the route. Trigger: the founder wants a second paging channel, or the first outage whose Sentry notification is missed. ⭐ **2026-10-15, D-16 (Phase 164.6.8 plan 10):** a RECOVERED notice is now credited once its Sentry capture returns an event id, so the open-page record closes while email is unconfigured. Known limit routed here: the Sentry rule "Ops alert: outage (164.6.8)" filters `ops_alert_event=outage`, so a credited recovered capture notifies nobody until the Sentry rule is widened (or a second rule added). Until email works or the rule is widened, a recovery is visible in Sentry but not pushed to the founder. ⭐ **2026-10-15 (founder: "Widen the rule to recovered"):** the rule was widened the same day. A second action group on `ops_alert_event=recovered` sends the same email to the issue owners, so a recovery is now pushed through Sentry like an outage. What stays open here is the email channel alone.
 - **[170.6.1-SYNCBADGE-OTHER-MOUNTS]** (logged 2026-10-14, DISCOVERYPHONE (2/2), D-06; owner: the next phase touching any of these surfaces). PR-B names the venue a strategy's trades come from on the Discovery table and grid only. Measured 2026-10-14: `CompositionDonut`, `StrategyBreakdownTable` and `/recommendations` mount `SyncBadge` and render no venue label today, and `StrategyHeader` passes `exchange` but its badge resolves to no bound and renders nothing, and the component is mounted on no page. Action: decide whether these surfaces should name the venue; if so, feed them the venue read (`readPublishedTradeVenues` is module-private in `src/lib/queries.ts`, so it needs exporting or a shared helper), and update the source-reading pin in `src/lib/queries.trade-venues.test.ts` deliberately, because it asserts these four files pass neither `tradeVenues` nor `listedExchanges`. Trigger: the next phase touching any of them.
 - **[170.6.1-PUBLIC-TRADEFETCHVENUE]** (logged 2026-10-14, DISCOVERYPHONE (2/2), D-07; owner: a TRADESYNC state decision for the founder). Public mounts pass `tradeFetchVenue={null}` to `SyncBadge`, so a never-fetched key strategy reads as no claim rather than "No trade fetch recorded yet". PR-B deliberately changed only the label and tooltip, because feeding the state's venue turns every null-stamp row on a public surface into a visible "never fetched" claim. Done when the founder decides whether the public badge should carry that claim and, if so, the venue read feeds `resolveTradeFetch` with the state tests updated in the same commit.
 - **[166.3.1-SYNC-PANEL-UNSTAMPED-FAILURES]** (logged 2026-10-13, NAVBREACH secure-phase T-25; plan 03 was to book it and is deferred; owner: a future phase touching analytics failure writers). Eight failure paths write `strategy_analytics` `failed` with no `computation_error_job_id`, so a failed-to-failed Retry on the key-card Sync panel gets no evidence (c) and waits for the ~120 s cap: the sync-trades `_mark_analytics_failed`, the stuck-computing reaper, bridge-generic `failed_final`s, a stamped writer that is not the latest failure, the `upsert_or_drop_provenance` degrade, `_unrecoverable_reissue_payload`, `run_csv_strategy_analytics` with `job_id=None`, and the TS pre-enqueue writers. The list with reasons is in the plan 07 SUMMARY. UX cost only, not integrity. Done when each path either stamps an id or the panel has another evidence signal for it, with a fast-fail test per class.
@@ -2169,17 +2160,15 @@ item is MEDIUM at confidence 5-6, survived the fix rounds, and is recorded rathe
 stopping rule. Each names an owner and a trigger and none is routed to a phase of its own. Most share one theme,
 the alert path's own failure modes.
 
-### 164.6.8-SFH-D16-01-SENTRY-ID-IS-QUEUED-NOT-SENT — a credited recovery closes the one-shot record on a queued event (booked 2026-10-15, plan 10 SFH-D16-01, MEDIUM, confidence 4)
+### 304-SFH-01-STALENESS-RECOVERY-NOT-REPOSTED — a recovery notice the SQL staleness check could not deliver is never sent again (booked 2026-12-22, Phase 304 round 1, MEDIUM, confidence 8)
 
-**Failure scenario.** D-16 credits a RECOVERED notice once its Sentry capture returns an event id. In the installed
-sentry_sdk (2.71.0) `capture_event` returns the id once the envelope is queued to the transport. A later transport
-drop (a 429 rate limit, a full queue, a network failure) never reaches `page`, so the recovery is credited, the
-durable open-page record closes, and nothing can re-send the notice. No ERROR is logged. A `before_send` drop, a
-sampled-out event and an unset DSN all return None and are correctly not credited. This is D-16's literal wording,
-so it is recorded as a residual, not a defect.
-**Fix.** Pair the close with an email 2xx once Resend is configured (`164.6.8-OPS-ALERT-EMAIL-UNCONFIGURED`), or
-flush the SDK after a credited recovery before closing, or log a WARNING that the credit is queue-only.
-**Owner / Trigger:** fixed with `164.6.8-OPS-ALERT-EMAIL-UNCONFIGURED`; or a recovered event missing in Sentry.
+**Failure scenario.** `public.ops_staleness_check()` posts `cohort_recovered` or `key_recovered` once, when a trade-sync
+episode ends, and records the episode as closed. If the analytics route answers 503 because Sentry did not take the
+notice, the next tick reads the failed post (`v_prev_failed`) for `cohort_outage` and `key_outage` only, so nobody posts
+the recovery again. The founder's last message stays OUTAGE although trade sync has recovered. The gap predates Phase 304.
+**Fix.** Re-post a failed `cohort_recovered` or `key_recovered` on the next tick, the way the two outage kinds are. It is a
+migration (`CREATE OR REPLACE` on the newest definition), so it needs its own PR.
+**Owner / Trigger:** the next migration that touches `ops_staleness_check()`; or an OUTAGE mail with no recovery after it.
 
 ### CI-LOCALSTACK-DB-PORT-IN-USE — the local-stack lane's database container fails to bind its port on the runner (booked 2026-10-16)
 

@@ -21,7 +21,7 @@ outlived that ceiling plus one watchdog tick. Every call writes ONE observer row
 `cron_name = 'ops_staleness_check'` (status `ok` or `error`, causes and minutes in `metadata`)
 and, only when a source is stale, posts to the existing analytics-service route
 `POST /api/prober-cadence-alert` with a `cron_name`, a `cause` and the gap. That route logs
-unconditionally and escalates to Sentry and the founder email (Phase 164.6.8 plan 01).
+unconditionally and escalates to Sentry (Phase 164.6.8 plan 01).
 
 **The migration that must have applied first.**
 `supabase/migrations/20261020120000_ops_staleness_check.sql` creates the function this schedule

@@ -142,7 +142,7 @@ function RequestCallForm({
   // H-0270 honeypot. A real (sighted or screen-reader) user never sees
   // this field, so it stays "" and the server proceeds normally. A naive
   // bot that fills every input populates it; the server then drops the
-  // lead silently (success-shaped 200, no insert, no founder email).
+  // lead silently (success-shaped 200, no insert, no founder alert).
   const [website, setWebsite] = useState("");
   const [submitting, setSubmitting] = useState(false);
   // What the server confirmed: `stored` (a row was written) or `duplicate` (an

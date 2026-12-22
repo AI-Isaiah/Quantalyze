@@ -125,8 +125,8 @@ const STATE = vi.hoisted(() => ({
   adminEnqueueError: null as { message: string } | null,
   // Admin client api_keys lookup (api_key_id) for the after() block.
   adminApiKeyId: null as string | null,
-  // H-0331 — name on the DB row (admin strategies SELECT) used by
-  // the founder-notify email instead of the form input.
+  // Name on the DB row (admin strategies SELECT). The founder alert must not
+  // carry it.
   adminStrategyName: "Alpha Centauri" as string | null,
   // H-0322 — forced error on admin strategies SELECT so the after()
   // keyLinkErr branch is reachable from tests.
@@ -218,12 +218,11 @@ const STATE = vi.hoisted(() => ({
   // reconcile cron does NOT re-drive composites) so tests can assert the
   // strategy is NOT left silently spinning in 'pending'.
   strategyAnalyticsUpserts: [] as Array<Record<string, unknown>>,
-  // H-0331 — capture the strategy name actually passed to
-  // notifyFounderNewStrategy so tests can assert it came from the DB row.
-  notifyFounderCalls: [] as Array<{ name: unknown; managerName: unknown }>,
+  // Phase 304 D-15 — every argument handed to sendFounderAlert, in call order.
+  founderAlerts: [] as unknown[],
   // Phase B simplify — when true, the next/server after() mock invokes
   // the callback synchronously so tests can assert the side-effect fan-out
-  // (enqueue_compute_job, api_keys touch, founder notify). The mock also
+  // (enqueue_compute_job, api_keys touch, founder alert). The mock also
   // stores the underlying promise on `afterPromise` so `flushAfter()` can
   // await it deterministically instead of guessing microtask ticks.
   runAfterCallback: false as boolean,
@@ -659,12 +658,11 @@ vi.mock("@/lib/resilient-fetch", async (importOriginal) => {
   };
 });
 
-vi.mock("@/lib/email", () => ({
-  notifyFounderNewStrategy: async (name: unknown, managerName: unknown) => {
-    STATE.notifyFounderCalls.push({ name, managerName });
-    return undefined;
+vi.mock("@/lib/founder-alert", () => ({
+  sendFounderAlert: async (alert: unknown) => {
+    STATE.founderAlerts.push(alert);
+    return true;
   },
-  resolveManagerName: async () => "Test Manager",
 }));
 
 // next/server's `after` keeps the after-callback running outside the
@@ -776,7 +774,7 @@ beforeEach(async () => {
   STATE.chainJobsInArgs = [];
   STATE.auditEvents = [];
   STATE.adminEnqueueError = null;
-  STATE.notifyFounderCalls = [];
+  STATE.founderAlerts = [];
   STATE.adminRpcCalls = [];
   STATE.retractionAnswer = { data: { outcome: "no_marker", status: "queued" }, error: null };
   STATE.captureToSentryCalls = [];
@@ -824,7 +822,7 @@ function mockProbeReadOnly(): ReturnType<typeof vi.spyOn> {
 // Phase 106 Stage B: the flag-off single-key legacy dispatch was deleted, so
 // `runLegacyFinalize` (the finalize RPC + after() side-effect fan-out) is now
 // reachable ONLY via the composite hoist (api_key_id === null + >=1 members).
-// Tests that exercise the legacy RPC error mapping / founder email / enqueue
+// Tests that exercise the legacy RPC error mapping / founder alert / enqueue
 // escalation route through it via this setup. The member re-probe uses the
 // read-only fetch mock the test installs (mockProbeReadOnly), so the hoist
 // proceeds to runLegacyFinalize.
@@ -1969,42 +1967,75 @@ describe("POST /api/strategies/finalize-wizard — Phase 86 unified-backbone com
 });
 
 /**
- * audit-2026-05-07 H-0331 — founder email name comes from the DB row,
- * not the form input. The validated form value may diverge from the row
- * because finalize_wizard_strategy is allowed to sanitize/transform
- * names. Pulling from the row keeps the founder email and admin UI on
- * one source of truth.
+ * Phase 304 D-15 — a submission that lands in pending_review raises one founder
+ * alert, on both arms. The single-key arm told nobody from Phase 106 until
+ * this. The alert carries the strategy's id only: a strategy name or a
+ * manager's name has no business in a Sentry event.
  */
-describe("POST /api/strategies/finalize-wizard — H-0331 founder-email canonical name", () => {
-  it("uses the DB-row name when it differs from the form input", async () => {
-    const fetchSpy = mockProbeReadOnly();
-    routeThroughLegacyFinalize();
-    STATE.adminStrategyName = "Sanitized DB Name";
+describe("POST /api/strategies/finalize-wizard — founder alert on a submission", () => {
+  const ALERT = { kind: "strategy_submitted", id: STRATEGY_ID };
+
+  function routeThroughSingleKey(): void {
+    STATE.strategyRow = { api_key_id: API_KEY_ID };
+    STATE.strategyKeysCount = 0;
+  }
+
+  async function submit() {
     STATE.runAfterCallback = true;
-
     const POST = await importPost();
-    await POST(makeReq(VALID_BODY));
+    const res = await POST(makeReq(VALID_BODY));
     await flushAfter();
+    return res;
+  }
 
-    expect(STATE.notifyFounderCalls.length).toBe(1);
-    expect(STATE.notifyFounderCalls[0].name).toBe("Sanitized DB Name");
-    fetchSpy.mockRestore();
+  it("a single-key submission raises strategy_submitted with the strategy's id", async () => {
+    mockProbeReadOnly();
+    routeThroughSingleKey();
+
+    const res = await submit();
+
+    expect(res.status).toBe(200);
+    expect(STATE.founderAlerts).toStrictEqual([ALERT]);
   });
 
-  it("falls back to the form input when the DB-row name is missing", async () => {
-    const fetchSpy = mockProbeReadOnly();
+  it("a single-key submission still raises it when the dispatch after the promotion fails", async () => {
+    mockProbeReadOnly();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    routeThroughSingleKey();
+    STATE.processKeyResult = {
+      ok: false,
+      response: NextResponse.json({ ok: false, code: "CIRCUIT_OPEN" }, { status: 503 }),
+    };
+
+    const res = await submit();
+
+    expect(res.status).toBe(503);
+    expect(STATE.founderAlerts).toStrictEqual([ALERT]);
+  });
+
+  it("the alert names no strategy and no manager", async () => {
+    mockProbeReadOnly();
     routeThroughLegacyFinalize();
-    STATE.adminStrategyName = null;
-    STATE.runAfterCallback = true;
+    STATE.adminStrategyName = "Sanitized DB Name";
 
-    const POST = await importPost();
-    await POST(makeReq(VALID_BODY));
-    await flushAfter();
+    await submit();
 
-    expect(STATE.notifyFounderCalls.length).toBe(1);
-    // VALID_BODY.name is set to STRATEGY_NAMES[0] in beforeEach.
-    expect(STATE.notifyFounderCalls[0].name).toBe(VALID_BODY.name);
-    fetchSpy.mockRestore();
+    expect(STATE.founderAlerts).toStrictEqual([ALERT]);
+  });
+
+  it.each([
+    { arm: "composite", code: "22023", status: 409, route: routeThroughLegacyFinalize },
+    { arm: "single-key", code: "XX000", status: 500, route: routeThroughSingleKey },
+  ])("a refused finalize ($arm, $status) raises none", async ({ code, status, route }) => {
+    mockProbeReadOnly();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    route();
+    STATE.rpcResult = { data: null, error: { code, message: "refused" } };
+
+    const res = await submit();
+
+    expect(res.status).toBe(status);
+    expect(STATE.founderAlerts).toStrictEqual([]);
   });
 });
 
@@ -2421,7 +2452,7 @@ describe("POST /api/strategies/finalize-wizard — H-0328 probe-error log saniti
  * + escalated to Sentry but the escalation chain had no behavioral test.
  */
 describe("POST /api/strategies/finalize-wizard — H-0322 Sentry escalation on keyLinkErr", () => {
-  it("captures the admin strategies error to Sentry and still fires the founder email", async () => {
+  it("captures the admin strategies error to Sentry, and a failed api_key_id lookup does not mute the founder alert", async () => {
     const fetchSpy = mockProbeReadOnly();
     const consoleWarn = vi
       .spyOn(console, "warn")
@@ -2442,9 +2473,9 @@ describe("POST /api/strategies/finalize-wizard — H-0322 Sentry escalation on k
     expect(sentryCall!.options.tags.surface).toBe("finalize-wizard-after");
     expect(sentryCall!.options.extra?.strategy_id).toBe(STRATEGY_ID);
 
-    // The founder email is independent of keyLinkErr and must still run
+    // The founder alert is independent of keyLinkErr and must still go out
     // (resilience: a failed lookup must not silently mute the founder).
-    expect(STATE.notifyFounderCalls.length).toBe(1);
+    expect(STATE.founderAlerts).toHaveLength(1);
 
     consoleWarn.mockRestore();
     fetchSpy.mockRestore();
@@ -2781,7 +2812,7 @@ describe("POST /api/strategies/finalize-wizard — H-0327 unified contract viola
  * reconcile-strategies cron as a backstop).
  */
 describe("POST /api/strategies/finalize-wizard — H-0330 enqueue failure escalation", () => {
-  it("escalates enqueue_compute_job failures to Sentry without breaking 200", async () => {
+  it("escalates enqueue_compute_job failures to Sentry without breaking 200 or muting the founder alert", async () => {
     const fetchSpy = mockProbeReadOnly();
     const consoleWarn = vi
       .spyOn(console, "warn")
@@ -2802,8 +2833,8 @@ describe("POST /api/strategies/finalize-wizard — H-0330 enqueue failure escala
     );
     expect(sentryCall).toBeDefined();
 
-    // Founder email must still fire — side effects are independent.
-    expect(STATE.notifyFounderCalls.length).toBe(1);
+    // The founder alert must still go out — side effects are independent.
+    expect(STATE.founderAlerts).toHaveLength(1);
 
     consoleWarn.mockRestore();
     fetchSpy.mockRestore();
@@ -3516,7 +3547,7 @@ describe("POST /api/strategies/finalize-wizard — SEAMCORE-10 composite fan-out
 // strategy to an owner-only status='private', on both the single-key API path
 // and (no per-source fork) the composite path — never 'pending_review'. The
 // manager flow (default / entry_context absent) stays byte-identical, and the
-// admin review-notify is suppressed for a private contribution while the
+// founder alert is suppressed for a private contribution while the
 // analytics enqueue is KEPT (the allocator needs KPIs in the composer).
 // ══════════════════════════════════════════════════════════════════════════
 describe("POST /api/strategies/finalize-wizard — CONTRIB-02 private-by-default contribution", () => {
@@ -3586,32 +3617,42 @@ describe("POST /api/strategies/finalize-wizard — CONTRIB-02 private-by-default
     fetchSpy.mockRestore();
   });
 
-  it("contribution: admin review-notify is SUPPRESSED but the analytics enqueue is KEPT", async () => {
-    const fetchSpy = mockProbeReadOnly();
-    STATE.strategyRow = { api_key_id: API_KEY_ID };
-    STATE.strategyKeysCount = 0;
-    STATE.adminApiKeyId = API_KEY_ID; // so the single-key sync_trades enqueue fires
-    STATE.runAfterCallback = true;
+  it.each([
+    { arm: "single-key", kind: "sync_trades", composite: false },
+    { arm: "composite", kind: "stitch_composite", composite: true },
+  ])(
+    "a contribution raises none ($arm), and the analytics enqueue is KEPT",
+    async ({ kind, composite }) => {
+      const fetchSpy = mockProbeReadOnly();
+      if (composite) {
+        routeThroughLegacyFinalize();
+      } else {
+        STATE.strategyRow = { api_key_id: API_KEY_ID };
+        STATE.strategyKeysCount = 0;
+        STATE.adminApiKeyId = API_KEY_ID; // so the single-key sync_trades enqueue fires
+      }
+      STATE.runAfterCallback = true;
 
-    const POST = await importPost();
-    const res = await POST(
-      makeReq({ ...VALID_BODY, entry_context: "contribution" }),
-    );
-    expect(res.status).toBe(200);
-    await flushAfter();
+      const POST = await importPost();
+      const res = await POST(
+        makeReq({ ...VALID_BODY, entry_context: "contribution" }),
+      );
+      expect(res.status).toBe(200);
+      await flushAfter();
 
-    // Review-notify suppressed — a 'private' row is never a review candidate.
-    expect(STATE.notifyFounderCalls.length).toBe(0);
-    // Analytics enqueue retained — the allocator needs KPIs in the composer.
-    expect(
-      STATE.adminRpcCalls.find(
-        (c) =>
-          c.name === "enqueue_compute_job" &&
-          (c.args as { p_kind?: string }).p_kind === "sync_trades",
-      ),
-    ).toBeDefined();
-    fetchSpy.mockRestore();
-  });
+      // A 'private' row is never a review candidate.
+      expect(STATE.founderAlerts).toStrictEqual([]);
+      // Analytics enqueue retained — the allocator needs KPIs in the composer.
+      expect(
+        STATE.adminRpcCalls.find(
+          (c) =>
+            c.name === "enqueue_compute_job" &&
+            (c.args as { p_kind?: string }).p_kind === kind,
+        ),
+      ).toBeDefined();
+      fetchSpy.mockRestore();
+    },
+  );
 
   // Phase 190 / SC-2. WHY this test exists: on 2026-11-03 the founder finished
   // the wizard for a strategy the SyncPreviewStep chain had ALREADY computed;
@@ -3707,7 +3748,7 @@ describe("POST /api/strategies/finalize-wizard — CONTRIB-02 private-by-default
     fetchSpy.mockRestore();
   });
 
-  it("neutrality: a MANAGER composite (default entry_context) STILL fires the founder review-notify — proving the suppression is contribution-specific, not a global removal", async () => {
+  it("neutrality: a composite submission raises it — the MANAGER default still alerts, so the suppression is contribution-specific", async () => {
     const fetchSpy = mockProbeReadOnly();
     routeThroughLegacyFinalize(); // composite, default (manager) entry_context
     STATE.runAfterCallback = true;
@@ -3718,8 +3759,9 @@ describe("POST /api/strategies/finalize-wizard — CONTRIB-02 private-by-default
     const body = await res.json();
     expect(body.status).toBe("pending_review");
     await flushAfter();
-    // Manager path notifies the founder (byte-identical pre-phase behavior).
-    expect(STATE.notifyFounderCalls.length).toBe(1);
+    expect(STATE.founderAlerts).toStrictEqual([
+      { kind: "strategy_submitted", id: STRATEGY_ID },
+    ]);
     fetchSpy.mockRestore();
   });
 

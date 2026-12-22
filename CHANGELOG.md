@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.133.162.28] - 2026-12-22 — Phase 304 SENTRYALERTS: every founder alert goes through Sentry, and the founder-alert email path is gone
+
+Founder rulings: "I will not use resend" (2026-12-14) and "sentry" (2026-12-22). Every founder alert that was still written as an email reached nobody and filled Sentry with email failures (QUANTALYZE-28, 29, 36, 37 and 2T). Milestone v1.25 PORTFOLIO.
+
+**Before the merge: the Sentry rule "Founder alert (304)" must exist.** An alert Sentry accepts is marked as sent and is never sent again, so one that arrives without a rule notifies nobody. The rule is in `docs/runbooks/sentry-triage.md`, "Founder alerts".
+
+### Added
+- **`src/lib/founder-alert.ts`: one tagged Sentry event per founder alert.** The kinds are a request-a-call lead, a contact message, an account-deletion request, a strategy submitted for review, an introduction request, the two /process-key error-rate bands, a silent /process-key, and a failed LP report. An event carries the tag `founder_alert`, a fixed message, ids, numbers and an admin path. It carries no name, email address, message text, database error, request, user or breadcrumbs.
+- **An alert counts as delivered only when Sentry answered 2xx for that event.** The SDK returns an event id even when nothing was sent. Each alert is stored in `notification_dispatches` as `queued` before the send and marked `sent` afterwards. The 15-minute flag-monitor cron sends queued alerts again, before anything else it does. An alert sent outside production stays queued, because the rule notifies on production events only.
+- **A single-key wizard submission and a CSV submission alert the founder.** Neither told anyone before: the single-key path lost its notice in Phase 106 and the CSV path never had one. A private contribution still raises nothing, and "Submit for review" raises the alert only when the strategy is waiting for review.
+- **`analytics-service/services/sentry_ack.py`** records which events Sentry answered 2xx, so the Python service can confirm a page.
+
+### Changed
+- **An ops page is credited only after Sentry confirmed it.** A refused, dropped or unconfirmed page, and one inside the rule's 60-minute interval, stays unspent and is sent again at the next reading. The two error lines behind QUANTALYZE-36 and QUANTALYZE-37 are now one line. A page's event no longer carries earlier log lines as breadcrumbs.
+- **An outage page about a login left on the validation terminal is retried.** Its outcome was ignored, so a refused page was lost.
+- **flag-monitor answers 503 while Sentry has not accepted an error-rate alert.** The error-rate alerts go out once per hour, the silence alert once per silent episode.
+- **A failed LP report raises one alert with a fixed reason.** The raw error stays in the log. The route's time limit goes from 60 to 120 seconds, because its own fetch and retry waits add up to 70.
+- The lead markers `notify_succeeded_at` and `notify_error` describe the Sentry alert. A lead's alert no longer depends on `ADMIN_EMAIL`.
+
+### Removed
+- The founder mails in `src/lib/email.ts`, `src/lib/email-skip.ts`, the route `/api/cron/ops-alert` with its contract file and parity test, the POST to it from the analytics service, and the source of the `notify-admin` edge function. Nothing called that function and PROD had none deployed.
+- `RESEND_ALERT_FROM` from `.env.example`. `RESEND_ALERT_FROM` in Vercel and `OPS_ALERT_APP_URL` in Railway are no longer read.
+
+### Tests
+- `founder-alert.test.ts` and `test_sentry_ack.py` drive the real SDKs over a stubbed transport, because a mocked SDK hides its duplicate filter, its scopes and its rate limits.
+- PROOF-01: each gate was neutered, seen RED, restored from a byte copy and seen GREEN; the records are in the phase SUMMARYs.
+
+### Notes
+- **Mail to managers, allocators and approved users is unchanged**, and so is the LP report's own mail. None of it is delivered while Resend is unset. What becomes of it, and of the monthly LP report that fails for the same reason (next on 1 January 09:15Z), is an open founder decision in `TODOS.md` under "FOUNDER OPS".
+- **Closed in `TODOS.md`:** `[164.6.8-OPS-ALERT-EMAIL-UNCONFIGURED]` and `164.6.8-SFH-D16-01-SENTRY-ID-IS-QUEUED-NOT-SENT`. **Booked:** `304-SFH-01-STALENESS-RECOVERY-NOT-REPOSTED`, an older gap in `ops_staleness_check()` that needs a migration.
+- **Known limits, recorded and not fixed:** if the row cannot be stored and Sentry also refuses, the alert is only logged. A strategy that is rejected and submitted again inside the same UTC hour joins the same Sentry issue and may send no second mail. Three `mt5_server_clock` pages still ignore their outcome; the next derive that meets the condition pages again.
+- Until Railway has deployed, the old analytics service posts to the deleted route and logs a 404. Its Sentry pages are unaffected.
+- No migration. The phase's planning records follow in a records PR.
+- VERSION and package.json 0.133.162.26 → 0.133.162.28.
+
 ## [0.133.162.26] - 2026-12-22 — the factsheet PDFs print without open menus, with the headline figures on page 1 and Returns Signatures filled in
 
 Layout fixes for `/api/factsheet/[id]/pdf` and `/api/factsheet/[id]/tearsheet.pdf`, and for a reader's own print of the page. No figure, label or calculation changes, and the page on screen is the same. Measured on an invented 700-day strategy: the report goes from 16 to 18 pages (no blank page, and 16 charts that were missing before), the tear sheet from 5 to 4, and a factsheet printed with Advanced closed from 4 to 3.

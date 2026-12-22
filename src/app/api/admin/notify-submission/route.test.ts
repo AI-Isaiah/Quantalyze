@@ -24,7 +24,30 @@ const TEST_USER = vi.hoisted(() => ({
 
 const supabaseState = vi.hoisted(() => ({
   callCount: 0,
+  // The row the ownership read returns; null = not the caller's strategy. Its
+  // id differs from the requested one, to show which of the two is used.
+  owned: { id: "owned-1", status: "pending_review" } as Record<
+    string,
+    string
+  > | null,
 }));
+
+vi.mock("next/server", async () => {
+  const actual = await vi.importActual<typeof import("next/server")>(
+    "next/server",
+  );
+  return {
+    ...actual,
+    after: (cb: () => void | Promise<void>) => {
+      void cb();
+    },
+  };
+});
+
+const sendFounderAlert = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => true),
+);
+vi.mock("@/lib/founder-alert", () => ({ sendFounderAlert }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -34,11 +57,18 @@ vi.mock("@/lib/supabase/server", () => ({
     from: () => {
       supabaseState.callCount += 1;
       return {
-        select: () => ({
+        // Answers only the selected columns, as the database does.
+        select: (columns: string) => ({
           eq: () => ({
             eq: () => ({
               single: async () => ({
-                data: { id: "strategy-1" },
+                data:
+                  supabaseState.owned &&
+                  Object.fromEntries(
+                    columns
+                      .split(", ")
+                      .map((c) => [c, supabaseState.owned?.[c]]),
+                  ),
                 error: null,
               }),
             }),
@@ -49,29 +79,11 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          single: async () => ({
-            data: { name: "Test strategy" },
-            error: null,
-          }),
-        }),
-      }),
-    }),
-  }),
-}));
-
-vi.mock("@/lib/email", () => ({
-  notifyFounderNewStrategy: async () => undefined,
-  resolveManagerName: async () => "Test Manager",
-}));
-
 describe("POST /api/admin/notify-submission", () => {
   beforeEach(() => {
     supabaseState.callCount = 0;
+    supabaseState.owned = { id: "owned-1", status: "pending_review" };
+    sendFounderAlert.mockClear();
     // Wipe Upstash env so checkLimit() takes its dev-fallback path
     // (returns success=true) for the happy-path + 429-burst tests. The
     // 429 test mocks checkLimit directly to force the deny path.
@@ -109,6 +121,50 @@ describe("POST /api/admin/notify-submission", () => {
       const res = await POST(req);
       expect(res.status).toBe(403);
       expect(supabaseState.callCount).toBe(0);
+    });
+  });
+
+  // Above the rate-limit block: its vi.doMock of the limiter outlives
+  // vi.resetModules().
+  describe("founder alert", () => {
+    function submit() {
+      return new NextRequest(
+        "http://localhost:3000/api/admin/notify-submission",
+        {
+          method: "POST",
+          headers: VALID_ORIGIN,
+          body: JSON.stringify({ strategy_id: "strategy-1" }),
+        },
+      );
+    }
+
+    it("a submitted draft raises strategy_submitted with the owned strategy's id", async () => {
+      const { POST } = await import("./route");
+      const res = await POST(submit());
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true });
+      expect(sendFounderAlert.mock.calls).toStrictEqual([
+        [{ kind: "strategy_submitted", id: "owned-1" }],
+      ]);
+    });
+
+    it.each(["draft", "published", "archived", "private"])(
+      "an owned strategy that is not waiting for review raises none: %s",
+      async (status) => {
+        supabaseState.owned = { id: "owned-1", status };
+        const { POST } = await import("./route");
+        const res = await POST(submit());
+        expect(res.status).toBe(200);
+        expect(sendFounderAlert).not.toHaveBeenCalled();
+      },
+    );
+
+    it("a strategy the caller does not own raises none", async () => {
+      supabaseState.owned = null;
+      const { POST } = await import("./route");
+      const res = await POST(submit());
+      expect(res.status).toBe(404);
+      expect(sendFounderAlert).not.toHaveBeenCalled();
     });
   });
 

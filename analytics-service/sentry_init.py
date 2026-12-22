@@ -4,7 +4,7 @@ Asserted invariants:
   1. init_sentry() is a no-op when SENTRY_DSN env is unset (existing fail-open pattern),
      except that an unset DSN in production logs ONE ERROR (Phase 245 ALRT-02, F3):
      with no DSN there is no Sentry client, so every ops-alert capture returns no
-     event id and the founder email is the only paging channel. The line reaches
+     event id and no ops alert reaches a human. The line reaches
      Railway logs only (no client, so no Sentry event), and it assumes the PROD
      Railway environment is named `production` (RESEARCH A1, read live by plan 04's
      drill).
@@ -52,6 +52,7 @@ from services.redact import (
     scrub_url_userinfo as _redact_scrub_url_userinfo,
     DENYLIST_EXACT as _CANONICAL_DENYLIST,
 )
+from services.sentry_ack import AckingHttpTransport
 
 logger = logging.getLogger("quantalyze.analytics.sentry_init")
 
@@ -393,7 +394,7 @@ def init_sentry() -> None:
 
     No-op when SENTRY_DSN unset, except that an unset DSN in production logs one
     ERROR (Phase 245, F3): no ops-alert page can reach Sentry without a client, so
-    the founder email is the only paging channel. That line reaches Railway logs
+    no ops alert reaches a human. That line reaches Railway logs
     only, and it assumes the PROD Railway environment is named `production`
     (RESEARCH A1). Idempotent in practice — sentry_sdk.init can be
     called multiple times but Plan 3 calls this exactly once at process startup.
@@ -403,8 +404,7 @@ def init_sentry() -> None:
         if _resolve_environment() == "production":
             logger.error(
                 "sentry_init: SENTRY_DSN is unset in production, so no ops-alert "
-                "page can reach Sentry and the founder email is the only paging "
-                "channel"
+                "page can reach Sentry and no ops alert reaches a human"
             )
         return
     sentry_sdk.init(
@@ -428,4 +428,7 @@ def init_sentry() -> None:
         # one redactor must be registered for both. See `_redact_before_send`.
         before_send_transaction=_redact_before_send,
         environment=_resolve_environment(),
+        # Phase 304 D-07: records which events Sentry answered 2xx, which is what
+        # ``ops_alert`` waits for before it calls a page delivered.
+        transport=AckingHttpTransport,
     )
