@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
+
+Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
+
+### Changed
+- **155.2: all three Gate B questions are answered yes** (`155.2-RULINGS.md`, 2026-12-22). MM2 and FX-AI_V start at 31 October with the statement's Previous Equity. MM3 starts on 6 November with a balance worked out from the statement's listed trades. The statement's trades may be used to step back to the 19 November terminal reading.
+- **The preliminary dry run now passes on all three accounts** (`155.2-GATE-A.md`): Gate A, Gate B and instant-T, on the 2026-11-23 capture. MM3's ruled reading is in the worksheet.
+- **Plan 155.2-12** carries the rulings and the MT5 login time. It still waits on a fresh capture after a nightly run.
+- **291: the founder confirmed A-1, A-2, A-4, A-5, A-6 and OI-1 as recommended** (`291-CONTEXT.md`, 2026-12-23). A-6 keeps PR-UI held, so nothing is released.
+
+### Fixed
+- **Plan 155.2-13 reads the final capture** (`recapture-final`). It named the November directory, where an old surface matrix would have satisfied its precondition.
+
+### Notes
+- MM3's worked-out reading carries the provenance `broker_statement`, because the vocabulary has no word for "worked out from the statement". It was not widened; the difference is written down in `155.2-RULINGS.md`.
+- Still open for 291: what a Bybit key shows when a euro or BTC price is missing. It was not put to the founder.
 ## [0.133.162.36] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 6a772e2c
 
 ### Changed
