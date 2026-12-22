@@ -803,7 +803,7 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
-| 310. CISTABLE | 0/? | Not started | - |
+| 310. CISTABLE | 0/2 | In Progress | - |
 
 ### Phase 310: CISTABLE — a red check means a real problem, and a real problem is noticed
 
@@ -817,10 +817,11 @@ Plans:
 4. The CSV loop-stall test proves the loop stays responsive without a wall-clock threshold; `e2e-seeded` is split over two runners only if measurement shows a gain on the critical path.
 5. If the landing page really waits on an unreachable database, it answers without waiting, with an honest empty state.
 6. PROOF-01: every gate changed here is shown RED on a planted fault and GREEN after restore. Coverage thresholds, mutation floors and timeout, drift gates, the shared-TEST mutex rules and the `frontend` aggregator's coverage are not weakened.
-**Plans:** 0 plans
+**Plans:** 2 plans
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [ ] 310-01-PLAN.md — the CI flakes removed at their cause, and new probe findings alerted once
+- [ ] 310-02-PLAN.md — the landing page streams its three database figures
 
 ---
 
