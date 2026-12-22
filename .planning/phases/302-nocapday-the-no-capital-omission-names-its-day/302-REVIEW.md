@@ -1,7 +1,7 @@
 ---
 phase: 302-nocapday
 scope: PR-A (plan 01)
-status: fixed
+status: clean
 ---
 
 # Phase 302 review, PR-A
@@ -12,3 +12,9 @@ status: fixed
 - **MEDIUM-1, RECORDED, not fixed here.** A key with a stored NAV mark always reads `null`. Honest, but it means most keys emptied from now on show no day. Closing it is a change to the per-key derive. Recorded in 302-CONTEXT D-04 and the CHANGELOG, and put to the founder.
 
 LOW and INFO (not fixed): the causes of a `null` are not counted in a log; a few cents left and swept weeks later move the day to the sweep; a native BTC key funded and emptied on the current UTC day has no close for it yet; the Deribit ledger arm uses a 0.02 gap; `day` in `no_capital_exited_keys` is the last counted day while `day` here is the first day without capital.
+
+## Round 2 (code reviewer, on the fix)
+
+No HIGH, no MEDIUM. HIGH-1 is closed. LOW, not fixed: a same-day round trip keeps the earlier day (added to D-04 as limit 3); an MT5 commission booked a day after the loss reads `null`; no arm pins the one-cent size of the later-P&L rule; the debit test needs a key without returns.
+
+Outside this diff, put to the founder: an MT5 key that loses everything to exactly 0.00 is an exit candidate, the replay refuses it, and Phase 289 leaves a refused candidate unnamed on purpose. It is in no list, so no line can print for it. The book is blocked as untrustworthy (`dropped_key`) meanwhile.
