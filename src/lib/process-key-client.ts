@@ -882,9 +882,31 @@ async function requestProcessKey(
   return { ok: true, status: res.status, body };
 }
 
-/** Whether this outcome is a fault the founder must hear about. */
-function isAlertable(result: PostProcessKeyResult): boolean {
-  return !result.ok && result.response.status >= 500;
+/**
+ * Whether the founder must hear about this outcome: a fault of ours or of a
+ * venue, never the user's own bad input. It decides about the alert only.
+ */
+function isAlertable(
+  flowType: FlowType,
+  result: PostProcessKeyResult,
+  body: unknown,
+): boolean {
+  if (!result.ok) {
+    const { status } = result.response;
+    return (
+      status >= 500 ||
+      status === 424 ||
+      // The gate refuses our own service token with a 401 that carries a code.
+      status === 401 ||
+      (status === 403 && seamErrorCode(body) === null)
+    );
+  }
+  const reply = body as { ok?: unknown; recoverable?: unknown } | null;
+  if (reply?.ok !== false) return false;
+  // A CSV rule verdict can say recoverable: the user fixes the file.
+  return flowType === "csv"
+    ? seamErrorCode(body) === "CSV_UPSTREAM_FAIL"
+    : reply.recoverable === true;
 }
 
 /**
@@ -901,7 +923,7 @@ export async function postProcessKey(
     const body: unknown = result.ok
       ? result.body
       : await result.response.clone().json();
-    if (isAlertable(result)) {
+    if (isAlertable(args.flow_type, result, body)) {
       const code = seamErrorCode(body);
       const alert = {
         kind: "process_key_failed" as const,
