@@ -163,7 +163,7 @@ async def test_a_btc_holding_bybit_key_marks_at_the_stored_close() -> None:
 
     assert result.outcome == DispatchOutcome.DONE
     assert anchor.results == [(149000.0, False, 0.0, False)]
-    assert anchor.kwargs == [{"btc_close_reader"}]
+    assert anchor.kwargs == [{"btc_close_reader", "eur_rate_reader"}]
     row = db.marks[(KEY, CLOSED_DAY)]
     assert row["nav_usd"] == 159000.0 and row["open_pnl_usd"] == 9000.0
     key_inputs = _key_inputs(capture)

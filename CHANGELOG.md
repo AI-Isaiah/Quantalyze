@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.133.162.25] - 2026-12-22 — Phase 291 FXCONVERT PR-A: a euro balance or flow on an exchange is valued at the stored ECB rate, and the native-to-USD converter prices any unit from its own series
+
+PR-A of Phase 291 FXCONVERT (FX-03, and the shared groundwork for FX-02 and FX-06) of milestone v1.25 PORTFOLIO. Not held under P-12: no MT5 path changes and BTC output is unchanged. PROD held no euro balance on any exchange key when the phase was scoped (2026-12-21), so no current figure moves. The MT5 half (a EUR MT5 account converting to USD) is PR-B, and the AUM headline's incomplete-day line is PR-UI. Both are held until 155.2 passes.
+
+### Added
+- **One price source per unit.** `analytics-service/services/native_price_sources.py` maps a unit to its own daily USD prices: BTC to the stored closes, EUR to the stored ECB fixings (Phase 290). The carry over weekends and holidays lives only in the rate read. A day without a price stays absent and a failed read raises.
+- **`price_live_balance_stamped`** prices a live balance and keeps the price's own date, so a Friday fixing used on a Monday is stamped Friday. It has no production caller until PR-B.
+- **The Holdings value of a euro row states its basis:** `… at 1 EUR = 1.0842 USD, ECB fixing of …`, read only from the stored `price_basis` and never inferred from the symbol.
+- **A history sentence for a missing euro rate** (`allocation.unpriced-history-eur`) and a reader for the price an unpriced account is waiting for. No writer sends that field yet; an entry without it reads as BTC, as before.
+
+### Changed
+- **EUR, EURC and EURI on an exchange are valued at the ECB rate of the day, never at $1 and never at the venue's ticker** (1 EURC = 1 EURI = 1 EUR): in the holdings poll, the reconstruct anchor, deposits and withdrawals, and the Bybit derive anchor with its mark comparator. A day with no fixing within 4 days is a named gap, and a failed read is retried. Bybit's own wallet cross-check keeps venue tickers on purpose. OKX `totalEq` is already in USD and is not converted again; a test pins it.
+- **The converters price a series only with prices in its own unit**, in Python and TypeScript. A euro series can no longer be priced at BTC closes. Both runtimes read the same oracle file, which gained the EUR cases.
+
+### Fixed
+Found in this PR's own review, before it shipped:
+- A failed EUR rate read in the holdings poll was reworded as "Couldn't read balances from {venue}". It now keeps its own note.
+- A composite Bybit member counted a euro deposit but not the euro balance, which turned a visible refusal into an inflated return. The balance now joins its anchor.
+- A strategy derive on Bybit with no recent fixing published returns on a balance without its euro. It now retries. The Bybit derive also logs the missing fixing with the day and key id.
+- A euro flow whose day has no fixing yet failed the derive permanently. It is now retried.
+
+### Tests
+- New: `test_native_price_sources.py`, `test_native_price_census.py` (fails on any price read that nobody reviewed), `test_fx03_eur_valuation.py`, `test_bybit_eur_anchor.py`, `native-price-inputs-literal-pin.test.ts` (the TypeScript carry limit and tokens equal Python's), `price-basis.test.ts`. Existing converter, holdings, dashboard and composite suites extended.
+- Two shipped assertions that list the anchor call's argument names gained `eur_rate_reader`; no asserted figure changed. The `toFixed` census pins the two new euro formatters.
+- PROOF-01: each gate was neutered, seen RED, restored from a byte copy and seen GREEN; the records are in the phase SUMMARYs.
+
+### Notes
+- **Known limits, recorded and not fixed:** with no fixing for 5 or more days, a composite publishes without its Bybit euro leg and names the missing leg. In the same outage a departed Bybit key with no stored mark reads "no BTC close" although the euro rate is what is missing. A failed EUR read during the Binance mark refuses that day's mark instead of retrying.
+- **Booked:** `TODOS.md` `[291-BINANCE-ANCHOR-USDT-ONLY]`, a Binance defect that was already on `main`. No `TODOS.md` entry is closed.
+- **Founder to confirm** (recorded in `291-CONTEXT.md`): euro coins join the Bybit derive anchor at the ECB rate (A-5).
+- No migration. The phase's planning records follow in a records PR.
+- VERSION and package.json 0.133.162.24 → 0.133.162.25.
+
 ## [0.133.162.24] - 2026-12-22 — The nightly BTC close refresh tries OKX before CoinGecko
 
 `[270-BENCHMARK-REFRESH-HALF-FAILS]`: on about half the nights both Binance hosts refuse Railway (HTTP 418) and CoinGecko is rate-limited or lacks the newest day at 00:05Z, so the refresh failed and a later compute stored a CoinGecko close.

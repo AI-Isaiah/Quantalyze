@@ -2648,6 +2648,8 @@ def test_every_new_derive_message_is_blame_free_for_the_mt5_classifier() -> None
         jw._MT5_CLOCK_READING_INSERT_MESSAGE,
         jw._MT5_CURRENCY_BLANK_MESSAGE,
         jw._MT5_BTC_CLOSES_UNREADABLE_MESSAGE,
+        jw._EUR_RATES_UNREADABLE_MESSAGE,
+        jw._EUR_FIXING_PENDING_MESSAGE,
         jw._MT5_CURRENCY_CHANGED_MESSAGE,
         jw._MT5_CURRENCY_REFUSED_MESSAGE,
         _MALFORMED_STAMP,

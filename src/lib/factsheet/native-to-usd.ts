@@ -31,9 +31,11 @@ import type { BtcCloses } from "@/app/(dashboard)/allocations/lib/scenario-bench
  * composer's and blends' missing-day handling already consumes.
  *
  * `unit == null` is a USD row: the SAME array reference is returned, untouched.
- * A native unit with no price source (`btc === null`) returns `[]`, since no
- * price is invented. The function treats any non-null unit as priced by BTC
- * closes because BTC is the only native unit this phase admits (D-06).
+ * A native unit with no price source (`prices === null`) returns `[]`, since no
+ * price is invented. The series is priced by the prices it is given, which must
+ * be in its own unit (Phase 291, FX-02): prices tagged with a different `unit`
+ * return `[]`, so a EUR series can never be priced at a BTC close. Untagged
+ * prices are BTC closes, which is what every shipped caller passes.
  *
  * Scope: this is the composer's and the blends' conversion only. The persisted
  * USD view of a native-unit strategy is Phase 164.6.6.2.1. The Python twin
@@ -45,13 +47,14 @@ import type { BtcCloses } from "@/app/(dashboard)/allocations/lib/scenario-bench
 export function convertNativeReturnsToUsd(
   series: readonly DailyPoint[],
   unit: string | null,
-  btc: Pick<BtcCloses, "prices" | "dropped"> | null,
+  prices: (Pick<BtcCloses, "prices" | "dropped"> & { unit?: string }) | null,
 ): DailyPoint[] {
   if (unit == null) return series as DailyPoint[];
-  if (btc === null) return [];
+  if (prices === null) return [];
+  if ((prices.unit ?? "BTC") !== unit) return [];
 
   const dates = series.map((p) => p.date);
-  const aligned = alignCoveredReturns(btc.prices, btc.dropped, dates, COMPARATOR_CALENDARS.btc);
+  const aligned = alignCoveredReturns(prices.prices, prices.dropped, dates, COMPARATOR_CALENDARS.btc);
 
   const out: DailyPoint[] = [];
   for (let k = 1; k < series.length; k += 1) {
