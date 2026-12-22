@@ -173,6 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 306: JOBALERTS — work that fails for good in production is reported once** - Booked 2026-12-23 from the production hunt of 2026-12-22 (findings 2, 3, 5, 6 and 7): one grouped Sentry event per final job failure, one alert per reconciliation episode, severity-tagged JSON logs, an alert on a failed process-key attempt instead of on silence, and Sentry cron monitors on the nightly sync and the staleness check
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -802,7 +803,24 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 306. JOBALERTS | 0/? | Not started | - |
 
+### Phase 306: JOBALERTS — work that fails for good in production is reported once
+
+**Goal:** A job, a nightly check or a schedule that fails for good in production reaches the founder once, through the alert channel Phase 304 built, and a real error in the service logs can be told from a routine line. Measured 2026-12-22 on PROD: 72 compute jobs ended `failed_final` in 30 days with no alert, one strategy's reconciliation was non-clean on 30 of 30 nights with no alert, Railway tagged 109,162 lines as errors in 7 days of which 97 were errors, the one alert about /process-key fires on silence and not on failure, and nothing outside pg_cron sees that the schedules run.
+**Requirements**: none; booked from the production hunt of 2026-12-22, and PROOF-01 applies
+**Depends on:** Phase 304
+**Success Criteria** (what must be TRUE):
+1. A compute job that ends `failed_final` through the worker raises one Sentry event on the ops-alert channel, grouped by job kind and error class. It carries no secret, account number or raw error text. An attempt that will be retried sends nothing, and an MT5 outage that already has its own alert adds no alert per job.
+2. A non-clean reconciliation raises one alert per strategy and episode, whether or not a portfolio holds the strategy, and a repeat of the same state on later nights raises none. The compared window ends at the last fill sync, so a strategy whose fills stopped being stored is reported as stale and not as missing fills.
+3. Every line `main.py`, `main_worker.py` and uvicorn write is one-line JSON with `level` and `message`, httpx request lines at INFO are gone, and a test proves the redaction still removes a secret from that output.
+4. The "No process-key attempt" alert no longer exists. A failed process-key attempt raises an alert unless the cause is the user's own input.
+5. The nightly sync and `ops_staleness_check` send Sentry cron check-ins from code, and the exact monitor settings are listed for the coordinating session.
+6. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, is restored from a byte backup and goes GREEN, recorded in the plan SUMMARY.
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD — plans not listed yet
 
 ---
 
