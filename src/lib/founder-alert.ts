@@ -46,7 +46,7 @@ const ALERT = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("factsheet_prices_stale"),
-    files: z.array(z.enum(["eth", "gld", "ief"])),
+    files: z.array(z.enum(["spx", "eth", "gld", "ief"])),
     oldest: z.iso.date(),
   }),
 ]);

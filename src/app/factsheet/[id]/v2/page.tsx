@@ -371,7 +371,8 @@ function buildFactsheetPayloadCached(
     // Bumped v33→v34 (Phase 261 UNITSWITCHEDGES, 2026-12-01): the payload's unitSegments gains the required estimatedDays; a cached entry lacks it, so for the 1 h TTL drain the estimated-days line could not render and the field would be undefined where the view reads it.
     // Bumped v34→v35 (Phase 283 FACTSHEETPANELS, 2026-12-10, one bump for the phase): the payload gains the optional `tradeStats` (plan 02), `panelSeries` (plan 03) and, on each comparator, `rollingCorr` / `rollingCorrPaired` (plan 05). A v34 entry lacks them, so for the 1 h TTL drain the Advanced disclosure's Trades & positions and Exposure & benchmark greeks sections would read "not computed" and the correlation panel would have nothing to draw for a strategy that has the data. The ship step re-picks the number from `origin/main`.
     // Bumped v35→v36 (Phase 308 TRUEPANELS, 2026-12-23): each correlation row gains `paired` and `through`, a correlation below 10 paired days is NaN, and the ETH, gold and US 10Y price files run to December. Under v35 an entry built before the deploy would keep serving correlations measured on a few days of May for the 1 h TTL drain.
-    ["factsheet-v2-payload-v36", id, computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus],
+    // Bumped v36→v39 (Phase 308 TRUEPANELS, S&P 500 file; v37 and v38 are the phase's other PRs): the S&P comparator and its correlation row run to December. Under v36 an entry built before the deploy would keep the May figures for the 1 h TTL drain.
+    ["factsheet-v2-payload-v39", id, computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus],
     {
       revalidate: 3600,
       tags: ["factsheet-v2", `factsheet-v2:${id}`],

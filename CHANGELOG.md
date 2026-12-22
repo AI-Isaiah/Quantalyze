@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.43] - 2026-12-23 — Phase 308 TRUEPANELS PR-1b (HELD until Phase 155.2 passes): S&P 500 prices run to December
+
+The S&P 500 file still ended on 8 May 2026. It was left out of PR-1 because it also feeds the S&P comparator, which MT5 factsheets show.
+
+### Fixed
+- **S&P 500 closes run through 21 December 2026**, from Yahoo Finance daily `close` as before. All 762 stored days equal the source.
+- On the two published OKX factsheets the S&P 500 correlation row becomes +0.20 over 126 days (Momentum Sphinx, a dash before) and +0.18 over 164 days (Phoenix Protocol, +0.11 over 44 days before). With S&P selected as comparator, its curve, period returns, alpha and beta now cover the record instead of stopping in May.
+
+### Changed
+- `spx` is back in the default set of `scripts/refresh-factsheet-prices.mjs` and in the founder's age alert.
+- The payload cache version goes to v39.
+
+### Notes
+- **MT5 figures move**: every figure against S&P 500 on an MT5 factsheet, which stopped in May 2026 or was withheld before. Cumulative return, CAGR, Sharpe and max drawdown do not move. That is why this waits for Phase 155.2 (P-12).
+
 ## [0.133.162.41] - 2026-12-23 — Phase 308 TRUEPANELS PR-1: a factsheet correlation says how many days it rests on, and ETH, gold and US 10Y prices run to December
 
 Published factsheets printed correlations from price files that ended in May 2026. One showed +0.87 against gold from five common days. Nothing on the page named the end date or the count.
