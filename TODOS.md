@@ -3349,3 +3349,38 @@ It runs the marker query first and reports counts only.
 **Reading.** Phase 224's second PR blocked `compute_analytics` at both `compute_jobs` CHECKs and kept its `compute_job_kinds` row, because `node scripts/extract-reference-inserts.mjs --audit` refuses a DELETE on a table the TEST-restore replay fills (see the DELETE / TRUNCATE / MERGE refusal in that script's `matchDoBodyWrites` header). So three registry rows remain: `compute_analytics`, `reconstruct_allocator_history` and `refresh_allocator_equity_daily`. The two Phase 176 kinds (`reconstruct_allocator_history`, `refresh_allocator_equity_daily`) also keep their CHECK entries and their two partial unique in-flight indexes, because a `compute_jobs` row of either can still exist until retention removes it.
 
 **Owner / Trigger:** unowned. Trigger: 2027-01-21 or later, once a read-only PROD count shows no `compute_jobs` row of `reconstruct_allocator_history` or `refresh_allocator_equity_daily`. Retention removes done rows after 30 days and failed_final rows after 90, and the last such row was created 2026-10-23, so the count should be empty from about 2027-01-21. Action: add a literal-keyed `delete:` class to `scripts/extract-reference-inserts.mjs` with its own self-test arms (`SELF_TEST_KINDS_FLOOR` moves, and the layer-2 vitest pin with it), then one migration that deletes the three registry rows, removes the two Phase 176 kinds from both CHECKs and drops their two in-flight partial unique indexes. Closed when that migration is applied to PROD.
+
+
+## Phase 303 (ERASEBOOK) — routed items (logged 2026-12-22)
+
+### [303-ERASED-TOKEN-OUTLIVES-ERASURE] — an erased user's access token still works until it expires (booked 2026-12-22, Phase 303 review)
+
+**Reading.** `sanitize_user` deletes the subject's sessions and refresh tokens and bans the auth user, but PostgREST and storage check a token's signature and expiry only, so an access token issued before the erasure works until it expires (`jwt_expiry = 3600` in `supabase/config.toml`; the hosted value is not measured). With it the erased user can still write their own rows wherever `authenticated` holds a grant and the policy checks `auth.uid()`: `profiles` (display name, company, description and the other granted columns), `portfolios`, `strategies`, `user_notes`, `user_favorites`, `allocator_preferences`, `investor_attestations`, `bridge_outcomes`, `contact_requests`, `allocation_events` and more, plus the RPCs granted to `authenticated`. They can also still read their remaining rows. No other user's data is reachable. Migration 20261222230000 closes the two paths with a lasting effect: the worker's write-back of the derived book, and a new scenario, which could be shared by a public link. A second `sanitize_user` call does not remove the rest, because its already-erased return deletes scenarios and derived rows only.
+
+**What closes it.** One check at the root and not a trigger per table: a PostgREST `db_pre_request` function that refuses a request whose `auth.uid()` carries the erasure ban (`auth.users.banned_until = '9999-12-31 00:00:00+00'`), with a gate that sends an erased user's token and is refused. It runs on every API request, so it needs its own measurement of cost and its own review.
+
+**Owner / Trigger:** unrouted, needs a phase and a founder decision. Trigger: before the first erasure of a client. PROD held no banned user on 2026-12-22.
+
+### [303-DELETED-NAME-SKIPS-ERASURE] — a user who signed up under the display name `[deleted]` is not erased (booked 2026-12-22, Phase 303 review MR-01)
+
+**Reading.** `sanitize_user` reads "already erased" from `profiles.display_name = '[deleted]'`. `reject_sentinel_writes` stops a signed-in user from setting that name, but `handle_new_user` copies the signup's `display_name` as `postgres`, which passes. An approved erasure of such a user removes only their scenarios and derived rows and returns FALSE; the approve route stamps the request completed, and the keys, holdings, email and profile stay. Reproduced on a local lane: the call returned false and the key, daily returns and holdings stayed. PROD held no such name on 2026-12-22.
+
+**What closes it.** Two lines of `sanitize_user` together: the already-erased test also asks for `email IS NULL`, and the profiles UPDATE drops its `display_name IS DISTINCT FROM '[deleted]'` filter; plus a gate arm that erases such a user. Refusing the name in `handle_new_user` closes the source.
+
+**Owner / Trigger:** unrouted. Trigger: the next change to `sanitize_user` or `handle_new_user`, and in any case before the first erasure of a client.
+
+### [303-ERASURE-MATCH-CANDIDATE-FK] — an erasure fails when a match decision points at one of the subject's match candidates (booked 2026-12-22, Phase 303)
+
+**Reading.** `sanitize_user` deletes the subject's `match_batches`, which cascades to `match_candidates`. `match_decisions.candidate_id` references `match_candidates` with no ON DELETE action, and `sanitize_user` keeps `match_decisions`, so a decision that names a candidate makes the delete raise 23503 and the whole erasure rolls back. The admin send-intro route writes `candidate_id`. Read from `supabase/schema/baseline.sql`, not run. PROD held no decision with a candidate on 2026-12-22.
+
+**What closes it.** Clear `candidate_id` on the subject's decisions before the `match_batches` delete, or change the foreign key to ON DELETE SET NULL, with a gate arm that seeds such a decision.
+
+**Owner / Trigger:** unrouted. Trigger: the next change to `sanitize_user`, and in any case before the first erasure of a client.
+
+### [303-EXPORT-BUNDLES-SURVIVE-ERASURE] — a stored data-export bundle is kept when its owner is erased (booked 2026-12-22, Phase 303 verification)
+
+**Reading.** `POST /api/account/export` stores a JSON bundle in the private `gdpr-exports` bucket, and the bundle holds a copy of the exported tables, `allocator_equity_derived` among them. `sanitize_user` does not touch storage, and no removal was found in the migrations or the routes except on a failed signing. The bucket's policies let the owner read their own folder and any admin read every bundle.
+
+**What closes it.** Remove the subject's folder in `gdpr-exports` through the storage API in the approve route after the erasure succeeds, and fail loud when the removal fails, with a test for both.
+
+**Owner / Trigger:** unrouted. Trigger: before the first erasure of a client.
