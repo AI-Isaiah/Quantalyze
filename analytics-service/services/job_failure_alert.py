@@ -7,13 +7,15 @@ leaves the process: it can be raw venue text.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import re
 from collections.abc import Mapping
 from typing import Any, Final
 
-from services import ops_alert
+from services import ops_alert, ops_alert_open
+from services.db import db_execute, get_supabase, one
 from services.job_worker import DispatchResult, _hop2_failure_is_final
 
 logger = logging.getLogger("quantalyze.analytics.job_failure_alert")
@@ -69,6 +71,77 @@ def error_class(kind: str, message: str | None) -> str:
     return f"other_{digest[:8]}"
 
 
+#: The job kinds that log in to the MT5 terminal, so an outage of it can fail them (D-06).
+_MT5_LOGIN_KINDS: Final = frozenset(
+    {
+        "poll_positions",
+        "poll_allocator_positions",
+        "derive_broker_dailies",
+        "sync_trades",
+        "stitch_composite",
+        "process_key_long",
+    }
+)
+_VENUE_READ_TIMEOUT_S: Final = 5.0
+
+
+async def _read_by_id(table: str, columns: str, row_id: object) -> dict[str, Any]:
+    def _read() -> dict[str, Any] | None:
+        return one(
+            get_supabase()
+            .table(table)
+            .select(columns)
+            .eq("id", row_id)
+            .maybe_single()
+            .execute()
+        )
+
+    return await db_execute(_read) or {}
+
+
+async def _job_venue(job: Mapping[str, Any]) -> object:
+    key_id = job.get("api_key_id")
+    if not key_id:
+        strategy = await _read_by_id("strategies", "api_key_id", job.get("strategy_id"))
+        key_id = strategy.get("api_key_id")
+    if not key_id:
+        return None
+    return (await _read_by_id("api_keys", "exchange", key_id)).get("exchange")
+
+
+async def _covered_by_mt5_outage_page(
+    job: Mapping[str, Any], result: DispatchResult
+) -> bool:
+    """Whether an open MT5 outage page already reports this failure (D-06).
+
+    Anything that cannot be read answers False: silence is never the fallback.
+    """
+    if result.error_kind != "transient" or job.get("kind") not in _MT5_LOGIN_KINDS:
+        return False
+    try:
+        if await ops_alert_open.read_open_page("mt5_jobs_terminal") is None:
+            return False
+        venue = await asyncio.wait_for(_job_venue(job), timeout=_VENUE_READ_TIMEOUT_S)
+        return venue == "mt5"
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "job failure alert: could not tell whether the MT5 outage page covers job "
+            "%s (exc_class=%s), so it is sent",
+            job.get("id"),
+            type(exc).__name__,
+        )
+        return False
+
+
+def _is_users_refused_key(kind: str, result: DispatchResult) -> bool:
+    """The user's own key was refused at onboarding, and they were told (D-07)."""
+    return (
+        kind == "process_key_long"
+        and result.error_kind == "permanent"
+        and (result.error_message or "").startswith("validate failed: ")
+    )
+
+
 async def page_final_job_failure(job: Mapping[str, Any], result: DispatchResult) -> None:
     """Send one alert when the queue finalized this failure. Never raises.
 
@@ -78,9 +151,19 @@ async def page_final_job_failure(job: Mapping[str, Any], result: DispatchResult)
         if not _hop2_failure_is_final(dict(job), result):
             return
         kind = str(job.get("kind"))
+        if _is_users_refused_key(kind, result):
+            return
+        cause = f"{kind}:{error_class(kind, result.error_message)}"
+        if await _covered_by_mt5_outage_page(job, result):
+            logger.warning(
+                "job failure alert: %s (job %s) not sent, the MT5 outage page is open",
+                cause,
+                job.get("id"),
+            )
+            return
         await ops_alert.page(
             "compute_job",
-            f"{kind}:{error_class(kind, result.error_message)}",
+            cause,
             detail=(
                 f"error_kind={result.error_kind or 'unknown'} "
                 f"attempts={job.get('attempts')}/{job.get('max_attempts')}"
