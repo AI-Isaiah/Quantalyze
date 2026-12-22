@@ -5024,6 +5024,30 @@ COMMENT ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid
 
 
 
+CREATE OR REPLACE FUNCTION "public"."drop_erased_allocator_write"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+BEGIN
+  PERFORM 1 FROM profiles WHERE id = NEW.allocator_id FOR SHARE;
+  -- A second statement on purpose: it reads a fresh snapshot after the wait above, so it sees a ban just committed.
+  IF EXISTS (SELECT 1 FROM auth.users
+              WHERE id = NEW.allocator_id AND banned_until = '9999-12-31 00:00:00+00'::timestamptz) THEN
+    RAISE LOG '%: a write for an erased user was dropped', TG_TABLE_NAME;
+    RETURN NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."drop_erased_allocator_write"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."drop_erased_allocator_write"() IS 'Phase 303 ERASEBOOK: BEFORE INSERT trigger function of allocator_equity_derived and scenarios. Drops (and logs, naming no id) a row whose allocator sanitize_user has erased, so neither a late worker job nor an unexpired access token can write it back. Takes the profiles row FOR SHARE, which orders it against sanitize_user.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."enforce_allocator_holdings_owner_coherence"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
@@ -11816,6 +11840,9 @@ BEGIN
   END IF;
 
   IF v_already_sanitized THEN
+    -- Phase 303 ERASEBOOK: a repeat call also removes a scenario or a derived row that got in after the first erasure.
+    DELETE FROM scenarios WHERE allocator_id = p_user_id;
+    DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;
     RETURN FALSE;
   END IF;
 
@@ -11892,6 +11919,16 @@ BEGIN
   -- DELETE RESTRICT, and since a key delete became a tombstone that KEEPS the holdings, a user who deleted keys
   -- can still own holdings here. Without this statement the api_keys delete below raised 23503 and nothing was erased.
   DELETE FROM allocator_holdings WHERE allocator_id = p_user_id;
+
+  -- Phase 303 ERASEBOOK: the subject's saved scenarios go too, and their share links with them (scenario_shares
+  -- references scenarios ON DELETE CASCADE). Both tables reference profiles, which this function keeps, so neither was
+  -- ever erased, and get_shared_scenario kept serving an erased user's draft to anyone holding the link.
+  DELETE FROM scenarios WHERE allocator_id = p_user_id;
+
+  -- Phase 303 ERASEBOOK (294 D-02-2): the subject's derived book goes with them. allocator_equity_derived references
+  -- auth.users only, and this function updates that row and never deletes it, so the cascade never fires here. No
+  -- filter on kind: every row family carries the subject's data, and a new family needs no migration.
+  DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;
 
   DELETE FROM api_keys WHERE user_id = p_user_id;
 
@@ -18594,6 +18631,10 @@ CREATE UNIQUE INDEX "weight_snapshots_unique_per_day" ON "public"."weight_snapsh
 
 
 
+CREATE OR REPLACE TRIGGER "allocator_equity_derived_drop_erased" BEFORE INSERT ON "public"."allocator_equity_derived" FOR EACH ROW EXECUTE FUNCTION "public"."drop_erased_allocator_write"();
+
+
+
 CREATE OR REPLACE TRIGGER "allocator_holdings_enforce_owner_coherence" BEFORE INSERT OR UPDATE ON "public"."allocator_holdings" FOR EACH ROW EXECUTE FUNCTION "public"."enforce_allocator_holdings_owner_coherence"();
 
 
@@ -18743,6 +18784,10 @@ COMMENT ON TRIGGER "profiles_lock_privileged_cols" ON "public"."profiles" IS 'Ba
 
 
 CREATE OR REPLACE TRIGGER "profiles_reject_sentinel" BEFORE INSERT OR UPDATE ON "public"."profiles" FOR EACH ROW EXECUTE FUNCTION "public"."reject_sentinel_writes"();
+
+
+
+CREATE OR REPLACE TRIGGER "scenarios_drop_erased" BEFORE INSERT ON "public"."scenarios" FOR EACH ROW EXECUTE FUNCTION "public"."drop_erased_allocator_write"();
 
 
 
@@ -20795,6 +20840,10 @@ GRANT ALL ON FUNCTION "public"."derived_account_return_over"("p_allocator_id" "u
 REVOKE ALL ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uuid", "p_history_inclusion" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."drop_erased_allocator_write"() FROM PUBLIC;
 
 
 
