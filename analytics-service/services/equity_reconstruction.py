@@ -17,6 +17,7 @@ mark paths import, the CoinGecko price helpers and the current-equity anchor rea
 from __future__ import annotations
 
 import asyncio
+import enum
 import logging
 import math
 import re
@@ -28,9 +29,12 @@ import ccxt.async_support as ccxt
 import httpx
 
 from services.ccxt_flow_fetch import _rate_limit_sleep
+from services.closed_sets import EUR_PEGGED
 from services.dateday import epoch_ms_to_iso_day
 from services.db import db_execute, paginated_select
 from services.exchange import aclose_exchange
+from services.fx_rates import FxFixingsReadError, read_eur_rates
+from services.native_to_usd import latest_completed_close_day
 from services.price_rule import gap_disposition, is_stable_value, usable_price
 from services.redact import scrub_freeform_string
 
@@ -446,8 +450,18 @@ _BYBIT_USD_SUM_TOLERANCE_USD: Final[float] = 0.01
 _BYBIT_USD_SUM_TOLERANCE_REL: Final[float] = 1e-6
 
 
+class _EuroPricing(enum.Enum):
+    """What ``_price_wallet_totals`` does with a held euro asset when it gets no rate."""
+
+    VENUE_TICKER = enum.auto()  # the default: priced like any coin (the UTA mark read, R-4)
+    NO_RATE = enum.auto()  # no ECB fixing within the carry limit: the asset is unpriced
+
+
 async def _price_wallet_totals(
-    exchange: Any, totals: dict[Any, Any],
+    exchange: Any,
+    totals: dict[Any, Any],
+    *,
+    euro_rate: float | _EuroPricing = _EuroPricing.VENUE_TICKER,
 ) -> tuple[float, _AnchorPartialSet]:
     """Price every held asset of ``balance["total"]`` in USD: the wallet, before any open profit.
 
@@ -460,6 +474,10 @@ async def _price_wallet_totals(
     MARKSOURCE D-02: a ticker that ANSWERS without a usable ``last`` (missing, ``None``, not a
     finite number, or <= 0) is a gap exactly like a raised read: the asset joins the partial
     set and adds nothing to the total, never a measured $0.
+
+    FX-03 (Phase 291): a caller that passes ``euro_rate`` (USD per EUR) values every
+    ``EUR_PEGGED`` asset at it with no ticker read, or leaves it unpriced on ``NO_RATE``;
+    the Bybit UTA mark read passes none and keeps venue tickers (R-4).
     """
     partial_unpriced = _AnchorPartialSet()
     total = 0.0
@@ -483,6 +501,12 @@ async def _price_wallet_totals(
         # ``is_stable_value`` is STABLECOINS plus those suffixes (price_rule).
         if is_stable_value(asset_upper):
             total += q
+            continue
+        if asset_upper in EUR_PEGGED and euro_rate is not _EuroPricing.VENUE_TICKER:
+            if euro_rate is _EuroPricing.NO_RATE:
+                partial_unpriced.add(asset_upper)
+            else:
+                total += q * euro_rate
             continue
         # Price non-stablecoin spot via a single ticker call. Best-
         # effort — a missing ticker records the asset as unpriced so
@@ -689,7 +713,27 @@ async def _fetch_current_equity(
         totals = balance.get("total") or {}
         if not isinstance(totals, dict):
             return None, partial_unpriced
-        total, partial_unpriced = await _price_wallet_totals(exchange, totals)
+        # FX-03: a held euro asset is valued at the ECB rate the day rule gives the
+        # latest completed UTC day; one read, and none for a wallet without one.
+        euro_rate: float | _EuroPricing = _EuroPricing.VENUE_TICKER
+        if any(
+            str(asset).upper() in EUR_PEGGED and (_finite_float(qty) or 0.0) > 0
+            for asset, qty in totals.items()
+        ):
+            day = latest_completed_close_day(datetime.now(timezone.utc)).date()
+            try:
+                rate = (await read_eur_rates(day, day)).get(day)
+            except FxFixingsReadError as exc:
+                logger.warning(
+                    "anchor: reading the EUR rate failed (%s); no anchor",
+                    type(exc).__name__,
+                )
+                return None, partial_unpriced
+            usable = usable_price(rate.rate) if rate is not None else None
+            euro_rate = usable if usable is not None else _EuroPricing.NO_RATE
+        total, partial_unpriced = await _price_wallet_totals(
+            exchange, totals, euro_rate=euro_rate,
+        )
         if venue.lower() == "bybit":
             _drop_bybit_dust_unpriced(partial_unpriced, balance)
         elif (
@@ -843,11 +887,13 @@ class _BybitCoinLevelWallet(NamedTuple):
     btc_leg_usd: float  #: the BTC row's share of ``wallet_usd``
     btc_qty: float  #: the BTC row's walletBalance (0.0 when BTC is not held)
     usd_sum: float  #: sum of the rows' usdValue (Bybit's equity-based figure per coin)
+    eur_leg_usd: float  #: the euro rows' share of ``wallet_usd`` (``EUR_PEGGED``)
+    eur_qty: float  #: the euro rows' summed walletBalance (0.0 when no euro is held)
 
 
 #: One WARNING per cause of an unreadable coin-level wallet. The ``reason`` is a closed word
 #: (``coin_row_unreadable``, ``zero_equity``, ``invalid_price``, ``btc_zero_price``,
-#: ``usd_sum_vs_total_equity``) and the exits ahead of the coin rows (``margin_mode_unknown``,
+#: ``eur_zero_price``, ``usd_sum_vs_total_equity``) and the exits ahead of the coin rows (``margin_mode_unknown``,
 #: ``coin_list_shape``, ``borrow_amount_unreadable``, ``totals_missing``): never a coin symbol,
 #: a quantity or an amount (T-13).
 _BYBIT_COIN_ROWS_REFUSED: Final[str] = "bybit uta mark: uta_totals_unreadable reason=%s"
@@ -871,9 +917,10 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
     row's ``walletBalance``, ``equity`` or ``usdValue`` is missing or not finite, or when a coin
     with a non-zero ``walletBalance`` has an undefined (zero equity), non-finite or negative implied
     price. A price of exactly 0 (usdValue "0" on a worthless token) is a zero leg, not a refusal:
-    ``_drop_bybit_dust_unpriced`` already clears such a coin as dust. The BTC row is the exception:
-    a held BTC at an implied price of 0 is ``None``, because the dust drop would clear it and the
-    D-04 restatement would then add BTC back at the close, marking a NAV that has no BTC in it. A
+    ``_drop_bybit_dust_unpriced`` already clears such a coin as dust. The BTC row and the euro
+    rows (``EUR_PEGGED``, Phase 291 FX-03) are the exception: a held one at an implied price of 0
+    is ``None``, because the dust drop would clear it and the D-04 restatement would then add it
+    back at the close or the ECB rate, marking a NAV that does not have it. A
     row whose ``walletBalance`` and ``equity`` both read 0 adds nothing and needs no ``usdValue`` (Bybit sends several coin
     fields as empty strings). The coin is matched by its raw code upper-cased, as the dust join
     does. Each ``None`` logs one WARNING with a closed reason word (T-13: no coin symbol, no amount).
@@ -882,6 +929,8 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
     btc_leg_usd = 0.0
     btc_qty = 0.0
     usd_sum = 0.0
+    eur_leg_usd = 0.0
+    eur_qty = 0.0
     for row in coins:
         if not isinstance(row, dict):
             logger.warning(_BYBIT_COIN_ROWS_REFUSED, "coin_row_unreadable")
@@ -907,20 +956,25 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
         if not math.isfinite(price) or price < 0.0:
             logger.warning(_BYBIT_COIN_ROWS_REFUSED, "invalid_price")
             return None
-        is_btc = str(row.get("coin")).upper() == "BTC"
-        if is_btc and price == 0.0:
-            logger.warning(_BYBIT_COIN_ROWS_REFUSED, "btc_zero_price")
+        code = str(row.get("coin")).upper()
+        is_btc = code == "BTC"
+        is_eur = code in EUR_PEGGED
+        if (is_btc or is_eur) and price == 0.0:
+            logger.warning(_BYBIT_COIN_ROWS_REFUSED, "btc_zero_price" if is_btc else "eur_zero_price")
             return None
         leg = qty * price
         wallet_usd += leg
         if is_btc:
             btc_leg_usd += leg
             btc_qty += qty
-    return _BybitCoinLevelWallet(wallet_usd, btc_leg_usd, btc_qty, usd_sum)
+        if is_eur:
+            eur_leg_usd += leg
+            eur_qty += qty
+    return _BybitCoinLevelWallet(wallet_usd, btc_leg_usd, btc_qty, usd_sum, eur_leg_usd, eur_qty)
 
 
 async def _read_bybit_uta_mark(
-    exchange: Any, *, btc_close: float | None = None,
+    exchange: Any, *, btc_close: float | None = None, eur_rate: float | None = None,
 ) -> tuple[float, float, float] | str:
     """The Bybit mark from the Unified Trading Account's own totals (NAVMTM plan 18, D-17, D-18).
 
@@ -956,6 +1010,10 @@ async def _read_bybit_uta_mark(
     stored close the BTC-aware anchor also uses), so ``build_mark_read``'s D-04 compares one BTC
     price on both sides. ``btc_close`` is keyword-only; an account that holds BTC and gets no
     finite, positive close returns ``wallet_unpriced``; with no BTC held it is never read.
+
+    Phase 291 FX-03 applies that BTC rule to the euro legs: W_cmp also restates them at the
+    caller's ``eur_rate`` (the ECB rate the anchor used), and a held euro coin with no finite,
+    positive rate is ``wallet_unpriced``. The cross-check above keeps venue tickers (R-4).
 
     Sources (the Bybit V5 documentation, re-read 2026-10-26):
     https://bybit-exchange.github.io/docs/v5/account/wallet-balance (``totalEquity`` is "∑Asset
@@ -1103,6 +1161,11 @@ async def _read_bybit_uta_mark(
         wallet_cmp = coin_level.wallet_usd - coin_level.btc_leg_usd + coin_level.btc_qty * close
     else:
         wallet_cmp = coin_level.wallet_usd
+    if coin_level.eur_qty != 0.0:
+        rate = _finite_float(eur_rate)
+        if rate is None or rate <= 0.0:
+            return "wallet_unpriced"
+        wallet_cmp = wallet_cmp - coin_level.eur_leg_usd + coin_level.eur_qty * rate
     return total_equity, total_equity - coin_level.wallet_usd, wallet_cmp
 
 
@@ -1288,6 +1351,7 @@ async def read_marked_equity_usd(
     allocator_id: str | None = None,
     api_key_ids: Sequence[str] | None = None,
     btc_close: float | None = None,
+    eur_rate: float | None = None,
 ) -> tuple[float, float, float] | str:
     """The NAVMTM mark's Bybit/Binance read (Phase 167.2.1.1.1 plans 15 and 18, L4, D-04, D-16, D-17).
 
@@ -1307,7 +1371,8 @@ async def read_marked_equity_usd(
     W_u`` and the third element is the comparator wallet W_cmp, W_u (Bybit's unweighted coin-level
     wallet, read from the same reply) with its BTC leg restated at ``btc_close``. ``btc_close`` is
     keyword-only, read on the Bybit arm only, and Binance never reads it (P-13); a Bybit account
-    holding BTC with no finite, positive close is ``wallet_unpriced``.
+    holding BTC with no finite, positive close is ``wallet_unpriced``. ``eur_rate`` (Phase 291
+    FX-03) is the same rule for the euro legs, read on the Bybit arm only.
 
     BINANCE (plan 15, L4 as written, verbatim): "Bybit and Binance marked equity is wallet balance
     plus position open profit, read the way the reconstruct anchor reads it, never the derive's
@@ -1330,7 +1395,8 @@ async def read_marked_equity_usd(
 
     Binance calls per key per UTC day (D-16, accepted by the founder): ``fetch_balance()`` once,
     ``fetch_positions()`` once, and ``fetch_ticker("<ASSET>/USDT")`` once per held asset that is
-    neither a stablecoin nor one of the extra stablecoin suffixes. What ``fetch_positions()``
+    neither a stablecoin, one of the extra stablecoin suffixes, nor a euro asset (FX-03: those
+    take the stored ECB rate, one ``benchmark_prices`` read). What ``fetch_positions()``
     with no arguments requests was read from the installed ccxt 4.5.85 sources (the pin in
     ``requirements.txt`` is 4.5.88: re-read ``binance.fetch_positions_risk`` when it moves):
     one ``positionRisk`` request for the linear USD-M book (after ``load_markets`` and
@@ -1369,7 +1435,7 @@ async def read_marked_equity_usd(
     if venue.lower() not in ("bybit", "binance"):
         raise ValueError("read_marked_equity_usd: Bybit and Binance only")
     if venue.lower() == "bybit":
-        return await _read_bybit_uta_mark(exchange, btc_close=btc_close)
+        return await _read_bybit_uta_mark(exchange, btc_close=btc_close, eur_rate=eur_rate)
     try:
         total, partial = await _fetch_current_equity(
             exchange, venue, refuse_unread_positions=True,

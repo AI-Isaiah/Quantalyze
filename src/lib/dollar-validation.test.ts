@@ -17,6 +17,8 @@ import * as path from "node:path";
 import { describe, it, expect } from "vitest";
 import {
   isValidDollar,
+  formatEur,
+  formatEurUsdRate,
   formatUsd,
   formatUsdPrice,
   formatUsdSigned,
@@ -71,6 +73,36 @@ describe("isValidDollar — the AUM / max-capacity bound", () => {
     expect(isValidDollar({})).toBe(false);
     expect(isValidDollar([])).toBe(false);
     expect(isValidDollar(true)).toBe(false);
+  });
+});
+
+describe("formatEur — whole euros, symbol first, en-US separators (291 FX-03)", () => {
+  it.each([
+    [400000, "€400,000"],
+    [-100000, "-€100,000"],
+    [1234.5, "€1,235"],
+    [-0.4, "€0"],
+    [0, "€0"],
+  ])("formats %s as %s", (n, expected) => {
+    expect(formatEur(n)).toBe(expected);
+  });
+
+  it.each([null, Number.NaN, Number.POSITIVE_INFINITY])("renders %s as the em-dash, never €0", (n) => {
+    expect(formatEur(n)).toBe("—");
+  });
+});
+
+describe("formatEurUsdRate — USD per 1 EUR at exactly four decimals (291 FX-03)", () => {
+  it.each([
+    [1.1, "1 EUR = 1.1000 USD"],
+    [1.08424, "1 EUR = 1.0842 USD"],
+    [1.08426, "1 EUR = 1.0843 USD"],
+  ])("formats %s as %s", (rate, expected) => {
+    expect(formatEurUsdRate(rate)).toBe(expected);
+  });
+
+  it.each([null, Number.NaN, Number.POSITIVE_INFINITY])("renders %s as the em-dash", (rate) => {
+    expect(formatEurUsdRate(rate)).toBe("—");
   });
 });
 

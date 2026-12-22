@@ -1882,7 +1882,7 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
     const result = call(row({ unpriced_native_keys: [{ api_key_id: "K1", day: "2026-10-08" }] }));
     expect(result.equityHistoryState).toBe("ready");
     expect(result.unpricedNativeAccounts).toEqual([
-      { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated" },
+      { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated", input: "btc_close" },
     ]);
   });
 
@@ -1914,7 +1914,7 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
   ])("drops an entry that names no key the owner holds: %s", (_label, entry) => {
     const result = call(row({ unpriced_native_keys: [entry, { api_key_id: "K4", day: "2026-10-07" }] }));
     expect(result.unpricedNativeAccounts).toEqual([
-      { apiKeyId: "K4", label: "Zed", day: "2026-10-07", kind: "dated" },
+      { apiKeyId: "K4", label: "Zed", day: "2026-10-07", kind: "dated", input: "btc_close" },
     ]);
   });
 
@@ -1926,7 +1926,7 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
     it("dated: a day the writer recorded is kept, with kind 'dated'", () => {
       const result = call(row({ unpriced_native_keys: [{ api_key_id: "K1", day: "2026-10-08" }] }));
       expect(result.unpricedNativeAccounts).toEqual([
-        { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated" },
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated", input: "btc_close" },
       ]);
     });
 
@@ -1939,7 +1939,7 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
         }),
       );
       expect(result.unpricedNativeAccounts).toEqual([
-        { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated" },
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-10-08", kind: "dated", input: "btc_close" },
       ]);
     });
 
@@ -1967,14 +1967,14 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
         }),
       );
       expect(result.unpricedNativeAccounts).toEqual([
-        { apiKeyId: "K1", label: "BTC desk", day: null, kind: "history", holeDays: 2 },
+        { apiKeyId: "K1", label: "BTC desk", day: null, kind: "history", holeDays: 2, input: "btc_close" },
       ]);
     });
 
     it("history: a hole_days-only entry with the day field absent is history too", () => {
       const result = call(row({ unpriced_native_keys: [{ api_key_id: "K1", hole_days: ["2026-07-14"] }] }));
       expect(result.unpricedNativeAccounts).toEqual([
-        { apiKeyId: "K1", label: "BTC desk", day: null, kind: "history", holeDays: 1 },
+        { apiKeyId: "K1", label: "BTC desk", day: null, kind: "history", holeDays: 1, input: "btc_close" },
       ]);
     });
 
@@ -1987,6 +1987,92 @@ describe("unpricedNativeAccounts: the derive's omitted-account list reaches the 
       expect(kinds([history, dated])).toEqual(["dated"]);
       expect(kinds([whole, history])).toEqual(["whole"]);
       expect(kinds([history, whole, dated])).toEqual(["dated"]);
+    });
+  });
+
+  // 291 FX-06: the entry names the price its day is missing. A closed set; a payload written before
+  // 291 carries no `input` and was always BTC. An unknown token keeps the key's entry and prints no cause.
+  describe("the missing price input reaches the page by name (291 FX-06)", () => {
+    const read = (entry: Record<string, unknown>) =>
+      call(row({ unpriced_native_keys: [entry] })).unpricedNativeAccounts;
+
+    let errorSpy: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      recorders.sentryCalls.length = 0;
+    });
+    afterEach(() => errorSpy.mockRestore());
+
+    it("dated: input eur_rate reads as eur_rate", () => {
+      expect(read({ api_key_id: "K1", day: "2026-12-18", input: "eur_rate" })).toEqual([
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-12-18", kind: "dated", input: "eur_rate" },
+      ]);
+      expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it("history: hole days with input eur_rate keep the input", () => {
+      expect(read({ api_key_id: "K1", day: null, hole_days: ["2026-12-14"], input: "eur_rate" })).toEqual([
+        { apiKeyId: "K1", label: "BTC desk", day: null, kind: "history", holeDays: 1, input: "eur_rate" },
+      ]);
+    });
+
+    it("absent: an entry with no input reads btc_close (a payload written before 291)", () => {
+      expect(read({ api_key_id: "K1", day: "2026-12-18" })).toEqual([
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-12-18", kind: "dated", input: "btc_close" },
+      ]);
+      expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it("input btc_close reads as btc_close", () => {
+      expect(read({ api_key_id: "K1", day: "2026-12-18", input: "btc_close" })?.map((a) => a.kind !== "whole" && a.input)).toEqual(["btc_close"]);
+    });
+
+    it.each([
+      ["an unknown token", "gbp_rate"],
+      ["a present null", null],
+      ["a non-string", 7],
+    ])("%s keeps the key's entry with input null", (_label, input) => {
+      expect(read({ api_key_id: "K1", day: "2026-12-18", input })).toEqual([
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-12-18", kind: "dated", input: null },
+      ]);
+    });
+
+    it("logs a count of unknown tokens, to the console and Sentry, with no key id, label, day or token in it", () => {
+      call(
+        row({
+          unpriced_native_keys: [
+            { api_key_id: "K1", day: "2026-12-18", input: "gbp_rate" },
+            { api_key_id: "K4", day: null, hole_days: ["2026-12-14"], input: null },
+            { api_key_id: "K2", day: "2026-12-18", input: "eur_rate" },
+          ],
+        }),
+      );
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const message = String(errorSpy.mock.calls[0].join(" "));
+      expect(message).toContain("2 entries name an unknown price input");
+      for (const secret of ["K1", "K4", "BTC desk", "Zed", "2026-12-18", "2026-12-14", "gbp_rate"]) {
+        expect(message).not.toContain(secret);
+      }
+      expect(recorders.sentryCalls).toHaveLength(1);
+      expect(recorders.sentryCalls[0].opts).toMatchObject({
+        tags: { op: "readUnpricedNativeAccounts" },
+        level: "warning",
+      });
+    });
+
+    it("the strongest entry for one key keeps its own input", () => {
+      expect(
+        call(
+          row({
+            unpriced_native_keys: [
+              { api_key_id: "K1", day: null, hole_days: ["2026-12-14"], input: "eur_rate" },
+              { api_key_id: "K1", day: "2026-12-18", input: "eur_rate" },
+            ],
+          }),
+        ).unpricedNativeAccounts,
+      ).toEqual([
+        { apiKeyId: "K1", label: "BTC desk", day: "2026-12-18", kind: "dated", input: "eur_rate" },
+      ]);
     });
   });
 

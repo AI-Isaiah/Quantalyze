@@ -92,11 +92,11 @@ const baseProps = {
 } as unknown as MyAllocationDashboardPayload;
 
 type Account = NonNullable<MyAllocationDashboardPayload["unpricedNativeAccounts"]>[number];
-/** dated (the default), or a whole-out / history account when a kind is named. */
+/** dated (the default), or a whole-out / history account when a kind is named. A BTC account: its input is btc_close. */
 const A = (label: string, day: string | null = "2026-10-08"): Account =>
   day === null
     ? { apiKeyId: `id-${label}`, label, day: null, kind: "whole" }
-    : { apiKeyId: `id-${label}`, label, day, kind: "dated" };
+    : { apiKeyId: `id-${label}`, label, day, kind: "dated", input: "btc_close" };
 const W = (label: string): Account => A(label, null);
 const H = (label: string, holeDays: number): Account => ({
   apiKeyId: `id-${label}`,
@@ -104,7 +104,13 @@ const H = (label: string, holeDays: number): Account => ({
   day: null,
   kind: "history",
   holeDays,
+  input: "btc_close",
 });
+
+/** The same account facts for a euro key (291 FX-06), or a token outside the closed set (null). */
+const inputAs = (account: Account, input: "eur_rate" | null): Account =>
+  account.kind === "whole" ? account : { ...account, input };
+const E = (account: Account): Account => inputAs(account, "eur_rate");
 
 const TID = "dashboard-unpriced-account-note";
 // Phase 199 plan 03 (CD-05): dated and history sentences end with A-WAIT-CLOSE, whole ones with A-CONTACT-CHECK.
@@ -224,6 +230,69 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
         `The total leaves out Mid for Oct\u00a08,\u00a02026: ${TAIL_ONE} ` +
           "The total also leaves out Zed entirely: it cannot be priced in USD right now." + CONTACT_CHECK + " " +
           "The equity history leaves out Alpha on 2 days: no BTC close is stored for those days, so it could not be priced in USD." + WAIT_CLOSE,
+      );
+    });
+  });
+
+  describe("per price input (291 FX-06, UI-SPEC § History line)", () => {
+    const EUR_TAIL = " It is priced once an ECB fixing for that day is stored.";
+    const ids = () =>
+      Array.from(screen.getByTestId(TID).querySelectorAll("[data-degrade-id]")).map((n) =>
+        n.getAttribute("data-degrade-id"),
+      );
+
+    it("a euro and a bitcoin history render two sentences in one note, the euro one first", () => {
+      // Labels are chosen so that label order would put the BTC account first.
+      renderWith([H("Alpha BTC", 2), E(H("Zed EUR", 1))]);
+      expect(screen.getByTestId(TID).textContent).toBe(
+        "The equity history leaves out Zed EUR on 1 day: no ECB fixing is stored for that day, so it could not be priced in USD." +
+          EUR_TAIL +
+          " The equity history leaves out Alpha BTC on 2 days: no BTC close is stored for those days, so it could not be priced in USD." +
+          WAIT_CLOSE,
+      );
+      expect(ids()).toEqual(["allocation.unpriced-history-eur", "allocation.unpriced-history"]);
+      expect(screen.getAllByRole("status").filter((n) => n.getAttribute("data-testid") === TID)).toHaveLength(1);
+    });
+
+    it("a euro history alone names the ECB fixing and never BTC", () => {
+      renderWith([E(H("MT5 EUR", 3))]);
+      const text = screen.getByTestId(TID).textContent;
+      expect(text).toBe(
+        "The equity history leaves out MT5 EUR on 3 days: no ECB fixing is stored for those days, so it could not be priced in USD." + EUR_TAIL,
+      );
+      expect(text).not.toContain("BTC");
+      expect(ids()).toEqual(["allocation.unpriced-history-eur"]);
+    });
+
+    it("a euro dated entry renders no dated sentence, so nothing says 'no BTC close' about it", () => {
+      // UI-SPEC OI-10: the shipped dated sentence says "no BTC close"; the euro day is the S1 line's.
+      renderWith([E(A("MT5 EUR"))]);
+      expect(screen.queryByTestId(TID)).toBeNull();
+      expect(document.body.textContent).not.toContain("no BTC close");
+      expect(document.querySelector('[data-degrade-id="allocation.unpriced-dated"]')).toBeNull();
+    });
+
+    it("beside a euro dated entry the bitcoin dated sentence is unchanged and never names the euro account", () => {
+      renderWith([E(A("Alpha EUR")), A("BTC desk")]);
+      expect(screen.getByTestId(TID).textContent).toBe(
+        `The total leaves out BTC desk for Oct\u00a08,\u00a02026: ${TAIL_ONE}`,
+      );
+    });
+
+    it("a whole account beside only a euro dated entry says 'leaves out', because no dated sentence printed", () => {
+      renderWith([E(A("Alpha EUR")), W("Zed")]);
+      expect(screen.getByTestId(TID).textContent).toBe(
+        "The total leaves out Zed entirely: it cannot be priced in USD right now." + CONTACT_CHECK,
+      );
+    });
+
+    it("an unknown input prints no cause: no history sentence and no dated sentence, in either unit's words", () => {
+      renderWith([inputAs(H("Alpha", 2), null), inputAs(A("Mid"), null)]);
+      expect(screen.queryByTestId(TID)).toBeNull();
+      cleanup();
+      renderWith([inputAs(H("Alpha", 2), null), H("BTC desk", 1)]);
+      expect(screen.getByTestId(TID).textContent).toBe(
+        "The equity history leaves out BTC desk on 1 day: no BTC close is stored for that day, so it could not be priced in USD." + WAIT_CLOSE,
       );
     });
   });

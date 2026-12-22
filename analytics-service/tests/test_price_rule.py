@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from services.closed_sets import EUR_PEGGED
 from services.price_rule import (
     is_stable_value,
     usable_price,
@@ -60,6 +61,14 @@ def test_is_stable_value_covers_stablecoins_and_the_split_suffixes() -> None:
         assert is_stable_value(asset) is True
     for asset in ("BTC", "ETH", "PYUSDETH", ""):
         assert is_stable_value(asset) is False
+
+
+def test_price_rule_euro_pegged_assets_are_not_stable_value() -> None:
+    # FX-03: a euro balance is valued at the ECB rate (the spot poll's euro arm, pinned by
+    # tests/test_fx03_eur_valuation.py), never at 1.0 through the stable-value rule.
+    for asset in sorted(EUR_PEGGED):
+        assert is_stable_value(asset) is False, asset
+        assert is_stable_value(asset.lower()) is False, asset
 
 
 # ---------------------------------------------------------------------------

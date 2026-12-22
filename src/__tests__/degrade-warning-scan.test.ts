@@ -104,10 +104,11 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "allocation.staleness-never",
       "allocation.unpriced-dated",
       "allocation.unpriced-history",
+      "allocation.unpriced-history-eur",
       "allocation.unpriced-whole",
     ],
     reason:
-      "My allocation notes: the four key/day notes render registry text through DegradeLine, and the unpriced-check note (read_failure) renders through DegradeLine inside its role=status paragraph (Phase 235 HOLD-04); the hit count also covers the Risk loading line and the factsheet warm-up note, which are in_progress and empty states, not degrade warnings",
+      "My allocation notes: the four key/day notes render registry text through DegradeLine (the history note with one registry line per price input, the euro one being 291's EUR history line), and the unpriced-check note (read_failure) renders through DegradeLine inside its role=status paragraph (Phase 235 HOLD-04); the hit count also covers the Risk loading line and the factsheet warm-up note, which are in_progress and empty states, not degrade warnings",
   },
   [HOLDINGS_PANEL]: {
     tripHits: 1,
