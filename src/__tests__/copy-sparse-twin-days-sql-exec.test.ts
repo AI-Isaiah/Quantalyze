@@ -45,7 +45,7 @@ const fingerprint = (rows: { date: string; value: number }[]) => {
   return createHash("md5").update(rows.map((r) => `${r.date}:${hex(r.value)}`).join(",")).digest("hex");
 };
 
-const pins = SHIPPED.match(/'[0-9a-f]{32}'/g) ?? [];
+const pins: string[] = SHIPPED.match(/'[0-9a-f]{32}'/g) ?? [];
 const MIGRATION = SHIPPED.replace(pins[0], `'${fingerprint(missing)}'`).replace(pins[1], `'${fingerprint(target)}'`);
 
 const values = (id: string, rows: { date: string; value: number }[]) =>
