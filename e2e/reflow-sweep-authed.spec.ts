@@ -55,6 +55,7 @@ import {
   seedStrategyWithHistory,
   cleanupStrategiesByNamePrefix,
   insertApiKeyViaRpc,
+  seedAllocatorBook,
 } from "./helpers/seed-test-project";
 import { getCleanupAdmin } from "./helpers/cleanup-test-project";
 import { isPostLoginPath } from "./helpers/login";
@@ -287,6 +288,70 @@ test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — /strategies merge
         throw new Error(`/strategies returned HTTP ${res.status()} — cannot run the list reflow row`);
       }
       await assertNoReflow(page, "#strategies-legend-heading");
+    });
+  }
+});
+
+// Phase 294 (KEY-01, KEY-02) — the key removal states at the supported widths: the
+// removal dialog, the tombstone row with its note, and the note on My allocation. One
+// flow per width, each with its own seeded account because the flow deletes a key. No
+// analytics worker runs on the e2e-seeded lane, so the recompute the delete queues
+// stays pending and the note is asserted rather than hoped for. The measure is the
+// PAGE's two scrollers: a modal dialog sits in the top layer, so this row proves it
+// pushes neither, not that its own content never scrolls inside it.
+test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — key removal", () => {
+  test.skip(
+    !HAS_SEED_ENV,
+    "reflow-sweep-authed (key removal): seed-helper env vars not wired " +
+      "(set TEST_SUPABASE_URL / TEST_SUPABASE_SERVICE_ROLE_KEY) — " +
+      "skipping prevents a false-green on an empty/404/login page (W-02).",
+  );
+
+  const LABEL =
+    "a placeholder key with a deliberately long label that has to wrap or truncate at narrow widths";
+
+  for (const v of VIEWPORTS) {
+    test(`${v.id} key removal: dialog, tombstone row and recompute note — no horizontal overflow`, async ({
+      page,
+    }) => {
+      test.slow();
+      await page.setViewportSize({ width: v.width, height: v.height });
+      const owner = await seedTestAllocator();
+      await seedAllocatorBook({ allocatorUserId: owner.userId });
+      await insertApiKeyViaRpc(getCleanupAdmin(), {
+        userId: owner.userId,
+        exchange: "binance",
+        label: LABEL,
+        apiKeyEncrypted: "e2e-placeholder-ciphertext",
+        venueAccountId: `e2e-removal-${Math.random().toString(36).slice(2, 10)}`,
+      });
+      await loginViaForm(page, owner.email, owner.password);
+
+      await page.goto("/profile?tab=exchanges");
+      // Both seeded keys are Binance, so the button is found inside its own row.
+      await page
+        .getByTestId("allocator-key-row")
+        .filter({ hasText: LABEL })
+        .getByRole("button", { name: "Disconnect Binance key" })
+        .click();
+      const dialog = page.getByRole("dialog").filter({ hasText: `Remove ${LABEL}?` });
+      const deleteKey = dialog.getByRole("button", { name: "Delete key", exact: true });
+      await expect(deleteKey).toBeEnabled({ timeout: 15_000 });
+      await assertNoReflow(page, "dialog[open]");
+
+      await deleteKey.click();
+      await expect(
+        page.getByRole("heading", { name: "Disconnected and deleted keys" }),
+      ).toBeVisible({ timeout: 15_000 });
+      await assertNoReflow(
+        page,
+        '[data-testid="allocator-disconnected-row"] [data-testid="recompute-note"]',
+      );
+
+      for (const tab of ["overview", "holdings"]) {
+        await page.goto(`/allocations?tab=${tab}`);
+        await assertNoReflow(page, '[data-testid="recompute-note"]');
+      }
     });
   }
 });

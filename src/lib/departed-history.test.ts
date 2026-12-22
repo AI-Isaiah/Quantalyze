@@ -27,7 +27,7 @@ import {
   type DepartedHistoryKey,
   type DepartedHistoryDecision,
 } from "./departed-history";
-import { isPerKeyDailiesEligibleKey } from "./queries";
+import { isPerKeyDailiesEligibleKey, type ApiKeyUserView } from "./queries";
 
 // queries.ts builds Supabase clients at call time only; stub the modules so the
 // pure predicate imports without environment.
@@ -288,5 +288,32 @@ describe("departedAnchorOf — the shared departed_anchor_payloads spec (268 R2-
       checked: false,
       toggleTo: null,
     });
+  });
+});
+
+// Phase 294 KEY-02: a tombstone is departed. If it read as live it would still anchor
+// today's book and count as a connected key, with no credentials behind it.
+describe("isDepartedKey — a tombstone (294-15)", () => {
+  it("reads a deleted key, shaped as the key list returns it, as departed", () => {
+    const row: Pick<
+      ApiKeyUserView,
+      "is_active" | "sync_status" | "disconnected_at" | "deleted_at"
+    > = {
+      is_active: false,
+      sync_status: "idle",
+      disconnected_at: "2026-10-01T23:30:00+00:00",
+      deleted_at: "2026-10-01T23:30:00+00:00",
+    };
+    expect(
+      isDepartedKey({
+        ...row,
+        id: "k-gone",
+        exchange: "okx",
+        venue_account_id: null,
+        history_inclusion: null,
+        first_returns_day: null,
+        last_returns_day: null,
+      }),
+    ).toBe(true);
   });
 });

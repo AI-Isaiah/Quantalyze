@@ -266,6 +266,32 @@ const SAMPLES = {
   "factsheet.public-pending": { args: undefined, labels: [], days: [] },
   "factsheet.share-card-in-progress": { args: undefined, labels: [], days: [] },
   "factsheet.share-card-not-available": { args: undefined, labels: [], days: [] },
+  // Phase 294 KEYREMOVAL (UI-SPEC S8.4): the pending-recompute note's two lines. `day` is the
+  // next daily run's day; only the failed line is degrade-class, so only it is judged on it.
+  "allocation.recompute.pending": {
+    args: {
+      label: KEY_A,
+      action: "disconnected",
+      changedAt: "2026-10-01T11:00:00+00:00",
+      figuresAt: "2026-09-30T00:45:00+00:00",
+      time: "00:40",
+      day: FIXTURE_DAY,
+    },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.recompute.failed": {
+    args: {
+      label: KEY_A,
+      action: "deleted",
+      changedAt: "2026-10-01T11:00:00+00:00",
+      figuresAt: "2026-09-30T00:45:00+00:00",
+      time: "00:40",
+      day: FIXTURE_DAY,
+    },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
 } satisfies { [I in DegradeId]: Sample<DegradeArgs<I>> };
 
 /**
@@ -1292,5 +1318,71 @@ describe("DegradeLine renders registry segments with their marker, labels and ac
       <DegradeLine id="allocation.staleness" segments={[{ action: "A-EDIT", strategyId: "s 1" }]} />,
     );
     expect(linked.container.querySelector("a")?.getAttribute("href")).toBe("/strategies/s%201/edit");
+  });
+});
+
+describe("allocation.recompute.*: the S8.4 pending-recompute sentences, word for word (Phase 294 KEY-01)", () => {
+  const args = {
+    label: KEY_A,
+    changedAt: "2026-10-01T11:00:00+00:00",
+    figuresAt: "2026-09-30T00:45:00+00:00",
+    time: "00:40",
+    day: FIXTURE_DAY,
+  };
+  // Hand-typed from 294-UI-SPEC.md S8.4, never read back from the registry. The stamps carry
+  // U+00A0 inside the date and before UTC; the schedule time takes the spec's ordinary space.
+  const CHANGED = "Oct\u00a01,\u00a02026, 11:00\u00a0UTC";
+  const FIGURES = "Sep\u00a030,\u00a02026, 00:45\u00a0UTC";
+  const NEXT = "Oct\u00a03,\u00a02026";
+
+  it.each(["disconnected", "deleted", "reconnected"] as const)(
+    "pending after a key was %s",
+    (action) => {
+      expect(degradePlainText(degradeSegments("allocation.recompute.pending", { ...args, action }))).toBe(
+        `Recomputing your allocation since ${CHANGED}, after ${KEY_A} was ${action}. The figures on this page are from ${FIGURES}, before that change. New figures replace them when the recompute finishes, and at the latest after the daily recompute that starts at 00:40 UTC on ${NEXT}. Reload this page to see the latest status.`,
+      );
+    },
+  );
+
+  it.each(["disconnected", "deleted", "reconnected"] as const)(
+    "failed after a key was %s",
+    (action) => {
+      expect(degradePlainText(degradeSegments("allocation.recompute.failed", { ...args, action }))).toBe(
+        `The recompute after ${KEY_A} was ${action} on ${CHANGED} did not finish. The figures on this page are from ${FIGURES}. The daily recompute at 00:40 UTC on ${NEXT} computes them again. Use the contact form to have it checked.`,
+      );
+    },
+  );
+
+  // A book with no key the daily job recomputes has no next run day. The line then drops the
+  // daily-run promise, which would be false, and nothing else (a deviation from S8.4).
+  it("pending with no daily run promises none, and keeps every other word", () => {
+    expect(
+      degradePlainText(degradeSegments("allocation.recompute.pending", { ...args, action: "deleted", day: null })),
+    ).toBe(
+      `Recomputing your allocation since ${CHANGED}, after ${KEY_A} was deleted. The figures on this page are from ${FIGURES}, before that change. New figures replace them when the recompute finishes. Reload this page to see the latest status.`,
+    );
+  });
+
+  it("failed with no daily run promises none, and keeps every other word", () => {
+    expect(
+      degradePlainText(degradeSegments("allocation.recompute.failed", { ...args, action: "deleted", day: null })),
+    ).toBe(
+      `The recompute after ${KEY_A} was deleted on ${CHANGED} did not finish. The figures on this page are from ${FIGURES}. Use the contact form to have it checked.`,
+    );
+  });
+
+  it("the key label is a label segment, never part of a plain string (T-294-36)", () => {
+    for (const id of ["allocation.recompute.pending", "allocation.recompute.failed"] as const) {
+      expect(degradeSegments(id, { ...args, action: "disconnected" })).toContainEqual({ label: KEY_A });
+    }
+  });
+
+  it("pending is in_progress on the key and failed is a degrade on key and day, each with its shipped action", () => {
+    const of = (id: DegradeId) => {
+      const e = DEGRADE_WARNINGS.find((w) => w.id === id) as DegradeEntry;
+      return [e.surface, e.class, e.scope, e.action];
+    };
+    expect(of("allocation.recompute.pending")).toEqual(["my-allocation", "in_progress", "key", "A-OWNER-RELOAD"]);
+    expect(of("allocation.recompute.failed")).toEqual(["my-allocation", "degrade", "key_day", "A-CONTACT-CHECK"]);
   });
 });

@@ -121,6 +121,12 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     ids: [],
     reason: "the render component: it carries data-degrade-id as an expression, names no id and has no warning styling of its own",
   },
+  [`${A}/components/RecomputeNote.tsx`]: {
+    tripHits: 1,
+    ids: ["allocation.recompute.failed", "allocation.recompute.pending"],
+    reason:
+      "Phase 294 S8.4: the pending-recompute note renders registry text through DegradeLine inside its role=status element, one line per key change (in_progress while pending, degrade when the recompute did not finish)",
+  },
   [MISSING_DATA]: {
     tripHits: 0,
     ids: [

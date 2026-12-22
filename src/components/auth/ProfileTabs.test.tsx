@@ -498,3 +498,51 @@ describe("ProfileTabs: the Account tab sign-in email (Phase 219)", () => {
     expect(screen.queryByTestId("account-email-first-link")).toBeNull();
   });
 });
+
+// Phase 294 KEY-01: this component sits between the profile page, which builds the
+// pending-recompute lines, and the key rows that show them. A prop it does not forward
+// is silently dropped (it is optional), and no key row ever says a recompute is pending.
+describe("ProfileTabs — the API keys tab receives the recompute notes (294-15)", () => {
+  it("shows a key row's note from the page's lines", () => {
+    searchParamsState.tab = "exchanges";
+    mockFetch.mockResolvedValue(new Response(JSON.stringify({ feeds: {} }), { status: 200 }));
+    render(
+      <ProfileTabs
+        profile={PROFILE_FIXTURE}
+        isAllocator={true}
+        exchanges={{
+          initialKeys: [
+            {
+              id: "key-1",
+              exchange: "okx",
+              label: "OKX Main",
+              is_active: true,
+              sync_status: "complete",
+              last_sync_at: null,
+              account_balance_usdt: null,
+              created_at: "2026-01-01T00:00:00Z",
+            },
+          ],
+          activePortfolio: null,
+          hasHoldings: null,
+          role: "allocator",
+          recomputeNotes: [
+            {
+              keyId: "key-1",
+              keyLabel: "OKX Main",
+              action: "reconnected",
+              changedAt: "2026-10-01T11:00:00+00:00",
+              state: "pending",
+              figuresComputedAt: "2026-09-30T00:45:00+00:00",
+              scheduleTimeUtc: "00:40",
+              nextRunDay: "2026-10-03",
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByTestId("recompute-note").textContent).toContain(
+      "after OKX Main was reconnected.",
+    );
+  });
+});

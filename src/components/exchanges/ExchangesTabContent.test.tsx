@@ -8,8 +8,12 @@ import { ExchangesTabContent } from "./ExchangesTabContent";
  * behaviour the intro promised (Active Allocation, invest/divest detection) happens for them.
  */
 
+const managerProps = vi.fn();
 vi.mock("@/components/exchanges/AllocatorExchangeManager", () => ({
-  AllocatorExchangeManager: () => <div data-testid="manager-stub" />,
+  AllocatorExchangeManager: (props: unknown) => {
+    managerProps(props);
+    return <div data-testid="manager-stub" />;
+  },
 }));
 
 const ALLOCATOR_INTRO = /build your allocation\. No manual data entry/;
@@ -62,5 +66,34 @@ describe("ExchangesTabContent live-holdings card (D-04)", () => {
       /This allocation's positions, amounts, and invest\/divest events are derived automatically/,
     );
     expect(document.body.textContent).not.toMatch(/portfolio/i);
+  });
+});
+
+// Phase 294 KEY-01: the server page builds the note lines; a wrapper that drops them
+// leaves every key row silent about a pending recompute.
+describe("ExchangesTabContent recompute notes (294-15)", () => {
+  it("hands the server-built note lines to the key manager", () => {
+    const notes = [
+      {
+        keyId: "k1",
+        keyLabel: "OKX Main",
+        action: "disconnected" as const,
+        changedAt: "2026-10-01T11:00:00+00:00",
+        state: "pending" as const,
+        figuresComputedAt: "2026-09-30T00:45:00+00:00",
+        scheduleTimeUtc: "00:40",
+        nextRunDay: null,
+      },
+    ];
+    render(
+      <ExchangesTabContent
+        initialKeys={[]}
+        activePortfolio={null}
+        hasHoldings={null}
+        role="allocator"
+        recomputeNotes={notes}
+      />,
+    );
+    expect(managerProps.mock.lastCall?.[0]).toMatchObject({ recomputeNotes: notes });
   });
 });

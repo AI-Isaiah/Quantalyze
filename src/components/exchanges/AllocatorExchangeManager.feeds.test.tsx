@@ -22,7 +22,6 @@ vi.mock("next/navigation", () => ({
 }));
 
 const rpcMock = vi.fn();
-const holdingsCountMock = vi.fn();
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     auth: { getUser: () => Promise.resolve({ data: { user: null } }) },
@@ -35,7 +34,8 @@ vi.mock("@/lib/supabase/client", () => ({
         if (table === "allocator_equity_derived") {
           return { in: () => Promise.resolve({ data: [], error: null }) };
         }
-        return { eq: () => Promise.resolve(holdingsCountMock() ?? { count: 0, error: null }) };
+        // No other table is read: the confirm's holdings count is gone (294-14).
+        throw new Error(`unexpected read of ${table}`);
       },
     }),
   }),
@@ -89,7 +89,6 @@ beforeEach(() => {
   routerRefreshMock.mockReset();
   rpcMock.mockReset();
   rpcMock.mockResolvedValue({ error: null });
-  holdingsCountMock.mockReset();
   routes = {
     feeds: () => json(200, { feeds: { [K1]: [ALPHA, BETA], [K2]: [] } }),
     memberships: () => json(200, { memberships: [], feeds: [ALPHA, BETA] }),
@@ -119,10 +118,7 @@ async function renderManager(
 const feedsLine = (id: string) => screen.getByTestId(`allocator-key-feeds-${id}`);
 
 function confirmButton() {
-  return screen
-    .getAllByRole("button")
-    .filter((b) => b.textContent === "Disconnect" && b.className.includes("bg-negative"))
-    .at(-1)!;
+  return screen.getByRole("button", { name: "Disconnect key" });
 }
 
 async function openConfirm(keyLabelNeedle = /Disconnect binance key/i, index = 0) {
@@ -213,7 +209,6 @@ describe("AllocatorExchangeManager — feeds line (200-07, D-01, D-02)", () => {
   });
 
   it("STALE-ANSWER-DROPPED: a feeds answer older than the newest read never overwrites it", async () => {
-    holdingsCountMock.mockReturnValue({ count: 0, error: null });
     let releaseFirst: (r: Response) => void = () => {};
     let call = 0;
     routes.feeds = () =>
@@ -235,7 +230,6 @@ describe("AllocatorExchangeManager — feeds line (200-07, D-01, D-02)", () => {
   });
 
   it("REFRESH-AFTER-DELETE: a completed Disconnect re-reads the feeds", async () => {
-    holdingsCountMock.mockReturnValue({ count: 0, error: null });
     await renderManager();
     await openConfirm();
     await waitFor(() => expect(confirmButton()).not.toBeDisabled());
@@ -247,32 +241,17 @@ describe("AllocatorExchangeManager — feeds line (200-07, D-01, D-02)", () => {
 });
 
 describe("AllocatorExchangeManager — Disconnect / Delete confirm names what the key feeds (200-07, D-01, T-200-15)", () => {
-  beforeEach(() => {
-    holdingsCountMock.mockReturnValue({ count: 0, error: null });
-  });
-
-  it("CONFIRM-NAMES-NEUTRAL: a Disconnect names every strategy the key feeds and does not say they lose anything", async () => {
+  it("CONFIRM-NAMES: the confirm names every strategy the key feeds, from one read, and does not say they lose anything", async () => {
     await renderManager();
     await openConfirm();
     const note = await screen.findByTestId("allocator-delete-feeds");
-    expect(note).toHaveTextContent("This key feeds: Alpha Single, Beta Composite.");
+    // 294-14 S8.3: a key a strategy uses is named in the refusal of its delete.
+    await waitFor(() =>
+      expect(note).toHaveTextContent("Alpha Single and Beta Composite use this key, so it cannot be deleted."),
+    );
     expect(note.textContent).not.toMatch(/loses/);
     expect(callsTo("/memberships")).toHaveLength(1);
     expect(String(callsTo("/memberships")[0][0])).toContain(`/api/keys/${K1}/memberships`);
-  });
-
-  it("CONFIRM-NAMES-HARD-DELETE: with the cascade box ticked it says what each strategy loses", async () => {
-    holdingsCountMock.mockReturnValue({ count: 3, error: null });
-    await renderManager();
-    await openConfirm();
-    const box = await screen.findByRole("checkbox");
-    await act(async () => {
-      fireEvent.click(box);
-    });
-    const note = screen.getByTestId("allocator-delete-feeds");
-    expect(note).toHaveTextContent("Alpha Single loses its key");
-    expect(note).toHaveTextContent("Beta Composite loses this member");
-    expect(note.textContent).not.toContain("This key feeds:");
   });
 
   it("CONFIRM-FEEDS-NOTHING: a key that feeds no strategy says so when the read succeeded", async () => {
@@ -312,7 +291,10 @@ describe("AllocatorExchangeManager — Disconnect / Delete confirm names what th
     await act(async () => {
       fireEvent.click(confirmButton());
     });
-    expect(rpcMock).toHaveBeenCalledWith("disconnect_allocator_api_key", { p_api_key_id: K1 });
+    expect(rpcMock).toHaveBeenCalledWith("disconnect_allocator_api_key", {
+      p_api_key_id: K1,
+      p_history_inclusion: null,
+    });
   });
 
   it("R2-03 DELETE-HELD-ON-UNCHECKED: with an unchecked read Disconnect is enabled and the irreversible Delete key stays disabled, with Retry offered", async () => {
@@ -325,39 +307,12 @@ describe("AllocatorExchangeManager — Disconnect / Delete confirm names what th
     );
     await waitFor(() => expect(screen.getByRole("button", { name: "Delete key" })).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Delete key" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Disconnect" })).not.toBeDisabled();
-    expect(screen.getByTestId("allocator-delete-retry")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disconnect key" })).not.toBeDisabled();
+    expect(screen.getByTestId("allocator-delete-retry")).toHaveTextContent("Retry check");
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Delete key" }));
     });
     expect(rpcMock).not.toHaveBeenCalledWith("delete_allocator_api_key", expect.anything());
-  });
-
-  it("R3-01 CASCADE-DISCONNECT-HELD-ON-UNCHECKED: on an unchecked read Disconnect is disabled once the cascade box is ticked, and enabled while it is unticked", async () => {
-    routes.memberships = () => json(500, { error: "rate" });
-    holdingsCountMock.mockReturnValue({ count: 2, error: null });
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    await renderManager("allocator");
-    await openConfirm();
-    await waitFor(() =>
-      expect(screen.getByTestId("allocator-delete-feeds")).toHaveTextContent("Could not check which strategies this key feeds."),
-    );
-    const box = await screen.findByRole("checkbox");
-    // R2-03 stays: unticked, Disconnect is the reversible soft disconnect and is not held.
-    expect(screen.getByRole("button", { name: "Disconnect" })).not.toBeDisabled();
-    await act(async () => {
-      fireEvent.click(box);
-    });
-    // Ticked, Disconnect runs delete_allocator_api_key with p_cascade_holdings: true, so D-R1 holds it.
-    expect(screen.getByRole("button", { name: "Disconnect" })).toBeDisabled();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
-    });
-    expect(rpcMock).not.toHaveBeenCalledWith("delete_allocator_api_key", expect.anything());
-    await act(async () => {
-      fireEvent.click(box);
-    });
-    expect(screen.getByRole("button", { name: "Disconnect" })).not.toBeDisabled();
   });
 
   it("SFH-3 CONFIRM-RETRY: an unchecked confirm offers one Retry that re-reads and then releases the confirm", async () => {
@@ -373,7 +328,7 @@ describe("AllocatorExchangeManager — Disconnect / Delete confirm names what th
     await act(async () => {
       fireEvent.click(screen.getByTestId("allocator-delete-retry"));
     });
-    await waitFor(() => expect(screen.getByTestId("allocator-delete-feeds")).toHaveTextContent("This key feeds: Alpha Single."));
+    await waitFor(() => expect(screen.getByTestId("allocator-delete-feeds")).toHaveTextContent("Alpha Single uses this key,"));
     expect(confirmButton()).not.toBeDisabled();
     expect(screen.queryByTestId("allocator-delete-retry")).not.toBeInTheDocument();
     expect(callsTo("/memberships")).toHaveLength(2);
@@ -390,7 +345,7 @@ describe("AllocatorExchangeManager — Disconnect / Delete confirm names what th
       release(json(200, { memberships: [], feeds: [ALPHA] }));
     });
     await waitFor(() => expect(confirmButton()).not.toBeDisabled());
-    expect(screen.getByTestId("allocator-delete-feeds")).toHaveTextContent("This key feeds: Alpha Single.");
+    expect(screen.getByTestId("allocator-delete-feeds")).toHaveTextContent("Alpha Single uses this key,");
   });
 
   it("CONFIRM-STALE-ANSWER-DROPPED: an answer for a key whose confirm was closed does not name its strategies on the next key", async () => {
@@ -402,7 +357,7 @@ describe("AllocatorExchangeManager — Disconnect / Delete confirm names what th
     await renderManager();
     await openConfirm(/Disconnect binance key/i, 0);
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(screen.getByRole("button", { name: "Keep key" }));
     });
     await openConfirm(/Disconnect binance key/i, 1);
     await waitFor(() => expect(screen.getByTestId("allocator-delete-feeds")).toHaveTextContent("This key feeds no strategy."));
