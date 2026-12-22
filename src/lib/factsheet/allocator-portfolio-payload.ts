@@ -3,6 +3,7 @@ import type { BenchmarkPricesOpt, FactsheetPayload } from "./types";
 import { buildFactsheetPayload } from "./build-payload";
 import { equityCurveToDailyReturns } from "./resolve-series";
 import { bookAssetClass } from "@/lib/book-asset-class";
+import { NEVER_COMPUTED_STAMP } from "./never-computed-stamp";
 import { parseMarksStart } from "@/lib/nav-marks-start";
 import { isOptionsCashBasis } from "@/lib/options-cash-basis-flag";
 import { readTinyBaseDays } from "@/lib/tiny-base-flag";
@@ -14,17 +15,13 @@ import { captureToSentry } from "@/lib/sentry-capture";
 // re-exported here so existing importers keep their specifier at zero diff.
 export { equityCurveToDailyReturns, resolveDailyReturnSeries } from "./resolve-series";
 
-/**
- * Phase 169.4 plan 02 (SC2, D-69). The asset class the allocator portfolio's
- * factsheet is built on, and so the annualization basis of the Overview's alpha
- * vs BTC. Exported so the Allocations alpha/beta widget measures on the SAME
- * basis and the two cannot drift. See the `assetClass` note in the build below.
- */
-export const ALLOCATOR_PORTFOLIO_ASSET_CLASS = "crypto" as const;
-
 export interface AllocatorPortfolioMetadata {
   allocatorId: string;
   portfolioName?: string | null;
+  /**
+   * Phase 293 (PERF-03). When the book's curve was computed (the dashboard's
+   * `derivedCurveComputedAt`). Absent reads as never computed, not as now.
+   */
   computedAt?: string | null;
   markets?: string[];
   startDate?: string | null;
@@ -123,7 +120,7 @@ export function buildAllocatorPortfolioFactsheetPayload(
       name: portfolioName,
       types: ["allocator_portfolio"],
       markets: meta.markets ?? [],
-      computedAt: meta.computedAt ?? new Date().toISOString(),
+      computedAt: meta.computedAt ?? NEVER_COMPUTED_STAMP,
       // Phase 167.1.2.2.2: a blend of several books has no single trade fetch
       // and no single-venue gap record. Stated, not defaulted: absence is null.
       tradesFetchedAt: null,
