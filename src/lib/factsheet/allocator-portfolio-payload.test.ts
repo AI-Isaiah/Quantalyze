@@ -11,6 +11,7 @@ import {
   PERIODS_PER_YEAR_CRYPTO,
   PERIODS_PER_YEAR_TRADITIONAL,
 } from "@/lib/figure-conventions";
+import { NEVER_COMPUTED_STAMP } from "./never-computed-stamp";
 
 describe("equityCurveToDailyReturns", () => {
   it("returns an empty array when fewer than two valid points are supplied", () => {
@@ -190,6 +191,23 @@ describe("buildAllocatorPortfolioFactsheetPayload", () => {
     );
     // CAGR runs on the calendar clock, so the leg rule cannot move it.
     expect(mt5.strategyMetrics.cagr).toBe(unstated.strategyMetrics.cagr);
+  });
+
+  it("PERF-03: with no compute time the payload says never computed; a given time is kept verbatim", () => {
+    const dailyReturns: DailyReturn[] = [
+      { date: "2025-01-02", value: 0.01 },
+      { date: "2025-01-03", value: -0.004 },
+    ];
+    const build = (computedAt?: string | null) =>
+      buildAllocatorPortfolioFactsheetPayload([], {
+        allocatorId: "alloc-stamp",
+        dailyReturns,
+        ...(computedAt !== undefined ? { computedAt } : {}),
+      })!.computedAt;
+
+    expect(build()).toBe(NEVER_COMPUTED_STAMP);
+    expect(build(null)).toBe(NEVER_COMPUTED_STAMP);
+    expect(build("2026-12-21T01:55:00Z")).toBe("2026-12-21T01:55:00Z");
   });
 
   it("D-06: a supplied dailyReturns series is the Sharpe input and the $-curve is not converted", () => {
