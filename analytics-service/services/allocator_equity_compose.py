@@ -551,6 +551,7 @@ def compose_allocator_equity(
     failing_key_exit_by_key: Mapping[str, tuple[str, str | None]] | None = None,
     tiny_base_days_by_key: Mapping[str, Collection[str]] | None = None,
     aum_basis_by_key: Mapping[str, tuple[str, str]] | None = None,
+    no_capital_since_by_key: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Compose the allocator display-row payload from real per-key inputs.
 
@@ -736,7 +737,9 @@ def compose_allocator_equity(
 
     ``payload["key_omissions"]`` (289) is present only when non-empty: a list sorted by key id of
     ``{"api_key_id", "reason"}`` for each key the compose received with a NULL anchor and a reason
-    in ``KEY_OMISSION_REASONS``. A key already named by ``unpriced_native_keys``,
+    in ``KEY_OMISSION_REASONS``. A ``nonpositive`` entry also carries ``day`` (302): the ISO day
+    the account first had no capital, copied from ``no_capital_since_by_key``, or ``None`` when the
+    caller could not prove one (never guessed here). A key already named by ``unpriced_native_keys``,
     ``no_capital_exited_keys`` or ``failing_key_exits``, or holding a terminal, is not named
     again, so ``key_omissions`` never repeats a named key and never names a terminal holder. No
     amount enters it. It changes no math, no flag and no degrade reason.
@@ -1364,7 +1367,11 @@ def compose_allocator_equity(
         k: _null_reasons.get(k) for k, a in anchors_by_key.items() if a is None
     }
     key_omissions: list[dict[str, Any]] = [
-        {"api_key_id": k, "reason": reason}
+        {
+            "api_key_id": k,
+            "reason": reason,
+            **({"day": (no_capital_since_by_key or {}).get(k)} if reason == "nonpositive" else {}),
+        }
         for k, reason in sorted(omission_reasons.items())
         if reason in KEY_OMISSION_REASONS and k not in already_named
     ]
@@ -1453,6 +1460,6 @@ def compose_allocator_equity(
         payload["failing_key_exits"] = failing_key_exits
     if key_omissions:
         # Additive, present only when a key was left out by its anchor (an older reader never sees
-        # it). Key id and closed reason only: no amount, level or venue.
+        # it). Key id, closed reason and, for ``nonpositive``, a day: no amount, level or venue.
         payload["key_omissions"] = key_omissions
     return payload
