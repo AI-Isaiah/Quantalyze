@@ -307,6 +307,14 @@ above:
   nothing, and one recovered notice (cause `recovered_from_run_failed` or
   `recovered_from_key_sync_failed`) ends it. An episode whose previous post was classified failed is
   posted again. The outage causes are `run_failed` and `key_sync_failed`.
+- `owed` (⭐ 2026-12-22, Phase 304, migration `20261222180000`): `[]`, or one entry
+  `{"kind", "subjects", "opened_at"}`, a recovered notice whose request failed and that this tick
+  could not send again. A refused recovered notice is posted again on the next tick whose newest
+  heartbeat says `run_failed = 0` (for a key, one that no longer lists its tag), until one is
+  delivered. While the heartbeat is stale or the run or key is failing again, it waits here and the
+  outage pages as usual. A recovered entry in `posts` also carries `opened_at` and, for a key,
+  `subjects`. A request pg_net's retention has pruned (`delivery_unknown`) and an unreadable
+  response table (`check_unreadable`) are not refusals, so nothing is posted again for them.
 
 `status` is `error` when `delivery_cause` is set, `episode.cohort` is true or `episode.keys` is not
 empty, so an open episode keeps the row `error`. The tick now reads the outcome of each recorded post

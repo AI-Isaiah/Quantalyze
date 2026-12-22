@@ -4080,7 +4080,7 @@ jobs:
           #   test_mt5_server_clock_readings.sql             24
           #   test_mt5_terminal_lease.sql                     8
           #   test_okx_archive_rebuild.sql                   15
-          #   test_ops_staleness_check.sql                   38
+          #   test_ops_staleness_check.sql                   45
           #   test_orphan_reaped_attempt_record.sql            4
           #   test_prod_prober_cadence.sql                    9
           #   test_reconcile_readmit_exhaustions.sql           8
@@ -4538,6 +4538,8 @@ jobs:
           #   `expected 825 to be 820` and the tombstone row `expected 63 to be 59`).
           # Re-measured 2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000), no file joined:
           #   test_key_lifecycle_tombstone.sql 63 -> 64 (`ALL 64 ARMS EXECUTED`: KD-SWEEP-IFUNREF-HOLDINGS), so ARMS_FLOOR 825 -> 826.
+          # Re-measured 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000), no file joined:
+          #   test_ops_staleness_check.sql 38 -> 45 (`ALL 45 ARMS EXECUTED`: R1 to R7), so ARMS_FLOOR 826 -> 833.
           # Read off each file's own sentinel, never off this table.
           #   test_key_lifecycle_tombstone.sql                64
           #   test_key_lifecycle_recompute.sql                45
@@ -4557,7 +4559,7 @@ jobs:
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
           SENTINEL_FLOOR=47  # files declaring a sentinel
-          ARMS_FLOOR=826     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 38 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 64 + 45
+          ARMS_FLOOR=833     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 64 + 45
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,

@@ -4818,7 +4818,8 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=47 and ARMS_FLOOR=826 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=47 and ARMS_FLOOR=833 at HEAD", () => {
+    // ⭐ CURRENCY 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql), 47/826 -> 47/833. No file joined. One sentinel grew: test_ops_staleness_check.sql `ALL 38 ARMS EXECUTED` -> `ALL 45 ARMS EXECUTED`.
     // ⭐ CURRENCY 2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000_draft_sweep_keeps_key_with_holdings.sql), 47/825 -> 47/826. No file joined. One sentinel grew: test_key_lifecycle_tombstone.sql `ALL 63 ARMS EXECUTED` -> `ALL 64 ARMS EXECUTED`.
     // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes round 2: R2-01, R2-02, R2-03), 47/820 -> 47/825. No file joined, so SENTINEL_FLOOR stays 47. Two sentinels grew: test_key_lifecycle_tombstone.sql `ALL 59 ARMS EXECUTED` -> `ALL 63 ARMS EXECUTED` (+4) and test_key_lifecycle_recompute.sql `ALL 44 ARMS EXECUTED` -> `ALL 45 ARMS EXECUTED` (+1), re-derived by ci-anti-skip-gate.contract.test.ts (failing assertions before the move: `expected 825 to be 820`, `expected 63 to be 59`).
     // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, PR1 review fixes WR-02, WR-03, SFH-01), 47/811 -> 47/820. No file joined, so SENTINEL_FLOOR stays 47. TWO sentinels grew: test_key_lifecycle_tombstone.sql `ALL 56 ARMS EXECUTED` -> `ALL 59 ARMS EXECUTED` (+3) and test_key_lifecycle_recompute.sql `ALL 38 ARMS EXECUTED` -> `ALL 44 ARMS EXECUTED` (+6), 811 + 9 = 820, which the anti-skip contract test re-derives from the corpus (the failing assertions before the move read `expected 820 to be 811` and the tombstone row `expected 59 to be 56`).
@@ -5177,7 +5178,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=826", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=833", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

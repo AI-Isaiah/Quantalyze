@@ -5,16 +5,12 @@
 -- row per call either way.
 --
 -- ⛔ WHICH FILE THE ARMS ACTUALLY MEASURE: every edit-kind RED-UNDER-M twin in
--- this file names supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql
--- (Phase 246 ALERTREADERS), the LAST migration of the setup list and so the one
--- whose `CREATE OR REPLACE` is the live definition. It holds ONE body of this
--- function, re-based on Phase 242's exact two-origin destination set and
--- four-character blank-key trim, plus the delivery read. Older files stay in the
--- setup list as the base: supabase/migrations/20261020120000_ops_staleness_check.sql
--- defined the function first and supabase/migrations/20261127130000_cron_destinations_exact.sql
--- redefined it (and three siblings) before this one. A twin naming either older
--- file would mutate text that is no longer the live definition and the arm would
--- report `no-red`. Because the file holds a single body no needle carries an
+-- this file names supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql
+-- (Phase 304 SENTRYALERTS), the LAST migration of the setup list and so the one whose
+-- `CREATE OR REPLACE` is the live definition. The three older definitions stay in the
+-- setup list as the base (20261020120000, 20261127130000 and 20261202160000). A twin
+-- naming an older file would mutate text that is no longer the live definition and the
+-- arm would report `no-red`. Because the file holds a single body no needle carries an
 -- `nth`, and every needle must occur exactly once in the RAW text, comments
 -- included, so the migration's own prose quotes none of them.
 --
@@ -127,10 +123,22 @@
 --   D9  pending carried — a cohort_outage post 30 seconds old with no response row: the
 --                         first call posts nothing and its row carries the entry; the
 --                         second call, an hour later, judges it no_response and re-sends.
+--   R1  recovery refused — the cohort recovery is answered 503, twice: sent again on
+--                         each next tick with the same cause and gap. (304-SFH-01)
+--   R2  recovery taken  — the same notice answered 200: ZERO posts, status ok.
+--   R3  key refused     — a refused key recovery is sent again with the same subjects.
+--   R4  recovery held   — refused, then a stale heartbeat: only heartbeat_stale posts;
+--                         the notice goes out with the next fresh run_failed 0 row.
+--   R5  cohort again    — refused, then the run fails twice: the outage pages as before
+--                         and no recovery is sent.
+--   R6  key again       — refused, then the same key fails twice: one key_outage as
+--                         before and no recovery for it.
+--   R7  bounded         — 20 cleared and 5 owed tags: 20 in one post, 5 in the next.
 --   G1  grants          — catalogue read: SECURITY DEFINER, search_path pinned,
 --                         EXECUTE held by the owner alone. Runs last.
 -- (The plan listed S1-S11 and G1; S12 and S13 are additions, and Phase 242 added
--- W1 and K1 between S11 and G1, and Phase 246 added D1 to D10 and E1 to E12 before G1, so the arm count is 38. S12 pins the watchdog-tick
+-- W1 and K1 between S11 and G1, Phase 246 added D1 to D10 and E1 to E12 before G1,
+-- and Phase 304 added R1 to R7 before G1, so the arm count is 45. S12 pins the watchdog-tick
 -- slack on a running job, which no other arm could, and S13 keeps the no-echo
 -- property from sharing S10's identity.)
 --
@@ -151,7 +159,7 @@
 -- failure. No psql meta-commands. Under psql -v ON_ERROR_STOP=1 a failed
 -- assertion exits non-zero. The whole test rolls back.
 --
--- The final `ALL 38 ARMS EXECUTED (…)` notice at the foot of this file is the
+-- The final `ALL 45 ARMS EXECUTED (…)` notice at the foot of this file is the
 -- sentinel CI's loop reads the arm count off. If you add or remove an arm,
 -- update BOTH the integer and the roster on that line.
 --
@@ -173,7 +181,7 @@
 -- cron_runs stand-in. 20260907120000 and 20260911120000 seed system_settings'
 -- allow-listed analytics_service_url. The reader migration is applied LAST.
 -- LANE-ONLY: {"object":"net._lane_posts","fixture":"scripts/pg-lane/fixtures/34-fixture-pg-net-stand-in.sql","job":"sql-mutation","reason":"Every arm in this file asserts against the pg-net stand-in that fixture 34's own header marks as never applied to TEST or PROD; shared TEST carries the real pg_net, so a version of this gate made to run there would issue genuine outbound HTTP from shared CI infrastructure on every run; this file's arms execute and are mutation-checked twin-by-twin on the pg-lane under sql-mutation."}
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/32-fixture-vault-stand-in.sql","scripts/pg-lane/fixtures/33-fixture-cron-runs.sql","scripts/pg-lane/fixtures/34-fixture-pg-net-stand-in.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260907120000_analytics_service_settings_and_vault_tick.sql","supabase/migrations/20260911120000_vault_tick_hardening.sql","supabase/migrations/20261020120000_ops_staleness_check.sql","supabase/migrations/20261127130000_cron_destinations_exact.sql","supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/32-fixture-vault-stand-in.sql","scripts/pg-lane/fixtures/33-fixture-cron-runs.sql","scripts/pg-lane/fixtures/34-fixture-pg-net-stand-in.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260907120000_analytics_service_settings_and_vault_tick.sql","supabase/migrations/20260911120000_vault_tick_hardening.sql","supabase/migrations/20261020120000_ops_staleness_check.sql","supabase/migrations/20261127130000_cron_destinations_exact.sql","supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql"]}
 
 BEGIN;
 
@@ -219,6 +227,8 @@ DECLARE
   v_rec_ids    BIGINT[];
   v_rec_kinds  TEXT[];
   v_lane_ids   BIGINT[];
+  -- The R arms: the id of the request the last tick queued, to answer it by hand.
+  v_req        BIGINT;
 BEGIN
   -- ===== ARM S1 — NO cron_sync row ever ⇒ ONE post, never_ran ===============
   -- ----- S1-SETUP: a usable key, an allocator and two api keys --------------
@@ -278,7 +288,7 @@ BEGIN
   --            comparison against NULL yields NULL (treated as FALSE by every
   --            plpgsql IF) and the reader reports a sync that has NEVER run as
   --            healthy: the loudest possible signal read as the quietest.
-  -- RED-UNDER-M: {"arm":"S1","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"IF v_cs_last IS NULL THEN","replace":"IF FALSE THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S1","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"IF v_cs_last IS NULL THEN","replace":"IF FALSE THEN","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S1): ops_staleness_check() RAISED with a usable key and an allow-listed url: %. It should have posted, not raised.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -335,7 +345,7 @@ BEGIN
   --            the reader returns 0 and posts nothing, and the daily trade sync
   --            can sit dead for 20 days with every other signal green — the
   --            outage this phase exists to end.
-  -- RED-UNDER-M: {"arm":"S2","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"c_cron_sync_ceiling CONSTANT INTERVAL := '2 days';","replace":"c_cron_sync_ceiling CONSTANT INTERVAL := '20 days';","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S2","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"c_cron_sync_ceiling CONSTANT INTERVAL := '2 days';","replace":"c_cron_sync_ceiling CONSTANT INTERVAL := '20 days';","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S2): ops_staleness_check() RAISED with a usable key, an allow-listed url and a stale heartbeat: %. It should have posted, not raised.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -401,7 +411,7 @@ BEGIN
   --            constant itself is left alone, so S1 and S2 (which read the
   --            ceiling text out of the post) stay GREEN and S3 is the first
   --            failure.
-  -- RED-UNDER-M: {"arm":"S3","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"ELSIF v_cs_last < now() - c_cron_sync_ceiling THEN","replace":"ELSIF v_cs_last < now() - INTERVAL '12 hours' THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S3","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"ELSIF v_cs_last < now() - c_cron_sync_ceiling THEN","replace":"ELSIF v_cs_last < now() - INTERVAL '12 hours' THEN","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S3): ops_staleness_check() RAISED on a healthy heartbeat: %. A healthy tick must not touch the Vault or the url at all.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -463,7 +473,7 @@ BEGIN
   --            fires) reaches no one. The needle sits only in the cohort read, so
   --            S1 to S3 (no run_failed anywhere) stay GREEN and S4 is the first
   --            failure.
-  -- RED-UNDER-M: {"arm":"S4","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"ORDER BY r.completed_at DESC, r.id DESC LIMIT 2","replace":"ORDER BY r.completed_at DESC, r.id DESC LIMIT 1","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S4","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"ORDER BY r.completed_at DESC, r.id DESC LIMIT 2","replace":"ORDER BY r.completed_at DESC, r.id DESC LIMIT 1","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S4): ops_staleness_check() RAISED: %. It should have posted, not raised.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -522,7 +532,7 @@ BEGIN
   --            page is muted within a week and the genuine run failure rides the
   --            same muted channel. ⚠️ S4 stays GREEN under this mutation (its rows
   --            are `error` too), so S5 is the first failure.
-  -- RED-UNDER-M: {"arm":"S5","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"v_c_open := v_hb_new_failed AND v_hb_old_failed;","replace":"v_c_open := (SELECT count(*) FILTER (WHERE t.status = 'error') >= 2 FROM (SELECT r.status FROM public.cron_runs r WHERE r.cron_name = 'cron_sync' AND r.completed_at IS NOT NULL ORDER BY r.completed_at DESC LIMIT 2) t);","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S5","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_c_open := v_hb_new_failed AND v_hb_old_failed;","replace":"v_c_open := (SELECT count(*) FILTER (WHERE t.status = 'error') >= 2 FROM (SELECT r.status FROM public.cron_runs r WHERE r.cron_name = 'cron_sync' AND r.completed_at IS NOT NULL ORDER BY r.completed_at DESC LIMIT 2) t);","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S5): ops_staleness_check() RAISED on heartbeats that are not stale: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -576,7 +586,7 @@ BEGIN
   --            becomes `>=`. A job that has waited two hours is then NOT counted
   --            as waiting (and one that became eligible a moment ago is), so a
   --            queue stuck behind a dead backfill worker is read as idle.
-  -- RED-UNDER-M: {"arm":"S6","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"AND j.next_attempt_at <= now() - c_backfill_ceiling","replace":"AND j.next_attempt_at >= now() - c_backfill_ceiling","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S6","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"AND j.next_attempt_at <= now() - c_backfill_ceiling","replace":"AND j.next_attempt_at >= now() - c_backfill_ceiling","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S6): ops_staleness_check() RAISED: %. It should have posted, not raised.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -622,7 +632,7 @@ BEGIN
   --            waiting job then pages, including the second job of a healthy
   --            crawl queue behind a worker that claimed 5 minutes ago. ⚠️ S6
   --            stays GREEN (it has no claim at all).
-  -- RED-UNDER-M: {"arm":"S7","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"\n     AND (v_bf_last_claim IS NULL OR v_bf_last_claim < now() - c_backfill_ceiling)","replace":"","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S7","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"\n     AND (v_bf_last_claim IS NULL OR v_bf_last_claim < now() - c_backfill_ceiling)","replace":"","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S7): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -654,7 +664,7 @@ BEGIN
   --            becomes `AND FALSE`. A job the watchdog should have reclaimed
   --            half an hour ago but did not (the watchdog itself is down) is
   --            then invisible, and only the QUEUE leg watches the backfill.
-  -- RED-UNDER-M: {"arm":"S8","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"AND j.claimed_at < now() - (c_backfill_ceiling + c_watchdog_interval)","replace":"AND FALSE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S8","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"AND j.claimed_at < now() - (c_backfill_ceiling + c_watchdog_interval)","replace":"AND FALSE","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S8): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -693,7 +703,7 @@ BEGIN
   --            tick past its threshold, which the watchdog is about to reclaim
   --            on its own, then pages. ⚠️ S8 stays GREEN (32 minutes is past
   --            both bounds).
-  -- RED-UNDER-M: {"arm":"S12","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"now() - (c_backfill_ceiling + c_watchdog_interval)","replace":"now() - c_backfill_ceiling","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S12","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"now() - (c_backfill_ceiling + c_watchdog_interval)","replace":"now() - c_backfill_ceiling","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S12): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -737,7 +747,7 @@ BEGIN
   --            worker is a different process with a different ceiling, and the
   --            parity test (which pins the list to main_worker.BACKFILL_KINDS)
   --            is the only other thing that would notice.
-  -- RED-UNDER-M: {"arm":"S9","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"ARRAY['derive_broker_dailies','derive_allocator_equity']","replace":"ARRAY['derive_broker_dailies','derive_allocator_equity','poll_allocator_positions']","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S9","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"ARRAY['derive_broker_dailies','derive_allocator_equity']","replace":"ARRAY['derive_broker_dailies','derive_allocator_equity','poll_allocator_positions']","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S9): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -795,7 +805,7 @@ BEGIN
   --            the control is zero layers deep and the reader posts the live
   --            service key to the attacker's host. ⚠️ Deliberately NOT a `sql`
   --            step dropping the constraint: this arm has already dropped it.
-  -- RED-UNDER-M: {"arm":"S10","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"IF NOT (v_url = ANY (c_allowed_origins)) THEN","replace":"IF FALSE THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S10","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"IF NOT (v_url = ANY (c_allowed_origins)) THEN","replace":"IF FALSE THEN","occurrences":1}]}
   IF NOT v_raised OR v_msg !~ 'not an allowed destination' THEN
     RAISE EXCEPTION 'TEST FAILED (S10): with analytics_service_url set to a host outside the allow-list and the CHECK constraint dropped, ops_staleness_check() did not refuse by name — raised=%, message: %. net.http_post is fire-and-forget, so the Vault-held service key would leave in an X-Service-Key header and nothing downstream would ever report where it went.', v_raised, COALESCE(v_msg, 'NULL');
   END IF;
@@ -816,7 +826,7 @@ BEGIN
   --            that refused it (T-161.1-10). ⚠️ It leaves `not an allowed
   --            destination` in place, so S10 above stays GREEN and this arm is
   --            the first failure.
-  -- RED-UNDER-M: {"arm":"S13","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"read it with an admin session. Allowed: exactly %', array_to_string(c_allowed_origins, ' or ');","replace":"read it with an admin session. Allowed: exactly % (%)', array_to_string(c_allowed_origins, ' or '), v_url;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S13","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"read it with an admin session. Allowed: exactly %', array_to_string(c_allowed_origins, ' or ');","replace":"read it with an admin session. Allowed: exactly % (%)', array_to_string(c_allowed_origins, ' or '), v_url;","occurrences":1}]}
   IF v_msg ~ 'collector\.attacker\.example' THEN
     RAISE EXCEPTION 'TEST FAILED (S13): the destination refusal ECHOED the url it refused — it reads: %. The value in that row is attacker-controlled by construction, and RAISE text is not a private channel. Name the SETTING, never its value; an operator who needs the value can SELECT it.', v_msg;
   END IF;
@@ -856,7 +866,7 @@ BEGIN
   --            where the sync is dead AND the backfill worker is dead pages
   --            once, naming only the first, and the second outage waits for the
   --            first to be fixed.
-  -- RED-UNDER-M: {"arm":"S11","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"IF v_bf_cause IS NOT NULL THEN","replace":"IF v_bf_cause IS NOT NULL AND v_cs_cause IS NULL THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S11","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"IF v_bf_cause IS NOT NULL THEN","replace":"IF v_bf_cause IS NOT NULL AND v_cs_cause IS NULL THEN","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (S11): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -922,7 +932,7 @@ BEGIN
   --            as a success. ⚠️ S10 and S13 stay GREEN under this mutation,
   --            because their foreign host fails the old suffix rule too; W1 is the
   --            first failure.
-  -- RED-UNDER-M: {"arm":"W1","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"IF NOT (v_url = ANY (c_allowed_origins)) THEN","replace":"IF v_url !~ '^(https://[a-z0-9][a-z0-9.-]*\\.up\\.railway\\.app|http://127\\.0\\.0\\.1:9)$' THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"W1","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"IF NOT (v_url = ANY (c_allowed_origins)) THEN","replace":"IF v_url !~ '^(https://[a-z0-9][a-z0-9.-]*\\.up\\.railway\\.app|http://127\\.0\\.0\\.1:9)$' THEN","occurrences":1}]}
   IF NOT v_raised OR v_msg !~ 'not an allowed destination' THEN
     RAISE EXCEPTION 'TEST FAILED (W1): with analytics_service_url set to a sibling host under the same Railway domain as the production origin, ops_staleness_check() did not refuse by name — raised=%, message: %. A suffix rule admits any subdomain anyone can register, so the Vault-held service key would leave in an X-Service-Key header to a host nobody chose.', v_raised, COALESCE(v_msg, 'NULL');
   END IF;
@@ -972,7 +982,7 @@ BEGIN
   --            a useless header onward, answered 401 behind a green tick.
   --            ⚠️ Every other arm's key is a real one or absent, so none of them
   --            can see the difference; K1 is the first failure.
-  -- RED-UNDER-M: {"arm":"K1","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"IF v_key IS NULL OR btrim(v_key, E' \\t\\r\\n') = '' THEN","replace":"IF v_key IS NULL OR btrim(v_key) = '' THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"K1","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"IF v_key IS NULL OR btrim(v_key, E' \\t\\r\\n') = '' THEN","replace":"IF v_key IS NULL OR btrim(v_key) = '' THEN","occurrences":1}]}
   IF NOT v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (K1): ops_staleness_check() RETURNED with an analytics_service_key made of a space, a tab, a carriage return and a newline. None of them is a usable key, and a guard that trims spaces only lets the rest through to a header the analytics service answers 401 to, asynchronously.';
   END IF;
@@ -1039,7 +1049,7 @@ BEGIN
   --            a rotated service key (the commonest way this alarm goes deaf) reads
   --            as a network fault. ⚠️ No earlier arm plants a response row, so D1
   --            is the first failure.
-  -- RED-UNDER-M: {"arm":"D1","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"WHEN r.status_code IS NOT NULL AND NOT (r.status_code BETWEEN 200 AND 299) THEN 'non_2xx'","replace":"WHEN FALSE THEN 'non_2xx'","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D1","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"WHEN r.status_code IS NOT NULL AND NOT (r.status_code BETWEEN 200 AND 299) THEN 'non_2xx'","replace":"WHEN FALSE THEN 'non_2xx'","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (D1): ops_staleness_check() RAISED after the previous tick''s request was answered 401: %. A failed delivery must be written into the row, never raised: a RAISE ends the tick before it posts.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1107,7 +1117,7 @@ BEGIN
   --            then filed as a failure, the alarm cries wolf on every tick and is
   --            muted within a week, which is the same as having none. ⚠️ D1 stays
   --            GREEN (a 401 is a failure either way), so D2 is the first failure.
-  -- RED-UNDER-M: {"arm":"D2","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"BETWEEN 200 AND 299 AND r.timed_out IS NOT TRUE","replace":"BETWEEN 200 AND 199 AND r.timed_out IS NOT TRUE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D2","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"BETWEEN 200 AND 299 AND r.timed_out IS NOT TRUE","replace":"BETWEEN 200 AND 199 AND r.timed_out IS NOT TRUE","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (D2): ops_staleness_check() RAISED on a healthy state with a delivered previous request: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1175,7 +1185,7 @@ BEGIN
   --            and an error message are then all delivered, and an alert that
   --            never reached the service reads as received. ⚠️ D1 (a 401) and D2
   --            (a 200) stay GREEN, so D3 is the first failure.
-  -- RED-UNDER-M: {"arm":"D3","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"WHEN r.status_code BETWEEN 200 AND 299 AND r.timed_out IS NOT TRUE AND r.error_msg IS NULL THEN 'delivered'","replace":"WHEN NOT COALESCE(r.status_code >= 300, FALSE) THEN 'delivered'","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D3","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"WHEN r.status_code BETWEEN 200 AND 299 AND r.timed_out IS NOT TRUE AND r.error_msg IS NULL THEN 'delivered'","replace":"WHEN NOT COALESCE(r.status_code >= 300, FALSE) THEN 'delivered'","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (D3): ops_staleness_check() RAISED on a previous request that timed out: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1234,7 +1244,7 @@ BEGIN
   --            answered is then never judged, so an alert that was queued and lost
   --            reads as delivered forever. ⚠️ D1 to D3 plant a response row and
   --            stay GREEN, so D4 is the first failure.
-  -- RED-UNDER-M: {"arm":"D4","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"WHEN r.id IS NULL THEN 'no_response'","replace":"WHEN r.id IS NULL THEN 'pending'","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D4","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"WHEN r.id IS NULL THEN 'no_response'","replace":"WHEN r.id IS NULL THEN 'pending'","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (D4): ops_staleness_check() RAISED on a previous request with no response row: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1293,7 +1303,7 @@ BEGIN
   --            call or a tick that lands just after the previous one pages on a
   --            request still in flight. ⚠️ D4 (an hour old) is past either grace
   --            and stays GREEN, so D5 is the first failure.
-  -- RED-UNDER-M: {"arm":"D5","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"c_inflight_grace CONSTANT INTERVAL := '120 seconds';","replace":"c_inflight_grace CONSTANT INTERVAL := '0 seconds';","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D5","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"c_inflight_grace CONSTANT INTERVAL := '120 seconds';","replace":"c_inflight_grace CONSTANT INTERVAL := '0 seconds';","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (D5): ops_staleness_check() RAISED on a previous request still inside the grace: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1354,7 +1364,7 @@ BEGIN
   --            every healthy hourly tick after a long gap reports a delivery
   --            failure that never happened. ⚠️ D4 and D5 sit inside the window and
   --            stay GREEN, so D6 is the first failure.
-  -- RED-UNDER-M: {"arm":"D6","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"WHEN r.id IS NULL AND v_prev_at < now() - v_ttl THEN 'unknown'","replace":"WHEN FALSE THEN 'unknown'","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D6","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"WHEN r.id IS NULL AND v_prev_at < now() - v_ttl THEN 'unknown'","replace":"WHEN FALSE THEN 'unknown'","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (D6): ops_staleness_check() RAISED on a previous request older than the retention: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1423,7 +1433,7 @@ BEGIN
   --            phase closes, with every earlier arm still green. ⚠️ D1 to D6 check
   --            the delivery fields of the NEW row and never its `posts`, so D7 is
   --            the first failure.
-  -- RED-UNDER-M: {"arm":"D7","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"UPDATE public.cron_runs SET metadata = metadata || jsonb_build_object('posts', v_posts_meta) WHERE id = v_obs_id;","replace":"PERFORM 1;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D7","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"UPDATE public.cron_runs SET metadata = metadata || jsonb_build_object('posts', v_posts_meta) WHERE id = v_obs_id;","replace":"PERFORM 1;","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (D7): ops_staleness_check() RAISED after a previous row in the pre-migration shape: %. The first tick after the apply must complete.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1500,7 +1510,7 @@ BEGIN
   --            absent response table then propagates out of the function, and the
   --            tick dies before posting its own alert. ⚠️ D1 to D7 never make the
   --            read fail, so D8 is the first failure.
-  -- RED-UNDER-M: {"arm":"D8","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"EXCEPTION WHEN insufficient_privilege OR undefined_table OR invalid_schema_name OR undefined_column OR invalid_text_representation OR datatype_mismatch THEN","replace":"EXCEPTION WHEN insufficient_privilege THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D8","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"EXCEPTION WHEN insufficient_privilege OR undefined_table OR invalid_schema_name OR undefined_column OR invalid_text_representation OR datatype_mismatch THEN","replace":"EXCEPTION WHEN insufficient_privilege THEN","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (D8): ops_staleness_check() RAISED when net._http_response could not be read: %. An unreadable response table must be a named cause in the row, never a RAISE, and the tick must still post.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1569,7 +1579,7 @@ BEGIN
   --            and the tick dies before posting its own alert. ⚠️ D8 raises
   --            undefined_table, which stays named, so it stays GREEN under this
   --            mutation and D10 is the first failure.
-  -- RED-UNDER-M: {"arm":"D10","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"EXCEPTION WHEN insufficient_privilege OR undefined_table OR invalid_schema_name OR undefined_column OR invalid_text_representation OR datatype_mismatch THEN","replace":"EXCEPTION WHEN insufficient_privilege OR undefined_table OR invalid_schema_name THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D10","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"EXCEPTION WHEN insufficient_privilege OR undefined_table OR invalid_schema_name OR undefined_column OR invalid_text_representation OR datatype_mismatch THEN","replace":"EXCEPTION WHEN insufficient_privilege OR undefined_table OR invalid_schema_name THEN","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (D10): ops_staleness_check() RAISED when a column of net._http_response could not be read: %. An unreadable response read of any plausible class must be a named cause in the row, never a RAISE, and the tick must still post.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1644,7 +1654,7 @@ BEGIN
   --            hourly for as long as it lasts, the very hourly re-page this
   --            episode state exists to end. ⚠️ S4 plants no previous episode and
   --            stays GREEN under this mutation, so E1 is the first failure.
-  -- RED-UNDER-M: {"arm":"E1","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"NOT v_p_cohort OR v_prev_cohort_failed","replace":"TRUE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E1","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"NOT v_p_cohort OR v_prev_cohort_failed","replace":"TRUE","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E1): ops_staleness_check() RAISED on a carried cohort episode: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1711,11 +1721,12 @@ BEGIN
   END;
 
   -- RED-UNDER: never recover — the recovery condition `v_cohort_recovering :=
-  --            v_p_cohort AND NOT v_c_open AND v_hb_new_ok;` becomes `FALSE`. The
+  --            (v_p_cohort OR v_owed_cohort) AND NOT v_c_open AND v_hb_new_ok;`
+  --            becomes `FALSE`. The
   --            episode then stays open for ever and no notice is ever sent, so an
   --            outage the founder was paged for never reads as over. ⚠️ E1 keeps
   --            its episode open on purpose, so E2 is the first failure.
-  -- RED-UNDER-M: {"arm":"E2","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"v_cohort_recovering := v_p_cohort AND NOT v_c_open AND v_hb_new_ok;","replace":"v_cohort_recovering := FALSE;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E2","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_cohort_recovering := (v_p_cohort OR v_owed_cohort) AND NOT v_c_open AND v_hb_new_ok;","replace":"v_cohort_recovering := FALSE;","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E2): ops_staleness_check() RAISED on a recovering cohort episode: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1786,7 +1797,7 @@ BEGIN
   --            `IF FALSE THEN`. A key that fails every sync is then recorded in the
   --            episode state and announced to nobody. ⚠️ E1 and E2 carry no key
   --            tags, so E3 is the first failure.
-  -- RED-UNDER-M: {"arm":"E3","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"IF v_post_key_out THEN","replace":"IF FALSE THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E3","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"IF v_post_key_out THEN","replace":"IF FALSE THEN","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E3): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1865,7 +1876,7 @@ BEGIN
   --            posts again on every hourly tick, the exact defect this phase
   --            closes. ⚠️ E3 plants no previous episode and stays GREEN under this
   --            mutation, so E4 is the first failure.
-  -- RED-UNDER-M: {"arm":"E4","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"WHERE NOT (t = ANY (v_p_keys))","replace":"WHERE TRUE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E4","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"WHERE NOT (t = ANY (v_p_keys))","replace":"WHERE TRUE","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E4): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -1936,7 +1947,7 @@ BEGIN
   --            ever and the founder is never told the key stopped failing.
   --            ⚠️ E1 to E4 never list a tag that is absent from the newest row, so
   --            E5 is the first failure.
-  -- RED-UNDER-M: {"arm":"E5","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"v_cleared := CASE WHEN v_hb_new_has","replace":"v_cleared := CASE WHEN FALSE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E5","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_cleared := CASE WHEN v_hb_new_has","replace":"v_cleared := CASE WHEN FALSE","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E5): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -2004,7 +2015,7 @@ BEGIN
   --            becomes `WHERE TRUE`. Every key that fails once pages, and a
   --            transient blip is paged the same as a dead key. ⚠️ E3 and E4 list
   --            the tag in both rows, so E6 is the first failure.
-  -- RED-UNDER-M: {"arm":"E6","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"WHERE t = ANY (v_hb_old_tags)","replace":"WHERE TRUE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E6","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"WHERE t = ANY (v_hb_old_tags)","replace":"WHERE TRUE","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E6): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -2076,7 +2087,7 @@ BEGIN
   --            aborted run announces a recovery that never happened. ⚠️ E5 has the
   --            field on its newest row and stays GREEN under this mutation, so E7
   --            is the first failure.
-  -- RED-UNDER-M: {"arm":"E7","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"v_cleared := CASE WHEN v_hb_new_has AND v_hb_new_ok","replace":"v_cleared := CASE WHEN TRUE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E7","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_cleared := CASE WHEN v_hb_new_has AND v_hb_new_ok","replace":"v_cleared := CASE WHEN TRUE","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E7): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -2149,7 +2160,7 @@ BEGIN
   --            only post was refused stays silent for the whole episode: the alarm
   --            has gone deaf and the state says it has spoken. ⚠️ E4 answers its
   --            post 200, so E8 is the first failure.
-  -- RED-UNDER-M: {"arm":"E8","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"OR t = ANY (v_failed_subj)","replace":"OR FALSE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E8","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"OR t = ANY (v_failed_subj)","replace":"OR FALSE","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E8): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -2225,7 +2236,7 @@ BEGIN
   --            only post vanished is then never re-sent and the run failure stays
   --            silent for as long as it lasts. ⚠️ E1 answers its post 200, so E9 is
   --            the first failure.
-  -- RED-UNDER-M: {"arm":"E9","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"NOT v_p_cohort OR v_prev_cohort_failed","replace":"NOT v_p_cohort","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E9","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"NOT v_p_cohort OR v_prev_cohort_failed","replace":"NOT v_p_cohort","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E9): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -2299,7 +2310,7 @@ BEGIN
   --            beside the cohort page, the same fault announced twice and the second
   --            capture dropped by the alert window. ⚠️ E1 to E9 list no tag beside a
   --            run failure, so E10 is the first failure.
-  -- RED-UNDER-M: {"arm":"E10","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"v_keys_frozen := v_n_cohort;","replace":"v_keys_frozen := FALSE;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E10","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_keys_frozen := v_n_cohort;","replace":"v_keys_frozen := FALSE;","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E10): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -2381,7 +2392,7 @@ BEGIN
   --            longer names the key. E11 sees two posts. ⚠️ No earlier arm closes
   --            both levels at once (E2 holds no key episode, E5 no cohort one), so
   --            E11 is the first failure.
-  -- RED-UNDER-M: {"arm":"E11","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"v_fold_cleared := v_cohort_recovering;","replace":"v_fold_cleared := FALSE;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E11","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_fold_cleared := v_cohort_recovering;","replace":"v_fold_cleared := FALSE;","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E11): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -2464,7 +2475,7 @@ BEGIN
   --            every open key episode and announces a recovery that never
   --            happened. ⚠️ E5 clears on run_failed 0 and E7 has no tag field, so
   --            both stay GREEN under this mutation and E12 is the first failure.
-  -- RED-UNDER-M: {"arm":"E12","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"v_cleared := CASE WHEN v_hb_new_has AND v_hb_new_ok","replace":"v_cleared := CASE WHEN v_hb_new_has","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E12","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_cleared := CASE WHEN v_hb_new_has AND v_hb_new_ok","replace":"v_cleared := CASE WHEN v_hb_new_has","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (E12): ops_staleness_check() RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -2567,7 +2578,7 @@ BEGIN
   --            ids, the second call has nothing to judge and the lost cohort outage
   --            is never re-sent. ⚠️ D5 asserts only that the request is not judged
   --            and stays GREEN under this mutation, so D9 is the first failure.
-  -- RED-UNDER-M: {"arm":"D9","apply":[{"kind":"edit","file":"supabase/migrations/20261202160000_ops_staleness_delivery_and_episodes.sql","find":"FILTER (WHERE j.state = 'pending')","replace":"FILTER (WHERE FALSE)","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D9","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"FILTER (WHERE j.state = 'pending')","replace":"FILTER (WHERE FALSE)","occurrences":1}]}
   IF v_raised THEN
     RAISE EXCEPTION 'TEST FAILED (D9): the second call RAISED: %.', COALESCE(v_msg, 'NULL');
   END IF;
@@ -2579,6 +2590,629 @@ BEGIN
      OR (v_obs_meta ->> 'delivery_failed') IS DISTINCT FROM '1'
      OR (v_obs_meta ->> 'delivery_cause') IS DISTINCT FROM 'no_response' THEN
     RAISE EXCEPTION 'TEST FAILED (D9): the second call, an hour after a pending cohort_outage post got no response, gave return %, % cohort outage post(s), delivery_failed % and cause %, expected 1, exactly 1, 1 and no_response — a request that was pending is judged by the next tick, never dropped.', COALESCE(v_ret::text, 'NULL'), v_cnt, COALESCE(v_obs_meta ->> 'delivery_failed', 'NULL'), COALESCE(v_obs_meta ->> 'delivery_cause', 'NULL');
+  END IF;
+
+  -- ===== ARM R1 — a refused cohort recovery is sent again until one is accepted =====
+  -- Three ticks on the function's OWN rows. The first closes the cohort episode and
+  -- posts the recovery; the route answers 503 because Sentry did not take it. The
+  -- second must send it again, with the same cause and start, although the episode is
+  -- closed. It is refused too, so the third must send it a third time.
+  -- ----- R1-SETUP --------------------------------------------------------
+  DELETE FROM public.compute_jobs WHERE id = ANY (v_seed_cj);
+  DELETE FROM public.cron_runs WHERE id = ANY (v_seed_cr);
+  v_seed_cj := ARRAY[]::UUID[];
+  v_seed_cr := ARRAY[]::UUID[];
+  v_setup := NULL;
+  BEGIN
+    DELETE FROM public.cron_runs WHERE cron_name = 'ops_staleness_check';
+    DELETE FROM net._http_response;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('ops_staleness_check', now() - interval '1 hour', now() - interval '1 hour', 'error',
+            jsonb_build_object(
+              'posts', '[]'::jsonb,
+              'episode', jsonb_build_object('cohort', TRUE, 'cohort_opened_at', to_char((now() - interval '2 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+                                            'keys', '[]'::jsonb, 'keys_opened_at', NULL)));
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '5 minutes', now() - interval '5 minutes', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', '[]'::jsonb))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '65 minutes', now() - interval '65 minutes', 'error',
+            jsonb_build_object('run_failed', 1))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+    v_setup := v_state || ' ' || v_msg;
+  END;
+  IF v_setup IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (R1-SETUP): could not plant the previous observer row, its answer and the heartbeats (%), so R1 below would be asking its question of an empty history.', v_setup;
+  END IF;
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R1): the first tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1
+     OR v_body ->> 'cause' IS DISTINCT FROM 'recovered_from_run_failed'
+     OR v_body ->> 'event' IS DISTINCT FROM 'recovered'
+     OR (v_body ->> 'gap_minutes')::BIGINT IS DISTINCT FROM 2880 THEN
+    RAISE EXCEPTION 'TEST FAILED (R1-SETUP): the recovering tick made % post(s), returned % and sent %, expected one recovered_from_run_failed notice with gap 2880, so there is no notice to refuse.', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL');
+  END IF;
+  -- That tick becomes the previous one, an hour old, and its request was answered 503.
+  DELETE FROM public.cron_runs WHERE id = ANY (v_obs_before);
+  UPDATE public.cron_runs SET started_at = now() - interval '1 hour', completed_at = now() - interval '1 hour' WHERE id = v_id;
+  INSERT INTO net._http_response (id, status_code, timed_out, error_msg, created)
+  VALUES (v_req, 503, FALSE, NULL, now() - interval '1 hour');
+  -- RED-UNDER: read a refused recovery for nobody, as the definition before this one
+  --            did: the owed half of the condition goes. The episode is closed, so the
+  --            second tick posts nothing and the founder's last message stays OUTAGE.
+  -- RED-UNDER-M: {"arm":"R1","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_cohort_recovering := (v_p_cohort OR v_owed_cohort) AND","replace":"v_cohort_recovering := v_p_cohort AND","occurrences":1}]}
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R1): the second tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1
+     OR v_body ->> 'cause' IS DISTINCT FROM 'recovered_from_run_failed'
+     OR v_body ->> 'event' IS DISTINCT FROM 'recovered'
+     OR (v_body ->> 'gap_minutes')::BIGINT IS DISTINCT FROM 2880 THEN
+    RAISE EXCEPTION 'TEST FAILED (R1): after a 503 on the recovered notice the second tick made % post(s), returned % and sent %, expected that notice again: one post, cause recovered_from_run_failed, event recovered, gap_minutes 2880.', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL');
+  END IF;
+  IF (v_obs_meta ->> 'delivery_cause') IS DISTINCT FROM 'non_2xx' OR (v_obs_meta -> 'episode' -> 'cohort') IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'TEST FAILED (R1): the second tick wrote %, expected delivery_cause non_2xx and a closed cohort episode.', COALESCE(v_obs_meta::text, 'NULL');
+  END IF;
+  -- That tick becomes the previous one, an hour old, and its request was answered 503.
+  DELETE FROM public.cron_runs WHERE id = ANY (v_obs_before);
+  UPDATE public.cron_runs SET started_at = now() - interval '1 hour', completed_at = now() - interval '1 hour' WHERE id = v_id;
+  INSERT INTO net._http_response (id, status_code, timed_out, error_msg, created)
+  VALUES (v_req, 503, FALSE, NULL, now() - interval '1 hour');
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R1): the third tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1
+     OR v_body ->> 'cause' IS DISTINCT FROM 'recovered_from_run_failed'
+     OR v_body ->> 'event' IS DISTINCT FROM 'recovered'
+     OR (v_body ->> 'gap_minutes')::BIGINT IS DISTINCT FROM 2880 THEN
+    RAISE EXCEPTION 'TEST FAILED (R1): after a 503 on the recovered notice the third tick made % post(s), returned % and sent %, expected that notice again: one post, cause recovered_from_run_failed, event recovered, gap_minutes 2880.', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL');
+  END IF;
+  IF (v_obs_meta ->> 'delivery_cause') IS DISTINCT FROM 'non_2xx' OR (v_obs_meta -> 'episode' -> 'cohort') IS DISTINCT FROM 'false'::jsonb THEN
+    RAISE EXCEPTION 'TEST FAILED (R1): the third tick wrote %, expected delivery_cause non_2xx and a closed cohort episode.', COALESCE(v_obs_meta::text, 'NULL');
+  END IF;
+
+  -- ===== ARM R2 — an accepted recovery is NOT repeated =====
+  -- R1's state with the one difference that matters: the notice was answered 200.
+  -- ----- R2-SETUP --------------------------------------------------------
+  DELETE FROM public.compute_jobs WHERE id = ANY (v_seed_cj);
+  DELETE FROM public.cron_runs WHERE id = ANY (v_seed_cr);
+  v_seed_cj := ARRAY[]::UUID[];
+  v_seed_cr := ARRAY[]::UUID[];
+  v_setup := NULL;
+  BEGIN
+    DELETE FROM public.cron_runs WHERE cron_name = 'ops_staleness_check';
+    DELETE FROM net._http_response;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('ops_staleness_check', now() - interval '1 hour', now() - interval '1 hour', 'error',
+            jsonb_build_object(
+              'posts', jsonb_build_array(jsonb_build_object('id', 7000021, 'kind', 'cohort_recovered', 'opened_at', '2026-11-30T09:00:00Z')),
+              'episode', jsonb_build_object('cohort', FALSE, 'cohort_opened_at', NULL, 'keys', '[]'::jsonb, 'keys_opened_at', NULL)));
+    INSERT INTO net._http_response (id, status_code, timed_out, error_msg, created)
+    VALUES (7000021, 200, FALSE, NULL, now() - interval '1 hour');
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '5 minutes', now() - interval '5 minutes', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', '[]'::jsonb))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '65 minutes', now() - interval '65 minutes', 'error',
+            jsonb_build_object('run_failed', 1))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+    v_setup := v_state || ' ' || v_msg;
+  END;
+  IF v_setup IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (R2-SETUP): could not plant the previous observer row, its answer and the heartbeats (%), so R2 below would be asking its question of an empty history.', v_setup;
+  END IF;
+  -- RED-UNDER: owe every notice of the previous tick, delivered ones included. A
+  --            delivered recovery is then sent again on every tick, for ever.
+  -- RED-UNDER-M: {"arm":"R2","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_owed := v_owed || v_prev_failed;","replace":"v_owed := v_owed || v_prev_posts;","occurrences":1}]}
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R2): the next tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 0 OR v_ret IS DISTINCT FROM 0 OR v_obs_status IS DISTINCT FROM 'ok'
+     OR (v_obs_meta -> 'owed') IS DISTINCT FROM '[]'::jsonb THEN
+    RAISE EXCEPTION 'TEST FAILED (R2): after a 200 on the recovered notice the next tick made % post(s), returned % and wrote status % and %, expected ZERO, 0, ok and an empty owed: a recovery the founder has is not sent twice.', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_obs_status, 'NULL'), COALESCE(v_obs_meta::text, 'NULL');
+  END IF;
+
+  -- ===== ARM R3 — a refused key recovery is sent again and names the same keys =====
+  -- Two ticks on the function's own rows: the tag is gone from the episode after the
+  -- first, so the second can name it only from what the first recorded with its post.
+  -- ----- R3-SETUP --------------------------------------------------------
+  DELETE FROM public.compute_jobs WHERE id = ANY (v_seed_cj);
+  DELETE FROM public.cron_runs WHERE id = ANY (v_seed_cr);
+  v_seed_cj := ARRAY[]::UUID[];
+  v_seed_cr := ARRAY[]::UUID[];
+  v_setup := NULL;
+  BEGIN
+    DELETE FROM public.cron_runs WHERE cron_name = 'ops_staleness_check';
+    DELETE FROM net._http_response;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('ops_staleness_check', now() - interval '1 hour', now() - interval '1 hour', 'error',
+            jsonb_build_object(
+              'posts', '[]'::jsonb,
+              'episode', jsonb_build_object('cohort', FALSE, 'cohort_opened_at', NULL,
+                                            'keys', jsonb_build_array('a1b2c3d4'), 'keys_opened_at', to_char((now() - interval '2 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))));
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '5 minutes', now() - interval '5 minutes', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', '[]'::jsonb))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '65 minutes', now() - interval '65 minutes', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', jsonb_build_array('a1b2c3d4')))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+    v_setup := v_state || ' ' || v_msg;
+  END;
+  IF v_setup IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (R3-SETUP): could not plant the previous observer row, its answer and the heartbeats (%), so R3 below would be asking its question of an empty history.', v_setup;
+  END IF;
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R3): the first tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1
+     OR v_body ->> 'cause' IS DISTINCT FROM 'recovered_from_key_sync_failed'
+     OR v_body ->> 'event' IS DISTINCT FROM 'recovered'
+     OR (v_body ->> 'gap_minutes')::BIGINT IS DISTINCT FROM 2880
+     OR (v_body -> 'subjects') IS DISTINCT FROM jsonb_build_array('a1b2c3d4') THEN
+    RAISE EXCEPTION 'TEST FAILED (R3-SETUP): the clearing tick made % post(s), returned % and sent %, expected one recovered_from_key_sync_failed notice for [a1b2c3d4], so there is no notice to refuse.', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL');
+  END IF;
+  -- That tick becomes the previous one, an hour old, and its request was answered 503.
+  DELETE FROM public.cron_runs WHERE id = ANY (v_obs_before);
+  UPDATE public.cron_runs SET started_at = now() - interval '1 hour', completed_at = now() - interval '1 hour' WHERE id = v_id;
+  INSERT INTO net._http_response (id, status_code, timed_out, error_msg, created)
+  VALUES (v_req, 503, FALSE, NULL, now() - interval '1 hour');
+  -- RED-UNDER: record the key recovery without its tags. The refused entry then names
+  --            nobody and the second tick posts nothing.
+  -- RED-UNDER-M: {"arm":"R3","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"'subjects', to_jsonb(v_cleared)));","replace":"'subjects', NULL));","occurrences":1}]}
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R3): the second tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1
+     OR v_body ->> 'cause' IS DISTINCT FROM 'recovered_from_key_sync_failed'
+     OR v_body ->> 'event' IS DISTINCT FROM 'recovered'
+     OR (v_body ->> 'gap_minutes')::BIGINT IS DISTINCT FROM 2880
+     OR (v_body -> 'subjects') IS DISTINCT FROM jsonb_build_array('a1b2c3d4') THEN
+    RAISE EXCEPTION 'TEST FAILED (R3): after a 503 on the key recovery the second tick made % post(s), returned % and sent %, expected that notice again: one post, cause recovered_from_key_sync_failed, gap_minutes 2880, subjects exactly [a1b2c3d4].', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL');
+  END IF;
+
+  -- ===== ARM R4 — a refused recovery outlives a tick that cannot send it =====
+  -- The refused notice is followed by a stale heartbeat: that tick pages
+  -- heartbeat_stale, as before, and must not say "recovered" beside it. When a fresh
+  -- run_failed 0 heartbeat lands, the notice goes out, with the key it carried.
+  -- ----- R4-SETUP --------------------------------------------------------
+  DELETE FROM public.compute_jobs WHERE id = ANY (v_seed_cj);
+  DELETE FROM public.cron_runs WHERE id = ANY (v_seed_cr);
+  v_seed_cj := ARRAY[]::UUID[];
+  v_seed_cr := ARRAY[]::UUID[];
+  v_setup := NULL;
+  BEGIN
+    DELETE FROM public.cron_runs WHERE cron_name = 'ops_staleness_check';
+    DELETE FROM net._http_response;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('ops_staleness_check', now() - interval '1 hour', now() - interval '1 hour', 'error',
+            jsonb_build_object(
+              'posts', jsonb_build_array(jsonb_build_object('id', 7000041, 'kind', 'cohort_recovered',
+                                                            'opened_at', '2026-11-30T09:00:00Z', 'subjects', jsonb_build_array('a1b2c3d4'))),
+              'episode', jsonb_build_object('cohort', FALSE, 'cohort_opened_at', NULL, 'keys', '[]'::jsonb, 'keys_opened_at', NULL)));
+    INSERT INTO net._http_response (id, status_code, timed_out, error_msg, created)
+    VALUES (7000041, 503, FALSE, NULL, now() - interval '1 hour');
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '2 days 1 minute', now() - interval '2 days 1 minute', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', '[]'::jsonb))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+    v_setup := v_state || ' ' || v_msg;
+  END;
+  IF v_setup IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (R4-SETUP): could not plant the previous observer row, its answer and the heartbeats (%), so R4 below would be asking its question of an empty history.', v_setup;
+  END IF;
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R4): the stale tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1 OR v_body ->> 'cause' IS DISTINCT FROM 'heartbeat_stale' THEN
+    RAISE EXCEPTION 'TEST FAILED (R4): a stale heartbeat beside a refused recovery made % post(s), returned % and sent %, expected the heartbeat_stale page alone.', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL');
+  END IF;
+  -- That tick becomes the previous one, an hour old, and its request was answered 200.
+  DELETE FROM public.cron_runs WHERE id = ANY (v_obs_before);
+  UPDATE public.cron_runs SET started_at = now() - interval '1 hour', completed_at = now() - interval '1 hour' WHERE id = v_id;
+  INSERT INTO net._http_response (id, status_code, timed_out, error_msg, created)
+  VALUES (v_req, 200, FALSE, NULL, now() - interval '1 hour');
+  BEGIN
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '5 minutes', now() - interval '5 minutes', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', '[]'::jsonb))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+    RAISE EXCEPTION 'TEST FAILED (R4-SETUP): could not plant the fresh heartbeat (%).', v_msg;
+  END;
+  -- RED-UNDER: never write what is owed into the row. The stale tick's own post was
+  --            accepted, so nothing in its row says a recovery is missing and the
+  --            fresh tick posts nothing.
+  -- RED-UNDER-M: {"arm":"R4","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"'owed', CASE WHEN v_owed_cohort OR cardinality(v_owed_keys) > 0","replace":"'owed', CASE WHEN FALSE","occurrences":1}]}
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R4): the fresh tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1
+     OR v_body ->> 'cause' IS DISTINCT FROM 'recovered_from_run_failed'
+     OR v_body ->> 'event' IS DISTINCT FROM 'recovered'
+     OR (v_body -> 'subjects') IS DISTINCT FROM jsonb_build_array('a1b2c3d4') THEN
+    RAISE EXCEPTION 'TEST FAILED (R4): once the heartbeat was fresh again the tick made % post(s), returned % and sent %, expected the refused recovery: one post, cause recovered_from_run_failed, subjects [a1b2c3d4].', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL');
+  END IF;
+  IF (v_obs_meta -> 'owed') IS DISTINCT FROM '[]'::jsonb THEN
+    RAISE EXCEPTION 'TEST FAILED (R4): the tick that sent the owed recovery still wrote owed %, expected an empty array.', COALESCE((v_obs_meta -> 'owed')::text, 'NULL');
+  END IF;
+
+  -- ===== ARM R5 — a refused recovery changes nothing about a NEW cohort outage =====
+  -- The run failed twice again before the notice was accepted. The outage opens and
+  -- pages exactly as it did before (one post, a new opening time) and nobody is told
+  -- "recovered" while the run is failing.
+  -- ----- R5-SETUP --------------------------------------------------------
+  DELETE FROM public.compute_jobs WHERE id = ANY (v_seed_cj);
+  DELETE FROM public.cron_runs WHERE id = ANY (v_seed_cr);
+  v_seed_cj := ARRAY[]::UUID[];
+  v_seed_cr := ARRAY[]::UUID[];
+  v_setup := NULL;
+  BEGIN
+    DELETE FROM public.cron_runs WHERE cron_name = 'ops_staleness_check';
+    DELETE FROM net._http_response;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('ops_staleness_check', now() - interval '1 hour', now() - interval '1 hour', 'error',
+            jsonb_build_object(
+              'posts', jsonb_build_array(jsonb_build_object('id', 7000051, 'kind', 'cohort_recovered', 'opened_at', '2026-11-30T09:00:00Z')),
+              'episode', jsonb_build_object('cohort', FALSE, 'cohort_opened_at', NULL, 'keys', '[]'::jsonb, 'keys_opened_at', NULL)));
+    INSERT INTO net._http_response (id, status_code, timed_out, error_msg, created)
+    VALUES (7000051, 503, FALSE, NULL, now() - interval '1 hour');
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '5 minutes', now() - interval '5 minutes', 'error',
+            jsonb_build_object('run_failed', 1))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '65 minutes', now() - interval '65 minutes', 'error',
+            jsonb_build_object('run_failed', 1))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+    v_setup := v_state || ' ' || v_msg;
+  END;
+  IF v_setup IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (R5-SETUP): could not plant the previous observer row, its answer and the heartbeats (%), so R5 below would be asking its question of an empty history.', v_setup;
+  END IF;
+  -- RED-UNDER: send an owed recovery whatever the newest heartbeats say. The tick then
+  --            posts OUTAGE and RECOVERED for the same source at once.
+  -- RED-UNDER-M: {"arm":"R5","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"(v_p_cohort OR v_owed_cohort) AND NOT v_c_open AND v_hb_new_ok;","replace":"v_owed_cohort OR (v_p_cohort AND NOT v_c_open AND v_hb_new_ok);","occurrences":1}]}
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R5): the next tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1
+     OR v_body ->> 'cause' IS DISTINCT FROM 'run_failed' OR v_body ->> 'event' IS DISTINCT FROM 'outage'
+     OR (v_obs_meta -> 'episode' -> 'cohort') IS DISTINCT FROM 'true'::jsonb
+     OR (v_obs_meta -> 'episode' ->> 'cohort_opened_at') IS NOT DISTINCT FROM '2026-11-30T09:00:00Z' THEN
+    RAISE EXCEPTION 'TEST FAILED (R5): two failed heartbeats after a refused recovery made % post(s), returned %, sent % and wrote %, expected exactly the run_failed outage and an episode opened now.', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL'), COALESCE(v_obs_meta::text, 'NULL');
+  END IF;
+
+  -- ===== ARM R6 — a refused recovery changes nothing about a NEW key outage =====
+  -- The key whose recovery was refused fails two syncs in a row again: one
+  -- key_outage for it, as before, and no recovery naming a key that is failing.
+  -- ----- R6-SETUP --------------------------------------------------------
+  DELETE FROM public.compute_jobs WHERE id = ANY (v_seed_cj);
+  DELETE FROM public.cron_runs WHERE id = ANY (v_seed_cr);
+  v_seed_cj := ARRAY[]::UUID[];
+  v_seed_cr := ARRAY[]::UUID[];
+  v_setup := NULL;
+  BEGIN
+    DELETE FROM public.cron_runs WHERE cron_name = 'ops_staleness_check';
+    DELETE FROM net._http_response;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('ops_staleness_check', now() - interval '1 hour', now() - interval '1 hour', 'error',
+            jsonb_build_object(
+              'posts', jsonb_build_array(jsonb_build_object('id', 7000061, 'kind', 'key_recovered',
+                                                            'opened_at', '2026-11-30T09:00:00Z', 'subjects', jsonb_build_array('a1b2c3d4'))),
+              'episode', jsonb_build_object('cohort', FALSE, 'cohort_opened_at', NULL, 'keys', '[]'::jsonb, 'keys_opened_at', NULL)));
+    INSERT INTO net._http_response (id, status_code, timed_out, error_msg, created)
+    VALUES (7000061, 503, FALSE, NULL, now() - interval '1 hour');
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '5 minutes', now() - interval '5 minutes', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', jsonb_build_array('a1b2c3d4')))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '65 minutes', now() - interval '65 minutes', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', jsonb_build_array('a1b2c3d4')))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+    v_setup := v_state || ' ' || v_msg;
+  END;
+  IF v_setup IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (R6-SETUP): could not plant the previous observer row, its answer and the heartbeats (%), so R6 below would be asking its question of an empty history.', v_setup;
+  END IF;
+  -- RED-UNDER: clear an owed tag even when the newest heartbeat lists it. The tick
+  --            then tells the founder that a key recovered while it is failing.
+  -- RED-UNDER-M: {"arm":"R6","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"WHERE NOT (t = ANY (v_hb_new_tags))","replace":"WHERE NOT (t = ANY (v_hb_new_tags)) OR t = ANY (v_owed_keys)","occurrences":1}]}
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R6): the next tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1
+     OR v_body ->> 'cause' IS DISTINCT FROM 'key_sync_failed' OR v_body ->> 'event' IS DISTINCT FROM 'outage'
+     OR (v_body -> 'subjects') IS DISTINCT FROM jsonb_build_array('a1b2c3d4')
+     OR (v_obs_meta -> 'episode' -> 'keys') IS DISTINCT FROM jsonb_build_array('a1b2c3d4') THEN
+    RAISE EXCEPTION 'TEST FAILED (R6): a key failing twice again after its refused recovery made % post(s), returned %, sent % and wrote %, expected exactly one key_sync_failed outage for [a1b2c3d4].', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL'), COALESCE(v_obs_meta::text, 'NULL');
+  END IF;
+
+  -- ===== ARM R7 — owed and newly cleared tags together never pass the route's bound =====
+  -- The route refuses more than 20 subjects with a 422, and a refused notice is sent
+  -- again, so an oversized one would be refused for ever. 20 tags clear while 5 more
+  -- are owed: 20 go out now and the other 5 on the next tick.
+  -- ----- R7-SETUP --------------------------------------------------------
+  DELETE FROM public.compute_jobs WHERE id = ANY (v_seed_cj);
+  DELETE FROM public.cron_runs WHERE id = ANY (v_seed_cr);
+  v_seed_cj := ARRAY[]::UUID[];
+  v_seed_cr := ARRAY[]::UUID[];
+  v_setup := NULL;
+  BEGIN
+    DELETE FROM public.cron_runs WHERE cron_name = 'ops_staleness_check';
+    DELETE FROM net._http_response;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('ops_staleness_check', now() - interval '1 hour', now() - interval '1 hour', 'error',
+            jsonb_build_object(
+              'posts', jsonb_build_array(jsonb_build_object('id', 7000071, 'kind', 'key_recovered',
+                                                            'opened_at', '2026-11-30T09:00:00Z', 'subjects', (SELECT jsonb_agg(lpad(to_hex(g), 8, '0') ORDER BY g) FROM generate_series(21, 25) AS g))),
+              'episode', jsonb_build_object('cohort', FALSE, 'cohort_opened_at', NULL,
+                                            'keys', (SELECT jsonb_agg(lpad(to_hex(g), 8, '0') ORDER BY g) FROM generate_series(1, 20) AS g), 'keys_opened_at', '2026-11-30T09:00:00Z')));
+    INSERT INTO net._http_response (id, status_code, timed_out, error_msg, created)
+    VALUES (7000071, 503, FALSE, NULL, now() - interval '1 hour');
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '5 minutes', now() - interval '5 minutes', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', '[]'::jsonb))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+    INSERT INTO public.cron_runs (cron_name, started_at, completed_at, status, metadata)
+    VALUES ('cron_sync', now() - interval '65 minutes', now() - interval '65 minutes', 'ok',
+            jsonb_build_object('run_failed', 0, 'non_ok_key_tags', '[]'::jsonb))
+    RETURNING id INTO v_id;
+    v_seed_cr := v_seed_cr || v_id;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
+    v_setup := v_state || ' ' || v_msg;
+  END;
+  IF v_setup IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (R7-SETUP): could not plant the previous observer row, its answer and the heartbeats (%), so R7 below would be asking its question of an empty history.', v_setup;
+  END IF;
+  -- RED-UNDER: drop the bound on the cleared tags. One post then names all 25.
+  -- RED-UNDER-M: {"arm":"R7","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"LIMIT 20)\n                        ELSE ARRAY[]::TEXT[] END;\n      v_owed_keys","replace":")\n                        ELSE ARRAY[]::TEXT[] END;\n      v_owed_keys","occurrences":1}]}
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R7): the first tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1
+     OR v_body ->> 'cause' IS DISTINCT FROM 'recovered_from_key_sync_failed'
+     OR v_body ->> 'event' IS DISTINCT FROM 'recovered'
+     OR (v_body -> 'subjects') IS DISTINCT FROM (SELECT jsonb_agg(lpad(to_hex(g), 8, '0') ORDER BY g) FROM generate_series(1, 20) AS g) THEN
+    RAISE EXCEPTION 'TEST FAILED (R7): the first tick made % post(s), returned % and sent %, expected one key recovery naming exactly the 20 tags 1 to 20.', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL');
+  END IF;
+  -- That tick becomes the previous one, an hour old, and its request was answered 200.
+  DELETE FROM public.cron_runs WHERE id = ANY (v_obs_before);
+  UPDATE public.cron_runs SET started_at = now() - interval '1 hour', completed_at = now() - interval '1 hour' WHERE id = v_id;
+  INSERT INTO net._http_response (id, status_code, timed_out, error_msg, created)
+  VALUES (v_req, 200, FALSE, NULL, now() - interval '1 hour');
+  DELETE FROM net._lane_posts;
+  SELECT COALESCE(array_agg(r.id), ARRAY[]::UUID[]) INTO v_obs_before
+    FROM public.cron_runs r WHERE r.cron_name = 'ops_staleness_check';
+  v_raised := false;
+  v_msg := NULL;
+  BEGIN
+    v_ret := public.ops_staleness_check();
+  EXCEPTION WHEN OTHERS THEN
+    v_raised := true;
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+  END;
+  IF v_raised THEN
+    RAISE EXCEPTION 'TEST FAILED (R7): the second tick RAISED: %.', COALESCE(v_msg, 'NULL');
+  END IF;
+  SELECT count(*) INTO v_cnt FROM net._lane_posts;
+  SELECT p.id, p.body INTO v_req, v_body FROM net._lane_posts p ORDER BY p.id DESC LIMIT 1;
+  SELECT r.id, r.status, r.metadata INTO v_id, v_obs_status, v_obs_meta
+    FROM public.cron_runs r
+   WHERE r.cron_name = 'ops_staleness_check' AND r.id <> ALL (v_obs_before) LIMIT 1;
+  IF v_cnt <> 1 OR v_ret IS DISTINCT FROM 1
+     OR v_body ->> 'cause' IS DISTINCT FROM 'recovered_from_key_sync_failed'
+     OR v_body ->> 'event' IS DISTINCT FROM 'recovered'
+     OR (v_body -> 'subjects') IS DISTINCT FROM (SELECT jsonb_agg(lpad(to_hex(g), 8, '0') ORDER BY g) FROM generate_series(21, 25) AS g) THEN
+    RAISE EXCEPTION 'TEST FAILED (R7): the second tick made % post(s), returned % and sent %, expected one key recovery naming exactly the 5 tags 21 to 25.', v_cnt, COALESCE(v_ret::text, 'NULL'), COALESCE(v_body::text, 'NULL');
   END IF;
 
   -- ===== ARM G1 — EXECUTE on the reader is held by the OWNER ALONE ==========
@@ -2629,7 +3263,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (G1): ops_staleness_check is not SECURITY DEFINER with search_path pinned to public, pg_catalog — an unpinned path on a SECURITY DEFINER body is a privilege-escalation route.';
   END IF;
 
-  RAISE NOTICE 'ALL 38 ARMS EXECUTED (S1,S2,S3,S4,S5,S6,S7,S8,S12,S9,S10,S13,S11,W1,K1,D1,D2,D3,D4,D5,D6,D7,D8,D10,E1,E2,E3,E4,E5,E6,E7,E8,E9,E10,E11,E12,D9,G1): public.ops_staleness_check() posts one alert to the analytics service''s /api/prober-cadence-alert route, cron_name cron_sync, when no heartbeat ever ran (S1), when the newest is older than 2 days (S2: gap, key, body fields) and when the two newest heartbeats both carry run_failed (S4: cause run_failed, event outage, episode.cohort true); stays silent on a fresh ok heartbeat with an ok observer row (S3) and on two plain error heartbeats that carry neither run_failed nor key tags (S5); posts cron_name backfill when an eligible job waits unclaimed past the ceiling (S6) or a running job outlives the ceiling plus one watchdog tick (S8); stays silent beside a recent claim (S7), inside the extra tick (S12) and for a non-backfill kind (S9); refuses a destination outside the allow-list without echoing it and leaves no observer row (S10, S13); posts for both arms at once and returns 2 (S11); refuses a sibling host under the production origin''s own Railway domain by name, because the destination is exactly two origins and not a suffix rule (W1), and a key made of a space, a tab, a carriage return and a newline (K1), posting nothing in either case; and a previous tick''s request answered 401 is written into the next observer row as delivery_failed 1 and delivery_cause non_2xx while that tick still posts its own alert (D1); a delivered 200 reads clean with every delivery key present on a healthy row (D2); a NULL-status transport failure is transport_error (D3); an unanswered request older than the grace is no_response (D4) and one inside it is not judged (D5); one older than the retention is unknown and never a failure (D6); each tick records the ids it posted, equal to the ids pg_net returned, and the first tick after the apply, whose previous row has no ids, checks nothing (D7); and an unreadable response table is the named cause check_unreadable while the tick still posts (D8), as is one unreadable response column (D10); a pending request is carried into the next row and judged there (D9, run after the E arms because its cohort scenario would otherwise fail E1 and E9 first); a cohort episode whose post was delivered is carried silently with its opening time kept (E1) and ends with one recovered notice when the newest heartbeat reads run_failed 0 (E2); one key failing two syncs in a row posts once under its md5 tag (E3), is carried silently on the next hourly tick (E4), clears with one notice (E5), is not an episode on one heartbeat (E6), is not cleared by an aborted run (E7) and is re-sent when its post was refused (E8); a cohort outage whose post got no response is re-sent (E9); while the cohort episode holds no per-key post is made (E10); and when both levels clear in one tick exactly one recovered post names the cleared key (E11); a failed newest heartbeat with an empty tag list clears no key and posts nothing (E12); and EXECUTE is held by the owner alone on a SECURITY DEFINER body with a pinned search_path (G1). Phase 164.6.8 / plan 02 / D-10, D-11, mig 20261020120000; re-based by Phase 242 / plan 03, mig 20261127120000; delivery read by Phase 246 / plan 04 and episodes by plan 07, mig 20261202160000.';
+  RAISE NOTICE 'ALL 45 ARMS EXECUTED (S1,S2,S3,S4,S5,S6,S7,S8,S12,S9,S10,S13,S11,W1,K1,D1,D2,D3,D4,D5,D6,D7,D8,D10,E1,E2,E3,E4,E5,E6,E7,E8,E9,E10,E11,E12,D9,R1,R2,R3,R4,R5,R6,R7,G1): public.ops_staleness_check() posts one alert to the analytics service''s /api/prober-cadence-alert route, cron_name cron_sync, when no heartbeat ever ran (S1), when the newest is older than 2 days (S2: gap, key, body fields) and when the two newest heartbeats both carry run_failed (S4: cause run_failed, event outage, episode.cohort true); stays silent on a fresh ok heartbeat with an ok observer row (S3) and on two plain error heartbeats that carry neither run_failed nor key tags (S5); posts cron_name backfill when an eligible job waits unclaimed past the ceiling (S6) or a running job outlives the ceiling plus one watchdog tick (S8); stays silent beside a recent claim (S7), inside the extra tick (S12) and for a non-backfill kind (S9); refuses a destination outside the allow-list without echoing it and leaves no observer row (S10, S13); posts for both arms at once and returns 2 (S11); refuses a sibling host under the production origin''s own Railway domain by name, because the destination is exactly two origins and not a suffix rule (W1), and a key made of a space, a tab, a carriage return and a newline (K1), posting nothing in either case; and a previous tick''s request answered 401 is written into the next observer row as delivery_failed 1 and delivery_cause non_2xx while that tick still posts its own alert (D1); a delivered 200 reads clean with every delivery key present on a healthy row (D2); a NULL-status transport failure is transport_error (D3); an unanswered request older than the grace is no_response (D4) and one inside it is not judged (D5); one older than the retention is unknown and never a failure (D6); each tick records the ids it posted, equal to the ids pg_net returned, and the first tick after the apply, whose previous row has no ids, checks nothing (D7); and an unreadable response table is the named cause check_unreadable while the tick still posts (D8), as is one unreadable response column (D10); a pending request is carried into the next row and judged there (D9, run after the E arms because its cohort scenario would otherwise fail E1 and E9 first); a cohort episode whose post was delivered is carried silently with its opening time kept (E1) and ends with one recovered notice when the newest heartbeat reads run_failed 0 (E2); one key failing two syncs in a row posts once under its md5 tag (E3), is carried silently on the next hourly tick (E4), clears with one notice (E5), is not an episode on one heartbeat (E6), is not cleared by an aborted run (E7) and is re-sent when its post was refused (E8); a cohort outage whose post got no response is re-sent (E9); while the cohort episode holds no per-key post is made (E10); and when both levels clear in one tick exactly one recovered post names the cleared key (E11); a failed newest heartbeat with an empty tag list clears no key and posts nothing (E12); a refused recovered notice is sent again until one is accepted, for the cohort (R1) and for a key by name (R3), is not repeated once accepted (R2), is held over a stale heartbeat (R4), leaves a new cohort outage (R5) and a new key outage (R6) paging as before, and never names more than 20 keys (R7); and EXECUTE is held by the owner alone on a SECURITY DEFINER body with a pinned search_path (G1). Phase 164.6.8 / plan 02 / D-10, D-11, mig 20261020120000; re-based by Phase 242 / plan 03, mig 20261127120000; delivery read by Phase 246 / plan 04 and episodes by plan 07, mig 20261202160000; recovery re-post by Phase 304, mig 20261222180000.';
 END $$;
 
 ROLLBACK;

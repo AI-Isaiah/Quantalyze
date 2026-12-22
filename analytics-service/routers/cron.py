@@ -3178,7 +3178,8 @@ async def prober_cadence_alert(alert: ProberCadenceAlert) -> dict[str, Any]:
 
     Answers 200 once a channel has the page and 503 when none does (Phase 246,
     review WR-03). The status is read by ``ops_staleness_check()``'s delivery
-    check (a 503 is ``non_2xx``, which re-posts an outage episode), so a page that
+    check (a 503 is ``non_2xx``, which re-posts an outage and, since Phase 304, a
+    recovered notice), so a page that
     reached no human is no longer reported as delivered. The structured log line
     is already written by the time this returns, regardless of what happens next. An operator can see whether the
     database's OWN post succeeded via ``net._http_response`` on the PROD

@@ -133,7 +133,8 @@ _SENTRY_CREDIT_MARGIN_S: Final = 120.0
 #: credited, so an hourly re-post landing in that band was admitted, not credited, and
 #: came back undelivered: a false 503 for an incident the founder was already paged for. Holding the repeat until the credit
 #: horizon makes it ride the holder's delivered outcome, or be credited. A recovered
-#: notice keeps ``OPS_ALERT_WINDOW_S``: it is posted once per episode, never repeated.
+#: notice keeps ``OPS_ALERT_WINDOW_S``: it is posted again only when it was not
+#: delivered, and an undelivered page releases its window.
 _OUTAGE_REPEAT_HORIZON_S: Final = max(
     OPS_ALERT_WINDOW_S, SENTRY_RULE_ACTION_INTERVAL_S + _SENTRY_CREDIT_MARGIN_S
 )

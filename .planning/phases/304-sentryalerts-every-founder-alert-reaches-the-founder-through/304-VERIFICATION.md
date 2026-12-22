@@ -173,6 +173,13 @@ The founder questions Q1 to Q3 in `304-07-SUMMARY.md` are open and do not affect
 - Item 3, the ops drill through `/api/prober-cadence-alert`, was not run. No result is recorded for item 5.
 - Both SC2 gaps stay open, so the status stays `gaps_found`. `304-SFH-01-STALENESS-RECOVERY-NOT-REPOSTED` is in `TODOS.md` and needs a migration in its own PR.
 
+## Records update 2026-12-22, second (`304-SFH-01` built; status unchanged)
+
+- Migration `20261222180000_ops_staleness_recovery_repost.sql` makes `ops_staleness_check()` post a refused `cohort_recovered` or `key_recovered` notice again until one is delivered. An accepted notice is not repeated, and a new outage pages as before. Arms R1 to R7 of `supabase/tests/test_ops_staleness_check.sql` hold this; R1 is RED on the definition before it.
+- The `TODOS.md` entry `304-SFH-01-STALENESS-RECOVERY-NOT-REPOSTED` is deleted in the same PR.
+- **Not claimed here:** the migration's PROD apply, and a refused recovery seen re-posted on PROD. Neither was read when this note was written.
+- The other SC2 gap (a reject and resubmit inside one UTC hour share a Sentry issue) and the open human items are unchanged, so the status stays `gaps_found`. The phase was not re-verified.
+
 ---
 
 _Verified: 2026-12-22T14:08:03Z_
