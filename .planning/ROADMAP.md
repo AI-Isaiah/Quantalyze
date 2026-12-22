@@ -173,6 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 310: CISTABLE — a red check means a real problem, and a real problem is noticed** - Booked 2026-12-23 from the bug hunt's CI report: the flakes that red main without a defect are removed at their cause (Lighthouse without a backend, local-stack ports, CLI and gitleaks downloads), and the scheduled probes tell the founder once per new failure instead of appending to a standing issue
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -802,7 +803,24 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 310. CISTABLE | 0/? | Not started | - |
 
+### Phase 310: CISTABLE — a red check means a real problem, and a real problem is noticed
+
+**Goal:** A red check on `main` or a PR points at a defect in the change, and a defect found by a scheduled probe reaches the founder once, when it is new. Measured 9 to 22 December 2026: 17 Lighthouse failures came from a landing page rendered against a host that does not resolve, 9 local-stack boots failed on a port already in use, 2 runs each on a GitHub download of the Supabase CLI and on a GitHub API error inside the gitleaks action; meanwhile a critical npm advisory and a refused Railway token sat unnoticed in two standing issues with over 100 comments each.
+**Requirements**: none; booked from the 2026-12-23 bug hunt
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. `lighthouse-mobile` answers the landing page's Supabase reads from a stub inside the job, and the `/` floor is re-derived from several measured runs and is not lower than before.
+2. The nightly probe names each advisory it failed on, closes its issue on a green run, and the prod-prober and the nightly probe each raise one Sentry founder alert per new failure or new defect, and none for a standing one.
+3. Local-stack ports are reserved before boot and a failed bind logs the holder; the Supabase CLI and gitleaks run from pinned, checksum-verified binaries, with the secret scan's scope unchanged.
+4. The CSV loop-stall test proves the loop stays responsive without a wall-clock threshold; `e2e-seeded` is split over two runners only if measurement shows a gain on the critical path.
+5. If the landing page really waits on an unreachable database, it answers without waiting, with an honest empty state.
+6. PROOF-01: every gate changed here is shown RED on a planted fault and GREEN after restore. Coverage thresholds, mutation floors and timeout, drift gates, the shared-TEST mutex rules and the `frontend` aggregator's coverage are not weakened.
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD — plans not listed yet
 
 ---
 
