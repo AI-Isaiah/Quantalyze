@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.133.162.43] - 2026-12-23 — Phase 308 TRUEPANELS PR-1b (HELD until Phase 155.2 passes): S&P 500 prices run to December
+
+The S&P 500 file still ended on 8 May 2026. It was left out of PR-1 because it also feeds the S&P comparator, which MT5 factsheets show.
+
+### Fixed
+- **S&P 500 closes run through 21 December 2026**, from Yahoo Finance daily `close` as before. All 762 stored days equal the source.
+- On the two published OKX factsheets the S&P 500 correlation row becomes +0.20 over 126 days (Momentum Sphinx, a dash before) and +0.18 over 164 days (Phoenix Protocol, +0.11 over 44 days before). With S&P selected as comparator, its curve, period returns, alpha and beta now cover the record instead of stopping in May.
+
+### Changed
+- `spx` is back in the default set of `scripts/refresh-factsheet-prices.mjs` and in the founder's age alert.
+- The payload cache version goes to v39.
+
+### Notes
+- **MT5 figures move**: every figure against S&P 500 on an MT5 factsheet, which stopped in May 2026 or was withheld before. Cumulative return, CAGR, Sharpe and max drawdown do not move. That is why this waits for Phase 155.2 (P-12).
+
+## [0.133.162.41] - 2026-12-23 — Phase 308 TRUEPANELS PR-1: a factsheet correlation says how many days it rests on, and ETH, gold and US 10Y prices run to December
+
+Published factsheets printed correlations from price files that ended in May 2026. One showed +0.87 against gold from five common days. Nothing on the page named the end date or the count.
+
+### Fixed
+- **A correlation on fewer than ten paired days shows no number**, in the Cross-Asset Correlation strip and in the Returns Correlations matrix. It is the floor alpha and beta already have (`MIN_PAIRED_OBSERVATIONS`), applied in `pairedCorr`.
+- **ETH, gold and US 10Y prices run through 21 December 2026** (`src/lib/factsheet/data`). Same source and convention as before: Yahoo Finance daily `close`, without dividend adjustment. All 2,636 stored days were compared with the source first: 2,634 are equal, and two ETH days differ by 0.0001 because the old file rounded an exact half the other way. The stored values stay.
+- What changes on the two published OKX factsheets, computed with the real builder on their stored returns:
+
+| | ETH | Gold | US 10Y |
+|---|---|---|---|
+| Momentum Sphinx, before | -0.17 (11 days) | +0.87 (5) | +0.87 (5) |
+| Momentum Sphinx, after | +0.33 (233) | +0.06 (126) | -0.12 (126) |
+| Phoenix Protocol, before | -0.12 (77) | +0.02 (43) | +0.22 (43) |
+| Phoenix Protocol, after | +0.29 (299) | +0.04 (164) | -0.11 (164) |
+
+### Added
+- **Each strip row names its days and its last price day**, for example "233 days through Dec 21, 2026". Both panels say when a dash means too few days.
+- **`scripts/refresh-factsheet-prices.mjs`** extends the files. It only appends, and it writes nothing if Yahoo no longer agrees with a stored close.
+- **The founder is alerted when the ETH, gold or US 10Y file's last close is more than 35 days old** (`factsheet_prices_stale`, from the 15-minute flag-monitor cron, once a month until the files are refreshed). There is still no live feed (Phase 169.5).
+
+### Changed
+- The factsheet payload cache version goes from v35 to v36, so no page keeps the old figures for an hour after the deploy.
+
+### Notes
+- **S&P 500 is not refreshed here.** Its file also feeds the S&P comparator, so refreshing it moves alpha, beta and the S&P curve on MT5 factsheets, which the Phase 155.2 freeze covers. It has its own PR. Until that merges, the S&P row ends on May 8, 2026 and says so, and Momentum Sphinx shows a dash for it. The age alert and the script's default set leave it out until then.
+- **The ETH, gold and US 10Y correlation cells on MT5 factsheets do change**, from a dash to a number. Phase 155.2 does not measure them: its checklist reads cumulative return, last return date, CAGR, Sharpe, max drawdown and gate state. No other MT5 figure moves, because these three files feed only the two correlation panels.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.

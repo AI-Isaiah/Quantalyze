@@ -22,6 +22,11 @@ import { FactsheetBody } from "./FactsheetView";
  */
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+// The S&P file as it stood in May 2026: this record outlives its last close.
+vi.mock("@/lib/factsheet/benchmarks", async (importActual) => {
+  const real = await importActual<typeof import("@/lib/factsheet/benchmarks")>();
+  return { ...real, SPX_DAILY: real.SPX_DAILY.filter((p) => p.date <= "2026-05-08") };
+});
 
 const lsStore = new Map<string, string>();
 beforeEach(() => {

@@ -7,13 +7,12 @@ import iefDaily from "./data/ief-daily.json";
 
 /**
  * Bundled benchmark price series. Sourced from Yahoo Finance daily closes,
- * covering 2023-04-26 onwards. The mockup generator's `/tmp/btc_daily.csv`
- * and `/tmp/spx_daily.csv` are the upstream snapshot.
+ * covering 2023-04-26 onwards: the plain `close`, not `adjclose`, so IEF carries
+ * no dividend adjustment. BTC here is only a fallback behind `benchmark_prices`.
  *
- * Strategy returns observed outside this window are silently clipped to the
- * overlap by the payload builder — the chart still renders, just over the
- * window where comparator data exists. Extending coverage is a follow-on
- * (either expand the static fixture or add a server-side fetcher).
+ * SPX, ETH, GLD and IEF have no live feed (Phase 169.5). Extend them with
+ * `node scripts/refresh-factsheet-prices.mjs`. `staleBenchmarkFiles` tells the
+ * flag-monitor cron, and through it the founder, when that is overdue.
  */
 export const BTC_DAILY: DailyPrice[] = btcDaily as DailyPrice[];
 export const SPX_DAILY: DailyPrice[] = spxDaily as DailyPrice[];
@@ -23,3 +22,27 @@ export const IEF_DAILY: DailyPrice[] = iefDaily as DailyPrice[];
 
 export const BENCH_START = BTC_DAILY[0]?.date ?? null;
 export const BENCH_END = BTC_DAILY[BTC_DAILY.length - 1]?.date ?? null;
+
+/** A file whose last close is more than this many days old needs a refresh (Phase 308). */
+export const BENCHMARK_FILE_MAX_AGE_DAYS = 35;
+
+/** The files past the limit, and the oldest last close among them; null when none is. */
+export function staleBenchmarkFiles(
+  now: Date,
+): { files: Array<"spx" | "eth" | "gld" | "ief">; oldest: string } | null {
+  const oldestAllowed = new Date(now.getTime() - BENCHMARK_FILE_MAX_AGE_DAYS * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const stale = (
+    [
+      ["spx", SPX_DAILY],
+      ["eth", ETH_DAILY],
+      ["gld", GLD_DAILY],
+      ["ief", IEF_DAILY],
+    ] as const
+  )
+    .map(([file, prices]) => ({ file, last: prices[prices.length - 1].date }))
+    .filter(({ last }) => last < oldestAllowed);
+  if (stale.length === 0) return null;
+  return { files: stale.map((s) => s.file), oldest: stale.map((s) => s.last).sort()[0] };
+}
