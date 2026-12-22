@@ -49,6 +49,9 @@ const STATE = vi.hoisted(() => ({
   // failure as "cannot prove the key is orphaned" → skip + warn + still 200,
   // never emit a revoke audit on an unproven delete.
   apiKeyRevokeError: null as { message: string } | null,
+  // 294: the holdings rows of the draft's key, and a failed read of them.
+  holdings: [] as Array<{ id: string; api_key_id: string }>,
+  holdingsError: null as { message: string } | null,
   // Captured audit emissions.
   auditCalls: [] as Array<{ action: string; entity_id: unknown }>,
   // 297 DOLLARREAD: the select string the GET issued, and the gated aum answer. `undefined`
@@ -122,6 +125,21 @@ vi.mock("@/lib/supabase/server", () => ({
           delete: () => buildDeleteChain(),
         };
       }
+      if (table === "allocator_holdings") {
+        let rows = STATE.holdings;
+        const chain = {
+          select: () => chain,
+          eq: (column: "api_key_id", value: string) => {
+            rows = rows.filter((r) => r[column] === value);
+            return chain;
+          },
+          limit: async (n: number) =>
+            STATE.holdingsError
+              ? { data: null, error: STATE.holdingsError }
+              : { data: rows.slice(0, n), error: null },
+        };
+        return chain;
+      }
       throw new Error(`unexpected from(${table})`);
     },
   }),
@@ -178,6 +196,8 @@ beforeEach(() => {
   STATE.rpcCalls = [];
   STATE.apiKeyRevokeResult = 1;
   STATE.apiKeyRevokeError = null;
+  STATE.holdings = [];
+  STATE.holdingsError = null;
   STATE.auditCalls = [];
   STATE.getSelectColumns = null;
   STATE.gatedAnswer = undefined;
@@ -543,6 +563,32 @@ describe("DELETE /api/strategies/draft/[id] — api_keys cleanup via atomic RPC 
       (c) => c.action === "api_key.revoke",
     );
     expect(revokeAudit).toBeUndefined();
+  });
+
+  it.each([
+    ["the key has holdings (a connected account the draft was set up on)", null],
+    ["the holdings check failed", { message: "read blew up" }],
+  ])("294: deletes the draft and leaves the key alone when %s", async (_name, holdingsError) => {
+    STATE.user = { id: OWNER_ID };
+    STATE.draftRow = {
+      id: DRAFT_ID,
+      user_id: OWNER_ID,
+      source: "wizard",
+      status: "draft",
+      api_key_id: API_KEY_ID,
+    };
+    STATE.holdings = [{ id: "h1", api_key_id: API_KEY_ID }];
+    STATE.holdingsError = holdingsError;
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { DELETE } = await import("./route");
+    const res = await DELETE(makeDeleteReq(), makeCtx());
+
+    expect(res.status).toBe(200);
+    expect(STATE.rpcCalls).toEqual([]);
+    expect(STATE.auditCalls.map((c) => c.action)).toEqual(["strategy.delete"]);
+    expect(recompose.recomposeSweptBooks).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
   });
 
   it("treats an RPC failure as non-fatal — 200, no revoke audit (H-0314 fail-safe)", async () => {
