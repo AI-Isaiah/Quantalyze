@@ -62,7 +62,7 @@ If the server refuses a delete anyway (a strategy linked after the read), the sa
 
 > **Amended 2026-12-23 (founder ruling, 294-CONTEXT.md):** for the `allocator` role the named forms end at `Disconnect it instead.`, because the edit page is manager-only. The `both` and `manager` forms are unchanged. In S8.4 the daily-run clause is dropped when no daily run will compose the book, and in S8.5 the card's subline ends after `stopped syncing.`
 >
-> **Proposed 2026-12-23, awaiting founder (294-CONTEXT.md):** S8.1 paragraph 2 was approved as `Either way, its capital leaves AUM and its positions leave Holdings.`; the text above is the proposed replacement. The S8.4 note is not shown on Holdings.
+> **Proposed 2026-12-23, awaiting founder (294-CONTEXT.md):** S8.1 paragraph 2 was approved as `Either way, its capital leaves AUM and its positions leave Holdings.`; the text above is the proposed replacement. The S8.4 note is not shown on Holdings, and it names the equity curve and factsheet instead of "this page".
 
 ### S8.4 Pending recompute note (KEY-01)
 

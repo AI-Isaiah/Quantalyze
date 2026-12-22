@@ -3707,7 +3707,7 @@ describe("AllocatorExchangeManager — the pending-recompute note on a key row (
       />,
     );
     expect(within(activeRow("Key A")).getByTestId("recompute-note")).toHaveTextContent(
-      /^Recomputing your allocation since .* after Key A was reconnected\./,
+      /^Recomputing your allocation's equity curve and factsheet since .* after Key A was reconnected\./,
     );
     expect(within(activeRow("Key B")).queryByTestId("recompute-note")).toBeNull();
     const disconnected = within(disconnectedRow("Key C")).getByTestId("recompute-note");
@@ -3725,7 +3725,7 @@ describe("AllocatorExchangeManager — the pending-recompute note on a key row (
       />,
     );
     expect(within(activeRow("Key B")).getByTestId("recompute-note")).toHaveTextContent(
-      /The recompute after Key B was reconnected on .* did not finish\./,
+      /The recompute of your allocation's equity curve and factsheet after Key B was reconnected on .* did not finish\./,
     );
     expect(screen.getAllByTestId("recompute-note")).toHaveLength(1);
   });

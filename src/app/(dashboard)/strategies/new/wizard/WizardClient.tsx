@@ -1929,8 +1929,9 @@ export function WizardClient({
         title="Delete this draft?"
       >
         <p className="text-body text-text-secondary">
-          Your draft and its linked API key will be removed. You will start over
-          from step 1.
+          Your draft will be removed. If it has one API key, that key is removed
+          too, unless another strategy uses it or we have stored positions for it.
+          If it has several, they are kept. You will start over from step 1.
         </p>
         <div className="mt-4 flex justify-end gap-3">
           <Button variant="secondary" onClick={() => setConfirmDelete(false)}>

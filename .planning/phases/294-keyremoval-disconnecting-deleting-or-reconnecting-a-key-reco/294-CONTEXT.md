@@ -88,13 +88,19 @@ The founder answered "294 yes" on 2026-12-23: the recommended answer stands for 
 Items 1 and 2 supersede the matching words of `288-UI-SPEC.md` S8.3 and of plan 15 ("the shipped subline stays").
 
 ### Proposed, awaiting founder (2026-12-23, coordinator review of PR-3)
-Both change text or placement the founder approved in S8, so neither is a ruling until he answers.
+Items 1 to 3 change text or placement the founder approved in S8, and item 4 changes shipped wizard copy. None is a ruling until he answers.
 
 1. **The dialog's sentence.** Approved: `its capital leaves AUM and its positions leave Holdings.` Proposed, and built in PR-3: `its capital leaves AUM, and Holdings keeps listing the positions we last read from it.`
    - The approved words are false on `main`: the rows stay listed, and Allocation equity and Exposure still sum them. They stay false after Phase 292 PR-C (#1562), which takes a departed key's rows out of the totals and keeps listing them by default.
    - "leave your Holdings totals" was considered. It becomes true with #1562 and is false on `main` today, so it is not used.
    - The proposed sentence is true in both states. Edge: when another key reads the same exchange account, that key's rows stand in for it.
 2. **No recompute note on Holdings.** S8.4 places the note above Exposure. Holdings' figures come from the stored positions, not from the recompute, so "New figures replace them when the recompute finishes" is untrue there, before and after #1562. PR-3 shows the note on Profile → Exchanges and Overview only.
+3. **The note names what is recalculated.** Approved: "Recomputing your allocation since …", "The figures on this page are from …" and "The recompute after …". Proposed, and built in PR-3: "Recomputing your allocation's equity curve and factsheet since …", "Both are from …" and "The recompute of your allocation's equity curve and factsheet after …"; the other words are unchanged.
+   - On Overview, "this page" was untrue for every figure in the panel under the note: YTD, Sharpe and Max DD leave a removed key out at page load, and Allocation equity and Positions come from stored positions.
+   - On Profile → Exchanges it was untrue too: the key rows show stored balances and sync times, and a recompute writes neither.
+4. **The wizard's "Delete this draft?" dialog.** Shipped: "Your draft and its linked API key will be removed. You will start over from step 1." Proposed, and built in PR-3: "Your draft will be removed. If it has one API key, that key is removed too, unless another strategy uses it or we have stored positions for it. If it has several, they are kept. You will start over from step 1."
+   - The draft route keeps a key that has holdings (#1573) or that another strategy uses, and never removes the keys of a draft with several, because such a draft has no `api_key_id`.
+   - Edge: when the check or the removal itself fails, the key is kept although the dialog said it goes.
 
 ### Decided autonomously
 - [Delivery] Q: "How is the phase split into PRs?" → Selected: "migration PR, then app-backend PR, then UI PR, in that order; the coordinator merges" — cheap to undo: plan grouping only.
