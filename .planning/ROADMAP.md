@@ -173,6 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 308: TRUEPANELS — every panel on a factsheet covers the record it claims to cover** - Booked 2026-12-23 from the 2026-12-22 strategy and silent-failure hunts: cross-asset correlations rest on price files that ended in May 2026, the Trades & positions panel rests on fills that stopped in October and November, and one pending strategy lacks 64 stored days; correlations first, because published factsheets show them to investors
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -802,7 +803,27 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 308. TRUEPANELS | 0/? | Not started | - |
 
+### Phase 308: TRUEPANELS — every panel on a factsheet covers the record it claims to cover
+
+**Goal:** Every panel on a factsheet covers the record it claims to cover, or says on its face where its data ends. Four defects break that today, all measured on 2026-12-22 and re-measured at HEAD at plan time. (1) The cross-asset correlation strip and matrix read committed ETH, S&P 500, gold and US 10Y price files that end in May 2026, with no minimum pair count, no end date and no count, so a published factsheet prints +0.87 from five days. (2) The Trades & positions panel says "over the whole record" while fills are stored only by an onboarding or a manual re-read, and one published strategy shows 68 open positions where the venue has 1. (3) One pending OKX strategy lacks 64 near-zero days its twin on the same account has, so its headline starts three months late. (4) Beta, alpha and correlation are measured over the whole record while the headline beside them starts after a break, and a tiny-base stretch pairs a one-day return with a nine-day benchmark move.
+**Requirements**: none yet; booked from the 2026-12-22 hunt findings, and PROOF-01 applies
+**Depends on:** Nothing
+**155.2 freeze:** the fourth defect moves MT5 figures, so its PR is HELD under P-12 until 155.2 passes. The first PR states, from the 155.2 plans, whether a changed MT5 correlation cell is measured there.
+**Success Criteria** (what must be TRUE):
+1. A correlation cell with fewer paired days than the existing `MIN_PAIRED_OBSERVATIONS` floor shows no number, in the strip and in the matrix, and each strip row prints its benchmark's end date and its pair count.
+2. The four committed series run through the last complete day before the PR, from the same source and adjustment convention as before, every overlapping day compared and every difference explained. A check fails once a file is older than a stated limit. No live feed is added (169.5 stands).
+3. The Trades & positions panel names the last stored fill's day, and a nightly job stores new fills for every live ccxt strategy from the last stored fill, inside the handler limit and the venue's rate limits, with the measurement recorded.
+4. The cause of the 68-versus-1 open positions is fixed where the positions are built, with a test that fails without the fix.
+5. The 64 missing days are copied from the twin by a guarded migration that refuses unless both sides are exactly as measured, with a dry-run query and the before and after of the headline figures.
+6. Beta, alpha and correlation use the headline span in the Python service and in `comparator-block.ts`, and a tiny-base day is unpaired, in a PR held until 155.2 passes.
+7. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
 
 ---
 
