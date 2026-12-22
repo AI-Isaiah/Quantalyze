@@ -74,6 +74,19 @@ Out of scope: KEY-04 and KEY-05 (Phase 295), a departed key's rows leaving curre
 - [D-02-1, orchestrator 2026-12-20] `sanitize_user` raised 23503 for any user whose key has an `allocator_holdings` row (RESTRICT FK, measured by plan 02). The tombstone makes that the normal case after a delete, so plan 05 Task 3 fixes it at the root: `sanitize_user` deletes the subject's holdings before its keys. D-02-2 (`allocator_equity_derived` kept after `sanitize_user`) is pre-existing, not changed by this phase, and left for the founder as a GDPR call.
 - [V-4] `[164.9.3.2.1-OQ1-DEPARTED-KEY-55006-DEFEATS-RETRY]` concerns only `set_departed_key_history_inclusion`, which this phase does not touch; it is NOT closed here.
 
+### Founder ruling on the PR-3 wording (2026-12-23)
+The founder answered "294 yes" on 2026-12-23: the recommended answer stands for each open wording item, as recorded in 294-VERIFICATION.md, 294-PR3-REVIEW.md and the plan SUMMARYs.
+
+| # | Question | Recommended answer on record | Result |
+|---|---|---|---|
+| 1 | WR-02: the Disconnected card's subline says "Historical holdings stay reflected in past performance." | Drop that sentence (294-PR3-REVIEW.md, WR-02 fix) | The subline ends after "stopped syncing.", for every role |
+| 2 | WR-03: an allocator is told to link another key on an edit page only a manager can open | End the allocator form after the first option; keep the `both` text (294-PR3-REVIEW.md, WR-03 fix) | `{Strategy} uses this key, so it cannot be deleted. Disconnect it instead.` for `allocator`; `both` and `manager` unchanged |
+| 3 | The note drops the daily-run clause when no daily run will compose the book | Keep the omission ([C3 amended] above; 294-PR2-REVIEW.md, WR-01) | As built |
+| 4 | A tombstone row, and a disconnected row with a pending note, are not dimmed | Keep them undimmed, for contrast (294-15-SUMMARY.md, deviation 5) | As built |
+| 5 | The dialog says "its positions leave Holdings" while Holdings still shows a departed key's rows | **None on record.** 294-VERIFICATION.md names two options, amend the sentence or hold PR-3 until Phase 292, and recommends neither | Sentence left as approved in S8.1; still open for the founder |
+
+Items 1 and 2 supersede the matching words of `288-UI-SPEC.md` S8.3 and of plan 15 ("the shipped subline stays").
+
 ### Decided autonomously
 - [Delivery] Q: "How is the phase split into PRs?" → Selected: "migration PR, then app-backend PR, then UI PR, in that order; the coordinator merges" — cheap to undo: plan grouping only.
 - [Gates] Q: "Where do the KEY-01..03 SQL gates live?" → Selected: "new `supabase/tests/*.sql` gate file(s) for the lifecycle RPCs, with `RED-UNDER` twins and the migration in `RED-UNDER-SETUP`, run on the local-stack lane" — cheap to undo: test files only.

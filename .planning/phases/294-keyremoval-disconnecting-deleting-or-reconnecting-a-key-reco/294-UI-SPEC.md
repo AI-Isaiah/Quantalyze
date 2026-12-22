@@ -60,6 +60,8 @@ The `manager`-only role (no Disconnect) keeps today's dialog title `Delete {venu
 
 If the server refuses a delete anyway (a strategy linked after the read), the same sentence appears as the dialog's `role="alert"` error. It is amber, never red, because the refusal is recoverable.
 
+> **Amended 2026-12-23 (founder ruling, 294-CONTEXT.md):** for the `allocator` role the named forms end at `Disconnect it instead.`, because the edit page is manager-only. The `both` and `manager` forms are unchanged. In S8.4 the daily-run clause is dropped when no daily run will compose the book, and in S8.5 the card's subline ends after `stopped syncing.`
+
 ### S8.4 Pending recompute note (KEY-01)
 
 **When.** After a disconnect, delete or reconnect returns, and until the recompute it enqueued finishes. It shows in two places:

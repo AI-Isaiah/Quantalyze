@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.133.162.39] - 2026-12-23 — Phase 294 KEYREMOVAL PR-3: the removal dialog says what a removal does, and the page says when the new figures will appear
+
+The screen half of Phase 294 (KEY-01, KEY-02, KEY-03), after the migration (#1563), the draft follow-up (#1573) and the worker and payload half (#1569). It carries the founder's wording answers of 2026-12-23. No migration, no worker code, and no MT5 figure moves (P-12).
+
+### Added
+- **A note says which key change the figures do not include yet** (KEY-01). After a disconnect, a delete or a reconnect it stands under the key on Profile → Exchanges, above the glance panel on Overview and above Exposure on Holdings. It gives the time of the change, the time the figures are from, and the next daily run as the latest moment. It says so when the recompute did not finish. When no daily run will recompute the book, it names none.
+- **A deleted key stays listed** (KEY-02) with a `Deleted` chip and "credentials removed · history kept". It offers no Reconnect, Sync now or Update password. Its history switch stays.
+
+### Changed
+- **The removal dialog offers `Keep key`, `Disconnect key` and `Delete key`** and says what each does. When we cannot tell whether a key reads the same exchange account as another, it says the history is left out by default and offers the switch to include it.
+- **A key a strategy uses cannot be deleted, and the dialog names the strategy** (KEY-03). An allocator is told to disconnect the key instead. The advice to link another key on the strategy's edit page is given only to accounts that can open that page.
+- Both removal buttons wait until the key's history has been checked. If that check fails, `Delete key` stays off, `Disconnect key` stays on and `Retry check` runs it again.
+- The card of disconnected keys only counts them. It no longer says "Historical holdings stay reflected in past performance", which was untrue for a manager and for a key whose history is left out.
+
+### Removed
+- The "Also delete historical holdings" checkbox and the copy about losing history. A delete keeps the history.
+
+### Fixed
+- A manager, who has no allocation, is not told that an allocation is being recomputed.
+- When the server refuses a delete and the re-check fails too, the dialog says the key was not deleted. It named only the failed check.
+
+### Tests
+- Every new rule was seen red on a neutered copy, then restored and green; the output is in `294-15-SUMMARY.md`. The axe and reflow sweeps gain the dialog and the note.
+- The unbounded-select, degrade-warning and holdings-reader censuses follow the changed readers.
+
+### Notes
+- **Open for the founder:** the dialog says a removed key's "positions leave Holdings". Until Phase 292 PR-C (#1562, held until 155.2) ships, Holdings still lists them. No answer was on record, so the approved sentence is unchanged.
+- The disconnect confirm on `/strategies` still says "reflected in past performance" (`294-PR3-REVIEW.md`, WR-08).
+- After the only connected key is removed, Overview shows the connect-a-key card without the note. Holdings and Profile show it.
+
 ## [0.133.162.36] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 6a772e2c
 
 ### Changed

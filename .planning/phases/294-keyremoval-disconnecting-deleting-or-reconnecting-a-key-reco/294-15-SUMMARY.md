@@ -266,3 +266,74 @@ None.
 ## Self-Check: PASSED
 
 Commits `6c9b26f0e`, `b21e6b35c`, `a4a4530b0` and `d4cc6d69d` are ancestors of HEAD; the modified files exist.
+
+## PR-3 gate evidence on the shipped tree (2026-12-23)
+
+Covers plans 13, 14 and 15 and the founder's wording answers. Each row edits one source file, runs the named test files, then restores the file from a byte copy and compares it (`restored True`). Command per row: `npx vitest run --maxWorkers=2 <test files>`.
+
+The edits, as `(name, file, text, replacement, test files)`; `M` is `AllocatorExchangeManager.tsx`, `K` is `key-feeds-confirm.ts`, `D` is `degrade-warnings.ts`, `A` is `src/app/(dashboard)/allocations/`, `MT` is the path of `M` without its extension:
+
+```
+('allocator-refusal',K,'if (role === "allocator") {','if (false) {',['src/components/exchanges/key-feeds-confirm.test.ts',MT+'.test.tsx']),
+('card-subline',M,'" : "s"} stopped syncing.\n','" : "s"} stopped syncing.\n              Historical holdings stay reflected in past performance.\n',[MT+'.test.tsx']),
+('manager-note',M,'(isAllocatorRole && recomputeNotes','(recomputeNotes',[MT+'.test.tsx']),
+('refused-says-so',M,'refusedByServer && !refusal\n','false\n',[MT+'.test.tsx']),
+('daily-run-clause',D,'a.day === null ? "" : `, and at','false ? "" : `, and at',['src/lib/degrade-warnings.test.tsx',A+'components/RecomputeNote.test.tsx']),
+('undimmed-rows',M,'deleted || rowNotes?.length ? "" : " opacity-75"','false ? "" : " opacity-75"',[MT+'.test.tsx']),
+('delete-held-history-failed',M,'feedsUnknownOrOpen || daysOpen || daysFailed','feedsUnknownOrOpen || daysOpen',[MT+'.departed-history.test.tsx']),
+('refusal-hides-delete',M,'{refusal ? null : (','{false ? null : (',[MT+'.test.tsx']),
+('overview-note',A+'AllocationDashboardV2.tsx','<RecomputeNote lines={props.recomputeNotes ?? null} />','',[A+'AllocationDashboardV2.recompute-note.test.tsx']),
+('holdings-note',A+'HoldingsTabPanel.tsx','<RecomputeNote lines={props.recomputeNotes ?? null} />','',[A+'HoldingsTabPanel.recompute-note.test.tsx']),
+```
+
+RED per edit, then GREEN on the restored tree:
+
+```
+## allocator-refusal restored True
+× tells an allocator to disconnect and never sends them to the edit page 5ms
+× allocator: a linked key offers no Delete key, keeps Disconnect key and says why in amber 24ms
+× a server 23503 re-runs the checks and says the same sentence as an amber alert 1026ms
+× a server 23503 whose re-read fails holds Delete key with Retry check, never a silent dialog 1034ms
+× a server 23503 whose re-read names no strategy holds Delete key with Retry check, never a silent dialog 1028ms
+Tests  5 failed | 166 passed (171)
+## card-subline restored True
+× allocator: the card's subline counts the stopped keys and claims nothing about performance 12ms
+× both: the card's subline counts the stopped keys and claims nothing about performance 11ms
+× manager: the card's subline counts the stopped keys and claims nothing about performance 5ms
+Tests  3 failed | 158 passed (161)
+## manager-note restored True
+× a manager, who has no allocation, is told of no recompute on any row 14ms
+Tests  1 failed | 160 passed (161)
+## refused-says-so restored True
+× a server 23503 whose re-read fails holds Delete key with Retry check, never a silent dialog 26ms
+× a server 23503 whose re-read names no strategy holds Delete key with Retry check, never a silent dialog 23ms
+Tests  2 failed | 159 passed (161)
+## daily-run-clause restored True
+× pending with no daily run promises none, and keeps every other word 6ms
+× with no next daily run the sentence drops the daily-run clause and promises none 7ms
+Tests  2 failed | 102 passed (104)
+## undimmed-rows restored True
+× a pending line renders inside its own key's row, active or disconnected, and no other 12ms
+× reads Deleted with its day, and offers no Reconnect, Sync now or Update password 3ms
+Tests  2 failed | 159 passed (161)
+## delete-held-history-failed restored True
+× a failed returns read holds Delete key, offers Disconnect and says it could not check 19ms
+× a returns read that never answers fails at the feeds read's bound and holds nothing for good 20ms
+Tests  2 failed | 34 passed (36)
+## refusal-hides-delete restored True
+× allocator: a linked key offers no Delete key, keeps Disconnect key and says why in amber 39ms
+× both: a linked key offers no Delete key, keeps Disconnect key and says why in amber 18ms
+× a server 23503 re-runs the checks and says the same sentence as an amber alert 24ms
+× manager: a linked key leaves only Keep key, with the manager sentence and no mention of Disconnect 15ms
+Tests  4 failed | 157 passed (161)
+## overview-note restored True
+× one pending line: the note precedes the glance figures in document order 40ms
+Tests  1 failed | 3 passed (4)
+## holdings-note restored True
+× one pending line: the note follows Positions and precedes the Exposure section 50ms
+Tests  1 failed | 3 passed (4)
+## GREEN
+Tests  319 passed (319)
+```
+
+One local failure is not this PR's: `StrategyTable.default-mounts.test.tsx` differs by `outline: medium` against `outline: none`, on a machine with jsdom 30.1.3 where the lockfile pins 31.0.1. CI installs the lockfile and decides that test.
