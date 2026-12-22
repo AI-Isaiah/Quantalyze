@@ -2160,16 +2160,6 @@ item is MEDIUM at confidence 5-6, survived the fix rounds, and is recorded rathe
 stopping rule. Each names an owner and a trigger and none is routed to a phase of its own. Most share one theme,
 the alert path's own failure modes.
 
-### 304-SFH-01-STALENESS-RECOVERY-NOT-REPOSTED — a recovery notice the SQL staleness check could not deliver is never sent again (booked 2026-12-22, Phase 304 round 1, MEDIUM, confidence 8)
-
-**Failure scenario.** `public.ops_staleness_check()` posts `cohort_recovered` or `key_recovered` once, when a trade-sync
-episode ends, and records the episode as closed. If the analytics route answers 503 because Sentry did not take the
-notice, the next tick reads the failed post (`v_prev_failed`) for `cohort_outage` and `key_outage` only, so nobody posts
-the recovery again. The founder's last message stays OUTAGE although trade sync has recovered. The gap predates Phase 304.
-**Fix.** Re-post a failed `cohort_recovered` or `key_recovered` on the next tick, the way the two outage kinds are. It is a
-migration (`CREATE OR REPLACE` on the newest definition), so it needs its own PR.
-**Owner / Trigger:** the next migration that touches `ops_staleness_check()`; or an OUTAGE mail with no recovery after it.
-
 ### CI-LOCALSTACK-DB-PORT-IN-USE — the local-stack lane's database container fails to bind its port on the runner (booked 2026-10-16)
 
 **Failure scenario.** Main's CI run `38865344350` (merge commit of #1070) failed in `frontend-local-stack` only: `failed to start docker container "supabase_db_quantalyze": … driver failed programming external connectivity on endpoint supabase_db_quantalyze … address already in use`. Every other job, and every later main commit, was green. First occurrence. Suspected cause, not measured: another process or a leftover container on the hosted runner already holds the lane's database port when `scripts/local-stack/run.sh up` starts the stack. A red from this is a runner flake, not a verdict on the SHA.

@@ -34,13 +34,14 @@ const MIGRATIONS_DIR = join(process.cwd(), "supabase", "migrations");
 
 /**
  * The migrations that define `ops_staleness_check`, each named by suffix so a restamp
- * survives. The second is Phase 246's: the live definition since it merged, and it must
- * schedule nothing for the same reason the first does. The first is kept because it is
- * still in the tree and still counts as a subject.
+ * survives. The second is Phase 246's and the third Phase 304's, the live definition since
+ * it merged; each must schedule nothing for the same reason the first does. The older ones
+ * are kept because they are still in the tree and still count as subjects.
  */
 const SUBJECT_SUFFIXES = [
   "_ops_staleness_check.sql",
   "_ops_staleness_delivery_and_episodes.sql",
+  "_ops_staleness_recovery_repost.sql",
 ] as const;
 const ANCHOR = "ops_staleness_check";
 

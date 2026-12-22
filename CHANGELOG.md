@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.133.162.32] - 2026-12-22 — Phase 304 SENTRYALERTS follow-up: a recovered notice Sentry refused is posted again until one is accepted
+
+Closes `304-SFH-01`. The staleness check posted "recovered" once, when a trade-sync episode ended. If Sentry did not take that notice, the analytics route answered 503 and nobody posted it again, so the founder's last message stayed OUTAGE after trade sync had recovered.
+
+**Merging applies one migration to TEST and then to PROD.** It replaces one function. No table, row, policy, grant or schedule changes, and no notice is sent by the apply itself.
+
+### Fixed
+- **A refused recovered notice is posted again on the next hourly tick, until one is delivered** (`20261222180000_ops_staleness_recovery_repost.sql`, `ops_staleness_check()` re-based on `20261202160000`). Refused means what it means for an outage: an answer outside 2xx, a transport error, or no answer. A delivered notice is not repeated.
+- **It never says "recovered" while something is failing.** While the heartbeat is stale, the newest run failed or the key is failing again, the notice waits in the check's own row under `metadata.owed`. New outages page exactly as before.
+- **A second recovery an hour after a delivered one is no longer answered "delivered" without being sent** (`ops_alert.py`). A delivered recovery held back the next one of its source for exactly the hour between two ticks. The hold is now 58 minutes. The same cause inside the Sentry rule's interval answers 503, so it is posted again.
+
+### Changed
+- This replaces a choice Phase 246 made on purpose ("an unannounced recovery costs less than a second page about nothing"). Phase 304's second criterion requires a retry.
+- A recovered entry in `metadata.posts` now records `opened_at` and, for a key, its tags. One notice names at most 20 keys, the route's limit; the rest follow on the next tick.
+
+### Tests
+- Seven arms, R1 to R7, in `test_ops_staleness_check.sql` (38 to 45): refused twice and sent each time, accepted and not repeated, a key notice by name, held over a stale heartbeat, a new cohort outage and a new key outage unchanged, and the 20-key limit. R1 is red on the previous definition, and each arm is red on its own neutered copy. `ARMS_FLOOR` 1379 → 1386; the `sql-tests` floor 826 → 833.
+- The route test that a refused page is sent again now covers the recovered event, and a new test covers the hourly case above.
+
+### Notes
+- **Known limits.** A notice whose answer was lost can arrive twice. A request pg_net pruned after its six hours, or a response table that cannot be read, is not a refusal and is not posted again. A key notice refused in the hour around the apply is not sent again, because the old row does not name the key.
+- **`TODOS.md`:** `304-SFH-01-STALENESS-RECOVERY-NOT-REPOSTED` is deleted. The phase's VERIFICATION has a dated note and stays `gaps_found`: its other gaps and human items are unchanged.
+- The runbook `ops-staleness-go-live.md` describes `owed`. The rollback is `supabase/migrations/down/20261222180000-rollback.sql`.
+
 ## [0.133.162.31] - 2026-12-22 — records: 291 FXCONVERT PR-A shipped and PR-B held, 294 KEYREMOVAL PR-1 and PR-2 shipped, 304 SENTRYALERTS shipped
 
 Records PR. It changes `.planning/` and the release files `VERSION`, `package.json` and `CHANGELOG.md`, and no source, test, script, workflow or migration file. The three phases' records lived only on their unpushed phase branches, because the ship branches filter `.planning/`. No phase is complete: no overview bullet or requirement is ticked and no verification status is raised.

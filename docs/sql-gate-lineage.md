@@ -931,3 +931,10 @@ holdings alone). The five other `KD-SWEEP-IFUNREF-*` twins now edit this migrati
 A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1379/0`; the `--file` run of the gate printed `arms: 64/64/0`, `biting: 64`. `ARMS_FLOOR` 1378 -> 1379
 (`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 825 -> 826 (`SENTINEL_FLOOR` stays 47).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+**2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql).** Seven twinned arms and no file:
+`test_ops_staleness_check.sql` 38 -> 45 (`R1` to `R7`: a refused recovered notice is sent again until one is accepted, and a new
+outage pages as before). Every other edit twin of that gate now edits this migration, because it holds the function's newest body.
+A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1386/0`; the `--file` run of the gate printed `arms: 45/45/0`, `biting: 45`. `ARMS_FLOOR` 1379 -> 1386
+(`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 826 -> 833 (`SENTINEL_FLOOR` stays 47).
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

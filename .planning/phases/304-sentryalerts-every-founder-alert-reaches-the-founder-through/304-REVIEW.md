@@ -159,3 +159,13 @@ Recorded by the phase agent, not fixed: a same-cause ops incident that opens, re
 _Reviewed: 2026-12-22_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: deep_
+
+## Follow-up PR for `304-SFH-01` (2026-12-22, migration 20261222180000)
+
+Four reviews: migration, RLS and definer, code, silent failures. No CRITICAL or HIGH. Two MEDIUMs, both fixed in the PR and re-reviewed: a second recovery just under an hour after a delivered one was answered "delivered" without being sent (`ops_alert.py`), and no arm failed when an owed recovery was sent after one failed run (arm R5). LOW and Info, recorded here only:
+
+- A notice sent again while another episode is open shows that episode's start.
+- A tick that only holds an owed notice can write status `ok`; `metadata.owed` shows it.
+- A refusal whose answer pg_net pruned (no tick for six hours) reads `unknown` and is not sent again.
+- A lost answer, or an MT5 record that will not close for about 58 minutes, can cause one duplicate RECOVERED mail.
+- The module docstring of `ops_alert.py` says one capture per `OPS_ALERT_WINDOW_S`; a recovered notice can be captured again after 58 minutes.

@@ -631,19 +631,23 @@ def test_no_log_or_escalation_carries_the_request_service_key(
     assert _CANARY_SERVICE_KEY not in rendered_escalation
 
 
+@pytest.mark.parametrize("event", ["outage", "recovered"])
 def test_the_cadence_route_answers_503_when_the_page_is_not_confirmed_and_200_when_it_is(
-    client, monkeypatch, confirm
+    client, monkeypatch, confirm, event
 ):
     """D-07. An event id is not a delivery: the SQL caller must read "not delivered"
-    until Sentry has answered for that event."""
+    until Sentry has answered for that event. The refused page must also free its
+    window: `ops_staleness_check()` posts a refused recovery again (304-SFH-01), and a
+    window still held would answer that retry 200 without sending anything."""
     spy = MagicMock()
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
 
+    body = _body(event=event)
     confirm.answer = False
-    assert client.post("/api/prober-cadence-alert", json=_body()).status_code == 503
+    assert client.post("/api/prober-cadence-alert", json=body).status_code == 503
 
     confirm.answer = True
-    assert client.post("/api/prober-cadence-alert", json=_body()).status_code == 200
+    assert client.post("/api/prober-cadence-alert", json=body).status_code == 200
     assert spy.capture_message.call_count == 2
 
 

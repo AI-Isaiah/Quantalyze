@@ -201,7 +201,7 @@ NON_500_REASONS: dict[CensusKey, str] = {
         "alert channel (Sentry) took the page. The caller is the "
         "database's own pg_net post, which records the status and whose "
         "ops_staleness_check() delivery read treats it as non_2xx, re-posting the "
-        "outage episode; a 200 would report a page that reached no human as "
+        "outage or the recovered notice; a 200 would report a page that reached no human as "
         "delivered. service_error() cannot carry it: _validate requires a 503 to "
         "name a SERVICE_DEPENDENCIES entry with a RETRY_AFTER_SECONDS wait, and "
         "an undelivered page is a fault of no dependency this service retries "
