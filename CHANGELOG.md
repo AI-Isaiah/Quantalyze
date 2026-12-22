@@ -31,7 +31,7 @@ Found in this PR's own review, before it shipped:
 - **Booked:** `TODOS.md` `[291-BINANCE-ANCHOR-USDT-ONLY]`, a Binance defect that was already on `main`. No `TODOS.md` entry is closed.
 - **Founder to confirm** (recorded in `291-CONTEXT.md`): euro coins join the Bybit derive anchor at the ECB rate (A-5).
 - No migration. The phase's planning records follow in a records PR.
-- VERSION and package.json 0.133.162.20 → 0.133.162.23 (.21 and .22 are claimed by the open PRs #1570 and #1569).
+- VERSION and package.json 0.133.162.24 → 0.133.162.25.
 
 ## [0.133.162.24] - 2026-12-22 — The nightly BTC close refresh tries OKX before CoinGecko
 
