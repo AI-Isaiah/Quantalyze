@@ -15,7 +15,7 @@ First half of the founder ruling of 2026-12-21 ("q2-backend"). When the compose 
 - An existing row gets the field at its next compose. No migration.
 
 ### Tests
-- `test_derive_allocator_equity_job.py`: the day through the real job and compose for MT5 and Deribit, with and without a return series, after a second emptying, after a broker clears a debit, and on the reverted compose; thirteen shapes that must read `null`; four other reasons that must carry no day. `test_allocator_equity_terminals.py`: the day changes one entry and nothing else. Each rule was removed in turn and its own test went red.
+- `test_derive_allocator_equity_job.py`: the day through the real job and compose for MT5 and Deribit, with and without a return series, after a second emptying, after a broker clears a debit, and on the reverted compose; fourteen shapes that must read `null`; four other reasons that must carry no day. `test_allocator_equity_terminals.py`: the day changes one entry and nothing else. Each rule was removed in turn and its own test went red.
 
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
