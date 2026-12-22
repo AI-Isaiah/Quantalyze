@@ -1,0 +1,264 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+
+import { AllocationDashboardV2 } from "../AllocationDashboardV2";
+import { bookGlanceFigures } from "../lib/book-glance";
+import type { MyAllocationDashboardPayload } from "@/lib/queries";
+import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
+import type { DailyReturn, FactsheetPayload } from "@/lib/factsheet/types";
+import { formatSignedPercent, formatUnsignedPercent } from "@/lib/factsheet/display-sign";
+import { FactsheetProvider, useXRange } from "@/app/factsheet/[id]/v2/factsheet-context";
+import { FactsheetBody } from "@/app/factsheet/[id]/v2/FactsheetView";
+
+/**
+ * Phase 293 plan 05 (PERF-01, SC-1; founder ruling G3). The Overview's glance and the
+ * factsheet below it print one book, so every glance figure must be the factsheet's own
+ * figure for the same payload. FIND-10: the glance printed +11.46% from a blend weighted by
+ * today's holdings while the factsheet printed +80.94% from the stored series.
+ *
+ * The factsheet builder and `FactsheetBody` are REAL here. With either mocked the glance
+ * would read no payload and this gate could not fail. `liveBaselineMetrics` disagrees with
+ * the stored series on every figure on purpose.
+ */
+
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/allocations",
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("@/components/portfolio/InsightStrip", () => ({
+  InsightStrip: () => <div data-testid="mock-insight-strip" />,
+}));
+vi.mock("./AlertBanner", () => ({
+  AlertBanner: () => <div data-testid="mock-alert-banner" />,
+}));
+vi.mock("../widgets/performance/EquityChart", () => ({
+  default: () => <div data-testid="mock-equity-chart" />,
+}));
+// Pass-through: only the number of calls is read.
+vi.mock("../lib/book-glance", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/book-glance")>();
+  return { ...actual, bookGlanceFigures: vi.fn(actual.bookGlanceFigures) };
+});
+
+const lsStore = new Map<string, string>();
+beforeEach(() => {
+  lsStore.clear();
+  vi.mocked(bookGlanceFigures).mockClear();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => lsStore.get(k) ?? null,
+    setItem: (k: string, v: string) => void lsStore.set(k, v),
+    removeItem: (k: string) => void lsStore.delete(k),
+    clear: () => lsStore.clear(),
+    key: () => null,
+    length: 0,
+  });
+});
+
+vi.setConfig({ testTimeout: 60_000 });
+
+const DAY_MS = 86_400_000;
+
+/** Every calendar day from `from` to `to`, a small deterministic wave, with `shocks` by day. */
+function series(from: string, to: string, shocks: Record<string, number> = {}): DailyReturn[] {
+  const out: DailyReturn[] = [];
+  const end = Date.parse(`${to}T00:00:00Z`);
+  for (let ms = Date.parse(`${from}T00:00:00Z`), i = 0; ms <= end; ms += DAY_MS, i++) {
+    const date = new Date(ms).toISOString().slice(0, 10);
+    out.push({ date, value: shocks[date] ?? 0.0019 + 0.006 * Math.sin(i * 0.7) });
+  }
+  return out;
+}
+
+// The -40% day is older than the trailing year, so the 12-month drawdown and the whole
+// record's drawdown are different figures.
+const RETURNS = series("2025-06-01", "2026-12-20", { "2025-08-10": -0.4, "2026-05-05": -0.0837 });
+
+/** An equity curve on the same days, so the S2 table has an AUM to break down. */
+const curveOf = (returns: DailyReturn[]) =>
+  returns.map((r, i) => ({ date: r.date, value: 10_000 + i }));
+
+const BASELINE = {
+  aum: 1,
+  ytdTwr: 0.1146,
+  sharpe: 9.87,
+  maxDd: -0.3333,
+  avgRho: 0.2,
+  equity: Array.from({ length: 400 }, (_, i) => ({
+    date: new Date(Date.parse("2025-01-01T00:00:00Z") + i * DAY_MS).toISOString().slice(0, 10),
+    value: 1 + i * 0.001,
+  })),
+  drawdown: [],
+};
+
+function dashboard(
+  returns: DailyReturn[],
+  over: Partial<MyAllocationDashboardPayload> = {},
+): MyAllocationDashboardPayload {
+  const curve = curveOf(returns);
+  const lastDay = returns[returns.length - 1].date;
+  return {
+    portfolio: null,
+    strategies: [],
+    analytics: null,
+    apiKeys: [{ id: "key-okx", exchange: "okx", label: "Main", is_active: true }],
+    holdingsSummary: [],
+    flaggedHoldings: [],
+    equityHistoryState: "ready",
+    equityDailyPoints: curve,
+    equityDailyReturns: returns,
+    derivedCurveComputedAt: "2026-12-21T01:55:00Z",
+    keyTerminals: [
+      {
+        apiKeyId: "key-okx",
+        levelUsd: curve[curve.length - 1].value,
+        pricedThrough: lastDay,
+        readingDay: lastDay,
+        basis: "account_equity",
+      },
+    ],
+    tinyBaseDays: [],
+    activeVenues: ["OKX"],
+    snapshotCount: curve.length,
+    allocator_id: "alloc-1",
+    alertCount: { critical: 0, high: 0, medium: 0, low: 0, total: 0 },
+    allKeysStale: false,
+    lastSyncAt: null,
+    hasSyncing: false,
+    hasConnectedKeys: true,
+    liveBaselineMetrics: BASELINE,
+    ...over,
+  } as unknown as MyAllocationDashboardPayload;
+}
+
+/** The factsheet payload for the same series, built independently of the dashboard. */
+function build(returns: DailyReturn[]): FactsheetPayload {
+  const payload = buildAllocatorPortfolioFactsheetPayload(curveOf(returns), {
+    allocatorId: "alloc-1",
+    dailyReturns: returns,
+  });
+  if (payload === null) throw new Error("the builder returned no payload");
+  return payload;
+}
+
+const EXPECTED = build(RETURNS);
+
+/** The value a KPI strip cell prints. */
+function stripValue(term: string): string {
+  const label = screen
+    .getAllByTestId("factsheet-kpi-label")
+    .find((el) => el.querySelector(`[data-term="${term}"]`));
+  if (!label) throw new Error(`the KPI strip has no ${term} cell`);
+  return (
+    label.parentElement!.querySelector('[data-testid="factsheet-kpi-value"]')?.textContent ?? ""
+  );
+}
+
+/** The value of the factsheet rail's row labelled `label`. */
+function railValue(label: string): string {
+  const row = [...document.querySelectorAll("tr")].find(
+    (tr) => tr.querySelector("td")?.textContent === label,
+  );
+  if (!row) throw new Error(`the rail has no "${label}" row`);
+  return row.querySelectorAll("td")[1].textContent ?? "";
+}
+
+function RangeHarness({ range }: { range: readonly [number, number] }) {
+  const { setXRange } = useXRange();
+  return (
+    <button data-testid="zoom" onClick={() => setXRange(range)}>
+      zoom
+    </button>
+  );
+}
+
+/** The factsheet's own `Max DD` with its range set to the days after `cutoff`. */
+async function factsheetMaxDdAfter(payload: FactsheetPayload, cutoff: string): Promise<string> {
+  const last = payload.dates.length - 1;
+  const start = payload.dates.findIndex((d) => d > cutoff);
+  const { unmount } = render(
+    <FactsheetProvider payload={payload} persist={false}>
+      <RangeHarness range={[start, last]} />
+      <FactsheetBody payload={payload} hideHeader hideFooter />
+    </FactsheetProvider>,
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByTestId("zoom"));
+  });
+  const value = stripValue("max_drawdown");
+  unmount();
+  return value;
+}
+
+const cell = (id: string) => screen.getByTestId(id);
+
+describe("the glance prints the factsheet's own figures (293 PERF-01, SC-1, G3)", () => {
+  it("YTD TWR is the factsheet's year-to-date return, and the S2 Total prints the same digits", () => {
+    const { ytd } = EXPECTED.strategyMetrics;
+    // The two engines disagree by tens of points, or this arm could not fail.
+    expect(Math.abs((ytd as number) - BASELINE.ytdTwr)).toBeGreaterThan(0.3);
+
+    render(<AllocationDashboardV2 {...dashboard(RETURNS)} />);
+    expect(cell("glance-ytd").textContent, "glance-ytd").toBe(formatSignedPercent(ytd, 1));
+    expect(cell("glance-ytd").className).toContain("text-positive");
+    expect(railValue("Year-to-date")).toBe(formatSignedPercent(ytd, 2));
+    expect(
+      screen.getByTestId("aum-total-row").querySelector('[data-testid="aum-return-ytd"]')
+        ?.textContent,
+    ).toBe(cell("glance-ytd").textContent);
+  });
+
+  it("Sharpe is the KPI strip's Sharpe, byte for byte", () => {
+    render(<AllocationDashboardV2 {...dashboard(RETURNS)} />);
+    expect(cell("glance-sharpe").textContent).toMatch(/^\d+\.\d\d$/);
+    expect(cell("glance-sharpe").textContent).toBe(stripValue("sharpe"));
+  });
+
+  it("Max DD 12m is the strip's Max DD with the factsheet's range set to the trailing 365 days", async () => {
+    // Last return day 2026-12-20 minus 365 days.
+    const trailingYear = await factsheetMaxDdAfter(EXPECTED, "2025-12-20");
+    // The whole record holds the older -40% day, so a glance reading it would differ.
+    expect(trailingYear).not.toBe(formatUnsignedPercent(EXPECTED.strategyMetrics.max_dd, 1));
+
+    render(<AllocationDashboardV2 {...dashboard(RETURNS)} />);
+    expect(cell("glance-maxdd").textContent, "Max DD string").toBe(trailingYear);
+    expect(cell("glance-maxdd").className).toContain("text-negative");
+    expect(cell("glance-maxdd").className).not.toContain("text-positive");
+  });
+
+  it("with no live baseline the three figures still print: the per-key blank rule does not govern them", () => {
+    render(
+      <AllocationDashboardV2
+        {...dashboard(RETURNS, { liveBaselineMetrics: null as never })}
+      />,
+    );
+    expect(cell("glance-ytd").textContent).toBe(
+      formatSignedPercent(EXPECTED.strategyMetrics.ytd, 1),
+    );
+    expect(cell("glance-sharpe").textContent).toBe(stripValue("sharpe"));
+    expect(cell("glance-maxdd").textContent).toMatch(/^-\d+\.\d%$/);
+  });
+
+  it("with every key stale the glance prints what the factsheet below it prints (OI-11), through its last return day (OI-14)", () => {
+    render(<AllocationDashboardV2 {...dashboard(RETURNS, { allKeysStale: true })} />);
+    expect(screen.getByTestId("dashboard-staleness-banner")).toBeInTheDocument();
+    expect(cell("glance-ytd").textContent).toBe(
+      formatSignedPercent(EXPECTED.strategyMetrics.ytd, 1),
+    );
+    expect(cell("glance-sharpe").textContent).toBe(stripValue("sharpe"));
+    expect(cell("glance-maxdd").textContent).toMatch(/^-\d+\.\d%$/);
+    expect(
+      screen.getByRole("region", { name: "Allocation at a glance" }).textContent,
+    ).toContain("Figures through Dec\u00a020,\u00a02026");
+  });
+
+  it("derives the figures once per payload: a re-render with the same payload adds no call", () => {
+    const props = dashboard(RETURNS);
+    const { rerender } = render(<AllocationDashboardV2 {...props} />);
+    const calls = vi.mocked(bookGlanceFigures).mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    rerender(<AllocationDashboardV2 {...props} />);
+    expect(vi.mocked(bookGlanceFigures).mock.calls.length).toBe(calls);
+  });
+});
