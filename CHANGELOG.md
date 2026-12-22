@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.36] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 6a772e2c
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51186297921`, after the PROD apply of merge `6a772e2c`: sha256 `9d9d57e3…` → `748929da…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 160 → 161, distinct function names 158 → 159, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261222230000_sanitize_user_erases_derived_book.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-22` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.35 → 0.133.162.36.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=368 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 161 — MATCH 158, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51186297921` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51186297921` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.35] - 2026-12-22 — Phase 303 ERASEBOOK: erasing a user also erases their derived book and their saved scenarios
 
 Books the founder ruling of 2026-12-21 on 294's D-02-2 ("Keep, book a follow-up"). `sanitize_user` left the subject's derived equity curve in place, and an automated review of the change found the same gap in saved scenarios, with live share links.
