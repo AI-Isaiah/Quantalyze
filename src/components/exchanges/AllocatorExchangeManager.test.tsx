@@ -1057,7 +1057,10 @@ describe("AllocatorExchangeManager — the removal dialog (294-14, S8.1)", () =>
 // deleted, from this dialog or by the server, and a manager's dialog has its own
 // body and no Disconnect.
 describe("AllocatorExchangeManager — a strategy-linked key (294-14, S8.3, FQ-10)", () => {
-  const OWNER_REFUSAL =
+  // An allocator cannot open the manager-only edit page, so is not sent there.
+  const ALLOCATOR_REFUSAL =
+    "Alpha Single uses this key, so it cannot be deleted. Disconnect it instead.";
+  const BOTH_REFUSAL =
     "Alpha Single uses this key, so it cannot be deleted. Disconnect it instead, or link another key to Alpha Single on its edit page first.";
   const MANAGER_REFUSAL =
     "Alpha Single uses this key, so it cannot be deleted. Link another key to Alpha Single on its edit page first.";
@@ -1104,16 +1107,19 @@ describe("AllocatorExchangeManager — a strategy-linked key (294-14, S8.3, FQ-1
 
   const refusalLine = () => screen.getByTestId("allocator-delete-feeds");
 
-  it.each(["allocator", "both"] as const)(
+  it.each([
+    ["allocator", ALLOCATOR_REFUSAL],
+    ["both", BOTH_REFUSAL],
+  ] as const)(
     "%s: a linked key offers no Delete key, keeps Disconnect key and says why in amber",
-    async (role) => {
+    async (role, sentence) => {
       const dialog = await openDialog(role);
       expect(within(dialog).queryByRole("button", { name: "Delete key" })).not.toBeInTheDocument();
       expect(within(dialog).getByRole("button", { name: "Disconnect key" })).toBeEnabled();
       expect(within(dialog).getByRole("button", { name: "Disconnect key" }).className).toContain(
         "bg-negative",
       );
-      expect(refusalLine()).toHaveTextContent(OWNER_REFUSAL);
+      expect(refusalLine().textContent).toBe(sentence);
       expect(refusalLine().className).toContain("text-warning");
       expect(refusalLine().className).not.toContain("negative");
       expect(dialog.textContent).not.toContain("This key feeds:");
@@ -1139,7 +1145,7 @@ describe("AllocatorExchangeManager — a strategy-linked key (294-14, S8.3, FQ-1
       fireEvent.click(within(dialog).getByRole("button", { name: "Delete key" }));
     });
     const alert = await within(dialog).findByRole("alert");
-    await waitFor(() => expect(alert).toHaveTextContent(OWNER_REFUSAL));
+    await waitFor(() => expect(alert).toHaveTextContent(ALLOCATOR_REFUSAL));
     expect(alert.className).toContain("text-warning");
     expect(alert.className).not.toContain("negative");
     expect(dialog.textContent).not.toContain("KEY_LINKED_TO_STRATEGY");
@@ -1170,7 +1176,7 @@ describe("AllocatorExchangeManager — a strategy-linked key (294-14, S8.3, FQ-1
       await act(async () => {
         fireEvent.click(retry);
       });
-      await waitFor(() => expect(refusalLine()).toHaveTextContent(OWNER_REFUSAL));
+      await waitFor(() => expect(refusalLine()).toHaveTextContent(ALLOCATOR_REFUSAL));
     },
   );
 
@@ -3805,6 +3811,19 @@ describe("AllocatorExchangeManager — the tombstone row and the key row button 
     ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 3, name: "Disconnected" })).toBeNull();
   });
+
+  // 294-PR3-REVIEW WR-02 (founder 2026-12-23): a manager has no book, and an
+  // unknown-identity key's history is excluded by default, so the card promises neither.
+  it.each(["allocator", "both", "manager"] as const)(
+    "%s: the card's subline counts the stopped keys and claims nothing about performance",
+    (role) => {
+      render(
+        <AllocatorExchangeManager hasHoldings={true} role={role} initialKeys={[DISCONNECTED, TOMBSTONE]} />,
+      );
+      const heading = screen.getByRole("heading", { level: 3, name: "Disconnected and deleted keys" });
+      expect(heading.nextElementSibling!.textContent).toBe("2 keys stopped syncing.");
+    },
+  );
 
   it("shows no key-list balance on a disconnected or a deleted row (287 FIND-05)", () => {
     render(

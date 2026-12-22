@@ -1957,7 +1957,6 @@ export function AllocatorExchangeManager({
             <p className="text-xs text-text-muted mt-0.5">
               {disconnectedKeys.length} key
               {disconnectedKeys.length === 1 ? "" : "s"} stopped syncing.
-              Historical holdings stay reflected in past performance.
             </p>
           </div>
           <div className="@container divide-y divide-border border border-border rounded-lg overflow-hidden">
@@ -2160,7 +2159,7 @@ export function AllocatorExchangeManager({
         // S8.3: a key a strategy uses cannot be deleted.
         const refusal =
           deleteFeeds?.state === "ok"
-            ? strategyLinkedRefusal(deleteFeeds.feeds, managerOnly)
+            ? strategyLinkedRefusal(deleteFeeds.feeds, role)
             : null;
         const feedsNote = !deleteFeeds
           ? null

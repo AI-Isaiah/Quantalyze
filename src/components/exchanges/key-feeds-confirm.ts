@@ -1,4 +1,5 @@
 import type { KeyFeed } from "@/lib/key-feeds";
+import type { Role } from "@/lib/types";
 
 /**
  * Phase 213 plan 06: the feeds-aware Disconnect confirm's read and wording,
@@ -100,20 +101,24 @@ export function deleteFeedsNote(check: DeleteFeedsState): { text: string; tone: 
  * UI-SPEC S8.3 (KEY-03, FQ-10): why a key a strategy uses cannot be deleted, or
  * null when it feeds none. Built from the feeds read's names only, never from the
  * server's error, which carries none (a composite's name may be another
- * tenant's). `managerOnly` is not offered Disconnect, so its forms never say it.
+ * tenant's). A `manager` is not offered Disconnect, so its forms never say it; an
+ * `allocator` cannot open the manager-only edit page, so its form never names it.
  */
-export function strategyLinkedRefusal(feeds: readonly KeyFeed[], managerOnly: boolean): string | null {
+export function strategyLinkedRefusal(feeds: readonly KeyFeed[], role: Role): string | null {
   if (feeds.length === 0) return null;
   // A composite holding the key in two windows is one strategy.
   const names = [...new Map(feeds.map((f) => [f.strategy_id, f.name])).values()];
   if (names.some((name) => name === null || name.trim() === "")) {
-    const next = managerOnly ? "Use the contact form to have it checked." : "Disconnect it instead.";
+    const next = role === "manager" ? "Use the contact form to have it checked." : "Disconnect it instead.";
     return `A composite strategy you do not manage uses this key, so it cannot be deleted. ${next}`;
   }
   const several = names.length > 1;
   const subject = several
     ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} use`
     : `${names[0]} uses`;
-  const link = managerOnly ? "Link" : "Disconnect it instead, or link";
+  if (role === "allocator") {
+    return `${subject} this key, so it cannot be deleted. Disconnect it instead.`;
+  }
+  const link = role === "manager" ? "Link" : "Disconnect it instead, or link";
   return `${subject} this key, so it cannot be deleted. ${link} another key to ${several ? "each of them" : names[0]} on its edit page first.`;
 }
