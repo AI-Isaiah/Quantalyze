@@ -6167,6 +6167,15 @@ _D = _BTC_DAYS
             },
             id="never_any_capital",
         ),
+        # Never funded: every level is 0.0, so there is no day the capital ended.
+        pytest.param(
+            {
+                "return_days": [], "realized_terminal_usd": 0.0, "dropped_day_pnl": None,
+                "flows": [], "composed_flows": [],
+                "composed_day_pnl": _nc_pnl_rows({d: 0.0 for d in _D[:4]}),
+            },
+            id="never_funded",
+        ),
         pytest.param(
             {"composed_flows": _nc_flow_rows({_D[0]: 20_000.02})}, id="mt5_ledger_disagrees"
         ),
