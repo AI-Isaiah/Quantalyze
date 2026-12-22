@@ -13,7 +13,7 @@ import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 import { MIN_PAIRED_OBSERVATIONS } from "@/lib/factsheet/joint";
 import type { CorrelationRow } from "@/lib/factsheet/types";
 import { formatDay } from "@/lib/utils";
-import { pctSigned, ratio, signed } from "./format";
+import { intl, pctSigned, ratio, signed } from "./format";
 import { Term } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
 import { estLabelWidth, fitBaselineY, fitTickLabel } from "@/lib/chart-ticks";
@@ -425,7 +425,7 @@ function Kpi({ label, term, value, tone }: { label: string; term?: TermKey; valu
 function correlationCoverage({ paired, through }: CorrelationRow): string | null {
   if (paired === undefined || through === undefined) return null;
   if (through === null) return "no prices";
-  return `${paired} ${paired === 1 ? "day" : "days"} through ${formatDay(through)}`;
+  return `${intl(paired)} ${paired === 1 ? "day" : "days"} through ${formatDay(through)}`;
 }
 
 export function CorrelationStripPanel() {
@@ -452,9 +452,9 @@ export function CorrelationStripPanel() {
   const VB_W = 880;
   // CHART-03 portrait: taller mobile rows; desktop ROW_H = today's literal (26).
   const ROW_H = isMobile ? 40 : 26;
-  // The right gutter holds ρ and, after it, the row's coverage ("233 days through Dec 22, 2026").
+  // The right gutter holds ρ and, after it, the row's coverage ("1,336 days through Dec 22, 2026" at most).
   const RHO_W = isMobile ? 62 : 46;
-  const PAD = { top: 30, right: isMobile ? 370 : 250, bottom: 18, left: 110 };
+  const PAD = { top: 30, right: isMobile ? 386 : 264, bottom: 18, left: 110 };
   const plotW = VB_W - PAD.left - PAD.right;
   const VB_H = PAD.top + rows.length * ROW_H + PAD.bottom;
   const zeroX = PAD.left + plotW / 2;

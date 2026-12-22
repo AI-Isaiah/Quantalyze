@@ -83,13 +83,14 @@ describe("the committed files", () => {
 });
 
 describe("staleBenchmarkFiles", () => {
-  const lasts = Object.values(FILES).map((rows) => rows.at(-1)!.date).sort();
+  // SPX is frozen until Phase 155.2 passes, so no refresh is asked for.
+  const lasts = [ETH_DAILY, GLD_DAILY, IEF_DAILY].map((rows) => rows.at(-1)!.date).sort();
   const daysAfter = (day: string, n: number) =>
     new Date(Date.parse(`${day}T12:00:00Z`) + n * 86_400_000);
 
-  it("names every file once all are past the limit, with the oldest last close", () => {
-    expect(staleBenchmarkFiles(daysAfter(lasts[3], BENCHMARK_FILE_MAX_AGE_DAYS + 1))).toEqual({
-      files: ["spx", "eth", "gld", "ief"],
+  it("names the three refreshable files once all are past the limit, with the oldest last close", () => {
+    expect(staleBenchmarkFiles(daysAfter(lasts[2], BENCHMARK_FILE_MAX_AGE_DAYS + 1))).toEqual({
+      files: ["eth", "gld", "ief"],
       oldest: lasts[0],
     });
   });

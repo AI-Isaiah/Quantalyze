@@ -3,8 +3,10 @@
  * Extends the committed factsheet price files (src/lib/factsheet/data) through the last
  * complete UTC day, from the source they were built from: Yahoo Finance daily `close`.
  *
- *   node scripts/refresh-factsheet-prices.mjs            # eth, gld, ief and spx
- *   node scripts/refresh-factsheet-prices.mjs eth gld    # only these
+ *   node scripts/refresh-factsheet-prices.mjs            # eth, gld and ief
+ *   node scripts/refresh-factsheet-prices.mjs spx        # only when named: it moves a
+ *                                                        # comparator on MT5 factsheets,
+ *                                                        # frozen until Phase 155.2 passes
  *
  * It only appends. If Yahoo no longer agrees with a stored close (a split, a restated
  * price), it writes nothing and names the days, so the difference is explained first.
@@ -15,6 +17,7 @@ import { join } from "node:path";
 const SYMBOLS = { eth: "ETH-USD", spx: "^GSPC", gld: "GLD", ief: "IEF" };
 // The first files rounded an exact half the other way (ETH 2024-06-13, 2025-01-21).
 const TIE = 0.00011;
+const DEFAULT = ["eth", "gld", "ief"];
 const START = Date.parse("2023-04-26T00:00:00Z") / 1000;
 
 /** Yahoo's chart answer as `{date, close}` rows dated before `today`, 4 decimals. */
@@ -49,7 +52,7 @@ export function extend(stored, fetched) {
 
 async function main(names) {
   const today = new Date().toISOString().slice(0, 10);
-  for (const name of names.length > 0 ? names : Object.keys(SYMBOLS)) {
+  for (const name of names.length > 0 ? names : DEFAULT) {
     if (!Object.hasOwn(SYMBOLS, name)) throw new Error(`unknown file "${name}"`);
     const file = join(import.meta.dirname, "../src/lib/factsheet/data", `${name}-daily.json`);
     const url =

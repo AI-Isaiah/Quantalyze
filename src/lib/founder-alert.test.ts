@@ -331,7 +331,7 @@ describe("every kind", () => {
       "warning",
       "Factsheet benchmark prices are out of date",
       asSent(
-        { kind: "factsheet_prices_stale", files: ["spx", "eth"], oldest: "2026-05-08" },
+        { kind: "factsheet_prices_stale", files: ["eth", "gld"], oldest: "2026-05-08" },
         "2026-05-08:2026-12",
       ),
     ],
