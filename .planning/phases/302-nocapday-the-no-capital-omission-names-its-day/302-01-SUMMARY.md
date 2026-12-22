@@ -49,6 +49,14 @@ After review round 1 (same command):
 | N7 again on the corrected residue case | `test_a_nonpositive_omission_names_the_last_time_the_capital_ended`, 1 failed, 279 passed |
 | GREEN after the last restore | `282 passed, 3 warnings in 6.29s` |
 
+After verification. The round 1 fix had disarmed N9 (the new rule answered `[never_any_capital]` first), which the verifier caught. One arm added:
+
+| Step | Line |
+|---|---|
+| N9 the final `return None` to `return min(pnl)` | `[never_funded]`, 1 failed, 282 passed |
+| N8 keep walking, return the first run ever | `test_a_nonpositive_omission_names_the_day_the_capital_ended[with_returns-mt5]`, 8 failed, 275 passed |
+| GREEN after the last restore | `283 passed, 3 warnings in 6.38s` |
+
 Not covered by a neuter: the caller's own `== "nonpositive"` test. Without it the map would hold days for other reasons, and the compose's filter (N12) still drops them, so nothing visible changes.
 
 ## Criterion 3: nothing else moves
