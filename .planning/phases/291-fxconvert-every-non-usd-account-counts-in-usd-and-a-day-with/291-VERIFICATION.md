@@ -209,6 +209,8 @@ No added line in PR-A or PR-B carries TBD, FIXME, XXX, TODO or HACK. The review'
 
 ## Human verification required
 
+⭐ 2026-12-23: the founder confirmed A-1, A-2, A-4, A-5, A-6 and OI-1 as recommended ("291 yes", recorded in `291-CONTEXT.md`), so those six items in the frontmatter are answered. The gap about a Bybit key with a missing euro fixing was not put to him and stays open, so the status does not change. The sentence below is lineage.
+
 See the frontmatter. Awaiting founder confirmation: **A-1, A-2, A-4, A-5, A-6 and UI-SPEC OI-1**. Also open: RESEARCH A2 (neither OKX nor Bybit reports a EUR account unit, so no exchange EUR account path was built) and RESEARCH A1 (whether those venues list EURC and EURI in balance totals is unmeasured).
 
 ## Not checked
