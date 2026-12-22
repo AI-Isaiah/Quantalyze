@@ -13169,7 +13169,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 .limit(1)
                 .execute()
             )
-            rows = res.data or []
+            rows = cast("list[dict[str, Any]]", res.data or [])
             return str(rows[0]["date"]) if rows else None
 
         # A failed read propagates and the job retries: writing the row without its older flows
