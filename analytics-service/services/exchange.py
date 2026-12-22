@@ -306,6 +306,9 @@ BYBIT_EXECUTION_HISTORY_DAYS: int = 730
 #: Bybit V5 ``/v5/position/closed-pnl`` documents a maximum page size of 100; the
 #: request used to send 200 (D-10: set to the documented maximum).
 BYBIT_CLOSED_PNL_LIMIT: int = 100
+#: How far back a full Bybit closed-P&L walk starts, from the wall clock. The derive's write floor
+#: (``job_worker._bybit_write_floor_day``) reads it, so the two cannot drift.
+BYBIT_DAILY_PNL_LOOKBACK_DAYS: int = 365
 #: Wall-clock budget for one ``fetch_daily_pnl`` walk, passed ONLY by the per-key derive
 #: (``read_deadline_s=``). Past it the OKX and Bybit walks stop and set their OWN flag,
 #: ``daily_pnl_deadline_<venue>``, so a key that cannot be read in the budget is refused by name
@@ -2733,8 +2736,10 @@ async def fetch_daily_pnl(
                 #    bybit_daily_totals aggregator unchanged.
                 if since_ms is None:
                     start_ms = int(
-                        (datetime.now(timezone.utc) - timedelta(days=365))
-                        .timestamp() * 1000
+                        (
+                            datetime.now(timezone.utc)
+                            - timedelta(days=BYBIT_DAILY_PNL_LOOKBACK_DAYS)
+                        ).timestamp() * 1000
                     )
                 else:
                     start_ms = since_ms

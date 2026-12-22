@@ -818,9 +818,10 @@ async def _derive_nightly_marked(
 
 class TestNightlyFirstMarkRow:
     """R2-01: the night the reach day EQUALS the first mark day is the night a nightly derive meets
-    first, so the first mark's stored row must survive it (and every later night). R2-02: a stale row
-    on a gap day between the first and the second mark is still reconciled away, because the next
-    mark's return owns that gap (D-05)."""
+    first, so the first mark's stored row must survive it (and every later night). Phase 309 D-02: a
+    row on a gap day older than the archive floor is frozen too. The next mark's return owns that gap
+    (D-05), and the reconcile cleared it on the nights the day was inside the window (pinned by
+    ``test_nav_marks_derive_apply`` ``test_a_stale_realized_row_inside_the_marked_span_is_deleted``)."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("first_back", [REACH_DAYS + 7, REACH_DAYS + 1, REACH_DAYS])
@@ -829,9 +830,9 @@ class TestNightlyFirstMarkRow:
         assert db.csv.get((STRATEGY, _day(today, first_back))) == _STORED
 
     @pytest.mark.asyncio
-    async def test_a_stale_gap_row_after_an_old_first_mark_is_deleted(self) -> None:
+    async def test_a_gap_row_older_than_the_floor_after_an_old_first_mark_is_frozen(self) -> None:
         db, today = await _derive_nightly_marked(REACH_DAYS + 7, gap_after_first=3, stale_back=REACH_DAYS + 5)
-        assert (STRATEGY, _day(today, REACH_DAYS + 5)) not in db.csv
+        assert db.csv.get((STRATEGY, _day(today, REACH_DAYS + 5))) == 0.5
         assert db.csv.get((STRATEGY, _day(today, REACH_DAYS + 7))) == _STORED
 
 
