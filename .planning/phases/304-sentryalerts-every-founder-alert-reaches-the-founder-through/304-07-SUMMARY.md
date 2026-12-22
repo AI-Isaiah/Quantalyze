@@ -97,3 +97,66 @@ No existing rule changes.
 ## Not proven
 
 No real Sentry event was sent. Full suites, coverage and the SQL gates run in CI.
+
+## Follow-up PR #1578: PROOF-01 record (added 2026-12-23)
+
+The follow-up for `304-SFH-01` had no plan and no SUMMARY, so its gates are recorded here.
+
+### SQL arms R1 to R7
+
+Command, one lane per arm: `bash scripts/pg-lane/run.sh --workdir <tmp> --apply <the gate's RED-UNDER-SETUP list, with the edited copy in place of the migration> --gate supabase/tests/test_ops_staleness_check.sql`. `RED-UNDER-M` is the edit, copied from the gate. It is applied to a scratch copy and never to the tree, so there is nothing to restore. Every RED run exits 3.
+
+GREEN on the unedited bytes, exit 0: `NOTICE:  00000: ALL 45 ARMS EXECUTED` (the line goes on to list the arms).
+
+**R1**
+```
+RED-UNDER-M: {"arm":"R1","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_cohort_recovering := (v_p_cohort OR v_owed_cohort) AND","replace":"v_cohort_recovering := v_p_cohort AND","occurrences":1}]}
+ERROR:  P0001: TEST FAILED (R1): after a 503 on the recovered notice the second tick made 0 post(s), returned 0 and sent NULL, expected that notice again: one post, cause recovered_from_run_failed, event recovered, gap_minutes 2880.
+```
+
+**R2**
+```
+RED-UNDER-M: {"arm":"R2","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"v_owed := v_owed || v_prev_failed;","replace":"v_owed := v_owed || v_prev_posts;","occurrences":1}]}
+ERROR:  P0001: TEST FAILED (R2): after a 200 on the recovered notice the next tick made 1 post(s), returned 1 and wrote status ok and {"owed": [], "posts": [{"id": 24, "kind": "cohort_recovered", "opened_at": "2026-11-30T09:00:00Z"}], "episode": {"keys": [], "cohort": false, "keys_opened_at": null, "cohort_opened_at": null}, "backfill_cause": null, "delivery_cause": null, "cron_sync_cause": null, "delivery_failed": 0, "delivery_checked": 1, "delivery_unknown": 0, "backfill_gap_minutes": null, "cron_sync_gap_minutes": 5}, expected ZERO, 0, ok and an empty owed: a recovery the founder has is not sent twice.
+```
+
+**R3**
+```
+RED-UNDER-M: {"arm":"R3","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"'subjects', to_jsonb(v_cleared)));","replace":"'subjects', NULL));","occurrences":1}]}
+ERROR:  P0001: TEST FAILED (R3): after a 503 on the key recovery the second tick made 0 post(s), returned 0 and sent NULL, expected that notice again: one post, cause recovered_from_key_sync_failed, gap_minutes 2880, subjects exactly [a1b2c3d4].
+```
+
+**R4**
+```
+RED-UNDER-M: {"arm":"R4","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"'owed', CASE WHEN v_owed_cohort OR cardinality(v_owed_keys) > 0","replace":"'owed', CASE WHEN FALSE","occurrences":1}]}
+ERROR:  P0001: TEST FAILED (R4): once the heartbeat was fresh again the tick made 0 post(s), returned 0 and sent NULL, expected the refused recovery: one post, cause recovered_from_run_failed, subjects [a1b2c3d4].
+```
+
+**R5**
+```
+RED-UNDER-M: {"arm":"R5","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"(v_p_cohort OR v_owed_cohort) AND NOT v_c_open AND v_hb_new_ok;","replace":"((v_p_cohort AND v_hb_new_ok) OR v_owed_cohort) AND NOT v_c_open;","occurrences":1}]}
+ERROR:  P0001: TEST FAILED (R5): one failed heartbeat after a refused recovery made 1 post(s), returned 1, sent {"cause": "recovered_from_run_failed", "event": "recovered", "ceiling": "2 days", "cron_name": "cron_sync", "detected_at": "2026-12-23T00:53:04.599518+02:00", "gap_minutes": 32513} and wrote {"owed": [], "posts": [{"id": 28, "kind": "cohort_recovered", "opened_at": "2026-11-30T09:00:00Z"}], "episode": {"keys": [], "cohort": false, "keys_opened_at": null, "cohort_opened_at": null}, "backfill_cause": null, "delivery_cause": "non_2xx", "cron_sync_cause": null, "delivery_failed": 1, "delivery_checked": 1, "delivery_unknown": 0, "backfill_gap_minutes": null, "cron_sync_gap_minutes": 5}, expected ZERO posts and the recovery still owed.
+```
+
+**R6**
+```
+RED-UNDER-M: {"arm":"R6","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"WHERE NOT (t = ANY (v_hb_new_tags))","replace":"WHERE NOT (t = ANY (v_hb_new_tags)) OR t = ANY (v_owed_keys)","occurrences":1}]}
+ERROR:  P0001: TEST FAILED (R6): a key failing twice again after its refused recovery made 2 post(s), returned 2, sent {"cause": "key_sync_failed", "event": "outage", "ceiling": "2 days", "subjects": ["a1b2c3d4"], "cron_name": "cron_sync", "detected_at": "2026-12-23T00:53:06.040509+02:00", "gap_minutes": 5} and wrote {"owed": [], "posts": [{"id": 29, "kind": "key_recovered", "subjects": ["a1b2c3d4"], "opened_at": "2026-11-30T09:00:00Z"}, {"id": 30, "kind": "key_outage", "subjects": ["a1b2c3d4"]}], "episode": {"keys": [], "cohort": false, "keys_opened_at": null, "cohort_opened_at": null}, "backfill_cause": null, "delivery_cause": "non_2xx", "cron_sync_cause": null, "delivery_failed": 1, "delivery_checked": 1, "delivery_unknown": 0, "backfill_gap_minutes": null, "cron_sync_gap_minutes": 5}, expected exactly one key_sync_failed outage for [a1b2c3d4].
+```
+
+**R7**
+```
+RED-UNDER-M: {"arm":"R7","apply":[{"kind":"edit","file":"supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql","find":"LIMIT 20)\n                        ELSE ARRAY[]::TEXT[] END;\n      v_owed_keys","replace":")\n                        ELSE ARRAY[]::TEXT[] END;\n      v_owed_keys","occurrences":1}]}
+ERROR:  P0001: TEST FAILED (R7): the first tick made 1 post(s), returned 1 and sent {"cause": "recovered_from_key_sync_failed", "event": "recovered", "ceiling": "2 days", "subjects": ["00000001", "00000002", "00000003", "00000004", "00000005", "00000006", "00000007", "00000008", "00000009", "0000000a", "0000000b", "0000000c", "0000000d", "0000000e", "0000000f", "00000010", "00000011", "00000012", "00000013", "00000014", "00000015", "00000016", "00000017", "00000018", "00000019"], "cron_name": "cron_sync", "detected_at": "2026-12-23T00:53:07.528363+02:00", "gap_minutes": 32513}, expected one key recovery naming exactly the 20 tags 1 to 20.
+```
+
+### Python gates
+
+Run by the verifier on 2026-12-22 from `analytics-service/`; the lines are copied from its report.
+
+| Gate | Neuter edit | Command | RED |
+|---|---|---|---|
+| second recovery | `(now - at) < _RECOVERY_REPEAT_WINDOW_S` to `(now - at) < OPS_ALERT_WINDOW_S` | `pytest tests/test_ops_alert.py -k second_recovery` | `E       assert True is False`, `1 failed, 48 deselected` |
+| cadence route, recovered case | `_settle` calls `_release_window` only when `key[2] != "recovered"` | `pytest tests/test_prober_cadence_alert.py -k answers_503_when_the_page_is_not_confirmed` | `E       AssertionError: assert 503 == 200`, `1 failed, 1 passed, 24 deselected` |
+
+GREEN after `cp` back from the byte backup, `cmp` identical, both files with `-k 'second_recovery or answers_503_when_the_page_is_not_confirmed'`: `3 passed, 72 deselected`.

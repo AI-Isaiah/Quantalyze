@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.162.38] - 2026-12-23 — records: 303 ERASEBOOK shipped and applied, 304 SENTRYALERTS re-verified (4/6), 292's row corrected; the 303 snapshot ratchet row is gone
+
+Planning records and one deleted census row. No product, worker or migration change.
+
+### Removed
+- The `drop_erased_allocator_write` row of `NAME_SET_RATCHET` (`scripts/dump-sql-functions.ts`). The re-dump of v0.133.162.36 carries the function, and `npm run schema:functions:check` then failed with `ratchet-stale: drop_erased_allocator_write`. It passes without the row: 159 names on both sides, 0 ratcheted disagreements.
+
+### Added
+- **The Phase 303 planning records**, with the founder's ruling of 2026-12-23 ("Yes, delete and merge (Recommended)"): erasing a user also deletes their saved scenarios, their shared links stop, and the one-file exception in the frozen-spine test is accepted. The PROD readings after the apply are recorded: the function bodies match the migration file, both triggers are enabled, and no erased account needs a backfill.
+- **The missing proof record of #1578** (`304-07-SUMMARY.md`): the edit and the RED line of staleness arms R1 to R7 and of its two Python gates.
+
+### Changed
+- **Phase 304 is re-verified at 4/6 and stays open.** `304-SFH-01` is closed. Criterion 2 is not met as worded: a strategy rejected and resubmitted within one UTC hour shares one Sentry issue, so the second mail may not be sent while the alert is recorded as sent. Criterion 6 missed the proof record above, which was added after the verdict and is not re-judged.
+- **Phase 303 is closed.** Its verification passed, the migration was read back on PROD and the baseline is re-dumped.
+- STATE and ROADMAP: 292 KEYHOLDINGS read "Not started" although PR-A is on main and PR-B (#1560) and PR-C (#1562) are open and held.
+
+### Notes
+- **Open for 304:** the founder's answer on the same-hour resubmission, or a code change. The marked test lead of 2026-12-22 was accepted by Sentry and its mail did not arrive. The likely reason is that its issue was resolved 43 seconds later; that is an inference and not a measurement.
+- **Follow-up for 303, not taken yet:** one PROD reading, that the derived book still takes writes after the next nightly compose with the new trigger in place.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.

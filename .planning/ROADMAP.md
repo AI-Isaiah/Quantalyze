@@ -171,7 +171,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [x] **Phase 300: OUTOFWINDOW — a book's out_of_window_flow untrustworthy verdict is traced to its cause and fixed** - Booked 2026-12-20 from 287 FINDINGS by founder ruling: the blocking reason behind the screen book's "rebuilding" state, traced in code and on PROD and fixed at its cause (completed 2026-12-21)
 - [ ] **Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed** - Booked 2026-12-20 from 287 FINDINGS by founder ruling: the live Bybit key's nightly mark refused since 2026-11-30, traced against the Bybit v5 wallet docs and fixed at its cause
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
-- [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
+- [x] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294 (completed 2026-12-23)
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
@@ -741,14 +741,14 @@ Plans:
 **Success Criteria** (what must be TRUE):
 1. After `sanitize_user` on a subject who owns a derived book curve, no `allocator_equity_derived` row, and no other stored book derivative the plan names, carries that subject's data. A SQL gate in `supabase/tests` proves it on a seeded subject, and proves that another allocator's rows are untouched.
 2. Outside an erasure nothing changes: a key disconnect, delete or reconnect keeps the key's history in the book as 294 shipped it, and the same SQL gate proves a delete outside `sanitize_user` leaves the curve in place.
-3. The migration's `sanitize_user` body equals the newest shipped body plus the one deletion, with signature, attributes, `SET search_path`, comments and ACL unchanged, shown by a diff in the plan SUMMARY.
+3. The migration's `sanitize_user` body equals the newest shipped body plus the one deletion, with signature, attributes, `SET search_path`, comments and ACL unchanged, shown by a diff in the plan SUMMARY. ⛔ CORRECTED 2026-12-22 (coordinator, after four verified review findings): "added deletions only", 0 removed lines; the body also deletes the subject's `scenarios`, whose share links outlived an erasure, and repeats both deletes on a second call, and the migration adds an insert trigger that keeps a late write out. The founder approved the scenarios deletion on 2026-12-23 ("Yes, delete and merge (Recommended)").
 4. The migration ships with `migration-reviewer` and `rls-policy-auditor` both clean before the merge, because PROD auto-applies once `apply-test` succeeds, and the baseline is re-dumped after the PROD apply.
 5. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
-**Plans:** 0 plans
+**Plans:** 1/1 plans executed
 **UI hint**: no
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 303-01-PLAN.md — the migration, the trigger, thirteen gate arms and the export-hook corrections
 
 ### Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry
 
@@ -789,7 +789,7 @@ Plans:
 | 289. BOOKAUM | 13/13 | In Progress: backend shipped v0.133.162.10 (#1555); UI PR held under P-12 until 155.2; verification human_needed | - |
 | 290. FXRATES | 4/4 | Complete: shipped v0.133.162.0 (#1542); PROD backfill verified value for value, the FX alert rule is in place (delivery unexercised), and the first scheduled 00:20Z PROD run answered 200 on 2026-12-21; verification passed | 2026-12-21 |
 | 291. FXCONVERT | 12/14 | In Progress: PR-A shipped v0.133.162.25 (#1571); PR-B (#1576, plans 07–12) is open and held until 155.2 passes and PR-UI is on main; PR-UI (plans 13–14) waits on 289's UI PR #1564; verification gaps_found (2/4) | - |
-| 292. KEYHOLDINGS | 0/? | Not started | - |
+| 292. KEYHOLDINGS | 10/12 | In Progress: PR-A shipped v0.133.162.13 (#1557); PR-B (#1560) and PR-C (#1562) are open and held until 155.2 passes; plans 09 and 10 wait on 289's UI PR #1564; verification gaps_found (4/5); its planning records are on the branch `phase-292-keyholdings` | - |
 | 293. BOOKPERF | 3/9 | In Progress: PR-A shipped v0.133.162.17 (#1565); plans 04–09 wait on 289's UI PR #1564, held under P-12 until 155.2 | - |
 | 294. KEYREMOVAL | 15/15 | In Progress: PR-1 shipped v0.133.162.14 (#1563), the draft-sweep follow-up v0.133.162.22 (#1573), PR-2 v0.133.162.27 (#1569); PR-3 (plans 13–15) is built, not opened, and waits for the founder's wording answers; verification gaps_found (4/7), not re-verified since #1573 | - |
 | 295. COUNTONCE | 0/? | Not started | - |
@@ -800,8 +800,8 @@ Plans:
 | 300. OUTOFWINDOW | 4/4 | Complete: shipped v0.133.162.6 (#1550); verification passed on the 2026-12-21 PROD readings after the Railway deploy and the nightly derive and compose (id-17 trustworthy, `out_of_window_flow` gone) | 2026-12-21 |
 | 301. UTAMARK | 0/? | Not started | - |
 | 302. NOCAPDAY | 0/? | Not started | - |
-| 303. ERASEBOOK | 0/? | Not started | - |
-| 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 303. ERASEBOOK | 1/1 | Complete: shipped v0.133.162.35 (#1580), migration read back on PROD, baseline re-dumped (v0.133.162.36); verification passed. Follow-up reading, not taken yet: `allocator_equity_derived` still takes writes after the next nightly compose | 2026-12-23 |
+| 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574) and v0.133.162.32 (#1578, `304-SFH-01`, migration on PROD); founder-alert and ops mails confirmed in the founder's inbox; re-verified 2026-12-22, gaps_found (4/6): SC2 waits on a founder answer (a strategy resubmitted within one UTC hour shares an alert), SC6's missing proof record was added afterwards and is not re-judged; the marked test lead's mail did not arrive | - |
 
 
 ---
