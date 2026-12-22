@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.133.162.31] - 2026-12-22 — records: 291 FXCONVERT PR-A shipped and PR-B held, 294 KEYREMOVAL PR-1 and PR-2 shipped, 304 SENTRYALERTS shipped
+
+Records PR. It changes `.planning/` and the release files `VERSION`, `package.json` and `CHANGELOG.md`, and no source, test, script, workflow or migration file. The three phases' records lived only on their unpushed phase branches, because the ship branches filter `.planning/`. No phase is complete: no overview bullet or requirement is ticked and no verification status is raised.
+
+### Phase 291 FXCONVERT (12 of 14 plans)
+- **The phase's planning records reach `main`:** CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS, UI-SPEC, VALIDATION, 14 PLANs, the SUMMARYs of plans 01 to 12, three review reports, SECURITY (secured, plans 01 to 12) and VERIFICATION.
+- **PR-A shipped as v0.133.162.25 (#1571). PR-B (#1576, plans 07 to 12) is open and HELD:** it merges only after 155.2 passes and after PR-UI is on `main`. PR-UI (plans 13 and 14) waits for 289's UI PR #1564.
+- **Verification is `gaps_found`, 2 of 4.** The AUM headline does not yet say when the latest day is incomplete, the per-key native amount and rate are not shown, and a Bybit euro balance without a fixing does not follow the "that day only" rule.
+
+### Phase 294 KEYREMOVAL (15 of 15 plans built)
+- **The phase's planning records reach `main`:** CONTEXT, DISCUSSION-LOG, RESEARCH, PATTERNS, UI-SPEC, VALIDATION, 15 PLANs and SUMMARYs, the reviews of the three PRs, SECURITY and VERIFICATION. ROADMAP now lists the 15 plans.
+- **Shipped:** PR-1 v0.133.162.14 (#1563), the follow-up that keeps a key with holdings when a draft is discarded v0.133.162.22 (#1573), and PR-2 v0.133.162.27 (#1569). **PR-3 (plans 13 to 15: the note and the removal dialog) is built, not opened,** and waits for the founder's wording answers.
+- **Verification is `gaps_found`, 4 of 7, and was not run again after #1573,** which ships the guard its main gap asks for.
+
+### Phase 304 SENTRYALERTS (7 of 7 plans)
+- **The phase is booked in ROADMAP and STATE and its planning records reach `main`:** CONTEXT, RESEARCH, PATTERNS, VALIDATION, 7 PLANs and SUMMARYs, REVIEW, SECURITY and VERIFICATION. It shipped as v0.133.162.28 (#1574).
+- **Delivery test on production, 2026-12-22 15:05Z.** Sentry accepted a marked test lead in under a second, its row went to `sent`, and the rule "Founder alert (304)" fired at 15:05:37Z. Arrival in the founder's inbox is not confirmed, and the ops drill through `/api/prober-cadence-alert` was not run.
+- **Verification is `gaps_found`, 5 of 6.** The open item is `304-SFH-01-STALENESS-RECOVERY-NOT-REPOSTED`, already in `TODOS.md`; it needs a migration in its own PR.
+
+### Notes
+- Each VERIFICATION carries a dated "Records update 2026-12-22" section with what happened after the report.
+- **STATE** also names the three PRs merged today outside a phase: #1570 (the nightly BTC close refresh tries OKX before CoinGecko), #1572 and #1575 (factsheet PDF fixes; an open drawdown reads "Unrecovered"). Its progress block is counted again from disk: 24 phases, 6 complete, 104 of 119 plans.
+- `TODOS.md` is unchanged. The entries 291 and 304 booked or closed reached `main` with #1571 and #1574, and 294 booked and closed none.
+- VERSION and package.json 0.133.162.29 → 0.133.162.31; #1576 names 0.133.162.30.
+
 ## [0.133.162.29] - 2026-12-22 — a drawdown that has not recovered no longer shows a recovery date, and the factsheet PDF keeps headings with their content
 
 Follow-up to #1572, from reading the production PDFs. No computed figure moves: on two invented strategies (236 and 700 days) the text of the report before and after differs only in the open drawdown's three cells, the calendar's December label and the page stamp. The tear sheet's text is identical.
