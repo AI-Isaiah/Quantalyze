@@ -323,7 +323,7 @@ export function SubmitStep({
       };
 
       if (!res.ok) {
-        // The notify-submission email is fire-and-forget — if we get a
+        // The notify-submission alert is fire-and-forget — if we get a
         // 2xx but that callback failed, the strategy is still saved.
         // Here we only surface actual finalize failures.
         //

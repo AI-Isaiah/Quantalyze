@@ -60,7 +60,7 @@ BEGIN
   -- ----- 1. the dedup index still exists ------------------------------------
   -- RED-UNDER: DROP the LIVE for_quants_leads_email_day_uniq index. Without it a
   --            retried "Request a call" POST creates a second lead row and a
-  --            second founder email again (M-0324). `sql` step: the migration
+  --            second founder alert again (M-0324). `sql` step: the migration
   --            self-check re-reads this index at apply time.
   -- RED-UNDER-M: {"arm":"1","apply":[{"kind":"sql","stmt":"DROP INDEX public.for_quants_leads_email_day_uniq"}]}
   SELECT i.indexdef, ix.indisunique
@@ -177,7 +177,7 @@ BEGIN
   BEGIN
     INSERT INTO for_quants_leads (name, firm, email, source)
     VALUES ('dedupe test', 'dedupe firm', upper(v_email), 'request_call');
-    RAISE EXCEPTION 'TEST FAILED (4a): a SECOND request_call row with the same lower(email) and UTC day was ADMITTED — for_quants_leads_email_day_uniq does not fire, so a retried POST makes a duplicate lead and a duplicate founder email';
+    RAISE EXCEPTION 'TEST FAILED (4a): a SECOND request_call row with the same lower(email) and UTC day was ADMITTED — for_quants_leads_email_day_uniq does not fire, so a retried POST makes a duplicate lead and a duplicate founder alert';
   EXCEPTION WHEN unique_violation THEN
     NULL;  -- expected
   END;

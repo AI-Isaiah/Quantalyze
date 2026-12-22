@@ -337,9 +337,9 @@ describe("email.ts — notification_dispatches audit trail", () => {
     state.insertShouldFail = true;
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    const { notifyFounderNewStrategy } = await import("./email");
+    const { notifyManagerIntroRequest } = await import("./email");
 
-    await notifyFounderNewStrategy("Long Vol Macro", "Jane Manager");
+    await notifyManagerIntroRequest("manager@example.com", "Acme Capital", "Long Vol Macro");
 
     // No dispatch row was written (insert failed).
     expect(state.rows).toHaveLength(0);
@@ -356,9 +356,9 @@ describe("email.ts — notification_dispatches audit trail", () => {
     state.insertShouldThrow = true;
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    const { notifyFounderIntroRequest } = await import("./email");
+    const { notifyManagerIntroRequest } = await import("./email");
 
-    await notifyFounderIntroRequest("Acme Capital", "Long Vol Macro");
+    await notifyManagerIntroRequest("manager@example.com", "Acme Capital", "Long Vol Macro");
 
     expect(state.rows).toHaveLength(0);
     expect(state.sendCalls).toHaveLength(1);
@@ -435,84 +435,6 @@ describe("email.ts — notification_dispatches audit trail", () => {
     expect(state.sendCalls).toHaveLength(0);
     expect(state.rows[0]?.status).toBe("failed");
     expect(state.rows[0]?.error).toBe("PLATFORM_EMAIL not configured");
-  });
-
-  it("WR-01 notifyFounderGeneric: a skip is silent by default and an EmailSkippedError with throwOnSkip, for both skip causes", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    // No sender (Resend configured).
-    vi.stubEnv("PLATFORM_EMAIL", "");
-    vi.resetModules();
-    let mod = await import("./email");
-    let skip = await import("./email-skip");
-    await expect(mod.notifyFounderGeneric("Hi", "<p>x</p>")).resolves.toBeUndefined();
-    const noSender = await mod
-      .notifyFounderGeneric("Hi", "<p>x</p>", { throwOnSkip: true })
-      .catch((e: unknown) => e);
-    expect(noSender).toBeInstanceOf(skip.EmailSkippedError);
-    expect((noSender as InstanceType<typeof skip.EmailSkippedError>).reason).toBe(
-      "platform_email_not_configured",
-    );
-
-    // No Resend client (sender configured).
-    vi.stubEnv("PLATFORM_EMAIL", "test@example.com");
-    vi.stubEnv("RESEND_API_KEY", "");
-    vi.resetModules();
-    mod = await import("./email");
-    skip = await import("./email-skip");
-    await expect(mod.notifyFounderGeneric("Hi", "<p>x</p>")).resolves.toBeUndefined();
-    const noResend = await mod
-      .notifyFounderGeneric("Hi", "<p>x</p>", { throwOnSkip: true })
-      .catch((e: unknown) => e);
-    expect(noResend).toBeInstanceOf(skip.EmailSkippedError);
-    expect((noResend as InstanceType<typeof skip.EmailSkippedError>).reason).toBe(
-      "resend_not_configured",
-    );
-    expect(state.sendCalls).toHaveLength(0);
-  });
-
-  it("round 2 notifyFounderGeneric: a malformed recipient is a skip under throwOnSkip, with a fixed message that never echoes the address", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.stubEnv("ADMIN_EMAIL", "not-an-address");
-    vi.resetModules();
-    const mod = await import("./email");
-    const skip = await import("./email-skip");
-
-    // Default: silent, as before.
-    await expect(mod.notifyFounderGeneric("Hi", "<p>x</p>")).resolves.toBeUndefined();
-
-    const err = await mod
-      .notifyFounderGeneric("Hi", "<p>x</p>", { throwOnSkip: true })
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(skip.EmailSkippedError);
-    expect((err as InstanceType<typeof skip.EmailSkippedError>).reason).toBe(
-      "recipient_invalid",
-    );
-    expect((err as Error).message).not.toContain("not-an-address");
-    expect(state.sendCalls).toHaveLength(0);
-  });
-
-  it("round 2 notifyFounderGeneric: throwOnFailure surfaces a real Resend rejection; the default stays silent", async () => {
-    state.resendShouldFail = true;
-    state.resendError = "Rate limit exceeded";
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.useFakeTimers({ toFake: ["setTimeout"] });
-    try {
-      vi.resetModules();
-      const { notifyFounderGeneric } = await import("./email");
-
-      const silent = notifyFounderGeneric("Hi", "<p>x</p>");
-      await vi.advanceTimersByTimeAsync(2000);
-      await expect(silent).resolves.toBeUndefined();
-
-      const loud = notifyFounderGeneric("Hi", "<p>x</p>", { throwOnFailure: true });
-      const assertion = expect(loud).rejects.toThrow(/Send failed after 3 attempts: Rate limit exceeded/);
-      await vi.advanceTimersByTimeAsync(2000);
-      await assertion;
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("D-04 the sender is read at send time: an env set after import is honoured", async () => {
@@ -673,66 +595,6 @@ describe("email.ts — notification_dispatches audit trail", () => {
       expect.anything(),
       expect.anything(),
     );
-  });
-});
-
-/**
- * resolveManagerName tests — separate describe so we can use a fresh,
- * lightweight mock store without touching the notification_dispatches
- * state. We dynamic-import email.ts here AFTER the module mocks above
- * have been registered, so the `createAdminClient` stub survives.
- */
-describe("resolveManagerName — manager fallback ladder", () => {
-  const USER_ID = "11111111-0000-0000-0000-000000000001";
-
-  async function runWithProfile(
-    profile: Record<string, unknown> | null,
-    user: { id: string; email?: string | null },
-  ): Promise<string> {
-    const { createMockSupabaseClient, createMockStore, seedTable } = await import(
-      "./supabase/mock"
-    );
-    const { resolveManagerName } = await import("./email");
-    const store = createMockStore();
-    if (profile) {
-      seedTable(store, "profiles", [{ id: USER_ID, ...profile }]);
-    }
-    const client = createMockSupabaseClient(store);
-    return resolveManagerName(client, user);
-  }
-
-  it("prefers display_name when present", async () => {
-    const name = await runWithProfile(
-      { display_name: "Alice Quant", company: "Acme Capital" },
-      { id: USER_ID, email: "alice@example.com" },
-    );
-    expect(name).toBe("Alice Quant");
-  });
-
-  it("falls back to company when display_name is null", async () => {
-    const name = await runWithProfile(
-      { display_name: null, company: "Acme Capital" },
-      { id: USER_ID, email: "alice@example.com" },
-    );
-    expect(name).toBe("Acme Capital");
-  });
-
-  it("falls back to email when both profile fields are null", async () => {
-    const name = await runWithProfile(
-      { display_name: null, company: null },
-      { id: USER_ID, email: "alice@example.com" },
-    );
-    expect(name).toBe("alice@example.com");
-  });
-
-  it("returns 'Unknown' when profile row is missing and email is null", async () => {
-    const name = await runWithProfile(null, { id: USER_ID, email: null });
-    expect(name).toBe("Unknown");
-  });
-
-  it("returns 'Unknown' when profile row is missing and email is undefined", async () => {
-    const name = await runWithProfile(null, { id: USER_ID });
-    expect(name).toBe("Unknown");
   });
 });
 

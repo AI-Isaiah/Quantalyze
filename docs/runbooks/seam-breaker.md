@@ -364,21 +364,19 @@ Two consequences an operator must internalise:
   key — but understand that the failure counter survives, so it can re-trip on
   the next failure (see the recovery band).
 
-## Gotcha: the alert can compute correctly and email nobody
+## Gotcha: the alert can compute correctly and notify nobody
 
-The repo's only error-rate alert is the `flag-monitor` cron. Its numerator was
-structurally dead until Phase 141.1 repaired it, and even now
-`sendErrorRateAlert` only sends when **both** `RESEND_API_KEY` and
-`FOUNDER_LP_REPORT_TO` are set — otherwise it returns `action: "alerted"`, logs,
-and **no email leaves the system**. Per the standing note in project memory,
-`RESEND_API_KEY` may not be set in Vercel production.
+The repo's only error-rate alert is the `flag-monitor` cron. It raises a founder
+alert in Sentry. When Sentry does not accept it, the run answers 503. The alert
+is stored and re-sent every 15 minutes, also after the error rate has recovered.
+See [sentry-triage.md](./sentry-triage.md), "Founder alerts".
 
-**Before treating that alert as live, confirm both env vars are set in Vercel
-production.** Otherwise the alert computes correctly and pages nobody, which
+**Before treating that alert as live, confirm the Sentry rule "Founder alert
+(304)" exists.** Without it Sentry takes the event and nobody is notified, which
 looks exactly like "no incidents".
 
-This does not affect `seam.breaker.open` itself — that goes to the Vercel log and
-to Sentry directly, neither of which routes through Resend.
+`seam.breaker.open` is separate: it goes to the Vercel log and to Sentry
+directly, and it is not a founder alert.
 
 ## Unverified / check before relying on
 

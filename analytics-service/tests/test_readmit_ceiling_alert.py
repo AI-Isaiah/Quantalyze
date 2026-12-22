@@ -7,8 +7,8 @@ caused in the first place, so `page_readmit_exhaustions` turns each unpaged row 
 `ops_alert` page and stamps `paged_at` only once a channel really has the page. Every
 test names the business rule it protects.
 
-The Supabase client and `ops_alert` are faked; nothing here reaches Sentry, the founder
-email route or a database. The live detector is proven by plan 04's SQL gate.
+The Supabase client and `ops_alert` are faked; nothing here reaches Sentry or a
+database. The live detector is proven by plan 04's SQL gate.
 """
 
 from __future__ import annotations
@@ -454,8 +454,8 @@ def test_the_cause_for_a_real_uuid_satisfies_the_ops_alert_cause_pattern() -> No
 
 
 def test_the_source_is_a_member_of_ops_alert_sources() -> None:
-    """A source outside the set is paged as 'unrecognised', and the cron route would answer
-    400 to its email, so the founder would not be told about the strategy."""
+    """A source outside the set is paged as 'unrecognised', so the page would lose its
+    source tag."""
     assert readmit_ceiling_alert._SOURCE in ops_alert.OPS_ALERT_SOURCES
 
 

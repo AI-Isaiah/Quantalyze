@@ -43,8 +43,6 @@
 #   *.test-utils.*). Not scanned:
 #   scripts/ (operator tools run by hand, CONTEXT); e2e/, tests/, tools/ (test and lint-plugin
 #     code; e2e specs call .from() against the live client for fixtures).
-#   supabase/functions/notify-admin/index.ts: scanned by hand at HEAD, no .from(), .select() or
-#     .rpc() call (0 chains), named so the omission is a measurement.
 #   Non-Supabase .select( (DOM Selection, SQL strings).
 #   .rpc() set-returning calls are an UNMEASURED residual, not select chains. Upper bound from
 #     RESEARCH: 46 literal-name .rpc() calls over 37 distinct names, 14 distinct names that return

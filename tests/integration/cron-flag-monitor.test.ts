@@ -3,14 +3,14 @@
  *
  * Coverage (per 19-07 PLAN behavior section):
  *   1.  test_unauthorized_returns_401            — auth gate
- *   2.  test_below_threshold_no_action           — errorRate=0.1%, no flip, no email
- *   3.  test_warn_threshold_sends_warn_email     — errorRate=0.3%, no flip, WARN email
- *   4.  test_above_threshold_alerts_only         — errorRate=1%, total>=20, ALERT
- *                                                  email, NEVER flips (Phase 106)
+ *   2.  test_below_threshold_no_action           — errorRate=0.1%, no flip, no alert
+ *   3.  test_warn_threshold_raises_warn_alert    — errorRate=0.3%, no flip, WARN alert
+ *   4.  test_above_threshold_alerts_only         — errorRate=1%, total>=20, founder
+ *                                                  alert, NEVER flips (Phase 106)
  *   5.  test_min_sample_guard                    — total<20, no alert even if errorRate=50%
  *   6.  test_sentry_unreachable_returns_warn     — Sentry 5xx, no alert
  *   7.  test_environment_production_filter       — outbound query carries env filter (Pitfall 8)
- *   8.  test_zero_denominator_alert_after_3_windows  — H-2: streak=3 → SEV-2 email
+ *   8.  test_zero_denominator_alert_after_3_windows  — H-2: streak=3 → founder alert
  *   9.  test_zero_denominator_streak_resets      — H-2: total>0 writes nothing
  *       (the streak is derived from the newest process_key audit row, 2026-12-14)
  *   10. (removed) D-3 kill-switch PGRST fallback — auto-rollback retired (Phase 106)
@@ -18,8 +18,8 @@
  *
  * Mock strategy mirrors src/app/api/cron/founder-lp-report/route.test.ts:
  *   - `vi.mock("server-only", () => ({}))` — jsdom doesn't allow server-only.
- *   - `vi.mock("resend", ...)` with a class so `new Resend(...)` resolves;
- *     all instances share the same `sendMock` for assertions.
+ *   - `vi.mock("@/lib/founder-alert", ...)`: assertions are on the alert's
+ *     kind and fields; `sendMock` answers true, as for a Sentry 2xx.
  *   - `vi.doMock("@/lib/supabase/admin", ...)` per-test for fine-grained
  *     control over feature_flags + audit_log responses. `vi.resetModules()`
  *     between tests so the route imports the freshly mocked admin client.
@@ -32,10 +32,9 @@ import { resolve } from "node:path";
 vi.mock("server-only", () => ({}));
 
 const sendMock = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: (...args: unknown[]) => sendMock(...args) };
-  },
+vi.mock("@/lib/founder-alert", () => ({
+  sendFounderAlert: (alert: unknown) => sendMock(alert),
+  resendQueuedFounderAlerts: async () => undefined,
 }));
 
 // OPS-07 (Phase 163): the terminal denominator arms capture to Sentry alongside
@@ -198,9 +197,6 @@ const ENV_KEYS = [
   "CRON_SECRET",
   "SENTRY_AUTH_TOKEN",
   "SENTRY_ORG_SLUG",
-  "RESEND_API_KEY",
-  "FOUNDER_LP_REPORT_TO",
-  "RESEND_ALERT_FROM",
 ] as const;
 
 describe("/api/cron/flag-monitor", () => {
@@ -212,12 +208,8 @@ describe("/api/cron/flag-monitor", () => {
     process.env.CRON_SECRET = "cron-secret-at-least-16-chars";
     process.env.SENTRY_AUTH_TOKEN = "sentry-token-fake";
     process.env.SENTRY_ORG_SLUG = "quantalyze";
-    process.env.RESEND_API_KEY = "re_fake";
-    process.env.FOUNDER_LP_REPORT_TO = "founder@example.com";
-    // D-12 (DOMAINONE): the alert sender has no fallback, so a send needs it set.
-    process.env.RESEND_ALERT_FROM = "Alerts <alerts@example.com>";
     sendMock.mockReset();
-    sendMock.mockResolvedValue({ id: "email-id" });
+    sendMock.mockResolvedValue(true);
     captureMock.mockClear();
     fetchSpy = vi.spyOn(globalThis, "fetch");
     vi.resetModules();
@@ -260,7 +252,7 @@ describe("/api/cron/flag-monitor", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 2. Below threshold — no flip, no email
+  // 2. Below threshold — no flip, no alert
   // -------------------------------------------------------------------------
   it("test_below_threshold_no_action: errorRate=0.1% does nothing", async () => {
     mockSentry(1); // 1 error
@@ -276,7 +268,7 @@ describe("/api/cron/flag-monitor", () => {
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body.errorRate).toBeCloseTo(0.001, 5);
-    // No kill-switch flip, no warn email
+    // No kill-switch flip, no alert
     const flips = admin.upsertCalls.filter(
       (c) => c.row.flag_key === "process_key_unified_backbone",
     );
@@ -285,9 +277,9 @@ describe("/api/cron/flag-monitor", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 3. Sub-threshold WARN email
+  // 3. Sub-threshold WARN alert
   // -------------------------------------------------------------------------
-  it("test_warn_threshold_sends_warn_email: errorRate=0.3% sends WARN email only", async () => {
+  it("test_warn_threshold_raises_warn_alert: errorRate=0.3% raises the warning only", async () => {
     mockSentry(3);
     const admin = makeAdminMock({ auditLogTotal: 1000 }); // 0.3%
     vi.doMock("@/lib/supabase/admin", () => ({
@@ -301,8 +293,12 @@ describe("/api/cron/flag-monitor", () => {
     const body = await res.json();
     expect(body.action).toBe("warn_sent");
     expect(sendMock).toHaveBeenCalledTimes(1);
-    const arg = sendMock.mock.calls[0][0] as { subject: string };
-    expect(arg.subject).toMatch(/WARN/);
+    expect(sendMock).toHaveBeenCalledWith({
+      kind: "process_key_error_rate_warn",
+      error_rate: 0.003,
+      error_count: 3,
+      total: 1000,
+    });
     const flips = admin.upsertCalls.filter(
       (c) => c.row.flag_key === "process_key_unified_backbone",
     );
@@ -310,7 +306,7 @@ describe("/api/cron/flag-monitor", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 4. Above threshold — kill-switch flip + ALERT email
+  // 4. Above threshold — founder alert, never a kill-switch flip
   // -------------------------------------------------------------------------
   it("test_above_threshold_alerts_only: errorRate=1% alerts but NEVER flips kill-switch (Phase 106)", async () => {
     mockSentry(10);
@@ -331,8 +327,12 @@ describe("/api/cron/flag-monitor", () => {
     );
     expect(flips.length).toBe(0);
     expect(sendMock).toHaveBeenCalledTimes(1);
-    const arg = sendMock.mock.calls[0][0] as { subject: string };
-    expect(arg.subject).toMatch(/ALERT/);
+    expect(sendMock).toHaveBeenCalledWith({
+      kind: "process_key_error_rate",
+      error_rate: 0.01,
+      error_count: 10,
+      total: 1000,
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -549,26 +549,30 @@ describe("/api/cron/flag-monitor", () => {
     expect(body.errorRate).toBeCloseTo(0.01, 5);
     expect(body.action).toBe("alerted");
     // ...and the founder was actually paged. An alert that computes a rate but
-    // sends no email is the same silence in a different costume.
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    const email = sendMock.mock.calls[0][0] as {
-      subject: string;
-      to: string;
-    };
-    expect(email.subject).toMatch(/\[ALERT\]/);
-    expect(email.subject).toContain("1.00%");
-    expect(email.to).toBe("founder@example.com");
+    // raises nothing is the same silence in a different costume.
+    expect(sendMock.mock.calls).toStrictEqual([
+      [
+        {
+          kind: "process_key_error_rate",
+          error_rate: 0.01,
+          error_count: 10,
+          total: 1000,
+        },
+      ],
+    ]);
   });
 
   // -------------------------------------------------------------------------
   // 8. H-2 — zero-denominator streak escalates after 3 windows
   // -------------------------------------------------------------------------
-  it("test_zero_denominator_alert_after_3_windows: streak=3 sends SEV-2 email", async () => {
+  it("test_zero_denominator_alert_after_3_windows: streak=3 raises process_key_no_attempts", async () => {
     mockSentry(0);
+    // Three whole empty 15-minute windows since the newest attempt, in the
+    // database's `+00:00` shape.
+    const at = new Date(Date.now() - 46 * 60 * 1000);
     const admin = makeAdminMock({
       auditLogTotal: 0,
-      // Three whole empty 15-minute windows since the newest attempt.
-      lastAttemptAt: new Date(Date.now() - 46 * 60 * 1000).toISOString(),
+      lastAttemptAt: at.toISOString().replace(/Z$/, "456+00:00"),
     });
     vi.doMock("@/lib/supabase/admin", () => ({
       createAdminClient: () => admin,
@@ -584,11 +588,9 @@ describe("/api/cron/flag-monitor", () => {
     // Derived, not stored: a stored counter would be rejected by the column
     // CHECK (23514), which is how the old one never persisted on PROD.
     expect(admin.upsertCalls).toHaveLength(0);
-    // SEV-2 email sent
-    expect(sendMock).toHaveBeenCalledTimes(1);
-    const arg = sendMock.mock.calls[0][0] as { subject: string };
-    expect(arg.subject).toMatch(/H-2/);
-    expect(arg.subject).toMatch(/SEV-2/);
+    expect(sendMock.mock.calls).toStrictEqual([
+      [{ kind: "process_key_no_attempts", last_attempt_at: at.toISOString() }],
+    ]);
   });
 
   // -------------------------------------------------------------------------
@@ -605,7 +607,7 @@ describe("/api/cron/flag-monitor", () => {
       makeReq({ authorization: `Bearer ${process.env.CRON_SECRET}` }),
     );
     expect(admin.upsertCalls).toHaveLength(0);
-    // No SEV-2 email — first non-zero window after a streak does NOT alert
+    // No alert — first non-zero window after a streak does NOT alert
     expect(sendMock).not.toHaveBeenCalled();
   });
 
@@ -702,9 +704,9 @@ describe("/api/cron/flag-monitor", () => {
       });
 
       // A failed read is NOT a zero window: advancing the H-2 streak would
-      // eventually page with the wrong story (the SEV-2 email asserts "no
-      // traffic OR the audit-write is failing", both false here), and the
-      // no-traffic email must not fire either.
+      // eventually page with the wrong story (the no-attempts alert asserts "no
+      // attempt for two windows", false here), and the
+      // no-traffic alert must not fire either.
       expect(admin.upsertCalls).toHaveLength(0);
       expect(sendMock).not.toHaveBeenCalled();
     });
@@ -894,7 +896,7 @@ describe("/api/cron/flag-monitor", () => {
       // for a fault that lives in the Sentry query.
       expect(captureArgs.tags.denominator_read_failed).toBeUndefined();
 
-      // No zero-traffic story, and no email — same reasoning as the
+      // No zero-traffic story, and no founder alert — same reasoning as the
       // denominator arms above.
       expect(
         admin.upsertCalls.filter(
@@ -1039,32 +1041,6 @@ describe("/api/cron/flag-monitor", () => {
       (c) => c.row.flag_key === "process_key_unified_backbone",
     );
     expect(flips.length).toBe(0);
-  });
-
-  // -------------------------------------------------------------------------
-  // I-T6 — RESEND_API_KEY missing in ALERT path: alert-only monitor never
-  // flips the (retired) kill-switch and skips the email, action='alerted'.
-  // -------------------------------------------------------------------------
-  it("I-T6: missing RESEND_API_KEY skips the alert email and NEVER flips the kill-switch (Phase 106)", async () => {
-    delete process.env.RESEND_API_KEY;
-    mockSentry(10);
-    const admin = makeAdminMock({ auditLogTotal: 1000 }); // 1%
-    vi.doMock("@/lib/supabase/admin", () => ({
-      createAdminClient: () => admin,
-    }));
-    const handler = await loadHandler();
-    const res = await handler(
-      makeReq({ authorization: `Bearer ${process.env.CRON_SECRET}` }),
-    );
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.action).toBe("alerted");
-    const flips = admin.upsertCalls.filter(
-      (c) => c.row.flag_key === "process_key_unified_backbone",
-    );
-    expect(flips.length).toBe(0);
-    // Resend was never instantiated (resendKey absent), so send was never called.
-    expect(sendMock).not.toHaveBeenCalled();
   });
 
   // -------------------------------------------------------------------------

@@ -11,11 +11,10 @@ name, and restored. See the plan 04 SUMMARY for the neuter applied and the
 exact failure observed per behaviour.
 
 Phase 164.6.8 plan 01 re-pointed the escalation at ``services.ops_alert.page``
-(the shared channel): the window, the capture and the email POST now live
-there and are keyed by (source, cause, event). Assertions here were MOVED, never
-deleted -- see the plan 01 SUMMARY for each moved pin and why. The email POST
-itself is stubbed in the sync tests below (it is proven in
-tests/test_ops_alert.py); the leak test drives the real POST.
+(the shared channel): the window and the capture live there and are keyed by
+(source, cause, event). Assertions here were MOVED, never deleted -- see the plan 01
+SUMMARY for each moved pin and why. Sentry's confirmation of each capture is stubbed
+here (it is proven in tests/test_sentry_ack.py and tests/test_ops_alert.py).
 """
 
 from __future__ import annotations
@@ -30,8 +29,6 @@ from fastapi.testclient import TestClient
 from routers import cron as cron_mod
 from services import ops_alert
 from tests.app_factory import build_test_app
-
-_REAL_SCHEDULE_FOUNDER_EMAIL = ops_alert._schedule_founder_email
 
 # An obviously-fake canary, used ONLY to prove the key never lands in a log
 # record or an escalation call.
@@ -62,16 +59,23 @@ class _FakeClock:
         self.now += seconds
 
 
+class _Confirm:
+    """Stands in for ``sentry_ack.confirmed``: ``answer`` is whether Sentry took it."""
+
+    def __init__(self) -> None:
+        self.answer = True
+
+    async def __call__(self, _event_id: str, _timeout: float) -> bool:
+        return self.answer
+
+
 @pytest.fixture(autouse=True)
-def _stub_founder_email(monkeypatch):
-    """The sync TestClient tears its event loop down with the request, so a
-    background email task cannot be observed here; stub the scheduler and keep
-    the payloads. The real POST is proven in tests/test_ops_alert.py and in the
-    leak test below."""
-    emails: list[Any] = []
-    monkeypatch.setattr(ops_alert, "_schedule_founder_email", emails.append)
-    monkeypatch.delenv("OPS_ALERT_APP_URL", raising=False)
-    return emails
+def confirm(monkeypatch):
+    """No event leaves the test: every captured event reads as confirmed unless a
+    test says otherwise."""
+    stub = _Confirm()
+    monkeypatch.setattr(ops_alert.sentry_ack, "confirmed", stub)
+    return stub
 
 
 @pytest.fixture
@@ -156,8 +160,8 @@ def test_accepted_body_returns_200_and_logs_the_measurement(client, caplog):
             json=_body(gap_minutes=625, ceiling="10:25:00"),
         )
 
-    # The body is accepted (not a 4xx) and logged. This fixture has no Sentry DSN and
-    # a stubbed email, so no channel took the page and the route answers 503 (WR-03).
+    # The body is accepted (not a 4xx) and logged. This fixture has no Sentry DSN, so
+    # no event was sent and the route answers 503 (WR-03).
     assert resp.status_code == 503
     records = _route_records(caplog)
     assert len(records) == 1, (
@@ -166,14 +170,14 @@ def test_accepted_body_returns_200_and_logs_the_measurement(client, caplog):
     )
     # This test runs the REAL Sentry SDK with no DSN, so the capture returns no event
     # id. Phase 245 (ALRT-02, F3) makes that its own ERROR line: the floor line
-    # ``ops_alert.page`` logs on every call, plus the no-event-id line.
+    # ``ops_alert.page`` logs on every call, plus the not-delivered line.
     helper = _helper_records(caplog)
     assert len(helper) == 2, (
         "ops_alert.page logs its own ERROR line on every call, and with no DSN a "
-        "second ERROR line saying the capture has no event id: "
+        "second ERROR line saying the page is not delivered: "
         + repr([r.getMessage() for r in helper])
     )
-    assert sum("no event id" in r.getMessage() for r in helper) == 1
+    assert sum("reason=no_event_id" in r.getMessage() for r in helper) == 1
     assert "625" in records[0].message
     assert "10:25:00" in records[0].message
     assert "2026-09-18T12:00:00" in records[0].message, (
@@ -301,7 +305,7 @@ def test_two_alerts_either_side_of_window_produce_two_escalations(
         r2 = client.post("/api/prober-cadence-alert", json=_body())
 
     # The second capture is past the Sentry rule's action interval plus the credit
-    # margin, so it is credited and the route answers 200 with no email at all.
+    # margin, so it is credited and the route answers 200.
     assert r1.status_code == 200 and r2.status_code == 200
     assert spy.capture_message.call_count == 2, (
         "the operator signal must return once the repeat horizon has passed"
@@ -312,8 +316,8 @@ def test_the_hourly_repeat_of_a_credited_outage_answers_200_not_a_false_503(
     client, monkeypatch
 ):
     """R2-M1. The ops_staleness_check cadence re-posts a sustained outage hourly. A post
-    at WINDOW + 1 used to be admitted, uncredited (inside the credit margin) and, with
-    no founder email, undelivered: a 503 for an incident already paged. It must answer
+    at WINDOW + 1 used to be admitted, uncredited (inside the credit margin) and so
+    undelivered: a 503 for an incident already paged. It must answer
     200 with no second capture; past the horizon it pages again, credited, also 200."""
     spy = MagicMock()
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
@@ -334,9 +338,8 @@ def test_a_repeat_after_the_window_still_answers_503_when_nothing_delivers(
     client, monkeypatch
 ):
     """R2-M1's counterpart: holding a repeat must never mask a real delivery failure. No
-    Sentry event id and no email means no channel, so the post at WINDOW + 1 (suppressed
-    behind the holder, whose outcome is False) answers 503 again rather than a 200 for a
-    page nobody received."""
+    Sentry event id means nothing was sent: the post at WINDOW + 1 answers 503 again
+    rather than a 200 for a page nobody received."""
     spy = MagicMock()
     spy.capture_message.return_value = None
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
@@ -471,8 +474,8 @@ def test_a_recovered_event_pages_as_recovered(client, monkeypatch, caplog):
 def test_a_page_no_channel_delivered_answers_503(client, caplog, event):
     """WR-03: the route used to answer 200 once it had RECEIVED the post, so the SQL
     caller's delivery check read 'delivered' for a page no human got, and the
-    once-per-episode rule never re-sent it. No DSN (no Sentry event id) and a stubbed
-    email mean no channel delivered: the route must say so with a non-2xx."""
+    once-per-episode rule never re-sent it. No DSN (no Sentry event id) means nothing
+    was sent: the route must say so with a non-2xx."""
     with caplog.at_level("ERROR"):
         resp = client.post(
             "/api/prober-cadence-alert",
@@ -588,7 +591,7 @@ def test_escalation_that_raises_does_not_change_response_or_propagate(
     with caplog.at_level("ERROR", logger="quantalyze.analytics"):
         resp = client.post("/api/prober-cadence-alert", json=_body())
 
-    # A failed Sentry capture plus no email is a page nobody received: 503 (WR-03),
+    # A failed Sentry capture is a page nobody received: 503 (WR-03),
     # never an unhandled 500 that would drop the structured contract.
     assert resp.status_code == 503, (
         "an escalation-transport failure answers the contracted 503, not a 500 — "
@@ -628,58 +631,20 @@ def test_no_log_or_escalation_carries_the_request_service_key(
     assert _CANARY_SERVICE_KEY not in rendered_escalation
 
 
-@pytest.mark.asyncio
-async def test_the_email_post_never_logs_or_bodies_the_service_key(
-    monkeypatch, caplog
+def test_the_cadence_route_answers_503_when_the_page_is_not_confirmed_and_200_when_it_is(
+    client, monkeypatch, confirm
 ):
-    """The email POST must carry the key in its Authorization header (that is
-    the auth) and NOWHERE ELSE: not in the JSON body, not in any log line, not
-    in the Sentry capture. Drives the REAL scheduler and POST with a fake
-    httpx, through the route.
-    """
-    seen: dict[str, Any] = {}
-
-    class _Client:
-        def __init__(self, **kwargs: Any) -> None:
-            seen["kwargs"] = kwargs
-
-        async def __aenter__(self) -> "_Client":
-            return self
-
-        async def __aexit__(self, *exc: Any) -> bool:
-            return False
-
-        async def post(self, url: str, *, json: Any = None, headers: Any = None):
-            seen.update(url=url, json=json, headers=headers)
-            return type("R", (), {"status_code": 502})()
-
+    """D-07. An event id is not a delivery: the SQL caller must read "not delivered"
+    until Sentry has answered for that event."""
     spy = MagicMock()
     monkeypatch.setattr(ops_alert, "sentry_sdk", spy)
-    monkeypatch.setattr(
-        ops_alert, "httpx", type("H", (), {"AsyncClient": _Client})
-    )
-    monkeypatch.setattr(
-        ops_alert, "_schedule_founder_email", _REAL_SCHEDULE_FOUNDER_EMAIL
-    )
-    monkeypatch.setenv("SERVICE_KEY", _CANARY_SERVICE_KEY)
-    cron_mod._reset_prober_cadence_alert()
 
-    app = build_test_app(cron_mod.router)
-    transport = httpx.ASGITransport(app=app)
-    with caplog.at_level("ERROR"):
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://test"
-        ) as ac:
-            resp = await ac.post("/api/prober-cadence-alert", json=_body())
-        await ops_alert._drain_ops_alert_tasks_for_tests()
+    confirm.answer = False
+    assert client.post("/api/prober-cadence-alert", json=_body()).status_code == 503
 
-    assert resp.status_code == 200
-    assert seen["headers"] == {"Authorization": f"Bearer {_CANARY_SERVICE_KEY}"}
-    assert _CANARY_SERVICE_KEY not in repr(seen["json"])
-    assert _CANARY_SERVICE_KEY not in " ".join(r.message for r in caplog.records)
-    assert _CANARY_SERVICE_KEY not in repr(spy.mock_calls)
-    # The 502 answer (the Next.js route could not send) is logged by status.
-    assert any("status=502" in r.message for r in caplog.records)
+    confirm.answer = True
+    assert client.post("/api/prober-cadence-alert", json=_body()).status_code == 200
+    assert spy.capture_message.call_count == 2
 
 
 # ---------------------------------------------------------------------------

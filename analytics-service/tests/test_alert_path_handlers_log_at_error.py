@@ -413,10 +413,6 @@ _TARGETS: list[
                 "the recovered floor line: a recovery is not an error (Phase 245 "
                 "CONTEXT [Loud failures]); an outage's floor line is ERROR"
             ),
-            "ops_alert._resolve_ops_alert_url:ValueError@urlsplit": (
-                "a URL that does not parse falls through to the ERROR refusal a few "
-                "lines below, which names the variable"
-            ),
             "ops_alert.await_delivery:Exception@asyncio.shield": (
                 "answers 'not delivered'; both callers (mt5_outage_alert."
                 "_finish_recovered, mt5_validation_liveness._close_after_recovered) "

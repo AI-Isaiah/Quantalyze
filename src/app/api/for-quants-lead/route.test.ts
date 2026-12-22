@@ -46,8 +46,8 @@ vi.mock("next/server", async () => {
  *      handler emits a Retry-After header. We mock the limiter directly.
  *   5. 503 admin-init failure — the admin client factory throws and the
  *      handler returns a 503 with the support email.
- *   6. Fire-and-forget side effects — founder email + PostHog do NOT block
- *      the response even if they throw.
+ *   6. Fire-and-forget side effects — a refused founder alert does not poison
+ *      the response.
  */
 
 function makeRequest(
@@ -161,25 +161,11 @@ vi.mock("@/lib/supabase/admin", () => ({
   },
 }));
 
-const emailState = vi.hoisted(
-  (): { sends: number; shouldThrow: boolean } => ({
-    sends: 0,
-    shouldThrow: false,
-  }),
+// The alert helper is stubbed: true = Sentry took the alert, false = refused.
+const sendFounderAlert = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => true),
 );
-
-// escapeHtml is a visible marker (not identity) so a test can prove a field
-// went through it: an interpolated value that is NOT wrapped in `<<…>>` was
-// never escaped.
-vi.mock("@/lib/email", () => ({
-  escapeHtml: (s: string) => `<<${s}>>`,
-  notifyFounderGeneric: vi.fn(async (..._args: [string, string]) => {
-    emailState.sends += 1;
-    if (emailState.shouldThrow) {
-      throw new Error("simulated email failure");
-    }
-  }),
-}));
+vi.mock("@/lib/founder-alert", () => ({ sendFounderAlert }));
 
 const analyticsState = vi.hoisted(
   (): { captures: number } => ({ captures: 0 }),
@@ -192,7 +178,7 @@ vi.mock("@/lib/analytics", () => ({
 }));
 
 const sentryState = vi.hoisted(
-  (): { captures: Array<{ stage: string; message?: string }> } => ({
+  (): { captures: Array<{ stage: string }> } => ({
     captures: [],
   }),
 );
@@ -200,12 +186,6 @@ const sentryState = vi.hoisted(
 vi.mock("@sentry/nextjs", () => ({
   captureException: (_err: unknown, ctx: { tags: { stage: string } }) => {
     sentryState.captures.push({ stage: ctx.tags.stage });
-  },
-  captureMessage: (
-    message: string,
-    ctx: { tags: { stage: string }; level: string },
-  ) => {
-    sentryState.captures.push({ stage: ctx.tags.stage, message });
   },
 }));
 
@@ -255,26 +235,17 @@ describe("POST /api/for-quants-lead", () => {
     dbState.adminClientShouldThrow = false;
     dbState.updates = [];
     dbState.updateResponseErrorQueue = [];
-    // audit-2026-05-07 G9.B.7 (migration 115): the route now
-    // short-circuits the founder-notify path when ADMIN_EMAIL is
-    // unset, writing notify_error='ADMIN_EMAIL unset' instead of
-    // calling notifyFounderGeneric. The local test runner inherits
-    // an empty ADMIN_EMAIL by default, so set a stub here to keep
-    // every test in this file on the "configured" code path.
-    // Tests that specifically need the unset path opt-out by
-    // setting process.env.ADMIN_EMAIL = "" inside the it() block.
-    process.env.ADMIN_EMAIL = "founder-stub@example.test";
-    emailState.sends = 0;
-    emailState.shouldThrow = false;
     analyticsState.captures = 0;
     rateLimitState.shouldRateLimit = false;
     rateLimitState.retryAfter = 60;
     sentryState.captures = [];
+    sendFounderAlert.mockReset();
+    sendFounderAlert.mockResolvedValue(true);
   });
 
   /**
    * Helper: drain the microtask queue so fire-and-forget after()
-   * callbacks (founder notify + dynamic-imported Sentry capture) have
+   * callbacks (founder alert + dynamic-imported Sentry capture) have
    * a chance to run before the assertion checks them. Two awaits cover
    * the chained promise (after → import('@sentry/nextjs').then(...)).
    */
@@ -320,15 +291,15 @@ describe("POST /api/for-quants-lead", () => {
       });
     });
 
-    it("M-0324: a 23505 unique-violation returns idempotent 200 { ok: true } and fires NO second founder email", async () => {
+    it("M-0324: a 23505 unique-violation returns idempotent 200 { ok: true } and fires NO second founder alert", async () => {
       // After the for_quants_leads_email_day_uniq migration, a same-email/
       // same-day retry hits the unique index and the insert returns 23505. The
       // route must treat that as the SAME idempotent success the original POST
       // returned — NOT a 500 — and crucially must NOT fire a duplicate founder
-      // email (the original submit already sent one). WHY it matters: the whole
-      // point of the dedup is to stop network-retries from spamming the founder
-      // CRM with duplicate leads + duplicate emails. Neuter check: drop the
-      // route's `insertErr?.code === "23505"` early-return and this 200/0-email
+      // alert (the original submit already raised one). WHY it matters: the
+      // whole point of the dedup is to stop network-retries from spamming the
+      // founder with duplicate leads + duplicate alerts. Neuter check: drop the
+      // route's `insertErr?.code === "23505"` early-return and this 200/0-alert
       // assertion fails (the row falls through to the 500 branch).
       dbState.insertErrorCode = "23505";
       const { POST } = await import("./route");
@@ -338,10 +309,10 @@ describe("POST /api/for-quants-lead", () => {
       expect(body.ok).toBe(true);
       // The one path that answers `duplicate`: a request-a-call 23505.
       expect(body.status).toBe("duplicate");
-      // No row recorded (the insert was rejected) and no founder email sent.
+      // No row recorded (the insert was rejected) and no founder alert raised.
       expect(dbState.inserted).toHaveLength(0);
       await flushMicrotasks();
-      expect(emailState.sends).toBe(0);
+      expect(sendFounderAlert).not.toHaveBeenCalled();
     });
 
     it("accepts minimal payload without optional fields", async () => {
@@ -589,56 +560,69 @@ describe("POST /api/for-quants-lead", () => {
     });
   });
 
-  describe("founder notification (T-164.6.6.3.5-11)", () => {
-    // Resolved after the route import so it is the same mock instance the
-    // route holds, even in a file that calls vi.resetModules() elsewhere.
-    async function freshNotifyMock() {
-      const { notifyFounderGeneric } = await import("@/lib/email");
-      const m = vi.mocked(notifyFounderGeneric);
-      m.mockClear();
-      return m;
+  /** Phase 304: a lead is announced by one Sentry alert, never by email. */
+  describe("founder alert (D-11, D-17)", () => {
+    function markers(key: string) {
+      return dbState.updates.filter((u) => u.id === "lead-1" && key in u.payload);
     }
 
-    it("a contact message is not labelled a call request: subject starts `Contact form` and names the topic label", async () => {
+    it.each([
+      ["a request-a-call lead raises lead_request_call", "lead_request_call", VALID_PAYLOAD],
+      ["a contact message raises lead_contact_form", "lead_contact_form", CONTACT_PAYLOAD],
+    ])("%s with the lead's id", async (_label, kind, payload) => {
       const { POST } = await import("./route");
-      const notifyMock = await freshNotifyMock();
-      await POST(makeRequest(CONTACT_PAYLOAD));
+      await POST(makeRequest(payload));
       await flushMicrotasks();
-      expect(notifyMock).toHaveBeenCalledTimes(1);
-      const [subject] = notifyMock.mock.calls[0];
-      expect(subject.startsWith("Contact form")).toBe(true);
-      expect(subject).toContain("Security report");
-      expect(subject).not.toContain("Request a Call");
+      expect(sendFounderAlert.mock.calls).toStrictEqual([
+        [{ kind, id: "lead-1" }],
+      ]);
     });
 
-    it("every interpolated contact field, including reference and topic, goes through escapeHtml", async () => {
-      const { POST } = await import("./route");
-      const notifyMock = await freshNotifyMock();
-      await POST(
-        makeRequest({
-          ...CONTACT_PAYLOAD,
-          firm: "Acme",
-          reference: "cid-ref-0001",
-        }),
-      );
-      await flushMicrotasks();
-      const [, html] = notifyMock.mock.calls[0];
-      // `escapeHtml` is mocked to wrap in <<…>>; an unwrapped value was never escaped.
-      expect(html).toContain("<<Jane Doe>>");
-      expect(html).toContain("<<jane@acme.example>>");
-      expect(html).toContain("<<Acme>>");
-      expect(html).toContain("<<Security report>>");
-      expect(html).toContain("<<cid-ref-0001>>");
-      expect(html).toContain("<<I found a way to read another account's keys.>>");
+    it("an unset ADMIN_EMAIL does not suppress the alert", async () => {
+      vi.stubEnv("ADMIN_EMAIL", "");
+      try {
+        const { POST } = await import("./route");
+        await POST(makeRequest(VALID_PAYLOAD));
+        await flushMicrotasks();
+        expect(sendFounderAlert).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
-    it("a call request keeps its original subject", async () => {
+    it("a refused alert writes notify_attempted_at and the fixed notify_error, never notify_succeeded_at, and the answer is still stored", async () => {
+      sendFounderAlert.mockResolvedValue(false);
       const { POST } = await import("./route");
-      const notifyMock = await freshNotifyMock();
+      const res = await POST(makeRequest(VALID_PAYLOAD));
+      expect(await res.json()).toEqual({ ok: true, status: "stored" });
+      await flushMicrotasks();
+      expect(markers("notify_attempted_at")).toHaveLength(1);
+      expect(markers("notify_error").map((u) => u.payload)).toEqual([
+        { notify_error: "Sentry did not confirm the alert" },
+      ]);
+      expect(markers("notify_succeeded_at")).toHaveLength(0);
+    });
+
+    it("an accepted alert writes notify_attempted_at and no notify_error", async () => {
+      const { POST } = await import("./route");
       await POST(makeRequest(VALID_PAYLOAD));
       await flushMicrotasks();
-      const [subject] = notifyMock.mock.calls[0];
-      expect(subject).toBe("Request a Call: Jane Doe at Acme Quant");
+      expect(markers("notify_attempted_at")).toHaveLength(1);
+      expect(markers("notify_error")).toHaveLength(0);
+      // The helper owns this stamp; the route never writes it.
+      expect(markers("notify_succeeded_at")).toHaveLength(0);
+    });
+
+    it("nothing the visitor typed is passed to the alert", async () => {
+      const { POST } = await import("./route");
+      await POST(
+        makeRequest({ ...CONTACT_PAYLOAD, firm: "Acme", reference: "cid-ref-0001" }),
+      );
+      await flushMicrotasks();
+      // Strict and whole: an extra key would be a leak to a third party.
+      expect(sendFounderAlert.mock.calls).toStrictEqual([
+        [{ kind: "lead_contact_form", id: "lead-1" }],
+      ]);
     });
   });
 
@@ -908,259 +892,6 @@ describe("POST /api/for-quants-lead", () => {
         true,
       );
     });
-
-    it("captures founder_notify failures in Sentry", async () => {
-      emailState.shouldThrow = true;
-      const { POST } = await import("./route");
-      const res = await POST(makeRequest(VALID_PAYLOAD));
-      expect(res.status).toBe(200);
-      await flushMicrotasks();
-      expect(
-        sentryState.captures.some((c) => c.stage === "founder_notify"),
-      ).toBe(true);
-    });
-  });
-
-  /**
-   * G9.B.3 regression batch — the test docblock at the top of this
-   * file claimed "Fire-and-forget side effects — founder email +
-   * PostHog do NOT block the response even if they throw" but no
-   * test actually exercised the throwing path. These tests close
-   * that gap: the lead row MUST still land and the response MUST
-   * still be 200 even when the side-effect helpers reject.
-   */
-  describe("fire-and-forget side-effect resilience (G9.B.3)", () => {
-    it("returns 200 + inserts the lead even when notifyFounderGeneric throws", async () => {
-      emailState.shouldThrow = true;
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const { POST } = await import("./route");
-        const res = await POST(makeRequest(VALID_PAYLOAD));
-        expect(res.status).toBe(200);
-        const body = await res.json();
-        expect(body.ok).toBe(true);
-        expect(dbState.inserted).toHaveLength(1);
-        await flushMicrotasks();
-        // The route's own try/catch wraps notifyFounderGeneric and
-        // emits a console.warn with the [for-quants-lead] founder
-        // notify failed prefix. Pre-fix this was claimed but never
-        // asserted.
-        expect(
-          warnSpy.mock.calls.some((args) =>
-            String(args[0]).includes("founder notify failed"),
-          ),
-        ).toBe(true);
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-
-    it("returns 200 + 1 row + Sentry capture when notifyFounderGeneric throws (G9.B.3 joined contract)", async () => {
-      // Joined contract: a non-blocking failure path must (a) not
-      // poison the response, (b) leave evidence in Sentry AND warn
-      // logs for ops. Pre-fix this was claimed in the docblock but
-      // never tested in one shot.
-      emailState.shouldThrow = true;
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const { POST } = await import("./route");
-        const res = await POST(makeRequest(VALID_PAYLOAD));
-        expect(res.status).toBe(200);
-        expect(dbState.inserted).toHaveLength(1);
-        await flushMicrotasks();
-        expect(
-          sentryState.captures.some((c) => c.stage === "founder_notify"),
-        ).toBe(true);
-        expect(
-          warnSpy.mock.calls.some((args) =>
-            String(args[0]).includes("founder notify failed"),
-          ),
-        ).toBe(true);
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-  });
-
-  /**
-   * G9.B.7 regression — notifyFounderGeneric silently returns early
-   * when ADMIN_EMAIL is unset. Pre-fix: every lead landed in the DB
-   * but the founder was never notified and there was no Sentry
-   * breadcrumb. Post-fix: the route detects the misconfig itself and
-   * surfaces it via Sentry once per process while still returning 200.
-   */
-  describe("missing ADMIN_EMAIL warning (G9.B.7)", () => {
-    it("captures founder_email_unset in Sentry when ADMIN_EMAIL is empty + still returns 200", async () => {
-      const prev = process.env.ADMIN_EMAIL;
-      process.env.ADMIN_EMAIL = "";
-      try {
-        // Reset the module so the once-per-process flag in route.ts
-        // doesn't leak between tests. Next.js route files can't export
-        // a test-only reset helper, so vi.resetModules + a fresh import
-        // is the supported workaround.
-        vi.resetModules();
-        const { POST } = await import("./route");
-        const res = await POST(makeRequest(VALID_PAYLOAD));
-        expect(res.status).toBe(200);
-        await flushMicrotasks();
-        expect(
-          sentryState.captures.some(
-            (c) => c.stage === "founder_email_unset",
-          ),
-        ).toBe(true);
-      } finally {
-        if (prev === undefined) {
-          delete process.env.ADMIN_EMAIL;
-        } else {
-          process.env.ADMIN_EMAIL = prev;
-        }
-      }
-    });
-  });
-
-  /**
-   * audit-2026-05-07 G9.B.7 (PR-1b extension, migration 115)
-   * — notify-attempt markers regression. The founder CRM uses the
-   *   predicate `notify_attempted_at IS NOT NULL AND
-   *   notify_succeeded_at IS NULL` to surface stuck-pending-notify
-   *   rows. These tests pin the route's after() callback writes so a
-   *   future refactor that drops a marker (or writes the success
-   *   marker before the send) is caught here, not in production.
-   */
-  describe("notify-attempt markers (G9.B.7 / migration 115)", () => {
-    it("clean send → writes notify_attempted_at AND notify_succeeded_at, no notify_error", async () => {
-      const { POST } = await import("./route");
-      const res = await POST(makeRequest(VALID_PAYLOAD));
-      expect(res.status).toBe(200);
-      await flushMicrotasks();
-
-      const updatesForLead = dbState.updates.filter(
-        (u) => u.id === "lead-1",
-      );
-      const attempted = updatesForLead.find(
-        (u) => "notify_attempted_at" in u.payload,
-      );
-      const succeeded = updatesForLead.find(
-        (u) => "notify_succeeded_at" in u.payload,
-      );
-      const errored = updatesForLead.find(
-        (u) => "notify_error" in u.payload,
-      );
-
-      expect(attempted).toBeDefined();
-      expect(typeof attempted!.payload.notify_attempted_at).toBe("string");
-      expect(succeeded).toBeDefined();
-      expect(typeof succeeded!.payload.notify_succeeded_at).toBe("string");
-      expect(errored).toBeUndefined();
-    });
-
-    it("notifyFounderGeneric throws → writes notify_attempted_at + notify_error, NO notify_succeeded_at", async () => {
-      emailState.shouldThrow = true;
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const { POST } = await import("./route");
-        const res = await POST(makeRequest(VALID_PAYLOAD));
-        expect(res.status).toBe(200);
-        await flushMicrotasks();
-
-        const updatesForLead = dbState.updates.filter(
-          (u) => u.id === "lead-1",
-        );
-        const attempted = updatesForLead.find(
-          (u) => "notify_attempted_at" in u.payload,
-        );
-        const succeeded = updatesForLead.find(
-          (u) => "notify_succeeded_at" in u.payload,
-        );
-        const errored = updatesForLead.find(
-          (u) => "notify_error" in u.payload,
-        );
-
-        expect(attempted).toBeDefined();
-        expect(succeeded).toBeUndefined(); // pair-with-attempted predicate fires → CRM badge
-        expect(errored).toBeDefined();
-        expect(errored!.payload.notify_error).toMatch(/simulated email failure/);
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-
-    it("ADMIN_EMAIL unset → writes notify_attempted_at + notify_error='ADMIN_EMAIL unset', NO notify_succeeded_at, helper never invoked", async () => {
-      const prev = process.env.ADMIN_EMAIL;
-      process.env.ADMIN_EMAIL = "";
-      try {
-        vi.resetModules();
-        const sendsBefore = emailState.sends;
-        const { POST } = await import("./route");
-        const res = await POST(makeRequest(VALID_PAYLOAD));
-        expect(res.status).toBe(200);
-        await flushMicrotasks();
-
-        const updatesForLead = dbState.updates.filter(
-          (u) => u.id === "lead-1",
-        );
-        const attempted = updatesForLead.find(
-          (u) => "notify_attempted_at" in u.payload,
-        );
-        const succeeded = updatesForLead.find(
-          (u) => "notify_succeeded_at" in u.payload,
-        );
-        const errored = updatesForLead.find(
-          (u) => "notify_error" in u.payload,
-        );
-
-        expect(attempted).toBeDefined();
-        expect(succeeded).toBeUndefined();
-        expect(errored).toBeDefined();
-        expect(errored!.payload.notify_error).toBe("ADMIN_EMAIL unset");
-        // notifyFounderGeneric MUST NOT be called when ADMIN_EMAIL is
-        // unset — the early-return short-circuits the send so the
-        // helper's lazy "no admin email" warning doesn't fire either.
-        expect(emailState.sends).toBe(sendsBefore);
-      } finally {
-        if (prev === undefined) {
-          delete process.env.ADMIN_EMAIL;
-        } else {
-          process.env.ADMIN_EMAIL = prev;
-        }
-      }
-    });
-  });
-
-  /**
-   * audit-2026-05-07 specialist regression — `founderEmailMissingWarned`
-   * MUST be a once-per-process flag, not once-per-request. A regression
-   * that flipped the guard from `if (!founderEmailMissingWarned)` to
-   * always-fire would spam Sentry with thousands of duplicate
-   * captures the moment the misconfig hit. Pre-fix the suite only
-   * called POST once with ADMIN_EMAIL='' so the load-bearing "second
-   * call MUST NOT re-capture" semantic was unverified.
-   */
-  describe("once-per-process founder_email_unset flag", () => {
-    it("captures founder_email_unset exactly once across multiple POSTs on the same warm instance", async () => {
-      const prev = process.env.ADMIN_EMAIL;
-      process.env.ADMIN_EMAIL = "";
-      try {
-        // Reset the module so the in-memory `founderEmailMissingWarned`
-        // flag starts at false for this test, simulating a cold start.
-        vi.resetModules();
-        const { POST } = await import("./route");
-        await POST(makeRequest(VALID_PAYLOAD));
-        await POST(makeRequest(VALID_PAYLOAD));
-        await POST(makeRequest(VALID_PAYLOAD));
-        await flushMicrotasks();
-        const captures = sentryState.captures.filter(
-          (c) => c.stage === "founder_email_unset",
-        );
-        expect(captures).toHaveLength(1);
-      } finally {
-        if (prev === undefined) {
-          delete process.env.ADMIN_EMAIL;
-        } else {
-          process.env.ADMIN_EMAIL = prev;
-        }
-      }
-    });
   });
 
   /**
@@ -1172,21 +903,19 @@ describe("POST /api/for-quants-lead", () => {
    * during the rolling-deploy window (new code, old schema) would
    * slip through silently with NO console.warn. Post-fix the route
    * captures the response error explicitly and warns. This test
-   * pins the warn AND the contract that the email send still
-   * happens AND the response remains 200.
+   * pins the warn AND the contract that the alert still goes out AND
+   * the response remains 200.
    */
   describe("marker-write response-error visibility (specialist regression)", () => {
-    it("logs a warn AND still sends the founder email AND returns 200 when notify_attempted_at update returns a response error", async () => {
-      // Queue ONE response error — only the notify_attempted_at update
-      // (the FIRST .update().eq() in after()) sees it. The subsequent
-      // notify_succeeded_at update gets a clean response. This pins the
-      // load-bearing claim: a marker-write failure must NEVER block the
-      // actual email send, and the response must remain 200.
+    it("logs a warn AND still raises the founder alert AND returns 200 when notify_attempted_at update returns a response error", async () => {
+      // Queue ONE response error — the notify_attempted_at update (the FIRST
+      // .update().eq() in after()) sees it. This pins the load-bearing claim:
+      // a marker-write failure must NEVER block the alert, and the response
+      // must remain 200.
       dbState.updateResponseErrorQueue.push({
         message:
           'column "notify_attempted_at" of relation "for_quants_leads" does not exist',
       });
-      const sendsBefore = emailState.sends;
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
         const { POST } = await import("./route");
@@ -1194,8 +923,8 @@ describe("POST /api/for-quants-lead", () => {
         expect(res.status).toBe(200);
         await flushMicrotasks();
 
-        // Email send MUST have happened.
-        expect(emailState.sends).toBe(sendsBefore + 1);
+        // The alert MUST have gone out.
+        expect(sendFounderAlert).toHaveBeenCalledTimes(1);
 
         // Warn for the failed attempted-marker write MUST have fired.
         const calls = warnSpy.mock.calls.map((args) => args.join(" "));
@@ -1203,17 +932,6 @@ describe("POST /api/for-quants-lead", () => {
           c.includes("notify_attempted_at marker write failed"),
         );
         expect(warnedAttempted).toBe(true);
-
-        // The success marker MUST still be written (post-error
-        // operation continues — single failed marker doesn't unwind
-        // subsequent writes).
-        const updatesForLead = dbState.updates.filter(
-          (u) => u.id === "lead-1",
-        );
-        const succeeded = updatesForLead.find(
-          (u) => "notify_succeeded_at" in u.payload,
-        );
-        expect(succeeded).toBeDefined();
       } finally {
         warnSpy.mockRestore();
       }
@@ -1224,14 +942,14 @@ describe("POST /api/for-quants-lead", () => {
    * H-0270 — honeypot. The route accepts a hidden `website` field
    * (RequestCallModal renders it off-screen) and treats a non-empty
    * value as an automated-submitter signal: it drops the lead with a
-   * SUCCESS-shaped 200 (no DB insert, no founder email) so the bot
+   * SUCCESS-shaped 200 (no DB insert, no founder alert) so the bot
    * believes it succeeded and never escalates, while the operator still
    * sees the trip via console.warn. A 400 would teach the bot which
    * field to skip. Fail-without-fix: removing the short-circuit lets the
-   * spam row through (dbState.inserted === 1) and fires the email.
+   * spam row through (dbState.inserted === 1) and raises the alert.
    */
   describe("honeypot (H-0270)", () => {
-    it("drops a lead with a populated honeypot: 200 ok, NO insert, NO founder email, operator warn", async () => {
+    it("drops a lead with a populated honeypot: 200 ok, NO insert, NO founder alert, operator warn", async () => {
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
         const { POST } = await import("./route");
@@ -1244,10 +962,10 @@ describe("POST /api/for-quants-lead", () => {
         // Deliberately `stored`-shaped (UI-SPEC "Success means stored" rule 5):
         // a bot must not be able to tell it was dropped.
         expect(body.status).toBe("stored");
-        // Load-bearing: no DB row written, no founder notification fired.
+        // Load-bearing: no DB row written, no founder alert raised.
         expect(dbState.inserted).toHaveLength(0);
         await flushMicrotasks();
-        expect(emailState.sends).toBe(0);
+        expect(sendFounderAlert).not.toHaveBeenCalled();
         // Fail-loud for ops, silent for the bot — AND the trip must carry
         // forensic context (email) so a falsely-dropped real lead is
         // recoverable from logs. Neuter: drop the context arg → undefined.

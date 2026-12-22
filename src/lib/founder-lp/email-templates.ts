@@ -1,13 +1,11 @@
 /**
  * Phase 18 / LP-01 / round-2 — founder LP email templates.
  *
- * Email is a customer-facing surface (the founder receives one a month
- * for the success path, plus a failure alert when the cron breaks).
- * The previous inline templates were the plainest possible HTML — a
- * single `<p>Monthly LP factsheet attached.</p>` for success and a
- * `<p>...</p><pre>...</pre>` pair for failure. This file replaces both
- * with refined, institutional financial-report-style emails aligned to
- * DESIGN.md.
+ * Email is a customer-facing surface (the founder receives one a month).
+ * The previous inline template was the plainest possible HTML, a single
+ * `<p>Monthly LP factsheet attached.</p>`. This file replaces it with a
+ * refined, institutional financial-report-style email aligned to DESIGN.md.
+ * A failed run sends no mail: it raises a founder alert (`@/lib/founder-alert`).
  *
  * Aesthetic: industrial/utilitarian, FactSet/Bloomberg-quarterly-factsheet
  * reference. Mostly typography. Hairline dividers. Color is rare and
@@ -33,9 +31,6 @@
  *  - text-secondary: #4A5568
  *  - text-muted:     #64748B
  *  - accent:         #1B6B5A   (success stripe; "verified")
- *  - negative:       #DC2626   (failure stripe; "losses, errors,
- *                                permanent failures" per DESIGN.md)
- *  - negative-50:    #FEF2F2   (failure error-block fill)
  */
 
 const TOKENS = {
@@ -46,8 +41,6 @@ const TOKENS = {
   textSecondary: "#4A5568",
   textMuted: "#64748B",
   accent: "#1B6B5A",
-  negative: "#DC2626",
-  negative50: "#FEF2F2",
 } as const;
 
 const FONT_SERIF =
@@ -84,15 +77,6 @@ export interface SuccessEmailInputs extends BaseInputs {
   /** PDF byte size — surfaces in the metadata table for trust ("the
    *  attachment that just landed is N KB"). */
   pdfBytes: number;
-}
-
-export interface FailureEmailInputs extends BaseInputs {
-  /** Stable failure tag from `ERROR_CLASS` (e.g. `StrategyNotReady`,
-   *  `PdfTooSmall`, `AlertTimeout`). */
-  errorClass: string;
-  /** Human error message — already bounded by `buildBoundedCtx` upstream
-   *  so a multi-MB upstream error doesn't bloat the email body. */
-  errorMessage: string;
 }
 
 /** Render the monthly success email. Brand stripe is `accent` (verified +
@@ -133,64 +117,8 @@ export function renderSuccessEmailHtml(input: SuccessEmailInputs): string {
   });
 }
 
-/** Render the failure-alert email. Brand stripe is `negative` (DESIGN.md:
- *  "losses, errors, permanent failures") plus a tinted error block. */
-export function renderFailureAlertHtml(input: FailureEmailInputs): string {
-  const monthLabel = esc(input.monthLabel);
-  const errorClass = esc(input.errorClass);
-  const errorMessage = esc(input.errorMessage);
-  const correlation = esc(input.correlationId);
-  return wrapShell({
-    accentColor: TOKENS.negative,
-    title: `[ALERT] Founder LP cron FAILED — ${monthLabel}`,
-    body: `
-      <h1 style="margin:0;font-family:${FONT_SERIF};font-weight:400;font-size:28px;line-height:1.2;letter-spacing:-0.01em;color:${TOKENS.textPrimary};">
-        Founder LP cron failed
-      </h1>
-      <p style="margin:8px 0 0;font-family:${FONT_SERIF};font-size:16px;line-height:1.3;color:${TOKENS.textSecondary};">
-        ${monthLabel} delivery did not complete.
-      </p>
-      <p style="margin:28px 0 0;font-family:${FONT_SANS};font-size:14px;line-height:1.65;color:${TOKENS.textPrimary};">
-        The monthly cron raised a fatal error before the factsheet PDF could
-        be sent. Both Sentry and this email path were attempted; both
-        succeeding means at minimum one signal made it out, but the
-        scheduled delivery did not.
-      </p>
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0 0;border:1px solid ${TOKENS.border};background:${TOKENS.negative50};border-radius:6px;">
-        <tr>
-          <td style="padding:14px 18px;">
-            <div style="font-family:${FONT_SANS};font-size:11px;letter-spacing:0.06em;text-transform:uppercase;color:${TOKENS.textMuted};">
-              error class
-            </div>
-            <div style="margin-top:4px;font-family:${FONT_MONO};font-size:13px;color:${TOKENS.negative};">
-              ${errorClass}
-            </div>
-            <div style="margin-top:14px;font-family:${FONT_SANS};font-size:11px;letter-spacing:0.06em;text-transform:uppercase;color:${TOKENS.textMuted};">
-              message
-            </div>
-            <div style="margin-top:4px;font-family:${FONT_MONO};font-size:13px;line-height:1.55;color:${TOKENS.textPrimary};white-space:pre-wrap;word-break:break-word;">
-              ${errorMessage}
-            </div>
-          </td>
-        </tr>
-      </table>
-      <p style="margin:24px 0 0;font-family:${FONT_SANS};font-size:13px;line-height:1.6;color:${TOKENS.textSecondary};">
-        Runbook:
-        <a href="https://github.com/AI-Isaiah/Quantalyze" style="color:${TOKENS.accent};text-decoration:none;border-bottom:1px solid ${TOKENS.border};">
-          .planning/phase-18/founder-lp-runbook.md
-        </a>
-      </p>
-    `,
-    metadataRows: [
-      ["scheduled", `cron · 09:15 UTC, 1st of month`],
-      ["trace id", correlation],
-    ],
-  });
-}
-
 /** Shared chassis: 560px card, brand strip top, hairline divider, generous
- *  padding, micro-cap brand mark, footer-meta in mono. Both success +
- *  failure share this so a future restyle is one edit. */
+ *  padding, micro-cap brand mark, footer-meta in mono. */
 function wrapShell(input: {
   accentColor: string;
   title: string;
