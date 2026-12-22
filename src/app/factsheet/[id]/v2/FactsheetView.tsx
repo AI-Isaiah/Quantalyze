@@ -3630,11 +3630,11 @@ function FactsheetFooter({
       </p>
       <div className="text-right">
         <p className="font-mono text-micro tracking-[0.18em] text-text-primary">{stamp}</p>
-        {/* The "Page 1 / 1" stamp is a print-only artifact; suppress it on the
-            on-screen composer mount (scenarioMode) while keeping the disclaimer
-            above unconditional. */}
+        {/* The "Page 1 / 1" stamp: not on the composer mount (scenarioMode), and not
+            on paper, where the page cannot know its count. The disclaimer above is
+            unconditional. */}
         {!scenarioMode && (
-          <p className="mt-1 font-mono text-micro uppercase tracking-[0.18em] text-text-muted">
+          <p className="mt-1 font-mono text-micro uppercase tracking-[0.18em] text-text-muted print:hidden">
             Page 1 / 1
           </p>
         )}
