@@ -27,9 +27,11 @@ D-06  First writer wins. ``write_nav_mark`` inserts ``ON CONFLICT DO NOTHING``
       holds no UPDATE or DELETE on the table.
 D-07  Store the native amount and unit, the USD figure and the close day that priced it. A
       USD-family read stores unit ``USD`` with native amounts equal to the USD ones and no
-      ``price_day``. A BTC-unit MT5 account stores unit ``BTC``, its native equity and open
-      profit, the USD figures priced through ``price_live_balance`` at the stored close of
-      ``latest_completed_close_day`` (which IS the mark day), and that day as ``price_day``.
+      ``price_day``. A native-unit MT5 account (``BTC``, ``EUR``) stores its unit, its native
+      equity and open profit, the USD figures priced through ``price_live_balance_stamped`` at
+      the price of ``latest_completed_close_day`` (which IS the mark day), and as ``price_day``
+      the day that price is stamped with: the close day for BTC, the ECB fixing's own date for
+      EUR, which can be days before the mark day under the 290 carry.
       Deribit is multi-currency, so it stores no single native number: ``native_detail``
       carries the per-currency native equity and open profit and ``usd_basis`` (the pricing
       basis of the USD figures: each currency at Deribit's own index read at ``marked_at``).
@@ -66,18 +68,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Final, NamedTuple
 
-import pandas as pd
-
-from services.native_to_usd import price_live_balance
+from services.native_price_sources import PRICED_NATIVE_UNITS, UnitPrices
+from services.native_to_usd import price_live_balance_stamped
 from services.nav_twr import DUST_NAV_FLOOR
 
 #: The table plan 01 created. Named once so a typo cannot split reader from writer.
 MARKS_TABLE: Final[str] = "api_key_nav_marks"
-
-#: The native unit this writer can price into USD (the MT5 BTC-unit account). Any other
-#: native unit is refused with ``native_unit``. ``job_worker._BTC_PRICED_UNIT`` is the same
-#: value, pinned equal by a test.
-PRICED_NATIVE_UNIT: Final[str] = "BTC"
 
 #: The venues whose mark comes from the equity read the derive already makes (D-02), so the
 #: writer adds no venue call for them. Bybit and Binance (L4, D-16) are plan 15's.
@@ -137,7 +133,8 @@ _MARKS_PAGE_SIZE: Final[int] = 1000
 _MARKS_HARD_CAP_PAGES: Final[int] = 1000
 
 _STORED_COLUMNS: Final[str] = (
-    "mark_day,marked_at,venue,nav_usd,open_pnl_usd,nav_native,open_pnl_native,native_unit"
+    "mark_day,marked_at,venue,nav_usd,open_pnl_usd,nav_native,open_pnl_native,native_unit,"
+    "price_day"
 )
 
 
@@ -200,6 +197,8 @@ class StoredMark(NamedTuple):
     nav_native: float | None
     native_unit: str | None
     open_pnl_native: float | None = None
+    #: D-07's ``price_day`` as stored (ISO), ``None`` for a USD-family or Deribit mark.
+    price_day: str | None = None
 
 
 def mark_day_for(marked_at: datetime) -> date:
@@ -253,7 +252,7 @@ def build_mark_read(
     balance_error: bool,
     upnl_unreadable: bool,
     native_unit: str | None = None,
-    btc_closes: pd.Series | None = None,
+    unit_prices: UnitPrices | None = None,
     native_detail: Mapping[str, Any] | None = None,
     refusal: str | None = None,
     marked_equity: tuple[float, float, float] | str | None = None,
@@ -262,7 +261,9 @@ def build_mark_read(
     """Build a mark from the read the derive already made, or return a refusal token. Pure.
 
     ``equity`` and ``open_pnl`` are in the account's own unit: dollars for a USD-family
-    read, the native unit for a native MT5 account (``native_unit`` names it). ``native_detail``
+    read, the native unit for a native MT5 account (``native_unit`` names it, ``unit_prices``
+    is that unit's own price series). A native unit outside ``PRICED_NATIVE_UNITS`` (the price
+    registry's) is refused ``native_unit``. ``native_detail``
     marks a multi-currency read (Deribit) whose native figures are not one number.
     ``refusal`` carries a token the caller already decided (plan 15's positions and wallet
     reasons); it is judged after the read flags and before the arithmetic. With no figures to
@@ -303,7 +304,7 @@ def build_mark_read(
         else:
             equity, open_pnl, marked_wallet = marked_equity
 
-    if native_unit is not None and native_unit != PRICED_NATIVE_UNIT:
+    if native_unit is not None and native_unit not in PRICED_NATIVE_UNITS:
         return "native_unit"
 
     nav_usd: float | None
@@ -326,25 +327,27 @@ def build_mark_read(
         nav_native, open_native = equity, open_pnl
         unit_out = "USD"
     else:
-        # A priced native unit (BTC). Only the close of the mark day itself prices it: an
-        # older close is never used (Pitfall 3), so a missing one refuses the mark.
+        # A priced native unit. Only the price of the mark day itself prices it: an older
+        # one is never used here (Pitfall 3; a EUR carry is already inside that day's value,
+        # applied by ``fx_rates.read_eur_rates``), so a missing one refuses the mark.
         nav_native, open_native = equity, open_pnl
         unit_out = native_unit
         nav_priced = (
-            price_live_balance(float(equity), native_unit, btc_closes, marked_at)
+            price_live_balance_stamped(float(equity), native_unit, unit_prices, marked_at)
             if equity is not None
             else None
         )
         if nav_priced is None:
             return "native_unpriced"
-        nav_usd, priced_day = nav_priced[0], nav_priced[1]
-        price_day = priced_day.date()
+        nav_usd, price_day = nav_priced.usd, nav_priced.rate_day
         open_usd = None
         if open_pnl is not None:
-            open_priced = price_live_balance(float(open_pnl), native_unit, btc_closes, marked_at)
+            open_priced = price_live_balance_stamped(
+                float(open_pnl), native_unit, unit_prices, marked_at
+            )
             if open_priced is None:
                 return "native_unpriced"
-            open_usd = open_priced[0]
+            open_usd = open_priced.usd
 
     if refusal is not None and refusal not in MARK_REFUSAL_TOKENS:
         raise ValueError("build_mark_read: refusal is not in MARK_REFUSAL_TOKENS")
@@ -409,6 +412,7 @@ def _parse_stored(row: Mapping[str, Any]) -> StoredMark:
     nav_native = row.get("nav_native")
     open_pnl_native = row.get("open_pnl_native")
     native_unit = row.get("native_unit")
+    price_day = row.get("price_day")
     return StoredMark(
         mark_day=str(row["mark_day"]),
         marked_at=str(row["marked_at"]),
@@ -418,6 +422,7 @@ def _parse_stored(row: Mapping[str, Any]) -> StoredMark:
         nav_native=None if nav_native is None else float(nav_native),
         native_unit=None if native_unit is None else str(native_unit),
         open_pnl_native=None if open_pnl_native is None else float(open_pnl_native),
+        price_day=None if price_day is None else str(price_day),
     )
 
 

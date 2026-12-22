@@ -15,8 +15,10 @@ Hand literals (every shape below states its own):
 from __future__ import annotations
 
 import dataclasses
+import logging
 import math
 from typing import Any
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -26,15 +28,28 @@ from services.allocator_equity_compose import compose_allocator_equity
 from services.external_flows import ExternalFlow
 from services.job_worker import DispatchOutcome
 from services.nav_twr import NavReconstructionError
+from tests.test_derive_allocator_equity_job import (
+    _EUR_FIXINGS,
+    _EUR_NOW,
+    _btc_key_deal,
+    _eur_fixings_reader,
+)
+from tests.test_mt5_derive_branch import (  # noqa: F401  (autouse: clears the terminal registry)
+    _reset_mt5_terminal_locks,
+)
 from tests.test_nav_marks_compose_roundtrip import (
     KEY,
+    KEY_MT5,
     OKX_MARKS,
     KeyDb,
+    _key_inputs_payload,
     compose_curve,
+    derive_mt5_key,
     derive_okx,
     levels,
     seed_okx_marks,
 )
+from tests.test_nav_marks_derive_apply import seed_mark
 from tests.test_nav_marks_writer import _real_marks_writer  # noqa: F401  (autouse: re-binds the real writer)
 
 
@@ -624,3 +639,286 @@ def test_key_omissions_skips_an_unknown_reason() -> None:
     assert "key_omissions" not in payload
     assert payload["degrade_reasons"] == ["d3_missing_series", "dropped_key", "no_anchor"]
     assert payload["is_trustworthy"] is False
+
+
+# --------------------------------------------------------------------------------------
+# 291 FX-02 (plan 11, R-2): a native key's terminal states its native level and the rate
+# it was priced at, only when the two reproduce its dollar level
+# --------------------------------------------------------------------------------------
+
+#: The five fields 289 writes. A USD key's terminal carries these and nothing else.
+FIVE_KEYS = {"api_key_id", "level_usd", "priced_through", "reading_day", "basis"}
+NATIVE_KEYS = ("native_unit", "native_level", "rate_usd", "rate_day")
+
+
+def _terminals_by_key(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {t["api_key_id"]: t for t in payload["key_terminals"]}
+
+
+def _usd_and_native(level_usd: float, *native: Any) -> dict[str, Any]:
+    """Key A (USD, 100000.0) beside key E at ``level_usd`` with the given native terminal."""
+    return _compose(
+        {"A": _flat(DAYS), "E": _flat(DAYS)},
+        {"A": A_LEVEL, "E": level_usd},
+        native_terminal_by_key={"E": compose_mod.NativeTerminal(*native)},
+    )
+
+
+def test_native_terminal_is_copied_when_it_reproduces_the_level() -> None:
+    """50000 EUR x 1.08 = 54000."""
+    by_key = _terminals_by_key(
+        _usd_and_native(54_000.0, "EUR", 50_000.0, 1.08, "2026-12-18")
+    )
+
+    assert {k: by_key["E"][k] for k in NATIVE_KEYS} == {
+        "native_unit": "EUR",
+        "native_level": 50_000.0,
+        "rate_usd": 1.08,
+        "rate_day": "2026-12-18",
+    }
+    assert by_key["E"]["level_usd"] == 54_000.0
+    assert set(by_key["A"]) == FIVE_KEYS
+
+
+def test_native_terminal_that_disagrees_is_dropped(caplog: pytest.LogCaptureFixture) -> None:
+    """50000 x 1.07 = 53500, not the 54000 beside it: the caption would contradict the Capital
+    column, so the entry keeps 289's form and one warning states a count only."""
+    with caplog.at_level(logging.WARNING, logger=compose_mod.__name__):
+        payload = _usd_and_native(54_000.0, "EUR", 50_000.0, 1.07, "2026-12-18")
+
+    assert set(_terminals_by_key(payload)["E"]) == FIVE_KEYS
+    messages = [r.getMessage() for r in caplog.records if "native" in r.getMessage()]
+    assert messages == [
+        "compose: 1 key terminal(s) keep no native fields, native level x rate disagrees "
+        "with the dollar level"
+    ]
+
+
+def test_btc_terminal_carries_its_close() -> None:
+    """1.0 BTC x 60000.0 = 60000."""
+    entry = _terminals_by_key(
+        _usd_and_native(60_000.0, "BTC", 1.0, 60_000.0, "2026-12-20")
+    )["E"]
+
+    assert {k: entry[k] for k in NATIVE_KEYS} == {
+        "native_unit": "BTC",
+        "native_level": 1.0,
+        "rate_usd": 60_000.0,
+        "rate_day": "2026-12-20",
+    }
+
+
+_GOOD_NATIVE = {
+    "unit": "EUR", "level_native": 50_000.0, "rate_usd": 1.08, "rate_day": "2026-12-18",
+}
+
+
+def test_a_stored_native_terminal_reads_back() -> None:
+    got = compose_mod.read_native_terminal({"native_terminal": dict(_GOOD_NATIVE)})
+
+    assert got == ("EUR", 50_000.0, 1.08, "2026-12-18")
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        None,
+        "EUR",
+        [50_000.0, 1.08],
+        {},
+        {k: v for k, v in _GOOD_NATIVE.items() if k != "rate_day"},
+        {**_GOOD_NATIVE, "unit": 5},
+        {**_GOOD_NATIVE, "unit": "eur"},
+        {**_GOOD_NATIVE, "level_native": True},
+        {**_GOOD_NATIVE, "level_native": "50000"},
+        {**_GOOD_NATIVE, "level_native": float("nan")},
+        {**_GOOD_NATIVE, "level_native": 10**400},
+        {**_GOOD_NATIVE, "rate_usd": 0.0},
+        {**_GOOD_NATIVE, "rate_usd": float("inf")},
+        {**_GOOD_NATIVE, "rate_day": "20261218"},
+        {**_GOOD_NATIVE, "rate_day": 20261218},
+    ],
+)
+def test_a_malformed_stored_native_terminal_reads_as_absent(stored: Any) -> None:
+    """T-291-39: the stored JSONB is untrusted. Any defect reads as absent, never raises."""
+    assert compose_mod.read_native_terminal({"native_terminal": stored}) is None
+
+
+def _stored_member(key_id: str, level: float, native: Any, **api_key: Any) -> dict[str, Any]:
+    return {
+        "id": key_id,
+        "returns": {d: 0.0 for d in DAYS},
+        "api_key": {"exchange": "mt5", **api_key},
+        "payload": {
+            "anchor_usd": level, "flows": [], "venue": "mt5",
+            "realized_terminal_day": LAST, "realized_terminal_usd": level,
+            **({} if native is None else {"native_terminal": native}),
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_compose_job_counts_a_malformed_native_terminal(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from tests.test_allocator_equity_writer_basis import _compose_job
+
+    with caplog.at_level(logging.WARNING, logger="quantalyze.analytics.job_worker"):
+        payload = await _compose_job(
+            [
+                _stored_member("A", A_LEVEL, None),
+                _stored_member("E", 54_000.0, {**_GOOD_NATIVE, "rate_usd": "1.08"}),
+            ]
+        )
+
+    assert set(_terminals_by_key(payload)["E"]) == FIVE_KEYS
+    assert [r.getMessage() for r in caplog.records if "native terminal" in r.getMessage()] == [
+        "derive_allocator_equity: 1 key_inputs row(s) carried an unreadable native terminal; "
+        "their terminals carry no native fields"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_departed_keys_terminal_carries_its_native_fields() -> None:
+    """A departed key is read at its own site. Its end is the curve's last day, so it holds a
+    terminal there."""
+    from tests.test_allocator_equity_writer_basis import _compose_job
+
+    payload = await _compose_job(
+        [
+            _stored_member("A", A_LEVEL, None),
+            _stored_member(
+                "E", 54_000.0, dict(_GOOD_NATIVE), is_active=False,
+                disconnected_at=f"{LAST}T12:00:00+00:00", venue_account_id="acct-eur",
+            ),
+        ]
+    )
+
+    assert _terminals_by_key(payload)["E"]["rate_usd"] == 1.08
+
+
+# --- through the real derive and the real compose job --------------------------------------
+
+#: A EUR ledger whose last deal day (12-17, fixing 1.07) is NOT the latest completed day
+#: (12-20, priced at Friday's 1.08), with an open position (equity above balance). So the
+#: realized terminal, 50000 x 1.07, and the live anchor, 50500 x 1.08, differ.
+_EUR_ACCOUNT = {"equity": 50_500.0, "balance": 50_000.0, "currency": "EUR", "login": 123456}
+_EUR_DEALS = [
+    _btc_key_deal((2026, 12, 15), 0.0),
+    _btc_key_deal((2026, 12, 16), 0.0),
+    _btc_key_deal((2026, 12, 17), 500.0),
+]
+
+
+async def _derive_and_compose(
+    monkeypatch: pytest.MonkeyPatch, account: dict[str, Any], *, db: KeyDb | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """``(key_inputs payload, composed curve payload)`` for one MT5 key on 2026-12-21. Without
+    ``db`` the derive reads no stored mark back, so it anchors on its own live read."""
+    store = db if db is not None else KeyDb()
+    with patch("services.fx_rates.read_eur_fixings", new=_eur_fixings_reader(_EUR_FIXINGS)):
+        result, capture = await derive_mt5_key(
+            monkeypatch, store, account=account, deals=_EUR_DEALS,
+            apply_nothing=db is None, now=_EUR_NOW,
+        )
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    stored = _key_inputs_payload(capture, KEY_MT5)
+    return stored, await compose_curve(store, capture, key=KEY_MT5, venue="mt5")
+
+
+@pytest.mark.asyncio
+async def test_a_eur_keys_live_anchor_reaches_its_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TRACER. Equity 50500 EUR at the 2026-12-18 fixing 1.08 = 54540 USD."""
+
+    stored, payload = await _derive_and_compose(monkeypatch, _EUR_ACCOUNT)
+
+    assert stored.get("native_terminal") == {
+        "unit": "EUR",
+        "level_native": 50_500.0,
+        "rate_usd": 1.08,
+        "rate_day": "2026-12-18",
+    }
+    (entry,) = payload["key_terminals"]
+    assert entry["level_usd"] == pytest.approx(54_540.0, abs=1e-9)
+    assert {k: entry.get(k) for k in NATIVE_KEYS} == {
+        "native_unit": "EUR",
+        "native_level": 50_500.0,
+        "rate_usd": 1.08,
+        "rate_day": "2026-12-18",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_eur_keys_stored_mark_anchor_states_the_marks_own_rate_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The day's mark is already stored (50400 EUR, 54432 USD, priced at the 2026-12-18 fixing
+    and labelled 2026-12-20), so the anchor is the mark. Its rate is 54432 / 50400 = 1.08 and
+    its day is the mark's ``price_day``, never the mark day."""
+    db = KeyDb()
+    seed_mark(
+        db, "2026-12-20", 54_432.0, key=KEY_MT5, venue="mt5", open_pnl=432.0,
+        native_unit="EUR", nav_native=50_400.0, open_pnl_native=400.0,
+        price_day="2026-12-18",
+    )
+
+    stored, payload = await _derive_and_compose(monkeypatch, _EUR_ACCOUNT, db=db)
+
+    assert stored["anchor_usd"] == 54_432.0
+    native = stored.get("native_terminal")
+    assert native == {
+        "unit": "EUR",
+        "level_native": 50_400.0,
+        "rate_usd": pytest.approx(1.08, abs=1e-12),
+        "rate_day": "2026-12-18",
+    }
+    (entry,) = payload["key_terminals"]
+    assert entry["level_usd"] == pytest.approx(54_432.0, abs=1e-9)
+    assert (entry.get("native_level"), entry.get("rate_day")) == (50_400.0, "2026-12-18")
+
+
+@pytest.mark.asyncio
+async def test_a_btc_derive_that_stores_the_days_mark_anchors_on_it_with_its_close_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The everyday path: no mark is seeded, the derive writes the day's mark (2026-12-20) and
+    anchors on the stored row. 1.2 BTC at that day's 61950 close = 74340."""
+    idx = pd.date_range("2026-12-01", "2026-12-20", freq="D")
+    closes = pd.Series(60_000.0, index=idx)
+    closes.iloc[-1] = 61_950.0
+    db = KeyDb()
+    deals = [_btc_key_deal((2026, 12, day), 0.0) for day in (15, 16, 17)]
+
+    result, capture = await derive_mt5_key(
+        monkeypatch, db,
+        account={"equity": 1.2, "balance": 1.0, "currency": "BTC", "login": 123456},
+        deals=deals, closes=closes, now=_EUR_NOW,
+    )
+
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    stored = _key_inputs_payload(capture, KEY_MT5)
+    # Proof the anchor is the stored mark: its instant is the derive's own clock.
+    assert stored["anchor_asof"] == db.marks[(KEY_MT5, "2026-12-20")]["marked_at"]
+    assert stored.get("native_terminal") == {
+        "unit": "BTC",
+        "level_native": 1.2,
+        "rate_usd": pytest.approx(61_950.0, abs=1e-9),
+        "rate_day": "2026-12-20",
+    }
+    payload = await compose_curve(db, capture, key=KEY_MT5, venue="mt5")
+    (entry,) = payload["key_terminals"]
+    assert entry["level_usd"] == pytest.approx(74_340.0, abs=1e-6)
+    assert (entry.get("native_unit"), entry.get("native_level")) == ("BTC", 1.2)
+
+
+@pytest.mark.asyncio
+async def test_a_usd_key_writes_no_native_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    usd = {**_EUR_ACCOUNT, "currency": "USD"}
+
+    stored, payload = await _derive_and_compose(monkeypatch, usd)
+
+    assert stored["anchor_usd"] == 50_500.0
+    assert "native_terminal" not in stored
+    assert set(payload["key_terminals"][0]) == FIVE_KEYS

@@ -137,8 +137,10 @@ function valueBasis(h: HoldingRow, unit: string | null): string | null {
   const mark = h.mark_price_usd;
   const basis = h.price_basis;
   if (basis != null && mark != null && mark === basis.rate) {
-    const stated = `${nativeAmount(h.quantity, h.symbol)} at ${formatEurUsdRate(basis.rate)}, ECB fixing of ${formatCloseDay(basis.fixingDay)}`;
-    return h.symbol === "EUR" ? stated : `${stated}; 1 ${h.symbol} counts as 1 EUR`;
+    // An MT5 row's symbol is an account token; its stored unit is the currency.
+    const code = unit ?? h.symbol;
+    const stated = `${nativeAmount(h.quantity, code)} at ${formatEurUsdRate(basis.rate)}, ECB fixing of ${formatCloseDay(basis.fixingDay)}`;
+    return code === "EUR" ? stated : `${stated}; 1 ${code} counts as 1 EUR`;
   }
   // The stored-close sentence is worded for BTC only (UI-SPEC census row 9).
   if (unit !== "BTC") return null;
