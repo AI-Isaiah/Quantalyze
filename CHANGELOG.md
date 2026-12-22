@@ -29,6 +29,7 @@ The screen half of Phase 294 (KEY-01, KEY-02, KEY-03), after the migration (#156
 - **Two changes to approved text await the founder** (`294-CONTEXT.md`). The approved dialog said a removed key's "positions leave Holdings"; they stay listed, today and after Phase 292 PR-C (#1562). The approved note also stood on Holdings; its figures come from stored positions, not from the recompute, so the note would be untrue there.
 - The disconnect confirm on `/strategies` still says "reflected in past performance" (`294-PR3-REVIEW.md`, WR-08).
 - After the only connected key is removed, Overview shows the connect-a-key card without the note. Profile shows it.
+- **Holdings has two older accessibility defects**, seen in CI while its tab was still in the new axe flow: a table header with no text, and an `h3` directly under the page's `h1`. They are on `main`, not fixed here, and recorded in `294-PR3-REVIEW.md`.
 
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
