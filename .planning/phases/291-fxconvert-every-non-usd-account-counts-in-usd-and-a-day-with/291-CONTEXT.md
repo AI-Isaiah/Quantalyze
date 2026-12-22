@@ -26,6 +26,8 @@ Binding text (quoted, not paraphrased):
 
 Out of this phase: the USD/EUR toggle and the EUR-valued series (296, FX-08), the dated basis-change markers (296, FX-07), the holdings poll for USDT/USDC MT5 accounts and OKX inverse rows (292, FX-04/FX-05), EURR and any Deribit- or Binance-specific holding (P-13), the TypeScript twin of the EUR reader (296).
 
+⭐ **Founder ruling, 2026-12-23: "291 yes"** (relayed by the main session). It accepts, as recommended, **A-1, A-2, A-4, A-5, A-6 and UI-SPEC OI-1**. What was put to him in plain words: euro accounts are converted at the ECB rate and appear in Holdings; the same small-balance limits apply, read as euros; a single strategy on a euro account still is not converted. A-6 was not among those plain words; as recommended it means PR-UI stays held under P-12 (R-5 below), so nothing is released by this ruling. ⛔ **Still open, not put to him:** what a Bybit key's day shows when a euro or BTC price is missing (`291-VERIFICATION.md` gaps). The other UI-SPEC items marked "founder to confirm" (OI-4, OI-6, OI-8 and OI-10 among them) also stay unconfirmed defaults.
+
 PROD state at gather time (Supabase MCP, marker query first, read-only, 2026-12-21): `api_keys` holds MT5 keys with `account_currency` USD (8), BTC (2) and NULL (1), and OKX (5), Bybit (5), Deribit (9) with NULL. **No EUR-denominated key exists.** `allocator_holdings` holds **no** EUR, EURC, EURI, EURR or EURT row. `benchmark_prices` holds EUR fixings 1999-01-04..2026-12-18 (7161 rows, 290's backfill) and BTC 2023-04-25..2026-12-20. So FX-02's EUR half and FX-03 are fixture-verified only; no PROD figure can demonstrate them. The BTC half is live on two MT5 keys.
 
 </domain>
