@@ -2,7 +2,7 @@
 
 ## [0.133.162.22] - 2026-12-22 — Phase 294 KEYREMOVAL PR-2: the book worker re-reads a key's removal before it saves, the dashboard payload says which removals the figures still omit, and no app path treats a deleted key as live
 
-PR-2 of Phase 294 (KEY-01, KEY-02, KEY-03), the app half of the migration shipped in 0.133.162.14 (#1563). The visible note and the new removal dialog are PR-3. 17 commits on the phase branch, grouped below.
+PR-2 of Phase 294 (KEY-01, KEY-02, KEY-03), the app half of the migration shipped in 0.133.162.14 (#1563). The visible note and the new removal dialog are PR-3. 18 commits on the phase branch, grouped below.
 
 ### Added
 - **The pending-recompute read (KEY-01).** `readRecomputeState` and `buildRecomputeNotes` (`src/lib/recompute-state.ts`) turn the owner's job states and the stored curve row into one line per key whose disconnect, delete or reconnect the figures do not include yet: pending, or failed when its recompute ended `failed_final`. A failed read gives `null`, never "nothing pending". `getMyAllocationDashboard` carries the lines as `recomputeNotes`, and `derivedRowComputedAt`, the raw time of the figures. Nothing renders them until PR-3.
@@ -17,6 +17,7 @@ PR-2 of Phase 294 (KEY-01, KEY-02, KEY-03), the app half of the migration shippe
 
 ### Fixed
 - **A draft sweep recomputes the book it took a key from.** Discarding a wizard draft, and the nightly cleanup of abandoned ones, delete the draft's unused key but queued no recompute, on the reasoning that the daily run would pick it up. The daily run reaches a book only through its live keys, so a book that lost its last key kept counting it. Both callers now queue the recompute (`src/lib/recompose-swept-books.ts`); a sweep of 500 keys or more is reported instead of being cut short in silence. For the same reason a note's next run day is null when the book has no live key.
+- **A key with holdings is kept when a draft on it is discarded.** The draft route checks before it calls the sweep, as the sweep itself does since #1573; a check that fails also keeps the key.
 - **A key revoked after its reconnect no longer holds its note open for good:** such a key gets no further derive, so the watermark alone clears the line.
 - An unreadable lifecycle stamp is logged and left out of the watermark instead of failing the compose.
 
