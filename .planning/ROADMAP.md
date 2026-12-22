@@ -172,6 +172,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed** - Booked 2026-12-20 from 287 FINDINGS by founder ruling: the live Bybit key's nightly mark refused since 2026-11-30, traced against the Bybit v5 wallet docs and fixed at its cause
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
+- [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -440,11 +441,27 @@ Plans:
 2. EUR fiat, EURC and EURI balances on exchanges are valued at the day's EUR rate, in the book and in holdings, never as $1, with a test that fails first on today's code. (FX-03)
 3. A day with a missing price or rate for one key is marked incomplete for that key and that day only, naming the key. When the latest day is affected the AUM headline says so; no other day or key changes, and the book never enters "rebuilding". Tests cover a missing EUR rate and a missing BTC close. (FX-06)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 12/14 plans executed
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 291-01-PLAN.md — PR-A: the converter generalised to any priced unit, a per-unit price registry (BTC, EUR), the stamped pricing twin, EUR oracle cases
+- [x] 291-02-PLAN.md — PR-A: EUR fiat, EURC and EURI valued at the ECB rate in the exchange holdings poll, never $1
+- [x] 291-03-PLAN.md — PR-A: euro formatters and the Holdings value basis for a euro row
+- [x] 291-04-PLAN.md — PR-A: euro balances in the reconstruct anchor and flow index; OKX totalEq not converted twice
+- [x] 291-05-PLAN.md — PR-A: the per-key missing input reaches the page by name; EUR history line; carry constant pinned to Python
+- [x] 291-06-PLAN.md — PR-A: Bybit euro balances in the derive anchor at the ECB rate, BTC derive unchanged
+- [x] 291-07-PLAN.md — PR-B (held, P-12): the MT5 key-mode derive prices each native unit from the registry
+- [x] 291-08-PLAN.md — PR-B (held, P-12): a EUR MT5 account in the holdings poll at the ECB rate
+- [x] 291-09-PLAN.md — PR-B (held, P-12): Profile and departed-history copy for a EUR key; the R-8 pin
+- [x] 291-10-PLAN.md — PR-B (held, P-12): EUR nav marks with the fixing date; the compose `input` writer
+- [x] 291-11-PLAN.md — PR-B (held, P-12): native terminal fields; hand-summed mixed-book oracle
+- [x] 291-12-PLAN.md — PR-B (held, P-12): EUR becomes an MT5 account unit, with the strategy-mode refusal kept
+- [ ] 291-13-PLAN.md — PR-UI (after 289's UI merges): the S1 incomplete-day line grouped by input and day; G8
+- [ ] 291-14-PLAN.md — PR-UI (after 289's UI merges): the S2 native amount and rate caption; incomplete key row
+
+**Cross-cutting constraints:** <!-- gsd:generated -->
+- PROOF-01 (V-2): every gate added here went RED on a neutered byte copy with its named arm, restored with cp and cmp, then GREEN; records verbatim in the SUMMARY
 
 ### Phase 292: KEYHOLDINGS — Holdings shows every live key's positions in USD, per key under the combined exposure
 
@@ -512,11 +529,25 @@ Plans:
 3. Deleting a key still linked to a strategy is refused with a message naming the strategy, and disconnect stays available on that key. (KEY-03)
 4. The migration ships as its own PR, first, with `migration-reviewer` and `rls-policy-auditor` both clean before the merge, because PROD auto-applies once `apply-test` succeeds. The app PR merges only after the PROD apply, and the baseline is re-dumped after it.
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
-**Plans:** 0 plans
+**Plans:** 15 plans
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 294-01-PLAN.md — PR-1 (migration): a disconnect enqueues the book recompute in its own transaction
+- [x] 294-02-PLAN.md — PR-1: a delete becomes a tombstone; the credentials are wiped and the history stays
+- [x] 294-03-PLAN.md — PR-1: the delete of a strategy-linked key is refused; nothing links a strategy to a tombstone
+- [x] 294-04-PLAN.md — PR-1: a reconnect recomputes the book; the owner-scoped recompute status read
+- [x] 294-05-PLAN.md — PR-1: the two draft sweeps keep a key's book history
+- [x] 294-06-PLAN.md — PR-1: the existing delete gates agree with the tombstone
+- [x] 294-07-PLAN.md — PR-1: function snapshots, drift-gate ratchets, body acknowledgements, the manual rollback
+- [x] 294-08-PLAN.md — PR-1: the censuses the gates move, and the pre-open checks
+- [x] 294-09-PLAN.md — PR-2: the app's key readers and types see the tombstone and the reconnect stamp
+- [x] 294-10-PLAN.md — PR-2: the compose re-reads the lifecycle columns before every save and records the watermark
+- [x] 294-11-PLAN.md — PR-2: the recompute-state reader, the pending-note rule and the pinned schedule constant
+- [x] 294-12-PLAN.md — PR-2: rotate-secret refuses a deleted key, the manager key list hides it, feeds parity with SQL
+- [x] 294-13-PLAN.md — PR-3 (built, not opened): the pending-recompute note on Overview and Holdings
+- [x] 294-14-PLAN.md — PR-3 (built, not opened): the removal dialog, the include switch and the named refusal
+- [x] 294-15-PLAN.md — PR-3 (built, not opened): the note and the tombstone row on Profile → Exchanges, axe and reflow
 
 ### Phase 295: COUNTONCE — one account is counted once however many keys reach it, and the whole key lifecycle is tested
 
@@ -719,6 +750,30 @@ Plans:
 Plans:
 - [ ] TBD — plans not listed yet
 
+### Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry
+
+**Goal:** Sentry is the only channel for alerts to the founder, and it is a channel that cannot lose an alert quietly. The founder will never configure Resend (rulings 2026-12-14 and 2026-12-22), so every founder alert that is still written as an email reaches nobody and fills Sentry with email-failure noise (QUANTALYZE-28, 29, 36, 37 and 2T). This phase removes the founder-alert email path (`notifyFounder*` in `src/lib/email.ts`, the `/api/cron/ops-alert` route and the POST to it in `analytics-service/services/ops_alert.py`, the flag-monitor and LP-report failure emails, and the `notify-admin` edge function source) and turns each founder alert into one deliberate, tagged Sentry event that a Sentry alert rule sends to the founder: ops outages and recoveries, the flag-monitor alerts, an LP-report failure, a new lead or contact message, an account-deletion request, a strategy submitted for review, and an introduction request. Mail to allocators, managers and leads, and the LP report's own content, are not alerts and are unchanged.
+**Requirements**: none yet; booked from founder rulings 2026-12-14 and 2026-12-22, and PROOF-01 applies
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. No code path sends an alert to the founder by email. Each founder alert listed in 304-CONTEXT.md produces one Sentry event carrying the tag its alert rule filters on, and a test per alert proves the event and the tag.
+2. An alert Sentry did not take (no event id, a rejected or dropped send, or a capture inside the rule's action interval) is never recorded or answered as delivered. It stays unspent and is retried, and the failure is logged at error level. Tests prove each case on the TypeScript and the Python side.
+3. No founder-alert event carries a raw database error, a person's name, email address or message text, an account number, or a secret. A test feeds such values in and asserts they are absent from the captured event.
+4. Mail to other people behaves as before this phase, and 304-CONTEXT.md inventories every mail sender with what became of it.
+5. `[164.6.8-OPS-ALERT-EMAIL-UNCONFIGURED]` and `164.6.8-SFH-D16-01-SENTRY-ID-IS-QUEUED-NOT-SENT` are deleted from `TODOS.md` with their pointers, and the exact Sentry rules and the delivery test are listed for the main session.
+6. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 7 plans
+**UI hint**: no
+
+Plans:
+- [x] 304-01-PLAN.md — the founder-alert helper, its store and its retry sweep, proven end to end by the deletion request
+- [x] 304-02-PLAN.md — leads, contact messages, introduction requests and submitted drafts alert through Sentry
+- [x] 304-03-PLAN.md — the wizard's two arms and the CSV submission alert when a strategy lands in review
+- [x] 304-04-PLAN.md — flag-monitor runs the sweep and raises its three alerts; an LP-report failure is one alert
+- [x] 304-05-PLAN.md — the Python ops alerts lose their email half and count as delivered only when Sentry took the event
+- [x] 304-06-PLAN.md — an undelivered scrub-row page is sent again, and the Python comments describe one channel
+- [x] 304-07-PLAN.md — the dead email code, its route, guards, runbooks and ledger entries go; the rule is handed over
+
 ### Progress (PORTFOLIO)
 
 | Phase | Plans Complete | Status | Completed |
@@ -733,10 +788,10 @@ Plans:
 | 288. BOOKDESIGN | 0/0 | Complete: design only, 288-UI-SPEC.md approved by the founder ("Design approved"); FQ-1..FQ-15 and G3 ruled; verification passed | 2026-12-20 |
 | 289. BOOKAUM | 13/13 | In Progress: backend shipped v0.133.162.10 (#1555); UI PR held under P-12 until 155.2; verification human_needed | - |
 | 290. FXRATES | 4/4 | Complete: shipped v0.133.162.0 (#1542); PROD backfill verified value for value, the FX alert rule is in place (delivery unexercised), and the first scheduled 00:20Z PROD run answered 200 on 2026-12-21; verification passed | 2026-12-21 |
-| 291. FXCONVERT | 0/? | Not started | - |
+| 291. FXCONVERT | 12/14 | In Progress: PR-A shipped v0.133.162.25 (#1571); PR-B (#1576, plans 07–12) is open and held until 155.2 passes and PR-UI is on main; PR-UI (plans 13–14) waits on 289's UI PR #1564; verification gaps_found (2/4) | - |
 | 292. KEYHOLDINGS | 0/? | Not started | - |
 | 293. BOOKPERF | 3/9 | In Progress: PR-A shipped v0.133.162.17 (#1565); plans 04–09 wait on 289's UI PR #1564, held under P-12 until 155.2 | - |
-| 294. KEYREMOVAL | 0/? | Not started | - |
+| 294. KEYREMOVAL | 15/15 | In Progress: PR-1 shipped v0.133.162.14 (#1563), the draft-sweep follow-up v0.133.162.22 (#1573), PR-2 v0.133.162.27 (#1569); PR-3 (plans 13–15) is built, not opened, and waits for the founder's wording answers; verification gaps_found (4/7), not re-verified since #1573 | - |
 | 295. COUNTONCE | 0/? | Not started | - |
 | 296. BOOKVIEW | 0/? | Not started | - |
 | 297. DOLLARREAD | 17/17 | Complete: PR-1 #1544 (v0.133.161.6), PR-2 #1546 (v0.133.161.10), PR-3 #1551 (v0.133.162.3) shipped and applied on PROD; verification passed, security secured 68/68 | 2026-12-20 |
@@ -746,6 +801,7 @@ Plans:
 | 301. UTAMARK | 0/? | Not started | - |
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
+| 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
 
 
 ---

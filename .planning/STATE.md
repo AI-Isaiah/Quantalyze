@@ -3,14 +3,14 @@ gsd_state_version: "1.0"
 milestone: v1.25
 milestone_name: PORTFOLIO
 status: executing
-last_updated: "2026-12-21T09:39:01.327Z"
-last_activity: 2026-12-21
+last_updated: "2026-12-22T15:28:00.093Z"
+last_activity: 2026-12-22
 progress:
-  total_phases: 21
+  total_phases: 24
   completed_phases: 6
-  total_plans: 61
-  completed_plans: 54
-  percent: 29
+  total_plans: 119
+  completed_plans: 104
+  percent: 25
 ---
 
 ## ⭐ STATE lineage
@@ -422,11 +422,11 @@ Items acknowledged and deferred at milestone close, most recent first.
 
 ## Current Position
 
-Phase: 300 OUTOFWINDOW complete (shipped #1550, verification passed 2026-12-21 on the PROD readings after the deploy and the nightly compose); 290 FXRATES complete (verification passed 2026-12-21 after the first scheduled PROD run); 297 DOLLARREAD complete (all three PRs shipped, verification passed, security secured); 288 BOOKDESIGN complete (design only, verification passed); 287 BOOKBASELINE complete (records only, verification passed); 286 WRITERS complete (carried, verification passed 2026-12-20); 301 UTAMARK shipped (#1558, verification human_needed until the deploy and the first stored Bybit mark); 289 BOOKAUM backend shipped (#1555) and its UI PR #1564 open with CI green, HELD under P-12 until 155.2 passes, verification human_needed; 271 BALCHG discussed, waiting on the founder's small BTC funding→trading transfer on the OKX account (planned later this week), with the verdict read 8 nightly runs after it; 293 BOOKPERF PR-A shipped (#1565, v0.133.162.17, plans 01–03), plans 04–09 wait on #1564, which is held until 155.2; 302 NOCAPDAY and 303 ERASEBOOK booked 2026-12-21, not started; v1.25 PORTFOLIO not complete: new phases 289, 291–296, 298, 299, 302 and 303, and the carried phases 155.2, 157, 228, 271 and 276, are open
+Phase: 300 OUTOFWINDOW complete (shipped #1550, verification passed 2026-12-21 on the PROD readings after the deploy and the nightly compose); 290 FXRATES complete (verification passed 2026-12-21 after the first scheduled PROD run); 297 DOLLARREAD complete (all three PRs shipped, verification passed, security secured); 288 BOOKDESIGN complete (design only, verification passed); 287 BOOKBASELINE complete (records only, verification passed); 286 WRITERS complete (carried, verification passed 2026-12-20); 301 UTAMARK shipped (#1558, verification human_needed until the deploy and the first stored Bybit mark); 289 BOOKAUM backend shipped (#1555) and its UI PR #1564 open with CI green, HELD under P-12 until 155.2 passes, verification human_needed; 271 BALCHG discussed, waiting on the founder's small BTC funding→trading transfer on the OKX account (planned later this week), with the verdict read 8 nightly runs after it; 293 BOOKPERF PR-A shipped (#1565, v0.133.162.17, plans 01–03), plans 04–09 wait on #1564, which is held until 155.2; 291 FXCONVERT PR-A shipped (#1571, v0.133.162.25, plans 01–06), PR-B #1576 (plans 07–12) open and HELD until 155.2 passes and PR-UI is on main, PR-UI (plans 13–14) waits on #1564, verification gaps_found 2/4; 294 KEYREMOVAL PR-1 (#1563), PR-2 (#1569) and the draft-sweep follow-up (#1573) shipped, PR-3 (plans 13–15) built, not opened, waiting for the founder's wording answers, verification gaps_found 4/7 and not re-verified; 304 SENTRYALERTS shipped (#1574, v0.133.162.28), its PROD delivery test accepted by Sentry with the inbox arrival unconfirmed and the ops drill not run, verification gaps_found 5/6 (`304-SFH-01`, a migration in its own PR); 302 NOCAPDAY and 303 ERASEBOOK booked 2026-12-21, not started; v1.25 PORTFOLIO not complete: new phases 289, 291–296, 298, 299 and 301–304, and the carried phases 155.2, 157, 228, 271 and 276, are open
 Plan: —
 Status: Executing
-Last activity: 2026-12-21 — Phase 289 BOOKAUM records landed (UI PR #1564 held under P-12, q8 re-ruled "No line when null", WINDOWS #66 reopened); 293 BOOKPERF PR-A shipped (#1565); 271 BALCHG discussed; 302 NOCAPDAY and 303 ERASEBOOK booked
-Progress: [███░░░░░░░] 29%
+Last activity: 2026-12-22 — records for 291 FXCONVERT, 294 KEYREMOVAL and 304 SENTRYALERTS landed; shipped the same day: #1571 (291 PR-A), #1573 and #1569 (294), #1574 (304), and outside a phase #1570 (the nightly BTC close refresh tries OKX before CoinGecko), #1572 and #1575 (factsheet PDF fixes, and an open drawdown reads "Unrecovered")
+Progress: [███░░░░░░░] 25%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -729,6 +729,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 - SC2-NOSCROLL stays open. Plans 170-11 and 170-13 also declare it. (k), (l) and CHIP have no later plan and no REQUIREMENTS.md checkbox.
 
 ### Roadmap Evolution
+- Phase 304 added (2026-12-22, /gsd-phase add, founder rulings 2026-12-14 "I will not use resend" / "Sentry is the channel (Recommended)" and 2026-12-22 "sentry"): SENTRYALERTS, founder alerts go through Sentry only and the founder-alert email path is removed; no dependency
 - Phase 302 added (2026-12-21, /gsd-phase add, founder ruling q2-backend on 289 plan 13): NOCAPDAY, the compose writes the exit day on a `nonpositive` `key_omissions` entry so 289's Not in AUM list prints 288's no-capital line; depends on 289
 - Phase 303 added (2026-12-21, /gsd-phase add, founder ruling "Keep, book a follow-up (Recommended)" on 294 D-02-2): ERASEBOOK, `sanitize_user` also erases the subject's derived allocator book curve; migration-bearing; depends on 294
 - Phase 300 added (2026-12-20, /gsd-phase add, founder "Book both in v1.25 (Recommended)" on Phase 287's two unowned causes): OUTOFWINDOW, the `out_of_window_flow` cause of the screen book's untrustworthy verdict, traced and fixed
