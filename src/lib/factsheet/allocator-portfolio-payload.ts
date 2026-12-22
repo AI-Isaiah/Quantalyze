@@ -2,6 +2,7 @@ import type { DailyPoint } from "@/lib/portfolio-math-utils";
 import type { BenchmarkPricesOpt, FactsheetPayload } from "./types";
 import { buildFactsheetPayload } from "./build-payload";
 import { equityCurveToDailyReturns } from "./resolve-series";
+import { bookAssetClass } from "@/lib/book-asset-class";
 import { parseMarksStart } from "@/lib/nav-marks-start";
 import { isOptionsCashBasis } from "@/lib/options-cash-basis-flag";
 import { readTinyBaseDays } from "@/lib/tiny-base-flag";
@@ -28,6 +29,12 @@ export interface AllocatorPortfolioMetadata {
   markets?: string[];
   startDate?: string | null;
   aum?: number | null;
+  /**
+   * Phase 293 (PERF-02). The book's risk clock, derived from the stored legs by
+   * `bookAssetClass` (the dashboard payload's `bookAssetClass`). Absent reads as
+   * that helper's absent-roster answer, "crypto".
+   */
+  assetClass?: "crypto" | "traditional";
   /**
    * Phase 167.1.2 / D-06. Persisted flow-neutral returns (`{ date, value }`).
    * When present, these ARE the factsheet's return series. Absent (other
@@ -130,14 +137,11 @@ export function buildAllocatorPortfolioFactsheetPayload(
       // under the no-invented-data gate. Without this, the conservative default
       // ("csv") silently hides them.
       ingestSource: "api",
-      // FINDING-6 style (#597 part 2, BLEND-02): allocator portfolio blends are
-      // derived from live API equity curves — every supported venue is crypto
-      // today, so under the blend rule (84-CONTEXT.md, any-crypto-leg → 365) the
-      // portfolio series is calendar-daily → the risk metrics (ann_vol / sharpe /
-      // sortino) annualize on √365. CAGR stays on the calendar clock (invariant).
-      // A future non-crypto venue must derive this from the book's key roster
-      // (blendPeriodsPerYear over the constituent keys) instead of a literal.
-      assetClass: ALLOCATOR_PORTFOLIO_ASSET_CLASS,
+      // #597 part 2 (BLEND-02), Phase 293 (PERF-02): the risk metrics (ann_vol /
+      // sharpe / sortino) annualize on the book's leg-derived clock: 252 only when
+      // every leg is MT5, else 365 (84-CONTEXT.md blend rule). CAGR stays on the
+      // calendar clock (invariant).
+      assetClass: meta.assetClass ?? bookAssetClass(null, {}),
       description: null,
       subtypes: [],
       supportedExchanges: [],

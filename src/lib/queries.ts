@@ -125,6 +125,12 @@ import {
   type NoCapitalExitReason,
   type NoCapitalExitedKey,
 } from "@/lib/aum-breakdown";
+import { bookAssetClass } from "@/lib/book-asset-class";
+import {
+  readKeyContributions,
+  readReturnLegs,
+  type KeyContribution,
+} from "@/lib/book-performance";
 import {
   compositeFeedFromRow,
   errorCodeTag,
@@ -3430,6 +3436,21 @@ export interface MyAllocationDashboardPayload {
    */
   keyTerminals?: KeyTerminal[] | null;
   /**
+   * Phase 293 (PERF-02). The risk clock of the book: "traditional" (252) only when
+   * every leg of the stored curve's return roster (`payload.return_legs`) is MT5,
+   * else "crypto" (365), an absent roster or a rebuilding history included. The
+   * Overview factsheet and the Alpha/Beta widget both read it. Optional so legacy
+   * fixtures compile; the producer always sets it.
+   */
+  bookAssetClass?: "crypto" | "traditional";
+  /**
+   * Phase 293 (PERF-01). The per-key YTD contributions of the stored curve, read by
+   * `readKeyContributions`. `null` when the curve is not shown (rebuilding) or the
+   * row carries no list; `[]` when the list is empty or unreadable. Optional so
+   * legacy fixtures compile; the producer always sets it.
+   */
+  keyContributions?: KeyContribution[] | null;
+  /**
    * Phase 289 plan 08 (BAUM-03; 288 S3). The keys the compose left out of AUM by their
    * anchor, with the closed reason (`payload.key_omissions`), read by `readKeyOmissions`.
    * Needs a version 2 payload but NOT a trustworthy one: a refused book still names its
@@ -5269,6 +5290,8 @@ export function derivePhase07Fields(
   | "unpricedNativeAccounts"
   | "failingKeyExits"
   | "keyTerminals"
+  | "bookAssetClass"
+  | "keyContributions"
   | "keyOmissions"
   | "noCapitalExitedKeys"
   | "partialPositionReads"
@@ -5353,6 +5376,14 @@ export function derivePhase07Fields(
   // the readers above; `null` (not `[]`) when the curve is hidden or predates 289.
   const keyTerminals =
     equityHistoryState === "ready" ? readKeyTerminals(derivedPayload, apiKeys) : null;
+  // Phase 293 (PERF-02, PERF-01). `apiKeys` is every key of the user, so a
+  // disconnected or deleted leg keeps its venue; an id with no row reads crypto.
+  const bookClock = bookAssetClass(
+    equityHistoryState === "ready" ? readReturnLegs(derivedPayload) : null,
+    Object.fromEntries(apiKeys.map((k) => [k.id, k.exchange])),
+  );
+  const keyContributions =
+    equityHistoryState === "ready" ? readKeyContributions(derivedPayload) : null;
   // Phase 289 plan 08 (BAUM-03): the two S3 lists. NOT behind the `ready` gate and NOT
   // behind `is_trustworthy`: they name facts of the compose run, and a refused book is
   // exactly when a "balance read failed" line explains it.
@@ -5490,6 +5521,8 @@ export function derivePhase07Fields(
     unpricedNativeAccounts,
     failingKeyExits,
     keyTerminals,
+    bookAssetClass: bookClock,
+    keyContributions,
     keyOmissions,
     noCapitalExitedKeys,
     partialPositionReads: partialReads
