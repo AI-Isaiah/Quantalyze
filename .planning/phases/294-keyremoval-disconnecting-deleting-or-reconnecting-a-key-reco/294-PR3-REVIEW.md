@@ -227,3 +227,8 @@ LOW, recorded and not fixed:
 - The dialog body explains Delete key when a linked key does not offer it (approved S8.1 text).
 
 Round 3, `gsd-code-reviewer` on the round 2 fixes: both hold, 0 CRITICAL, 0 HIGH, 0 MEDIUM. LOW, recorded and not fixed: after a refused delete, a failed Disconnect leaves both sentences on screen (both are true), and a second failed `Retry check` drops the "Could not delete this key." part.
+
+## Coordinator review of #1582 (2026-12-23)
+
+- **C-01, fixed, awaiting founder.** The recompute note on Holdings was untrue, because Holdings' figures do not come from the recompute. The mount and its test are removed. The payload prop stays, because Overview reads it. The e2e flows check the note on Profile and Overview.
+- **C-02, fixed, awaiting founder.** "its positions leave Holdings" is replaced by a sentence that is true on `main` and after #1562. RED on the shipped sentence: `× is titled 'Remove {key label}?' and says what each action does, dated today in UTC`, `Tests  1 failed | 160 passed (161)`.

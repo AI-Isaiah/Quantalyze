@@ -545,7 +545,7 @@ Plans:
 - [x] 294-10-PLAN.md — PR-2: the compose re-reads the lifecycle columns before every save and records the watermark
 - [x] 294-11-PLAN.md — PR-2: the recompute-state reader, the pending-note rule and the pinned schedule constant
 - [x] 294-12-PLAN.md — PR-2: rotate-secret refuses a deleted key, the manager key list hides it, feeds parity with SQL
-- [x] 294-13-PLAN.md — PR-3: the pending-recompute note on Overview and Holdings
+- [x] 294-13-PLAN.md — PR-3: the pending-recompute note on Overview (on Holdings too as built; removed before the merge, awaiting founder)
 - [x] 294-14-PLAN.md — PR-3: the removal dialog, the include switch and the named refusal
 - [x] 294-15-PLAN.md — PR-3: the note and the tombstone row on Profile → Exchanges, axe and reflow
 
@@ -791,7 +791,7 @@ Plans:
 | 291. FXCONVERT | 12/14 | In Progress: PR-A shipped v0.133.162.25 (#1571); PR-B (#1576, plans 07–12) is open and held until 155.2 passes and PR-UI is on main; PR-UI (plans 13–14) waits on 289's UI PR #1564; verification gaps_found (2/4) | - |
 | 292. KEYHOLDINGS | 0/? | Not started | - |
 | 293. BOOKPERF | 3/9 | In Progress: PR-A shipped v0.133.162.17 (#1565); plans 04–09 wait on 289's UI PR #1564, held under P-12 until 155.2 | - |
-| 294. KEYREMOVAL | 15/15 | In Progress: PR-1 shipped v0.133.162.14 (#1563), the draft-sweep follow-up v0.133.162.22 (#1573), PR-2 v0.133.162.27 (#1569); PR-3 (plans 13–15) v0.133.162.39, with the founder's wording answers of 2026-12-23; the sentence "its positions leave Holdings" is still open; verification gaps_found (4/7) on 2026-12-22, re-run on this PR's head after CI | - |
+| 294. KEYREMOVAL | 15/15 | In Progress: PR-1 shipped v0.133.162.14 (#1563), the draft-sweep follow-up v0.133.162.22 (#1573), PR-2 v0.133.162.27 (#1569); PR-3 (plans 13–15) v0.133.162.39, with the founder's wording answers of 2026-12-23; two changes to approved S8 text are proposed and await the founder (294-CONTEXT.md); verification gaps_found (4/7) on 2026-12-22, re-run on this PR's head after CI | - |
 | 295. COUNTONCE | 0/? | Not started | - |
 | 296. BOOKVIEW | 0/? | Not started | - |
 | 297. DOLLARREAD | 17/17 | Complete: PR-1 #1544 (v0.133.161.6), PR-2 #1546 (v0.133.161.10), PR-3 #1551 (v0.133.162.3) shipped and applied on PROD; verification passed, security secured 68/68 | 2026-12-20 |

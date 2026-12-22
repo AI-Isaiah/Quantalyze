@@ -2203,7 +2203,7 @@ export function AllocatorExchangeManager({
                       again you add a new key.
                     </p>
                     <p className="mt-3 text-sm text-text-secondary">
-                      {`Either way, its capital leaves AUM and its positions leave Holdings. Its history through ${formatDay(new Date().toISOString())} stays in your allocation's performance.`}
+                      {`Either way, its capital leaves AUM, and Holdings keeps listing the positions we last read from it. Its history through ${formatDay(new Date().toISOString())} stays in your allocation's performance.`}
                     </p>
                     {unknownAccount ? (
                       <div className="mt-3 flex items-center gap-2">

@@ -914,7 +914,7 @@ describe("AllocatorExchangeManager — the removal dialog (294-14, S8.1)", () =>
   const BODY_1 =
     "Disconnect stops syncing this key and keeps its credentials, so you can reconnect it. Delete key also removes its credentials; to count the account again you add a new key.";
   const BODY_2 =
-    "Either way, its capital leaves AUM and its positions leave Holdings. Its history through Dec 21, 2026 stays in your allocation's performance.";
+    "Either way, its capital leaves AUM, and Holdings keeps listing the positions we last read from it. Its history through Dec 21, 2026 stays in your allocation's performance.";
   const ONLY_KEY =
     "This is your only connected key. After you remove it, My allocation shows no AUM until you connect another key.";
 

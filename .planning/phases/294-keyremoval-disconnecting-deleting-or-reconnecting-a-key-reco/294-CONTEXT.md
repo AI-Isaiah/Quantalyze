@@ -83,9 +83,18 @@ The founder answered "294 yes" on 2026-12-23: the recommended answer stands for 
 | 2 | WR-03: an allocator is told to link another key on an edit page only a manager can open | End the allocator form after the first option; keep the `both` text (294-PR3-REVIEW.md, WR-03 fix) | `{Strategy} uses this key, so it cannot be deleted. Disconnect it instead.` for `allocator`; `both` and `manager` unchanged |
 | 3 | The note drops the daily-run clause when no daily run will compose the book | Keep the omission ([C3 amended] above; 294-PR2-REVIEW.md, WR-01) | As built |
 | 4 | A tombstone row, and a disconnected row with a pending note, are not dimmed | Keep them undimmed, for contrast (294-15-SUMMARY.md, deviation 5) | As built |
-| 5 | The dialog says "its positions leave Holdings" while Holdings still shows a departed key's rows | **None on record.** 294-VERIFICATION.md names two options, amend the sentence or hold PR-3 until Phase 292, and recommends neither | Sentence left as approved in S8.1; still open for the founder |
+| 5 | The dialog says "its positions leave Holdings" while Holdings still lists a departed key's rows | **None on record.** 294-VERIFICATION.md names two options and recommends neither | Not ruled. A replacement is proposed below |
 
 Items 1 and 2 supersede the matching words of `288-UI-SPEC.md` S8.3 and of plan 15 ("the shipped subline stays").
+
+### Proposed, awaiting founder (2026-12-23, coordinator review of PR-3)
+Both change text or placement the founder approved in S8, so neither is a ruling until he answers.
+
+1. **The dialog's sentence.** Approved: `its capital leaves AUM and its positions leave Holdings.` Proposed, and built in PR-3: `its capital leaves AUM, and Holdings keeps listing the positions we last read from it.`
+   - The approved words are false on `main`: the rows stay listed, and Allocation equity and Exposure still sum them. They stay false after Phase 292 PR-C (#1562), which takes a departed key's rows out of the totals and keeps listing them by default.
+   - "leave your Holdings totals" was considered. It becomes true with #1562 and is false on `main` today, so it is not used.
+   - The proposed sentence is true in both states. Edge: when another key reads the same exchange account, that key's rows stand in for it.
+2. **No recompute note on Holdings.** S8.4 places the note above Exposure. Holdings' figures come from the stored positions, not from the recompute, so "New figures replace them when the recompute finishes" is untrue there, before and after #1562. PR-3 shows the note on Profile → Exchanges and Overview only.
 
 ### Decided autonomously
 - [Delivery] Q: "How is the phase split into PRs?" → Selected: "migration PR, then app-backend PR, then UI PR, in that order; the coordinator merges" — cheap to undo: plan grouping only.

@@ -664,6 +664,8 @@ The `manager`-only role (no Disconnect) keeps today's dialog title `Delete {venu
 - `DELETE_REMOVES_HISTORY_HEAD` is removed for every role, because after 294 a delete keeps the history (P-10).
 - The S8.3 refusal applies in its manager form (**ruled — FQ-10 (founder, 2026-12-20): every role**).
 
+> **2026-12-23, Phase 294:** the S8.3 allocator form, the S8.4 daily-run clause and the S8.5 subline were amended by founder ruling. A change to S8.1 paragraph 2 and to the S8.4 placement on Holdings is proposed and awaits the founder. `294-CONTEXT.md` records both.
+
 ### S8.1 The dialog
 
 - Title: `Remove {key label}?`

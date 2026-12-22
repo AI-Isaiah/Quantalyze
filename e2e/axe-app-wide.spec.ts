@@ -459,11 +459,9 @@ test.describe("axe app-wide (A11Y-01) — key removal", () => {
       ).toBeVisible({ timeout: 15_000 });
       await scan();
 
-      for (const tab of ["overview", "holdings"]) {
-        await page.goto(`/allocations?tab=${tab}`);
-        await expect(page.getByTestId("recompute-note")).toBeVisible({ timeout: 15_000 });
-        await scan();
-      }
+      await page.goto("/allocations?tab=overview");
+      await expect(page.getByTestId("recompute-note")).toBeVisible({ timeout: 15_000 });
+      await scan();
     });
   }
 });

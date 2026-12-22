@@ -5,11 +5,11 @@
 The screen half of Phase 294 (KEY-01, KEY-02, KEY-03), after the migration (#1563), the draft follow-up (#1573) and the worker and payload half (#1569). It carries the founder's wording answers of 2026-12-23. No migration, no worker code, and no MT5 figure moves (P-12).
 
 ### Added
-- **A note says which key change the figures do not include yet** (KEY-01). After a disconnect, a delete or a reconnect it stands under the key on Profile → Exchanges, above the glance panel on Overview and above Exposure on Holdings. It gives the time of the change, the time the figures are from, and the next daily run as the latest moment. It says so when the recompute did not finish. When no daily run will recompute the book, it names none.
+- **A note says which key change the figures do not include yet** (KEY-01). After a disconnect, a delete or a reconnect it stands under the key on Profile → Exchanges and above the glance panel on Overview. It gives the time of the change, the time the figures are from, and the next daily run as the latest moment. It says so when the recompute did not finish. When no daily run will recompute the book, it names none.
 - **A deleted key stays listed** (KEY-02) with a `Deleted` chip and "credentials removed · history kept". It offers no Reconnect, Sync now or Update password. Its history switch stays.
 
 ### Changed
-- **The removal dialog offers `Keep key`, `Disconnect key` and `Delete key`** and says what each does. When we cannot tell whether a key reads the same exchange account as another, it says the history is left out by default and offers the switch to include it.
+- **The removal dialog offers `Keep key`, `Disconnect key` and `Delete key`** and says what each does. It says that Holdings keeps listing the positions we last read from a removed key. When we cannot tell whether a key reads the same exchange account as another, it says the history is left out by default and offers the switch to include it.
 - **A key a strategy uses cannot be deleted, and the dialog names the strategy** (KEY-03). An allocator is told to disconnect the key instead. The advice to link another key on the strategy's edit page is given only to accounts that can open that page.
 - Both removal buttons wait until the key's history has been checked. If that check fails, `Delete key` stays off, `Disconnect key` stays on and `Retry check` runs it again.
 - The card of disconnected keys only counts them. It no longer says "Historical holdings stay reflected in past performance", which was untrue for a manager and for a key whose history is left out.
@@ -26,9 +26,9 @@ The screen half of Phase 294 (KEY-01, KEY-02, KEY-03), after the migration (#156
 - The unbounded-select, degrade-warning and holdings-reader censuses follow the changed readers.
 
 ### Notes
-- **Open for the founder:** the dialog says a removed key's "positions leave Holdings". Until Phase 292 PR-C (#1562, held until 155.2) ships, Holdings still lists them. No answer was on record, so the approved sentence is unchanged.
+- **Two changes to approved text await the founder** (`294-CONTEXT.md`). The approved dialog said a removed key's "positions leave Holdings"; they stay listed, today and after Phase 292 PR-C (#1562). The approved note also stood on Holdings; its figures come from stored positions, not from the recompute, so the note would be untrue there.
 - The disconnect confirm on `/strategies` still says "reflected in past performance" (`294-PR3-REVIEW.md`, WR-08).
-- After the only connected key is removed, Overview shows the connect-a-key card without the note. Holdings and Profile show it.
+- After the only connected key is removed, Overview shows the connect-a-key card without the note. Profile shows it.
 
 ## [0.133.162.36] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 6a772e2c
 

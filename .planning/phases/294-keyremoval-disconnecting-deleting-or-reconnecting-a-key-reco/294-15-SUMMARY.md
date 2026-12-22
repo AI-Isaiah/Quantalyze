@@ -337,3 +337,5 @@ Tests  319 passed (319)
 ```
 
 One local failure is not this PR's: `StrategyTable.default-mounts.test.tsx` differs by `outline: medium` against `outline: none`, on a machine with jsdom 30.1.3 where the lockfile pins 31.0.1. CI installs the lockfile and decides that test.
+
+**Later the same day:** the note was removed from Holdings (`294-CONTEXT.md`, "Proposed, awaiting founder"), so the `holdings-note` row above and its test file no longer apply.

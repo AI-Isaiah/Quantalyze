@@ -73,7 +73,6 @@ import { holdingIsPriceGap } from "@/lib/holding-equity";
 import { keyNeedsAttention } from "@/lib/closed-sets";
 import { Button } from "@/components/ui/Button";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
-import { RecomputeNote } from "./components/RecomputeNote";
 import { degradeSegments } from "@/lib/degrade-warnings";
 import { LiveRegion } from "@/components/ui/LiveRegion";
 import {
@@ -847,10 +846,6 @@ export function HoldingsTabPanel(
           </div>
         ) : null}
       </section>
-
-      {/* Phase 294 KEY-01 (UI-SPEC S8.4): a key removal or reconnect the Exposure figures
-          do not include yet. Renders nothing when none is pending or the read failed. */}
-      <RecomputeNote lines={props.recomputeNotes ?? null} />
 
       {/* Section 3 — Exposure (PI-01/02/03). Follows Positions (D-02); the
           Outcomes section follows it, then Watchlist & Optimizer and Notes. The current card reads the panel's own

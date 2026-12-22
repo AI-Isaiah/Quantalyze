@@ -348,10 +348,8 @@ test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — key removal", () 
         '[data-testid="allocator-disconnected-row"] [data-testid="recompute-note"]',
       );
 
-      for (const tab of ["overview", "holdings"]) {
-        await page.goto(`/allocations?tab=${tab}`);
-        await assertNoReflow(page, '[data-testid="recompute-note"]');
-      }
+      await page.goto("/allocations?tab=overview");
+      await assertNoReflow(page, '[data-testid="recompute-note"]');
     });
   }
 });
