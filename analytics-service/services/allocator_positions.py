@@ -52,9 +52,10 @@ import json
 import logging
 import math
 import re
+import time
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, ClassVar, Literal, cast
+from typing import Any, Awaitable, Callable, ClassVar, Final, Literal, cast
 
 import ccxt.async_support as ccxt
 from supabase import Client
@@ -109,7 +110,10 @@ from services.mt5_concurrency import (
     _MT5_DERIVE_READ_TIMEOUT_S,
     _mt5_bounded_restart,
     _mt5_terminal_lock_for,
+    Mt5GatewaySilentError,
     Mt5TerminalBusyError,
+    Mt5TerminalLeaseUnavailableError,
+    mt5_read_through_silence,
     mt5_terminal_lease,
 )
 from services.mt5_handover import SITE_HOLDINGS
@@ -341,6 +345,21 @@ class AllocatorHoldingsSyncTransientError(Exception):
     #: The ``compute_jobs`` disposition the handler returns. ``transient`` sends
     #: the job up the DB backoff ladder, the right answer for a transport blip.
     error_kind: ClassVar[Literal["transient", "permanent"]] = "transient"
+
+
+class AllocatorHoldingsTerminalWaitError(AllocatorHoldingsSyncTransientError):
+    """The poll could not use the shared MT5 terminal: another job held it, or its
+    gateway stayed silent (Phase 307 D-07, D-08). Nothing was measured about the
+    account. The handler defers the job without spending an attempt; a job too old to
+    be deferred again fails exactly like the parent."""
+
+
+#: Phase 307 D-05/D-08 — the poll's own time plan inside its 180 s handler limit
+#: (``TIMEOUT_PER_KIND["poll_allocator_positions"]``, which ``job_worker`` owns and this
+#: module cannot import; ``tests/test_mt5_gateway_silence.py`` pins the margin). The
+#: terminal part must end by the first number, and at most the second is spent queueing.
+_MT5_HOLDINGS_TIME_LIMIT_S: Final[float] = 160.0
+_MT5_HOLDINGS_LEASE_WAIT_S: Final[float] = 90.0
 
 
 class AllocatorHoldingsSignInFailedError(AllocatorHoldingsSyncTransientError):
@@ -1008,6 +1027,8 @@ async def _fetch_mt5_account_rows(
     # arm's honest skip here and the derive arm's permanent-fail DispatchResult
     # both currently depend on a session existing. Deliberately not done in a
     # review fix pass; logged rather than half-built.
+    # ⛔ CORRECTED 2026-12-23 (Phase 307 D-01): the preflight builds the session without
+    # connecting, so MT5_ENABLED off now stops the connect as well. Kept as lineage.
     if not mt5_enabled_server():
         return ([], MT5_DISABLED_DETAIL)
 
@@ -1056,6 +1077,10 @@ async def _fetch_mt5_account_rows(
         assert_expected_server(info, login=session.login, server=session.server)
         return info
 
+    # Phase 307 D-05: the latest a second read may start and still end inside the
+    # poll handler's own limit.
+    until = time.monotonic() + _MT5_HOLDINGS_TIME_LIMIT_S - _MT5_DERIVE_READ_TIMEOUT_S
+
     # MT5CONC-02 / WEDGE-01: serialize the ENTIRE terminal-IPC region — the
     # bounded read AND the restart each except arm performs — on the ONE shared
     # per-terminal lock, so this job kind can never interleave with the derive
@@ -1073,6 +1098,11 @@ async def _fetch_mt5_account_rows(
     # `Mt5TerminalBusyError` is the INTERACTIVE validate path's contract (D-29),
     # never this batch poll's — refusing to wait here would drop an allocator's
     # holdings row whenever the derive job happened to hold the terminal.
+    # ⛔ CORRECTED 2026-12-23 (Phase 307 D-08): the acquire IS bounded now, and no row
+    # is dropped, because the poll is deferred and runs again. A derive may hold the
+    # terminal for 10 minutes while the gateway is silent; an unbounded queue inside
+    # this handler's 3 minutes would spend the poll's attempts on that wait. The
+    # sentences above are kept as lineage.
     #
     # ⭐ Phase 164.6.6 criterion 1 — taken in this key's name (`api_key_id`), so
     # a login that switches the shared terminal to it is recorded against the
@@ -1091,12 +1121,24 @@ async def _fetch_mt5_account_rows(
     # entry. NO terminal restart: the terminal was never touched.
     try:
         async with mt5_terminal_lease(
-            session.client.terminal_key, holder=api_key_id, site=SITE_HOLDINGS
+            session.client.terminal_key,
+            wait_s=_MT5_HOLDINGS_LEASE_WAIT_S,
+            holder=api_key_id,
+            site=SITE_HOLDINGS,
         ):
             try:
-                info = await asyncio.wait_for(
-                    asyncio.to_thread(_mt5_read), timeout=_MT5_DERIVE_READ_TIMEOUT_S
+                info = await mt5_read_through_silence(
+                    session.client,
+                    _mt5_read,
+                    bound_s=_MT5_DERIVE_READ_TIMEOUT_S,
+                    until=until,
                 )
+            except Mt5GatewaySilentError as exc:
+                # D-09/D-10 (167-02) — see the Mt5ClientError arm below.
+                if _must_reach_handler_unwrapped(exc):
+                    raise
+                # NO terminal restart: it would travel through the silent gateway.
+                raise AllocatorHoldingsTerminalWaitError(MT5_UNREACHABLE_NOTE) from exc
             except asyncio.TimeoutError as exc:
                 # D-09/D-10 (167-02) — see the Mt5ClientError arm below for why
                 # this is consulted before anything else in the arm.
@@ -1264,6 +1306,9 @@ async def _fetch_mt5_account_rows(
         # Both lease raises classify transient or unknown, so this never re-raises today.
         if _must_reach_handler_unwrapped(exc):
             raise
+        if not isinstance(exc, Mt5TerminalLeaseUnavailableError):
+            # Phase 307 D-08: another job holds the terminal. Wait for a later turn.
+            raise AllocatorHoldingsTerminalWaitError(MT5_UNREACHABLE_NOTE) from exc
         logger.warning(
             "poll_allocator_positions: mt5 terminal lease unavailable or busy at "
             "entry (%s) — classified transient, retrying (MT5D-02)",

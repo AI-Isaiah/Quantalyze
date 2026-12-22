@@ -230,15 +230,19 @@ from services.mt5_client import Mt5Session  # the worker's mt5 exchange holder
 # pins in tests/test_mt5_concurrency.py assert the ONE-registry invariant
 # through this module's binding.
 from services.mt5_concurrency import (
+    _MT5_BALANCE_SILENCE_WAIT_S,
     _MT5_DERIVE_READ_TIMEOUT_S,
+    _MT5_GATEWAY_SILENCE_WAIT_S,
     _MT5_HISTORY_WAIT_S,
     _MT5_RESTART_TIMEOUT_S,
     _MT5_TERMINAL_LOCKS,
     _mt5_bounded_restart,
     _mt5_terminal_lock_for,
     _Mt5PostReadVerificationError,
+    Mt5GatewaySilentError,
     Mt5TerminalLeaseUnavailableError,
     mt5_derive_read_bound_s,
+    mt5_read_through_silence,
     mt5_terminal_lease,
 )
 # Phase 164.6.6 criterion 1 — the lease-site names the handover record carries.
@@ -1020,8 +1024,11 @@ async def _fetch_mt5_account_balance(
         async with mt5_terminal_lease(
             session.client.terminal_key, holder=api_key_id, site=SITE_BALANCE
         ):
-            info = await asyncio.wait_for(
-                asyncio.to_thread(_read), timeout=_MT5_DERIVE_READ_TIMEOUT_S
+            info = await mt5_read_through_silence(
+                session.client,
+                _read,
+                bound_s=_MT5_DERIVE_READ_TIMEOUT_S,
+                until=time.monotonic() + _MT5_BALANCE_SILENCE_WAIT_S,
             )
     except (asyncio.TimeoutError, Exception) as exc:  # noqa: BLE001 — best-effort read
         logger.warning(
@@ -1763,6 +1770,58 @@ def _defer_lost_ownership(exc: Exception) -> bool:
     )
 
 
+#: Phase 307 D-07: how long a deferred MT5 job waits, and the age past which a job is
+#: not deferred any more. Derives are claimed up to 86 minutes after creation (PROD,
+#: 14 days to 2026-12-22), so 4 hours leaves a real window and still ends the same night.
+_MT5_SILENCE_DEFER_SECONDS: Final[int] = 10 * 60
+_MT5_SILENCE_DEFER_MAX_AGE: Final[timedelta] = timedelta(hours=4)
+
+
+async def _defer_mt5_terminal_wait(
+    supabase: Client, job: dict[str, Any]
+) -> DispatchResult | None:
+    """Defer a job that could not use the MT5 terminal, spending no attempt
+    (``defer_compute_job``). ``None`` when the job is older than
+    ``_MT5_SILENCE_DEFER_MAX_AGE`` or its age cannot be read: the caller then fails it
+    transient, so the wait always ends in ``failed_final`` and never loops silently."""
+    try:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(
+            str(job.get("created_at")).replace("Z", "+00:00")
+        )
+    except (TypeError, ValueError):
+        age = _MT5_SILENCE_DEFER_MAX_AGE
+    if age >= _MT5_SILENCE_DEFER_MAX_AGE:
+        logger.error(
+            "%s: job %s could not use the MT5 terminal and is too old to be deferred "
+            "again; it fails and spends an attempt",
+            job.get("kind"), job["id"],
+        )
+        return None
+
+    def _defer() -> None:
+        supabase.rpc("defer_compute_job", {
+            "p_job_id": job["id"],
+            "p_defer_seconds": _MT5_SILENCE_DEFER_SECONDS,
+            "p_reason": "mt5_terminal_wait",
+            "p_claim_token": job.get("claim_token"),
+        }).execute()
+
+    try:
+        await db_execute(_defer)
+    except Exception as exc:  # noqa: BLE001
+        if not _defer_lost_ownership(exc):
+            raise
+        logger.info("job %s: another worker owns it now; yielding", job["id"])
+        return DispatchResult(outcome=DispatchOutcome.DEFERRED)
+    logger.warning(
+        "%s: job %s could not use the MT5 terminal; deferred %d s with no attempt "
+        "spent (job age %d min, deferred until %d min)",
+        job.get("kind"), job["id"], _MT5_SILENCE_DEFER_SECONDS,
+        age.total_seconds() // 60, _MT5_SILENCE_DEFER_MAX_AGE.total_seconds() // 60,
+    )
+    return DispatchResult(outcome=DispatchOutcome.DEFERRED)
+
+
 async def _check_circuit_breaker(
     supabase: Client, job: dict[str, Any], key_row: dict[str, Any]
 ) -> DispatchResult | None:
@@ -1974,7 +2033,9 @@ def _make_mt5_session(
             "unset. This is a server misconfiguration, never a credential failure."
         )
     return Mt5Session(
-        client=Mt5Client(host, int(port_raw)),
+        # Phase 307 D-01: no connection here. This runs on the event loop, before the
+        # lease; the first login connects inside the lease and off the loop.
+        client=Mt5Client(host, int(port_raw), connect_now=False),
         login=login,
         investor_password=investor_pw,
         server=server,
@@ -10765,8 +10826,14 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     _mt5_fresh = mt5_history_wait_due(
                         _mt5_session.client.terminal_key, ctx.key_row.get("id")
                     )
-                    _mt5_read = await asyncio.wait_for(
-                        asyncio.to_thread(
+                    _mt5_bound_s = mt5_derive_read_bound_s(
+                        read_s=_MT5_DERIVE_READ_TIMEOUT_S,
+                        wait_s=_MT5_HISTORY_WAIT_S,
+                        fresh=_mt5_fresh,
+                    )
+                    _mt5_read = await mt5_read_through_silence(
+                        _mt5_session.client,
+                        functools.partial(
                             read_mt5_deal_ledger,
                             _mt5_session,
                             now=_mt5_now,
@@ -10774,10 +10841,15 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                             # 225-20: attribution for the verdict line only.
                             holder=ctx.key_row.get("id"),
                         ),
-                        timeout=mt5_derive_read_bound_s(
-                            read_s=_MT5_DERIVE_READ_TIMEOUT_S,
-                            wait_s=_MT5_HISTORY_WAIT_S,
-                            fresh=_mt5_fresh,
+                        bound_s=_mt5_bound_s,
+                        # Phase 307 D-05: a second read must still leave the derive
+                        # its own reserve under the handler's 15 minutes.
+                        until=min(
+                            time.monotonic() + _MT5_GATEWAY_SILENCE_WAIT_S,
+                            _derive_start
+                            + _DERIVE_OUTER_BUDGET_S
+                            - _DERIVE_POST_CRAWL_RESERVE_S
+                            - _mt5_bound_s,
                         ),
                     )
                     _mt5_info = _mt5_read.info
@@ -10785,6 +10857,17 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     # 167.2.1.1.1 D-03: ``account_info`` (the mark's equity and balance) came
                     # back with this read.
                     _mark_read_at = _utc_now()
+                except Mt5GatewaySilentError as exc:
+                    # Phase 307 D-07: nothing was measured, so no stamp; and no
+                    # restart, which would travel through the same silent gateway.
+                    _deferred = await _defer_mt5_terminal_wait(ctx.supabase, job)
+                    if _deferred is not None:
+                        return _deferred
+                    return DispatchResult(
+                        outcome=DispatchOutcome.FAILED,
+                        error_message=f"derive_broker_dailies: {exc} — retrying",
+                        error_kind="transient",
+                    )
                 except asyncio.TimeoutError:
                     # A hang is a CLASSIFIED, RETRYABLE transient — NEVER permanent,
                     # NEVER an unbounded wedge, NO terminal stamp (FLIPRETRY-01). The
@@ -19378,6 +19461,7 @@ async def run_poll_allocator_positions_job(job: dict[str, Any]) -> DispatchResul
     from services import account_identity
     from services.allocator_positions import (
         AllocatorHoldingsSyncTransientError,
+        AllocatorHoldingsTerminalWaitError,
         NativeUnpricedNote,
         fetch_allocator_holdings,
         persist_allocator_holdings,
@@ -19500,6 +19584,12 @@ async def run_poll_allocator_positions_job(job: dict[str, Any]) -> DispatchResul
             # `AllocatorHoldingsSignInFailedError`.
             # The [:500] cap mirrors the sibling arms (copy is far shorter).
             #
+            # Phase 307 D-07: a poll that could not use the terminal waits instead,
+            # leaving api_keys untouched like the circuit breaker's deferral.
+            if isinstance(exc, AllocatorHoldingsTerminalWaitError):
+                deferred = await _defer_mt5_terminal_wait(ctx.supabase, job)
+                if deferred is not None:
+                    return deferred
             # ⭐ 167 WR-05 — ONE arm for this type AND its subclasses. What
             # differs between them (the `sync_status` written and the job's
             # `error_kind`) is declared as class attributes on the exception

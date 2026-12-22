@@ -56,14 +56,15 @@ import asyncio
 import logging
 import os
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, TypeVar
 
 from services.mt5_client import MT5_REQUEST_TIMEOUT_S as _MT5_REQUEST_TIMEOUT_S
 from services.mt5_client import (
     HOLDER_UNATTRIBUTED,
     HOLDER_UNKNOWN,
+    Mt5GatewayTimeoutError,
     _reset_mt5_epochs_for_tests,
     begin_mt5_lease_holder,
     begin_mt5_lease_occupancy,
@@ -215,6 +216,106 @@ _MT5_LEASE_WAIT_S: Final[float] = float(os.getenv("MT5_LEASE_WAIT_S", "20.0"))
 # bury the signal. Plan 153.3-05 turns this into the `stage` + `duration_ms` event
 # that Phase 155 reads to set the real number (D-27 / D-32).
 _MT5_LEASE_WAIT_LOG_THRESHOLD_S: Final[float] = 0.5
+
+
+# ⭐ Phase 307 (MT5RESIL) — HOLDING THE LEASE THROUGH A SILENCE.
+#
+# rpyc's 30 s limit is ours alone: the gateway keeps running the call we stopped
+# waiting for, serves everything from one process, and answers nobody until it ends.
+# Releasing the lease there sends the next caller into the same silence, which is how
+# one slow account switch failed ten jobs in the night of 2026-12-22. So the job that
+# met the silence keeps the lease until the gateway answers, bounded.
+#
+#: The longest silence measured on PROD is 530 s (2026-12-22 01:15:58Z to 01:24:48Z);
+#: plus one 30 s probe, rounded up.
+_MT5_GATEWAY_SILENCE_WAIT_S: Final[float] = 600.0
+#: The advisory balance read runs in the interactive lane, where one job at a time is
+#: dispatched, so it may hold that lane only briefly. It then returns no balance.
+_MT5_BALANCE_SILENCE_WAIT_S: Final[float] = 90.0
+
+_T = TypeVar("_T")
+
+
+class Mt5GatewaySilentError(Exception):
+    """The gateway stayed silent past the job's wait. Phase 307 D-07.
+
+    A PLAIN ``Exception``, like ``Mt5HistoryUnsettledError``: an ``Mt5ClientError``
+    could be read as a credential verdict, and a ``TimeoutError`` would take the
+    terminal-restart arm, whose restart cannot get through a silent gateway either.
+    The caller defers its job.
+    """
+
+
+async def _bounded_mt5_read(
+    client: "Mt5Client", read: Callable[[], _T], *, bound_s: float, until: float
+) -> _T:
+    """``read`` in a thread under ``bound_s``, except that a bound which ends while
+    ``login()`` is still inside its own rpyc limits waits for that login (D-06):
+    walking away there frees the lease over a login the gateway is still running."""
+    task = asyncio.ensure_future(asyncio.to_thread(read))
+    try:
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), timeout=bound_s)
+        except asyncio.TimeoutError:
+            if task.done() or not client.login_in_flight:
+                raise
+        # The login's connect, `initialize` and `login` each end by their own rpyc
+        # limit; after them the read has its usual bound again.
+        extension_s = min(
+            3 * _MT5_REQUEST_TIMEOUT_S + bound_s, until + bound_s - time.monotonic()
+        )
+        try:
+            return await asyncio.wait_for(
+                asyncio.shield(task), timeout=max(0.0, extension_s)
+            )
+        except asyncio.TimeoutError:
+            if task.done() or not client.login_in_flight:
+                raise
+            raise Mt5GatewaySilentError(
+                "the MT5 login did not end within the job's time limit"
+            ) from None
+    finally:
+        # As `wait_for` itself does with an un-shielded task. The thread cannot be
+        # interrupted; the lease's epoch bump fences it.
+        if not task.done():
+            task.cancel()
+
+
+async def mt5_read_through_silence(
+    client: "Mt5Client", read: Callable[[], _T], *, bound_s: float, until: float
+) -> _T:
+    """Run ``read`` (blocking, starting with ``client.login``) inside the caller's
+    lease; if the gateway leaves a round trip unanswered, wait for it and run the
+    same ``read`` ONCE more (Phase 307 D-03).
+
+    ``bound_s`` bounds each run; ``until`` (``time.monotonic()``) is the latest the
+    second run may start. Raises ``Mt5GatewaySilentError`` when the gateway did not
+    answer by then, or went silent again. Every other exception, and the whole path
+    of a run that meets no timeout, is exactly the caller's old
+    ``wait_for(to_thread(read), bound_s)``.
+    """
+    try:
+        return await _bounded_mt5_read(client, read, bound_s=bound_s, until=until)
+    except Mt5GatewayTimeoutError as exc:
+        logger.warning(
+            "mt5: the gateway did not answer a job's read in time (%s); keeping the "
+            "terminal lease until it answers, at most %.0f s",
+            exc,
+            max(0.0, until - time.monotonic()),
+        )
+    silent_since = time.monotonic()
+    if not await asyncio.to_thread(client.wait_until_answering, until - silent_since):
+        raise Mt5GatewaySilentError("the MT5 gateway did not answer within the wait")
+    logger.warning(
+        "mt5: the gateway answered again after %.0f s; running the read once more",
+        time.monotonic() - silent_since,
+    )
+    try:
+        return await _bounded_mt5_read(client, read, bound_s=bound_s, until=until)
+    except Mt5GatewayTimeoutError as exc:
+        raise Mt5GatewaySilentError(
+            "the MT5 gateway went silent again on the second read"
+        ) from exc
 
 
 async def _mt5_bounded_restart(

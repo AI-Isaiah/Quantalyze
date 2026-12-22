@@ -701,6 +701,7 @@ def end_ipc_fault_run() -> None:
     """
     global _IPC_FAULT_ESCALATION_ARMED, _IPC_FAULT_RUN_ANSWERS
     global _IPC_FAULT_RUN_SINCE, _IPC_FAULT_LAST_ALARM_AT
+    end_ipc_timeout_run()
     _IPC_FAULT_ESCALATION_ARMED = True
     _IPC_FAULT_RUN_ANSWERS = None
     _IPC_FAULT_RUN_SINCE = None
@@ -760,6 +761,24 @@ def note_ipc_fault_reading(now: float, answer_count: int) -> float:
         _IPC_FAULT_RUN_SINCE = now
         _IPC_FAULT_RUN_ANSWERS = answer_count
     return _IPC_FAULT_RUN_SINCE
+
+
+#: Phase 307 D-10: how many session readings in a row got NO answer in time. Ended by
+#: any other reading and by the terminal answering anyone (``end_ipc_fault_run``).
+_IPC_TIMEOUT_RUN: int = 0
+
+
+def note_ipc_timeout_reading() -> int:
+    """Count a timed-out session reading; return how many came in a row."""
+    global _IPC_TIMEOUT_RUN
+    _IPC_TIMEOUT_RUN += 1
+    return _IPC_TIMEOUT_RUN
+
+
+def end_ipc_timeout_run() -> None:
+    """A reading that did not time out was taken."""
+    global _IPC_TIMEOUT_RUN
+    _IPC_TIMEOUT_RUN = 0
 
 
 def ipc_fault_alarm_due(now: float, interval_s: float, *, attempted: bool) -> bool:
