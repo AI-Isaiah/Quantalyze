@@ -26,7 +26,7 @@ import { apiKeyLabelById } from "@/lib/api-key-label";
 import { allocationAum, buildStrategyRows } from "@/lib/aum-breakdown";
 import { AumByStrategyTable } from "./components/AumByStrategyTable";
 import { NotInAumList } from "./components/NotInAumList";
-import { liveBookFigures } from "./lib/book-figures";
+import { bookGlanceFigures } from "./lib/book-glance";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
 import {
@@ -271,6 +271,10 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
     ],
   );
 
+  // Phase 293 plan 05 (PERF-01): the glance and the S2 Total read the payload the
+  // factsheet renders. The trailing-year figure re-runs the series derive, so once per payload.
+  const glanceFigures = useMemo(() => bookGlanceFigures(factsheetPayload), [factsheetPayload]);
+
   // Phase 170.4 plan 04 (D-04, D-09): this early return no longer shadows the
   // rebuilding state. With an eligible key the rebuilding panel wins ("rebuilding"
   // falls through to the render below); with none, the connect-a-key card shows
@@ -338,15 +342,14 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
         <StalenessBanner lastSyncAt={lastSyncAt} apiKeys={apiKeys ?? []} />
       )}
       {/* Phase 198 plan 01 (D-06, ROUTE-07): the book at a glance. Figures come
-          from the shared book-figures module Scenario's live strip also reads,
-          and do not depend on the history state (research C7). A cell that
-          prints a value never points at the missing-data note (198-UAT-01,
-          D-10). Only when there is no live series and the note renders below
-          does a dash cell carry the sr-only pointer to it (198-14 SFH-01). */}
+          from the factsheet payload below (293 PERF-01), so they are dashes while
+          the history rebuilds. A cell that prints a value never points at the
+          missing-data note (198-UAT-01, D-10). Only when there is no series and the
+          note renders below does a dash cell carry the sr-only pointer to it
+          (198-14 SFH-01). */}
       <GlancePanel
-        liveBaselineMetrics={props.liveBaselineMetrics}
+        figures={glanceFigures}
         holdingsSummary={props.holdingsSummary ?? []}
-        allKeysStale={allKeysStale}
         noteBelow={missingLines.length > 0}
         aum={aum}
         derivedCurveComputedAt={derivedCurveComputedAt}
@@ -364,9 +367,8 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           aum={aum}
           rows={strategyRows}
           perKeyReturnsByApiKeyId={props.perKeyReturnsByApiKeyId ?? {}}
-          // The Total's Return YTD is the value the glance's YTD TWR cell reads, stale
-          // collapse included (OI-5 interim: one source, 1 decimal here and 2 there).
-          totalYtdTwr={allKeysStale ? null : liveBookFigures(props.liveBaselineMetrics).ytdTwr}
+          // The Total's Return YTD is the glance's YTD TWR, at the same 1 decimal.
+          totalYtdTwr={glanceFigures.ytd}
           apiKeys={apiKeys ?? []}
           keyFeedsByApiKeyId={keyFeedsByApiKeyId}
           failingKeyExits={isRebuilding ? [] : unnamedExits}
