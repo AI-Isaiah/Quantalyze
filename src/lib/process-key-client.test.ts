@@ -1640,6 +1640,112 @@ describe("postProcessKey — the founder alert on a failed attempt", () => {
         : Response.json(body, { status }),
     );
 
+  const throws = (make: () => unknown | Promise<unknown>) => () =>
+    void coreSpy.mockImplementation(async () => {
+      throw await make();
+    });
+  /** The route's own flat envelope (`_envelope_error` in process_key.py). */
+  const envelope = (code: string, recoverable: boolean) => ({
+    ok: false,
+    code,
+    human_message: "m",
+    debug_context: {},
+    correlation_id: "c-306",
+    recoverable,
+  });
+  type Flow = "teaser" | "onboard" | "resync" | "csv";
+  type Outcome = [name: string, flow: Flow, arrange: () => void];
+
+  const ALERTS: Array<[...Outcome, status: number, code: string]> = [
+    ["no INTERNAL_API_TOKEN", "onboard", () => vi.stubEnv("INTERNAL_API_TOKEN", ""), 503, "UNREADABLE"],
+    ["breaker open", "resync", throws(() => new CircuitOpenError(30)), 503, "CIRCUIT_OPEN"],
+    [
+      "our misconfiguration",
+      "onboard",
+      throws(async () => {
+        const { SeamConfigError } = await import("@/lib/resilient-fetch");
+        return new SeamConfigError("ANALYTICS_SERVICE_URL is malformed");
+      }),
+      500,
+      "SEAM_MISCONFIGURED",
+    ],
+    ["a timeout", "csv", throws(() => new DOMException("late", "TimeoutError")), 504, "UPSTREAM_TIMEOUT"],
+    ["no connection", "teaser", throws(() => new TypeError("fetch failed")), 502, "UPSTREAM_NETWORK_ERROR"],
+    ["an unusable reply", "teaser", answers(200, "<html>"), 502, "UPSTREAM_NETWORK_ERROR"],
+    ["an upstream 500 in plain text", "resync", answers(500, "Internal Server Error"), 500, "UNREADABLE"],
+    [
+      "an upstream 500 with a nested code",
+      "resync",
+      answers(500, { detail: { code: "INTERNAL_TOKEN_UNCONFIGURED", retryable: false } }),
+      500,
+      "INTERNAL_TOKEN_UNCONFIGURED",
+    ],
+    ["a venue failure, 424", "teaser", answers(424, envelope("NETWORK_UNAVAILABLE", true)), 424, "NETWORK_UNAVAILABLE"],
+    [
+      "our service token refused, 401",
+      "onboard",
+      answers(401, { detail: { code: "UNAUTHENTICATED", retryable: false, detail: "Unauthorized" } }),
+      401,
+      "UNAUTHENTICATED",
+    ],
+    ["our service token refused, 403 without a code", "onboard", answers(403, { detail: "Forbidden" }), 403, "UNREADABLE"],
+    ["200 CSV_UPSTREAM_FAIL on csv", "csv", answers(200, envelope("CSV_UPSTREAM_FAIL", true)), 200, "CSV_UPSTREAM_FAIL"],
+    ["200 ok:false recoverable on teaser", "teaser", answers(200, envelope("PROBE_FAILED", true)), 200, "PROBE_FAILED"],
+  ];
+
+  it.each(ALERTS)("alerts: %s (%s)", async (_name, flow, arrange, status, code) => {
+    arrange();
+    await call(flow);
+    expect(alertSpy.mock.calls).toEqual([
+      [{ kind: "process_key_failed", flow_type: flow, status, code }],
+    ]);
+  });
+
+  it("alerts: the tenant claim cannot be minted (onboard)", async () => {
+    await call("onboard", "");
+    expect(coreSpy).not.toHaveBeenCalled();
+    expect(alertSpy.mock.calls).toEqual([
+      [{ kind: "process_key_failed", flow_type: "onboard", status: 503, code: "UNREADABLE" }],
+    ]);
+  });
+
+  const SILENT: Outcome[] = [
+    ["200 ok:true", "teaser", answers(200, { ok: true, valid: true })],
+    ["202 queued", "onboard", answers(202, { ok: true, queued: true, verification_id: "v" })],
+    ["a duplicate", "onboard", answers(200, { ok: true, code: "WIZARD_DUPLICATE", idempotent: true, queued: true })],
+    ["403 STRATEGY_NOT_OWNED", "resync", answers(403, envelope("STRATEGY_NOT_OWNED", false))],
+    ["403 with a scope code", "teaser", answers(403, envelope("KEY_HAS_TRADING_PERMS", false))],
+    ["409", "onboard", answers(409, { detail: "conflict" })],
+    ["422 with a CSV rule code", "csv", answers(422, envelope("CSV_VALIDATION_FAILED", false))],
+    ["400", "csv", answers(400, { detail: "bad request" })],
+    ["404", "csv", answers(404, { detail: "Not Found" })],
+    ["413", "csv", answers(413, { detail: "too large" })],
+    ["429", "teaser", answers(429, { error: "rate limited", retry_after_seconds: 17 })],
+    ["200 ok:false not recoverable", "teaser", answers(200, envelope("AUTH_FAILED", false))],
+    ["200 with a CSV rule code marked recoverable", "csv", answers(200, envelope("CSV_VALIDATION_FAILED", true))],
+  ];
+
+  it.each(SILENT)("silent: %s (%s)", async (_name, flow, arrange) => {
+    arrange();
+    await call(flow);
+    expect(coreSpy).toHaveBeenCalledTimes(1);
+    expect(afterSpy).not.toHaveBeenCalled();
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("the reply does not wait for a pending send", async () => {
+    answers(503, { detail: { code: "DEPENDENCY_DOWN" } })();
+    alertSpy.mockReturnValue(new Promise(() => {}));
+
+    const first = await Promise.race([
+      call().then(() => "the reply"),
+      new Promise((resolve) => setTimeout(resolve, 500, "still waiting")),
+    ]);
+
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(first).toBe("the reply");
+  });
+
   it("postProcessKey returns its result when after() throws", async () => {
     answers(503, { detail: { code: "DEPENDENCY_DOWN" } })();
     afterSpy.mockImplementation(() => {
