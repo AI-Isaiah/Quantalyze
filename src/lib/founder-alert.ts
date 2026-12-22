@@ -33,6 +33,12 @@ const ALERT = z.discriminatedUnion("kind", [
     last_attempt_at: z.iso.datetime().nullable(),
   }),
   z.object({
+    kind: z.literal("process_key_failed"),
+    flow_type: z.enum(["teaser", "onboard", "resync", "csv"]),
+    status: z.number().int(),
+    code: z.string().regex(/^[A-Z0-9_]{1,64}$/),
+  }),
+  z.object({
     kind: z.literal("lp_report_failed"),
     correlation_id: uuid,
     reason: z.enum([
@@ -88,6 +94,10 @@ const KINDS: Record<
   process_key_no_attempts: {
     level: "warning",
     message: "No process-key attempt for more than two windows",
+  },
+  process_key_failed: {
+    level: "error",
+    message: "A process-key attempt failed",
   },
   lp_report_failed: {
     level: "error",
@@ -148,6 +158,8 @@ function alertKey(alert: FounderAlert): string {
       return new Date().toISOString().slice(0, 13); // the UTC hour
     case "process_key_no_attempts":
       return alert.last_attempt_at ?? "never";
+    case "process_key_failed":
+      return `${alert.flow_type}:${alert.code}:${new Date().toISOString().slice(0, 13)}`;
     case "lp_report_failed":
       return `${new Date().toISOString().slice(0, 7)}:${alert.correlation_id}`;
     case "strategy_submitted":
@@ -331,7 +343,7 @@ export async function sendFounderAlert(alert: FounderAlert): Promise<boolean> {
     }
     const key = fields ? alertKey(fields) : crypto.randomUUID();
     const subject = `${tag}:${key}`;
-    // The process_key kinds are re-read every 15 minutes: one alert per key.
+    // The process_key kinds repeat within their hour: one alert per key.
     if (fields?.kind.startsWith("process_key_")) {
       const status = await storedStatus(subject);
       if (status !== null) return status === "sent";

@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { getCorrelationId } from "@/lib/correlation-id";
+import { sendFounderAlert } from "@/lib/founder-alert";
 import {
   resilientFetch,
   // 146.1 / B2 — ONE definition of "which outgoing headers are credentials",
@@ -15,6 +16,7 @@ import {
 } from "@/lib/resilient-fetch";
 import { CircuitOpenError, SeamBodyReadError } from "@/lib/seam-errors";
 import { CIRCUIT_OPEN_COPY as CIRCUIT_OPEN_HUMAN_MESSAGE } from "@/lib/seam-copy";
+import { seamErrorCode } from "@/lib/seam-discriminator";
 import { scrubSeamError } from "@/lib/seam-redaction";
 import { anonymousClaimPayload, mintTenantClaim } from "@/lib/tenant-claim";
 // Phase 141 / SEAM-05+06 — the retry-safety registry, consulted at THIS
@@ -367,7 +369,7 @@ export type PostProcessKeyResult =
  * `result.response` on failure, or branch on `result.body` on success
  * (needed for API-9 / I-API1 response-shape translation).
  */
-export async function postProcessKey(
+async function requestProcessKey(
   args: PostProcessKeyArgs,
 ): Promise<PostProcessKeyResult> {
   const internalToken = process.env.INTERNAL_API_TOKEN;
@@ -878,4 +880,42 @@ export async function postProcessKey(
   }
 
   return { ok: true, status: res.status, body };
+}
+
+/** Whether this outcome is a fault the founder must hear about. */
+function isAlertable(result: PostProcessKeyResult): boolean {
+  return !result.ok && result.response.status >= 500;
+}
+
+/**
+ * The seam's one entry point: `requestProcessKey`, plus one founder alert when
+ * the attempt failed (Phase 306). The alert goes out after the response, and
+ * nothing that goes wrong with it changes the result. It never throws.
+ */
+export async function postProcessKey(
+  args: PostProcessKeyArgs,
+): Promise<PostProcessKeyResult> {
+  const result = await requestProcessKey(args);
+  try {
+    // From a clone: the caller still reads the original.
+    const body: unknown = result.ok
+      ? result.body
+      : await result.response.clone().json();
+    if (isAlertable(result)) {
+      const code = seamErrorCode(body);
+      const alert = {
+        kind: "process_key_failed" as const,
+        flow_type: args.flow_type,
+        status: result.ok ? result.status : result.response.status,
+        code: code !== null && /^[A-Z0-9_]{1,64}$/.test(code) ? code : "UNREADABLE",
+      };
+      after(() => sendFounderAlert(alert));
+    }
+  } catch (err) {
+    console.error(
+      `[${args.routeTag ?? "process-key-client"}] could not schedule the founder alert:`,
+      scrubSeamError(err),
+    );
+  }
+  return result;
 }

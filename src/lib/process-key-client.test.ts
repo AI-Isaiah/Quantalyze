@@ -10,6 +10,16 @@ vi.mock("@/lib/correlation-id", () => ({
   getCorrelationId: vi.fn(async () => "fallback-corr-id"),
 }));
 
+/** Phase 306: the founder alert and the hook that sends it after the response. */
+const alertSpy = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/founder-alert", () => ({ sendFounderAlert: alertSpy }));
+
+const afterSpy = vi.hoisted(() => vi.fn());
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: afterSpy,
+}));
+
 /**
  * Phase 140 / SEAM-01 — the transport is now `resilientFetch`. The spy WRAPS
  * the real core rather than replacing it, so the pre-existing header tests
@@ -30,6 +40,11 @@ beforeEach(async () => {
     await vi.importActual<typeof import("@/lib/resilient-fetch")>(
       "@/lib/resilient-fetch",
     );
+  alertSpy.mockReset().mockResolvedValue(true);
+  // Next runs the callback without making the response wait for it.
+  afterSpy.mockReset().mockImplementation((callback: () => unknown) => {
+    void callback();
+  });
   coreSpy.mockReset();
   coreSpy.mockImplementation(
     actual.resilientFetch as unknown as (...args: unknown[]) => unknown,
@@ -1583,5 +1598,61 @@ describe("[140.5-03 / SEAMPROSE-02] postProcessKey relays Retry-After on a forwa
 
     expect(response.status).toBe(503);
     expect(response.headers.get("Retry-After")).toBe("30");
+  });
+});
+
+/**
+ * Phase 306: a failed attempt alerts the founder after the response. The alert
+ * must never change, delay or break what the caller gets.
+ */
+describe("postProcessKey — the founder alert on a failed attempt", () => {
+  beforeEach(() => {
+    vi.stubEnv("INTERNAL_API_TOKEN", "internal-test-token");
+    vi.stubEnv("ANALYTICS_SERVICE_URL", "http://analytics.test");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const call = (
+    flow_type: "teaser" | "onboard" | "resync" | "csv" = "onboard",
+    userId = "u1",
+  ) =>
+    postProcessKey({
+      flow_type,
+      source: "okx",
+      context: { strategy_id: "s1" },
+      userId,
+      correlationId: "c-306",
+    });
+
+  /** The upstream answers this. A string body is sent as plain text. */
+  const answers = (status: number, body: unknown) => () =>
+    void coreSpy.mockImplementation(async () =>
+      typeof body === "string"
+        ? new Response(body, {
+            status,
+            headers: { "content-type": "text/plain" },
+          })
+        : Response.json(body, { status }),
+    );
+
+  it("postProcessKey returns its result when after() throws", async () => {
+    answers(503, { detail: { code: "DEPENDENCY_DOWN" } })();
+    afterSpy.mockImplementation(() => {
+      throw new Error("`after` was called outside a request scope.");
+    });
+
+    const response = failureResponse(await call());
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      detail: { code: "DEPENDENCY_DOWN" },
+    });
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledTimes(1);
   });
 });

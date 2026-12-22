@@ -12,6 +12,7 @@ import {
   resendQueuedFounderAlerts,
   sendFounderAlert,
 } from "@/lib/founder-alert";
+import { postProcessKey } from "@/lib/process-key-client";
 import { scrubSentryEvent } from "@/lib/sentry-scrub";
 
 vi.mock("server-only", () => ({}));
@@ -234,6 +235,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -280,6 +282,56 @@ describe("founder alerts against the real SDK", () => {
   });
 });
 
+describe("a failed process-key attempt", () => {
+  it("TRACER a 504 timeout from postProcessKey stores and sends process_key_failed with its flow, status and code", async () => {
+    at("2026-12-22T10:15:00.000Z");
+    vi.stubEnv("INTERNAL_API_TOKEN", "internal-test-token");
+    vi.stubEnv("ANALYTICS_SERVICE_URL", "http://analytics.test");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new DOMException("The operation timed out", "TimeoutError");
+      }),
+    );
+
+    const result = await postProcessKey({
+      flow_type: "csv",
+      source: "csv",
+      context: { step: "validate" },
+      userId: ID,
+      correlationId: "c-tracer",
+    });
+
+    if (result.ok) throw new Error("expected the failure arm");
+    expect(result.response.status).toBe(504);
+    expect(await result.response.json()).toMatchObject({
+      code: "UPSTREAM_TIMEOUT",
+    });
+    // Nothing is sent before the response.
+    expect(wire.requests).toHaveLength(0);
+    await runAfterCallbacks();
+
+    const fields = {
+      kind: "process_key_failed",
+      flow_type: "csv",
+      status: 504,
+      code: "UPSTREAM_TIMEOUT",
+    };
+    expect(wire.requests).toHaveLength(1);
+    expect(onlyEvent().tags).toMatchObject({
+      founder_alert: "process_key_failed",
+    });
+    expect(onlyEvent().extra).toEqual(fields);
+    expect(dispatches()).toEqual([
+      expect.objectContaining({
+        subject: "process_key_failed:csv:UPSTREAM_TIMEOUT:2026-12-22T10",
+        metadata: fields,
+        status: "sent",
+      }),
+    ]);
+  });
+});
+
 describe("every kind", () => {
   const byId = (kind: FounderAlert["kind"], path: string) => ({
     alert: { kind, id: ID } as FounderAlert,
@@ -317,6 +369,19 @@ describe("every kind", () => {
       asSent(
         { kind: "process_key_no_attempts", last_attempt_at: "2026-12-22T06:00:00.000Z" },
         "2026-12-22T06:00:00.000Z",
+      ),
+    ],
+    [
+      "error",
+      "A process-key attempt failed",
+      asSent(
+        {
+          kind: "process_key_failed",
+          flow_type: "onboard",
+          status: 503,
+          code: "CIRCUIT_OPEN",
+        },
+        "onboard:CIRCUIT_OPEN:2026-12-22T10",
       ),
     ],
     [
@@ -502,6 +567,24 @@ describe("what never leaves", () => {
       "a free-text time",
       { kind: "process_key_no_attempts", last_attempt_at: "FREETEXT-LEAK" },
     ],
+    [
+      "a lower-case code",
+      {
+        kind: "process_key_failed",
+        flow_type: "csv",
+        status: 500,
+        code: "FREETEXT-LEAK some words",
+      },
+    ],
+    [
+      "an unknown flow",
+      {
+        kind: "process_key_failed",
+        flow_type: "FREETEXT-LEAK",
+        status: 500,
+        code: "UNREADABLE",
+      },
+    ],
   ])("free text never leaves: %s", async (_name, alert) => {
     expect(await sendFounderAlert(alert as unknown as FounderAlert)).toBe(true);
 
@@ -606,6 +689,29 @@ describe("repeated readings", () => {
     await sendFounderAlert(silent(null));
     expect(wire.requests).toHaveLength(2);
     expect(wire.requests[1].event.fingerprint?.[2]).toBe("never");
+  });
+
+  it("process_key_failed is sent once per flow, code and hour", async () => {
+    const failed = (
+      flow_type: "csv" | "onboard",
+      code: string,
+      status = 504,
+    ): FounderAlert => ({ kind: "process_key_failed", flow_type, status, code });
+    at("2026-12-22T10:05:00.000Z");
+    await sendFounderAlert(failed("csv", "UPSTREAM_TIMEOUT"));
+    at("2026-12-22T10:50:00.000Z");
+    await sendFounderAlert(failed("csv", "UPSTREAM_TIMEOUT", 502));
+    expect(wire.requests).toHaveLength(1);
+    expect(dispatches()).toHaveLength(1);
+
+    await sendFounderAlert(failed("onboard", "UPSTREAM_TIMEOUT"));
+    expect(wire.requests).toHaveLength(2);
+    await sendFounderAlert(failed("csv", "CIRCUIT_OPEN"));
+    expect(wire.requests).toHaveLength(3);
+
+    at("2026-12-22T11:05:00.000Z");
+    await sendFounderAlert(failed("csv", "UPSTREAM_TIMEOUT"));
+    expect(wire.requests).toHaveLength(4);
   });
 
   it("an alert that is already stored answers true only when its row is sent", async () => {
@@ -763,6 +869,27 @@ describe("the retry sweep", () => {
     ]);
     expect(onlyEvent().extra).toEqual({ kind: "process_key_error_rate", ...RATE });
     expect(dispatches().map((r) => r.status)).toEqual(["sent"]);
+  });
+
+  it("a queued process_key_failed row is re-sent under its stored key", async () => {
+    // The key has colons of its own: everything after the first one is the key.
+    const key = "resync:UPSTREAM_TIMEOUT:2026-12-22T09";
+    const metadata = {
+      kind: "process_key_failed",
+      flow_type: "resync",
+      status: 504,
+      code: "UPSTREAM_TIMEOUT",
+    };
+    const row = queued("2026-12-22T09:10:00.000Z", {
+      subject: `process_key_failed:${key}`,
+      metadata,
+    });
+
+    await resendQueuedFounderAlerts();
+
+    expect(keys()).toEqual([key]);
+    expect(onlyEvent().extra).toEqual(metadata);
+    expect(row.status).toBe("sent");
   });
 
   it("a lead alert accepted by the sweep stamps notify_succeeded_at", async () => {
