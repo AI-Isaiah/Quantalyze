@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import { usePayload, useActiveComparator } from "./factsheet-context";
 import { useBasisOrCash, useBasisSeriesView } from "./basis-context";
 import { ResponsiveChartFrame } from "@/components/ResponsiveChartFrame";
@@ -10,6 +10,9 @@ import { COMPARATOR_CALENDARS } from "@/lib/factsheet/align";
 import { yearlyFromCumulative } from "@/lib/factsheet/comparator-block";
 import { benchmarkWithheldReason } from "@/lib/factsheet/returns-unit";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
+import { MIN_PAIRED_OBSERVATIONS } from "@/lib/factsheet/joint";
+import type { CorrelationRow } from "@/lib/factsheet/types";
+import { formatDay } from "@/lib/utils";
 import { pctSigned, ratio, signed } from "./format";
 import { Term } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
@@ -418,6 +421,13 @@ function Kpi({ label, term, value, tone }: { label: string; term?: TermKey; valu
 
 /* -------------------- Correlation strip -------------------- */
 
+/** What a strip row rests on (Phase 308): its pair count and its benchmark's last price day. */
+function correlationCoverage({ paired, through }: CorrelationRow): string | null {
+  if (paired === undefined || through === undefined) return null;
+  if (through === null) return "no prices";
+  return `${paired} ${paired === 1 ? "day" : "days"} through ${formatDay(through)}`;
+}
+
 export function CorrelationStripPanel() {
   // Phase 103 (MTM-04, correction): correlations FOLLOW the active basis. A
   // correlation is corr(strategy_returns, benchmark_returns) — the benchmark legs
@@ -437,12 +447,14 @@ export function CorrelationStripPanel() {
   // as the correlation matrix shows the same cell. Filtering it out made the strip
   // silently one row shorter than the matrix beside it.
   const rows =
-    unit === null ? view.correlations : view.correlations.map(r => (r.name === "BTC" ? { ...r, rho: NaN } : r));
+    unit === null ? view.correlations : view.correlations.map(r => (r.name === "BTC" ? { name: r.name, rho: NaN } : r));
   if (rows.length === 0) return null;
   const VB_W = 880;
   // CHART-03 portrait: taller mobile rows; desktop ROW_H = today's literal (26).
   const ROW_H = isMobile ? 40 : 26;
-  const PAD = { top: 30, right: 70, bottom: 18, left: 110 };
+  // The right gutter holds ρ and, after it, the row's coverage ("233 days through Dec 22, 2026").
+  const RHO_W = isMobile ? 62 : 46;
+  const PAD = { top: 30, right: isMobile ? 370 : 250, bottom: 18, left: 110 };
   const plotW = VB_W - PAD.left - PAD.right;
   const VB_H = PAD.top + rows.length * ROW_H + PAD.bottom;
   const zeroX = PAD.left + plotW / 2;
@@ -503,8 +515,10 @@ export function CorrelationStripPanel() {
           const isPos = r.rho >= 0;
           const x = isPos ? zeroX : zeroX - halfW;
           const fill = Math.abs(r.rho) > 0.2 ? "var(--color-accent)" : "var(--color-text-muted)";
+          const coverage = correlationCoverage(r);
           return (
-            <g key={r.name}>
+            <Fragment key={r.name}>
+            <g>
               <text
                 x={PAD.left - 8}
                 y={cy + 4}
@@ -527,11 +541,25 @@ export function CorrelationStripPanel() {
                 {signed(r.rho)}
               </text>
             </g>
+            {coverage !== null && (
+              <text
+                x={PAD.left + plotW + 6 + RHO_W}
+                y={cy + 4}
+                textAnchor="start"
+                fontSize={rhoFont}
+                fontFamily="var(--font-mono)"
+                fill="var(--color-text-muted)"
+              >
+                {coverage}
+              </text>
+            )}
+            </Fragment>
           );
         })}
       </ResponsiveChartFrame>
       <p className="text-micro italic text-text-muted">
         ρ measured over the strategy&apos;s own intervals, using only those each benchmark has every close for.
+        {` Below ${MIN_PAIRED_OBSERVATIONS} such days ρ reads "—".`}
       </p>
     </figure>
   );
@@ -592,7 +620,8 @@ export function CorrelationsMatrixPanel() {
           Returns Correlations
         </h3>
         <p className="text-micro text-text-muted">
-          Pearson ρ on aligned daily returns · diagonal = 1.00 · pairwise off-diagonal
+          Pearson ρ on aligned daily returns · diagonal = 1.00 · pairwise off-diagonal ·{" "}
+          {`"—" below ${MIN_PAIRED_OBSERVATIONS} days in common`}
         </p>
       </header>
       {/* Focusable labeled scroll region (ResponsiveTable idiom): a scrollable

@@ -44,6 +44,11 @@ const ALERT = z.discriminatedUnion("kind", [
       "UnknownError",
     ]),
   }),
+  z.object({
+    kind: z.literal("factsheet_prices_stale"),
+    files: z.array(z.enum(["spx", "eth", "gld", "ief"])),
+    oldest: z.iso.date(),
+  }),
 ]);
 
 export type FounderAlert = z.infer<typeof ALERT>;
@@ -92,6 +97,10 @@ const KINDS: Record<
   lp_report_failed: {
     level: "error",
     message: "The monthly LP report was not sent",
+  },
+  factsheet_prices_stale: {
+    level: "warning",
+    message: "Factsheet benchmark prices are out of date",
   },
 };
 
@@ -155,6 +164,9 @@ function alertKey(alert: FounderAlert): string {
       // stays inside the rule's interval, and a later resubmission mails again.
       // Accepted limit: a reject and resubmit within one hour share an issue.
       return `${alert.id}:${new Date().toISOString().slice(0, 13)}`;
+    case "factsheet_prices_stale":
+      // Once a month until the files are refreshed.
+      return `${alert.oldest}:${new Date().toISOString().slice(0, 7)}`;
     default:
       return alert.id;
   }
@@ -331,8 +343,11 @@ export async function sendFounderAlert(alert: FounderAlert): Promise<boolean> {
     }
     const key = fields ? alertKey(fields) : crypto.randomUUID();
     const subject = `${tag}:${key}`;
-    // The process_key kinds are re-read every 15 minutes: one alert per key.
-    if (fields?.kind.startsWith("process_key_")) {
+    // These kinds are re-read every 15 minutes: one alert per key.
+    if (
+      fields?.kind.startsWith("process_key_") ||
+      fields?.kind === "factsheet_prices_stale"
+    ) {
       const status = await storedStatus(subject);
       if (status !== null) return status === "sent";
     }

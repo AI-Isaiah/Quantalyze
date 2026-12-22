@@ -45,6 +45,7 @@ import {
   resendQueuedFounderAlerts,
   sendFounderAlert,
 } from "@/lib/founder-alert";
+import { staleBenchmarkFiles } from "@/lib/factsheet/benchmarks";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -590,6 +591,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // D-04: the retry of every alert Sentry did not take. Ahead of every early
   // return, so a broken monitor still delivers. It never throws.
   await resendQueuedFounderAlerts();
+
+  // Phase 308: the factsheet's committed price files have no feed, so an overdue
+  // refresh is an alert. A refused send stays queued for the sweep above.
+  const stalePrices = staleBenchmarkFiles(new Date());
+  if (stalePrices) {
+    await sendFounderAlert({ kind: "factsheet_prices_stale", ...stalePrices });
+  }
 
   const orgSlug = process.env.SENTRY_ORG_SLUG;
   const sentryToken = process.env.SENTRY_AUTH_TOKEN;
