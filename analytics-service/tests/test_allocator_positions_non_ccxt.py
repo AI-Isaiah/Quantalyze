@@ -69,6 +69,7 @@ import logging
 import re
 import textwrap
 import time
+from datetime import date
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -82,6 +83,7 @@ from services.allocator_positions import (
     fetch_allocator_holdings,
 )
 from services.closed_sets import NON_CCXT_VENUES
+from services.fx_rates import FxFixingsReadError, FxRate
 
 
 ALLOCATOR_ID = "00000000-0000-0000-0000-0000000000aa"
@@ -1093,19 +1095,19 @@ async def test_mt5_positive_equity_still_emits_its_row(mt5_enabled):
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_mt5_non_usd_currency_skips_honestly(mt5_enabled):
-    """A EUR account has no USD figure without an FX rate we do not have.
+    """A GBP account has no USD figure without an FX rate we do not have.
     Defaulting to USD would fabricate a rate of 1.0 — an invented number inside
     an AUM total. Skip with honest copy instead."""
     from services.allocator_positions import MT5_NON_USD_NOTE
 
-    transport = _RecordingMt5Transport(account=_account(currency="EUR"))
+    transport = _RecordingMt5Transport(account=_account(currency="GBP"))
 
     rows, warning = await fetch_allocator_holdings(
         "mt5", _session(transport), API_KEY_ID
     )
 
     assert rows == []
-    assert warning == MT5_NON_USD_NOTE.format(ccy="EUR")
+    assert warning == MT5_NON_USD_NOTE.format(ccy="GBP")
 
 
 @pytest.mark.asyncio
@@ -1155,12 +1157,15 @@ async def test_mt5_poll_still_values_a_usd_account(mt5_enabled):
 def _freeze_clock_and_closes(
     monkeypatch, closes: dict[str, float] | None | BaseException
 ):
-    """Freeze the module clock seam and patch the closes reader where the poll
-    imports it (``ap.read_btc_closes``). ``None`` is a SUCCESSFUL read with no usable
-    close stored; an exception INSTANCE is a read that failed (SFH-01)."""
+    """Freeze the module clock seam and patch the closes reader the price registry
+    reaches (``services.benchmark.read_btc_closes``, see the conftest fixture).
+    ``None`` is a SUCCESSFUL read with no usable close stored; an exception INSTANCE
+    is a read that failed (SFH-01)."""
     from datetime import datetime, timezone
 
     import pandas as pd
+
+    from services import benchmark
 
     monkeypatch.setattr(
         ap, "_utc_now", lambda: datetime(2026, 10, 9, 12, 0, tzinfo=timezone.utc)
@@ -1178,7 +1183,7 @@ def _freeze_clock_and_closes(
             raise closes
         return series
 
-    monkeypatch.setattr(ap, "read_btc_closes", _fake_closes)
+    monkeypatch.setattr(benchmark, "read_btc_closes", _fake_closes)
 
 
 @pytest.mark.asyncio
@@ -1355,16 +1360,129 @@ async def test_mt5_poll_floors_a_negative_btc_equity_at_zero_with_the_existing_n
 async def test_mt5_poll_still_skips_an_unsupported_code_with_a_native_price_source(
     mt5_enabled, monkeypatch
 ):
-    """EUR and ETH are not native units this phase admits: skipped by name even
-    when closes exist."""
+    """GBP and ETH are not native units: skipped by name even when closes exist."""
     _freeze_clock_and_closes(monkeypatch, {"2026-10-08": 61950.0})
-    for code in ("EUR", "ETH"):
+    for code in ("GBP", "ETH"):
         transport = _RecordingMt5Transport(account=_account(currency=code))
         rows, warning = await fetch_allocator_holdings(
             "mt5", _session(transport), API_KEY_ID
         )
         assert rows == []
         assert warning == MT5_NON_USD_NOTE.format(ccy=code)
+
+
+# ---------------------------------------------------------------------------
+# 291 plan 08 (FX-02, FX-03, A-4) -- a EUR account is valued at the ECB rate the
+# read rule gives the latest completed UTC day. The clock is frozen at
+# 2026-12-21 01:00Z (Monday), so that day is Sunday the 20th and its rate is
+# Friday the 18th's fixing.
+# ---------------------------------------------------------------------------
+def _arrange_eur_poll(monkeypatch, rates):
+    """``rates`` is what ``read_eur_rates`` answers, or the exception it raises. Returns
+    (the rate reader, the BTC reader). The BTC reader holds a close for the same day,
+    so a EUR account priced at it would produce a figure rather than a skip."""
+    from datetime import datetime, timezone
+
+    import pandas as pd
+
+    from services import benchmark, native_price_sources
+
+    monkeypatch.setattr(
+        ap, "_utc_now", lambda: datetime(2026, 12, 21, 1, 0, tzinfo=timezone.utc)
+    )
+    rate_reader = (
+        AsyncMock(side_effect=rates)
+        if isinstance(rates, BaseException)
+        else AsyncMock(return_value=rates)
+    )
+    monkeypatch.setattr(native_price_sources, "read_eur_rates", rate_reader)
+    btc_reader = AsyncMock(
+        return_value=pd.Series([61950.0], index=pd.DatetimeIndex(["2026-12-20"]))
+    )
+    monkeypatch.setattr(benchmark, "read_btc_closes", btc_reader)
+    return rate_reader, btc_reader
+
+
+@pytest.mark.asyncio
+async def test_mt5_poll_values_a_eur_account_at_the_ecb_rate(mt5_enabled, monkeypatch):
+    """EUR 400,000 at USD 1.0842 per euro is 433,680.00 (the inverted rate would give
+    368,935.62). ``ACCOUNT_EQUITY`` is "in the deposit currency" (MQL5
+    AccountInfoDouble), so the quantity is a number of euros. The row carries the
+    fixing's own date, never the valuation day."""
+    rate_reader, btc_reader = _arrange_eur_poll(
+        monkeypatch, {date(2026, 12, 20): FxRate(1.0842, date(2026, 12, 18))}
+    )
+    transport = _RecordingMt5Transport(
+        account=_account(currency="EUR", equity=400000.0, balance=390000.0)
+    )
+
+    rows, warning = await fetch_allocator_holdings(
+        "mt5", _session(transport), API_KEY_ID
+    )
+
+    assert warning is None
+    assert len(rows) == 1
+    row = rows[0]
+    assert (btc_reader.await_count, row["mark_price"]) == (0, 1.0842)
+    rate_reader.assert_awaited_once_with(date(2026, 12, 20), date(2026, 12, 20))
+    assert row["quantity"] == 400000.0
+    assert row["quantity_unit"] == "EUR"
+    assert row["value_usd"] == pytest.approx(433680.0, abs=1e-6)
+    assert row["raw_payload"] == {
+        "currency": "EUR",
+        "equity": 400000.0,
+        "balance": 390000.0,
+        "credit": None,
+        "price_basis": {"unit": "EUR", "rate": 1.0842, "fixing_day": "2026-12-18"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_mt5_poll_eur_without_a_fixing_is_left_out_by_name(
+    mt5_enabled, monkeypatch
+):
+    """No ECB fixing from Dec 16 to Dec 20, the carry window of the 20th: no row, and a
+    note naming that window in euro words, never the BTC one. Typed
+    ``NativeUnpricedNote`` so the handler records the unpriced day (CR-01)."""
+    _, btc_reader = _arrange_eur_poll(monkeypatch, {date(2026, 12, 20): None})
+    transport = _RecordingMt5Transport(account=_account(currency="EUR", equity=400000.0))
+
+    rows, warning = await fetch_allocator_holdings(
+        "mt5", _session(transport), API_KEY_ID
+    )
+
+    assert rows == []
+    assert warning == "No ECB fixing from Dec 16 to Dec 20; left out of holdings."
+    assert isinstance(warning, ap.NativeUnpricedNote)
+    btc_reader.assert_not_awaited()
+
+
+def test_mt5_eur_unpriced_note_fits_sixty_characters():
+    """UI-SPEC census row 8: at most 60 characters. Two-digit days at both ends are the
+    longest rendering, inside a month or across a month boundary."""
+    for i, month in enumerate(ap._MONTH_ABBR):
+        previous = ap._MONTH_ABBR[i - 1]
+        for start, day in (
+            (f"{month} 26", f"{month} 30"),
+            (f"{previous} 26", f"{month} 2"),
+        ):
+            note = ap.MT5_EUR_NATIVE_UNPRICED_NOTE.format(start=start, day=day)
+            assert len(note) <= 60, note
+
+
+@pytest.mark.asyncio
+async def test_mt5_poll_eur_read_failure_retries(mt5_enabled, monkeypatch):
+    """A rate READ that failed is not "no fixing stored": the fixing may well be there.
+    It retries under the EUR rates note and is never told as a missing fixing."""
+    _arrange_eur_poll(
+        monkeypatch, FxFixingsReadError("benchmark_prices EUR read raised TimeoutError")
+    )
+    transport = _RecordingMt5Transport(account=_account(currency="EUR", equity=400000.0))
+
+    with pytest.raises(ap.AllocatorHoldingsSyncTransientError) as err:
+        await fetch_allocator_holdings("mt5", _session(transport), API_KEY_ID)
+
+    assert str(err.value) == ap.EUR_RATES_UNREADABLE_NOTE
 
 
 @pytest.mark.asyncio
@@ -2126,8 +2244,8 @@ UNKNOWN_VENUE = "kraken-futures-hypothetical"
 
 
 def _mt5_class_probe():
-    """MT5 arm: a EUR account — the branch's honest-skip path."""
-    transport = _RecordingMt5Transport(account=_account(currency="EUR"))
+    """MT5 arm: a GBP account — the branch's honest-skip path."""
+    transport = _RecordingMt5Transport(account=_account(currency="GBP"))
     return _session(transport), (lambda: list(transport.calls))
 
 
@@ -2146,7 +2264,7 @@ def _unknown_class_probe():
 
 
 CLASS_PROBES = [
-    ("mt5", _mt5_class_probe, MT5_NON_USD_NOTE.format(ccy="EUR")),
+    ("mt5", _mt5_class_probe, MT5_NON_USD_NOTE.format(ccy="GBP")),
     ("sfox", _sfox_class_probe, SFOX_UNPRICED_ASSETS_NOTE.format(assets="BTC")),
     (
         UNKNOWN_VENUE,

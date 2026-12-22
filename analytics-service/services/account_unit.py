@@ -46,7 +46,7 @@ class UnitFloors:
 # "One threshold" is one NUMBER: every comparison operator at every dependant is unchanged.
 USD_FLOORS = UnitFloors(dust_nav=100.0, material_equity=100.0, residual_abs_tol=1.00)
 
-# Native-unit rows, keyed by upper-case currency code. Exactly one so far.
+# Native-unit rows, keyed by upper-case currency code.
 _NATIVE_FLOORS: dict[str, UnitFloors] = {
     # BTC. ``dust_nav`` 1e-7 is D-24 itself (founder, 2026-10-08: "it should measure more. at
     # least to 0.0000001"), superseding D-20's 0.001, which superseded D-05's 0.01. CONTEXT
@@ -58,6 +58,10 @@ _NATIVE_FLOORS: dict[str, UnitFloors] = {
     # other, so the row no longer follows one ratio, and that is deliberate. ``dust_nav`` is
     # BELOW ``material_equity`` here; the USD row has them EQUAL (167.1.2 D-27).
     "BTC": UnitFloors(dust_nav=1e-7, material_equity=0.0001, residual_abs_tol=1e-6),
+    # EUR, added 2026-12-22 (Phase 291, A-1, founder to confirm): the USD row's numbers read as
+    # euros. These floors govern only the native NAV/TWR engine; the book's dust verdict judges
+    # a native key in USD after pricing (R-7).
+    "EUR": UnitFloors(dust_nav=100.0, material_equity=100.0, residual_abs_tol=1.00),
 }
 
 
@@ -99,7 +103,7 @@ def classify_account_currency(raw: object) -> AccountUnit:
     * blank / whitespace-only / non-str      -> ``AccountCurrencyBlank``
     * not ``[A-Za-z]{2,10}`` after the strip -> ``AccountCurrencyMalformed``
     * USD family (USD/USDC/USDT/EURR/DAI)    -> non-native, ``USD_FLOORS``
-    * a native table row (BTC)               -> native, that row's floors
+    * a native table row (BTC, EUR)          -> native, that row's floors
     * any other well-formed code             -> ``AccountCurrencyUnsupported(code)``
     """
     if not isinstance(raw, str):

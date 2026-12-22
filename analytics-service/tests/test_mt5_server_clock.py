@@ -624,7 +624,7 @@ def test_one_clock_per_derive() -> None:
     """Pitfall 4 (Phase 175), generalised by Phase 217: ``run_derive_broker_dailies_job``
     resolves the DEFAULT clock once, parses the per-server map once, SELECTS one clock for
     the account server once after the read, binds it to ``_mt5_clock`` exactly once, and the
-    assessment, the reading row and every one of the six offset-carrying calls use that name,
+    assessment, the reading row and every one of the seven offset-carrying calls use that name,
     so no two sites of one derive can see different clocks."""
     path = _ANALYTICS_ROOT / "services/job_worker.py"
     scope = _function(ast.parse(path.read_text(), filename=str(path)), "run_derive_broker_dailies_job")
@@ -669,7 +669,7 @@ def test_one_clock_per_derive() -> None:
     assert len(default_loads) == 1 and id(default_loads[0]) in select_args
 
     sites = _calls_to(scope, _OFFSET_SITE_CALLS)
-    assert len(sites) == 6, f"{len(sites)} offset-carrying calls: {[_call_name(c) for c in sites]}"
+    assert len(sites) == 7, f"{len(sites)} offset-carrying calls: {[_call_name(c) for c in sites]}"
     stray = [_call_name(c) for c in sites if not _passes_clock(c, "_mt5_clock")]
     assert stray == [], f"offset sites that do not pass _mt5_clock: {stray}"
 

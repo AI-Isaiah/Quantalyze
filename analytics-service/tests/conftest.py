@@ -203,6 +203,20 @@ def _xlease_backend_defaults_to_granting(
     mt5_xlease.set_xlease_backend_for_tests(previous)
 
 
+# Phase 291 plan 07: the MT5 derive reads BTC closes through ``load_unit_prices``, whose registry
+# module binds ``read_btc_closes`` at import. Delegating to the ``services.benchmark`` name at
+# call time keeps that the ONE name a test doubles to control a BTC read, as every derive test
+# already does. A test that patches the registry's own name still wins (it patches later).
+@pytest.fixture(autouse=True)
+def _registry_btc_read_follows_the_benchmark_name(monkeypatch):
+    from services import benchmark, native_price_sources
+
+    async def _read():
+        return await benchmark.read_btc_closes()
+
+    monkeypatch.setattr(native_price_sources, "read_btc_closes", _read)
+
+
 # Phase 286 WRITERS: a keyed strategy's CSV analytics run now computes the trade, volume and
 # exposure panels (`_compute_trade_panels`) before it flips. The ~30 suites that drive the CSV
 # analytics runner mock tables that cannot serve the writer's reads (a bare MagicMock `trades`,
@@ -245,6 +259,7 @@ def _nav_mark_write_defaults_to_this_reads_row():
             open_pnl_usd=read.open_pnl_usd,
             nav_native=read.nav_native,
             native_unit=read.native_unit,
+            price_day=None if read.price_day is None else read.price_day.isoformat(),
         )
 
     # MODULE scope on purpose: several suites run their derive inside a module-scoped

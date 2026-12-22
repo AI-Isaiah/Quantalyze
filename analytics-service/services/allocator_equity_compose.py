@@ -57,6 +57,8 @@ from services.allocator_equity_derive import (
 )
 from services.aum_basis import AUM_BASIS_TOKENS
 from services.external_flows import ExternalFlow
+from services.native_price_sources import PRICE_INPUT_TOKENS
+from services.native_to_usd import parse_native_unit
 from services.nav_twr import NavReconstructionError
 
 logger = logging.getLogger(__name__)
@@ -140,12 +142,14 @@ class NativeKeyInputs(NamedTuple):
     anchor is NULL ``native_unpriced``. ``unpriced_days`` are the days a missing close left out
     of its USD series (an interior hole), and ``segment_terminals`` the realized USD level on the
     last priced day BEFORE each such hole, ``((ISO day, USD), ...)`` oldest first: the level the
-    series before the hole is rolled back from (see ``hole_segment_ends``)."""
+    series before the hole is rolled back from (see ``hole_segment_ends``). ``native_unit`` is the
+    row's own unit code, ``None`` for a key that switched from USDT into a coin."""
 
     priced_through: str | None
     unpriced_close_day: str | None
     unpriced_days: tuple[str, ...] = ()
     segment_terminals: tuple[tuple[str, float], ...] = ()
+    native_unit: str | None = None
 
 
 def _strict_iso_day(raw: Any, what: str) -> str:
@@ -207,6 +211,7 @@ def read_native_key_inputs(payload: Mapping[str, Any]) -> NativeKeyInputs | None
         None if close_day is None else _strict_iso_day(close_day, "unpriced_close_day"),
         days,
         tuple(sorted(terminals.items())),
+        unit,
     )
 
 
@@ -229,6 +234,44 @@ def read_aum_basis(payload: Mapping[str, Any]) -> tuple[str, str] | None:
         return basis, _strict_iso_day(day, "aum_reading_day")
     except (TypeError, ValueError):
         return None
+
+
+class NativeTerminal(NamedTuple):
+    """A native key's anchor in its own unit (291 FX-02): ``level_native`` of ``unit``, priced
+    at ``rate_usd`` USD per unit, the price stamped ``rate_day`` (ISO)."""
+
+    unit: str
+    level_native: float
+    rate_usd: float
+    rate_day: str
+
+
+def read_native_terminal(payload: Mapping[str, Any]) -> NativeTerminal | None:
+    """The ``native_terminal`` of a ``key_inputs`` payload, or ``None``.
+
+    The ``read_aum_basis`` contract: ``None`` for a USD key or an older row (no field) and for
+    ANY malformed or partial object (a unit that is not a code, a level or rate that is not a
+    positive finite number, a day that is not a strict ISO day). It never raises and never
+    guesses. The caller counts a ``None`` beside a present field and logs the count only."""
+    raw = payload.get("native_terminal")
+    if not isinstance(raw, Mapping):
+        return None
+    unit = parse_native_unit(raw.get("unit"))
+    level, rate = raw.get("level_native"), raw.get("rate_usd")
+    # ``float(True) == 1.0``: a JSON boolean is not a level or a rate.
+    if unit is None or isinstance(level, bool) or isinstance(rate, bool):
+        return None
+    if not isinstance(level, (int, float)) or not isinstance(rate, (int, float)):
+        return None
+    try:
+        # ``OverflowError``: JSON can carry an integer too large for a float.
+        figures = (float(level), float(rate))
+        day = _strict_iso_day(raw.get("rate_day"), "native_terminal rate_day")
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not all(math.isfinite(v) and v > 0.0 for v in figures):
+        return None
+    return NativeTerminal(unit, figures[0], figures[1], day)
 
 
 def hole_segment_ends(event_days: Collection[str], unpriced_days: Collection[str]) -> list[str]:
@@ -551,6 +594,8 @@ def compose_allocator_equity(
     failing_key_exit_by_key: Mapping[str, tuple[str, str | None]] | None = None,
     tiny_base_days_by_key: Mapping[str, Collection[str]] | None = None,
     aum_basis_by_key: Mapping[str, tuple[str, str]] | None = None,
+    unpriced_input_by_key: Mapping[str, str] | None = None,
+    native_terminal_by_key: Mapping[str, NativeTerminal] | None = None,
 ) -> dict[str, Any]:
     """Compose the allocator display-row payload from real per-key inputs.
 
@@ -717,6 +762,13 @@ def compose_allocator_equity(
     job turns into the compose-refused record, so a breakdown that disagrees with its curve is
     never stored.
 
+    ``native_terminal_by_key`` (291 FX-02, R-2; the compose job's ``read_native_terminal``) adds
+    four flat fields to that key's entry: ``native_unit``, ``native_level``, ``rate_usd`` and
+    ``rate_day``. They are copied only when ``level_usd`` equals ``native_level x rate_usd``
+    (rel 1e-9, abs 1e-6), so a caption built on them can never disagree with the dollars beside
+    it. Otherwise the entry keeps the five fields and one warning states the count. A USD key,
+    and a key with no terminal, gets none.
+
     ``payload["key_contributions"]`` (293 PERF-01) is present on EVERY payload (``[]`` when the
     book has no return rows; a stored row without it was written before 293). One entry per owner
     key with a term on at least one day of the YTD window, departed keys included, sorted by
@@ -745,7 +797,13 @@ def compose_allocator_equity(
     marked key whose last return day reaches the curve's last day stays in the book) and
     ``no_capital_exited_keys`` (an exit whose day is the curve's last day) CAN name a key that
     also holds a terminal. A reader treats ``key_terminals`` membership as "in AUM" and shows no
-    "left out" line for such a key."""
+    "left out" line for such a key.
+
+    ``unpriced_input_by_key`` (291 FX-06, R-3) maps a key to the price input its unit needs, a
+    token of ``PRICE_INPUT_TOKENS`` (anything else raises). It adds ``"input"`` to that key's
+    ``unpriced_native_keys`` entry, only for a token other than ``btc_close``, so an entry without
+    the field reads as BTC and a BTC entry keeps its stored bytes. It builds no entry and changes
+    no math, flag or degrade reason."""
     failing_key_exits: list[dict[str, Any]] = []
     for fk, (freason, fday) in sorted((failing_key_exit_by_key or {}).items()):
         if freason not in FAILING_KEY_EXIT_REASONS:
@@ -771,6 +829,9 @@ def compose_allocator_equity(
     departed_end = dict(departed_end_by_key or {})
     writer_basis = dict(writer_basis_by_key or {})
     unpriced_close_day = dict(unpriced_close_day_by_key or {})
+    unpriced_input = dict(unpriced_input_by_key or {})
+    if not set(unpriced_input.values()) <= PRICE_INPUT_TOKENS:
+        raise ValueError("unpriced_input_by_key: not a known price input token")
     dropped_pnl = dict(dropped_day_pnl_by_key or {})
     realized_terminal = dict(realized_terminal_by_key or {})
     full_history = frozenset(full_history_keys or ())
@@ -1247,6 +1308,34 @@ def compose_allocator_equity(
                 "compose: the key terminals disagree with the curve's last point "
                 f"(terminals={len(key_terminals)}, units={len(alloc.last_day_levels)})"
             )
+        # 291 FX-02 (R-2): a native key's entry states the level and the rate behind its
+        # dollars, only when the two reproduce them.
+        native_disagreements = 0
+        for terminal in key_terminals:
+            native = (native_terminal_by_key or {}).get(terminal["api_key_id"])
+            if native is None:
+                continue
+            if math.isclose(
+                terminal["level_usd"],
+                native.level_native * native.rate_usd,
+                rel_tol=1e-9,
+                abs_tol=1e-6,
+            ):
+                terminal.update(
+                    native_unit=native.unit,
+                    native_level=native.level_native,
+                    rate_usd=native.rate_usd,
+                    rate_day=native.rate_day,
+                )
+            else:
+                native_disagreements += 1
+        if native_disagreements:
+            # Counts only (T-115-05).
+            logger.warning(
+                "compose: %d key terminal(s) keep no native fields, native level x rate "
+                "disagrees with the dollar level",
+                native_disagreements,
+            )
 
     # F5 NOTE (do NOT display-wire without a guard): ``scalars`` (mwr/dietz) are the
     # thread-only KEPT cashflow metrics. On a SHORT / staggered window they can be
@@ -1338,6 +1427,10 @@ def compose_allocator_equity(
             entry = entry or {"api_key_id": k, "day": None}
             entry["hole_days"] = interior_hole_days[k]
         if entry is not None:
+            token = unpriced_input.get(k)
+            if token is not None and token != "btc_close":
+                # R-3: present only for a non-BTC key, so a BTC entry keeps its stored bytes.
+                entry["input"] = token
             unpriced_native.append(entry)
     if unpriced_native:
         flag_tokens.add(_NATIVE_UNPRICED_KEY_OMITTED)
