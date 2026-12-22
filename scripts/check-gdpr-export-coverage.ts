@@ -374,18 +374,10 @@ export const SANITIZE_PARITY_ALLOWLIST: Record<
     reason:
       "Source of the audit_log_cold_for_user projection. PRESERVE (mirrors hot audit_log). Append-only forensic archive; profiles anonymize removes PII. Purged at 7y by the audit_log_cold_purge retention cron.",
   },
-  // allocator_equity_derived: Phase 115.1 (migration 20260717233529) — the
-  // derived allocator $-equity surface. Declares `allocator_id UUID NOT NULL
-  // REFERENCES auth.users(id) ON DELETE CASCADE`, so every row is automatically
-  // erased when the auth user is deleted during sanitize (the CASCADE IS the
-  // erasure mechanism; the migration comment forbids adding a delete-guard
-  // trigger without a sanitize_in_progress exemption). The sanitize_user
-  // migration pre-dates this table, so it has no explicit matrix row. Mirrors
-  // the csv_daily_returns_per_key CASCADE-erasure allowlist pattern.
-  allocator_equity_derived: {
-    reason:
-      "Derived allocator $-equity surface (migration 20260717233529). ON DELETE CASCADE from auth.users erases every row when the user is sanitized. No explicit sanitize_user matrix row needed; mirrors the csv_daily_returns_per_key / scenarios CASCADE-erasure allowlist pattern.",
-  },
+  // ⛔ `allocator_equity_derived` does NOT belong here (Phase 303 ERASEBOOK). Its entry claimed the
+  // auth.users ON DELETE CASCADE erases it; sanitize_user only anonymizes auth.users, so that cascade
+  // never fired. Migration 20261222230000_sanitize_user_erases_derived_book.sql gives it a live DELETE,
+  // proved by the KD-SANITIZE-DERIVED arms of supabase/tests/test_key_lifecycle_tombstone.sql.
   allocator_holdings: {
     reason:
       "PRESERVE-historical: exchange position/balance snapshots tied to the anonymized profile; no standalone PII. Matches the position_snapshots PRESERVE policy in the existing matrix.",
@@ -394,16 +386,15 @@ export const SANITIZE_PARITY_ALLOWLIST: Record<
   // 20261029120000, D-01 / D-06) — the per-key per-day marked-to-market NAV
   // store. Declares `allocator_id UUID NOT NULL REFERENCES auth.users(id) ON
   // DELETE CASCADE` AND `api_key_id UUID NOT NULL REFERENCES api_keys(id) ON
-  // DELETE CASCADE`, so every row is erased when the auth user is deleted
-  // during sanitize, and when a single key is deleted (the CASCADE IS the
+  // DELETE CASCADE`, so every row is erased when the key is deleted, which
+  // sanitize_user does; it keeps the auth user (the api_keys CASCADE IS the
   // erasure mechanism; the table comment forbids a delete-guard trigger
   // without a sanitize_in_progress exemption). service_role holds no DELETE
   // privilege on it, and the SQL gate (supabase/tests/test_api_key_nav_marks.sql
-  // arms 6 and 7) proves both cascades still run. Mirrors the
-  // allocator_equity_derived CASCADE-erasure allowlist pattern.
+  // arms 6 and 7) proves both cascades still run.
   api_key_nav_marks: {
     reason:
-      "Per-key per-day marked-to-market NAV store (migration 20261029120000). ON DELETE CASCADE from auth.users erases every row when the user is sanitized, and ON DELETE CASCADE from api_keys erases a deleted key's rows. No explicit sanitize_user matrix row needed; mirrors the allocator_equity_derived CASCADE-erasure allowlist pattern.",
+      "Per-key per-day marked-to-market NAV store (migration 20261029120000). sanitize_user deletes the user's api_keys, and ON DELETE CASCADE from api_keys erases every row. No explicit sanitize_user matrix row needed.",
   },
   // ⛔ `compute_job_attempt_failures` (Phase 227 JOBLEDGER) does NOT belong here, and this note
   // stops someone adding it. An earlier revision allowlisted it on the claim that its owner
@@ -464,28 +455,10 @@ export const SANITIZE_PARITY_ALLOWLIST: Record<
     reason:
       "Per-key (allocator_id) axis of csv_daily_returns (projected bundle name; migration 20260624120000). Erasure is the api_key_id → api_keys ON DELETE CASCADE + allocator_id → auth.users ON DELETE CASCADE the migration declares — per-key rows are removed when the API key is deleted or the auth user is sanitized. No explicit sanitize_user matrix row needed; mirrors the csv_daily_returns CASCADE-erasure allowlist.",
   },
-  // scenarios: Phase 23 (migration 20260621120000) — the allocator's own saved
-  // ScenarioDraft config, user-owned via `allocator_id NOT NULL REFERENCES
-  // profiles ON DELETE CASCADE`. The CASCADE FK erases every scenario row when
-  // the profile is deleted during sanitize, so no explicit sanitize_user matrix
-  // row is required. The sanitize_user migration pre-dates this table, so it
-  // has no matrix entry; the CASCADE is the erasure mechanism. Mirrors the
-  // csv_daily_returns allowlist pattern (CASCADE-from-parent erasure).
-  scenarios: {
-    reason:
-      "Allocator's own saved ScenarioDraft config (migration 20260621120000). ON DELETE CASCADE from profiles erases all scenario rows when the profile is sanitized/deleted. No explicit sanitize_user matrix row needed; mirrors csv_daily_returns CASCADE-erasure allowlist.",
-  },
-  // scenario_shares: Phase 25 (migration 20260622120000) — the allocator's own
-  // share-link state, user-owned via `created_by NOT NULL REFERENCES profiles
-  // ON DELETE CASCADE` (and `scenario_id ... REFERENCES scenarios ON DELETE
-  // CASCADE`). Both CASCADE FKs erase every share row when the profile is
-  // deleted during sanitize, so no explicit sanitize_user matrix row is
-  // required. The sanitize_user migration pre-dates this table; the CASCADE is
-  // the erasure mechanism. Mirrors the scenarios allowlist pattern.
-  scenario_shares: {
-    reason:
-      "Allocator's own scenario share-link state (migration 20260622120000). ON DELETE CASCADE from profiles (and from scenarios) erases all share rows when the profile is sanitized/deleted. No explicit sanitize_user matrix row needed; mirrors the scenarios CASCADE-erasure allowlist.",
-  },
+  // ⛔ `scenarios` and `scenario_shares` do NOT belong here either (Phase 303). Their entries claimed a
+  // cascade from profiles, but sanitize_user keeps the profiles row, so an erased user's drafts and live
+  // share links survived. Migration 20261222230000 deletes the scenarios and the shares cascade from
+  // them, proved by the KD-SANITIZE-SCENARIOS arms of the same gate.
   // ⛔ `strategy_shares` (Phase 164) does NOT belong here, and this is the note
   // that stops someone adding it. An earlier revision of this comment said the
   // table "needs an entry here" once its manifest entry lands. That stopped

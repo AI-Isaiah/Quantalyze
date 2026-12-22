@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.133.162.35] - 2026-12-22 — Phase 303 ERASEBOOK: erasing a user also erases their derived book and their saved scenarios
+
+Books the founder ruling of 2026-12-21 on 294's D-02-2 ("Keep, book a follow-up"). `sanitize_user` left the subject's derived equity curve in place, and an automated review of the change found the same gap in saved scenarios, with live share links.
+
+**Merging applies one migration to TEST and then to PROD.** It replaces `sanitize_user` and adds one trigger function on two tables. The apply erases nothing: the deletions run only when an admin approves an erasure. PROD held no erased user on 2026-12-22, so there is nothing to clean up.
+
+### Fixed
+- **An erasure removes the derived book** (`20261222230000_sanitize_user_erases_derived_book.sql`). Every `allocator_equity_derived` row of the subject goes, whatever its kind: the equity curve, the per-key flows and anchors, and the refusal records. The table's only foreign key is `auth.users`, which an erasure keeps, so nothing removed the rows before.
+- **An erased user's scenario share links stop working.** `scenarios` and `scenario_shares` reference `profiles`, which is also kept, and `get_shared_scenario` checks only whether the link was revoked. Anyone holding a link could still open the draft. The scenarios are now deleted and their links go with them.
+- **Nothing writes the erased data back.** One trigger function on `allocator_equity_derived` and `scenarios` drops an insert for an erased user and writes a server log line without an id. It covers a worker job that was queued or running during the erasure, and a scenario saved with an access token that has not expired yet. Measured with two sessions for the worker: one row was left without the trigger, none with it. The trigger reads the ban an erasure writes to `auth.users`, which no user can edit, so an erased user cannot rename themselves past it and a live user named `[deleted]` keeps their writes.
+- **A second erasure call cleans up** any scenario or derived row that got in after the first.
+
+### Changed
+- The GDPR export hook no longer lists `allocator_equity_derived`, `scenarios` and `scenario_shares` as erased by a cascade. The cascade never fired; the deletes are the policy now. The reason given for `api_key_nav_marks` names the cascade that does fire.
+- The two function censuses (`COMPARED_FLOOR` 160 → 161 and one dated `NAME_SET_RATCHET` row) carry the new trigger function until the re-dump after the apply.
+
+### Tests
+- Thirteen arms in `test_key_lifecycle_tombstone.sql` (64 to 77): the derived book by kind and with a control allocator, a disconnect and a reconnect that keep it, the dropped late write, the live user named `[deleted]`, the renamed erased user, the row lock, the scenarios with a control user, the scenario an erased user cannot save, and the two repeat calls. The curve arm is red on the shipped body, and each arm is red on its own neutered copy. `ARMS_FLOOR` 1386 → 1399; the `sql-tests` floor 833 → 846.
+- The Phase 29 gate that refuses a migration naming `scenarios` allows this one file by its exact path, as a dated reviewed act. Any other such migration is still refused; a planted `ALTER TABLE scenarios` migration turned it red.
+- The `KD-SANITIZE-HOLDINGS` twin now edits this migration, because it holds the newest body of `sanitize_user`.
+
+### Notes
+- Outside an erasure nothing changes: a key disconnect, delete or reconnect keeps its history as 294 shipped it.
+- **Known limits, not changed here.** An erased user's access token stays valid until it expires, an hour by default, and still writes their own rows in other tables (notes, favorites, preferences, their profile). A user who signed up under the display name `[deleted]` is read as already erased, so an erasure removes only their derived book and scenarios. An erasure can fail when an admin's match decision still points at one of the subject's match candidates. `bridge_outcomes` keeps its 30, 90 and 180 day figures, as the export hook records. Data-export bundles already stored in `gdpr-exports` stay.
+- The first three limits and the bundles are booked in `TODOS.md`: `[303-ERASED-TOKEN-OUTLIVES-ERASURE]`, `[303-DELETED-NAME-SKIPS-ERASURE]`, `[303-ERASURE-MATCH-CANDIDATE-FK]`, `[303-EXPORT-BUNDLES-SURVIVE-ERASURE]`.
+- The rollback is `supabase/migrations/down/20261222230000-rollback.sql`. It cannot restore erased rows.
+
 ## [0.133.162.34] - 2026-12-22 — records: Phase 155.2 LIVEPARITY plan 11 done from the November broker statements, plan 12 re-planned
 
 Planning records only. No code, migration or product change, and MT5 stays unadvertised: the phase has no verdict yet.

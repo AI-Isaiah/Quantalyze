@@ -621,11 +621,9 @@ export const USER_EXPORT_TABLES: readonly UserExportTable[] = [
   // the derived allocator $-equity curve PLUS per-key real flows + USD magnitudes
   // (payload.curve[].equity_usd, key_inputs:<id> flows) — personal financial
   // data of the same kind as the per-key api_key_nav_marks rows exported below.
-  // GDPR Art. 15 requires it be part of the user's export. Erasure is the
-  // ON DELETE CASCADE from auth.users (the sanitize path), so the sanitize_user
-  // matrix needs no explicit row — recorded in SANITIZE_PARITY_ALLOWLIST in
-  // scripts/check-gdpr-export-coverage.ts (mirrors the scenarios/scenario_shares
-  // CASCADE-erasure allowlist pattern). The table has NO `id` column (PK is
+  // GDPR Art. 15 requires it be part of the user's export. Erasure is
+  // sanitize_user's explicit DELETE (migration 20261222230000); the auth.users
+  // CASCADE covers a hard delete of the account only. The table has NO `id` column (PK is
   // (allocator_id, kind)), so it carries an ORDER_COLUMN_OVERRIDES entry (`kind`,
   // NOT NULL + unique within an allocator's rows) — without it getOrderColumn's
   // `.order("id")` fallback would raise 42703 and 500 the export (NEW-C16-01).
@@ -743,20 +741,16 @@ export const USER_EXPORT_TABLES: readonly UserExportTable[] = [
   // ScenarioDraft is the allocator's own named what-if config — personal data
   // GDPR Art. 15 entitles them to export. The `draft` JSONB is exported as-is
   // (the user authored it; no cross-tenant/PII content beyond their own
-  // config). Erasure is handled by the ON DELETE CASCADE from profiles, so the
-  // sanitize_user matrix needs no explicit row — see SANITIZE_PARITY_ALLOWLIST
-  // in scripts/check-gdpr-export-coverage.ts (mirrors the csv_daily_returns
-  // CASCADE-erasure allowlist pattern).
+  // config). Erasure is sanitize_user's explicit DELETE (migration
+  // 20261222230000): the profiles row is kept, so its CASCADE never fires there.
   // Phase 25 (migration 20260622120000): scenario_shares is user-owned via
   // created_by (NOT NULL REFERENCES profiles ON DELETE CASCADE). A share row is
   // the allocator's own share-link state for one of their scenarios — personal
   // data GDPR Art. 15 entitles them to export (it records that they created /
   // revoked a link, and when). The `token_hash` is an opaque sha256 digest (the
   // raw bearer token is never persisted), so the export carries no usable
-  // secret. Erasure is the ON DELETE CASCADE from profiles (and, transitively,
-  // from scenarios), so the sanitize_user matrix needs no explicit row — see
-  // SANITIZE_PARITY_ALLOWLIST in scripts/check-gdpr-export-coverage.ts (mirrors
-  // the scenarios CASCADE-erasure allowlist pattern). Sorted before `scenarios`
+  // secret. Erasure is the ON DELETE CASCADE from scenarios, which
+  // sanitize_user deletes (migration 20261222230000). Sorted before `scenarios`
   // ('_' < 's') to satisfy the manifest's alphabetical-order gate.
   { kind: "direct", table: "scenario_shares", user_column: "created_by" },
   { kind: "direct", table: "scenarios", user_column: "allocator_id" },
