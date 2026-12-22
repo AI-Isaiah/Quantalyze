@@ -421,11 +421,12 @@ export type Database = {
           account_currency: string | null
           account_share_kind: string | null
           account_shared_with_api_key_id: string | null
-          api_key_encrypted: string
+          api_key_encrypted: string | null
           api_secret_encrypted: string | null
           attested_venue: string | null
           created_at: string
           dek_encrypted: string | null
+          deleted_at: string | null
           disconnected_at: string | null
           exchange: string
           history_inclusion: string | null
@@ -438,6 +439,7 @@ export type Database = {
           last_sync_at: string | null
           nonce: string | null
           passphrase_encrypted: string | null
+          reconnected_at: string | null
           sync_error: string | null
           sync_started_at: string | null
           sync_status: string | null
@@ -452,11 +454,12 @@ export type Database = {
           account_currency?: string | null
           account_share_kind?: string | null
           account_shared_with_api_key_id?: string | null
-          api_key_encrypted: string
+          api_key_encrypted?: string | null
           api_secret_encrypted?: string | null
           attested_venue?: string | null
           created_at?: string
           dek_encrypted?: string | null
+          deleted_at?: string | null
           disconnected_at?: string | null
           exchange: string
           history_inclusion?: string | null
@@ -469,6 +472,7 @@ export type Database = {
           last_sync_at?: string | null
           nonce?: string | null
           passphrase_encrypted?: string | null
+          reconnected_at?: string | null
           sync_error?: string | null
           sync_started_at?: string | null
           sync_status?: string | null
@@ -483,11 +487,12 @@ export type Database = {
           account_currency?: string | null
           account_share_kind?: string | null
           account_shared_with_api_key_id?: string | null
-          api_key_encrypted?: string
+          api_key_encrypted?: string | null
           api_secret_encrypted?: string | null
           attested_venue?: string | null
           created_at?: string
           dek_encrypted?: string | null
+          deleted_at?: string | null
           disconnected_at?: string | null
           exchange?: string
           history_inclusion?: string | null
@@ -500,6 +505,7 @@ export type Database = {
           last_sync_at?: string | null
           nonce?: string | null
           passphrase_encrypted?: string | null
+          reconnected_at?: string | null
           sync_error?: string | null
           sync_started_at?: string | null
           sync_status?: string | null
@@ -3977,7 +3983,11 @@ export type Database = {
         Returns: string
       }
       delete_allocator_api_key: {
-        Args: { p_api_key_id: string; p_cascade_holdings?: boolean }
+        Args: {
+          p_api_key_id: string
+          p_cascade_holdings?: boolean
+          p_history_inclusion?: string | null
+        }
         Returns: number
       }
       delete_api_key_if_unreferenced: {
@@ -3985,7 +3995,7 @@ export type Database = {
         Returns: number
       }
       disconnect_allocator_api_key: {
-        Args: { p_api_key_id: string }
+        Args: { p_api_key_id: string; p_history_inclusion?: string | null }
         Returns: boolean
       }
       enqueue_compute_job: {
@@ -4101,6 +4111,16 @@ export type Database = {
           strategy_description: string
           strategy_id: string
           strategy_name: string
+        }[]
+      }
+      get_allocator_recompute_state: {
+        Args: never
+        Returns: {
+          api_key_id: string | null
+          created_at: string
+          kind: string
+          status: string
+          updated_at: string
         }[]
       }
       get_latest_portfolio_analytics_for_user: {

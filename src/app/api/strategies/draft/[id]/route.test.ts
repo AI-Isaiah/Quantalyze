@@ -49,6 +49,9 @@ const STATE = vi.hoisted(() => ({
   // failure as "cannot prove the key is orphaned" → skip + warn + still 200,
   // never emit a revoke audit on an unproven delete.
   apiKeyRevokeError: null as { message: string } | null,
+  // 294: the holdings rows of the draft's key, and a failed read of them.
+  holdings: [] as Array<{ id: string; api_key_id: string }>,
+  holdingsError: null as { message: string } | null,
   // Captured audit emissions.
   auditCalls: [] as Array<{ action: string; entity_id: unknown }>,
   // 297 DOLLARREAD: the select string the GET issued, and the gated aum answer. `undefined`
@@ -122,10 +125,30 @@ vi.mock("@/lib/supabase/server", () => ({
           delete: () => buildDeleteChain(),
         };
       }
+      if (table === "allocator_holdings") {
+        let rows = STATE.holdings;
+        const chain = {
+          select: () => chain,
+          eq: (column: "api_key_id", value: string) => {
+            rows = rows.filter((r) => r[column] === value);
+            return chain;
+          },
+          limit: async (n: number) =>
+            STATE.holdingsError
+              ? { data: null, error: STATE.holdingsError }
+              : { data: rows.slice(0, n), error: null },
+        };
+        return chain;
+      }
       throw new Error(`unexpected from(${table})`);
     },
   }),
 }));
+
+// 294 KEYREMOVAL: the recompute after a swept key.
+const recompose = vi.hoisted(() => ({ recomposeSweptBooks: vi.fn(async () => {}) }));
+vi.mock("@/lib/recompose-swept-books", () => recompose);
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => "admin-client" }));
 
 vi.mock("@/lib/ratelimit", () => ({
   userActionLimiter: {},
@@ -173,10 +196,13 @@ beforeEach(() => {
   STATE.rpcCalls = [];
   STATE.apiKeyRevokeResult = 1;
   STATE.apiKeyRevokeError = null;
+  STATE.holdings = [];
+  STATE.holdingsError = null;
   STATE.auditCalls = [];
   STATE.getSelectColumns = null;
   STATE.gatedAnswer = undefined;
   STATE.gatedCalls = [];
+  recompose.recomposeSweptBooks.mockClear();
   sentry.captureToSentry.mockReset();
   sentry.holdCapture.mockReset();
 });
@@ -502,6 +528,11 @@ describe("DELETE /api/strategies/draft/[id] — api_keys cleanup via atomic RPC 
     );
     expect(revokeAudit).toBeDefined();
     expect(revokeAudit!.entity_id).toBe(API_KEY_ID);
+    // 294: the RPC queues no recompute, and a book with no live key left gets no daily one.
+    expect(recompose.recomposeSweptBooks).toHaveBeenCalledExactlyOnceWith("admin-client", {
+      startedAt: expect.any(Date),
+      userId: OWNER_ID,
+    });
   });
 
   it("does NOT audit a revoke when the RPC reports 0 deletions (key still referenced)", async () => {
@@ -521,6 +552,7 @@ describe("DELETE /api/strategies/draft/[id] — api_keys cleanup via atomic RPC 
     expect(res.status).toBe(200);
     expect((await res.json()).deleted).toBe(true);
 
+    expect(recompose.recomposeSweptBooks).not.toHaveBeenCalled();
     // The RPC was still consulted (atomic check), but it deleted nothing —
     // the shared key survives (the NOT EXISTS guard) and no revoke is audited.
     expect(STATE.rpcCalls).toContainEqual({
@@ -531,6 +563,32 @@ describe("DELETE /api/strategies/draft/[id] — api_keys cleanup via atomic RPC 
       (c) => c.action === "api_key.revoke",
     );
     expect(revokeAudit).toBeUndefined();
+  });
+
+  it.each([
+    ["the key has holdings (a connected account the draft was set up on)", null],
+    ["the holdings check failed", { message: "read blew up" }],
+  ])("294: deletes the draft and leaves the key alone when %s", async (_name, holdingsError) => {
+    STATE.user = { id: OWNER_ID };
+    STATE.draftRow = {
+      id: DRAFT_ID,
+      user_id: OWNER_ID,
+      source: "wizard",
+      status: "draft",
+      api_key_id: API_KEY_ID,
+    };
+    STATE.holdings = [{ id: "h1", api_key_id: API_KEY_ID }];
+    STATE.holdingsError = holdingsError;
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { DELETE } = await import("./route");
+    const res = await DELETE(makeDeleteReq(), makeCtx());
+
+    expect(res.status).toBe(200);
+    expect(STATE.rpcCalls).toEqual([]);
+    expect(STATE.auditCalls.map((c) => c.action)).toEqual(["strategy.delete"]);
+    expect(recompose.recomposeSweptBooks).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
   });
 
   it("treats an RPC failure as non-fatal — 200, no revoke audit (H-0314 fail-safe)", async () => {
