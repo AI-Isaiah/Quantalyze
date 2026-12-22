@@ -1,0 +1,59 @@
+# Phase 307: MT5RESIL - Context
+
+**Gathered:** 2026-12-23
+**Status:** Ready for planning
+**Source:** coordinator brief of 2026-12-23, the MT5 stability hunt (2026-12-22) and `.planning/debug/mt5-login-overrun.md`. Every claim below was re-read at HEAD `46abbb6b2`.
+
+<domain>
+## Phase Boundary
+
+In: hunt plan steps 2, 3, 4, 5 and 8. Out: step 1 (validation gateway update block, the founder's), step 6 (settle check through `history_deals_total`; it feeds the deal read, held until 155.2 passes, booked in `TODOS.md`), step 7 (own gateway image).
+
+No formula and no stored value changes. The PR stays HELD until the coordinator says the Phase 155.2 data capture is done.
+</domain>
+
+<decisions>
+## Implementation Decisions
+
+### Connect (step 2)
+- **D-01** `Mt5Client` can be built without connecting. `job_worker._make_mt5_session` builds it that way, so the connect happens on the first `login()`, which every job already runs through `asyncio.to_thread` inside `mt5_terminal_lease`. The other construction sites (wizard, validation adapter, scrub, liveness probe, heal) already build inside the lease and in a thread; they keep the eager connect.
+- **D-02** Every rpyc timeout inside the client raises one typed subclass of `Mt5ClientError`, code 0, message unchanged. The heal labels a connect timeout as a connect timeout. The 250 s text stays for the real budget expiry only.
+
+### Silence (step 3)
+- **D-03** On that type, the job keeps its lease, waits until the gateway answers one `last_error()` round trip (or the connect, if there is no connection yet), then runs the SAME read again from the login. One extra read, never a loop of reads.
+- **D-04** The wait applies to any timed-out round trip of the read, not only to `login()`: the gateway is equally busy after a timed-out `account_info()`. Exceptions keep their own arms: the tick read (`unmeasured`) and the POST re-read (`_Mt5PostReadVerificationError`).
+- **D-05** Bounds. Silence: 600 s (longest measured 530 s plus one 30 s probe, rounded up). Each job also stops at its own time limit: the derive keeps its read bound and `_DERIVE_POST_CRAWL_RESERVE_S` free under 900 s; the holdings poll (180 s limit) uses what is left after one more read; the advisory balance read waits at most 90 s because it holds the interactive lane, and then returns no balance as today.
+- **D-06** The outer read bound (40 s) can end while `login()` is still inside its own rpyc bounds. The job then waits for that login to end instead of abandoning the thread and freeing the lease.
+- **D-07** When the bound runs out: `defer_compute_job`, 10 minutes, no attempt spent, WARNING line and `last_error` reason. A job older than 4 hours is not deferred; it fails transient as today, spends its attempts and ends `failed_final`. An unreadable `created_at` counts as too old. (Derives are claimed up to 86 minutes after creation, measured.)
+- **D-08** The holdings poll stops queueing for the lease after 90 s and defers. A derive can now hold the terminal for 10 minutes, and an unbounded queue inside a 180 s handler would burn the poll's attempts.
+
+### Recycle (step 4)
+- **D-09** Why code 0 was excluded (`test_ESCALATION_never_fires_where_the_recycle_cannot_reach`, Phase 164.6.5): `0` was read as `_raise_last`'s sentinel for "the terminal's answer was unreadable", and a flaky bridge alternating -10005 and 0 recycled the shared terminal every other tick (WR-08). That test drives an ANSWERED 0. Its exclusion stays and the test stays green. What was never covered is a call that got no answer in 30 s, which arrives with the same code.
+- **D-10** Two timed-out readings in a row, no measured answer between them, recycle. The existing once-per-run gate and the cap of 2 an hour apply unchanged.
+- **D-11** Before the recycle the bridge must answer one round trip inside the heal budget. The recycle travels through that bridge; against a frozen one it cannot act, and its queued credentialed relaunch would run later under another job's lease. No answer: no recycle, no attempt spent, said in the log.
+- **D-12** The cost, accepted: a recycle deletes the terminal's deal cache, so the next read of each account downloads its history again and waits for it to settle. That is why one reading is not enough.
+- **D-13** Timed-out readings also feed the persistence alarm, which they were exempt from.
+
+### Build (step 5) and lease database (step 8)
+- **D-14** The build comes from the existing one-crossing `session_snapshot`, on the jobs terminal and on the validation terminal. A failed build read is a WARNING and never changes the check's verdict. The last build is kept per process; a change is an ERROR. Known limit: a change that lands between the last check of one process and the first of the next is seen only by comparing log lines.
+- **D-15** Missed answers of the lease database are counted per site. An answer resets the count.
+
+### Coordination
+- **D-16** Phase 306 edits failure reporting in `job_worker.py` and `main_worker.py`. This phase touches `job_worker.py` only in `_make_mt5_session`, `_fetch_mt5_account_balance`, one new defer helper, the MT5 read block of `run_derive_broker_dailies_job` and one arm of `run_poll_allocator_positions_job`. `main_worker.py` is not touched.
+</decisions>
+
+<canonical_refs>
+## Canonical References
+
+- `.planning/debug/mt5-login-overrun.md`
+- https://www.mql5.com/en/docs/python_metatrader5/mt5initialize_py : "If required, the MetaTrader 5 terminal is launched to establish connection when executing the initialize() call"
+- https://www.mql5.com/en/docs/python_metatrader5/mt5login_py : `timeout` in ms; says the call is "forcibly terminated" at the timeout. Not what the gateway did on 2026-12-22 (silent 8 min 50 s).
+- https://www.mql5.com/en/docs/python_metatrader5/mt5lasterror_py : `last_error()` returns the last code and text; -10005 is the internal timeout. There is no code 0 in the vendor's list: 0 is always ours.
+</canonical_refs>
+
+<deferred>
+## Deferred Ideas
+
+- Step 6, held until 155.2 passes.
+- A login-stage -10005 still counts as a refused sign-in on the holdings poll, so a slow terminal can blame a working key (one PROD case, 2026-12-17). Not in the brief.
+</deferred>

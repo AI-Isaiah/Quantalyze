@@ -173,6 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 307: MT5RESIL — one slow MT5 answer no longer freezes the worker, burns a job's attempts or piles up terminals** - Booked 2026-12-23 from the MT5 stability hunt of 2026-12-22: connect inside the lease and off the event loop, hold the lease through a silence and defer without spending an attempt, recycle on two timed-out readings, log the terminal build, and warn before erroring on a lease-database miss
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -774,6 +775,25 @@ Plans:
 - [x] 304-06-PLAN.md — an undelivered scrub-row page is sent again, and the Python comments describe one channel
 - [x] 304-07-PLAN.md — the dead email code, its route, guards, runbooks and ledger entries go; the rule is handed over
 
+### Phase 307: MT5RESIL — one slow MT5 answer no longer freezes the worker, burns a job's attempts or piles up terminals
+
+**Goal:** One slow answer from the shared MT5 terminal costs a wait, never a failed night. Measured on PROD over the 14 days to 2026-12-22: 21 MT5 jobs ended `failed_final` and 12 of them read "Handler exceeded timeout: result expired", the connect that a job makes before it holds the terminal lease and on the worker's event loop. The other causes share the root: we give up after 30 s and release the lease while the gateway is still busy, so the next caller meets the same silence. No formula and no stored value changes.
+**Requirements**: none yet; booked from the 2026-12-22 MT5 stability hunt, and PROOF-01 applies
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. Every job opens its MT5 connection inside the terminal lease and off the event loop, and a connect that times out is reported as a connect timeout, never as the 250 s heal budget.
+2. When the gateway goes silent during a job's read, the job keeps the lease until the gateway answers (bounded by the longest measured silence and by the job's own time limit) and then runs the same read once more. When the bound runs out, the job is deferred without spending an attempt; each deferral is logged, and a job older than the deferral window fails as it does today.
+3. Two timed-out session readings in a row recycle the terminal, under the existing cap of 2 an hour, and never while the bridge itself does not answer. An answered code 0 still recycles nothing.
+4. Each successful session check logs the terminal build, and a changed build is logged at ERROR.
+5. One missed answer from the lease database is a WARNING; the second in a row at the same site is an ERROR.
+6. A run that meets no timeout makes the same calls in the same order and writes the same values as before this phase, shown by a test that compares the recorded calls.
+7. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup and goes GREEN, recorded in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: no
+
+Plans:
+- [ ] TBD — plans not listed yet
+
 ### Progress (PORTFOLIO)
 
 | Phase | Plans Complete | Status | Completed |
@@ -802,7 +822,7 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
-
+| 307. MT5RESIL | 0/0 | Not started | - |
 
 ---
 
