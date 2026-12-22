@@ -311,6 +311,20 @@ def _railway_level(levelno: int) -> str:
     return "debug"
 
 
+def _railway_processor(
+    _logger: WrappedLogger, _method_name: str, event_dict: EventDict
+) -> EventDict:
+    """Give a structlog line Railway's `message` and `level` (D-18).
+
+    Runs after `_redact_processor`, so it copies the redacted event.
+    """
+    event_dict["message"] = event_dict["event"]
+    event_dict["level"] = _railway_level(
+        logging.getLevelNamesMapping()[event_dict["level"].upper()]
+    )
+    return event_dict
+
+
 class _JsonLineFormatter(logging.Formatter):
     """One record is one line of JSON; a traceback stays inside `message`.
 
@@ -367,6 +381,7 @@ def configure_logging() -> None:
             # position-2 placement missed the traceback content, leaking
             # HMAC-bearing ccxt exceptions to JSON.
             _redact_processor,
+            _railway_processor,
             structlog.processors.JSONRenderer(sort_keys=True),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(20),  # INFO+
