@@ -179,7 +179,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 **Goal:** On one trading day, with the founder at the terminal, the numbers Quantalyze renders for MM2, MM3 and FX-AI_V are compared with the terminal's and the broker's own figures, and every difference is fixed at its root or ruled on by the founder, until the parity verdict passes on every surface. This is the only phase gate 2 blocks, and the phase whose pass lifts the advertising ban. Research Phase C.
 **Requirements**: MT5-07, MT5-08, MT5-09, MT5-10, MT5-15, MT5-GOAL-01
 **Depends on:** Phase 155 (dress rehearsal green). The founder session inside this phase also waits on 155.1's reading deployed with a weekday PROD reading row per key; that is a deploy condition, not a completion dependency (see 155.1)
-**Plans:** 13/17 plans complete
+**Plans:** 14/17 plans complete
 **UI hint**: no
 
 D-E amended 2026-11-22 (founder): the weekend edge is the Fri 2026-11-20 frozen close, read 2026-11-22 for all three accounts; for that edge only, the Gate B window runs past the 11-19 run day (see `milestones/v1.18-REQUIREMENTS.md` D-E; `REQUIREMENTS.md` was removed at the v1.18 close). ⛔ CORRECTED 2026-11-23: `REQUIREMENTS.md` exists again for v1.22 TRUTH; it carries D-A..D-E again, D-E's 2026-11-22 amendment included, beside the archived copy in `milestones/v1.18-REQUIREMENTS.md`.
@@ -213,8 +213,8 @@ Plans:
 - [x] 155.2-08-PLAN.md — Root-cause the G3 convention gaps and the G4 freshness window; founder ruling questions
 - [x] 155.2-09-PLAN.md — `csv_source` classified from the code that writes it (MT5-15 machine side)
 - [x] 155.2-10-PLAN.md — Full-verdict preparation: run day and instant-T settled by the founder
-- [ ] 155.2-11-PLAN.md — Founder-only Gate B readings: weekend reading and broker statements (waits on the statements)
-- [ ] 155.2-12-PLAN.md — Re-run after the fixes are live and produce the full parity verdict
+- [x] 155.2-11-PLAN.md — Gate B readings: the worksheet completed from the November broker statements, and a preliminary Gate B dry run
+- [ ] 155.2-12-PLAN.md — Re-run after the fixes are live and produce the full parity verdict (waits on a fresh capture after the MT5 login, and on three founder answers in `155.2-RULINGS.md`)
 - [ ] 155.2-13-PLAN.md — Criterion 3: every surface in the founder's signed-in browser
 - [ ] 155.2-14-PLAN.md — Founder-only exits: written rulings and the live MT5-GOAL-01 confirmation
 - [x] 155.2-15-PLAN.md — Gap closure G3-1 (a): the stored-curve reader includes the first-day return (TS and Python twin)
@@ -778,7 +778,7 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 155.2. LIVEPARITY | 13/17 | In progress; verification human_needed since 2026-12-14 (founder ruling "Yes, human_needed (Recommended)"): G5-1..G5-3 closed on main, and the verdict waits on the founder items, plans 11, 12, 13 and 14. Plan 13 may be driven by an agent in the founder's already-signed-in Chrome, never typing credentials (founder ruling 2026-12-14, "Agents may drive it") | - |
+| 155.2. LIVEPARITY | 14/17 | In progress; plan 11 done 2026-12-22 from the November broker statements, plan 12 waits on a fresh capture and three founder answers; verification human_needed since 2026-12-14 (founder ruling "Yes, human_needed (Recommended)"): G5-1..G5-3 closed on main, and the verdict waits on the founder items, plans 11, 12, 13 and 14. Plan 13 may be driven by an agent in the founder's already-signed-in Chrome, never typing credentials (founder ruling 2026-12-14, "Agents may drive it") | - |
 | 157. FOUNDER-CONFIRM | 1/3 | In progress | - |
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
 | 271. BALCHG | 0/? | Not started | - |

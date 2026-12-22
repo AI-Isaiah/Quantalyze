@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.34] - 2026-12-22 — records: Phase 155.2 LIVEPARITY plan 11 done from the November broker statements, plan 12 re-planned
+
+Planning records only. No code, migration or product change, and MT5 stays unadvertised: the phase has no verdict yet.
+
+### Added
+- **The Gate B window is decided from the statements** (`155.2-RULINGS.md`, an agent default awaiting the founder). MM2 and FX-AI_V run from 2026-10-31 (the statement's printed Previous Equity) to the founder-ruled 2026-11-20. No window can reach the statement's own period end, because every account has a transfer out on 2026-11-25.
+- **Why MM3 cannot use that window.** Its key was connected on 2026-11-02 and its first mark was read at 21:03Z that day, after a losing close, but a mark is labelled the day before it is read. So it is a date label and not a money error. MM3 needs the founder's answer on a 2026-11-06 start.
+- **Plan 11 is done** (`155.2-11-SUMMARY.md`, `155.2-GATE-A.md`): the worksheet is complete. A preliminary dry run on the 2026-11-23 capture passes Gate A and instant-T on all three accounts and Gate B on MM2 and FX-AI_V, and refuses MM3's Gate B by name.
+
+### Changed
+- Plans 155.2-11 and 155.2-12 are re-planned. Plan 12 now waits on a fresh capture after the MT5 login, compares its record with the engine line by line, and stays provisional while a founder question is open.
+
+### Notes
+- Three founder questions are open in `155.2-RULINGS.md`. `155.2-13-PLAN.md` still names the November capture path and must be changed before it runs.
+
 ## [0.133.162.33] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 8ed26bc3
 
 ### Changed
