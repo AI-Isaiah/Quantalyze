@@ -10,15 +10,23 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import logging
 import re
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from cryptography.fernet import InvalidToken
 
 import main_worker
-from services import allocator_positions, job_failure_alert, job_worker, ops_alert
+from services import (
+    allocator_positions,
+    job_failure_alert,
+    job_worker,
+    mt5_outage_alert,
+    ops_alert,
+    ops_alert_open,
+)
 from services.job_failure_alert import error_class
 from services.job_worker import DispatchOutcome, DispatchResult
 from tests.test_main_worker import _ledger_supabase, _tokened_jobs
@@ -192,3 +200,194 @@ def test_every_real_job_kind_with_the_longest_class_is_a_valid_cause():
 @pytest.mark.parametrize("message", [None, ""])
 def test_a_none_or_empty_message_has_a_class(message: str | None):
     assert _OTHER.fullmatch(error_class("sync_trades", message))
+
+
+# ---------------------------------------------------------------------------
+# No page per job during a reported MT5 outage (D-06), or for the user's own refused
+# key (D-07). The helper never raises and never waits long (D-08).
+# ---------------------------------------------------------------------------
+
+_OPEN = ops_alert_open.OpenPage("mt5_jobs_terminal", "dark", None)
+_MT5_DOWN = _failed(allocator_positions.MT5_UNREACHABLE_NOTE)
+
+
+class _FakeDb:
+    """The two single-row reads of the venue lookup, over ``{table: {id: row}}``."""
+
+    def __init__(self, tables: dict[str, dict[str, dict[str, Any]]]) -> None:
+        self.tables = tables
+
+    def table(self, name: str) -> MagicMock:
+        query = MagicMock()
+        query.select.return_value = query
+        query.maybe_single.return_value = query
+
+        def _eq(column: str, value: str) -> MagicMock:
+            assert column == "id"
+            query.execute.return_value = MagicMock(data=self.tables[name].get(value))
+            return query
+
+        query.eq.side_effect = _eq
+        return query
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch):
+    """An open MT5 jobs-terminal page, one MT5 key and one OKX key, and a page spy."""
+    page = AsyncMock()
+    read_open_page = AsyncMock(return_value=_OPEN)
+    db = _FakeDb(
+        {
+            "api_keys": {"k-mt5": {"exchange": "mt5"}, "k-okx": {"exchange": "okx"}},
+            "strategies": {
+                "s-mt5": {"api_key_id": "k-mt5"},
+                "s-okx": {"api_key_id": "k-okx"},
+                "s-none": {"api_key_id": None},
+            },
+        }
+    )
+    monkeypatch.setattr(ops_alert, "page", page)
+    monkeypatch.setattr(ops_alert_open, "read_open_page", read_open_page)
+    monkeypatch.setattr(job_failure_alert, "get_supabase", lambda: db, raising=False)
+    return MagicMock(page=page, read_open_page=read_open_page, db=db)
+
+
+def _key_job(key: str = "k-mt5", kind: str = "poll_allocator_positions") -> dict[str, Any]:
+    return _job(kind, strategy_id=None, api_key_id=key)
+
+
+@pytest.mark.parametrize(
+    "job",
+    [_key_job(), _job("derive_broker_dailies", strategy_id="s-mt5", api_key_id=None)],
+    ids=["by-api-key", "through-the-strategy"],
+)
+async def test_an_mt5_failure_during_an_open_outage_page_sends_nothing_and_warns_once(
+    world, caplog, job: dict[str, Any]
+):
+    """The founder was already told the terminal is down."""
+    with caplog.at_level(logging.WARNING):
+        await job_failure_alert.page_final_job_failure(job, _MT5_DOWN)
+    world.page.assert_not_awaited()
+    world.read_open_page.assert_awaited_once_with(
+        mt5_outage_alert._SOURCE_BY_ROLE[mt5_outage_alert.ROLE_JOBS]
+    )
+    (record,) = caplog.records
+    assert record.levelno == logging.WARNING
+    for part in (job["kind"], "mt5_terminal_unreachable", "job-1"):
+        assert part in record.getMessage()
+
+
+async def test_with_no_page_open_the_same_failure_is_sent(world):
+    """No outage page was open on any night the MT5 jobs died in December."""
+    world.read_open_page.return_value = None
+    await job_failure_alert.page_final_job_failure(_key_job(), _MT5_DOWN)
+    world.page.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "job, result",
+    [
+        pytest.param(_key_job(), _failed("refused", "permanent"), id="permanent"),
+        pytest.param(_key_job("k-okx"), _MT5_DOWN, id="another-venue"),
+        pytest.param(
+            _job("sync_trades", strategy_id="s-okx"), _MT5_DOWN, id="another-venue-strategy"
+        ),
+        pytest.param(
+            _job("compute_analytics_from_csv", strategy_id="s-mt5"),
+            _MT5_DOWN,
+            id="kind-that-never-logs-in",
+        ),
+        pytest.param(
+            _job("poll_positions", strategy_id="s-mt5"),
+            _failed("KeyError", "unknown"),
+            id="unknown-error-kind",
+        ),
+        pytest.param(_key_job("k-gone"), _MT5_DOWN, id="missing-key-row"),
+        pytest.param(_job("sync_trades", strategy_id="s-none"), _MT5_DOWN, id="no-key"),
+    ],
+)
+async def test_a_failure_the_outage_does_not_explain_is_sent_although_a_page_is_open(
+    world, job: dict[str, Any], result: DispatchResult
+):
+    await job_failure_alert.page_final_job_failure(job, result)
+    world.page.assert_awaited_once()
+
+
+async def test_an_unreadable_open_page_is_not_an_outage_so_the_failure_is_sent(world):
+    world.read_open_page.side_effect = RuntimeError("sink down")
+    await job_failure_alert.page_final_job_failure(_key_job(), _MT5_DOWN)
+    world.page.assert_awaited_once()
+
+
+async def test_an_unreadable_venue_is_sent(world, monkeypatch):
+    monkeypatch.setattr(
+        job_failure_alert, "db_execute", AsyncMock(side_effect=RuntimeError("db"))
+    )
+    await job_failure_alert.page_final_job_failure(_key_job(), _MT5_DOWN)
+    world.page.assert_awaited_once()
+
+
+async def test_a_venue_read_that_exceeds_its_bound_is_sent(world, monkeypatch):
+    """A slow database must not hold the worker loop, nor hide the failure."""
+
+    async def _never(_fn: Any) -> Any:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(job_failure_alert, "db_execute", _never)
+    monkeypatch.setattr(job_failure_alert, "_VENUE_READ_TIMEOUT_S", 0.01)
+    await asyncio.wait_for(
+        job_failure_alert.page_final_job_failure(_key_job(), _MT5_DOWN), timeout=2
+    )
+    world.page.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "message, error_kind, sent",
+    [
+        ("validate failed: KEY_INVALID_PERMISSIONS", "permanent", 0),
+        ("validate failed: KEY_NETWORK_TIMEOUT", "transient", 1),
+        ("process_key_long: API key not found", "permanent", 1),
+        ("Handler exceeded timeout: ", "transient", 1),
+    ],
+)
+async def test_only_the_users_own_refused_key_is_silent_for_process_key_long(
+    world, message: str, error_kind: str, sent: int
+):
+    world.read_open_page.return_value = None
+    await job_failure_alert.page_final_job_failure(
+        _job("process_key_long"), _failed(message, error_kind)
+    )
+    assert world.page.await_count == sent
+
+
+async def test_a_validate_failed_text_of_another_kind_is_sent(world):
+    await job_failure_alert.page_final_job_failure(
+        _job(), _failed("validate failed: X", "permanent")
+    )
+    world.page.assert_awaited_once()
+
+
+@pytest.mark.parametrize("attempts, sent", [(3, 1), (2, 0)])
+async def test_a_job_marked_by_the_fallback_is_sent_only_when_it_will_not_run_again(
+    world, attempts: int, sent: int
+):
+    """D-05 through the real ``dispatch_tick``: the handler router itself crashed."""
+    await _tick(_job(attempts=attempts), AsyncMock(side_effect=RuntimeError("crash")))
+    assert world.page.await_count == sent
+
+
+async def test_the_helper_never_raises(world, caplog):
+    world.page.side_effect = RuntimeError("PLANTED")
+    with caplog.at_level(logging.ERROR):
+        await job_failure_alert.page_final_job_failure(_job(), _failed("x"))
+    (record,) = caplog.records
+    assert "exc_class=RuntimeError" in record.getMessage()
+    assert "PLANTED" not in caplog.text
+
+
+@pytest.mark.parametrize("where", ["page", "read_open_page"])
+async def test_a_cancellation_passes_through(world, where: str):
+    getattr(world, where).side_effect = asyncio.CancelledError()
+    job = _key_job() if where == "read_open_page" else _job("compute_portfolio")
+    with pytest.raises(asyncio.CancelledError):
+        await job_failure_alert.page_final_job_failure(job, _MT5_DOWN)
