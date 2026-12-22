@@ -42,6 +42,12 @@ logging.getLogger("httpx").warning("httpx at warning")
 
 service.warning("secret in message __URL__")
 service.warning("secret in argument %s", "__URL__")
+for name in ("quantalyze.analytics", "uvicorn.error"):
+    try:
+        raise RuntimeError("venue refused __URL__")
+    except RuntimeError:
+        logging.getLogger(name).exception("traceback from %s", name)
+service.info('two\\nlines and "quotes"')
 access.info(ACCESS, "127.0.0.1:5000", "GET", "/secret-access?signature=__TOKEN__", "1.1", 200)
 """.replace("__URL__", _HMAC_URL).replace("__TOKEN__", _LEAK_TOKEN)
 
@@ -139,6 +145,23 @@ def test_a_credential_in_the_message_and_in_an_argument_is_absent(
     for text in ("secret in message", "secret in argument", "/secret-access"):
         assert text in api.stdout, f"the {text!r} line was never written"
     assert _LEAK_TOKEN not in api.stdout + api.stderr
+
+
+def test_a_logged_exception_is_one_json_line_and_its_credential_is_gone(
+    api: subprocess.CompletedProcess[str],
+) -> None:
+    for name in ("quantalyze.analytics", "uvicorn.error"):
+        record = _one(api, f"traceback from {name}")
+        assert record["level"] == "error"
+        assert "Traceback (most recent call last)" in record["message"]
+        assert "RuntimeError: venue refused" in record["message"]
+        assert _LEAK_TOKEN not in record["message"]
+
+
+def test_a_message_with_newlines_and_quotes_is_still_one_line(
+    api: subprocess.CompletedProcess[str],
+) -> None:
+    assert _one(api, "lines and")["message"] == 'two\nlines and "quotes"'
 
 
 def test_main_worker_main_configures_the_same_output() -> None:
