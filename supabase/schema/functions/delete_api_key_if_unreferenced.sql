@@ -2,27 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261221120000_key_lifecycle_tombstone.sql
--- ==========================================================================
--- STEP 14 (plan 05, KEY-02, CONTEXT [C8, OQ-4]): delete_api_key_if_unreferenced tombstones a key with history
--- ==========================================================================
--- Re-based on its only definition, 20260602183000 (M-0347). The route that calls it (the wizard-draft delete,
--- with the signed-in user's client) and the owner gate are unchanged: signature, SECURITY DEFINER, search_path
--- public, pg_temp, lock_timeout 3s and the ACL are all as shipped.
--- WHAT CHANGED. (1) The strategies-only NOT EXISTS is now the one link predicate, so a key that is a
--- strategy_keys member of a composite is left alone too (CONTEXT [C8]). (2) A key with history is TOMBSTONED
--- through the private writer instead of deleted, so a draft sweep never erases a book history; a key with no
--- history is still hard-deleted. (3) A tombstone is not touched: it is already departed, and only account
--- erasure removes it.
--- The shipped body was ONE statement so a concurrent wizard re-attaching the key could not have its strategy's
--- key revoked. The owner gate now sits in a SELECT ... FOR UPDATE on the key row: a concurrent attach takes the
--- foreign key's share lock on that row, so it either commits first (the link predicate below sees it) or waits
--- and then meets the tombstone refusal of the link triggers. REASONED, NOT MEASURED (two backends).
--- Returns the number of keys whose credentials were removed (deleted OR tombstoned): 1, or 0 when the key is
--- not the caller's, is linked to a strategy, or is already a tombstone. The route reads only whether that
--- number is above zero.
--- The sweep enqueues NO compose: the cron has no caller identity, KEY-01's contract is the three user lifecycle
--- RPCs, and the 00:40 UTC recompute reads the departure (phase-agent decision, reversible by a later migration).
+-- source migration: 20261222010000_draft_sweep_keeps_key_with_holdings.sql
 CREATE OR REPLACE FUNCTION public.delete_api_key_if_unreferenced(
   p_api_key_id uuid
 )
@@ -62,6 +42,12 @@ BEGIN
   -- SWEEP-LINKED: a key a strategy reads (single link or composite member) is left alone.
   v_linked := public._api_key_feeds_strategy(p_api_key_id);
   IF v_linked THEN
+    RETURN 0;
+  END IF;
+
+  -- SWEEP-HOLDINGS: a key that carries holdings is a connected account, not a leftover of the draft, so it is left
+  -- alone. The same clause cleanup_abandoned_wizard_drafts has.
+  IF EXISTS (SELECT 1 FROM public.allocator_holdings h WHERE h.api_key_id = p_api_key_id) THEN
     RETURN 0;
   END IF;
 
