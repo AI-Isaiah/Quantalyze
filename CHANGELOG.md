@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.133.162.41] - 2026-12-23 — Phase 302 NOCAPDAY PR-A: a key left out for having no capital says since which day
+
+First half of the founder ruling of 2026-12-21 ("q2-backend"). When the compose leaves a key out of AUM because its account equity is zero or below, the stored entry now says which day that started. Nothing displays the day yet: the line on My allocation ships in PR-B, which waits for #1564 and Phase 155.2.
+
+### Added
+- **`day` on every `nonpositive` entry of `payload.key_omissions`** (`allocator_equity_compose.py`, `job_worker.py`). An ISO day, the field and format a `no_capital_exited_keys` entry uses, or `null` when the day is not known. The job works it out from the key's own stored row: it rolls the stored closing balance back through the stored flows and daily P&L to the first day of the last stretch at zero or below.
+- **A day that is not proven is `null`.** The run day, the read time and the last return day are never used in its place. The day is `null` when the row has no closing balance or no daily P&L, still shows capital, holds something dated after the closing balance, never shows capital at all, books a P&L or a withdrawal after the balance was gone, or, for MT5, does not add up to its closing balance.
+
+### Notes
+- **No figure moves.** AUM, the per-key amounts and their checked sum, returns, flags and every other omission reason are unchanged: 529 payloads composed by 454 existing tests are identical before and after, apart from `day` on the 13 `nonpositive` entries. No MT5 figure can change, so Phase 155.2's freeze does not hold this PR.
+- **Known limit: most accounts emptied from now on will read `null`.** Once a daily NAV mark is stored for a key, its row ends on the last mark, and a mark is never zero. OKX, Bybit, Binance and sFOX rows carry no daily P&L basis either. A day therefore appears only for an MT5 or Deribit key that was never marked. Naming the day for the others needs the per-key derive to store it, which is not in this PR.
+- **Known limit:** on such a key, a position still open when the balance reached zero leaves no trace if nothing was booked afterwards, so the day is the day the balance reached zero.
+- An existing row gets the field at its next compose. No migration.
+
+### Tests
+- `test_derive_allocator_equity_job.py`: the day through the real job and compose for MT5 and Deribit, with and without a return series, after a second emptying, after a broker clears a debit, and on the reverted compose; thirteen shapes that must read `null`; four other reasons that must carry no day. `test_allocator_equity_terminals.py`: the day changes one entry and nothing else. Each rule was removed in turn and its own test went red.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
