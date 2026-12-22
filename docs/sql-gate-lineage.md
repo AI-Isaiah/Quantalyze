@@ -924,3 +924,10 @@ average near 90 ran at about 50 s per arm and was stopped); the two rows read
 `sections 45 / judged 45 / annotated 45 / waived 0 / biting 45` and `sections 63 / judged 63 / annotated 63 / waived 0 / biting 63`.
 `ARMS_FLOOR` 1373 -> 1378 (`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 820 -> 825
 (`SENTINEL_FLOOR` stays 47). The run was on the tree at commit `a2a8b6ad3`; the follow-up commit moves comments and one fixture figure only. CI's `sql-mutation` on the PR head runs it again. This entry is history, not a live constant.
+
+**2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000_draft_sweep_keeps_key_with_holdings.sql).** One twinned arm and no file:
+`test_key_lifecycle_tombstone.sql` 63 -> 64 (`KD-SWEEP-IFUNREF-HOLDINGS`: the draft route's sweep leaves a key that carries
+holdings alone). The five other `KD-SWEEP-IFUNREF-*` twins now edit this migration, because it holds the function's newest body.
+A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1379/0`; the `--file` run of the gate printed `arms: 64/64/0`, `biting: 64`. `ARMS_FLOOR` 1378 -> 1379
+(`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 825 -> 826 (`SENTINEL_FLOOR` stays 47).
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
