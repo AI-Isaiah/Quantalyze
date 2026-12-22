@@ -16,6 +16,7 @@ Pages and API routes check who is asking. The database API answers on its own ru
 - New gate `test_direct_database_access.sql`, fourteen arms, each seen red under its own mutation. Two of them list every SECURITY DEFINER function a visitor or a signed-in user can call, so an unlisted one fails CI.
 - `test_contact_requests_insert_intro_authz.sql` checks the insert grant per column. A route test pins the columns `/api/intro` sends.
 - `restore-test-from-baseline.test.ts` pins the form of the dump's default-privilege lines instead of their number, which the next baseline re-dump changes.
+- The Phase 303 name-set entry in `scripts/dump-sql-functions.ts` is deleted: the re-dump that clears it has landed, and `snapshot-drift` asks for its removal.
 - Censuses moved: `FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1413, the `sql-tests` floors 47 -> 48 and 846 -> 860.
 
 ### Notes
