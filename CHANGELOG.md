@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.33] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 8ed26bc3
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51113095198`, after the PROD apply of merge `8ed26bc3`: sha256 `b89d9e29…` → `9d9d57e3…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 160 → 160, distinct function names 158 → 158, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261222180000_ops_staleness_recovery_repost.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-22` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.32 → 0.133.162.33.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=367 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 160 — MATCH 157, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51113095198` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51113095198` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.32] - 2026-12-22 — Phase 304 SENTRYALERTS follow-up: a recovered notice Sentry refused is posted again until one is accepted
 
 Closes `304-SFH-01`. The staleness check posted "recovered" once, when a trade-sync episode ended. If Sentry did not take that notice, the analytics route answered 503 and nobody posted it again, so the founder's last message stayed OUTAGE after trade sync had recovered.
