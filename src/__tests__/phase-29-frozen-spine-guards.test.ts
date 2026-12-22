@@ -245,6 +245,14 @@ function touchesScenarioSpine(file: string): boolean {
   }
 }
 
+// Reviewed act 2026-12-23 (Phase 303 ERASEBOOK): this one file, by its exact path. It
+// deletes an erased user's `scenarios` rows in `sanitize_user` and adds an insert trigger
+// that keeps them deleted. No column, policy or RPC of the spine changes. A share link
+// that outlived an erasure is the reason. Any other migration that names the spine is
+// still refused.
+const REVIEWED_SPINE_MIGRATION =
+  "supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql";
+
 const RLS_SQL_SCENARIOS = "supabase/tests/test_scenarios_rls.sql";
 const RLS_SQL_SHARES = "supabase/tests/test_scenario_shares_rls.sql";
 
@@ -328,6 +336,7 @@ describe("Phase 29 frozen-spine exit-gate guards", () => {
       (f) =>
         f.startsWith("supabase/migrations/") &&
         !f.startsWith("supabase/migrations/down/") &&
+        f !== REVIEWED_SPINE_MIGRATION &&
         touchesScenarioSpine(f),
     );
     expect(

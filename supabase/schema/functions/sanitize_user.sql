@@ -2,29 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261221120000_key_lifecycle_tombstone.sql
--- ==========================================================================
--- STEP 16 (plan 05, orchestrator amendment D-02-1, KEY-02): sanitize_user erases the subject's holdings before
--- their keys
--- ==========================================================================
--- THE DEFECT (measured 2026-12-20 on the pg-lane and the local stack, before any tombstone was involved).
--- sanitize_user (GDPR Art. 17) deletes the subject's api_keys, and allocator_holdings.api_key_id is a foreign
--- key ON DELETE RESTRICT. A user whose key has a holdings row therefore made the function raise 23503 and
--- nothing was erased. Before this phase a user who deleted a key with the holdings box ticked left no holdings
--- behind; a delete is now a tombstone that KEEPS the holdings (P-10), so the failure reaches every such user.
--- THE FIX is at its root, in the erasure function and not in the tombstone: one statement, added immediately
--- before the api_keys delete, removes the subject's holdings, which the holdings table keys on the allocator id.
--- Account erasure stays a TRUE delete (CONTEXT: "Account deletion and the quantalyze.sanitize_in_progress
--- path stay a TRUE delete").
--- The body is the newest definition, 20261201150000 (no later migration redefines it), copied unchanged except
--- for that statement and its comment. Signature, SECURITY DEFINER, search_path public, pg_catalog and the ACL
--- (service_role only) are as shipped; the sanitize signal is set at the top of the function exactly as before.
--- NOT CHANGED, and a founder call: allocator_equity_derived rows of a sanitised user are still kept (they
--- cascade from auth.users only). That is pre-existing (deferred-items D-02-2); a tombstone keeps them by design
--- (P-10), so after this phase they also outlive a key delete.
--- VAC-04 note for the ship step: this re-basing changes an existing function body, so supabase/schema/functions
--- needs its snapshot regenerated and the migration needs a prod-body-ack for it (plan 07's inventory names the
--- other re-based functions; this one is added by the amendment).
+-- source migration: 20261222230000_sanitize_user_erases_derived_book.sql
 CREATE OR REPLACE FUNCTION public.sanitize_user(p_user_id UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -57,6 +35,9 @@ BEGIN
   END IF;
 
   IF v_already_sanitized THEN
+    -- Phase 303 ERASEBOOK: a repeat call also removes a scenario or a derived row that got in after the first erasure.
+    DELETE FROM scenarios WHERE allocator_id = p_user_id;
+    DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;
     RETURN FALSE;
   END IF;
 
@@ -133,6 +114,16 @@ BEGIN
   -- DELETE RESTRICT, and since a key delete became a tombstone that KEEPS the holdings, a user who deleted keys
   -- can still own holdings here. Without this statement the api_keys delete below raised 23503 and nothing was erased.
   DELETE FROM allocator_holdings WHERE allocator_id = p_user_id;
+
+  -- Phase 303 ERASEBOOK: the subject's saved scenarios go too, and their share links with them (scenario_shares
+  -- references scenarios ON DELETE CASCADE). Both tables reference profiles, which this function keeps, so neither was
+  -- ever erased, and get_shared_scenario kept serving an erased user's draft to anyone holding the link.
+  DELETE FROM scenarios WHERE allocator_id = p_user_id;
+
+  -- Phase 303 ERASEBOOK (294 D-02-2): the subject's derived book goes with them. allocator_equity_derived references
+  -- auth.users only, and this function updates that row and never deletes it, so the cascade never fires here. No
+  -- filter on kind: every row family carries the subject's data, and a new family needs no migration.
+  DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;
 
   DELETE FROM api_keys WHERE user_id = p_user_id;
 
