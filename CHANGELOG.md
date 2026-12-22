@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.24] - 2026-12-22 — the factsheet PDFs print without open menus, with the headline figures on page 1 and Returns Signatures filled in
+## [0.133.162.26] - 2026-12-22 — the factsheet PDFs print without open menus, with the headline figures on page 1 and Returns Signatures filled in
 
 Layout fixes for `/api/factsheet/[id]/pdf` and `/api/factsheet/[id]/tearsheet.pdf`, and for a reader's own print of the page. No figure, label or calculation changes, and the page on screen is the same. Measured on an invented 700-day strategy: the report goes from 16 to 18 pages (no blank page, and 16 charts that were missing before), the tear sheet from 5 to 4, and a factsheet printed with Advanced closed from 4 to 3.
 
@@ -18,6 +18,84 @@ Layout fixes for `/api/factsheet/[id]/pdf` and `/api/factsheet/[id]/tearsheet.pd
 ### Notes
 - Chromium 158 did not cause the boxes. Its package ships the same three Open Sans files as 153, byte for byte. Checked with this repo's `launchBrowser()` and Chromium 158 in an x64 Lambda Node 24 container: five empty boxes across the two PDFs without the font, none with it.
 - Not changed: the five-number, benchmark-greeks and Terms figures still print one per row, and the rest of the last page still prints in the page's grey.
+
+## [0.133.162.25] - 2026-12-22 — Phase 291 FXCONVERT PR-A: a euro balance or flow on an exchange is valued at the stored ECB rate, and the native-to-USD converter prices any unit from its own series
+
+PR-A of Phase 291 FXCONVERT (FX-03, and the shared groundwork for FX-02 and FX-06) of milestone v1.25 PORTFOLIO. Not held under P-12: no MT5 path changes and BTC output is unchanged. PROD held no euro balance on any exchange key when the phase was scoped (2026-12-21), so no current figure moves. The MT5 half (a EUR MT5 account converting to USD) is PR-B, and the AUM headline's incomplete-day line is PR-UI. Both are held until 155.2 passes.
+
+### Added
+- **One price source per unit.** `analytics-service/services/native_price_sources.py` maps a unit to its own daily USD prices: BTC to the stored closes, EUR to the stored ECB fixings (Phase 290). The carry over weekends and holidays lives only in the rate read. A day without a price stays absent and a failed read raises.
+- **`price_live_balance_stamped`** prices a live balance and keeps the price's own date, so a Friday fixing used on a Monday is stamped Friday. It has no production caller until PR-B.
+- **The Holdings value of a euro row states its basis:** `… at 1 EUR = 1.0842 USD, ECB fixing of …`, read only from the stored `price_basis` and never inferred from the symbol.
+- **A history sentence for a missing euro rate** (`allocation.unpriced-history-eur`) and a reader for the price an unpriced account is waiting for. No writer sends that field yet; an entry without it reads as BTC, as before.
+
+### Changed
+- **EUR, EURC and EURI on an exchange are valued at the ECB rate of the day, never at $1 and never at the venue's ticker** (1 EURC = 1 EURI = 1 EUR): in the holdings poll, the reconstruct anchor, deposits and withdrawals, and the Bybit derive anchor with its mark comparator. A day with no fixing within 4 days is a named gap, and a failed read is retried. Bybit's own wallet cross-check keeps venue tickers on purpose. OKX `totalEq` is already in USD and is not converted again; a test pins it.
+- **The converters price a series only with prices in its own unit**, in Python and TypeScript. A euro series can no longer be priced at BTC closes. Both runtimes read the same oracle file, which gained the EUR cases.
+
+### Fixed
+Found in this PR's own review, before it shipped:
+- A failed EUR rate read in the holdings poll was reworded as "Couldn't read balances from {venue}". It now keeps its own note.
+- A composite Bybit member counted a euro deposit but not the euro balance, which turned a visible refusal into an inflated return. The balance now joins its anchor.
+- A strategy derive on Bybit with no recent fixing published returns on a balance without its euro. It now retries. The Bybit derive also logs the missing fixing with the day and key id.
+- A euro flow whose day has no fixing yet failed the derive permanently. It is now retried.
+
+### Tests
+- New: `test_native_price_sources.py`, `test_native_price_census.py` (fails on any price read that nobody reviewed), `test_fx03_eur_valuation.py`, `test_bybit_eur_anchor.py`, `native-price-inputs-literal-pin.test.ts` (the TypeScript carry limit and tokens equal Python's), `price-basis.test.ts`. Existing converter, holdings, dashboard and composite suites extended.
+- Two shipped assertions that list the anchor call's argument names gained `eur_rate_reader`; no asserted figure changed. The `toFixed` census pins the two new euro formatters.
+- PROOF-01: each gate was neutered, seen RED, restored from a byte copy and seen GREEN; the records are in the phase SUMMARYs.
+
+### Notes
+- **Known limits, recorded and not fixed:** with no fixing for 5 or more days, a composite publishes without its Bybit euro leg and names the missing leg. In the same outage a departed Bybit key with no stored mark reads "no BTC close" although the euro rate is what is missing. A failed EUR read during the Binance mark refuses that day's mark instead of retrying.
+- **Booked:** `TODOS.md` `[291-BINANCE-ANCHOR-USDT-ONLY]`, a Binance defect that was already on `main`. No `TODOS.md` entry is closed.
+- **Founder to confirm** (recorded in `291-CONTEXT.md`): euro coins join the Bybit derive anchor at the ECB rate (A-5).
+- No migration. The phase's planning records follow in a records PR.
+- VERSION and package.json 0.133.162.24 → 0.133.162.25.
+
+## [0.133.162.24] - 2026-12-22 — The nightly BTC close refresh tries OKX before CoinGecko
+
+`[270-BENCHMARK-REFRESH-HALF-FAILS]`: on about half the nights both Binance hosts refuse Railway (HTTP 418) and CoinGecko is rate-limited or lacks the newest day at 00:05Z, so the refresh failed and a later compute stored a CoinGecko close.
+
+### Added
+- **OKX `BTC-USDT` daily candles are a BTC close source, after the two Binance hosts and before CoinGecko** (`_fetch_from_okx` in `analytics-service/services/benchmark.py`). It reads the `1Dutc` bar, which opens at 00:00 UTC, so day labels and closes follow the same convention as Binance's. Only a candle OKX marks confirmed, stamped on a whole UTC day and with a finite, positive close is kept. An OKX error, including the HTTP 200 answers that carry an error code, or a newest day that is not confirmed falls through to CoinGecko. A day OKX lacks stays missing. Closes already stored are not rewritten.
+
+### Changed
+- **The source tolerances in `benchmark.py` are the measured ones.** The comment said a CoinGecko close is about 0.05% off Binance's; the 11 stored since 2026-11-08 are up to 0.30% off. OKX is within 0.017% over the 45 days to 2026-12-20 and within 0.081% over 999 days.
+- The `benchmark-refresh` budget comment in `src/lib/resilient-fetch.ts` says that the service's 80 s deadline, not the sum of the sources' timeouts, is the bound now that there are four sources. No budget changed.
+
+### Tests
+- `test_benchmark_refresh.py`: a night on which both Binance hosts answer 418 and CoinGecko 429 still stores yesterday's close, from an OKX candle, and moves no stored close (red without OKX in the chain). Further arms cover paging over the whole window, the fall-through for an unconfirmed, absent, zero, NaN or wrongly stamped newest candle and for an OKX error code, nothing stored when no source has the day, and a hole that stays a hole. Each was shown red on a neutered copy.
+
+### Notes
+- **Founder ruling, 2026-12-22: this change is an exception to the 155.2 freeze (P-12), and the only one.** It is recorded with its reason in `155.2-CONTEXT.md` and `ROADMAP.md`. `155.2-12-PLAN.md` notes that BTC closes stored from here on can differ slightly, so the recapture takes every BTC-dependent input from itself.
+- **`[270-BENCHMARK-REFRESH-HALF-FAILS]` stays open.** Whether OKX answers Railway can be seen only after the deploy. `TODOS.md` says what to check over the next 7 nights and what closes it.
+
+## [0.133.162.23] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 0e921706
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51051781456`, after the PROD apply of merge `0e921706`: sha256 `f6fe9613…` → `b89d9e29…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 160 → 160, distinct function names 158 → 158, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261222010000_draft_sweep_keeps_key_with_holdings.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-22` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.22 → 0.133.162.23.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=366 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 160 — MATCH 157, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51051781456` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51051781456` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.22] - 2026-12-22 — Phase 294 KEYREMOVAL follow-up: a key with holdings is kept when a draft on it is discarded
+
+Migration PR, on its own (V-3). One function body, no table, policy, grant or row change, and no displayed figure moves (P-12).
+
+### Fixed
+- **A key with holdings is kept when a wizard draft on it is discarded** (KEY-02). `delete_api_key_if_unreferenced` now leaves a key that has `allocator_holdings` rows alone and returns 0, with the clause its nightly sibling `cleanup_abandoned_wizard_drafts` already had. Migration `20261222010000_draft_sweep_keeps_key_with_holdings.sql`, re-based on the newest definition across all migrations, with a manual rollback that restores the previous body byte for byte. The third caller of the private tombstone writer, `delete_allocator_api_key`, is the owner's own confirmed delete and is unchanged.
+
+### Tests
+- `KD-SWEEP-IFUNREF-HOLDINGS` in `test_key_lifecycle_tombstone.sql`: a key with holdings, with a history or without, stays live with its credentials and holdings. Red on the previous body, green on the new one; the file's 64 arms all bite. The five other arms of this function edit the new migration, which holds its newest body. `ARMS_FLOOR` 1378 to 1379, the `sql-tests` arm floor 825 to 826, and the holdings reader census gains the function.
+
+### Notes
+- After the PROD apply the baseline needs its pre-authorized re-dump; until then the content-drift gate prints this function as `awaiting-redump`.
+- The draft dialog still says the draft's linked API key will be removed, which is not so for a key that is still in use. Recorded, not changed here.
 
 ## [0.133.162.20] - 2026-12-22 — one PR for the open dependabot updates (supersedes #1559, #1480, #1479, #1478, #1477, #1474, #1183, #1182)
 

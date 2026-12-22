@@ -292,6 +292,13 @@ STABLECOINS: frozenset[str] = frozenset(
     {"USDT", "USDC", "DAI", "BUSD", "TUSD", "FDUSD", "USD"}
 )
 
+# Phase 291 FX-03: the euro-pegged assets. An exchange balance in one of these is valued at
+# the ECB EUR rate for the day (1 EURC = 1 EURI = 1 EUR), never at $1 and never at the
+# venue's ``{asset}/USDT`` ticker. Deliberately NOT in ``STABLECOINS`` (that set means
+# "mark at $1"), so ``price_rule.is_stable_value`` is untouched. EURR is not a member: it
+# stays where it is (P-13).
+EUR_PEGGED: frozenset[str] = frozenset({"EUR", "EURC", "EURI"})
+
 # NEW-C01-12: extra suffixes recognised ONLY by the holdings-symbol splitter
 # (``split_holdings_symbol_to_base_quote``), so it can parse non-USDT-settled
 # perps like ``ETHUSDe``. These are intentionally NOT in ``STABLECOINS``

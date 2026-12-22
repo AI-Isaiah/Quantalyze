@@ -46,13 +46,15 @@ import {
 import { buildHoldingScopeRef } from "@/lib/notes/scope-ref";
 import { formatNumber, formatPercent } from "@/lib/utils";
 import { venueLabel } from "@/lib/display-labels";
-import { nativeAmount, parseReturnsUnit } from "@/lib/factsheet/returns-unit";
+import { formatCloseDay, nativeAmount, parseReturnsUnit } from "@/lib/factsheet/returns-unit";
+import type { PriceBasis } from "@/lib/price-basis";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
 // Phase 150: `formatUsd` was module-private here; it is now the ONE money
 // formatter for this surface (shared with the Phase-150 mark/allocate
 // dialogs). Body unchanged — a second money formatter here is forbidden.
 // Phase 169 D-50: entry price and P&L use the module's price and signed formatters.
 import {
+  formatEurUsdRate,
   formatUsd,
   formatUsdPrice,
   formatUsdSigned,
@@ -111,25 +113,36 @@ function formatQuantity(n: number): string {
 }
 
 /**
- * Phase 164.6.6.2.1 plan 17 (D-17, D-21); Phase 292 plan 02 (FX-04). How a
- * native-unit account's USD value was reached, stated only from stored fields:
- * the quantity in its stored unit, the mark the row was valued at, and the one
- * thing the data guarantees about that mark (`benchmark_prices` has no source
- * column, so it is "the stored daily close", never a named pair).
+ * Phase 164.6.6.2.1 plan 17 (D-17, D-21); Phase 292 plan 02 (FX-04); Phase 291
+ * plan 03 (FX-03). How a row's USD value was reached, stated only from stored
+ * fields, never from the symbol.
  *
- * The sentence is stated ONLY for the one writer that converts at a stored daily
- * close: the MT5 native account path (venue `mt5`). A ticker-priced row (an OKX
- * spot BTC holding carries a stored unit too) and a par-valued row (an MT5 USDT
- * or USDC account is marked at exactly 1) did not undergo that conversion, and
- * no row states a conversion it did not undergo (292-CONTEXT "Units"). A stored
- * daily BTC close is never exactly 1, so an MT5 native row never loses its
- * sentence. Null when there is no well-formed stored unit, no mark, or the row
- * was not converted at a stored close.
+ * Euro arm (first): a row whose stored `price_basis` (the ECB rate and its
+ * fixing day, written by the backend) matches the mark it was valued at states
+ * `{quantity} at 1 EUR = {rate} USD, ECB fixing of {day}`, plus
+ * `; 1 {symbol} counts as 1 EUR` for a euro-pegged ticker. The rate is never
+ * printed without its fixing day, and a basis whose rate differs from the mark
+ * is read as absent (it describes some other valuation).
+ *
+ * Stored-close arm: stated ONLY for the one writer that converts a BTC account at
+ * a stored daily close: the MT5 native BTC account path (venue `mt5`, unit BTC).
+ * `benchmark_prices` has no source column, so it is "the stored daily close",
+ * never a named pair. A ticker-priced row (an OKX spot BTC holding carries a
+ * stored unit too), a par-valued row (an MT5 USDT or USDC account is marked at
+ * exactly 1) and an MT5 row in any other unit with no stored basis did not
+ * undergo that conversion, and no row states a conversion it did not undergo
+ * (292-CONTEXT "Units"). Null when nothing can be stated.
  */
-function nativeValueBasis(h: HoldingRow, unit: string | null): string | null {
-  if (unit === null) return null;
-  if (h.venue.trim().toLowerCase() !== "mt5") return null;
+function valueBasis(h: HoldingRow, unit: string | null): string | null {
   const mark = h.mark_price_usd;
+  const basis = h.price_basis;
+  if (basis != null && mark != null && mark === basis.rate) {
+    const stated = `${nativeAmount(h.quantity, h.symbol)} at ${formatEurUsdRate(basis.rate)}, ECB fixing of ${formatCloseDay(basis.fixingDay)}`;
+    return h.symbol === "EUR" ? stated : `${stated}; 1 ${h.symbol} counts as 1 EUR`;
+  }
+  // The stored-close sentence is worded for BTC only (UI-SPEC census row 9).
+  if (unit !== "BTC") return null;
+  if (h.venue.trim().toLowerCase() !== "mt5") return null;
   if (mark == null || !Number.isFinite(mark) || mark === 1) return null;
   return `${nativeAmount(h.quantity, unit)} × ${formatUsdPrice(mark)}, converted from ${unit} at the stored daily ${unit} close`;
 }
@@ -159,6 +172,12 @@ export interface HoldingRow {
    */
   quantity_unit?: string | null;
   mark_price_usd?: number | null;
+  /**
+   * Phase 291 plan 03 (FX-03). The stored ECB basis of a euro-valued row (rate
+   * and fixing day). Optional so legacy fixtures compile. The Value cell states
+   * it only when present and equal to the mark; never inferred from `symbol`.
+   */
+  price_basis?: PriceBasis | null;
   api_key_id: string;
   /**
    * Phase 170.4 D-08. The label of the key this row's position belongs to
@@ -868,10 +887,10 @@ function LegacyHoldingsTable({
               const nativeUnit = parseReturnsUnit(h.quantity_unit);
               // Phase 167.2.1.1.1.1 D-07 (founder 2026-10-27, "Show no price"): a
               // spot row with no usable stored price reads "No price", never a
-              // measured $0. The basis is suppressed with it: `nativeValueBasis`
+              // measured $0. The basis is suppressed with it: `valueBasis`
               // would print "x $0.00" for a stored 0 mark, a price nobody quoted.
               const isPriceGap = holdingIsPriceGap(h);
-              const valueBasis = isPriceGap ? null : nativeValueBasis(h, nativeUnit);
+              const basisText = isPriceGap ? null : valueBasis(h, nativeUnit);
               return (
                 <Fragment key={h.id}>
                   <tr
@@ -958,10 +977,10 @@ function LegacyHoldingsTable({
                         </span>
                       </td>
                     ) : (
-                      <td className={numericCell} title={valueBasis ?? undefined}>
+                      <td className={numericCell} title={basisText ?? undefined}>
                         {formatUsd(h.value_usd)}
-                        {valueBasis !== null ? (
-                          <span className="sr-only"> ({valueBasis})</span>
+                        {basisText !== null ? (
+                          <span className="sr-only"> ({basisText})</span>
                         ) : null}
                       </td>
                     )}

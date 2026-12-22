@@ -820,8 +820,9 @@ async def test_realized_series_is_unchanged_by_the_l4_read() -> None:
 @pytest.mark.asyncio
 async def test_the_derives_own_realized_read_is_called_exactly_as_before() -> None:
     """The mark path adds a read; it does not replace or re-sign the derive's own one. Since Phase
-    301 the Bybit call carries exactly one keyword, the stored-close reader (``btc_close_reader``,
-    CONTEXT Q2), and nothing else; the positional shape is unchanged."""
+    301 the Bybit call carries the stored-close reader (``btc_close_reader``, CONTEXT Q2), since
+    Phase 291 the ECB rate reader (``eur_rate_reader``, FX-03), and nothing else; the positional
+    shape is unchanged."""
     spy = AsyncMock(return_value=(1000.0, False, 0.0, False))
     db = FakeDb()
     result, _capture, _combine = await _derive(
@@ -831,7 +832,7 @@ async def test_the_derives_own_realized_read_is_called_exactly_as_before() -> No
     assert result.outcome == DispatchOutcome.DONE
     assert spy.await_count == 1
     assert spy.await_args.args[1] == "bybit" and len(spy.await_args.args) == 2
-    assert set(spy.await_args.kwargs) == {"btc_close_reader"}
+    assert set(spy.await_args.kwargs) == {"btc_close_reader", "eur_rate_reader"}
 
 
 # --------------------------------------------------------------------------------------

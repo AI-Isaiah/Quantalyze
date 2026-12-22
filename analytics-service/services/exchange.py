@@ -26,7 +26,7 @@ from services.binance_income import (
     binance_income_walk_start_ms,
     walk_binance_income,
 )
-from services.closed_sets import is_trade_side
+from services.closed_sets import EUR_PEGGED, is_trade_side
 from services.exchange_pagination import (
     PageRequest,
     PageResult,
@@ -4398,7 +4398,9 @@ async def fetch_bybit_stable_wallet_with_status(
 
 async def fetch_bybit_anchor_with_btc(
     exchange: ccxt.Exchange,
-    btc_close_reader: Callable[[], Awaitable[float | None]],
+    btc_close_reader: Callable[[], Awaitable[float | None]] | None,
+    *,
+    eur_rate_reader: Callable[[], Awaitable[float | None]] | None = None,
 ) -> tuple[float | None, bool]:
     """Phase 301 UTAMARK (CONTEXT Q2, founder 2026-12-20; P-14) — the Bybit derive
     anchor with BTC counted: the signed stable-coin sum ``fetch_bybit_stable_wallet_with_status``
@@ -4416,6 +4418,7 @@ async def fetch_bybit_anchor_with_btc(
     ``btc_close_reader`` is a zero-argument coroutine function returning the stored
     close (a float) or ``None``. It is awaited ONLY when the BTC quantity is not 0,
     so a USDT-only key makes no database read, and never after an unreadable read.
+    With no reader (the composite member) the BTC row is not parsed at all.
 
     Returns ``(balance, balance_error)`` on the same three-state contract:
 
@@ -4429,13 +4432,20 @@ async def fetch_bybit_anchor_with_btc(
     A held BTC quantity with a close of ``None`` (or one that is not a finite
     positive number) leaves today's stable-only anchor with ``balance_error`` False:
     the derive learns why from its own close source (plan 04), not from this read.
+
+    Phase 291 FX-03 (R-4, assumption A-5): the held quantities of the euro codes (``EUR_PEGGED``)
+    are summed, signed, and count at ``eur_rate_reader``'s ECB rate (USD per EUR), never at $1 and
+    never at a ticker. The reader is awaited ONLY when that sum is not 0 and only when it is given.
+    A ``None`` rate (or one that is not a finite positive number) leaves the euro leg out with
+    ``balance_error`` False, and the derive learns why from its own rate source. A PRESENT euro
+    quantity that is ``None``, not a number or not finite is ``(None, True)``, as a garbled BTC leg.
     """
     read = await _fetch_bybit_stable_sum(exchange)
     if read is None:
         return None, True
     stable_sum, totals = read
     btc_qty = 0.0
-    if "BTC" in totals:
+    if btc_close_reader is not None and "BTC" in totals:
         raw_btc = totals["BTC"]
         try:
             if raw_btc is None:
@@ -4449,8 +4459,26 @@ async def fetch_bybit_anchor_with_btc(
                 "Malformed BTC leg in balance response: exc_class=%s", type(e).__name__,
             )
             return None, True
+    euro_qtys: list[float] = []
+    for code in EUR_PEGGED:
+        if code not in totals:
+            continue
+        raw_euro = totals[code]
+        try:
+            if raw_euro is None:
+                raise TypeError("euro quantity is None")
+            qty = float(raw_euro)
+            if not math.isfinite(qty):
+                raise ValueError("euro quantity is not finite")
+        except (TypeError, ValueError) as e:
+            logger.error(
+                "Malformed euro leg in balance response: exc_class=%s", type(e).__name__,
+            )
+            return None, True
+        euro_qtys.append(qty)
+    euro_qty = math.fsum(euro_qtys)
     total = stable_sum
-    if btc_qty != 0.0:
+    if btc_close_reader is not None and btc_qty != 0.0:
         close = await btc_close_reader()
         if (
             isinstance(close, (int, float))
@@ -4459,6 +4487,15 @@ async def fetch_bybit_anchor_with_btc(
             and close > 0
         ):
             total = stable_sum + btc_qty * float(close)
+    if euro_qty != 0.0 and eur_rate_reader is not None:
+        rate = await eur_rate_reader()
+        if (
+            isinstance(rate, (int, float))
+            and not isinstance(rate, bool)
+            and math.isfinite(rate)
+            and rate > 0
+        ):
+            total += euro_qty * float(rate)
     if total > 0:
         return total, False
     return None, False
@@ -4654,6 +4691,7 @@ async def fetch_account_equity_and_upnl_usd(
     venue: str,
     *,
     btc_close_reader: Callable[[], Awaitable[float | None]] | None = None,
+    eur_rate_reader: Callable[[], Awaitable[float | None]] | None = None,
 ) -> tuple[float | None, bool, float, bool]:
     """Venue-dispatched account equity + companion open-uPnL wedge (SC-1).
 
@@ -4687,7 +4725,8 @@ async def fetch_account_equity_and_upnl_usd(
 
     ``fetch_account_equity_usd`` (the 2-tuple) is left intact for allocator /
     other callers. ``btc_close_reader`` defaults to ``None``, which is exactly the
-    stable-only Bybit anchor every other caller reads.
+    stable-only Bybit anchor every other caller reads. ``eur_rate_reader`` (Phase 291
+    FX-03) is read on the same Bybit arm only, with or without the close reader.
     """
     if venue == "okx":
         eq, upl, upl_unreadable = await fetch_okx_total_equity_and_upl_usd(exchange)
@@ -4698,9 +4737,9 @@ async def fetch_account_equity_and_upnl_usd(
             (upl_unreadable if eq is not None else False),
         )
     if venue == "bybit":
-        if btc_close_reader is not None:
+        if btc_close_reader is not None or eur_rate_reader is not None:
             equity, balance_error = await fetch_bybit_anchor_with_btc(
-                exchange, btc_close_reader,
+                exchange, btc_close_reader, eur_rate_reader=eur_rate_reader,
             )
         else:
             equity, balance_error = await fetch_bybit_stable_wallet_with_status(exchange)

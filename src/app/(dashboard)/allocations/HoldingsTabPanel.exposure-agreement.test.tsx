@@ -275,7 +275,7 @@ const deriv = (
 
 /** The column string the dashboard passes (queries.ts), pinned by a source lock below. */
 const DASHBOARD_COLUMNS =
-  "symbol, quantity, mark_price, value_usd, venue, holding_type, asof, api_key_id, side, entry_price, unrealized_pnl_usd, quantity_unit, updated_at";
+  "symbol, quantity, mark_price, value_usd, venue, holding_type, asof, api_key_id, side, entry_price, unrealized_pnl_usd, quantity_unit, updated_at, price_basis:raw_payload->price_basis";
 
 type DerivedFields = ReturnType<typeof derivePhase07Fields>;
 
