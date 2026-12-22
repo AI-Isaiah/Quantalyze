@@ -66,6 +66,7 @@ import type { FailingKeyExit, UnpricedNativeAccount } from "@/lib/queries";
 /** The registry ids a departed key's decision can map to. */
 type DepartedLineId =
   | "allocation.not-in-aum.disconnected"
+  | "allocation.not-in-aum.deleted"
   | "allocation.not-in-aum.history-unknown"
   | "allocation.not-in-aum.history-owner-excluded"
   | "allocation.not-in-aum.history-same-account"
@@ -141,6 +142,7 @@ export type NotInAumKey = {
   is_active?: boolean;
   sync_status: string | null;
   disconnected_at: string | null;
+  deleted_at?: string | null;
   account_currency?: string | null;
   history_inclusion?: string | null;
   venue_account_id?: string | null;
@@ -271,12 +273,15 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
       if (historyKey === undefined) return null;
       const lineId = DEPARTED_LINE[departedHistoryInclusion(historyKey, historyKeys).reason];
       if (lineId === "awaiting") return null;
-      const day = utcDayOf(key.disconnected_at);
+      // A deleted key keeps its `disconnected_at`, but it has no Reconnect button.
+      const deleted = key.deleted_at != null;
+      const day = utcDayOf(key.deleted_at ?? key.disconnected_at);
       if (lineId === "allocation.not-in-aum.disconnected") {
-        return { id: lineId, segments: degradeSegments(lineId, { label, day }) };
+        const id = deleted ? "allocation.not-in-aum.deleted" : lineId;
+        return { id, segments: degradeSegments(id, { label, day }) };
       }
-      // Only the `disconnected` arm of `{disconnected|deleted}` is reachable in 289 (294 owns `deleted`).
-      return { id: lineId, segments: degradeSegments(lineId, { label, day, verb: "disconnected" }) };
+      const verb = deleted ? "deleted" : "disconnected";
+      return { id: lineId, segments: degradeSegments(lineId, { label, day, verb }) };
     }
 
     // 3. The key's own sync status.
@@ -311,6 +316,8 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
     }
     const noCap = noCapital.get(id);
     if (noCap !== undefined) {
+      // A dust account still holds up to the threshold, so "zero or below" would be false.
+      if (noCap.reason === "dust") return dustLine(label);
       return {
         id: "allocation.not-in-aum.no-capital",
         segments: degradeSegments("allocation.not-in-aum.no-capital", { label, day: noCap.day }),
@@ -324,7 +331,7 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
       case "awaiting":
         return null;
       case "allocation.not-in-aum.dust":
-        return { id: lineId, segments: degradeSegments(lineId, { label, thresholdUsd: DUST_NAV_FLOOR_USD }) };
+        return dustLine(label);
       case "allocation.not-in-aum.unit": {
         const unit = key?.account_currency?.trim();
         // A unit the key list does not carry cannot be printed; the honest line that needs none.
@@ -349,6 +356,13 @@ function wholeLine(label: string): { id: DegradeId; segments: DegradeSegment[] }
   return {
     id: "allocation.unpriced-whole",
     segments: degradeSegments("allocation.unpriced-whole", { labels: [label], also: false }),
+  };
+}
+
+function dustLine(label: string): { id: DegradeId; segments: DegradeSegment[] } {
+  return {
+    id: "allocation.not-in-aum.dust",
+    segments: degradeSegments("allocation.not-in-aum.dust", { label, thresholdUsd: DUST_NAV_FLOOR_USD }),
   };
 }
 

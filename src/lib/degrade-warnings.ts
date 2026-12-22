@@ -258,10 +258,15 @@ export const ACTION_SENTENCES = {
     sentence: "Update this account's credentials \u2014 they may have changed.",
     link: "none",
   },
-  // Phase 289 plan 08 (BAUM-03): the three actions a departed key's S3 line ends on. Origin:
+  // Phase 289 plan 08 (BAUM-03): the four actions a departed key's S3 line ends on. Origin:
   // 288 UI-SPEC "New action ids", quoted word for word in 289-UI-SPEC section S3.
   "A-RECONNECT-TO-COUNT": {
     sentence: "Reconnect it on the Exchanges page to count it again.",
+    link: "exchanges",
+    phrase: "Exchanges page",
+  },
+  "A-READD-TO-COUNT": {
+    sentence: "Add the key again on the Exchanges page to count it again.",
     link: "exchanges",
     phrase: "Exchanges page",
   },
@@ -920,6 +925,18 @@ export const DEGRADE_WARNINGS = [
       ...labelSegments([a.label]),
       `: disconnected ${formatCloseDay(a.day)}. Its history through that day stays in your allocation's performance. `,
       { action: "A-RECONNECT-TO-COUNT" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.deleted",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-READD-TO-COUNT",
+    text: (a: { label: string; day: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: deleted ${formatCloseDay(a.day)}, and its credentials are removed. Its history through that day stays in your allocation's performance. `,
+      { action: "A-READD-TO-COUNT" },
     ],
   },
   {

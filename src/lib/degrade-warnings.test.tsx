@@ -111,6 +111,11 @@ const SAMPLES = {
     labels: [KEY_A],
     days: [FIXTURE_DAY],
   },
+  "allocation.not-in-aum.deleted": {
+    args: { label: KEY_A, day: FIXTURE_DAY },
+    labels: [KEY_A],
+    days: [FIXTURE_DAY],
+  },
   "allocation.not-in-aum.history-unknown": {
     args: { label: KEY_A, day: FIXTURE_DAY, verb: "disconnected" },
     labels: [KEY_A],
@@ -495,7 +500,7 @@ describe("degrade registry: the contract holds for every real entry", () => {
     expect(Object.keys(SAMPLES).sort()).toEqual(DEGRADE_WARNINGS.map((e) => e.id).sort());
   });
 
-  it("the action vocabulary is the UI-SPEC's twelve ids, 199-03's one, the five shipped-origin ids 199-05 records, the one named wait 199-15 records, the eight 199-16 records, the two 199-18 records, 291-05's one and the three 289-08 records", () => {
+  it("the action vocabulary is the UI-SPEC's twelve ids, 199-03's one, the five shipped-origin ids 199-05 records, the one named wait 199-15 records, the eight 199-16 records, the two 199-18 records, 291-05's one and the four 289-08 records", () => {
     expect(Object.keys(ACTION_SENTENCES).sort()).toEqual(
       [
         "A-RECONNECT",
@@ -539,6 +544,7 @@ describe("degrade registry: the contract holds for every real entry", () => {
         "A-WAIT-FIXING",
         // 289-08, UI-SPEC target (288 "New action ids", S3 departed-key lines), word for word.
         "A-RECONNECT-TO-COUNT",
+        "A-READD-TO-COUNT",
         "A-INCLUDE-IF-DIFFERENT",
         "A-INCLUDE-HISTORY",
       ].sort(),

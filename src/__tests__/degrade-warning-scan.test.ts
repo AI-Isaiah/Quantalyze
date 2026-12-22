@@ -165,6 +165,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "allocation.failing-key-sync-failing",
       "allocation.failing-key-undated",
       "allocation.not-in-aum.balance-failed",
+      "allocation.not-in-aum.deleted",
       "allocation.not-in-aum.disconnected",
       "allocation.not-in-aum.dust",
       "allocation.not-in-aum.history-owner-excluded",

@@ -3148,6 +3148,8 @@ export interface MyAllocationDashboardPayload {
     last_429_at: string | null;
     /** Migration 075 — non-null = key is soft-disconnected; drives Reconnect UI. */
     disconnected_at: string | null;
+    /** Phase 294: non-null = the key was deleted and kept as a tombstone. Optional so hand-built fixtures compile. */
+    deleted_at?: string | null;
     /**
      * Phase 289 plan 07 (288 R6; UI-SPEC OI-9): the key's account unit, read by the
      * S2 Strategy cell's second line. Already projected by `getUserApiKeys`

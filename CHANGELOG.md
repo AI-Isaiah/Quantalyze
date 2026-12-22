@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.37] - 2026-12-23 — Phase 289 BOOKAUM UI: My allocation shows one AUM figure, its per-strategy breakdown adds up to it, and every key left out is named with its reason
+## [0.133.162.40] - 2026-12-23 — Phase 289 BOOKAUM UI: My allocation shows one AUM figure, its per-strategy breakdown adds up to it, and every key left out is named with its reason
 
 UI PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-03, BAUM-04, BAUM-05, EXPO-02, PROOF-01). It reads the per-key AUM terminals, basis pairs and out-of-AUM lists that v0.133.162.10 (#1555) writes. It changes `src/` and `e2e/` only, with no migration, workflow or analytics-service file. ⛔ **HELD under P-12:** this PR moves displayed MT5 figures (the AUM headline, the breakdown and the Profile key-list balance), so it is not merged until Phase 155.2 LIVEPARITY passes.
 
@@ -28,6 +28,8 @@ Defects found in review before release. None of them ever ran:
 - **WR-02.** On a shared account, the S9 balance could sit on a key the compose does not count.
 - **WR-03, SF-04.** Profile read the terminals under a looser gate than My allocation.
 - **WR-04.** On an AUM refusal of a retry, the Add allocation flow dropped its Idempotency-Key, so a send that had landed could be recorded twice. A keyed 422 no longer claims "Nothing was recorded".
+- **A deleted key reads as deleted.** "Not in AUM" called a deleted key "disconnected" and asked its owner to reconnect it, but a deleted key has no Reconnect button. It now prints the 288 line: "{label}: deleted {day}, and its credentials are removed. …", ending "Add the key again on the Exchanges page to count it again." The history lines say "deleted" too.
+- **A dust exit no longer says the account is empty.** A key that left AUM as dust can still hold up to $100. It now prints the dust line instead of "the account's equity is zero or below".
 - **SR4-M1.** A key added or reconnected after the page loaded read " · Balance —" until a reload.
 - **Holdings tab accessibility (found by this PR's new seeded axe rows; the markup predates 289).** The Notes and Status header cells in `HoldingsTable` carry screen-reader text instead of an `aria-label` on an empty cell (`empty-table-header`). The Holdings tab's section headings (Strategies, Positions, Exposure, Outcomes, Watchlist & Optimizer, Notes) are `<h2>` and the Exposure card titles `<h3>`, so the outline no longer skips from the page `<h1>` to `<h3>` (`heading-order`). There is no visual change: the classes are unchanged. The axe scan now waits for the Positions table before it runs.
 
@@ -48,6 +50,35 @@ Defects found in review before release. None of them ever ran:
   - The Profile balance can briefly flicker when the terminal read lands.
   - While the terminal list is unreadable, a carried `read_incomplete` key has no sentence.
 - No `TODOS.md` entry is opened or closed.
+
+## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
+
+Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
+
+### Changed
+- **155.2: all three Gate B questions are answered yes** (`155.2-RULINGS.md`, 2026-12-22). MM2 and FX-AI_V start at 31 October with the statement's Previous Equity. MM3 starts on 6 November with a balance worked out from the statement's listed trades. The statement's trades may be used to step back to the 19 November terminal reading.
+- **The preliminary dry run now passes on all three accounts** (`155.2-GATE-A.md`): Gate A, Gate B and instant-T, on the 2026-11-23 capture. MM3's ruled reading is in the worksheet.
+- **Plan 155.2-12** carries the rulings and the MT5 login time. It still waits on a fresh capture after a nightly run.
+- **291: the founder confirmed A-1, A-2, A-4, A-5, A-6 and OI-1 as recommended** (`291-CONTEXT.md`, 2026-12-23). A-6 keeps PR-UI held, so nothing is released.
+
+### Fixed
+- **Plan 155.2-13 reads the final capture** (`recapture-final`). It named the November directory, where an old surface matrix would have satisfied its precondition.
+
+### Notes
+- MM3's worked-out reading carries the provenance `broker_statement`, because the vocabulary has no word for "worked out from the statement". It was not widened; the difference is written down in `155.2-RULINGS.md`.
+- Still open for 291: what a Bybit key shows when a euro or BTC price is missing. It was not put to the founder.
+## [0.133.162.36] - 2026-12-22 — BASELINE: automated re-dump after the PROD apply of 6a772e2c
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51186297921`, after the PROD apply of merge `6a772e2c`: sha256 `9d9d57e3…` → `748929da…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 160 → 161, distinct function names 158 → 159, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261222230000_sanitize_user_erases_derived_book.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-22` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.35 → 0.133.162.36.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=368 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 161 — MATCH 158, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51186297921` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51186297921` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
 
 ## [0.133.162.35] - 2026-12-22 — Phase 303 ERASEBOOK: erasing a user also erases their derived book and their saved scenarios
 
