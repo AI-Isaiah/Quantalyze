@@ -1758,18 +1758,21 @@ function WorstDrawdownsTablePanel({
             const ddDays = r.trough - r.start;
             const recDays = r.recover - r.trough;
             const total = r.recover - r.start;
+            // An open drawdown ends on the last index too (the chart's band needs an end), so read
+            // whether it recovered off the drawdown itself: `findDrawdownPeriods` closes at >= -1e-9.
+            const open = r.recover === view.dates.length - 1 && !(view.strategyDrawdowns[r.recover] >= -1e-9);
             return (
               <tr key={i} className="border-b border-border/30 last:border-0">
                 <td className="py-1 pr-1 text-right font-mono tabular-nums text-text-2">#{i + 1}</td>
                 <td className="py-1 px-1 font-mono whitespace-nowrap text-text-2">{formatDay(view.dates[r.start])}</td>
                 <td className="py-1 px-1 font-mono whitespace-nowrap text-text-2">{formatDay(view.dates[r.trough])}</td>
-                <td className="py-1 px-1 font-mono whitespace-nowrap text-text-2">{formatDay(view.dates[r.recover])}</td>
+                <td className="py-1 px-1 font-mono whitespace-nowrap text-text-2">{open ? "Unrecovered" : formatDay(view.dates[r.recover])}</td>
                 <td className="py-1 px-1 text-right font-mono tabular-nums" style={toneStyle(drawdownTone(r.depth, 2, 100))}>
                   {pct(r.depth, 2)}
                 </td>
                 <td className="py-1 px-1 text-right font-mono tabular-nums text-text-primary">{ddDays}d</td>
-                <td className="py-1 px-1 text-right font-mono tabular-nums text-text-primary">{recDays}d</td>
-                <td className="py-1 pl-1 text-right font-mono tabular-nums text-text-2">{total}</td>
+                <td className="py-1 px-1 text-right font-mono tabular-nums text-text-primary">{open ? "—" : `${recDays}d`}</td>
+                <td className="py-1 pl-1 text-right font-mono tabular-nums text-text-2">{open ? "—" : total}</td>
               </tr>
             );
           })}

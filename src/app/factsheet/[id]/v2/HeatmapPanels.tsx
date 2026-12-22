@@ -575,7 +575,7 @@ function YearCalendarCanvas({
         // pointer-coarse the interaction layer is floored at ≥44px (WCAG 2.5.5)
         // — it already exceeds that via `h*scale` (7 rows × 14px + gutter), the
         // class makes the touch-target contract explicit without resizing cells.
-        className="flex-1 relative pointer-coarse:min-h-[44px]"
+        className="factsheet-v2-calendar flex-1 relative pointer-coarse:min-h-[44px]"
         style={{ height: h * scale, minWidth: w, touchAction: "pan-y" }}
         onPointerDown={asSvg(tapPointerDown)}
         onPointerMove={composedMove}

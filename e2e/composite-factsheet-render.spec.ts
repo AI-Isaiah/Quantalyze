@@ -213,6 +213,20 @@ test.describe("Phase 91 — composite factsheet render + axe (QA-02/QA-03)", () 
     const tops = await cells.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
     expect(tops.length).toBeGreaterThanOrEqual(7);
     expect(new Set(tops.map(Math.round)).size).toBe(Math.ceil(tops.length / 3));
+    await expect(page.getByText("Page 1 / 1")).toBeHidden();
+  });
+
+  test("on paper the daily returns calendar fits its column", async ({ page }) => {
+    await page.setViewportSize({ width: 680, height: 960 }); // A4 less the PDF route's margins
+    await gotoFactsheet(page, compositeStrategyId);
+    await openAdvanced(page);
+    const calendar = page.getByRole("region", { name: /^Daily returns calendar/ });
+    await calendar.scrollIntoViewIfNeeded();
+    const cutOff = () => calendar.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(await cutOff(), "premise: on screen the calendar scrolls sideways").toBeGreaterThan(1);
+
+    await page.emulateMedia({ media: "print" });
+    expect(await cutOff()).toBeLessThanOrEqual(1);
   });
 
   test("composite factsheet: zero axe violations (cash basis)", async ({
