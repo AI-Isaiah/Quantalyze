@@ -711,7 +711,7 @@ class _Resp200:
 
 
 class _BinanceDownCoingeckoFreeTier:
-    """Binance raises. CoinGecko answers like its free tier: 401 above 365
+    """Binance and OKX raise. CoinGecko answers like its free tier: 401 above 365
     days, else one midnight-aligned stamp per day from ``days - 1`` days ago
     through today 00:00 UTC, plus the intraday "now" point.
 
@@ -731,7 +731,7 @@ class _BinanceDownCoingeckoFreeTier:
         return None
 
     async def get(self, url: str, params: Any = None) -> Any:
-        if "binance" in url:
+        if "binance" in url or "okx" in url:
             raise RuntimeError("geo-blocked")
         if not type(self).up:
             raise httpx.ConnectError("coingecko down")
@@ -994,3 +994,201 @@ def test_main_binance_host_banned_close_still_comes_from_a_binance_candle(
     assert resp.json()["stale"] is False
     assert table.store[("BTC", _yesterday().isoformat())] == _binance_close(_yesterday())
     assert not any("coingecko" in u for u in stub.urls), stub.urls
+
+
+def _okx_close(day: date) -> float:
+    """A deterministic OKX daily close, distinct from the cache (50_000.x),
+    CoinGecko (70_000.x) and Binance (90_000.x)."""
+    return 80_000.0 + (day - date(2010, 1, 1)).days / 10
+
+
+class _BinanceBannedOkxUp:
+    """The nights of 2026-12-17, -19 and -20: BOTH Binance hosts answer 418 and
+    CoinGecko 429. OKX serves its documented shape: HTTP 200 with ``code`` "0",
+    at most ``limit`` rows newest first, ``after`` meaning strictly older, and
+    ``[ts,o,h,l,c,vol,volCcy,volCcyQuote,confirm]`` rows of strings, with
+    today's candle still forming (``confirm`` "0").
+
+    ``overrides`` replaces the row served for a day (None omits it).
+    ``error_body`` replaces the whole OKX answer. ``coingecko_up`` makes
+    CoinGecko answer with the free-tier stub's points instead of the 429."""
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+    overrides: dict[date, list[str] | None] = {}
+    error_body: dict[str, Any] | None = None
+    coingecko_up: bool = False
+
+    def __init__(self, *_a: Any, **_k: Any) -> None:
+        pass
+
+    async def __aenter__(self) -> "_BinanceBannedOkxUp":
+        return self
+
+    async def __aexit__(self, *_a: Any) -> None:
+        return None
+
+    async def get(self, url: str, params: Any = None) -> Any:
+        cls = type(self)
+        cls.calls.append((url, dict(params)))
+        if "binance" in url:
+            return _Resp418()
+        if "coingecko" in url:
+            if cls.coingecko_up:
+                return await _BinanceDownCoingeckoFreeTier().get(url, params)
+            raise httpx.HTTPStatusError(
+                "429 Too Many Requests",
+                request=httpx.Request("GET", url),
+                response=httpx.Response(429),
+            )
+        assert url == "https://www.okx.com/api/v5/market/history-candles", url
+        assert params["instId"] == "BTC-USDT" and params["bar"] == "1Dutc", params
+        if cls.error_body is not None:
+            return _Resp200(cls.error_body)
+        today = benchmark_mod._utc_now().date()
+        newest = today
+        if "after" in params:
+            after = datetime.fromtimestamp(int(params["after"]) / 1000, timezone.utc).date()
+            newest = after - timedelta(days=1)
+        data = []
+        for k in range(min(int(params["limit"]), 300)):
+            d = newest - timedelta(days=k)
+            row = cls.overrides.get(d, _okx_row(d, confirm="0" if d == today else "1"))
+            if row is not None:
+                data.append(row)
+        return _Resp200({"code": "0", "msg": "", "data": data})
+
+
+def _okx_row(day: date, *, close: str | None = None, confirm: str = "1") -> list[str]:
+    # Open, high and low are distinct from the close, so a wrong index shows.
+    return [
+        str(_ms(day)), "1", "2", "3", close or str(_okx_close(day)), "5", "6", "7", confirm,
+    ]
+
+
+@pytest.fixture
+def okx_up(monkeypatch: pytest.MonkeyPatch) -> type[_BinanceBannedOkxUp]:
+    stub = _BinanceBannedOkxUp
+    stub.calls = []
+    stub.overrides = {}
+    stub.error_body = None
+    stub.coingecko_up = False
+    monkeypatch.setattr(_BinanceDownCoingeckoFreeTier, "up", True)
+    monkeypatch.setattr(benchmark_mod.httpx, "AsyncClient", stub)
+    return stub
+
+
+def test_both_binance_hosts_banned_close_comes_from_an_okx_candle(client, table, okx_up):
+    """The TODOS gate `[270-BENCHMARK-REFRESH-HALF-FAILS]`: Binance answers 418
+    and the night's close is still stored from an exchange daily candle. Before
+    OKX was a source this night answered 500 "no BTC series". Yesterday's row
+    must carry the close of the candle that OPENED yesterday, and the closes
+    already stored must not move."""
+    table.store.clear()
+    last_cached = _yesterday() - timedelta(days=3)
+    table.seed_through(last_cached, n=1000)
+    cached_before = dict(table.store)
+
+    resp = client.post(ROUTE)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["through"] == _yesterday().isoformat()
+    assert resp.json()["stale"] is False
+    new = {k: v for k, v in table.store.items() if k not in cached_before}
+    assert new == {
+        ("BTC", d.isoformat()): _okx_close(d)
+        for d in (_yesterday() - timedelta(days=k) for k in (2, 1, 0))
+    }
+    assert {k: table.store[k] for k in cached_before} == cached_before
+    urls = [u for u, _ in okx_up.calls]
+    assert [u for u in urls if "binance" in u] == [
+        f"{base}/api/v3/klines" for base in benchmark_mod._BINANCE_KLINES_BASES
+    ]
+    assert not any("coingecko" in u for u in urls), urls
+
+
+def test_okx_pages_cover_the_whole_window_on_a_cold_cache(client, table, okx_up):
+    """OKX serves 300 candles a page, so the window takes several.
+    A cold cache is filled with exactly the window: contiguous, ending
+    yesterday, no older day written and never today's forming candle."""
+    table.store.clear()
+
+    resp = client.post(ROUTE)
+
+    assert resp.status_code == 200, resp.text
+    first = benchmark_mod.BTC_FIRST_DAY  # floors the window at the pinned clock
+    assert _stored_dates(table) == [
+        first + timedelta(days=k) for k in range((_yesterday() - first).days + 1)
+    ]
+    assert sum("okx" in u for u, _ in okx_up.calls) == 3, "867 days are three pages"
+    assert all(v == _okx_close(date.fromisoformat(d)) for (_, d), v in table.store.items())
+
+
+@pytest.mark.parametrize(
+    "newest",
+    [
+        pytest.param(lambda d: _okx_row(d, confirm="0"), id="unconfirmed"),
+        pytest.param(lambda d: None, id="absent"),
+        pytest.param(lambda d: _okx_row(d, close="0"), id="zero"),
+        pytest.param(lambda d: _okx_row(d, close="nan"), id="nan"),
+        pytest.param(
+            # `1D` instead of `1Dutc`: opens at 16:00 UTC, so its close is not
+            # this day's 24:00 UTC close.
+            lambda d: [str(_ms(d) + 16 * 3_600_000), *_okx_row(d)[1:]], id="not-a-utc-day"
+        ),
+    ],
+)
+def test_okx_without_a_usable_newest_close_falls_through_to_coingecko(
+    client, table, okx_up, newest
+):
+    """A close OKX has not confirmed, or that is not a price, is never stored:
+    CoinGecko is asked, and its close is the one stored."""
+    okx_up.overrides = {_yesterday(): newest(_yesterday())}
+    okx_up.coingecko_up = True
+    table.store.clear()
+    table.seed_through(_yesterday() - timedelta(days=1), n=1000)
+
+    resp = client.post(ROUTE)
+
+    assert resp.status_code == 200, resp.text
+    assert table.store[("BTC", _yesterday().isoformat())] == _coingecko_price(_yesterday())
+
+
+def test_okx_error_code_in_a_200_body_falls_through_to_coingecko(client, table, okx_up):
+    """OKX reports errors as HTTP 200 with a non-zero ``code``. That is a failed
+    source even when the body also carries rows."""
+    okx_up.error_body = {"code": "50011", "msg": "Too Many Requests", "data": [_okx_row(_yesterday())]}
+    okx_up.coingecko_up = True
+    table.store.clear()
+    table.seed_through(_yesterday() - timedelta(days=1), n=1000)
+
+    resp = client.post(ROUTE)
+
+    assert resp.status_code == 200, resp.text
+    assert table.store[("BTC", _yesterday().isoformat())] == _coingecko_price(_yesterday())
+
+
+def test_every_source_down_with_okx_unconfirmed_stores_nothing(client, table, okx_up):
+    """No source has yesterday's close: 500, and nothing is written."""
+    okx_up.overrides = {_yesterday(): _okx_row(_yesterday(), confirm="0")}
+    table.store.clear()
+    table.seed_through(_yesterday() - timedelta(days=1), n=1000)
+
+    resp = client.post(ROUTE)
+
+    assert resp.status_code == 500, resp.text
+    assert table.upserts == []
+
+
+def test_a_day_okx_lacks_is_never_filled(okx_up, table):
+    """A hole inside the window stays a hole: the day is not stored, and the
+    series served is the run after it, flagged stale."""
+    hole = _yesterday() - timedelta(days=10)
+    okx_up.overrides = {hole: None}
+    table.store.clear()
+
+    returns, stale = asyncio.run(benchmark_mod.get_benchmark_returns("BTC"))
+
+    assert ("BTC", hole.isoformat()) not in table.store
+    assert ("BTC", (hole - timedelta(days=1)).isoformat()) in table.store
+    assert stale is True
+    assert returns is not None and len(returns) == 9
