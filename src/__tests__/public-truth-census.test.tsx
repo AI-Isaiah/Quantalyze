@@ -156,7 +156,31 @@ const BANNED = [
   "removes the key and the listing",
   "listing removal in a single transaction",
   "delete its strategy from your dashboard in one click",
+  // Phase 314 D-02: the product takes CSV uploads and self-reported records, so a public page
+  // that claims exchange data for everything contradicts the badge on the factsheet.
+  "only platform",
+  "No self-reporting",
+  "directly from exchange",
+  "backed by exchange",
+  "xchange-verified",
+  "xchange-Verified",
+  "independently verifiable",
+  "Verified Strategies",
+  "verified strategies",
+  "exchange APIs",
 ] as const;
+
+/**
+ * Legal wording is the founder's to change (314 D-12), so the legal sentences that make the same
+ * claim are named here instead of being edited. The counts are exact: when a sentence is
+ * corrected, lower or delete its entry.
+ */
+const FOUNDER_HELD: readonly { phrase: string; file: string; count: number }[] = [
+  { phrase: "xchange-verified", file: "src/app/(marketing)/legal/privacy/page.tsx", count: 1 },
+  { phrase: "exchange APIs", file: "src/app/(marketing)/legal/disclaimer/page.tsx", count: 2 },
+  { phrase: "exchange APIs", file: "src/app/(marketing)/legal/terms/page.tsx", count: 1 },
+  { phrase: "exchange APIs", file: "src/components/legal/AccreditedInvestorGate.tsx", count: 1 },
+];
 
 /** A raw id shown in place of a name: `Strategy #1a2b3c4d`, `Exploratory #1a2b3c4d`. */
 const RAW_ID_PATTERN = /(Strategy|Exploratory) #[0-9a-f]{8}/;
@@ -191,6 +215,10 @@ const SCAN_ROOTS = [
   "src/app/(marketing)",
   "src/components/marketing",
   "src/components/legal",
+  "src/app/browse",
+  "src/app/portfolio-pdf",
+  // The Browse category sentences, which are also those pages' descriptions.
+  "src/lib/constants.ts",
   "scripts/build-security-packet.html",
 ] as const;
 
@@ -293,7 +321,11 @@ const LINK_FILES = population(LINK_SCAN_ROOTS);
 describe("public-truth source census (192)", () => {
   for (const phrase of BANNED) {
     it(`no public marketing source carries "${phrase}"`, () => {
-      const hits = findHits(BANNED_FILES, phrase);
+      let hits = findHits(BANNED_FILES, phrase);
+      for (const { file, count } of FOUNDER_HELD.filter((h) => h.phrase === phrase)) {
+        expect(hits.filter((h) => h.startsWith(`${file}:`)), `${file} is held at ${count}`).toHaveLength(count);
+        hits = hits.filter((h) => !h.startsWith(`${file}:`));
+      }
       expect(hits, `"${phrase}" is banned (TRUST-01); remove it at the surface`).toEqual([]);
     });
   }
@@ -425,7 +457,8 @@ describe("public-truth rendered census (192)", () => {
       const text = pageText();
       expect(text.length, `${name} rendered nothing`).toBeGreaterThan(200);
       const found = BANNED.filter((p) => text.includes(p));
-      expect(found, `${name} renders a banned phrase`).toEqual([]);
+      // Terms section 2 is held for the founder (FOUNDER_HELD).
+      expect(found, `${name} renders a banned phrase`).toEqual(name === "Terms" ? ["exchange APIs"] : []);
       expect(RAW_ID_PATTERN.test(text), `${name} renders a raw id`).toBe(false);
       expect(hrefs().filter(isRetiredHref), `${name} links to a retired route`).toEqual([]);
     });
