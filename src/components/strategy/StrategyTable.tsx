@@ -1526,7 +1526,7 @@ export function StrategyTable({
             <ResponsiveTable
               label="Strategies"
               // The right scroll padding keeps a focused header or link out from under the pinned Actions.
-              className={`@container${pinActions ? " min-[1440px]:scroll-pr-72" : ""}`}
+              className={`@container${pinActions ? " min-[1440px]:scroll-pr-100" : ""}`}
               scrollRef={scrollContainerRef}
             >
               <table className="w-full text-body">
