@@ -443,7 +443,7 @@ test.describe("axe app-wide (A11Y-01) — embedded factsheet (composer, serious+
       ).toBeVisible({ timeout: 5_000 });
       await page.click('button:has-text("Browse strategies")');
       await expect(
-        page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+        page.getByRole("dialog", { name: "Browse strategies" }),
       ).toBeVisible({ timeout: 5_000 });
       const firstAdd = page.locator('[data-testid^="browse-add-"]').first();
       await expect(firstAdd).toBeVisible({ timeout: 10_000 });

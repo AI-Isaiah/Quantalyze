@@ -121,7 +121,7 @@ async function openComposedScenario(
 
   await page.click('button:has-text("Browse strategies")');
   await expect(
-    page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    page.getByRole("dialog", { name: "Browse strategies" }),
   ).toBeVisible({ timeout: 5_000 });
   await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
   const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
@@ -486,7 +486,7 @@ async function openComposedBookScenario(page: Page): Promise<void> {
 
   await page.click('button:has-text("Browse strategies")');
   await expect(
-    page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    page.getByRole("dialog", { name: "Browse strategies" }),
   ).toBeVisible({ timeout: 5_000 });
   await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
   const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
@@ -3293,7 +3293,7 @@ async function openNarrowComposer(
   });
   await page.click('button:has-text("Browse strategies")');
   await expect(
-    page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    page.getByRole("dialog", { name: "Browse strategies" }),
   ).toBeVisible({ timeout: 5_000 });
   await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
   const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
