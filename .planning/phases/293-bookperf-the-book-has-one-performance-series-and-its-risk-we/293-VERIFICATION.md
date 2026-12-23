@@ -1,9 +1,9 @@
 ---
 phase: 293-bookperf-the-book-has-one-performance-series-and-its-risk-we
-verified: 2026-12-23T02:29:19Z
-status: gaps_found
-score: 4/5 success criteria verified in code; SC-5 (PROOF-01 records) is incomplete
-verified_at_sha: 232a5b4869e0cb059993937cf4cb77c0e5e86205
+verified: 2026-12-23T02:33:16Z
+status: human_needed
+score: 5/5 success criteria verified in code; 6 founder or deployed checks remain
+verified_at_sha: 0f45e78b8f595e0ebe21e4d9143d9ebf0c312cdb
 drift_subjects:
   - analytics-service/services/allocator_equity_compose.py
   - src/lib/book-performance.ts
@@ -27,21 +27,14 @@ drift_subjects:
   - src/app/(dashboard)/allocations/widgets/performance/EquityChart.tsx
 behavior_unverified: 0
 overrides_applied: 0
-gaps:
-  - truth: "SC-5 / PROOF-01: every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy, is restored and goes GREEN, with the edit, command, RED line and GREEN line recorded verbatim in the plan SUMMARY"
-    status: partial
-    reason: "Records N0 to N25b exist for the planned gates. The gates added by the review fixes (9848988ed, f57a2d89e, 97fbe1324, 9c8e68b7d) have no neuter, command, RED or GREEN line in any SUMMARY, REVIEW.md or commit body. The PR texts of #1609 and #1612 only assert that they were proven. One of them closes the HIGH finding on EXPO-03."
-    artifacts:
-      - path: ".planning/phases/293-bookperf-the-book-has-one-performance-series-and-its-risk-we/293-05-SUMMARY.md"
-        issue: "no record for the cache-key move, the glance's YTD dash reason, or the compute time hidden while the series is withheld"
-      - path: ".planning/phases/293-bookperf-the-book-has-one-performance-series-and-its-risk-we/293-09-SUMMARY.md"
-        issue: "no record for the S2 Total year guard"
-      - path: ".planning/phases/293-bookperf-the-book-has-one-performance-series-and-its-risk-we/293-07-SUMMARY.md"
-        issue: "no record for the 10-shared-day floor, the sole strategy at 100%, the zero-capital key left out of the shared window, or two keys held with capital unknown"
-      - path: ".planning/phases/293-bookperf-the-book-has-one-performance-series-and-its-risk-we/293-08-SUMMARY.md"
-        issue: "no record for the key set that no longer needs contributingApiKeyIds, or for the soleStrategy caption rule"
-    missing:
-      - "One neuter per gate listed above: byte backup, neuter, RED with the named arm first, cp back, cmp, GREEN; recorded verbatim in the plan SUMMARY. If the records exist in an agent's log, copy them in. No product code change is expected."
+re_verification:
+  previous_status: gaps_found
+  previous_score: 4/5
+  gaps_closed:
+    - "SC-5 / PROOF-01: neuter records for the review-fix gates (N26 to N36)"
+  gaps_remaining: []
+  regressions: []
+gaps: []
 deferred: []
 human_verification:
   - test: "Founder decision: the Overview's Equity curve card prints its own period return"
@@ -67,11 +60,11 @@ human_verification:
 # Phase 293: BOOKPERF Verification Report
 
 **Phase Goal:** The allocator sees one performance series for the book, annualised by its legs, stamped with its compute time, and its risk section weighs each key by its capital.
-**Verified:** 2026-12-23, on the stacked branch at `232a5b486`
-**Status:** gaps_found
-**Re-verification:** No, initial verification
+**Verified:** 2026-12-23, on the stacked branch at `0f45e78b8`
+**Status:** human_needed
+**Re-verification:** Yes, after the SC-5 gap was closed. Only planning files changed since the first run at `232a5b486`.
 
-The product code meets SC-1 to SC-4. The one gap is SC-5: four review-fix commits added gates whose proof was never written down. The gap is records, not product code.
+The code meets all five success criteria. The first run found one gap, missing proof records for the gates that four review-fix commits added. Records N26 to N36 close it. What remains needs the founder or a deployed build.
 
 ## Success criteria
 
@@ -81,9 +74,9 @@ The product code meets SC-1 to SC-4. The one gap is SC-5: four review-fix commit
 | 2 | Any crypto leg 365, pure MT5 252, from the legs | VERIFIED (literal rule) | `return_legs` to `readReturnLegs` to `bookAssetClass` to both the builder and `AlphaBetaDecomposition`. Absent, empty or unknown legs read crypto. There are tests for each arm at helper, payload, dashboard and widget level. |
 | 3 | The stamp is the compute time, or says there is none | VERIFIED | The builder uses `computedAt ?? NEVER_COMPUTED_STAMP`; the clock fallback is gone. `derivedCurveComputedAt` comes from the stored row's `computed_at`. The fake-clock test finds the load day in neither the caption nor the Terms row, which prints a dash. |
 | 4 | Risk weights are capital shares; a key with no holdings rows gets its weight; test failed first | VERIFIED | `bookRiskInput` takes weights from `buildStrategyRows` (the terminals) and never from holdings. The equal-weights branch is deleted. The SC-4 test expects 60.0% / 40.0%; plan 07 records `0.0%` on the old adapter. Correlation has no weights, so it covers the keys that hold capital, as CONTEXT reads this criterion. |
-| 5 | PROOF-01 recorded for every gate | FAILED (partial) | N0 to N25b are recorded with edit, RED and GREEN lines. The review-fix gates are not. See Gaps. |
+| 5 | PROOF-01 recorded for every gate | VERIFIED | N0 to N25b cover the planned gates and N26 to N36 the review-fix gates, each with edit, command, RED and GREEN lines. See SC-5 re-check. |
 
-**Score:** 4/5
+**Score:** 5/5
 
 ## Tests run by the verifier
 
@@ -91,8 +84,9 @@ The product code meets SC-1 to SC-4. The one gap is SC-5: four review-fix commit
 |---|---|
 | vitest, one run: the gates named in the request plus `book-performance` (with the Python name pin), `book-glance`, `allocator-portfolio-payload`, `compute.dd` | 15 files, 392 passed |
 | `pytest tests/test_allocator_equity_contributions.py` | 31 passed |
+| N26 and N34 repeated on re-verification, restored from a byte copy | both RED on the recorded arm, `cmp` 0, GREEN again |
 
-No neuter was run: this verification may not edit the tree. The byte pin in `test_allocator_equity_writer_basis.py` was not run here. CI on #1609 and #1612 was still pending when read.
+The byte pin in `test_allocator_equity_writer_basis.py` was not run here. CI on #1609 and #1612 was still pending at the first run and was not read again.
 
 ## Plan must-haves
 
@@ -115,7 +109,7 @@ Every source and test file changed by the UI plans is identical to its copy in #
 | PERF-02 | Satisfied in code; not deployed |
 | PERF-03 | Satisfied in code; not deployed |
 | EXPO-03 | Satisfied in code; not deployed |
-| PROOF-01 | Not satisfied for this phase until the gap is closed |
+| PROOF-01 | Satisfied for this phase; it stays open until the milestone audit |
 
 No requirement mapped to Phase 293 is missing from the plans.
 
@@ -137,18 +131,28 @@ The parity test mocks this card, so it cannot see the difference, and no plan or
 | 10-shared-day floor | Agree. It reuses the Alpha/Beta floor. The copy needs confirmation. |
 | 252 over calendar-filled MT5 rows | Open founder question; not a gap against SC-2 as written. |
 
-## Gaps
+## SC-5 re-check
 
-**SC-5 is incomplete.** These gates have no neuter record:
+Each neuter was compared with the diff of the fix it covers. No gate from the first run's list is missing.
 
-| Commit | Gate |
-|---|---|
-| `9848988ed` | S2 Total year guard; reason on the glance's YTD dash; no compute time under withheld figures |
-| `f57a2d89e` | a key with capital and returns stays in the risk section; the one-strategy caption waits for a real second strategy |
-| `97fbe1324` | dashes below 10 shared days; one strategy carries 100%; a zero-capital key does not narrow the window; capital unknown with two keys held reads pending |
-| `9c8e68b7d` | the factsheet cache key moves with the drawdown rule |
+| Commit | Gate | Record | Does the neuter remove the guard? |
+|---|---|---|---|
+| `9848988ed` | S2 Total year guard | N26 | Yes, the year comparison always passes, as before the fix. Repeated by the verifier. |
+| `9848988ed` | reason on the glance's YTD dash | N27 | Yes, restores the pre-fix cell |
+| `9848988ed` | no compute time under withheld figures | N28 | Yes, restores the pre-fix condition |
+| `9c8e68b7d` | cache key moves with the drawdown rule | N29 | Yes, as far as a literal pin can: a key other than v40 is RED. No test can tell that a future rule change needs a new key. |
+| `f57a2d89e` | a key with capital and returns stays in the risk section | N30 | Yes, restores the pre-fix filter |
+| `f57a2d89e`, `97fbe1324` | the one-strategy caption waits for a real second strategy | N31, N32 | Yes, one drops the caption's condition, the other counts series instead of keys held |
+| `97fbe1324` | capital unknown with two keys held reads pending | N33, N32 | Yes, N33 restores the pre-fix condition |
+| `97fbe1324` | dashes below 10 shared days | N34 | Yes, restores the old floor of 2. The 9-day arm is RED and the 10-day arm stays green, so the boundary is pinned. Repeated by the verifier. |
+| `97fbe1324` | one strategy carries 100% | N35 | Yes, flat and one-day series are both RED |
+| `97fbe1324` | a zero-capital key does not narrow the window | N36 | Yes, removes the filter |
 
-By reading, the new tests assert exact output that the old code would not have produced, so they look able to fail. PROOF-01 asks for the recorded proof.
+The raw run output agrees with the records: every neuter exited 1 with the named arm first, `cmp` was identical, and the rerun was green. The backups are also identical to the files at this commit.
+
+One smaller note, not a gap: the opening-level fix in `scenario.ts` and `sample-basis-ratios.ts` (`a0e464faf`) has its RED and GREEN lines in the plan 05 close-out but no command. No Phase 293 requirement rests on the Scenario engine.
+
+293-SECURITY.md now exists and reports 23 of 23 threats closed. It was not re-audited here.
 
 ---
 
