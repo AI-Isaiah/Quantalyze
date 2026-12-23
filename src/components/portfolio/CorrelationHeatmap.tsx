@@ -267,13 +267,13 @@ export function CorrelationHeatmap({
       >
         <div
           className="grid gap-px bg-border"
-          style={{ gridTemplateColumns: `80px repeat(${n}, minmax(48px, 1fr))` }}
+          style={{ gridTemplateColumns: `fit-content(min(12rem, 30vw)) repeat(${n}, minmax(48px, 1fr))` }}
         >
         {/* Top-left empty corner */}
         <div className="bg-surface" />
         {/* Column headers */}
         {ids.map((id) => (
-          <div key={`ch-${id}`} className="bg-surface px-1 py-2 text-micro uppercase tracking-wider text-text-muted text-center truncate">
+          <div key={`ch-${id}`} title={label(id)} className="bg-surface px-1 py-2 text-micro uppercase tracking-wider text-text-muted text-center truncate">
             {label(id)}
           </div>
         ))}
@@ -281,7 +281,7 @@ export function CorrelationHeatmap({
         {ids.map((rowId) => (
           <Fragment key={rowId}>
             {/* Row header */}
-            <div className="bg-surface px-2 py-2 text-micro uppercase tracking-wider text-text-muted truncate flex items-center">
+            <div title={label(rowId)} className="bg-surface px-2 py-2 text-micro uppercase tracking-wider text-text-muted truncate flex items-center">
               {label(rowId)}
             </div>
             {/* Cells */}
