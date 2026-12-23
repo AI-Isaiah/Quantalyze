@@ -7585,11 +7585,26 @@ async def test_RELAUNCH_DEBT_a_debt_relaunch_the_terminal_ANSWERED_ends_the_run_
 # --------------------------------------------------------------------------- #
 _UNANSWERED = {
     "initialize_raises": TimeoutError("result expired"),
-    "last_error": (1, "Success"),
+    "last_error": (-10004, "No IPC connection"),
     "relaunch_credentialed": True,
-    "terminal_info": _HOUSE_TERMINAL,
-    "account_info": _HOUSE_ACCOUNT,
 }
+
+
+def _install_unanswered(monkeypatch: pytest.MonkeyPatch, **more):
+    """A bridge that answers over a terminal that does not, until it is recycled: the
+    2026-12-22 state."""
+    fake, constructions = _install_client(monkeypatch, {**_UNANSWERED, **more})
+
+    class _DeadUntilRecycled(dict):
+        def get(self, key, default=None):
+            if key == "terminal_info":
+                return _HOUSE_TERMINAL if fake.recycled else None
+            if key == "account_info":
+                return _HOUSE_ACCOUNT if fake.recycled else None
+            return super().get(key, default)
+
+    fake._scenario = _DeadUntilRecycled(fake._scenario)
+    return fake, constructions
 
 
 async def _monitor_ticks(n: int) -> None:
@@ -7605,7 +7620,7 @@ async def test_307_the_SECOND_unanswered_reading_in_a_row_recycles_and_the_first
     """2026-12-22: hours of these readings, about 70 terminals piled up, and no
     recycle, because the timeout shares code 0 with an unreadable answer."""
     _set_full_env(monkeypatch)
-    fake, _c = _install_client(monkeypatch, dict(_UNANSWERED))
+    fake, _c = _install_unanswered(monkeypatch)
     await _monitor_ticks(1)
     assert _recycle_count(fake) == 0, "one slow answer must not cost the deal cache"
     await _monitor_ticks(1)
@@ -7636,6 +7651,37 @@ async def test_307_a_measured_answer_between_two_unanswered_readings_starts_over
         assert _recycle_count(fake) == 0
 
 
+async def test_307_a_terminal_that_answers_after_the_silence_is_not_recycled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two slow account switches in a row look like a dead terminal until the stuck call
+    ends. A healthy terminal then keeps its deal cache, and the run is over."""
+    _set_full_env(monkeypatch)
+    fake, _c = _install_client(
+        monkeypatch,
+        {**_UNANSWERED, "terminal_info": _HOUSE_TERMINAL, "account_info": _HOUSE_ACCOUNT},
+    )
+    await _monitor_ticks(4)
+    assert _recycle_count(fake) == 0
+
+
+async def test_307_a_bridge_that_DROPS_during_the_wait_still_records_every_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lost reading is a pager that never fires: it counts readings."""
+    _set_full_env(monkeypatch)
+    fake, _c = _install_unanswered(monkeypatch)
+
+    def _dropped():
+        raise EOFError("stream has been closed")
+
+    fake.last_error = _dropped
+    outcomes = _capture_outcomes(monkeypatch)
+    await _monitor_ticks(6)
+    assert [o.first_kind for o in outcomes] == [mt5_session_episodes.KIND_IPC_FAULT] * 6
+    assert _recycle_count(fake) == 0
+
+
 async def test_307_the_recycle_cap_holds_for_unanswered_readings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -7643,7 +7689,7 @@ async def test_307_the_recycle_cap_holds_for_unanswered_readings(
     recycled = 0
     for _ in range(8):
         # Each recycle works and the silence comes back: a new client per tick.
-        fake, _c = _install_client(monkeypatch, dict(_UNANSWERED))
+        fake, _c = _install_unanswered(monkeypatch)
         await _monitor_ticks(1)
         recycled += _recycle_count(fake)
     assert recycled == mt5_session_episodes.IPC_FAULT_RECYCLE_CAP
@@ -7653,7 +7699,7 @@ async def test_307_no_recycle_and_no_spent_attempt_while_the_bridge_is_silent(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     _set_full_env(monkeypatch)
-    fake, _c = _install_client(monkeypatch, dict(_UNANSWERED))
+    fake, _c = _install_unanswered(monkeypatch)
     monkeypatch.setattr(Mt5Client, "wait_until_answering", lambda _self, _s: False)
     with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
         await _monitor_ticks(2)
@@ -7684,6 +7730,16 @@ async def test_307_an_unanswered_connect_is_named_a_connect_and_never_the_budget
     messages = [r.getMessage() for r in _records(caplog)]
     assert any("MT5 gateway connect timed out after 30 s" in m for m in messages), messages
     assert not any("ABANDONED" in m or "budget" in m for m in messages), messages
+
+    # And it stays loud: ERROR once it has lasted an alarm interval, as D-13 says.
+    caplog.clear()
+    clock = _FakeMt5.clock
+    assert clock is not None
+    clock.now += mt5_relogin._IPC_FAULT_ALARM_INTERVAL_S
+    with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
+        await _monitor_ticks(2)
+    errors = [r for r in _records(caplog) if r.levelno >= logging.ERROR]
+    assert len(errors) == 1 and "bridge itself does not answer" in errors[0].getMessage()
 
 
 async def test_307_the_build_is_logged_on_each_check_and_a_change_is_an_ERROR(

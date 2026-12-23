@@ -249,30 +249,30 @@ class Mt5GatewaySilentError(Exception):
 async def _bounded_mt5_read(
     client: "Mt5Client", read: Callable[[], _T], *, bound_s: float, until: float
 ) -> _T:
-    """``read`` in a thread under ``bound_s``, except that a bound which ends while
-    ``login()`` is still inside its own rpyc limits waits for that login (D-06):
-    walking away there frees the lease over a login the gateway is still running."""
+    """``read`` in a thread under ``bound_s``, except that a bound which ends while a
+    round trip is still inside its own rpyc limit waits for that trip (D-06): walking
+    away there frees the lease over a call the gateway is still running. A hang outside
+    a round trip, or one that outlives the rpyc limits, is a ``TimeoutError`` as before."""
     task = asyncio.ensure_future(asyncio.to_thread(read))
     try:
         try:
             return await asyncio.wait_for(asyncio.shield(task), timeout=bound_s)
         except asyncio.TimeoutError:
-            if task.done() or not client.login_in_flight:
+            if task.done() or not client.round_trip_in_flight:
                 raise
-        # The login's connect, `initialize` and `login` each end by their own rpyc
-        # limit; after them the read has its usual bound again.
-        extension_s = min(
-            3 * _MT5_REQUEST_TIMEOUT_S + bound_s, until + bound_s - time.monotonic()
-        )
+        # At most the connect, `initialize` and `login` are still to come, each ended by
+        # its own rpyc limit; after them the read has its usual bound again.
+        full_s = 3 * _MT5_REQUEST_TIMEOUT_S + bound_s
+        extension_s = min(full_s, until + bound_s - time.monotonic())
         try:
             return await asyncio.wait_for(
                 asyncio.shield(task), timeout=max(0.0, extension_s)
             )
         except asyncio.TimeoutError:
-            if task.done() or not client.login_in_flight:
+            if task.done() or extension_s == full_s or not client.round_trip_in_flight:
                 raise
             raise Mt5GatewaySilentError(
-                "the MT5 login did not end within the job's time limit"
+                "the MT5 read did not end within the job's time limit"
             ) from None
     finally:
         # As `wait_for` itself does with an un-shielded task. The thread cannot be

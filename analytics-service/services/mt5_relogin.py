@@ -1785,6 +1785,33 @@ def _classify_scrub_relaunch(result: ScrubRelaunchResult) -> str:
     return KIND_IPC_FAULT_RECYCLED_STILL_FAULTED
 
 
+def _log_silent_bridge(now: float, consequence: str) -> None:
+    """The gateway bridge does not answer: WARNING, and ERROR once that has lasted an
+    alarm interval (Phase 307 D-13). The caller has noted the reading's run."""
+    if ipc_fault_alarm_due(now, _IPC_FAULT_ALARM_INTERVAL_S, attempted=False):
+        mark_ipc_fault_alarm(now)
+        log = logger.error
+    else:
+        log = logger.warning
+    log(
+        "mt5 session heal: the gateway bridge itself does not answer, so %s. Raised at "
+        "ERROR once this has lasted %d min; an OPERATOR is then needed.",
+        consequence,
+        int(_IPC_FAULT_ALARM_INTERVAL_S // 60),
+    )
+
+
+def _terminal_answers(client: Mt5Client) -> bool:
+    """Whether the terminal itself answers and has an account, in one credential-free
+    crossing. Not ``initialize()``: against a dead terminal that call starts another
+    copy and times out again."""
+    try:
+        snapshot = client.session_snapshot(expected_login=None, expected_server="")
+    except Mt5ClientError:
+        return False
+    return snapshot.terminal_code is None and snapshot.account_code is None
+
+
 def _escalate_ipc_fault(
     client: Mt5Client,
     code: int,
@@ -1965,26 +1992,32 @@ def _escalate_ipc_fault(
             int(_IPC_FAULT_ALARM_INTERVAL_S // 60),
         )
         return KIND_IPC_FAULT_RECYCLE_CAPPED
-    if timed_out and not client.wait_until_answering(
-        deadline
-        - _clock()
-        - _BRIDGE_ANSWER_RESERVE_CROSSINGS * _MT5_REQUEST_TIMEOUT_S
-    ):
-        if since is not None and ipc_fault_alarm_due(
-            now, _IPC_FAULT_ALARM_INTERVAL_S, attempted=False
-        ):
-            mark_ipc_fault_alarm(now)
-            log_silent = logger.error
-        else:
-            log_silent = logger.warning
-        log_silent(
-            "mt5 session heal: the gateway bridge itself does not answer, so the "
-            "terminal-process recycle, which travels through it, was NOT attempted "
-            "and the attempt is not spent. Raised at ERROR once this has lasted %d "
-            "min; an OPERATOR is then needed.",
-            int(_IPC_FAULT_ALARM_INTERVAL_S // 60),
-        )
-        return None
+    if timed_out:
+        try:
+            answering = client.wait_until_answering(
+                deadline
+                - _clock()
+                - _BRIDGE_ANSWER_RESERVE_CROSSINGS * _MT5_REQUEST_TIMEOUT_S
+            )
+        except Mt5ClientError:
+            # The bridge dropped while we waited: down, not answering. A raise here
+            # would lose the whole reading in the heal's catch-all.
+            answering = False
+        if not answering:
+            _log_silent_bridge(
+                now, "the terminal-process recycle, which travels through it, was NOT "
+                "attempted and the attempt is not spent"
+            )
+            return None
+        if _terminal_answers(client):
+            # The stuck call ended and the terminal is well: a slow account switch, not
+            # a dead terminal. Recycling it now would delete a good deal cache.
+            end_ipc_fault_run()
+            logger.info(
+                "mt5 session heal: the terminal answers again after a timed-out "
+                "check, so it is NOT recycled."
+            )
+            return None
     # ⭐ EVIDENCE FIRST (`MT5-SWITCH-WEDGE-CAUSE-01`): the recycle erases it.
     # Logged on its own line BEFORE the recycle is attempted, so the evidence is
     # on record even if the recycle then hangs past the budget.
@@ -2648,6 +2681,9 @@ def _heal_blocking(
         except Mt5GatewayTimeoutError as err:
             # Phase 307 D-02: 30 s without an answer to the CONNECT. The thread has
             # ended; it is not the budget, which the caller's own arm reports.
+            now = _clock()
+            note_ipc_fault_reading(now, mt5_terminal_answer_count(client.terminal_key))
+            _log_silent_bridge(now, "the broker session was not checked")
             if mt5_relaunch_debt(client.terminal_key):
                 _log_relaunch_debt_outstanding(
                     client, "the gateway connect timed out, so no relaunch was sent"

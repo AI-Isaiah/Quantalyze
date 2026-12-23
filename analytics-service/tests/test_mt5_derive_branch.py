@@ -656,10 +656,14 @@ async def test_the_derive_bound_adds_the_wait_only_for_a_fresh_login(
 
     Each `history_deals_get` takes 0.4 s against a 0.3 s read budget and a 2.0 s
     wait. The fresh first run makes three reads (1.2 s, WR-02) and fits the raised bound.
-    The cached second run makes one read (0.4 s) and must hit the TIMEOUT arm
+    The cached second run makes one read (0.8 s, past the bound and its one 0.3 s
+    extension) and must hit the TIMEOUT arm
     (shutdown, transient) — proof that the wait is added only when fresh."""
     monkeypatch.setenv("MT5_ENABLED", "true")
     monkeypatch.setattr(jw, "_MT5_DERIVE_READ_TIMEOUT_S", 0.3)
+    # Phase 307: a hang inside a round trip is waited for up to rpyc's own limit; zero
+    # it, so this one has outlived that limit and is the wedge the restart is for.
+    monkeypatch.setattr(mt5_conc, "_MT5_REQUEST_TIMEOUT_S", 0.0)
     monkeypatch.setattr(jw, "_MT5_HISTORY_WAIT_S", 2.0)
     account = {"equity": 110_500.0, "balance": 110_500.0, "currency": "USD", "login": 123456}
 
@@ -670,14 +674,14 @@ async def test_the_derive_bound_adds_the_wait_only_for_a_fresh_login(
     assert r1.outcome == DispatchOutcome.DONE, (r1.error_kind, r1.error_message)
     assert "shutdown" not in first.calls
 
-    second = _FakeMt5Transport(account=account, deals=_canonical_deals(), hang_s=0.4)
+    second = _FakeMt5Transport(account=account, deals=_canonical_deals(), hang_s=0.8)
     ctx2, _cap2 = _build_ctx(second)
     with _apply(_patches(ctx2)):
         r2 = await run_derive_broker_dailies_job(_job())
     assert r2.outcome == DispatchOutcome.FAILED
     assert r2.error_kind == "transient"
     assert "shutdown" in second.calls, (
-        "a cached read keeps the plain read budget, so its 0.4 s read reaches the "
+        "a cached read keeps the plain read budget, so its 0.8 s read reaches the "
         "timeout arm and the terminal restart"
     )
 
@@ -1367,6 +1371,9 @@ async def test_mt5_hung_read_restart_on_timeout(monkeypatch) -> None:
     # Read bound well under the hang so the wait_for fires; the hang is a BOUNDED
     # real sleep so the abandoned reader thread drains and can never hang CI.
     monkeypatch.setattr(jw, "_MT5_DERIVE_READ_TIMEOUT_S", 0.1)
+    # Phase 307: a hang inside a round trip is waited for up to rpyc's own limit; zero
+    # it, so this one has outlived that limit and is the wedge the restart is for.
+    monkeypatch.setattr(mt5_conc, "_MT5_REQUEST_TIMEOUT_S", 0.0)
     # 164.6.6.3 / D-05: a fresh login's bound is the read budget PLUS the settle
     # wait PLUS one trailing read's timeout (review WR-01); zero both so the bound
     # this test measures stays 0.1 s.
@@ -1436,6 +1443,9 @@ async def test_mt5_restart_itself_bounded(monkeypatch) -> None:
     test stops testing what its name claims WITHOUT going red."""
     monkeypatch.setenv("MT5_ENABLED", "true")
     monkeypatch.setattr(jw, "_MT5_DERIVE_READ_TIMEOUT_S", 0.1)
+    # Phase 307: a hang inside a round trip is waited for up to rpyc's own limit; zero
+    # it, so this one has outlived that limit and is the wedge the restart is for.
+    monkeypatch.setattr(mt5_conc, "_MT5_REQUEST_TIMEOUT_S", 0.0)
     # 164.6.6.3 / D-05: a fresh login's bound is the read budget PLUS the settle
     # wait PLUS one trailing read's timeout (review WR-01); zero both so the bound
     # this test measures stays 0.1 s.

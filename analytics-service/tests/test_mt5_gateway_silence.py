@@ -8,7 +8,6 @@ defers without spending an attempt.
 """
 from __future__ import annotations
 
-import asyncio
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -244,6 +243,84 @@ async def test_a_read_bound_that_ends_during_login_does_not_free_the_lease(
     result, _capture = await _derive(transport, _derive_job())
     assert result.outcome == DispatchOutcome.DONE
     assert "shutdown" not in transport.calls
+
+
+async def test_a_read_that_goes_silent_after_a_slow_login_is_waited_for_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The outer bound fires while `history_deals_get` is still inside its own rpyc
+    limit: the job must learn how it ended instead of restarting and letting go."""
+    monkeypatch.setattr(jw, "_MT5_DERIVE_READ_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(jw, "_MT5_HISTORY_WAIT_S", 0.0)
+    monkeypatch.setattr(mt5_conc, "_MT5_HISTORY_TRAILING_READ_S", 0.0)
+    transport = _FakeMt5Transport(
+        account=dict(_ACCOUNT),
+        deals=_canonical_deals(),
+        hang_s=0.3,
+        read_exc=TimeoutError("result expired"),
+    )
+    result, capture = await _derive(transport, _derive_job())
+    assert "shutdown" not in transport.calls
+    assert transport.calls.count("login") == 2, "one more read, after an answer"
+    assert result.outcome == DispatchOutcome.DEFERRED and len(_defers(capture)) == 1
+
+
+async def test_a_login_whose_lease_ended_during_initialize_is_never_sent() -> None:
+    transport = _FakeMt5Transport(account=dict(_ACCOUNT), deals=[])
+    client = Mt5Client("h", 1, _connect=lambda **_k: transport)
+
+    def _initialize(**_k: Any) -> bool:
+        mt5_client.bump_mt5_terminal_epoch(client.terminal_key)  # the lease ended
+        return True
+
+    transport.initialize = _initialize  # type: ignore[method-assign]
+    with pytest.raises(mt5_client.Mt5SessionAbandoned):
+        client.login(123456, "pw", "Broker-Live")
+    assert "login" not in transport.calls, "it would switch the next holder's terminal"
+
+
+# --------------------------------------------------------------------------- #
+# sync_trades: the advisory balance read
+# --------------------------------------------------------------------------- #
+async def test_a_sync_that_never_reached_the_gateway_is_not_reported_as_synced() -> None:
+    def _refused(**_k: Any) -> Any:
+        raise ConnectionRefusedError("refused")
+
+    session = _poll_session(_FakeMt5Transport(account=dict(_ACCOUNT), deals=[]))
+    session.client._connect = _refused
+    with pytest.raises(ConnectionRefusedError):
+        await jw._fetch_mt5_account_balance(session, api_key_id="key-1")
+
+
+async def test_a_balance_read_that_reached_the_gateway_stays_advisory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(jw, "_MT5_BALANCE_SILENCE_WAIT_S", 0.5)
+    session = _poll_session(_Silent(silent_logins=99))
+    assert await jw._fetch_mt5_account_balance(session, api_key_id="key-1") is None
+
+
+@pytest.mark.parametrize("cause", ["terminal-in-use", "silent-connect"])
+async def test_a_sync_that_cannot_use_the_terminal_is_deferred(
+    monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    def _silent(**_k: Any) -> Any:
+        raise TimeoutError("result expired")
+
+    monkeypatch.setattr(jw, "_MT5_BALANCE_SILENCE_WAIT_S", 0.05)
+    ctx, capture = _build_ctx(_FakeMt5Transport(account=dict(_ACCOUNT), deals=[]))
+    ctx.exchange = _poll_session(_FakeMt5Transport(account=dict(_ACCOUNT), deals=[]))
+    job = {**_derive_job(), "kind": "sync_trades"}
+    with _apply(_patches(ctx)):
+        if cause == "silent-connect":
+            ctx.exchange.client._connect = _silent
+            result = await jw.run_sync_trades_job(job)
+        else:
+            async with mt5_conc.mt5_terminal_lease(ctx.exchange.client.terminal_key):
+                result = await jw.run_sync_trades_job(job)
+    assert result.outcome == DispatchOutcome.DEFERRED
+    assert len(_defers(capture)) == 1
+    assert not any(name == "advance_sync_cursor" for name, _p in capture["rpc_calls"])
 
 
 # --------------------------------------------------------------------------- #

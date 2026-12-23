@@ -62,12 +62,13 @@ The lease changes no stored value and sits outside the 155.2 freeze.
 
 ## 2. What callers see
 
-- **Unbounded callers** (`wait_s=None`: the derive, the balance sync, the worker
+- **Unbounded callers** (`wait_s=None`: the derive, the worker
   validate, the terminal scrub) wait until the lease is free. A wait is normal and is what the
   `mt5_xlease_waited` event counts.
 - **Bounded callers** (the wizard validate, the heal, the liveness probe) raise the existing
-  `Mt5TerminalBusyError` when their bound expires. Since Phase 307 (2026-12-23) the holdings poll is
-  bounded too (`_MT5_HOLDINGS_LEASE_WAIT_S`): it then defers its job, which spends no attempt. One deadline covers the in-process lock and the
+  `Mt5TerminalBusyError` when their bound expires. Since Phase 307 (2026-12-23) the holdings poll
+  and the balance sync are bounded too (`_MT5_HOLDINGS_LEASE_WAIT_S`,
+  `_MT5_BALANCE_SILENCE_WAIT_S`): they then defer their job, which spends no attempt. One deadline covers the in-process lock and the
   database lease together.
 - **A lease the database cannot answer** fails CLOSED: the caller never proceeds unserialized. An
   unbounded caller raises `Mt5TerminalLeaseUnavailableError` after the error budget; a bounded one

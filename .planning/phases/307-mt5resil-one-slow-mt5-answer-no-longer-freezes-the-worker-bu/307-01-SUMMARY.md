@@ -23,7 +23,7 @@ key-files:
 - `_defer_mt5_terminal_wait`: 10 minutes, no attempt spent, WARNING and `last_error`; refused from an age of 4 hours, then the job fails as before.
 - The poll queues for the lease for at most 90 s.
 
-`job_worker.py` functions touched: `_make_mt5_session`, `_fetch_mt5_account_balance`, `_defer_mt5_terminal_wait` (new), `run_derive_broker_dailies_job` (the MT5 read block), `run_poll_allocator_positions_job` (one arm). `main_worker.py` is untouched.
+`job_worker.py` functions touched: `_make_mt5_session`, `_fetch_mt5_account_balance`, `_defer_mt5_terminal_wait` (new), `run_sync_trades_job` (the balance call), `run_derive_broker_dailies_job` (the MT5 read block), `run_poll_allocator_positions_job` (one arm). `main_worker.py` is untouched.
 
 ## A healthy run is unchanged (SC-6)
 
@@ -42,4 +42,13 @@ RED   bound abandons login | ['test_a_read_bound_that_ends_during_login_does_not
 RED   timeout untyped | ['test_a_silent_login_keeps_the_lease_and_the_second_read_stores_the_same_values', 'test_a_gateway_that_stays_silent_defers_the_derive_without_an_attempt'] ['2 failed, 11 deselected in 5.14s']
 RED   poll queues unbounded->transient | ['test_a_poll_that_cannot_use_the_terminal_waits_its_turn_without_an_attempt[terminal-in-use]'] ['1 failed, 12 deselected in 5.24s']
 RED   extra call on a healthy run | ['test_a_run_without_a_timeout_makes_the_calls_it_made_before_this_phase'] ['1 failed, 12 deselected in 5.14s']
+```
+
+Review round 1, same method:
+
+```
+RED   unreached sync reads as synced | ['test_a_sync_that_never_reached_the_gateway_is_not_reported_as_synced', 'test_a_sync_that_cannot_use_the_terminal_is_deferred[terminal-in-use]', 'test_a_sync_that_cannot_use_the_terminal_is_deferred[silent-connect]'] ['3 failed, 16 deselected in 5.27s']
+RED   sync busy not deferred | ['test_a_sync_that_cannot_use_the_terminal_is_deferred[terminal-in-use]', 'test_a_sync_that_cannot_use_the_terminal_is_deferred[silent-connect]'] ['2 failed, 17 deselected in 5.39s']
+RED   silence after a slow login | ['test_a_read_that_goes_silent_after_a_slow_login_is_waited_for_too'] ['1 failed, 18 deselected in 5.47s']
+RED   stale login sent | ['test_a_login_whose_lease_ended_during_initialize_is_never_sent'] ['1 failed, 18 deselected in 5.38s']
 ```

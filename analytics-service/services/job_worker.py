@@ -240,6 +240,7 @@ from services.mt5_concurrency import (
     _mt5_terminal_lock_for,
     _Mt5PostReadVerificationError,
     Mt5GatewaySilentError,
+    Mt5TerminalBusyError,
     Mt5TerminalLeaseUnavailableError,
     mt5_derive_read_bound_s,
     mt5_read_through_silence,
@@ -981,6 +982,11 @@ async def _fetch_mt5_account_balance(
     or the same login on another broker server (or on none it can name), can
     never stamp the WRONG account's equity onto this key.
 
+    ⭐ Phase 307 — two exceptions to "ANY failure returns ``None``", both raised: a
+    gateway this read never reached (the sync did not happen), and a terminal another
+    job held for the whole wait (``Mt5TerminalBusyError``). The caller defers on the
+    busy terminal and on a silent connect.
+
     ⭐ Phase 164.6.6 criterion 1 — ``api_key_id`` is the key this balance read
     is for; the lease is taken in its name so a login that switches the shared
     terminal to it is recorded against the holder it displaced. ``None`` (the
@@ -1016,13 +1022,14 @@ async def _fetch_mt5_account_balance(
         # the lease's `finally` is the only release hook there is, and it is what
         # BUMPS THE TERMINAL EPOCH so a `to_thread` body that outlived the
         # `wait_for` above is refused instead of driving the next holder's
-        # terminal. `wait_s` is deliberately omitted (= unbounded acquire, exactly
-        # what the raw `await lock.acquire()` did): ⛔ the bounded arm's
-        # `Mt5TerminalBusyError` is the INTERACTIVE validate path's contract
-        # (D-29) — a batch worker that refused to wait would drop balance
-        # snapshots whenever the derive job happened to hold the terminal.
+        # terminal. Bounded since Phase 307: a derive may hold the terminal for 10
+        # minutes while the gateway is silent, and this job holds the interactive
+        # lane. A busy terminal drops no snapshot: it is raised and the job deferred.
         async with mt5_terminal_lease(
-            session.client.terminal_key, holder=api_key_id, site=SITE_BALANCE
+            session.client.terminal_key,
+            wait_s=_MT5_BALANCE_SILENCE_WAIT_S,
+            holder=api_key_id,
+            site=SITE_BALANCE,
         ):
             info = await mt5_read_through_silence(
                 session.client,
@@ -1031,6 +1038,13 @@ async def _fetch_mt5_account_balance(
                 until=time.monotonic() + _MT5_BALANCE_SILENCE_WAIT_S,
             )
     except (asyncio.TimeoutError, Exception) as exc:  # noqa: BLE001 — best-effort read
+        # Phase 307: the gateway was never reached, so the sync did not happen. Before
+        # the connect moved in here it failed the job in the preflight; swallowed, the
+        # key would read "synced now" with nothing contacted.
+        if not session.client.connected and not isinstance(
+            exc, Mt5TerminalLeaseUnavailableError
+        ):
+            raise
         logger.warning(
             "sync_trades: mt5 balance read failed — continuing without a "
             "balance snapshot (key=%s exc_class=%s scrubbed=%s)",
@@ -2554,9 +2568,16 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
             # is enqueued — so a healthy MT5 key completes the sync instead
             # of dying with an AttributeError.
             trades: list[dict[str, Any]] = []
-            account_balance = await _fetch_mt5_account_balance(
-                ctx.exchange, api_key_id=ctx.key_row.get("id")
-            )
+            try:
+                account_balance = await _fetch_mt5_account_balance(
+                    ctx.exchange, api_key_id=ctx.key_row.get("id")
+                )
+            except (Mt5TerminalBusyError, Mt5GatewaySilentError):
+                # Phase 307 D-07: the terminal could not be used; wait for a turn.
+                _deferred = await _defer_mt5_terminal_wait(ctx.supabase, job)
+                if _deferred is None:
+                    raise
+                return _deferred
         else:
             # LASTSYNC-SEED decisions 2 and 3: resume from the stored daily
             # high-water (UTC day of the newest `is_fill = false` row), read

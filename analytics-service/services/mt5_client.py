@@ -2534,10 +2534,13 @@ class Mt5Client:
         # ⛔ UNBOUND at construction and bound LAZILY on the first session touch —
         # see `_assert_live` for why an eager bind here would be a defect.
         self._epoch: int | None = None
-        # ⭐ Phase 307 D-06: the round trip now on the wire, for `login_in_flight`.
+        # ⭐ Phase 307 D-06: the round trip now on the wire (`round_trip_in_flight`).
         # Written by `_timed` in the thread that makes the trip, read from the event
         # loop; a plain store is atomic.
         self._stage_in_flight: str | None = None
+        # Whether a connection was ever opened: ``False`` means the gateway was never
+        # reached through this client.
+        self.connected = False
         # ⭐ Phase 307 D-01: `connect_now=False` (the job preflight) builds the
         # client without a connection. The connect is a blocking round trip of up to
         # `request_timeout_s`, so it must run off the event loop and under the
@@ -2609,6 +2612,7 @@ class Mt5Client:
         self._mt5 = self._connect(
             host=self._host, port=self._port, timeout=self._request_timeout_s
         )
+        self.connected = True
         if occupancy_epoch is not None and (
             _mt5_epoch_for(self.terminal_key) != occupancy_epoch
         ):
@@ -2652,10 +2656,10 @@ class Mt5Client:
             ) from None
 
     @property
-    def login_in_flight(self) -> bool:
-        """Whether ``login()`` is waiting for the gateway right now (its connect, its
-        ``initialize`` or its ``login`` call). Each ends by its own rpyc limit."""
-        return self._stage_in_flight in ("connect", "initialize", "login")
+    def round_trip_in_flight(self) -> bool:
+        """Whether a call is waiting for the gateway right now. It ends by its own rpyc
+        limit, so a caller whose bound fires here can still learn how it ended."""
+        return self._stage_in_flight is not None
 
     def wait_until_answering(self, wait_s: float) -> bool:
         """Block until the gateway answers one round trip; ``False`` when it has not
@@ -2984,6 +2988,9 @@ class Mt5Client:
         # ⭐ 164.6.5 SFH-05 — the job path's bare `initialize()` answering is the
         # terminal answering, whoever asked. See `_MT5_TERMINAL_ANSWERS`.
         _note_terminal_answered(self.terminal_key)
+        # Phase 307: the lease may have ended while `initialize` was on the wire. Sent
+        # now, this login would switch the terminal under the next holder's read.
+        self._assert_live("login")
         try:
             ok = self._timed(
                 "login",

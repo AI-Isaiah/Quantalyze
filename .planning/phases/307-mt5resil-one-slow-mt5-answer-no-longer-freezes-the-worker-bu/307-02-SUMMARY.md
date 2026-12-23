@@ -38,3 +38,11 @@ RED   connect reported as budget | ['test_307_an_unanswered_connect_is_named_a_c
 ```
 
 Two neuters first stayed green. `test_307_an_ANSWERED_zero_never_recycles_however_often` was added and the connect test now asserts the recorded reading; both lines above are the re-run.
+
+Review round 1, same method:
+
+```
+RED   HIGH: a dropped bridge loses the reading | ['test_307_a_bridge_that_DROPS_during_the_wait_still_records_every_reading'] ['1 failed, 297 deselected in 5.46s']
+RED   silent connect never an ERROR | ['test_307_an_unanswered_connect_is_named_a_connect_and_never_the_budget'] ['1 failed, 297 deselected in 5.18s']
+RED   recycles a recovered terminal | ['test_307_a_terminal_that_answers_after_the_silence_is_not_recycled'] ['1 failed, 297 deselected in 5.33s']
+```
