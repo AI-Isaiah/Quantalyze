@@ -173,6 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 309: FLOWCARRY — a book's history outlives the venue's read window** - Booked 2026-12-23 from the 2026-12-22 backlog re-measurement: a Bybit write floor and stored flows carried past the read window (live before 2027-01-22, damage starts 2027-01-23), the OKX marks carve-out dropped, the Binance read gaps closed before the first Binance key, and the `bridge_outcomes` migration on its own
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -774,6 +775,27 @@ Plans:
 - [x] 304-06-PLAN.md — an undelivered scrub-row page is sent again, and the Python comments describe one channel
 - [x] 304-07-PLAN.md — the dead email code, its route, guards, runbooks and ledger entries go; the rule is handed over
 
+### Phase 309: FLOWCARRY — a book's history outlives the venue's read window
+
+**Goal:** History that has aged out of a venue's read window stays correct in the stored book. Each nightly derive reads a fixed window (Bybit 365 days, OKX about three months, Binance 85 days) and today replaces the key's stored flows with only what that window returned, while the older daily returns stay. So a deposit that ages out silently rewrites the book levels before it, and on Bybit the oldest day is recomputed from part of a day and frozen wrong. The first live key is hit on 2027-01-23, so the Bybit part is live before 2027-01-22. The phase also closes the gaps that would hit a first Binance key, and the `bridge_outcomes` constraints that refuse or allow the wrong writes.
+**Requirements**: none; booked from the 2026-12-22 re-measurement of the backlog, and PROOF-01 applies
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. No Bybit derive writes or deletes a stored day it did not read whole, in key mode and in strategy mode. A derive with the clock at 2027-01-23T00:45Z leaves the stored 2026-01-23 row unchanged.
+2. A flow older than the read window stays in the key's stored inputs exactly once, a flow the venue still serves is always the venue's version, and a second derive changes nothing. A replay over consecutive nights across the window's edge reproduces the same book levels every night.
+3. No OKX day older than the bills archive's floor is rewritten, whether or not stored marks own it.
+4. A funded key with stored marks and no trades derives to a mark-only series instead of an unnamed crash.
+5. A Binance key's anchor counts every stable coin, BTC and euro it books as a flow, and its futures wallet is read; a composite with a Binance or Bybit member keeps its stored rows older than that member's read window.
+6. Deleting a `voluntary_remove` decision no longer raises 23514, an allocator can change only the user-editable columns of an outcome, and an outcome older than 365 days can still be edited. Both database reviewers are clean.
+7. PROOF-01: every new gate goes RED on pre-fix code or a neutered copy, is restored from a byte backup, and goes GREEN. The edit and both lines are recorded in the plan SUMMARY.
+**Plans:** 3/3 plans executed
+**UI hint**: no
+
+Plans:
+- [x] 309-01-PLAN.md — PR A (#1593): the Bybit write floor, stored flows carried past the read window, the OKX carve-out dropped, the empty combine
+- [x] 309-02-PLAN.md — PR B (#1598, after #1593): the Binance anchor and futures wallet, the composite floor for Binance and Bybit members
+- [x] 309-03-PLAN.md — PR D (#1599, after #1586 and #1596): the `bridge_outcomes` migration, alone
+
 ### Progress (PORTFOLIO)
 
 | Phase | Plans Complete | Status | Completed |
@@ -802,6 +824,7 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 309. FLOWCARRY | 3/3 | Built, not merged: #1593 (before 2027-01-22), #1598, #1599 open; two criteria wait for a founder ruling | - |
 
 
 ---

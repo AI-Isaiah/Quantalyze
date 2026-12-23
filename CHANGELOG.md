@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.133.162.55] - 2026-12-23 — records: Phase 309 FLOWCARRY planned, built and verified, not closed
+
+Records only. No source, test or migration change.
+
+### Notes
+- **Phase 309 is built in three PRs and none is merged.** #1593 must be live before 2027-01-22: on 2027-01-23 the first deposit of a live Bybit key ages out of the venue's window. #1598 follows it. #1599 follows Phase 305's #1586 and #1596.
+- **The verification found no gap in the part with the deadline.** Criteria 1 to 4 hold, 7 was closed after the report, and two wait for the founder. A Binance key inside a composite leaves its BTC out of its anchor (`309-COMPOSITE-ANCHOR-WITHOUT-BTC`). The outcome route still counts its 365-day limit from today (`309-OUTCOME-EDIT-DATE-LIMIT`). Neither affects a stored figure: PROD holds no Binance key and no outcome.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
