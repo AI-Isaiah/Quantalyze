@@ -592,6 +592,8 @@ DECLARE
   v_name      text;
   v_blob      text;
   v_before_jobs integer;
+  v_read_before bigint;
+  v_read_after  bigint;
 BEGIN
   -- ===== ARM FN-ONE-DELETE - exactly one delete_allocator_api_key, and it resolves as (uuid, boolean, text)
   -- to_regprocedure, not a ::regprocedure cast: a database without the migration must fail this arm by
@@ -2341,12 +2343,15 @@ BEGIN
   END IF;
 
   -- ===== ARM KD-SWEEP-CRON-NO-FULL-READ - the rows of one user do not make the sweep of the others read them =====
-  -- One owner has 5,000 key windows on a draft they still edit. Three drafts of another owner go. With one owner holding nearly
-  -- all rows the planner expects every lookup to match them, and reads the whole table for each key although an index exists.
-  -- Counted in rows and index entries read, not in time.
+  -- One owner has 5,000 key windows on a draft they still edit, and nobody else has any when the statistics are taken. Then
+  -- three drafts of another owner go. The planner expects every lookup to match the rows of the one owner, and reads the
+  -- whole table for a key although an index exists. The windows of the arms above would give it a better guess, so they go
+  -- first. Counted in rows and index entries read, not in time.
   -- RED-UNDER: migration 20261224056200 lets the planner choose the full read.
   -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NO-FULL-READ", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224056200_blocked_draft_does_not_stop_the_sweep.sql", "find": "  SET enable_seqscan = off\n", "replace": "", "occurrences": 1}]}
   DELETE FROM public.strategies WHERE user_id = u_a;
+  DELETE FROM public.strategy_keys;
+  PERFORM pg_temp.kd_cron();  -- takes the drafts that only those windows had kept
   u_a := pg_temp.kd_user();
   u_b := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronread');
@@ -2357,13 +2362,13 @@ BEGIN
   FOR v_n IN 1..3 LOOP
     PERFORM pg_temp.kd_old_draft(u_b, pg_temp.kd_key(u_b, 'cronread' || v_n), v_n = 3);
   END LOOP;
-  SELECT -sum(pg_stat_get_xact_tuples_returned(o)) INTO v_n
+  SELECT sum(pg_stat_get_xact_tuples_returned(o)) INTO v_read_before
     FROM (SELECT 'public.strategy_keys'::regclass::oid AS o UNION ALL SELECT indexrelid FROM pg_index WHERE indrelid = 'public.strategy_keys'::regclass) t;
   v_res := pg_temp.kd_cron();
-  SELECT v_n + sum(pg_stat_get_xact_tuples_returned(o)) INTO v_n
+  SELECT sum(pg_stat_get_xact_tuples_returned(o)) INTO v_read_after
     FROM (SELECT 'public.strategy_keys'::regclass::oid AS o UNION ALL SELECT indexrelid FROM pg_index WHERE indrelid = 'public.strategy_keys'::regclass) t;
-  IF v_res ->> 'sqlstate' IS NOT NULL OR (v_res ->> 'drafts') IS DISTINCT FROM '3' OR (v_res ->> 'swept') IS DISTINCT FROM '3' OR v_n >= 5000 THEN
-    RAISE EXCEPTION 'TEST FAILED (KD-SWEEP-CRON-NO-FULL-READ): the sweep of three small drafts must not read the 5,000 key windows of another owner (cron answer %, rows read % expected under 5000).', v_res, v_n;
+  IF v_res ->> 'sqlstate' IS NOT NULL OR (v_res ->> 'drafts') IS DISTINCT FROM '3' OR (v_res ->> 'swept') IS DISTINCT FROM '3' OR (v_read_after - v_read_before) >= 5000 THEN
+    RAISE EXCEPTION 'TEST FAILED (KD-SWEEP-CRON-NO-FULL-READ): the sweep of three small drafts must not read the 5,000 key windows of another owner (cron answer %, rows read % expected under 5000).', v_res, v_read_after - v_read_before;
   END IF;
 
   -- ===== ARM ACL-HAS-HISTORY-PUBLIC - PUBLIC holds no EXECUTE on the private predicate ===============
