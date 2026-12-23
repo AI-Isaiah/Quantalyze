@@ -215,7 +215,7 @@ Plans:
 - [x] 155.2-10-PLAN.md — Full-verdict preparation: run day and instant-T settled by the founder
 - [x] 155.2-11-PLAN.md — Gate B readings: the worksheet completed from the November broker statements, and a preliminary Gate B dry run
 - [x] 155.2-12-PLAN.md — Re-run after the fixes are live and produce the full parity verdict (2026-12-23: all three accounts pass Gate A, Gate B and instant-T; FX-AI_V under a named exception)
-- [x] 155.2-13-PLAN.md — Criterion 3: every surface in a signed-in browser (read by an agent 2026-12-23, a named deviation; the founder's acceptance is asked in plan 14)
+- [x] 155.2-13-PLAN.md — Criterion 3: every surface in a signed-in browser (read by an agent 2026-12-23, a named deviation the founder accepted on 2026-12-24)
 - [ ] 155.2-14-PLAN.md — Founder-only exits: written rulings and the live MT5-GOAL-01 confirmation
 - [x] 155.2-15-PLAN.md — Gap closure G3-1 (a): the stored-curve reader includes the first-day return (TS and Python twin)
 - [x] 155.2-16-PLAN.md — Gap closure G4-1 (b): a key-mode derive enqueues the analytics recompute of its linked strategy
