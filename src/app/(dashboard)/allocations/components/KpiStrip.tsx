@@ -9,6 +9,8 @@ import type { ComputedMetrics } from "@/lib/scenario";
 import { KpiPanel, type KpiPanelCell } from "@/components/kpi/KpiPanel";
 import { Term } from "@/components/ui/Term";
 import type { TermContext, TermKey } from "@/lib/glossary";
+import { yearRowLabel } from "@/app/factsheet/[id]/v2/MetricsColumn";
+import { endedYear } from "@/lib/ended-year";
 import type { CalendarFigures } from "../lib/calendar-figures";
 
 /**
@@ -417,6 +419,10 @@ export function KpiStrip({
     scenarioMetrics?.ytd_twr == null &&
     (scenarioMetrics?.portfolio_daily_returns?.length ?? 0) > 0;
 
+  // The factsheet's year rule: once the year of the figure is over, the label names it.
+  const ytdLastDay = (scenarioActive ? scenarioMetrics : metrics)?.last_day;
+  const ytdEndedYear = endedYear(ytdLastDay);
+
   // A window shorter than a year keeps its drawdown, and the caption names the period it covers.
   const maxDdSince = (scenarioActive ? scenarioMetrics : metrics)?.max_drawdown_since;
 
@@ -479,12 +485,16 @@ export function KpiStrip({
   // previous KpiStrip (formatters return "—" for null).
   const cells: Cell[] = [
     {
-      label: "YTD TWR",
+      label: ytdLastDay && ytdEndedYear ? yearRowLabel(ytdLastDay) : "YTD TWR",
       raw: allKeysStale ? null : ytdValue,
       formatted: formatPercent(allKeysStale ? null : ytdValue),
       sub: resolveSub(
         ytdValue,
-        scenarioYtdUncovered ? YTD_UNCOVERED_SUB : "year-to-date time-weighted return",
+        scenarioYtdUncovered
+          ? YTD_UNCOVERED_SUB
+          : ytdEndedYear
+            ? `time-weighted return of ${ytdEndedYear}`
+            : "year-to-date time-weighted return",
       ),
       metricKey: "ytd_twr",
       term: "twr",

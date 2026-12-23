@@ -11,6 +11,8 @@ import { trailingYearStart } from "./book-glance";
 export interface CalendarFigures {
   /** Return since 1 January of the series' last year; null when the series starts later. */
   ytd_twr: number | null;
+  /** The series' last day: `ytd_twr` covers ITS calendar year, so the label goes by it. */
+  last_day?: string;
   /** Max drawdown over the 365 days up to the series' last day (non-positive). */
   max_drawdown_12m: number | null;
   /** Set when the series is shorter than those 365 days: the day the drawdown really starts at. */
@@ -32,6 +34,7 @@ export function calendarFigures(daily: readonly DailyPoint[]): CalendarFigures {
   const start = trailingYearStart(dates, dates[dates.length - 1]);
   return {
     ytd_twr: compute(returns, dates).ytd,
+    last_day: dates[dates.length - 1],
     max_drawdown_12m:
       start === null ? null : compute(returns.slice(start), dates.slice(start)).max_dd,
     ...(recordCoversWindow(dates, 365) ? {} : { max_drawdown_since: dates[0] }),
