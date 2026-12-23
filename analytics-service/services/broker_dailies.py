@@ -219,9 +219,14 @@ def gap_fill_daily_returns(returns: pd.Series) -> pd.Series:
     """Reindex to EVERY calendar day in ``[first, last]``, filling no-activity
     days with a 0.0 return (equity flat). Delivers the "all days" requirement
     and guarantees the ascending, gap-free DatetimeIndex ``compute_all_metrics``
-    requires. No-op on an empty series."""
+    requires. An empty series stays empty, on a DatetimeIndex."""
     if returns.empty:
-        return returns
+        # Date-indexed, like every other result: ``apply_marks`` keeps the index type it is given,
+        # so an integer index here became string days and crashed the derive of a funded key that
+        # has stored marks and no trade yet (309 FLOWCARRY).
+        return pd.Series(
+            dtype="float64", index=pd.DatetimeIndex([]).as_unit("us"), name=returns.name
+        )
     returns = returns.sort_index()
     # Pin the datetime unit to `[us]` (the canonical analytics unit) so the
     # gap-filled index matches the returns index it reindexes and does not

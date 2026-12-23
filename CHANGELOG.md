@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.162.46] - 2026-12-23 — Phase 309 FLOWCARRY PR A: a key's history stays correct after the venue stops serving it
+
+Every nightly derive reads a fixed window (365 days on Bybit, three months on OKX, 85 days on Binance) and replaces the key's stored flows with what that window returned. The returns older than the window stay stored. So a deposit that aged out would have changed every book level before it, and the oldest day of a Bybit read would have been recomputed from part of a day. **The first damage was due on 2027-01-23, on a Bybit key.** Nothing stored on PROD was wrong on 2026-12-22. No MT5 figure moves: MT5, Deribit and sFOX read their whole history every time and have no floor.
+
+### Fixed
+- **Bybit has a write floor**, as OKX and Binance have: the first day the walk reads whole. An older stored return is neither rewritten nor deleted.
+- **Stored flows older than the floor are carried** into the key's new row and into the base of the marked returns, never into the combine of trades and funding. From the floor on the venue's own version always wins, so a correction still lands. A flow counts once: one that a mark moved to the day before now records the venue's own day (`placed_from`), and all its parts are carried together or not at all.
+- **An OKX day that the marks own is frozen below the archive floor too.** The earlier exception rewrote such a day for ever, and once a transfer on it aged out, the deposit became that day's return.
+- **The first mark's return is no longer deleted when the days before it age out.** With a quiet stretch before the first mark, or only one or two marks on the key, the row was removed while its day was still inside the window. A true leading edge, with nothing older stored, still clears a stale row.
+- **A deposit made while marks were refused is no longer booked as a return.** It is kept apart in the row (`held_out_flows`) until a mark can count it, also when the venue has stopped serving it by then. A deposit before a key's first return is kept there as well: the book must not show it, and that return is measured from it.
+- **A funded key with marks and no trades derives**, to a series of its marks. It crashed before, because an empty combine had no date index.
+
+### Tests
+- `test_flowcarry_read_window.py` (43 tests) states an account forward, serves the derive exactly what each venue would serve at a frozen clock, and runs the real derive night after night over one store: Bybit 2027-01-21 to 02-20, OKX 2026-12-19 to 2027-01-25, in key and strategy mode, each night twice. Returns, flows and book levels must equal the account's own arithmetic on every night. Thirteen reversions of the fix each turn a named test red.
+- Three OKX tests pinned the exception this removes and now state the new rule.
+
+### Notes
+- An OKX funding-to-trading transfer is read from the venue every night until it is about three months old, so Phase 271's comparison of the two endpoints is unchanged. After that the last amount the venue served is carried. If Phase 271 finds that amount wrong, its fix must land before the transfer ages out.
+- Closed in `TODOS.md`: `[274-OKX-FLOW-FLOOR-TWIN]`, `[274-EMPTY-COMBINE-MARKS-CRASH]` and `[PROV-WRITER-23514]` (implemented since Phase 164.2). Booked: `[309-TINY-BASE-AT-THE-READ-EDGE]`, a day on a near-empty account that can be measured again once the peak before it ages out; no PROD key has one.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
