@@ -88,7 +88,7 @@ describe("/portfolio-pdf/[id] retired page", () => {
   it("points both CTAs at live destinations", () => {
     render(callWithProps(CASES[0].props));
     const browse = screen.getByRole("link", {
-      name: "Browse verified strategies",
+      name: "Browse strategies",
     });
     const allocations = screen.getByRole("link", { name: "Open My allocation" });
     expect(browse.getAttribute("href")).toBe("/browse");

@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { assertSameOrigin } from "@/lib/csrf";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
+import { assertProfileApproved } from "@/lib/api/approval-gate";
 import { captureToSentry } from "@/lib/sentry-capture";
 import {
   userActionLimiter,
@@ -217,6 +218,11 @@ export async function POST(
       { status: 401, headers: NO_STORE_HEADERS },
     );
   }
+
+  // (2b) An account that waits for approval shares nothing. The pages that offer the button are
+  //      closed to it already; the database holds the same rule (require_approved_caller).
+  const notApproved = await assertProfileApproved(supabase, user.id);
+  if (notApproved) return notApproved;
 
   // (3) Validate the path id with the codebase-canonical `isUuid` (UUID_RE),
   //     NEVER zod v4's `.uuid()`, which enforces RFC-4122 version/variant bits

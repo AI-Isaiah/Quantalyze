@@ -369,10 +369,7 @@ test.describe("Phase 91 — composite multi-key onboarding (QA-02 / QA-03)", () 
     // …THEN the failed composite is ABSENT — absence attributable to the
     // unpublished status, via the SAME id-based lookup.
     //
-    // Status-code note: /factsheet/[id] reaches the page through a re-export
-    // and its loading.tsx lives under v2/, not on this segment; the HTTP status
-    // of the not-found response is NOT asserted here (unmeasured), because a
-    // streamed route can commit a 200 shell before notFound() throws. We assert
+    // Status-code note: the 404 itself is asserted in factsheet-charts-width.spec.ts. We assert
     // the honest invariant instead: the rendered page IS the not-found page
     // (proves the lookup returned nothing) AND the draft's name is absent
     // (proves the draft content did not leak).

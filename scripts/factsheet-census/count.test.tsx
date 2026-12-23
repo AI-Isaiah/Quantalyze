@@ -148,7 +148,7 @@ describe("countFactsheetCensus: synthetic rules", () => {
 
   it("charts: a figure with an inner role=img is one chart; a bare role=img is one; the brush is a control", () => {
     const html = `
-      <section aria-label="Master timeline brush"><svg role="img" aria-label="Master brush — full timeline equity overview"></svg></section>
+      <section aria-label="Timeline"><svg role="group" aria-label="Timeline: choose the days the page shows"></svg></section>
       <figure><svg role="img" aria-label="Cumulative Returns"></svg></figure>
       <svg role="img" aria-label="Sharpe bootstrap distribution"></svg>`;
     const c = countFactsheetCensus(mount(html));

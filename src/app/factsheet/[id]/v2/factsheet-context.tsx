@@ -230,7 +230,15 @@ export function FactsheetProvider({
    */
   persist?: boolean;
 }) {
-  const [comparator, setComparator] = useState<ComparatorKey>(payload.activeComparator);
+  // Phase 315: the comparator the USER picked, null while it is the payload's own. A
+  // composer chart mounts before BTC's closes land, so a key seeded once stayed "none"
+  // and the BTC overlay never drew (the same failure as the opening range below).
+  const [userComparator, setUserComparator] = useState<ComparatorKey | null>(null);
+  const comparator = userComparator ?? payload.activeComparator;
+  const setComparator = useCallback(
+    (next: ComparatorKey) => setUserComparator(next === payload.activeComparator ? null : next),
+    [payload.activeComparator],
+  );
   // Phase 201.1 (D-07): the range the USER set (a pan, zoom, brush drag or the period
   // control), null until they set one. `useXRange` derives the visible range: the user's
   // range when set, the CURRENT full range otherwise. Seeding `useState(fullRange)` once froze the
@@ -349,7 +357,7 @@ export function FactsheetProvider({
     if (regRaw === "1" || regRaw === true) setRegimes(true);
     // Display defaults to "everything off". Dark mode was removed (Phase 195, D-06):
     // a `dark` param or stored value is never read.
-  }, [payload.strategyId, payload.dates.length, payload.returnsUnit, storageHydrated, storedView, setStoredView, removeStored, persist]);
+  }, [payload.strategyId, payload.dates.length, payload.returnsUnit, storageHydrated, storedView, setStoredView, removeStored, setComparator, persist]);
 
   // Debounced write-back — only fires after hydration so we don't blow away
   // URL/stored state before we've read it. The URL half is a synchronous
@@ -394,7 +402,7 @@ export function FactsheetProvider({
   );
   const comparatorValue = useMemo<ComparatorContextValue>(
     () => ({ comparator, setComparator }),
-    [comparator],
+    [comparator, setComparator],
   );
   const togglesValue = useMemo<TogglesContextValue>(
     () => ({ colorblind, setColorblind, regimes, setRegimes }),

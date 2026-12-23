@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { assertSameOrigin } from "@/lib/csrf";
 import {
   publicIpLimiter,
+  flaggedLeadAlertLimiter,
   checkLimit,
   getClientIp,
   sanitizeInetForDb,
@@ -22,6 +23,15 @@ import {
  * row insert can fail too.
  */
 const NOTIFY_REFUSED_REASON = "Sentry did not confirm the alert";
+
+/** The same field for a flagged message past the shared alert budget. */
+const NOTIFY_HELD_REASON = "held back by the hourly cap for possible spam";
+
+/** One key for every caller: the budget is a total. */
+const FLAGGED_ALERT_KEY = "for-quants-lead:flagged-alert";
+
+/** First line of the stored text when the hidden form field came back filled. */
+const SUSPICIOUS_MARK = "[Possible spam: the hidden form field was filled in]";
 
 /**
  * Cheap stable hash for user-agent strings, used to scope the
@@ -75,8 +85,7 @@ function captureFailure(
  * DOMAINONE, D-01/D-02): a body without `source` (or `source: "request_call"`)
  * is a request-a-call; `source: "contact_form"` is a /contact message. Every
  * 2xx answers `{ ok: true, status }` where `status` is `stored` (a row was
- * written, or the honeypot dropped a bot — deliberately stored-shaped) or
- * `duplicate` (request-a-call ONLY: an earlier request from this email is
+ * written) or `duplicate` (request-a-call ONLY: an earlier request from this email is
  * already on record today). Clients render success only on `stored`.
  *
  * Writes a lead to `for_quants_leads` via the service-role client and
@@ -227,18 +236,10 @@ const EMAIL_FIELD = z
   .transform((v) => v.toLowerCase());
 
 /**
- * H-0270 honeypot. A decoy field humans never see or fill —
- * RequestCallModal renders it off-screen with `aria-hidden`,
- * `tabIndex={-1}` and `autoComplete="off"`. Naive bots that auto-fill
- * every input populate it. Accept ANY short string here (the field is
- * stripped by Zod's default `.strip()` if absent from the schema, so
- * it MUST be declared for `parsed.website` to survive) and bound it to
- * the same 2KB cap as notes so it can't smuggle a large payload past
- * the field-level limits. The post-parse check in POST drops a
- * populated honeypot with a success-shaped 200 — a 400 here would
- * teach the bot which field to skip. Cheap pre-Turnstile bot filter;
- * the rotation-proof layer (Turnstile/hCaptcha) is deferred pending
- * Cloudflare account + env wiring.
+ * H-0270 honeypot. A decoy field humans never see; a bot that fills every input
+ * fills it. It must be declared here, or Zod strips it, and it is capped at 2KB
+ * like the notes. POST marks the stored message, and the answer is the same, so a
+ * bot does not learn which field to skip.
  */
 const HONEYPOT_FIELD = z.string().max(2000).optional();
 
@@ -470,35 +471,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Layer 3b — H-0270 honeypot short-circuit. `website` is a hidden
-  // field (see RequestCallModal) that a human form-filler never sees or
-  // touches; a non-empty value is a strong automated-submitter signal.
-  // Drop the lead with a SUCCESS-shaped 200 — insert nothing, alert no
-  // one — so the bot believes it succeeded and does not escalate, while
-  // the operator still sees the trip in logs. Returning a 400 would tell
-  // the bot exactly which field to leave blank next time. This is the
-  // cheap layer; the rotation-proof control (Turnstile/hCaptcha, which
-  // residential-proxy + Origin spoofing can't defeat) is deferred
-  // pending Cloudflare infra. A legitimate caller that omits the field
-  // entirely (e.g. the RequestCallModal wizard flow) is unaffected — `website`
-  // is optional and undefined never trips this branch.
-  if (parsed.website && parsed.website.trim().length > 0) {
-    // Fail-loud for OPS (silent only to the bot): log enough forensic
-    // context — email + IP + UA — that a real lead falsely dropped by an
-    // aggressive browser autofill is recoverable from logs. The honeypot
-    // VALUE itself is deliberately not logged (it could carry an injected
-    // payload). Specialist regression (silent-failure-hunter): the bare
-    // warn left a falsely-dropped lead with no recovery trail. Not routed
-    // to Sentry — bot trips are high-volume and would drown real alerts.
-    console.warn(
-      "[for-quants-lead] honeypot field populated — dropping lead silently",
-      { email: parsed.email, ip, ua: req.headers.get("user-agent") },
-    );
-    // Deliberately `stored`-shaped (UI-SPEC "Success means stored" rule 5): a
-    // bot must not be able to tell it was dropped. The only `stored` that
-    // wrote no row.
-    return NextResponse.json({ ok: true, status: "stored" });
-  }
+  // H-0270 honeypot. A filled hidden field is a hint, not proof: a password
+  // manager can fill it for a real person. So the message is stored, with a mark
+  // the founder sees first (D-56). It has already spent this caller's rate-limit
+  // slot above, and its alert has a cap of its own below.
+  const suspicious = Boolean(parsed.website?.trim());
 
   // Layer 4: service-role insert. Sanitize source_ip to a real INET value
   // or NULL — a malformed `x-forwarded-for` would otherwise 500 the whole
@@ -529,9 +506,9 @@ export async function POST(req: NextRequest) {
           firm: parsed.firm,
           email: parsed.email,
           preferred_time: null,
-          notes: parsed.message,
-          // Only this branch names the three new columns. See the deploy-window
-          // note below for why the request-a-call payload carries none of them.
+          notes: suspicious ? `${SUSPICIOUS_MARK}\n\n${parsed.message}` : parsed.message,
+          // See the deploy-window note below for why an ordinary request-a-call
+          // payload carries none of these three columns.
           source: parsed.source,
           topic: parsed.topic,
           reference: parsed.reference || null,
@@ -543,7 +520,13 @@ export async function POST(req: NextRequest) {
           firm: parsed.firm,
           email: parsed.email,
           preferred_time: parsed.preferred_time || null,
-          notes: parsed.notes || null,
+          notes: suspicious
+            ? `${SUSPICIOUS_MARK}\nSent through the call request form.\n\n${parsed.notes ?? ""}`.trim()
+            : parsed.notes || null,
+          // One call request per email and day is stored (the unique index on
+          // `request_call` rows). A flagged one must not take that place from a
+          // genuine one, so it is stored outside the rule, as a contact message.
+          ...(suspicious && { source: "contact_form" }),
           source_ip: sanitizeInetForDb(ip),
           user_agent: req.headers.get("user-agent"),
         };
@@ -581,11 +564,12 @@ export async function POST(req: NextRequest) {
   // fall through BEFORE the after() block so we do NOT fire a second founder
   // alert for the duplicate. Distinct days still insert normally.
   //
-  // `duplicate` is answered ONLY for request-a-call. A contact message is never
+  // `duplicate` is answered ONLY for request-a-call. A contact message, or a
+  // flagged call request stored as one, is never
   // deduplicated (the index is partial, WHERE source = 'request_call'), so a
   // 23505 on one can only mean that index regressed: it falls to the 500 branch
   // below rather than telling the sender a message that was NOT stored was.
-  if (insertErr?.code === "23505" && parsed.source === "request_call") {
+  if (insertErr?.code === "23505" && parsed.source === "request_call" && !suspicious) {
     return NextResponse.json({ ok: true, status: "duplicate" });
   }
   if (insertErr?.code === "23505") {
@@ -650,13 +634,23 @@ export async function POST(req: NextRequest) {
 
     // D-11: the helper stamps `notify_succeeded_at` once Sentry takes the alert,
     // also when its sweep delivers it later. Only a refusal is written here.
-    const accepted = await sendFounderAlert({
-      kind:
-        parsed.source === "contact_form"
-          ? "lead_contact_form"
-          : "lead_request_call",
-      id: leadId,
-    });
+    // Bots fill every field, so flagged messages share one alert budget. Past it
+    // the row waits in the founder CRM with the reason. A limiter that failed is
+    // not a spent budget, so the alert still goes out.
+    const budget = suspicious
+      ? await checkLimit(flaggedLeadAlertLimiter, FLAGGED_ALERT_KEY)
+      : null;
+    const heldBack =
+      budget?.success === false && budget.reason !== "ratelimit_misconfigured";
+    const accepted =
+      !heldBack &&
+      (await sendFounderAlert({
+        kind:
+          parsed.source === "contact_form"
+            ? "lead_contact_form"
+            : "lead_request_call",
+        id: leadId,
+      }));
     if (accepted) return;
 
     // @audit-skip: founder-CRM internal state marker on unauthenticated
@@ -664,7 +658,7 @@ export async function POST(req: NextRequest) {
     try {
       const { error: markerErr } = await admin
         .from("for_quants_leads")
-        .update({ notify_error: NOTIFY_REFUSED_REASON })
+        .update({ notify_error: heldBack ? NOTIFY_HELD_REASON : NOTIFY_REFUSED_REASON })
         .eq("id", leadId);
       if (markerErr) {
         console.warn(

@@ -11,6 +11,17 @@ import { captureToSentry } from "@/lib/sentry-capture";
 
 const VALID_STATUSES = ["pending", "intro_made", "completed", "declined"] as const;
 
+/** Where an admin can take a request from its current status. */
+const NEXT_STATUSES: Record<(typeof VALID_STATUSES)[number], readonly string[]> = {
+  pending: ["intro_made", "completed", "declined"],
+  intro_made: ["completed"],
+  completed: [],
+  declined: [],
+};
+
+const RESOLVED_ELSEWHERE =
+  "Request already resolved elsewhere. Refresh to see the latest status.";
+
 // audit-2026-05-07 P197 + P200 — admin POST surface keeps the CSRF + rate-limit
 // imports + calls directly in the route file so the CI grep gate in
 // src/__tests__/admin-csrf-ratelimit-grep.test.ts can verify defense-in-depth
@@ -95,32 +106,45 @@ export async function POST(req: NextRequest) {
 
   const admin = createAdminClient();
 
-  const update: Record<string, unknown> = {
-    status,
-    responded_at: new Date().toISOString(),
-  };
+  const { data: current, error: readError } = await admin
+    .from("contact_requests")
+    .select("status")
+    .eq("id", id)
+    .maybeSingle();
+  if (readError) {
+    console.error("[admin/intro-request] read failed:", {
+      user_id: user.id,
+      code: readError.code,
+      message: readError.message,
+    });
+    return NextResponse.json({ error: "Update failed" }, { status: 500 });
+  }
 
-  if (typeof admin_note === "string") {
+  // The same status with a note is "Save Note" and changes nothing but the note.
+  // Any other write has to be a step the row can take from where it is now.
+  const prior = current?.status as (typeof VALID_STATUSES)[number] | undefined;
+  const noteOnly = prior === status && admin_note !== undefined;
+  if (!prior || !(noteOnly || NEXT_STATUSES[prior].includes(status))) {
+    return NextResponse.json({ error: RESOLVED_ELSEWHERE }, { status: 409 });
+  }
+
+  const update: Record<string, unknown> = noteOnly
+    ? {}
+    : { status, responded_at: new Date().toISOString() };
+  if (admin_note !== undefined) {
     update.admin_note = admin_note;
   }
 
   // Red-team 2026-05-17 (mirrors the manager-route TOCTOU close, CRITICAL
-  // conf 9): admin UPDATE must guard on the prior pending state so a
-  // concurrent manager response via /api/intro-response cannot be
-  // overwritten by this admin write. Without the guard, a manager's
-  // intro_made|declined transition between the body-parse and this write
-  // would be clobbered by the admin's new status, and the audit row
-  // would record the admin as the actor on a row whose true terminal
-  // state was set by the manager. Affected-rows=0 surfaces as 409
-  // (request resolved elsewhere) instead of 200 silent overwrite. We
-  // intentionally retain admin-to-admin idempotency (writing the same
-  // intro_made twice by the same admin is rare and already guarded by
-  // the pre-status check the UI surfaces).
+  // conf 9): the UPDATE is guarded on the status read above, so a manager's
+  // answer via /api/intro-response that lands in between is never overwritten.
+  // Affected-rows=0 surfaces as 409 (request resolved elsewhere) instead of a
+  // 200 silent overwrite.
   const { data: updated, error } = await admin
     .from("contact_requests")
     .update(update)
     .eq("id", id)
-    .eq("status", "pending")
+    .eq("status", prior)
     .select("id");
 
   if (error) {
@@ -136,10 +160,7 @@ export async function POST(req: NextRequest) {
   }
   if (!updated || updated.length === 0) {
     return NextResponse.json(
-      {
-        error:
-          "Request already resolved elsewhere. Refresh to see the latest status.",
-      },
+      { error: RESOLVED_ELSEWHERE },
       { status: 409 },
     );
   }
@@ -160,17 +181,8 @@ export async function POST(req: NextRequest) {
     entity_id: id as string,
     metadata: {
       new_status: status as string,
-      // Security L conf=9 (2026-05-28 specialist): the literal "pending" is
-      // honest IFF the UPDATE filter at L110 remains exactly
-      // `.eq("status", "pending")`. The 409 short-circuit at L116-124
-      // guarantees we only reach this audit emit when one row matched the
-      // filter, so `prior_status === "pending"` is provable from the code
-      // shape — NOT from data. If a future maintainer broadens the guard
-      // (e.g. `.in("status", ["pending", "queued"])`), this literal will
-      // claim "pending" for rows that were "queued". Hardened in a
-      // follow-up by either pre-fetching status or using a SECDEF RPC that
-      // RETURNS the OLD row.
-      prior_status: "pending",
+      // The UPDATE matched a row in exactly this status, so it is the true prior one.
+      prior_status: prior,
       has_note: typeof admin_note === "string" && admin_note.length > 0,
       note_length:
         typeof admin_note === "string" ? admin_note.length : 0,
@@ -178,7 +190,7 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  if (status !== "pending") {
+  if (!noteOnly) {
     // C-0039 (audit-2026-05-07): register the fire-and-forget notify via
     // Next 15+ after() so the Vercel runtime stays alive until the email
     // send + lookup queries flush. The previous Promise.resolve(...).then()
@@ -227,7 +239,7 @@ export async function POST(req: NextRequest) {
   // The mail goes out after this answer, so the only thing known here is
   // whether a sender exists. AdminTabs shows the warning.
   const emailWarning =
-    status === "pending" || isEmailConfigured()
+    noteOnly || isEmailConfigured()
       ? undefined
       : "Request updated but no email was sent.";
   return NextResponse.json({ success: true, email_warning: emailWarning });

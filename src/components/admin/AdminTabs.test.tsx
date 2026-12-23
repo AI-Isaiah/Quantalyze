@@ -24,8 +24,9 @@ import {
  * job (AdminTabs.tsx + admin/page.tsx with the new interfaces + .returns<>).
  */
 
+const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh, push: vi.fn() }),
 }));
 
 // jsdom does not implement HTMLDialogElement.showModal()/close(); the reject
@@ -367,6 +368,20 @@ describe("AdminTabs — owner line and intro-made count (170-06)", () => {
       expect(line?.textContent).not.toMatch(/Synced/);
       expect(line?.textContent).not.toMatch(/\b[0-9a-f]{8}\b/i);
     }
+  });
+
+  it("311: a note refused because the request changed says so in the dialog and loads the new state", async () => {
+    refresh.mockClear();
+    const message = "Request already resolved elsewhere. Refresh to see the latest status.";
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: message }, { status: 409 })));
+    render(
+      <AdminTabs introRequests={[INTRO]} pendingStrategies={[]} pendingAllocators={[]} pendingManagers={[]} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /note/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    expect((await screen.findByText(message)).closest("dialog")).not.toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it("counts intro_made rows as intro made, not in progress", () => {

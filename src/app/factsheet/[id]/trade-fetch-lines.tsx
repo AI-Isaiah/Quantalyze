@@ -189,7 +189,7 @@ export function UnrecoveredGapLines({
   size?: TradeLineSize;
 }) {
   const className = `mt-1 ${SIZE_CLASS[size]} text-text-secondary`;
-  if (unavailable) return <p className={className}>{GAPS_UNAVAILABLE_SENTENCE}</p>;
+  if (unavailable) return <p data-image-note className={className}>{GAPS_UNAVAILABLE_SENTENCE}</p>;
   // `undefined` is a payload cached before this field existed (plan 10 records
   // that a cache-key collision with main's shape is possible until the release
   // bumps the key). The type says required; a public page must still render
@@ -202,19 +202,19 @@ export function UnrecoveredGapLines({
       {named.map((gap) => {
         const days = inclusiveDayCount(gap.from, gap.to);
         return days === 1 ? (
-          <p key={`${gap.from}:${gap.to}`} className={className}>
+          <p key={`${gap.from}:${gap.to}`} data-image-note className={className}>
             No trade data {formatIsoDate(gap.from)} (1 day). This day is not recovered; it is left
             out of the record, not counted as zero.
           </p>
         ) : (
-          <p key={`${gap.from}:${gap.to}`} className={className}>
+          <p key={`${gap.from}:${gap.to}`} data-image-note className={className}>
             No trade data {formatIsoDate(gap.from)} – {formatIsoDate(gap.to)} ({days} days). These
             days are not recovered; they are left out of the record, not counted as zero.
           </p>
         );
       })}
       {more > 0 && (
-        <p className={className}>
+        <p data-image-note className={className}>
           {more} more {more === 1 ? "gap" : "gaps"} without trade data.
         </p>
       )}
@@ -275,19 +275,19 @@ export function ReconstructedRangeLines({
   size?: TradeLineSize;
 }) {
   const className = `mt-1 ${SIZE_CLASS[size]} text-text-secondary`;
-  if (unavailable) return <p className={className}>{RECONSTRUCTED_UNAVAILABLE_SENTENCE}</p>;
+  if (unavailable) return <p data-image-note className={className}>{RECONSTRUCTED_UNAVAILABLE_SENTENCE}</p>;
   if (!ranges || ranges.length === 0) return null;
   const named = ranges.slice(0, MAX_NAMED_GAPS);
   const more = ranges.length - named.length;
   return (
     <>
       {named.map((range) => (
-        <p key={`${range.from}:${range.to}`} className={className}>
+        <p key={`${range.from}:${range.to}`} data-image-note className={className}>
           {formatIsoDate(range.from)} – {formatIsoDate(range.to)}: {RECONSTRUCTED_SENTENCE}
         </p>
       ))}
       {more > 0 && (
-        <p className={className}>
+        <p data-image-note className={className}>
           {`${more} more ${more === 1 ? "range" : "ranges"} rebuilt from OKX's quarterly account statement.`}
         </p>
       )}

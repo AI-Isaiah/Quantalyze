@@ -10,6 +10,9 @@ import { render, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import GlobalError from "./global-error";
 
+// next/font/google only works inside the Next build.
+vi.mock("./fonts", () => ({ fontVariables: "" }));
+
 const captureExceptionMock = vi.fn();
 
 vi.mock("@sentry/nextjs", () => ({
@@ -40,22 +43,26 @@ describe("[OBSERV-04] src/app/global-error.tsx Sentry capture with correlation_i
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(captureExceptionMock).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "boom" }),
-      { tags: { digest: "g-1", correlation_id: "cid-global" } },
+    await vi.waitFor(() =>
+      expect(captureExceptionMock).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "boom" }),
+        expect.objectContaining({ tags: { area: "global-error-boundary", digest: "g-1", correlation_id: "cid-global" } }),
+      ),
     );
   });
 
-  it("captures with correlation_id null when meta absent", async () => {
+  it("captures with an empty correlation_id when meta absent", async () => {
     const err = Object.assign(new globalThis.Error("boom"), { digest: "g-2" });
     await act(async () => {
       render(<GlobalError error={err} retry={vi.fn()} />);
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(captureExceptionMock).toHaveBeenCalledWith(
-      expect.anything(),
-      { tags: { digest: "g-2", correlation_id: null } },
+    await vi.waitFor(() =>
+      expect(captureExceptionMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ tags: { area: "global-error-boundary", digest: "g-2", correlation_id: "" } }),
+      ),
     );
   });
 });

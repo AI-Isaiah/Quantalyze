@@ -364,7 +364,7 @@ describe("FreshnessChip — the badge cannot outrun the data (HONEST-02)", () =>
     const chip = readChip(container);
     expect(chip.label).toBe("Computed · not yet");
     expect(chip.tone).toBe(MUTED);
-    expect(chip.dateLine).toBe("N/A");
+    expect(chip.dateLine).toBe("—");
     expect(chip.dateLine).not.toContain("1970");
     // 169 D-16 leaves this arm alone: no "Computed" line under "not yet".
     expect(computedLineText(container)).toBeNull();
@@ -517,6 +517,20 @@ describe("FreshnessChip — the date line belongs to the subject (169 D-16)", ()
     expect(chip.label).toBe("Computed · fresh");
     expect(chip.dateLine).toBe(`${usDate(computedAt)}(1d)`);
     expect(computedLineText(container)).toBeNull();
+  });
+
+  it("a compute 20 hours old is 0 days old, as the trade line below it says 'less than a day'", () => {
+    const { container } = renderFactsheet(payloadWith(1, isoHoursAgo(20)));
+    expect(readChip(container).dateLine).toMatch(/\(0d\)$/);
+  });
+
+  it.each([
+    [3 * 24 + 14, "Computed · fresh", "(3d)"],
+    [7 * 24 + 14, "Computed · stale", "(7d)"],
+  ])("a compute %s hours old is judged on the number it prints", (hours, label, age) => {
+    const chip = readChip(renderFactsheet(payloadWith(1, isoHoursAgo(hours))).container);
+    expect(chip.label).toBe(label);
+    expect(chip.dateLine).toContain(age);
   });
 
   it("D16-3: the chip and the recency line print the SAME series-end date (one derivation)", () => {

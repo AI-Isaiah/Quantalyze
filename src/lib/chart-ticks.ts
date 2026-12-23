@@ -176,6 +176,30 @@ export function fitXTickValues<T>(
 }
 
 /**
+ * The date ticks a chart draws so that no two labels touch (Phase 313): every `step`-th tick, for
+ * the smallest step that leaves a gap between neighbours. The kept ticks stay in phase with the
+ * first label that is a plain year, so a thinned quarter axis keeps "2024" rather than "Q3 24".
+ * A first tick that sits too close to the second (a record that starts late in a period) goes
+ * before any thinning, because the second one marks a real boundary.
+ */
+export function thinDateTicks<T extends { idx: number; label: string }>(
+  ticks: T[],
+  X: (idx: number) => number,
+  fontSize: number,
+): T[] {
+  const apart = (a: T, b: T) =>
+    X(b.idx) - X(a.idx) >= (estLabelWidth(a.label, fontSize) + estLabelWidth(b.label, fontSize)) / 2 + X_TICK_GAP_PX;
+  const base = ticks.length > 2 && !apart(ticks[0], ticks[1]) ? ticks.slice(1) : ticks;
+  const year = base.findIndex((t) => /^\d{4}$/.test(t.label));
+  const phase = year < 0 ? 0 : year;
+  for (let step = 1; step < base.length; step++) {
+    const kept = base.filter((_, i) => (i - phase) % step === 0);
+    if (kept.every((t, i) => i === 0 || apart(kept[i - 1], t))) return kept;
+  }
+  return base.slice(phase, phase + 1);
+}
+
+/**
  * Where an axis tick label is anchored so that its box stays inside its own
  * SVG (Phase 170.1.3 D-02, UI-SPEC C-3). `x` is the tick position, `[minX,
  * maxX]` the SVG's own coordinate extent (`0` and `width`, or `0` and the

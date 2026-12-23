@@ -83,6 +83,11 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.or = self;
       b.order = self;
       b.limit = self;
+      // Phase 305: the review notes (`.select().eq("user_id").not(...)`), from the same fixtures.
+      b.not = async () => ({
+        data: ([...state.publishedStrategies, state.wizardDraft] as Array<{ review_note?: string | null } | null>).filter((r) => r?.review_note),
+        error: null,
+      });
       b.maybeSingle = async () =>
         table === "strategies"
           ? {

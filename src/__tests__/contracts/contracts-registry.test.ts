@@ -33,6 +33,8 @@ const ROOT = process.cwd();
 // every rule to error" probe below (which targets src/lib/visibility.ts)
 // covers them with no rule→file split needed.
 const REPO_WIDE_ERROR_RULES = [
+  // Phase 312 — a colour class or `var(--…)` that names no token draws nothing.
+  "no-undefined-design-token",
   "no-raw-localstorage",
   "no-raw-published-predicate",
   // CONTRIB-04 (Phase 110) — bans a raw owner-OR predicate

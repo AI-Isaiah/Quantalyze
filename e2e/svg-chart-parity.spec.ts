@@ -122,7 +122,7 @@ const BAKING = process.env.BAKE_SVG_GOLDENS === "true";
 // blank/sub-banner page (Pitfall 5) rather than capturing nothing. The label
 // is matched as a prefix (some carry a benchmark suffix) so a comparator flip
 // does not break the anchor.
-const PANELS: { name: string; ariaLabelPrefix: string }[] = [
+const PANELS: { name: string; ariaLabelPrefix: string; role?: "group" }[] = [
   { name: "streak-distribution", ariaLabelPrefix: "streak-length distribution" },
   { name: "bootstrap-ci", ariaLabelPrefix: "bootstrap distribution" },
   { name: "end-of-year-bars", ariaLabelPrefix: "End-of-year returns by calendar year" },
@@ -130,19 +130,19 @@ const PANELS: { name: string; ariaLabelPrefix: string }[] = [
   { name: "correlation-strip", ariaLabelPrefix: "Cross-asset correlations" },
   { name: "correlations-matrix", ariaLabelPrefix: "Pairwise correlation matrix" },
   { name: "histogram", ariaLabelPrefix: "Distribution of daily returns" },
-  { name: "master-brush", ariaLabelPrefix: "Master brush" },
+  { name: "master-brush", ariaLabelPrefix: "Timeline: choose", role: "group" },
   { name: "daily-returns-heatmap", ariaLabelPrefix: "Daily-return calendar" },
 ];
 
 function panelLocator(
   page: import("@playwright/test").Page,
-  ariaLabelPrefix: string,
+  { ariaLabelPrefix, role = "img" }: { ariaLabelPrefix: string; role?: "group" | "img" },
 ): Locator {
   // role=img + an aria-label that STARTS WITH the prefix. Scoped to the
   // factsheet shell so an unrelated role=img elsewhere can never match.
   return page
     .locator("#factsheet-main")
-    .getByRole("img", {
+    .getByRole(role, {
       name: new RegExp(escapeRegExp(ariaLabelPrefix), "i"),
     })
     .first();
@@ -238,7 +238,7 @@ test.describe("Phase 47 — SVG chart parity (desktop goldens) + 320px portrait"
     await gotoFactsheetAndSettle(page);
 
     for (const panel of PANELS) {
-      const loc = panelLocator(page, panel.ariaLabelPrefix);
+      const loc = panelLocator(page, panel);
       await loc.scrollIntoViewIfNeeded();
       await expect(
         loc,
@@ -272,7 +272,7 @@ test.describe("Phase 47 — SVG chart parity (desktop goldens) + 320px portrait"
     await gotoFactsheetAndSettle(page);
 
     for (const panel of PANELS) {
-      const loc = panelLocator(page, panel.ariaLabelPrefix);
+      const loc = panelLocator(page, panel);
       await loc.scrollIntoViewIfNeeded();
       await expect(
         loc,
@@ -313,7 +313,7 @@ test.describe("Phase 47 — SVG chart parity (desktop goldens) + 320px portrait"
     await gotoFactsheetAndSettle(page);
 
     for (const panel of PANELS) {
-      const loc = panelLocator(page, panel.ariaLabelPrefix);
+      const loc = panelLocator(page, panel);
       await loc.scrollIntoViewIfNeeded();
       await expect(
         loc,

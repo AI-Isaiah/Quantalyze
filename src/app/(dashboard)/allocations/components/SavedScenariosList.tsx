@@ -530,7 +530,7 @@ export function SavedScenariosList({
                             setRenameValue(e.target.value);
                             setRenameError(null);
                           }}
-                          className="rounded-md border border-border px-2 py-1 text-sm focus:border-focus focus:outline-none focus:ring-2 focus:ring-accent/50"
+                          className="rounded-md border border-border px-2 py-1 text-sm focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/50"
                         />
                         {renameError && (
                           <span className="text-xs text-negative">
