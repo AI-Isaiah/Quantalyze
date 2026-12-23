@@ -17,6 +17,8 @@ Reviewers: gsd-code-reviewer and silent-failure-hunter, MEDIUM and above. No HIG
 
 Details and RED/GREEN evidence are in each plan's SUMMARY.
 
+**Late review of round 3 and of plan 04 (2026-12-23):** #1604 3 MEDIUM, #1606 none, #1616 7 MEDIUM; none HIGH, all fixed. Details in `311-01-SUMMARY.md` and `311-04-SUMMARY.md`.
+
 ## LOW, recorded only
 
 - Shared scenario page: the id of an unpublished strategy is still in the serialized props of the correlation chart. It opens nothing on any route.

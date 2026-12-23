@@ -2,11 +2,11 @@
 
 ## [0.133.162.62] - 2026-12-23 — records: Phase 311 ROLEWALK planned, built and verified, not closed
 
-Planning records only. The code ships in four pull requests: the sign-up form (#1610), one scenario figure for author and reader (#1604), admin gates, match scores and links (#1608), and mail wording (#1606).
+Planning records only. The code ships in five pull requests: the sign-up form (#1610), one scenario figure for author and reader (#1604), admin gates, match scores and links (#1608), mail wording (#1606), and what was still broken for a user (#1616).
 
 ### Added
-- Phase 311 in the roadmap, its context, three plans, summaries, review (no HIGH, every MEDIUM fixed), security check (secured) and verification (7 of 7 in code). The phase closes after the merges and the PROD checks listed in `311-VERIFICATION.md`.
-- `ROLEWALK-LEFTOVERS-01` in `TODOS.md`: seven older problems the walk or its reviews found and this phase did not fix. The Organizations tab, which cannot work for anyone, needs a founder decision.
+- Phase 311 in the roadmap, its context, four plans, summaries, review (no HIGH, every MEDIUM fixed), security check (secured) and verification (7 of 7 in code). The phase closes after the merges and the PROD checks listed in `311-VERIFICATION.md`.
+- `ROLEWALK-LEFTOVERS-01` in `TODOS.md`: five older problems the walk or its reviews found and this phase did not fix. The Organizations tab, which cannot work for anyone, needs a founder decision.
 
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 

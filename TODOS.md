@@ -395,17 +395,12 @@ All of it predates Phase 311. No owner phase yet; book one through `/gsd-phase`.
   `org_members_insert` needs an admin the organization cannot have yet. The invite read hits
   `profiles.email`, which `authenticated` may not read, so it is refused, and `OrganizationTab.tsx`
   drops the error and prints that there are no invitations.
-- [ ] **A failed profile read sends an approved user to "pending approval" without a trace.**
-  `onboarding/page.tsx`, `pending-approval/page.tsx`, the dashboard `layout.tsx` and
-  `approval-gate.ts` drop the read's `error`. `src/app/home/page.tsx` shows the right shape: report and throw.
-- [ ] **Three places still link to an archived strategy's 404:** outcomes widget rows, a scenario's own
-  strategies, stored optimizer suggestions.
-- [ ] **Intro requests lose the admin.** "Mark Complete" and "Save Note" on an "Intro made" row always
-  answer 409, because `/api/admin/intro-request` updates pending rows only. When a manager accepts an
-  intro nothing alerts the founder, while the screen promises contact within 48 hours. The match queue
-  ignores `audit_warning` and still says "Sent" for an intro whose mail never went out.
-- [ ] **`/api/alert-digest` stamps `emailed_at` on alerts whose mail was skipped**, so a later channel would never send them.
-- [ ] **`StrategyGrid`'s health score reads `start_date`, which nothing fills**, so its track-record part (a quarter of the score) is 0 for every strategy.
+- [ ] **The match queue ignores `audit_warning`** and still says "Sent" for an introduction whose audit row
+  was not written.
+- [ ] **The daily alert digest never runs.** Vercel's cron calls `/api/alert-digest` with GET; the route
+  exports only POST. It has no mail channel either. Remove it, or fix it once a channel exists.
+- [ ] **"The founder will reach out within 24 hours"** after a call request (`RequestCallModal.tsx`) is a
+  promise nothing backs (founder decision).
 - [ ] **"Return over 6M" on the allocation's equity curve is the change in account money**, deposits and
   withdrawals included (`EquityChart.tsx`, `periodReturn` over `equityDailyPoints`). The walk read it as
   a loss. Use the daily returns or rename it.

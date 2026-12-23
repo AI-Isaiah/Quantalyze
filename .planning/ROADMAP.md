@@ -803,7 +803,7 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
-| 311. ROLEWALK | 3/3 | In Progress: built, reviewed and verified in code (7/7); four PRs open (#1610 the sign-up form, #1604, #1608, #1606); closes after merge and the PROD checks in 311-VERIFICATION.md; leftovers under `ROLEWALK-LEFTOVERS-01` in `TODOS.md` | - |
+| 311. ROLEWALK | 4/4 | In Progress: built, reviewed and verified in code (7/7); five PRs open (#1610 the sign-up form, #1604, #1608, #1606, #1616); closes after merge and the PROD checks in 311-VERIFICATION.md; leftovers under `ROLEWALK-LEFTOVERS-01` in `TODOS.md` | - |
 
 ### Phase 311: ROLEWALK — what each role sees is true, and every link leads somewhere
 
@@ -818,13 +818,14 @@ Plans:
 5. No link in the walk's list leads to a 404, and an unknown category answers not found.
 6. No screen promises an email the product cannot send, and an admin whose approval sent no mail is told so.
 7. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN.
-**Plans:** 3 plans
+**Plans:** 4 plans
 **UI hint**: yes
 
 Plans:
 - [x] 311-01-PLAN.md — one scenario window and member set for author, saved scenario and shared page; year-to-date and 12-month cells cover their period
 - [x] 311-02-PLAN.md — admin gates, recommendations, track-record length, CSV day basis, dead links and small fixes
 - [x] 311-03-PLAN.md — no screen promises a mail the product cannot send
+- [x] 311-04-PLAN.md — accepted introductions, failed profile reads, links to closed strategies, alert digest and health badge
 
 ---
 

@@ -117,7 +117,7 @@ The Overview glance (`GlancePanel.tsx:118-120`, fed by `queries.ts:4005-4007`) s
 ## Warnings (not blocking)
 
 - **A loss on the first day of the 12-month window is missed.** `drawdowns()` in `compute.ts:606-608` starts its peak at the first day's closing level. This is finding WR-01 of the Phase 293 review, routed to 293-05. The Scenario strip now has the same defect, because it slices the trailing year. A fix in `compute.ts` covers both.
-- **Links to an archived strategy that still lead to a 404:** the outcomes widget, the strategies listed in the composer, and stored optimizer suggestions. They are not in the walk's list, so criterion 5 holds, but only `311-02-SUMMARY.md` records them. The link census cannot see them, because they are built from an id.
+- **Links to an archived strategy that still lead to a 404:** the outcomes widget, the strategies listed in the composer, and stored optimizer suggestions. Closed by plan 04 (#1616), which came after this verification.
 - **The shared page counts an unpublished strategy instead of naming it.** This is decision D-04 (it keeps a private name off a public link) and not a gap.
 
 ## Tests run for this report
@@ -141,6 +141,9 @@ None of these need a decision; they confirm the code on production.
 5. Approve an account or a strategy: the note says no email went out and names the person.
 6. On a phone, `/recommendations`: the "View strategy" button sits below the text.
 7. Sign up as a new user, get approved, fill in the last form with a Telegram name and press "Get started": it saves and opens the role's home page. No "Onboarding profile save failed" event appears in Sentry.
+8. As an admin, press "Mark Complete" and "Save Note" on an "Intro made" request: both save. After a manager accepts an introduction, a Sentry alert "A manager accepted an introduction" arrives.
+
+Check 8 belongs to plan 04, which was reviewed twice but came after this verification.
 
 ---
 
