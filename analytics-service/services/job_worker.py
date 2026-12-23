@@ -2575,6 +2575,7 @@ async def run_sync_trades_job(job: dict[str, Any]) -> DispatchResult:
             # is enqueued — so a healthy MT5 key completes the sync instead
             # of dying with an AttributeError.
             trades: list[dict[str, Any]] = []
+            ctx.exchange.client.silence_wait_max_s = _mt5_wait_left_s(job)
             try:
                 account_balance = await _fetch_mt5_account_balance(
                     ctx.exchange, api_key_id=ctx.key_row.get("id")
@@ -10859,6 +10860,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         wait_s=_MT5_HISTORY_WAIT_S,
                         fresh=_mt5_fresh,
                     )
+                    _mt5_session.client.silence_wait_max_s = _mt5_wait_left_s(job)
                     _mt5_read = await mt5_read_through_silence(
                         _mt5_session.client,
                         functools.partial(
@@ -10879,7 +10881,6 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                             - _DERIVE_POST_CRAWL_RESERVE_S
                             - _mt5_bound_s,
                         ),
-                        max_wait_s=_mt5_wait_left_s(job),
                     )
                     _mt5_info = _mt5_read.info
                     _mt5_deals = _mt5_read.deals
@@ -19544,6 +19545,8 @@ async def run_poll_allocator_positions_job(job: dict[str, Any]) -> DispatchResul
                 ctx.supabase, ctx.key_row, ctx.exchange,
                 timeout_s=_identity_budget_s(),
             )
+        if isinstance(ctx.exchange, Mt5Session):
+            ctx.exchange.client.silence_wait_max_s = _mt5_wait_left_s(job)
         try:
             rows, warning = await fetch_allocator_holdings(
                 venue, ctx.exchange, api_key_id=api_key_id

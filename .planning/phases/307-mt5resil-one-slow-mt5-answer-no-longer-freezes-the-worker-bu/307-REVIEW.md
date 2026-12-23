@@ -1,7 +1,7 @@
 ---
 phase: 307-mt5resil-one-slow-mt5-answer-no-longer-freezes-the-worker-bu
 status: resolved
-rounds: 2
+rounds: 3
 reviewers: [gsd-code-reviewer, silent-failure-hunter]
 open_medium_or_above: 0
 ---
@@ -26,7 +26,15 @@ Not taken from the suggestion for finding 4: probing with a second `initialize()
 
 A trade sync was still recorded as synced when the lease database gave no answer. The exclusion had no reason; it is removed. That error is a kind of "terminal busy", so the existing arm defers the job. Test: `test_a_sync_that_cannot_use_the_terminal_is_deferred[lease-unavailable]`, RED with the exclusion put back.
 
-The fix deletes a condition and adds no branch, so no third round was run.
+## Round 3, 02050c62a..632b701fc: independent review of everything after round 2, 1 MEDIUM, fixed
+
+Asked for by the coordinator: the lease-database fix, the refused-connection fix, the identity stamp on a refused poll, and the 3-hour window.
+
+- **Finding (MEDIUM):** past the window only the derive failed without waiting; polls and trade syncs still waited out the silence on each late attempt. Now one limit on the MT5 client, set by all three handlers, applies to all of them.
+- **Can a refused or half-open connection write another account's identity on a key? Ruled out.** Login and server come from the key's own decrypted credentials, from one read of one row; nothing in the stamp is read from the terminal. The write needs `venue_account_id IS NULL` on that same row id. The duplicate marker and the slot swap only involve keys of the same owner on the same login, and the database checks the swap again under row locks.
+- **Older limit, not from this phase:** a key whose broker server was never captured matches any server, so one owner with the same login number at two brokers could see the second key marked as a duplicate.
+- **No path is unbounded, and none defers past the window.** Refused connects of other venues do not reach the new arm.
+- My own test run found one more defect in the first version of the window: it also cut the grace for a call still in flight, so a late job no longer restarted a wedged terminal. Fixed in 632b701fc; the three older restart tests caught it.
 
 ## Below MEDIUM, recorded only
 

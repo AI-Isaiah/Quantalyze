@@ -20,7 +20,7 @@ key-files:
 - `Mt5Client(connect_now=False)` and `connect()`: the job preflight builds a session without a connection. The first login connects, in a thread, inside the lease.
 - `Mt5GatewayTimeoutError`: every rpyc timeout has its own type; code and message are unchanged.
 - `mt5_read_through_silence`: after a timeout the job keeps the lease, waits for one answer and runs the same read once more. Used by the derive, the holdings poll and the balance read.
-- `_defer_mt5_terminal_wait`: 10 minutes, no attempt spent, WARNING and `last_error`; refused from an age of 4 hours, then the job fails as before.
+- `_defer_mt5_terminal_wait`: 20 minutes, no attempt spent, WARNING and `last_error`; no deferral ends later than 3 hours after creation, and past that a job fails at its first silence as before.
 - The poll queues for the lease for at most 90 s.
 
 `job_worker.py` functions touched: `_make_mt5_session`, `_fetch_mt5_account_balance`, `_defer_mt5_terminal_wait` (new), `run_sync_trades_job` (the balance call), `run_derive_broker_dailies_job` (the MT5 read block), `run_poll_allocator_positions_job` (the typed arm and the generic arm). `main_worker.py` is untouched.
@@ -60,4 +60,15 @@ RED   lease database silent reads as synced | ['test_a_sync_that_cannot_use_the_
 RED   extra call on a healthy login | ['test_a_healthy_poll_and_balance_read_make_the_calls_they_made_before'] ['1 failed, 21 deselected in 5.27s']
 RED   refused poll writes a sync error | ['test_a_refused_connect_fails_the_job_and_writes_nothing'] ['1 failed, 21 deselected in 5.34s']
 RESTORED ['320 passed, 1 warning in 8.15s']
+```
+
+The 3-hour window, same method (full MT5 run before it: 3382 passed, 7 skipped):
+
+```
+RED   a too-old derive waits | ['test_a_job_past_its_window_fails_without_waiting_out_the_silence[5-False]'] ['1 failed, 1 passed, 28 deselected in 5.44s']
+RED   a too-old sync waits | ['test_a_sync_and_a_poll_past_their_window_do_not_wait_either[sync_trades-5-False]'] ['1 failed, 3 passed, 26 deselected in 5.22s']
+RED   a too-old poll waits | ['test_a_sync_and_a_poll_past_their_window_do_not_wait_either[poll_allocator_positions-5-False]'] ['1 failed, 3 passed, 26 deselected in 5.30s']
+RED   a deferral may end past the window | ['test_the_deferral_ends_and_the_job_then_fails_with_an_attempt_spent[too-late]'] ['1 failed, 2 passed, 27 deselected in 5.30s']
+RED   no window at all | ['test_the_deferral_ends_and_the_job_then_fails_with_an_attempt_spent[old]', 'test_the_deferral_ends_and_the_job_then_fails_with_an_attempt_spent[too-late]', 'test_the_deferral_ends_and_the_job_then_fails_with_an_attempt_spent[unreadable]'] ['3 failed, 27 deselected in 5.24s']
+RESTORED ['328 passed, 1 warning in 8.03s']
 ```

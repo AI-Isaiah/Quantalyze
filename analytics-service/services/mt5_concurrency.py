@@ -287,15 +287,15 @@ async def mt5_read_through_silence(
     *,
     bound_s: float,
     until: float,
-    max_wait_s: float = float("inf"),
 ) -> _T:
     """Run ``read`` (blocking, starting with ``client.login``) inside the caller's
     lease; if the gateway leaves a round trip unanswered, wait for it and run the
     same ``read`` ONCE more (Phase 307 D-03).
 
     ``bound_s`` bounds each run; ``until`` (``time.monotonic()``) is the latest the
-    second run may start, and ``max_wait_s`` caps the wait for an answer alone. Raises ``Mt5GatewaySilentError`` when the gateway did not
-    answer by then, or went silent again. Every other exception, and the whole path
+    second run may start; ``client.silence_wait_max_s`` caps the wait for an answer
+    alone. Raises ``Mt5GatewaySilentError`` when the gateway did not answer by then, or
+    went silent again. Every other exception, and the whole path
     of a run that meets no timeout, is exactly the caller's old
     ``wait_for(to_thread(read), bound_s)``.
     """
@@ -306,10 +306,12 @@ async def mt5_read_through_silence(
             "mt5: the gateway did not answer a job's read in time (%s); keeping the "
             "terminal lease until it answers, at most %.0f s",
             exc,
-            max(0.0, min(max_wait_s, until - time.monotonic())),
+            max(0.0, min(client.silence_wait_max_s, until - time.monotonic())),
         )
     silent_since = time.monotonic()
-    if not await asyncio.to_thread(client.wait_until_answering, min(max_wait_s, until - silent_since)):
+    if not await asyncio.to_thread(
+        client.wait_until_answering, min(client.silence_wait_max_s, until - silent_since)
+    ):
         raise Mt5GatewaySilentError("the MT5 gateway did not answer within the wait")
     logger.warning(
         "mt5: the gateway answered again after %.0f s; running the read once more",

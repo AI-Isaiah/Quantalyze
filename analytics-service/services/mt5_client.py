@@ -2541,6 +2541,8 @@ class Mt5Client:
         # Whether a connection was ever opened: ``False`` means the gateway was never
         # reached through this client.
         self.connected = False
+        # How long a job may wait for a silent gateway to answer; the job handlers set it.
+        self.silence_wait_max_s = float("inf")
         # ⭐ Phase 307 D-01: `connect_now=False` (the job preflight) builds the
         # client without a connection. The connect is a blocking round trip of up to
         # `request_timeout_s`, so it must run off the event loop and under the

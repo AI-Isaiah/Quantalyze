@@ -258,6 +258,32 @@ async def test_a_job_past_its_window_fails_without_waiting_out_the_silence(
     assert len(_defers(capture)) == int(may_wait)
 
 
+@pytest.mark.parametrize("age_h, may_wait", [(1, True), (5, False)])
+@pytest.mark.parametrize("kind", ["sync_trades", "poll_allocator_positions"])
+async def test_a_sync_and_a_poll_past_their_window_do_not_wait_either(
+    monkeypatch: pytest.MonkeyPatch, kind: str, age_h: int, may_wait: bool
+) -> None:
+    waits: list[float] = []
+
+    def _wait(_self: Any, wait_s: float) -> bool:
+        waits.append(wait_s)
+        return False
+
+    monkeypatch.setattr(Mt5Client, "wait_until_answering", _wait)
+    session = _poll_session(_Silent(silent_logins=99))
+    job = {**_derive_job(age=timedelta(hours=age_h)), "kind": kind, "api_key_id": ap_key()}
+    if kind == "sync_trades":
+        ctx, _capture = _build_ctx(_FakeMt5Transport(account=dict(_ACCOUNT), deals=[]))
+        ctx.exchange = session
+        with _apply(_patches(ctx)):
+            await jw.run_sync_trades_job(job)
+    else:
+        coro, _updates = _drive_poll_handler(monkeypatch, exchange=session, venue="mt5")
+        coro.close()
+        await jw.run_poll_allocator_positions_job(job)
+    assert len(waits) == 1 and (waits[0] > 60) is may_wait, waits
+
+
 def test_the_window_ends_before_the_morning_and_under_the_stalled_queue_alert() -> None:
     assert jw._MT5_SILENCE_DEFER_SECONDS < 30 * 60, "ops_staleness_check c_backfill_ceiling"
     longest_claim_delay = timedelta(minutes=86)
