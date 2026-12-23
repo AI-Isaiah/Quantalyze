@@ -33,6 +33,7 @@ const STATE = vi.hoisted(() => ({
   // Auth: null means unauthenticated; otherwise the user id.
   user: null as { id: string } | null,
   // Strategy lookup result. null models RLS-hidden or absent row.
+  draftError: null as { message: string; code: string } | null,
   draftRow: null as
     | { id: string; user_id: string; source: string; status: string; api_key_id: string | null; created_at?: string }
     | null,
@@ -108,7 +109,7 @@ vi.mock("@/lib/supabase/server", () => ({
         //   .delete().eq().eq().eq().eq()           (DELETE)
         const buildSelectChain = () => ({
           eq: (_column: string, _value: unknown) => buildSelectChain(),
-          maybeSingle: async () => ({ data: STATE.draftRow, error: null }),
+          maybeSingle: async () => ({ data: STATE.draftRow, error: STATE.draftError }),
         });
         const buildDeleteChain = () => ({
           eq: (column: string, value: unknown) => {
@@ -216,6 +217,7 @@ function makeCtx(id = DRAFT_ID) {
 
 beforeEach(() => {
   STATE.user = null;
+  STATE.draftError = null;
   STATE.draftRow = null;
   STATE.strategiesDeleteCalls = [];
   STATE.rpcCalls = [];
@@ -323,6 +325,24 @@ describe("/api/strategies/draft/[id] — 404 when not owned by caller (C-0115)",
     // never trigger the strategies-delete or audit side effects.
     expect(STATE.strategiesDeleteCalls.length).toBe(0);
     expect(STATE.auditCalls.length).toBe(0);
+  });
+});
+
+// The wizard takes a 404 for "finished in another tab": it drops its state and leaves. A read that merely failed must
+// not look like that, because the draft and its key are still there.
+describe("/api/strategies/draft/[id] — a failed draft read on DELETE is a 500, never a 404 (294)", () => {
+  it("answers 500, deletes nothing and reports it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    STATE.user = { id: OWNER_ID };
+    STATE.draftError = { message: "statement timeout", code: "57014" };
+
+    const { DELETE } = await import("./route");
+    const res = await DELETE(makeDeleteReq(), makeCtx());
+
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toBe("draft_lookup_failed");
+    expect(STATE.strategiesDeleteCalls.length).toBe(0);
+    expect(sentry.captureToSentry).toHaveBeenCalledTimes(1);
   });
 });
 

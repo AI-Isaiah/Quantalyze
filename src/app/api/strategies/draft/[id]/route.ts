@@ -183,7 +183,7 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
   // Verify it is a wizard draft owned by this user before deleting.
   // The .eq("source", "wizard").eq("status", "draft") combo is the
   // guardrail that prevents a misfire on a published strategy.
-  const { data: draft } = await supabase
+  const { data: draft, error: draftError } = await supabase
     .from("strategies")
     .select("id, api_key_id, source, status, created_at")
     .eq("id", id)
@@ -192,6 +192,15 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
     .eq("status", "draft")
     .maybeSingle();
 
+  if (draftError) {
+    console.error("[strategies/draft DELETE] draft read error:", draftError.message);
+    captureToSentry(draftError, {
+      tags: { area: "strategies-draft-delete-lookup", code: draftError.code },
+      extra: { user_id: userId, draft_id: id },
+      level: "error",
+    });
+    return NextResponse.json({ error: "draft_lookup_failed" }, { status: 500, headers: NO_STORE_HEADERS });
+  }
   if (!draft) {
     return NextResponse.json({ error: "Draft not found" }, { status: 404, headers: NO_STORE_HEADERS });
   }

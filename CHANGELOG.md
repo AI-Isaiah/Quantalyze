@@ -10,6 +10,7 @@
 - **A save that is still running when the cleanup reaches the draft keeps the draft.** The cleanup now locks the drafts before it judges them. Without that it deleted a composite draft whose key windows were being saved, and its keys. Measured with two database sessions; no real case is known.
 - **A key that was connected before a draft is never removed with it.** A draft can sit on a stored key ("Finish setup"). When that draft was discarded or abandoned, the key lost its credentials, or was erased when it had no history. Only a key with stored positions was kept, so an account with returns and no position was hit, for example an MT5 account in USDT.
   - The discard route (`/api/strategies/draft/[id]`) lets the database compare the two creation times. When a check or the removal fails, the key is kept and the failure is reported to Sentry. It was only logged before, although no later run looks at that key.
+  - A draft that could not be read is answered with an error. The route said "Draft not found", so the wizard dropped its state and left as if the draft had been submitted elsewhere, while the draft and its key stayed.
   - The nightly sweep has the same rule for single keys and composite members.
 
 ### Added

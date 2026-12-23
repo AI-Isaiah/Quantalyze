@@ -1541,7 +1541,7 @@ export function WizardClient({
                   //     honest: the draft IS current state, and the neutral
                   //     dedup strip (WIZCONT-02) says so on screen.
                   //   · DIFFERENT key ⇒ the normal create path runs. The old
-                  //     draft ages into the existing ≥7-day nightly sweep or the
+                  //     draft ages into the existing 30-day nightly sweep or the
                   //     user's own explicit delete.
                   //     ⛔ CORRECTED 2026-11-14 (213 KEYFLOW, CR-02) — the
                   //     DIFFERENT-key bullet above is FALSE at HEAD. The F6

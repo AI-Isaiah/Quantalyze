@@ -532,8 +532,9 @@ BEGIN
     VALUES (v_id, p_owner, 'kd old draft ' || v_id, 'draft', 'wizard', p_key, now() - interval '31 days');
   END IF;
   PERFORM pg_temp.kd_age(v_id, 31);
-  -- A key connected in the last 30 days would keep a composite draft (KD-SWEEP-CRON-NEW-KEY).
-  UPDATE public.api_keys SET created_at = now() - interval '31 days' WHERE user_id = p_owner AND created_at > now() - interval '31 days';
+  -- A key connected in the last 30 days would keep a composite draft (KD-SWEEP-CRON-NEW-KEY), so the owner's new keys are
+  -- aged to just after the draft. An arm about a key as old as its draft, or older, sets that before this call.
+  UPDATE public.api_keys SET created_at = now() - interval '30 days 12 hours' WHERE user_id = p_owner AND created_at > now() - interval '31 days';
   RETURN v_id;
 END
 $f$;
