@@ -1706,7 +1706,8 @@ function ratioStr(win: number, loss: number): string {
 /**
  * Worst-N drawdowns as a compact ranked table. The same periods are shaded on
  * the Worst-10 Drawdown Periods chart; this gives readers exact peak/trough/
- * recovery dates, each with the days it took under it, plus depth and the total.
+ * recovery dates, each with the length of its leg under it, plus depth and the total.
+ * A length counts the days that have a return, so a weekday record's weekend is not in it.
  * Six columns, because eight were cut at the rail's 380 px. Indices map to dates via payload.dates.
  */
 function WorstDrawdownsTablePanel({
@@ -1749,7 +1750,7 @@ function WorstDrawdownsTablePanel({
             <th className="py-1 px-0.5 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Depth</th>
             <th
               className="py-1 pl-1 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap"
-              title="Total period peak to recovery"
+              title="Days with a return, from peak to recovery"
             >
               Total
             </th>
@@ -1769,16 +1770,16 @@ function WorstDrawdownsTablePanel({
                 <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">{formatDay(view.dates[r.start])}</td>
                 <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">
                   {formatDay(view.dates[r.trough])}
-                  <span className="block text-text-muted">after {ddDays}d</span>
+                  <span className="block text-text-muted" title="Days with a return, from peak to trough">{ddDays} data days</span>
                 </td>
                 <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">
                   {open ? "Unrecovered" : formatDay(view.dates[r.recover])}
-                  {!open && <span className="block text-text-muted">after {recDays}d</span>}
+                  {!open && <span className="block text-text-muted" title="Days with a return, from trough to recovery">{recDays} data days</span>}
                 </td>
                 <td className="py-1 px-0.5 text-right font-mono tabular-nums" style={toneStyle(drawdownTone(r.depth, 2, 100))}>
                   {pct(r.depth, 2)}
                 </td>
-                <td className="py-1 pl-1 text-right font-mono tabular-nums text-text-2">{open ? "—" : `${total}d`}</td>
+                <td className="py-1 pl-1 text-right font-mono tabular-nums text-text-2">{open ? "—" : total}</td>
               </tr>
             );
           })}

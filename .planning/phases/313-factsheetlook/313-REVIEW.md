@@ -70,3 +70,9 @@ These last fixes were tested (152 and 147 tests green) and were not read a third
 - The average of a rolling chart was printed on the lines: it is named at the left, over the days without a value.
 - 16 unit tests failed: the card above, and pins of old wording. All read again.
 - The bake run runs only the picture test, so `e2e/factsheet-charts-width.spec.ts` has not run in a browser yet.
+
+## Fourth reading (0bac1f601, e6e780abd and the merge at 57818dc73)
+
+- gsd-code-reviewer: nothing at MEDIUM or above. Nothing lost in the merge of main.
+- silent-failure-hunter: 1 HIGH and 2 MEDIUM in the browser test, which had never run (its record had no signature charts, a wrong sample count, and a measurement of a hidden element), and 1 MEDIUM: the drawdown table printed "after 1d" under dates three days apart. All fixed. The table now names its unit, "data days"; whether it should count calendar days goes with the open "Longest DD" question.
+- LOW, not fixed: a rolling chart's average label can still sit on the line on a phone or in a zoom; two chart labels keep one decimal for a drawdown; the two full-page goldens show the table and the label from before e6e780abd, inside the tolerance.

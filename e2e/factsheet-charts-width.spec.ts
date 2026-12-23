@@ -21,8 +21,9 @@ test.describe("factsheet charts are read at their real size", () => {
 
   let id: string;
   test.beforeAll(async () => {
-    // Three years ending inside the bundled benchmark prices, so every panel has something to draw.
-    id = await seedStrategyWithHistory({ days: 1100, name: NAME, anchorMs: Date.UTC(2026, 3, 15), withDailyReturns: true });
+    // Three years ending inside the bundled benchmark prices, so every panel has something to draw. Without
+    // `withDailyReturns`: that makes a CSV record, which has no signature charts.
+    id = await seedStrategyWithHistory({ days: 1100, name: NAME, anchorMs: Date.UTC(2026, 3, 15) });
   });
   test.afterAll(async () => {
     if (HAS_SEED_ENV) await cleanupStrategiesByNamePrefix(NAME);
@@ -120,8 +121,11 @@ test.describe("factsheet charts are read at their real size", () => {
     const plain = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 900 } });
     const bare = await plain.newPage();
     await bare.goto(`/factsheet/${id}/v2`);
+    // The page is streamed into a hidden box that a script swaps in; without scripts it is shown here.
+    await bare.locator('div[hidden][id^="S:"]').evaluateAll((els) => els.forEach((el) => el.removeAttribute("hidden")));
     const served = (await bare.locator("figure svg").first().boundingBox())?.height;
     await plain.close();
+    expect(served, "the chart as the server sent it").toBeGreaterThan(0);
     await open(page, 390);
     const chart = page.locator("figure svg").first();
     await expect(chart).toHaveAttribute("viewBox", /^0 0 3\d\d 280$/);
@@ -231,7 +235,7 @@ test.describe("factsheet charts are read at their real size", () => {
     test("reads the numbers the server wrote", async ({ page }) => {
       await open(page, 1440);
       await openAdvanced(page);
-      await expect(page.getByText(/1,0\d\d samples in visible window/)).toBeVisible();
+      await expect(page.getByText(/1,[01]\d\d samples in visible window/)).toBeVisible();
     });
   });
 });
