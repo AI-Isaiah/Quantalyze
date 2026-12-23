@@ -20,7 +20,6 @@ export default function AuthError({
       eyebrow="Account · Error"
       title="This page could not be loaded"
       escape={{ href: "/login", label: "Back to login" }}
-      wordmark
     >
       <p>
         Something failed on our side. Try again, or go back to the sign-in
