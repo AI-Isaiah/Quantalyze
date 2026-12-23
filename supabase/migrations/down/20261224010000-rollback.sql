@@ -30,4 +30,28 @@ ALTER TABLE public.bridge_outcomes
 REVOKE INSERT, UPDATE ON TABLE public.bridge_outcomes FROM authenticated;
 GRANT INSERT, UPDATE ON TABLE public.bridge_outcomes TO anon, authenticated;
 
+CREATE OR REPLACE FUNCTION public.bridge_outcomes_set_updated_at()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $$
+BEGIN
+  NEW.updated_at := now();
+  IF TG_OP = 'UPDATE' AND (
+       NEW.allocated_at       IS DISTINCT FROM OLD.allocated_at
+       OR NEW.percent_allocated IS DISTINCT FROM OLD.percent_allocated
+       OR NEW.kind              IS DISTINCT FROM OLD.kind
+     ) THEN
+    NEW.needs_recompute       := TRUE;
+    NEW.delta_30d             := NULL;
+    NEW.delta_90d             := NULL;
+    NEW.delta_180d            := NULL;
+    NEW.estimated_delta_bps   := NULL;
+    NEW.estimated_days        := NULL;
+    NEW.deltas_computed_at    := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
 COMMIT;

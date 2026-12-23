@@ -23,6 +23,9 @@
 --    nine columns POST /api/bridge/outcome sends. Until now an allocator could write its own
 --    realized deltas and created_at, and could change original_holding_ref to pass the index that
 --    stops a second outcome for one strategy.
+-- D. Deltas measured for one strategy no longer stay on the row when its owner points it at another
+--    strategy or decision: bridge_outcomes_set_updated_at clears them, as it already did for a new
+--    date, size or kind. A deleted decision clears nothing: the measurement was real.
 --
 -- Writers, measured 2026-12-23 over src and analytics-service
 -- -----------------------------------------------------------
@@ -35,7 +38,8 @@
 -- ⛔ A NON-MATCHING REVOKE IS A SILENT WARNING (measured 2026-09-12, migration 20260911130000), so
 -- the grants are proven at the end and a miss aborts the apply.
 -- ⛔ DELIBERATELY NO DATA-READING GUARD. Every row the old CHECKs admitted passes the new ones: A
--- only adds a way to pass, and a row is never recorded later than the last write that checked it.
+-- only adds a way to pass, and a row is never recorded later than the last write that checked it
+-- (unless a client moved its own created_at forward, which C ends; such a row aborts the apply).
 --
 -- Rollback: supabase/migrations/down/20261224010000-rollback.sql (manual, off the apply path).
 
@@ -76,6 +80,35 @@ GRANT INSERT (allocator_id, strategy_id, match_decision_id, kind, percent_alloca
       UPDATE (allocator_id, strategy_id, match_decision_id, kind, percent_allocated, allocated_at,
               rejection_reason, note, needs_recompute)
   ON TABLE public.bridge_outcomes TO authenticated;
+
+-- ── D. measured deltas belong to what the row names ─────────────────────────
+-- Re-based on the only earlier definition, 20260418060747_bridge_outcomes.sql.
+CREATE OR REPLACE FUNCTION public.bridge_outcomes_set_updated_at()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $$
+BEGIN
+  NEW.updated_at := now();
+  IF TG_OP = 'UPDATE' AND (
+       NEW.allocated_at       IS DISTINCT FROM OLD.allocated_at
+       OR NEW.percent_allocated IS DISTINCT FROM OLD.percent_allocated
+       OR NEW.kind              IS DISTINCT FROM OLD.kind
+       OR NEW.strategy_id       IS DISTINCT FROM OLD.strategy_id
+       OR (NEW.match_decision_id IS NOT NULL
+           AND NEW.match_decision_id IS DISTINCT FROM OLD.match_decision_id)
+     ) THEN
+    NEW.needs_recompute       := TRUE;
+    NEW.delta_30d             := NULL;
+    NEW.delta_90d             := NULL;
+    NEW.delta_180d            := NULL;
+    NEW.estimated_delta_bps   := NULL;
+    NEW.estimated_days        := NULL;
+    NEW.deltas_computed_at    := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
 
 -- ── Proof, catalogue only ────────────────────────────────────────────────────
 DO $verify$
