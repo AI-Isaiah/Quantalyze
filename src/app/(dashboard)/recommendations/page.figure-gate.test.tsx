@@ -367,7 +367,7 @@ describe("194.1 B5 · each card carries its own verdict", () => {
   });
 });
 
-describe("194.1 B5 · an unreadable or missing asset class fails closed", () => {
+describe("194.1 B5 · an unreadable asset class fails closed", () => {
   it("a strategies read ERROR nulls every card's CAGR and Sharpe (plain dash, no reason) and logs once", async () => {
     seeded.recs = [rec(A_ID, "Orpheus", 1), rec(B_ID, "Meridian", 2)];
     seeded.statusRows = [status(A_ID, 400, 400), status(B_ID, 40, 40)];
@@ -386,35 +386,6 @@ describe("194.1 B5 · an unreadable or missing asset class fails closed", () => 
     }
     expect(errSpy).toHaveBeenCalledTimes(1);
     expect(String(errSpy.mock.calls[0][0])).toMatch(/^\[recommendations\]/);
-  });
-
-  it("a MISSING row nulls that card only, and one error names the missing id", async () => {
-    // A's class row is absent (RLS or the published filter hid it); its record is 400 days with
-    // stored CAGR 0.5 and Sharpe 2.1, so a crypto or traditional default would print both.
-    seeded.recs = [rec(A_ID, "Orpheus", 1), rec(B_ID, "Meridian", 2)];
-    seeded.statusRows = [status(A_ID, 400, 400), status(B_ID, 400, 400)];
-    seeded.classRows = [{ id: B_ID, asset_class: "crypto" }];
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    await renderPage();
-
-    const missing = cardFor("Orpheus");
-    for (const label of ["CAGR", "Sharpe"]) {
-      const c = cell(missing, label);
-      expect(c.textContent, `${label} printed for a card with no asset class row`).toBe("—");
-      expect(titleOf(c)).toBeNull();
-    }
-    expect(missing.textContent).not.toContain("<1y");
-    expect(cell(missing, "Max DD").textContent).toBe("-20.00%");
-
-    const other = cardFor("Meridian");
-    expect(cell(other, "CAGR").textContent).toBe("+50.00%");
-    expect(cell(other, "Sharpe").textContent).toBe("2.10");
-
-    expect(errSpy).toHaveBeenCalledTimes(1);
-    const message = errSpy.mock.calls[0].map(String).join(" ");
-    expect(message).toMatch(/^\[recommendations\]/);
-    expect(message).toContain(A_ID);
-    expect(message).not.toContain(B_ID);
   });
 });
 
@@ -487,5 +458,83 @@ describe("252 W5 · /recommendations - an options book's card shows no cash-wall
     const sel = seeded.calls.find((c) => c.table === "strategy_analytics" && c.op === "select")?.args[0] as string;
     expect(sel).not.toContain("mtm_gated_reason");
     expect(sel).toContain("data_quality_flags,");
+  });
+});
+
+/** The strategies whose own read says they are not published any more: no row, no error. */
+function givenPublished(...ids: string[]) {
+  seeded.classRows = ids.map((id) => ({ id, asset_class: "crypto" }));
+}
+
+describe("311 D-07 · an archived strategy is not recommended", () => {
+  it("is dropped, leaves no gap in the numbering, and no link to its 404 factsheet", async () => {
+    // The batch is up to a day old and the RPC has no status filter, so the strategy
+    // archived this morning is still its number 1.
+    seeded.recs = [rec(A_ID, "Orpheus", 1), rec(B_ID, "Meridian", 2)];
+    seeded.statusRows = [status(A_ID, 400, 400), status(B_ID, 400, 400)];
+    givenPublished(B_ID);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await renderPage();
+
+    expect(screen.queryByText("Orpheus")).toBeNull();
+    const links = screen.getAllByRole("link").map((l) => l.getAttribute("href") ?? "");
+    expect(links.filter((h) => h.includes(A_ID))).toEqual([]);
+    const kept = cardFor("Meridian");
+    expect(within(kept).getByText("#1")).toBeTruthy();
+    expect(cell(kept, "Sharpe").textContent).toBe("2.10");
+  });
+
+  it("all dropped: says the batch is out of date, never that nothing matched the mandate", async () => {
+    givenPublished();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await renderPage();
+
+    expect(screen.getByText("No current recommendations")).toBeTruthy();
+    expect(screen.queryByText(/matched your/)).toBeNull();
+    expect(screen.queryByText("No candidates match today")).toBeNull();
+  });
+
+  it("a FAILED read proves nothing: every card stays", async () => {
+    seeded.recs = [rec(A_ID, "Orpheus", 1), rec(B_ID, "Meridian", 2)];
+    seeded.classError = { message: "boom" };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await renderPage();
+
+    cardFor("Orpheus");
+    cardFor("Meridian");
+  });
+});
+
+describe("311 D-06 · with no engine reason the wording follows the score", () => {
+  // The walk saw 36, 24 and 24 all captioned "Strong fit for your current mandate."
+  it.each([0, 24, 36, 49.9])("score %s is called weak, with no praise", async (score) => {
+    seeded.recs = [{ ...rec(A_ID, "Orpheus", 1), score, reasons: [] }];
+    await renderPage();
+    const text = cardFor("Orpheus").textContent ?? "";
+    expect(text).toContain("weak fit");
+    expect(text).not.toMatch(/strong|good|moderate/i);
+  });
+
+  it("a score at or over the repo's composite threshold (50) is ranked, not praised", async () => {
+    seeded.recs = [{ ...rec(A_ID, "Orpheus", 1), score: 50, reasons: null }];
+    await renderPage();
+    const text = cardFor("Orpheus").textContent ?? "";
+    expect(text).toContain("Among the closest matches for you.");
+    expect(text).not.toMatch(/weak|strong|good/i);
+  });
+
+  it("the engine's own reason is shown as written", async () => {
+    seeded.recs = [{ ...rec(A_ID, "Orpheus", 1), score: 24, reasons: ["Capacity headroom for the ticket size"] }];
+    await renderPage();
+    expect(cardFor("Orpheus").textContent).toContain("Capacity headroom for the ticket size");
+  });
+});
+
+describe("311 D-13 · on a phone the button is a row of its own", () => {
+  it("the card stacks below sm and is a row from sm up", async () => {
+    await renderPage();
+    const link = within(cardFor("Orpheus")).getByRole("link", { name: /View strategy/ });
+    const layout = link.parentElement!.parentElement!.className.split(" ");
+    expect(layout).toEqual(expect.arrayContaining(["flex", "flex-col", "sm:flex-row"]));
   });
 });

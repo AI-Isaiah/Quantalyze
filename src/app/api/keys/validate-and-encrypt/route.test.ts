@@ -770,7 +770,7 @@ describe("POST /api/keys/validate-and-encrypt", () => {
     // login number, and an OKX passphrase is user-chosen — this route validates
     // only `passphrase.trim().length !== 0`. Driven here on the `okx` shape so
     // the case does not depend on the MT5_ENABLED server gate.
-    const shortApiKey = "26547876";
+    const shortApiKey = "12345678";
     const shortPassphrase = "hunter";
     const consoleErr = vi.spyOn(console, "error").mockImplementation(() => {});
     mockValidateKey.mockRejectedValue(

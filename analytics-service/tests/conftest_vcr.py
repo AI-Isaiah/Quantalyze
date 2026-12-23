@@ -12,14 +12,17 @@ Asserted invariants:
      b. Deep recursive scan: any field whose name contains sign/key/pass/secret
         (case-insensitive) gets `[REDACTED]`. Defense against derived signatures
         appearing in 200 / 429 / error response bodies.
-  5. CI grep gate in scripts/repro-key-flow.sh is the belt-and-braces guard against
+  5. scrub_cassette replaces every value of an account answer with a made-up one.
+  6. CI grep gate in scripts/repro-key-flow.sh is the belt-and-braces guard against
      filter bugs (env-value match + high-entropy literal scan).
 """
 
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
+from urllib.parse import urlsplit
 
 import vcr
 
@@ -143,6 +146,78 @@ def _scrub_request(request):
     """Defensive request-side scrub — should be redundant with filter_headers
     + filter_query_parameters but cheap to keep as a safety net."""
     return request
+
+
+# ----------------------------------------------------------------------------
+# L4: account answers. An answer is private unless its endpoint is listed here,
+# and in a private answer every value is replaced by a made-up one unless its
+# field only names a protocol state. So a field a broker adds is covered too.
+# vcrpy gives before_record_response no URL, so scripts/record_cassettes.py calls
+# scrub_cassette after recording; tests/test_cassette_made_up_values.py checks
+# every committed cassette against it.
+# ----------------------------------------------------------------------------
+_PUBLIC_PATHS: tuple[str, ...] = (
+    "/v5/market/",
+    "/v5/asset/coin/query-info",
+    "/api/v5/public/",
+    "/api/v5/asset/currencies",
+)
+_STATE_FIELDS: frozenset[str] = frozenset({
+    "retcode", "retmsg", "code", "msg", "coin", "ccy", "accounttype", "marginmode",
+    "unifiedmarginstatus", "dcpstatus", "spothedgingstatus", "autolendstatus",
+    "autostakingstatus", "readonly", "type", "unified", "uta",
+    "contracttrade", "spot", "options", "derivatives", "wallet", "exchange",
+})
+_STATE_VALUE = re.compile(r"[A-Za-z _.,:!()/-]{0,80}|\d{1,6}")
+_NUMBER = re.compile(r"-?\d*\.?\d+(?:[eE][-+]?\d+)?")
+_ZERO = re.compile(r"-?0*\.?0*")
+_MADE_UP_MS = 1700000000000
+_MADE_UP_ISO = "2023-11-14T22:13:20Z"
+
+
+def is_private(uri: str) -> bool:
+    return not urlsplit(uri).path.startswith(_PUBLIC_PATHS)
+
+
+def _made_up(field: str, value: Any) -> Any:
+    if value is None or isinstance(value, bool):
+        return value
+    text = str(value)
+    if _ZERO.fullmatch(text):
+        return value
+    if field.lower() in _STATE_FIELDS and _STATE_VALUE.fullmatch(text):
+        return value
+    if _NUMBER.fullmatch(text):
+        number = _MADE_UP_MS if re.fullmatch(r"\d{13}", text) else 1000
+        return str(number) if isinstance(value, str) else number
+    if re.match(r"\d{4}-\d\d-\d\dT", text):
+        return _MADE_UP_ISO
+    return _REDACT_VALUE
+
+
+def scrub_private(node: Any, field: str = "") -> Any:
+    """Replace every account value in a parsed private answer with a made-up one."""
+    if isinstance(node, dict):
+        return {k: scrub_private(v, str(k)) for k, v in node.items()}
+    if isinstance(node, list):
+        return [scrub_private(v, field) for v in node]
+    return _made_up(field, node)
+
+
+def scrub_cassette(cassette: dict) -> list[str]:
+    """Scrub the private answers in place; return the paths that held real values."""
+    changed: list[str] = []
+    for interaction in cassette["interactions"]:
+        uri = interaction["request"]["uri"]
+        body = interaction["response"]["body"]
+        if not is_private(uri) or not body.get("string"):
+            continue
+        parsed = json.loads(body["string"])  # an unreadable private answer must fail
+        clean = scrub_private(parsed)
+        if clean != parsed:
+            body["string"] = json.dumps(clean)
+            changed.append(urlsplit(uri).path)
+    return changed
 
 
 phase16_vcr = vcr.VCR(

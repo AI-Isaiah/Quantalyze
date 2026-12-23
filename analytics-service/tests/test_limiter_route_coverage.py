@@ -347,6 +347,10 @@ NO_LIMITER_QUARANTINE: frozenset[str] = frozenset(
         # anything holding the shared key (e.g. the Next.js frontend's
         # `ANALYTICS_SERVICE_KEY`) can call it too.
         "routers.cron.prober_cadence_alert",
+        # `routers/cron.py` `probe_alert` (Phase 310). Cron surface behind the
+        # SAME shared SERVICE_KEY as `routers.cron.cron_sync` above; called by the
+        # scheduled GitHub probes, once per change in what they found.
+        "routers.cron.probe_alert",
         # `routers/cron.py` `benchmark_refresh` — Phase 169.2 plan 01 (D-08).
         # Cron surface, gated by the SAME shared SERVICE_KEY as
         # `routers.cron.cron_sync` above and classified the same way. Called

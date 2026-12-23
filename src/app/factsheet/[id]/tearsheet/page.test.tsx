@@ -114,7 +114,6 @@ const DETAIL = {
     codename: "STRAT-001",
     status: "published",
     disclosure_tier: "institutional",
-    user_id: "u-1",
     discovery_categories: { slug: "momentum" },
   },
   analytics: { computation_status: "complete" },
@@ -127,6 +126,7 @@ const DETAIL = {
     linkedin: "https://linkedin.com/in/jane-doe-test",
   },
   disclosureTier: "institutional",
+  ownerUserId: "u-1",
 };
 
 const RANKS = { cagr: 70, sharpe: 80, sortino: 75, max_drawdown: 60, volatility: 55 };

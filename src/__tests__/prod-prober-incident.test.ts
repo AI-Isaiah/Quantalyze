@@ -69,6 +69,12 @@ describe("[164.6.8-03] decision table", () => {
     expect(decideIncidentAction({ status: "3", armInput: "", mode: "", openIssue: undefined })).toBe("open");
   });
 
+  it("defects + open issue + the same set as last time: none (407 equal comments hid three new defects)", () => {
+    expect(decideIncidentAction({ status: "1", armInput: "", mode: "", openIssue: OPEN, changed: false })).toBe("none");
+    // The first defect of an incident opens an issue whatever the caller says about the set.
+    expect(decideIncidentAction({ status: "1", armInput: "", mode: "", openIssue: null, changed: false })).toBe("open");
+  });
+
   it("a narrowed --arm dispatch is `none` in every combination (it exits 2 by design and measured one arm)", () => {
     for (const status of ["0", "1", "2"]) {
       for (const openIssue of [null, OPEN]) {
@@ -134,12 +140,12 @@ describe("[164.6.8-03] text builders", () => {
 
   it("the open body and the still-failing comment carry the run link and the table", () => {
     const detail = parseLog(log).detail;
-    const body = openBody({ detail, runUrl: "https://example.test/run/1", headSha: "abc", dedupLabel: "prod-prober" });
+    const body = openBody({ note: "", detail, runUrl: "https://example.test/run/1", headSha: "abc", dedupLabel: "prod-prober" });
     expect(body).toContain(detail);
     expect(body).toContain("https://example.test/run/1");
     expect(body).toContain("closes this issue");
-    const c = stillFailingComment({ today: "2026-10-13", headSha: "abc", detail, runUrl: "https://example.test/run/2" });
-    expect(c).toContain("Still failing on 2026-10-13 (repo abc).");
+    const c = stillFailingComment({ today: "2026-10-13", headSha: "abc", note: "", detail, runUrl: "https://example.test/run/2" });
+    expect(c).toContain("Still failing on 2026-10-13 (repo abc)");
     expect(c).toContain("https://example.test/run/2");
   });
 
