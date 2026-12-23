@@ -65,6 +65,7 @@ const SOURCES = [
   { file: "src/components/ui/Badge.tsx", minPairs: 7 },
   { file: "src/lib/design-tokens/tone.ts", minPairs: 5 },
   { file: "src/components/strategy/OwnershipTag.tsx", minPairs: 2 },
+  { file: "src/components/strategy/StrategyGrid.tsx", minPairs: 1 },
   { file: "src/components/exchanges/allocator-sync-pill-styles.ts", minPairs: 4 },
 ] as const;
 

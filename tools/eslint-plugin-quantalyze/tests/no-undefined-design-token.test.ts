@@ -34,7 +34,7 @@ ruleTester.run("no-undefined-design-token", rule, {
     { code: 'const c = "read-only:bg-surface-muted/50";', errors: [{ messageId: "utility" }] },
     // Drawn, but outside the palette or too faint.
     { code: 'const c = "text-amber-500 bg-red-50/50";', errors: [{ messageId: "stock" }, { messageId: "stock" }] },
-    { code: 'const c = "focus-visible:ring-accent/50 focus:ring-accent/20";', errors: [{ messageId: "ring" }, { messageId: "ring" }] },
+    { code: 'const c = "focus-visible:ring-accent/50 focus:ring-negative/50";', errors: [{ messageId: "ring" }, { messageId: "ring" }] },
     // A fallback hides the missing token, it does not define it.
     { code: 'const c = "var(--surface, white)";', errors: [{ messageId: "variable" }] },
     { code: 'const c = "var(--font-body)";', errors: [{ messageId: "variable" }] },
