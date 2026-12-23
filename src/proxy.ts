@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 import { safeRedirectPath } from "@/lib/routing/role-home";
+import { NO_STORE_HEADERS } from "@/lib/api/headers";
 // audit-2026-05-07 C-0144 + C-0150: `isAdmin(email)` is no longer used by
 // the proxy gate (see admin-route block below). Page-level `isAdminUser` is
 // the authoritative check.
@@ -87,13 +88,24 @@ export async function proxy(request: NextRequest) {
   // had no session and the new password was never saved (PROD 2026-11-26).
   const isAuthCallbackRoute = path === "/auth/callback";
 
+  const isApiRoute = path.startsWith("/api/");
   if (!session && !isPublicRoute && !isAuthCallbackRoute) {
+    // A fetch follows a redirect and reads the login page as a 200, so a screen
+    // says "saved" when nothing was. An API call gets a 401 it can recognise. A
+    // browser that opens an API URL as a page (the alert email's link) sends
+    // `Sec-Fetch-Mode: navigate`, which page scripts cannot set, and still goes
+    // to the login page.
+    if (isApiRoute && request.headers.get("sec-fetch-mode") !== "navigate") {
+      return NextResponse.json(
+        { error: "You are signed out. Sign in again.", code: "DASHBOARD_SIGNED_OUT" },
+        { status: 401, headers: NO_STORE_HEADERS },
+      );
+    }
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
   }
 
-  const isApiRoute = path.startsWith("/api/");
   // Exclude routes from the logged-in redirect branch.
   //
   // Two intents here:

@@ -41,6 +41,39 @@ No migration, no figure moves.
 - A daily loss beyond 100% is still accepted. `csv_validator.py` says why (leveraged accounts, and percent files before they are divided). Whether to refuse it is a founder decision.
 - An owner can still write these columns past the route with a direct database call. Closing that needs a constraint, so a migration.
 
+## [0.133.162.59] - 2026-12-23 — Phase 310 CISTABLE: test recordings use made-up account values
+
+Test data and test tooling only. No product code, workflow, migration or figure changes.
+
+### Changed
+- **The OKX and Bybit test recordings hold made-up account values.** In every account answer, amounts, ids, labels and dates are fixed made-up values. The structure of each answer is unchanged, so the replay tests read them as before.
+- **The recorder does this by itself.** `scripts/record_cassettes.py` replaces the values right after recording. An answer counts as an account answer unless its address is on a short list of public ones, and a field nobody listed is replaced too (`scrub_cassette` in `tests/conftest_vcr.py`).
+- Four other tests and one comment use round, made-up numbers.
+
+### Added
+- `test_cassette_made_up_values.py`, in the `python` job on every pull request: every committed recording must come out of the scrubber unchanged. A failure names the file and the address, never the value. Nine planted values, one per rule, show that it goes red.
+
+## [0.133.162.58] - 2026-12-23 — A signed-out change is no longer reported as saved
+
+### Root cause
+- The proxy answered every signed-out request with a redirect to the login page, API calls included. A browser `fetch` follows that redirect and reads the login page as a 200, so a screen that checks only for success said "saved" when nothing was. Seen on production for the account deletion request, the mandate, the watchlist star and the last wizard step.
+
+### Fixed
+- **A signed-out call to a protected `/api` route answers 401 with a short JSON body** (`src/proxy.ts`). Its code is `DASHBOARD_SIGNED_OUT`, which our routes already send for this, so the rename, ownership, key secret and allocation dialogs show their existing "You are signed out." text. Pages still redirect to the login page, and so does an API link opened as a page, such as the one in an alert email.
+- **The account deletion request, the mandate and the last wizard step say that you are signed out**, and what you typed stays on the page. The wizard's answers exist only on its page, so that step asks you to sign in again in another tab. The watchlist star already had the right text for a 401.
+- **Deleting a wizard draft no longer looks successful when it failed.** The dialog closed on any error while the draft and its linked key were still stored. It now stays open and says that the draft was not deleted.
+- The weight optimizer, the replacement intro and the intro responses say "signed out" too, instead of blaming the selected strategies or the account's permissions.
+- A refused deletion request shows the reason instead of the raw JSON answer.
+
+### Removed
+- The private link button's own check for the login redirect, which can no longer happen.
+
+### Tests
+- The proxy test covers the four calls seen on production and the API paths that must never become public. Each changed screen has a test that fails on its old source. Two browser specs that expected the redirect now expect the 401, and the guard on the watchlist spec requires it to check that the proxy sent it.
+
+### Notes
+- Public API routes, scheduled jobs and the digest never reach this check and are unchanged. `/api/webhooks/resend` is not a public route, so it was already unreachable; it now answers 401 instead of a redirect.
+
 ## [0.133.162.57] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: an archived strategy goes back to review, not to a draft that is deleted at night
 
 No migration, and no figure moves.
