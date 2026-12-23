@@ -605,8 +605,13 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * function and the added DRIFT row is sanitize_user/1, which the same migration re-bases; both read as
  * awaiting-redump (also one dated `snapshot-only` row in NAME_SET_RATCHET in scripts/dump-sql-functions.ts, cleared by
  * the re-dump taken after the apply). NO allowlist row was added.
+ *
+ * RAISED 164 -> 165 2026-12-23 (Phase 294 KEYREMOVAL, migration
+ * 20261224055000_draft_sweep_spares_submitted_and_older_key.sql): one function was really added,
+ * the trigger function `stamp_strategy_draft_edit`. It is not on PROD yet (recorded as a dated
+ * `snapshot-only` row in NAME_SET_RATCHET in scripts/dump-sql-functions.ts, cleared by the re-dump).
  */
-export const COMPARED_FLOOR = 164;
+export const COMPARED_FLOOR = 165;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /**
