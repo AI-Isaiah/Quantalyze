@@ -79,14 +79,6 @@ const STRIPPED = new Map<string, string>(ALL_SOURCES.map((rel) => [rel, code(rel
  * pinned by DISCOVERY_CONSTANT_CONSUMERS below.
  */
 const NAVIGATION_ALLOWLIST: Readonly<Record<string, { count: number; reason: string }>> = {
-  "src/app/(dashboard)/compare/page.tsx": {
-    count: 2,
-    reason: "breadcrumb root, labelled Discovery (a breadcrumb names a place, not the user's home)",
-  },
-  "src/app/(dashboard)/decks/page.tsx": {
-    count: 1,
-    reason: "breadcrumb root, labelled Discovery",
-  },
   "src/app/(dashboard)/discovery/[slug]/page.tsx": {
     count: 1,
     reason: "breadcrumb root, labelled Discovery",
@@ -101,7 +93,7 @@ const NAVIGATION_ALLOWLIST: Readonly<Record<string, { count: number; reason: str
   },
   "src/lib/routing/route-contract-manifest.ts": {
     count: 1,
-    reason: "manifest note describing the hidden /decks redirect",
+    reason: "manifest note describing the retired /decks redirect",
   },
   "src/lib/routing/default-route.ts": {
     count: 1,
@@ -110,7 +102,7 @@ const NAVIGATION_ALLOWLIST: Readonly<Record<string, { count: number; reason: str
 };
 
 /** Total literal occurrences the allowlist accounts for. */
-const ALLOWLIST_TOTAL = 8;
+const ALLOWLIST_TOTAL = 5;
 
 /**
  * Error boundaries whose escape link leaves the failing surface (199 WR-01).

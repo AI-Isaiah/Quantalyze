@@ -1,3 +1,4 @@
+import { DataPanel } from "@/components/ui/DataPanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 /**
@@ -7,8 +8,8 @@ import { Skeleton } from "@/components/ui/Skeleton";
  *
  * Dominant anchor (52-UI-SPEC §Dominant visual anchor): a multi-column
  * comparison-table skeleton — a fixed metric-label column on the left plus a
- * placeholder data column per (assumed) selected strategy — above a smaller
- * correlation-matrix placeholder. The skeleton mirrors CompareTable's real
+ * placeholder data column per (assumed) selected strategy — above the chart and the
+ * correlation grid. All three sit in the page's own titled panels. The skeleton mirrors CompareTable's real
  * layout (metric rows × strategy columns) so the page does not jump on arrival.
  *
  * RSC (no "use client"). `animate-pulse` sits on the shell wrapper — the
@@ -42,41 +43,47 @@ export default function CompareLoading() {
       <Skeleton className="h-4 w-48 mb-4" />
       <Skeleton className="h-9 w-72 mb-8" />
 
-      {/* DOMINANT ANCHOR — the side-by-side comparison table. A metric-label
-          column on the left + one placeholder data column per strategy. */}
-      <div className="@container overflow-x-auto rounded-xl border border-border bg-surface">
-        {/* Column-header row (metric label cell + per-strategy name headers). */}
-        <div className="flex items-center gap-4 border-b border-border px-4 @3xl:px-8 py-3">
-          <Skeleton className="h-4 w-40" />
-          <div className="ml-auto flex gap-8">
-            {Array.from({ length: COLUMN_COUNT }).map((_, i) => (
-              <Skeleton key={i} className="h-4 w-24" />
-            ))}
-          </div>
-        </div>
-
-        {/* Metric rows — label on the left, a value placeholder per column. */}
-        <div className="divide-y divide-border/50">
-          {Array.from({ length: METRIC_ROW_COUNT }).map((_, r) => (
-            <div
-              key={r}
-              className="flex items-center gap-4 px-4 @3xl:px-8 py-3"
-            >
-              <Skeleton className="h-4 w-32" />
+      <div className="space-y-8">
+        {/* DOMINANT ANCHOR — the side-by-side comparison table. A metric-label
+            column on the left + one placeholder data column per strategy. */}
+        <DataPanel title="Metrics" headingLevel={2} flush>
+          <div className="@container overflow-x-auto">
+            {/* Column-header row (metric label cell + per-strategy name headers). */}
+            <div className="flex items-center gap-4 border-b border-border px-4 @3xl:px-8 py-3">
+              <Skeleton className="h-4 w-40" />
               <div className="ml-auto flex gap-8">
-                {Array.from({ length: COLUMN_COUNT }).map((_, c) => (
-                  <Skeleton key={c} className="h-4 w-20" />
+                {Array.from({ length: COLUMN_COUNT }).map((_, i) => (
+                  <Skeleton key={i} className="h-4 w-24" />
                 ))}
               </div>
             </div>
-          ))}
-        </div>
-      </div>
 
-      {/* Secondary placeholder — the correlation-matrix block beneath the table. */}
-      <div className="mt-8 space-y-3">
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-[220px] w-full rounded-lg" />
+            {/* Metric rows — label on the left, a value placeholder per column. */}
+            <div className="divide-y divide-border/50">
+              {Array.from({ length: METRIC_ROW_COUNT }).map((_, r) => (
+                <div
+                  key={r}
+                  className="flex items-center gap-4 px-4 @3xl:px-8 py-3"
+                >
+                  <Skeleton className="h-4 w-32" />
+                  <div className="ml-auto flex gap-8">
+                    {Array.from({ length: COLUMN_COUNT }).map((_, c) => (
+                      <Skeleton key={c} className="h-4 w-20" />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </DataPanel>
+
+        <DataPanel title="Cumulative return" headingLevel={2}>
+          <Skeleton className="h-[320px] w-full" />
+        </DataPanel>
+
+        <DataPanel title="Correlation" headingLevel={2}>
+          <Skeleton className="h-[176px] w-full" />
+        </DataPanel>
       </div>
 
       {/* Screen-reader-only liveness hint while the skeleton is up. */}

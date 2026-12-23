@@ -19,6 +19,15 @@ describe("compare/loading.tsx — STATE-01 route skeleton", () => {
     expect(container.firstChild).not.toBeNull();
   });
 
+  it("shows the page's three panels by name, so nothing changes shape on arrival", () => {
+    render(<CompareLoading />);
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "Metrics",
+      "Cumulative return",
+      "Correlation",
+    ]);
+  });
+
   it("exposes the sr-only role=status liveness hint", () => {
     render(<CompareLoading />);
     const status = screen.getByRole("status");
