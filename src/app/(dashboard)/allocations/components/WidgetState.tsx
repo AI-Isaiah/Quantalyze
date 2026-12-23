@@ -90,7 +90,7 @@ export function WidgetState(props: WidgetStateProps) {
         {empty.ctaHref && empty.ctaLabel && (
           <Link
             href={empty.ctaHref}
-            className="inline-flex items-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover transition-colors focus:outline-none focus:ring-2 focus:ring-accent"
+            className="inline-flex items-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2"
           >
             {empty.ctaLabel}
           </Link>
