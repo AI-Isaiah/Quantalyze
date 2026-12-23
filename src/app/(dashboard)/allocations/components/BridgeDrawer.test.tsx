@@ -528,6 +528,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
         onClose={vi.fn()}
         flaggedHoldings={[FLAGGED_A]}
         matchDecisionsByHoldingRef={{}}
+        onAddToScenario={vi.fn()}
       />,
     );
     fireEvent.click(
@@ -539,6 +540,9 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     fireEvent.click(sendBtn);
 
     expect(mockSendBridgeIntro).toHaveBeenCalledTimes(1);
+    // Phase 315: adding closed the drawer while the request ran, and the late answer then
+    // opened the next holding's drawer on "Interest recorded".
+    expect(screen.getByTestId("bridge-add-to-scenario")).toBeDisabled();
 
     // Drain the pending promise so the test doesn't leak. Cast at the call
     // site — TS narrows the closure-assigned binding to its initial `null`.

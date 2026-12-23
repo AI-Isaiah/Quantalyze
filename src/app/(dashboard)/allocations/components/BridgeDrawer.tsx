@@ -199,11 +199,12 @@ export function BridgeDrawer({
         );
         return;
       }
-      setState({
-        stage: "recorded",
-        strategyId: selected.top_candidate_strategy_id,
-        strategyName: selected.top_candidate_name,
-      });
+      const { top_candidate_strategy_id: strategyId, top_candidate_name: strategyName } = selected;
+      // Only for the person still on this screen: a late answer must not open the
+      // next holding's drawer on this one's result.
+      setState((prev) =>
+        prev.stage === "confirm" ? { stage: "recorded", strategyId, strategyName } : prev,
+      );
     } catch (e) {
       // A deliberate abort surfaces here too — ignore it (drawer dismissing).
       if (
@@ -309,6 +310,7 @@ export function BridgeDrawer({
               <Button
                 variant="secondary"
                 onClick={handleAddToScenario}
+                disabled={state.submitting}
                 data-testid="bridge-add-to-scenario"
               >
                 Add to scenario
