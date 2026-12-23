@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.133.162.80] - 2026-12-23 — Phase 315 APPPAGES (after #1621, #1623 and #1624): the wizard and the Strategies pages
+
+No migration, no figure moves. Contains #1621, #1623 (the shared parts) and #1624: merge those first.
+
+### Fixed
+- **Every unfinished or returned draft is in the banner, not only the newest.** A manager with two returned strategies saw the feedback for one. Each has its own way back into the wizard (`?draft=<id>`), and the ones with feedback come first.
+- **"Retry" in the wizard retries** on the CSV upload, both submit steps and the multi-key Continue. It only closed the message.
+- **A draft that could not be deleted says so.** The dialog closed as if it had worked.
+- The edit page tells a failed read from a strategy that does not exist, and both have a way back. A failed category list says so. A save says that it saved.
+- A new wizard step takes the keyboard focus. Text typed on the profile form survives a look at another tab.
+
+### Changed
+- **The wizard on a phone starts with its form.** Five stacked steps filled the first screen; there is one line, "Step 2 of 5: Verify data", and a bar.
+- **CSV has its card** under the exchange choice, as DESIGN.md describes. It was a small link under the last button.
+- **One review step by name:** Continue to review, Review, Continue to submit, Submit for review. "Review and submit" appeared three times.
+- The verified preview card uses 12 px text and has lines between its rows on a phone.
+- Labels and pressed states for the search fields, the view switch, the choice chips and the introduction form. Sentence case, and plain words instead of `pending_review` and "adapter".
+
 ## [0.133.162.75] - 2026-12-23 — Phase 315 APPPAGES (after #1621): the edit form is checked, and the CSV preview says what was done to the file
 
 No migration, no figure moves. Contains #1621 (and with it #1619): merge those first.
