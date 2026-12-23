@@ -174,7 +174,7 @@ describe("formatFixedSigned (D-02, W3: the raw value's own digits)", () => {
 
   it("plus and a custom minus glyph", () => {
     expect(formatFixedSigned(0.0072, { dp: 1, scale: 100, suffix: "%", plus: true })).toBe("+0.7%");
-    expect(formatFixedSigned(-0.031, { dp: 1, scale: 100, suffix: "%", plus: true, minus: "\u2212" })).toBe("\u22123.1%");
+    expect(formatFixedSigned(-0.031, { dp: 1, scale: 100, suffix: "%", plus: true })).toBe("\u22123.1%");
   });
 
   it.each([Infinity, -Infinity, NaN, null, undefined])("%s prints a dash", (v) => {

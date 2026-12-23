@@ -5102,7 +5102,7 @@ export function ScenarioComposer({
       // one implementation in display-sign with the same options.
       items.push({
         label,
-        value: formatFixedSigned(d, { ...printed, plus: true, minus: "−" }),
+        value: formatFixedSigned(d, { ...printed, plus: true }),
         tier,
       });
     }

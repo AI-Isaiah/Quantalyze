@@ -761,7 +761,7 @@ function formatPctShort(v: number): string {
   // 0 dp from 10 percentage points up, 1 dp below, chosen from the raw magnitude as before.
   // The U+2212 minus stays; a month that rounds to zero at its dp prints unsigned (D-02).
   const dp = Math.abs(v * 100) >= 10 ? 0 : 1;
-  return formatFixedSigned(v, { dp, scale: 100, plus: true, minus: "−" });
+  return formatFixedSigned(v, { dp, scale: 100, plus: true });
 }
 
 /** The colour style of a printed percent figure: none at a rounded zero (D-03). */

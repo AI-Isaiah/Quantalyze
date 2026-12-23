@@ -54,23 +54,22 @@ export interface FixedSignedOptions {
   suffix?: string;
   /** Prefix a `+` on a figure that rounds above zero. */
   plus?: boolean;
-  /** The glyph for a figure that rounds below zero. */
-  minus?: string;
 }
 
 /**
  * A fixed-decimal figure with the sign picked from the ROUNDED value (D-02). DETECT-ONLY:
  * the digits are the raw value's own `toFixed` string with any leading `-` removed, exactly
  * the digits a bare `toFixed` prints, so no non-zero figure changes by a digit. The rounded
- * value only chooses the glyph: `plus` text when it is above zero, `minus` when below,
+ * value only chooses the glyph: `+` (with `plus`) when it is above zero, the minus sign `−`
+ * (DESIGN.md, never a hyphen) when below,
  * nothing at a rounded zero. A non-finite or missing value prints a dash.
  */
 export function formatFixedSigned(v: number | null | undefined, opts: FixedSignedOptions): string {
-  const { dp, scale = 1, suffix = "", plus = false, minus = "-" } = opts;
+  const { dp, scale = 1, suffix = "", plus = false } = opts;
   const r = roundForDisplay(v, dp, scale);
   if (r == null) return DASH;
   const digits = ((v as number) * scale).toFixed(dp).replace(/^-/, "");
-  const glyph = r > 0 ? (plus ? "+" : "") : r < 0 ? minus : "";
+  const glyph = r > 0 ? (plus ? "+" : "") : r < 0 ? "−" : "";
   return `${glyph}${digits}${suffix}`;
 }
 
@@ -94,7 +93,7 @@ export function isPrintedZero(text: string): boolean {
 }
 
 /**
- * Signed percent: `+0.7%`, `-3.1%`. A value that rounds to zero prints `0.0%` with
+ * Signed percent: `+0.7%`, `−3.1%`. A value that rounds to zero prints `0.0%` with
  * no sign. `v` is a decimal return (0.007 is 0.7%).
  */
 export function formatSignedPercent(v: number | null | undefined, dp = 1): string {

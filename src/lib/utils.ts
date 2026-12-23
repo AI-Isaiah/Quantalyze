@@ -35,7 +35,7 @@ export function formatNumber(value: number | null | undefined, decimals = 2): st
   // Phase 170.6 D-02 / D-05, detect-only (plan-check W3): the digits stay Intl's, so no
   // non-zero figure changes. Only a printed zero loses its minus ("-0.00" becomes "0.00");
   // display-sign owns the "is this a zero" test.
-  return isPrintedZero(text) ? text.replace(/^[-\u2212]/, "") : text;
+  return isPrintedZero(text) ? text.replace(/^-/, "") : text.replace(/^-/, "−");
 }
 
 export function formatCurrency(value: number | null | undefined): string {
@@ -43,19 +43,19 @@ export function formatCurrency(value: number | null | undefined): string {
   // code-review M: handle negative values in K/M ranges. The >= guards are
   // never true for negatives (-1500 >= 1000 is false), so without explicit
   // negative branches they fall through to `$${value.toFixed(0)}` producing
-  // "$-1500" instead of "-$1.5K". unrealized_pnl_usd on a losing short can
+  // "$-1500" instead of "−$1.5K". unrealized_pnl_usd on a losing short can
   // be a large negative number; if totalAum goes negative the format call
   // would produce malformed output on the money-display surface.
   if (value <= -1_000_000) {
-    return `-$${(-value / 1_000_000).toFixed(1)}M`;
+    return `−$${(-value / 1_000_000).toFixed(1)}M`;
   }
   if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
   if (value <= -1_000) {
     const kStr = (-value / 1_000).toFixed(1);
     // Boundary guard (M-02): toFixed(1) on e.g. -999_999.5 yields "1000.0".
-    // Re-route to the M branch instead of emitting "-$1000K".
-    if (parseFloat(kStr) >= 1_000) return `-$${(-value / 1_000_000).toFixed(1)}M`;
-    return `-$${kStr.endsWith(".0") ? kStr.slice(0, -2) : kStr}K`;
+    // Re-route to the M branch instead of emitting "−$1000K".
+    if (parseFloat(kStr) >= 1_000) return `−$${(-value / 1_000_000).toFixed(1)}M`;
+    return `−$${kStr.endsWith(".0") ? kStr.slice(0, -2) : kStr}K`;
   }
   // NEW-C09-12: use toFixed(1) to preserve ≥1 sig-fig so $1,500 renders as
   // "$1.5K" instead of "$2K" (toFixed(0) rounds to the nearest $1K, which
@@ -68,11 +68,11 @@ export function formatCurrency(value: number | null | undefined): string {
     if (parseFloat(kStr) >= 1_000) return `$${(value / 1_000_000).toFixed(1)}M`;
     return `$${kStr.endsWith(".0") ? kStr.slice(0, -2) : kStr}K`;
   }
-  // Negative sub-threshold values: render -$500 not $-500. A negative whose printed dollars
+  // Negative sub-threshold values: render −$500 not $-500. A negative whose printed dollars
   // are zero (-0.4) is "$0", never "-$0" (Phase 170.6 D-02; display-sign owns the zero test).
   if (value < 0) {
     const dollars = (-value).toFixed(0);
-    return isPrintedZero(dollars) ? `$${dollars}` : `-$${dollars}`;
+    return isPrintedZero(dollars) ? `$${dollars}` : `−$${dollars}`;
   }
   return `$${value.toFixed(0)}`;
 }

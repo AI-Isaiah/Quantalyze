@@ -314,10 +314,10 @@ export function formatSignedDelta(delta: number | null, key: string): string {
     key === "avg_correlation" ||
     key === "avg_pairwise_correlation"
   ) {
-    return formatFixedSigned(delta, { dp: 2, plus: true, minus: "−" });
+    return formatFixedSigned(delta, { dp: 2, plus: true });
   }
   // Default: percent (twr, cagr, max_drawdown, volatility)
-  return formatFixedSigned(delta, { dp: 1, scale: 100, suffix: "%", plus: true, minus: "−" });
+  return formatFixedSigned(delta, { dp: 1, scale: 100, suffix: "%", plus: true });
 }
 
 /** Phase 10 / 10-04. Format a live baseline value for the tooltip. */

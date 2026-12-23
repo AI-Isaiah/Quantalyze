@@ -482,7 +482,7 @@ function memberDisplayName(
  * U+2212 MINUS SIGN for negatives, matching the tabular financial convention.
  */
 export function formatContribution(value: number | null): string {
-  return formatFixedSigned(value, { dp: 1, scale: 100, suffix: "%", plus: true, minus: "−" });
+  return formatFixedSigned(value, { dp: 1, scale: 100, suffix: "%", plus: true });
 }
 
 /**

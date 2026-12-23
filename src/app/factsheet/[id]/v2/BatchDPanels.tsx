@@ -329,8 +329,8 @@ function DeltaRow({
   // rounds to zero at the printed precision prints unsigned (170.6 D-02).
   const display =
     kind === "maxdd"
-      ? formatFixedSigned(value, { dp: 1, scale: 100, suffix: "pp", plus: true, minus: "−" })
-      : formatFixedSigned(value, { dp: 2, plus: true, minus: "−" });
+      ? formatFixedSigned(value, { dp: 1, scale: 100, suffix: "pp", plus: true })
+      : formatFixedSigned(value, { dp: 2, plus: true });
   // Color follows FAVORABILITY, not the raw sign. For ratios, higher (positive
   // delta) is better. For max_dd the delta is `blend.max_dd − book.max_dd` on
   // negative drawdown values, so a POSITIVE delta = blend's max_dd is LESS
