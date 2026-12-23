@@ -23,6 +23,9 @@ Out: page layouts (315), the factsheet (313), public pages (314), any figure's v
 - **D-07 Input radius is 6px.** DESIGN.md said 4 in one place and 6 in another; buttons beside the fields are 6.
 - **D-08 Chart palette.** Eight colours found by search against the colour-blind and normal-vision floors, keeping clear of red, amber and green. The first four are distinct in every pair, because Compare shows up to four.
 - **D-09 Held files.** Seven files carry an undefined class and are edited by PRs held until 155.2. They are exempt from the lint by name until the stacked follow-up.
+- **D-10 An error page says what failed, not what is safe.** The first version said "Your data is unchanged". Both reviewers showed it can be false: a page can fail while it reloads after a successful save. A boundary cannot know, so it says nothing about data.
+- **D-11 Three PRs instead of five.** CI capacity: colours, navigation and side panels are one PR after the parts.
+- **D-12 The minus sign is held.** Changing the default breaks tests in #1564, #1604, #1609 and #1618, so it goes with the held follow-up.
 </decisions>
 
 <canonical_refs>

@@ -815,18 +815,18 @@ Plans:
 2. A colour class or CSS variable that names no token fails `npm run lint`. The only exempt files are those a held PR edits, and the exemption goes with that PR.
 3. Every focus ring, chip and small text the phase owns meets WCAG AA (3:1 for the ring, 4.5:1 for text), asserted by tests that read the shipped classes.
 4. Every overlay under `src/components` keeps focus inside, returns it to its opener, closes on Esc and has a name.
-5. Every error page names what failed and what is safe, and reports to Sentry.
+5. Every error page names what failed, claims nothing about saved data, and reports to Sentry.
 6. The navigation marks the page the reader is on, and only that one.
 7. No line in a chart that compares strategies uses a colour that means gain, loss or warning, and one strategy order gives one colour order on every page.
 8. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN.
-**Plans:** 5 plans
+**Plans:** 4/5 plans executed
 **UI hint**: yes
 
 Plans:
-- [ ] 312-01-PLAN.md — the shared parts, the undefined-token lint and the one error page
-- [ ] 312-02-PLAN.md — colours, chart lines, focus rings and contrast on every page no held PR edits
-- [ ] 312-03-PLAN.md — navigation marks the right place and reaches every admin page
-- [ ] 312-04-PLAN.md — overlays under src/components move to Drawer and Modal, form errors are announced
+- [x] 312-01-PLAN.md — the shared parts, the undefined-token lint and the one error page
+- [x] 312-02-PLAN.md — colours, chart lines, focus rings and contrast on every page no held PR edits
+- [x] 312-03-PLAN.md — navigation marks the right place and reaches every admin page
+- [x] 312-04-PLAN.md — overlays under src/components move to Drawer and Modal, form errors are announced
 - [ ] 312-05-PLAN.md — the true minus sign by default, and the held-file follow-up
 
 ---
