@@ -2395,6 +2395,22 @@ def _retention_sweep(allocator_id: str, keep: int = 7) -> int:
     if len(protected_ids) < keep:
         return 0
 
+    # A batch that a decision came from is kept too: match_eval ranks each introduction
+    # against the batch before it, and without that batch counts it as a miss.
+    # ponytail: the drain below stops once the oldest page (200) is all protected, so an
+    # allocator with 200 decided batches stops shrinking; exclude them in the query then.
+    decided = paginated_select(
+        supabase.table("match_decisions")
+        .select("id, match_candidates(batch_id)")
+        .eq("allocator_id", allocator_id),
+        order_by=(("id", False),),
+        truncation_hint="retention sweep decided batches",
+    )
+    for row in decided:
+        candidate = row.get("match_candidates")
+        if candidate:
+            protected_ids.add(candidate["batch_id"])
+
     # --- Step 2: drain the oldest rows ascending until exhausted. ---
     # Always read the oldest PAGE rows (ASC). After each DELETE those rows are
     # gone, so the next ASC page exposes the next-oldest survivors — front

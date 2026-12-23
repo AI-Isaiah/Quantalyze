@@ -21,10 +21,22 @@ const userState = vi.hoisted<{ current: { id: string } | null }>(() => ({
 
 const adminFlag = vi.hoisted(() => ({ isAdmin: false }));
 
+const insertState = vi.hoisted<{
+  row: Record<string, unknown> | null;
+  error: { code: string } | null;
+}>(() => ({ row: null, error: null }));
+
+
 // M-0276: rows returned by the DELETE .match().select() — empty array models
 // a no-op un-decide (nothing matched the composite filter).
-const deleteState = vi.hoisted<{ rows: Array<{ id: string }> }>(() => ({
+const deleteState = vi.hoisted<{
+  rows: Array<{ id: string }>;
+  filters: Array<Record<string, unknown>>;
+  error: { message: string } | null;
+}>(() => ({
   rows: [],
+  filters: [],
+  error: null,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -53,15 +65,24 @@ vi.mock("@/lib/admin", () => ({
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => ({
-      insert: () => ({
-        select: () => ({
-          single: async () => ({ data: { id: "row-id" }, error: null }),
-        }),
-      }),
+      insert: (row: Record<string, unknown>) => {
+        insertState.row = row;
+        return {
+          select: () => ({
+            single: async () => ({
+              data: insertState.error ? null : { id: "row-id" },
+              error: insertState.error,
+            }),
+          }),
+        };
+      },
       delete: () => ({
-        match: () => ({
-          select: async () => ({ data: deleteState.rows, error: null }),
-        }),
+        match: (filter: Record<string, unknown>) => {
+          deleteState.filters.push(filter);
+          return Object.assign(Promise.resolve({ error: deleteState.error }), {
+            select: async () => ({ data: deleteState.rows, error: null }),
+          });
+        },
       }),
     }),
   }),
@@ -136,6 +157,48 @@ describe("POST /api/admin/match/decisions — 401 vs 403 (P444)", () => {
     const res = await POST(makePostReq());
     expect(res.status).not.toBe(401);
     expect(res.status).not.toBe(403);
+  });
+
+  it("writes a kind the database accepts for a decision that names no original", async () => {
+    // WHY: match_decisions_kind_bridge_recommended_v2 refuses bridge_recommended without
+    // exactly one original strategy or holding, so every keep, skip and snooze failed.
+    userState.current = { id: "admin-1" };
+    adminFlag.isAdmin = true;
+    const { POST } = await import("./route");
+    expect((await POST(makePostReq())).status).toBe(200);
+    expect(insertState.row).toMatchObject({ decision: "thumbs_up", kind: "voluntary_add" });
+    expect(insertState.row).not.toHaveProperty("original_strategy_id");
+    expect(insertState.row).not.toHaveProperty("original_holding_ref");
+  });
+
+  it.each([
+    ["a new keep", null],
+    ["a keep that is already stored", { code: "23505" }],
+  ])("%s replaces the founder's skip", async (_label, insertError) => {
+    // WHY: the match engine leaves out any strategy with a thumbs_down, so a kept
+    // strategy with an old skip would disappear at the next recompute.
+    userState.current = { id: "admin-1" };
+    adminFlag.isAdmin = true;
+    insertState.error = insertError;
+    deleteState.filters = [];
+    try {
+      const { POST } = await import("./route");
+      expect((await POST(makePostReq())).status).toBe(200);
+      expect(deleteState.filters).toEqual([
+        {
+          allocator_id: "alloc-1",
+          strategy_id: "strat-1",
+          decision: "thumbs_down",
+          kind: "voluntary_add",
+        },
+      ]);
+
+      deleteState.error = { message: "timeout" };
+      expect((await POST(makePostReq())).status).toBe(500);
+    } finally {
+      insertState.error = null;
+      deleteState.error = null;
+    }
   });
 });
 

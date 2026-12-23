@@ -23,6 +23,11 @@ export type NotificationType =
   | "alert_digest"
   | "signup_approved";
 
+/** False when no mail can go out at all; `send` then only records a failed dispatch. */
+export function isEmailConfigured(): boolean {
+  return Boolean(resend && getPlatformEmail());
+}
+
 const resend = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)
   : null;

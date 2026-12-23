@@ -969,3 +969,10 @@ that stops using its key loses the credential copy on its verifications, and no 
 A DATED reading: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1432/0`; the `--file` runs printed `arms: 14/14/0` for the new gate and `arms: 82/82/0` for test_key_lifecycle_tombstone.sql. `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1432 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip
 `SENTINEL_FLOOR` 48 -> 49 and `ARMS_FLOOR` 860 -> 879. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history,
 not a live constant.
+
+**2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223050000_founder_intro_names_its_kind.sql).** Three twinned arms join
+`test_contact_requests_insert_intro_authz.sql` (15 -> 18): the founder's `send_intro_with_decision` is called with a strategy being
+replaced (`INTRO-REPLACES`) and without one (`INTRO-ADDS`), and each call must leave one request linked to one decision of
+the right kind. `INTRO-CANDIDATE` deletes the match
+batch a decision came from: the decision stays, without the link. `ARMS_FLOOR` 1432 -> 1435 (`FILES_FLOOR` stays 113, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR`
+879 -> 882 (`SENTINEL_FLOOR` stays 49). This entry is history, not a live constant.

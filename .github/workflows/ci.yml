@@ -4063,7 +4063,7 @@ jobs:
           #   test_compute_job_claim_renewal.sql               5
           #   test_compute_job_fence_errcode.sql              8
           #   test_compute_job_metadata_merge.sql            13
-          #   test_contact_requests_insert_intro_authz.sql   15
+          #   test_contact_requests_insert_intro_authz.sql   18
           #   test_create_wizard_strategy_for_key.sql         9
           #   test_cron_sync_tick.sql                         11
           #   test_enqueue_dedup_record_retract.sql          18
@@ -4569,8 +4569,10 @@ jobs:
           #   ONE file joined: test_profiles_and_strategy_references.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`), and
           #   test_key_lifecycle_tombstone.sql grew 77 -> 82 (KD-CREDS-*). SENTINEL_FLOOR 48 -> 49, ARMS_FLOOR 860 -> 879 (+19).
           #   test_profiles_and_strategy_references.sql        14
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223050000_founder_intro_names_its_kind.sql): no file
+          #   joined; test_contact_requests_insert_intro_authz.sql 15 -> 18. ARMS_FLOOR 879 -> 882 (+3).
           SENTINEL_FLOOR=49  # files declaring a sentinel
-          ARMS_FLOOR=879     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 82 + 45 + 14 + 14
+          ARMS_FLOOR=882     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 82 + 45 + 14 + 14
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
