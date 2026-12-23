@@ -656,6 +656,8 @@ export function WizardClient({
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event) => {
         if (event === "SIGNED_OUT") onSignedOut();
+        // The notice sends people to sign in in a new tab, and this tab hears of it.
+        if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") setSessionExpired(false);
       },
     );
     return () => {
@@ -734,8 +736,9 @@ export function WizardClient({
         // a CSV save, the CSV branch carries no key, and stamping a preselected
         // key here is what would let the gate strip a CSV burn.
         apiKeyId: null,
+      }).then((stored) => {
+        if (stored) setSavedAt(Date.now());
       });
-      setSavedAt(Date.now());
     }, NAME_AUTOSAVE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // 164.2.1 — the payload above captures NOTHING key-related (it stamps a
@@ -935,6 +938,13 @@ export function WizardClient({
       step: "csv_submit_start_new",
     });
   }, [step, strategyName, wizardSessionId]);
+
+  /** After a CSV step: the browser holds the only copy, so nothing is claimed unless it was stored. */
+  const noteCsvStep = (stored: boolean) => {
+    if (!stored) return;
+    setSavedAt(Date.now());
+    setToastKey((k) => k + 1);
+  };
 
   /**
    * ⚠️ Phase 164.2.1 / SESSIONID-FENCE — `keyId` IS A PARAMETER, NOT A CLOSURE
@@ -1728,9 +1738,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName: payload.strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1751,9 +1759,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onContinue={() => {
                   setStep("csv_metadata");
@@ -1765,9 +1771,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1798,9 +1802,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onBack={() => {
                   setStep("csv_preview");
@@ -1811,9 +1813,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1843,9 +1843,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onBack={() => {
                   setStep("csv_metadata");
@@ -1856,9 +1854,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onEdit={(owningStep) => {
                   setStep(owningStep);
@@ -1869,9 +1865,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1907,9 +1901,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onSubmitted={(finalStrategyId) => {
                   trackForQuantsEventClient("wizard_submit_success", {
