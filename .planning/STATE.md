@@ -6,11 +6,11 @@ status: executing
 last_updated: "2026-12-22T15:28:00.093Z"
 last_activity: 2026-12-23
 progress:
-  total_phases: 24
-  completed_phases: 6
-  total_plans: 119
-  completed_plans: 105
-  percent: 25
+  total_phases: 25
+  completed_phases: 7
+  total_plans: 121
+  completed_plans: 107
+  percent: 28
 ---
 
 ## ⭐ STATE lineage

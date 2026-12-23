@@ -173,7 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
-- [ ] **Phase 307: MT5RESIL — one slow MT5 answer no longer freezes the worker, burns a job's attempts or piles up terminals** - Booked 2026-12-23 from the MT5 stability hunt of 2026-12-22: connect inside the lease and off the event loop, hold the lease through a silence and defer without spending an attempt, recycle on two timed-out readings, log the terminal build, and warn before erroring on a lease-database miss
+- [x] **Phase 307: MT5RESIL — one slow MT5 answer no longer freezes the worker, burns a job's attempts or piles up terminals** - Booked 2026-12-23 from the MT5 stability hunt of 2026-12-22: connect inside the lease and off the event loop, hold the lease through a silence and defer without spending an attempt, recycle on two timed-out readings, log the terminal build, and warn before erroring on a lease-database miss
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -823,7 +823,7 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
-| 307. MT5RESIL | 2/2 | In Progress: built, reviewed in three rounds, verification passed (7/7), security secured; PR #1595 (v0.133.162.48) is open and HELD until the Phase 155.2 data capture is taken | - |
+| 307. MT5RESIL | 2/2 | Complete in code, not merged: reviewed in three rounds, verification passed (7/7), security secured; PR #1595 (v0.133.162.48) is open and HELD until the Phase 155.2 data capture is taken | 2026-12-23 |
 
 ---
 
