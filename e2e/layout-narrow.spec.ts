@@ -757,8 +757,8 @@ const WRITE_CONTROLS = [
   "Recompute now",
   "Edit mandate",
   "Send intro",
-  "KEEP",
-  "SKIP",
+  "Keep",
+  "Skip",
 ] as const;
 
 // 2026-10-09 Phase 170.7: /strategies is the shared StrategyTable now; the card geometry these measured (CR-01 name over controls, GC-02 stacking, WR-02 overlong names) is replaced by "/strategies — MYSTRATTABLE phones" and "/strategies — MYSTRATTABLE wide"
