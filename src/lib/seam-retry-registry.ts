@@ -206,7 +206,7 @@ export const RETRY_SAFE_FLOW_TYPES: Readonly<
       "non-uuid session id BEFORE the RPC; (b) the two stamping RPCs (composite " +
       "and CSV creation) stamp strategies.wizard_session_id at creation " +
       "[established, RULED OUT row 1]; (c) cleanup_abandoned_wizard_drafts " +
-      "atomically purges 7-day-old drafts, so pre-F6 NULL-carrying drafts do not " +
+      "atomically purges drafts untouched for 30 days, so pre-F6 NULL-carrying drafts do not " +
       "survive to be finalized. DEDUP: the SV row is deduped by the FULL " +
       "(non-partial) unique index strategy_verifications_strategy_wizard_session_uniq " +
       "— no predicate, so no status qualification applies to the SV half. The " +

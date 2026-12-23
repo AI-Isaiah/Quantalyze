@@ -4818,8 +4818,8 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=48 and ARMS_FLOOR=859 at HEAD", () => {
-    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224070000_draft_sweeps_keep_older_key.sql): 48/855 -> 48/859. No file joined. One sentinel grew: test_key_lifecycle_tombstone.sql `ALL 78 ARMS EXECUTED` -> `ALL 82 ARMS EXECUTED`.
+  it("ci.yml still declares SENTINEL_FLOOR=48 and ARMS_FLOOR=864 at HEAD", () => {
+    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224055000_draft_sweep_spares_submitted_and_older_key.sql): 48/855 -> 48/864. No file joined. One sentinel grew: test_key_lifecycle_tombstone.sql `ALL 78 ARMS EXECUTED` -> `ALL 87 ARMS EXECUTED`.
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224030000_cron_sweep_locks_key_first.sql): 47/846 -> 48/855. test_key_link_race.sql joined with 8 arms (LANE-ONLY). One sentinel grew: test_key_lifecycle_tombstone.sql `ALL 77 ARMS EXECUTED` -> `ALL 78 ARMS EXECUTED`.
     // ⭐ CURRENCY 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql): 47/833 -> 47/846. No file joined. One sentinel grew: test_key_lifecycle_tombstone.sql `ALL 64 ARMS EXECUTED` -> `ALL 77 ARMS EXECUTED`.
     // ⭐ CURRENCY 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql), 47/826 -> 47/833. No file joined. One sentinel grew: test_ops_staleness_check.sql `ALL 38 ARMS EXECUTED` -> `ALL 45 ARMS EXECUTED`.
@@ -5181,7 +5181,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=859", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=864", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

@@ -962,10 +962,11 @@ A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1408
 (the new file is LANE-ONLY and is counted by its declared sentinel).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
 
-⭐ **2026-12-23 (Phase 294 KEYREMOVAL, migration `20261224070000_draft_sweeps_keep_older_key.sql`).** Four arms join `test_key_lifecycle_tombstone.sql` (78 -> 82):
+⭐ **2026-12-23 (Phase 294 KEYREMOVAL, migration `20261224055000_draft_sweep_spares_submitted_and_older_key.sql`).** Nine arms join `test_key_lifecycle_tombstone.sql` (78 -> 87):
 `KD-SWEEP-CRON-OLDER-KEY` and `-OLDER-MEMBER` (a key connected before the abandoned draft is kept) and `KD-SWEEP-CRON-SAME-TIME-KEY`
 and `-SAME-TIME-MEMBER` (a key created in the draft's own transaction is still swept). The cron-sweep twins and those of `KR6` to `KR8`
-now edit this migration, because it holds the function's newest body.
-A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1412/0`; the `--file` runs printed `biting: 8` and `biting: 82`.
-`ARMS_FLOOR` 1408 -> 1412 (`FILES_FLOOR` stays 112, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 855 -> 859.
+now edit this migration, because it holds the function's newest body. `-SUBMITTED` (a strategy that was ever submitted is never swept), `-EDITED`,
+`-WINDOW`, `-EDITED-WINDOWS` (30 days since the last edit, key windows included) and `-WORKER-WRITE` (a job's write is no edit).
+A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1417/0`; the `--file` runs printed `biting: 8` and `biting: 87`.
+`ARMS_FLOOR` 1408 -> 1417 (`FILES_FLOOR` stays 112, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 855 -> 864.
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

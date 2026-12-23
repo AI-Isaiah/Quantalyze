@@ -1,18 +1,20 @@
 -- ============================================================================
--- ROLLBACK for 20261224070000_draft_sweeps_keep_older_key.sql
+-- ROLLBACK for 20261224055000_draft_sweep_spares_submitted_and_older_key.sql
 -- Phase 294 KEYREMOVAL (KEY-02).
 -- ============================================================================
 -- Manual, off the auto-apply path: CI does not apply rollbacks, and nothing runs this
 -- file unless a person does, after the marker query below has named the database.
 --
 -- WHAT IT UNDOES. It puts back the body of public.cleanup_abandoned_wizard_drafts() that
--- 20261224030000 shipped, byte for byte. The comment and the ACL never changed.
+-- 20261224030000 shipped, byte for byte. The comment and the ACL never changed. It also drops
+-- the trigger, its function and strategies.draft_edited_at, whose stamps are lost.
 --
--- WHAT ROLLING BACK COSTS. The nightly sweep can again take a key that was connected before
--- the abandoned draft that used it. The credentials are lost.
+-- WHAT ROLLING BACK COSTS. The nightly sweep can again take a strategy that was submitted
+-- before and became a draft again, any draft 7 days after it was created, and a key that was
+-- connected before the abandoned draft that used it. None of them can be recovered.
 --
 -- THE MIGRATION LEDGER ROW IS LEFT IN PLACE. To re-apply the migration, delete the row for
--- version 20261224070000 in the same change that re-applies it.
+-- version 20261224055000 in the same change that re-applies it.
 --
 -- Before running, name the database:
 --   SELECT shobj_description(oid, 'pg_database') AS which_database
@@ -75,5 +77,9 @@ BEGIN
   END LOOP;
   RETURN NEXT;
 END $$;
+
+DROP TRIGGER stamp_strategy_draft_edit_trigger ON public.strategies;
+DROP FUNCTION public.stamp_strategy_draft_edit();
+ALTER TABLE public.strategies DROP COLUMN draft_edited_at;
 
 COMMIT;

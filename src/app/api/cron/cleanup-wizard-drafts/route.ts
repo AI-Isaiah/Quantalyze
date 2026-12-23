@@ -11,7 +11,7 @@ import { recomposeSweptBooks } from "@/lib/recompose-swept-books";
  * 20260713120000). The route is a thin auth gate + single-RPC dispatch +
  * response shaping; the DB owns the predicate and atomicity.
  *
- * Abandonment window = created_at < now() - 7 days (lives in the RPC, NOT here
+ * Abandonment window = no edit for 30 days, strategies.draft_edited_at (lives in the RPC, NOT here
  * — the old route-level day-count constant is gone). ⚠️ LOCKED
  * requirement-deviation (96-VALIDATION
  * decision 1): the requirement asked for 24h, but `strategies` has no

@@ -1,24 +1,31 @@
 # Changelog
 
-## [0.133.162.68] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: a key that was connected before a draft is never removed with it
+## [0.133.162.68] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: the nightly draft cleanup keeps submitted strategies, waits 30 days, and keeps keys that were connected before the draft
 
-**Merge after v0.133.162.53 (#1600), whose migration this one builds on. Merging applies one migration to TEST and then to PROD.** It replaces one function. No table, row, policy, grant or schedule changes, nothing is deleted by the apply, and no figure moves (P-12).
+**Merge after v0.133.162.53 (#1600), whose migration this one builds on. Merging applies one migration to TEST and then to PROD.** It adds one column and one trigger to `strategies` and replaces one function. No row, policy or grant changes, nothing is deleted by the apply, and no figure moves (P-12).
 
 ### Fixed
-- **Discarding a draft keeps a key that was connected before it.** A draft can sit on a stored key ("Finish setup"). When that draft was discarded, or abandoned for 7 days, the key lost its credentials, or was erased when it had no history. Only a key with stored positions was kept, so an account with returns and no position was hit, for example an MT5 account in USDT. A key is now removed with its draft only when it was created with it or after it.
+- **A strategy that was ever submitted or published is never deleted by the nightly cleanup.** One that became a draft again without a review note looked like an abandoned draft and was deleted, often the same night. v0.133.162.70 (#1619) already stopped the button that did this; this closes it in the database.
+- **A draft is deleted 30 days after its last edit, as the product says.** It was 7 days after its creation, so a draft edited yesterday could go too. Saving the key windows of a composite counts as an edit.
+- **A key that was connected before a draft is never removed with it.** A draft can sit on a stored key ("Finish setup"). When that draft was discarded or abandoned, the key lost its credentials, or was erased when it had no history. Only a key with stored positions was kept, so an account with returns and no position was hit, for example an MT5 account in USDT.
   - The discard route (`/api/strategies/draft/[id]`) lets the database compare the two creation times. When a check or the removal fails, the key is kept and the failure is reported to Sentry. It was only logged before, although no later run looks at that key.
-  - The nightly sweep `cleanup_abandoned_wizard_drafts()` has the same rule for single keys and composite members (`20261224070000_draft_sweeps_keep_older_key.sql`, re-based on `20261224030000`; its lock order is unchanged).
+  - The nightly sweep has the same rule for single keys and composite members.
+
+### Added
+- `strategies.draft_edited_at`, written only by the trigger `stamp_strategy_draft_edit()`: when a never-submitted draft was last changed, and NULL for good once the strategy has left `draft`. There was no last-edit column, and nothing durable recorded a submission. The cleanup never takes a NULL. Existing drafts keep NULL, so they are never deleted; production had none.
 
 ### Changed
 - **The dialog "Delete this draft?" says which keys go.** "Your draft will be removed. Any API key in it is removed too, unless you connected it before this draft, another strategy uses it, we have stored positions for it, or the draft uses key windows. You will start over from step 1." It said that the linked key is always removed. Proposed, awaiting the founder.
 
 ### Tests
 - Route: an older key is kept, a failed age check keeps the key, a key created with the draft is removed. The first two were red on the old route.
-- `test_key_lifecycle_tombstone.sql`: `KD-SWEEP-CRON-OLDER-KEY`, `-OLDER-MEMBER`, `-SAME-TIME-KEY` and `-SAME-TIME-MEMBER`, 78 → 82 arms. `ARMS_FLOOR` 1408 → 1412; `sql-tests`: `ARMS_FLOOR` 855 → 859.
+- `test_key_lifecycle_tombstone.sql`: nine new arms, 78 → 87, for older keys, submitted strategies, the 30 days, key windows and a job's write. `ARMS_FLOOR` 1408 → 1417; `sql-tests`: `ARMS_FLOOR` 855 → 864.
+- `test_cleanup_wizard_drafts_race.sql` and `test_cleanup_orphaned_api_keys_sweep.sql` pin 30 days since the last edit.
 
 ### Notes
+- Not an edit: text typed into the wizard, which stays in the browser until it is submitted, and a key added to a composite draft before "Continue".
 - A key that came with an earlier draft and outlived it is older than a later draft too, so it is kept. It can be removed on Profile → API keys.
-- The rollback is `supabase/migrations/down/20261224070000-rollback.sql`.
+- The rollback is `supabase/migrations/down/20261224055000-rollback.sql`.
 
 ## [0.133.162.53] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: the nightly draft cleanup no longer deletes a key that is being linked to a strategy
 

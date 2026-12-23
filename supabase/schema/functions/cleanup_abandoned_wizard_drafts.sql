@@ -2,39 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261224070000_draft_sweeps_keep_older_key.sql
--- 20261224070000_draft_sweeps_keep_older_key.sql
--- ============================================================================
--- Phase 294 KEYREMOVAL (KEY-02), follow-up to 20261224030000.
---
--- THE DEFECT. A draft can sit on a key that was already connected ("Finish setup" on a stored key). When that draft was
--- discarded or abandoned, the sweep took the key with it: tombstoned with its credentials wiped, or erased when it had no
--- history. Only a key with holdings was spared, so an account with returns and no stored position lost its credentials.
---
--- WHAT IT DOES. A key older than the draft is never a sweep candidate. create_wizard_strategy inserts the key and the
--- draft in ONE transaction, so both carry the same created_at, and add_wizard_composite_key creates the draft before or
--- with the key. So an older key is a reused one. One exception, in the safe direction: two overlapping
--- add_wizard_composite_key calls of one session can stamp a key a few milliseconds before the draft (now() is the
--- transaction start), and that key is then kept. The discard route has the same rule in the same change
--- (src/app/api/strategies/draft/[id]/route.ts).
---
--- RE-BASED on the newest definition across all migrations, 20261224030000. Step 3 (the per-key loop, its locks and its lock
--- order) is byte-identical. Signature, SECURITY DEFINER, search_path, lock_timeout, comment and ACL are as shipped: CREATE
--- OR REPLACE keeps the comment and the ACL, so neither is restated here. The two new joins read api_keys and lock nothing.
---
--- WHAT STAYS. The key keeps its credentials and goes on syncing as before the draft. It can be removed on Profile ->
--- Exchanges. A key that came with an earlier draft and outlived it is older than a later draft too, so it is kept.
---
--- No table, policy, grant or row changes, and nothing here reads data at apply time, so a schema-only database applies
--- this file as cleanly as PROD. No figure moves (P-12).
--- Transaction style: NO explicit transaction statements (Supabase wraps each migration).
---
--- VAC-04 ACKNOWLEDGEMENT, the `live` column of
---   node scripts/sql-body-normalize.mjs --diff-bodies <new snapshot> <live snapshot>
--- for cleanup_abandoned_wizard_drafts. `live` is PROD once 20261224030000 has applied there, which must come first.
--- prod-body-ack: fd00b6e6f053a5e77711231cb7bb76c23f42aceb8caad3abf3d25b354173eeb0
--- ============================================================================
-
+-- source migration: 20261224055000_draft_sweep_spares_submitted_and_older_key.sql
 CREATE OR REPLACE FUNCTION public.cleanup_abandoned_wizard_drafts()
   RETURNS TABLE(deleted_drafts int, swept_keys int)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog
@@ -46,20 +14,25 @@ BEGIN
   -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys. In both steps a key is a candidate only
   --    when it is NOT OLDER than the draft: a key that was connected before the draft is the owner's account, not a
   --    leftover of the draft. A key created with its draft has the same created_at (one transaction), so it still is one.
+  --    A draft is abandoned when nothing in it changed for 30 days: neither the row (draft_edited_at) nor its key windows
+  --    (set_wizard_composite_members writes new strategy_keys rows on every save). draft_edited_at is NULL, which never
+  --    matches, for a strategy that was ever submitted.
   SELECT array_agg(DISTINCT sk.api_key_id)
     INTO v_candidate_keys
     FROM strategy_keys sk
     JOIN strategies s ON s.id = sk.strategy_id
     JOIN api_keys k ON k.id = sk.api_key_id AND k.created_at >= s.created_at
    WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
-     AND s.created_at < now() - interval '7 days';
+     AND s.draft_edited_at < now() - interval '30 days'
+     AND NOT EXISTS (SELECT 1 FROM strategy_keys m WHERE m.strategy_id = s.id AND m.created_at >= now() - interval '30 days');
 
   -- 2. Atomic single DELETE of the drafts; RETURNING adds single-key api_key_ids.
   WITH doomed AS (
-    DELETE FROM strategies
-     WHERE source='wizard' AND status='draft' AND review_note IS NULL
-       AND created_at < now() - interval '7 days'
-     RETURNING id, api_key_id, created_at
+    DELETE FROM strategies s
+     WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
+       AND s.draft_edited_at < now() - interval '30 days'
+       AND NOT EXISTS (SELECT 1 FROM strategy_keys m WHERE m.strategy_id = s.id AND m.created_at >= now() - interval '30 days')
+     RETURNING s.id, s.api_key_id, s.created_at
   )
   SELECT count(*)::int,
          COALESCE(v_candidate_keys, '{}') || COALESCE(array_remove(array_agg(k.id), NULL), '{}')
