@@ -119,3 +119,9 @@ Each neuter was edited in place in `job_worker.py`, run, restored from a byte ba
 ## Self-Check: PASSED
 
 The created file exists and the five commits are on the branch.
+
+## PROOF-01 for the review fixes
+
+| Gate | Neuter | RED | GREEN |
+|---|---|---|---|
+| a cut venue read is retried | the raise became `pass` | 6 failed, 1 passed | 7 passed |

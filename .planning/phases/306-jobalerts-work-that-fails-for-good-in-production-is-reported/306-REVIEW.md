@@ -222,3 +222,19 @@ there as `recoverable: false` and would be silent.
 
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: deep_
+
+## Silent-failure review, round 1
+
+- **H-1** (same as WR-01): the class hash split one signed-url timeout into many issues. Fixed in `5731a2d4f`.
+- **H-2**: a cut venue fill read became a reconciliation state. Fixed in `5731a2d4f`: it raises and is retried.
+- **M-1**: a job ended by the orphan reaper is not alerted. Accepted limit, runbook query.
+- **M-2**: a refused resync was silent. Fixed in `5731a2d4f`.
+
+## Silent-failure re-review, round 2 (at `aef98d867`)
+
+No CRITICAL or HIGH, two MEDIUMs, both fixed in `9d22b454f`:
+
+- the example symbol of a Binance fills failure split one fault per strategy;
+- the 500-character cut split one venue error page by the length of the url query.
+
+LOW/INFO, not fixed: a failed `fetch_positions` on a cold-start Binance account reads as "no fills" (older than this phase); two OKX codes with an empty message share one class; a stale report for never-read fills names the re-read bound's date.

@@ -93,3 +93,9 @@ Each from a byte backup of `services/logging_config.py`. The run is `tests/test_
 - After the deploy: one read of the Railway log for the info tag on uvicorn and worker lines, and no httpx request line (phase agent).
 
 ## Self-Check: PASSED
+
+## PROOF-01 for the review fixes
+
+| Gate | Neuter | RED | GREEN |
+|---|---|---|---|
+| a Python warning is one JSON line (`9d22b454f`) | code before the fix | 1 failed | passed |

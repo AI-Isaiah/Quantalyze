@@ -92,3 +92,11 @@ Each neuter was edited in place, run, restored from a byte backup and compared. 
 ## Self-Check: PASSED
 
 Both created files exist, and the five commits are on the branch.
+
+## PROOF-01 for the review fixes
+
+| Gate | Neuter | RED | GREEN |
+|---|---|---|---|
+| signed urls and long hex ids give one class | removal of both from the text dropped | 2 failed | 2 passed |
+| a refused resync is sent | the `onboard` condition dropped | 2 failed, 4 passed | 6 passed |
+| example symbol and venue error page give one class (`9d22b454f`) | code before the fix | 2 failed | passed |
