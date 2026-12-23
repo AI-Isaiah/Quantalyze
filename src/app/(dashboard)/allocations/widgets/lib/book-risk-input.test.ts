@@ -170,9 +170,14 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
     expect(out.capitalWeightsKnown).toBe(true);
   });
 
-  it("a key without a capital level has no weight (null), never 0 and never its holdings", () => {
+  it("a key not priced on the latest day has no weight (null), never 0 and never its holdings", () => {
     const out = bookRiskInput(
-      perKeyPayload({ keyTerminals: [terminal(keyA, 60_000)] }),
+      perKeyPayload({
+        keyTerminals: [terminal(keyA, 60_000)],
+        unpricedNativeAccounts: [
+          { apiKeyId: keyB, label: "Hedge", kind: "dated", day: "2026-03-04", input: null },
+        ],
+      }),
     );
     expect(out.strategies.map((s) => s.current_weight)).toEqual([60_000, null]);
     expect(out.capitalWeightsKnown).toBe(true);

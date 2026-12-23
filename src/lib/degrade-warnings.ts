@@ -1106,6 +1106,35 @@ export const DEGRADE_WARNINGS = [
       "The risk decomposition appears after the next daily recompute.",
     ],
   },
+  // Phase 293 plan 08 (EXPO-03; 288 S7): the allocation's keys the decomposition leaves out,
+  // named under it. Like the two S2 captions above they carry no action, so both are
+  // `provenance`. `labels` are sorted by the caller. A key can be unpriced for more than one
+  // reason (a coin price, a euro rate), so the second line names the day and no cause.
+  {
+    id: "allocation.risk.no-returns-excluded",
+    surface: "my-allocation",
+    class: "provenance",
+    scope: "key",
+    action: null,
+    text: (a: { labels: readonly string[] }): DegradeSegment[] => [
+      ...labelSegments(a.labels),
+      ` ${a.labels.length === 1 ? "is" : "are"} not in the decomposition or the correlation matrix: ${a.labels.length === 1 ? "it has" : "they have"} no daily returns yet.`,
+    ],
+  },
+  {
+    id: "allocation.risk.not-priced-excluded",
+    surface: "my-allocation",
+    class: "provenance",
+    scope: "key_day",
+    action: null,
+    text: (a: { labels: readonly string[]; day: string }): DegradeSegment[] => {
+      const one = a.labels.length === 1;
+      return [
+        ...labelSegments(a.labels),
+        ` ${one ? "is" : "are"} not in the decomposition: ${one ? "it is" : "they are"} not priced for ${formatCloseDay(a.day)}, so ${one ? "it has" : "they have"} no weight.`,
+      ];
+    },
+  },
   {
     id: "allocation.onboarding",
     surface: "my-allocation",

@@ -230,13 +230,15 @@ describe("RiskDecomposition - capital not known, or not usable", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it("no key with returns: the shipped empty line, whether or not the capital is known", () => {
-    for (const keyTerminals of [null, [terminal(K1, 60_000)]]) {
-      const { container, unmount } = draw(
-        book({ perKeyReturnsByApiKeyId: {}, keyTerminals }),
-      );
-      expect(container.textContent).toBe(EMPTY);
-      unmount();
-    }
+  it.each([
+    ["not known", null, ""],
+    [
+      "known",
+      [terminal(K1, 60_000)],
+      `${LABEL_1} is not in the decomposition or the correlation matrix: it has no daily returns yet.`,
+    ],
+  ])("no key with returns, capital %s: the shipped empty line, and each key with capital named", (_state, keyTerminals, named) => {
+    const { container } = draw(book({ perKeyReturnsByApiKeyId: {}, keyTerminals }));
+    expect(container.textContent).toBe(EMPTY + named);
   });
 });

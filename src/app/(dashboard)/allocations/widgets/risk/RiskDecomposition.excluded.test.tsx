@@ -88,7 +88,7 @@ describe("RiskDecomposition - the keys it leaves out are named", () => {
 
   it("C is not priced for the latest day, so the line names the day and says it has no weight", () => {
     expect(lines(draw(book()), NOT_PRICED)).toEqual([
-      "Binance — C is not in the decomposition: it is not priced for Mar 15, 2027, so it has no weight.",
+      "Binance — C is not in the decomposition: it is not priced for Mar\u00a015,\u00a02027, so it has no weight.",
     ]);
   });
 
@@ -108,7 +108,7 @@ describe("RiskDecomposition - the keys it leaves out are named", () => {
       "Binance — B and Binance — F are not in the decomposition or the correlation matrix: they have no daily returns yet.",
     ]);
     expect(lines(container, NOT_PRICED)).toEqual([
-      "Binance — C and Binance — E are not in the decomposition: they are not priced for Mar 15, 2027, so they have no weight.",
+      "Binance — C and Binance — E are not in the decomposition: they are not priced for Mar\u00a015,\u00a02027, so they have no weight.",
     ]);
   });
 
@@ -120,8 +120,8 @@ describe("RiskDecomposition - the keys it leaves out are named", () => {
       }),
     );
     expect(lines(container, NOT_PRICED)).toEqual([
-      "Binance — E is not in the decomposition: it is not priced for Mar 14, 2027, so it has no weight.",
-      "Binance — C is not in the decomposition: it is not priced for Mar 15, 2027, so it has no weight.",
+      "Binance — E is not in the decomposition: it is not priced for Mar\u00a014,\u00a02027, so it has no weight.",
+      "Binance — C is not in the decomposition: it is not priced for Mar\u00a015,\u00a02027, so it has no weight.",
     ]);
   });
 

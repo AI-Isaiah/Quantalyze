@@ -33,7 +33,15 @@ import { computeRiskDecomposition } from "@/lib/portfolio-stats";
 // ---------------------------------------------------------------------------
 
 const riskDecompositionDataSchema = riskWidgetDataSchema
-  .extend({ capitalWeightsKnown: z.boolean().optional() })
+  .extend({
+    capitalWeightsKnown: z.boolean().optional(),
+    decompositionExcluded: z
+      .object({
+        noReturns: z.array(z.string()),
+        notPriced: z.array(z.object({ day: z.string(), labels: z.array(z.string()) })),
+      })
+      .optional(),
+  })
   .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
 
 type RiskDecompositionData = z.infer<typeof riskDecompositionDataSchema>;
@@ -101,6 +109,37 @@ interface StrategyData {
   weight: number;
   dateMap: Map<string, number>;
   returns: number[];
+}
+
+/** One muted line per reason a key with capital is not in the decomposition. */
+function ExcludedLines({
+  excluded,
+}: {
+  excluded: RiskDecompositionData["decompositionExcluded"];
+}) {
+  if (!excluded) return null;
+  const { noReturns, notPriced } = excluded;
+  return (
+    <>
+      {noReturns.length > 0 && (
+        <DegradeLine
+          id="allocation.risk.no-returns-excluded"
+          segments={degradeSegments("allocation.risk.no-returns-excluded", { labels: noReturns })}
+          element="p"
+          className="text-caption text-text-secondary"
+        />
+      )}
+      {notPriced.map((group) => (
+        <DegradeLine
+          key={group.day}
+          id="allocation.risk.not-priced-excluded"
+          segments={degradeSegments("allocation.risk.not-priced-excluded", group)}
+          element="p"
+          className="text-caption text-text-secondary"
+        />
+      ))}
+    </>
+  );
 }
 
 function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & BaseWidgetProps) {
@@ -180,7 +219,7 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
   if (chartData === "pending" || chartData.length === 0) {
     return (
       <div
-        className="flex h-full items-center justify-center text-sm"
+        className="flex h-full flex-col items-center justify-center gap-4 text-sm"
         style={{ color: "#64748B" }}
       >
         {chartData === "pending" ? (
@@ -191,6 +230,7 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
         ) : (
           "No strategy data for risk decomposition"
         )}
+        <ExcludedLines excluded={data.decompositionExcluded} />
       </div>
     );
   }
@@ -270,6 +310,7 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
           </tbody>
         </table>
       </ResponsiveTable>
+      <ExcludedLines excluded={data.decompositionExcluded} />
     </div>
   );
 }
