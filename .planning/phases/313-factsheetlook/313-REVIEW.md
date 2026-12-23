@@ -5,7 +5,7 @@ depth: deep
 rounds: 2
 head: 405a2a797478ef5ed88c45347f550fea1def08f8
 findings: {critical: 1, high: 1, medium: 17}
-status: fixed, re-review pending
+status: fixed
 ---
 
 # Phase 313 Review
@@ -37,6 +37,19 @@ Two readers per round: gsd-code-reviewer and silent-failure-hunter. MEDIUM and a
 | 8 | MEDIUM | The touch hint names a gesture that does nothing on the full record | 4afdfd764 |
 | 9 | MEDIUM | Two picker caveats were still capitals in mono, and no test looked | 4afdfd764 |
 | 10 | MEDIUM | The one-line test never drew nine cells | 4afdfd764 |
+
+## Re-check of the round 2 fixes (4afdfd764)
+
+Both readers found every earlier item closed except stale pins, and reported four new ones. All are fixed.
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 1 | MEDIUM | "no value yet" was printed beside a narrow band, over days that have a value | the label is drawn only inside its band |
+| 2 | HIGH | Three more tests pinned the old page, one of them the silent clipboard failure | pins moved |
+| 3 | MEDIUM | A saved image missed days left out for a nearly empty account and days without a return | both notes are marked to travel with a figure |
+| 4 | MEDIUM | Nothing checked in a browser that the notes block is visible | browser test, screen and print |
+
+These last fixes were tested (152 and 147 tests green) and were not read a third time.
 
 ## Below the bar, recorded only
 
