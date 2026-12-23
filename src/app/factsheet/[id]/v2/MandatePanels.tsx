@@ -1,6 +1,7 @@
 "use client";
 
 import { formatRecordLength } from "@/lib/factsheet/record-length";
+import type { FactsheetPayload } from "@/lib/factsheet/types";
 import { formatDay } from "@/lib/utils";
 import { isNeverComputedStamp } from "@/lib/factsheet/never-computed-stamp";
 import { usePayload } from "./factsheet-context";
@@ -34,7 +35,9 @@ export function StrategyThesisPanel() {
   // the cash length beside the MTM one when the MTM series is shorter. Under cash
   // the view is `payload` by reference, so the cash page is unchanged.
   const m = useBasisSeriesView(payload).strategyMetrics;
-  const types = payload.strategyTypes.length > 0 ? payload.strategyTypes.join(" · ") : null;
+  // "Other" is a choice in the form, not a description. An underscore is a stored code's, not a reader's.
+  const listed = payload.strategyTypes.filter((t) => t.toLowerCase() !== "other");
+  const types = listed.length > 0 ? listed.join(" · ").replace(/_/g, " ").toLowerCase() : null;
   const markets = payload.markets.length > 0 ? payload.markets.join(" · ") : null;
   const startYr = m.start.slice(0, 4);
   const endYr = m.end.slice(0, 4);
@@ -49,7 +52,7 @@ export function StrategyThesisPanel() {
       </header>
       <p className="text-fixed-12 leading-relaxed text-text-2">
         <em className="font-serif text-text-primary not-italic font-medium">{payload.strategyName}</em>
-        {" "}{types ? <>operates as a {types.toLowerCase()} strategy</> : <>is a systematic strategy</>}
+        {" "}{types ? <>operates as {/^[aeiou]/.test(types) ? "an" : "a"} {types} strategy</> : <>is a strategy</>}
         {markets ? <> across {markets.toLowerCase()}.</> : <>.</>}{" "}
         Performance is computed from the strategy&apos;s daily-return series over the {observation} observation window
         ({recordLength.text}).
@@ -60,6 +63,28 @@ export function StrategyThesisPanel() {
         This summary is derived only from the strategy&apos;s returns and its listed types and markets.
       </p>
     </section>
+  );
+}
+
+const RISK_FREE_RATE = "0%";
+
+const returnsMethod = (payload: FactsheetPayload) =>
+  payload.cumulativeMethod === "arithmetic"
+    ? "Returns are added up, not compounded, and shown in percent"
+    : "Returns are compounded and shown in percent";
+
+/**
+ * What a client's own book and a scenario show in place of Terms: how the figures are made, and
+ * nothing about an offer. A scenario is computed on screen and has no compute date, so no date line.
+ */
+export function MethodPanel() {
+  const payload = usePayload();
+  return (
+    <dl className="grid grid-cols-[140px_1fr] gap-y-1 text-fixed-11">
+      {!isNeverComputedStamp(payload.computedAt) && <Term label="Computed">{formatDay(payload.computedAt)}</Term>}
+      <Term label="Risk-free rate">{RISK_FREE_RATE}</Term>
+      <Term label="Returns">{returnsMethod(payload)}</Term>
+    </dl>
   );
 }
 
@@ -143,13 +168,11 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
         {!documentVariant && <Term label="Observation end">{end}</Term>}
         {/* Phase 169 D-12: the same record-length statement as the thesis above. */}
         <Term label="Sample size">{formatRecordLength({ n: m.n, years: m.years }).text}</Term>
-        <Term label="Risk-free rate">0%</Term>
+        <Term label="Risk-free rate">{RISK_FREE_RATE}</Term>
         <Term label="Bench frequency">Daily close, over each strategy interval</Term>
         <Term label="Factsheet computed">{computed}</Term>
         <Term label="Currency basis">
-          {payload.cumulativeMethod === "arithmetic"
-            ? "Returns are added up, not compounded, and shown in percent"
-            : "Returns are compounded and shown in percent"}
+          {returnsMethod(payload)}
         </Term>
       </dl>
 

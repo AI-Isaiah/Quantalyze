@@ -1035,7 +1035,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
           bottom axis to scale X.
         </span>
       )}
-      <header className="flex items-baseline justify-between">
+      <header className="flex items-baseline justify-between gap-3">
         <div>
           <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
             {config.title}

@@ -37,7 +37,7 @@ import { useBasisOrCash, useBasisSeriesView, useWindowedView, useAppliedLeverage
 import { benchmarkJointState, UNKNOWN_RECORD } from "./benchmark-joint-state";
 import { CalmarByYearPanel, BootstrapCIPanel, FULL_HISTORY_NOTE, ScopeNote } from "./AnalyticalPanels";
 import { StyleDriftPanel, PeerPercentilePanel, OwnBookDeltaPanel } from "./BatchDPanels";
-import { StrategyThesisPanel, TermsPanel, LeverageProfilePanel, ConstituentMandatePanel } from "./MandatePanels";
+import { StrategyThesisPanel, TermsPanel, MethodPanel, LeverageProfilePanel, ConstituentMandatePanel } from "./MandatePanels";
 
 /**
  * Phase 164.6.6.3.3 FACTSHEETTRUTH (D-01, D-03, UI-SPEC 1.3) — the note that says
@@ -357,6 +357,9 @@ export function MetricsColumn({
   // real route, Discovery, Overview), so the api peer path is provably
   // unchanged; only the composer passes scenarioMode={true}.
   const payload = usePayload();
+  // A client's own book and a scenario are not offered to anyone, so the description of the strategy
+  // and its terms (fees on request, offering memorandum) belong to a strategy's factsheet only.
+  const isOffered = !scenarioMode && !payload.strategyTypes.includes("allocator_portfolio");
   const { block: cmp, key: cmpKey } = useActiveComparator();
   // Phase 103 (MTM-04, root-cause flip) — every comparator-derived read on this rail
   // (§I/§II benchmark columns `b`, and §IV joint α/β/corr/IR/treynor/…) comes from the
@@ -699,13 +702,19 @@ export function MetricsColumn({
     );
   }
 
+  // Phase 42 (PEER-04): the type and market of each strategy in a scenario blend.
+  const compositionSection = scenarioMode &&
+    payload.ingestSource === "csv" &&
+    payload.scenarioMandate != null && { name: "Composition", children: <ConstituentMandatePanel /> };
+  const methodSection = !isOffered && { name: "How these figures are calculated", children: <MethodPanel /> };
+
   if (part === "detailed") {
     return (
       <aside className="flex flex-col gap-12">
         <header className="border-b border-border pb-1">
           <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">Detailed metrics</h3>
         </header>
-        <StrategyThesisPanel />
+        {isOffered && <StrategyThesisPanel />}
         <NumberedSections
           sections={[
             {
@@ -740,11 +749,12 @@ export function MetricsColumn({
                 </>
               ),
             },
-            {
+            compositionSection,
+            methodSection,
+            isOffered && {
               name: "Terms",
               children: (
                 <>
-                  {scenarioMode && <ConstituentMandatePanel />}
                   <LeverageProfilePanel />
                   <TermsPanel variant="document" />
                 </>
@@ -759,7 +769,7 @@ export function MetricsColumn({
 
   return (
     <aside className="flex flex-col gap-12">
-      <StrategyThesisPanel />
+      {isOffered && <StrategyThesisPanel />}
       {/* Phase 169.1 (D-27): the range the rail's figures cover, as on the strip. */}
       <RangeEyebrow scope={scope} surface="rail" />
       <NumberedSections
@@ -910,16 +920,12 @@ export function MetricsColumn({
         ),
       },
 
-      {
+      compositionSection,
+      methodSection,
+      isOffered && {
         name: "Terms",
         children: (
       <>
-        {/* Phase 42 (PEER-04): per-constituent mandate chips for the scenario
-            BLEND, BEFORE TermsPanel (UI-SPEC §V). scenarioMode-gated here — the
-            panel ALSO null-guards on its csv-only `scenarioMandate` carve-out, so
-            on every existing (non-scenario) call site it renders nothing and §V
-            stays byte-identical. */}
-        {scenarioMode && <ConstituentMandatePanel />}
         <LeverageProfilePanel />
         <TermsPanel />
       </>

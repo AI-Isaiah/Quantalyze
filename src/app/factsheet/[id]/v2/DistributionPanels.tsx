@@ -270,11 +270,11 @@ export function QuantileBoxPlotPanel() {
           <p className="text-micro text-text-muted">This view has no usable daily returns to summarise.</p>
         </header>
         <div className="grid grid-cols-5 gap-3 text-micro tabular-nums font-mono mt-1">
-          <Kpi label="P5" term="percentile" value="—" tone="muted" />
-          <Kpi label="P25" term="percentile" value="—" tone="muted" />
-          <Kpi label="Median" value="—" tone="accent" />
-          <Kpi label="P75" term="percentile" value="—" tone="muted" />
-          <Kpi label="P95" term="percentile" value="—" tone="muted" />
+          <Kpi label="P5" term="percentile" value="—" />
+          <Kpi label="P25" term="percentile" value="—" />
+          <Kpi label="Median" value="—" />
+          <Kpi label="P75" term="percentile" value="—" />
+          <Kpi label="P95" term="percentile" value="—" />
         </div>
       </figure>
     );
@@ -392,26 +392,21 @@ export function QuantileBoxPlotPanel() {
         ))}
       </ResponsiveChartFrame>
       <div className="grid grid-cols-5 gap-3 text-micro tabular-nums font-mono mt-1">
-        <Kpi label="P5" term="percentile" value={pctSigned(q.p05)} tone="muted" />
-        <Kpi label="P25" term="percentile" value={pctSigned(q.p25)} tone="muted" />
-        <Kpi label="Median" value={pctSigned(q.p50)} tone="accent" />
-        <Kpi label="P75" term="percentile" value={pctSigned(q.p75)} tone="muted" />
-        <Kpi label="P95" term="percentile" value={pctSigned(q.p95)} tone="muted" />
+        <Kpi label="P5" term="percentile" value={pctSigned(q.p05)} />
+        <Kpi label="P25" term="percentile" value={pctSigned(q.p25)} />
+        <Kpi label="Median" value={pctSigned(q.p50)} />
+        <Kpi label="P75" term="percentile" value={pctSigned(q.p75)} />
+        <Kpi label="P95" term="percentile" value={pctSigned(q.p95)} />
       </div>
     </figure>
   );
 }
 
-function Kpi({ label, term, value, tone }: { label: string; term?: TermKey; value: string; tone: "muted" | "accent" }) {
+function Kpi({ label, term, value }: { label: string; term?: TermKey; value: string }) {
   return (
     <div>
       <p className="text-micro uppercase tracking-[0.18em] text-text-muted">{term ? <Term k={term}>{label}</Term> : label}</p>
-      <p
-        className="text-small"
-        style={{ color: tone === "accent" && value !== "—" ? "var(--color-accent)" : "var(--color-text-primary)", fontWeight: 600 }}
-      >
-        {value}
-      </p>
+      <p className="text-small font-semibold text-text-primary">{value}</p>
     </div>
   );
 }

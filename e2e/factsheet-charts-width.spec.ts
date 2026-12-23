@@ -83,6 +83,25 @@ test.describe("factsheet charts are read at their real size", () => {
       const height = (start: string) => read.find((c) => c.label.startsWith(start))?.height ?? 0;
       expect(height("Cumulative"), "equity chart").toBeGreaterThanOrEqual(220);
       expect(height("Drawdown"), "drawdown chart").toBeGreaterThanOrEqual(120);
+      const pairs = read.filter((c) => / around a (win|loss) /.test(c.label)).map((c) => c.width);
+      expect(pairs.length, "signature charts read").toBeGreaterThan(7);
+      expect(Math.min(...pairs), "narrowest signature chart").toBeGreaterThanOrEqual(240);
+      // Two in a row by the width of their own section, not of the screen: a client's own page has a side menu.
+      const perRow = (px: number) =>
+        page.locator("#factsheet-signatures").evaluate((section, w) => {
+          section.style.width = `${w}px`;
+          const lefts = Array.from(section.querySelectorAll('svg[aria-label*=" around a "]'), (c) => Math.round(c.getBoundingClientRect().left));
+          section.style.width = "";
+          return new Set(lefts).size;
+        }, px);
+      expect([await perRow(400), await perRow(560)], "signature charts in a row at 400 and 560 px").toEqual([1, 2]);
+      const crowded = await page.locator("#factsheet-main figure > header:has(> div + div)").evaluateAll((headers) =>
+        headers.flatMap((h) => {
+          const [title, tools] = Array.from(h.children, (c) => c.getBoundingClientRect());
+          return title.bottom > tools.top && title.top < tools.bottom && tools.left - title.right < 8 ? [h.querySelector("h3")?.textContent] : [];
+        }),
+      );
+      expect(crowded, "chart titles that touch their buttons").toEqual([]);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, "sideways page scroll").toBeLessThanOrEqual(0);
       if (width >= 768) {
