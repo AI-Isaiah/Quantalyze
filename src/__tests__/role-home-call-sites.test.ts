@@ -284,7 +284,8 @@ describe("Phase 199 role-free escape arm (WR-01-R2)", () => {
   it("each boundary links to its declared target, and that target is not behind requireRolePage", () => {
     expect(Object.keys(ROLE_FREE_ESCAPE_BOUNDARIES).length).toBeGreaterThan(0);
     for (const [rel, target] of Object.entries(ROLE_FREE_ESCAPE_BOUNDARIES)) {
-      expect(code(rel), rel).toContain(`href: "${target}"`);
+      // `escape={{ href: "…" }}` in a StatusPage, `href="…"` on a plain link.
+      expect(code(rel), rel).toMatch(new RegExp(`href(: |=)"${target}"`));
       expect(guardedBy(target), `${rel} -> ${target}`).toEqual([]);
     }
   });
