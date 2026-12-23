@@ -24,6 +24,8 @@
 -- supabase/tests/test_contact_requests_insert_intro_authz.sql, which calls the function.
 --
 -- Rollback: supabase/migrations/down/20261223050000-rollback.sql (manual, off the apply path).
+--
+-- prod-body-ack: 0e81bb452b719a3d441b199f00d734123f15efc4e163a48c28d02356d50557dc
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
