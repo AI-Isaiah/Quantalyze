@@ -27,10 +27,13 @@ import { Button } from "@/components/ui/Button";
 
 interface DeletionRequestActionsProps {
   requestId: string;
+  /** Whose data it is. The action cannot be undone, so the dialog names the person. */
+  who: string;
 }
 
 export function DeletionRequestActions({
   requestId,
+  who,
 }: DeletionRequestActionsProps) {
   const router = useRouter();
   const [pending, setPending] = useState<"approve" | "reject" | null>(null);
@@ -39,8 +42,8 @@ export function DeletionRequestActions({
   async function handleApprove() {
     setError(null);
     const ok = window.confirm(
-      "Approve this deletion request? This will anonymize the user's PII " +
-        "immediately. This action is irreversible.",
+      `Approve the deletion request of ${who}? This anonymizes their personal data ` +
+        "immediately and cannot be undone.",
     );
     if (!ok) return;
 
@@ -72,7 +75,8 @@ export function DeletionRequestActions({
   async function handleReject() {
     setError(null);
     const reason = window.prompt(
-      "Reason for rejecting this deletion request (optional — up to 1000 chars):",
+      "Reason for rejecting this deletion request (optional — up to 1000 chars). " +
+        "No email is sent and the person sees no notice, so tell them yourself.",
       "",
     );
     if (reason === null) return; // cancelled

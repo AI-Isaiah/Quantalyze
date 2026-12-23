@@ -46,6 +46,12 @@ export default async function LoginPage({
           been used.
         </p>
       )}
+      {redirectTo && params.error === undefined && (
+        // Fixed words, never the address: it comes from the URL.
+        <p className="mb-4 text-sm text-text-secondary">
+          Sign in to open that page.
+        </p>
+      )}
       <LoginForm redirectTo={redirectTo} />
       <p className="mt-6 text-center text-sm text-text-muted">
         Don&apos;t have an account?{" "}

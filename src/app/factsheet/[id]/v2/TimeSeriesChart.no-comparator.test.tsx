@@ -112,6 +112,13 @@ describe("170.1-03 D-11: no comparator selected prints no 'vs None'", () => {
     );
   });
 
+  it("only the ratio chart is announced as divided by the comparator: a beta is not a quotient of two curves", () => {
+    const payload = payloadFor();
+    const label = (key: string) => renderChart(key, payload).frame.getAttribute("aria-label");
+    expect(label("cumVsBench")).toContain(` divided by ${payload.comparators.btc.name}`);
+    expect(label("rollingBeta")).toContain(` vs ${payload.comparators.btc.name}`);
+  });
+
   it("hasCmp edge: a NAMED comparator whose cumulative series is null prints an empty subtitle (the gate is the series, not the name)", () => {
     const base = payloadFor();
     const named: Payload = {
@@ -123,5 +130,49 @@ describe("170.1-03 D-11: no comparator selected prints no 'vs None'", () => {
     expect(subtitle.textContent).toBe("");
     expect(container.textContent).not.toMatch(/vs BTC-USD/);
     expect(frame.getAttribute("aria-label")).toBe(`Cumulative Returns: ${base.strategyName}`);
+  });
+});
+
+// Phase 315: the BTC of a scenario is a curve only, and the rolling charts said "vs BTC" without a BTC line.
+describe("315: a chart names a comparator only when it draws it", () => {
+  const NOT_DRAWN = ["dailyReturns", "rollingVol", "rollingSharpe", "rollingSortino", "worstDDs", "underwaterAcc"];
+
+  function curveOnly(): Payload {
+    const base = payloadFor();
+    const btc = {
+      ...base.comparators.btc,
+      summary: null,
+      joint: null,
+      dailyReturns: null,
+      rollingVol: null,
+      rollingSharpe: null,
+      rollingSortino: null,
+      rollingBeta: null,
+      volMatched: null,
+      volMatchedLabel: null,
+    };
+    return { ...base, comparators: { ...base.comparators, btc } };
+  }
+
+  it.each(NOT_DRAWN)("%s with a curve-only comparator: no 'vs', in the name or under the title", (key) => {
+    const { cfg, subtitle, frame } = renderChart(key, curveOnly());
+    expect(frame.getAttribute("aria-label")).toBe(`${cfg.title}: ${META.name}`);
+    expect(subtitle.textContent).toBe(cfg.subtitle ?? "");
+  });
+
+  it("the two charts that draw the curve still name it", () => {
+    const { name } = curveOnly().comparators.btc;
+    expect(renderChart("cumulative", curveOnly()).frame.getAttribute("aria-label")).toBe(
+      `Cumulative Returns: ${META.name} vs ${name}`,
+    );
+    expect(renderChart("cumVsBench", curveOnly()).frame.getAttribute("aria-label")).toBe(
+      `Cumulative Returns vs Benchmark: ${META.name} divided by ${name}`,
+    );
+  });
+
+  it.each(NOT_DRAWN)("%s with a full comparator keeps its name", (key) => {
+    const payload = payloadFor();
+    const { cfg, frame } = renderChart(key, payload);
+    expect(frame.getAttribute("aria-label")).toBe(`${cfg.title}: ${META.name} vs ${payload.comparators.btc.name}`);
   });
 });

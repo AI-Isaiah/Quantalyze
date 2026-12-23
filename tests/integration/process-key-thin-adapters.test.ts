@@ -144,6 +144,10 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: () => ({
       select: () => ({
         eq: () => ({
+          // Phase 305: finalize-wizard's draft read, .eq(id).eq(user_id).maybeSingle().
+          eq: () => ({
+            maybeSingle: async () => ({ data: { api_key_id: TEST_API_KEY_ID }, error: null }),
+          }),
           gte: async () => ({ count: 0, error: null }),
           single: async () => ({ data: { exchange: "okx" }, error: null }),
           maybeSingle: async () => ({ data: { id: "anchor" }, error: null }),

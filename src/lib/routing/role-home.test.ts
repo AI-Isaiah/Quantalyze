@@ -20,7 +20,7 @@ import {
 } from "./role-home";
 
 describe("safeRedirectPath (CD-13: one rule, copied from the proxy)", () => {
-  it.each(["/compare", "/strategies/new/wizard?x=1", "/allocations"])(
+  it.each(["/compare", "/strategies/new/wizard?x=1", "/allocations", "/compare?ids=a,b&next=//x"])(
     "passes the same-origin path %s through",
     (value) => {
       expect(safeRedirectPath(value)).toBe(value);
@@ -37,6 +37,12 @@ describe("safeRedirectPath (CD-13: one rule, copied from the proxy)", () => {
     ["null", null],
     ["array", ["/compare"]],
     ["number", 7],
+    ["path that resolves to a double slash", "/a/..//b.example"],
+    ["the same with a backslash", "/a/../\\b.example"],
+    ["the same, encoded", "/a/%2e%2e//b.example/x?y=1"],
+    ["the same with a tab", "/a/.\t.//b.example"],
+    ["the same, backslashes only", "/a\\..\\\\b.example"],
+    ["path that resolves to a framework address", "/a/../_next/data///b.example/x.json"],
   ])("returns null for %s", (_label, value) => {
     expect(safeRedirectPath(value)).toBeNull();
   });

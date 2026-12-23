@@ -110,6 +110,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
     equityHistoryState,
     // D-06: the factsheet's return series. Empty while rebuilding.
     equityDailyReturns = [],
+    derivedCurveComputedAt,
     // Phase 169.4 plan 02 (SC3, D-69): the database BTC closes the Overview's
     // BTC comparator is built from. Absent reads as null (the fixture path).
     btcBenchmarkPrices = null,
@@ -200,7 +201,8 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
         : buildAllocatorPortfolioFactsheetPayload(equityDailyPoints, {
             allocatorId: props.allocator_id,
             portfolioName: portfolio?.name ?? "My allocation",
-            computedAt: analytics?.computed_at ?? null,
+            // The date of the curve this page draws, not of the older portfolio analytics row.
+            computedAt: derivedCurveComputedAt,
             markets: activeVenues,
             startDate: equityDailyPoints[0]?.date ?? null,
             aum: analytics?.total_aum ?? null,
@@ -215,6 +217,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
       isRebuilding,
       equityDailyPoints,
       equityDailyReturns,
+      derivedCurveComputedAt,
       btcBenchmarkPrices,
       marksStart,
       marksTrailingSince,

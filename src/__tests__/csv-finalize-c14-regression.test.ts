@@ -113,6 +113,39 @@ vi.mock("@/lib/supabase/server", () => ({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     rpc: (name: string, args: Record<string, unknown>) => (rpcMock as any)(name, args),
     from: (_table: string) => ({
+      // The metadata UPDATE is on the admin client (Phase 305): one here is a defect.
+      update: () => {
+        throw new Error("the caller's client must not write strategies");
+      },
+      insert: (_rows: unknown) => insertMock(),
+      upsert: (_rows: unknown) => upsertMock(),
+      // One flexible chain serves both resolve-arm reads; the two terminal
+      // calls route to their dedicated mocks so tests drive each read on its
+      // own. eq/or return the chain itself, so filter-count changes in the
+      // route do not silently break the scaffold.
+      select: (_cols: string) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const chain: any = {};
+        chain.eq = () => chain;
+        chain.or = () => chain;
+        chain.order = () => chain;
+        chain.limit = () => dailiesRangeLimitMock();
+        // Phase 305: the strategies re-fetch is the admin client's; the only
+        // maybeSingle left here is the clock-safety guard's analytics read.
+        chain.maybeSingle = async () => ({ data: null, error: null });
+        return chain;
+      },
+    }),
+  }),
+}));
+
+// Admin client: reached only inside the after() enqueue epilogue, which this
+// file's after() no-op (below) never runs. Kept defensively.
+const adminFromMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    rpc: vi.fn(async () => ({ error: null })),
+    from: (table: string) => ({
       // 159-06 / RANK-07 — the chain grew a compare-and-set tail:
       // `.is("category_id", null).select("id")`. SCAFFOLD ONLY. `updateMock`
       // still decides the outcome and is still called exactly once per UPDATE,
@@ -133,33 +166,13 @@ vi.mock("@/lib/supabase/server", () => ({
         chain.select = (_cols: string) => tail();
         return chain;
       },
-      insert: (_rows: unknown) => insertMock(),
-      upsert: (_rows: unknown) => upsertMock(),
-      // One flexible chain serves both resolve-arm reads; the two terminal
-      // calls route to their dedicated mocks so tests drive each read on its
-      // own. eq/or return the chain itself, so filter-count changes in the
-      // route do not silently break the scaffold.
+      // Phase 305: the resolve arm's strategies re-fetch.
       select: (_cols: string) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const chain: any = {};
-        chain.eq = () => chain;
-        chain.or = () => chain;
-        chain.order = () => chain;
-        chain.limit = () => dailiesRangeLimitMock();
-        chain.maybeSingle = () => strategiesMaybeSingleMock();
+        const chain = { eq: () => chain, maybeSingle: () => strategiesMaybeSingleMock() };
         return chain;
       },
+      ...adminFromMock(table),
     }),
-  }),
-}));
-
-// Admin client: reached only inside the after() enqueue epilogue, which this
-// file's after() no-op (below) never runs. Kept defensively.
-const adminFromMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    rpc: vi.fn(async () => ({ error: null })),
-    from: (table: string) => adminFromMock(table),
   }),
 }));
 

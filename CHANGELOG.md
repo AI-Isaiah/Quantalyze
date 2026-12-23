@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.51] - 2026-12-23 — Phase 309 FLOWCARRY PR B: a Binance account is read whole, and a composite keeps its aged-out days
+## [0.133.162.136] - 2026-12-23 — Phase 309 FLOWCARRY PR B: a Binance account is read whole, and a composite keeps its aged-out days
 
 Needed before the first Binance key is connected. PROD held no Binance key on 2026-12-22, and its composites are all Deribit, so no stored figure changes. No MT5 figure moves.
 
@@ -18,7 +18,115 @@ Needed before the first Binance key is connected. PROD held no Binance key on 20
 - Booked: `309-BINANCE-OTHER-WALLETS-UNREAD` (COIN-M, funding, margin and Earn wallets, and a key that can never read futures), `309-COMPOSITE-ANCHOR-WITHOUT-BTC`, `309-COMPOSITE-REMOVED-MEMBER-ROWS` and `309-NEGATIVE-BALANCE-DROPPED`.
 - Not measured: whether Binance lets a key without the futures-trading permission read the futures balance. If it does not, such a key fails loudly on its first poll. Check it on the first key.
 
-## [0.133.162.46] - 2026-12-23 — Phase 309 FLOWCARRY PR A: a key's history stays correct after the venue stops serving it
+## [0.133.162.131] - 2026-12-24 — Five reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
+
+One CI run. Each part was reviewed on its own. No migration.
+
+- **#1621**: signed-in and admin pages: what failed outright or misled (Phase 315)
+- **Phase 315, ended session**: an ended session is named, and the wizard says only what it keeps
+- **Phase 313, Terms panel**: the factsheet no longer calls a missing period a backtest
+- **#1601**: a job that fails for good is reported once, and a real error can be told from a routine log line (Phase 306)
+- **#1658**: an empty second account no longer hides the allocation, and a silent one stays in it (Phase 293)
+
+**#1621.** No migration, no figure moves.
+
+**#1601.** Booked from the production hunt of 2026-12-22. Measured on PROD: 72 compute jobs ended `failed_final` in 30 days with no alert, and Railway tagged 109,162 lines as errors in 7 days, of which 97 were errors.
+
+Alerts and logs of the analytics service only. No migration, no page changes, no stored data is touched and no figure moves, MT5 included. The reconciliation alert of this phase is built on the nightly fill storage of #1605 and ships after it, in its own PR.
+
+**#1658.** From the multi-key check of 2026-12-23, defects D1 (first half) and D3. It changes the analytics service only, with no migration.
+
+### Root cause (#1658)
+- An account that had never held money produced no equity history and no reason the daily recompute accepts, so the recompute withheld the whole allocation.
+- When a new key's history began, the recompute took every key that had already gone silent as replaced by it. A key that was still connected and only silent then left the curve without being named.
+
+### Added (#1601)
+- **A compute job that fails for good raises one Sentry event** (`services/job_failure_alert.py`). It goes out only after the failed mark is stored, by the queue's own finality rule, so an attempt that will run again sends nothing. Events group by job kind and error class. The class is a fixed name, the leading words of our own message, or an eight-character hash. Raw venue text never leaves the process: signed urls, ids, the example symbol of a Binance failure and the cut end of a long venue page are dropped before hashing, so one fault is one issue.
+- **No alert per job during a reported MT5 outage.** A transient failure of a job that signs in to the terminal is silent while the outage page is open. Anything that cannot be read sends the alert.
+- **Sentry cron check-ins** for the nightly sync (`cron-sync`) and the hourly staleness check (`ops-staleness-check`), sent from code (`services/cron_checkins.py`). This is the first check from outside the database that the schedules run.
+- **A process-key attempt whose audit row could not be written raises one Sentry event**, at most one an hour. The error-rate alerts count these rows, and until now a failed write was only a warning in the log. The event names the error class and nothing about the user or the request. An attempt without a user, such as the landing-page check, never has a row and sends nothing.
+
+### Fixed (#1621)
+- **Risk charts are drawn.** Tail risk, Risk decomposition and Alpha/Beta draw their chart at 100% of a height that nothing set, so the tile showed text and an empty or squashed chart. The tile now has a height.
+- **Critical alerts show on phones.** The banner was hidden under 768 px and relied on an email the product does not send. It now shows at every width, grows with a long message, and has a full-size button. A check that failed for any reason says so instead of looking like "no alerts", and a refused acknowledge brings the alert back with a message.
+- **The date-range picker works at 390 px.** Under 640 px it is a sheet at the bottom of the screen with one month, stacked date fields and full-width buttons. From 640 px up it is unchanged.
+- **The graduation gate no longer says YES too early.** It checked the hit rate alone, so one intro with one hit passed. It now needs 20 intros and 40%, shows the progress, and names the third condition in the runbook (5 conversions), which this page cannot count.
+- **A failed read is an error, not "nothing here"**, on the admin pages for deletion requests, users, one user, intro requests and CSV submissions. "0 pending" deletion requests could have hidden a legal deadline. A request whose account is already gone no longer risks breaking the page. An intro without a snapshot shows a dash for its alerts, not 0.
+- **A refused strategy update reaches Sentry**, and so does a founder notice that got an error answer. The page itself has said "Not saved" since #1619.
+- **A review note cannot go to the wrong manager.** The reject window kept a cancelled note for the next strategy and did not say which strategy it was about. It names the strategy, and the note is dropped when it closes. A refused rejection shows inside the window, not behind it.
+- **The match engine switch says when a change could not be confirmed**, and reads the state again. The page ignored the answer.
+- Deletion requests: the approve and reject questions name the person.
+- **The strategy edit form is checked.** It wrote to the database from the browser with no check, so AUM -5, AUM 1e30, a capacity of -1, a 5,000-character leverage and a 60,000-character description were all stored. It now saves through `PATCH /api/strategies/[id]`, which refuses them, and the form says so beside the field before it sends anything. The rules are in one place (`src/lib/strategy-details.ts`), with the wizard's own limits. The route cannot write a name, a status or a key.
+- **A save that fails says what happened.** Offline, the form said "Not authenticated". It now tells apart no connection, an ended session, a strategy that is not yours and a save we could not confirm.
+- **The CSV preview says what was done to the file.** Percent figures are divided by 100 and the step said nothing. It does now, and it also says when dates were re-read as day-first and when a day lost 100% or more. The rules did not change. The service already made two of these notes, but they stopped at the CSV adapter; they now travel inside `preview`.
+- **A long name without spaces no longer hides the figures** in the strategy table. Only such a name gets a fixed width and may break.
+- **Saving the edit form leaves an audit entry** (`strategy.details_update`) with the stated AUM and capacity. The browser used to write them with no trace.
+
+### Fixed (Phase 315, ended session)
+- **An ended session is named where a link is revoked, a strategy is submitted and a profile is saved.** A refused revoke said "Try again", and nothing said that the link was still open. These three now say "Sign in again in another tab". In the strategy wizard the message opens the sign-in in a new tab, so typed details stay on the page, and it goes away once the person has signed in again. No connection is not called "signed out".
+- **A profile save that stored nothing reads as refused**, not as "saved".
+- **The wizard says only what it keeps.** The CSV wizard said "Draft saved", but only the strategy name survives a reload; it says "Name saved", and only when the browser stored it. Opening the wizard no longer shows "Progress saved" before anything was saved.
+- A failed link revoke in the scenario list is logged.
+
+### Fixed (Phase 313, Terms panel)
+- When a strategy went live before its record starts, Terms said in a warning colour "portion before live date is backtest". No day before the live date is in such a record, so there was no such portion. The row now says when the record starts, in plain text: "Live since Dec 25, 2022; the record starts Jan 1, 2023". No published strategy declares a live date today.
+- "hover or tap any cell for value" is no longer printed under the Daily Returns Calendar.
+
+### Fixed (#1658)
+- **An empty account that never held money is left out and named, and the rest of the allocation stays on screen** (`job_worker.py`, `exchange.py`). "Empty" needs proof from the venue's own balance answer: exactly nothing in it, no deposit or withdrawal, no return day. A failed or partial reading, an account in debt and an account that lost everything are not taken as empty and still withhold the figures. Binance, OKX, Bybit, Deribit and MT5 are covered.
+- **Only a key that was disconnected or left may be replaced by a new one** (`allocator_equity_compose.py`, `allocator_equity_derive.py`). A connected key that has gone silent keeps its last level and is named, as it already was when no new key arrived. The log counts each refused replacement, without a key id.
+
+### Changed (#1621)
+- Compute jobs has one jobs table instead of two, with the exchange, the trades and the kind of error. A count that could not be read is a dash.
+- Usage names events and widgets in words, not by their internal ids.
+- "Snoozed" on the match queue is "No attention needed", which is what the list holds.
+- Request and review cards, the queue filters and the preferences form stack on a phone. Labels are in sentence case.
+
+### Changed (#1601)
+- **Every log line is one-line JSON with `level` and `message`**, in `main.py`, `main_worker.py`, uvicorn, structlog and Python warnings, so Railway tags the real severity. httpx writes from WARNING up.
+
+### Removed (#1621)
+- "Teams with verified API data get 3x more allocator interviews" and the two sentences like it, in the submit dialog and the strategy form. No source for the figure exists. The dialog now says what a read-only key and a CSV each do, and its CSV button opens the page that takes a CSV.
+
+### Tests (#1621)
+- Each fix has a case that fails on the old code. jsdom has no layout, so the chart height and the picker are pinned by their cause (a definite height, no minimum width, both month buttons on the visible month).
+- The long-book desktop reading (`narrowcharts-longlabels-desktop-1280.json`) gains its 22nd chart, the Alpha/Beta chart that had no height before. The other 21 are unchanged. The entry is taken from the CI log.
+
+### Tests (#1601)
+- Redaction is proven in a fresh interpreter: a credential in a message, an argument, an access path and a traceback is absent from both output streams.
+- Every gate was seen red on pre-fix code or a neutered copy, then green.
+
+### Tests (#1658)
+- 27 new tests with figures worked out by hand. One runs an empty wallet whose trades or flows could not be read: no reason is stored for it, so the figures stay withheld. Each rule was taken out in turn: its test failed, and passed again with the rule back.
+- Three existing test files relied on a silent key being replaced; they now say that the key was disconnected.
+
+### Tests (SQL function gate)
+- Two entries of the list of known differences in `scripts/dump-sql-functions.ts` are deleted (`guard_reviewed_strategy_columns` and `require_approved_caller`). The re-dump of v0.133.162.105 brought both functions into the baseline, and the gate has failed every new migration PR since then.
+
+### Notes (#1621)
+- `docs/notes/alert-routing-v1.md` is updated: the banner is the only signal for a critical alert.
+- One part of the same review waits on held PR #1582: hiding the Organizations tab.
+- `strategies/page.tsx` is also edited by held PR #1613, in another place. The two merge without a conflict outside the version files.
+- A daily loss beyond 100% is still accepted. `csv_validator.py` says why (leveraged accounts, and percent files before they are divided). Whether to refuse it is a founder decision.
+- An owner can still write these columns past the route with a direct database call. Closing that needs a constraint, so a migration.
+
+### Notes (Phase 313, Terms panel)
+- A record that starts before the live date still says nothing about it. Whether a factsheet should state that is a founder decision.
+
+### Notes (#1601)
+- **Two things to set up in Sentry**, listed in `docs/runbooks/sentry-triage.md`: an alert rule on the tag `monitor.slug`, and room for two cron monitors in the plan. The monitors create themselves on the first check-in. Until the rule exists, a missed run notifies nobody.
+- **Known limits.** A job ended by the hourly orphan reaper raises no alert; the runbook has the query. A Python warning raised while `main_worker.py` imports its modules is still plain text. Attempts without a user are not in the error-rate alerts' count, as before.
+- Booked in `TODOS.md`: `[306-WIZARD-BROWSER-CHECK]`, a scheduled browser run through the wizard, once there are customers.
+
+### Notes (#1658)
+- **Which figures move.** Empty account: no stored figure; an allocation that was hidden appears. Silent key: the curve moves only for an allocation in which a connected key was silent for two nights or more when a new key's first returns came. The same holds for MT5 keys.
+- The page prints the name of a left-out empty account once #1564 is on main. Until then it is only stored, as for an account below one dollar.
+- If the key of an account that is empty today was replaced, that account's past can be missing from the curve until the new key has returns. The AUM is right, because the account holds nothing.
+- Money that sits only in OKX's Funding wallet is not in the balance OKX reports for trading, so such an account reads as empty.
+- An sFOX account is not covered: its balance answer cannot prove that it is empty.
+- A newly connected account that holds money and has fewer than two days of returns still withholds the figures. Changing that is a separate decision.
+
+## [0.133.162.118] - 2026-12-23 — Phase 309 FLOWCARRY PR A: a key's history stays correct after the venue stops serving it
 
 Every nightly derive reads a fixed window (365 days on Bybit, three months on OKX, 85 days on Binance) and replaces the key's stored flows with what that window returned. The returns older than the window stay stored. So a deposit that aged out would have changed every book level before it, and the oldest day of a Bybit read would have been recomputed from part of a day. **The first damage was due on 2027-01-23, on a Bybit key.** Nothing stored on PROD was wrong on 2026-12-22. No MT5 figure moves: MT5, Deribit and sFOX read their whole history every time and have no floor.
 
@@ -37,6 +145,865 @@ Every nightly derive reads a fixed window (365 days on Bybit, three months on OK
 ### Notes
 - An OKX funding-to-trading transfer is read from the venue every night until it is about three months old, so Phase 271's comparison of the two endpoints is unchanged. After that the last amount the venue served is carried. If Phase 271 finds that amount wrong, its fix must land before the transfer ages out.
 - Closed in `TODOS.md`: `[274-OKX-FLOW-FLOOR-TWIN]`, `[274-EMPTY-COMBINE-MARKS-CRASH]` and `[PROV-WRITER-23514]` (implemented since Phase 164.2). Booked: `[309-TINY-BASE-AT-THE-READ-EDGE]`, a day on a near-empty account that can be measured again once the peak before it ages out; no PROD key has one.
+
+## [0.133.162.117] - 2026-12-23 — A printed signed-in page is whole, and two CI checks no longer fail by chance
+
+Three small fixes in one run: the printed page belongs to Phase 312, the two CI fixes to Phase 310. No migration, no analytics change, no figure moves.
+
+### Fixed
+- **A printed signed-in page is whole.** Those pages scroll inside their own frame, and paper has no scroll, so only the first screen was printed. The whole page is printed now, without the navigation bars. Public pages print as before.
+- **A CI job no longer fails because one of the runner's own connections holds a port of the test database.** The start script has reserved its ports since #1589, but a connection opened before that keeps its port, and for 60 seconds after it is closed. The script now waits until no such connection is left, at most 3 minutes, and then starts. It failed `main` on 2026-12-23: port 54422 was held by a connection that had closed at most 3 seconds before the ports were reserved.
+- **The self-test of `scripts/ci-apt.sh` no longer fails on a slow runner.** In three scenarios the last simulated attempt had one second. A slow runner did not finish it, and the kill hid the message under test. It failed `main` once on 2026-12-23. Every attempt there now gets at least 3 seconds. How packages are installed does not change.
+
+### Tests
+- `e2e/reflow.spec.ts` prints a long page in the signed-in frame and expects more than two sheets and no bars. It reads the frame's classes from `DashboardChrome.tsx`.
+- `local-stack-lane-wiring.test.ts` runs the start script with a connection that disappears after three looks, and with one that never does. Both were seen red without the wait.
+- With a simulated command that takes 1.3 seconds, the old self-test fails with the message seen on `main`, and the new one passes.
+
+## [0.133.162.115] - 2026-12-23 — Phase 313: the daily calendar can be read on paper
+
+### Fixed
+- On a printed factsheet the month and weekday labels of the Daily Returns Calendar came out at about 5.6 pt. They print at 7 pt or more now, on My allocation too. The screen is unchanged.
+
+### Notes
+- Since v0.133.162.112 the compute date of a factsheet counts whole elapsed days for its colour as well as its text. The limits did not move (green up to 3 days, amber up to 7), but a factsheet computed 3 days and 14 hours ago now reads "fresh (3d)" where it read "stale (4d)". The end of the track record was already judged this way.
+
+### Tests
+- `e2e/factsheet-charts-width.spec.ts` measures the calendar's labels in the print layout, and that the calendar fits the paper.
+## [0.133.162.114] - 2026-12-23 — Phase 313: the factsheet's error and "not available" pages look like the rest of the product
+
+### Changed
+- When a factsheet cannot be loaded, or is not published, the reader sees the same page as everywhere else: the Quantalyze name at the top with a link home, one heading, a plain sentence, and what to do next. Both pages had their own older layout and buttons, and no way home.
+- The error page says "This factsheet could not be loaded" instead of "We couldn't render this factsheet".
+- Both pages come from `RouteError` and `StatusPage`. Status codes, the Sentry area name `factsheet-error-boundary` and the way out to `/browse` are unchanged; the Sentry event now also carries the correlation id.
+## [0.133.162.112] - 2026-12-23 — Phase 313: a client's own allocation is no longer described like a fund for sale
+
+### Fixed
+- My allocation read "My allocation operates as a allocator_portfolio strategy", listed fees "on request" and told the client to ask the manager for an offering memorandum. A scenario had the same fee list. Neither shows these blocks now. The factsheet of a published strategy keeps both.
+- The compute date of a client's own book came from the older portfolio record, not from the curve on the page, and with no date it was the time of the page view. It is the curve's own date now, and the line is left out when there is none.
+- The tear sheet said "(1d)" beside "less than a day ago". Both lines count whole elapsed days now, and the colour of the compute date follows the number it prints.
+- The small charts of returns around a win or a loss sat side by side by the width of the screen, so on My allocation at 1280 px each was 184 px wide. They now sit side by side only when their own section has room for two charts of 240 px. The public factsheet keeps its pairs, except in a window of 1024 to about 1036 px with a classic scrollbar, where they are one per row.
+- On a phone a long chart title touched its LOG button. There is room between them now.
+- The median in the return quantiles was printed in teal, even when it was negative.
+
+### Changed
+- My allocation and a scenario have a short section "How these figures are calculated": compute date, risk-free rate, and whether returns are compounded. A scenario's strategies, with their types and markets, are under "Composition".
+- The description of a published strategy reads "an arbitrage strategy", not "a arbitrage strategy". A strategy listed as "Other", or with no type, "is a strategy"; it was called systematic, which nobody had said. Stored codes print without underscores.
+
+### Tests
+- `MetricsColumn.offered-only.test.tsx` covers a client's own book, a scenario and a published strategy, in both layouts. The own-book page test reads the real payload.
+- `e2e/factsheet-charts-width.spec.ts` refuses a signature chart narrower than 240 px at four widths, and two in a row in a 400 px section.
+
+## [0.133.162.111] - 2026-12-23 — Phase 312 UIKIT PR-1: one set of shared parts, one error page, and a lint check for colours that name no token
+
+Phase 312 UIKIT PR-1. The pages drew the same object in several ways: three to nine versions of a panel, a table header, a badge, a dialog. This PR ships the one version of each, with names and props that the page work of Phases 313 to 315 builds on. No migration, no figure moves.
+
+### Added
+- **One set of parts** in `src/components/ui`: `DataPanel` (every chart, table and KPI strip: square, flat, hairline), `Eyebrow`, `Drawer`, `ButtonLink`, `FormError`, and `SkeletonPanel`. The focus ring and the AA-checked tint and ink pairs live in `src/lib/design-tokens`. DESIGN.md names each part and when to use it.
+- **One error page** (`RouteError`, `StatusPage`) in place of ten layouts: what failed, a reference to quote, Try again, and a way out that does not run the page that failed. Browse gets its own, because the root page's way out is Browse.
+- **A lint rule, `no-undefined-design-token`.** A colour class or a `var(--…)` that names no token draws nothing, and nothing reported it. Tailwind itself is the oracle, so the rule keeps no list. Seven files are exempt because held PRs edit them; their fix goes into a follow-up PR.
+
+### Changed
+- Table headers are `StrategyTable`'s mono caps label. Badges are the 4px caps chip of DESIGN.md, ownership and "Yours" chips included. Fields have a 6px radius like buttons.
+- Dialogs have one width (512px) and are announced by their title. The page behind stops scrolling. While a request runs, a dialog cannot be closed, so its failure has somewhere to show.
+- Page titles use the title size of DESIGN.md and wrap on a phone. Amber notices use the amber tokens.
+- Tooltips close with Esc, stay while the pointer moves onto them, and show above an open dialog.
+- Small buttons are 44px high on a touch screen. The focus ring is the solid accent (6.4:1; the old half-transparent one was 2.3:1). Reduced motion is honoured on every page.
+
+### Fixed
+- **Things that were drawn without a colour are drawn.** The discovery page, saved scenarios, the mandate panel, the star toggle, the profile form and three drawers used names that no token defines.
+- **A crash on seven sections reaches the error log.** A boundary stops the error, so a section that did not report hid it: sign-in, admin, compare, strategies, wizard, allocations and the dashboard.
+- An error page no longer prints anything about saved data, which it cannot know: the page may have failed right after a successful save.
+- Input, select and textarea errors are tied to their field for a screen reader.
+- The page shown when the root layout fails uses the product's fonts.
+
+### Tests
+- `Drawer.test`, `DataPanel.test`, `kit.test`, `RouteError.test`, and red and green cases for the lint rule. `error-boundaries-retry.test` asserts exactly one report per boundary and covers 11. The `StrategyTable` mount fixtures carry the new header and badge classes.
+- Two e2e specs looked for an error heading that no page prints any more; they look for the current one.
+
+### Notes
+- Colours outside the palette, the chart palette, navigation, and the hand-made side panels follow in the next PRs of this phase.
+- Found in the review of this PR and fixed: a second Esc closed a dialog during a request; a press on the backdrop lost keyboard focus; the sign-in error page did not fit its column.
+
+## [0.133.162.110] - 2026-12-23 — The new factsheet look, and a home page with only true claims; owners read their own strategy through the server
+
+One CI run for #1620 (Phase 313), #1633 (Phase 314) and the owner reads (Phase 305). The founder approved the look of the first two. Each was reviewed on its own. No migration, no analytics change.
+
+**#1620.** The factsheet's charts were drawings of a fixed size, scaled to the screen. On a phone the equity chart's axis text came out at about 4 px, and a chart saved from the page lost its curve, its colours and its name. Caveats were 9 or 10 px, in italics or in mono. No figure changes. Maximum drawdown is shown at two decimals on the headline strip, on the share card and in the stress table, as the display contract says for tail risk.
+
+**Phase 305, owner reads.** Web only. No migration, no analytics change, no figure moves. It prepares a later migration that limits who may read eleven internal columns of `strategies` and `strategy_analytics`.
+
+### Security (#1633)
+- **Every page that carries a share token now answers `noindex, nofollow` as a response header**, on `/factsheet-share/*` and `/scenario-share/*`, so redirects, 404s and errors are covered too. The shared scenario had no noindex at all before this. `robots.txt` allows everything and names neither path: a crawler has to be able to open a page to read its noindex, and naming the path would advertise it. Both ship in this one release, with a test that reads the token routes from disk and fails when a new one lacks either.
+- **A tab that opened a share link never starts Plausible or any of the three PostHog clients**, also after the reader clicks away, reloads and presses Back. PostHog records the first address and the referrer when it starts, and one of the three, the factsheet's own client, had no such gate. A browser that refuses storage is covered until the reload only. Sentry already removes share tokens from every event.
+- The shared scenario sends no referrer, like the shared factsheet.
+
+### Changed — charts (#1620)
+- **Every factsheet chart is drawn at the width of its own box** (`useChartWidth` in `ResponsiveChartFrame.tsx`), so 10 px text is 10 px at 390, 768, 1024 and 1440 px. Heights are fixed, so nothing moves when the page takes over from the server. Dates thin out by the room they have.
+- **A chart saved as SVG or PNG is a complete picture**: 960 px wide whatever the screen, with its curve, colours and fonts, the strategy's name, the chart's title and legend, the days it covers and where the record comes from. It repeats what the page says about leverage, basis, unit, conversion to USD, days that are missing, rebuilt or extreme, accounts that could not be included, and a strategy that is not published. If the image cannot be made, the menu says so.
+- On paper every chart is redrawn for the printed column, including the ones that printing itself loads.
+- The timeline's two handles work from the keyboard: arrows for a day, Page Up and Page Down for 30, Home and End for the limits. The figures follow when the key is released.
+- The daily returns key shows the two colours the bars are drawn in, the signature charts draw the strategy in the accent, and the end-of-year key names both bars.
+- The correlation matrix keeps every cell and scrolls on a phone. Its text is dark on light tints, where white was hard to read, and its tints follow the colour-blind palette.
+- The box plot states what its whiskers are and draws no end cap on a whisker that is cut short.
+
+### Changed — page and tear sheet (#1620)
+- **Caveats are upright 12 px text.** They were 9 or 10 px, in italics or in mono. Every panel heading has one style.
+- **Notes about the data sit in one block under the masthead**, across the page: an update in progress, the last trade fetch, days that are missing and days rebuilt from a statement. They used to be stacked in the narrow date column. The block takes no room when there is nothing to say.
+- **Plain wording.** The event charts read "BTC around a win" and "Strategy around a loss" and say what their lines and bands are. "Underwater chart for accumulated capital" is "Drawdown", "N<126 — noisy" is "no value yet", and "heavy compute, defaults open" is gone. The line that promised a full thesis from the author is gone, because no page collects one.
+- **The figures in Main metrics line up** in one column across Record, Returns and Risk, and the worst-drawdowns table fits its column, with the length of each leg under its date, counted in days that have a return.
+- The headline strip has one hairline between cells, and seven figures leave no empty box.
+- The tear sheet carries the full addresses of the factsheet and of the disclaimer, the factsheet's document number, and page numbers. It is called "Tear sheet" everywhere.
+- Phones get a hint about tapping a chart and dragging the ends of the timeline, instead of one about wheels and keys.
+- A visitor's factsheet ends with the legal links, like every other public page.
+
+### Changed (#1633)
+- The home page explains the three sources with the same labels the factsheets use, is left-aligned, and has one action per section. It still does not wait for its figure (#1590); the three figures of that version are replaced by the one exact count.
+- The dead-link page is a finished page: header, one sentence, one action, legal links, in the product's own fonts and on the home page's left edge. It still requests nothing from another host: the two fonts are small copies served from `/factsheet-share/fonts`, with their licences.
+- A shared scenario has a header, the risk line, legal links and a neutral title. Shared factsheets end with the legal links.
+- Home, Contact and the legal pages have their own titles, descriptions and canonical addresses, and links to them show one share image. Legal text is unchanged.
+- The two factsheet PDF routes are noindex, so search results lead to the factsheet page and not to a copy of it. `/portfolio-pdf` and the tear sheet page already were.
+
+### Changed (Phase 305, owner reads)
+- **The sync status of a strategy comes from a new route, `GET /api/strategies/[id]/sync-status`.** It checks that the strategy belongs to the signed-in user and then reads on the server. The wizard, the key card and the progress line used to read the columns directly from the browser. A strategy that is not theirs and one that does not exist get the same answer.
+- **Review notes and the wizard session id are read on the server too**, always limited to the signed-in user. If the notes cannot be read, the list shows its error, as before, so a row never silently loses its feedback.
+
+### Fixed (#1620)
+- `/factsheet/<id>/v2` answered 200 for a strategy that is not published, where the factsheet's other addresses answer 404. No name or figure was shown. Its loading skeleton started the response before the page could say so; the skeleton is gone.
+- A public link that could not be copied says so. The failure was only logged.
+- A factsheet that was never computed shows a dash for its date, not "N/A".
+- "Page 1 / 1" is gone from the foot of a page many screens long.
+- **No headline figure breaks over two lines and no headline label is cut.** On the tear sheet "-19.1%" was split and "CUM. RETURN" lost its end. The number of columns now follows the longest figure: nine on a laptop, three on the tear sheet and on paper, two on a phone. A long description no longer pushes the dates under the name.
+- The Terms panel says "added up, not compounded" for a composite whose returns are summed. It said "compounded" for every strategy.
+- The rolling beta chart no longer says "90 days" when a short record uses a 30-day window.
+- On the cumulative returns chart, "recorded equity from" and the unit codes have their own room above the curves. They were printed across them. The average of a rolling chart is named at the left, where there is no line.
+- A screen reader hears the rolling beta and correlation charts as the strategy against the benchmark. It heard them as the strategy divided by it, which is true only of the ratio chart.
+- Drawdown labels, data-gap labels and warm-up labels no longer run into each other or over the axis.
+- Client components print numbers in one fixed format, so a German browser no longer disagrees with the server (`BatchDPanels`, `AnalyticalPanels`, `HistogramChart`).
+- The Y-axis scale switch is announced as two pressed or unpressed buttons, not as tabs without panels.
+
+### Fixed (#1633)
+- **The preview card of a factsheet link printed "verified" for every strategy.** It now draws the strategy's own source label: API verified, CSV uploaded or self-reported. When the label cannot be read, the card draws none and is not cached. The card uses the brand's typefaces and steps the name down in size instead of cutting it.
+- **The home page is laid out around the source of each record.** The sentences themselves were corrected in v0.133.162.106.
+- **The home page's counts.** The introductions count was always 0 for a visitor, because row security answers them with nothing. The assets figure was typed by managers. Both are gone. What is left is the exact number of published strategies with the day it was read. If that read fails, the page prints no number.
+- **The sample factsheet on For quants carried invented figures and a verified badge.** It is now labelled "Sample, not a real strategy", and every figure is computed from the sample's own curve.
+- **On a Browse category the filter bar slid over the header while scrolling** and hid the logo, "Log in" and "Sign up" from 768 px up. The header is now drawn above it (`header-over-filters.test.tsx`, seen red without the fix).
+- The browser tab showed the framework's default icon. It shows the site's own now, and phones get a home-screen icon.
+- **A shared factsheet link called itself dead after a database error.** A failed read now shows the error page with "Try again". Unknown and revoked links still get the same answer as each other. A live link whose factsheet could not be read also offers "Try again"; it used to say the data was not available yet.
+- `/sitemap.xml` and `/robots.txt` led to the sign-in page or nowhere. The sitemap lists the public pages and the published, non-example factsheets. If the read fails it answers an error, not an empty list.
+
+### Fixed (Phase 305, owner reads)
+- A lost request does not end a running sync: the status read repeats after 1, 2 and 4 seconds, and a rate limiter whose store is down lets it through.
+
+### Removed (#1633)
+- Five starter-template images in `public/` that nothing used.
+- Two census exemptions for the assets read and one row for the sample card's date, neither of which exists any more.
+
+### Tests (#1620)
+- `e2e/factsheet-charts-width.spec.ts` measures text size, overlap and chart heights in a real browser at four widths, and saves a real SVG and PNG. It joins the seeded list (`SEEDED_SPEC_COUNT` 28 -> 29).
+- `charts-at-width.test.tsx` and `chart-export.test.tsx` are new. `no-hover-panels-viewport.test.tsx` is deleted: it pinned the scaled drawings this change removes.
+- The chart goldens and the two 1280 px readings are taken again in CI, because the charts are drawn differently on purpose.
+- Two censuses moved: the constant negative tones (`TimeSeriesChart` 1 -> 3, `DistributionPanels` new at 1) and the readers of `computed_at` (one new plumbing row).
+- `page-type.test.tsx` refuses text below 10 px, italics outside the display serif and letter spacing off the scale anywhere under `src/app/factsheet`, and pins the notes block and the failed copy.
+- The tear sheet's test pins its addresses, its document number and its page numbers. Tests that pinned the old wording read the new one.
+- The browser test also checks every headline figure, label and benchmark line at six widths on the factsheet and the tear sheet, and on paper.
+
+### Tests (#1633)
+- `route.trust-tier.test.tsx` renders the real card for each source and for a failed read. `route.cache-ttl.test.tsx` now proves that a card with figures is not cached when its source or its fonts could not be read. `tab-icon.test.ts`, `sample-factsheet.test.ts` and new bans in `public-truth-census` hold the rest. The card, the count, the old claims and the sample curve were each seen red with the fix removed; the icon test was checked against the rejected file only.
+- New: `token-routes-noindex`, `sitemap-published-only`, `public-metadata`, the scenario share layout and the usage-events client. The factsheet client's tests open each share link, go to a public factsheet and fail on the old code. The share-lane header, Plausible, share page and dead-link tests grew.
+
+### Tests (Phase 305, owner reads)
+- `src/lib/signed-in-dollar-census.test.ts` fails when code outside the server's own client selects, filters, orders by, embeds or returns one of the eleven columns, or asks for every column.
+
+### Notes (#1620)
+- `DESIGN.md` gains a Charts section with these rules.
+
+### Notes (#1633)
+- Five legal sentences make the same claim and stay as they are until the founder rules on them: one in the Privacy Policy ("exchange-verified trading strategies"), two in the Risk Disclaimer, one in the Terms and one in the investor attestation (all "exchange APIs"). The census names each with an exact count.
+- The three typefaces are bundled in `assets/og-fonts` under the Open Font License, licence texts included.
+- The shared scenario page itself still answers a database error with a 404. That file is being changed by a held PR, so the fix is stacked on it and held too.
+- The error page's second link still leads a visitor to sign-in. A share-specific error page follows with the shared error component.
+
+### Notes (Phase 305, owner reads)
+- Deploy order: this version has to be live before the migration that takes the read rights away.
+
+## [0.133.162.109] - 2026-12-23 — Phase 315 APPPAGES: export my data, honest answers on introductions and sign-out, and the BTC line in a scenario
+
+No migration. No figure is calculated differently and no MT5 figure moves; one chart that was always empty is now drawn.
+
+### Added
+- **Profile, Account: "Export my data".** The export has existed as `POST /api/account/export`, but no page called it. The button downloads the file. A refusal says why: one export a day and when the next is possible, signed out, or too large.
+
+### Fixed
+- **A repeated introduction request shows where the first one stands.** The factsheet normally shows the stored status. When that read failed, or in an old tab, the request could be sent again; `/api/intro` then answered 409 without a status and the button showed "Pending review", even after a decline. The answer now carries the status of the existing request. If it cannot be read, the page says the request exists and claims no status.
+- **A failed sign-out keeps the drafts and says so.** The browser's saved drafts were removed before the sign-out was known to have worked, and a failure showed nothing. They are now removed after a successful sign-out and before the login page opens, so the next person on the device still finds nothing (T-13-02-01). A session that was already gone counts as signed out.
+- **The "BTC Benchmark" checkbox of a scenario draws the BTC line.** The chart chose its comparator once, when it mounted. BTC's prices arrive later, so the choice stayed "none" and the checkbox did nothing. The chart now follows the data until the user picks a comparator (`factsheet-context.tsx`).
+- **"Cumulative Returns vs Benchmark" is no longer empty in a scenario.** It shows the scenario's curve divided by BTC's, both from 1.0, with a gap on a day without a BTC close.
+- **A scenario chart says "vs BTC" only where a BTC line is drawn.** The daily returns, rolling, drawdown and underwater charts would otherwise have named BTC, for screen readers and partly under the title, without a BTC line. The names on published factsheets do not change (`namesComparator` in `TimeSeriesChart.tsx`).
+- **A chart without anything to draw is left out.** A scenario's BTC is a curve without a beta or summary figures, so there is no empty rolling beta chart and no column of dashes under "BTC" in Main metrics. Other factsheets keep every chart they had.
+
+### Tests
+- Each fix has cases that fail on the old code: the click calls the route, a 409 with "declined" does not show "Pending review", a failed sign-out leaves a draft in place and a successful one removes it before the redirect.
+- The two stored 1280 px readings of the scenario hold the new scale of "Cumulative Returns" and the added chart.
+- The chart mounts without BTC, receives it, and must name BTC; with the box cleared it must not. The ratio is checked against hand-computed values.
+
+### Notes
+- Whether someone may ask again after a decline is a product decision and is not changed.
+- BTC's own CAGR, volatility and Sharpe, and alpha and beta, are still not shown in the scenario's Main metrics. Alpha and beta stay in the section below the chart.
+
+## [0.133.162.108] - 2026-12-23 — Six reviewed changes in one: signing in leads to the page you wanted, a wrong address says so, the Admin role asks first, and the landing page does not wait for its figures
+
+One CI run for #1648 and a wrong-address fix (Phase 314), a confirmation step for the Admin role (Phase 311, UX-22, seen live on 2026-12-23: one click on "Grant" on a user's admin page made that user an admin), #1590 (Phase 310), the name of the return at the top of My allocation and Scenario (Phase 293, U29) and a hand-started picture run. Each was reviewed on its own. No migration, no analytics change, no figure moves.
+
+### Added (picture run)
+- **`.github/workflows/ux-pictures.yml`**, started by hand only. It boots the local-stack lane on its own runner, seeds one invented allocator and photographs three pages at 390, 768, 1024 and 1440 px: the first screen and the whole page. The pictures are an artifact kept for 3 days.
+- **`e2e/ux-pictures.spec.ts`**, the one test it runs. The allocator has two accounts, a book of $1,000,000, 400 days of returns and two open positions, plus two sample strategies in a scenario. The test refuses any database that is not on its own machine, and it checks that the pages are filled before it takes a picture.
+
+### Security (#1648)
+- For the record: before 0.133.162.102 a crafted sign-in link could send a signed-in user on to another site. That version closed it, and the live site was checked on 2026-12-23, signed in and signed out.
+
+### Security (Phase 314, wrong address)
+- The sign-in gate lets nothing new through. For a wrong address the requested one is never passed on: the proxy answers with one fixed address that no page, file or handler has, without the query. A real route that somebody forgets to list in `route-contract-manifest.ts` therefore says "not found" to a signed-out visitor and does not open. The list decides only which of the two messages is shown.
+- A wrong address inside a guarded section, such as `/admin/no-such-page`, still asks for a sign-in and reveals nothing.
+
+### Security (picture run)
+- The repository is public, and so are the log and the artifact. The run reads no repository secret, masks the keys of its own database, uploads only `.jpg` files and logs out of the image registry before the product is built.
+- It writes no cache, because `main` trusts what a cache holds. It only restores.
+
+### Fixed (#1648)
+- **A link to a protected page ended on a bare sign-in form, and the page was forgotten.** The sign-in form now says "Sign in to open that page." and leads there afterwards, query included, so a shared comparison link works. The proxy never set the `redirect` value that the sign-in page already accepted.
+- The protected page's own query no longer reaches the sign-in page as if it were its own. A page address with `error` in it made the form talk about a failed email link.
+
+### Fixed (Phase 314, wrong address)
+- **A mistyped address asked a signed-out visitor to sign in**, which promised a page that does not exist. It now shows the not-found page with status 404. A signed-in reader already got that page.
+
+### Fixed (Phase 311, UX-22)
+- **Granting or revoking Admin takes a second step.** A window names the person and says what an admin can do. Cancel, Escape and the X send nothing, confirming sends one request. The other roles keep one click.
+
+### Fixed (#1590)
+- **A visitor sees the landing page at once, also when the database does not answer.** The page read three figures (published strategies, AUM tracked, introductions) before it sent anything, and a failed read is retried for about 7 seconds, so the headline and the buttons waited too. The figures now stream in behind the page (`src/app/(marketing)/page.tsx`).
+
+### Fixed (Phase 293, U29)
+- **"YTD TWR" named the wrong period.** The figure is the return of the whole record, so the label was wrong for every record that began before 1 January. It now reads "Cumulative Return", the name the scenario comparison table and the factsheet already use for it. My allocation adds "since" and the first day, Scenario adds the first and the last day of its period. A day that is not known is left out.
+- The first day on My allocation is that of the oldest key that counts in the figure. A key with no weight is skipped, as is a day its key sits out.
+
+### Tests (Phase 314, wrong address)
+- `proxy.test.ts` pins the fixed answer for every method and fails if something of ours could answer the fixed address.
+
+### Tests (Phase 293, U29)
+- `whole-record-return-label.test.tsx` pins a hand-computed +4.50% for a record that began in November 2025. On the old components the figure is the same and the label fails.
+
+### Tests (picture run)
+- `ghcr-login-before-image-pull` lists the new job. `ci-apt-bounded` counts 19 steps that install system packages and 15 callers of the wrapper.
+
+### Notes (#1648)
+- An API address opened as a page is not remembered.
+- A session the server has revoked while its cookie looks valid still ends at the plain sign-in page.
+
+### Notes (#1590)
+- Until a figure is read, and when it cannot be read, it shows the same dash as before, never a 0. Failed reads are logged and reported to Sentry as before.
+- With JavaScript switched off the three figures stay dashes, because the browser swaps streamed content in with a script.
+- `/browse` still waits for its read: the category list is that read.
+
+### Notes (Phase 293, U29)
+- No figure moves, MT5 accounts included. The page data carries one more field, the first day.
+- This repairs the words only. #1604 and #1609 bring the real year-to-date figure and its label.
+
+### Notes (picture run)
+- Two trial runs on throwaway branches, `51355475971` and `51360060910`, delivered 24 pictures each. Every page was looked at.
+- The Overview at 390 px is longer than the tallest picture (16,000 px), so its end is missing there.
+- The log shows the standard key that the Supabase CLI prints for every local stack. It opens nothing outside such a stack.
+- A second PR will add more views and photograph two versions of the product with the same data, only from branches of this repository.
+
+## [0.133.162.107] - 2026-12-23 — Phase 313: charts are readable beside the sidebar at 1024 px
+
+### Fixed
+- On My allocation and Scenario at 1024 px the charts were 135 px wide, with buttons and headings cut and the right half of the page empty further down. The page split into charts and figures by the width of the screen, and the sidebar takes 260 px of it. It now splits by the width of its own area as well, so beside the sidebar the figures sit under the charts until there is room for both. The public factsheet has no sidebar and keeps its layout.
+- Key figures in the metrics list (Sharpe, maximum drawdown, return since inception, alpha and the current rolling Sharpe among them) were printed in teal to stand out. Teal reads as "good", so a drawdown of -43.21% and a Sharpe of -0.26 looked like good news. They stand out by weight now.
+
+### Tests
+- `e2e/layout-narrow.spec.ts` measures the first chart on My allocation and on Scenario at 1024 px with the sidebar shown, and at 1263 px (1280 px beside a Windows scrollbar).
+- Tests that read the teal on these figures read the weight. The one for the main figures also refuses the teal.
+
+## [0.133.162.106] - 2026-12-23 — Seven reviewed changes in one: public pages state where a record comes from, contact messages are never dropped, introductions work to the end, and composites and process-key alerts are fixed
+
+One CI run for #1636, #1639, #1642, #1643, #1645, the intro completion (Phase 311) and the composite approval (Phase 294). Each was reviewed on its own. No migration, no analytics change, no figure moves.
+
+The intro completion was seen live on 2026-12-23: on an "Intro made" request, "Mark Complete" and "Note" were refused every time. It is taken out of #1616, which is held for another reason. #1645 is taken out of the larger Phase 306 PR, because the old alert mailed four times between 22 December 15:00Z and 23 December 10:00Z. A composite is a strategy built from several keys.
+
+### Removed (#1645)
+- **The founder alert "No process-key attempt for more than two windows."** It fired about 50 minutes after each onboarding burst ended, once per last attempt, and then stayed silent, also in a real outage. A window without attempts now answers `ok: true` with `total: 0`.
+
+### Added (#1645)
+- **A failed process-key attempt raises one founder alert** (`process_key_failed`), sent after the reply. It covers our own faults and venue faults: a timeout, an unreachable or failing analytics service, an open circuit breaker, a refused service token, a venue that did not answer. The user's own bad input stays silent, such as a refused key, a bad file or a rate limit. One alert covers one flow, code and hour. The event carries the flow, the status and the code, nothing about the user.
+
+### Changed (#1639)
+- **`/api/intro` writes the request with the server's own database access, after all its checks.** Approval, role, attestation, body limits and rate limit run first, as before, and the requester always comes from the session. Until now the row was written with the signed-in user's access. A later migration can then take that access away.
+
+### Fixed (#1642)
+- **"No self-reporting", "the only platform where performance data comes directly from exchange APIs" and their relatives are gone** from the home page, Browse and its Crypto SMA category, the site description, the sign-up form and the retired report page. The product also lists CSV uploads and self-reported records, and the factsheet says so. These pages now say that each track record states its source: exchange API, CSV upload or self-reported.
+- The home page's strategy count is labelled "Published strategies", which is what it counts.
+
+### Fixed (#1643)
+- **The contact form and the call request threw a message away and still said it was received** when the hidden "website" field came back filled in. A password manager can fill that field for a real person, and security and privacy requests use this form. Such a message is now stored. Its text starts with "[Possible spam: the hidden form field was filled in]", which the admin list shows.
+- **A flagged call request does not use up the one call request stored per email and day.** It is stored as a contact message that says where it came from, so a bot using someone's address cannot make their own request disappear.
+- Flagged messages raise the founder alert too, at most 10 an hour together (`flaggedLeadAlertLimiter`), so a bot cannot bury the other alerts. Past that the message waits in the admin list, which says why no alert went out.
+- The hidden field carries the attributes that tell password managers to leave it alone, the same set the API key fields use. `autocomplete="off"` alone does not stop them.
+
+### Fixed (#1639)
+- **Only an available strategy can be requested.** It must be published, or the founder must have introduced it to this allocator. An introduction the allocator recorded for themselves on a flagged holding does not count. The strategy being replaced must be in the allocator's own portfolio.
+- **"Not available" and "does not exist" get the same answer** (404), and every attempt counts against the rate limit. Both intro buttons show "This strategy is not available for an introduction."
+
+### Fixed (Phase 311, intro completion)
+- **"Mark Complete" and "Save Note" work on an "Intro made" request.** `/api/admin/intro-request` only ever changed pending rows and answered 409 to the rest. It now reads the row's status and allows the steps that can follow it: a pending request can be made, completed or declined, an accepted one can be completed.
+- **A saved note changes nothing but the note.** On a pending request it also set the response date.
+- **The note window shows its own error.** The message appeared on the page behind it. When the request changed in the meantime, the admin reads that and the list reloads.
+- The audit row names the true status before the change. A manager's answer that lands in between is still never overwritten.
+
+### Fixed (Phase 294, composite approval)
+- **Approving a composite no longer fails because its finished job was cleaned up.** The approval checks that the composite's last computation finished. A nightly cron (`retention_compute_jobs_done`) deletes finished jobs after 30 days, and the missing job read as "composite computation is not complete" (409), so a composite that waited longer could not be approved without a new sync. A missing job now counts as finished when the analytics are computed, the composite computation itself stamped them (`composite_stitched`), and they are 30 to 90 days old.
+- **Everything else is still refused.** A failed, waiting or running job, a missing or unreadable date, and a failed read of the job never approve.
+
+### Fixed (#1636)
+- **The key step no longer promises markets we do not read.** It said "Spot + Linear + Inverse supported" for Bybit and "Spot + USDⓈ-M Futures + COIN-M Futures supported" for Binance. The reader asks Bybit for USDT and USDC contracts only and Binance for the USDⓈ-M futures income only, so a manager trading anything else got a record without it. Both key steps now say what is counted from the trade history and what is not, and what is read once a day after connecting: the account's value on Bybit, the spot wallet and the open profit of the USDⓈ-M positions on Binance. OKX says that an account with results or fees in another coin usually cannot be read and that options are not supported; spot and margin are no longer promised. Deribit names futures too.
+
+### Tests (#1642)
+- `public-truth-census` bans the old claims on public pages, Browse and the category sentences now included.
+
+### Tests (#1643)
+- `route.test.ts` pins the stored text, the alert and the answer for both forms, the place outside the one-per-day rule, the alert cap, and that a flagged message over the rate limit is refused before anything is stored.
+
+### Tests (#1639)
+- The route test covers both refusals, the founder introduction, each failed read, the approval check and a requester named in the body. All of them fail on the old route or when the check is removed.
+- The test that listed the columns of the signed-in insert is removed: the insert no longer depends on that access.
+
+### Tests (Phase 294, composite approval)
+- Each condition has a case that goes red when it is removed, and every refusal also checks that nothing was published.
+
+### Tests (#1636)
+- `src/lib/venue-coverage.test.ts` reads the lists out of the analytics service (`_BYBIT_FILL_CATEGORIES`, the OKX instrument types, the Binance income call, Deribit's `classify_instrument`) and fails when a sentence and a reader differ. Both steps must take their captions from `src/lib/venue-coverage.ts`.
+
+### Notes (#1642)
+- Five legal sentences make the same claim and stay until the founder rules on them: one in the Privacy Policy, two in the Risk Disclaimer, one in the Terms and one in the investor attestation. The census names each with an exact count.
+- The wording is that of the larger PR #1633, brought forward. That PR also replaces the sample factsheet's "verified" badge and the home page's other figures.
+
+### Notes (#1643)
+- Marked messages count against the same limit as any other: 10 a minute for each address. A flood from many addresses is not stopped by it, and was not before for messages that left the hidden field empty. Marked ones now take a row each.
+
+### Notes (#1639)
+- No migration. It works with today's database access and also after direct inserts are closed.
+
+### Notes (Phase 294, composite approval)
+- **Over 90 days old with no job, the composite needs a new sync before it can be approved.** Failed jobs are deleted after 90 days (`retention_compute_jobs_failed`), so past that age nothing shows whether a later computation failed. If one of its keys no longer works, that sync cannot succeed and the composite stays refused.
+- The two periods are constants in `src/app/api/admin/strategy-review/route.ts`. No test compares them with the cron definitions, so a migration that changes either retention must change them too.
+
+### Notes (#1636)
+- The gap itself stays: a Bybit inverse, COIN-M or spot trade in the history is still not counted. This entry only makes the page say so.
+- `/security` and `/for-quants` were read for the same claim. Neither names a market segment.
+
+### Notes (#1645)
+- **What the old alert was meant to catch, and what does it now.** An analytics service that cannot be reached or refuses our key: the hourly production prober, which alerts since Phase 310, and the new alert on the first affected attempt.
+- **Not covered, before or after:** a wizard that breaks in the browser before it submits, and a failed write of the attempt's audit row. That write logs one warning in the analytics service and leaves the error-rate monitor without its count.
+- The two error-rate alerts stay as they are. They need 20 attempts in 15 minutes.
+
+## [0.133.162.105] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 26192e26
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51359932863`, after the PROD apply of merge `26192e26`: sha256 `c128b492…` → `205004ed…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 165 → 167, distinct function names 163 → 165, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056010_reviewed_strategy_columns_locked.sql`, `20261224056020_approval_before_strategy_and_share.sql`, `20261224056030_no_client_upload_to_storage.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.104 → 0.133.162.105.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=379 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 167 — MATCH 164, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51359932863` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51359932863` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.104] - 2026-12-23 — Phase 305 ACCESSLOCK step 2: a published strategy keeps the details it was reviewed with, and an account needs approval before a strategy or a share link
+
+**Merging applies three migrations to TEST and then to PROD.** They add two trigger functions and three triggers, make one table read-only for signed-in users and drop one unused storage policy. No existing function is replaced, no content of a row changes, and no figure moves (P-12).
+
+### Security
+- **A published or pending strategy keeps the columns its figures and its identity rest on** (`20261224056010_reviewed_strategy_columns_locked.sql`). Its owner still edits what the edit form saves, the contact address, the ownership mark and the status. The linked key can be replaced by another key of the same exchange account, because credentials expire; a key of another or an unknown account is refused. The account is the one our server stored when it checked the key. Every other column is fixed until the strategy is archived, changed and submitted for review again. The category can be changed but not emptied. A column added later is fixed until someone adds it to the list. The service role, the database's own functions, key removal and the erasure are not limited.
+- **The member keys of a composite are written by `set_wizard_composite_members` only.** Signed-in users keep reading their own rows.
+- **An account that waits for approval creates no strategy and no share link** (`20261224056020_approval_before_strategy_and_share.sql`). The pages and routes that create a strategy already asked for approval; the share route now asks too, and the database holds the rule for both. Nothing in the sign-up path needs a strategy before approval. Existing strategies and links stay as they are, and a link can always be revoked.
+- **No client uploads files to storage** (`20261224056030_no_client_upload_to_storage.sql`). The bucket `portfolio-documents` belonged to a page removed in Phase 195 and is empty; its upload policy is gone. Personal-data exports are written by the server as before.
+
+### Changed
+- While a strategy is published or in review, "Change key…" on its edit page lists only keys of the same exchange account. The card says how to renew an expired key, and how to use a different account: archive the strategy, change the key and submit it again, or use the contact form while it is in review. Resync stays.
+- The name block on the edit page says that the asset class, how returns are calculated and the data source are fixed too, and links the contact form.
+
+### Tests
+- New gate `test_strategy_owner_limits.sql`, 18 arms, each with a twin. New arm `STORAGE-WRITE` in `test_direct_database_access.sql`. In `test_strategy_keys_rls.sql` the three arms over a user's direct write became one arm that expects the refusal. Nine older gates and the live-database helpers seed approved accounts.
+- `FILES_FLOOR` 114 → 115, `ARMS_FLOOR` 1459 → 1478; `sql-tests`: `SENTINEL_FLOOR` 50 → 51, `ARMS_FLOOR` 906 → 925. Two dated `snapshot-only` rows wait for the re-dump.
+
+### Notes
+- A new key of the same account is refused until the daily check has marked the old key as expired. The card says to try again the next day. Recorded as `[305-KEY-RENEWAL-WAITS-FOR-DAILY-CHECK]` in `TODOS.md`.
+- Step 1 (the CSV route) has to be live before this is merged. Otherwise a CSV submission would be stored without its category and asset class.
+
+## [0.133.162.102] - 2026-12-23 — Phase 314 PUBLICFACE: stricter check of the page a sign-in leads to
+
+### Changed
+- `safeRedirectPath`, the one check of the page a sign-in leads to, now applies its rule (one slash, then a lowercase letter) to the resolved path as well as to the written one. The proxy, the sign-in page and its form share it. The proxy resolves that address the same way the check does, so a signed-in reader sent to a page with a query lands on that exact page.
+
+### Tests
+- `role-home.test.ts` holds six more refused values and one more accepted one. `proxy.test.ts` holds two of each.
+
+## [0.133.162.91] - 2026-12-23 — Three reviewed changes in one: no screen promises an email the product cannot send (#1606), the server saves the details of a CSV submission (#1638), and a CSV strategy sent back with feedback can be submitted again
+
+#1606 is Phase 311 ROLEWALK PR-3, from the production role walk of 2026-12-22, problem 9. #1638 is Phase 305 ACCESSLOCK step 1. Both were reviewed and green on their own. The resubmission fix is from Phase 315 APPPAGES and was reviewed on its own. All three share one CI run here. No migration, no figure moves. No mail provider is chosen and no sender is added.
+
+### Fixed (#1606)
+- **Four promises are replaced by what really happens.** Both wizard submit steps say the listing's status on the Strategies page changes from Pending review to Published. The account-deletion receipt says the request is reviewed and may be turned down, keeps the 30 days for an approved one, says no email is sent, and says what to do when the account still works after 30 days. The tear sheet says the manager sees the request on their Strategies page and that the answer appears on the factsheet.
+- **An admin is told when no mail went out**, with the person's name and address, after approving an account, approving or sending back a strategy, answering an intro request, and sending an intro from the match queue. The account-approval routes already returned that warning and no screen read it. `strategy-review` and `intro-request` return it now too. The notes sit above the tabs, so they survive the row's removal and a tab switch. The match queue reads `email_configured`: the panel says no email went out, beside a missing audit record if there is one, and after "Done" a note naming the strategy and the allocator stays above the queue.
+- **A repeated intro no longer reads "already sent"** when no mail ever went out for it. It says the intro is recorded and that both sides must be told.
+- **Rejecting a deletion request** says the person gets no notice.
+- **A new deletion request within 24 hours of a rejection is recorded.** It was answered as "already pending" and nobody ever saw it.
+
+### Fixed (Phase 315)
+- **"Submit for Review" on a CSV strategy that came back with feedback** sends it to review with the data it already has. It opened "Connect Your Data" and asked for an API key, so the strategy could never go back. The list counted only a key on the strategy's own row as data (`strategies/page.tsx`).
+- **A strategy built from several keys** had the same fault and can be submitted again too. When the read of its keys fails, that is not taken as proof that it has no data.
+- Not changed: a strategy with no key and no CSV is still asked for its data, the review feedback stays visible until the strategy is submitted, and an archived strategy goes back to review as before.
+
+### Changed (#1638)
+- `POST /api/strategies/csv-finalize` saves the category, the asset class and the other submitted details with the service client. It used the owner's own client on a strategy that is already in review. The owner condition is unchanged, the strategy still comes from the caller's own submission, and the write now also requires the status the strategy had when it was read. A strategy that was published in between is not touched and the user is asked to submit again.
+
+### Tests
+- `no-email-promise-in-copy.test.ts` fails when a user-facing string promises a mail in the common phrasings. On the old code it names all four sentences.
+- `csv-finalize-cross-submission-merge.test.ts`: a strategy published after the read is not touched. The route's test doubles expect the write on the service client; one on the owner's client fails.
+- `page.merged.test.tsx`: a CSV and a multi-key draft may be submitted, a draft with no data may not, and a failed key read does not block. The first and the last case fail on the old code.
+
+### Notes
+- Supabase's own mails (sign-up confirmation, password reset, email change) are not touched.
+- If a sender is ever configured, a single failed send after an approval, an intro answer or a match-queue intro still produces no warning. It cannot happen today, because no sender exists.
+- This ships before the database rule that fixes the reviewed columns, so a CSV submission keeps its details whichever of the two is live first.
+- A CSV strategy without stored daily figures can be submitted, as the wizard allows, but not approved: the approval still refuses it.
+
+## [0.133.162.90] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 6e8fb817
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51340802124`, after the PROD apply of merge `6e8fb817`: sha256 `ee4d5008…` → `c128b492…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 165 → 165, distinct function names 163 → 163, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056000_bridge_outcomes_stay_valid_and_owned.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.89 → 0.133.162.90.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=376 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 165 — MATCH 162, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51340802124` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51340802124` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.89] - 2026-12-23 — Phase 309 FLOWCARRY PR D: an outcome survives its decision and its own age, and its owner writes only what the route sends
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056000_bridge_outcomes_stay_valid_and_owned.sql`). It changes constraints, column grants and one trigger function on `bridge_outcomes`. No row changes: PROD held one outcome on 2026-12-23, and it meets the new constraints.
+
+### Fixed
+- **Deleting a decision to remove or change a holding no longer fails with 23514.** Such a decision names no strategy, so the delete left an outcome with neither. The former decision's id now counts, and the outcome stays.
+- **A stored outcome no longer becomes invalid by its age.** The 365-day limit counted from today, so once an outcome's date was a year old, deleting its decision or changing any column failed with 23514. The limit now counts from the day of recording. The outcome route still counts from today, so posting an old outcome again is refused there; the page offers no such edit.
+- **A measured delta does not follow an outcome to another strategy or decision.** The row is measured again instead of showing one strategy with another's result.
+
+### Security
+- **A signed-in allocator writes only the nine columns the outcome route sends**, by grant. Before, a direct database call could write its own measured deltas or the duplicate-guard key. `anon` writes nothing.
+
+### Tests
+- Four new twinned arms, `OD9` to `OD12`, in `test_bridge_outcomes_decision_delete_cascade.sql` (8 -> 12); each goes red on its own mutation. `ARMS_FLOOR` 1455 -> 1459, and the `sql-tests` anti-skip floor 902 -> 906.
+
+### Notes
+- Closed in `TODOS.md`: `164.9.3.1-VOLUNTARY-REMOVE-23514` and `164.9.3.1-HOLDING-REF-DIRECT-UPDATE`. Booked: `309-OUTCOME-EDIT-DATE-LIMIT`, the route's own date limit.
+- The dated `stamp_strategy_draft_edit` row in `NAME_SET_RATCHET` is deleted: its re-dump is on main.
+- The rollback is `supabase/migrations/down/20261224056000-rollback.sql`.
+
+## [0.133.162.88] - 2026-12-23 — Phase 313: a finished year is named, so 1 January does not show 2026's return as "Year-to-date"
+
+A year-to-date figure covers the calendar year of the record's last return day. On 1 January, before the first return of the new year, that is the whole of 2026, and the page still called it "Year-to-date". The same label already stood on every strategy whose record ended in an earlier year. No figure changes: only the label follows the clock (UTC), by the rule the month row has had since Phase 170.
+
+### Fixed
+- **The factsheet's year row** reads "Last year (2026)" once the year is over, and "Final year (2024)" for a record that stopped two or more years ago (`yearRowLabel` in `MetricsColumn.tsx`). The tear sheet, both PDFs, the scenario's factsheet and the allocation's factsheet print the same row.
+- **The equity chart's YTD button and the return beside it** read "2026" while the year they show is over, on My allocation and on a shared scenario.
+
+### Tests
+- `src/__tests__/year-end-labels.test.tsx` holds the clock at 31 December 23:59, 1 January 00:01 and 2 January, with returns worked out by hand (+6.59% for 2026, +3.00% for one day of 2027). On the old code 9 of its 15 checks fail.
+- Tests that pinned "Year-to-date" on records from 2024 and 2025 ask for the label by the rule.
+
+### Notes
+- Not changed: "YTD TWR" on My allocation and in the scenario. Its figure covers the whole stored history, not a year, so naming a year would be a new false claim. The figure is fixed in #1609 and #1604, and the year is named after that. The "Return YTD" and "Contribution YTD" columns of the AUM table (#1564, #1609) need the year named too.
+- A PDF made on 31 December can be served from the cache for up to 25 hours into the new year.
+
+## [0.133.162.59] - 2026-12-23 — Phase 310 CISTABLE: test recordings use made-up account values
+
+Test data and test tooling only. No product code, workflow, migration or figure changes.
+
+### Changed
+- **The OKX and Bybit test recordings hold made-up account values.** In every account answer, amounts, ids, labels and dates are fixed made-up values. The structure of each answer is unchanged, so the replay tests read them as before.
+- **The recorder does this by itself.** `scripts/record_cassettes.py` replaces the values right after recording. An answer counts as an account answer unless its address is on a short list of public ones, and a field nobody listed is replaced too (`scrub_cassette` in `tests/conftest_vcr.py`).
+- Four other tests and one comment use round, made-up numbers.
+
+### Added
+- `test_cassette_made_up_values.py`, in the `python` job on every pull request: every committed recording must come out of the scrubber unchanged. A failure names the file and the address, never the value. Nine planted values, one per rule, show that it goes red.
+
+## [0.133.162.58] - 2026-12-23 — A signed-out change is no longer reported as saved
+
+### Root cause
+- The proxy answered every signed-out request with a redirect to the login page, API calls included. A browser `fetch` follows that redirect and reads the login page as a 200, so a screen that checks only for success said "saved" when nothing was. Seen on production for the account deletion request, the mandate, the watchlist star and the last wizard step.
+
+### Fixed
+- **A signed-out call to a protected `/api` route answers 401 with a short JSON body** (`src/proxy.ts`). Its code is `DASHBOARD_SIGNED_OUT`, which our routes already send for this, so the rename, ownership, key secret and allocation dialogs show their existing "You are signed out." text. Pages still redirect to the login page, and so does an API link opened as a page, such as the one in an alert email.
+- **The account deletion request, the mandate and the last wizard step say that you are signed out**, and what you typed stays on the page. The wizard's answers exist only on its page, so that step asks you to sign in again in another tab. The watchlist star already had the right text for a 401.
+- **Deleting a wizard draft no longer looks successful when it failed.** The dialog closed on any error while the draft and its linked key were still stored. It now stays open and says that the draft was not deleted.
+- The weight optimizer, the replacement intro and the intro responses say "signed out" too, instead of blaming the selected strategies or the account's permissions.
+- A refused deletion request shows the reason instead of the raw JSON answer.
+
+### Removed
+- The private link button's own check for the login redirect, which can no longer happen.
+
+### Tests
+- The proxy test covers the four calls seen on production and the API paths that must never become public. Each changed screen has a test that fails on its old source. Two browser specs that expected the redirect now expect the 401, and the guard on the watchlist spec requires it to check that the proxy sent it.
+
+### Notes
+- Public API routes, scheduled jobs and the digest never reach this check and are unchanged. `/api/webhooks/resend` is not a public route, so it was already unreachable; it now answers 401 instead of a redirect.
+
+## [0.133.162.57] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: an archived strategy goes back to review, not to a draft that is deleted at night
+
+No migration, and no figure moves.
+
+### Fixed
+- **Restoring an archived strategy can no longer get it deleted.** "Restore to Draft" wrote `status='draft'` and cleared the review note. A strategy made in the wizard keeps `source='wizard'`, so the nightly `cleanup_abandoned_wizard_drafts()` took it for an abandoned draft and deleted it, often the same night, because it counts from the creation date. Its API key could go with it. The manager's list hides such drafts too, so the row was gone at once, and the database refuses to submit one from the list.
+  - The button on an archived strategy is now "Submit for Review". It writes `pending_review`: the row stays in the list, the cleanup cannot match it, and an admin approves it before it is published again.
+  - Production had no archived wizard strategy and no draft when this was found, so nothing was lost or is waiting to be deleted.
+- **The archive dialog promises what happens:** "This removes the strategy from discovery. It stays in your list, and you can submit it for review again." It said "You can restore it later."
+- **A failed save says so.** Submitting or archiving a strategy hid a refused save: the button went back to normal, and the founder was still told to review it. It now shows "Not saved. Please try again.", sends no notice, and the archive dialog stays open.
+- **Dialogs opened from a table row keep their text inside the card.** They inherited `nowrap` and right alignment from the row (`ui/Modal.tsx`), so the longer archive sentence would have run out of the dialog.
+
+### Tests
+- `StrategyActions.test.tsx`: five new cases, all red on the old code. `Modal.test.tsx`: the text reset, red without it.
+- The strategies row in the MT5 capture fixture gains `draft_edited_at`. The re-dump of v0.133.162.56 brought that column into the baseline, and `test_mt5_parity_capture.py` compares the two, so the `python` job was red on every branch from current main.
+
+### Notes
+- The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
+
+## [0.133.162.56] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 001cfa60
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51316513648`, after the PROD apply of merge `001cfa60`: sha256 `819de9a4…` → `ee4d5008…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 164 → 165, distinct function names 162 → 163, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224052000_cron_sweep_locks_key_first.sql`, `20261224055000_draft_sweep_spares_submitted_and_older_key.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.55 → 0.133.162.56.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=375 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 165 — MATCH 162, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51316513648` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51316513648` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.55] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: the nightly draft cleanup keeps submitted strategies, waits 30 days, and keeps keys that were connected before the draft
+
+**Merging applies two migrations to TEST and then to PROD.** Together they add one column and one trigger to `strategies` and replace one function. This includes the change first opened as #1600. No row, policy or grant changes, nothing is deleted by the apply, and no figure moves (P-12).
+
+### Fixed
+- **A strategy that was ever submitted or published is never deleted by the nightly cleanup.** One that became a draft again without a review note looked like an abandoned draft and was deleted, often the same night. v0.133.162.70 (#1619) already stopped the button that did this; this closes it in the database.
+- **A draft is deleted 30 days after its last edit, as the product says.** It was 7 days after its creation, so a draft edited yesterday could go too. Saving the key windows of a composite counts as an edit, and so does connecting another key.
+- **A save that is still running when the cleanup reaches the draft keeps the draft.** The cleanup now locks the drafts before it judges them. Without that it deleted a composite draft whose key windows were being saved, and its keys. Measured with two database sessions; no real case is known.
+- **A key that is being linked to a strategy is never deleted by the cleanup** (`20261224052000_cron_sweep_locks_key_first.sql`). For a key with no history it checked first and waited for the row lock second. When the owner linked that key to another strategy in that moment, the key was deleted although the link had just been saved, and the credentials could not be recovered. It now locks the key and checks again. Measured with two database sessions; no real case is known.
+- **A key that was connected before a draft is never removed with it.** A draft can sit on a stored key ("Finish setup"). When that draft was discarded or abandoned, the key lost its credentials, or was erased when it had no history. Only a key with stored positions was kept, so an account with returns and no position was hit, for example an MT5 account in USDT.
+  - The discard route (`/api/strategies/draft/[id]`) lets the database compare the two creation times. When a check or the removal fails, the key is kept and the failure is reported to Sentry. It was only logged before, although no later run looks at that key.
+  - A draft that could not be read is answered with an error. The route said "Draft not found", so the wizard dropped its state and left as if the draft had been submitted elsewhere, while the draft and its key stayed.
+  - The nightly sweep has the same rule for single keys and composite members.
+
+### Added
+- `strategies.draft_edited_at`, written only by the trigger `stamp_strategy_draft_edit()`: when a never-submitted draft was last changed, and NULL for good once the strategy has left `draft`. There was no last-edit column, and nothing durable recorded a submission. The cleanup never takes a NULL. Existing drafts keep NULL, so they are never deleted; production had none.
+
+### Changed
+- The sweep handles the candidate keys one by one, in id order. A key that feeds a strategy or carries holdings is left alone, as before, and is never locked. When a lock is not granted within 3 seconds the whole run rolls back, the draft deletes included, and the next night finds the same drafts and keys again.
+- Lock order: strategies first, then api_keys, the order a single link takes. Two rare cases can still end one of two transactions, as before: a save that adds two or more of the candidate keys to another strategy in the other order, and an edit of an abandoned draft in the moment the sweep deletes it.
+- A key the owner had already deleted, with no history, is no longer erased by this sweep.
+- **The dialog "Delete this draft?" says which keys go.** "Your draft will be removed. Any API key in it is removed too, unless you connected it before this draft, another strategy uses it, we have stored positions for it, or the draft uses key windows. You will start over from step 1." It said that the linked key is always removed. Proposed, awaiting the founder.
+
+### Tests
+- Route: an older key is kept, a failed age check keeps the key, a key created with the draft is removed, a failed read is a 500. All but the third were red on the old route.
+- New gate `test_key_link_race.sql`, nine arms with two real sessions: a delete, a draft discard and the nightly sweep, each against a strategy link; a sweep that must not wait for a key in use; and a save of key windows against the sweep.
+- `test_key_lifecycle_tombstone.sql`: eleven new arms, 82 → 93, for a sweep of many keys, older keys, submitted strategies, the 30 days, key windows, added keys and a job's write.
+- `FILES_FLOOR` 113 → 114, `ARMS_FLOOR` 1435 → 1455; `sql-tests`: `SENTINEL_FLOOR` 49 → 50, `ARMS_FLOOR` 882 → 902.
+- `test_cleanup_wizard_drafts_race.sql` and `test_cleanup_orphaned_api_keys_sweep.sql` pin 30 days since the last edit. The second also requires the link and holdings checks between the row lock and the delete.
+
+### Notes
+- Not an edit: text typed into the wizard, which stays in the browser until it is submitted.
+- The new column has no read grant for `anon` or `authenticated`. Both hidden-column gates name it with that reason.
+- A key that came with an earlier draft and outlived it is older than a later draft too, so it is kept. It can be removed on Profile → API keys.
+- `test-db-drift` is green before the merge: VAC-08 exempts a migration stamped above TEST's newest one.
+- The rollbacks are `supabase/migrations/down/20261224055000-rollback.sql`, then `20261224052000-rollback.sql`.
+
+## [0.133.162.54] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of bd62eb52
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51311868847`, after the PROD apply of merge `bd62eb52`: sha256 `dcea6606…` → `819de9a4…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 164 → 164, distinct function names 162 → 162, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261223050000_founder_intro_names_its_kind.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.53 → 0.133.162.54.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=373 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 164 — MATCH 161, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51311868847` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51311868847` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.53] - 2026-12-23 — The founder can send introductions and save match decisions again
+
+**Merging applies one migration to TEST and then to PROD.** It re-creates one server-only function and changes one foreign key. No row is changed. The analytics service deploys too.
+
+### Root cause
+- `match_decisions.kind` is required, and migration `20260516160600` removed its default. Two writers were not brought in line with the column's rules, and both belong to the founder's match queue. `send_intro_with_decision` never named a kind, so every new introduction was refused and rolled back whole. `/api/admin/match/decisions` named `bridge_recommended`, which requires exactly one original strategy or holding, and this route has none. PROD holds no match decision at all.
+
+### Fixed
+- **Sending an introduction works again** (`20261223050000_founder_intro_names_its_kind.sql`). With a strategy being replaced the decision is `bridge_recommended`; without one it is `voluntary_add`, the only kind the table accepts for a strategy that replaces nothing. The rest of the function and its access are unchanged.
+- **Keep, skip and snooze are saved again**, as `voluntary_add` for the same reason. The outcome calculation measures both kinds against the strategy's returns.
+- **Keep and skip replace each other.** Both used to be stored side by side, and the match engine leaves out any skipped strategy, so changing a skip to a keep had no effect. The replaced decision is written to the audit log as `match.decision_delete`.
+- **The screen says when nobody was notified.** Email is not set up, so an introduction is stored but no email goes out. The panel now says so and asks you to tell the allocator yourself. The manager sees the request on the Strategies page.
+- **A failed audit entry no longer stops the emails**, and its warning is now shown.
+- **An erasure is not blocked by a founder decision.** `match_decisions.candidate_id` had no delete action, so the first stored decision would have made the erasure of that allocator fail. It is now ON DELETE SET NULL: the decision stays, the link goes.
+- **The nightly clean-up keeps a match batch that a decision came from.** The hit rate compares each introduction with the batch before it, and a deleted batch counts as a miss.
+- **A flagged holding no longer gets another decision's outcome.** If its candidate was already introduced to the allocator for something else, the answer is a plain sentence instead of that other decision.
+
+### Changed
+- A failed introduction is now reported to Sentry, with the error code and message only. The screen already said "Failed to send intro", but nobody else learned of it.
+
+### Removed
+- `[303-ERASURE-MATCH-CANDIDATE-FK]` is deleted from `TODOS.md`: the new foreign key closes it.
+- Three rows leave `NAME_SET_RATCHET` in `scripts/dump-sql-functions.ts`. The re-dump of v0.133.162.48 carries their functions, so the `snapshot-drift` check refused them on the next pull request that touched a migration.
+
+### Tests
+- Three arms in `test_contact_requests_insert_intro_authz.sql`: the function is called in both shapes (`INTRO-REPLACES`, `INTRO-ADDS`), and a decision outlives the match batch it came from (`INTRO-CANDIDATE`). `ARMS_FLOOR` 1432 -> 1435; the `sql-tests` anti-skip floor 879 -> 882.
+- One test for each app change above, and one for the clean-up.
+
+## [0.133.162.52] - 2026-12-23 — Phase 311 ROLEWALK PR-2: match scores read the real track record, admin pages are gated, dead links stop
+
+From the production role walk of 2026-12-22, problems 5 to 8 and 10 to 15. No migration. No return, Sharpe or drawdown moves; match scores do.
+
+### Fixed
+- **Partner import and Partner ROI are for admins only.** Anyone signed in could open both pages. A non-admin now goes to their home page and a visitor to sign-in. All other pages under `/admin` already had the check.
+- **The match queue reads the real track-record length.** It showed 0 days for every strategy, because it read a start date nothing fills. It now counts from the first to the last day of the return record the Sharpe is judged on.
+- **A recommendation's text follows its score.** A score under 50 reads "Among the closest matches available, but a weak fit." From 50 up it claims a place in the list, not a fit. The engine reason "High-conviction screening pick" is removed: it ignored the score.
+- **An archived strategy leaves the recommendations** and the rest are renumbered. A failed read drops nobody.
+- **An admin can open the factsheet of a strategy waiting for review**, under a "Waiting for review" notice and without share, print, compare, intro or allocation controls. Everyone else gets the same not-found page as before. Drafts, private and archived strategies stay closed to admins too.
+- **A crypto CSV starts on 365 days**, TradFi and CFD on 252, until the user picks a day basis. With a connected key the wizard shows the basis the server stores. The review step shows Category and Asset class.
+- **Links that led to a 404** now open a page: "Browse published strategies", the watchlist's "Browse strategies", and "View Holdings" in the outcomes widget. An unknown category in `/browse` or `/discovery` answers not found.
+- **"Min track record" in the strategy table** emptied every list, for the same unfilled start date. It uses the span in the Track column.
+- On a phone "View strategy" has its own row. Enter in "Name this scenario" saves it once. The watchlist badge counts the rows its list can show.
+
+### Changed
+- **Match scores rise with the length of the record.** With default preferences and no portfolio, a 13-month strategy gains 25.6 points (38.1 to 63.7) and a 60-day one 2. With a portfolio the gain at 13 months is about 14. No weight changed. The minimum track record now excludes strategies again; it was always relaxed because every strategy failed it. It is relaxed only when fewer than 5 pass.
+- More holdings can be flagged for a replacement, because the flag uses the same threshold of 50.
+- `ENGINE_VERSION` is v2.5.0, so stored matches are scored again on the first run after the deploy.
+
+### Tests
+- `admin-page-gate-census.test.tsx` reads every page under `/admin` from disk and fails on one without the check. `static-link-targets.test.ts` fails on a fixed in-app link that opens no page.
+
+### Notes
+- Three places can still link to an archived strategy's not-found page: outcomes widget rows, a scenario's own strategies, and stored optimizer suggestions.
+- The strategy grid's health score reads the same unfilled start date, so its track-record part (a quarter of the score) is still 0 for every strategy.
+
+## [0.133.162.51] - 2026-12-23 — Phase 308 TRUEPANELS PR-1: a factsheet correlation says how many days it rests on, and ETH, gold and US 10Y prices run to December
+
+Published factsheets printed correlations from price files that ended in May 2026. One showed +0.87 against gold from five common days. Nothing on the page named the end date or the count.
+
+### Fixed
+- **A correlation on fewer than ten paired days shows no number**, in the Cross-Asset Correlation strip and in the Returns Correlations matrix. It is the floor alpha and beta already have (`MIN_PAIRED_OBSERVATIONS`), applied in `pairedCorr`.
+- **ETH prices run through 21 December 2026, gold and US 10Y through 22 December** (`src/lib/factsheet/data`). Same source and convention as before: Yahoo Finance daily `close`, without dividend adjustment. All 2,636 stored days were compared with the source first: 2,634 are equal, and two ETH days differ by 0.0001 because the old file rounded an exact half the other way. The stored values stay.
+- What changes on the two published OKX factsheets, computed with the real builder on their stored returns:
+
+| | ETH | Gold | US 10Y |
+|---|---|---|---|
+| Momentum Sphinx, before | -0.17 (11 days) | +0.87 (5) | +0.87 (5) |
+| Momentum Sphinx, after | +0.33 (233) | +0.06 (126) | -0.12 (126) |
+| Phoenix Protocol, before | -0.12 (77) | +0.02 (43) | +0.22 (43) |
+| Phoenix Protocol, after | +0.29 (299) | +0.04 (164) | -0.11 (164) |
+
+### Added
+- **A list under the strip names each row's days and its last price day**, for example "233 days through Dec 21, 2026". It is outside the drawing, which is shown at under half its own size on a desktop. Both panels say when a dash means too few days.
+- **`scripts/refresh-factsheet-prices.mjs`** extends the files. It only appends, and it writes nothing if Yahoo no longer agrees with a stored close.
+- **The founder is alerted when the ETH, gold or US 10Y file's last close is more than 35 days old** (`factsheet_prices_stale`, from the 15-minute flag-monitor cron, once a month until the files are refreshed). There is still no live feed (Phase 169.5).
+
+### Changed
+- The factsheet payload cache version goes from v35 to v36, so no page keeps the old figures for an hour after the deploy.
+
+### Tests
+- Four screenshot baselines are re-baked by the CI bake run `51208110294`: the two full-page images, taller by the five new lines, and the desktop matrix and heatmap, moved by a pixel or less with every number and cell unchanged. The heatmap's cut-off last month label was already dropped on main; its baseline had not followed. The correlation drawing itself is byte-identical.
+- The allocator overview's two recorded chart readings carry the corrected correlation values, taken from CI's own reading.
+
+### Notes
+- **S&P 500 is not refreshed here.** Its file also feeds the S&P comparator, so refreshing it moves alpha, beta and the S&P curve on MT5 factsheets, which the Phase 155.2 freeze covers. It has its own PR. Until that merges, the S&P row ends on May 8, 2026 and says so, and Momentum Sphinx shows a dash for it. The age alert and the script's default set leave it out until then.
+- **The ETH, gold and US 10Y correlation cells on MT5 factsheets do change**, from a dash to a number. Phase 155.2 does not measure them: its checklist reads cumulative return, last return date, CAGR, Sharpe, max drawdown and gate state. No other MT5 figure moves, because these three files feed only the two correlation panels.
+
+## [0.133.162.50] - 2026-12-23 — Phase 305 ACCESSLOCK PR-3: four dependency upgrades, and the production audit passes again
+
+`npm audit --omit=dev --audit-level=high` exits 0. It exited 1 before. No application code changes and no migration.
+
+### Security
+- **anyio 4.14.0 -> 4.14.2 and pillow 12.2.0 -> 13.0.0** in the analytics service. Neither is imported by our code: anyio comes with FastAPI, pillow with matplotlib.
+- **es-toolkit 1.45.1 -> 1.53.1.** Only `recharts` pulls it in, and it does reach the browser bundle through the charts. The function the advisory names is not one that recharts imports.
+- **vite 8.3.5 -> 8.3.7**, with the `rolldown` 1.2.18 it requires. A build and test tool here. The production audit counts it because `@sentry/nextjs` names it as a peer.
+
+### Notes
+- Only `analytics-service/requirements.txt` and `package-lock.json` change. No package is added or removed, and `rpyc` stays at 5.3.1.
+- pillow 13.0.0 is the latest release and still carries one medium advisory with no fixed version. It is in `ImageMath`, which our code does not use.
+- The audit that includes development tools still reports `cross-spawn` and `body-parser`. They are not part of this change.
+
+## [0.133.162.49] - 2026-12-23 — Phase 310 CISTABLE: a red check means a real problem, and a real problem is noticed
+
+Between 9 and 22 December, 17 Lighthouse jobs, 9 local-stack boots and 4 downloads or API calls turned CI red with nothing wrong in the change. In the same weeks a critical npm advisory and a refused Railway token sat unread in two GitHub issues with 108 and 407 comments.
+
+### Added
+- **A new finding of a scheduled probe reaches the founder once, through Sentry.** The nightly npm audit and the hourly production prober compare what they found with the state kept in their open issue and raise one alert that names the new findings. A standing finding is not repeated. An alert that was not delivered opens one GitHub issue of its own and is sent again by every run until it is, also when the finding has cleared by then: the alert goes through the analytics service, which is one of the things the prober watches. A run or an arm that could not measure leaves its standing findings standing (`scripts/probe-alert.mjs`, `POST /api/probe-alert` in the analytics service, source `nightly_probe` or `prod_prober`). It uses the existing service key and the existing rule "Ops alert: outage (164.6.8)".
+- **A failed local-stack boot names the process that holds the port**, and the live-DB lane prints its gateway and PostgREST errors when it fails.
+
+### Changed
+- **The nightly audit names each advisory**, comments only when the set changes, and closes its issue on a clean night. It reads the lockfile and installs nothing.
+- **The prober comments only when its set of defects changes.** The run log still has every reading.
+- **The Supabase CLI and gitleaks in `ci.yml` come from a cached archive** whose sha256 is checked on every use (`scripts/ci-pinned-bin.sh`). The deploy workflows keep `supabase/setup-cli`; a test holds the versions equal.
+- **`secret-scan` runs the pinned gitleaks binary** (`scripts/secret-scan.sh`) over the same commits as before, taken from git instead of the GitHub API. A self-test plants a random key first, and a scan that covered fewer commits than git lists is red. It no longer posts PR comments, so the job lost its write permission; the findings are in its log.
+
+### Fixed
+- **`lighthouse-mobile` no longer waits 7 s for a host that does not resolve.** `/` and `/browse` scored 0.07 on Speed Index in every run, passing or failing. A preload answers their Supabase reads, and the job fails when a read is not answered. The floor rises from 0.82 to 0.95: all four routes scored 1.00 in four runs, and the 7 s wait scores 0.91, which the old floor let through.
+- **The local-stack lane reserves its ports before it boots.** They lie in the range Linux takes outgoing ports from. That such a connection held the port is likely but was never seen; if a boot fails again, the log now shows the holder.
+- **The two CSV event-loop tests wait for an event only a free loop can set** instead of measuring a gap against 0.5 s.
+- **The mutation lane no longer waits for the disk.** `sql-mutation` builds about 1,650 PostgreSQL clusters, one per arm plus two per file, and deletes each at once, but every one was synced to disk as if it had to survive a crash. On a slow runner that took the job past its fixed 20 minutes and cancelled it with no failed arm (PR #1596). `scripts/pg-lane/run.sh` now uses `initdb --no-sync` and `fsync=off`. Measured with both versions in turn on the same runner, 19 gate files and 296 arms: 168 to 190 s became 121 to 125 s on two runners, and 173 s became 154 s on a third. All 296 arms ran and bit in every run, with identical verdicts. Floors, timeout and concurrency are unchanged.
+- **A leaked exchange client no longer turns another Python test red.** A client that one test leaves open is garbage-collected during a later test, and ccxt and asyncio log about it into that test; one such line turned `main` red on 2026-12-23. `tests/conftest.py` drops exactly three messages: ccxt's "requires to release all resources…", and asyncio's "Unclosed connector" and "Unclosed client session". With those lines replayed into every test that captures logs, 58 cases in 38 test functions failed without the filter and none with it.
+
+### Notes
+- `e2e-seeded` was not split over two runners. Over 55 green runs the median full run would go from 16.1 to 15.7 minutes, because `sql-mutation` and `test-db-drift` end right behind it.
+- The prober's `mt5-ssh-transport` defect stays until the founder replaces the `RAILWAY_API_TOKEN` secret. The first run after the analytics deploy raises one alert for it. Runs between the merge and that deploy cannot deliver, so one "could not be delivered" issue may open and close again.
+- The nightly stays red until Vite and es-toolkit are updated (Phase 305).
+- The test that leaks the client has not been found, so the filter hides that leak in test output.
+- The lane without disk syncing buys time, it does not remove the ceiling: every new gate still adds to the full run.
+- Closed in `TODOS.md`: `CI-LOCALSTACK-DB-PORT-IN-USE` and "`gitleaks-allowlist.test.ts`'s real-scanner arm is probably skipped in CI". `[CI-LIVE-DB-LANE-GATEWAY-502]` stays open with its second occurrence recorded.
+
+## [0.133.162.48] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 9a0ca10e
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51279236300`, after the PROD apply of merge `9a0ca10e`: sha256 `3e0c9a80…` → `dcea6606…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 161 → 164, distinct function names 159 → 162, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261223030000_profiles_and_strategy_references.sql`, `20261223040000_clear_stored_credential_copies.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.47 → 0.133.162.48.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=372 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 164 — MATCH 161, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51279236300` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51279236300` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
+
+**Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.
+
+### Security
+- **A profile is read by its owner, and by a manager who received that person's intro request** (`20261223030000_profiles_and_strategy_references.sql`). Visitors read none. A manager's identity still reaches an allocator through the disclosure tier, as before, and never through the profile row.
+- **A signed-in user adds a strategy to a portfolio, or records an outcome on it, only if it is published, their own, or one the founder introduced them to.** One trigger function covers both tables, for a new row and for a row pointed at another strategy.
+- **The stored credential copy on a verification is cleared when its strategy stops using the key** (`20261223040000_clear_stored_credential_copies.sql`). The analytics service no longer writes one: nothing read it, and a verification job finishing after a key change could have stored it again. No browser role reads the column.
+- **Public strategy reads select 23 columns instead of 30**, only the ones a public page uses. The owner's own pages use the new `STRATEGY_OWNER_COLUMNS`.
+
+### Changed
+- The tear sheet reader returns the owner id apart from the strategy, for the server's AUM check only.
+- The compare page types its rows as `PublicStrategy` and no longer reads the key id. The marketing page counts intro requests by `id`.
+
+### Tests
+- New gate `test_profiles_and_strategy_references.sql`, fourteen arms, and five new arms in `test_key_lifecycle_tombstone.sql`, each seen red under its own mutation.
+- The two verification tests in the analytics service pin that the status step stores no credentials.
+- The compile guard pins which columns a public row type declares.
+- Censuses moved: `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1432, the `sql-tests` floors 48 -> 49 and 860 -> 879.
+
+### Notes
+- One follow-up migration belongs to this change and lands after this release is deployed.
+
+## [0.133.162.46] - 2026-12-23 — BASELINE: carried-migrations marker advanced for a data-only migration after the PROD apply of e56e4c31, dump byte-equal
+
+### Changed
+- `supabase/schema/baseline-carried-migrations.txt` regenerated by Supabase Migrate run `51267467701`, after the PROD apply of merge `e56e4c31`. Migrations the marker newly carries: `20261223020000_copy_sparse_twin_days.sql`.
+- `supabase/schema/baseline.sql` is byte-equal to the dump taken after that apply (sha256 `3e0c9a80…`), so it is not in this commit.
+- `supabase/schema/BASELINE.md` gets a dated `### Regenerated 2026-12-23` section; its `## Provenance` capture rows are unchanged; VERSION and package.json 0.133.162.45 → 0.133.162.46.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=370 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 161 — MATCH 158, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The local-stack lane stops replaying the newly carried migration(s): the committed dump already holds their effect.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.45] - 2026-12-23 — Phase 308 TRUEPANELS PR-3: the 64 missing days of one pending OKX strategy are copied from its twin
+
+Two strategies read the same OKX account. The published one has a row for every day since 23 February. The pending one lacks 64 days between 24 February and 22 May on which the account barely moved (at most 0.007%). An absent day reads as a refused day, so its chain of returns broke there and its headline started on 23 May, three months late. Phase 264 saw this and left it out of scope.
+
+**Merging applies one data migration to TEST and then to PROD.** On TEST, which has neither strategy, it does nothing.
+
+### Fixed
+- **The 64 days are copied** (`20261223020000_copy_sparse_twin_days.sql`), in one statement that writes all 64 or none. It writes only when exactly those days are missing with exactly the values measured on PROD on 2026-12-22, and the target's own 26 rows in that range are unchanged. Otherwise, or on a second run, it inserts nothing. It never raises on data, so it cannot block a later deploy.
+- **What moves, once the next nightly recompute has read the rows.** The "before" column reproduces the stored figures to 15 digits:
+
+| | before | after | the twin |
+|---|---|---|---|
+| headline from | 23 May | 23 February | 23 February |
+| CAGR | -37.3% | -28.0% | -28.0% |
+| volatility | 36.5% | 30.8% | 30.7% |
+| Sharpe | -1.10 | -0.91 | -0.92 |
+| Sortino | -1.33 | -1.10 | -1.10 |
+| cumulative return | -23.76% | -23.72% | -23.72% |
+| max drawdown | -32.6% | -32.6% | -32.4% |
+
+### Tests
+- `copy-sparse-twin-days-sql-exec.test.ts` runs the migration and its rollback on a throwaway PostgreSQL: the exact copy, a second run, and five changed states in which it must write nothing.
+
+### Removed
+- The `drop_erased_allocator_write` row of `NAME_SET_RATCHET` (`scripts/dump-sql-functions.ts`). The re-dump v0.133.162.36 carries that function, so the snapshot check asks every migration PR to delete the row.
+
+### Notes
+- On the 26 days both strategies already had, the pending one's returns are about 2% larger, because its stored base is slightly smaller. The copied values keep the twin's scale. The largest is 0.007%, so the difference is at most 0.0002 percentage points on a day.
+- No MT5 figure moves. The strategy is OKX and not published.
+
+## [0.133.162.44] - 2026-12-23 — Phase 311 ROLEWALK: a new user can finish the sign-up form
+
+No migration, no figure moves.
+
+### Root cause
+- The "Get started" form saved a new user's details and asked for every column of their profile back. A signed-in user may not read all of them (email, telegram and four more have been closed since April), and the database then refuses the whole save. So an approved new user could not get past the form: it showed "permission denied for table profiles" and stayed where it was.
+
+### Fixed
+- **The form saves and moves on.** It asks for the `id` back, nothing else. It holds under today's row policy on `profiles` and under the narrower one in Phase 305 PR-2, because the row is always the user's own.
+- **A refused save reaches the error log.** Until now only the user saw it.
+
+### Tests
+- `OnboardingWizard.save.test.tsx` applies the real column permissions; the old form fails it. The earlier test accepted any read-back.
+- `onboarding-profile-save-live-probe.test.ts` runs the same save against a real database in the live-DB lane, as a freshly signed-in user, and shows that the old request is refused. `CORPUS_FLOOR` goes from 49 to 50, as its own ratchet asks.
+
+### Notes
+- No other save in the app reads all of `profiles` back with the user's own permissions.
+
+## [0.133.162.43] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 13e66639
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51256656113`, after the PROD apply of merge `13e66639`: sha256 `748929da…` → `3e0c9a80…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 161 → 161, distinct function names 159 → 159, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261223010000_tighten_direct_database_access.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.42 → 0.133.162.43.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=369 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 161 — MATCH 158, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51256656113` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51256656113` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.42] - 2026-12-23 — Phase 305 ACCESSLOCK PR-1: direct database access is limited to the rows and calls each user needs
+
+Pages and API routes check who is asking. The database API answers on its own rules, and this release brings four of those rules in line with the product.
+
+**Merging applies one migration to TEST and then to PROD.** It changes grants, one read policy and one default. It reads and changes no row, and no page or route behaves differently.
+
+### Security
+- **Daily position snapshots are readable by the strategy's owner only** (`20261223010000_tighten_direct_database_access.sql`), the rule `positions` and `trades` already follow. No page reads the table, and the analytics service keeps its access.
+- **Four server-only functions are callable by the service role only**: `transition_strategy_verification`, `increment_user_session_count`, `stamp_first_bridge_surfaced` and `stamp_first_sync_success`. Every caller already uses the service role.
+- **A new database function is no longer granted to visitors or signed-in users by default.** A migration that adds a function for them must grant it, and must still revoke PostgreSQL's own grant to everyone.
+- **An intro request is changed only through the server routes.** A signed-in user no longer updates one directly, and a new one names only the eight columns `/api/intro` writes.
+
+### Tests
+- New gate `test_direct_database_access.sql`, fourteen arms, each seen red under its own mutation. Two of them list every SECURITY DEFINER function a visitor or a signed-in user can call, so an unlisted one fails CI.
+- `test_contact_requests_insert_intro_authz.sql` checks the insert grant per column. A route test pins the columns `/api/intro` sends.
+- `restore-test-from-baseline.test.ts` pins the form of the dump's default-privilege lines instead of their number, which the next baseline re-dump changes.
+- The Phase 303 name-set entry in `scripts/dump-sql-functions.ts` is deleted: the re-dump that clears it has landed, and `snapshot-drift` asks for its removal.
+- Censuses moved: `FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1413, the `sql-tests` floors 47 -> 48 and 846 -> 860.
+
+### Notes
+- The default change covers functions that `postgres` creates in schema `public`, which is every function a migration creates there. Existing functions keep their grants.
+- More of this phase follows in later releases.
 
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 

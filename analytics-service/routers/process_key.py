@@ -28,6 +28,7 @@ must keep annotations evaluated at function-definition time.
 """
 
 import asyncio
+import contextvars
 import dataclasses
 import os
 import secrets
@@ -45,6 +46,7 @@ from postgrest.exceptions import APIError
 from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
 
 from services import exchange as exchange_svc
+from services import ops_alert
 from services.basis_series import derive_basis_series
 from services.db import _is_gateway_timeout, db_read_with_retry, get_supabase, one, rows
 from services.ingestion import get_adapter
@@ -94,6 +96,30 @@ log = structlog.get_logger("quantalyze.analytics.process_key")
 # combined with task.add_done_callback(_audit_tasks.discard) — keeps
 # the Task alive until completion and self-cleans on success.
 _audit_tasks: set[asyncio.Task[None]] = set()
+
+#: When this process last alerted on a failed audit write (Phase 306).
+_audit_alert_at: float | None = None
+
+
+async def _alert_audit_write_failed(error_class: str) -> None:
+    """One founder alert an hour: without these rows the error-rate alerts count nothing."""
+    global _audit_alert_at  # noqa: PLW0603
+    now = time.monotonic()
+    if _audit_alert_at is not None and now - _audit_alert_at < 3600:
+        return
+    _audit_alert_at = now
+    # In an empty context: Sentry would add this request's body and headers to the event.
+    # `every_event`: the hour is counted here, where a suppressed call logs no ERROR line,
+    # which would be a Sentry event of its own.
+    await asyncio.create_task(
+        ops_alert.page(
+            "process_key_audit",
+            "write_failed",
+            detail=f"error_class={error_class}",
+            every_event=True,
+        ),
+        context=contextvars.Context(),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1461,7 +1487,8 @@ async def process_key(
     #   RuntimeError: Task was destroyed but it is pending!
     # and silently losing the audit row.
 
-    def _write_audit_sync() -> None:
+    def _write_audit_sync() -> str | None:
+        """Write the row. Answers the class of the error that stopped it."""
         try:
             supabase.rpc(
                 "log_audit_event_service",
@@ -1484,8 +1511,16 @@ async def process_key(
             ).execute()
         except Exception as exc:  # noqa: BLE001
             log.warning("process_key.audit_write_failed", error=str(exc))
+            return type(exc).__name__
+        return None
 
-    _audit_task = asyncio.create_task(asyncio.to_thread(_write_audit_sync))
+    async def _write_audit() -> None:
+        failed = await asyncio.to_thread(_write_audit_sync)
+        # Without a user the RPC refuses the row by design (every teaser): not a fault.
+        if failed is not None and body.context.get("user_id") is not None:
+            await _alert_audit_write_failed(failed)
+
+    _audit_task = asyncio.create_task(_write_audit())
     _audit_tasks.add(_audit_task)
     _audit_task.add_done_callback(_audit_tasks.discard)
 
@@ -2451,25 +2486,14 @@ async def process_key(
         },
     ).execute()
 
-    # encrypt_credentials (API path only)
-    encrypted: dict[str, Any] | None = None
-    if body.source != "csv":
-        from services.encryption import encrypt_credentials, get_kek
-
-        encrypted = encrypt_credentials(
-            body.context["api_key"],
-            body.context["api_secret"],
-            body.context.get("passphrase"),
-            get_kek(),
-        )
+    # The status step stays; no credential copy is stored (Phase 305). Nothing read it, and
+    # the key row is the one place that keeps the credentials.
     supabase.rpc(
         "transition_strategy_verification",
         {
             "p_verification_id": verification_id,
             "p_new_status": "encrypted",
-            "p_metadata": {"encrypted_credentials": encrypted}
-            if encrypted
-            else {},
+            "p_metadata": {},
         },
     ).execute()
 
@@ -2533,7 +2557,8 @@ async def process_key(
         # unified callers can read either location.
         "matched_strategy_id": matched_strategy_id,
         "fingerprint": fp.to_jsonb(),
-        "encrypted_credentials": encrypted,
+        # Always null since Phase 305; the key stays for the response shape.
+        "encrypted_credentials": None,
         "errors": [],
         "correlation_id": correlation_id,
     }

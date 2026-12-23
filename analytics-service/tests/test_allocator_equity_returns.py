@@ -187,7 +187,7 @@ def test_dynamic_weights_differ_from_current_equity_weights() -> None:
 
 
 def test_nonpositive_denominator_is_a_benign_skip() -> None:
-    """A disjoint handoff has no key present on both days, so the denominator is
+    """A disjoint handoff (key-A departed) has no key present on both days, so the denominator is
     not positive. That day is omitted and flagged, and the book stays trustworthy
     — the flag is not a degrade reason."""
     returns_by_key = {
@@ -197,7 +197,12 @@ def test_nonpositive_denominator_is_a_benign_skip() -> None:
     flows_by_key = {"key-A": [], "key-B": []}
     anchors_by_key = {"key-A": 100.0, "key-B": 100.0}
 
-    payload = compose_allocator_equity(returns_by_key, flows_by_key, anchors_by_key)
+    payload = compose_allocator_equity(
+        returns_by_key,
+        flows_by_key,
+        anchors_by_key,
+        departed_end_by_key={"key-A": "2026-08-01"},
+    )
 
     assert payload["returns"] == []
     assert "skipped_nonpositive_denominator" in payload["flags"]

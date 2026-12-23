@@ -757,8 +757,8 @@ const WRITE_CONTROLS = [
   "Recompute now",
   "Edit mandate",
   "Send intro",
-  "KEEP",
-  "SKIP",
+  "Keep",
+  "Skip",
 ] as const;
 
 // 2026-10-09 Phase 170.7: /strategies is the shared StrategyTable now; the card geometry these measured (CR-01 name over controls, GC-02 stacking, WR-02 overlong names) is replaced by "/strategies — MYSTRATTABLE phones" and "/strategies — MYSTRATTABLE wide"
@@ -3100,7 +3100,7 @@ const SHARED_EMITTERS: SvgTextEmitterDef[] = [
 ];
 
 const COMPOSER_EMITTERS: SvgTextEmitterDef[] = [
-  { key: "brush", selector: '[aria-label="Master timeline brush"] svg' },
+  { key: "brush", selector: '[aria-label="Timeline"] svg' },
   {
     key: "quantile-box",
     selector: `svg[aria-label="Quantile box plot for the strategy's daily return distribution"]`,
@@ -3145,11 +3145,13 @@ const COMPOSER_LONG_EMITTERS: SvgTextEmitterDef[] = [
 
 // Floors are the counts measured on the local-stack lane at V390, V640 and V1280 (the minimum over
 // the three; they differ only for return-quantiles, which draws fewer y ticks on the mobile arm).
-// The Overview does not mount ReturnQuantiles.
+// The Overview does not mount ReturnQuantiles. Phase 313: the end-of-year legend is page text now, so
+// its names no longer count here, and the time-series floors are lower (102 -> 90, long book 129 -> 113):
+// a chart drawn at its real width thins its dates by room and leaves out a label that would touch another or does not fit its band.
 const OVERVIEW_REQUIRED: RequiredEmitter[] = [
-  { key: "eoy-legend", minTexts: 3 },
+  { key: "eoy-legend", minTexts: 2 },
   { key: "heatmap-months", minTexts: 15 },
-  { key: "timeseries-y", minTexts: 102 },
+  { key: "timeseries-y", minTexts: 90 },
 ];
 
 const COMPOSER_REQUIRED: RequiredEmitter[] = [
@@ -3158,7 +3160,7 @@ const COMPOSER_REQUIRED: RequiredEmitter[] = [
   { key: "rolling-sharpe", minTexts: 2, minXAxisTexts: 2 },
   { key: "rolling-volatility", minTexts: 2, minXAxisTexts: 2 },
   { key: "rolling-sortino", minTexts: 2, minXAxisTexts: 2 },
-  { key: "eoy-legend", minTexts: 5 },
+  { key: "eoy-legend", minTexts: 3 },
   { key: "heatmap-months", minTexts: 30 },
   { key: "return-quantiles", minTexts: 4 },
   { key: "timeseries-y", minTexts: 41 },
@@ -3173,10 +3175,10 @@ const COMPOSER_REQUIRED: RequiredEmitter[] = [
 // rolling charts (fewer x ticks), where the V390 count is the minimum. The Overview does not mount
 // the brush, the quantile box, the rolling charts nor ReturnQuantiles.
 const OVERVIEW_LONG_REQUIRED: RequiredEmitter[] = [
-  { key: "eoy-values", minTexts: 8, textPattern: EOY_SIX_DIGIT_PATTERN },
+  { key: "eoy-values", minTexts: 6, textPattern: EOY_SIX_DIGIT_PATTERN },
   { key: "heatmap-2023", minTexts: 15, textPattern: JAN_PATTERN },
   { key: "heatmap-months", minTexts: 15 },
-  { key: "timeseries-y", minTexts: 129 },
+  { key: "timeseries-y", minTexts: 113 },
 ];
 
 const COMPOSER_LONG_REQUIRED: RequiredEmitter[] = [
@@ -3185,7 +3187,7 @@ const COMPOSER_LONG_REQUIRED: RequiredEmitter[] = [
   { key: "rolling-sharpe", minTexts: 9, minXAxisTexts: 4 },
   { key: "rolling-volatility", minTexts: 9, minXAxisTexts: 4 },
   { key: "rolling-sortino", minTexts: 9, minXAxisTexts: 4 },
-  { key: "eoy-values", minTexts: 5, textPattern: EOY_SIX_DIGIT_PATTERN },
+  { key: "eoy-values", minTexts: 3, textPattern: EOY_SIX_DIGIT_PATTERN },
   { key: "heatmap-2023", minTexts: 15, textPattern: JAN_PATTERN },
   { key: "heatmap-months", minTexts: 15 },
   { key: "return-quantiles", minTexts: 4 },
@@ -3305,7 +3307,7 @@ async function openNarrowComposer(
     timeout: 10_000,
   });
   await expect(
-    page.locator('[aria-label="Master timeline brush"]'),
+    page.locator('[aria-label="Timeline"]'),
     "composed factsheet charts did not mount",
   ).toBeVisible({ timeout: 20_000 });
 }
@@ -3331,7 +3333,7 @@ async function expandAll(page: Page, surface: Surface): Promise<void> {
         })
         .toBeGreaterThanOrEqual(2);
     }
-    await waitForStableWidth(page, '[aria-label="Master timeline brush"] svg');
+    await waitForStableWidth(page, '[aria-label="Timeline"] svg');
   } else {
     await waitForStableWidth(page, `${EQUITY_ROOT} ${EQUITY_SVG}`);
   }
@@ -3537,6 +3539,25 @@ test.describe("/allocations charts — NARROWCHARTS", () => {
         emitters: COMPOSER_EMITTERS,
         required: COMPOSER_REQUIRED,
       });
+    });
+  }
+
+  // Beside the 260 px sidebar a 1024 px screen has no room for a chart column and the metrics rail.
+  // The split was decided by the screen's width, which left the charts 135 px.
+  for (const surface of ["overview", "composer"] as const) {
+    test(`V1024 ${surface}: charts keep a readable width beside the sidebar`, async ({ page }) => {
+      test.setTimeout(150_000);
+      await openSurface(page, surface, { width: 1024, height: 800 });
+      await expect(page.locator('nav[aria-label="Primary"]'), "the sidebar is shown at this width").toBeVisible();
+      const chartWidth = async () => (await page.locator("#factsheet-main figure").first().boundingBox())?.width ?? 0;
+      const stacked = await chartWidth();
+      console.log(`NARROWCHARTS V1024 ${surface} first chart ${stacked} px wide`);
+      expect(stacked, "px of the first chart, metrics below it").toBeGreaterThanOrEqual(480);
+      // 1280 px minus a Windows scrollbar: still two columns, with a usable chart.
+      await page.setViewportSize({ width: 1263, height: 800 });
+      await expect.poll(chartWidth, { message: "px of the first chart, metrics beside it" }).toBeLessThan(420);
+      console.log(`NARROWCHARTS V1263 ${surface} first chart ${await chartWidth()} px wide`);
+      expect(await chartWidth()).toBeGreaterThanOrEqual(340);
     });
   }
 

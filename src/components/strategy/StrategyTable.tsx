@@ -38,6 +38,7 @@ import {
 } from "@/lib/factsheet/origin";
 import { rowRecord, annualizedCell } from "./annualized-cell";
 import { DISCOVERY_COLUMNS } from "./discovery-columns";
+import { termLabel } from "@/lib/glossary";
 import { SyncBadge } from "./SyncBadge";
 import { SharedAccountNote } from "./SharedAccountNote";
 import { DATA_STATE_CHIP, PIPELINE_CHIPS, StaleSeriesChip, notRankedReason } from "./StaleSeriesChip";
@@ -694,6 +695,15 @@ function getSortValue(s: StrategyWithAnalytics, key: TableSortKey): number | str
   }
 }
 
+/**
+ * A word this long cannot stay on one line: the pinned name column would take the
+ * whole table width and hide every figure. Only such a name gets a fixed width and
+ * may break; every other name keeps its column width.
+ */
+function hasOverlongWord(name: string): boolean {
+  return name.split(" ").some((word) => word.length > 28);
+}
+
 export function StrategyTable({
   strategies,
   categorySlug,
@@ -1113,17 +1123,6 @@ export function StrategyTable({
       );
     }
 
-    // Advanced: min track record
-    if (advancedFilters.minTrackRecord !== "") {
-      const minDays = parseInt(advancedFilters.minTrackRecord, 10);
-      result = result.filter((s) => {
-        if (!s.start_date) return false;
-        const start = new Date(s.start_date);
-        const daysSince = (mountedAtMs - start.getTime()) / (1000 * 60 * 60 * 24);
-        return daysSince >= minDays;
-      });
-    }
-
     // Advanced: every range filter, in ONE pass through `rangeMatches` (D-09).
     // Analytics are decimal ratios and the user types a percentage ("50" means 50%,
     // stored as 0.5), hence scale 100 on the percentage keys. A missing figure (null,
@@ -1145,6 +1144,13 @@ export function StrategyTable({
       scale: number;
       value: (s: StrategyWithAnalytics) => number | null | undefined;
     }[] = [
+      // 311: the span the Track column sorts on. `start_date` is filled by nothing.
+      {
+        label: termLabel("track"),
+        range: { from: advancedFilters.minTrackRecord, to: "" },
+        scale: 1,
+        value: (s) => getSortValue(s, "track") as number | null,
+      },
       // Phase 285.1 D-05: no AUM spec on the /browse mount, so no "Not shown: AUM" label either.
       ...(showAum
         ? [{ label: "AUM", range: advancedFilters.aum, scale: 1, value: (s: StrategyWithAnalytics) => s.aum }]
@@ -1263,7 +1269,7 @@ export function StrategyTable({
     // Deterministic label order (the filter order), not the order rows were visited.
     const notShownLabels = activeSpecs.map((spec) => spec.label).filter((l) => missingLabels.has(l));
     return { rows: result, missingExcluded, notShownLabels };
-  }, [strategies, visibility, search, showExamples, advancedFilters, sortKey, sortDir, tableSortKey, tableSortDir, effectiveViewMode, mountedAtMs, scope, watchedSet, isCurrentRow, showAum]);
+  }, [strategies, visibility, search, showExamples, advancedFilters, sortKey, sortDir, tableSortKey, tableSortDir, effectiveViewMode, scope, watchedSet, isCurrentRow, showAum]);
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
   const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -1460,7 +1466,16 @@ export function StrategyTable({
             <WatchlistTabs
               scope={scope}
               onScopeChange={(s) => { setScope(s); setPage(0); }}
-              count={watchedSet.size}
+              // 311 D-15: only rows this list can show. The watched set also holds
+              // strategies archived since, and ones in other categories.
+              count={
+                strategies.filter(
+                  (s) =>
+                    watchedSet.has(s.id) &&
+                    (visibility !== "published-only" || s.status === "published") &&
+                    (showExamples || !s.is_example),
+                ).length
+              }
               idBase={tabIdBase}
               panelId={panelId}
             />
@@ -1909,9 +1924,9 @@ export function StrategyTable({
                           <div className="flex items-center gap-1.5">
                             <Link
                               href={buildFactsheetHref(s.id, linkOrigin)}
-                              className="font-medium text-text-primary hover:text-accent transition-colors"
+                              className={`font-medium text-text-primary hover:text-accent transition-colors${hasOverlongWord(s.name) ? " block w-[calc(60cqw-2rem)] @3xl:w-80" : ""}`}
                             >
-                              <NowrapWords text={s.name} />
+                              <NowrapWords text={s.name} breakOverlong={hasOverlongWord(s.name)} />
                             </Link>
                             {/* Phase 170.6.1.1 (census G): public rows
                                 (getStrategiesByCategory) no longer carry

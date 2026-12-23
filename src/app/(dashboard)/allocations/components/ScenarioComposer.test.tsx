@@ -6164,6 +6164,17 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
     expect(fallback.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("gives the strip no days to date its return by when the accounts share none (U29)", () => {
+    renderPerKey(makePerKeyPayload());
+    expect(lastKpiScenarioMetrics()?.portfolio_daily_returns?.length).toBeGreaterThan(0);
+    cleanup();
+    const days = (year: number) =>
+      Array.from({ length: 14 }, (_, i) => ({ date: `${year}-03-${String(i + 1).padStart(2, "0")}`, value: 0.01 }));
+    renderPerKey(makePerKeyPayload({ perKeyReturnsByApiKeyId: { "key-A": days(2024), "key-B": days(2025) } }));
+    expect(lastKpiScenarioMetrics()?.twr).not.toBeNull();
+    expect(lastKpiScenarioMetrics()?.portfolio_daily_returns).toBeUndefined();
+  });
+
   // Phase 199 plan 15 (D-04, UI-SPEC "Scenario per-source fallback"): the fallback
   // names the keys that have no per-key series, then says the projection blends the
   // whole book, then names the wait. It renders from the registry entry
@@ -15709,30 +15720,29 @@ describe("ScenarioComposer — SCEN-02 seams + chip (Phase 152)", () => {
   /** The chip's anatomy + ink, byte-verbatim from `YoursChip.tsx` (which in turn
    *  copies `OwnershipTag.tsx:35` / `:48`). Listed as literals, never read off
    *  the component — an oracle that imports the implementation's own constant
-   *  cannot fail when the constant changes. `rounded-md` is the persistent-FACT
-   *  badge family; a drift to the `rounded-sm` uppercase family would say
-   *  "derived state that can change on its own", which ownership never is. */
+   *  cannot fail when the constant changes. Since
+   *  Phase 312 every badge has the one DESIGN.md form (4px, caps by CSS). */
   const CHIP_CLASSES = [
     "inline-flex",
     "items-center",
-    "rounded-md",
+    "rounded-sm",
     "px-2",
     "py-0.5",
-    "text-caption",
+    "text-fixed-11",
     "font-medium",
+    "uppercase",
     "bg-badge-other/10",
-    "text-text-muted",
+    "text-text-secondary",
   ];
 
-  it("SCEN-02 chip (isOwn true): renders the shared YoursChip anatomy — sentence-case label, persistent-fact rounded-md family, muted ink", () => {
+  it("SCEN-02 chip (isOwn true): renders the shared YoursChip anatomy — sentence-case label, badge form, neutral ink", () => {
     renderScen(bookedPayload());
     addOwn(OWN_ID, "Scen02 Own");
 
     const chip = within(addedRow(OWN_ID)).getByTestId(
       `scenario-yours-${OWN_ID}`,
     );
-    // Sentence case, matching the OwnershipTag family ("Own capital" /
-    // "Team review") — NOT the shouty uppercase derived-state chips.
+    // The text is sentence case; the caps are CSS.
     expect(chip.textContent).toBe("Yours");
     for (const cls of CHIP_CLASSES) {
       expect(chip).toHaveClass(cls);

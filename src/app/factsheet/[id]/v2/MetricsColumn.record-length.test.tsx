@@ -174,7 +174,7 @@ describe("Cumulative Return Metrics: 3 Year / 5 Year rows exist only when the re
     expect(labels).not.toContain("5 Year");
     expect(rowValue(panel, "Since Inception")).toBe(pctSigned(payload.strategyMetrics.cum_ret));
     // Phase 170 AD-10: dense(166) ends 2024-06-14, an ended record, so its month row names that month.
-    const kept = ["Final month (Jun\u00a02024)", "3 Month", "Year-to-date", "Since Inception", "CAGR"];
+    const kept = ["Final month (Jun\u00a02024)", "3 Month", "Final year (2024)", "Since Inception", "CAGR"];
     expect(labels.filter((l) => kept.includes(l))).toEqual(kept);
   });
 
@@ -400,15 +400,12 @@ describe("the record length follows the selected basis at every site (WR-03)", (
     expect(liveSinceText(container)).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 
-  it("R2-1: a live date before the cash record flags the backtest on both bases, naming the cash start", () => {
+  it("R2-1: a live date before the cash record names the cash start on both bases, and claims no backtest", () => {
     const { payload } = mtmPayload();
     const early = { ...payload, startDate: "2023-06-01" } as FactsheetPayload;
     for (const basis of ["cash_settlement", "mark_to_market"] as const) {
       const { container, unmount } = renderOn(early, basis);
-      expect(liveSinceText(container), basis).toContain(
-        "observation window starts Jan 1, 2024; portion before live date is backtest",
-      );
-      expect(liveSinceText(container), basis).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+      expect(liveSinceText(container), basis).toBe("Jun 1, 2023; the record starts Jan 1, 2024");
       unmount();
     }
   });

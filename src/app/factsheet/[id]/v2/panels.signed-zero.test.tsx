@@ -142,11 +142,11 @@ describe("StressWindowsPanel: signed zero and tone (D-02, D-03, D-04)", () => {
     const c = stressCells({});
     expect(c.stratRet.textContent).toBe("+2.1%");
     expect(styleOf(c.stratRet)).toContain(POSITIVE);
-    expect(c.stratDD.textContent).toBe("-4.2%");
+    expect(c.stratDD.textContent).toBe("-4.20%");
     expect(styleOf(c.stratDD)).toContain(NEGATIVE);
     expect(c.benchRet.textContent).toBe("+1.2%");
     expect(styleOf(c.benchRet)).toContain(POSITIVE);
-    expect(c.benchDD.textContent).toBe("-3.1%");
+    expect(c.benchDD.textContent).toBe("-3.10%");
     expect(styleOf(c.benchDD)).toContain(NEGATIVE);
   });
 
@@ -168,30 +168,30 @@ describe("StressWindowsPanel: signed zero and tone (D-02, D-03, D-04)", () => {
     expect(hasTone(benchRet)).toBe(false);
   });
 
-  it("a strategy max DD of 0 prints '0.0%' with no negative colour (today red)", () => {
+  it("a strategy max DD of 0 prints '0.00%' with no negative colour (today red)", () => {
     const { stratDD } = stressCells({ stratMaxDD: 0 });
-    expect(stratDD.textContent).toBe("0.0%");
+    expect(stratDD.textContent).toBe("0.00%");
     expect(styleOf(stratDD)).not.toContain(NEGATIVE);
     expect(hasTone(stratDD)).toBe(false);
   });
 
-  it("a strategy max DD of -0.0004 prints '0.0%' with no colour", () => {
-    const { stratDD } = stressCells({ stratMaxDD: -0.0004 });
-    expect(stratDD.textContent).toBe("0.0%");
+  it("a strategy max DD of -0.00004 prints '0.00%' with no colour", () => {
+    const { stratDD } = stressCells({ stratMaxDD: -0.00004 });
+    expect(stratDD.textContent).toBe("0.00%");
     expect(hasTone(stratDD)).toBe(false);
   });
 
-  it("a positive max DD (+0.004) is never green: '0.4%', no tone", () => {
+  it("a positive max DD (+0.004) is never green: '0.40%', no tone", () => {
     const { stratDD, benchDD } = stressCells({ stratMaxDD: 0.004, benchMaxDD: 0.004 });
-    expect(stratDD.textContent).toBe("0.4%");
+    expect(stratDD.textContent).toBe("0.40%");
     expect(hasTone(stratDD)).toBe(false);
-    expect(benchDD.textContent).toBe("0.4%");
+    expect(benchDD.textContent).toBe("0.40%");
     expect(hasTone(benchDD)).toBe(false);
   });
 
-  it("a bench max DD of 0 prints '0.0%' with no negative colour", () => {
+  it("a bench max DD of 0 prints '0.00%' with no negative colour", () => {
     const { benchDD } = stressCells({ benchMaxDD: 0 });
-    expect(benchDD.textContent).toBe("0.0%");
+    expect(benchDD.textContent).toBe("0.00%");
     expect(hasTone(benchDD)).toBe(false);
   });
 

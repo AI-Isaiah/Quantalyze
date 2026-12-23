@@ -21,6 +21,7 @@ import {
 } from "./steps/MetadataStep";
 import type { WizardErrorCode } from "@/lib/wizardErrors";
 import { canonicalizeExchangeList } from "@/lib/constants";
+import { assetClassForExchange } from "@/lib/closed-sets";
 import { SubmitStep } from "./steps/SubmitStep";
 import { ReviewStep } from "./steps/ReviewStep";
 import { CsvUploadStep } from "./steps/CsvUploadStep";
@@ -177,6 +178,7 @@ interface CsvPreview {
   columns_detected: string[];
   first_rows: Record<string, unknown>[];
   last_rows: Record<string, unknown>[];
+  info_rules?: string[];
 }
 
 export function WizardClient({
@@ -388,6 +390,7 @@ export function WizardClient({
    */
   const [dedupedHeldOnly, setDedupedHeldOnly] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteFailed, setDeleteFailed] = useState(false);
   const [requestCallOpen, setRequestCallOpen] = useState(false);
   const wizardStartFiredRef = useRef(false);
 
@@ -653,6 +656,8 @@ export function WizardClient({
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event) => {
         if (event === "SIGNED_OUT") onSignedOut();
+        // The notice sends people to sign in in a new tab, and this tab hears of it.
+        if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") setSessionExpired(false);
       },
     );
     return () => {
@@ -731,8 +736,9 @@ export function WizardClient({
         // a CSV save, the CSV branch carries no key, and stamping a preselected
         // key here is what would let the gate strip a CSV burn.
         apiKeyId: null,
+      }).then((stored) => {
+        if (stored) setSavedAt(Date.now());
       });
-      setSavedAt(Date.now());
     }, NAME_AUTOSAVE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // 164.2.1 — the payload above captures NOTHING key-related (it stamps a
@@ -932,6 +938,13 @@ export function WizardClient({
       step: "csv_submit_start_new",
     });
   }, [step, strategyName, wizardSessionId]);
+
+  /** After a CSV step: the browser holds the only copy, so nothing is claimed unless it was stored. */
+  const noteCsvStep = (stored: boolean) => {
+    if (!stored) return;
+    setSavedAt(Date.now());
+    setToastKey((k) => k + 1);
+  };
 
   /**
    * ⚠️ Phase 164.2.1 / SESSIONID-FENCE — `keyId` IS A PARAMETER, NOT A CLOSURE
@@ -1184,6 +1197,7 @@ export function WizardClient({
   );
 
   const handleDeleteDraft = useCallback(async () => {
+    setDeleteFailed(false);
     if (!strategyId) {
       // No server draft yet; just clear local state.
       clearWizardState();
@@ -1246,11 +1260,11 @@ export function WizardClient({
         setShowResumeBanner(false);
       } else {
         console.error("[wizard] delete draft failed:", res.status, await res.text().catch(() => ""));
-        setConfirmDelete(false);
+        setDeleteFailed(true);
       }
     } catch (err) {
       console.error("[wizard] delete draft threw:", err);
-      setConfirmDelete(false);
+      setDeleteFailed(true);
     }
   }, [strategyId, wizardSessionId, source, router, isContribution, onClose]);
 
@@ -1325,6 +1339,7 @@ export function WizardClient({
    * confirmation. `handleDeleteDraft` has exactly one caller as a result.
    */
   const handleStartFresh = useCallback(() => {
+    setDeleteFailed(false);
     setConfirmDelete(true);
   }, []);
 
@@ -1354,7 +1369,7 @@ export function WizardClient({
         currentStep={step}
         savedAt={savedAt}
         canDelete={Boolean(strategyId)}
-        onDeleteDraft={() => setConfirmDelete(true)}
+        onDeleteDraft={handleStartFresh}
         onRequestCall={handleOpenRequestCall}
         toastKey={toastKey}
         steps={source === "csv" ? WIZARD_STEPS_CSV : undefined}
@@ -1368,14 +1383,14 @@ export function WizardClient({
       >
         {sessionExpired && (
           <div className="mb-4 rounded-md border border-border bg-page px-3 py-2 text-caption text-text-secondary">
-            Your session expired. Your draft is saved.{" "}
+            Your session expired. To keep what you entered, sign in in the new tab, then continue here.{" "}
             <a
               href="/login?next=/strategies/new/wizard"
+              target="_blank"
               className="font-medium text-accent underline-offset-4 hover:underline"
             >
               Sign in again
-            </a>{" "}
-            to continue.
+            </a>
           </div>
         )}
 
@@ -1541,7 +1556,7 @@ export function WizardClient({
                   //     honest: the draft IS current state, and the neutral
                   //     dedup strip (WIZCONT-02) says so on screen.
                   //   · DIFFERENT key ⇒ the normal create path runs. The old
-                  //     draft ages into the existing ≥7-day nightly sweep or the
+                  //     draft ages into the existing 30-day nightly sweep or the
                   //     user's own explicit delete.
                   //     ⛔ CORRECTED 2026-11-14 (213 KEYFLOW, CR-02) — the
                   //     DIFFERENT-key bullet above is FALSE at HEAD. The F6
@@ -1576,6 +1591,13 @@ export function WizardClient({
                 initial={metadataDraft}
                 detectedMarkets={syncSnapshot.detectedMarkets}
                 detectedExchange={syncSnapshot.exchange}
+                // 311 D-11 — what finalize-wizard stores: a composite is crypto, a
+                // single key takes its venue's class.
+                serverAssetClass={
+                  syncSnapshot.composite
+                    ? "crypto"
+                    : assetClassForExchange(syncSnapshot.exchange)
+                }
                 // Phase 150 / OWN-03 (D-01, D-07) — the capital question is
                 // asked on the allocator key-add surface, where "whose capital
                 // is behind this key" is a question the person actually knows
@@ -1716,9 +1738,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName: payload.strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1739,9 +1759,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onContinue={() => {
                   setStep("csv_metadata");
@@ -1753,9 +1771,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1772,6 +1788,7 @@ export function WizardClient({
                 initial={csvMetadataDraft}
                 detectedMarkets={[]}
                 detectedExchange={null}
+                serverAssetClass={null}
                 onComplete={(draft) => {
                   setCsvMetadataDraft(draft);
                   // Phase 53 / APPLY-02: advance to the read-only review recap
@@ -1785,9 +1802,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onBack={() => {
                   setStep("csv_preview");
@@ -1798,9 +1813,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1830,9 +1843,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onBack={() => {
                   setStep("csv_metadata");
@@ -1843,9 +1854,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onEdit={(owningStep) => {
                   setStep(owningStep);
@@ -1856,9 +1865,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1894,9 +1901,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onSubmitted={(finalStrategyId) => {
                   trackForQuantsEventClient("wizard_submit_success", {
@@ -1929,9 +1934,17 @@ export function WizardClient({
         title="Delete this draft?"
       >
         <p className="text-body text-text-secondary">
-          Your draft and its linked API key will be removed. You will start over
-          from step 1.
+          Your draft will be removed. Any API key in it is removed too, unless
+          you connected it before this draft, another strategy uses it, we have
+          stored positions for it, or the draft uses key windows. You will start
+          over from step 1.
         </p>
+        {deleteFailed && (
+          <p role="alert" className="mt-3 text-body text-negative">
+            The draft was not deleted. If you are signed out, sign in again in
+            another tab, then retry.
+          </p>
+        )}
         <div className="mt-4 flex justify-end gap-3">
           <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
             Cancel

@@ -454,13 +454,13 @@ async function renderTearsheet(
       codename: "STRAT-001",
       status: "published",
       disclosure_tier: "exploratory",
-      user_id: "u-1",
       asset_class: assetClass,
       discovery_categories: { slug: "momentum" },
     },
     analytics: { computation_status: "complete" },
     manager: null,
     disclosureTier: "exploratory",
+    ownerUserId: "u-1",
   } as unknown as Awaited<ReturnType<typeof getFactsheetDetail>>);
   vi.mocked(getUserRolesResult).mockResolvedValue({ roles: [] } as unknown as Awaited<ReturnType<typeof getUserRolesResult>>);
   vi.mocked(createClient).mockResolvedValueOnce({

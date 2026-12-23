@@ -21,7 +21,7 @@
  * stub cannot manufacture a script element the component chose not to render,
  * which is the only direction that matters here.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -35,6 +35,7 @@ vi.mock("next/script", () => ({
   ),
 }));
 
+import { landedOnShareLane } from "@/lib/scrub-share-path";
 import { PlausibleScript, PLAUSIBLE_SCRIPT_SRC } from "./PlausibleScript";
 
 const DOMAIN = "quantalyze.xyz";
@@ -96,6 +97,71 @@ describe("[164 SHARE-01] Plausible still loads everywhere else", () => {
     expect(PLAUSIBLE_SCRIPT_SRC).toBe(
       "https://plausible.io/js/script.tagged-events.js",
     );
+  });
+});
+
+describe("Phase 314 — a visit that BEGAN on a share link never loads the tracker", () => {
+  // The path gate alone is not enough. A reader opens a share link, clicks to
+  // the home page (tracker loads), then presses Back: history returns to the
+  // token URL with the tracker still running, and it posts `location.href`.
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  const landOn = (name: string) =>
+    vi.stubGlobal("performance", {
+      now: () => 0,
+      getEntriesByType: () => [{ name }],
+    });
+
+  it.each(["factsheet-share", "scenario-share"])(
+    "landed on /%s, now on /: no script element",
+    (lane) => {
+      landOn(`https://quantalyze.xyz/${lane}/${TOKEN}`);
+      pathnameMock.mockReturnValue("/");
+
+      const { container } = render(<PlausibleScript domain={DOMAIN} />);
+
+      expect(container.querySelectorAll("script")).toHaveLength(0);
+    },
+  );
+
+  it.each(["factsheet-share", "scenario-share"])(
+    "opened /%s, clicked to / and RELOADED there: still no script element",
+    (lane) => {
+      // The reload is a new document, but Back still reaches the token URL inside it.
+      landOn(`https://quantalyze.xyz/${lane}/${TOKEN}`);
+      pathnameMock.mockReturnValue(`/${lane}/${TOKEN}`);
+      render(<PlausibleScript domain={DOMAIN} />).unmount();
+
+      landOn("https://quantalyze.xyz/");
+      pathnameMock.mockReturnValue("/");
+      const { container } = render(<PlausibleScript domain={DOMAIN} />);
+
+      expect(container.querySelectorAll("script")).toHaveLength(0);
+    },
+  );
+
+  it("remembers the visit for the other trackers when Plausible itself is not configured", () => {
+    landOn(`https://quantalyze.xyz/scenario-share/${TOKEN}`);
+    pathnameMock.mockReturnValue(`/scenario-share/${TOKEN}`);
+    render(<PlausibleScript domain={undefined} />);
+    landOn("https://quantalyze.xyz/");
+    expect(landedOnShareLane()).toBe(true);
+  });
+
+  it("the root layout mounts the gate on every page, configured or not", () => {
+    expect(readFileSync("src/app/layout.tsx", "utf8")).toMatch(/^\s*<PlausibleScript domain=\{plausibleDomain\} \/>$/m);
+  });
+
+  it("landed on a normal page: the tracker still loads", () => {
+    landOn("https://quantalyze.xyz/browse");
+    pathnameMock.mockReturnValue("/");
+
+    const { container } = render(<PlausibleScript domain={DOMAIN} />);
+
+    expect(container.querySelector("script")?.getAttribute("src")).toBe(PLAUSIBLE_SCRIPT_SRC);
   });
 });
 

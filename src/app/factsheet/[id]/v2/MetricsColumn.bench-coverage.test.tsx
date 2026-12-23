@@ -259,7 +259,7 @@ describe("D-05 zoomed benchmark covered-span note", () => {
     await click("zoom");
     const p = document.querySelector('[data-testid="bench-figure-gate-note"]') as HTMLElement;
     expect(p.tagName).toBe("P");
-    expect(p.className).toBe("mb-2 text-fixed-10 italic text-text-muted");
+    expect(p.className).toBe("mb-2 text-caption text-text-muted");
     expect(p.className).not.toMatch(/truncate|nowrap|overflow-hidden|text-ellipsis/);
   });
 });

@@ -111,10 +111,10 @@ const TERMINAL_STATUSES = [
 ] as const;
 
 /**
- * PostgREST's zero-rows answer for `.maybeSingle()`, verbatim.
+ * The zero-rows answer, verbatim: `readSyncStatus` (Phase 305) answers what
+ * supabase-js answered for a zero-row `.maybeSingle()`.
  *
- * ⚠️ THE EXACT SHAPE IS LOAD-BEARING. supabase-js resolves a zero-row
- * `.maybeSingle()` as `{ data: null, error: null }` — a SUCCESSFUL read that
+ * ⚠️ THE EXACT SHAPE IS LOAD-BEARING: `{ data: null, error: null }` is a SUCCESSFUL read that
  * found nothing, which is precisely why the hook's `if (statusError)` arm does
  * not fire and the `?? "pending"` coercion is reached. A double that answered
  * `{ data: undefined }`, or that put anything in `error`, would exercise a
@@ -122,83 +122,45 @@ const TERMINAL_STATUSES = [
  */
 const ZERO_ROWS = { data: null, error: null } as const;
 
-/** A healthy `.maybeSingle()` / `.single()`-shaped result. */
+/** A healthy read's result. */
 const okRow = (data: unknown) => ({ data, error: null });
 
-interface ChainState {
-  ascending: boolean | null;
-}
-
 /**
- * A chainable postgrest-builder double (154-PATTERNS.md §10, Donor B —
- * `SyncPreviewStep.readfailure.runtime.test.tsx:146-199`).
- *
- * The resolver is invoked LAZILY, at await time. BOTH terminal await forms this
- * module uses are supported, and both are needed in the same file: the ladder
- * arm ends in `.maybeSingle()` (`:203`) and the interval arm ends in `.single()`
- * (`:136`). Donor B only had `maybeSingle`; `single` is this file's addition,
- * and without it the interval arm would REJECT rather than read — which would
- * make `SYM-interval` pass for the wrong reason. `INTERVAL-CTRL:` below exists
- * to catch exactly that.
+ * Phase 305: the hook reads through `readSyncStatus` in BOTH arms, so that is what
+ * this file doubles. `currentReader` is invoked per poll, at await time. (It used
+ * to double the postgrest builder, `.maybeSingle()` for the ladder arm and
+ * `.single()` for the interval arm.) `INTERVAL-CTRL:` below still proves the
+ * interval arm reads through this double.
  */
-function chain(resolve: (state: ChainState) => unknown) {
-  const state: ChainState = { ascending: null };
-  const self = {
-    eq: () => self,
-    neq: () => self,
-    limit: () => self,
-    order: (_column: string, opts?: { ascending?: boolean }) => {
-      state.ascending = opts?.ascending ?? true;
-      return self;
-    },
-    maybeSingle: () => Promise.resolve(resolve(state)),
-    single: () => Promise.resolve(resolve(state)),
-    then: (onFulfilled: (value: unknown) => void) => onFulfilled(resolve(state)),
-  };
-  return self;
-}
+type Reader = (strategyId: string) => unknown;
+const DEFAULT_READER: Reader = () => ZERO_ROWS;
+let currentReader: Reader = DEFAULT_READER;
 
-const DEFAULT_FACTORY = () => ({
-  from: () => ({ select: () => chain(() => ZERO_ROWS) }),
-});
-
-let currentClientFactory: () => unknown = DEFAULT_FACTORY;
-
-vi.mock("@/lib/supabase/client", () => ({
-  createClient: () => currentClientFactory(),
+vi.mock("@/lib/sync-status", () => ({
+  readSyncStatus: async (strategyId: string) => currentReader(strategyId),
 }));
 
-/** Every `strategy_analytics` read answers PostgREST's zero-rows shape. */
+/** Every status read answers "no row". */
 function installZeroRowsClient() {
-  currentClientFactory = () => ({
-    from: () => ({ select: () => chain(() => ZERO_ROWS) }),
-  });
+  currentReader = () => ZERO_ROWS;
 }
 
 /**
- * Every `strategy_analytics` read answers a real row with `status`. Phase
- * 166.3.1 / D-05 panel: the row also carries a `computation_error_job_id` (the
- * writer-stamped id of the failing job), and every `select(<columns>)` string
- * the hook sends is recorded in `selects`, so a test can pin which columns each
- * arm asks for.
+ * Every status read answers a real row with `status`. Phase 166.3.1 / D-05 panel:
+ * the row also carries a `computation_error_job_id` (the writer-stamped id of the
+ * failing job), and the strategy id of every read is recorded in `reads`.
  */
 const ROW_ERROR_JOB_ID = "6f1c2d3e-4a5b-4c6d-8e7f-a1b2c3d4e5f6";
-function installRowClient(status: string, selects: string[] = []) {
-  currentClientFactory = () => ({
-    from: () => ({
-      select: (columns: string) => {
-        selects.push(columns);
-        return chain(() =>
-          okRow({
-            computation_status: status,
-            computation_error: null,
-            computed_at: "2026-08-04T11:39:35.342759+00:00",
-            computation_error_job_id: ROW_ERROR_JOB_ID,
-          }),
-        );
-      },
-    }),
-  });
+function installRowClient(status: string, reads: string[] = []) {
+  currentReader = (strategyId) => {
+    reads.push(strategyId);
+    return okRow({
+      computation_status: status,
+      computation_error: null,
+      computed_at: "2026-08-04T11:39:35.342759+00:00",
+      computation_error_job_id: ROW_ERROR_JOB_ID,
+    });
+  };
 }
 
 const STRATEGY_ID = "8d382aaf-4e23-4fc1-85b9-78fafc5c8e54";
@@ -206,7 +168,7 @@ const STRATEGY_ID = "8d382aaf-4e23-4fc1-85b9-78fafc5c8e54";
 describe("[154-01 / STALE-01a] useStrategySyncPoller — an absent row is not a status", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // The interval arm logs non-PGRST116 errors; keep the console quiet without
+    // The interval arm logs failed reads; keep the console quiet without
     // losing the ability to restore it.
     vi.spyOn(console, "error").mockImplementation(() => {});
     // The ladder arm warns ONCE per run on a clean-null read (154-04, Rule 12).
@@ -218,7 +180,7 @@ describe("[154-01 / STALE-01a] useStrategySyncPoller — an absent row is not a 
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
-    currentClientFactory = DEFAULT_FACTORY;
+    currentReader = DEFAULT_READER;
   });
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -403,8 +365,8 @@ describe("[154-01 / STALE-01a] useStrategySyncPoller — an absent row is not a 
   // ═════════════════════════════════════════════════════════════════════════
   // INTERVAL-CTRL — the symmetry case's own positive counterpart.
   //
-  // `SYM-interval` asserts an ABSENCE on the interval arm. If `chain()` had no
-  // `.single()` the interval read would REJECT, onStatus would never fire, and
+  // `SYM-interval` asserts an ABSENCE on the interval arm. If the interval arm
+  // did not read through this double, onStatus would never fire, and
   // SYM-interval would pass having proved nothing whatsoever. This case pins
   // that the interval arm is genuinely reading through this double.
   // ═════════════════════════════════════════════════════════════════════════
@@ -431,8 +393,8 @@ describe("[154-01 / STALE-01a] useStrategySyncPoller — an absent row is not a 
 
     expect(
       onStatus.mock.calls.map((call) => call[0] as string),
-      "The interval arm reported nothing for a HEALTHY row. `.single()` is not " +
-        "wired in the double, so SYM-interval below would pass vacuously.",
+      "The interval arm reported nothing for a HEALTHY row. It is not reading " +
+        "through the double, so SYM-interval below would pass vacuously.",
     ).toContain("computing");
   });
 
@@ -476,13 +438,14 @@ describe("[154-01 / STALE-01a] useStrategySyncPoller — an absent row is not a 
   });
 
   // Phase 166.3.1 / D-05 panel — evidence (c) needs the server-written error job
-  // id at the panel. The INTERVAL arm selects it and passes it as the fourth
-  // `onStatus` argument; the LADDER arm (the wizard's) must keep its exact
-  // select and its two-argument call, because 167.2 pins it byte-unchanged.
-  it("INTERVAL-SELECTS-ERROR-JOB-ID: the interval arm selects computation_error_job_id and forwards it; a row without one forwards null", async () => {
-    const selects: string[] = [];
+  // id at the panel. The INTERVAL arm passes it as the fourth `onStatus`
+  // argument; the LADDER arm (the wizard's) must keep its two-argument call.
+  // Phase 305: which columns are read is the route's fact now, pinned in
+  // `src/app/api/strategies/[id]/sync-status/route.test.ts`.
+  it("INTERVAL-FORWARDS-ERROR-JOB-ID: the interval arm forwards computation_error_job_id; a row without one forwards null", async () => {
+    const reads: string[] = [];
     const onStatus = vi.fn();
-    installRowClient("failed", selects);
+    installRowClient("failed", reads);
 
     const first = renderHook(() =>
       useStrategySyncPoller({
@@ -499,27 +462,19 @@ describe("[154-01 / STALE-01a] useStrategySyncPoller — an absent row is not a 
       await vi.advanceTimersByTimeAsync(ADVANCE_MS);
     });
 
-    expect(selects.length).toBeGreaterThan(0);
-    for (const columns of selects) {
-      expect(columns).toBe("computation_status, computation_error, computed_at, computation_error_job_id");
-    }
+    expect(reads.length).toBeGreaterThan(0);
+    expect(new Set(reads)).toEqual(new Set([STRATEGY_ID]));
     expect(onStatus.mock.calls[0]?.[3]).toBe(ROW_ERROR_JOB_ID);
 
     // A row whose column is NULL or absent reports null, never undefined.
     first.unmount();
     onStatus.mockClear();
-    currentClientFactory = () => ({
-      from: () => ({
-        select: () =>
-          chain(() =>
-            okRow({
-              computation_status: "failed",
-              computation_error: null,
-              computed_at: "2026-08-04T11:39:35.342759+00:00",
-            }),
-          ),
-      }),
-    });
+    currentReader = () =>
+      okRow({
+        computation_status: "failed",
+        computation_error: null,
+        computed_at: "2026-08-04T11:39:35.342759+00:00",
+      });
     renderHook(() =>
       useStrategySyncPoller({
         enabled: true,
@@ -542,9 +497,9 @@ describe("[154-01 / STALE-01a] useStrategySyncPoller — an absent row is not a 
     ]);
   });
 
-  it("LADDER-SELECT-UNCHANGED: the ladder arm's select string is exactly the two columns it always read", async () => {
-    const selects: string[] = [];
-    installRowClient("complete", selects);
+  it("LADDER-READS-THIS-STRATEGY: the ladder arm reads its own strategy's status and nothing else (its select string is the route's since Phase 305)", async () => {
+    const reads: string[] = [];
+    installRowClient("complete", reads);
 
     renderHook(() =>
       useStrategySyncPoller({
@@ -561,10 +516,8 @@ describe("[154-01 / STALE-01a] useStrategySyncPoller — an absent row is not a 
       await vi.advanceTimersByTimeAsync(ADVANCE_MS);
     });
 
-    expect(selects.length).toBeGreaterThan(0);
-    for (const columns of selects) {
-      expect(columns).toBe("computation_status, computation_error");
-    }
+    // Terminal on the first read, so exactly one.
+    expect(reads).toEqual([STRATEGY_ID]);
   });
 
   it("LADDER-TWO-ARGS: the ladder arm's onStatus is called with exactly two arguments", async () => {
@@ -643,7 +596,7 @@ describe("[154-01 / STALE-01a] useStrategySyncPoller — an absent row is not a 
 // missing-row give-up and KCS22-CAP for the poll cap. The reason comes from the
 // poller, the one place that knows which boundary fired. "Nothing recorded
 // yet" is a claim, so it fires only when this activation has seen no row AND
-// the read that crossed the grace boundary was clean (error null or PGRST116).
+// the read that crossed the grace boundary was clean (error null).
 // A failed read is not evidence of absence; neither is an absent read after a
 // row was already seen. Both run to the cap instead (UI-SPEC § State matrix,
 // the offline row). The LADDER arm (the wizard's) is byte-unchanged and still
@@ -654,7 +607,6 @@ describe("[154-01 / STALE-01a] useStrategySyncPoller — an absent row is not a 
 describe("[167.2-04 / KCS-22] useStrategySyncPoller — the give-up names its reason", () => {
   const CAP = 40;
   const GRACE = 10;
-  const PGRST116 = { data: null, error: { code: "PGRST116", message: "0 rows" } };
   const READ_FAILED = { data: null, error: { code: "500", message: "boom" } };
   const computingRow = () =>
     okRow({ computation_status: "computing", computation_error: null, computed_at: null });
@@ -662,15 +614,10 @@ describe("[167.2-04 / KCS-22] useStrategySyncPoller — the give-up names its re
   /** The Nth `strategy_analytics` read (1-based) answers `answer(n)`. */
   function installSequenceClient(answer: (n: number) => unknown) {
     let reads = 0;
-    currentClientFactory = () => ({
-      from: () => ({
-        select: () =>
-          chain(() => {
-            reads += 1;
-            return answer(reads);
-          }),
-      }),
-    });
+    currentReader = () => {
+      reads += 1;
+      return answer(reads);
+    };
     return () => reads;
   }
 
@@ -709,7 +656,7 @@ describe("[167.2-04 / KCS-22] useStrategySyncPoller — the give-up names its re
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
-    currentClientFactory = DEFAULT_FACTORY;
+    currentReader = DEFAULT_READER;
   });
 
   it("INTERVAL-REASON-CAP: a present row for 40 polls ends at poll 41 with onError(\"cap\")", async () => {
@@ -723,8 +670,14 @@ describe("[167.2-04 / KCS-22] useStrategySyncPoller — the give-up names its re
     expect(onError.mock.calls[0]).toEqual(["cap"]);
   });
 
+  // Until Phase 305 this case answered `.single()`'s PGRST116. Its successor is the
+  // route's uniform 404, driven through the REAL helper.
   it("INTERVAL-REASON-GRACE: clean absent reads from the first poll end at poll 11 with onError(\"missing_row\")", async () => {
-    installSequenceClient(() => PGRST116);
+    const actual = await vi.importActual<typeof import("@/lib/sync-status")>("@/lib/sync-status");
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response(JSON.stringify({ error: "Not found" }), { status: 404 }),
+    );
+    currentReader = actual.readSyncStatus;
     const onError = vi.fn();
     renderInterval(onError);
 
@@ -851,7 +804,7 @@ describe("[167.2-REVIEW-SFH M-2] useStrategySyncPoller — the interval arm appl
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
-    currentClientFactory = DEFAULT_FACTORY;
+    currentReader = DEFAULT_READER;
   });
 
   it("OUT-OF-ORDER: a slow read that lands after a newer applied read is dropped, never reported", async () => {
@@ -860,16 +813,11 @@ describe("[167.2-REVIEW-SFH M-2] useStrategySyncPoller — the interval arm appl
       releaseSlow = r;
     });
     let reads = 0;
-    currentClientFactory = () => ({
-      from: () => ({
-        select: () =>
-          chain(() => {
-            reads += 1;
-            if (reads === 1) return slow;
-            return okRow({ computation_status: "computing", computation_error: null, computed_at: null });
-          }),
-      }),
-    });
+    currentReader = () => {
+      reads += 1;
+      if (reads === 1) return slow;
+      return okRow({ computation_status: "computing", computation_error: null, computed_at: null });
+    };
     const onStatus = vi.fn();
     renderHook(() =>
       useStrategySyncPoller({
@@ -898,19 +846,14 @@ describe("[167.2-REVIEW-SFH M-2] useStrategySyncPoller — the interval arm appl
 
   it("IN-ORDER (CONTROL): reads that answer in order are all reported", async () => {
     let reads = 0;
-    currentClientFactory = () => ({
-      from: () => ({
-        select: () =>
-          chain(() => {
-            reads += 1;
-            return okRow({
-              computation_status: reads === 1 ? "computing" : "complete",
-              computation_error: null,
-              computed_at: null,
-            });
-          }),
-      }),
-    });
+    currentReader = () => {
+      reads += 1;
+      return okRow({
+        computation_status: reads === 1 ? "computing" : "complete",
+        computation_error: null,
+        computed_at: null,
+      });
+    };
     const onStatus = vi.fn();
     renderHook(() =>
       useStrategySyncPoller({

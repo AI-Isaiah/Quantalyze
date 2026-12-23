@@ -355,7 +355,7 @@ describe("authenticated dollar-figures live probe - the gated read as real signe
       const compare = await allocatorClient
         .from("strategies")
         .select(
-          `${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
+          `${STRATEGY_PUBLIC_COLUMNS}, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
         )
         .in("id", [seeded.publishedId!]);
       expect(compare.error, "the compare select must not be refused").toBeNull();
@@ -399,7 +399,7 @@ describe("authenticated dollar-figures live probe - the gated read as real signe
       const strategy = await managerClient
         .from("strategies")
         .select(
-          `${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
+          `${STRATEGY_PUBLIC_COLUMNS}, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
         )
         .eq("id", seeded.publishedId!);
       expect(strategy.error, "the compare page's select must not be refused").toBeNull();

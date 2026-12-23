@@ -113,7 +113,7 @@ describe("188 D-02, D-06 - the factsheet names the days left out on a nearly emp
     const { container } = renderBody(tinyBasePayload(["2026-10-27", "2026-10-28"]));
     const el = container.querySelector<HTMLElement>(NOTE)!;
     expect(el.tagName).toBe("P");
-    expect(el.className).toContain("text-micro");
+    expect(el.className).toContain("text-caption");
     const style = el.getAttribute("style") ?? "";
     expect(style).toContain("var(--color-text-muted, #64748B)");
     expect(style).not.toContain("color-warning");

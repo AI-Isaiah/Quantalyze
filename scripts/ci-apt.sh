@@ -711,9 +711,13 @@ EOF
   # loop re-updates every iteration, never takes the stale credit, and the MEASURE_FAIL names
   # the W: URL instead of "failed deterministically: Unable to locate package".
   stub_fail="update:all:whalf,fetch:all:locate"
+  # Here and in 17 and 18 no attempt gets less than 3 s: the last one of a budget had 1 s, a slow
+  # runner did not finish it, and the kill hid the message under test (main 2026-12-23).
+  min_phase=3
   # retry_sleep stays 0: the assertion below counts update calls inside the budget, and a
   # 1 s sleep let one slow call plus the sleep spend it (main CI 2026-10-08, shard 2).
-  run_scenario warned-update-then-missing-bounded "" --budget 3 --update-timeout 2 --fetch-timeout 2 x
+  run_scenario warned-update-then-missing-bounded "" --budget 5 --update-timeout 3 --fetch-timeout 3 x
+  min_phase=1
   retry_sleep=0
   stub_fail=""
   [ "${rc}" -eq 1 ] || fail "expected exit 1 (budget spent), got ${rc}"
@@ -794,8 +798,8 @@ EOF
   # 17. measure-fail-names-the-source: when the budget runs out on a retryable failure the
   # MEASURE_FAIL line quotes the failing URL and cause, not only apt's generic trailer.
   stub_fail="update:all:net503"
-  retry_sleep=1
-  run_scenario measure-fail-quotes-the-source "" --budget 2 --update-timeout 1 --fetch-timeout 1 x
+  retry_sleep=1; min_phase=3
+  run_scenario measure-fail-quotes-the-source "" --budget 4 --update-timeout 3 --fetch-timeout 3 x
   retry_sleep=0
   stub_fail=""
   [ "${rc}" -eq 1 ] || fail "expected exit 1, got ${rc}"
@@ -811,7 +815,7 @@ EOF
   stub_fail="update:all:unknown100"
   # retry_sleep stays 0: the assertion below counts update calls inside the budget, and a
   # 1 s sleep let one slow call plus the sleep spend it (main CI 2026-10-08, shard 2).
-  run_scenario unclassified-exit-100-no-mirror-blame "" --budget 2 --update-timeout 1 --fetch-timeout 1 x
+  run_scenario unclassified-exit-100-no-mirror-blame "" --budget 5 --update-timeout 3 --fetch-timeout 3 x
   retry_sleep=0
   stub_fail=""
   [ "${rc}" -eq 1 ] || fail "expected exit 1 (budget spent), got ${rc}"

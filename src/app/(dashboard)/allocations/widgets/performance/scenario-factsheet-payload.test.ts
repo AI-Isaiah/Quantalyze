@@ -67,6 +67,19 @@ describe("buildScenarioFactsheetPayload — convention pins", () => {
     expect(cum!.some((v) => v == null)).toBe(true);
   });
 
+  // ── 2b. Phase 315: the "vs Benchmark" chart was always empty in a scenario ──
+  it("cumVsBench is strategy ÷ benchmark, null where the benchmark has no close", () => {
+    const p = buildScenarioFactsheetPayload({
+      portfolioDaily: [0.1, 0, 0.1].map((value, i) => ({ date: ymd(i), value })),
+      benchmark: [{ date: ymd(0), value: 1 }, { date: ymd(2), value: 1.1 }],
+    });
+    const ratio = p.comparators.btc.cumVsBench!;
+    expect(ratio[0]).toBeCloseTo(1.1, 12); // 1.10 / 1.00
+    expect(ratio[1]).toBeNull();
+    expect(ratio[2]).toBeCloseTo(1.1, 12); // 1.21 / 1.10
+    expect(buildScenarioFactsheetPayload({ portfolioDaily: RETS }).comparators.btc.cumVsBench).toBeNull();
+  });
+
   // ── 3. activeComparator switching by benchmark presence ─────────────
   it('activeComparator is "btc" with a benchmark, "none" without (cumulative null)', () => {
     const withBench = buildScenarioFactsheetPayload({ portfolioDaily: RETS, benchmark: BENCH });

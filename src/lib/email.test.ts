@@ -1072,3 +1072,22 @@ describe("H2 (red-team) — cc-all-rejected honoured when throwOnFailure=true", 
     ).toBe(true);
   });
 });
+
+// Phase 311 D-09: the admin routes ask this before they answer, because their
+// mail goes out after the response and its outcome cannot reach the screen.
+describe("isEmailConfigured", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["", "", false],
+    ["re_test_key", "", false],
+    ["", "sender@example.com", false],
+    ["re_test_key", "sender@example.com", true],
+  ])("key %j and sender %j give %s", async (key, sender, expected) => {
+    vi.stubEnv("RESEND_API_KEY", key);
+    vi.stubEnv("PLATFORM_EMAIL", sender);
+    vi.resetModules();
+    const { isEmailConfigured } = await import("./email");
+    expect(isEmailConfigured()).toBe(expected);
+  });
+});

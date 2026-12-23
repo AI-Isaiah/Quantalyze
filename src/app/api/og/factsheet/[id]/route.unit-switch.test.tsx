@@ -33,6 +33,7 @@ vi.mock("next/og", () => ({
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => ({ data: [], error: null }), // Phase 314 D-01: no trust signal
     from: () => {
       const builder = {
         select: () => builder,

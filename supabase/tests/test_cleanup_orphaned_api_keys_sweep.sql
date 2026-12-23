@@ -9,9 +9,9 @@
 --
 -- WHAT THIS FILE PINS
 --   Structural (the sweep predicate must count BOTH ref axes + exclude RESTRICT):
---     - body has all three reference checks — NOT EXISTS strategies (single-key
---       `strategies.api_key_id`), NOT EXISTS strategy_keys (composite membership),
---       NOT EXISTS allocator_holdings (the ON DELETE RESTRICT abort-guard);
+--     - body has all three reference checks, repeated between the row lock and the delete:
+--       `strategies.api_key_id` (single key) and `strategy_keys` (composite membership), both
+--       through `_api_key_feeds_strategy`, and allocator_holdings (the ON DELETE RESTRICT abort-guard);
 --     - body does NOT set `sanitize_in_progress` (GDPR account-deletion unaffected);
 --     - body does NOT reuse `delete_api_key_if_unreferenced` (that RPC checks only
 --       `strategies` and is INCOMPLETE for composites — 96-VALIDATION decision 4);
@@ -19,7 +19,7 @@
 --       integrity` still carries its `sanitize_in_progress` exemption.
 --   Behavioral (ALL five cases seeded together, ONE sweep call — this simultaneously
 --   proves no 23503 statement-abort):
---     A. orphan key on a doomed 8d draft, no other refs and NO history  → SWEPT
+--     A. orphan key on a doomed 31-day draft, no other refs and NO history  → SWEPT
 --        (key_h). Phase 294 split this case: the orphan key_a that carries
 --        a key-mode csv_daily_returns row is now TOMBSTONED, never erased
 --        (CONTEXT [C8, OQ-4]); see Case G.
@@ -40,6 +40,8 @@
 --        → SPARED, asserted LIVE. B, C, D and E carry a book history (see below) and therefore never reach step 3's hard delete,
 --        so they hold step 4; only a key WITHOUT a history reaches step 3, and B0/D0/E0 are the keys that hold its three
 --        NOT EXISTS clauses.
+--        (Since migration 20261224052000 steps 3 and 4 are one loop with one set of checks; read "step 3" and "step 4" here as its
+--        hard-delete and tombstone branches.)
 --     G. history and children. Phase 294 (KEYREMOVAL, CONTEXT [C8, OQ-4]) made this a
 --        TOMBSTONE case: key_a carries a key-mode csv_daily_returns row (a book
 --        history), a key_permission_audit row and a compute_jobs row, and is now
@@ -95,8 +97,11 @@ BEGIN
   END IF;
 
   -- (b) all three reference checks present.
-  IF v_src NOT LIKE '%NOT EXISTS%' THEN
-    RAISE EXCEPTION 'CLEAN-02: sweep predicate is not expressed as NOT EXISTS reference checks';
+  --     Since 20261224052000 the two link checks are the shared helper, and all of them run
+  --     again AFTER the key row is locked: a check made before the lock misses a link that commits
+  --     while the sweep waits for it (test_key_link_race.sql, KR7).
+  IF v_src !~ 'FOR UPDATE OF k;.*_api_key_feeds_strategy\(v_key\).*FROM allocator_holdings.*DELETE FROM api_keys' THEN
+    RAISE EXCEPTION 'CLEAN-02: sweep does not check strategy links and holdings between locking the key row and deleting it';
   END IF;
   IF v_src NOT LIKE '%strategies%' THEN
     RAISE EXCEPTION 'CLEAN-02: sweep does not check strategies.api_key_id (single-key link)';
@@ -201,34 +206,34 @@ BEGIN
     (v_key_d0, v_user, 'binance', 'clean02-d0', 'x'),
     (v_key_e0, v_user, 'binance', 'clean02-e0', 'x');
 
-  -- ---- doomed 8-day wizard drafts (source=wizard, status=draft, review_note NULL) --
+  -- ---- doomed 31-day wizard drafts (source=wizard, status=draft, review_note NULL) --
   -- A: single-key doomed draft linking key_a.
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES (v_da, v_user, v_key_a, 'clean02 A', 'draft', 'wizard',
-    '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
+    '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days');
   -- H: single-key doomed draft linking key_h (no history).
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES (v_dh, v_user, v_key_h, 'clean02 H', 'draft', 'wizard',
-    '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
+    '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days');
   -- B, C, F: composite doomed drafts (api_key_id NULL, membership via strategy_keys).
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES
-    (v_db, v_user, NULL, 'clean02 B', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days'),
-    (v_dc, v_user, NULL, 'clean02 C', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days'),
-    (v_df, v_user, NULL, 'clean02 F', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
+    (v_db, v_user, NULL, 'clean02 B', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days'),
+    (v_dc, v_user, NULL, 'clean02 C', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days'),
+    (v_df, v_user, NULL, 'clean02 F', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days');
   -- D: single-key doomed draft linking key_d (also linked by a survivor below).
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES (v_dd, v_user, v_key_d, 'clean02 D', 'draft', 'wizard',
-    '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
+    '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days');
   -- E: single-key doomed draft linking key_e (also in allocator_holdings below).
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES (v_de, v_user, v_key_e, 'clean02 E', 'draft', 'wizard',
-    '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
+    '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days');
 
   INSERT INTO public.strategy_keys (strategy_id, api_key_id, owner_id, window_start, seq) VALUES
     (v_db, v_key_b, v_user, DATE '2025-08-01', 0),
@@ -242,9 +247,9 @@ BEGIN
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES
-    (v_db0, v_user, NULL,     'clean02 B0', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days'),
-    (v_dd0, v_user, v_key_d0, 'clean02 D0', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days'),
-    (v_de0, v_user, v_key_e0, 'clean02 E0', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
+    (v_db0, v_user, NULL,     'clean02 B0', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days'),
+    (v_dd0, v_user, v_key_d0, 'clean02 D0', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days'),
+    (v_de0, v_user, v_key_e0, 'clean02 E0', 'draft', 'wizard', '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days');
   INSERT INTO public.strategy_keys (strategy_id, api_key_id, owner_id, window_start, seq)
   VALUES (v_db0, v_key_b0, v_user, DATE '2025-08-01', 0);
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
@@ -323,6 +328,13 @@ BEGIN
     (v_key_e, v_user, DATE '2026-01-02', 0.0014);
 
   -- ---- ONE sweep call: deletes the doomed drafts + sweeps their orphaned keys -----
+  -- Untouched for 31 days. The stamp trigger owns draft_edited_at, so it is switched off for this one write.
+  ALTER TABLE public.strategies DISABLE TRIGGER stamp_strategy_draft_edit_trigger;
+  UPDATE public.strategies SET draft_edited_at = now() - interval '31 days' WHERE user_id = v_user AND created_at < now();
+  ALTER TABLE public.strategies ENABLE TRIGGER stamp_strategy_draft_edit_trigger;
+  UPDATE public.api_keys SET created_at = now() - interval '31 days' WHERE user_id = v_user;
+  UPDATE public.strategy_keys SET created_at = now() - interval '31 days'
+   WHERE strategy_id IN (SELECT id FROM public.strategies WHERE user_id = v_user AND created_at < now());
   PERFORM public.cleanup_abandoned_wizard_drafts();
 
   -- All six doomed drafts must be gone (CLEAN-01 arm ran).

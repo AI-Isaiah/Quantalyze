@@ -419,7 +419,7 @@ def _load_candidate_universe(demo_only: bool = False) -> dict[str, Any]:
         supabase.table("strategies")
         .select(
             "id, name, codename, strategy_types, subtypes, supported_exchanges, "
-            "status, aum, max_capacity, user_id, start_date, is_example, asset_class"
+            "status, aum, max_capacity, user_id, is_example, asset_class"
         )
         .eq("status", "published")
     )
@@ -519,22 +519,29 @@ def _load_candidate_universe(demo_only: bool = False) -> dict[str, Any]:
         sid = strategy["id"]
         analytics = analytics_by_sid.get(sid, {})
 
-        # Track record days from start_date. start_date is a DATE column, so it
-        # parses to a naive datetime — _parse_supabase_ts promotes it to UTC
-        # before subtracting from the aware now().
-        track_record_days = 0
-        if strategy.get("start_date"):
-            try:
-                start = _parse_supabase_ts(strategy["start_date"])
-                track_record_days = (datetime.now(timezone.utc) - start).days
-            except (ValueError, AttributeError) as exc:
-                # A malformed start_date would silently produce
-                # track_record_days=0 and bias scoring AGAINST the strategy.
-                # Log loudly so an operator can spot the offending row.
-                logger.warning(
-                    "match: bad start_date %r for strategy %s — track_record_days=0: %s",
-                    strategy.get("start_date"), sid, exc,
-                )
+        # 194.1 (B5): the record the recommendation card gates this same Sharpe on. Crypto is
+        # read as TS `annualizationPeriods` reads ONE strategy (unknown is not crypto here,
+        # unlike the lift gate's blend rule below). A strategy with no analytics row gets an
+        # all-absent record (unknown), which keeps the Sharpe sentence.
+        sharpe_record = figure_record_from_scalars(
+            analytics.get("series_start"),
+            analytics.get("series_end"),
+            analytics.get("headline_since"),
+            analytics.get("record_observations"),
+            strategy.get("asset_class") == "crypto",
+        )
+        # 311 D-10: the track-record length is the span of that same record (first to last
+        # return day). `strategies.start_date` is a hand-entered field nothing fills, so
+        # reading it scored every strategy as 0 months. An unknown span counts as 0 days.
+        track_record_days: int = sharpe_record["span_days"] or 0
+        if sharpe_record.get("unreadable"):
+            # An unreadable date scores AGAINST the strategy (0 days), so name the row.
+            logger.warning(
+                "match: unreadable record dates for strategy %s "
+                "(series_start=%r series_end=%r headline_since=%r) — track_record_days=%d",
+                sid, analytics.get("series_start"), analytics.get("series_end"),
+                analytics.get("headline_since"), track_record_days,
+            )
 
         # First strategy type as primary
         types = strategy.get("strategy_types") or []
@@ -577,17 +584,7 @@ def _load_candidate_universe(demo_only: bool = False) -> dict[str, Any]:
             # 194 D-15 (round 2 WR-02): the candidate's own class, so its Sharpe-lift reason is
             # gated on its real bound. Absent reads as unknown, which counts as crypto.
             "asset_class": strategy.get("asset_class"),
-            # 194.1 (B5): the record the recommendation card gates this same Sharpe on. Crypto is
-            # read as TS `annualizationPeriods` reads ONE strategy (unknown is not crypto here,
-            # unlike the lift gate's blend rule above). A strategy with no analytics row gets an
-            # all-absent record (unknown), which keeps the Sharpe sentence.
-            "sharpe_record": figure_record_from_scalars(
-                analytics.get("series_start"),
-                analytics.get("series_end"),
-                analytics.get("headline_since"),
-                analytics.get("record_observations"),
-                strategy.get("asset_class") == "crypto",
-            ),
+            "sharpe_record": sharpe_record,
         }
 
         daily_returns = daily_returns_from_row(analytics, name=sid, keep_absent=True)
@@ -2394,6 +2391,22 @@ def _retention_sweep(allocator_id: str, keep: int = 7) -> int:
     # Fewer than `keep` total rows → nothing older to sweep.
     if len(protected_ids) < keep:
         return 0
+
+    # A batch that a decision came from is kept too: match_eval ranks each introduction
+    # against the batch before it, and without that batch counts it as a miss.
+    # ponytail: the drain below stops once the oldest page (200) is all protected, so an
+    # allocator with 200 decided batches stops shrinking; exclude them in the query then.
+    decided = paginated_select(
+        supabase.table("match_decisions")
+        .select("id, match_candidates(batch_id)")
+        .eq("allocator_id", allocator_id),
+        order_by=(("id", False),),
+        truncation_hint="retention sweep decided batches",
+    )
+    for row in decided:
+        candidate = row.get("match_candidates")
+        if candidate:
+            protected_ids.add(candidate["batch_id"])
 
     # --- Step 2: drain the oldest rows ascending until exhausted. ---
     # Always read the oldest PAGE rows (ASC). After each DELETE those rows are

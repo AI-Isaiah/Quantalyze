@@ -92,6 +92,7 @@ __pycache__/
 .playwright-mcp/
 /test-results/
 /playwright-report/
+/ux-pictures/
 
 # Phase 48-05 / A11Y-03: @lhci/cli writes its run output (HTML/JSON Lighthouse
 # reports + link records) here on every `lhci autorun`. Runtime artifact only —
@@ -100,6 +101,8 @@ __pycache__/
 
 # screenshots and docs at repo root
 *.png
+!src/app/apple-icon.png
+!src/app/opengraph-image.png
 *.docx
 # ...but commit Playwright snapshot baselines — they ARE the contract their
 # screenshot specs assert against; without the allow rule below they were

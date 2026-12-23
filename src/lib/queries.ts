@@ -72,6 +72,7 @@ import {
 } from "@/app/(dashboard)/allocations/lib/key-data-gaps";
 import type {
   Strategy,
+  OwnerStrategy,
   PublicStrategy,
   StrategyAnalytics,
   PortfolioWithCount,
@@ -137,10 +138,9 @@ import {
  *
  *     1. The bio/years_trading/aum_range columns on `profiles` had column-level
  *        SELECT REVOKE'd from anon + authenticated in migration 012, so a
- *        client with a session token cannot read them at all — bypassing the
- *        legacy `profiles_read_public USING (true)` policy that would
- *        otherwise leak the institutional manager identity to anyone holding
- *        a user_id.
+ *        client with a session token cannot read them at all, on any row.
+ *        Since Phase 305 the row policy `profiles_read_own_or_intro_requester`
+ *        also shows a signed-in user no manager's row.
  *
  *     2. This server-side predicate: only fetch + return manager identity for
  *        `disclosure_tier='institutional'` strategies. Exploratory strategies
@@ -169,7 +169,7 @@ function readDisclosureTier(strategy: unknown): DisclosureTier {
   );
 }
 
-type StrategyWithAnalytics = Strategy & { analytics: StrategyAnalytics };
+type StrategyWithAnalytics = OwnerStrategy & { analytics: StrategyAnalytics };
 
 /**
  * Phase 149 (149-02) — a row for a RANKED strategy list, carrying the
@@ -888,11 +888,11 @@ async function shapeRankingRows(
   strategies: { id: string; strategy_analytics: unknown }[],
 ): Promise<RankedStrategyRow[]> {
   const signals = await readPublicVerificationSignals(
-    strategies.map((s) => (s as unknown as Strategy).id),
+    strategies.map((s) => (s as unknown as OwnerStrategy).id),
   );
 
   return strategies.map((s) => {
-    const strat = s as unknown as Strategy;
+    const strat = s as unknown as OwnerStrategy;
     const a = extractAnalytics(s.strategy_analytics);
     return {
       ...strat,
@@ -2045,32 +2045,38 @@ async function readPublishedTradeVenues(
  * 2026-12-14 (Phase 285.1 D-04): the row is read with `STRATEGY_PUBLIC_COLUMNS`, which no
  * longer carries `aum` (anon will hold no SELECT on it), so the row type omits it too:
  * reading `aum` off this row is a compile error (ARM-5 in `api-key-id-compile-guard.test.ts`).
+ *
+ * Phase 305: `user_id` is selected for the manager lookup and removed from `strategy`. It is
+ * returned apart, as `ownerUserId`, for the tear sheet's server-side AUM check only; never
+ * pass it to a client component.
  */
 export async function getFactsheetDetail(strategyId: string): Promise<{
   strategy: Omit<PublicStrategy, "aum"> & { discovery_categories?: { slug: string } | null };
   analytics: StrategyAnalytics;
   manager: ManagerIdentity | null;
   disclosureTier: DisclosureTier;
+  ownerUserId: string;
 } | null> {
   // A malformed id is "no such strategy" (a 404), never an outage: strategies.id is
   // uuid, so querying it would answer 22P02 and page Sentry on every probe.
   if (!isUuid(strategyId)) return null;
   const supabase = await createClient();
 
-  const { data: strategy, error } = await withPublishedOnly(
+  const { data: row, error } = await withPublishedOnly(
     supabase
       .from("strategies")
       .select(
-        `${STRATEGY_PUBLIC_COLUMNS}, strategy_analytics (${PUBLIC_ANALYTICS_COLUMNS}, monthly_returns, metrics_json), discovery_categories (slug)`,
+        `${STRATEGY_PUBLIC_COLUMNS}, user_id, strategy_analytics (${PUBLIC_ANALYTICS_COLUMNS}, monthly_returns, metrics_json), discovery_categories (slug)`,
       )
       .eq("id", strategyId),
   )
-    .single<Omit<PublicStrategy, "aum"> & { discovery_categories: { slug: string } | null; strategy_analytics: { daily_returns?: unknown; computed_at: string | null; computation_status: string | null; monthly_returns?: unknown; metrics_json?: unknown } | null }>();
+    .single<Omit<PublicStrategy, "aum"> & { user_id: string; discovery_categories: { slug: string } | null; strategy_analytics: { daily_returns?: unknown; computed_at: string | null; computation_status: string | null; monthly_returns?: unknown; metrics_json?: unknown } | null }>();
 
   // PGRST116 = .single() found no published row: the legitimate not-found.
   // Anything else (42501 after the ANONKEYID grants, timeout, 5xx) is an outage.
   if (error && error.code !== "PGRST116") failAnonRead("getFactsheetDetail", strategyId, error);
-  if (!strategy) return null;
+  if (!row) return null;
+  const { user_id: ownerUserId, ...strategy } = row;
 
   const analytics = extractAnalytics(strategy.strategy_analytics);
   if (!analytics) return null;
@@ -2090,13 +2096,14 @@ export async function getFactsheetDetail(strategyId: string): Promise<{
   const shapedAnalytics = shapeRowAnalytics(analytics, strategyId);
 
   const disclosureTier = readDisclosureTier(strategy);
-  const manager = await loadManagerIdentity(strategy, disclosureTier);
+  const manager = await loadManagerIdentity({ user_id: ownerUserId }, disclosureTier);
 
   return {
     strategy,
     analytics: shapedAnalytics,
     manager,
     disclosureTier,
+    ownerUserId,
   };
 }
 
@@ -3530,6 +3537,8 @@ export interface MyAllocationDashboardPayload {
   liveBaselineMetrics: {
     aum: number;
     ytdTwr: number | null;
+    /** U29: the first day `ytdTwr` is compounded from (it covers the whole record); null = unknown. */
+    returnSince?: string | null;
     sharpe: number | null;
     maxDd: number | null;
     avgRho: number | null;
@@ -3825,6 +3834,7 @@ export function emptyLiveBaselineMetrics(
   return {
     aum: totalAum,
     ytdTwr: null,
+    returnSince: null,
     sharpe: null,
     maxDd: null,
     avgRho: null,
@@ -3893,6 +3903,7 @@ export function liveBaselineMetricsFromPerKeyDailies(
   const emptyDefault: MyAllocationDashboardPayload["liveBaselineMetrics"] = {
     aum: totalAum,
     ytdTwr: null,
+    returnSince: null,
     sharpe: null,
     maxDd: null,
     avgRho: null,
@@ -4000,9 +4011,17 @@ export function liveBaselineMetricsFromPerKeyDailies(
       )
     : [];
 
+  // U29: a key with weight 0 adds nothing to the return, so its older days are not the start.
+  const returnSince =
+    strategies
+      .filter((s) => weights[s.id] > 0)
+      .flatMap((s) => s.daily_returns.find((p) => !s.undefined_return_days?.includes(p.date))?.date ?? [])
+      .sort()[0] ?? null;
+
   return {
     aum: totalAum,
     ytdTwr: liveCM.twr,
+    returnSince,
     sharpe: liveCM.sharpe,
     maxDd: liveCM.max_drawdown,
     avgRho: liveCM.avg_pairwise_correlation,

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { assertNoReflow } from "./helpers/reflow";
 import {
@@ -318,4 +319,23 @@ test.describe("geometry helper self-test (SFH-170-02 ancestor clip)", () => {
     );
     await assertNotClippedByAncestors(page.locator("#target"), "escapee");
   });
+});
+
+// A signed-in page scrolls inside <main>, and paper has no scroll: it got the first screen only.
+// The shell's own classes, on the built stylesheet; this job has no session to open a real page with.
+test("a signed-in page prints whole, and no bar covers it", async ({ page }) => {
+  const chrome = readFileSync("src/components/layout/DashboardChrome.tsx", "utf8");
+  const main = /aria-label="Dashboard content"\s+className="([^"]+)"/.exec(chrome)![1];
+  expect(main).toContain("overflow-y-auto");
+  await page.goto("/security");
+  await page.evaluate((mainClass) => {
+    const rows = Array.from({ length: 160 }, (_, i) => `<p>Row ${i + 1}</p>`).join("");
+    document.body.innerHTML = `<div class="flex h-full"><nav>Bar</nav>
+      <main id="main-content" class="${mainClass}"><div class="sticky top-0">Top bar</div>${rows}</main></div>`;
+  }, main);
+  const pdf = await page.pdf({ format: "Letter" });
+  expect(pdf.toString("latin1").match(/\/Type \/Page\b/g)!.length).toBeGreaterThan(2);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByText("Bar", { exact: true })).toBeHidden();
+  await expect(page.getByText("Top bar")).toBeHidden();
 });

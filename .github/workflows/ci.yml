@@ -36,8 +36,7 @@ concurrency:
 # write on issues/packages/PRs/statuses), so a compromised third-party
 # action would have a write-all credential to pivot from. We default to
 # `contents: read` (enough for actions/checkout to fetch the tree) and
-# uplift specific jobs that genuinely need more (secret-scan grants
-# pull-requests: write so gitleaks can post finding comments). The
+# uplift specific jobs that genuinely need more. The
 # release/migration paths live in other workflows that gate on the
 # `production` GitHub environment + manual approval.
 permissions:
@@ -679,26 +678,16 @@ jobs:
             echo "npm ci attempt $n failed (transient?); retrying in $((n*5))s"
             sleep $((n*5))
           done
-      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
+      - name: Cache the pinned Supabase CLI archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          # ⚠️ SKEW, STATED RATHER THAN HIDDEN. This is the SAME pin every other
-          # workflow here uses (migration-drift-check, supabase-migrate and
-          # migration-policy among them), so the repo keeps ONE answer to "which
-          # CLI". ⛔ A FOURTH workflow carries the same pin and is deliberately NOT
-          # NAMED HERE — not even in prose, and neither is the spec that forbids it.
-          # Phase 164.1 / D-18 requires that THIS FILE hold no reference to that
-          # workflow, so that a red production probe can never block a deploy, and the
-          # spec enforcing it is a plain SUBSTRING match over ci.yml: a mention inside
-          # a YAML comment reddens it exactly as a real `needs:` edge would. MEASURED
-          # 2026-09-07 — an earlier draft of this very comment listed it among the
-          # workflows sharing the pin and turned that spec RED.
-          # The developer-box boot the timeout above is derived from used
-          # 2.84.2; whether 2.98.2 starts this stack and loads this dump is
-          # UNMEASURED, and an unmeasured thing is not a passing thing. If this job's
-          # first run dies inside `supabase start`, that is the live hypothesis.
-          version: 2.98.2
+          path: ~/.cache/ci-pinned-bin
+          key: supabase-cli-${{ hashFiles('scripts/ci-pinned-bin.sh') }}
+      - name: Install the Supabase CLI (pinned version, sha256 checked on every use)
+        # It also exports SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io; the script says why.
+        run: bash scripts/ci-pinned-bin.sh supabase
       - name: Log in to ghcr.io before the CLI pulls its images
-        # 164.4.2-08 checkpoint RED -> fix (2026-09-23). `supabase/setup-cli` exports
+        # 164.4.2-08 checkpoint RED -> fix (2026-09-23). the CLI install step exports
         # SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io, so every image `run.sh up`'s
         # `supabase start` pulls comes from ghcr.io, and anonymous GHCR pulls from
         # shared runners are throttled: run 35911761613 lost this job, `sql-tests` and
@@ -907,21 +896,19 @@ jobs:
         # only by order of the job's preamble — the seam itself runs `node` with
         # built-ins and needs neither node_modules nor git history.
         run: bash scripts/local-stack/run.sh --check-currency
-      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
+      - name: Cache the pinned Supabase CLI archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          # The SAME pin `frontend-local-stack` uses, so this file keeps ONE answer to
-          # "which CLI". ⛔ The fourth workflow that shares this pin is deliberately
-          # NOT named here, not even in prose: Phase 164.1 / D-18 requires this file to
-          # hold no reference to it so that a red production probe can never block a
-          # deploy, and the spec enforcing that is a plain SUBSTRING match over this
-          # file — a mention inside a YAML comment reddens it exactly as a real
-          # `needs:` edge would.
-          version: 2.98.2
+          path: ~/.cache/ci-pinned-bin
+          key: supabase-cli-${{ hashFiles('scripts/ci-pinned-bin.sh') }}
+      - name: Install the Supabase CLI (pinned version, sha256 checked on every use)
+        # It also exports SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io; the script says why.
+        run: bash scripts/ci-pinned-bin.sh supabase
       - name: Log in to ghcr.io before the CLI pulls its images
         # 164.4.2-08 checkpoint RED -> fix (2026-09-23). `run.sh up` below runs
         # `supabase start`, which pulls the stack images.
         # Same step and same reasons as ci.yml's `frontend-local-stack` login: the CLI
-        # pulls from ghcr.io (setup-cli sets SUPABASE_INTERNAL_IMAGE_REGISTRY), anonymous
+        # pulls from ghcr.io (the install step sets SUPABASE_INTERNAL_IMAGE_REGISTRY), anonymous
         # GHCR pulls from shared runners are throttled, and the CLI reads credentials
         # from the docker config this writes. A failed login FAILS THE JOB - it never
         # degrades into the anonymous pull. Pinned by
@@ -1022,6 +1009,16 @@ jobs:
         # coverage of any kind. (Same rule as `frontend-seam-redis` and
         # `frontend-local-stack`.)
         run: npm run test:live-db:ledger
+      - name: Print the lane's gateway and PostgREST errors (failure only)
+        # Phase 310, `[CI-LIVE-DB-LANE-GATEWAY-502]`: twice an RPC of this lane was answered
+        # "An invalid response was received from the upstream server", and the log that
+        # says why left with the containers. The stack is private to this runner.
+        if: failure()
+        run: |
+          for c in $(docker ps -a --format '{{.Names}}' | grep -E '^supabase_(kong|rest)_'); do
+            echo "== ${c}"
+            docker logs --timestamps "$c" 2>&1 | grep -aiE 'error|upstream|" 5[0-9][0-9] |fatal|shut' | tail -100 || true
+          done
       - name: Tear down the lane (and PROVE nothing survived)
         # `if: always()`: `run.sh up` leaves the stack running on success by design, so
         # a failed spec would otherwise orphan its containers. `--assert-teardown` is
@@ -3232,17 +3229,19 @@ jobs:
         # and FAILS LOUD when it cannot. Needs node built-ins only — no
         # node_modules, no git history.
         run: bash scripts/local-stack/run.sh --check-currency
-      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
+      - name: Cache the pinned Supabase CLI archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          # The SAME pin `frontend-local-stack` uses — the repo keeps ONE answer to
-          # "which CLI". The skew note on that job's setup-cli step applies here
-          # unchanged.
-          version: 2.98.2
+          path: ~/.cache/ci-pinned-bin
+          key: supabase-cli-${{ hashFiles('scripts/ci-pinned-bin.sh') }}
+      - name: Install the Supabase CLI (pinned version, sha256 checked on every use)
+        # It also exports SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io; the script says why.
+        run: bash scripts/ci-pinned-bin.sh supabase
       - name: Log in to ghcr.io before the CLI pulls its images
         # 164.4.2-08 checkpoint RED -> fix (2026-09-23). `run.sh up` below runs
         # `supabase start`, which pulls the stack images.
         # Same step and same reasons as ci.yml's `frontend-local-stack` login: the CLI
-        # pulls from ghcr.io (setup-cli sets SUPABASE_INTERNAL_IMAGE_REGISTRY), anonymous
+        # pulls from ghcr.io (the install step sets SUPABASE_INTERNAL_IMAGE_REGISTRY), anonymous
         # GHCR pulls from shared runners are throttled, and the CLI reads credentials
         # from the docker config this writes. A failed login FAILS THE JOB - it never
         # degrades into the anonymous pull. Pinned by
@@ -4057,13 +4056,13 @@ jobs:
           #   test_api_key_nav_marks.sql                      11
           #   test_api_keys_user_id_immutable.sql              6
           #   test_bridge_outcome_deltas_derived.sql          14
-          #   test_bridge_outcomes_decision_delete_cascade.sql    8
+          #   test_bridge_outcomes_decision_delete_cascade.sql   12
           #   test_client_role_timeouts.sql                    6
           #   test_compute_job_attempt_failures.sql            22
           #   test_compute_job_claim_renewal.sql               5
           #   test_compute_job_fence_errcode.sql              8
           #   test_compute_job_metadata_merge.sql            13
-          #   test_contact_requests_insert_intro_authz.sql   15
+          #   test_contact_requests_insert_intro_authz.sql   18
           #   test_create_wizard_strategy_for_key.sql         9
           #   test_cron_sync_tick.sql                         11
           #   test_enqueue_dedup_record_retract.sql          18
@@ -4543,8 +4542,17 @@ jobs:
           # Re-measured 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000), no file joined:
           #   test_key_lifecycle_tombstone.sql 64 -> 77 (`ALL 77 ARMS EXECUTED`: KD-LIFECYCLE-KEEPS-DERIVED, KD-SANITIZE-DERIVED, -FAMILIES, -CONTROL, KD-ERASED-WRITE-DROPPED, -LIVE-NAME, -RENAMED, -LOCK, KD-SANITIZE-REPEAT, KD-SANITIZE-SCENARIOS, -CONTROL, KD-ERASED-SCENARIO-DROPPED, KD-SANITIZE-REPEAT-SCENARIOS),
           #   so ARMS_FLOOR 833 -> 846.
+          # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000), one file joined, LANE-ONLY:
+          #   test_key_lifecycle_tombstone.sql 77 -> 78 (KD-SWEEP-CRON-SHARE-BATCH; 83 with the five KD-CREDS arms of Phase 305) and test_key_link_race.sql, NEW, 8 arms,
+          #   so SENTINEL_FLOOR 49 -> 50 and ARMS_FLOOR 879 -> 888 on top of the Phase 305 blocks below.
+          # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224055000), no file joined:
+          #   test_key_lifecycle_tombstone.sql 83 -> 93 (`ALL 93 ARMS EXECUTED`: KD-SWEEP-CRON-OLDER-KEY, -OLDER-MEMBER, -SAME-TIME-KEY,
+          #   -SAME-TIME-MEMBER, -SUBMITTED, -EDITED, -WINDOW, -EDITED-WINDOWS, -NEW-KEY, -WORKER-WRITE) and test_key_link_race.sql
+          #   8 -> 9 (KR9), so ARMS_FLOOR 888 -> 899.
           # Read off each file's own sentinel, never off this table.
-          #   test_key_lifecycle_tombstone.sql                77
+          #   test_key_lifecycle_tombstone.sql                93
+          #   test_key_link_race.sql                           9
+          #   test_strategy_owner_limits.sql                  18
           #   test_key_lifecycle_recompute.sql                45
           #   test_authenticated_dollar_columns_revoke.sql    19
           #   test_read_strategy_dollar_figures.sql           25
@@ -4561,8 +4569,22 @@ jobs:
           #   (test_allocator_trade_reads.sql 8, test_ledger_refresh_fanout.sql 31), so SENTINEL_FLOOR is 25
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
-          SENTINEL_FLOOR=47  # files declaring a sentinel
-          ARMS_FLOOR=846     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 77 + 45
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql),
+          #   ONE file joined: test_direct_database_access.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`): the client roles reach only the
+          #   rows and functions they need. SENTINEL_FLOOR 47 -> 48, ARMS_FLOOR 846 -> 860 (+14).
+          #   test_direct_database_access.sql                 15
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000),
+          #   ONE file joined: test_profiles_and_strategy_references.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`), and
+          #   test_key_lifecycle_tombstone.sql grew 77 -> 82 (KD-CREDS-*). SENTINEL_FLOOR 48 -> 49, ARMS_FLOOR 860 -> 879 (+19).
+          #   test_profiles_and_strategy_references.sql        14
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223050000_founder_intro_names_its_kind.sql): no file
+          #   joined; test_contact_requests_insert_intro_authz.sql 15 -> 18. ARMS_FLOOR 879 -> 882 (+3).
+          # Merged on top of 20261223050000 (+3 INTRO arms): 899 -> 902.
+          # Re-measured 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql),
+          #   no file joined: test_bridge_outcomes_decision_delete_cascade.sql grew 8 -> 12 (OD9 to OD12). ARMS_FLOOR 902 -> 906 (+4).
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224056010 to 20261224056030), one file joined: test_strategy_owner_limits.sql, NEW, 18 arms, and test_direct_database_access.sql 14 -> 15, so SENTINEL_FLOOR 50 -> 51 and ARMS_FLOOR 906 -> 925.
+          SENTINEL_FLOOR=51  # files declaring a sentinel
+          ARMS_FLOOR=925     # 16 + 8 + 11 + 6 + 14 + 12 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 93 + 45 + 15 + 14 + 9 + 18
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
@@ -4637,74 +4659,37 @@ jobs:
           bash scripts/local-stack/run.sh --assert-teardown
 
   secret-scan:
-    # Task 7.6: gitleaks runs against the full commit history for PRs
-    # (fetch-depth: 0) and against the pushed commits on main. Config
-    # lives in .gitleaks.toml (extends the default ruleset with a
-    # narrow allowlist for known test fixtures).
+    # Scans the commits a PR or a push brings, and the full history on a dispatch.
+    # Config: .gitleaks.toml (the default ruleset plus a narrow allowlist for known
+    # test fixtures). Phase 310: the pinned gitleaks binary runs directly. The gitleaks
+    # action it replaces asked the GitHub API for a PR's commits and turned the job red
+    # when that API failed. scripts/secret-scan.sh reads the same commits from git.
+    # It also posted PR comments; the findings are in this job's log (file and line, the
+    # value redacted), so the job needs no write scope.
     runs-on: ubuntu-latest
-    env:
-      # gitleaks-action@v2.3.9 is a Node-20 JS action; GitHub forces JS actions
-      # to Node 24 on 2026-06-02 and removes Node 20 on 2026-09-16. The action
-      # is a thin wrapper that downloads + runs the gitleaks Go binary, so it
-      # runs cleanly on Node 24 — opt in now so the secret-scan job verifies it
-      # ahead of the forced switch (and the deprecation warning clears).
-      # ⚠️ STALE AS OF 2026-08-23: this said "the latest gitleaks-action release
-      # is still v2.3.9/node20, so there is no version bump that fixes this."
-      # That bump exists and has been taken — the step below is pinned to
-      # v3.0.0, whose action.yml declares `using: "node24"`. So this env var is
-      # now a NO-OP. Left in place rather than removed in the same PR that
-      # changed the scanner pin, to keep one variable moving at a time; booked
-      # in TODOS.md for removal. If a future Node bump ever breaks the
-      # action's JS bundle, replace it with the gitleaks binary (the pattern
-      # #308 used for lychee: a cached+retried release download + a
-      # `gitleaks git . --config .gitleaks.toml --log-opts=<base..head>` range
-      # scan — validated locally on this branch's investigation).
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-    # C-0293(a) per-job uplift: gitleaks-action posts finding summaries
-    # as PR comments when a leak is detected (so the author sees the
-    # diagnostic without digging into the workflow log). That requires
-    # `pull-requests: write`. `contents: read` is inherited from the
-    # workflow-level default for checkout. No other scope needed.
     permissions:
       contents: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-          # retro-PR179-M-persist-chain: actions/checkout defaults
-          # persist-credentials: true, which writes GITHUB_TOKEN as
-          # http.https://github.com/.extraheader in .git/config. With
-          # this job's pull-requests: write uplift, a compromised
-          # gitleaks-action SHA could read the token from .git/config
-          # AND comment on arbitrary PRs. Explicitly drop the cred so
-          # the SHA-pin defense isn't undercut by the persisted token.
-          # The gitleaks step gets GITHUB_TOKEN via env: below
-          # (intentional, scoped read).
           persist-credentials: false
-      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
+      - name: Cache the pinned gitleaks archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/ci-pinned-bin
+          key: gitleaks-${{ hashFiles('scripts/ci-pinned-bin.sh') }}
+      - name: Install gitleaks (pinned version, sha256 checked on every use)
+        run: bash scripts/ci-pinned-bin.sh gitleaks
+      - name: Self-test (a planted key is found, the allowlist is honoured)
+        run: bash scripts/secret-scan.sh --self-test
+      - name: Scan for secrets
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_CONFIG: .gitleaks.toml
-          # PIN REQUIRED — do not drop. gitleaks-action defaults to gitleaks
-          # 8.24.3 (`process.env.GITLEAKS_VERSION || "8.24.3"` in its bundle),
-          # and 8.24.3 SILENTLY IGNORES the top-level `[[allowlists]]` array
-          # form that .gitleaks.toml uses (converted to array form by
-          # 158-REVIEW CR-03). No parse error — it drops the allowlist and
-          # scans with default rules, so every allowlisted fixture in this repo
-          # was unshielded and the gate failed on files it had exempted since
-          # the v1.12 CI-green commit.
-          #
-          # Measured on PR #705, same repo config + same commit range:
-          #   8.24.3 + [[allowlists]]  -> leaks found: 2   (== what CI reported)
-          #   8.24.3 + [allowlist]     -> no leaks found
-          #   8.30.1 + [[allowlists]]  -> no leaks found
-          #   8.30.1 + [allowlist]     -> no leaks found
-          #
-          # Pinning the scanner (rather than downgrading the config to the
-          # singular form) also makes the gate reproducible locally, since
-          # Homebrew ships 8.30.x. Guarded by gitleaks-allowlist.test.ts.
-          GITLEAKS_VERSION: 8.30.1
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash scripts/secret-scan.sh
 
   version-gate:
     # ⚠️ MEASURED 2026-09-06 (PR #746, Phase 164.1): a branch shipped an entire
@@ -4910,16 +4895,19 @@ jobs:
         # container starts, and it FAILS LOUD when the set cannot be determined.
         working-directory: ${{ github.workspace }}
         run: bash scripts/local-stack/run.sh --check-currency
-      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
+      - name: Cache the pinned Supabase CLI archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          # The SAME pin `frontend-local-stack` uses — the repo keeps ONE answer to
-          # "which CLI". The skew note on that job's setup-cli step applies here
-          # unchanged.
-          version: 2.98.2
+          path: ~/.cache/ci-pinned-bin
+          key: supabase-cli-${{ hashFiles('scripts/ci-pinned-bin.sh') }}
+      - name: Install the Supabase CLI (pinned version, sha256 checked on every use)
+        # It also exports SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io; the script says why.
+        working-directory: ${{ github.workspace }}
+        run: bash scripts/ci-pinned-bin.sh supabase
       - name: Log in to ghcr.io before the CLI pulls its images
         # Same step and same reasons as `frontend-local-stack`'s login: the lane
         # boot runs `supabase start`, which pulls the stack images from ghcr.io
-        # (setup-cli sets SUPABASE_INTERNAL_IMAGE_REGISTRY), anonymous GHCR pulls
+        # (the install step sets SUPABASE_INTERNAL_IMAGE_REGISTRY), anonymous GHCR pulls
         # from shared runners are throttled, and the CLI reads credentials from
         # the docker config this writes. A failed login FAILS THE JOB - it never
         # degrades into the anonymous pull. Pinned by
@@ -5037,7 +5025,7 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           set -euo pipefail
-          # Review 164.9.4 round 2, LOW-01: `supabase/setup-cli` runs AFTER steps
+          # Review 164.9.4 round 2, LOW-01: the CLI install runs AFTER steps
           # that can fail first (installs, mypy, Playwright, the hydration
           # self-test). Then `run.sh down` exits 127 on a missing CLI and adds a
           # second red that names a lane which never booted. Stop only when the
@@ -5563,16 +5551,18 @@ jobs:
         # run: the replay set gets its own `baseline-replay:` line before any
         # container starts, and it FAILS LOUD when the set cannot be determined.
         run: bash scripts/local-stack/run.sh --check-currency
-      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13  # v3.2.0
+      - name: Cache the pinned Supabase CLI archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          # The SAME pin `frontend-local-stack` uses — the repo keeps ONE answer to
-          # "which CLI". The skew note on that job's setup-cli step applies here
-          # unchanged.
-          version: 2.98.2
+          path: ~/.cache/ci-pinned-bin
+          key: supabase-cli-${{ hashFiles('scripts/ci-pinned-bin.sh') }}
+      - name: Install the Supabase CLI (pinned version, sha256 checked on every use)
+        # It also exports SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io; the script says why.
+        run: bash scripts/ci-pinned-bin.sh supabase
       - name: Log in to ghcr.io before the CLI pulls its images
         # Same step and same reasons as `frontend-local-stack`'s login: the lane
         # boot runs `supabase start`, which pulls the stack images from ghcr.io
-        # (setup-cli sets SUPABASE_INTERNAL_IMAGE_REGISTRY), anonymous GHCR pulls
+        # (the install step sets SUPABASE_INTERNAL_IMAGE_REGISTRY), anonymous GHCR pulls
         # from shared runners are throttled, and the CLI reads credentials from
         # the docker config this writes. A failed login FAILS THE JOB - it never
         # degrades into the anonymous pull. Pinned by
@@ -5895,6 +5885,7 @@ jobs:
               e2e/reflow-sweep-authed.spec.ts \
               e2e/layout-narrow.spec.ts \
               e2e/svg-chart-parity.spec.ts \
+              e2e/factsheet-charts-width.spec.ts \
               e2e/target-size.spec.ts \
               e2e/no-clip-sweep.spec.ts \
               e2e/axe-app-wide.spec.ts \
@@ -5914,7 +5905,7 @@ jobs:
           # Phase 244 DBACC-06 (2026-11-27): e2e/discovery-watchlist.spec.ts is in this list
           # (place 1); its HAS_SEED_ENV skip is place 2. It holds the only e2e proof that
           # user-B cannot read user-A's user_favorites, and its anonymous-PUT arm asserts
-          # the proxy's 307 to /login.
+          # the proxy's 401.
           # Phase 200 gap closure (2026-11-11): e2e/manager-keys.spec.ts is in this list
           # (place 1) and has NO place-2 self-skip, by decision. Its panel tests used
           # to skip on an env var no workflow set, so they ran nowhere that could
@@ -6027,7 +6018,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          # Review 164.9.4 round 2, LOW-01: `supabase/setup-cli` runs AFTER steps
+          # Review 164.9.4 round 2, LOW-01: the CLI install runs AFTER steps
           # that can fail first (installs, mypy, Playwright, the hydration
           # self-test). Then `run.sh down` exits 127 on a missing CLI and adds a
           # second red that names a lane which never booted. Stop only when the
@@ -6145,6 +6136,7 @@ jobs:
         with:
           name: nextjs-build
       - name: Run Lighthouse mobile budget (lhci autorun against npm run start)
+        id: lhci
         run: |
           # Resolve the Playwright-installed Chromium so chrome-launcher uses it
           # (top-priority via $CHROME_PATH). The glob covers the linux headless
@@ -6163,6 +6155,13 @@ jobs:
           # the error-level minScore. lhci starts/stops the server itself.
           npx lhci autorun --config=lighthouserc.json
         env:
+          # Phase 310: `/` and `/browse` read Supabase before they render, the build has
+          # the placeholder host inlined, and that host does not resolve. postgrest-js
+          # then retried for 7 s, so both routes scored 0.07 on Speed Index and ordinary
+          # runner variation decided the job. The preload answers those reads in the
+          # server process, and the next step fails if one was not answered.
+          NODE_OPTIONS: --require=${{ github.workspace }}/scripts/lighthouse-supabase-stub.cjs
+          LIGHTHOUSE_STUB_LOG: ${{ runner.temp }}/lighthouse-supabase-stub.log
           # PLACEHOLDER env ONLY — public routes render on placeholders and lhci
           # needs no real secret. Deliberately NO TEST_SUPABASE_* here
           # (T-48-05-INFO): the lhci report uploads to temporary-public-storage.
@@ -6172,6 +6171,11 @@ jobs:
           ADMIN_EMAIL: test@example.com
           PLATFORM_NAME: Quantalyze
           PLATFORM_EMAIL: test@example.com
+      - name: Every Supabase read of the measured routes was answered by the stub
+        # Its own step: with the preload in NODE_OPTIONS, node would take the script from
+        # its module cache and check nothing.
+        if: ${{ !cancelled() && steps.lhci.outcome != 'skipped' }}
+        run: node scripts/lighthouse-supabase-stub.cjs --check "${RUNNER_TEMP}/lighthouse-supabase-stub.log"
       # VERIFY-03 re-measure mechanism: upload UNCONDITIONALLY (if: always()),
       # not just on failure. The `.lighthouseci/` manifest.json + *.report.json
       # carry the per-URL 3-run-median `categories.performance.score`; the lhci

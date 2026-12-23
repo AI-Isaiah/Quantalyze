@@ -24,6 +24,8 @@ import { parseContactPrefill } from "@/lib/contact";
 
 export const metadata: Metadata = {
   title: "Contact",
+  description:
+    "Support, security and privacy questions go to the founder, who answers within one business day.",
   alternates: {
     canonical: "/contact",
   },

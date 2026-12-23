@@ -2793,7 +2793,7 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
   // ⚠️ `cause` CLAIMS THE STATE DOES NOT AGE OUT, AND THAT CLAIM WAS MEASURED
   // (161-05 plan assumption A2, re-read at HEAD rather than inherited).
   // `cleanup_abandoned_wizard_drafts()` builds `v_candidate_keys` from the
-  // drafts THAT RUN is deleting (`created_at < now() - interval '7 days'`) and
+  // drafts THAT RUN is deleting (`draft_edited_at < now() - interval '30 days'`) and
   // sweeps only those ids; a key that was ALREADY orphaned before the run is
   // never a candidate again. So the leftover key genuinely persists, which is
   // why no bullet below tells the user to wait for it to clear.
@@ -7178,6 +7178,19 @@ export const CSV_PREVIEW_STEP_HEADINGS = {
 } as const;
 
 /**
+ * What the preview step says about a file that passed. Keyed by the rule names
+ * `csv_validator.py` puts in `preview.info_rules`; a rule without an entry prints nothing.
+ */
+export const CSV_PREVIEW_NOTES: Readonly<Record<string, string>> = {
+  auto_normalized_percent_form:
+    "Your file lists returns in percent, so we divided every value by 100: 1.5 is read as 1.5%, not 150%. The rows below show the file as you uploaded it. If 1.5 means 150% in your file, go back and do not submit it.",
+  date_format_normalized:
+    "We changed the dates in your file to year-month-day. Check that the first and last day are right.",
+  daily_return_total_loss:
+    "We read at least one day in this file as a loss of 100% or more: -1 means -100%. If your file lists returns in percent, go back and divide them by 100. We accept such a day because a leveraged account can have one.",
+};
+
+/**
  * CsvSubmitStep.tsx user-visible chrome strings (heading, subtitle,
  * submit CTA). Hoisted verbatim from CsvSubmitStep.tsx lines
  * 170 / 174 / 226.
@@ -7185,7 +7198,7 @@ export const CSV_PREVIEW_STEP_HEADINGS = {
 export const CSV_SUBMIT_STEP_HEADINGS = {
   title: "Review and submit",
   subtitle:
-    "The founder reviews CSV-uploaded strategies within 48 hours. You will receive an email when your listing is approved.",
+    "The founder reviews CSV-uploaded strategies within 48 hours. When your listing is approved, its status on your Strategies page changes from Pending review to Published.",
   submitCtaLabel: "Submit strategy",
   submittingCtaLabel: "Submitting…",
 } as const;

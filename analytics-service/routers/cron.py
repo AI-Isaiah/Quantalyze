@@ -17,7 +17,7 @@ from services import benchmark as benchmark_service
 from services import fx_rates
 from services.benchmark import get_benchmark_returns
 from services.error_contract import service_error
-from services import ops_alert
+from services import cron_checkins, ops_alert
 from services.db import db_execute, get_supabase, paginated_select, rows
 from services.encryption import decrypt_credentials, get_kek
 from services.exchange import aclose_exchange, create_exchange, fetch_all_trades, parse_since_ms, fetch_usdt_balance, validate_key_permissions, get_and_clear_last_dq_flags, EXCHANGE_CLASSES, DAILY_PNL_VENUES
@@ -2258,14 +2258,16 @@ def _heartbeat_cron_sync(
     """Route wrapper: every exit of ``cron_sync`` passes through ONE recording
     point. A return records the response; an exception (the two 500s, an
     unexpected fault) or a cancellation records an `error` row and then
-    re-raises UNCHANGED. The wrapper adds no behaviour of its own.
+    re-raises UNCHANGED. The wrapper adds no behaviour of its own. The run itself
+    also checks in at the Sentry cron monitor (306 D-26), without the row write.
     """
 
     @functools.wraps(fn)
     async def wrapper() -> dict[str, Any]:
         started_at = datetime.now(timezone.utc)
         try:
-            response = await fn()
+            with cron_checkins.cron_sync_monitor():
+                response = await fn()
         except (Exception, asyncio.CancelledError) as exc:
             await _record_cron_sync_run(None, started_at, aborted=exc)
             raise
@@ -3200,6 +3202,53 @@ async def prober_cadence_alert(alert: ProberCadenceAlert) -> dict[str, Any]:
     # prober's delivery count sees it. Bounded by `ops_alert._DELIVERY_WAIT_S` (15 s),
     # well inside the SQL caller's `timeout_milliseconds` (60000). A page the window
     # suppressed answers with the holder's outcome, so this never re-pages.
+    if not await ops_alert.await_delivery(delivery):
+        raise HTTPException(status_code=503, detail="page not delivered")
+    return {"acknowledged": True}
+
+
+# ---------------------------------------------------------------------------
+# POST /probe-alert: a scheduled GitHub probe found something new (Phase 310)
+# ---------------------------------------------------------------------------
+
+
+class ProbeAlert(BaseModel):
+    """What ``scripts/probe-alert.mjs`` posts: only the findings that are new."""
+
+    probe: Literal["prod_prober", "nightly_probe"]
+    # The first finding begins with its class, which names the alert's cause.
+    findings: Annotated[
+        list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._:#@/-]{0,159}$")]],
+        Field(min_length=1, max_length=20),
+    ]
+    run_url: Annotated[
+        str,
+        StringConstraints(
+            pattern=r"^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/runs/[0-9]+$",
+            max_length=200,
+        ),
+    ]
+
+
+@router.post("/probe-alert")
+async def probe_alert(alert: ProbeAlert) -> dict[str, Any]:
+    """Page the founder about new probe findings, one page per call.
+
+    The caller records a finding as alerted only after a 200, so a page Sentry did
+    not take answers 503 and is posted again by the probe's next run. The cause
+    carries a digest of the findings: a different set is a different Sentry issue and
+    is never held back by the throttle of an earlier one.
+    """
+    digest = hashlib.sha256("\n".join(sorted(alert.findings)).encode()).hexdigest()[:8]
+    first = re.sub(r"[^a-z0-9_.-]", "_", alert.findings[0].split()[0].lower())[:48]
+    delivery = await ops_alert.page(
+        alert.probe,
+        f"{first}.{digest}",
+        since=datetime.now(timezone.utc),
+        detail=f"{len(alert.findings)} new: " + "; ".join(alert.findings),
+        # A tag, not the detail: the detail's scrubber removes paths and long numbers.
+        extra_tags={"probe_run_url": alert.run_url},
+    )
     if not await ops_alert.await_delivery(delivery):
         raise HTTPException(status_code=503, detail="page not delivered")
     return {"acknowledged": True}

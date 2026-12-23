@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/Button";
-import { CSV_PREVIEW_STEP_HEADINGS } from "@/lib/wizardErrors";
+import { CSV_PREVIEW_NOTES, CSV_PREVIEW_STEP_HEADINGS } from "@/lib/wizardErrors";
 import { formatDay } from "@/lib/utils";
 
 /**
@@ -27,6 +27,8 @@ interface PreviewShape {
   columns_detected: string[];
   first_rows: Record<string, unknown>[];
   last_rows: Record<string, unknown>[];
+  /** What the service did to the file, or noticed in it. Absent from an older service. */
+  info_rules?: string[];
 }
 
 export interface CsvPreviewStepProps {
@@ -96,6 +98,7 @@ export function CsvPreviewStep({
   const previewRows = [...preview.first_rows, ...preview.last_rows];
   const firstCount = preview.first_rows.length;
   const lastCount = preview.last_rows.length;
+  const notes = (preview.info_rules ?? []).flatMap((rule) => CSV_PREVIEW_NOTES[rule] ?? []);
 
   return (
     <section aria-labelledby="wizard-csv-preview-heading">
@@ -128,6 +131,15 @@ export function CsvPreviewStep({
           />
         </dl>
       </div>
+
+      {notes.map((note) => (
+        <p
+          key={note}
+          className="mt-4 rounded-md border border-border bg-surface-subtle px-4 py-3 text-caption text-text-secondary"
+        >
+          {note}
+        </p>
+      ))}
 
       {/* 6-row preview table — first 3 + last 3 rows. */}
       <div className="mt-6 overflow-x-auto">

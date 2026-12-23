@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { getCorrelationId } from "@/lib/correlation-id";
+import { sendFounderAlert } from "@/lib/founder-alert";
 import {
   resilientFetch,
   // 146.1 / B2 — ONE definition of "which outgoing headers are credentials",
@@ -15,6 +16,7 @@ import {
 } from "@/lib/resilient-fetch";
 import { CircuitOpenError, SeamBodyReadError } from "@/lib/seam-errors";
 import { CIRCUIT_OPEN_COPY as CIRCUIT_OPEN_HUMAN_MESSAGE } from "@/lib/seam-copy";
+import { seamErrorCode } from "@/lib/seam-discriminator";
 import { scrubSeamError } from "@/lib/seam-redaction";
 import { anonymousClaimPayload, mintTenantClaim } from "@/lib/tenant-claim";
 // Phase 141 / SEAM-05+06 — the retry-safety registry, consulted at THIS
@@ -367,7 +369,7 @@ export type PostProcessKeyResult =
  * `result.response` on failure, or branch on `result.body` on success
  * (needed for API-9 / I-API1 response-shape translation).
  */
-export async function postProcessKey(
+async function requestProcessKey(
   args: PostProcessKeyArgs,
 ): Promise<PostProcessKeyResult> {
   const internalToken = process.env.INTERNAL_API_TOKEN;
@@ -878,4 +880,64 @@ export async function postProcessKey(
   }
 
   return { ok: true, status: res.status, body };
+}
+
+/**
+ * Whether the founder must hear about this outcome: a fault of ours or of a
+ * venue, never the user's own bad input. It decides about the alert only.
+ */
+function isAlertable(
+  flowType: FlowType,
+  result: PostProcessKeyResult,
+  body: unknown,
+): boolean {
+  if (!result.ok) {
+    const { status } = result.response;
+    return (
+      status >= 500 ||
+      status === 424 ||
+      // The gate refuses our own service token with a 401 that carries a code.
+      status === 401 ||
+      (status === 403 && seamErrorCode(body) === null)
+    );
+  }
+  const reply = body as { ok?: unknown; recoverable?: unknown } | null;
+  if (reply?.ok !== false) return false;
+  // A CSV rule verdict can say recoverable: the user fixes the file.
+  return flowType === "csv"
+    ? seamErrorCode(body) === "CSV_UPSTREAM_FAIL"
+    : reply.recoverable === true;
+}
+
+/**
+ * The seam's one entry point: `requestProcessKey`, plus one founder alert when
+ * the attempt failed (Phase 306). The alert goes out after the response, and
+ * nothing that goes wrong with it changes the result. It never throws.
+ */
+export async function postProcessKey(
+  args: PostProcessKeyArgs,
+): Promise<PostProcessKeyResult> {
+  const result = await requestProcessKey(args);
+  try {
+    // From a clone: the caller still reads the original.
+    const body: unknown = result.ok
+      ? result.body
+      : await result.response.clone().json();
+    if (isAlertable(args.flow_type, result, body)) {
+      const code = seamErrorCode(body);
+      const alert = {
+        kind: "process_key_failed" as const,
+        flow_type: args.flow_type,
+        status: result.ok ? result.status : result.response.status,
+        code: code !== null && /^[A-Z0-9_]{1,64}$/.test(code) ? code : "UNREADABLE",
+      };
+      after(() => sendFounderAlert(alert));
+    }
+  } catch (err) {
+    console.error(
+      `[${args.routeTag ?? "process-key-client"}] could not schedule the founder alert:`,
+      scrubSeamError(err),
+    );
+  }
+  return result;
 }

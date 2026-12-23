@@ -8,7 +8,7 @@ import { isComputedAnalytics, isRecomputeOverStoredResult } from "@/lib/closed-s
 import { hasStoredAnalyticsResult } from "@/lib/stored-analytics-result";
 import { assertSameOrigin } from "@/lib/csrf";
 import { adminActionLimiter, checkLimit } from "@/lib/ratelimit";
-import { notifyManagerApproved } from "@/lib/email";
+import { isEmailConfigured, notifyManagerApproved } from "@/lib/email";
 import { checkStrategyGate, isDailyReturnsSourced, StrategyGateUnevaluableError, STRATEGY_GATE_MIN_TRADES, STRATEGY_GATE_MIN_CSV_ROWS } from "@/lib/strategyGate";
 import { logAuditEventAsUser } from "@/lib/audit";
 // 140.4-16 / WR-04 — this route imports NONE of the three seam modules, so
@@ -47,6 +47,14 @@ const POSTGREST_NO_ROWS = "PGRST116";
 function isReadFailure(err: { code?: string } | null | undefined): boolean {
   return Boolean(err) && err?.code !== POSTGREST_NO_ROWS;
 }
+
+// The cron job `retention_compute_jobs_done` deletes `done` compute_jobs rows this
+// long after created_at (supabase/migrations/20260515113853_retention_crons_safe.sql,
+// `interval '30 days'`). Keep the two equal.
+const DONE_JOB_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+// `retention_compute_jobs_failed` keeps failed rows this long
+// (20260515210200_retention_crons_high_hardening.sql, `interval '90 days'`).
+const FAILED_JOB_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 // Handler body inlined (rather than wrapped via withAdminAuth) so we run a
 // single createClient + getUser + isAdminUser round-trip per request.
@@ -454,10 +462,23 @@ export async function POST(req: NextRequest) {
           { status: 503 },
         );
       }
-      // Missing row OR any non-done terminal/in-flight state blocks publish.
+      // A missing row is a finished stitch only when retention explains it: the
+      // analytics are computed, the stitch itself stamped them, and they are
+      // older than the done-job retention. They must also be younger than the
+      // failed-job retention: a ledger refresh that failed later leaves these
+      // columns alone, and only its own row still tells. Any other missing row,
+      // and every non-done state, blocks publish. A null computed_at parses to
+      // NaN, so it blocks too.
+      const analyticsAgeMs = Date.now() - Date.parse(recheckAnalytics?.computed_at ?? "");
+      const doneJobExpired =
+        latestStitchJob === null &&
+        isComputedAnalytics(recheckAnalytics?.computation_status) &&
+        recheckAnalytics?.series_completeness === "composite_stitched" &&
+        analyticsAgeMs > DONE_JOB_RETENTION_MS &&
+        analyticsAgeMs < FAILED_JOB_RETENTION_MS;
       // Least-disclosure message (no job ids / internals), matching the sibling
       // 409s above.
-      if (latestStitchJob?.status !== "done") {
+      if (latestStitchJob?.status !== "done" && !doneJobExpired) {
         return NextResponse.json(
           { error: "Cannot approve: composite computation is not complete.", code: "REVIEW_RECHECK_FAILED" },
           { status: 409 },
@@ -584,5 +605,13 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ success: true });
+  // A rejection never mails; an approval mails after this answer, so the only
+  // thing known here is whether a sender exists. AdminTabs shows the warning.
+  const emailWarning =
+    action === "reject"
+      ? "Strategy sent back. A rejection sends no email."
+      : isEmailConfigured()
+        ? undefined
+        : "Strategy approved but no email was sent.";
+  return NextResponse.json({ success: true, email_warning: emailWarning });
 }

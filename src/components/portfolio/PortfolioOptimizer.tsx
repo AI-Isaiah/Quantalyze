@@ -118,7 +118,7 @@ function formatMetric(value: number | null, unit: MetricUnit): string {
 // opens the same bubble with the note appended, on a trigger carrying the same `data-term`
 // and the same classes (`PortfolioOptimizer.test.tsx` pins the two classNames equal).
 const TERM_TRIGGER_CLASSES =
-  "cursor-help underline decoration-dotted decoration-1 decoration-text-muted underline-offset-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 print:no-underline";
+  "cursor-help underline decoration-dotted decoration-1 decoration-text-muted underline-offset-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent print:no-underline";
 
 function MetricLabel({
   term,
@@ -321,7 +321,7 @@ export default function PortfolioOptimizer({
     // 140.3-07 / SEAMUX-09 / B-26 — invalidate BEFORE the refetch, not in the
     // catch. This is the locked house pattern, copied rather than re-invented
     // from `WeightOptimizerSection.tsx`'s `requestWeights` (`setResult(null)`)
-    // and used identically at `admin/partner-import/page.tsx`. Without it a
+    // and used identically at `admin/partner-import/PartnerImportForm.tsx`. Without it a
     // failed re-run left the PREVIOUS ranked allocation mounted with live
     // action links under one small red line, which an allocator
     // reads as a current answer. Doing it here rather than in the catch also
