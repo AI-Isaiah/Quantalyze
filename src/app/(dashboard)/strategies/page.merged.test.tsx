@@ -50,8 +50,11 @@ vi.mock("@/components/layout/PageHeader", () => ({
 
 // Probes, not null stubs: each case reads whether the probe rendered.
 vi.mock("@/components/strategy/StrategyActions", () => ({
-  StrategyActions: (props: { strategyId: string }) =>
-    React.createElement("span", { "data-testid": `actions-${props.strategyId}` }),
+  StrategyActions: (props: { strategyId: string; hasApiKey?: boolean; hasData?: boolean }) =>
+    React.createElement("span", {
+      "data-testid": `actions-${props.strategyId}`,
+      "data-can-submit": String(Boolean(props.hasApiKey || props.hasData)),
+    }),
 }));
 vi.mock("@/components/strategy/PendingIntros", () => ({
   // 277-12: expose what the page handed over (count, first and last id) so a
@@ -2105,5 +2108,35 @@ describe("/strategies introductions read past the 1000-row cap (277-12)", () => 
       tags: { route: "strategies/page", stage: "intros" },
     });
     logged.mockRestore();
+  });
+});
+
+// Phase 315: only a key on the row itself counted as data, so a CSV or multi-key strategy sent back
+// with feedback was told to "connect your data" and could never be submitted again.
+describe("/strategies - what may be submitted for review", () => {
+  const canSubmit = (id: string) =>
+    screen.getByTestId(`actions-${id}`).getAttribute("data-can-submit");
+
+  it("a CSV strategy and a multi-key strategy may; one with no data at all may not", async () => {
+    asRole("manager");
+    state.strategies = [
+      { ...row("s-csv", "draft"), source: "csv" },
+      row("s-multi", "draft"),
+      row("s-none", "draft"),
+    ];
+    state.members = [{ strategy_id: "s-multi", api_key_id: "k-1", seq: 1 }];
+    await renderPage();
+    expect(canSubmit("s-csv")).toBe("true");
+    expect(canSubmit("s-multi")).toBe("true");
+    expect(canSubmit("s-none")).toBe("false");
+  });
+
+  it("a member read that failed is not proof that there is no data", async () => {
+    asRole("manager");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    state.strategies = [row("s-multi", "draft")];
+    state.membersError = true;
+    await renderPage();
+    expect(canSubmit("s-multi")).toBe("true");
   });
 });

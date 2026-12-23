@@ -17,26 +17,32 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
   const [loading, setLoading] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [showDataGate, setShowDataGate] = useState(false);
+  const [failed, setFailed] = useState(false);
   const router = useRouter();
 
   async function updateStatus(newStatus: string) {
     setLoading(true);
+    setFailed(false);
     const supabase = createClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("strategies")
       .update({ status: newStatus, review_note: null })
-      .eq("id", strategyId);
+      .eq("id", strategyId)
+      .select("id");
     setLoading(false);
+    // Row security answers a write it does not allow with zero rows and no error.
+    if (error || !data?.length) {
+      console.error("[StrategyActions] status update failed:", error?.message ?? "no row changed");
+      setFailed(true);
+      return false;
+    }
     setConfirmArchive(false);
-    if (!error) router.refresh();
+    router.refresh();
+    return true;
   }
 
-  async function handleSubmitForReview() {
-    if (!hasData && !hasApiKey) {
-      setShowDataGate(true);
-      return;
-    }
-    await updateStatus("pending_review");
+  async function submitForReview() {
+    if (!(await updateStatus("pending_review"))) return;
     // Notify founder (fire-and-forget)
     fetch("/api/admin/notify-submission", {
       method: "POST",
@@ -50,9 +56,24 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
     );
   }
 
+  async function handleSubmitForReview() {
+    if (!hasData && !hasApiKey) {
+      setShowDataGate(true);
+      return;
+    }
+    await submitForReview();
+  }
+
+  const failure = failed && (
+    <span role="alert" className="text-xs text-negative">
+      Not saved. Please try again.
+    </span>
+  );
+
   if (status === "draft") {
     return (
       <>
+        {failure}
         <Button
           size="sm"
           onClick={handleSubmitForReview}
@@ -120,7 +141,10 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
         <Button
           size="sm"
           variant="ghost"
-          onClick={() => setConfirmArchive(true)}
+          onClick={() => {
+            setFailed(false);
+            setConfirmArchive(true);
+          }}
           disabled={loading}
         >
           Archive
@@ -131,9 +155,11 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
           title="Archive Strategy"
         >
           <p className="text-sm text-text-secondary mb-4">
-            This will remove the strategy from discovery. You can restore it later.
+            This removes the strategy from discovery. It stays in your list, and you can submit it
+            for review again.
           </p>
-          <div className="flex justify-end gap-3">
+          <div className="flex items-center justify-end gap-3">
+            {failure}
             <Button variant="secondary" onClick={() => setConfirmArchive(false)}>
               Cancel
             </Button>
@@ -146,16 +172,21 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
     );
   }
 
+  // Back to review, never to 'draft': the nightly cleanup deletes old wizard drafts, and the
+  // list hides them. It was published before, so the data gate is not asked again.
   if (status === "archived") {
     return (
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => updateStatus("draft")}
-        disabled={loading}
-      >
-        Restore to Draft
-      </Button>
+      <>
+        {failure}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={submitForReview}
+          disabled={loading}
+        >
+          {loading ? "Submitting..." : "Submit for Review"}
+        </Button>
+      </>
     );
   }
 

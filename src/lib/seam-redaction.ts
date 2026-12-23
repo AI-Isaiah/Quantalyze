@@ -130,7 +130,7 @@ export const SEAM_PRESERVE_TOKENS: readonly string[] = [
  *
  * Applying it to a PER-REQUEST secret was a live credential leak. Those values
  * are USER-OWNED and we do not length-control them:
- *   · MT5's `api_key` is the account LOGIN NUMBER — 8 digits (`26547876`).
+ *   · MT5's `api_key` is the account LOGIN NUMBER — 8 digits (`12345678`).
  *   · OKX / Coinbase passphrases are user-chosen. `validate-and-encrypt`
  *     validates only `passphrase.trim().length !== 0`, `create-with-key` only
  *     non-empty and `<= 512`.

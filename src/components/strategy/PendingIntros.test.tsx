@@ -167,6 +167,21 @@ describe("PendingIntros — Audit C-0135/C-0136 server-route refactor", () => {
     expect(refreshMock).not.toHaveBeenCalled();
   });
 
+  it("a 401 says you are signed out and does not blame permissions", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 401 } as Response);
+    render(<PendingIntros requests={[REQUEST]} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /accept/i }));
+    });
+    expect(
+      await screen.findByText(
+        "You are signed out. Sign in again to respond to this request.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/permission/i)).toBeNull();
+    expect(refreshMock).not.toHaveBeenCalled();
+  });
+
   it("surfaces the generic failure copy when fetch rejects (network error)", async () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     render(<PendingIntros requests={[REQUEST]} />);
