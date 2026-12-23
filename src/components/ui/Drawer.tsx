@@ -93,7 +93,8 @@ export function Drawer({
           </div>
           <CloseButton label={closeLabel} onClick={onClose} disabled={busy} />
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">
+        {/* `relative` keeps `sr-only` children (absolute) inside this scroll box. */}
+        <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">
           {children}
         </div>
         {footer != null && (
